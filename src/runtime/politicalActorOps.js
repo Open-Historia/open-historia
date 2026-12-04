@@ -6,6 +6,7 @@ import {
   getPoliticalProfileKey,
   leaderAfterOfficeChange,
   normalizePoliticalActorRecord,
+  normalizePoliticalGovernment,
   normalizeOfficeholder,
   normalizePoliticalBehavioralDisposition,
   normalizePoliticalActors,
@@ -21,13 +22,14 @@ import {
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { governmentApprovalInvalidated, GOVERNMENT_APPROVAL_BOUNDARY_OPS } from "./governmentApproval.js";
 import { validateElectionChangeShape, validateElectionScheduleChange } from "./electionSchedule.js";
-import { LEGISLATIVE_EXTRA_SEAT_FIELDS, seatInteger } from "./politicalLegislature.js";
+import { assessPoliticalLegislativeCoverage, LEGISLATIVE_EXTRA_SEAT_FIELDS, seatInteger } from "./politicalLegislature.js";
 import { validatePoliticalTraitPatch } from "./politicalTraitRegistry.js";
 
 export const POLITICAL_ACTOR_OPS = Object.freeze({
   CREATE_PARTY: "create-party",
   UPDATE_PARTY: "update-party",
   DISSOLVE_PARTY: "dissolve-party",
+  TRANSFER_PARTY_SEATS: "transfer-party-seats",
   SET_PARTY_SUPPORT: "set-party-support",
   SET_PARTY_INFLUENCE: "set-party-influence",
   SET_PARTY_LEADER: "set-party-leader",
@@ -61,6 +63,9 @@ export const POLITICAL_ACTOR_GENERATED_OP_EXAMPLES = Object.freeze({
     patch: Object.freeze({ ideology: "Updated ideology", publicDescription: "Public description", seats: 120, role: "opposition" }),
   }),
   [POLITICAL_ACTOR_OPS.DISSOLVE_PARTY]: Object.freeze({ partyId: "stable-party-id" }),
+  [POLITICAL_ACTOR_OPS.TRANSFER_PARTY_SEATS]: Object.freeze({
+    transfers: Object.freeze([{fromPartyId:"donor-party-id",toPartyId:"recipient-party-id",seats:3}]),
+  }),
   [POLITICAL_ACTOR_OPS.SET_PARTY_SUPPORT]: Object.freeze({ partyId: "stable-party-id", percent: 42 }),
   [POLITICAL_ACTOR_OPS.SET_PARTY_INFLUENCE]: Object.freeze({ partyId: "stable-party-id", percent: 42 }),
   [POLITICAL_ACTOR_OPS.SET_PARTY_LEADER]: Object.freeze({
@@ -111,8 +116,9 @@ export const POLITICAL_ACTOR_GENERATED_OP_EXAMPLES = Object.freeze({
 
 const GENERATED_OP_NOTES = Object.freeze({
   [POLITICAL_ACTOR_OPS.CREATE_PARTY]: "party fields MUST be nested under party; do not put name/id/ideology at argsJson root. A party can also carry nameNative and shortNameNative (its name and abbreviation as its own speakers write them: correct grammar, real words and that language's capitalisation, never a word-for-word gloss), ideologyFamily (one of the ten ideologies), subideology, role (opposition, extraParliamentary, underground, exile or banned; the government's parties are set by form-coalition), seats and founded",
-  [POLITICAL_ACTOR_OPS.UPDATE_PARTY]: "patch takes any party field, seats and role among them; a rename gives name, shortName, nameNative and shortNameNative together",
+  [POLITICAL_ACTOR_OPS.UPDATE_PARTY]: "patch takes any party field, seats and role among them; a rename gives name, shortName, nameNative and shortNameNative together; changing an established ideology explicitly retains, replaces or clears (null if unknown) its established ideologyFamily, subideology and politicalPosition",
   [POLITICAL_ACTOR_OPS.DISSOLVE_PARTY]: "a party dissolved, merged away or abolished: it leaves the list and the government",
+  [POLITICAL_ACTOR_OPS.TRANSFER_PARTY_SEATS]: "explicit parliamentary defections/splits/mergers: exact IDs, known seats, positive integers; optional newParties:[{id,name,...}] creates recipients (omit seats/governing flags). For a merger, dissolvePartyIds lists only existing donors transferring every seat to survivors. If dissolved donors govern, include governmentMembership:{rulingPartyIds:[],coalitionPartyIds:[]} with complete final IDs, retaining surviving members in their roles; only direct recipients of dissolved governing donors may replace them. No inferred dissolution, government succession or election result; do not duplicate seat or lifecycle writes.",
   [POLITICAL_ACTOR_OPS.CREATE_POWER_BLOC]: "power-bloc fields MUST be nested under bloc (or powerBloc)",
   [POLITICAL_ACTOR_OPS.SET_PARTY_SUPPORT]: "use for electoral/popular support; percent is 0-100",
   [POLITICAL_ACTOR_OPS.SET_PARTY_INFLUENCE]: "use for non-electoral or party-state influence; percent is 0-100",
@@ -263,6 +269,120 @@ const validateGovernmentMembershipShape = (value, patch) => {
   return "";
 };
 
+const exactToken=value=>typeof value==="string"&&Boolean(value)&&value===value.trim();
+const seatTransferShape=operation=>{
+  if(Object.keys(operation).some(key=>!["op","polityKey","polity","country","transfers","newParties","dissolvePartyIds","governmentMembership"].includes(key)))
+    return "transfer-party-seats has unsupported arguments.";
+  const edges=operation.transfers,created=hasOwn(operation,"newParties")?operation.newParties:[];
+  if(!Array.isArray(edges)||!edges.length||edges.length>32||!Array.isArray(created)||created.length>16)
+    return "transfer-party-seats requires 1-32 transfers and at most 16 new receiving parties.";
+  const dissolved=hasOwn(operation,"dissolvePartyIds")?operation.dissolvePartyIds:[];
+  if(!Array.isArray(dissolved)||dissolved.length>32||dissolved.some(id=>!exactToken(id))||new Set(dissolved).size!==dissolved.length)
+    return "dissolvePartyIds requires distinct exact donor IDs.";
+  const membership=operation.governmentMembership;
+  if(hasOwn(operation,"governmentMembership")){
+    if(!dissolved.length||!objectPatch(membership)||Object.keys(membership).sort().join(",")!=="coalitionPartyIds,rulingPartyIds")
+      return "Merger governmentMembership requires both complete membership lists and dissolved donors.";
+    const {rulingPartyIds:r,coalitionPartyIds:c}=membership;
+    if(!Array.isArray(r)||!Array.isArray(c)||r.length+c.length>64||
+      [...r,...c].some(id=>!exactToken(id))||new Set([...r,...c]).size!==r.length+c.length)
+      return "Merger membership requires unique, disjoint exact party IDs.";
+  }
+  const ids=new Set(),pairs=new Set();
+  for(const party of created){
+    if(!objectPatch(party)||!exactToken(party.id)||!exactToken(party.name)||ids.has(party.id)||
+      ["seats","ruling","coalition"].some(field=>hasOwn(party,field))||["governing","coalition"].includes(party.role)||
+      normalizePoliticalParty(party)?.id!==party.id)
+      return "New receiving parties require unique exact IDs and names, without seats or governing membership.";
+    ids.add(party.id);
+  }
+  for(const edge of edges){
+    if(!objectPatch(edge)||Object.keys(edge).sort().join(",")!=="fromPartyId,seats,toPartyId"||
+      !exactToken(edge.fromPartyId)||!exactToken(edge.toPartyId)||edge.fromPartyId===edge.toPartyId||
+      !Number.isSafeInteger(edge.seats)||edge.seats<=0||ids.has(edge.fromPartyId))
+      return "Each transfer requires distinct exact party IDs and a positive integer seat count from an existing party.";
+    const key=JSON.stringify([edge.fromPartyId,edge.toPartyId]);
+    if(pairs.has(key))return "Duplicate transfer endpoints.";
+    pairs.add(key);
+  }
+  if([...ids].some(id=>!edges.some(edge=>edge.toPartyId===id)))return "Every new party must receive seats in this transfer.";
+  if(dissolved.some(id=>!edges.some(edge=>edge.fromPartyId===id)||edges.some(edge=>edge.toPartyId===id)||ids.has(id)))
+    return "Dissolved merger parties must be existing donors, never recipients.";
+  return "";
+};
+
+// Explicit membership may only replace dissolved governing donors with
+// their direct recipients. No arbitrary cabinet change, promotions, or loss
+// of surviving members. Unknown legacy references must not be erased.
+const applyMergerMembership=(actor,previous,parties,operation,dissolved)=>{
+  const ruling=asArray(previous.rulingPartyIds),coalition=asArray(previous.coalitionPartyIds);
+  const affected=[...ruling,...coalition].some(id=>dissolved.has(id));
+  const membership=operation.governmentMembership;
+  if(!affected)return membership?"Merger membership may only dispose of dissolved governing parties.":"";
+  if(!membership)return "Dissolving a governing party requires explicit governmentMembership.";
+  for(const [ids,names] of [[ruling,previous.rulingParties],[coalition,previous.coalition]]){
+    if(asArray(names).some(name=>{
+      const matches=politicalPartyMatches({parties},name);
+      return matches.length!==1||!ids.includes(matches[0].id);
+    }))return "Unresolved governing references cannot be discarded by a merger.";
+  }
+  const surviving=new Set(actor.parties.map(p=>p.id));
+  for(const [oldIds,nextIds] of [[ruling,membership.rulingPartyIds],[coalition,membership.coalitionPartyIds]]){
+    const retained=oldIds.filter(id=>!dissolved.has(id));
+    const replacements=new Set(operation.transfers.filter(edge=>dissolved.has(edge.fromPartyId)&&oldIds.includes(edge.fromPartyId)).map(edge=>edge.toPartyId));
+    if(retained.some(id=>!nextIds.includes(id))||nextIds.some(id=>!surviving.has(id)||(!retained.includes(id)&&!replacements.has(id))))
+      return "Merger membership must retain surviving members and use only direct receiving parties as replacements.";
+  }
+  updateGovernmentMembership(actor,membership.rulingPartyIds,membership.coalitionPartyIds);
+  return "";
+};
+
+// All quantities are calculated against the same starting roster. Inbound
+// seats cannot fund another outbound transfer in this operation. Unknown
+// readings are not zero, except for a genuinely new party created here.
+const applySeatTransfers=(actor,operation)=>{
+  const prior=assessPoliticalLegislativeCoverage(actor);
+  if(actor.politicalSystem?.representation!=="electoral"||!prior.capacity||prior.status==="overallocated")
+    return "Seat transfers require an existing electoral legislature with a valid known capacity.";
+  const parties=asArray(actor.parties),byId=new Map(parties.map(p=>[p.id,p]));
+  const created=[];
+  for(const raw of asArray(operation.newParties)){
+    const party=normalizePoliticalParty({...raw,seats:0});
+    const scope={parties:[...parties,...created]};
+    if([party.id,party.name,party.shortName,...asArray(party.aliases)].filter(Boolean).some(token=>politicalPartyMatches(scope,token).length))
+      return "New receiving party conflicts with an existing party identity.";
+    created.push(party);byId.set(party.id,party);
+  }
+  const outgoing=new Map(),incoming=new Map();
+  for(const {fromPartyId,toPartyId,seats} of operation.transfers){
+    const from=byId.get(fromPartyId),to=byId.get(toPartyId);
+    if(!from||!to||seatInteger(from.seats)===null||seatInteger(to.seats)===null)
+      return "Seat transfer endpoints require exact canonical IDs and known seats.";
+    const out=(outgoing.get(fromPartyId)??0)+seats,inc=(incoming.get(toPartyId)??0)+seats;
+    if(!Number.isSafeInteger(out)||!Number.isSafeInteger(inc)||out>seatInteger(from.seats))
+      return "Seat transfer exceeds the donor's established allocation.";
+    outgoing.set(fromPartyId,out);incoming.set(toPartyId,inc);
+  }
+  const dissolved=new Set(asArray(operation.dissolvePartyIds));
+  if([...dissolved].some(id=>!byId.has(id)||seatInteger(byId.get(id).seats)!==outgoing.get(id)))
+    return "A dissolved party must explicitly transfer its entire known allocation.";
+  const previousGovernment=normalizePoliticalGovernment(actor.government,parties);
+  actor.parties=[...parties,...created].filter(p=>!dissolved.has(p.id)).map(p=>{
+    if(!outgoing.has(p.id)&&!incoming.has(p.id))return p;
+    return {...p,seats:seatInteger(p.seats)-(outgoing.get(p.id)??0)+(incoming.get(p.id)??0)};
+  });
+  // A new name must not resolve an old unresolved government reference.
+  // Creation/transfer is not authority to change governing membership.
+  const membershipError=applyMergerMembership(actor,previousGovernment,parties,operation,dissolved);
+  if(membershipError)return membershipError;
+  if(!operation.governmentMembership&&JSON.stringify(normalizePoliticalGovernment(actor.government,actor.parties))!==JSON.stringify(previousGovernment))
+    return "Seat transfer would implicitly change government membership.";
+  const next=assessPoliticalLegislativeCoverage(actor);
+  if(next.recorded!==prior.recorded||next.unaccounted!==prior.unaccounted||next.capacity!==prior.capacity)
+    return "Seat transfer would alter established legislative accounting.";
+  return "";
+};
+
 export const validatePoliticalActorOperationShape = (operation, { allowNativeDerived = true } = {}) => {
   const op = clean(operation?.op);
   const polityKey = clean(operation?.polityKey || operation?.polity || operation?.country);
@@ -279,7 +399,9 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
     return `${op} is native-derived and may not be written by generated events or Game Master output.`;
   }
 
-  if (op === POLITICAL_ACTOR_OPS.CREATE_PARTY) {
+  if (op === POLITICAL_ACTOR_OPS.TRANSFER_PARTY_SEATS) {
+    return seatTransferShape(operation);
+  } else if (op === POLITICAL_ACTOR_OPS.CREATE_PARTY) {
     if (!normalizePoliticalParty(operation.party)) return "create-party requires a party with a name or id.";
   } else if (op === POLITICAL_ACTOR_OPS.UPDATE_PARTY) {
     if (!clean(operation.partyId || operation.party)) return "update-party requires partyId/party.";
@@ -389,6 +511,12 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
 
   const { key } = context;
   const actor = cloneValue(context.actor);
+
+  if (op === POLITICAL_ACTOR_OPS.TRANSFER_PARTY_SEATS) {
+    const error=applySeatTransfers(actor,operation);
+    if(error)return result({op,error});
+    return result({applied:true,op,actor:commitActor(world,key,actor,operation)});
+  }
 
   if (op === POLITICAL_ACTOR_OPS.CREATE_PARTY) {
     const party = normalizePoliticalParty(operation.party);

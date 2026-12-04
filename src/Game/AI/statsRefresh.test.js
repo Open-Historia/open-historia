@@ -24,6 +24,8 @@ import {
   normalizeStatsRefreshMonths,
   pickStatsRefreshCountries,
   readStatsRefreshMonths,
+  readStatsRefreshStockAllocation,
+  readStatsRefreshPendingValuation,
   readStatsRefreshUpdates,
   rememberStatsRefreshDate,
   statsRefreshPatch,
@@ -278,4 +280,65 @@ test("the live Stats and jump routes use the shared fiscal projection, never as 
   assert.match(gameplay, /treasuryFiscalContext\(world, game, \{ shared: inSharedGame\(\) \|\| hostingSharedGame\(\) \}\)/);
   assert.equal((gameplay.match(/treasuryFiscalContext\(worldAtStart, bundle\.game, \{ target: statCode \|\| target, shared: inSharedGame\(\) \|\| hostingSharedGame\(\) \}\)/g) || []).length, 3);
   assert.match(gameplay, /statsRefreshRequest\(\{\s*date: currentDate,\s*fiscalWorld: world,\s*fiscalGame: bundle\.game,\s*shared: inSharedGame\(\) \|\| hostingSharedGame\(\)/);
+});
+
+test("optional native stock allocation uses an existing refresh response and does not change ordinary update admission",()=>{
+ const input={date:"2026-07-01",countries:[{name:"Aland",values:{stability:50}}]};
+ const stockAllocationBasis={stockKey:"a3",stock:{sourceOwner:"Aland",heldAt:"2026-06-01",component:{geography:"Hills",group:"core",population:100,gdpPerCapita:1200}},regions:[
+  {regionId:"a3",name:"East Hills",owner:"Borduria"},{regionId:"a4",name:"West Hills",owner:"Aland"}]};
+ const normal=statsRefreshRequest(input);
+ const optional=statsRefreshRequest({...input,stockAllocationBasis});
+ assert.deepEqual(normal.asked,optional.asked);
+ assert.doesNotMatch(normal.userMessage,/HELD STOCK/);
+ assert.match(optional.userMessage,/HELD STOCK/);
+ assert.match(optional.userMessage,/"regionId":"a3"/);
+ assert.match(optional.systemPrompt,/omit stockAllocation/);
+ assert.deepEqual(statsRefreshRequest({...input,shared:true,stockAllocationBasis}),statsRefreshRequest({...input,shared:true}));
+ const updates=[{country:"Aland",stability:55}];
+ for(const stockAllocation of [undefined,null,[],{}, {stockKey:"a3",parts:[]}]){
+  const payload={updates,stockAllocation};
+  assert.deepEqual(readStatsRefreshUpdates(payload,optional.asked),readStatsRefreshUpdates({updates},normal.asked));
+  assert.equal(readStatsRefreshStockAllocation(payload,null),null);
+  assert.deepEqual(readStatsRefreshStockAllocation(payload,stockAllocationBasis),
+   stockAllocation&&typeof stockAllocation==="object"&&!Array.isArray(stockAllocation)?stockAllocation:null);
+ }
+ const proposal={stockKey:"a3",parts:[{regionId:"a3",population:30,gdpPerCapita:1200,source:"Controlled estimate."},{regionId:"a4",population:70,gdpPerCapita:1200,source:"Controlled estimate."}]};
+ assert.deepEqual(readStatsRefreshStockAllocation({updates:[],stockAllocation:proposal},stockAllocationBasis),proposal);
+});
+
+test("opportunistic allocation is admitted after normal updates through one fenced native World transaction, never an extra request",()=>{
+ const gameplay=withoutComments(source("./gameplay.js"));
+ const refresh=gameplay.slice(gameplay.indexOf("export const refreshStaleStatSheets"),gameplay.indexOf("export const assessPoliticalLandscape"));
+ assert.ok(refresh.indexOf("if (names.length === 0) return null;")<refresh.indexOf("buildNativeStockAllocationBasis("));
+ assert.match(refresh,/world\.nativeStatsUnallocatedComponents\?\.length&&!inSharedGame\(\)&&!hostingSharedGame\(\)/);
+ assert.ok(refresh.indexOf("await persistStatSheet(")<refresh.indexOf("await persistNativeStockAllocation("));
+ assert.match(refresh,/if\(stockProposal&&stockAllocationBasis\)\{\s*try\{/);
+ assert.equal((refresh.match(/callAIWithTaskLimit\(/g)||[]).length,1);
+ const writer=gameplay.slice(gameplay.indexOf("const persistNativeStockAllocation="),gameplay.indexOf("const customStatEvidenceOf"));
+ assert.equal((writer.match(/mutateWorldState\(/g)||[]).length,1);
+ assert.match(writer,/const input=\{world:normalizeWorldState\(latest\),regionCatalog:catalog,date,round,countries,basis,proposal\}/);
+ assert.match(writer,/settled=pendingValuation\?applyNativePendingValuation\(input\):applyNativeStockAllocation\(input\)/);
+ assert.match(writer,/\{emitEvents:false,fence\}/);
+ assert.doesNotMatch(writer,/callAI|persistStatSheet\(/);
+});
+
+test("optional pending valuation is isolated, bounded and available only in the existing solo refresh",()=>{
+ const input={date:"2026-07-01",countries:[{name:"Aland",values:{stability:50}}]};
+ const pendingValuationBasis={country:"Aland",regions:[{regionId:"x1",name:"Coast",owner:"Aland",baseOwner:"Borduria"}]};
+ const normal=statsRefreshRequest(input),request=statsRefreshRequest({...input,pendingValuationBasis});
+ assert.deepEqual(normal.asked,request.asked);
+ assert.match(request.userMessage,/GENUINELY UNVALUED LEGAL REGIONS/);
+ assert.match(request.systemPrompt,/Omit the sidecar if insufficient evidence/);
+ assert.deepEqual(statsRefreshRequest({...input,shared:true,pendingValuationBasis}),statsRefreshRequest({...input,shared:true}));
+ const updates=[{country:"Aland",stability:55}],pendingValuation={country:"Aland",parts:[{regionId:"x1",group:"core",population:5000,gdpPerCapita:1200,source:"Controlled estimate."}]};
+ assert.deepEqual(readStatsRefreshUpdates({updates,pendingValuation},request.asked),readStatsRefreshUpdates({updates},normal.asked));
+ assert.equal(readStatsRefreshPendingValuation({pendingValuation},null),null);
+ assert.deepEqual(readStatsRefreshPendingValuation({pendingValuation},pendingValuationBasis),pendingValuation);
+ assert.equal(readStatsRefreshPendingValuation({pendingValuation:[]},pendingValuationBasis),null);
+ const gameplay=withoutComments(source("./gameplay.js"));
+ const refresh=gameplay.slice(gameplay.indexOf("export const refreshStaleStatSheets"),gameplay.indexOf("export const assessPoliticalLandscape"));
+ assert.ok(refresh.indexOf("if (names.length === 0) return null;")<refresh.indexOf("buildNativePendingValuationBasis("));
+ assert.match(refresh,/if\(stockAllocationBasis&&pendingValuationBasis\)\{\s*if\(round%2===0\)pendingValuationBasis=null;\s*else stockAllocationBasis=null;/);
+ assert.equal((refresh.match(/callAIWithTaskLimit\(/g)||[]).length,1);
+ assert.match(refresh,/if\(pendingProposal&&pendingValuationBasis\)\{\s*try\{/);
 });

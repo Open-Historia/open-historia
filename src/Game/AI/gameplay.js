@@ -46,7 +46,7 @@ import { MILITARY_CHANGE_RULE, describeMilitaryStanding } from "../../runtime/mi
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { conflictSheetTargets, hasConflictStatsBackend, missingConflictBackendPatch, readableFigure, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
 import { CONFLICT_BACKENDS_MOST, conflictBackendsRequest, readConflictBackends } from "./conflictBackends.js";
-import { STATS_REFRESH_EVIDENCE_MOST, compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshUpdates, rememberStatsRefreshDate, readStandardManualAssessment, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
+import { STATS_REFRESH_EVIDENCE_MOST, compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshStockAllocation, readStatsRefreshPendingValuation, readStatsRefreshUpdates, rememberStatsRefreshDate, readStandardManualAssessment, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
 import { MILITARY_BATCH_MOST, hasMilitaryFigures, militaryRatingRequest, militaryTargets, missingInitialMilitaryFigures, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, readinessBindingEnabled, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
@@ -246,7 +246,9 @@ import { buildTargetLedgerLines } from "./targetDossier.js";
 import { acceptedCustomStatContinuity, buildCustomStatContinuity, customStatRefreshDecision, describeFreshCustomStatEvidence, selectFreshCustomStatEvidence } from "./customStatContinuity.js";
 import { statAssessmentContext } from "../../runtime/statAssessmentReceipts.js";
 import { nativeStatsCalibrationIntent, nativeStatsCalibrationAllowed, previewNativeStatsCalibration, applyReviewedNativeStatsCalibration } from "../../runtime/nativeStatsCalibrationReview.js";
-import { normalizeNativeScopeReview, nativeStatsMembershipOf, nativeCurrentDonorScope, NativeScopeReviewRequired } from "../../runtime/nativeStatsScopeReview.js";
+import { normalizeNativeScopeReview, nativeStatsMembershipOf, nativeCurrentDonorScope, nativePendingTerritoryMatches, NativeScopeReviewRequired } from "../../runtime/nativeStatsScopeReview.js";
+import { reservedNativeRegionsOf } from "../../runtime/nativeStatsUnallocatedTerritory.js";
+import { applyNativeStockAllocation, buildNativeStockAllocationBasis, applyNativePendingValuation, buildNativePendingValuationBasis } from "../../runtime/nativeStatsAutomaticTerritory.js";
 import { prepareNativeScopeAssessment } from "./nativeStatsScopeAssessment.js";
 import { assertNationalStatsReviewCampaign } from "../../runtime/statsSourceReconciliation.js";
 import {
@@ -9598,6 +9600,13 @@ const applySimulationResult = async ({
     return catalog;
   };
   if (needsSeedLegalOwners) await ensureStatsRegionCatalog();
+  else if (["jump","auto"].includes(result.mode)&&(freshEvents.some(event=>normalizeArray(event?.impacts?.regionTransfers).length)
+    ||Object.values(baseWorld.countryStats??{}).some(sheet=>sheet?.continuity?.progressionBlocked&&sheet.continuity.territorialFingerprint))) {
+    const rendered=await loadScenarioRegionCatalog({force:false}).catch(()=>[]);
+    // Optional proof for autonomous economic settlement, not another gate
+    // on accepting the legal transfer. Never substitute guessed geography.
+    if(rendered.length)statsRegionCatalog=rendered;
+  }
 
   const fiscal=acceptedFiscalActionReview({world:baseWorld,game:baseGame,events:freshEvents,actions:plannedActionSnapshot,
     mode:result.mode,shared:inSharedGame()||hostingSharedGame(),unseen:reveal!=="shown"&&unseenEvents.unseenFor(baseWorld).size>0,
@@ -14866,6 +14875,33 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
     }
     const names = pickStatsRefreshCountries({ candidates, players, opponents, date: currentDate, months }).filter((name) => looked.has(name));
     if (names.length === 0) return null;
+    // Opportunistic only: the existing cadence, selected countries and
+    // request allowance have already decided whether a refresh is needed.
+    // No mandatory repair request or retry, and no shared-write expansion.
+    let stockAllocationBasis=null;
+    if(world.nativeStatsUnallocatedComponents?.length&&!inSharedGame()&&!hostingSharedGame()){
+      try{
+        const catalog=await loadScenarioRegionCatalog({force:false});
+        stockAllocationBasis=buildNativeStockAllocationBasis({world,regionCatalog:catalog,date:currentDate,round,countries:names});
+      }catch(error){
+        console.warn("[stats] Optional held-stock allocation basis unavailable.",error?.message||error);
+      }
+    }
+    let pendingValuationBasis=null;
+    if(names.some(code=>world.countryStats?.[code]?.continuity?.territorialPendingRegionIds?.length)&&!inSharedGame()&&!hostingSharedGame()){
+      try{
+        const catalog=await loadScenarioRegionCatalog({force:false});
+        pendingValuationBasis=buildNativePendingValuationBasis({world,regionCatalog:catalog,date:currentDate,round,countries:names});
+      }catch(error){
+        console.warn("[stats] Optional new territorial reading basis unavailable.",error?.message||error);
+      }
+    }
+    // One bounded sidecar per request. Alternate the two categories when
+    // both qualify, rather than enlarging the ordinary refresh response.
+    if(stockAllocationBasis&&pendingValuationBasis){
+      if(round%2===0)pendingValuationBasis=null;
+      else stockAllocationBasis=null;
+    }
     // The scenario's strategic indices, as the Stats pane's own sheet has them.
     const loadedRows = definition.custom ? [] : normalizeArray((await loadStatIndexDefinition({ definition }))?.rows);
     const rows = definition.custom ? [] : loadedRows.length ? loadedRows : DEFAULT_STAT_INDEX_ROWS;
@@ -14874,6 +14910,8 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
       fiscalWorld: world,
       fiscalGame: bundle.game,
       shared: inSharedGame() || hostingSharedGame(),
+      stockAllocationBasis,
+      pendingValuationBasis,
       rules: normalizeString(world.simulationRules),
       sheet: definition.custom ? { description: describeStatSheetDefinition(definition), keys } : null,
       indices: definition.custom ? "" : describeStatIndexRows(rows),
@@ -14883,6 +14921,7 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
         return {
           name,
           since: normalizeString(previous?.continuity?.assessedDate),
+          ...(previous?.continuity?.territorialPendingRegionIds?.length?{pendingTerritoryCount:previous.continuity.territorialPendingRegionIds.length}:{}),
           values: definition.custom
             ? normalizeCustomStatValues(previous?.customStats, definition, { partial: true })
             : compactStatSheet(finalizeCountryStatSheet(previous), rows),
@@ -14901,8 +14940,11 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
       requestKind: BACKGROUND_REQUEST,
     });
     const rawText = typeof response === "string" ? response : normalizeString(response?.rawText);
-    const read = readStatsRefreshUpdates(response?.toolInput ?? extractJsonPayload(rawText), asked);
-    if (read.length === 0) return null;
+    const refreshPayload=response?.toolInput ?? extractJsonPayload(rawText);
+    const read = readStatsRefreshUpdates(refreshPayload, asked);
+    const stockProposal=readStatsRefreshStockAllocation(refreshPayload,stockAllocationBasis);
+    const pendingProposal=readStatsRefreshPendingValuation(refreshPayload,pendingValuationBasis);
+    if (read.length === 0&&!stockProposal&&!pendingProposal) return null;
     const kept = [];
     const landed = await statsWrite(campaign, null, { inOrder: "stats-refresh" }, async ({ inEntry, fence }) => {
       // A skip that landed meanwhile wrote a world this answer never saw: it
@@ -14981,6 +15023,24 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
           fence,
         });
         kept.push(name);
+      }
+      // Land ordinary readings first. A failed or omitted optional allocation
+      // cannot take them back or turn a completed skip into a failed one.
+      if(stockProposal&&stockAllocationBasis){
+        try{
+          await persistNativeStockAllocation({campaign,date:currentDate,round,countries:names,
+            basis:stockAllocationBasis,proposal:stockProposal,fence});
+        }catch(error){
+          console.warn("[stats] Optional held-stock allocation withheld; existing readings retained.",error?.message||error);
+        }
+      }
+      if(pendingProposal&&pendingValuationBasis){
+        try{
+          await persistNativeStockAllocation({campaign,date:currentDate,round,countries:names,
+            basis:pendingValuationBasis,proposal:pendingProposal,fence,pendingValuation:true});
+        }catch(error){
+          console.warn("[stats] Optional new territorial readings withheld; existing readings retained.",error?.message||error);
+        }
       }
       return kept;
     });
@@ -15181,6 +15241,28 @@ const persistStatSheet = async ({ code, sheet, assessmentPatch, expectedPrevious
   }, { emitEvents: false, fence });
   announceStatSheet(code, nextSheet, `${source}-main-thread-persist`);
   return nextSheet;
+};
+
+// This native scope transaction cannot use the single-country writer above:
+ // releasing reserved stock and crediting ALL current owners are one World
+ // mutation. The caller holds statsWrite; no independent provider or save path.
+const persistNativeStockAllocation=async({campaign,date,round,countries,basis,proposal,fence,pendingValuation=false})=>{
+  const catalog=await loadScenarioRegionCatalog({force:false});
+  const current=await readGameStateBundle({force:true});
+  if(activeCampaignId()!==campaign||Math.max(0,Math.trunc(Number(current.game?.round)||0))!==round
+    ||normalizeString(current.game?.gameDate||current.game?.startDate)!==date)return null;
+  let settled=null;
+  await mutateWorldState(latest=>{
+    if(activeCampaignId()!==campaign)return null;
+    const input={world:normalizeWorldState(latest),regionCatalog:catalog,date,round,countries,basis,proposal};
+    settled=pendingValuation?applyNativePendingValuation(input):applyNativeStockAllocation(input);
+    return settled;
+  },{emitEvents:false,fence});
+  if(settled){
+    for(const {code} of basis.owners)announceStatSheet(code,settled.countryStats[code],pendingValuation?"native-pending-valuation":"native-stock-allocation");
+    logDebugEvent("turn",pendingValuation?"Native unvalued territory assessed without an additional request.":"Native held territorial stock allocated without an additional request.",{countries:basis.owners.map(row=>row.code)});
+  }
+  return settled;
 };
 
 // What a scenario's own sheet rests on, for one country: its evidence and
@@ -15405,6 +15487,12 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   const worldAtStart = bundle.world;
   const statCode = canonicalStatsPolity(code, worldAtStart) || normalizeString(code);
   const target = name || statCode || code || "the polity";
+  const reserved=reservedNativeRegionsOf(worldAtStart,statCode);
+  if(reserved.length){
+    const sheet=worldAtStart.countryStats?.[statCode];
+    if(calibrationOnly||forceReassess||sheet?.continuity?.progressionBlocked||!reserved.every(id=>sheet?.continuity?.territorialPendingRegionIds?.includes(id)))
+      throw new Error("An indivisible territorial stock remains unresolved; its existing readings are preserved.");
+  }
   // A failed read is the Stats panel's error, never a standard sheet written
   // over a custom-stats scenario.
   const statSheetDefinition = await loadStatSheetDefinition({ force: calibrationOnly });
@@ -15514,6 +15602,8 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   const previous = normalizeCountryStatSheet(worldAtStart.countryStats?.[statCode]);
   const previousComplete = isCompleteCountryStatSheet(previous);
   const progressionBlocked = previous?.continuity?.progressionBlocked === true;
+  const pendingTerritory=Boolean(previous?.continuity?.territorialPendingRegionIds?.length);
+  const pendingCoverageMatches=nativePendingTerritoryMatches(previous,territorialBasis);
   const { statIndexRows: assessmentRows, statIndexKeys: assessmentIndexKeys } = await loadTaskStatContract("countryStatSheet", nativeBackendCalibration);
   const indexContractMatches = JSON.stringify(Object.keys(previous?.indices || {}).sort()) === JSON.stringify([...assessmentIndexKeys].sort());
   const currentDate = normalizeString(bundle?.game?.gameDate || bundle?.game?.startDate);
@@ -15525,7 +15615,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
   const hasAuthoritativeTerritorialFingerprint = Boolean(territorialFingerprint);
   const territorialCoverageMatches = !previousComplete
     ? true
-    : statsTerritorialPlanMatchesSheet(previous, territorialPlan);
+    : pendingTerritory?pendingCoverageMatches:statsTerritorialPlanMatchesSheet(previous, territorialPlan);
   const previousComponentCount = normalizeArray(previous?.territorialComponents).length;
   const previousPopulationCalibrationVersion = Math.max(
     0,
@@ -15842,7 +15932,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
         || storedSplitRegions.get(splitKey(member?.geography)) !== heldRegionCount(member))
       .map((member) => splitKey(member?.geography)),
   );
-  const componentSplitBuckets = territorialBasis.componentDetail
+  const componentSplitBuckets = !pendingTerritory && territorialBasis.componentDetail
     ? territorialMacroPlan
       .filter((bucket) => normalizeArray(bucket?.members).length > 1)
       .filter((bucket) => normalizeArray(bucket.members).some((member) => needsSplit.has(splitKey(member?.geography))))
@@ -15890,7 +15980,9 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
         }),
         "FRESH UNACCOUNTED EVIDENCE:\n" + describeStatsRefreshEvidence(shown),
         standardAssessment.allowMetricEvidence ? "Optional metricEvidence: cite numbered fresh evidence lines for changed established canonical numeric paths only. Each row has metric (e.g. economy.inflation) and events (e.g. [1]). Omit unsupported citations." : "",
-        "Do not regenerate regional components or reapply elapsed growth. Change annual rates prospectively. Only new material evidence justifies absolute GDP/population changes. Return patch:{} if no changed reading is warranted. Do not replace a map-linked capital; GDP per capita and continuity are native.",
+        pendingTerritory
+          ?"GDP and population cover assessed territory only. Do not change their absolute totals or invent valuations for missing regions. Change other authorized readings from fresh evidence. Return patch:{} if no change is warranted."
+          :"Do not regenerate regional components or reapply elapsed growth. Change annual rates prospectively. Only new material evidence justifies absolute GDP/population changes. Return patch:{} if no changed reading is warranted. Do not replace a map-linked capital; GDP per capita and continuity are native.",
         treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
         rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
       ].filter(Boolean).join("\n\n"),
@@ -15909,7 +16001,7 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
       const currentBasis = await buildTargetStatsTerritorialBasis(live, statCode, latestWorld, { signal });
       const liveEvidence = buildTargetEconomicEvidence({ bundle: live, statCode, previous: now, normalizedWorld: latestWorld });
       if (normalizeString(currentBasis.fingerprint) !== territorialFingerprint
-          || !statsTerritorialPlanMatchesSheet(now, currentBasis.plan)
+          || !(pendingTerritory?nativePendingTerritoryMatches(now,currentBasis):statsTerritorialPlanMatchesSheet(now, currentBasis.plan))
           || JSON.stringify(selectStatsRefreshEvidence(liveEvidence.freshEvents)) !== JSON.stringify(shown)) throw stale();
       return persistStatSheet({ code: statCode, sheet: reading.sheet, assessmentPatch: reading.patch,
         expectedPrevious: previous, continuity, date: currentDate, round: currentRound, signal,
@@ -15918,6 +16010,14 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
     });
     if (rateIntelligence) onIntelligenceRating?.(payload?.[INTELLIGENCE_RATING_FIELD] ?? null);
     return persisted;
+  }
+
+  // An incomplete legal coverage record is not a license to regenerate the
+  // entire economic ledger. Scoped assessments above still work on the known
+  // economy. New valuations must enter through native scope accounting.
+  if(pendingTerritory&&!calibrationOnly){
+    if(forceReassess)throw new Error("Unassessed territorial coverage requires scope-only reconciliation.");
+    return previous;
   }
 
   const componentSplitOutcome = new WeakMap();

@@ -96,6 +96,7 @@ const actorHasParliamentaryPartySystem = (actor) => Boolean(
 const operationEstablishesGoverningForce = (entry) => {
   const op = clean(entry?.op).toLowerCase();
   const args = parsedArgs(entry);
+  if (op === "transfer-party-seats") return nonEmptyArray(args?.governmentMembership?.rulingPartyIds)||nonEmptyArray(args?.governmentMembership?.coalitionPartyIds);
   if (op === "form-coalition") {
     return nonEmptyArray(args?.rulingPartyIds || args?.rulingParties)
       || nonEmptyArray(args?.coalitionPartyIds || args?.coalitionParties);
@@ -280,7 +281,7 @@ const opNamesForPolity = (event, polityKey) => new Set(
 );
 
 const partyLandscapeOpNames = [
-  "create-party", "update-party", "dissolve-party", "set-party-support", "set-party-influence", "set-party-leader",
+  "create-party", "update-party", "dissolve-party", "transfer-party-seats", "set-party-support", "set-party-influence", "set-party-leader",
   "create-power-bloc", "update-power-bloc", "set-power-bloc-influence",
 ];
 
@@ -349,13 +350,15 @@ const membershipDisposition = (entry) => {
   const op = clean(entry?.op).toLowerCase();
   const args = parsedArgs(entry);
   if (op === "form-coalition") return true;
+  if (op === "transfer-party-seats") return Array.isArray(args.governmentMembership?.rulingPartyIds)&&Array.isArray(args.governmentMembership?.coalitionPartyIds);
   return op === "set-government" && Array.isArray(args.patch?.rulingPartyIds)
     && Array.isArray(args.patch?.coalitionPartyIds);
 };
 const partyDisposition = (entry, actor, id) => {
   const op = clean(entry?.op).toLowerCase();
-  if (!["set-party-leader", "update-party", "dissolve-party"].includes(op)) return false;
   const args = parsedArgs(entry);
+  if(op==="transfer-party-seats")return list(args.dissolvePartyIds).includes(id);
+  if (!["set-party-leader", "update-party", "dissolve-party"].includes(op)) return false;
   if (resolvePoliticalParty(actor, args.partyId || args.party)?.id !== id) return false;
   if (op === "dissolve-party") return true;
   return op === "set-party-leader" ? namedOfficeholder(args.leader)
@@ -424,6 +427,7 @@ const governmentStructureWrite = (entry) => clean(entry?.op).toLowerCase() === "
     "coalitionPartyIds", "coalitionParties", "coalition", "coalitionName"].some(key => hasOwn(parsedArgs(entry).patch, key));
 const governmentOutcomeWrite = (entry) => (
   ["form-coalition", "leave-coalition"].includes(clean(entry?.op).toLowerCase())
+  || (clean(entry?.op).toLowerCase()==="transfer-party-seats"&&membershipDisposition(entry))
   || governmentStructureWrite(entry) || officeWrite(entry, "headOfState") || officeWrite(entry, "headOfGovernment")
 );
 
@@ -432,6 +436,10 @@ const governmentOutcomeWrite = (entry) => (
 // rulingPartyIds: [] (politicalActorOps.js notes). It was read from the words of
 // the patch's form ("caretaker", "technocratic", "interim"), in English only.
 const operationEstablishesNonpartyGovernment = (entry) => {
+  if(clean(entry?.op).toLowerCase()==="transfer-party-seats"){
+    const membership=parsedArgs(entry)?.governmentMembership;
+    return Array.isArray(membership?.rulingPartyIds)&&membership.rulingPartyIds.length===0&&Array.isArray(membership.coalitionPartyIds)&&membership.coalitionPartyIds.length===0;
+  }
   if (clean(entry?.op).toLowerCase() !== "set-government") return false;
   const patch = parsedArgs(entry)?.patch;
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) return false;
@@ -459,9 +467,9 @@ const operationDerivedClaimRows = (event) => opPolityKeys(event).map((polityKey)
     if (resolution.kind === "head-of-state" || resolution.kind === "head-of-government") effects.add(resolution.kind);
   }
   if (politicalOpsForPolity(event, polityKey).some(governmentStructureWrite)) effects.add("government");
-  if (ops.has("form-coalition") || ops.has("leave-coalition")) effects.add("coalition");
+  if (ops.has("form-coalition") || ops.has("leave-coalition") || politicalOpsForPolity(event,polityKey).some(entry=>entry.op==="transfer-party-seats"&&membershipDisposition(entry))) effects.add("coalition");
   if (ops.has("replace-leader") || ops.has("set-party-leader")) effects.add("leadership");
-  if (ops.has("create-party") || ops.has("update-party") || ops.has("dissolve-party") || ops.has("create-power-bloc") || ops.has("update-power-bloc")) effects.add("parties");
+  if (ops.has("create-party") || ops.has("update-party") || ops.has("dissolve-party") || ops.has("transfer-party-seats") || ops.has("create-power-bloc") || ops.has("update-power-bloc")) effects.add("parties");
   return { polityKey, effects: [...effects] };
 }).filter((row) => row.effects.length);
 
@@ -680,7 +688,7 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
     if (effects.has("coalition")) {
       const hasCoalitionWrite = polityEntries.some((entry) => {
         const op = clean(entry?.op).toLowerCase();
-        return op === "form-coalition" || op === "leave-coalition" || operationEstablishesGoverningForce(entry);
+        return op === "form-coalition" || op === "leave-coalition" || op==="transfer-party-seats"&&membershipDisposition(entry) || operationEstablishesGoverningForce(entry);
       });
       if (!hasCoalitionWrite) {
         return {

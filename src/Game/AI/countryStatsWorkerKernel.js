@@ -13,15 +13,12 @@ import {
 import { gameDateDayNumber, parseGameDate } from "../../runtime/gameDates.js";
 import { standardStatsPreviousSummary } from "../../runtime/countryStatsOwnership.js";
 import { nativeStatsMembershipOf, partitionNativeStatsRows } from "../../runtime/nativeStatsScopeReview.js";
+import { statsSeedOwner, nativeStatsRegionIdentity, nativeStatsTerritorialFingerprint } from "../../runtime/nativeStatsTerritoryIdentity.js";
 import { regionOwnerName } from "./regionVocab.js";
 import { STATS_DEMOGRAPHIC_TAGS, STATS_ECONOMIC_TAGS, eventConcernsTarget, eventHasAnyTag } from "./statsEventEvidence.js";
 
 const normalizeString = (value) => String(value ?? "").trim();
 const normalizeArray = (value) => (Array.isArray(value) ? value : []);
-// Geographic origin labels a component; political seed ownership determines
-// who holds it before any campaign override. Use the same seed as native turns.
-const statsSeedOwner = (region, fallback = "") => Object.hasOwn(region ?? {}, "bakedOwner")
-  ? normalizeString(region.bakedOwner) : fallback;
 
 // Every token resolved here used to build the identity index again, reading
 // every polity and every region's owner: one stats pass resolves hundreds of
@@ -50,15 +47,6 @@ const canonicalStatsPolity = (token, world) => {
   return normalizeString(resolved?.resolved) || toCountryName(text) || text;
 };
 
-const stableStatsHash = (value) => {
-  let hash = 2166136261;
-  const text = String(value ?? "");
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
-};
 
 
 const STATS_MACRO_MAX_BUCKETS = 12;
@@ -833,29 +821,10 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
 
   const renderedCatalog = [];
   for (const region of liveScenarioCatalog) {
-    const id = normalizeString(region?.id);
-    const name = normalizeString(region?.name) || id;
-
-    if (id && name) {
-      const countryCode = normalizeString(region?.countryCode);
-      const mappedCountryCode = countryCode
-        ? normalizeString(toCountryName(countryCode))
-        : "";
-      const resolvedCodeGeography =
-        mappedCountryCode && mappedCountryCode.toLowerCase() !== countryCode.toLowerCase()
-          ? mappedCountryCode
-          : "";
-
-      const country = normalizeString(region?.country);
-      const baseGeography = country || resolvedCodeGeography || name || id;
-      const baseOwner = statsSeedOwner(region, country || resolvedCodeGeography || mappedCountryCode || "");
-
+    const identity=nativeStatsRegionIdentity(region);
+    if(identity){
       renderedCatalog.push({
-        id,
-        name,
-        countryCode,
-        baseGeography,
-        baseOwner,
+        ...identity,
         lng: coordinateOrNull(region?.lng),
         lat: coordinateOrNull(region?.lat),
         weight: REGION_WEIGHT,
@@ -870,31 +839,14 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
 
   const projectedFallbackCatalog = normalizeArray(mergedCatalog)
     .map((region) => {
-      const id = normalizeString(region?.id);
-      const name = normalizeString(region?.name) || id;
-      if (!id || !name) return null;
-
-      const rawCountryCode = normalizeString(region?.countryCode);
-      const mappedCountryCode = rawCountryCode
-        ? normalizeString(toCountryName(rawCountryCode))
-        : "";
-      const resolvedCodeGeography =
-        mappedCountryCode && mappedCountryCode.toLowerCase() !== rawCountryCode.toLowerCase()
-          ? mappedCountryCode
-          : "";
-      const country = normalizeString(region?.country);
-      const baseGeography = country || resolvedCodeGeography || name || id;
-      const baseOwner = statsSeedOwner(region, country || resolvedCodeGeography || mappedCountryCode || "");
+      const identity=nativeStatsRegionIdentity(region);
+      if(!identity)return null;
 
       const centroid = region?.centroid?.coordinates;
       const lng = coordinateOrNull(Array.isArray(centroid) ? centroid[0] : region?.lng ?? region?.longitude);
       const lat = coordinateOrNull(Array.isArray(centroid) ? centroid[1] : region?.lat ?? region?.latitude);
       return {
-        id,
-        name,
-        countryCode: rawCountryCode,
-        baseGeography,
-        baseOwner,
+        ...identity,
         lng,
         lat,
         weight: REGION_WEIGHT,
@@ -1291,15 +1243,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
     }
   }
 
-  const fingerprintSource = [
-    `mode=${mode}`,
-    `geographySource=${renderedCatalog.length ? "rendered" : "fallback"}`,
-    ...plannedRows.map((row) => [
-      row.geography,
-      row.total,
-      row.regions.map((region) => region.id).sort().join(","),
-    ].join("|")),
-  ].join("\n");
+
 
   return {
     context: lines.join("\n"),
@@ -1330,7 +1274,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
     // Few enough components for the model to split each bucket between them
     // (gameplay.js decides WHEN a split is asked for).
     componentDetail,
-    fingerprint: `territory-${stableStatsHash(fingerprintSource)}`,
+    fingerprint: nativeStatsTerritorialFingerprint(plannedRows,{mode,rendered:Boolean(renderedCatalog.length)}),
     mode,
     referenceContext: referenceLines.slice(0, 24).join("\n") + (referenceLines.length > 24 ? `\n(+${referenceLines.length - 24} more donor anchors retained natively but omitted from the bounded AI context)` : ""),
   };

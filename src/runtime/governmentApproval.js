@@ -54,7 +54,7 @@ export const governmentApprovalInvalidated = (before, after) => {
 };
 
 export const GOVERNMENT_APPROVAL_BOUNDARY_OPS = new Set([
-  "set-government", "replace-leader", "form-coalition", "leave-coalition", "dissolve-party", "set-political-system",
+  "set-government", "replace-leader", "form-coalition", "leave-coalition", "dissolve-party", "set-political-system", "transfer-party-seats",
 ]);
 
 // A conservative window for the current government. The political clock may
@@ -82,6 +82,8 @@ export const governmentApprovalWindows = ({ world, previousWorld, events = [], f
       if (operation.op === "set-government") {
         if (own(patch,"approval") || ["rulingPartyIds","rulingParties","rulingParty","coalitionPartyIds","coalitionParties","coalition"].some(field=>own(patch,field))
           || ["headOfState","headOfGovernment"].some(office=>own(patch,office)&&isExecutive(office))) assessed.add(key);
+      } else if (operation.op === "transfer-party-seats") {
+        if(args?.governmentMembership) assessed.add(key);
       } else if (operation.op === "replace-leader") {
         if (isExecutive(args?.office)) assessed.add(key);
       } else if (operation.op === "dissolve-party" || operation.op === "leave-coalition") {

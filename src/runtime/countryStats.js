@@ -302,6 +302,17 @@ export const normalizeStatsTerritorialMembership = value => {
   return rows;
 };
 
+// Unassessed regions have identity, but no fabricated economic component.
+export const hasPendingNativeTerritory = sheet => Boolean(sheet?.continuity?.territorialPendingRegionIds?.length);
+
+const normalizePendingNativeTerritory = (value,membership) => {
+  if(!Array.isArray(value)||value.some(id=>typeof id!=="string"||!id||id.trim()!==id)||new Set(value).size!==value.length)return null;
+  if(!value.length)return [];
+  if(!membership?.length)return null;
+  const known=new Set(membership.flatMap(row=>row.regionIds));
+  return value.some(id=>known.has(id))?null:[...value].sort();
+};
+
 const MAX_ACCOUNTED_ECONOMIC_EVENTS = 64;
 const MAX_SEMANTIC_SPLIT_COMPONENTS = 64;
 
@@ -344,6 +355,13 @@ export const normalizeCountryStatContinuity = (value) => {
     // An explicitly invalid/empty replacement cannot resurrect older evidence
     // through mergeCountryStatContinuity.
     out.territorialMembership = normalizeStatsTerritorialMembership(value.territorialMembership) ?? [];
+  }
+  if(value.territorialPendingRegionIds!==undefined){
+    const pending=normalizePendingNativeTerritory(value.territorialPendingRegionIds,out.territorialMembership);
+    if(pending===null){
+      out.progressionBlocked=true;
+      out.territorialPendingRegionIds=[];
+    }else out.territorialPendingRegionIds=pending;
   }
   if(value.territorialScopeReview!==undefined){
     const review=value.territorialScopeReview;
@@ -477,6 +495,7 @@ export const normalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys 
   // If the component ledger exists, it is the arithmetic authority regardless
   // of whatever total numbers an old save or model wrote beside it.
   if (components.length) return finalizeCountryStatSheet(out);
+  if(out.continuity?.territorialPendingRegionIds?.length)out.continuity.progressionBlocked=true;
 
   return withDerivedWholeGdpPerCapita(out);
 };
@@ -548,6 +567,12 @@ export const finalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys }
   const components = normalizeTerritorialComponents(value.territorialComponents);
   const aggregate = aggregateTerritorialEconomy(components);
   const continuity = normalizeCountryStatContinuity(value.continuity);
+  if(continuity?.territorialPendingRegionIds?.length){
+    const known=continuity.territorialMembership??[];
+    if(!aggregate||!continuity.territorialFingerprint||known.length!==components.length
+      ||known.some(row=>!components.some(c=>componentKey(c.geography)===componentKey(row.geography))))
+      continuity.progressionBlocked=true;
+  }
 
   if (components.length || hasExplicitComponents) out.territorialComponents = components;
   if (continuity) out.continuity = continuity;
@@ -990,7 +1015,8 @@ const mergeComponentsByGeography = (base, patch) => {
 export const mergeCountryStatPatch = (
   baseValue,
   patchValue,
-  { replaceComponents = false, continuity = null, maxAggregateRescale = 0, allowPerCapitaRescale = true, nativeCapitalMap } = {},
+  { replaceComponents = false, continuity = null, maxAggregateRescale = 0, allowPerCapitaRescale = true, nativeCapitalMap,
+    nativeTerritorialCompletion = false, allowAssessedTerritorialStockChange = false, protectUnallocatedTerritory = false } = {},
 ) => {
   const base = normalizeCountryStatSheet(baseValue) || {};
   const written = patchValue && typeof patchValue === "object" && !Array.isArray(patchValue)
@@ -1000,11 +1026,43 @@ export const mergeCountryStatPatch = (
   // the standard fields it stands for, and a field the patch also names itself
   // is the patch's.
   const backend = written[STATS_BACKEND_FIELD] ? statsBackendPatch(written[STATS_BACKEND_FIELD], { partial: true }) : {};
-  const patch = Object.keys(backend).length === 0 ? written : {
+  let patch = Object.keys(backend).length === 0 ? written : {
     ...written,
     ...(backend.population ? { population: { ...backend.population, ...(written.population && typeof written.population === "object" ? written.population : {}) } } : {}),
     ...(backend.economy ? { economy: { ...backend.economy, ...(written.economy && typeof written.economy === "object" ? written.economy : {}) } } : {}),
   };
+
+  const pending=hasPendingNativeTerritory(base)||protectUnallocatedTerritory;
+  if(pending&&!nativeTerritorialCompletion){
+    // Full regeneration cannot reinterpret a known partial ledger as a
+    // complete country. Only the reviewed native accounting path can add
+    // values or explicitly dispose of the missing geographic coverage.
+    if(Array.isArray(patch.territorialComponents)||patch.territorialScope!==undefined){
+      if(replaceComponents)throw new Error("Unassessed territorial coverage requires native reconciliation.");
+      // Old accepted event journals may contain more than today's event schema.
+      // Refuse the unsafe geographic change, not the independent event effects.
+      patch={...patch};
+      delete patch.territorialComponents;
+      delete patch.territorialScope;
+      console.warn("[stats] Unscoped territorial replacement refused; accounted components retained.");
+    }
+    if(!allowAssessedTerritorialStockChange){
+      // A whole-country estimate is not a reading for the assessed subset.
+      // Keep independent rate/metadata changes; native earned effects may
+      // expressly target the accounted stock instead.
+      patch={...patch};
+      for(const [group,keys] of [["population",["total","coreIntegrated","otherTerritories"]],
+        ["economy",["gdp","gdpPerCapita","coreGdpPerCapita","otherGdpPerCapita"]]]){
+        if(!patch[group]||typeof patch[group]!=="object")continue;
+        patch[group]={...patch[group]};
+        for(const key of keys){
+          if(Object.hasOwn(patch[group],key)&&patch[group][key]!==base[group]?.[key])
+            console.warn("[stats] Whole-country "+group+"."+key+" estimate refused while territorial coverage is incomplete.");
+          delete patch[group][key];
+        }
+      }
+    }
+  }
 
   const merged = {
     ...base,
@@ -1022,18 +1080,28 @@ export const mergeCountryStatPatch = (
 
   // The elapsed custom clock is native-only. A provider/guest sheet or a
   // general Stats patch cannot supply or replace its numerical anchors.
-  const withoutCustomGrowthAnchors = value => {
-    if (!value || !Object.hasOwn(value, "customGrowthAnchors")) return value;
+  const withoutNativeClockInputs = value => {
+    if (!value) return value;
     const copy = {...value};
     delete copy.customGrowthAnchors;
+    delete copy.territorialPendingRegionIds;
+    if(pending&&!nativeTerritorialCompletion){
+      for(const key of ["territorialFingerprint","territorialMembership","territorialScopeReview",
+        "semanticSplitComponents","progressionBlocked","lastProgressedDate","populationRemainder","gdpRemainder"])delete copy[key];
+    }
     return copy;
   };
   const mergedContinuity = mergeCountryStatContinuity(
     base.continuity,
-    withoutCustomGrowthAnchors(patch.continuity),
-    withoutCustomGrowthAnchors(continuity),
+    withoutNativeClockInputs(patch.continuity),
+    withoutNativeClockInputs(continuity),
   );
   if (mergedContinuity) merged.continuity = mergedContinuity;
+  if(pending&&nativeTerritorialCompletion){
+    if(!replaceComponents||!Array.isArray(patch.territorialComponents)||!continuity?.territorialMembership?.length||!continuity.territorialFingerprint)
+      throw new Error("Native territorial completion requires the validated complete mapped ledger.");
+    merged.continuity.territorialPendingRegionIds=[];
+  }
 
   const stability = normalizePercent(patch.stability);
   if (stability != null) merged.stability = Math.round(stability);

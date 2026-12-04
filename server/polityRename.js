@@ -242,6 +242,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   const one = (value) => mapName(value, fromKey, to);
   put("regionOwnershipOverrides", mapValues(world?.regionOwnershipOverrides, fromKey, to));
   put("regionSovereigntyOverrides", mapValues(world?.regionSovereigntyOverrides, fromKey, to));
+  put("nativeStatsUnallocatedComponents", mapRows(world?.nativeStatsUnallocatedComponents, row=>({...row,sourceOwner:one(row.sourceOwner)})));
   put("regionClaimants", mapValues(world?.regionClaimants, fromKey, to));
   put("units", mapRows(world?.units, (unit) => ({ ...unit, ownerCode: one(unit.ownerCode) })));
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));

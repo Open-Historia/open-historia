@@ -118,3 +118,18 @@ test("STATS9-004 enhanced lookup declarations never displace a baseline folded r
  assert.equal(selectPoliticalLookupSet(base,rich,{ceiling:1500,measure}),base);
  assert.equal(selectPoliticalLookupSet(base,rich,{ceiling:500,measure}),base);
 });
+
+test("full canonical references preserve established classification, while unknown fields remain absent and pages bounded",async()=>{
+ const {readPoliticalReferencePage}=await import("./politicalReferences.js");
+ const w=fixture(),party=getPoliticalProfile(w,R).parties.find(p=>p.id===id);
+ Object.assign(party,{ideology:"Social democracy",ideologyFamily:"socialDemocracy",subideology:"Social Democracy",politicalPosition:"Centre-left"});
+ const frozen=JSON.stringify(w),page=readPoliticalReferencePage(w,R,{maxChars:3000});
+ const row=page.parties.find(p=>p.id===id);
+ for(const key of ["ideology","ideologyFamily","subideology","politicalPosition"])assert.equal(row[key],party[key]);
+ const unknown=page.parties.find(p=>p.id==="unknown");
+ assert.ok(unknown);assert.equal(Object.hasOwn(unknown,"ideologyFamily"),false);
+ assert.ok(JSON.stringify(page).length<=3000);
+ const compact=readPoliticalReferencePage(w,R,{compact:true,maxChars:3000});
+ assert.equal(Object.hasOwn(compact.parties.find(p=>p.id===id),"ideologyFamily"),false);
+ assert.equal(JSON.stringify(w),frozen);
+});

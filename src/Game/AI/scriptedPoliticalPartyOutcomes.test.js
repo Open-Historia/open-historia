@@ -230,3 +230,32 @@ test("A2c an unassessed active polity can be renamed before its first authored o
   assert.equal(getPoliticalProfile(result.world,"Renamed Republic").government.headOfState.name,"First President");
   assert.deepEqual(Object.keys(result.world.politicalActors.byPolity).sort(),["Other Republic","Renamed Republic"].sort());
 });
+
+test("optional native seat transfer cannot supersede exact authored seats or dissolution in graceful timeline",async()=>{
+ const {settleGeneratedPoliticalEvent}=await import("./politicalClaimRepair.js");
+ const transfer=packed("transfer-party-seats",{transfers:[{fromPartyId:partyId,toPartyId:"party-b",seats:3}]});
+ for(const outcome of [seats,dissolve]){
+  const {candidate,bound}=candidateFor([beat("result",[outcome])],[generated([transfer])],{verify:false});
+  const event=candidate.events[0],settled=settleGeneratedPoliticalEvent(world,event,{scriptedNativeOutcomes:bound});
+  assert.equal(settled.refused.length,1);assert.match(settled.refused[0].reason,/authored party outcome/);
+  event.impacts.politicalActorOps=settled.operations;event.politicalOutcomeIncomplete=true;
+  verifyNativeScriptedRecords(bound,candidate,world);
+  const next=apply(candidate,bound);
+  assert.equal(party(next,"party-b").seats,40);
+  if(outcome===dissolve)assert.equal(party(next),undefined);
+  else assert.equal(party(next).seats,0);
+ }
+});
+
+test("authored support prevents an optional merger from removing its target",async()=>{
+ const {settleGeneratedPoliticalEvent}=await import("./politicalClaimRepair.js");
+ const transfer=packed("transfer-party-seats",{transfers:[{fromPartyId:partyId,toPartyId:"party-b",seats:60}],
+  dissolvePartyIds:[partyId],governmentMembership:{rulingPartyIds:[],coalitionPartyIds:["party-b"]}});
+ const {candidate,bound}=candidateFor([beat("result",[support])],[generated([transfer])],{verify:false});
+ const event=candidate.events[0],settled=settleGeneratedPoliticalEvent(world,event,{scriptedNativeOutcomes:bound});
+ assert.equal(settled.refused.length,1);assert.match(settled.refused[0].reason,/authored party outcome/);
+ event.impacts.politicalActorOps=settled.operations;event.politicalOutcomeIncomplete=true;
+ verifyNativeScriptedRecords(bound,candidate,world);
+ const next=apply(candidate,bound);
+ assert.equal(party(next).seats,60);assert.equal(party(next).support.percent,12.5);assert.equal(party(next,"party-b").seats,40);
+});

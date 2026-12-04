@@ -1,5 +1,5 @@
 /*! Open Historia - source-reviewed territorial scope, not a second economic ledger. */
-import { normalizeStatsTerritorialMembership, normalizeTerritorialComponents } from "./countryStats.js";
+import { hasPendingNativeTerritory, normalizeStatsTerritorialMembership, normalizeTerritorialComponents } from "./countryStats.js";
 import { initialStatsBackendCalibrationError } from "./statsBackendCalibration.js";
 
 const fold = value => String(value ?? "").trim().toLowerCase();
@@ -17,11 +17,25 @@ export const nativeStatsMembershipOf = sheet => {
     && exactNames(membership,sheet.territorialComponents??[]) ? membership : null;
 };
 
+// Full legal plan includes the explicit unvalued remainder, not fictitious
+// zero-valued components. This proof is deliberately separate from mere
+// matching names and from the worker's bounded AI plan.
+export const nativePendingTerritoryMatches = (sheet,territory) => {
+  if(!hasPendingNativeTerritory(sheet)||sheet.continuity?.progressionBlocked||
+    territory?.mode!=="legal"||sheet.continuity.territorialFingerprint!==territory.fingerprint)return false;
+  const known=nativeStatsMembershipOf(sheet),current=normalizeStatsTerritorialMembership(territory.membership);
+  if(!known?.length||!current?.length)return false;
+  const ids=rows=>rows.flatMap(row=>row.regionIds).sort();
+  const covered=[...ids(known),...sheet.continuity.territorialPendingRegionIds].sort();
+  return new Set(covered).size===covered.length&&same(covered,ids(current))&&
+    known.every(row=>same(row.regionIds,current.find(m=>fold(m.geography)===fold(row.geography))?.regionIds));
+};
+
 // Player-reviewed mappings assert identity, not economic values. They are
 // admitted only on a held mapped ledger, never in a model transport.
 export const normalizeNativeScopeReview = (prior,input) => {
   if(input===undefined) return undefined;
-  if(!prior?.continuity?.progressionBlocked || !prior?.territorialComponents?.length ||
+  if((!prior?.continuity?.progressionBlocked&&!hasPendingNativeTerritory(prior)) || !prior?.territorialComponents?.length ||
       !keysOnly(input,["source","membership","additions"])) throw new Error("Invalid territorial scope review.");
   const source=sourceOf(input.source);
   const known=nativeStatsMembershipOf(prior);

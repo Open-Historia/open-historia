@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizeWorldState,normalizeEvents} from "../../runtime/gameState.js";
+import {normalizeWorldState,normalizeEvents,applyEventImpactsToWorld} from "../../runtime/gameState.js";
 import {getPoliticalProfile} from "../../runtime/politicalActors.js";
 import {preparePoliticalClaimContext} from "./politicalImpactCompleteness.js";
 import {settleOrders} from "./playerFocus.js";
@@ -763,4 +763,186 @@ test("STATS9 latest live: all held legislative repairs require an explicit coher
   assert.deepEqual(after.government.nextElection,successor);
   assert.equal(JSON.stringify(w),worldBefore);
  }
+});
+
+test("QA9 iszlev: exact accepted Yabloko ideology restatement must not block missing policy; contradictory writes still refuse",async()=>{
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse}=await import("./timelineConsequenceCorrection.js");
+ const w=fixture();
+ // Captured accepted operations (log line 655). The original raw repair
+ // response and claim ledger are not retained; proposals below are controlled.
+ const leader=pack("set-party-leader",R,{partyId:id,leader:{name:"Aleksei Sokolov"}});
+ const ideology=pack("update-party",R,{partyId:id,patch:{ideology:"Centrist Neoliberalism"}});
+ const policy=["Pursue market-oriented reforms within a stable political framework."];
+ for(const [name,ops,expected] of [
+  ["whole duplicate",[ideology,pack("update-party",R,{partyId:id,patch:{publicPriorities:policy}})],1],
+  ["mixed exact restatement",[pack("update-party",R,{partyId:id,patch:{ideology:"Centrist Neoliberalism",publicPriorities:policy}})],1],
+  ["contradictory restatement",[pack("update-party",R,{partyId:id,patch:{ideology:"Other ideology",publicPriorities:policy}})],0],
+  ["wrong party",[pack("update-party",R,{partyId:"ruling",patch:{ideology:"Centrist Neoliberalism",publicPriorities:policy}})],0],
+  ["wrong party policy only",[pack("update-party",R,{partyId:"ruling",patch:{publicPriorities:policy}})],0],
+  ["unrelated support beside valid policy",[pack("update-party",R,{partyId:id,patch:{publicPriorities:policy}}),pack("set-party-support",R,{partyId:"ruling",percent:80})],0],
+  ["unrelated leader beside valid policy",[pack("update-party",R,{partyId:id,patch:{publicPriorities:policy}}),pack("set-party-leader",R,{partyId:"ruling",leader:"Unrelated chair"})],0],
+  ["duplicate only",[ideology],0],
+  ["invalid field",[pack("update-party",R,{partyId:id,patch:{ideology:"Centrist Neoliberalism",publicPriorities:policy,nonexistentField:1}})],0],
+ ]){
+  const e=ev("segment-1-event-1",[leader,ideology],{date:"2026-02-01",title:"Yabloko Pivots to Neoliberalism under Aleksei Sokolov",description:"The Russian United Democratic Party 'Yabloko' has undergone a fundamental ideological shift following the appointment of Aleksei Sokolov as its new leader. Moving away from its traditional centre-left social democratic roots, the party has formally adopted a centrist neoliberal platform. Sokolov's strategy aims to distance the party from the fragmented left and instead court the urban middle class and business interests who seek market-oriented reforms within a stable political framework."});
+  const claims="1~"+R+"~party-policy";
+  const {candidate,claimContext}=prepare([e],claims);
+  const plan=buildTimelineConsequencePlan(candidate,w,claimContext);
+  assert.equal(plan.targets.length,1);
+  const before=JSON.stringify(e),worldBefore=JSON.stringify(w);
+  const result=applyTimelineConsequenceResponse(candidate,plan,{eventRepairs:[{eventId:e.id,eventNumber:1,reason:"Complete the public platform.",politicalActorOps:ops}],summary:"Policy completion"});
+  assert.equal(result.applied,expected,JSON.stringify({name,result}));
+  if(expected){
+   assert.deepEqual(e.impacts.politicalActorOps.slice(0,2),[leader,ideology]);
+   assert.deepEqual(e.impacts.politicalActorOps.slice(2),[pack("update-party",R,{partyId:id,patch:{publicPriorities:policy}})]);
+   const after=getPoliticalProfile(advancePoliticalActorPreview(w,[e]),R).parties.find(p=>p.id===id);
+   assert.equal(after.ideology,"Centrist Neoliberalism");
+   assert.deepEqual(after.publicPriorities,policy);
+   assert.equal(after.seats,20);
+  }else assert.equal(JSON.stringify(e),before);
+  assert.equal(JSON.stringify(w),worldBefore);
+ }
+});
+
+test("iszlev captured party split: preserve prior unknown seats, recover only the exact missing new-party allocation",async()=>{
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse}=await import("./timelineConsequenceCorrection.js");
+ const {settleGeneratedPoliticalEvent}=await import("./politicalClaimRepair.js");
+ const {assessPoliticalLegislativeCoverage}=await import("../../runtime/politicalLegislature.js");
+ // Exact captured party IDs and seats from the diagnostic R1 reference;
+ // the original complete campaign and pre-R3 state are not available.
+ const w=normalizeWorldState({customRegions:true,ownerCodes:[R,V],polityOverrides:{[R]:{name:R,status:"active"},[V]:{name:V,status:"active"}},
+  politicalActors:{byPolity:{[R]:{polityKey:R,politicalSystem:{type:"semi_presidential_republic",representation:"electoral"},
+   government:{form:"Semi-Presidential Republic",legislature:"State Duma",legislatureSeats:450,rulingPartyIds:["united-russia"]},
+   parties:[{id:"united-russia",name:"United Russia",seats:324},{id:"kprf",name:"Communist Party of the Russian Federation",seats:57},
+    {id:"ldpr",name:"Liberal-Democratic Party of Russia",seats:21},{id:"a-just-russia",name:"A Just Russia",seats:27},
+    {id:"custom-party-muocg1n7",name:"New People",seats:13},{id,name:"Yabloko",seats:0}]},
+   [V]:{polityKey:V,government:{form:"Republic",headOfState:"Other President"}}}}});
+ const created="conservatives-for-russia",donor="a-just-russia";
+ const create=pack("create-party",R,{party:{id:created,name:"Conservatives for Russia",ideology:"Right-wing Conservatism"}});
+ const reduction=pack("update-party",R,{partyId:donor,patch:{seats:24}});
+ const support=pack("set-party-support",R,{partyId:created,percent:2});
+ const sibling=pack("replace-leader",V,{office:"headOfState",leader:"Independent successor"});
+ const make=(ops=[create,reduction,support,sibling])=>ev("segment-1-event-2",ops,{date:"2026-02-03",title:"Conservatives for Russia Party Formed from Just Russia Split",description:"A new political force has emerged in the State Duma as three deputies from 'A Just Russia' officially broke away to found 'Conservatives for Russia'. The splinter group accused the leadership of 'A Just Russia' of drifting too far toward a lukewarm centrism and failing to defend traditional Russian values."});
+ const before=JSON.stringify(w);
+ assert.equal(assessPoliticalLegislativeCoverage(getPoliticalProfile(w,R)).unaccounted,8);
+ // No corrective provider/budget: keep the original roster and seat accounting.
+ const original=make(),held=settleGeneratedPoliticalEvent(w,original);
+ assert.deepEqual(held.operations,[sibling]);assert.equal(held.refused.length,3);
+ assert.deepEqual(getPoliticalProfile(held.world,R),getPoliticalProfile(w,R));
+ assert.equal(held.partySplitGaps.length,1);
+ const pendingAction={id:"split-action",kind:"action",status:"planned"};
+ const heldEvent={...original,politicalOutcomeIncomplete:true,impacts:{...original.impacts,actionIds:[pendingAction.id],politicalActorOps:held.operations}};
+ const heldWorld=applyEventImpactsToWorld({world:w,events:[heldEvent],requirePoliticalActorOps:true}).world;
+ assert.deepEqual(getPoliticalProfile(heldWorld,R),getPoliticalProfile(w,R));
+ assert.equal(getPoliticalProfile(heldWorld,V).government.headOfState,"Independent successor");
+ assert.equal(settleOrders([pendingAction],normalizeEvents([heldEvent]))[0].status,"planned");
+ for(const [label,proposal,expected] of [
+  ["exact missing seats",pack("update-party",R,{partyId:created,patch:{seats:3}}),1],
+  ["inflated allocation",pack("update-party",R,{partyId:created,patch:{seats:11}}),0],
+  ["zero",pack("update-party",R,{partyId:created,patch:{seats:0}}),0],
+  ["wrong party",pack("update-party",R,{partyId:donor,patch:{seats:3}}),0],
+  ["unrelated field",pack("update-party",R,{partyId:created,patch:{seats:3,ideology:"Other"}}),0],
+ ]){
+  const e=make(),raw=JSON.stringify(e);
+  // No explicit claim needed: admitted structured seat/lifecycle writes
+  // themselves establish the missing transaction guard.
+  const {candidate,claimContext}=prepare([e],"");
+  const plan=buildTimelineConsequencePlan(candidate,w,claimContext);
+  assert.equal(plan.targets.length,1,label);
+  const target=JSON.parse(plan.userMessage).politicalTargets[0].partySplit;
+  assert.equal(target.expectedSeats,3);
+  assert.equal(target.partyId,created);
+  const result=applyTimelineConsequenceResponse(candidate,plan,{eventRepairs:[{eventId:e.id,eventNumber:1,reason:"Complete the reported transfer of deputies.",politicalActorOps:[proposal]}],summary:"Repair"});
+  assert.equal(result.applied,expected,JSON.stringify({label,result}));
+  if(!expected){assert.equal(JSON.stringify(e),raw);continue;}
+  assert.deepEqual(e.impacts.politicalActorOps.slice(1),[reduction,support,sibling]);
+  assert.deepEqual(JSON.parse(e.impacts.politicalActorOps[0].argsJson).party,{...JSON.parse(create.argsJson).party,seats:3});
+  const admitted=settleGeneratedPoliticalEvent(w,e);
+  assert.equal(admitted.refused.length,0);
+  const after=getPoliticalProfile(admitted.world,R);
+  assert.equal(after.parties.find(p=>p.id===created).seats,3);
+  assert.equal(after.parties.find(p=>p.id===created).support.percent,2);
+  assert.equal(after.parties.find(p=>p.id===donor).seats,24);
+  assert.equal(assessPoliticalLegislativeCoverage(after).unaccounted,8);
+  assert.equal(assessPoliticalLegislativeCoverage(after).recorded,442);
+  assert.deepEqual(getPoliticalProfile(advancePoliticalActorPreview(w,[e]),R),after);
+  const completed={...e,impacts:{...e.impacts,actionIds:[pendingAction.id]}};
+  const committed=applyEventImpactsToWorld({world:w,events:[completed],requirePoliticalActorOps:true}).world;
+  assert.deepEqual(getPoliticalProfile(committed,R),after);
+  assert.equal(settleOrders([pendingAction],normalizeEvents([completed]))[0].status,"resolved");
+ }
+ assert.equal(JSON.stringify(w),before);
+ // Ordinary party formation, unrelated seat losses, and explicit allocations
+ // are not treated as this narrow omission.
+ for(const ops of [[create,support],[reduction],[pack("create-party",R,{party:{...JSON.parse(create.argsJson).party,seats:3}}),reduction,support]]){
+  assert.equal(settleGeneratedPoliticalEvent(w,make(ops)).refused.length,0);
+ }
+ const uncertain=make();uncertain.description="An unrelated political development.";uncertain.title="Political developments";
+ const {candidate,claimContext}=prepare([uncertain],"");
+ const plan=buildTimelineConsequencePlan(candidate,w,claimContext);
+ assert.equal(plan.targets.length,0);
+ assert.equal(settleGeneratedPoliticalEvent(w,uncertain).refused.length,3);
+});
+
+test("ideological realignment requires explicit disposition of established classification, without inventing unknown fields",async()=>{
+ const {settleGeneratedPoliticalEvent}=await import("./politicalClaimRepair.js");
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse}=await import("./timelineConsequenceCorrection.js");
+ const w=fixture(),party=getPoliticalProfile(w,R).parties.find(p=>p.id===id);
+ Object.assign(party,{ideology:"Social democracy",ideologyFamily:"socialDemocracy",subideology:"Social Democracy",politicalPosition:"Centre-left",publicPriorities:["Existing policy"]});
+ const prior=structuredClone(party),frozen=JSON.stringify(w);
+ const ideology=pack("update-party",R,{partyId:id,patch:{ideology:"Centrist Neoliberalism"}});
+ const leader=pack("set-party-leader",R,{partyId:id,leader:{name:"Aleksei Sokolov"}});
+ const make=(ops=[leader,ideology])=>ev("realignment",ops,{title:"Yabloko adopts a new ideology",description:"Yabloko formally adopts Centrist Neoliberalism under its new leader."});
+ const initial=settleGeneratedPoliticalEvent(w,make());
+ assert.deepEqual(initial.operations,[leader]);
+ assert.equal(initial.refused.length,1);
+ assert.deepEqual(initial.ideologyGaps[0].missing,["ideologyFamily","subideology","politicalPosition"]);
+ assert.equal(getPoliticalProfile(initial.world,R).parties.find(p=>p.id===id).ideology,prior.ideology);
+ const complete={ideologyFamily:"marketLiberalism",subideology:null,politicalPosition:"Centre"};
+ for(const [label,proposal,ok,claims=""] of [
+  ["complete",pack("update-party",R,{partyId:id,patch:complete}),true],
+  ["exact restatement",pack("update-party",R,{partyId:id,patch:{...complete,ideology:"Centrist Neoliberalism"}}),true],
+  ["retain",pack("update-party",R,{partyId:id,patch:{ideologyFamily:prior.ideologyFamily,subideology:prior.subideology,politicalPosition:prior.politicalPosition}}),true],
+  ["unknown",pack("update-party",R,{partyId:id,patch:{ideologyFamily:null,subideology:null,politicalPosition:null}}),true],
+  ["partial",pack("update-party",R,{partyId:id,patch:{ideologyFamily:"marketLiberalism"}}),false],
+  ["invalid family",pack("update-party",R,{partyId:id,patch:{...complete,ideologyFamily:"invented"}}),false],
+  ["wrong party",pack("update-party",R,{partyId:"ruling",patch:complete}),false],
+  ["different ideology",pack("update-party",R,{partyId:id,patch:{...complete,ideology:"Different"}}),false],
+  ["unrelated seats",pack("update-party",R,{partyId:id,patch:{...complete,seats:50}}),false],
+  ["policy without claim",pack("update-party",R,{partyId:id,patch:{...complete,publicPriorities:["New policy"]}}),false],
+  ["explicit policy",pack("update-party",R,{partyId:id,patch:{...complete,publicPriorities:["New policy"]}}),true,"1~"+R+"~party-policy"],
+ ]){
+  const e=make(),before=JSON.stringify(e),{candidate,claimContext}=prepare([e],claims);
+  const plan=buildTimelineConsequencePlan(candidate,w,claimContext);
+  assert.equal(plan.targets.length,1,label);
+  const target=JSON.parse(plan.userMessage).politicalTargets[0].ideologyChange;
+  assert.equal(target.partyId,id);assert.deepEqual(target.missing,["ideologyFamily","subideology","politicalPosition"]);
+  const result=applyTimelineConsequenceResponse(candidate,plan,{eventRepairs:[{eventId:e.id,eventNumber:1,reason:"Explicit classification disposition based on the event.",politicalActorOps:[proposal]}],summary:"Controlled test"});
+  assert.equal(result.applied,Number(ok),JSON.stringify({label,result}));
+  if(!ok){assert.equal(JSON.stringify(e),before);continue;}
+  const settled=settleGeneratedPoliticalEvent(w,e);assert.equal(settled.refused.length,0);
+  const next=applyEventImpactsToWorld({world:w,events:[e],requirePoliticalActorOps:true}).world;
+  const after=getPoliticalProfile(next,R).parties.find(p=>p.id===id);
+  assert.equal(after.ideology,"Centrist Neoliberalism");
+  assert.equal(after.seats,prior.seats);assert.deepEqual(after.support,prior.support);
+  assert.deepEqual(after.publicPriorities,claims?["New policy"]:prior.publicPriorities);
+  for(const field of ["ideologyFamily","subideology","politicalPosition"])assert.equal(after[field],JSON.parse(proposal.argsJson).patch[field]??undefined,label+" "+field);
+ }
+ // Complete explicit source operations need no correction; same-event
+ // separate classification update is just as valid as one combined patch.
+ for(const ops of [[leader,pack("update-party",R,{partyId:id,patch:{ideology:"Centrist Neoliberalism",...complete}})],
+ [leader,ideology,pack("update-party",R,{partyId:id,patch:complete})],
+ [pack("update-party",R,{partyId:id,patch:{ideology:"social democracy"}})]]){
+  assert.equal(settleGeneratedPoliticalEvent(w,make(ops)).refused.length,0);
+ }
+ const invalid=make([leader,pack("update-party",R,{partyId:id,patch:{ideology:"Centrist Neoliberalism",...complete,ideologyFamily:"invalid"}})]);
+ assert.equal(settleGeneratedPoliticalEvent(w,invalid).refused.length,1);
+ const partial=make([leader,ideology,pack("update-party",R,{partyId:id,patch:{ideologyFamily:"marketLiberalism"}})]);
+ const partialResult=settleGeneratedPoliticalEvent(w,partial);
+ assert.deepEqual(partialResult.operations,[leader]);assert.equal(partialResult.refused.length,2);
+ const ambiguous=make();ambiguous.title="Political development";ambiguous.description="A change occurs.";
+ const ambiguity=prepare([ambiguous],"");
+ assert.equal(buildTimelineConsequencePlan(ambiguity.candidate,w,ambiguity.claimContext).targets.length,0);
+ const sparse=fixture();assert.equal(settleGeneratedPoliticalEvent(sparse,make()).refused.length,0);
+ assert.equal(JSON.stringify(w),frozen);
 });

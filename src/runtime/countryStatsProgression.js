@@ -47,7 +47,7 @@ const advanceSheet = (source, { fromDate, toDate, fundingMode }) => {
   if (source?.continuity?.progressionBlocked === true) return null;
 
   const sheet = normalizeCountryStatSheet(source);
-  if (!sheet) return null;
+  if (!sheet || sheet.continuity?.progressionBlocked === true) return null;
   const priorCursor = sheet.continuity?.lastProgressedDate;
   const priorDate = priorCursor ? normalizeGameDate(priorCursor) : fromDate;
   if (priorCursor && !priorDate) return null;

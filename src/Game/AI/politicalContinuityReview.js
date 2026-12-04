@@ -11,6 +11,18 @@ const argsOf = packed => {
   try { const args = JSON.parse(packed.argsJson); return record(args) ? args : {}; }
   catch { return {}; }
 };
+export const sourceNamesEntity = (event,entities,id) => {
+  const sources=[event?.title,event?.description].map(v=>text(v).normalize("NFC").toLowerCase());
+  const named=list(entities).filter(entity=>
+    [entity.name,entity.shortName,...list(entity.aliases)].some(value=>{
+      const name=text(value).normalize("NFC").toLowerCase();
+      if(!name||!/\p{L}/u.test(name))return false;
+      const escaped=name.replace(/[.*+?^\x24{}()|[\]\\]/g,"\\\x24&");
+      const pattern=new RegExp("(^|[^\\p{L}\\p{N}\\p{M}_])"+escaped+"(?=\x24|[^\\p{L}\\p{N}\\p{M}_])","u");
+      return sources.some(source=>pattern.test(source));
+    }));
+  return named.length===1&&named[0].id===id;
+};
 export const PUBLIC_POLICY_FIELDS = Object.freeze(["goals", "publicPriorities", "publicForeignPolicy"]);
 // Validate narrowly scoped, explicitly declared schedule and policy claims.
 export const allowsPoliticalContinuityOperation = (target, operation, existing, world) => {

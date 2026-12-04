@@ -880,7 +880,7 @@ const politicalActorImpactOpSchema = {
     op: {
       type: "string",
       enum: [
-        "create-party", "update-party", "dissolve-party", "set-party-support", "set-party-influence", "set-party-leader",
+        "create-party", "update-party", "dissolve-party", "transfer-party-seats", "set-party-support", "set-party-influence", "set-party-leader",
         "create-power-bloc", "update-power-bloc", "set-power-bloc-influence",
         "set-political-system", "set-government", "form-coalition", "leave-coalition",
         "replace-leader", "set-strategy", "set-traits", "set-perceptions", "remove-perception",
@@ -3461,6 +3461,10 @@ export const COUNTRY_STAT_SHEET_SCHEMA = {
             additionalProperties: false,
           },
         },
+        territorialPendingRegionIds: {
+          type: "array", description: "Native legal region IDs awaiting valuation; not authored by the model.",
+          items: nonEmptyTextSchema("Stable map region ID."),
+        },
         territorialScopeReview: {
           type: "object",
           description: "Native provenance of the last explicitly source-reviewed territorial scope operation.",
@@ -4507,9 +4511,9 @@ export const getStandardStatsAssessmentTool = (rows, previous) => {
   const base = COUNTRY_STAT_SHEET_SCHEMA.properties;
   const partial = properties => ({ type: "object", properties, additionalProperties: false });
   const economy = Object.fromEntries(["gdp", "gdpGrowth", "inflation", "unemployment", "publicDebt", "budgetBalance", "currency"]
-    .filter(key => key !== "gdp" || previous?.economy?.gdp > 0).map(key => [key, base.economy.properties[key]]));
+    .filter(key => key !== "gdp" || previous?.economy?.gdp > 0 && !previous?.continuity?.territorialPendingRegionIds?.length).map(key => [key, base.economy.properties[key]]));
   const population = { annualGrowthRate: base.population.properties.annualGrowthRate,
-    ...(previous?.population?.total > 0 ? { total: { ...base.population.properties.total, minimum: 1, maximum: Number.MAX_SAFE_INTEGER } } : {}) };
+    ...(previous?.population?.total > 0 && !previous?.continuity?.territorialPendingRegionIds?.length ? { total: { ...base.population.properties.total, minimum: 1, maximum: Number.MAX_SAFE_INTEGER } } : {}) };
   const indices = Object.fromEntries((Array.isArray(rows) ? rows : []).map(row => [String(row.key), {
     type: "integer", minimum: 0, maximum: 100, description: String(row.description || row.label || row.key),
   }]));

@@ -104,6 +104,8 @@ import { prepareAcceptedFiscalRates } from "./nationalTreasuryTurn.js";
 import { prepareNativeAgreementFunding,applyNativeAgreementDebt } from "./nativeAgreementTurn.js";
 import { normalizeFiscalIntent, normalizeFiscalOutcome, normalizeManualFiscalApproval } from "./fiscalAction.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
+import { planAutomaticHeldTerritoryRecovery, planAutomaticTerritorialTransfers } from "./nativeStatsAutomaticTerritory.js";
+import { assertUnallocatedTerritoryDisjoint, nativeUnallocatedWriteOptions, normalizeNativeStatsAllocationHistory, normalizeNativeUnallocatedTerritory } from "./nativeStatsUnallocatedTerritory.js";
 import { normalizeFrozenCustomGrowthRules } from "./customStatGrowth.js";
 import {
   canonicalInstitutionIdentity,
@@ -4496,6 +4498,9 @@ export const normalizeWorldState = (world) => {
     throw new Error("Treasury: explicit undefined baseline");
   }
   const diplomaticIdentityWorld = { ...nextWorld, polityOverrides, regionOwnershipOverrides };
+  const nativeStatsUnallocatedComponents=Object.hasOwn(nextWorld,"nativeStatsUnallocatedComponents")
+    ?normalizeNativeUnallocatedTerritory(nextWorld.nativeStatsUnallocatedComponents):undefined;
+  assertUnallocatedTerritoryDisjoint({nativeStatsUnallocatedComponents,countryStats});
   const financeFields = financeWorldFields({ ...nextWorld, countryStats });
   const reparations=normalizeReparations(nextWorld.reparations);
   const nationalTreasury=Object.hasOwn(nextWorld,"nationalTreasury")?normalizeNationalTreasury(nextWorld.nationalTreasury,{
@@ -4508,6 +4513,8 @@ export const normalizeWorldState = (world) => {
     ...nextWorld,
     countryTags,
     countryStats,
+    ...(nativeStatsUnallocatedComponents!==undefined?{nativeStatsUnallocatedComponents}:{}),
+    ...(Object.hasOwn(nextWorld,"nativeStatsAllocationHistory")?{nativeStatsAllocationHistory:normalizeNativeStatsAllocationHistory(nextWorld.nativeStatsAllocationHistory)}:{}),
     ...(Object.hasOwn(nextWorld, "customStatGrowthRules") ? { customStatGrowthRules: normalizeFrozenCustomGrowthRules(nextWorld.customStatGrowthRules) } : {}),
     ...financeFields,
     // An optional actual cash baseline is separate from GDP-based project
@@ -5746,7 +5753,7 @@ export const applyCountryStatPatchToWorld = (world, canonicalName, patch, option
   if (!world.countryStats || typeof world.countryStats !== "object") world.countryStats = {};
 
   const prior = options.assessmentContext ? normalizeCountryStatSheet(world.countryStats[canonicalName]) : null;
-  const merged = mergeFinanceAwareCountryStat(world, canonicalName, patch, options);
+  const merged = mergeFinanceAwareCountryStat(world, canonicalName, patch, nativeUnallocatedWriteOptions(world,canonicalName,patch,options));
   const next = appendStatAssessmentReceipt(prior, merged, options.assessmentContext, { date: options.date, round: options.round });
   if (next && typeof next === "object") world.countryStats[canonicalName] = next;
   return next;
@@ -6484,6 +6491,16 @@ export const applyEventImpactsToWorld = ({
   // one event is a name the next event can already be using.
   let resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
 
+  if(validStatsChronology){
+    try{
+      const recovered=planAutomaticHeldTerritoryRecovery({world:nextWorld,
+        regionCatalog:regionCatalog??getPrimedScenarioRegionCatalog(),date:statsStart,resolveOwner});
+      if(Object.keys(recovered).length)Object.assign(nextWorld.countryStats,recovered);
+    }catch(error){
+      console.warn("[stats] Existing territorial hold could not be resolved from native evidence.",error?.message||error);
+    }
+  }
+
   for (const event of turnEvents) {
     // Rates and demographic totals evolve until this event, BEFORE its dated
     // GDP/population shock or growth-rate change becomes canonical.
@@ -6516,6 +6533,10 @@ export const applyEventImpactsToWorld = ({
     const trackLegalTitle = territoryTransfers.length > 0 || dissolvingOwners.length > 0;
     const ownersBefore = trackLegalTitle ? { ...nextWorld.regionOwnershipOverrides } : null;
     const sovereignsBefore = trackLegalTitle ? { ...nextWorld.regionSovereigntyOverrides } : null;
+    const statsScopeBefore=trackLegalTitle&&validStatsChronology&&!dissolvingOwners.length?{
+      ...nextWorld,countryStats:{...nextWorld.countryStats},regionOwnershipOverrides:ownersBefore,regionSovereigntyOverrides:sovereignsBefore,
+    }:null;
+    const legalStatsTransfers=[];
     const renamedHere = applyPolityAndTerritoryImpacts({
       colors: nextColors,
       eventDate: event.date,
@@ -6568,6 +6589,7 @@ export const applyEventImpactsToWorld = ({
           || (mapTitle?.found ? mapTitle.owner : transfer?.fromCode || "");
         const newLegalOwner = newSovereign || newController || transfer?.toCode || "";
         if (samePolity(oldLegalOwner, newLegalOwner)) continue;
+        legalStatsTransfers.push({regionId,from:resolveOwner(oldLegalOwner)||oldLegalOwner,to:resolveOwner(newLegalOwner)||newLegalOwner});
         for (const owner of [oldLegalOwner, newLegalOwner]) {
           const code = resolveOwner(owner) || owner;
           const sheet = nextWorld.countryStats?.[code];
@@ -6577,6 +6599,25 @@ export const applyEventImpactsToWorld = ({
             continuity: { ...(sheet.continuity || {}), progressionBlocked: true },
           };
         }
+      }
+    }
+    // The title writer still installs its conservative hold first. Lift it
+    // only for proved connected transfers, with explicit unvalued coverage.
+    // No new skip failure when exact economic evidence is unavailable.
+    if(statsScopeBefore&&!renamedHere.length&&legalStatsTransfers.length){
+      try{
+        const batches=planAutomaticTerritorialTransfers({before:statsScopeBefore,after:nextWorld,
+          transfers:legalStatsTransfers,regionCatalog:regionCatalog??getPrimedScenarioRegionCatalog(),
+          date:event.date,resolveOwner});
+        for(const {updates,unallocatedComponents} of batches){
+          const staged={...nextWorld,countryStats:{...nextWorld.countryStats,...updates},
+            ...(unallocatedComponents!==undefined?{nativeStatsUnallocatedComponents:unallocatedComponents}:{})};
+          assertUnallocatedTerritoryDisjoint(staged);
+          refreshFinanceDebtRatios(staged);
+          Object.assign(nextWorld,staged);
+        }
+      }catch(error){
+        console.warn("[stats] exact territorial settlement not available; existing scope holds retained.",error?.message||error);
       }
     }
     if (renamedHere.length) {
@@ -7168,7 +7209,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
         ? statEffectPatch(sheet, effect, scale, share, benefitVersion)
         : statPatchForEarnedChange(sheet, effect, earned);
     if (!result) return { ...receipt, pending };
-    const accepted = applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch);
+    const accepted = applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch,{allowAssessedTerritorialStockChange:true});
     const after = statValueOf(accepted, effect.stat);
     if (!Number.isFinite(after)) throw new Error("Project benefit target disappeared during native settlement.");
     // Preserve actual readings, including a saturated or rounded no-op.

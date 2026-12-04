@@ -1,5 +1,5 @@
 /*! Open Historia - explicit review of a custom sheet's unresolved native territorial backend. */
-import { aggregateTerritorialEconomy, appendCountryStatHistorySample, COUNTRY_STATS_POPULATION_CALIBRATION_VERSION, normalizeCountryStatSheet, normalizeStatsTerritorialMembership, normalizeTerritorialComponents } from "./countryStats.js";
+import { aggregateTerritorialEconomy, appendCountryStatHistorySample, hasPendingNativeTerritory, COUNTRY_STATS_POPULATION_CALIBRATION_VERSION, normalizeCountryStatSheet, normalizeStatsTerritorialMembership, normalizeTerritorialComponents } from "./countryStats.js";
 import { applyCountryStatPatchToWorld } from "./gameState.js";
 import { isGameDate } from "./gameDates.js";
 import { initialStatsBackendCalibrationError } from "./statsBackendCalibration.js";
@@ -7,6 +7,7 @@ import { validateNativeEconomicCalibration } from "./countryStatsCalibration.js"
 import { statAssessmentContext } from "./statAssessmentReceipts.js";
 import { reconcileNativeTerritory } from "./nativeStatsTerritorialReconciliation.js";
 import { normalizeNativeScopeReview } from "./nativeStatsScopeReview.js";
+import { reservedNativeRegionsOf, unallocatedNativeRegionIds } from "./nativeStatsUnallocatedTerritory.js";
 import { sha256HexPure } from "./sha256.js";
 
 const record = value => value && typeof value === "object" && !Array.isArray(value);
@@ -23,7 +24,7 @@ const MODES = new Set(["historical_start","counterfactual_start","campaign_recon
 // only scenarios are outside this operation. Held ledgers need a real rebase.
 export const nativeStatsCalibrationEligible = (sheet,definition) => Boolean(definition?.custom)
   && Boolean(sheet) && sheet.territorialScope !== "nonterritorial"
-  && (sheet.continuity?.progressionBlocked === true || !sheet.territorialComponents?.length)
+  && (sheet.continuity?.progressionBlocked === true || hasPendingNativeTerritory(sheet) || !sheet.territorialComponents?.length)
   && positive(sheet.population?.total) && positive(sheet.economy?.gdp);
 
 // Solo foreign repair is limited to an actual native geographical hold; it
@@ -31,6 +32,7 @@ export const nativeStatsCalibrationEligible = (sheet,definition) => Boolean(defi
 export const nativeStatsCalibrationIntent = (sheet, requested) => {
   const established = Boolean(aggregateTerritorialEconomy(sheet?.territorialComponents));
   const intent = requested ?? (established ? "reconcile" : "reconstruct");
+  if(hasPendingNativeTerritory(sheet)&&intent!=="reconcile")throw new Error("Unassessed territory requires scope-only reconciliation.");
   if (established ? !["reconcile","revalue"].includes(intent) : intent!=="reconstruct") {
     throw new Error("Native calibration intent does not match the existing economic ledger.");
   }
@@ -109,7 +111,7 @@ const applyEstimate = (world,basis,estimate,intent,accounting) => {
   // principal and residual amounts; no cash, project or custom field is edited.
   const next={...world,countryStats:{...world.countryStats}};
   const sheet=applyCountryStatPatchToWorld(next,country,patch,{
-    replaceComponents:true,allowPerCapitaRescale:false,
+    replaceComponents:true,allowPerCapitaRescale:false,nativeTerritorialCompletion:intent==="reconcile",
     continuity:{...continuity,...(sourceMembership?{territorialMembership:sourceMembership}:{}),
       ...(scopeProvenance?{territorialScopeReview:scopeProvenance}:{})},
     assessmentContext:statAssessmentContext(intent==="revalue"?"manual-native-revaluation":intent==="reconcile"?"manual-native-reconciliation":"manual-native-calibration",[],[]),date,round,
@@ -123,6 +125,9 @@ export const previewNativeStatsCalibration = ({world,basis,estimate}={}) => {
   if (!record(basis) || !isGameDate(basis.date) || !Number.isSafeInteger(basis.round) || basis.round<0
     || typeof basis.country!=="string" || !basis.country || !/^[0-9a-f]{64}$/.test(basis.sourceDigest??"")
     || !Array.isArray(basis.economicEvidenceIds) || !own(world?.countryStats,basis.country)) throw new Error("A current campaign calibration basis is required.");
+  const reserved=unallocatedNativeRegionIds(world);
+  if(reservedNativeRegionsOf(world,basis.country).length||basis.territory?.membership?.some(row=>row.regionIds.some(id=>reserved.has(id))))
+    throw new Error("Native calibration cannot replace an indivisible unallocated stock.");
   const prior=snapshot(world.countryStats[basis.country]);
   if (!nativeStatsCalibrationEligible(prior,basis.definition)) throw new Error("The native backend is not eligible for this calibration.");
   const intent=nativeStatsCalibrationIntent(prior,basis.intent);

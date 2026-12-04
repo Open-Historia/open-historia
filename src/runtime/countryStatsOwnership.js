@@ -54,8 +54,8 @@ export const standardStatsPreviousSummary = (sheet) => {
   const summary = { ...sheet };
   delete summary.territorialComponents;
   delete summary.customStats;
-  if (summary.continuity?.territorialMembership !== undefined || summary.continuity?.territorialScopeReview !== undefined) {
-    const { territorialMembership: _nativeScope, territorialScopeReview: _scopeReview, ...continuity } = summary.continuity;
+  if (summary.continuity?.territorialMembership !== undefined || summary.continuity?.territorialScopeReview !== undefined || summary.continuity?.territorialPendingRegionIds !== undefined) {
+    const { territorialMembership: _nativeScope, territorialScopeReview: _scopeReview, territorialPendingRegionIds: _pendingRegions, ...continuity } = summary.continuity;
     summary.continuity = continuity;
   }
   return summary;

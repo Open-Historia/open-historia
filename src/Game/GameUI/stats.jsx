@@ -2767,6 +2767,13 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             {/* Only a real Statistics hold needs a visible notice. Routine
                 progression dates and mechanics do not belong between the
                 country identity and its navigation tabs. */}
+            {statsView === "economy" && sheet?.continuity?.territorialPendingRegionIds?.length > 0 && !sheet?.continuity?.progressionBlocked && (
+                <div role="status" style={{ fontSize:"0.73rem", lineHeight:1.45, marginTop:"0.8rem",
+                    padding:"0.6rem 0.8rem", borderLeft:"3px solid #f59e0b",
+                    color:"var(--oh-ui-text, rgba(255,255,255,0.82))",background:"var(--oh-ui-overlay-card, rgba(245,158,11,0.08))",borderRadius:"6px" }}>
+                    GDP and population cover assessed territory only. Unassessed regions await valuation; existing readings continue to progress.
+                </div>
+            )}
             {statsView === "economy" && sheet?.continuity?.progressionBlocked && (
                 <div role="status" style={{
                     borderLeft: "3px solid #f59e0b",

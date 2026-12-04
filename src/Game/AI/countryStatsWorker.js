@@ -1,4 +1,5 @@
 import { isDissolvedPolity } from "../../runtime/ownerNames.js";
+import { nativeUnallocatedWriteOptions } from "../../runtime/nativeStatsUnallocatedTerritory.js";
 import {
   prepareCountryStatsKernel,
   projectCountryStatsScenarioCatalog,
@@ -105,13 +106,13 @@ const persistCountryStats = async (payload = {}) => {
   const mergedSheet = mergeCountryStatPatch(
     prior,
     payload?.sheet || {},
-    {
+    nativeUnallocatedWriteOptions(world,country,payload?.sheet,{
       replaceComponents: payload.replaceComponents !== false,
       continuity:
         payload?.continuity && typeof payload.continuity === "object"
           ? payload.continuity
           : null,
-    },
+    }),
   );
   if (!mergedSheet || typeof mergedSheet !== "object") {
     throw new Error(`Stats worker could not merge the canonical sheet for ${country}.`);

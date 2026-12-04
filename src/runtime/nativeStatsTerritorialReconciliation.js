@@ -1,6 +1,7 @@
 /*! Open Historia - exact native territorial accounting, no economic revaluation. */
 import { aggregateTerritorialEconomy, normalizeCountryStatSheet, normalizeStatsTerritorialMembership, normalizeTerritorialComponents } from "./countryStats.js";
 import { compareGameDates, isGameDate } from "./gameDates.js";
+import { reservedNativeRegionsOf, unallocatedNativeRegionIds } from "./nativeStatsUnallocatedTerritory.js";
 import { nativeStatsMembershipOf, nativeCurrentDonorScope, normalizeNativeScopeReview, legacyScopeDraft, NativeScopeReviewRequired } from "./nativeStatsScopeReview.js";
 
 const fold = value => String(value ?? "").trim().toLowerCase();
@@ -29,6 +30,9 @@ export const reconcileNativeTerritory = (world,basis,prior) => {
   if (territory.membership!==undefined && (!current?.length || !exactNames(current,territory.plan))) {
     throw new Error("Current territorial membership does not match the native plan.");
   }
+  const reserved=unallocatedNativeRegionIds(world);
+  if(reservedNativeRegionsOf(world,basis.country).length||current?.some(row=>row.regionIds.some(id=>reserved.has(id))))
+    throw new Error("Territorial reconciliation cannot replace an indivisible unallocated stock.");
   const scopeReview=normalizeNativeScopeReview(prior,basis.scopeReview);
   const previous=provedMembership(prior) ?? scopeReview?.membership;
   // A matching native fingerprint and exact component keys prove unchanged

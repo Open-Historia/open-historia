@@ -67,7 +67,9 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
   const refresh = ["changed-canonical-evidence", "authorized-hard-audit"].includes(decision?.reason);
   // A nonmonetary scenario does not need an invented dollar economy. Its
   // existing assessed monetary fields may still be updated on actual evidence.
-  const applicable = needsGdp ? STATS_BACKEND_KEYS : STATS_BACKEND_KEYS.filter(key => key === "population" || Object.hasOwn(previousBackend, key));
+  const partialTerritory=Boolean(previous?.continuity?.territorialPendingRegionIds?.length);
+  const applicable = (needsGdp ? STATS_BACKEND_KEYS : STATS_BACKEND_KEYS.filter(key => key === "population" || Object.hasOwn(previousBackend, key)))
+    .filter(key=>!partialTerritory||!["population","gdp"].includes(key));
   const backendKeys = requiredBackendKeys.length ? applicable.filter(key => !Object.hasOwn(previousBackend, key)) : refresh ? [...applicable] : [];
   const growthTargets = growthRules.map(rule => rule.targetKey).filter(key => statSheetKeys(definition).includes(key));
   const growthDriverBounds = Object.fromEntries(growthRules
@@ -94,7 +96,7 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
     const requiredMissing = !known && requireBoundNativeReadings && requiresBoundBaseline(key, metric, needsGdp);
     const repair = !known && (!attempted.has(key) || requiredMissing);
     const mayAssess = repair || (refresh && (!requiredBackendKeys.length || !known));
-    if (!mayAssess) continue;
+    if (!mayAssess || (partialTerritory&&["population","totalPopulation","gdp","gdpPerCapita"].includes(key))) continue;
     if (metric.path[0] === "indices" && !availableIndexKeys.includes(key)) {
       // Preserve existing explicit index contracts. Extend only for an explicitly
       // bound metric, without displacing an existing key or exceeding its cap.

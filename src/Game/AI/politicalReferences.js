@@ -25,7 +25,7 @@ export const politicalReferenceKey = (world, polity) => {
 };
 
 const entity = (row, party, compact) => {
-  const out = pick(row, ["id", "name", "shortName", ...(compact ? [] : ["role", "kind", "ideology"]), ...(party ? ["seats"] : [])]);
+  const out = pick(row, ["id", "name", "shortName", ...(compact ? [] : ["role", "kind", "ideology"]), ...(party ? ["seats",...(!compact?["ideologyFamily","subideology","politicalPosition"]:[])] : [])]);
   const aliases = list(row?.aliases);
   if (!compact && aliases.length) out.aliases = aliases.slice(0,6);
   const omitted = aliases.length - (out.aliases?.length || 0);

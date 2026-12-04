@@ -5669,6 +5669,7 @@
   "GDP advances automatically when a valid annual growth rate exists. Population advances only with an explicitly recorded demographic trend.{{value}}{{value2}}",
   "GDP allowance is an estimate, not treasury cash. Non-monetary scenarios advance projects by time and capacity without recording financial payments; no GDP is required.",
   "GDP and GDP per person are now counted and shown in 2026 US dollars instead of euros. Figures in games already under way keep their numbers.",
+  "GDP and population cover assessed territory only. Unassessed regions await valuation; existing readings continue to progress.",
   "GDP breakdown",
   "GDP display currency",
   "GDP display currency changed while the Country Editor was open. Reload before editing GDP.",
