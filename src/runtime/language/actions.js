@@ -281,9 +281,15 @@ const ACTIONS = {
     const found = list(context.outcomes).find((entry) => fold(entry?.title) === fold(outcomeName));
     const title = outcomeName ? `${clean(context.sourceName, 140)}: ${outcomeName}` : clean(context.sourceName, 140);
     const text = clean(found?.text || context.sourceText || "", 4000);
-    context.history.push(historyEvent(context, title, text));
+    // The impacts its author attached in the simple form (the event's, or the
+    // outcome's), carried out on the history event itself, through the event door.
+    const impacts = isRecord(found?.impacts) ? found.impacts : isRecord(context.sourceImpacts) ? context.sourceImpacts : null;
+    const event = { ...historyEvent(context, title, text), ...(impacts ? { impacts } : {}) };
+    context.history.push(event);
     context.triggers.push({ type: "scripted_event", payload: { event: clean(context.sourceName), outcome: outcomeName, byProgram: true } });
-    return { world: appendProgramLog(world, [{ round: context.round, date: context.date, kind: "event", title, text, source: { kind: "event", name: context.sourceName } }]) };
+    const logged = appendProgramLog(world, [{ round: context.round, date: context.date, kind: "event", title, text, source: { kind: "event", name: context.sourceName } }]);
+    if (!impacts) return { world: logged };
+    return { world: applyEventImpactsToWorld({ world: logged, events: [event], round: context.round, regionCatalog: context.regionCatalog }).world };
   },
   addEvent: (world, { title, text }, context) => {
     const heading = clean(title, 160);
@@ -394,6 +400,7 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
       sourceName: clean(source.name, 160),
       sourceText: String(source.text ?? ""),
       outcomes: list(source.outcomes),
+      sourceImpacts: isRecord(source.impacts) ? source.impacts : null,
       modId: clean(source.modId, 80),
       modStats: list(source.modStats),
       history: out.history,

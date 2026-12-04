@@ -4,7 +4,7 @@
 // (language/vocabulary.js, kind "mod"): no code, nothing a file could smuggle
 // in. Installed on the device (Modding tab: runtime/mods/modStore.js), turned
 // on or off and put in order; a new game takes the mods turned on, records
-// them in its save (world.mods), and runs them on the host in a shared game.
+// them in its save (game.json `mods`), and runs them on the host in a shared game.
 //
 //   { format: "oh-mod", version: 1,
 //     id, name, version, author, description, icon,
@@ -189,7 +189,7 @@ export const modWorldChanges = (mod) => {
 // mod it was made with changed since.
 export const modHash = (mod) => programHash(mod);
 
-// What a save keeps of each mod it uses (world.mods).
+// What a save keeps of each mod it uses (game.json `mods`).
 export const modSaveRecord = (mod) => ({
   id: mod.id,
   name: mod.name,

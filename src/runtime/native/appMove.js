@@ -107,7 +107,7 @@ const writeJson = (storage, key, value) => {
 // rows are rebuilt by the game from the records; the trash stays behind.
 const RECORD_STORES = ["scenarios", "games", "mapeditorDocs", "basemapMeta", "basemapPayload", "flags"];
 // (And the player's achievements, server/achievementProfile.js: merged on arrival, never replaced.)
-const KV_KEYS = ["game-manifest", "scenario-manifest", "ui-settings", "basemaps-manifest", "mapeditor-manifest", "achievements-profile"];
+const KV_KEYS = ["game-manifest", "scenario-manifest", "ui-settings", "basemaps-manifest", "mapeditor-manifest", "achievements-profile", "mods-library"];
 // Rows per game (a kept time skip) and per language (text the player's AI
 // translated), carried too.
 const KV_PREFIXES = ["parked-turn:", "lang:"];

@@ -280,6 +280,7 @@ VALUES (read the world; usable in conditions and arguments):
   join(a: any, b: any) → text: a joined with b
   answer() → text: the player's answer
   happened(event: scriptedEvent name) → bool: the event event has happened
+  rulesHold() → bool: this event's conditions hold
 
 ACTIONS (steps written as calls):
   toast("text"): show the message text

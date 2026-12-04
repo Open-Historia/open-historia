@@ -77,6 +77,9 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   "projectFundingMode", "simulationRules", "startingTimelineText", "unitSystem", "wars", "agreements",
   // And what an event's strike looked like: every map plays it.
   "strikes",
+  // The figures the host's mods keep for each country (runtime/language/ledgers.js):
+  // shown in every player's country panel, as the country's other figures are.
+  "modStats",
   // And what the war room's air strikes did: who was struck knows it (runtime/fronts/airStrike.js).
   "airStrikes",
   "seaBattles",
@@ -155,7 +158,11 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // The scenario's own achievements and the cheat mark (runtime/achievements/):
   // shared games earn no achievements (the owner, 2026-12-01), so no view needs
   // either.
-  "achievements", "achievementsVoid",
+  "achievements", "achievementsVoid", "globalAchievementsVoid",
+  // The engine's state of the scenario's scripted events' and the mods'
+  // programs, and what they made happen for the next skip to be told
+  // (runtime/language/): run on the host alone, they reach no view.
+  "programState", "programLog",
 ]);
 
 // The host seat's single-player features (a scene in progress, the key its own

@@ -104,6 +104,7 @@ import {
 import { listFlags, createFlag, deleteFlag } from "./flagStore.js";
 import { HUB_COUNT_KEY, HUB_IMPORTED_KEY, keepHubCountKey, mergeHubImported } from "./hubImported.js";
 import { mergeAchievementProfiles, normalizeAchievementProfile } from "./achievementProfile.js";
+import { normalizeModLibrary } from "./modLibrary.js";
 import { HUB_CACHE_NAMES_MARKER, renameHubCacheBundles, renameScenarioBundleBytes, writeFileAtomic } from "./scenarioBundleNames.js";
 import {
   clearHubCache,
@@ -595,6 +596,42 @@ app.put("/api/achievements", jsonParser, (req, res) => {
     const temporary = `${achievementsFile}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify(next));
     fs.renameSync(temporary, achievementsFile);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(next);
+  } catch (error) {
+    sendError(res, 500, error);
+  }
+});
+
+// ---- Mods -----------------------------------------------------------------
+// The mods installed on this device (modLibrary.js): one document beside the
+// settings in the data folder, so updates never touch it. A PUT is the whole
+// library as the Modding tab has it.
+const modsFile = path.join(DATA_DIR, "mods.json");
+
+const readModLibrary = () => {
+  try {
+    return normalizeModLibrary(JSON.parse(fs.readFileSync(modsFile, "utf8")));
+  } catch {
+    return normalizeModLibrary({});
+  }
+};
+
+app.get("/api/mods", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(readModLibrary());
+});
+
+app.put("/api/mods", jsonParser, (req, res) => {
+  try {
+    if (!Number(req.headers["content-length"])) {
+      return sendError(res, 400, new Error("Refusing to write the mods: the request had no body."));
+    }
+    const next = normalizeModLibrary(req.body);
+    fs.mkdirSync(path.dirname(modsFile), { recursive: true });
+    const temporary = `${modsFile}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(next));
+    fs.renameSync(temporary, modsFile);
     res.setHeader("Cache-Control", "no-store");
     res.json(next);
   } catch (error) {

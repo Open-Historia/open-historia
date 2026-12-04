@@ -143,6 +143,7 @@ export const BLOCK_TEXT = Object.freeze({
   join: { blockLabel: "{{a}} joined with {{b}}" },
   answer: { blockLabel: "the player's answer" },
   happened: { blockLabel: "the event {{event}} has happened" },
+  rulesHold: { blockLabel: "this event's conditions hold" },
   modStat: { blockLabel: "{{stat}} of {{country}} (this mod's)" },
   // Statements.
   unlock: { blockLabel: "unlock this achievement" },
@@ -381,7 +382,7 @@ const FAMILY_OF_VALUE = Object.freeze({
   atWar: "war", warCount: "war", everAtWar: "war", warsWon: "war", warsLost: "war", unitCount: "forces", structureCount: "forces",
   spyCount: "forces", projectCount: "forces", groupExists: "forces", isGroup: "forces", groupCount: "forces", groupRegions: "forces",
   achievementsUnlocked: "game", achievementUnlocked: "game",
-  chance: "math", random: "math", join: "values", answer: "game", happened: "game", modStat: "figures",
+  chance: "math", random: "math", join: "values", answer: "game", happened: "game", rulesHold: "game", modStat: "figures",
 });
 const FAMILY_OF_STATEMENT = Object.freeze({
   unlock: "actions", setProgress: "variables", addProgress: "variables", setVar: "variables", changeVar: "variables",

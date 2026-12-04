@@ -621,6 +621,10 @@ import {
   threadAsSeenBy,
 } from "../../runtime/chatThreads.js";
 import { describeReportsForPrompt, normalizeReportOp } from "../../runtime/reports.js";
+import { buildModRulesBlock, buildProgramHappeningsBlock } from "./programHappenings.js";
+import { aiRulesOfMods } from "../../runtime/language/mods.js";
+import { programLogForRound } from "../../runtime/language/ledgers.js";
+import { getActiveGameMods } from "../../runtime/mods/activeGameMods.js";
 import {
   applyTerritoryTempo,
   buildPriorityRulesBlock,
@@ -3425,6 +3429,13 @@ ${briefs[0]}`);
     if (gmBlock) blocks.push(gmBlock);
   }
 
+  // What scripted events' and mods' programs made happen since the last turn,
+  // and the mods' AI rules (programHappenings.js): told, never decided, by the AI.
+  if (reminders) {
+    const programBlock = await programHappeningsBlock({ withHappenings: true });
+    if (programBlock) blocks.push(programBlock);
+  }
+
   // (The function that gives a player's troops their orders is no lookup: the [Fronts] block says what it is for.)
   if (Array.isArray(lookups?.tools) && lookups.tools.some((tool) => tool?.name !== FRONT_ORDER_FUNCTION)) blocks.push(activeLookupDirective(skipRules().unlimited));
   // Without one, a line saying the history field is to be left out: the
@@ -4011,6 +4022,11 @@ This live instruction supersedes older frozen country-stat prompts and all earli
     const block = buildPriorityRulesBlock(getActiveWorldDirection());
     if (block) systemPrompt = `${systemPrompt}\n\n${block}`;
   }
+  // The game's mods' AI rules (programHappenings.js), beneath the author's.
+  if (reminders && GM_REMINDER_TASKS.has(taskKey) && !jumpTask && taskKey !== "gameMaster") {
+    const block = await programHappeningsBlock({ withHappenings: false });
+    if (block) systemPrompt = `${systemPrompt}\n\n${block}`;
+  }
 
   // The Game Master's standing reminders (runtime/gmChanges.js), for every task
   // that writes the world or speaks for a polity. After the author's priority
@@ -4055,6 +4071,20 @@ const GM_REMINDER_TASKS = new Set([
 const gmRemindersBlock = async () => {
   const raw = await readJson(JSON_URLS.world, { defaultValue: {}, clone: false }).catch(() => null);
   return renderReminders(normalizeReminders(raw?.simulationReminders), { formatDate: formatDateReadable });
+};
+
+// The mods' AI rules and, for a time skip, what the programs made happen since
+// the last turn (the world's program log for the game's round). Read from the
+// stored world and game as they are.
+const programHappeningsBlock = async ({ withHappenings = false } = {}) => {
+  const rules = buildModRulesBlock(aiRulesOfMods(getActiveGameMods()));
+  if (!withHappenings) return rules;
+  const [world, game] = await Promise.all([
+    readJson(JSON_URLS.world, { defaultValue: {}, clone: false }).catch(() => null),
+    readJson(JSON_URLS.game, { defaultValue: {}, clone: false }).catch(() => null),
+  ]);
+  const happenings = buildProgramHappeningsBlock(programLogForRound(world, game?.round));
+  return [happenings, rules].filter(Boolean).join("\n\n");
 };
 
 // Who is told the player's standing goal: the time skip and the repairs that

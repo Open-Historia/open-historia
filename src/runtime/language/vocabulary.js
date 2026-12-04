@@ -219,6 +219,8 @@ export const EXTRA_VALUE_OPS = Object.freeze({
   answer: { args: {}, returns: "text", kinds: EVENTS_AND_MODS },
   // Whether a scripted event of this scenario has happened in this game.
   happened: { args: { event: arg("text", { pick: "scriptedEvent" }) }, returns: "bool", kinds: EVENTS_AND_MODS },
+  // Whether this event's own conditions (the ones its simple form lists) hold now.
+  rulesHold: { args: {}, returns: "bool", kinds: Object.freeze(["event"]) },
   // A figure of the mod's own, for a country (the mod's custom stats).
   modStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }) }, returns: "number", kinds: Object.freeze(["mod"]) },
 });

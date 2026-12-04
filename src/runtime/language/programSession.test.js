@@ -1,0 +1,133 @@
+/*! Open Historia — a game's scripted events and mods, reading to reading: tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Run: node --test src/runtime/language/programSession.test.js
+//
+// What the runtime relies on: the world's changes reach the programs, their
+// actions land in one write with the engine's state, a dated event the time
+// skip told is heard, a program answering its own changes stops at its bound,
+// a turn undone puts the programs back, and a save says which mods it misses.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { CASCADE_MOST, checkSaveMods, createProgramSession } from "./programSession.js";
+import { blankMod, modSaveRecord, normalizeMod } from "./mods.js";
+import { parseProgramText } from "./text.js";
+
+const program = (text, kind) => {
+  const parsed = parseProgramText(text, { kind });
+  assert.equal(parsed.ok, true, parsed.error?.message);
+  return parsed.program;
+};
+
+const catalog = [{ id: "a", name: "Alsace", country: "France" }, { id: "b", name: "Bilbao", country: "Spain" }];
+const docsAt = (date, round, world, game = {}) => ({
+  world,
+  game: { country: "France", gameDate: date, startDate: "1900-01-01", round, ...game },
+  events: [],
+  chats: [],
+});
+const baseWorld = () => ({
+  countryStats: { France: { stability: 50 }, Spain: { stability: 50 } },
+  regionOwnershipOverrides: { a: "France", b: "Spain" },
+  wars: [],
+  agreements: [],
+});
+
+const crisis = {
+  id: "crisis",
+  date: "1900-06-01",
+  title: "The Crisis",
+  text: "Spain and France quarrel.",
+  trigger: { mode: "program", operator: "all", conditions: [{ type: "polity_exists", polityId: "Spain" }] },
+  program: program('when date reached "1900-06-01" {\n  if rulesHold() {\n    happen()\n    startWar("Spain", "France", "The Quarrel")\n  }\n}', "event"),
+};
+const faith = normalizeMod({
+  ...blankMod({ name: "Faith" }),
+  stats: [{ id: "Faith", name: "Faith", initial: 50 }],
+  programs: [{ id: "main", name: "Main", program: program('when war started (war) if war.involvesPlayer {\n  changeModStat(player, "Faith", -10)\n  message("Faith shaken")\n}', "mod") }],
+}).mod;
+
+test("a time skip passing the event's date: its program makes it happen and starts the war; the mod hears the war", () => {
+  const session = createProgramSession({ game: { id: "g1" }, programEvents: [crisis], mods: [faith], scriptedEvents: [crisis] });
+  assert.deepEqual(session.rejected(), []);
+  let world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  // The skip lands: the date passes.
+  const reading = session.read(docsAt("1900-07-01", 2, world));
+  const plan = session.apply(world, reading, { date: "1900-07-01", round: 2, regionCatalog: catalog });
+  world = plan.world;
+  assert.deepEqual(plan.history.map((event) => event.title), ["The Crisis"]);
+  assert.equal(world.wars.length, 1);
+  assert.equal(world.wars[0].title, "The Quarrel");
+  assert.ok(world.programState.happened.includes("the crisis"));
+  // The war the program started is a change of the world: the mod hears it at the next reading.
+  const next = session.read(docsAt("1900-07-01", 2, world), { ownWrite: true });
+  assert.deepEqual(next.triggers.map((trigger) => trigger.type).filter((type) => type === "war_started"), ["war_started"]);
+  const answered = session.apply(world, next, { date: "1900-07-01", round: 2, regionCatalog: catalog });
+  assert.equal(answered.world.modStats.faith.France.Faith, 40);
+  assert.deepEqual(answered.messages.map((message) => message.text), ["Faith shaken"]);
+});
+
+test("a dated event the time skip told is heard by the programs, by its title", () => {
+  const dated = { id: "dated", date: "1900-03-01", title: "The Storm", text: "A storm.", outcomes: [{ id: "o1", title: "Floods", text: "Floods." }] };
+  const listener = { ...crisis, id: "listener", title: "Listener", program: program('when scripted event (e) if e.event == "The Storm" and happened("The Storm") {\n  message(e.outcome)\n}', "event") };
+  const session = createProgramSession({ game: { id: "g2" }, programEvents: [listener], scriptedEvents: [dated, listener] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const reading = session.read(docsAt("1900-04-01", 2, world, { scriptedEventState: { dated: { outcome: "fired", selectedOutcomeId: "o1" } } }));
+  assert.deepEqual(reading.triggers.filter((trigger) => trigger.type === "scripted_event"), [{ type: "scripted_event", payload: { event: "The Storm", outcome: "Floods", byProgram: false } }]);
+  const plan = session.apply(world, reading, { date: "1900-04-01", round: 2, regionCatalog: catalog });
+  assert.deepEqual(plan.messages.map((message) => message.text), ["Floods"]);
+});
+
+test("a program answering its own changes stops at its bound until time passes", () => {
+  const pingPong = normalizeMod({
+    ...blankMod({ name: "Ping Pong" }),
+    programs: [{ id: "main", name: "Main", program: program('when region changed (r) {\n  if r.to == "France" { moveRegion(r.region, "Spain") } else { moveRegion(r.region, "France") }\n}\nwhen game start {\n  moveRegion("Alsace", "Spain")\n}', "mod") }],
+  }).mod;
+  const session = createProgramSession({ game: { id: "g3" }, mods: [pingPong] });
+  let world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const kick = session.apply(world, { triggers: [{ type: "game_start", payload: {} }], context: session.read(docsAt("1900-01-01", 1, world)).context }, { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  world = kick.world;
+  let writes = 0;
+  for (let step = 0; step < 20; step += 1) {
+    const reading = session.read(docsAt("1900-01-01", 1, world), { ownWrite: true });
+    const plan = session.apply(world, reading, { date: "1900-01-01", round: 1, regionCatalog: catalog });
+    if (!plan.changed) break;
+    writes += 1;
+    world = plan.world;
+  }
+  assert.ok(writes <= CASCADE_MOST + 1, `stopped after ${writes} writes`);
+  // Time passing lets it run again.
+  const later = session.read(docsAt("1900-02-01", 2, world));
+  assert.equal(later.stopped, false);
+});
+
+test("a turn undone: the programs read their state again from the restored world", () => {
+  const counter = normalizeMod({ ...blankMod({ name: "Counter" }), programs: [{ id: "main", name: "Main", program: program("var turns = 0\nwhen turn {\n  turns += 1\n}", "mod") }] }).mod;
+  const session = createProgramSession({ game: { id: "g4" }, mods: [counter] });
+  const start = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, start), { catalog });
+  const first = session.apply(start, session.read(docsAt("1900-02-01", 2, start)), { date: "1900-02-01", round: 2 });
+  const second = session.apply(first.world, session.read(docsAt("1900-03-01", 3, first.world)), { date: "1900-03-01", round: 3 });
+  assert.equal(second.world.programState.programs["mod:counter:main"].vars.turns, 2);
+  session.rolledBack(docsAt("1900-02-01", 2, first.world));
+  assert.equal(session.state().programs["mod:counter:main"].vars.turns, 1);
+});
+
+test("a save says which of its mods are missing or changed", () => {
+  const records = [modSaveRecord(faith), { id: "gone", name: "Gone", version: "1.0", hash: "x" }];
+  assert.deepEqual(checkSaveMods(records, [faith]).entries.map((entry) => entry.status), ["ok", "missing"]);
+  const edited = normalizeMod({ ...faith, description: "Changed." }).mod;
+  const result = checkSaveMods(records, [edited]);
+  assert.deepEqual(result.changed.map((record) => record.id), ["faith"]);
+  assert.deepEqual(result.missing.map((record) => record.id), ["gone"]);
+});
+
+test("a program that does not read is reported and never run; the others run", () => {
+  const broken = { ...crisis, id: "broken", title: "Broken", program: { scripts: [{ when: { trigger: "turn" }, do: [{ op: "unlock" }] }] } };
+  const session = createProgramSession({ game: { id: "g5" }, programEvents: [broken, crisis] });
+  assert.deepEqual(session.rejected().map((entry) => [entry.kind, entry.name, entry.problems[0].code]), [["event", "Broken", "not-in-kind"]]);
+  assert.deepEqual(session.entries().map((entry) => entry.key), ["event:crisis"]);
+});
