@@ -30,9 +30,19 @@ const lower = (value) => clean(value).toLowerCase();
 const number = (value) => (value === null || value === undefined || value === "" ? null : (Number.isFinite(Number(value)) ? Number(value) : null));
 const names = (value) => [...new Map(list(value).map(clean).filter(Boolean).map((name) => [nameKey(name), name])).values()];
 
-// At most this many triggers come out of one comparison: a whole map changing
-// hands at once (a scenario switched under a game) cannot flood the engine.
-export const MAX_TRIGGERS_PER_DIFF = 4000;
+// At most this many triggers of each kind come out of one comparison: a whole
+// map changing hands at once (a scenario switched under a game) cannot flood
+// the engine, and a flood of one kind (every figure of every country
+// recalibrated) never pushes out another (the turn's notable event). The kinds
+// that come one per region or per figure have room for more.
+const MAX_TRIGGERS_PER_KIND = 500;
+export const TRIGGER_CAPS = Object.freeze({
+  region_changed: 1500,
+  region_gained: 1500,
+  region_lost: 1500,
+  stat_changed: 1500,
+});
+const capOf = (type) => TRIGGER_CAPS[type] ?? MAX_TRIGGERS_PER_KIND;
 // A trigger's lists of names are cut to this.
 const MAX_NAMES = 24;
 const cut = (items) => items.slice(0, MAX_NAMES);
@@ -306,8 +316,12 @@ const renamesBetween = (before, after) => {
 export const diffFacts = (before, after) => {
   if (!before || !after) return [];
   const out = [];
+  const counted = new Map();
   const push = (type, payload) => {
-    if (out.length < MAX_TRIGGERS_PER_DIFF) out.push({ type, payload });
+    const count = counted.get(type) ?? 0;
+    if (count >= capOf(type)) return;
+    counted.set(type, count + 1);
+    out.push({ type, payload });
   };
   const player = after.player;
   const isPlayer = (name) => Boolean(player) && sameName(name, player);

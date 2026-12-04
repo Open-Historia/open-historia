@@ -6,12 +6,12 @@
 // comes out of comparing two readings of the world, ledger by ledger, once per
 // change; a first reading is no change; names are matched as names (case,
 // accents and spacing aside, in any script); only the regions the map draws
-// are counted; and one comparison never yields more than its cap.
+// are counted; and one comparison never yields more than its cap of each kind.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MAX_TRIGGERS_PER_DIFF, buildFacts, diffFacts } from "./worldFacts.js";
+import { TRIGGER_CAPS, buildFacts, diffFacts } from "./worldFacts.js";
 import { TRIGGER_IDS } from "./triggers.js";
 
 const CATALOG = [
@@ -346,13 +346,36 @@ test("a hand-drawn map counts only the regions it draws", () => {
   assert.equal(reading({}, { catalog }).regionTotal, 4);
 });
 
-test("one comparison yields at most MAX_TRIGGERS_PER_DIFF triggers", () => {
+test("one comparison yields at most its cap of each kind of trigger", () => {
   const catalog = Array.from({ length: 3000 }, (_, index) => ({ id: `x${index}`, name: `Place ${index}`, country: "Spain" }));
   catalog.push({ id: "home", name: "Home", country: "France" });
   const overrides = Object.fromEntries(catalog.filter((row) => row.country === "Spain").map((row) => [row.id, "France"]));
   const list = diffFacts(reading({}, { catalog }), reading({ regionOwnershipOverrides: overrides }, { catalog }));
-  assert.equal(list.length, MAX_TRIGGERS_PER_DIFF);
   assert.equal(list[0].type, "region_changed");
+  assert.equal(of(list, "region_changed").length, TRIGGER_CAPS.region_changed);
+  assert.equal(of(list, "region_gained").length, TRIGGER_CAPS.region_gained);
+  // Spain's fall is still told.
+  assert.equal(of(list, "polity_dissolved").length, 1);
+});
+
+// Review 2026-12-03, I7: a flood of one kind (every figure of 250 countries
+// recalibrated) never pushes another kind out (the turn's notable event).
+test("I7: a flood of figures leaves room for the turn's events, messages and groups", () => {
+  const sheets = (value) => Object.fromEntries(Array.from({ length: 250 }, (_, country) => [`Country ${country}`, {
+    customStats: Object.fromEntries(Array.from({ length: 17 }, (_, figure) => [`figure${figure}`, value])),
+  }]));
+  const before = reading({ countryStats: sheets(1) });
+  const after = reading({ countryStats: sheets(2), groups: { League: { name: "League" } } }, {
+    events: [{ id: "e1", title: "A notable event", notable: true, playerRelated: true }],
+    chats: [{ id: "c1", countries: [{ name: "Spain" }], messages: [{ role: "user", text: "Hello" }] }],
+  });
+  before.events = new Map();
+  before.messages = new Map();
+  const list = diffFacts(before, after);
+  assert.equal(of(list, "stat_changed").length, TRIGGER_CAPS.stat_changed);
+  assert.equal(of(list, "event_applied").length, 1);
+  assert.equal(of(list, "message_sent").length, 1);
+  assert.equal(of(list, "group_formed").length, 1);
 });
 
 // Review 2026-12-03, I2. A rename re-keys a country: its regions, figures and

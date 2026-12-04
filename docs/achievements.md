@@ -104,7 +104,7 @@ There is no hook in any writer of the world. After each write, the page reads th
 | `message_sent` | to, group | the player's messages in `chat` |
 | `achievement_unlocked` | achievement, global | an unlock in the same batch (engine.js) |
 
-`diffFacts` emits at most 4,000 triggers per comparison, in a fixed order (time, map, countries, wars, treaties, relations, puppets, projects, structures, forces, spies, figures, groups, events, messages), so a thread waiting for a treaty can hear the treaty signed in the same turn its war ended.
+`diffFacts` emits at most 500 triggers of each kind per comparison (1,500 of `region_changed`, `region_gained`, `region_lost` and `stat_changed`: `TRIGGER_CAPS`), so a flood of one kind never pushes out another, in a fixed order (time, map, countries, wars, treaties, relations, puppets, projects, structures, forces, spies, figures, groups, events, messages), so a thread waiting for a treaty can hear the treaty signed in the same turn its war ended.
 
 ## The engine
 
