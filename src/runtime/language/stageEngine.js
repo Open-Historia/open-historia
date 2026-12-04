@@ -135,10 +135,10 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
       return fallback;
     }
   };
-  let world = { reader: null, context: {} };
+  let outside = { reader: null, context: {} };
   const readWorld = () => {
     const seen = resolve(reader, null);
-    world = { reader: seen && typeof seen.has === "function" && typeof seen.read === "function" ? seen : null, context: resolve(context, {}) };
+    outside = { reader: seen && typeof seen.has === "function" && typeof seen.read === "function" ? seen : null, context: resolve(context, {}) };
   };
 
   // The frame's budget: every step of every script, and a check that it holds.
@@ -304,9 +304,9 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   // --- reads ---------------------------------------------------------------------
 
   const stageReader = {
-    has: (op) => STAGE_VALUES.has(op) || Boolean(world.reader?.has(op)),
+    has: (op) => STAGE_VALUES.has(op) || Boolean(outside.reader?.has(op)),
     read: (op, args) => {
-      if (!STAGE_VALUES.has(op)) return world.reader ? world.reader.read(op, args) : null;
+      if (!STAGE_VALUES.has(op)) return outside.reader ? outside.reader.read(op, args) : null;
       const sprite = args.sprite !== undefined ? spriteOf(args.sprite) : null;
       switch (op) {
         case "spriteX": return sprite ? sprite.x : 0;
@@ -468,8 +468,8 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     const perRun = stepBudget(limits.steps);
     return {
       payload: payload ?? {},
-      game: world.context.game ?? {},
-      player: world.context.player ?? "",
+      game: outside.context.game ?? {},
+      player: outside.context.player ?? "",
       reader: stageReader,
       vars: { get: (name) => own.get(name) },
       progress: () => 0,
