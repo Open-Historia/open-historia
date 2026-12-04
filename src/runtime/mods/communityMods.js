@@ -87,6 +87,14 @@ export const parseModPost = (issue, hubIndex) => {
   };
 };
 
+// Whether a mod changes the world, read from the mod itself, and whether its
+// post said so: a post's "Mod-Changes-World" line is its author's word, which
+// nothing checks on the way. → { changesWorld, asPosted }
+export const modChangesOf = (post, mod) => {
+  const changesWorld = modWorldChanges(mod).blocksGlobal;
+  return { changesWorld, asPosted: changesWorld === (post?.changesWorld === true) };
+};
+
 // The hub's mods: posts labelled "mod" whose file the hub has checked.
 export const fetchCommunityMods = async ({ force = false } = {}) => {
   const [issues, hubIndex] = await Promise.all([fetchHubIssues(MOD_LABEL, { force }), fetchHubIndex({ force })]);
