@@ -8,8 +8,10 @@
 //               using one earns only its scenario's achievements) or only shows
 //               and counts. Edit, save as a file, delete; a new mod; a mod
 //               file imported.
-//   Community   the hub's mods (runtime/mods/communityMods.js), installed from
-//               the hub's checked copy.
+//
+// The hub's mods are browsed, installed and updated in the Community tab's
+// Mods (community/CommunityMods.jsx, the owner, 2026-12-03); this tab manages
+// and makes them.
 //
 // A new game takes the mods turned on now and keeps them in its save; a game
 // already made keeps its own.
@@ -18,7 +20,7 @@ import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { blankMod, modIdFromName } from "../../../runtime/language/mods.js";
 import { problemText } from "../../../runtime/language/problems.js";
 import { installMod, loadModLibrary, modLibraryLoaded, moveMod, removeMod, setModEnabled, useInstalledMods } from "../../../runtime/mods/modStore.js";
-import { downloadCommunityMod, exportModFile, fetchCommunityMods, readModFileText } from "../../../runtime/mods/communityMods.js";
+import { exportModFile, readModFileText } from "../../../runtime/mods/communityMods.js";
 import { acceptFor } from "../../../runtime/fileAccept.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { AchievementIcon } from "../achievements/achievementIcons.jsx";
@@ -107,69 +109,11 @@ const ModRow = ({ entry, index, count, isMobile, onEdit, onStatus }) => {
   );
 };
 
-const CommunityMods = ({ installed, onStatus }) => {
-  const [posts, setPosts] = useState(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState("");
-  const load = (force = false) => {
-    setError("");
-    fetchCommunityMods({ force }).then(setPosts).catch((failure) => { setPosts([]); setError(String(failure?.message || failure)); });
-  };
-  useEffect(() => load(false), []);
-  const install = async (post) => {
-    setBusy(post.id);
-    try {
-      const read = await downloadCommunityMod(post);
-      if (!read.ok) {
-        onStatus(`This mod could not be installed: ${problemText(read.problems[0]?.code, { kind: "mod" })}`);
-        return;
-      }
-      const result = await installMod(read.mod);
-      onStatus(result.ok ? `Installed ${read.mod.name}. Turn it on to use it in new games.` : "It could not be saved on this device.");
-    } catch (failure) {
-      onStatus(String(failure?.message || failure));
-    } finally {
-      setBusy("");
-    }
-  };
-  if (posts === null) return <div style={hint}>Reading the community's mods…</div>;
-  return (
-    <div style={{ display: "grid", gap: "0.6rem" }}>
-      <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between" }}>
-        <span style={hint}>{posts.length === 1 ? "1 mod" : `${posts.length} mods`}</span>
-        <button onClick={() => load(true)} style={button} type="button">Refresh</button>
-      </div>
-      {error ? <div role="alert" style={{ ...hint, color: "#fca5a5" }}>{error}</div> : null}
-      {!posts.length && !error ? <div style={{ ...card, ...hint, textAlign: "center" }}>No mods have been shared yet.</div> : null}
-      {posts.map((post) => {
-        const here = installed.find((entry) => entry.id === post.modId);
-        return (
-          <div key={post.id} style={{ ...card, display: "grid", gap: "0.4rem" }}>
-            <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-              <span data-no-translate="" style={{ fontSize: "0.9rem", fontWeight: 800 }}>{post.name}</span>
-              <span data-no-translate="" style={hint}>{`${post.version}${post.author ? ` · ${post.author}` : ""}`}</span>
-              {post.official ? <span style={badge("ok")}>Official</span> : null}
-              {post.changesWorld ? <span style={badge("warn")}>Changes the world</span> : <span style={badge("ok")}>Keeps achievements</span>}
-            </div>
-            {post.description ? <div data-no-translate="" style={{ ...hint, color: "rgba(255,255,255,0.72)" }}>{post.description}</div> : null}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-              <button disabled={busy === post.id} onClick={() => void install(post)} style={accentButton} type="button">
-                {busy === post.id ? "Installing…" : here ? (here.mod?.version === post.version ? "Install again" : "Update") : "Install"}
-              </button>
-              <a href={post.postUrl} rel="noopener noreferrer" style={{ ...button, textDecoration: "none" }} target="_blank">Open the post</a>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-};
-
-// Props: scenarios (the player's library, for the editor's names and Test).
-const ModdingScreen = ({ scenarios = [] }) => {
+// Props: scenarios (the player's library, for the editor's names and Test);
+// onOpenCommunity (the Community tab's Mods, where the hub's mods are found).
+const ModdingScreen = ({ scenarios = [], onOpenCommunity }) => {
   const isMobile = useIsMobile();
   const installed = useInstalledMods();
-  const [tab, setTab] = useState("installed");
   const [editing, setEditing] = useState(null);
   const [status, setStatus] = useState("");
   const fileRef = useRef(null);
@@ -222,10 +166,9 @@ const ModdingScreen = ({ scenarios = [] }) => {
         <div style={{ fontSize: "1.1rem", fontWeight: 800 }}>Modding</div>
         <div style={hint}>Mods add rules, figures, panels and events to every game you start with them on. They are written in blocks or as text, never as code.</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", justifyContent: "space-between" }}>
-          <div role="tablist" aria-label="Mods" style={{ display: "flex", gap: "0.35rem" }}>
-            <button aria-selected={tab === "installed"} onClick={() => setTab("installed")} role="tab" style={tab === "installed" ? accentButton : button} type="button">Installed</button>
-            <button aria-selected={tab === "community"} onClick={() => setTab("community")} role="tab" style={tab === "community" ? accentButton : button} type="button">Community</button>
-          </div>
+          {onOpenCommunity ? (
+            <button onClick={onOpenCommunity} style={button} type="button">{isMobile ? "Find mods" : "Find mods in the Community tab"}</button>
+          ) : <span />}
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
             <button onClick={() => fileRef.current?.click()} style={button} type="button">{isMobile ? "Import" : "Import a mod file"}</button>
             <button onClick={startNew} style={accentButton} type="button">New mod</button>
@@ -234,20 +177,16 @@ const ModdingScreen = ({ scenarios = [] }) => {
         <input accept={acceptFor(".json,application/json")} hidden onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ""; }} ref={fileRef} type="file" />
       </div>
       {status ? <div aria-live="polite" style={{ ...hint, color: "#e6f7fe" }}>{status}</div> : null}
-      {tab === "installed" ? (
-        <div style={{ display: "grid", gap: "0.6rem" }}>
+      <div style={{ display: "grid", gap: "0.6rem" }}>
           {installed.length ? (
             <div style={hint}>Mods turned on are taken by every new game, in this order. A game keeps the mods it was made with.</div>
           ) : modLibraryLoaded() ? (
-            <div style={{ ...card, ...hint, textAlign: "center" }}>No mods installed yet. Make one, import a file, or install one from the community.</div>
+            <div style={{ ...card, ...hint, textAlign: "center" }}>No mods installed yet. Make one, import a file, or find one in the Community tab.</div>
           ) : null}
           {installed.map((entry, index) => (
             <ModRow count={installed.length} entry={entry} index={index} isMobile={isMobile} key={entry.id} onEdit={(row) => setEditing(row.mod ?? row.raw)} onStatus={setStatus} />
           ))}
-        </div>
-      ) : (
-        <CommunityMods installed={installed} onStatus={setStatus} />
-      )}
+      </div>
     </div>
   );
 };

@@ -83,6 +83,7 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { DIFFICULTY_LEVELS } from "../../runtime/difficulty.js";
 import { POLITICAL_WORLD_CAPABILITY, politicalWorldCapability } from "../../runtime/politicalWorldCapability.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
+import { setCommunityView } from "../../runtime/communityView.js";
 import { bundledFlagUrl, flagImageUrlFromGid, gidToAlpha2 } from "../../runtime/countryFlags.js";
 import { splitScenarioBundleImage, unresolvedBundleBackground } from "../../runtime/communityBasemaps.js";
 import { noteMissingBasemapTried, retryMissingBasemap } from "../../runtime/missingBasemap.js";
@@ -135,7 +136,9 @@ const UNIT_TYPE_LABELS = {
 // Lazy so OpenLayers only loads when the in-game map editor is opened.
 const MapEditor = lazy(() => import("../../Editor/MapEditor.jsx"));
 // Lazy so the GitHub-backed Community tab costs nothing until opened.
-const CommunityPanel = lazy(() => import("./communityHub.jsx"));
+// The Community tab: scenarios (communityHub.jsx), flags and mods, behind one
+// switcher (community/CommunityScreen.jsx, the owner, 2026-12-03).
+const CommunityScreen = lazy(() => import("./community/CommunityScreen.jsx"));
 // Lobbies: join a private one by invite code, host one, and the public list
 // (multiplayer/).
 const LobbiesTab = lazy(() => import("../../multiplayer/ui/LobbiesTab.jsx"));
@@ -5711,7 +5714,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
             {activeTab === "modding" ? (
               <Suspense fallback={null}>
-                <ModdingScreen scenarios={scenarios} />
+                <ModdingScreen onOpenCommunity={() => { setCommunityView("mods"); setActiveTab("community"); }} scenarios={scenarios} />
               </Suspense>
             ) : activeTab === "account" ? (
               <Suspense fallback={null}>
@@ -5726,7 +5729,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
               // (communityHub.jsx COMMUNITY_GRID_TEMPLATE), which cannot be
               // read from here without loading the tab.
               <Suspense fallback={<CommunitySkeleton count={isMobile ? 3 : 8} gridTemplate={LIBRARY_GRID_TEMPLATE} label="Loading Community…" withHeader />}>
-                <CommunityPanel fullPage onPlay={handleScenarioPlay} />
+                <CommunityScreen onOpenModding={() => setActiveTab("modding")} onPlay={handleScenarioPlay} />
               </Suspense>
             ) : activeTab === "games" ? (
               <>
