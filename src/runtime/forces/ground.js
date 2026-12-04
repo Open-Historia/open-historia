@@ -282,7 +282,29 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
   // (The tree as it stands, copied, while nothing changes: snapshot.)
   let copied = null;
-  const leafAt = (lng, lat) => locate(s.t, toX(homeLng(Number(lng))), toY(Number(lat)));
+  // (Asked very often, of places near the one asked before: the leaf found last is looked at first, while it is a leaf
+  // of the tree still and holds the place inside it.)
+  let lastLeaf = -1;
+  const near = new Float64Array(6);
+  const leafAt = (lng, lat) => {
+    const x = toX(homeLng(Number(lng)));
+    const y = toY(Number(lat));
+    const t = s.t;
+    const n = lastLeaf;
+    if (n >= 0 && n < t.size && t.kid[n] < 0) {
+      const up = t.up[n];
+      if (up < 0 || t.kid[up] === n || t.kid[up] === n - 1) {
+        cornersOf(t, n, near);
+        const one = turnOf(near[0], near[1], near[2], near[3], x, y);
+        const two = turnOf(near[2], near[3], near[4], near[5], x, y);
+        const three = turnOf(near[4], near[5], near[0], near[1], x, y);
+        // (Strictly inside: a place on an edge is found from the root, as it always is.)
+        if ((one > 0 && two > 0 && three > 0) || (one < 0 && two < 0 && three < 0)) return n;
+      }
+    }
+    lastLeaf = locate(t, x, y);
+    return lastLeaf;
+  };
 
   // Who holds a place: its region's ground in the leaf it lies in, painted, else the region's holder in the records.
   // "" in the sea. Exact at a region's border: the ground of the region the place lies in, whichever region the
@@ -343,19 +365,22 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
   // Whether anybody but its holder in the records holds any of a region.
   const hasKept = new Map();
+  // (Asked very often: kept while the region's ground and its holder in the records are as they were.)
   const has = (region) => {
     if (!anyPainted(s.t, region)) return false;
-    const base = nameKey(holders.holder(region));
-    for (const code of s.t.held.get(region)?.keys() ?? []) if (nameKey(s.names[code]) !== base) return true;
-    if (!s.t.sides.has(region)) return false;
+    const holder = holders.holder(region);
     const version = s.versions.get(region) ?? 0;
     const kept = hasKept.get(region);
-    if (kept && kept.version === version && kept.base === base) return kept.any;
+    if (kept && kept.version === version && kept.holder === holder) return kept.any;
+    const base = nameKey(holder);
     let any = false;
-    forEachSideOf(s.t, map, region, (n) => {
-      if (!any && nameKey(nameIn(n, region)) !== base) any = true;
-    });
-    hasKept.set(region, { version, base, any });
+    for (const code of s.t.held.get(region)?.keys() ?? []) if (nameKey(s.names[code]) !== base) any = true;
+    if (!any && s.t.sides.has(region)) {
+      forEachSideOf(s.t, map, region, (n) => {
+        if (!any && nameKey(nameIn(n, region)) !== base) any = true;
+      });
+    }
+    hasKept.set(region, { version, holder, any });
     return any;
   };
 
@@ -756,6 +781,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // Returns [{ holder, to, leaves, km2, box }] in the order found: `to` the painter whose ground today closed it, `box`
   // [west, south, east, north] what it covers (in the world's one turn, its west maybe past the 180th meridian's east).
   const SHUT_MOST = 64;
+  const WALL_SQUARE = 16384;
   // (How far a right triangle's middle lies from its nearest side, as a share of a short side: 1 / (3 x the square root
   // of 2).)
   const LEG_TO_MIDDLE = 0.2357;
@@ -799,33 +825,80 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
       return false;
     };
-    const clear = (px, py, holder) => {
-      const lng = toLng(px);
-      const lat = toLat(py);
-      const band = bandOf([lng, lat], [lng, lat], half, null);
-      const [sx, sy] = kmPerUnitAt(lat);
-      let open = true;
-      const visit = (shifted) => {
-        const top = nodeHolding(s.t, shifted.west, shifted.south, shifted.east, shifted.north);
-        const stack = top >= 0 ? [top] : Array.from({ length: ROOTS }, (_, k) => ROOTS - 1 - k);
-        while (stack.length > 0 && open) {
-          const k = stack.pop();
-          cornersOf(s.t, k, w);
-          if (Math.max(w[0], w[2], w[4]) < shifted.west || Math.min(w[0], w[2], w[4]) > shifted.east || Math.max(w[1], w[3], w[5]) < shifted.south || Math.min(w[1], w[3], w[5]) > shifted.north) continue;
-          if (lieOf(shifted, w) === 0) continue;
-          // (A leaf coarser than the borders through it is cut where they run first: which of it is a wall is known.)
-          if (s.t.kid[k] < 0 && uncut(s.t, k)) {
-            for (const region of regionsOf(k)) ready(region);
-            if (s.t.kid[k] < 0 && enemyOf(k, holder) && wallNear(k, holder, px + shifted.shift, py, sx, sy)) open = false;
+    // (Asked of a great many places: the enemy's leaves are filed once an evening, a holder's, by squares of WALL_SQUARE
+    // units (some 7 km), each square the first time a place near it is asked about; and a place asks only the squares
+    // its circle meets.)
+    const walls = new Map();
+    // (Of the enemy's ground only its edge is filed: the nearest of it to a place of the holder's lies on its edge, a leaf
+    // of it beside one that is not his enemy's, or one a border runs through.)
+    const frontier = (k, holder) => {
+      if (s.t.flag[k] & MIXED) return true;
+      for (let edge = 0; edge < 3; edge += 1) {
+        const next = s.t.nb[k * 3 + edge];
+        if (next < 0 || !enemyOf(next, holder)) return true;
+      }
+      return false;
+    };
+    const wallSquare = (bx, by, holder) => {
+      const key = bx * 1e6 + by;
+      let filed = walls.get(key);
+      if (filed) return filed;
+      const west = bx * WALL_SQUARE;
+      const south = by * WALL_SQUARE;
+      const east = west + WALL_SQUARE;
+      const north = south + WALL_SQUARE;
+      filed = [];
+      const top = nodeHolding(s.t, west, south, east, north);
+      const stack = top >= 0 ? [top] : Array.from({ length: ROOTS }, (_, k) => ROOTS - 1 - k);
+      while (stack.length > 0) {
+        const k = stack.pop();
+        cornersOf(s.t, k, w);
+        if (Math.max(w[0], w[2], w[4]) < west || Math.min(w[0], w[2], w[4]) > east || Math.max(w[1], w[3], w[5]) < south || Math.min(w[1], w[3], w[5]) > north) continue;
+        // (A leaf coarser than the borders through it is cut where they run first: which of it is a wall is known.)
+        if (s.t.kid[k] < 0 && uncut(s.t, k)) for (const region of regionsOf(k)) ready(region);
+        if (s.t.kid[k] >= 0) stack.push(s.t.kid[k] + 1, s.t.kid[k]);
+        else if (enemyOf(k, holder) && frontier(k, holder)) filed.push(k);
+      }
+      walls.set(key, filed);
+      return filed;
+    };
+    const below = [];
+    const clearIn = (cx, py, sx, sy, holder) => {
+      const rx = half / sx;
+      const ry = half / sy;
+      const x0 = Math.floor((cx - rx) / WALL_SQUARE);
+      const x1 = Math.floor((cx + rx) / WALL_SQUARE);
+      const y0 = Math.floor((py - ry) / WALL_SQUARE);
+      const y1 = Math.floor((py + ry) / WALL_SQUARE);
+      for (let bx = x0; bx <= x1; bx += 1) {
+        for (let by = y0; by <= y1; by += 1) {
+          for (const first of wallSquare(bx, by, holder)) {
+            // (Halved since it was filed, by a region cut for another square: its leaves.)
+            below.length = 0;
+            below.push(first);
+            while (below.length > 0) {
+              const k = below.pop();
+              cornersOf(s.t, k, w);
+              if (Math.max(w[0], w[2], w[4]) < cx - rx || Math.min(w[0], w[2], w[4]) > cx + rx || Math.max(w[1], w[3], w[5]) < py - ry || Math.min(w[1], w[3], w[5]) > py + ry) continue;
+              if (s.t.kid[k] >= 0) {
+                below.push(s.t.kid[k] + 1, s.t.kid[k]);
+                continue;
+              }
+              if (kmToTriangle(cx, py, w, sx, sy) <= half && enemyOf(k, holder) && wallNear(k, holder, cx, py, sx, sy)) return false;
+            }
           }
-          if (s.t.kid[k] >= 0) stack.push(s.t.kid[k] + 1, s.t.kid[k]);
-          else if (enemyOf(k, holder) && wallNear(k, holder, px + shifted.shift, py, sx, sy)) open = false;
         }
-      };
-      visit({ ...band, shift: 0 });
-      if (open && band.west < 0) visit({ ...bandOf([lng, lat], [lng, lat], half, null, X_TURN), shift: X_TURN });
-      if (open && band.east > X_TURN) visit({ ...bandOf([lng, lat], [lng, lat], half, null, -X_TURN), shift: -X_TURN });
-      return open;
+      }
+      return true;
+    };
+    const clear = (px, py, holder) => {
+      const [sx, sy] = kmPerUnitAt(toLat(py));
+      const rx = half / sx;
+      if (!clearIn(px, py, sx, sy, holder)) return false;
+      // (Near the 180th meridian, its other side too.)
+      if (px - rx < 0 && !clearIn(px + X_TURN, py, sx, sy, holder)) return false;
+      if (px + rx > X_TURN && !clearIn(px - X_TURN, py, sx, sy, holder)) return false;
+      return true;
     };
     // Whether any of a leaf lies so deep: its middle, or, of a leaf broader than an eighth of the breadth, any of a net of
     // places over it an eighth of the breadth apart. (A leaf part of which lies deep is read as deep: a room is closed
@@ -902,6 +975,9 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
     }
     for (const { holder, seeds } of groups.values()) {
+      // (The walls are this holder's enemies' ground.)
+      walls.clear();
+      deepKept.clear();
       // The holder's ground within half the breadth and a half again of the seeds (the nearest a room's deep ground
       // beside them lies is half the breadth off), searched from all of them at once, each leaf once, from the seed it
       // was first reached from: the deep leaves there, the rooms to look at, each with its painter. (A leaf so near its

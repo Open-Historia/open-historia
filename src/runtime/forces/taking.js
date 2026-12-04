@@ -832,7 +832,7 @@ const SURROUNDED_MOST = 40;
 const ROOM_LEAST = 3.14;
 // ...and at most this many: what is bigger and surrounded whole is fillSurrounded's (a ring all but closed is looked for
 // no farther than that from the ground taken today).
-const ROOM_MOST = 30;
+const ROOM_MOST = 15;
 const closeRings = (run) => {
   const { atlas, ground, relations, holders, era } = run;
   const sides = {

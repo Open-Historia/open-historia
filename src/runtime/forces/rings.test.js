@@ -15,7 +15,7 @@ const ERA = 2;
 
 // Aland holds the top row and the left column. Its ground taken today runs east through Borduria 40 km below the top
 // row, then north towards the top row, stopping `gapKm` short of it: the ground it leaves between itself, the top row
-// and the left column (some 60 km by 35) has that gap as its only way out to the rest of Borduria.
+// and the left column (some 40 km by 35) has that gap as its only way out to the rest of Borduria.
 const ring = (gapKm, { inside = false } = {}) => {
   const kit = worldOf({ layout: ["AAAA", "ABBB", "ABBB"], legend, step: 1, wars: [war("Aland", "Borduria")], era: ERA });
   const { measure } = kit.atlas;
@@ -23,20 +23,20 @@ const ring = (gapKm, { inside = false } = {}) => {
   const [, topEdge] = kit.place(1, 1, 0, 0.5);
   const breadth = 4;
   const lat = offsetBy(westEdge, topEdge, 0, -40, measure)[1];
-  const eastLng = offsetBy(westEdge, lat, 60, 0, measure)[0];
+  const eastLng = offsetBy(westEdge, lat, 40, 0, measure)[0];
   const upTo = offsetBy(eastLng, topEdge, 0, -(gapKm + breadth), measure)[1];
   // (A formation of Aland's conquering beside it, far from the gap, and one of Borduria's, where asked, inside.)
-  kit.stand("Aland", 1, 1, { lng: offsetBy(westEdge, lat, 15, 0, measure)[0], lat, mode: "conquer" });
-  if (inside) kit.stand("Borduria", 1, 1, { lng: offsetBy(westEdge, lat, 30, 0, measure)[0], lat: offsetBy(westEdge, lat, 0, 18, measure)[1], mode: "defend" });
+  kit.stand("Aland", 1, 1, { lng: offsetBy(westEdge, lat, 10, 0, measure)[0], lat, mode: "conquer" });
+  if (inside) kit.stand("Borduria", 1, 1, { lng: offsetBy(westEdge, lat, 20, 0, measure)[0], lat: offsetBy(westEdge, lat, 0, 18, measure)[1], mode: "defend" });
   const run = kit.begin({ players: ["Aland"] });
   const regions = [kit.region(1, 1), kit.region(1, 2)];
   run.ground.claim("Aland", [offsetBy(westEdge, lat, -10, 0, measure)[0], lat], [eastLng, lat], breadth, regions);
   run.ground.claim("Aland", [eastLng, lat], [eastLng, upTo], breadth, regions);
   run.step();
   // (A place in the middle of the ground left between them.)
-  const middle = [offsetBy(westEdge, lat, 30, 0, measure)[0], offsetBy(westEdge, lat, 0, 18, measure)[1]];
+  const middle = [offsetBy(westEdge, lat, 20, 0, measure)[0], offsetBy(westEdge, lat, 0, 18, measure)[1]];
   // (Places just inside its walls: under the top row, beside the left column.)
-  const walls = [offsetBy(westEdge, topEdge, 3, -2, measure), offsetBy(westEdge, topEdge, 40, -2, measure), offsetBy(westEdge, lat, 2, 12, measure)];
+  const walls = [offsetBy(westEdge, topEdge, 3, -2, measure), offsetBy(westEdge, topEdge, 28, -2, measure), offsetBy(westEdge, lat, 2, 12, measure)];
   return { kit, run, middle, walls, gap: [eastLng, offsetBy(eastLng, topEdge, 0, -gapKm / 2, measure)[1]], beyond: offsetBy(eastLng, lat, 15, 10, measure) };
 };
 
