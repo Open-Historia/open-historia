@@ -25,6 +25,17 @@ is [language-reference.md](language-reference.md). The achievements' own system 
 5. Mods export and import as files, publish to the hub, and in multiplayer the host's mods run on the
    host; joining players see the list before they join; no key is ever sent.
 
+Added the same day:
+
+6. Two kinds of mod, one language and one runtime. **Scenario mods** are part of a scenario, made in
+   the Workshop's **Mods** tab, kept in its world and shipped with it; **general mods** apply to any
+   game using them. When both use the same trigger, the scenario's run first, then the general ones
+   in load order. A game records both, with versions.
+7. The **Community** tab browses **Scenarios**, **Flags** and **Mods** behind one switcher. The hub's
+   general mods are found, installed and updated there; the Modding tab manages and makes them.
+8. No SVG is shared anywhere: a flag from the flag creator goes to the hub as a flag file (its design
+   as checked data, and a PNG), see [flag-creator.md](flag-creator.md#sharing-a-flag).
+
 ## Files
 
 | File | What it is |
@@ -54,6 +65,9 @@ is [language-reference.md](language-reference.md). The achievements' own system 
 | `src/Editor/language/programTest.js` | The Test of a mod or an event against a scenario's world (a copy). |
 | `src/Editor/achievements/*` | The blocks, for every kind (`toolboxDefinition(t, { kind })`). |
 | `src/Game/GameUI/mods/` | The Modding tab, the mod editor, the new game's mod list. |
+| `src/runtime/language/scenarioMods.js` | A scenario's own mods: `world.scenarioMods` (`{ format: "oh-scenario-mods", version: 1, list }`), `normalizeScenarioMods`, `scenarioModsForGame` (ids prefixed `scenario--`), `scenarioModRecords`. |
+| `src/Game/GameUI/ScenarioModsPanel.jsx` | The Workshop's Mods tab (the "Rules and AI" group, beside Achievements). |
+| `src/Game/GameUI/community/` | The Community tab: `CommunityScreen.jsx` (the switcher, `runtime/communityView.js`), `CommunityFlags.jsx`, `CommunityMods.jsx`; Scenarios is `communityHub.jsx`, unchanged. |
 | `src/Game/GameUI/programs/` | In the game: messages, notices, questions, the mods' panels, the save check, the mods' figures in the country panel. |
 
 ## The program
@@ -173,10 +187,27 @@ rule, makes the mod a world-changer. When a game using one opens, `programRuntim
 the achievements file) ends the game's own achievements and keeps its scenario's
 (`eligibility.js globalVoidMarkOf`, `session.js`). The cheats' mark still ends everything.
 
+## Scenario mods
+
+A scenario keeps its mods in its world, beside its achievements: `world.scenarioMods` is
+`{ format: "oh-scenario-mods", version: 1, list: [mod] }`, written by the Workshop's Save
+(`scenarioModsRecord`), at most 12. They travel wherever the world does: bundles, exports, the hub.
+A scenario made before mods has no key, and loads as ever. Read strictly (`normalizeScenarioMods`):
+a newer format version, a broken mod or a duplicate id is left out with its reasons, the rest kept.
+
+Every game started from the scenario runs them through the same runtime, under ids of their own
+(`scenario--<id>`, so a general mod of the same id is apart), **before** the general mods
+(`programRuntime.js`: `[...scenarioModsForGame(world.scenarioMods), ...gameModsFrom(game.mods)]`),
+and records them in `game.json` `scenarioMods`. The achievements ruling is the same: a scenario mod
+that changes the world is named in the Mods tab, on the new game's last step (`NewGameMods.jsx`),
+and in a shared game's lobby, and the game earns only the scenario's own achievements. In
+multiplayer `world.scenarioMods` is host-only (`projection.js`); the lobby lists their names first,
+`fromScenario: true`.
+
 ## Saves
 
 A new game records its mods in `game.json` `mods` (`modSaveRecord`: id, name, version, fingerprint,
-whether it changes the world). An old game has none. When a game opens, its records are checked
+whether it changes the world), and its scenario's in `scenarioMods`. An old game has none. When a game opens, its records are checked
 against the installed mods (`checkSaveMods`): a missing mod is left out, a changed one runs as
 installed now, and the player is told.
 
@@ -187,6 +218,21 @@ first answer there. The `lobby` message carries `mods` (name, version, whether i
 so every player sees them before taking a seat. `programState` and `programLog` are the host's alone
 in every view; `modStats` is public (`projection.js`). The public lobby listing does not carry mods:
 its schema is the lobby servers' and changing it needs a server deploy.
+
+## The Community tab
+
+`CommunityScreen.jsx` heads the tab with a segmented switcher (`role="tablist"`, arrow keys, the
+accent on the open tab, the whole width on a phone) and remembers the open view on the device
+(`communityView.js`; `setCommunityView("mods")` is how the Modding tab's **Find mods** opens it).
+
+- **Scenarios**: `communityHub.jsx`, as it was.
+- **Flags**: the hub's flag posts (`communityFlags.js fetchCommunityFlags`, packs from scenarios left
+  to the flag menus). **Use** reads the open game's world and calls `setPolityFlag` for its played
+  country, the flag menu's door, and keeps the picture in My flags. **Edit a copy** opens a flag
+  file's design in the flag creator. **Design and publish** opens the creator; what it saves becomes
+  a draft (its design and a PNG) to name, use, or publish as a flag file.
+- **Mods**: `communityMods.js`, search and sort, Install / Update / Install again by the installed
+  version.
 
 ## The hub
 

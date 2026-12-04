@@ -8,22 +8,30 @@ updates.</p>
 
 ## The Modding tab
 
-Open **Modding** from the rail of the main menu. It has two lists:
-
-* **Installed**: every mod on this device. Each card shows the mod's icon, name, version, author
-  and description, and a switch to turn it **on** or **off**. The arrows put mods in order: mods
-  run in that order. A badge says whether the mod **changes the world** or only shows and counts
-  (see below).
-* **Community**: mods other players shared on the [community hub](/wiki/community-hub/). **Install**
-  downloads the hub's checked copy.
+Open **Modding** from the rail of the main menu. It lists every mod on this device. Each card shows
+the mod's icon, name, version, author and description, and a switch to turn it **on** or **off**.
+The arrows put mods in order: mods run in that order. A badge says whether the mod **changes the
+world** or only shows and counts (see below).
 
 **New mod** opens the mod editor on a fresh mod; **Import a mod file** installs a `.ohmod.json`
-file someone sent you.
+file someone sent you. **Find mods in the Community tab** opens the **Mods** of the
+[Community tab](/wiki/community-hub/), where mods other players shared are installed and updated.
+
+## Mods in scenarios
+
+A scenario can come with mods of its own. In the Workshop, a scenario's **Mods** tab (in **Rules and
+AI**, beside **Achievements**) lists them: **Add a mod** makes one, **Import a mod file** adds one,
+and **Edit** opens it in the mod editor. Save the scenario to keep them.
+
+They travel with the scenario wherever it goes, the community hub included, and run in every game
+started from it, before the mods you turned on yourself. The new game's last step lists them, marked
+as the scenario's. If one of them changes the world, games of that scenario earn only its own
+achievements, and both the Mods tab and the new game say so.
 
 ## Starting a game with mods
 
-When you start a new game, the last step (the difficulty) lists the mods that will apply: the ones
-turned on now, in their order. The game keeps that list in its save. Turning a mod off later does not
+When you start a new game, the last step (the difficulty) lists the mods that will apply: the
+scenario's own first, then the ones turned on now, in their order. The game keeps that list in its save. Turning a mod off later does not
 change games already made; they keep their own.
 
 When you open a game and one of its mods is missing on this device, or is not the copy the game was

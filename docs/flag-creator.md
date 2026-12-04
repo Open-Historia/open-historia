@@ -101,6 +101,34 @@ A flag change in a shared game is the `flag` request (`src/multiplayer/game/mess
 AI plays. `setPolityFlag` cleans the SVG before the request leaves, and the host sets it through the
 same function, which cleans it again. A designed flag is a few tens of kilobytes.
 
+## Sharing a flag
+
+No SVG is shared anywhere (the owner, 2026-12-03). A flag is shared through the community hub as a
+**flag file** (`server/flagFile.js`, saved as `<name>.ohflag.json`):
+
+```json
+{ "format": "oh-flag-file", "version": 1, "name": "Republic of the Plains", "author": "a player",
+  "design": { "format": "oh-flag", "version": 1, "ratio": { "h": 2, "w": 3 }, "layers": [] },
+  "picture": "data:image/png;base64,..." }
+```
+
+`design` is the flag document, read field by field against a closed list (`readFlagDesign`): numbers
+in range, flags, `#rrggbb` colours, linear or radial fills of such colours, path data of path letters
+and numbers only, plain names and text with no `<` or `>`; unknown fields are left out, and a layer
+of imported artwork (which keeps SVG markup) or a trace picture is refused. `picture` is the flag
+drawn once as a PNG (`src/runtime/flagPicture.js`, from the cleaned SVG through an `<img>`).
+
+The same reader runs where a flag is published (the Community tab's Flags, and a flag menu's share,
+`communityFlags.js publishFlag`, which turns any SVG flag into a flag file or its PNG first), in the
+hub's gate (its copy, `scripts/lib/flag-file.mjs`, which releases the file written again from what it
+read and the picture beside it) and where one is taken from the hub (`loadCommunityFlagFile`). **Use**
+puts the PNG on a country; **Edit a copy** hands the creator `designSvgForEditor(design)`, the design
+alone inside its metadata element, in memory only: the creator rebuilds the drawing from the design.
+A flag taken from the hub is otherwise only ever a raster picture, its kind read from its bytes.
+
+What a player keeps on their own device is unchanged: the flag menus store a flag made in the creator
+as its cleaned SVG (see above), which stays on that device or in that game.
+
 ## Using it
 
 - **Start**: thirteen templates (blank, two stripes, two bands, three stripes, three bands, Nordic
