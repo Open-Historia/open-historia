@@ -1,5 +1,5 @@
 /*! Open Historia — Modding: its banners behind the vault door © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// Three pages (notes.js "2026-12-modding"), told apart by the banner's `scene`:
+// Four pages (notes.js "2026-12-modding"), told apart by the banner's `scene`:
 //   events    a workbench: a scripted event's program typed out as text on the
 //             left while the same program's blocks snap together on the right,
 //             the switch between the two views lit in the middle.
@@ -7,6 +7,8 @@
 //             another, each switch turning on, a figure of a mod rising.
 //   describe  Describe it: a line of the player's words, a spark, and the
 //             blocks the words become, laid out one by one.
+//   community the Community tab's switcher, its accent moving from Scenarios
+//             to Flags to Mods, and under it what each one browses.
 // Flat shapes only (noGradients.test.js), nothing purple, every motion through
 // the kit (motion / forever), still when the player asks for still.
 
@@ -214,8 +216,76 @@ const Describe = ({ still, narrow }) => {
   );
 };
 
-const PICTURES = { events: TwoViews, mods: Mods, describe: Describe };
-const MARKS = { events: ICONS.book, mods: ICONS.gear, describe: ICONS.note };
+// --- the Community tab ------------------------------------------------------------
+
+const VIEWS = ["Scenarios", "Flags", "Mods"];
+// Flags as stripes and a star: flat colours of the game's flags, nothing purple.
+const SHARED_FLAGS = [
+  { stripes: ["#1f6b45", "#f4f1e8", "#b3262e"], star: "#e3b23c" },
+  { stripes: ["#1d4e89", "#f4f1e8", "#1d4e89"], star: null },
+  { stripes: ["#b3262e", "#e3b23c", "#b3262e"], star: "#f4f1e8" },
+];
+
+const Community = ({ still, narrow }) => {
+  // Still: the Flags view, open. Moving: each view in turn.
+  const tick = useTyped(still, 3, 1800);
+  const open = still ? 1 : (tick + 2) % 3;
+  const width = narrow ? 420 : 800;
+  const tabWidth = narrow ? 112 : 150;
+  const bar = tabWidth * 3 + 12;
+  const barLeft = (width - bar) / 2;
+  const tile = narrow ? 104 : 150;
+  const tileGap = narrow ? 18 : 40;
+  const tilesLeft = (width - (tile * 3 + tileGap * 2)) / 2;
+  return (
+    <svg aria-label="The Community tab's switcher: Scenarios, Flags and Mods" className="oh-upd-svg" preserveAspectRatio="xMidYMid slice" role="img" style={{ display: "block", height: "100%", width: "100%" }} viewBox={`0 0 ${width} 240`}>
+      <rect fill={BENCH_GROUND} height="240" width={width} />
+      {/* The switcher. */}
+      <rect fill={BENCH_PANEL} height="40" rx="11" stroke={BENCH_LINE} width={bar} x={barLeft} y="18" />
+      <g style={{ transform: `translate(${barLeft + 6 + open * tabWidth}px, 22px)`, transition: still ? "none" : "transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1)" }}>
+        <rect fill={BENCH_INK} height="32" rx="8" stroke={BENCH_LINE} width={tabWidth} />
+        <rect fill={BENCH_LIT} height="2.5" width={tabWidth - 16} x="8" y="29" />
+      </g>
+      {VIEWS.map((label, index) => (
+        <text fill={index === open ? BENCH_PAPER : BENCH_SOFT} fontFamily={BENCH_FACE} fontSize={narrow ? 11 : 13} fontWeight="700" key={label} textAnchor="middle" x={barLeft + 6 + index * tabWidth + tabWidth / 2} y="43">{label}</text>
+      ))}
+      {/* What the open view browses. */}
+      {[0, 1, 2].map((index) => {
+        const x = tilesLeft + index * (tile + tileGap);
+        return (
+          <g key={`${open}-${index}`} style={{ transform: `translate(${x}px, 82px)` }}>
+            <g style={{ ...motion(still, "ohUpdRise", 500), animationDelay: still ? undefined : `${index * 120}ms` }}>
+            <rect fill={BENCH_INK} height="132" rx="10" stroke={BENCH_LINE} width={tile} />
+            {open === 1 ? (
+              <g style={{ transform: `translate(12px, 14px)` }}>
+                {SHARED_FLAGS[index].stripes.map((colour, stripe) => (
+                  <rect fill={colour} height={((tile - 24) * 2) / 9} key={stripe} width={tile - 24} y={(stripe * (tile - 24) * 2) / 9} />
+                ))}
+                {SHARED_FLAGS[index].star ? <circle cx={(tile - 24) / 2} cy={(tile - 24) / 3} fill={SHARED_FLAGS[index].star} r={narrow ? 6 : 9} /> : null}
+              </g>
+            ) : open === 2 ? (
+              <g style={{ transform: "translate(12px, 14px)" }}>
+                <rect fill={MODS[index].colour} height="26" rx="5" width="26" />
+                <rect fill={BENCH_LINE} height="8" rx="3" width={tile - 64} x="36" y="4" />
+                <rect fill={BENCH_LINE} height="6" rx="3" width={tile - 84} x="36" y="17" />
+              </g>
+            ) : (
+              <g style={{ transform: "translate(12px, 14px)" }}>
+                <path d={`M0 ${(tile - 24) / 2} l${(tile - 24) / 3} -18 l${(tile - 24) / 3} 14 l${(tile - 24) / 3} -20 V${(tile - 24) * 0.66} H0 Z`} fill={BENCH_BRASS_SOFT} stroke={BENCH_BRASS} strokeWidth="1.2" />
+              </g>
+            )}
+            <rect fill={BENCH_LINE} height="7" rx="3" width={tile - 40} x="12" y={narrow ? 96 : 108} />
+            <rect fill={index === 0 ? BENCH_LIT : BENCH_PANEL} height="16" rx="5" stroke={BENCH_LIT} width={narrow ? 40 : 54} x="12" y={narrow ? 108 : 112} />
+            </g>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+const PICTURES = { events: TwoViews, mods: Mods, describe: Describe, community: Community };
+const MARKS = { events: ICONS.book, mods: ICONS.gear, describe: ICONS.note, community: ICONS.people };
 
 const Modding = ({ banner, update }) => {
   const still = useStill();

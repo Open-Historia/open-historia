@@ -57,7 +57,9 @@ const NEW_UPDATES = [
     // One safe game language for achievements, scripted events and mods (runtime/language/): every program as blocks or as
     // text, switched at any time; scripted events that open as blocks with much more control; the main menu's Modding tab
     // (installed mods, the mod editor, files and the community hub, mods in shared games run on the host); and Describe
-    // it, which writes a program from the player's words with one request to their own AI. Its own look: themes/Modding.jsx.
+    // it, which writes a program from the player's words with one request to their own AI. Then (the owner, 2026-12-03)
+    // scenario mods in the Workshop's Mods tab, and the Community tab's Scenarios / Flags / Mods switcher, flags shared
+    // as their design and a PNG, never SVG. Its own look: themes/Modding.jsx.
     id: "2026-12-modding",
     kind: "major",
     date: "2026-12-03",
@@ -97,7 +99,7 @@ const NEW_UPDATES = [
         scene: "mods",
         title: "The Modding Tab",
         subtitle: "Mods for every game you start",
-        lead: "A new tab in the main menu. Make mods, install them from a file or the community, turn them on and put them in order. Every new game you start takes the mods you turned on.",
+        lead: "A new tab in the main menu. Make mods, install them from a file or the Community tab, turn them on and put them in order. Every new game you start takes the mods you turned on.",
         sections: [
           {
             heading: "What a mod can do",
@@ -117,6 +119,42 @@ const NEW_UPDATES = [
               "Your saves remember their mods and tell you if one is missing or has changed.",
               "Share mods as files or publish them to the community.",
               "In a shared game the host's mods run for everyone, and players see them before they join.",
+            ],
+          },
+          {
+            heading: "Mods in scenarios",
+            icon: "map",
+            items: [
+              "Scenario makers can give a scenario its own mods, in the Workshop's new Mods tab.",
+              "They travel with the scenario and run in every game started from it, before your own mods.",
+              "You see a scenario's mods before you start, and whether they change the world.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "modding",
+        scene: "community",
+        title: "The Community Tab",
+        subtitle: "Scenarios, flags and mods, side by side",
+        lead: "A switcher at the top of the Community tab lets you browse scenarios, flags and mods from the community hub.",
+        sections: [
+          {
+            heading: "Flags",
+            icon: "flag",
+            items: [
+              "Browse flags other players designed, and use one on your country in the game you have open.",
+              "Edit a copy of a flag made in the flag creator, and make it your own.",
+              "Design a flag and publish it for everyone. It is shared as its design and a picture, never as a file that could carry anything else.",
+            ],
+          },
+          {
+            heading: "Mods",
+            icon: "gear",
+            items: [
+              "Find mods, install them, and update them when a new version is out.",
+              "Each one says whether it changes the world before you install it.",
+              "Turn them on and put them in order in the Modding tab.",
             ],
           },
         ],
