@@ -58,22 +58,45 @@ const storage = () => {
 };
 
 // The cloud's address: a build's VITE_OH_CLOUD_URL, or one this device was
-// pointed at (development, the screenshots' local Worker). "" when there is
-// none, and then everything here says the account features are not offered.
+// pointed at (oh:cloud:url: development, the screenshots' local Worker). ""
+// when there is none, and then everything here says the account features are
+// not offered.
+//
+// The device's own address is honoured where nobody plays: a development
+// build, or code run outside any build (node: the tests, cloud/dev/smoke.mjs).
+// A shipped build never turns accounts on from it: a build with no cloud has
+// none, whatever the device holds, and a build with one may be pointed only at
+// another https:// address. An address left on a tester's device, or written
+// there by anything that can write the page's storage, would otherwise be
+// sent the player's email, password-derived login key and sessions.
+const trimUrl = (value) => String(value ?? "").trim().replace(/\/+$/, "");
+export const resolveCloudUrl = ({ own = "", built = "", development = false } = {}) => {
+  const mine = trimUrl(own);
+  const theBuilds = trimUrl(built);
+  if (development) return /^https?:\/\/[^\s/]+$/.test(mine) ? mine : theBuilds;
+  if (!theBuilds) return "";
+  return /^https:\/\/[^\s/]+$/.test(mine) ? mine : theBuilds;
+};
+
+const buildEnv = () => {
+  try {
+    return import.meta.env ?? null;
+  } catch {
+    return null;
+  }
+};
+
 export const cloudBaseUrl = () => {
+  let own = "";
   try {
-    const own = String(storage()?.getItem(CLOUD_URL_KEY) || "").trim().replace(/\/+$/, "");
-    if (/^https?:\/\/[^\s/]+$/.test(own)) return own;
+    own = storage()?.getItem(CLOUD_URL_KEY) || "";
   } catch {
-    // the build's
+    own = "";
   }
-  let built = "";
-  try {
-    built = String(import.meta.env?.VITE_OH_CLOUD_URL || "");
-  } catch {
-    built = "";
-  }
-  return built.trim().replace(/\/+$/, "");
+  const env = buildEnv();
+  // No build's environment at all: node, never a player's game.
+  const development = !env || env.DEV === true;
+  return resolveCloudUrl({ own, built: env?.VITE_OH_CLOUD_URL || "", development });
 };
 
 export const accountsOffered = () => Boolean(cloudBaseUrl());
