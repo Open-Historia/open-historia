@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import {
   FLAG_SVG_MAX_BYTES,
   FLAG_SVG_MAX_IMPORT_BYTES,
+  dataUrlParts,
+  flagValueForDisplay,
   flagValueForStorage,
   isSvgFlagValue,
   sanitizeFlagSvg,
@@ -19,6 +21,7 @@ import {
 } from "./flagSvg.js";
 import { FLAG_SVG_POLICY } from "./flagSvgPolicy.js";
 import { validateFlagDataUrl } from "./flagValidation.js";
+import { CORPUS_JSON, corpusText } from "../scripts/flagcraft/write-corpus.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const clean = (svg) => {
@@ -43,7 +46,7 @@ test("references outside the file are removed, local ones kept", () => {
   assert.ok(!/evil|http:\/\/x|javascript|svg\+xml/.test(out), out);
   assert.ok(out.includes(`<use href="#a"/><use href="#b"/>`), out);
   assert.ok(out.includes(`<rect style="stroke:red"/>`), out);
-  assert.ok(out.includes(`<rect fill="url(#g)" clip-path="url(&quot;#c&quot;)"/>`), out);
+  assert.ok(out.includes(`<rect fill="url(#g)" clip-path="url(#c)"/>`), out);
   assert.ok(out.includes(`<image href="data:image/png;base64,iVBORw0KGgo="/>`), out);
   assert.equal(urlsAreLocal("url(#a) url( \"#b\")"), true);
   assert.equal(urlsAreLocal("url(#a) URL(data:x)"), false);
@@ -101,4 +104,72 @@ test("flag values: SVG ones are cleaned and stored as base64, others pass", () =
   for (const other of ["https://flagcdn.com/fr.svg", "data:image/png;base64,iVBORw0KGgo=", ""]) assert.equal(flagValueForStorage(other), other);
   assert.throws(() => flagValueForStorage(svgFlagDataUrl("<!DOCTYPE x><svg/>")), /cannot be used/);
   assert.throws(() => flagValueForStorage("data:image/svg+xml;base64,@@@"), /could not be read/);
+});
+
+// The shared corpus (crates/flagcraft/tests/svg-corpus.json): every crafted input of the review
+// of 2026-12-03 and the XML edge cases. The Rust cleaner runs it too (crates/flagcraft/tests/
+// corpus.rs), and the shipped WebAssembly (src/Editor/FlagCreator/flagCreator.test.js).
+const CORPUS = JSON.parse(fs.readFileSync(CORPUS_JSON, "utf8"));
+const corpusInput = (c) => c.input ?? `${c.build.before}${c.build.open.repeat(c.build.count)}${c.build.close.repeat(c.build.count)}${c.build.after}`;
+
+test("the shared corpus is current, and this cleaner writes it", () => {
+  assert.equal(fs.readFileSync(CORPUS_JSON, "utf8"), corpusText(), "run node scripts/flagcraft/write-corpus.mjs");
+  assert.ok(CORPUS.length > 80);
+  for (const c of CORPUS) {
+    const r = sanitizeFlagSvg(corpusInput(c));
+    assert.equal(r.ok, c.ok, `${c.name}: ${r.error}`);
+    if (c.ok) assert.equal(r.svg, c.svg, c.name);
+  }
+});
+
+test("cleaning twice changes nothing", () => {
+  for (const c of CORPUS.filter((x) => x.ok)) assert.equal(clean(c.svg), c.svg, c.name);
+  const dir = path.join(ROOT, "public/flags");
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".svg")).slice(0, 60)) {
+    const once = clean(fs.readFileSync(path.join(dir, file), "utf8"));
+    assert.equal(clean(once), once, file);
+  }
+});
+
+test("a data: URL is read as a browser reads it: every spelling of SVG is cleaned", () => {
+  const dirty = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><script>alert(1)</script><rect width="3" height="2"/></svg>`;
+  const b64 = Buffer.from(dirty).toString("base64");
+  const spellings = [
+    `data:image/svg+xml ;base64,${b64}`,
+    `data: image/svg+xml;base64,${b64}`,
+    `DATA:IMAGE/SVG+XML;BASE64,${b64}`,
+    `data:image/svg	+xml;base64,${b64}`,
+    `data:image/svg+
+xml;charset=utf-8; base64,${b64}`,
+    ` data:image/svg+xml;base64,${b64} `,
+    `data:image/svg+xml;charset=utf-8,${encodeURIComponent(dirty)}`,
+  ];
+  for (const value of spellings) {
+    assert.equal(isSvgFlagValue(value), true, value.slice(0, 40));
+    const stored = flagValueForStorage(value);
+    assert.ok(stored.startsWith("data:image/svg+xml;base64,"), value.slice(0, 40));
+    assert.ok(!svgFromFlagValue(stored).includes("script"));
+  }
+  assert.deepEqual(dataUrlParts("data:image/png ; base64 ,AAAA"), { mime: "image/png", base64: true, body: "AAAA" });
+  assert.equal(dataUrlParts("data:not a type,x").mime, "text/plain");
+  assert.equal(dataUrlParts("https://flagcdn.com/fr.svg"), null);
+});
+
+test("a data: URL that is not a picture is refused at the door; pictures and addresses pass", () => {
+  for (const bad of ["data:text/html;base64,PHNjcmlwdD4=", "data:text/html,<script>alert(1)</script>", "data:application/xml,<svg/>", "data:,<svg/>", "data:image/svg+xml"]) {
+    assert.throws(() => flagValueForStorage(bad), /not a picture|could not be read|cannot be used/, bad);
+  }
+  for (const good of ["data:image/png;base64,iVBORw0KGgo=", "data:image/jpeg;base64,/9j/", "data:image/webp;base64,UklG", "https://flagcdn.com/fr.svg", "/flags/fr.svg", ""]) {
+    assert.equal(flagValueForStorage(good), good);
+  }
+});
+
+test("a flag is cleaned again before it is drawn; one the cleaner refuses is not drawn", () => {
+  const raw = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+  const shown = flagValueForDisplay(raw(`<svg xmlns="http://www.w3.org/2000/svg"><script>x</script><rect width="3"/></svg>`));
+  assert.equal(svgFromFlagValue(shown), `<svg xmlns="http://www.w3.org/2000/svg"><rect width="3"/></svg>`);
+  const bomb = CORPUS.find((c) => c.name.startsWith("use_bomb"));
+  assert.equal(flagValueForDisplay(raw(bomb.input)), null);
+  assert.equal(flagValueForDisplay(raw(bomb.input)), null, "and again, from memory");
+  assert.equal(flagValueForDisplay("https://flagcdn.com/fr.svg"), "https://flagcdn.com/fr.svg");
 });

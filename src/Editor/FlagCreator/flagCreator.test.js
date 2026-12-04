@@ -90,7 +90,19 @@ test("an SVG made elsewhere opens: simple ones as layers, others kept whole", ()
   assert.throws(() => FlagEditor.open("<svg"));
 });
 
-test("the JavaScript and Rust sanitisers write the same SVG", () => {
+test("the JavaScript and Rust sanitisers accept, refuse and write the same SVG", () => {
+  // The shared corpus (crates/flagcraft/tests/svg-corpus.json): every crafted input of the
+  // review, accepted or refused alike, and written alike when accepted.
+  const corpus = JSON.parse(fs.readFileSync(path.join(ROOT, "crates/flagcraft/tests/svg-corpus.json"), "utf8"));
+  for (const c of corpus) {
+    const input = c.input ?? `${c.build.before}${c.build.open.repeat(c.build.count)}${c.build.close.repeat(c.build.count)}${c.build.after}`;
+    const js = sanitizeFlagSvg(input);
+    let rust = null;
+    try { rust = sanitizeSvg(input); } catch { rust = null; }
+    assert.equal(js.ok, c.ok, `${c.name} (JavaScript): ${js.error}`);
+    assert.equal(rust !== null, c.ok, `${c.name} (WebAssembly)`);
+    if (c.ok) assert.equal(rust, js.svg, c.name);
+  }
   const samples = [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2" onload="x()"><script>x</script><rect width="3" height="2" fill="red" style="fill:url(http://e/x);stroke:#000"/><use href="#a"/><a href="javascript:x"><rect/></a></svg>',
     '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs><linearGradient id="g"><stop offset="0" stop-color="red"/></linearGradient></defs><use xlink:href="#g"/><text x="1">A &amp; B &#233;</text><metadata id="oh-flag">{"x":1}</metadata></svg>',

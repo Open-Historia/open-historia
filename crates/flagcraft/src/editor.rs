@@ -2,6 +2,8 @@
 //! buttons and gestures send. Both front ends (React on the web, Godot natively) drive this same
 //! code through [`Editor::apply_json`], so a flag edits the same way everywhere.
 
+use std::collections::HashSet;
+
 use kurbo::{Point, Rect};
 use serde::{Deserialize, Serialize};
 use vectorcraft_geom::{FillRule, PathData};
@@ -219,6 +221,10 @@ pub struct Editor {
     gesture: Option<String>,
     next_id: u64,
     fonts: text::Fonts,
+    /// Text layers made (or retyped) before their typeface arrived: their box is fitted to the
+    /// lettering once it does. Only these are ever fitted on a font load, so a flag opened again
+    /// keeps the shape it was saved with (a stretched or squeezed word stays so).
+    pending_fit: HashSet<String>,
 }
 
 impl Default for Editor {
@@ -229,7 +235,7 @@ impl Default for Editor {
 
 impl Editor {
     pub fn new(ratio: Ratio) -> Editor {
-        let mut e = Editor { doc: FlagDoc::new(ratio), selection: Vec::new(), undo: Vec::new(), redo: Vec::new(), gesture: None, next_id: 1, fonts: text::Fonts::default() };
+        let mut e = Editor { doc: FlagDoc::new(ratio), selection: Vec::new(), undo: Vec::new(), redo: Vec::new(), gesture: None, next_id: 1, fonts: text::Fonts::default(), pending_fit: HashSet::new() };
         if let Some(layers) = templates::build("blank", e.doc.ratio, &[]) {
             for l in layers {
                 e.push_layer(l);
@@ -256,14 +262,16 @@ impl Editor {
 
     pub fn load_font(&mut self, key: &str, index: usize, bytes: Vec<u8>) -> bool {
         let ok = self.fonts.load(key, index, bytes);
-        if ok {
-            self.fit_text_boxes();
+        if ok && !self.pending_fit.is_empty() {
+            let ids: Vec<String> = self.pending_fit.iter().cloned().collect();
+            self.fit_text_boxes_of(&ids);
         }
         ok
     }
 
     fn set_doc(&mut self, doc: FlagDoc) {
         self.doc = doc;
+        self.pending_fit.clear();
         self.next_id = 1 + self.doc.layers.iter().filter_map(|l| l.id.strip_prefix('l').and_then(|n| n.parse::<u64>().ok())).max().unwrap_or(0);
         self.selection.clear();
     }
@@ -330,10 +338,14 @@ impl Editor {
         svg_out::write(&self.doc, &self.fonts, svg_out::Options { meta: false, guides: true })
     }
 
-    /// The flag to save: its design embedded, sanitised, within the size limit.
+    /// The flag to save: its design embedded, sanitised, within the size limit. Refused while a
+    /// typeface its lettering uses has not arrived (the picture would leave the lettering out).
     pub fn export_svg(&self) -> Result<String, String> {
         if self.doc.layers.iter().all(|l| l.hidden || l.kind == Kind::Image) {
             return Err("the flag is empty".into());
+        }
+        if !self.state().missing_fonts.is_empty() {
+            return Err("the lettering's typeface is still loading".into());
         }
         sanitize::document(&svg_out::write(&self.doc, &self.fonts, svg_out::Options { meta: true, guides: false }))
     }
@@ -442,7 +454,11 @@ impl Editor {
                     return Err(format!("a flag holds at most {MAX_LAYERS} layers"));
                 }
                 let l = self.new_layer(kind, symbol, words, font, fill, x, y, size)?;
+                let unfitted = l.kind == Kind::Text && !text_face_loaded(&l, &self.fonts);
                 let id = self.push_layer(l);
+                if unfitted {
+                    self.pending_fit.insert(id.clone());
+                }
                 self.selection = vec![id];
             }
             Command::Set { ids, patch, .. } => {
@@ -540,14 +556,16 @@ impl Editor {
         l.validated(w).ok_or_else(|| "that layer could not be made".into())
     }
 
-    fn fit_text_boxes(&mut self) {
-        let ids: Vec<String> = self.doc.layers.iter().filter(|l| l.kind == Kind::Text).map(|l| l.id.clone()).collect();
-        self.fit_text_boxes_of(&ids);
-    }
-
+    /// Fit these text layers' boxes to their lettering; one whose typeface has not arrived is
+    /// fitted when it does.
     fn fit_text_boxes_of(&mut self, ids: &[String]) {
         for l in self.doc.layers.iter_mut().filter(|l| l.kind == Kind::Text && ids.contains(&l.id)) {
-            fit_text_box(l, &self.fonts);
+            if text_face_loaded(l, &self.fonts) {
+                fit_text_box(l, &self.fonts);
+                self.pending_fit.remove(&l.id);
+            } else {
+                self.pending_fit.insert(l.id.clone());
+            }
         }
     }
 
@@ -789,6 +807,10 @@ impl Editor {
         self.selection = made;
         Ok(())
     }
+}
+
+fn text_face_loaded(l: &Layer, fonts: &text::Fonts) -> bool {
+    text::face_for(text::family_or_default(l.font.as_deref()), l.weight.unwrap_or(400), l.italic).is_some_and(|f| fonts.has(f.key))
 }
 
 fn fit_text_box(l: &mut Layer, fonts: &text::Fonts) {

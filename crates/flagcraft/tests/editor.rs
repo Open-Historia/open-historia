@@ -196,3 +196,108 @@ fn the_catalog_lists_everything() {
     }
     assert!(flagcraft::api::template_preview("saltire", Ratio { h: 1, w: 2 }, &[]).unwrap().contains("width=\"1200\""));
 }
+
+/// A flag document as a saved SVG carries it.
+fn saved(design: &Value) -> String {
+    let json = design.to_string().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600"><metadata id="oh-flag">{json}</metadata></svg>"#)
+}
+
+/// On a 1 MB stack: the size of Rust's WebAssembly stack and of a Windows main thread.
+fn on_small_stack(f: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new().stack_size(1 << 20).spawn(f).unwrap().join().unwrap();
+}
+
+#[test]
+fn deep_files_are_refused_not_a_stack_overflow() {
+    on_small_stack(|| {
+        for depth in [2_000, 3_000, 5_000] {
+            let deep = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2">{}<rect width="3" height="2"/>{}</svg>"#, "<g>".repeat(depth), "</g>".repeat(depth));
+            assert!(Editor::open(&deep).err().unwrap().contains("nested too deeply"), "{depth}");
+            assert!(flagcraft::sanitize::document(&deep).is_err(), "{depth}");
+            let mut e = Editor::new(Ratio { h: 2, w: 3 });
+            let reply: Value = serde_json::from_str(&e.apply_json(&json!({"cmd": "import", "svg": deep, "replace": false}).to_string())).unwrap();
+            assert_eq!(reply["ok"], false);
+        }
+        // The second route: an artwork nested 5,000 deep inside a saved design's metadata (text to
+        // the JavaScript cleaner, which stores it). Opening it drops that layer and keeps the rest.
+        let art = format!("{}{}", "<g>".repeat(5_000), "</g>".repeat(5_000));
+        let svg = saved(&json!({"format": "oh-flag", "version": 1, "ratio": {"h": 2, "w": 3}, "layers": [
+            {"id": "l1", "kind": "rect", "x": 450, "y": 300, "w": 900, "h": 600, "fill": "#ffffff"},
+            {"id": "l2", "kind": "artwork", "x": 450, "y": 300, "w": 900, "h": 600, "art": art, "artBox": [0, 0, 3, 2]}
+        ]}));
+        assert!(flagcraft::sanitize::document(&svg).is_ok(), "the cleaner keeps the design as text");
+        let opened = Editor::open(&svg).unwrap();
+        assert_eq!(opened.doc().layers.iter().map(|l| l.kind).collect::<Vec<_>>(), vec![Kind::Rect]);
+    });
+}
+
+#[test]
+fn an_artwork_that_multiplies_is_refused_wherever_it_comes_from() {
+    let mut chain = String::from(r#"<defs><rect id="a0" width="1" height="1"/>"#);
+    for i in 1..=30 {
+        chain.push_str(&format!(r##"<g id="a{i}"><use href="#a{}"/><use href="#a{}" x="1"/></g>"##, i - 1, i - 1));
+    }
+    chain.push_str(r##"</defs><use href="#a30"/>"##);
+    let file = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20">{chain}</svg>"#);
+    assert!(Editor::open(&file).err().unwrap().contains("too many copies"));
+    let svg = saved(&json!({"format": "oh-flag", "version": 1, "ratio": {"h": 2, "w": 3}, "layers": [
+        {"id": "l1", "kind": "artwork", "x": 450, "y": 300, "w": 900, "h": 600, "art": chain, "artBox": [0, 0, 30, 20]}
+    ]}));
+    assert!(Editor::open(&svg).unwrap().doc().layers.is_empty(), "the artwork in the design is cleaned too");
+}
+
+#[test]
+fn an_artwork_too_large_to_save_is_refused_when_imported() {
+    let mut body = String::from(r#"<defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs>"#);
+    for i in 0..2_600 {
+        body.push_str(&format!(r#"<rect x="{}" y="{}" width="2" height="3" fill="url(#g)"/>"#, i % 300, i / 300));
+    }
+    let file = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">{body}</svg>"#);
+    assert!(file.len() > 120_000);
+    assert!(Editor::open(&file).err().unwrap().contains("too detailed"));
+    // One that fits saves, even though the artwork is written twice (picture and design).
+    let half = body.match_indices("<rect").nth(1_000).map_or(body.len(), |(i, _)| i);
+    let small = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">{}</svg>"#, body.get(..half).unwrap());
+    let e = Editor::open(&small).unwrap();
+    assert_eq!(e.doc().layers[0].kind, Kind::Artwork);
+    assert!(e.export_svg().is_ok());
+}
+
+#[test]
+fn a_saved_path_far_outside_its_box_is_dropped() {
+    let svg = saved(&json!({"format": "oh-flag", "version": 1, "ratio": {"h": 2, "w": 3}, "layers": [
+        {"id": "l1", "kind": "path", "x": 450, "y": 300, "w": 900, "h": 600, "d": "M-0.5 -0.5L1e300 0L0 1e300Z", "fill": "#ff0000"},
+        {"id": "l2", "kind": "path", "x": 450, "y": 300, "w": 900, "h": 600, "d": "M-0.5 -0.5L0.5 -0.5L0.5 0.5Z", "fill": "#00ff00"}
+    ]}));
+    let e = Editor::open(&svg).unwrap();
+    assert_eq!(e.doc().layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), vec!["l2"]);
+}
+
+#[test]
+fn lettering_keeps_its_stretch_when_the_flag_opens_again() {
+    let mut e = Editor::new(Ratio { h: 2, w: 3 });
+    fonts(&mut e);
+    let id = selected(&run(&mut e, json!({"cmd": "add", "kind": "text", "text": "CONCORDIA", "font": "cinzel"})))[0].clone();
+    run(&mut e, json!({"cmd": "set", "ids": [id], "patch": {"w": 800, "h": 60}}));
+    let svg = e.export_svg().unwrap();
+
+    let mut opened = Editor::open(&svg).unwrap();
+    assert_eq!(opened.doc().layer(&id).unwrap().w, 800.0);
+    assert!(opened.export_svg().unwrap_err().contains("typeface"), "no save without the lettering");
+    fonts(&mut opened);
+    assert_eq!(opened.doc().layer(&id).unwrap().w, 800.0, "the stretch survives the typeface arriving");
+    assert_eq!(opened.export_svg().unwrap(), svg);
+}
+
+#[test]
+fn lettering_added_before_its_typeface_is_fitted_when_it_arrives() {
+    let mut e = Editor::new(Ratio { h: 2, w: 3 });
+    let id = selected(&run(&mut e, json!({"cmd": "add", "kind": "text", "text": "CONCORDIA", "font": "cinzel"})))[0].clone();
+    let placeholder = e.doc().layer(&id).unwrap().w;
+    assert!(e.export_svg().is_err());
+    fonts(&mut e);
+    let fitted = e.doc().layer(&id).unwrap().w;
+    assert!((fitted - placeholder).abs() > 1.0, "{placeholder} -> {fitted}");
+    assert!(e.export_svg().unwrap().contains("<path"));
+}

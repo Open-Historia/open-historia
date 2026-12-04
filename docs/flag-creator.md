@@ -18,8 +18,8 @@ an open-source vector art tool written in Rust (MIT OR Apache-2.0). What the gam
 
 Both are vendored unchanged; only their `Cargo.toml` is written out (it inherited from
 VectorCraft's workspace). `crates/third_party/vectorcraft/UPSTREAM.md` says exactly what was
-copied, and `node scripts/flagcraft/vendor-vectorcraft.mjs --check` verifies every file against
-its SHA-256 in `vendor.json`. Its `LICENSE-APACHE`, `LICENSE-MIT` and `NOTICE` ship with the game in
+copied, and `node scripts/flagcraft/vendor-vectorcraft.mjs --verify-upstream` verifies every file against
+its SHA-256 in `vendor.json` and against VectorCraft itself fetched at that commit. Its `LICENSE-APACHE`, `LICENSE-MIT` and `NOTICE` ship with the game in
 `public/licenses/vectorcraft/`, and the creator's About box (the info button) shows them.
 
 ### Why not VectorCraft's own editor
@@ -77,22 +77,52 @@ addresses, PNG uploads and flags on polity records read as before.
 
 ### Cleaning SVG
 
-The one policy is `server/flagSvgPolicy.js`: the elements and attributes an SVG flag may hold, size
-limits (256 KB stored, 1 MB imported), and the creator's metadata id. Two readers apply it and write
-byte-identical output (a test runs both over all 256 built-in flags):
+The one policy is `server/flagSvgPolicy.js`, a table both cleaners are driven by: the elements,
+attributes and style properties an SVG flag may hold, the functions a value may call, the limits
+(256 KB stored, 1 MB imported, 20,000 elements, 64 levels of nesting, 20,000 elements drawn once
+every reference is followed), and the creator's metadata id. Two cleaners apply it:
 
-- `server/flagSvg.js` (JavaScript, no DOM): every SVG flag the game stores passes it in
-  `setPolityFlag`, the one door for a country's flag, so the creator, an upload, a community flag
-  and a shared game's guest all arrive cleaned. It is also what the creator's Save runs last.
-- `crates/flagcraft/src/sanitize.rs` (Rust, roxmltree): the creator's own import and export. It
-  reads `crates/flagcraft/svg-policy.json`, which `node scripts/flagcraft/write-policy.mjs` writes
-  from the JS module (`server/flagSvg.test.js` fails when they differ).
+- `server/flagSvg.js` (JavaScript, no DOM): every door that stores a flag runs it
+  (`flagValueForStorage`): `setPolityFlag`, the one door for a country's flag (so the creator, an
+  upload, a community flag and a shared game's guest, whose request the host applies through it,
+  all arrive cleaned); My flags on the desktop and the web (`flagStore.js`); a new faction's or
+  group's flag. Every place that draws a chosen flag runs it again (`flagValueForDisplay`, in
+  `resolvePolityFlag` and the map's rasteriser), so a save from before the cleaner, or a flag a
+  modified client wrote, is never drawn as it came.
+- `crates/flagcraft/src/sanitize.rs` (Rust, roxmltree): the creator's own import and export, and
+  every artwork a saved design carries. It reads `crates/flagcraft/svg-policy.json`, which
+  `node scripts/flagcraft/write-policy.mjs` writes from the JS module (`server/flagSvg.test.js`
+  fails when they differ).
 
-The rules: the document is parsed (a DOCTYPE is refused, so no entities) and written again from
-the parse; scripts, event handlers, `foreignObject`, style sheets, animation and links are dropped;
-`href` may only point inside the file (`#id`), or on `<image>` hold a `data:` PNG, JPEG, GIF or
-WebP; every `url(...)` must point inside the file; comments, processing instructions and metadata
-go, except the creator's own `<metadata id="oh-flag">` at the top, kept as text.
+Both take the same steps: parse (strict XML, a DOCTYPE refused so no entities, an undeclared prefix
+refused; nesting deeper than the limit is refused before anything recurses), clean into a tree of
+their own, count what that tree draws, write it out. The rules:
+
+- scripts, event handlers, `foreignObject`, style sheets, animation and links are dropped;
+- every attribute value and style property passes one rule: no `\`, `@`, `{`, `}`, `<`, `>` or
+  `/*`; every `(` follows one of the listed functions (`rgb`, `hsl`, the transforms, `url`); and
+  `url()` names an element of the same file, written in the one form `url(#id)`. So no CSS
+  escape, `image-set()` or address can fetch anything. `mask` and `clip-path` take only `none` or
+  `url(#id)`;
+- `href` may only point inside the file (`#id`; a plain `href` wins over `xlink:href`), or on
+  `<image>` hold a base64 `data:` PNG, JPEG, GIF or WebP, read the way a browser reads a `data:`
+  URL and written in one form;
+- a `<use>`, and every `url(#id)` or `href="#id"`, draws what it names again: the elements drawn
+  once all of them are followed may not pass the limit, and a reference that comes back to itself
+  refuses the file (a chain of 30 doubling `<use>` levels is 2 KB and would draw a billion copies);
+- comments, processing instructions and metadata go, except the first `<metadata id="oh-flag">`
+  at the top, kept as text.
+
+A flag value is a `data:` URL taken apart the way a browser does it (`dataUrlParts`): any spelling
+of `image/svg+xml` (spaces, capitals, a tab inside) is cleaned, and a `data:` URL of any type that is
+not a picture is refused.
+
+`crates/flagcraft/tests/svg-corpus.json` holds both cleaners to identical output: every crafted
+input of the 2026-12-03 review and the XML edge cases where two readers could part ways, with the
+output the JavaScript cleaner writes (`node scripts/flagcraft/write-corpus.mjs`, which first checks
+each case's own expectations). `server/flagSvg.test.js`, `crates/flagcraft/tests/corpus.rs` and
+`src/Editor/FlagCreator/flagCreator.test.js` (through the shipped WebAssembly) all run it, and
+check that cleaning twice changes nothing.
 
 ### Shared games
 
@@ -180,11 +210,15 @@ node scripts/flagcraft/build-wasm.mjs --check   # rebuild from nothing and compa
 ```
 
 The build copies `crates/` into the container, makes line ends LF and maps source paths to fixed
-ones, so the bytes do not depend on the checkout or the machine. The `flag-creator` job of
-`.github/workflows/tests.yml` runs the vendor check, `cargo test`, clippy and `--check`.
+ones, so the bytes do not depend on the checkout or the machine. The cargo registry is kept in a
+named Docker volume (`oh-flagcraft-registry`) between builds; that cannot change the bytes, since the
+build is `--locked` and every crate is checked against `Cargo.lock`'s checksums, and `--check` always
+compiles into a fresh target directory. The `flag-creator` job of `.github/workflows/tests.yml` runs
+the upstream check of the vendored VectorCraft, the corpus check, `cargo test`, clippy and `--check`.
 
-Other scripts: `vendor-vectorcraft.mjs` (re-vendor or check VectorCraft), `write-policy.mjs` (the
-policy JSON for Rust), `third-party.mjs` (`public/licenses/`: VectorCraft's notices and
+Other scripts: `vendor-vectorcraft.mjs` (re-vendor VectorCraft; `--check` the tree against its
+manifest; `--verify-upstream` the manifest against VectorCraft fetched at the pinned commit),
+`write-policy.mjs` (the policy JSON for Rust), `write-corpus.mjs` (the shared cleaning corpus), `third-party.mjs` (`public/licenses/`: VectorCraft's notices and
 `flagcraft/THIRD-PARTY.txt`, every crate in the WebAssembly with its licence files).
 
 ## Tests

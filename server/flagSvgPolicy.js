@@ -3,16 +3,27 @@
 // The one SVG policy. server/flagSvg.js cleans every SVG flag the game stores with
 // it, and the flag creator's Rust core (crates/flagcraft) reads the same rules from
 // crates/flagcraft/svg-policy.json, which scripts/flagcraft/write-policy.mjs writes
-// from this file (server/flagSvg.test.js fails when the two differ). Anything not
+// from this file (server/flagSvg.test.js fails when the two differ). Both cleaners
+// are driven by this table alone, and crates/flagcraft/tests/svg-corpus.json holds
+// them to the same output (server/flagSvg.test.js, crates/flagcraft/tests/corpus.rs,
+// and the WebAssembly in src/Editor/FlagCreator/flagCreator.test.js). Anything not
 // listed is removed. docs/flag-creator.md explains the rules.
 export const FLAG_SVG_POLICY = Object.freeze({
-  version: 1,
+  version: 2,
   // Largest SVG flag stored (bytes): base64 of it stays under the shared game's
   // 400,000-character "flag" request (multiplayer/protocol/messages.js).
   maxBytes: 262144,
   // Largest SVG the creator imports (bytes).
   maxImportBytes: 1048576,
+  // Elements in the file (kept or not).
   maxElements: 20000,
+  // How deeply elements nest (the root is 1).
+  maxDepth: 64,
+  // Elements drawn once every reference is followed: a <use>, and every
+  // url(#id) or href="#id", draws what it names again. Bounds a file of a few
+  // KB that names its own parts in a chain (each level doubling the last).
+  // A reference that comes back to itself refuses the file.
+  maxInstances: 20000,
   elements: [
     "svg", "g", "defs", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
     "linearGradient", "radialGradient", "stop", "clipPath", "mask", "pattern", "use", "symbol",
@@ -41,6 +52,16 @@ export const FLAG_SVG_POLICY = Object.freeze({
     "clip-path", "clip-rule", "mask", "font-family", "font-size", "font-weight", "font-style",
     "text-anchor", "letter-spacing", "dominant-baseline"
   ],
-  // Pictures an <image> may hold, as data: URLs only.
+  // The only functions a value (an attribute, or a style property) may call,
+  // matched lowercased. Every "(" must follow one of these names directly, and
+  // url() may only name an element of the same file: url(#id). So no
+  // image-set(), no CSS escapes (see valueForbidden), nothing that fetches.
+  valueFunctions: ["hsl", "hsla", "matrix", "rgb", "rgba", "rotate", "scale", "skewx", "skewy", "translate", "url"],
+  // A value holding any of these is dropped: CSS escapes ("\"), at-rules,
+  // blocks, comments, markup.
+  valueForbidden: ["\\", "@", "{", "}", "<", ">", "/*"],
+  // Properties whose value may only be "none" or url(#id).
+  referenceOnly: ["clip-path", "mask"],
+  // Pictures an <image> may hold, as base64 data: URLs only (image/<type>).
   imageTypes: ["png", "jpeg", "gif", "webp"],
 });

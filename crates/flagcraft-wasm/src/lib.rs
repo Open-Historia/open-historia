@@ -68,7 +68,9 @@ pub fn template_preview(id: &str, h: u32, w: u32) -> Option<String> {
     flagcraft::api::template_preview(id, flagcraft::Ratio { h, w }, &[])
 }
 
-/// An SVG document cleaned to the flag policy (`server/flagSvgPolicy.js`).
+/// An SVG document cleaned to the flag policy (`server/flagSvgPolicy.js`). The game stores flags
+/// through the JavaScript cleaner (`server/flagSvg.js`); this one is here so the tests
+/// (`src/Editor/FlagCreator/flagCreator.test.js`) hold the shipped build to the same output.
 #[wasm_bindgen(js_name = sanitizeSvg)]
 pub fn sanitize_svg(svg: &str) -> Result<String, JsError> {
     flagcraft::sanitize::document(svg).map_err(|e| JsError::new(&e))
