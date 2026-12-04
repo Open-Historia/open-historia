@@ -98,6 +98,9 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
   current.owner = ownerId || current.owner || localOwner();
   const byKey = new Map();
   const hatIndex = new Map();
+  // The programs this state had not seen, or had seen as another program: they
+  // start afresh, and hear game_start when the game is next watched (session.js).
+  const freshKeys = [];
   let usedTriggers = new Set();
 
   const indexOne = (entry) => {
@@ -116,6 +119,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     const hash = programHash(entry.def.program);
     const saved = current.programs[entry.key];
     if (!saved || saved.hash !== hash) {
+      freshKeys.push(entry.key);
       // A program the save has not seen, or one changed since: it starts afresh,
       // but keeps the progress it had made (and its share kept across games).
       current.programs[entry.key] = { hash, vars: initialVars(entry.def.program), progress: saved?.progress ?? 0, threads: {}, ...(saved?.shares ? { shares: saved.shares } : {}) };
@@ -341,7 +345,10 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
         run(entry, thread, context, result);
       }
     }
+    // A trigger meant for some programs only (game_start for the fresh ones).
+    const only = Array.isArray(event.keys) ? new Set(event.keys) : null;
     for (const { key, scriptIndex } of hatIndex.get(event.type) ?? []) {
+      if (only && !only.has(key)) continue;
       const entry = byKey.get(key);
       if (!entry || !live(entry)) continue;
       const programState = current.programs[key];
@@ -448,6 +455,8 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     },
     // This game's shares, written to the profile whole (a turn undone put them back).
     publishShares,
+    // The programs that started afresh when this engine was made.
+    freshKeys: () => [...freshKeys],
     state: () => current,
     // A program's own state, for the Workshop's test and the screens.
     programState: (key) => current.programs[key] ?? null,

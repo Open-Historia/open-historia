@@ -385,3 +385,33 @@ test("I2: a rename unlocks A New Name, takes no region and counts no other count
   assert.deepEqual(out.result.unlocked.map((entry) => entry.key), ["global:secret-new-name"]);
   assert.deepEqual(profile.getVar("global:var-hats", "countries"), ["France"]);
 });
+
+// Review 2026-12-03, I3: game_start is per program. A program changed by an
+// update (its waiting threads start afresh) or added by one hears it when the
+// game is next opened; the others do not hear it again.
+test("I3: a changed or new program that starts on game_start starts again in an existing save", () => {
+  const warCount = { op: "warCount", country: { op: "player" } };
+  const fronts = (count) => define("fronts", program(on("game_start", { op: "waitUntil", cond: { op: ">=", a: warCount, b: { op: "num", value: count } } }, unlock())));
+  const added = define("added", program(on("game_start", unlock())));
+  const profile = createProfile();
+  const sessionWith = (globals) => createAchievementSession({ game: { id: "g-i3", scenarioKey: "scn", scenarioName: "S" }, profile, globals, now: () => "2026-12-01T00:00:00.000Z" });
+  const first = sessionWith([START, fronts(3)]);
+  first.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  assert.equal(Object.keys(first.state().programs["global:fronts"].threads).length, 1);
+  const saved = JSON.parse(JSON.stringify(first.state()));
+  profile.done.delete("global:start");
+
+  // An update changes the program and adds another.
+  const second = sessionWith([START, fronts(2), added]);
+  const begun = second.begin(docsAt("1900-02-01", 2), { savedState: saved, catalog });
+  assert.deepEqual(begun.result.unlocked.map((entry) => entry.key), ["global:added"]);
+  assert.equal(profile.isUnlocked("global:start"), false, "an unchanged program does not hear game_start again");
+  assert.equal(Object.keys(second.state().programs["global:fronts"].threads).length, 1, "the changed program waits again");
+  const WAR2 = { ...WAR, id: "w2", sideB: ["Spain"] };
+  const out = second.update(docsAt("1900-03-01", 3, { wars: [WAR, WAR2] }));
+  assert.ok(out.result.unlocked.some((entry) => entry.key === "global:fronts"));
+  // game_start of an existing save says it is not a new game.
+  const spy = define("spy", program(on("game_start", { op: "if", cond: { op: "field", name: "fresh" }, then: [unlock()], else: [] })));
+  sessionWith([START, fronts(2), added, spy]).begin(docsAt("1900-03-01", 3), { savedState: JSON.parse(JSON.stringify(second.state())), catalog });
+  assert.equal(profile.isUnlocked("global:spy"), false);
+});

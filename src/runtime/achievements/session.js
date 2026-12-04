@@ -6,7 +6,9 @@
 //     achievements at all (eligibility.js: never in a shared game, never once
 //     the cheats changed it);
 //   - builds the engine over the game's own achievements and its scenario's;
-//   - fires game_start the first time a game is watched;
+//   - fires game_start the first time a game is watched, and for a program
+//     the game has not run before (one an update added or changed, whose
+//     waiting threads start afresh) the next time it is;
 //   - compares each reading with the last (worldFacts.js) and runs what
 //     changed (engine.js);
 //   - keeps the achievements as they stood at the start of each of the last
@@ -71,6 +73,9 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
   let scenario = { list: [], rejected: [] };
   // Whose shares of what is kept across games this state holds (engine.js).
   const owner = String(game.id ?? "");
+  // Programs a rollback started afresh (newer than the checkpoint): game_start
+  // reaches them with the next reading.
+  let pendingStarts = [];
 
   const factsOf = (docs) => buildFacts({ world: docs.world, game: docs.game, events: docs.events ?? [], chats: docs.chats ?? [], catalog });
   const contextFor = (docs, facts) => ({
@@ -113,6 +118,7 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       state = engine.state();
       // This game's shares of what is kept across games, as they were then.
       engine.publishShares();
+      pendingStarts = engine.freshKeys();
     }
     baseline = facts;
     return Boolean(checkpoint);
@@ -140,10 +146,15 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       baseline = factsOf(docs);
       mode = "on";
       let result = empty();
+      const startPayload = (fresh) => ({ fresh, scenario: String(game.scenarioName ?? ""), fromCommunity: game.fromCommunity === true });
       if (!state.startedAt) {
         state.startedAt = now();
         const fresh = Number(docs.game?.round || 1) <= 1 && (docs.events ?? []).length === 0;
-        result = run([{ type: "game_start", payload: { fresh, scenario: String(game.scenarioName ?? ""), fromCommunity: game.fromCommunity === true } }], docs, baseline);
+        result = run([{ type: "game_start", payload: startPayload(fresh) }], docs, baseline);
+        result.changed = true;
+      } else if (engine.freshKeys().length) {
+        // Only the programs new to this game: it is not a new game.
+        result = run([{ type: "game_start", keys: engine.freshKeys(), payload: startPayload(false) }], docs, baseline);
         result.changed = true;
       }
       return { mode, mark: null, result, needsMark: false };
@@ -165,6 +176,10 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
         return { mode, mark: null, result: { ...empty(), changed: restored }, triggers: [], needsMark: false };
       }
       const triggers = diffFacts(baseline, facts);
+      if (pendingStarts.length) {
+        triggers.unshift({ type: "game_start", keys: pendingStarts, payload: { fresh: false, scenario: String(game.scenarioName ?? ""), fromCommunity: game.fromCommunity === true } });
+        pendingStarts = [];
+      }
       if (triggers.some((trigger) => trigger.type === "turn") && baseline.round !== facts.round) {
         // The achievements as they stood when this round began, for an undo.
         state.checkpoints = [...(state.checkpoints ?? []).filter((entry) => entry.round !== baseline.round), { round: baseline.round, programs: clone(state.programs) }].slice(-CHECKPOINTS_KEPT);
