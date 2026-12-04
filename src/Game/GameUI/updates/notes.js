@@ -407,7 +407,7 @@ const NEW_UPDATES = [
             heading: "Seeing them",
             icon: "book",
             items: [
-              "Open Achievements from the main menu, or from the game menu while you play.",
+              "Open Achievements from the Open Historia mark at the top left of the main menu, or from the game menu while you play.",
               "See what you have unlocked and when, how far along the rest are, and how much of the whole you have done. Hidden ones show as ??? until you find them.",
             ],
           },

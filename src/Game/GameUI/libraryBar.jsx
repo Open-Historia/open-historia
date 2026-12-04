@@ -139,9 +139,7 @@ const CommunityPanel = lazy(() => import("./communityHub.jsx"));
 // Lobbies: join a private one by invite code, host one, and the public list
 // (multiplayer/).
 const LobbiesTab = lazy(() => import("../../multiplayer/ui/LobbiesTab.jsx"));
-// Achievements: every one, as this player stands with it (achievements/AchievementsScreen.jsx).
-const AchievementsScreen = lazy(() => import("./achievements/AchievementsScreen.jsx"));
-// Modding: the mods installed on this device, their editor and the hub's mods (mods/ModdingScreen.jsx).
+// Modding: the mods installed on this device and their editor (mods/ModdingScreen.jsx).
 const ModdingScreen = lazy(() => import("./mods/ModdingScreen.jsx"));
 // The mods a new game takes, on its difficulty step (mods/NewGameMods.jsx).
 const LazyNewGameMods = lazy(() => import("./mods/NewGameMods.jsx"));
@@ -150,13 +148,12 @@ const newGameModsPatch = async () => {
   const mods = await newGameModRecords();
   return mods.length ? { mods } : {};
 };
-// The leaderboard with the players' public profiles, and the player's own
-// account: signing in, sync, security (account/). Both only where the build
-// has a cloud to talk to (account/session.js accountsOffered).
-const LeaderboardScreen = lazy(() => import("./account/LeaderboardScreen.jsx"));
+// The player's own account: signing in, sync, security (account/). Only where
+// the build has a cloud to talk to (account/session.js accountsOffered).
 const AccountScreen = lazy(() => import("./account/AccountScreen.jsx"));
-// Every update to the game, on a timeline: opened from the menu's mark.
-const UpdateHistory = lazy(() => import("./updates/UpdateHistory.jsx"));
+// The page the menu's mark opens: Achievements, the Leaderboard and every
+// update on a timeline, as its tabs (MarkPage.jsx).
+const MarkPage = lazy(() => import("./MarkPage.jsx"));
 // Lazy so OpenLayers only loads when the country picker map is opened.
 const CountryPickerMap = lazy(() => import("./CountryPickerMap.jsx"));
 
@@ -423,14 +420,6 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
           <path d="M12 3.5c2.3 2.3 3.5 5.2 3.5 8.5s-1.2 6.2-3.5 8.5c-2.3-2.3-3.5-5.2-3.5-8.5s1.2-6.2 3.5-8.5z" />
         </svg>
       );
-    case "achievements":
-      return (
-        <svg aria-hidden="true" {...common}>
-          <path d="M8 4.5h8v4.5a4 4 0 0 1-8 0z" />
-          <path d="M8 6.5H5.5a2.5 2.5 0 0 0 2.6 3.4M16 6.5h2.5a2.5 2.5 0 0 1-2.6 3.4" />
-          <path d="M12 13v3.5M8.5 19.5h7M10 16.5h4v3h-4z" />
-        </svg>
-      );
     case "modding":
       return (
         <svg aria-hidden="true" {...common}>
@@ -447,15 +436,6 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
           <path d="M14.8 14.6c.5-.2 1.1-.3 1.7-.3 2.3 0 4 1.5 4.5 4.2" />
         </svg>
       );
-    case "leaderboard":
-      return (
-        <svg aria-hidden="true" {...common}>
-          <path d="M9 20.5v-9h6v9" />
-          <path d="M3.5 20.5v-5.5H9M15 13.5h5.5v7" />
-          <path d="M2.5 20.5h19" />
-          <path d="m12 3.3.95 1.9 2.1.3-1.5 1.5.35 2.1L12 8.1l-1.9 1 .35-2.1-1.5-1.5 2.1-.3z" />
-        </svg>
-      );
     default:
       return null;
   }
@@ -469,19 +449,18 @@ const MENU_TABS = Object.freeze([
   Object.freeze({ id: "scenarios", label: "Scenarios" }),
   Object.freeze({ id: "community", label: "Community" }),
   Object.freeze({ id: "lobbies", label: "Lobbies" }),
-  Object.freeze({ id: "achievements", label: "Achievements" }),
   Object.freeze({ id: "modding", label: "Modding" }),
-  Object.freeze({ id: "leaderboard", label: "Leaderboard" }),
 ]);
-// A build with no cloud (account/session.js accountsOffered) has no
-// leaderboard to show, and no Account page.
-const shownMenuTabs = () => (accountsOffered() ? MENU_TABS : MENU_TABS.filter((tab) => tab.id !== "leaderboard"));
+// Achievements and the Leaderboard are tabs of the page the mark opens
+// (MarkPage.jsx), not pages of the rail (the owner, 2026-12-03). The mark's
+// name says what it opens; a build with no cloud has no leaderboard.
+const markLabel = () => (accountsOffered() ? "Achievements, leaderboard and updates" : "Achievements and updates");
 const MENU_RAIL_WIDTH = "6.9rem";
 const MENU_RAIL_ICON = 22;
 
 // A page's button on the rail: a rounded square, its icon over its name. On a
-// window too short for every button at full height (eight of them with the
-// Leaderboard and the Account) they give up a little height each, down to
+// window too short for every button at full height (six of them with the
+// Account and Settings) they give up a little height each, down to
 // minHeight, before the rail has to scroll; a tall window sees them unchanged.
 const railButtonStyle = (active) => ({
   alignItems: "center",
@@ -511,7 +490,7 @@ const railButtonStyle = (active) => ({
 // Account (the player's initial and name, or "Sign in", with the sync dot:
 // account/AccountEntry.jsx) above Settings. A phone keeps the pages as a row
 // across the top.
-const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
+const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenMark }) => (
   <nav
     style={{
       alignItems: "center",
@@ -527,13 +506,13 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
       width: `calc(${MENU_RAIL_WIDTH} + ${SAFE_LEFT})`,
     }}
   >
-    {/* The mark opens the history of the game's updates (updates/UpdateHistory.jsx). */}
+    {/* The mark opens Achievements, the Leaderboard and every update, as tabs (MarkPage.jsx). */}
     <button
-      aria-label="Update history"
+      aria-label={markLabel()}
       className="oh-tap"
-      onClick={onOpenHistory}
+      onClick={onOpenMark}
       style={{ alignItems: "center", background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", flexShrink: 0, gap: "0.45rem", padding: 0 }}
-      title="Update history: every update to Open Historia"
+      title={markLabel()}
       type="button"
     >
       <div style={{ alignItems: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "999px", display: "flex", height: "3.15rem", justifyContent: "center", overflow: "hidden", width: "3.15rem" }}>
@@ -544,7 +523,7 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
       </div>
     </button>
     <div style={{ flex: 1, minHeight: "0.6rem" }} />
-    {shownMenuTabs().map((tab) => (
+    {MENU_TABS.map((tab) => (
       <button
         key={tab.id}
         aria-current={activeTab === tab.id ? "page" : undefined}
@@ -2866,8 +2845,8 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     selectedScenarioId,
   } = useLibraryState();
   const [activeTab, setActiveTab] = useState("games");
-  // The history of the game's updates, opened from the menu's mark (updates/UpdateHistory.jsx).
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // The page the menu's mark opens: Achievements, the Leaderboard and Updates (MarkPage.jsx).
+  const [markOpen, setMarkOpen] = useState(false);
   const [gameSearch, setGameSearch] = useState(() => gameShelfMemory.search);
   const [gameSort, setGameSort] = useState(() => gameShelfMemory.sort);
   const [gameView, setGameView] = useState(() => gameShelfMemory.view);
@@ -4942,7 +4921,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const tabActions = activeTab === "community" || activeTab === "achievements" || activeTab === "modding" || activeTab === "leaderboard" || activeTab === "account" ? [] : activeTab === "lobbies" ? [
+  const tabActions = activeTab === "community" || activeTab === "modding" || activeTab === "account" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
@@ -5608,11 +5587,11 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                   scrollbarWidth: "none",
                 }}
               >
-                {/* On a phone too, the mark opens the history of the game's updates. */}
-                <button aria-label="Update history" className="oh-tap" onClick={() => setHistoryOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title="Update history: every update to Open Historia" type="button">
+                {/* On a phone too, the mark opens Achievements, the Leaderboard and Updates (MarkPage.jsx). */}
+                <button aria-label={markLabel()} className="oh-tap" onClick={() => setMarkOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title={markLabel()} type="button">
                   <img alt="" src="/logo.png" style={{ display: "block", height: "1.85rem", width: "1.85rem" }} />
                 </button>
-                {shownMenuTabs().map((tab) => (
+                {MENU_TABS.map((tab) => (
                   <button
                     key={tab.id}
                     aria-current={activeTab === tab.id ? "page" : undefined}
@@ -5672,7 +5651,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
               )}
             </div>
           ) : (
-            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onTab={setActiveTab} />
+            <MenuRail activeTab={activeTab} onOpenMark={() => setMarkOpen(true)} onOpenSettings={onOpenSettings} onTab={setActiveTab} />
           )}
 
           <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0 }}>
@@ -5724,26 +5703,15 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                 ))}
               </div>
             )}
-            {activeTab !== "community" && activeTab !== "lobbies" && activeTab !== "achievements" && activeTab !== "modding" && activeTab !== "leaderboard" && activeTab !== "account" && (
+            {activeTab !== "community" && activeTab !== "lobbies" && activeTab !== "modding" && activeTab !== "account" && (
               <SuggestionsBanner scenarios={scenarios} onOpen={(scenario) => openScenarioEditor(scenario.id)} />
             )}
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
-            {activeTab === "achievements" ? (
-              <Suspense fallback={null}>
-                <AchievementsScreen
-                  place="menu"
-                  scenario={activeGame?.scenarioId ? { key: activeGame.scenarioId, name: scenarios.find((entry) => entry.id === activeGame.scenarioId)?.name || "" } : null}
-                />
-              </Suspense>
-            ) : activeTab === "modding" ? (
+            {activeTab === "modding" ? (
               <Suspense fallback={null}>
                 <ModdingScreen scenarios={scenarios} />
-              </Suspense>
-            ) : activeTab === "leaderboard" ? (
-              <Suspense fallback={null}>
-                <LeaderboardScreen onOpenAccount={accountsOffered() ? () => setActiveTab("account") : undefined} />
               </Suspense>
             ) : activeTab === "account" ? (
               <Suspense fallback={null}>
@@ -5894,9 +5862,13 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           </div>
         </div>
       </Presence>
-      {menuOpen && historyOpen && (
+      {menuOpen && markOpen && (
         <Suspense fallback={null}>
-          <UpdateHistory onClose={() => setHistoryOpen(false)} />
+          <MarkPage
+            onClose={() => setMarkOpen(false)}
+            onOpenAccount={accountsOffered() ? () => { setMarkOpen(false); setActiveTab("account"); } : undefined}
+            scenario={activeGame?.scenarioId ? { key: activeGame.scenarioId, name: scenarios.find((entry) => entry.id === activeGame.scenarioId)?.name || "" } : null}
+          />
         </Suspense>
       )}
 
