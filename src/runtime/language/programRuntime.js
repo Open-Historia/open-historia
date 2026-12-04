@@ -25,7 +25,7 @@
 // It makes no AI request: the next time skip is told what happened
 // (Game/AI/programHappenings.js).
 
-import { getRuntimeValue, subscribeRuntime } from "../runtimeStore.js";
+import { getRuntimeValue, refreshRuntimeState, subscribeRuntime } from "../runtimeStore.js";
 import { loadRegionCatalog } from "../assets.js";
 import { mutateEventsState, mutateGameData, mutateWorldState, normalizeEventEntry } from "../gameState.js";
 import { filterToRenderedRegions } from "../renderedRegions.js";
@@ -174,9 +174,19 @@ export const startProgramRuntime = (game = {}) => {
   };
 
   const begin = async () => {
-    await loadModLibrary();
+    // The store reads a document only once something asks for it: read the
+    // game's own here, or a game opened before any screen had read them would
+    // start with no mods and none of its scenario's programs.
+    await Promise.all([
+      loadModLibrary(),
+      refreshRuntimeState(["world", "game", "events", "chat"], { force: false }).catch(() => {}),
+    ]);
     if (stopped) return;
     const docs = readings();
+    if (!docs.world || !docs.game) {
+      console.warn("[programs] the game's documents could not be read; its mods and programs do not run this time.");
+      return;
+    }
     // The scenario's own mods first, then the general ones in their order.
     const mods = [...scenarioModsForGame(docs.world?.scenarioMods), ...gameModsFrom(docs.game?.mods)];
     setActiveGameMods(mods);
