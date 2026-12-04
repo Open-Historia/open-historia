@@ -36,10 +36,12 @@ test("I2: a chunk the account already holds is neither written again nor counted
   const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
   await upload(env, ada.token, [1, 2]);
   const writes = env.BLOBS.ops.a;
+  const d1Writes = env.DB.writes;
   const again = await upload(env, ada.token, [1, 2, 3]);
   assert.equal(again.status, 200);
   assert.equal(env.BLOBS.ops.a - writes, 1, "only the new chunk was written");
   assert.equal(again.data.used, 300);
+  assert.ok(env.DB.writes - d1Writes <= 2, `an upload costs at most two D1 rows, not one per chunk (${env.DB.writes - d1Writes})`);
 });
 
 test("I2: R2 writes are bounded per account and for everyone, per day", async () => {
@@ -91,7 +93,7 @@ test("I1: an unreferenced chunk is deleted only after a full day of being unrefe
   await upload(env, ada.token, [1, 2, 3]);
   const made = await commit(env, ada.token, [{ id: item(1), baseRev: 0, size: 3, chunks: [chunkId(1), chunkId(2), chunkId(3)], meta: "a" }]);
   // Uploaded days ago; then the item is deleted (another device).
-  await env.DB.prepare("UPDATE sync_chunks SET uploaded_at = uploaded_at - 3 * 86400").run();
+  env.BLOBS.ageAll(`u/${ada.id}/c/`, 3 * 86_400);
   await commit(env, ada.token, [{ id: item(1), baseRev: made.data.results[0].rev, deleted: true }]);
   const day = 86_400_000;
   const start = Date.now();

@@ -11,21 +11,17 @@
 ALTER TABLE accounts ADD COLUMN google_email TEXT;
 CREATE INDEX accounts_google_email ON accounts(google_email);
 
--- Every chunk an account holds in R2: what a commit may point at, what an
--- upload skips, what the account's use is counted from, and what the cron
--- collects. A chunk no live item points at is marked (orphan_at) and deleted
--- only after a full grace period of being unreferenced, so a commit made
--- meanwhile (which clears the mark in the same transaction) never points at
--- a deleted chunk.
-CREATE TABLE sync_chunks (
-  account_id TEXT NOT NULL,
-  chunk_id TEXT NOT NULL,
-  size INTEGER NOT NULL,
-  uploaded_at INTEGER NOT NULL,
-  orphan_at INTEGER,                      -- when the cron first found nothing pointing at it
-  PRIMARY KEY (account_id, chunk_id)
-);
-CREATE INDEX sync_chunks_orphans ON sync_chunks(account_id, orphan_at);
+-- The cron's collection of chunks no live item points at, in two looks at
+-- least a day apart (sync.js collectGarbage), kept in the account's own sync
+-- row so it costs one row written per look, not one per chunk:
+--   gc_candidates  JSON { chunk id: unix seconds it was first found unreferenced }
+--   gc_doomed      JSON [ chunk ids ] the last look deleted: a commit that
+--                  checked one of them just before is refused (missing), and an
+--                  upload of one takes it off the list
+--   gc_at          when the account was last looked at
+ALTER TABLE sync_users ADD COLUMN gc_candidates TEXT;
+ALTER TABLE sync_users ADD COLUMN gc_doomed TEXT;
+ALTER TABLE sync_users ADD COLUMN gc_at INTEGER NOT NULL DEFAULT 0;
 
 -- The day's uploads (R2 writes) of one account, and of everyone together:
 -- R2 bills writes past the free allowance, so both are bounded per UTC day.

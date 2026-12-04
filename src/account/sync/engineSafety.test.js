@@ -22,13 +22,14 @@ test("cloud I1: a game revived after the cron collected its chunks reaches every
   b.games.delete("rome");
   await engineFor(b).run();
   // The chunks were uploaded days ago; two looks of the cron a day apart collect them.
-  await env.DB.prepare("UPDATE sync_chunks SET uploaded_at = uploaded_at - 3 * 86400").run();
+  env.BLOBS.ageAll("u/", 3 * 86_400);
   const now = Date.now();
-  const before = await env.DB.prepare("SELECT COUNT(*) AS n FROM sync_chunks").first("n");
+  const chunks = () => [...env.BLOBS.objects.keys()].filter((key) => key.includes("/c/")).length;
+  const before = chunks();
   await runScheduled(env, { at: now });
   await runScheduled(env, { at: now + 86_400_000 + 60_000 });
-  const live = await env.DB.prepare("SELECT COUNT(*) AS n FROM sync_items i, json_each(i.chunks) WHERE i.deleted = 0").first("n");
-  assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM sync_chunks").first("n"), live, "only the live settings' chunks are left");
+  const live = await env.DB.prepare("SELECT COUNT(DISTINCT j.value) AS n FROM sync_items i, json_each(i.chunks) j WHERE i.deleted = 0").first("n");
+  assert.equal(chunks(), live, "only the live settings' chunks are left");
   assert.ok(before > live);
   // The desktop changed the game meanwhile: it comes back, every chunk with it.
   a.save("g1", "Rome", { turn: 2, notes: "x".repeat(5000) });
@@ -44,18 +45,26 @@ test("cloud I1: a game revived after the cron collected its chunks reaches every
 test("cloud I1: a commit told chunks are missing uploads them and commits again", async () => {
   const { env, engineFor } = await setup();
   const a = makeDevice("Desktop");
-  a.save("g1", "Rome", { turn: 1 });
-  a.save("g2", "Carthage", { turn: 1 });
+  const b = makeDevice("Phone");
+  const world = { turn: 7, notes: "y".repeat(6000) };
+  a.save("g1", "Rome", world);
   await engineFor(a).run();
-  // The server lost what this device believes it holds (as if collected).
-  await env.DB.prepare("DELETE FROM sync_chunks").run();
-  env.BLOBS.objects.clear();
-  a.save("g2", "Carthage", { turn: 2 });
-  // Rome is unchanged; Carthage's commit reuses no chunk the server lacks.
-  await engineFor(a).run();
+  await engineFor(b).run();
+  b.games.delete("rome");
+  await engineFor(b).run();
+  env.BLOBS.ageAll("u/", 3 * 86_400);
+  const now = Date.now();
+  await runScheduled(env, { at: now });
+  await runScheduled(env, { at: now + 86_400_000 + 60_000 });
+  // The desktop still has Rome loaded (its deletion waits), so it still
+  // believes the account holds Rome's chunks; a copy of it reuses them.
+  a.openGame = "g1";
+  a.save("g2", "Rome copy", world);
+  const outcome = await engineFor(a).run();
+  assert.equal(outcome.waiting, 1);
   const c = makeDevice("Laptop");
-  const outcome = await engineFor(c).run();
-  assert.equal(c.games.get("carthage")?.world.turn, 2, JSON.stringify(outcome.notes));
+  await engineFor(c).run();
+  assert.deepEqual(c.games.get("rome-copy")?.world, world);
 });
 
 test("client I1: a run that fails partway never creates the same games twice", async () => {

@@ -107,9 +107,10 @@ test("the cron deletes chunks nothing points at, a day after it first finds them
   await call(env, "POST", "/v1/sync/chunks", { token: ada.token, body: encodeFrames([1, 2, 3].map((n) => ({ id: chunkId(n), bytes: bytes(100) }))) });
   await call(env, "POST", "/v1/sync/commit", { token: ada.token, body: { items: [{ id: item(1), baseRev: 0, size: 1, chunks: [chunkId(1)], meta: "a" }] } });
   // Chunk 2 is old and unreferenced; chunk 3 is unreferenced but just uploaded.
-  await env.DB.prepare("UPDATE sync_chunks SET uploaded_at = uploaded_at - 2 * 86400 WHERE chunk_id != ?").bind(chunkId(3)).run();
+  env.BLOBS.age(`u/${ada.id}/c/${chunkId(1)}`, 2 * 86_400);
+  env.BLOBS.age(`u/${ada.id}/c/${chunkId(2)}`, 2 * 86_400);
   // Chunk 3 was uploaded just before the second look.
-  await env.DB.prepare("UPDATE sync_chunks SET uploaded_at = uploaded_at + 86400 WHERE chunk_id = ?").bind(chunkId(3)).run();
+  env.BLOBS.age(`u/${ada.id}/c/${chunkId(3)}`, -86_400);
   const start = Date.now();
   assert.equal((await runScheduled(env, { at: start })).garbage, 0, "the first look marks");
   const outcome = await runScheduled(env, { at: start + 86_400_000 + 60_000 });

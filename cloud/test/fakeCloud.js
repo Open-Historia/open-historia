@@ -116,6 +116,18 @@ export class FakeR2 {
       json: async () => JSON.parse(new TextDecoder().decode(object.bytes)),
     };
   }
+  // R2's head: the object's metadata without its body (a class B operation).
+  async head(key) {
+    this.ops.b += 1;
+    const object = this.objects.get(key);
+    return object ? { key, size: object.bytes.length, uploaded: object.uploaded } : null;
+  }
+  // Test helper: every object under `prefix` uploaded `seconds` earlier than it was.
+  ageAll(prefix, seconds) {
+    for (const [key, object] of this.objects) {
+      if (key.startsWith(prefix)) object.uploaded = new Date(object.uploaded.getTime() - seconds * 1000);
+    }
+  }
   async delete(keys) {
     this.ops.a += 1;
     for (const key of Array.isArray(keys) ? keys : [keys]) this.objects.delete(key);

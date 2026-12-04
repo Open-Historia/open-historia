@@ -107,7 +107,6 @@ export const purgeAccountRows = async (env, id) => {
     "DELETE FROM resets WHERE account_id = ?",
     "DELETE FROM sync_items WHERE account_id = ?",
     "DELETE FROM sync_users WHERE account_id = ?",
-    "DELETE FROM sync_chunks WHERE account_id = ?",
     "DELETE FROM stats WHERE account_id = ?",
     "DELETE FROM stats_daily WHERE account_id = ?",
     "DELETE FROM profiles WHERE account_id = ?",
