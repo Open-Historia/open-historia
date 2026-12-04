@@ -65,6 +65,7 @@ export const toBase64Url = (bytes) => {
 };
 export const fromBase64Url = (text) => {
   const clean = String(text ?? "");
+  // i18n-ignore: a stored value that is not one; never shown.
   if (!/^[A-Za-z0-9_-]*$/.test(clean)) throw new TypeError("not base64url");
   const binary = atob(clean.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((clean.length + 3) % 4));
   const out = new Uint8Array(binary.length);
@@ -208,6 +209,7 @@ export const recoveryKeys = (codeBytes) => ({
 // --- What the vault key gives ----------------------------------------------------
 
 export const vaultKeys = (vaultKey) => {
+  // i18n-ignore: a programming error, never shown.
   if (!(vaultKey instanceof Uint8Array) || vaultKey.length !== 32) throw new TypeError("A vault key is 32 bytes.");
   return Object.freeze({
     itemId: derive(vaultKey, "sync/item-id"),

@@ -58,6 +58,7 @@ export const tabAfterKey = (ids, current, key) => {
   return null;
 };
 
+// i18n-ignore: a CSS selector.
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 // Tab and Shift+Tab wrap round inside `box` instead of leaving it for the menu
 // behind. The first and last of what can be focused, in the order Tab takes.

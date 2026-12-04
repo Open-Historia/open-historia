@@ -67,9 +67,11 @@ const ready = () => {
   return accountsOffered() && account.signedIn && account.vault === "open";
 };
 
+// What a failure with no words of its own is told as.
+const SYNC_STOPPED_MESSAGE = "Sync stopped.";
 const describe = (error) => {
   if (error instanceof QuotaError) return "Your synced things have reached your account's space. Delete some old games or scenarios, or leave some out.";
-  return String(error?.message || error || "Sync stopped.");
+  return String(error?.message || error || SYNC_STOPPED_MESSAGE);
 };
 
 export const runSync = async ({ reason = "" } = {}) => {

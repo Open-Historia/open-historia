@@ -64,6 +64,7 @@ const skipped = (value) => value === undefined || typeof value === "function" ||
 // server-mp's canonicalJson, which the lobby hashes the room with. A room then
 // hashes the same whatever order its keys were written in, on either side.
 export const canonicalJson = (value) => {
+  // i18n-ignore: a programming error, never shown.
   if (skipped(value)) throw new TypeError("canonicalJson: not a JSON value.");
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map((item) => (skipped(item) ? "null" : canonicalJson(item))).join(",")}]`;
@@ -117,6 +118,7 @@ export const keptRoomNonce = (storage, campaign, { fresh = false } = {}) => {
 const passwordBytes = (password) => utf8(String(password ?? "").normalize("NFC").trim());
 
 export const publicRoomSecret = (roomId, password = "") => {
+  // i18n-ignore: a programming error, never shown.
   if (!HEX32.test(String(roomId))) throw new TypeError("A public room id is 32 lower-case hex characters.");
   const typed = passwordBytes(password);
   if (!typed.length) return sha256(utf8(`oh-mp/v1/public-room\n${roomId}`));
@@ -129,8 +131,11 @@ export const publicRoomSecret = (roomId, password = "") => {
 // the lobby checks it: a row whose id is not derived from its key is no room
 // of that host's.
 export const publicInviteFor = ({ roomId, hostKey, password = "", nonce } = {}) => {
+  // i18n-ignore: a listing row the lobby itself checked; never shown.
   if (!HEX32.test(String(roomId))) throw new TypeError("A public room id is 32 lower-case hex characters.");
+  // i18n-ignore: as above.
   if (!isHostKey(hostKey)) throw new TypeError("A host key is 32 bytes of base64url.");
+  // i18n-ignore: as above.
   if (nonce !== undefined && roomIdFor(hostKey, nonce) !== roomId) throw new TypeError("This room's id does not belong to its host's key.");
   const body = concatBytes(new Uint8Array([1]), fromHex(roomId), publicRoomSecret(roomId, password), fromBase64Url(hostKey));
   return parseInvite(`oh1-${toBase64Url(concatBytes(body, sha256(body).slice(0, 4)))}`);
@@ -200,10 +205,14 @@ export const publicRoomFrom = ({ hostKey, nonce, settings = {}, scenario = {}, o
 // the lobby took for this room, so a signed registration cannot be replayed.
 export const signedRoomMessage = (identity, room, ts) => {
   const checked = validate(PUBLIC_ROOM, room);
+  // i18n-ignore: publicRoomFrom checked the room already; these are programming errors.
   if (!checked.ok) throw new TypeError(`Not a room the lobby takes (${checked.error}).`);
   const value = checked.value;
+  // i18n-ignore: as above.
   if (identity?.id !== value.hostKey) throw new TypeError("A room is signed by its own host key.");
+  // i18n-ignore: as above.
   if (value.roomId !== roomIdFor(value.hostKey, value.nonce)) throw new TypeError("The room id is not the one derived from its host key and nonce.");
+  // i18n-ignore: as above.
   if (!Number.isInteger(ts) || ts < 0) throw new TypeError("ts is a whole number of milliseconds.");
   const digest = toHex(sha256(utf8(canonicalJson(value))));
   return { t: "host", v: 1, room: value, ts, sig: signFields(identity, "room", [value.roomId, ts, digest]) };
