@@ -59,7 +59,8 @@ const NEW_UPDATES = [
     // (installed mods, the mod editor, files and the community hub, mods in shared games run on the host); and Describe
     // it, which writes a program from the player's words with one request to their own AI. Then (the owner, 2026-12-03)
     // scenario mods in the Workshop's Mods tab, and the Community tab's Scenarios / Flags / Mods switcher, flags shared
-    // as their design and a PNG, never SVG. Its own look: themes/Modding.jsx.
+    // as their design and a PNG, never SVG; and mods' stages (sprites frame by frame, keys, collisions, clones) with their
+    // own buttons and menus on the game's screen ("a lot of freedom", the owner). Its own look: themes/Modding.jsx.
     id: "2026-12-modding",
     kind: "major",
     date: "2026-12-03",
@@ -128,6 +129,34 @@ const NEW_UPDATES = [
               "Scenario makers can give a scenario its own mods, in the Workshop's new Mods tab.",
               "They travel with the scenario and run in every game started from it, before your own mods.",
               "You see a scenario's mods before you start, and whether they change the world.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "modding",
+        scene: "stage",
+        title: "Make Anything",
+        subtitle: "Sprites, a stage and buttons of the mod's own",
+        lead: "A mod can now have a stage: a window of sprites it plays frame by frame, with the keys and the mouse, like a Scratch project. Build a mini-game on top of your game, or a whole new screen.",
+        sections: [
+          {
+            heading: "A stage of its own",
+            icon: "star",
+            items: [
+              "Add sprites and backdrops from your own pictures, or quick squares and circles.",
+              "Move, turn, size, show and hide them; copy them; check what they touch, and what colour they stand on.",
+              "Loops that run every frame, waits in seconds, keys, clicks, the mouse and a timer.",
+              "Try it right in the mod editor while you make it.",
+            ],
+          },
+          {
+            heading: "On the game's screen",
+            icon: "gear",
+            items: [
+              "Give a mod buttons and menus on the game's screen, which open its stage or run its programs.",
+              "The stage can read the game and tell the mod what happened, so the mod can change the world from it.",
+              "Still the same safe blocks and text, never code: pictures are only ever pictures.",
             ],
           },
         ],

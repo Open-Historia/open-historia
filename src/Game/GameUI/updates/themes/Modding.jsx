@@ -1,5 +1,5 @@
 /*! Open Historia — Modding: its banners behind the vault door © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// Four pages (notes.js "2026-12-modding"), told apart by the banner's `scene`:
+// Five pages (notes.js "2026-12-modding"), told apart by the banner's `scene`:
 //   events    a workbench: a scripted event's program typed out as text on the
 //             left while the same program's blocks snap together on the right,
 //             the switch between the two views lit in the middle.
@@ -9,6 +9,8 @@
 //             blocks the words become, laid out one by one.
 //   community the Community tab's switcher, its accent moving from Scenarios
 //             to Flags to Mods, and under it what each one browses.
+//   stage     a mod's stage: a square runs, jumps a wall and reaches a flag,
+//             under the mod's own button on the game's screen.
 // Flat shapes only (noGradients.test.js), nothing purple, every motion through
 // the kit (motion / forever), still when the player asks for still.
 
@@ -284,8 +286,49 @@ const Community = ({ still, narrow }) => {
   );
 };
 
-const PICTURES = { events: TwoViews, mods: Mods, describe: Describe, community: Community };
-const MARKS = { events: ICONS.book, mods: ICONS.gear, describe: ICONS.note, community: ICONS.people };
+// --- a mod's stage -------------------------------------------------------------------
+
+// Where the square is at each step of its run: along the ground, over the wall, to the flag.
+const RUN = [[0, 0], [1, 0], [2, 0], [2.6, 1.2], [3.2, 1.6], [3.8, 1.2], [4.4, 0], [5, 0], [6, 0]];
+
+const Stage = ({ still, narrow }) => {
+  const step = useTyped(still, RUN.length, 450);
+  const at = still ? RUN.length - 1 : Math.min(step, RUN.length - 1);
+  const width = narrow ? 420 : 800;
+  const frame = narrow ? { x: 30, y: 52, w: 360, h: 172 } : { x: 170, y: 46, w: 460, h: 180 };
+  const unit = frame.w / 7.5;
+  const ground = frame.y + frame.h - 28;
+  const [step0, lift] = RUN[at];
+  const square = { x: frame.x + unit * 0.5 + step0 * unit, y: ground - 22 - lift * 34 };
+  const wallX = frame.x + unit * 3.2;
+  const flagX = frame.x + unit * 6.6;
+  return (
+    <svg aria-label="A mod's stage: a square runs, jumps a wall and reaches a flag" className="oh-upd-svg" preserveAspectRatio="xMidYMid slice" role="img" style={{ display: "block", height: "100%", width: "100%" }} viewBox={`0 0 ${width} 240`}>
+      <rect fill={BENCH_GROUND} height="240" width={width} />
+      {/* The mod's button on the game's screen. */}
+      <g style={{ transform: `translate(${frame.x}px, 12px)` }}>
+        <rect fill={BENCH_INK} height="26" rx="7" stroke={BENCH_LIT} width="92" />
+        <text fill={BENCH_PAPER} fontFamily={BENCH_FACE} fontSize="12" fontWeight="700" x="14" y="17">▶ Play</text>
+      </g>
+      {/* The stage. */}
+      <rect fill={BENCH_PAPER} height={frame.h} rx="8" stroke={BENCH_LINE} strokeWidth="2" width={frame.w} x={frame.x} y={frame.y} />
+      <rect fill={BLOCK_WORLD} height="28" width={frame.w - 4} x={frame.x + 2} y={ground} />
+      <rect fill={BENCH_BRASS} height="38" width="16" x={wallX} y={ground - 38} />
+      <rect fill={BENCH_CODE} height="52" width="4" x={flagX} y={ground - 52} />
+      <path d={`M${flagX + 4} ${ground - 52} l26 9 l-26 9 z`} fill={BLOCK_WAR} />
+      <rect fill={BLOCK_HAT} height="22" rx="3" style={{ transition: still ? "none" : "x 420ms ease, y 420ms ease" }} width="22" x={square.x} y={square.y} />
+      {at === RUN.length - 1 ? (
+        <g style={motion(still, "ohUpdStamp", 500)}>
+          <rect fill={BENCH_INK} height="24" rx="8" width="92" x={square.x - 34} y={square.y - 34} />
+          <text fill={BENCH_PAPER} fontFamily={BENCH_FACE} fontSize="11" fontWeight="700" textAnchor="middle" x={square.x + 12} y={square.y - 18}>Made it!</text>
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+const PICTURES = { events: TwoViews, mods: Mods, describe: Describe, community: Community, stage: Stage };
+const MARKS = { events: ICONS.book, mods: ICONS.gear, describe: ICONS.note, community: ICONS.people, stage: ICONS.star };
 
 const Modding = ({ banner, update }) => {
   const still = useStill();
