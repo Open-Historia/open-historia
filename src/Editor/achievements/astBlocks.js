@@ -231,6 +231,11 @@ const pickValue = (value) => {
   return { op: "text", value: text };
 };
 
+// An optional slot that holds only the empty text its block starts with is
+// empty: the program leaves it out, as the text form does (an empty optional
+// means "none" to every action and read).
+const emptyOptional = (argSpec, value) => argSpec?.optional === true && value?.op === "text" && value.value === "";
+
 const blockOfInput = (input) => (isRecord(input) ? (isRecord(input.block) ? input.block : isRecord(input.shadow) ? input.shadow : null) : null);
 
 // A reporter block as a value; undefined for nothing (an "anyone" picker, an
@@ -252,9 +257,9 @@ export const blockValue = (block, counts = tally()) => {
   if (spec.literal === "text") node.value = String(fields.VALUE ?? "");
   if (spec.literal === "bool") node.value = fields.VALUE === "TRUE" || fields.VALUE === true;
   if (spec.named) node.name = String(fields.NAME ?? "");
-  for (const arg of Object.keys(spec.args)) {
+  for (const [arg, argSpec] of Object.entries(spec.args)) {
     const value = blockValue(blockOfInput(block.inputs?.[inputName(arg)]), counts);
-    if (value !== undefined) node[arg] = value;
+    if (value !== undefined && !emptyOptional(argSpec, value)) node[arg] = value;
   }
   return node;
 };
@@ -308,9 +313,9 @@ export const blockStatement = (block, counts = tally()) => {
   const node = { op };
   if (spec.named) node.name = String(fields.NAME ?? "");
   if (spec.message || spec.noteText) node.text = String(fields.TEXT ?? "");
-  for (const arg of Object.keys(spec.args)) {
+  for (const [arg, argSpec] of Object.entries(spec.args)) {
     const value = blockValue(blockOfInput(inputs[inputName(arg)]), counts);
-    if (value !== undefined) node[arg] = value;
+    if (value !== undefined && !emptyOptional(argSpec, value)) node[arg] = value;
   }
   for (const list of spec.lists) node[list] = chainOf(inputs[LIST_INPUTS[list]], counts);
   return node;

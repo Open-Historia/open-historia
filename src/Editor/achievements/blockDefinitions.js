@@ -401,6 +401,8 @@ export const OPTION_TEXT = Object.freeze({
   gameFigure: [{ value: "reputation", optionLabel: "international reputation" }, { value: "intelligence", optionLabel: "intelligence service" }, { value: "warWeariness", optionLabel: "war weariness" }, { value: "warResources", optionLabel: "war resources" }],
   literal: [{ value: "TRUE", optionLabel: "yes" }, { value: "FALSE", optionLabel: "no" }],
   special: [{ value: PLAYER_VALUE, optionLabel: "the player" }, { value: ANY_VALUE, optionLabel: "anyone" }],
+  // An optional region left empty: the country's own land (language/actions.js addUnits).
+  ownLand: [{ value: ANY_VALUE, optionLabel: "their own land" }],
   placeholder: [{ value: "", optionLabel: "(choose)" }],
   // The keys a stage hears ("any": whichever).
   key: [
@@ -529,7 +531,7 @@ export const pickerOptions = (pick, { optional = false, current = "" } = {}) => 
       out = [[t(OPTION_TEXT.special[0].optionLabel), PLAYER_VALUE], ...(optional ? [[t(OPTION_TEXT.special[1].optionLabel), ANY_VALUE]] : []), ...pickerData.countries.map((name) => [name, name])];
       break;
     case "region":
-      out = pickerData.regions.map((name) => [name, name]);
+      out = [...(optional ? enumOptions(OPTION_TEXT.ownLand) : []), ...pickerData.regions.map((name) => [name, name])];
       break;
     case "group":
       out = pickerData.groups.map((name) => [name, name]);

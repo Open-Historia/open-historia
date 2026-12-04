@@ -132,3 +132,30 @@ test("a comment put on a step in the blocks is kept as a comment step before it"
     workspace.dispose();
   }
 });
+
+// Review of 2026-12-03: an optional slot left empty stays empty. Blocks gave
+// each one an empty text, so a program saved from the blocks unchanged was
+// another program (its waiting scripts in saves started over) and its text
+// gained ask("…", "Yes", "No", "", "").
+test("an optional slot left empty in the text is still empty after the blocks", () => {
+  setPickerData({ countries: ["France", "Spain"], regions: ["Alsace"] });
+  const text = `when game start {
+  ask("War?", "Yes", "No")
+  startWar("France", "Spain")
+  addUnits("France", "infantry", 2)
+  endWar("France", "Spain")
+  dissolveCountry("Spain")
+}
+`;
+  for (const kind of ["event", "mod"]) {
+    const parsed = parseProgramText(text, { kind });
+    assert.equal(parsed.ok, true, parsed.error?.message);
+    const checked = checkProgram(parsed.program, { kind });
+    assert.equal(checked.ok, true, JSON.stringify(checked.problems));
+    const { back } = throughBlockly(checked.program, kind);
+    assert.deepEqual(checkProgram(back.program, { kind }).program, checked.program, kind);
+    assert.equal(printProgramText(back.program), text);
+  }
+  const happen = checkProgram(parseProgramText("when game start {\n  happen()\n}\n", { kind: "event" }).program, { kind: "event" }).program;
+  assert.deepEqual(throughBlockly(happen, "event").back.program.scripts, happen.scripts);
+});
