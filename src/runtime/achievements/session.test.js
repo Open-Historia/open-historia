@@ -288,3 +288,80 @@ test("C1: a rollback past the kept checkpoints still runs nothing", () => {
   assert.deepEqual(back.triggers, []);
   assert.equal(profile.isUnlocked("global:capture"), false);
 });
+
+// Review 2026-12-03, I1: what a turn added to a counter kept across games
+// goes back with the turn when it is undone, so a turn played again counts
+// once: winning one war five times by undo is one war won.
+const CAREER = define("career", program(on("war_ended", is("result", "won"), addProgress(1))), { progress: { target: 5, scope: "profile" } });
+const CHRONICLE = define("chronicle", program(on("turn", addProgress(1))), { progress: { target: 3, scope: "profile" } });
+const PLACES = define("places", program(
+  { variables: [{ name: "seen", scope: "profile", type: "set" }] },
+  on("region_gained", { op: "addToSet", name: "seen", item: field("region") }),
+));
+const WON = { ...WAR, status: "ended", endedDate: "1900-02-01", outcome: { lost: ["Spain"], dissolved: [] } };
+const careerSession = (profile, id = "g-career") => createAchievementSession({
+  game: { id, name: "Game", scenarioKey: "scn", scenarioName: "Test scenario" }, profile, globals: [CAREER, CHRONICLE, PLACES], now: () => "2026-12-01T00:00:00.000Z",
+});
+
+test("I1: a war won, undone and won again five times is one war won", () => {
+  const profile = createProfile();
+  const session = careerSession(profile);
+  session.begin(docsAt("1900-01-01", 1, { wars: [WAR] }), { savedState: {}, catalog });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    session.update(docsAt("1900-02-01", 2, { wars: [WON] }));
+    assert.equal(profile.getProgress("global:career"), 1);
+    // Undo, read by a batch or by oh:rolled-back, either way.
+    if (attempt % 2) session.update(docsAt("1900-01-01", 1, { wars: [WAR] }));
+    else session.rolledBack(docsAt("1900-01-01", 1, { wars: [WAR] }));
+    assert.equal(profile.getProgress("global:career"), 0, "the undone war is taken back from the count");
+  }
+  assert.equal(profile.isUnlocked("global:career"), false);
+  // Undo then Retry: the time skip counts once.
+  session.update(docsAt("1900-02-01", 2, { wars: [WAR] }));
+  session.update(docsAt("1900-01-01", 1, { wars: [WAR] }));
+  session.update(docsAt("1900-02-01", 2, { wars: [WAR] }));
+  assert.equal(profile.getProgress("global:chronicle"), 1);
+});
+
+test("I1: a set kept across games loses what an undone turn added to it", () => {
+  const profile = createProfile();
+  const session = careerSession(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  session.update(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "SPA-1": "France" } }));
+  assert.deepEqual(profile.getVar("global:places", "seen"), ["Spain 1"]);
+  session.update(docsAt("1900-01-01", 1));
+  session.update(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "SPA-2": "France" } }));
+  assert.deepEqual(profile.getVar("global:places", "seen"), ["Spain 2"]);
+});
+
+test("I1: counts kept across games add up from game to game, and a copied save brings no count of its own", () => {
+  const profile = createProfile();
+  const first = careerSession(profile, "g-first");
+  first.begin(docsAt("1900-01-01", 1, { wars: [WAR] }), { savedState: {}, catalog });
+  first.update(docsAt("1900-02-01", 2, { wars: [WON] }));
+  const saved = JSON.parse(JSON.stringify(first.state()));
+  // The same game opened again: its share is the same share.
+  const again = careerSession(profile, "g-first");
+  again.begin(docsAt("1900-02-01", 2, { wars: [WON] }), { savedState: saved, catalog });
+  assert.equal(profile.getProgress("global:career"), 1);
+  // A copy of the save is another game: what the original counted is not counted twice.
+  const copy = careerSession(profile, "g-copy");
+  copy.begin(docsAt("1900-02-01", 2, { wars: [WON] }), { savedState: saved, catalog });
+  copy.update(docsAt("1900-03-01", 3, { wars: [WON] }));
+  assert.equal(profile.getProgress("global:career"), 1);
+  assert.equal(profile.getProgress("global:chronicle"), 2, "the copy's own turn counts");
+  // Another game's war adds to it.
+  const second = careerSession(profile, "g-second");
+  second.begin(docsAt("1900-01-01", 1, { wars: [WAR] }), { savedState: {}, catalog });
+  second.update(docsAt("1900-02-01", 2, { wars: [WON] }));
+  assert.equal(profile.getProgress("global:career"), 2);
+});
+
+test("I1: an old profile's counts carry on, with this game's added on top", () => {
+  const profile = createProfile({ profile: { progress: { "global:career": 4 } } });
+  const session = careerSession(profile);
+  session.begin(docsAt("1900-01-01", 1, { wars: [WAR] }), { savedState: {}, catalog });
+  const out = session.update(docsAt("1900-02-01", 2, { wars: [WON] }));
+  assert.deepEqual(out.result.unlocked.map((entry) => entry.key), ["global:career"]);
+  assert.equal(profile.getProgress("global:career"), 5);
+});

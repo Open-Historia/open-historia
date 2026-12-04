@@ -11,6 +11,11 @@
 //   - keeps each program's variables, progress and waiting threads in the
 //     game's STATE (the save), and what reaches beyond one game (unlocks,
 //     progress and variables kept for the profile) in the PROFILE;
+//   - keeps THIS game's share of every counter and variable kept across games
+//     in the game's state too (`shares`), and writes it to the profile whole
+//     (server/achievementProfile.js): a turn undone puts the share back with
+//     the rest of the state, so an undo never counts toward anything kept
+//     across games, and a turn played again counts once;
 //   - stops looking at an achievement once it is unlocked.
 // An achievement never changes the world: the engine is handed the world to
 // read, and writes only its own state and the profile.
@@ -30,23 +35,34 @@ export const STATE_VERSION = 1;
 const MAX_ADDED_TRIGGERS = 256;
 
 // A game's achievement state as the save keeps it, read strictly.
-//   { version, programs: { [key]: { hash, vars, progress, threads: { [script]: thread }, done } },
+//   { version, owner?, programs: { [key]: { hash, vars, progress, threads: { [script]: thread }, done, shares? } },
 //     void?: { at, round, date, by }, globalVoid?: { …, by: "mod", mod }, startedAt?, checkpoints?: [{ round, programs }] }
+// `owner`: the game whose shares these are (a copy of another game's state
+// brings none of them); `shares`: { progress?, vars?: { [name]: value } }, this
+// game's part of the program's profile-scope progress and variables.
+const PROGRAM_KEY = /^(global|scenario):[^\s]{1,300}$/;
 export const normalizeEngineState = (raw) => {
   const state = isRecord(raw) ? raw : {};
   const programs = {};
   for (const [key, entry] of Object.entries(isRecord(state.programs) ? state.programs : {})) {
-    if (!isRecord(entry) || typeof key !== "string" || key.length > 300) continue;
+    // Only an achievement's key ("__proto__" would set the object's prototype).
+    if (!isRecord(entry) || !PROGRAM_KEY.test(key)) continue;
+    const shares = isRecord(entry.shares) ? {
+      ...(Number(entry.shares.progress) > 0 ? { progress: Number(entry.shares.progress) } : {}),
+      ...(isRecord(entry.shares.vars) ? { vars: entry.shares.vars } : {}),
+    } : null;
     programs[key] = {
       hash: typeof entry.hash === "string" ? entry.hash : "",
       vars: isRecord(entry.vars) ? entry.vars : {},
       progress: Number.isFinite(Number(entry.progress)) ? Number(entry.progress) : 0,
       threads: isRecord(entry.threads) ? entry.threads : {},
       ...(entry.done === true ? { done: true } : {}),
+      ...(shares && Object.keys(shares).length ? { shares } : {}),
     };
   }
   return {
     version: STATE_VERSION,
+    ...(typeof state.owner === "string" && state.owner ? { owner: state.owner } : {}),
     programs,
     ...(isRecord(state.void) ? { void: state.void } : {}),
     ...(isRecord(state.globalVoid) ? { globalVoid: state.globalVoid } : {}),
@@ -55,16 +71,31 @@ export const normalizeEngineState = (raw) => {
   };
 };
 
+const own = (object, key) => isRecord(object) && Object.prototype.hasOwnProperty.call(object, key);
+let localOwners = 0;
+// A game with no id of its own (the Workshop's test, a test): an owner of its own.
+const localOwner = () => `local-${Date.now().toString(36)}-${(localOwners += 1)}`;
+
 const initialVars = (program) => Object.fromEntries(program.variables
   .filter((variable) => variable.scope === "game")
   .map((variable) => [variable.name, clone(variable.initial)]));
 
 // `entries`: [{ key, def }] where def is { id, title, progress?: { target, scope }, program } and
 // program has passed validateProgram. `profile`: the store of this device's
-// achievements (runtime.js): { isUnlocked(key), unlock(key), getProgress(key),
-// setProgress(key, n), getVar(key, name), setVar(key, name, value), unlockedCount() }.
-export const createAchievementEngine = ({ entries = [], state = null, profile }) => {
+// achievements (memoryProfile.js): { isUnlocked(key), unlock(key), unlockedCount(),
+// progressElsewhere(key, owner), varElsewhere(key, name, owner, { initial }),
+// publishShares(owner, { progress, vars }) }. `owner`: the game's id.
+export const createAchievementEngine = ({ entries = [], state = null, profile, owner = "" }) => {
   const current = normalizeEngineState(state);
+  const ownerId = String(owner ?? "");
+  if (ownerId && current.owner && current.owner !== ownerId) {
+    // Another game's state (a copied save): its shares are that game's, already counted.
+    for (const programState of Object.values(current.programs)) delete programState.shares;
+    for (const checkpoint of current.checkpoints ?? []) {
+      for (const programState of Object.values(isRecord(checkpoint.programs) ? checkpoint.programs : {})) if (isRecord(programState)) delete programState.shares;
+    }
+  }
+  current.owner = ownerId || current.owner || localOwner();
   const byKey = new Map();
   const hatIndex = new Map();
   let usedTriggers = new Set();
@@ -86,8 +117,8 @@ export const createAchievementEngine = ({ entries = [], state = null, profile })
     const saved = current.programs[entry.key];
     if (!saved || saved.hash !== hash) {
       // A program the save has not seen, or one changed since: it starts afresh,
-      // but keeps the progress it had made.
-      current.programs[entry.key] = { hash, vars: initialVars(entry.def.program), progress: saved?.progress ?? 0, threads: {} };
+      // but keeps the progress it had made (and its share kept across games).
+      current.programs[entry.key] = { hash, vars: initialVars(entry.def.program), progress: saved?.progress ?? 0, threads: {}, ...(saved?.shares ? { shares: saved.shares } : {}) };
     } else {
       // Its threads as saved, each read back strictly; one that no longer fits is dropped.
       const threads = {};
@@ -108,6 +139,27 @@ export const createAchievementEngine = ({ entries = [], state = null, profile })
     for (const script of entry.def.program.scripts) collectWaitTriggers(script.do, usedTriggers);
   }
 
+  // What the other games added, read once per batch (they do not change while it runs).
+  let elsewhere = new Map();
+  const fromElsewhere = (id, read) => {
+    if (!elsewhere.has(id)) elsewhere.set(id, read());
+    return elsewhere.get(id);
+  };
+  // Whether this game's shares changed in the batch (they are written once, at its end).
+  let sharesTouched = false;
+  const collectShares = () => {
+    const out = { progress: {}, vars: {} };
+    for (const [key, programState] of Object.entries(current.programs)) {
+      if (Number(programState.shares?.progress) > 0) out.progress[key] = programState.shares.progress;
+      if (isRecord(programState.shares?.vars) && Object.keys(programState.shares.vars).length) out.vars[key] = programState.shares.vars;
+    }
+    return out;
+  };
+  const publishShares = () => {
+    sharesTouched = false;
+    profile.publishShares?.(current.owner, collectShares());
+  };
+
   // What one achievement's statements do, while a batch runs.
   const effectsFor = (entry, result) => {
     const { key, def } = entry;
@@ -115,7 +167,12 @@ export const createAchievementEngine = ({ entries = [], state = null, profile })
     const variableOf = (name) => def.program.variables.find((variable) => variable.name === name);
     const progressScope = def.progress?.scope === "profile" ? "profile" : "game";
     const target = Number(def.progress?.target) > 0 ? Number(def.progress.target) : 0;
-    const readProgress = () => (progressScope === "profile" ? profile.getProgress(key) : programState.progress);
+    const shares = () => {
+      if (!isRecord(programState.shares)) programState.shares = {};
+      return programState.shares;
+    };
+    const progressElsewhere = () => fromElsewhere(`p|${key}`, () => Number(profile.progressElsewhere(key, current.owner)) || 0);
+    const readProgress = () => (progressScope === "profile" ? progressElsewhere() + (Number(programState.shares?.progress) || 0) : programState.progress);
     const unlock = () => {
       if (profile.isUnlocked(key) || programState.done) return;
       profile.unlock(key);
@@ -125,25 +182,49 @@ export const createAchievementEngine = ({ entries = [], state = null, profile })
     };
     const writeProgress = (value) => {
       const next = Math.max(0, Math.round(Number(value) * 1000) / 1000);
-      if (progressScope === "profile") profile.setProgress(key, next);
-      else programState.progress = next;
+      let reached = next;
+      if (progressScope === "profile") {
+        // This game's share: what it adds to the other games' count, never less than nothing.
+        const others = progressElsewhere();
+        const share = Math.max(0, Math.round((next - others) * 1000) / 1000);
+        if (share !== (Number(programState.shares?.progress) || 0)) {
+          if (share > 0) shares().progress = share;
+          else delete shares().progress;
+          sharesTouched = true;
+        }
+        reached = others + share;
+      } else programState.progress = next;
       result.changed = true;
-      if (target && next >= target) unlock();
+      if (target && reached >= target) unlock();
     };
+    // A profile variable: what the other games made of it, and this game's part.
+    const variableElsewhere = (variable) => fromElsewhere(`v|${key}|${variable.name}`, () => profile.varElsewhere(key, variable.name, current.owner, { initial: variable.initial }));
+    const mineOf = (name) => (own(programState.shares?.vars, name) ? programState.shares.vars[name] : undefined);
     const getVar = (name) => {
       const variable = variableOf(name);
       if (!variable) return null;
       if (variable.scope === "profile") {
-        const value = profile.getVar(key, name);
-        return value === undefined ? clone(variable.initial) : value;
+        const others = variableElsewhere(variable);
+        const mine = mineOf(name);
+        if (variable.type === "number") return (typeof others === "number" ? others : Number(variable.initial) || 0) + (typeof mine === "number" ? mine : 0);
+        if (variable.type === "set") return [...new Set([...(Array.isArray(others) ? others : []), ...(Array.isArray(mine) ? mine : [])])];
+        return mine !== undefined ? mine : others !== undefined ? others : clone(variable.initial);
       }
       return programState.vars[name];
     };
     const putVar = (name, value) => {
       const variable = variableOf(name);
       if (!variable) return;
-      if (variable.scope === "profile") profile.setVar(key, name, value);
-      else programState.vars[name] = value;
+      if (variable.scope === "profile") {
+        const others = variableElsewhere(variable);
+        let mine = value;
+        if (variable.type === "number") mine = value - (typeof others === "number" ? others : Number(variable.initial) || 0);
+        if (variable.type === "set") mine = value.filter((item) => !(Array.isArray(others) && others.includes(item)));
+        const vars = isRecord(shares().vars) ? { ...shares().vars } : {};
+        vars[name] = mine;
+        shares().vars = vars;
+        sharesTouched = true;
+      } else programState.vars[name] = value;
       result.changed = true;
     };
     const coerce = (variable, value) => {
@@ -302,6 +383,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile })
     // → { unlocked: [{ key, def }], toasts, overBudget, changed }
     process(triggers, context) {
       const result = { unlocked: [], toasts: [], overBudget: [], changed: false };
+      elsewhere = new Map();
       indexWaiting();
       const queue = [...(Array.isArray(triggers) ? triggers : [])];
       let added = 0;
@@ -361,8 +443,11 @@ export const createAchievementEngine = ({ entries = [], state = null, profile })
       const reviewed = queue.length;
       announce(unlockedBeforeReview);
       drain(reviewed);
+      if (sharesTouched) publishShares();
       return result;
     },
+    // This game's shares, written to the profile whole (a turn undone put them back).
+    publishShares,
     state: () => current,
     // A program's own state, for the Workshop's test and the screens.
     programState: (key) => current.programs[key] ?? null,

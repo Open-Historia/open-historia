@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { mergeAchievementProfiles, normalizeAchievementProfile } from "./achievementProfile.js";
+import { mergeAchievementProfiles, normalizeAchievementProfile, profileProgress, profileVariable, withGameShare } from "./achievementProfile.js";
 
 test("an empty or broken profile reads as an empty one", () => {
   for (const raw of [undefined, null, 4, "x", [], {}]) {
@@ -31,7 +31,8 @@ test("only well-formed keys and values are kept", () => {
   });
   assert.deepEqual(Object.keys(profile.unlocked), ["global:war-victory"]);
   assert.deepEqual(profile.progress, { "global:war-wins-5": 3 });
-  assert.deepEqual(profile.vars, { "global:var-tourist": { scenarios: ["A", "B"], count: 2 } });
+  // A variable may be named "constructor" (language/check.js allows it): it is an own key like any other.
+  assert.deepEqual(profile.vars, { "global:var-tourist": { scenarios: ["A", "B"], constructor: 1, count: 2 } });
   assert.equal(profile.scenarios["modern-day"].list.length, 1);
   assert.equal(Object.getPrototypeOf(profile.unlocked), Object.prototype);
 });
@@ -60,4 +61,77 @@ test("a scenario's copy takes the newer one", () => {
   const newer = { scenarios: { s: { name: "New", updatedAt: "2026-12-01", list: [{ id: "x", title: "X" }] } } };
   assert.equal(mergeAchievementProfiles(older, newer).scenarios.s.name, "New");
   assert.equal(mergeAchievementProfiles(newer, older).scenarios.s.name, "New");
+});
+
+// Review 2026-12-03, I1 and M3: what each game adds to a counter kept across
+// games is its own share, written whole; the newer share of a game is kept.
+test("each game's share is kept apart: two games in two tabs add up, nothing is lost", () => {
+  // The profile before shares: 3 wars won.
+  const stored = { progress: { "global:war-wins-5": 3 } };
+  // Two tabs, two games, each winning one war, each writing what it knows.
+  const tabA = withGameShare(stored, "game-a", { progress: { "global:war-wins-5": 1 } }, 10);
+  const tabB = withGameShare(stored, "game-b", { progress: { "global:war-wins-5": 1 } }, 11);
+  const merged = mergeAchievementProfiles(mergeAchievementProfiles(stored, tabA), tabB);
+  assert.equal(profileProgress(merged, "global:war-wins-5"), 5);
+  // A game reads the others' count without its own.
+  assert.equal(profileProgress(merged, "global:war-wins-5", { except: "game-a" }), 4);
+});
+
+test("a game's newer share replaces its older one, even a smaller one (a turn undone)", () => {
+  const before = withGameShare({}, "g", { progress: { "global:p": 2 }, vars: { "global:v": { seen: ["A", "B"], n: 3 } } }, 10);
+  const undone = withGameShare(before, "g", { progress: { "global:p": 1 }, vars: { "global:v": { seen: ["A"], n: 1 } } }, 20);
+  for (const merged of [mergeAchievementProfiles(before, undone), mergeAchievementProfiles(undone, before)]) {
+    assert.equal(profileProgress(merged, "global:p"), 1);
+    assert.deepEqual(profileVariable(merged, "global:v", "seen"), ["A"]);
+    assert.equal(profileVariable(merged, "global:v", "n"), 1);
+  }
+  // Emptied altogether, it still stands against the older one.
+  const emptied = withGameShare(before, "g", { progress: {}, vars: {} }, 30);
+  assert.equal(profileProgress(mergeAchievementProfiles(before, emptied), "global:p"), 0);
+  assert.equal(profileProgress(mergeAchievementProfiles(emptied, before), "global:p"), 0);
+});
+
+test("a write made while the profile could not be read loses nothing kept", () => {
+  const stored = { progress: { "global:p": 4 }, shares: { old: { rev: 1, progress: { "global:p": 2 } } } };
+  // The page could not read the profile: it knows only its own game's share.
+  const blind = withGameShare({}, "new", { progress: { "global:p": 1 } }, 5);
+  assert.equal(profileProgress(mergeAchievementProfiles(stored, blind), "global:p"), 7);
+});
+
+test("variables kept across games: numbers add each game's change to the old value, sets join, text is the newest", () => {
+  const profile = normalizeAchievementProfile({
+    vars: { "global:v": { n: 10, seen: ["A"], label: "old" } },
+    shares: {
+      g1: { rev: 1, vars: { "global:v": { n: 2, seen: ["B"], label: "first" } } },
+      g2: { rev: 2, vars: { "global:v": { n: -1, seen: ["A", "C"], label: "second" } } },
+    },
+  });
+  assert.equal(profileVariable(profile, "global:v", "n"), 11);
+  assert.deepEqual(profileVariable(profile, "global:v", "seen"), ["A", "B", "C"]);
+  assert.equal(profileVariable(profile, "global:v", "label"), "second");
+  assert.equal(profileVariable(profile, "global:v", "label", { except: "g2" }), "first");
+  // A number no game had before shares starts from its declared value.
+  assert.equal(profileVariable(normalizeAchievementProfile({ shares: { g: { rev: 1, vars: { "global:w": { n: 2 } } } } }), "global:w", "n", { initial: 5 }), 7);
+  assert.equal(profileVariable(profile, "global:v", "missing"), undefined);
+});
+
+test("M4: a variable named after an Object member reads only what was written", () => {
+  const profile = normalizeAchievementProfile(JSON.parse('{"vars":{"global:v":{"constructor":3,"__proto__":{"x":1}}}}'));
+  assert.equal(profileVariable(profile, "global:v", "toString"), undefined);
+  assert.equal(profileVariable(profile, "global:v", "valueOf"), undefined);
+  assert.equal(profileVariable(profile, "global:v", "constructor"), 3);
+  assert.equal(Object.prototype.hasOwnProperty.call(profile.vars["global:v"], "__proto__"), false);
+  assert.equal(profileVariable({}, "global:v", "hasOwnProperty"), undefined);
+});
+
+test("shares are read strictly and held to a number of games", () => {
+  const raw = { shares: { "__proto__": { rev: 1, progress: { "global:p": 1 } }, "bad key no": { rev: 1, progress: { "bad": 1 } } } };
+  for (let index = 0; index < 2100; index += 1) raw.shares[`g${index}`] = { rev: index, progress: { "global:p": 1 } };
+  const profile = normalizeAchievementProfile(raw);
+  assert.equal(Object.keys(profile.shares).length, 2000);
+  // The oldest are folded into the count before shares: every game still counts.
+  assert.equal(profileProgress(profile, "global:p"), 2100);
+  assert.equal(profile.shares.g0, undefined);
+  // An old profile, with no shares, reads as it always did.
+  assert.deepEqual(normalizeAchievementProfile({ progress: { "global:p": 2 } }), { version: 1, unlocked: {}, progress: { "global:p": 2 }, vars: {}, scenarios: {} });
 });

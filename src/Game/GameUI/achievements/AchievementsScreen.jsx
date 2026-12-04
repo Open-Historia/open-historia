@@ -17,6 +17,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { GLOBAL_ACHIEVEMENTS } from "../../../runtime/achievements/globalAchievements.js";
 import { ACHIEVEMENT_CATEGORIES, globalKey, scenarioKey as scenarioAchievementKey } from "../../../runtime/achievements/definitions.js";
 import { loadAchievementProfile, useAchievementProfile } from "../../../runtime/achievements/profileStore.js";
+import { profileProgress } from "../../../../server/achievementProfile.js";
 import { useAchievementStatus } from "../../../runtime/achievements/runtime.js";
 import { formatGameDateReadable } from "../../../runtime/gameDates.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
@@ -169,12 +170,12 @@ export const AchievementsScreen = ({ place = "game", scenario = null }) => {
 
   const globalRows = useMemo(() => GLOBAL_ACHIEVEMENTS.map((def) => {
     const key = globalKey(def.id);
-    return { key, def, unlock: profile.unlocked[key] ?? null, progress: def.progress?.scope === "profile" ? profile.progress[key] ?? 0 : status.programs?.[key]?.progress ?? 0 };
+    return { key, def, unlock: profile.unlocked[key] ?? null, progress: def.progress?.scope === "profile" ? profileProgress(profile, key) : status.programs?.[key]?.progress ?? 0 };
   }), [profile, status.programs]);
   const scenarioRows = useMemo(() => scenarioList.map((def) => {
     const key = scenarioAchievementKey(scenarioKey, def.id);
     const scope = def.progress?.scope ?? "game";
-    return { key, def, unlock: profile.unlocked[key] ?? null, progress: scope === "profile" ? profile.progress[key] ?? 0 : status.programs?.[key]?.progress ?? 0 };
+    return { key, def, unlock: profile.unlocked[key] ?? null, progress: scope === "profile" ? profileProgress(profile, key) : status.programs?.[key]?.progress ?? 0 };
   }), [scenarioList, scenarioKey, profile, status.programs]);
 
   const rows = tab === "global" ? globalRows : scenarioRows;

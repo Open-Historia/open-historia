@@ -69,6 +69,8 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
   // A mod's mark: the game's own achievements are not run, the scenario's are.
   let globalMark = null;
   let scenario = { list: [], rejected: [] };
+  // Whose shares of what is kept across games this state holds (engine.js).
+  const owner = String(game.id ?? "");
 
   const factsOf = (docs) => buildFacts({ world: docs.world, game: docs.game, events: docs.events ?? [], chats: docs.chats ?? [], catalog });
   const contextFor = (docs, facts) => ({
@@ -107,8 +109,10 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       state.programs = clone(checkpoint.programs);
       state.checkpoints = state.checkpoints.filter((entry) => Number(entry.round) < Number(checkpoint.round));
       const parts = achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals, withGlobals: !globalMark });
-      engine = createAchievementEngine({ entries: parts.entries, state, profile });
+      engine = createAchievementEngine({ entries: parts.entries, state, profile, owner });
       state = engine.state();
+      // This game's shares of what is kept across games, as they were then.
+      engine.publishShares();
     }
     baseline = facts;
     return Boolean(checkpoint);
@@ -131,7 +135,7 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       catalog = Array.isArray(regions) ? regions : [];
       globalMark = globalVoidMarkOf({ world: docs.world, state });
       const entries = globalMark ? achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals, withGlobals: false }).entries : parts.entries;
-      engine = createAchievementEngine({ entries, state, profile });
+      engine = createAchievementEngine({ entries, state, profile, owner });
       state = engine.state();
       baseline = factsOf(docs);
       mode = "on";
@@ -190,7 +194,7 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       if (!engine) return;
       const world = docs?.world ?? null;
       const parts = achievementEntriesFor({ world, scenarioKey: game.scenarioKey, globals, withGlobals: false });
-      engine = createAchievementEngine({ entries: parts.entries, state, profile });
+      engine = createAchievementEngine({ entries: parts.entries, state, profile, owner });
       state = engine.state();
     },
     // The game was marked: it evaluates nothing from now on.

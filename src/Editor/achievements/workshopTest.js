@@ -14,26 +14,13 @@
 import { createAchievementEngine } from "../../runtime/achievements/engine.js";
 import { buildFacts } from "../../runtime/achievements/worldFacts.js";
 import { createReader } from "../../runtime/achievements/reads.js";
+import { createMemoryProfile } from "../../runtime/achievements/memoryProfile.js";
 import { addGameDays, isGameDate } from "../../runtime/gameDates.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 // A scratch profile: what one test has unlocked, its progress and variables.
-const scratchProfile = () => {
-  const done = new Set();
-  const progress = new Map();
-  const vars = new Map();
-  return {
-    isUnlocked: (key) => done.has(key),
-    unlock: (key) => done.add(key),
-    getProgress: (key) => progress.get(key) ?? 0,
-    setProgress: (key, value) => progress.set(key, value),
-    getVar: (key, name) => vars.get(`${key}|${name}`),
-    setVar: (key, name, value) => vars.set(`${key}|${name}`, value),
-    unlockedCount: () => done.size,
-    varsOf: (key) => Object.fromEntries([...vars.entries()].filter(([entry]) => entry.startsWith(`${key}|`)).map(([entry, value]) => [entry.slice(key.length + 1), value])),
-  };
-};
+const scratchProfile = () => createMemoryProfile();
 
 // The regions to count the map by: the scenario's catalog, or, where it could
 // not be read, the regions its world gives an owner (by their keys).
@@ -111,7 +98,11 @@ export const createWorkshopTest = ({ def, world = {}, country = "", gameDate = "
         unlocked: profile.isUnlocked(key),
         progress,
         target: def.progress?.target ?? 0,
-        vars: { ...(state.vars ?? {}), ...profile.varsOf(key) },
+        vars: {
+          ...(state.vars ?? {}),
+          ...Object.fromEntries(def.program.variables.filter((variable) => variable.scope === "profile")
+            .map((variable) => [variable.name, profile.getVar(key, variable.name) ?? variable.initial])),
+        },
         waiting,
         log: [...log],
       };

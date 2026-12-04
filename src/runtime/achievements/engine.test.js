@@ -21,6 +21,7 @@ import { createAchievementEngine, normalizeEngineState } from "./engine.js";
 import { evaluate, sameValue, stepBudget } from "./interpreter.js";
 import { buildFacts } from "./worldFacts.js";
 import { createReader } from "./reads.js";
+import { createMemoryProfile } from "./memoryProfile.js";
 import {
   addProgress, addToSet, and, bool, changeVar, contains, declare, div, eq, field, ge, hold, is, num, on, onDate,
   player, program, read, repeat, setProgress, setSize, setVar, text, toast, unlock, variable, waitDays, waitFor,
@@ -40,23 +41,7 @@ const CATALOG = [
   { id: "r10", name: "Moskva", country: "Россия" },
 ];
 
-const makeProfile = () => {
-  const unlocked = new Map();
-  const progress = new Map();
-  const vars = new Map();
-  return {
-    unlocked,
-    progress,
-    vars,
-    isUnlocked: (key) => unlocked.has(key),
-    unlock: (key) => unlocked.set(key, true),
-    getProgress: (key) => progress.get(key) ?? 0,
-    setProgress: (key, value) => progress.set(key, value),
-    getVar: (key, name) => vars.get(`${key}|${name}`),
-    setVar: (key, name, value) => vars.set(`${key}|${name}`, value),
-    unlockedCount: () => unlocked.size,
-  };
-};
+const makeProfile = () => createMemoryProfile();
 
 const entry = (id, raw, extra = {}) => {
   const checked = validateProgram(raw);
@@ -376,7 +361,7 @@ test("loops are bounded, and a program past its step budget is stopped alone", (
 test("the same inputs give the same state", () => {
   const run = () => {
     const profile = makeProfile();
-    const engine = createAchievementEngine({ entries: [sequence(), entry("career", program(on("war_ended", is("result", "won"), addProgress(1))), { progress: { target: 5 } })], profile });
+    const engine = createAchievementEngine({ entries: [sequence(), entry("career", program(on("war_ended", is("result", "won"), addProgress(1))), { progress: { target: 5 } })], profile, owner: "g1" });
     engine.process([warEnded("won")], contextOf(profile, "1900-01-01", { world: holding(5) }));
     engine.process([treatySigned("peace_settlement")], contextOf(profile, "1900-01-10", { world: holding(5) }));
     engine.process([turn("1900-01-10", "1900-05-01"), warEnded("won")], contextOf(profile, "1900-05-01", { world: holding(5) }));
@@ -598,4 +583,26 @@ test("reads: this device's achievements, the game's and the scenario's", () => {
   assert.equal(reader(WORLD, profile, "sc2").read("achievementUnlocked", { achievement: "hold-paris" }), false);
   // Each answer is kept for the reading.
   assert.equal(r.read("regionCount", { country: "France" }), r.read("regionCount", { country: "France" }));
+});
+
+// Review 2026-12-03, N3: a crafted save cannot reach a prototype through a program's key.
+test("N3: a program kept under a key that is not an achievement's is not read", () => {
+  const state = normalizeEngineState(JSON.parse('{"programs":{"__proto__":{"hash":"x","vars":{"polluted":1}},"global:ok":{"hash":"h"},"other":{"hash":"y"}}}'));
+  assert.deepEqual(Object.keys(state.programs), ["global:ok"]);
+  assert.equal(Object.getPrototypeOf(state.programs), Object.prototype);
+  assert.equal(state.programs.vars, undefined);
+});
+
+// Review 2026-12-03, M4: a profile variable named after an Object member reads its own value.
+test("M4: a profile variable named toString starts from its declared value", () => {
+  const profile = makeProfile();
+  const raw = program(
+    { variables: [declare("toString", { scope: "profile" }), declare("constructor", { scope: "profile", type: "set" })] },
+    on("turn", changeVar("toString"), addToSet("constructor", "x"), { op: "if", cond: ge(variable("toString"), 2), then: [unlock()], else: [] }),
+  );
+  const engine = createAchievementEngine({ entries: [entry("names", raw)], profile });
+  engine.process([turn("1900-01-01", "1900-02-01")], contextOf(profile, "1900-02-01"));
+  assert.equal(profile.getVar("global:names", "toString"), 1);
+  assert.deepEqual(profile.getVar("global:names", "constructor"), ["x"]);
+  assert.deepEqual(keys(createAchievementEngine({ entries: [entry("names", raw)], profile }).process([turn("1900-02-01", "1900-03-01")], contextOf(profile, "1900-03-01"))), ["global:names"]);
 });
