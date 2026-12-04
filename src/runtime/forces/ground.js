@@ -785,7 +785,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // (How far a right triangle's middle lies from its nearest side, as a share of a short side: 1 / (3 x the square root
   // of 2).)
   const LEG_TO_MIDDLE = 0.2357;
-  const roomsClosed = (sides, widthKm, mostKm2, most = 4000) => {
+  const roomsClosed = (sides, widthKm, mostKm2, most = 800) => {
     const half = widthKm / 2;
     const found = [];
     const laid = s.todayLaid ?? [];
