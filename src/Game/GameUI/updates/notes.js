@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "make this a theme preset called darkborn" (the owner, 2026-12-01): black background, a deep brown surface and
+    // a burnt orange accent, beside the other presets in Settings (runtime/uiTheme.js).
+    id: "2026-12-darkborn-theme",
+    kind: "minor",
+    date: "2026-12-01",
+    channel: "alpha",
+    banners: [
+      {
+        title: "A new theme: Darkborn",
+        items: [
+          "Settings has a new interface theme, Darkborn: a black background, deep brown panels and a burnt orange accent.",
+        ],
+      },
+    ],
+  },
+  {
     // One safe game language for achievements, scripted events and mods (runtime/language/): every program as blocks or as
     // text, switched at any time; scripted events that open as blocks with much more control; the main menu's Modding tab
     // (installed mods, the mod editor, files and the community hub, mods in shared games run on the host); and Describe
