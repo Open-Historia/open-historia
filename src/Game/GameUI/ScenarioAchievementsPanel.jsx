@@ -44,7 +44,7 @@ import { GLOBAL_ACHIEVEMENTS } from "../../runtime/achievements/globalAchievemen
 import { PROBLEM_TEXT } from "../../runtime/language/problems.js";
 import { AchievementIcon } from "./achievements/achievementIcons.jsx";
 import { pickerRegionRows } from "./scriptedEventAuthoring.js";
-import { FIELD_TEXT, TRIGGER_TEXT } from "../../Editor/achievements/blockDefinitions.js";
+import { FIELD_TEXT, TRIGGER_TEXT, countryPickerNames } from "../../Editor/achievements/blockDefinitions.js";
 import { createWorkshopTest, readTypedField } from "../../Editor/achievements/workshopTest.js";
 
 // The program as blocks or as text, with Describe it (Editor/language/ProgramEditor.jsx).
@@ -450,7 +450,7 @@ const ScenarioAchievementsPanel = ({ value, onChange, details, formState = {}, c
       stats = [];
     }
     return {
-      countries: countryOptions.map((option) => option?.code).filter(Boolean),
+      countries: countryPickerNames(countryOptions),
       regions: regions.map((row) => row.name),
       groups: Object.keys(world?.groups && typeof world.groups === "object" ? world.groups : {}),
       stats,
