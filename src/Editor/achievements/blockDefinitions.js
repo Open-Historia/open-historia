@@ -404,8 +404,8 @@ export const OPTION_TEXT = Object.freeze({
   placeholder: [{ value: "", optionLabel: "(choose)" }],
   // The keys a stage hears ("any": whichever).
   key: [
-    { value: "space", optionLabel: "space" }, { value: "up", optionLabel: "up arrow" }, { value: "down", optionLabel: "down arrow" },
-    { value: "left", optionLabel: "left arrow" }, { value: "right", optionLabel: "right arrow" }, { value: "enter", optionLabel: "enter" },
+    { value: "space", optionLabel: "the space bar" }, { value: "up", optionLabel: "up arrow" }, { value: "down", optionLabel: "down arrow" },
+    { value: "left", optionLabel: "left arrow" }, { value: "right", optionLabel: "right arrow" }, { value: "enter", optionLabel: "the Enter key" },
     { value: "any", optionLabel: "any key" },
     ..."abcdefghijklmnopqrstuvwxyz0123456789".split("").map((key) => ({ value: key, optionLabel: key })),
   ],

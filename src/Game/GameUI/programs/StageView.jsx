@@ -113,7 +113,7 @@ const draw = (context, snapshot, decoded) => {
  * sendToStage); maxHeight (CSS).
  */
 // On a touch screen, the keys a stage most often listens for, as buttons held down.
-const TOUCH_KEYS = [["left", "◀"], ["up", "▲"], ["down", "▼"], ["right", "▶"], ["space", "space"]];
+const TOUCH_KEYS = [["left", "◀"], ["up", "▲"], ["down", "▼"], ["right", "▶"], ["space", "␣"]];
 const TouchKeys = ({ input }) => (
   <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", justifyContent: "center" }}>
     {TOUCH_KEYS.map(([key, label]) => (
@@ -162,14 +162,14 @@ const StageView = ({ mod, autoStart = true, context = null, onToGame = () => {},
 
   const start = () => {
     if (!stage || !decoded) return;
-    const world = callbacks.current.context?.() ?? null;
+    const seen = callbacks.current.context?.() ?? null;
     try {
       engineRef.current = createStageEngine({
         stage,
         programs: (stage.programs ?? []).map((entry) => ({ key: entry.id, program: entry.program })),
         pictures: { info: (picture) => decoded.get(picture) ?? null },
-        reader: world?.reader ?? null,
-        context: { player: world?.player ?? "", game: world?.game ?? {} },
+        reader: seen?.reader ?? null,
+        context: { player: seen?.player ?? "", game: seen?.game ?? {} },
         onToGame: (text) => callbacks.current.onToGame(text),
         onMessage: (text) => callbacks.current.onMessage(text),
       });
