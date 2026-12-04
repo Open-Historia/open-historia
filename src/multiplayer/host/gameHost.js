@@ -2525,7 +2525,9 @@ export const createGameHost = ({
     if (needsSeat && (!seat || seat.status !== SEAT_STATUS.HUMAN)) error = "Take a country first.";
     else if (!needsSeat && message.t === "viewed" && !viewerOf(connection)) error = "Take a country first.";
     else if (switchedOff) error = switchedOff;
-    else if (MUTED_REQUESTS.has(message.t) && mutedDevices.has(connection.device) && !isHost(connection)) error = MUTED_REFUSAL;
+    // The host too: a muted account that hosts a public game is still writing
+    // to the strangers its listing brought in (only a public game has mutes).
+    else if (MUTED_REQUESTS.has(message.t) && mutedDevices.has(connection.device)) error = MUTED_REFUSAL;
     else if (bounded && queue.waitingOf(connection.device) >= SEAT_WAITING_MOST) error = BOUND_REFUSALS.waiting;
     else if (paced && !(AT_ONCE.has(message.t) ? bounds.admitAtOnce(connection.device) : bounds.admit(connection.device))) error = BOUND_REFUSALS.rate;
     else {

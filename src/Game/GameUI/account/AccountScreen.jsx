@@ -38,6 +38,7 @@ import {
   useAccount,
 } from "../../../account/session.js";
 import { platformOf, startGoogleSignIn } from "../../../account/google.js";
+import { sanctionInForce } from "../../../account/sanctions.js";
 import { moderationPageUrl } from "../../../account/public.js";
 import { syncNow, useSyncStatus } from "../../../account/sync/status.js";
 import { readReplacedBackups } from "../../../account/sync/engine.js";
@@ -1023,7 +1024,7 @@ const LeaveCard = ({ account }) => {
 
 // --- The page -----------------------------------------------------------------------
 
-const activeBan = (ban) => (ban && (ban.forGood || Number(ban.until) * 1000 > Date.now()) ? ban : null);
+const activeBan = (ban) => (sanctionInForce(ban) ? ban : null);
 
 export const AccountScreen = () => {
   const { signedIn, account, vault } = useAccount();

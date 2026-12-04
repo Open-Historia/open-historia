@@ -24,6 +24,7 @@
 // body for that.
 
 import { useSyncExternalStore } from "react";
+import { sanctionInForce } from "./sanctions.js";
 
 // The keys (Argon2id, XChaCha20) load with the first sign-in or sync, not
 // with the menu, which only asks whether anyone is signed in.
@@ -37,6 +38,7 @@ const toBase64Url = (bytes) => {
 };
 const fromBase64Url = (text) => {
   const clean = String(text ?? "");
+  // i18n-ignore: a stored value that is not one; never shown.
   if (!/^[A-Za-z0-9_-]*$/.test(clean)) throw new TypeError("not base64url");
   const binary = atob(clean.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((clean.length + 3) % 4));
   const out = new Uint8Array(binary.length);
@@ -205,10 +207,13 @@ export const subscribeAccount = (listener) => {
 export const useAccount = () => useSyncExternalStore(subscribeAccount, getAccountState, getAccountState);
 
 // The account in brief, for code that only asks (the multiplayer lobby).
+// `ban`: the ban from the public lobbies in force, or null. `muted`: whether a
+// moderator's mute there is in force (account/sanctions.js), which a public
+// game's host reads for its own seat as for every other (host/engineMain.js).
 export const accountSnapshot = () => {
   const account = state.account;
-  const ban = account?.ban && Number(account.ban.until) > Date.now() / 1000 ? account.ban : null;
-  return { signedIn: state.signedIn, id: account?.id || "", name: account?.displayName || "", ban };
+  const ban = sanctionInForce(account?.ban) ? account.ban : null;
+  return { signedIn: state.signedIn, id: account?.id || "", name: account?.displayName || "", ban, muted: sanctionInForce(account?.mute) };
 };
 
 // The vault's keys while it is open on this device, else null.

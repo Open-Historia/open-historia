@@ -511,7 +511,9 @@ const boot = async () => {
       if (refused) throw new Error(refused);
     }
     const own = listed ? accountSnapshot() : null;
-    hostAccount = own?.signedIn && own.id ? { id: own.id, name: own.name } : null;
+    // The host's own mute holds in its own game as it would in anyone's
+    // (gameHost.js mutedDevices); it is kept here and never sent to a player.
+    hostAccount = own?.signedIn && own.id ? { id: own.id, name: own.name, muted: own.muted === true } : null;
     const docs = await store.read();
     // A stand-in shows a shared game this device joined: it is no game to share
     // (runtime/standInGames.js), whatever it is called.
