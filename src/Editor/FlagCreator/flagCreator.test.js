@@ -141,5 +141,6 @@ test("the creator and its WebAssembly load only when it is opened", () => {
     assert.match(text, /lazy\(\(\) => import\(["'][^"']*FlagCreator\/FlagCreator\.jsx["']\)\)/, file);
     assert.doesNotMatch(text, /^import [^;]*FlagCreator\/FlagCreator\.jsx/m, file);
   }
-  assert.deepEqual(importers(/FlagCreator\/FlagCreator\.jsx/), ["src/Editor/FlagPicker.jsx", "src/Game/GameUI/GameFlagPicker.jsx"]);
+  // (And the Community tab's Flags, 2026-12-03: Design and publish, Edit a copy.)
+  assert.deepEqual(importers(/FlagCreator\/FlagCreator\.jsx/), ["src/Editor/FlagPicker.jsx", "src/Game/GameUI/GameFlagPicker.jsx", "src/Game/GameUI/community/CommunityFlags.jsx"]);
 });
