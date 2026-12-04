@@ -7,7 +7,9 @@
 //
 //   node scripts/flagcraft/third-party.mjs
 //
-// Needs cargo (it reads `cargo metadata` of crates/).
+// Needs cargo (it reads `cargo metadata` of crates/). The list can name a crate or two more than
+// are compiled in (euclid and num-traits, 2026-12-03): `cargo metadata` resolves features across
+// the whole workspace, `cargo tree -e normal` per package. Over-crediting is harmless.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

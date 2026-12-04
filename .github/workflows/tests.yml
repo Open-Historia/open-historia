@@ -66,8 +66,12 @@ jobs:
         working-directory: crates
         run: rustup show active-toolchain || rustup toolchain install
 
+      # Against the manifest, and the manifest against VectorCraft itself fetched at the commit.
       - name: Vendored VectorCraft matches its upstream commit
-        run: node scripts/flagcraft/vendor-vectorcraft.mjs --check
+        run: node scripts/flagcraft/vendor-vectorcraft.mjs --verify-upstream
+
+      - name: The shared SVG cleaning corpus is current
+        run: node scripts/flagcraft/write-corpus.mjs --check
 
       - name: Rust tests and lints
         working-directory: crates
