@@ -31,7 +31,7 @@ import { normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
 import { TURN_RUNNING_NOTE, isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { ORDER_MAX_CHARS } from "../../multiplayer/game/messages.js";
-import { markAchievementsVoid } from "../../runtime/achievements/cheatMark.js";
+import { markAchievementsVoid, suspendAchievements } from "../../runtime/achievements/cheatMark.js";
 
 // A turn reads world.json when it starts and writes it back whole when it
 // lands, so a unit placed, disbanded or moved in between would be undone
@@ -393,6 +393,8 @@ export const updateUnitAdmin = async (unitId, patch = {}) => {
   const id = String(unitId ?? "").trim();
   if (!id || !patch || typeof patch !== "object") return null;
   if (unitsLocked()) return null;
+  // A hand edit: the achievements stop before it is written (cheatMark.js).
+  suspendAchievements();
   const moved = Object.prototype.hasOwnProperty.call(patch, "lng") || Object.prototype.hasOwnProperty.call(patch, "lat");
   // A patrolling unit placed somewhere else takes its station with it
   // (recenterPatrolOrders): the ring follows it, and the next turn's patrol step

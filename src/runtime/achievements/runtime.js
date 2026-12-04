@@ -33,7 +33,7 @@ import { filterToRenderedRegions } from "../renderedRegions.js";
 import { createAchievementSession } from "./session.js";
 import { loadAchievementProfile, profileAccess, rememberScenarioAchievements } from "./profileStore.js";
 import { markAchievementsVoid } from "./cheatMark.js";
-import { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_VOID_EVENT, ACHIEVEMENT_UNLOCKED_EVENT } from "./events.js";
+import { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_SUSPEND_EVENT, ACHIEVEMENTS_VOID_EVENT, ACHIEVEMENT_UNLOCKED_EVENT } from "./events.js";
 
 export { ACHIEVEMENT_UNLOCKED_EVENT };
 const BATCH_DELAY_MS = 350;
@@ -97,6 +97,8 @@ export const startAchievementRuntime = (game = {}, { io: ioOverrides = null, ses
   let started = false;
   let timer = null;
   let stateTimer = null;
+  // A hand change was announced (onSuspend): no batch runs in this session.
+  let suspendedBy = null;
   const unsubscribers = [];
 
   const profile = io.profile(() => ({
@@ -165,6 +167,12 @@ export const startAchievementRuntime = (game = {}, { io: ioOverrides = null, ses
     const regions = await io.regions(docs.world);
     if (stopped) return;
     const outcome = session.begin(readings(), { savedState, catalog: regions, liveShared: io.liveShared() });
+    // Suspended while the files were read: the first reading may already be the changed world.
+    if (suspendedBy && outcome.mode === "on") {
+      session.suspended(suspendedBy);
+      publish();
+      return;
+    }
     const scenario = session.scenario();
     setStatus({ scenario: { key: game.scenarioKey ?? "", name: game.scenarioName ?? "", list: scenario.list, rejected: scenario.rejected } });
     if (game.scenarioKey && outcome.mode !== "shared") io.rememberScenario(game.scenarioKey, game.scenarioName ?? "", scenario.list);
@@ -202,6 +210,18 @@ export const startAchievementRuntime = (game = {}, { io: ioOverrides = null, ses
     publish();
   };
 
+  // A hand change is about to be written (cheatMark.js suspendAchievements):
+  // stop before it reaches the store, and drop the batch that waits.
+  const onSuspend = (event) => {
+    if (stopped) return;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    suspendedBy = event?.detail ?? { by: "cheats" };
+    session.suspended(suspendedBy);
+    publish();
+  };
   const onVoid = (event) => {
     if (stopped) return;
     session.voided(event?.detail ?? null);
@@ -216,6 +236,7 @@ export const startAchievementRuntime = (game = {}, { io: ioOverrides = null, ses
 
   const listeners = [
     ["oh:rolled-back", onRolledBack],
+    [ACHIEVEMENTS_SUSPEND_EVENT, onSuspend],
     [ACHIEVEMENTS_VOID_EVENT, onVoid],
     [ACHIEVEMENTS_GLOBAL_VOID_EVENT, onGlobalVoid],
   ];

@@ -113,3 +113,30 @@ test("ruling 1: the game shell starts no achievements in a shared game and hides
   assert.match(main, /onOpenAchievements=\{sharedRole \|\| !gameEntered \? undefined :/);
   assert.match(main, /<AchievementToast hidden=\{Boolean\(sharedRole\) \|\| !gameEntered \|\| showGameLoading \|\| showApiPrompt\}/);
 });
+
+// Review 2026-12-03, I5: a cheat's write reaches the store before its mark
+// does, and a batch in between would run the cheated world. The achievements
+// are suspended (at once, on the page) BEFORE the write; the mark follows it.
+test("I5: a marking writer suspends the achievements before it writes", async () => {
+  const order = [];
+  const writers = markingWriters({
+    writeWorldState: async () => { order.push("write"); },
+    failing: async () => { order.push("write"); throw new Error("disk full"); },
+  }, "cheats", { mark: async () => { order.push("mark"); }, suspend: () => order.push("suspend") });
+  await writers.writeWorldState({});
+  assert.deepEqual(order, ["suspend", "write", "mark"]);
+  order.length = 0;
+  await assert.rejects(writers.failing(), /disk full/);
+  // A write that fails marks nothing; the open game stays suspended for this session.
+  assert.deepEqual(order, ["suspend", "write"]);
+});
+
+test("I5: the unit admin seam and the game editor suspend before they write", () => {
+  const units = source("src/Game/Map/unitsController.js");
+  const admin = units.slice(units.indexOf("export const updateUnitAdmin"));
+  assert.ok(admin.indexOf("suspendAchievements()") >= 0 && admin.indexOf("suspendAchievements()") < admin.indexOf("await "), "updateUnitAdmin suspends before its first write");
+  const editor = source("src/Game/GameUI/libraryBar.jsx");
+  const save = editor.indexOf("const details = await saveGame(editorDetails.game.id");
+  const suspend = editor.lastIndexOf('suspendAchievements({ by: "game-editor", gameId: editorDetails.game.id })', save);
+  assert.ok(suspend > 0 && save - suspend < 2000, "the game editor suspends before it saves a moved country or date");
+});

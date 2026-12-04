@@ -212,6 +212,11 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       engine = createAchievementEngine({ entries: parts.entries, state, profile, owner });
       state = engine.state();
     },
+    // A hand change is about to be written: nothing is evaluated from now on
+    // in this session; the mark, written after it, makes it lasting.
+    suspended(why) {
+      stopWith("void", why ?? { by: "cheats" });
+    },
     // The game was marked: it evaluates nothing from now on.
     voided(why) {
       if (state) state.void = why ?? state.void ?? { by: "cheats" };

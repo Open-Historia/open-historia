@@ -95,3 +95,24 @@ test("C1: oh:rolled-back is taken at once, so the batch the restored documents s
   assert.equal(p.profile.isUnlocked("global:capture"), false);
   stop();
 });
+
+test("I5: a suspended game runs no batch, even one already scheduled", async (t) => {
+  const { ACHIEVEMENTS_SUSPEND_EVENT } = await import("./events.js");
+  const { getAchievementStatus } = await import("./runtime.js");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  const p = page();
+  p.put(docsAt("1900-01-01", 1));
+  const stop = p.start();
+  mock.timers.tick(400);
+  await settle();
+  // The cheat's write lands, a batch is scheduled; the suspension came first.
+  p.events.dispatchEvent(new CustomEvent(ACHIEVEMENTS_SUSPEND_EVENT, { detail: { by: "cheats" } }));
+  p.put(docsAt("1900-01-01", 1, { regionOwnershipOverrides: { "SPA-1": "France" } }));
+  mock.timers.tick(2000);
+  assert.equal(p.profile.isUnlocked("global:capture"), false);
+  assert.equal(getAchievementStatus().mode, "void");
+  // Nothing was written that marks the file: the mark is the cheat's own door.
+  assert.equal(p.file.value.void, undefined);
+  stop();
+});

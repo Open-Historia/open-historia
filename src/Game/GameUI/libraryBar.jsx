@@ -45,7 +45,7 @@ import {
   withSingleLibraryRefresh,
   writeGameSnapshotsText,
 } from "../../runtime/library.js";
-import { markAchievementsVoid } from "../../runtime/achievements/cheatMark.js";
+import { markAchievementsVoid, suspendAchievements } from "../../runtime/achievements/cheatMark.js";
 import { enterGame, hasEnteredGame, leaveGame, useGameEntered } from "../../runtime/gameEntry.js";
 import { loadCountryNames, normalizeOwnBasemaps, readJson, writeJson, JSON_URLS } from "../../runtime/assets.js";
 import { ownBasemapsFromGame } from "../../Editor/ownBasemaps.js";
@@ -4028,6 +4028,9 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           "simulationRules",
           "startingTimelineText",
         ]);
+        const movesWorld = Object.prototype.hasOwnProperty.call(gamePatch, "country") || Object.prototype.hasOwnProperty.call(gamePatch, "gameDate");
+        // The achievements stop before the save reaches the open game's store (cheatMark.js).
+        if (movesWorld) suspendAchievements({ by: "game-editor", gameId: editorDetails.game.id });
         const details = await saveGame(editorDetails.game.id, {
           accentColor: editorState.accentColor,
           description: editorState.description,
@@ -4044,7 +4047,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         // Moving the player's country or the date by hand changes the world
         // outside the simulation: the game no longer earns achievements
         // (runtime/achievements/cheatMark.js).
-        if (Object.prototype.hasOwnProperty.call(gamePatch, "country") || Object.prototype.hasOwnProperty.call(gamePatch, "gameDate")) {
+        if (movesWorld) {
           await markAchievementsVoid("game-editor", { gameId: editorDetails.game.id });
         }
         setEditorDetails(details);

@@ -27,9 +27,21 @@ import { getLibraryState, saveGame } from "../library.js";
 import { JSON_URLS } from "../assets.js";
 import { mutateAchievementsState, mutateWorldState, readGameData } from "../gameState.js";
 import { GLOBAL_VOID_FIELD, VOID_FIELD, voidMark, withGlobalVoidMark, withVoidMark } from "./eligibility.js";
-import { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_VOID_EVENT } from "./events.js";
+import { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_SUSPEND_EVENT, ACHIEVEMENTS_VOID_EVENT } from "./events.js";
 
-export { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_VOID_EVENT };
+export { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_SUSPEND_EVENT, ACHIEVEMENTS_VOID_EVENT };
+
+// Stops the open game's achievements at once, before a hand change of its
+// world is written: the write reaches the store (and the achievements' next
+// batch) before the mark that follows it can, and a batch in between would run
+// the changed world. Nothing is written: if the write then fails, the game is
+// only off for this session. `gameId`: the game about to be written (the game
+// editor can write any game); another than the open one is left alone.
+export const suspendAchievements = ({ by = "cheats", gameId = "" } = {}) => {
+  if (typeof window === "undefined") return;
+  if (gameId && gameId !== String(getLibraryState()?.activeGameId ?? "")) return;
+  window.dispatchEvent(new CustomEvent(ACHIEVEMENTS_SUSPEND_EVENT, { detail: { by } }));
+};
 
 // The open game marked in this session, by its runtime address, so a panel
 // that saves on every keystroke marks it once.
@@ -92,12 +104,14 @@ const markGlobalAchievementsVoid = async ({ gameId = "", mod = "" } = {}) => {
   }
 };
 
-// The writers a cheats tool uses, each marking the game once its write has
-// landed: `markingWriters({ writeWorldState, mutateWorldState, … })` returns
-// the same names. A write that fails marks nothing.
-// (`mark` is the door itself; a test hands in its own.)
-export const markingWriters = (writers, by = "cheats", { mark = markAchievementsVoid } = {}) => Object.fromEntries(
+// The writers a cheats tool uses, each suspending the achievements before it
+// writes and marking the game once its write has landed:
+// `markingWriters({ writeWorldState, mutateWorldState, … })` returns the same
+// names. A write that fails marks nothing.
+// (`mark` and `suspend` are the doors themselves; a test hands in its own.)
+export const markingWriters = (writers, by = "cheats", { mark = markAchievementsVoid, suspend = () => suspendAchievements({ by }) } = {}) => Object.fromEntries(
   Object.entries(writers).map(([name, write]) => [name, async (...args) => {
+    suspend();
     const result = await write(...args);
     await mark(by);
     return result;

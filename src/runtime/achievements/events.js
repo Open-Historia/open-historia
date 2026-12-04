@@ -12,3 +12,7 @@ export const OPEN_ACHIEVEMENTS_EVENT = "oh:open-achievements";
 // The open game was marked as no longer earning the game's OWN achievements (a
 // mod that changes the world): detail is the mark, with the mod's name.
 export const ACHIEVEMENTS_GLOBAL_VOID_EVENT = "oh:achievements-global-void";
+// A hand change of the open game's world is about to be written: its
+// achievements stop at once, before the write reaches the store (cheatMark.js
+// suspendAchievements); the mark follows the write. detail { by }.
+export const ACHIEVEMENTS_SUSPEND_EVENT = "oh:achievements-suspend";
