@@ -9,34 +9,9 @@ import { readConfig } from "../src/config.js";
 import { __resetGoogleKeys, returnAllowed } from "../src/google.js";
 import { toBase64Url } from "../src/tokens.js";
 import { fakeEnv, fakeLimiter } from "./fakeCloud.js";
+import { GOOGLE, VERIFIER, fakeGoogle, googleRequest } from "./googleHelpers.js";
 import { call, makeAccount } from "./helpers.js";
 
-const GOOGLE = { OH_GOOGLE_CLIENT_ID: "client-123.apps.googleusercontent.com", OH_GOOGLE_CLIENT_SECRET: "secret" };
-
-const fakeGoogle = async ({ sub = "g-1", email = "gina@gmail.test", name = "Gina", verified = true, aud = GOOGLE.OH_GOOGLE_CLIENT_ID } = {}) => {
-  const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
-  const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k1", alg: "RS256", use: "sig" };
-  const enc = (value) => toBase64Url(new TextEncoder().encode(JSON.stringify(value)));
-  const head = enc({ alg: "RS256", kid: "k1", typ: "JWT" });
-  const now = Math.floor(Date.now() / 1000);
-  const body = enc({ iss: "https://accounts.google.com", aud, sub, email, email_verified: verified, name, iat: now, exp: now + 3600 });
-  const signature = toBase64Url(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new TextEncoder().encode(`${head}.${body}`))));
-  const sent = [];
-  const fetchImpl = async (url, init = {}) => {
-    sent.push({ url: String(url), body: String(init.body ?? "") });
-    if (String(url).includes("/certs")) return new Response(JSON.stringify({ keys: [jwk] }));
-    if (String(url).includes("/token")) return new Response(JSON.stringify({ id_token: `${head}.${body}.${signature}` }));
-    return new Response("{}", { status: 404 });
-  };
-  return { fetchImpl, sent };
-};
-
-const googleRequest = (body) => new Request("https://api.example.test/v1/auth/google", {
-  method: "POST",
-  headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.5" },
-  body: JSON.stringify(body),
-});
-const VERIFIER = "v".repeat(64);
 
 test("Google: a first sign-in makes an account named after the person, with no vault yet", async () => {
   __resetGoogleKeys();
@@ -57,7 +32,7 @@ test("Google: a first sign-in makes an account named after the person, with no v
   assert.equal(again.account.id, data.account.id);
 });
 
-test("Google: an unverified email, another app's token, or a password account's email is refused", async () => {
+test("Google: an unverified email, another app's token, or an address another Google identity holds is refused", async () => {
   __resetGoogleKeys();
   const env = fakeEnv(GOOGLE);
   const config = readConfig(env);
@@ -66,7 +41,9 @@ test("Google: an unverified email, another app's token, or a password account's 
   __resetGoogleKeys();
   const otherApp = await fakeGoogle({ aud: "someone-else" });
   assert.equal((await googleSignIn(googleRequest({ code: "c", verifier: VERIFIER }), env, config, { fetchImpl: otherApp.fetchImpl }).catch((error) => error)).code, "google-token");
-  await makeAccount(env, { email: "taken@gmail.test", name: "Taken" });
+  __resetGoogleKeys();
+  const holder = await fakeGoogle({ email: "taken@gmail.test", sub: "g-1" });
+  await googleSignIn(googleRequest({ code: "c", verifier: VERIFIER }), env, config, { fetchImpl: holder.fetchImpl });
   __resetGoogleKeys();
   const sameEmail = await fakeGoogle({ email: "taken@gmail.test", sub: "g-2" });
   assert.equal((await googleSignIn(googleRequest({ code: "c", verifier: VERIFIER }), env, config, { fetchImpl: sameEmail.fetchImpl }).catch((error) => error)).code, "email-in-use");

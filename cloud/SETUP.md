@@ -24,7 +24,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
    openssl rand -base64 48 | npx wrangler secret put OH_SESSION_SECRET
    openssl rand -base64 48 | npx wrangler secret put OH_PEPPER
    ```
-   `OH_SESSION_SECRET` signs access tokens (changing it signs everyone out of their access tokens; refresh tokens still work). `OH_PEPPER` is mixed into what is kept of passwords and recovery codes: **never change it after the first sign-up**, or nobody can sign in with a password again (Google sign-in and recovery codes keep working, but a password would have to be reset with the recovery code).
+   Both are needed: without either one (or with one shorter than 32 characters), accounts stay off. `OH_SESSION_SECRET` signs access tokens (changing it signs everyone out of their access tokens; refresh tokens still work). `OH_PEPPER` is mixed into what is kept of passwords and recovery codes: **never change it after the first sign-up**, or nobody can sign in with a password again (Google sign-in and recovery codes keep working, but a password would have to be reset with the recovery code).
 
 5. **Turnstile** (free, stops scripts from making accounts). Dashboard → Turnstile → Add widget: name "Open Historia sign-in", hostname = the API's hostname from step 7 (for example `api.openhistoria.com`), widget mode Managed. Put the site key in `wrangler.toml` as `OH_TURNSTILE_SITE_KEY`, and the secret: `npx wrangler secret put OH_TURNSTILE_SECRET`. The game shows the widget from that hostname inside its own page, so the game's own addresses (the website, `localhost`, the Android app) do not need to be listed.
 
@@ -37,7 +37,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 7. **The API's address.** The edge cache (leaderboard, profiles, lobby list) does nothing on a `*.workers.dev` address, so give the Worker a custom domain on the openhistoria.com zone: in `wrangler.toml` uncomment `routes = [{ pattern = "api.openhistoria.com", custom_domain = true }]` and set `OH_PUBLIC_URL = "https://api.openhistoria.com"`. Wrangler creates the DNS record on deploy.
 
-8. **Who moderates.** In `wrangler.toml`: `OH_ADMIN_EMAILS = "<your email>"` (that account becomes administrator at its first sign-in; administrators name moderators from the moderation page) and `OH_APPEAL_CONTACT = "<where banned players write>"` (an email address or a page).
+8. **Who moderates.** In `wrangler.toml`: `OH_APPEAL_CONTACT = "<where banned players write>"` (an email address or a page). Administrators are named in step 13, after you have an account: never by an email typed into a sign-up, which nobody checks (there is no email sender), and never in `wrangler.toml`, which is public.
 
 9. **Imports of posted scenarios** (the leaderboard's third column). If `oh-import-counter` is deployed, uncomment the `[[services]]` binding in `wrangler.toml`. Without it that column stays at 0.
 
@@ -50,7 +50,10 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 12. **Point the game at it.** Add `VITE_OH_CLOUD_URL=https://api.openhistoria.com` to `.env.web` and `.env.android`, and to the environment of the desktop installer workflows (`VITE_OH_CLOUD_URL` in `desktop-installer.yml`, `desktop-beta.yml`). Rebuild. The Android build picks up Capacitor's App and Browser plugins (`mobile/package.json`) on its `cap sync`.
 
-13. **First run.** Sign up with the email of step 8 in the website, open Account → Moderation, and check the moderation page opens. Sign in on a second device and watch a game arrive.
+13. **First run, and the first administrator.** Make your account in the website. Then name it administrator in one of two ways (both are secrets, kept out of the public repository; administrators name moderators from the moderation page):
+    - **By account id** (works for any account): find your id in D1 (`npx wrangler d1 execute oh-cloud --remote --command "SELECT id, display_name FROM accounts"`), then `npx wrangler secret put OH_ADMIN_ACCOUNTS` and paste it (several: comma separated).
+    - **By a Google sign-in**: `npx wrangler secret put OH_ADMIN_EMAILS` with your Google address. It counts only for an account signed in with Google, whose address Google has verified; a password account with that address never becomes administrator.
+    The role follows within 30 minutes (the next token renewal), or at once on signing in again; removing an id or address takes the role away the same way. Then open Account → Moderation and check the moderation page opens. Sign in on a second device and watch a game arrive.
 
 14. **Email verification** is off and has no sender. To turn it on later, an email provider must be wired into `cloud/src/` (none is), then `OH_MAIL_PROVIDER` and `OH_EMAIL_VERIFY = "on"`. Until then addresses are not verified; nothing is ever emailed.
 

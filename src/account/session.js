@@ -286,13 +286,33 @@ const adopt = (answer, { keepVault = true } = {}) => {
     account: answer.account ?? previous?.account ?? null,
   };
   save(next);
-  if (!keepVault) saveVaultKey(null);
+  // A new sign-in: a vault key kept for ANOTHER account goes; one kept for
+  // this same account (its session ended by the server) opens it again.
+  if (!keepVault && !readVaultKey()) saveVaultKey(null);
 };
 
-// The session is over on the server (signed out elsewhere, revoked, the
-// account deleted): this device forgets it. Saved games are never touched.
-const dropSession = () => {
-  saveVaultKey(null);
+// What this device kept for the signed-in account's sync, forgotten when the
+// player signs out or deletes the account (sync/engine.js keeps a copy of
+// settings and AI keys another device's replaced here).
+const SYNC_BACKUPS_KEY = "oh:sync:replaced:v1";
+
+// The session is over: this device forgets it. Saved games are never touched.
+//   - On purpose (signing out, deleting the account): the vault key and the
+//     sync's kept copies go too, so the next person on this device finds
+//     nothing of this account.
+//   - Ended by the server (revoked, signed out by a password change, a lost
+//     renewal answer): the vault key stays, bound to the account's id
+//     (readVaultKey), so signing back into the SAME account opens it again;
+//     no other account can use it. A deleted account's key goes.
+const dropSession = ({ keepVault = false } = {}) => {
+  if (!keepVault) {
+    saveVaultKey(null);
+    try {
+      storage()?.removeItem(SYNC_BACKUPS_KEY);
+    } catch {
+      // nothing kept
+    }
+  }
   save(null);
 };
 
@@ -314,7 +334,9 @@ export const getAccessToken = async () => {
       adopt(answer);
       return answer.access;
     } catch (error) {
-      if (error instanceof CloudError && (error.status === 401 || error.status === 403 && error.code === "deleted")) dropSession();
+      if (error instanceof CloudError && (error.status === 401 || error.status === 403 && error.code === "deleted")) {
+        dropSession({ keepVault: error.code !== "deleted" });
+      }
       return "";
     }
   });

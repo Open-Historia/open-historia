@@ -83,7 +83,9 @@ export const accountView = (row, config, extra = {}) => {
   const now = nowSeconds();
   return {
     id: row.id,
-    email: row.email || "",
+    // A Google account whose address a password sign-up had claimed keeps
+    // its address in google_email (auth.js googleSignIn).
+    email: row.email || row.google_email || "",
     emailVerified: Boolean(row.email_verified),
     displayName: row.display_name,
     provider: row.verifier ? "password" : "google",
@@ -110,12 +112,33 @@ export const requireAccount = async (db, id) => {
   return row;
 };
 
-// The owner's account is the first administrator, by config (OH_ADMIN_EMAILS):
-// promoted whenever it signs in, never demoted by this.
-export const promoteAdmin = async (db, config, row) => {
-  if (!row.email || !config.adminEmails.has(row.email) || row.role === "admin") return row;
-  await db.prepare("UPDATE accounts SET role = 'admin' WHERE id = ?").bind(row.id).run();
-  return { ...row, role: "admin" };
+// Who is an administrator is the server's settings' call, never the
+// account's: an account id in OH_ADMIN_ACCOUNTS (set after the owner signed
+// up), or a Google identity whose Google-verified email is in OH_ADMIN_EMAILS.
+// A password account's email is never enough: nobody checked that its
+// owner holds that address (there is no email sender), so whoever signed up
+// first with it would be administrator. Settled at every sign-in and renewal,
+// both ways: an administrator the settings stop naming is one no more.
+export const adminByConfig = (row, config) =>
+  config.adminAccounts.has(row.id)
+  || Boolean(row.google_sub && row.google_email && config.adminEmails.has(String(row.google_email).toLowerCase()));
+
+export const settleAdmin = async (db, config, row) => {
+  const admin = adminByConfig(row, config);
+  if (admin === (row.role === "admin")) return row;
+  const role = admin ? "admin" : "user";
+  await db.prepare("UPDATE accounts SET role = ? WHERE id = ?").bind(role, row.id).run();
+  return { ...row, role };
+};
+
+// Whether an access token's session still stands (and so its account): a
+// device signed out, revoked, or signed out by a password change or a
+// recovery, and a deleted account, lose access at once, not when their access
+// token runs out. One read by primary key per signed-in request.
+export const sessionStands = async (db, claims) => {
+  if (typeof claims?.sid !== "string" || !claims.sid) return false;
+  const row = await db.prepare("SELECT 1 AS ok FROM sessions WHERE id = ? AND account_id = ?").bind(claims.sid, claims.sub).first();
+  return Boolean(row);
 };
 
 // --- Tokens and sessions -----------------------------------------------------------
@@ -158,18 +181,32 @@ export const issueTokens = async (config, row, sessionId, refresh) => {
   };
 };
 
+// A refresh answer lost on the way (a phone network) makes the device ask
+// again with the token it still has, which the server has just replaced. For
+// this long after the renewal, that is a retry and is answered with a fresh
+// token; later, a replaced token presented again was copied.
+export const RENEW_GRACE_SECONDS = 60;
+
 // The next refresh token for a session. A token presented again after it was
-// replaced was copied: the session is ended, and both copies stop working.
+// replaced (past the grace) was copied: the session is ended, and both copies
+// stop working.
 export const rotateSession = async (env, config, refresh) => {
   if (typeof refresh !== "string" || refresh.length < 20 || refresh.length > 200) fail(401, "bad-refresh", "Sign in again.");
   const hash = await sha256Hex(refresh);
   const db = env.DB;
-  const session = await db.prepare("SELECT * FROM sessions WHERE token_hash = ?").bind(hash).first();
+  let session = await db.prepare("SELECT * FROM sessions WHERE token_hash = ?").bind(hash).first();
   const now = nowSeconds();
+  // The token it replaced: within the grace a retry, else a copy.
+  let presented = hash;
   if (!session) {
-    const stolen = await db.prepare("SELECT id FROM sessions WHERE prev_hash = ?").bind(hash).first();
-    if (stolen) await db.prepare("DELETE FROM sessions WHERE id = ?").bind(stolen.id).run();
-    fail(401, "bad-refresh", "Your session ended. Sign in again.");
+    const replaced = await db.prepare("SELECT * FROM sessions WHERE prev_hash = ?").bind(hash).first();
+    if (replaced && now - Number(replaced.last_used_at) <= RENEW_GRACE_SECONDS && replaced.expires_at > now) {
+      session = replaced;
+      presented = replaced.token_hash;
+    } else {
+      if (replaced) await db.prepare("DELETE FROM sessions WHERE id = ?").bind(replaced.id).run();
+      fail(401, "bad-refresh", "Your session ended. Sign in again.");
+    }
   }
   if (session.expires_at <= now) {
     await db.prepare("DELETE FROM sessions WHERE id = ?").bind(session.id).run();
@@ -180,13 +217,15 @@ export const rotateSession = async (env, config, refresh) => {
     await db.prepare("DELETE FROM sessions WHERE id = ?").bind(session.id).run();
     fail(401, "deleted", "This account no longer exists.");
   }
-  row = await promoteAdmin(db, config, row);
+  row = await settleAdmin(db, config, row);
   const next = randomToken(32);
-  // Only the row still holding the old hash moves: two renewals racing with
-  // one token cannot both succeed.
+  // Only the row still holding the token it was read with moves: two
+  // renewals racing with one token cannot both succeed. A retry within the
+  // grace keeps the replaced token as the one that marks a copy.
+  const previous = presented === hash ? hash : session.prev_hash;
   const moved = await db.prepare(
     "UPDATE sessions SET token_hash = ?, prev_hash = ?, last_used_at = ?, expires_at = ? WHERE id = ? AND token_hash = ?",
-  ).bind(await sha256Hex(next), hash, now, now + config.refreshTtlSeconds, session.id, hash).run();
+  ).bind(await sha256Hex(next), previous, now, now + config.refreshTtlSeconds, session.id, presented).run();
   if (!moved?.meta?.changes) fail(401, "bad-refresh", "Your session ended. Sign in again.");
   return issueTokens(config, row, session.id, next);
 };

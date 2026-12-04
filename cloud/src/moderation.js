@@ -2,7 +2,8 @@
 // Players report each other from a public lobby or a shared game: a reason
 // from a closed list, a note, and (only if the reporter ticks it) the message
 // they are reporting. Moderators (accounts with role "mod" or "admin"; the
-// owner's account is the first admin, by OH_ADMIN_EMAILS) read the reports and
+// owner's account is the first admin, by the server's settings: accounts.js
+// adminByConfig) read the reports and
 // can warn, mute or ban from multiplayer (for a time or for good, always with a
 // reason), reset an account's stats, rename an offensive display name and hide
 // a profile. Admins also name moderators. Every action is a row of mod_actions
@@ -13,7 +14,8 @@
 
 import { freeNameLike, loadAccount, nameKeyOf, nameTaken, nowSeconds, requireDisplayName } from "./accounts.js";
 import { fail, json, readJson } from "./http.js";
-import { pushBan, pushUnban } from "./lobbyRoutes.js";
+import { pushBan, pushMute, pushUnban } from "./lobbyRoutes.js";
+import { clearSanction, pruneSanctions, recordSanction } from "./sanctions.js";
 import { writeProfile } from "./stats.js";
 import { PERMANENT, newId } from "./tokens.js";
 
@@ -184,6 +186,11 @@ export const moderate = async (request, env, config, auth, ctx) => {
   const target = await loadAccount(db, String(body.account ?? ""));
   if (!target) fail(404, "no-player", "That account no longer exists.");
   if (target.role === "admin" && body.action !== "warn") fail(403, "admin", "Administrators are managed in the server's settings.");
+  // Moderators do not act on one another; an administrator acts on anyone
+  // but another administrator.
+  if (target.role === "mod" && moderator.role !== "admin" && body.action !== "warn") {
+    fail(403, "moderator", "Only an administrator can act on a moderator.");
+  }
   let reason = "";
   const detail = {};
   switch (body.action) {
@@ -196,17 +203,25 @@ export const moderate = async (request, env, config, auth, ctx) => {
       const until = untilOf(body);
       detail.until = until;
       await db.prepare("UPDATE accounts SET mp_mute_until = ?, mp_mute_reason = ? WHERE id = ?").bind(until, reason, target.id).run();
+      await recordSanction(db, config, target, "mute", until, reason);
+      // Open sockets carry it now, and the account's public rooms go.
+      await pushMute(env, { account: target.id, until });
       break;
     }
     case "unmute":
       reason = clean(body.reason, 300);
       await db.prepare("UPDATE accounts SET mp_mute_until = NULL, mp_mute_reason = NULL WHERE id = ?").bind(target.id).run();
+      await clearSanction(db, config, target, "mute");
+      await pushMute(env, { account: target.id, until: 0 });
       break;
     case "ban": {
       reason = needReason(body);
       const until = untilOf(body);
       detail.until = until;
       await db.prepare("UPDATE accounts SET mp_ban_until = ?, mp_ban_reason = ? WHERE id = ?").bind(until, reason, target.id).run();
+      // Kept under the account's identities too, so deleting the account and
+      // signing up again does not lift it (sanctions.js).
+      await recordSanction(db, config, target, "ban", until, reason);
       // The lobby closes the account's sockets and takes its rooms down now,
       // not when its access token next turns.
       await pushBan(env, { account: target.id, until, reason });
@@ -215,6 +230,7 @@ export const moderate = async (request, env, config, auth, ctx) => {
     case "unban":
       reason = clean(body.reason, 300);
       await db.prepare("UPDATE accounts SET mp_ban_until = NULL, mp_ban_reason = NULL WHERE id = ?").bind(target.id).run();
+      await clearSanction(db, config, target, "ban");
       await pushUnban(env, { account: target.id });
       break;
     case "reset-stats":
@@ -265,5 +281,6 @@ export const pruneModeration = async (env, now = nowSeconds()) => {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM reports WHERE created_at < ?").bind(now - 365 * 86_400),
     env.DB.prepare("DELETE FROM mod_actions WHERE created_at < ?").bind(now - 730 * 86_400),
+    pruneSanctions(env.DB, now),
   ]);
 };

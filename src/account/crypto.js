@@ -50,7 +50,12 @@ export const fromUtf8 = (bytes) => decoder.decode(bytes);
 // on a desktop, two or three on a phone, once per sign-in. Kept with the
 // account so it can be raised later without locking anyone out.
 export const DEFAULT_KDF = Object.freeze({ alg: "argon2id", m: 19_456, t: 2, p: 1 });
-const KDF_LIMITS = Object.freeze({ m: [8_192, 262_144], t: [1, 10], p: [1, 4] });
+// The floor is the default: the server is who hands these back at sign-in,
+// and in an end-to-end model the server is the one not trusted. A server
+// answering cheaper settings would get an auth key it could guess passwords
+// from faster. So weaker settings are refused, never followed; the floor
+// only ever rises (cloud/src/auth.js holds sign-ups to the same).
+const KDF_LIMITS = Object.freeze({ m: [DEFAULT_KDF.m, 262_144], t: [DEFAULT_KDF.t, 10], p: [1, 4] });
 
 export const randomBytes = (length) => {
   const out = new Uint8Array(length);

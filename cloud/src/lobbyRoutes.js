@@ -204,3 +204,8 @@ const tellLobby = async (env, path, body) => {
 export const pushBan = (env, { account, until, reason = "" }) => tellLobby(env, "/internal/ban", { account, until, reason });
 
 export const pushUnban = (env, { account }) => tellLobby(env, "/internal/unban", { account });
+
+// A mute, made (until in the future) or lifted (until 0) now: the account's
+// open sockets carry it from now on, and its rooms go (a muted account hosts
+// nothing).
+export const pushMute = (env, { account, until }) => tellLobby(env, "/internal/mute", { account, until });

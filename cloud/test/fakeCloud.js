@@ -26,25 +26,37 @@ class FakeStatement {
     return this.db.sqlite.prepare(this.sql);
   }
   async first(column) {
+    await this.db.pause();
     this.db.reads += 1;
     const row = this.statement().get(...this.params) ?? null;
     if (row && /^\s*(insert|update|delete)/i.test(this.sql)) this.db.writes += 1;
     return row && column ? row[column] : row ? { ...row } : null;
   }
   async all() {
+    await this.db.pause();
     this.db.reads += 1;
     const results = this.statement().all(...this.params).map((row) => ({ ...row }));
     return { results, success: true, meta: {} };
   }
   async run() {
+    await this.db.pause();
     const outcome = this.statement().run(...this.params);
     if (outcome.changes) this.db.writes += 1;
     return { success: true, meta: { changes: Number(outcome.changes), last_row_id: Number(outcome.lastInsertRowid) } };
   }
+  // One statement of a batch, answered the way D1 answers it: rows for a
+  // statement that returns any (SELECT, RETURNING), and the changes made.
   runSync() {
+    if (/^\s*select\b|\breturning\b/i.test(this.sql)) {
+      const before = this.db.sqlite.prepare("SELECT total_changes() AS n").get().n;
+      const results = this.statement().all(...this.params).map((row) => ({ ...row }));
+      const changes = Number(this.db.sqlite.prepare("SELECT total_changes() AS n").get().n - before);
+      if (changes) this.db.writes += 1;
+      return { success: true, results, meta: { changes } };
+    }
     const outcome = this.statement().run(...this.params);
     if (outcome.changes) this.db.writes += 1;
-    return { success: true, meta: { changes: Number(outcome.changes) } };
+    return { success: true, results: [], meta: { changes: Number(outcome.changes) } };
   }
 }
 
@@ -60,8 +72,13 @@ export class FakeD1 {
   prepare(sql) {
     return new FakeStatement(this, sql);
   }
-  // D1's batch is one transaction: all or nothing.
+  pause() {
+    return this.latencyMs ? new Promise((resolve) => setTimeout(resolve, this.latencyMs)) : null;
+  }
+  // D1's batch is one transaction: all or nothing. `latencyMs` (tests of
+  // races) makes every call take a round trip, the way real D1 does.
   async batch(statements) {
+    await this.pause();
     this.sqlite.exec("BEGIN");
     try {
       const out = statements.map((statement) => statement.runSync());

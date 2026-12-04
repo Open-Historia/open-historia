@@ -12,6 +12,7 @@ import { writeProfile } from "./stats.js";
 import { decodeKey, sameText, verifierOf } from "./tokens.js";
 
 const RENAME_EVERY_SECONDS = 24 * 3600;
+const FRESH_SIGN_IN_SECONDS = 5 * 60;
 
 const usage = async (db, accountId, config) => {
   const sync = await db.prepare("SELECT used_bytes FROM sync_users WHERE account_id = ?").bind(accountId).first();
@@ -85,6 +86,13 @@ export const deleteAccount = async (request, env, config, auth) => {
     if (!decodeKey(body.authKey, 32)) fail(401, "wrong-password", "Your password is not right.");
     const presented = await verifierOf(config.pepper, "auth", body.authKey);
     if (!sameText(row.verifier, presented)) fail(401, "wrong-password", "Your password is not right.");
+  } else {
+    // A Google account has no password to prove: it proves a fresh sign-in
+    // instead, so a stolen access token alone cannot delete it.
+    const session = await env.DB.prepare("SELECT created_at FROM sessions WHERE id = ? AND account_id = ?").bind(String(auth.sid ?? ""), row.id).first();
+    if (!session || nowSeconds() - Number(session.created_at) > FRESH_SIGN_IN_SECONDS) {
+      fail(403, "sign-in-again", "Sign out, sign in with Google again, then delete the account within five minutes.");
+    }
   }
   await purgeAccountRows(env, row.id);
   return json({ ok: true });

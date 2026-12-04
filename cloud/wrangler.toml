@@ -69,8 +69,12 @@ OH_APP_ORIGINS = "https://openhistoria.com,https://www.openhistoria.com,http://a
 OH_GOOGLE_CLIENT_ID = ""
 # Cloudflare Turnstile site key. Empty: Turnstile is not asked for (development).
 OH_TURNSTILE_SITE_KEY = ""
-# The accounts that are administrators, by email, comma separated (the owner's).
-OH_ADMIN_EMAILS = ""
+# Administrators are NOT set here: this file is public, and an email in it
+# would tell everyone which address to claim. They are secrets (SETUP.md
+# step 8), and nobody can become one by signing up:
+#   OH_ADMIN_ACCOUNTS  account ids ("a…"), comma separated, set after sign-up
+#   OH_ADMIN_EMAILS    emails that count only for a GOOGLE sign-in, whose
+#                      address Google has verified; never for a password account
 # Shown in a ban message and on the moderation page: where to appeal.
 OH_APPEAL_CONTACT = ""
 # Email verification: "off" (default), or "on" once an email sender is set up

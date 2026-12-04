@@ -77,16 +77,22 @@ test("a ban is pushed to the lobby at once, rides in the next token, and is show
 });
 
 test("reset stats, hide a profile; only an admin names moderators; admins come from the config", async () => {
-  const { env, ada, bo, mod } = await setup({ OH_ADMIN_EMAILS: "boss@example.test" });
+  const { env: base, ada, bo, mod } = await setup({ OH_ADMIN_EMAILS: "boss@example.test" });
+  let env = base;
   await call(env, "POST", "/v1/stats", { token: bo.token, body: { turns: 12, outputTokens: 99 } });
   const reset = await call(env, "POST", "/v1/mod/actions", { token: mod.token, body: { account: bo.id, action: "reset-stats", reason: "Impossible numbers" } });
   assert.deepEqual(reset.data.account.stats, { turns: 0, outputTokens: 0, imports: 0 });
   await call(env, "POST", "/v1/mod/actions", { token: mod.token, body: { account: bo.id, action: "hide-profile", reason: "Offensive" } });
   assert.equal((await call(env, "GET", `/v1/profiles/${bo.id}?v=99`)).status, 404);
   assert.equal((await call(env, "POST", "/v1/mod/actions", { token: mod.token, body: { account: ada.id, action: "set-role", role: "mod" } })).status, 403);
-  const boss = await makeAccount(env, { email: "boss@example.test", name: "Boss", fill: 80 });
+  const signedUp = await makeAccount(env, { email: "boss@example.test", name: "Boss", fill: 80 });
+  assert.equal((await verifyJwt(SECRET, signedUp.token)).role, "user", "a password account's email, never verified, makes nobody administrator");
+  // Named by account id in the settings after signing up: administrator from the next renewal.
+  env = { ...base, OH_ADMIN_ACCOUNTS: signedUp.id };
+  const renewed = await call(env, "POST", "/v1/auth/refresh", { body: { refresh: signedUp.refresh } });
+  const boss = { id: signedUp.id, token: renewed.data.access };
   const claims = await verifyJwt(SECRET, boss.token);
-  assert.equal(claims.role, "admin", "the configured email is an administrator from its first sign-in");
+  assert.equal(claims.role, "admin", "the configured account is an administrator");
   const promote = await call(env, "POST", "/v1/mod/actions", { token: boss.token, body: { account: ada.id, action: "set-role", role: "mod" } });
   assert.equal(promote.status, 200);
   assert.equal((await call(env, "GET", "/v1/mod/reports", { token: ada.token })).status, 200, "a role given counts at once");

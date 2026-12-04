@@ -9,8 +9,10 @@
 // A password, a recovery code or a vault key never reaches the server, and
 // nothing kept here can open a vault.
 //
-// Sign-in, sign-up and recovery pass Turnstile and a per-address limit
-// (AUTH_LIMITER). A sign-in that fails says the same thing whether the email
+// Sign-in, sign-up and recovery pass a per-address limit (AUTH_LIMITER), then
+// Turnstile, then (sign-in and recovery) a limit per email AND address, so
+// nobody can keep an account's owner out by spending a limit of the account's
+// own from somewhere else. A sign-in that fails says the same thing whether the email
 // exists or not, and prelogin answers a made-up salt for an unknown email.
 
 import {
@@ -24,25 +26,30 @@ import {
   nameTaken,
   nowSeconds,
   openSession,
-  promoteAdmin,
+  settleAdmin,
   requireAccount,
   requireDisplayName,
   requireEmail,
   rotateSession,
 } from "./accounts.js";
+import { accountsEnabled } from "./config.js";
 import { exchangeGoogleCode, googleEnabled } from "./google.js";
 import { clientAddress, fail, json, readJson } from "./http.js";
 import { checkTurnstile } from "./turnstile.js";
+import { applySanctions } from "./sanctions.js";
 import { decodeKey, hmac, newAccountId, randomToken, sameText, sha256Hex, toBase64Url, verifierOf } from "./tokens.js";
 
 const DEFAULT_KDF = Object.freeze({ alg: "argon2id", m: 19_456, t: 2, p: 1 });
+// Never less than the default: the device refuses weaker settings from the
+// server too (src/account/crypto.js), so the floor only ever rises.
+const KDF_FLOOR = Object.freeze({ m: DEFAULT_KDF.m, t: DEFAULT_KDF.t });
 
 const checkKdf = (kdf) => {
   if (!kdf || typeof kdf !== "object" || kdf.alg !== "argon2id") fail(400, "bad-kdf", "Unknown key settings.");
   const m = Number(kdf.m);
   const t = Number(kdf.t);
   const p = Number(kdf.p);
-  if (!Number.isInteger(m) || m < 8_192 || m > 262_144 || !Number.isInteger(t) || t < 1 || t > 10 || !Number.isInteger(p) || p < 1 || p > 4) {
+  if (!Number.isInteger(m) || m < KDF_FLOOR.m || m > 262_144 || !Number.isInteger(t) || t < KDF_FLOOR.t || t > 10 || !Number.isInteger(p) || p < 1 || p > 4) {
     fail(400, "bad-kdf", "Key settings out of range.");
   }
   return JSON.stringify({ alg: "argon2id", m, t, p });
@@ -119,8 +126,8 @@ export const signup = async (request, env, config) => {
     wrappedByPassword, wrappedByRecovery, await verifierOf(config.pepper, "recovery", recoveryAuth),
     await verifierOf(config.pepper, "vault", proof), now,
   ).run();
-  let row = await loadAccount(env.DB, id);
-  row = await promoteAdmin(env.DB, config, row);
+  let row = await applySanctions(env.DB, config, await loadAccount(env.DB, id));
+  row = await settleAdmin(env.DB, config, row);
   return json(await openSession(env, config, row, body.device), 201);
 };
 
@@ -128,15 +135,16 @@ export const signup = async (request, env, config) => {
 export const login = async (request, env, config) => {
   const body = await readJson(request);
   const email = cleanEmail(body.email);
-  await limitAttempts(env, `auth:${clientAddress(request)}`);
-  await limitAttempts(env, `login:${email}`);
+  const address = clientAddress(request);
+  await limitAttempts(env, `auth:${address}`);
   await checkTurnstile(request, config, body.turnstile);
+  await limitAttempts(env, `login:${email}\n${address}`);
   const authKey = key32(body.authKey, "authKey");
   let row = email ? await env.DB.prepare("SELECT * FROM accounts WHERE email = ?").bind(email).first() : null;
   const expected = row?.verifier || "";
   const presented = await verifierOf(config.pepper, "auth", authKey);
   if (!row || !expected || !sameText(expected, presented)) fail(401, "wrong-password", "That email and password do not match.");
-  row = await promoteAdmin(env.DB, config, row);
+  row = await settleAdmin(env.DB, config, row);
   const session = await openSession(env, config, row, body.device);
   return json({ ...session, vault: { wrappedByPassword: row.vault_password || "" } });
 };
@@ -159,9 +167,10 @@ const RESET_SECONDS = 5 * 60;
 export const recoverStart = async (request, env, config) => {
   const body = await readJson(request);
   const email = cleanEmail(body.email);
-  await limitAttempts(env, `auth:${clientAddress(request)}`);
-  await limitAttempts(env, `recover:${email}`);
+  const address = clientAddress(request);
+  await limitAttempts(env, `auth:${address}`);
   await checkTurnstile(request, config, body.turnstile);
+  await limitAttempts(env, `recover:${email}\n${address}`);
   const recoveryAuth = key32(body.recoveryAuth, "recoveryAuth");
   const row = email ? await env.DB.prepare("SELECT * FROM accounts WHERE email = ?").bind(email).first() : null;
   const presented = await verifierOf(config.pepper, "recovery", recoveryAuth);
@@ -220,19 +229,29 @@ export const googleSignIn = async (request, env, config, { fetchImpl = fetch } =
   const google = await exchangeGoogleCode(body, config, { fetchImpl });
   let row = await env.DB.prepare("SELECT * FROM accounts WHERE google_sub = ?").bind(google.sub).first();
   if (!row) {
-    // An email that already has a password account is never joined to a
-    // Google sign-in by itself: whoever made that account holds its vault.
-    if (await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(google.email).first()) {
-      fail(409, "email-in-use", "This email already has an account with a password. Sign in with your password.");
+    // An address Google vouches for is the person's, whoever typed it into a
+    // password sign-up first: such an unverified holder never keeps its owner
+    // out (that account stays as it is, and the new one goes without the
+    // `email` column, keeping its address in google_email). Only a VERIFIED
+    // holder (another Google identity) blocks it.
+    const { results: holders = [] } = await env.DB.prepare("SELECT email, email_verified, google_email FROM accounts WHERE email = ?1 OR google_email = ?1")
+      .bind(google.email).all();
+    if (holders.some((entry) => entry.google_email === google.email || entry.email_verified)) {
+      fail(409, "email-in-use", "This email already belongs to another account. Sign in to that one.");
     }
+    const holder = holders.find((entry) => entry.email === google.email);
     const id = newAccountId();
     const displayName = await freeNameLike(env.DB, google.name || google.email.split("@")[0]);
     await env.DB.prepare(
-      "INSERT INTO accounts (id, email, email_verified, google_sub, display_name, name_key, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)",
-    ).bind(id, google.email, google.sub, displayName, nameKeyOf(displayName), nowSeconds()).run();
-    row = await loadAccount(env.DB, id);
+      "INSERT INTO accounts (id, email, email_verified, google_sub, google_email, display_name, name_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(id, holder ? null : google.email, holder ? 0 : 1, google.sub, google.email, displayName, nameKeyOf(displayName), nowSeconds()).run();
+    row = await applySanctions(env.DB, config, await loadAccount(env.DB, id));
+  } else if (row.google_email !== google.email) {
+    // Google's verified address, as of this sign-in (an address can change).
+    await env.DB.prepare("UPDATE accounts SET google_email = ? WHERE id = ?").bind(google.email, row.id).run();
+    row = { ...row, google_email: google.email };
   }
-  row = await promoteAdmin(env.DB, config, row);
+  row = await settleAdmin(env.DB, config, row);
   const session = await openSession(env, config, row, body.device);
   return json({ ...session, vault: { exists: Boolean(row.vault_recovery), passphrase: Boolean(row.vault_passphrase) } });
 };
@@ -250,13 +269,17 @@ export const createVault = async (request, env, config, auth) => {
   const body = await readJson(request);
   const row = await requireAccount(env.DB, auth.sub);
   if (row.vault_recovery) fail(409, "vault-exists", "This account already has a vault. Open it with your recovery code or passphrase.");
-  await env.DB.prepare("UPDATE accounts SET vault_recovery = ?, recovery_verifier = ?, vault_check = ? WHERE id = ? AND vault_recovery IS NULL")
+  // Two devices making the first vault at once: only one wins, and the other
+  // is told so, and opens that one (its 409 path) instead of syncing under a
+  // key nobody else has.
+  const made = await env.DB.prepare("UPDATE accounts SET vault_recovery = ?, recovery_verifier = ?, vault_check = ? WHERE id = ? AND vault_recovery IS NULL")
     .bind(
       wrapped(body.wrappedByRecovery, "wrappedByRecovery"),
       await verifierOf(config.pepper, "recovery", key32(body.recoveryAuth, "recoveryAuth")),
       await verifierOf(config.pepper, "vault", key32(body.proof, "proof")),
       row.id,
     ).run();
+  if (!made?.meta?.changes) fail(409, "vault-exists", "This account already has a vault. Open it with your recovery code or passphrase.");
   return json({ account: accountView(await requireAccount(env.DB, row.id), config) });
 };
 
@@ -301,7 +324,7 @@ export const replaceRecoveryCode = async (request, env, config, auth) => {
 
 // The public settings the game reads before showing any account screen.
 export const publicConfig = (config) => ({
-  accounts: config.sessionSecret.length >= 32,
+  accounts: accountsEnabled(config),
   google: googleEnabled(config),
   googleClientId: googleEnabled(config) ? config.googleClientId : "",
   redirectUri: googleEnabled(config) ? `${config.publicUrl}/v1/auth/google/callback` : "",

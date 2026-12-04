@@ -137,6 +137,11 @@ export const createLobby = ({ config, registry, now, timing, limits, deliver, sa
   // check that does not need the signature comes before it.
   const host = async (conn, { room, ts, sig }) => {
     const at = now();
+    // A muted account may join a public game, not host one: a host's room
+    // name is public, and in its own game its chat reaches everyone.
+    if (inForce(conn.muted, Math.floor(at / 1000))) {
+      return refuse("muted", "A muted account cannot host a public game while the mute lasts.");
+    }
     conn.hostBucket ??= createBucket({ rate: limits.hostMessagesPerSecond, burst: limits.hostMessageBurst, at });
     if (!conn.hostBucket.take(at)) {
       return refuse("rate-limited", `Too many room updates: at most ${limits.hostMessagesPerSecond} a second.`, true);

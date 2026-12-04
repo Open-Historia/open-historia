@@ -18,6 +18,7 @@
 
 import { changePassword, createVault, googleSignIn, login, logout, prelogin, publicConfig, readVault, recoverFinish, recoverStart, refresh, replaceRecoveryCode, setPassphrase, signup, vaultByRecovery } from "./auth.js";
 import { clearWarning, deleteAccount, getAccount, listDevices, patchAccount, revokeDevice } from "./accountRoutes.js";
+import { sessionStands } from "./accounts.js";
 import { accountsEnabled, readConfig } from "./config.js";
 import { googleCallback } from "./google.js";
 import { corsHeaders, errorResponse, fail, html, json } from "./http.js";
@@ -31,9 +32,15 @@ import { turnstilePage } from "./turnstile.js";
 
 export { LobbyDO } from "./lobby/LobbyDO.js";
 
-const requireAuth = async (request, config) => {
+// A signed access token whose session still stands: a device signed out,
+// revoked or cut off by a password change or recovery, and a deleted
+// account, lose access at once (accounts.js sessionStands), not when their
+// token runs out. The lobby checks its tokens without a database read, and so
+// keeps them up to OH_ACCESS_TTL_SECONDS; bans reach it at once by push.
+const requireAuth = async (request, env, config) => {
   const claims = await verifyJwt(config.sessionSecret, bearerOf(request));
   if (!claims) fail(401, "signed-out", "Sign in again.");
+  if (!(await sessionStands(env.DB, claims))) fail(401, "signed-out", "Your session ended. Sign in again.");
   return claims;
 };
 
@@ -107,7 +114,7 @@ export const handleRequest = async (request, env, ctx) => {
       if (method !== request.method) continue;
       const match = pattern.exec(path);
       if (!match) continue;
-      const auth = needsAuth ? await requireAuth(request, config) : null;
+      const auth = needsAuth ? await requireAuth(request, env, config) : null;
       return withCors(await handler(request, env, config, ctx, url, match, auth), cors);
     }
     fail(404, "not-found", "There is nothing here.");
