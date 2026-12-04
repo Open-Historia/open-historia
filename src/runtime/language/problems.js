@@ -83,6 +83,27 @@ export const PROBLEM_TEXT = Object.freeze({
   "mod-too-large": "This mod's file is too large.",
   "too-many-mods": "A scenario may have at most 12 mods; this one is past them.",
   "duplicate-mod": "Two of the scenario's mods share one id.",
+  // A mod's stage and interface.
+  "bad-stage": "The mod's stage could not be read.",
+  "bad-picture": "A picture is not a PNG, JPEG, GIF or WebP picture, or is too large.",
+  "pictures-too-large": "The mod's pictures together are too large.",
+  "too-many-sprite": "A stage may have at most 64 sprites.",
+  "bad-sprite": "A sprite needs a name.",
+  "duplicate-sprite": "Two sprites share one name.",
+  "too-many-costume": "A sprite may have at most 24 costumes.",
+  "bad-costume": "A costume needs a name.",
+  "duplicate-costume": "Two costumes of one sprite share one name.",
+  "no-costume": "A sprite needs at least one costume.",
+  "too-many-backdrop": "A stage may have at most 16 backdrops.",
+  "bad-backdrop": "A backdrop needs a name.",
+  "duplicate-backdrop": "Two backdrops share one name.",
+  "bad-interface": "The mod's buttons and menus could not be read.",
+  "too-many-buttons": "A mod may have at most 12 buttons.",
+  "bad-button": "A button needs a label and a short id of small letters, digits and dashes, not used twice.",
+  "too-many-menus": "A mod may have at most 4 menus.",
+  "bad-menu": "A menu needs a label and a short id of small letters, digits and dashes, not used twice.",
+  "unknown-menu": "A button is in a menu the mod does not have.",
+  "no-stage": "A button opens the stage, but the mod has no stage.",
 });
 
 // The same problems for a scripted event or a mod: only the words that name

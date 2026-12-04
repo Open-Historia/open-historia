@@ -37,10 +37,13 @@ test("every one of the game's own achievements prints as text and reads back as 
 });
 
 // A value for each argument of an op, by its type.
+// A list to read: a war's sides, or (a stage hears no war) a set variable.
+let listSample = { op: "field", name: "winners" };
+let fieldSample = "winners";
 const sample = (argSpec, depth = 0) => {
   if (argSpec.type === "number") return depth % 2 ? { op: "+", a: { op: "num", value: 2 }, b: { op: "num", value: -3.5 } } : { op: "num", value: 7 };
   if (argSpec.type === "bool") return { op: "and", a: { op: "bool", value: true }, b: { op: "not", a: { op: "bool", value: false } } };
-  if (argSpec.type === "list") return { op: "field", name: "winners" };
+  if (argSpec.type === "list") return listSample;
   if (argSpec.pick === "country") return depth % 2 ? { op: "text", value: "Côte d'Ivoire" } : { op: "player" };
   return { op: "text", value: `a "${argSpec.pick || "word"}"\n` };
 };
@@ -51,7 +54,7 @@ const valueNode = (op) => {
   if (spec.literal === "number") node.value = 12.25;
   if (spec.literal === "text") node.value = "x";
   if (spec.literal === "bool") node.value = false;
-  if (spec.named === "field") node.name = "winners";
+  if (spec.named === "field") node.name = fieldSample;
   if (spec.named === "variable") node.name = op === "var" ? "wars won" : "seen";
   Object.entries(spec.args).forEach(([name, argSpec], at) => {
     node[name] = sample(argSpec, at);
@@ -77,10 +80,14 @@ const statementNode = (op) => {
 for (const kind of Object.keys(KINDS)) {
   test(`every value and statement of a ${kind} prints and reads back`, () => {
     const vocabulary = KINDS[kind];
+    // A stage hears its own triggers, none of the world's.
+    const [first, second] = kind === "stage" ? ["game_message", "frame"] : ["war_ended", "turn"];
+    listSample = kind === "stage" ? { op: "var", name: "seen" } : { op: "field", name: "winners" };
+    fieldSample = kind === "stage" ? "text" : "winners";
     const variables = [{ name: "wars won", scope: "game", type: "number", initial: 0 }, { name: "seen", scope: "game", type: "set", initial: [] }];
     const values = [...vocabulary.values].map((op) => ({ op: "if", cond: { op: "=", a: valueNode(op), b: { op: "text", value: "x" } }, then: [{ op: "note", text: op }], else: [] }));
     const statements = [...vocabulary.statements].map(statementNode);
-    const raw = { variables, scripts: [{ when: { trigger: "war_ended", as: "war" }, do: values }, { when: { trigger: "turn" }, do: statements }] };
+    const raw = { variables, scripts: [{ when: { trigger: first, as: "war" }, do: values }, { when: { trigger: second }, do: statements }] };
     const program = checkProgram(raw, { kind, limits: { ...vocabulary.limits, nodes: 100000 } });
     assert.equal(program.ok, true, JSON.stringify(program.problems.slice(0, 4)));
     const { parsed } = roundTrip(program.program, kind);

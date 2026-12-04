@@ -31,10 +31,14 @@ const throughBlockly = (program, kind) => {
   }
 };
 
+// A list to read, and a detail's name: a treaty's parties, or (a stage hears
+// no treaty) a set variable and a game message's text.
+let listSample = { op: "field", name: "parties" };
+let fieldSample = "parties";
 const sample = (argSpec, at) => {
   if (argSpec.type === "number") return at % 2 ? { op: "-", a: { op: "num", value: 2 }, b: { op: "var", name: "count" } } : { op: "num", value: 4 };
   if (argSpec.type === "bool") return { op: "not", a: { op: "bool", value: false } };
-  if (argSpec.type === "list") return { op: "field", name: "parties" };
+  if (argSpec.type === "list") return listSample;
   if (argSpec.pick === "country") return at % 2 ? { op: "text", value: "Prussia" } : { op: "player" };
   if (argSpec.pick) return { op: "text", value: `${argSpec.pick} kept` };
   return { op: "join", a: { op: "text", value: "The " }, b: { op: "year" } };
@@ -46,7 +50,7 @@ const valueNode = (op, kind) => {
   if (spec.literal === "number") node.value = 3;
   if (spec.literal === "text") node.value = "Bavaria";
   if (spec.literal === "bool") node.value = true;
-  if (spec.named === "field") node.name = "parties";
+  if (spec.named === "field") node.name = fieldSample;
   if (spec.named === "variable") node.name = op === "var" ? "count" : "seen";
   Object.entries(spec.args).forEach(([name, argSpec], at) => {
     node[name] = kind === "achievement" && !argSpec.pick && (argSpec.type === "text" || argSpec.type === "any") ? { op: "text", value: "words" } : sample(argSpec, at);
@@ -73,6 +77,9 @@ for (const kind of Object.keys(KINDS)) {
   test(`a ${kind}: every block goes through Blockly and the text and comes back the same`, () => {
     setPickerData({ kind, countries: ["Prussia"] });
     const vocabulary = KINDS[kind];
+    const [first0, second0] = kind === "stage" ? ["game_message", "frame"] : ["treaty_signed", "turn"];
+    listSample = kind === "stage" ? { op: "var", name: "seen" } : { op: "field", name: "parties" };
+    fieldSample = kind === "stage" ? "text" : "parties";
     const variables = [
       { name: "count", scope: "game", type: "number", initial: 0, note: "how many" },
       { name: "seen", scope: "game", type: "set", initial: [] },
@@ -87,7 +94,7 @@ for (const kind of Object.keys(KINDS)) {
     const raw = {
       note: "the program's own comment",
       variables,
-      scripts: [{ when: { trigger: "treaty_signed", as: "deal" }, note: "every value", do: values }, { when: { trigger: "turn" }, do: statements }, ...hats],
+      scripts: [{ when: { trigger: first0, as: "deal" }, note: "every value", do: values }, { when: { trigger: second0 }, do: statements }, ...hats],
     };
     const limits = { ...vocabulary.limits, nodes: 100000, scripts: 100 };
     const first = checkProgram(raw, { kind, limits });

@@ -42,6 +42,9 @@ import { setActiveGameMods } from "../mods/activeGameMods.js";
 export const PROGRAM_MESSAGE_EVENT = "oh:program-message";
 // A program's questions changed (asked, answered): the questions are in the world.
 export const PROGRAM_ASKS_EVENT = "oh:program-asks";
+// What a mod's game side asks of its stage and interface: { modId, action, button?, text? }
+// (programs/ModInterface.jsx carries it out).
+export const PROGRAM_UI_EVENT = "oh:program-ui";
 
 const BATCH_DELAY_MS = 400;
 const BUSY_RETRY_MS = 1500;
@@ -96,7 +99,7 @@ export const startProgramRuntime = (game = {}) => {
 
   const say = (messages) => {
     if (typeof window === "undefined") return;
-    for (const message of messages) window.dispatchEvent(new CustomEvent(PROGRAM_MESSAGE_EVENT, { detail: message }));
+    for (const message of messages) window.dispatchEvent(new CustomEvent(message.kind === "ui" ? PROGRAM_UI_EVENT : PROGRAM_MESSAGE_EVENT, { detail: message }));
   };
 
   const runBatch = async () => {
@@ -202,6 +205,23 @@ export const startProgramRuntime = (game = {}) => {
       schedule(0);
       return true;
     },
+    pressInterface: (modId, button) => {
+      if (!session) return false;
+      session.pressInterfaceButton(modId, button);
+      schedule(0);
+      return true;
+    },
+    fromStage: (modId, text) => {
+      if (!session) return false;
+      session.stageMessage(modId, text);
+      schedule(0);
+      return true;
+    },
+    stageContext: (modId) => {
+      if (!session) return null;
+      const docs = readings();
+      return docs.world && docs.game ? session.stageContext(docs, modId) : null;
+    },
   };
   void begin().catch((error) => console.warn("[programs] could not start:", error?.message || error));
 
@@ -220,3 +240,9 @@ export const startProgramRuntime = (game = {}) => {
 export const answerProgramQuestion = (ask, choice) => Boolean(active?.answer(ask, choice));
 // A button of a mod's panel pressed (mods/ModPanels.jsx).
 export const pressModPanelButton = (modId, panel, button) => Boolean(active?.press(modId, panel, button));
+// One of a mod's buttons on the game's interface pressed (programs/ModInterface.jsx).
+export const pressModInterfaceButton = (modId, button) => Boolean(active?.pressInterface(modId, button));
+// A mod's stage sent its game side a message (sendToGame).
+export const sendStageMessageToGame = (modId, text) => Boolean(active?.fromStage(modId, text));
+// What a mod's stage reads of the world: { player, game, reader }, or null with no game running.
+export const stageWorldContext = (modId) => active?.stageContext(modId) ?? null;

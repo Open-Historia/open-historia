@@ -236,6 +236,16 @@ export const runThread = (program, thread, env, effects) => {
         frame.i = 0;
         continue;
       }
+      // A stage's forever / repeat until: one round a frame (language/stageEngine.js).
+      if (list && frame.loop) {
+        if (frame.loop === "until" && truthy(statementAt(program, frame.at)?.cond, env)) {
+          thread.stack.pop();
+          continue;
+        }
+        frame.i = 0;
+        thread.wait = { kind: "frame", at: frame.at, frame: Number(env.frame) || 0 };
+        return thread;
+      }
       thread.stack.pop();
       continue;
     }
@@ -278,6 +288,18 @@ export const runThread = (program, thread, env, effects) => {
       case "stop":
         thread.stack = [];
         return null;
+      // A stage's waits: seconds of its own clock, and frames.
+      case "waitSeconds": {
+        const seconds = Math.max(0, Math.min(3600, Number(evaluate(statement.seconds, env)) || 0));
+        thread.wait = { kind: "seconds", at, until: (Number(env.clock) || 0) + seconds };
+        return thread;
+      }
+      case "forever":
+        if (statement.do.length) thread.stack.push({ path: [...at, "do"], i: 0, loop: "forever", at });
+        break;
+      case "repeatUntil":
+        if (!truthy(statement.cond, env)) thread.stack.push({ path: [...at, "do"], i: 0, loop: "until", at });
+        break;
       case "waitUntil":
         if (truthy(statement.cond, env)) break;
         thread.wait = { kind: "until", at };
@@ -377,6 +399,11 @@ export const reviewWait = (program, thread, env) => {
     // A question waits for its answer, however long.
     case "choice":
       return "wait";
+    // A stage's: until its clock reaches the time, or the next frame comes.
+    case "seconds":
+      return (Number(env.clock) || 0) >= wait.until ? "resume" : "wait";
+    case "frame":
+      return (Number(env.frame) || 0) > wait.frame ? "resume" : "wait";
     default:
       return "broken";
   }

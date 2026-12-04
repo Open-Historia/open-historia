@@ -17,6 +17,18 @@
 //   row  { kind: "label", text } | { kind: "stat", stat, label? }
 //      | { kind: "var", program, name, label? } | { kind: "button", id, label }
 //
+// And, for "a lot of freedom" (the owner, 2026-12-03), optionally:
+//
+//     stage:     { width, height,                  a window of sprites (language/stageEngine.js)
+//                  backdrops: [{ name, picture }],
+//                  sprites:   [{ name, x, y, size, direction, shown, costumes: [{ name, picture }] }],
+//                  programs:  [{ id, name, program }] }   each an "oh-stage-program"
+//     interface: { buttons: [{ id, label, icon, menu, opens, shown }],   on the game's interface
+//                  menus:   [{ id, label, icon }] }
+//
+// A picture is a raster picture as a data URL (PNG, JPEG, GIF or WebP, told
+// by its own bytes): never an SVG, nothing that draws itself.
+//
 // A mod is read strictly (normalizeMod): what breaks the format or a budget
 // is refused, with its reasons, and never installed or run.
 //
@@ -49,8 +61,21 @@ export const MOD_LIMITS = Object.freeze({
   panelTitle: 60,
   panelRows: 12,
   rowText: 120,
-  // A mod file, as JSON.
-  fileBytes: 2_000_000,
+  // A mod file, as JSON (sprites' pictures included).
+  fileBytes: 8_000_000,
+  // A stage's parts.
+  stagePrograms: 24,
+  sprites: 64,
+  costumes: 24,
+  backdrops: 16,
+  partName: 60,
+  // One picture, as its data URL; and every picture of the mod together.
+  picture: 1_200_000,
+  pictures: 7_000_000,
+  // The interface's.
+  buttons: 12,
+  menus: 4,
+  buttonLabel: 40,
 });
 // All the mods of one game together may add at most this to an AI prompt.
 export const AI_RULES_PER_GAME = 4000;
@@ -60,6 +85,34 @@ const KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 export const isModId = (value) => typeof value === "string" && SLUG.test(value);
 export const modIdFromName = (name) => clean(name, 80).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "mod";
 export const DEFAULT_MOD_ICON = "gear";
+
+const RASTER_DATA_URL = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+// The kind of picture its first bytes say, or "".
+const pictureKindOf = (base64) => {
+  let head;
+  try {
+    head = atob(base64.slice(0, 24));
+  } catch {
+    return "";
+  }
+  const at = (index) => head.charCodeAt(index);
+  if (at(0) === 0x89 && head.slice(1, 4) === "PNG") return "png";
+  if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return "jpeg";
+  if (head.slice(0, 4) === "GIF8") return "gif";
+  if (head.slice(0, 4) === "RIFF" && head.slice(8, 12) === "WEBP") return "webp";
+  return "";
+};
+// A picture a mod may carry: a raster data URL whose bytes are what it says, or "".
+export const modPictureOf = (value) => {
+  const text = String(value ?? "");
+  if (text.length > MOD_LIMITS.picture) return "";
+  const match = RASTER_DATA_URL.exec(text);
+  return match && pictureKindOf(match[2]) === match[1] ? text : "";
+};
+const finiteOr = (value, fallback, low, high) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : fallback;
+};
 
 const problem = (path, code, detail = "") => ({ path: [...path], code, ...(detail ? { detail: String(detail).slice(0, 80) } : {}) });
 
@@ -163,6 +216,103 @@ export const normalizeMod = (raw) => {
     panels.push({ id: typeof entry.id === "string" && SLUG.test(entry.id) ? entry.id : `panel-${index + 1}`, title, rows });
   });
 
+  // The stage: its pictures, sprites and programs.
+  let stage = null;
+  let pictureChars = 0;
+  const pictureAt = (value, path) => {
+    const picture = modPictureOf(value);
+    if (!picture) problems.push(problem(path, "bad-picture"));
+    pictureChars += picture.length;
+    return picture;
+  };
+  const namedParts = (rows, most, path, code, read) => {
+    const out = [];
+    const names = new Set();
+    if (list(rows).length > most) problems.push(problem(path, `too-many-${code}`));
+    list(rows).slice(0, most).forEach((row, index) => {
+      if (!isRecord(row)) return void problems.push(problem([...path, index], `bad-${code}`));
+      const partName = clean(row.name, MOD_LIMITS.partName);
+      if (!partName) return void problems.push(problem([...path, index, "name"], `bad-${code}`));
+      if (names.has(partName.toLowerCase())) return void problems.push(problem([...path, index, "name"], `duplicate-${code}`, partName));
+      names.add(partName.toLowerCase());
+      const part = read(row, [...path, index], partName);
+      if (part) out.push(part);
+    });
+    return out;
+  };
+  if (raw.stage !== undefined && raw.stage !== null) {
+    if (!isRecord(raw.stage)) problems.push(problem(["stage"], "bad-stage"));
+    else {
+      const backdrops = namedParts(raw.stage.backdrops, MOD_LIMITS.backdrops, ["stage", "backdrops"], "backdrop", (row, path, partName) => ({ name: partName, picture: pictureAt(row.picture, [...path, "picture"]) }));
+      const sprites = namedParts(raw.stage.sprites, MOD_LIMITS.sprites, ["stage", "sprites"], "sprite", (row, path, partName) => {
+        const costumes = namedParts(row.costumes, MOD_LIMITS.costumes, [...path, "costumes"], "costume", (costume, costumePath, costumeName) => ({ name: costumeName, picture: pictureAt(costume.picture, [...costumePath, "picture"]) }));
+        if (!costumes.length) problems.push(problem([...path, "costumes"], "no-costume", partName));
+        return {
+          name: partName,
+          x: finiteOr(row.x, 0, -10000, 10000),
+          y: finiteOr(row.y, 0, -10000, 10000),
+          size: finiteOr(row.size, 100, 1, 1000),
+          direction: finiteOr(row.direction, 90, -180, 180),
+          shown: row.shown !== false,
+          costumes,
+        };
+      });
+      const stagePrograms = [];
+      const stageIds = new Set();
+      if (list(raw.stage.programs).length > MOD_LIMITS.stagePrograms) problems.push(problem(["stage", "programs"], "too-many-programs"));
+      list(raw.stage.programs).slice(0, MOD_LIMITS.stagePrograms).forEach((entry, index) => {
+        const path = ["stage", "programs", index];
+        if (!isRecord(entry)) return void problems.push(problem(path, "bad-program"));
+        const programId = typeof entry.id === "string" && SLUG.test(entry.id) ? entry.id : "";
+        if (!programId || stageIds.has(programId)) return void problems.push(problem([...path, "id"], programId ? "duplicate-program" : "bad-program-id", entry.id));
+        const checked = checkProgram(entry.program, { kind: "stage" });
+        for (const found of checked.problems) problems.push({ ...found, path: [...path, "program", ...found.path] });
+        stageIds.add(programId);
+        if (checked.ok) stagePrograms.push({ id: programId, name: clean(entry.name, MOD_LIMITS.programName) || programId, program: checked.program });
+      });
+      if (pictureChars > MOD_LIMITS.pictures) problems.push(problem(["stage"], "pictures-too-large"));
+      stage = {
+        width: Math.round(finiteOr(raw.stage.width, 480, 120, 1280)),
+        height: Math.round(finiteOr(raw.stage.height, 360, 90, 960)),
+        backdrops,
+        sprites,
+        programs: stagePrograms,
+      };
+    }
+  }
+
+  // The mod's buttons and menus on the game's interface.
+  let face = null;
+  if (raw.interface !== undefined && raw.interface !== null) {
+    if (!isRecord(raw.interface)) problems.push(problem(["interface"], "bad-interface"));
+    else {
+      const menus = [];
+      const menuIds = new Set();
+      if (list(raw.interface.menus).length > MOD_LIMITS.menus) problems.push(problem(["interface", "menus"], "too-many-menus"));
+      list(raw.interface.menus).slice(0, MOD_LIMITS.menus).forEach((entry, index) => {
+        const label = clean(entry?.label, MOD_LIMITS.buttonLabel);
+        const menuId = typeof entry?.id === "string" && SLUG.test(entry.id) ? entry.id : "";
+        if (!label || !menuId || menuIds.has(menuId)) return void problems.push(problem(["interface", "menus", index], "bad-menu"));
+        menuIds.add(menuId);
+        menus.push({ id: menuId, label, icon: ACHIEVEMENT_ICONS.includes(entry.icon) ? entry.icon : DEFAULT_MOD_ICON });
+      });
+      const buttons = [];
+      const buttonIds = new Set();
+      if (list(raw.interface.buttons).length > MOD_LIMITS.buttons) problems.push(problem(["interface", "buttons"], "too-many-buttons"));
+      list(raw.interface.buttons).slice(0, MOD_LIMITS.buttons).forEach((entry, index) => {
+        const label = clean(entry?.label, MOD_LIMITS.buttonLabel);
+        const buttonId = typeof entry?.id === "string" && SLUG.test(entry.id) ? entry.id : "";
+        if (!label || !buttonId || buttonIds.has(buttonId)) return void problems.push(problem(["interface", "buttons", index], "bad-button"));
+        const menu = typeof entry.menu === "string" && menuIds.has(entry.menu) ? entry.menu : "";
+        if (entry.menu && !menu) return void problems.push(problem(["interface", "buttons", index, "menu"], "unknown-menu", entry.menu));
+        buttonIds.add(buttonId);
+        buttons.push({ id: buttonId, label, icon: ACHIEVEMENT_ICONS.includes(entry.icon) ? entry.icon : DEFAULT_MOD_ICON, menu, opens: entry.opens === "stage" ? "stage" : "", shown: entry.shown !== false });
+      });
+      if (buttons.some((button) => button.opens === "stage") && !stage) problems.push(problem(["interface"], "no-stage"));
+      face = { buttons, menus };
+    }
+  }
+
   try {
     if (JSON.stringify(raw).length > MOD_LIMITS.fileBytes) problems.push(problem([], "mod-too-large"));
   } catch {
@@ -172,7 +322,7 @@ export const normalizeMod = (raw) => {
   const ok = problems.length === 0;
   return {
     ok,
-    mod: ok ? { format: MOD_FORMAT, formatVersion: MOD_FORMAT_VERSION, id, name, version: modVersion, author, description, icon, programs, stats, aiRules, panels } : null,
+    mod: ok ? { format: MOD_FORMAT, formatVersion: MOD_FORMAT_VERSION, id, name, version: modVersion, author, description, icon, programs, stats, aiRules, panels, ...(stage ? { stage } : {}), ...(face ? { interface: face } : {}) } : null,
     problems,
   };
 };

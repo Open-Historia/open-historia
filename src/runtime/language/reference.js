@@ -26,7 +26,8 @@ const label = (entry) => String(entry?.blockLabel ?? entry?.layout ?? "").replac
 const KIND_INTROS = Object.freeze({
   achievement: "An ACHIEVEMENT program watches the game and unlocks when the player has done something. It may only read the world and its own variables, count progress, show a short toast, and unlock(). It never changes the world.",
   event: "A SCRIPTED EVENT program belongs to one scripted event of the scenario. It decides WHEN the event happens (happen()) and what the engine then does to the world, through the actions below. The AI is told what happened and narrates it; the AI never decides whether the event happens. Effects of one run land together when the run ends, so a value read after an action in the same run still sees the world as it was before.",
-  mod: "A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends.",
+  mod: "A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also open the mod's stage (openStage), send it messages (sendToStage, heard there as 'game message'), hear the stage (when stage message) and the mod's buttons on the game's interface (when interface button), and show, hide or relabel those buttons.",
+  stage: "A STAGE program runs the mod's stage: a window of sprites, frame by frame, like Scratch. x goes right and y up, 0 0 is the middle; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes, makes clones (cloneSprite, heard as \"clone started\"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on the stage's clock. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may.",
 });
 
 // i18n-ignore: the model's words.
@@ -41,6 +42,7 @@ const GRAMMAR = `TEXT FORM (a small scripting language with a JavaScript feel; n
 STEPS:
   if <condition> { ... } else if <condition> { ... } else { ... }
   repeat <number> { ... }
+  forever { ... }        repeat until <condition> { ... }        wait <number> seconds     (a stage's only: one round a frame)
   wait until <condition>                        wait until <condition> for <number> days
   wait <number> days
   wait for <trigger words> [<"date">] [(<details>)] [if <condition>] [within <number> days] [otherwise { ... }]
@@ -113,6 +115,34 @@ when turn (time) {
 when panel button (press) if press.button == "Pray" {
   changeModStat(player, "Faith", 5)
   changeStat(player, "stability", 1)
+}`,
+  stage: `// A square that runs and jumps on the ground; reaching the flag tells the game.
+var vy = 0
+
+when green flag {
+  goTo("Player", -200, 0)
+  forever {
+    vy -= 1
+    moveBy("Player", 0, vy)
+    if touching("Player", "Ground") {
+      moveBy("Player", 0, 0 - vy)
+      vy = 0
+      if keyDown("up") {
+        vy = 14
+      }
+    }
+    if keyDown("right") {
+      moveBy("Player", 5, 0)
+    }
+    if keyDown("left") {
+      moveBy("Player", -5, 0)
+    }
+    if touching("Player", "Flag") {
+      say("Player", "Made it!")
+      sendToGame("level done")
+      stop
+    }
+  }
 }`,
 });
 

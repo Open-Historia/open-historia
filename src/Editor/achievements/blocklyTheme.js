@@ -31,6 +31,10 @@ export const BLOCK_FAMILIES = Object.freeze({
   // A scripted event's or a mod's words to the player, and the comments.
   messages: Object.freeze({ primary: "#5e7f9e", secondary: "#4e6984", tertiary: "#3a4e62" }),
   notes: Object.freeze({ primary: "#55595f", secondary: "#474a4f", tertiary: "#35383c" }),
+  // A stage's: moving sprites, how they look, and what they sense.
+  motion: Object.freeze({ primary: "#3d7fd1", secondary: "#3369ab", tertiary: "#264f80" }),
+  looks: Object.freeze({ primary: "#3a9d84", secondary: "#30826d", tertiary: "#236152" }),
+  sensing: Object.freeze({ primary: "#2e9bb8", secondary: "#268098", tertiary: "#1c5f71" }),
 });
 
 // The toolbox's categories, in order, each with the family that colours it.
@@ -49,6 +53,9 @@ export const TOOLBOX_CATEGORIES = Object.freeze([
   Object.freeze({ id: "control", family: "control" }),
   Object.freeze({ id: "actions", family: "actions" }),
   Object.freeze({ id: "messages", family: "messages" }),
+  Object.freeze({ id: "motion", family: "motion" }),
+  Object.freeze({ id: "looks", family: "looks" }),
+  Object.freeze({ id: "sensing", family: "sensing" }),
 ]);
 
 export const WORKSPACE_COLOURS = Object.freeze({

@@ -16,7 +16,7 @@
 export const MOD_LIBRARY_VERSION = 1;
 export const MOD_LIBRARY_MOST_MODS = 200;
 // One mod's file at most (src/runtime/language/mods.js MOD_LIMITS.fileBytes).
-export const MOD_MOST_BYTES = 2_000_000;
+export const MOD_MOST_BYTES = 8_000_000;
 const MOD_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);

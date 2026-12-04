@@ -42,7 +42,8 @@ const eventSource = { kind: "event", name: "The Crisis", text: "Tension rises.",
 const run = (actions, world = baseWorld(), source = eventSource) => applyProgramActions({ world, context, actions: actions.map((entry, at) => ({ key: `k${at}`, source, ...entry })) });
 
 test("every action the language has is carried out here", () => {
-  const actions = Object.keys(EXTRA_STATEMENT_OPS).filter((op) => !["note", "ask"].includes(op));
+  // (A stage's own statements are carried out by the stage, language/stageEngine.js.)
+  const actions = Object.keys(EXTRA_STATEMENT_OPS).filter((op) => !["note", "ask"].includes(op) && EXTRA_STATEMENT_OPS[op].kinds?.join() !== "stage");
   assert.deepEqual([...actions].sort(), [...ACTION_OPS].sort());
 });
 

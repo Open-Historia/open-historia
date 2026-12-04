@@ -77,7 +77,9 @@ const RESERVED = new Set(RESERVED_WORDS);
 const SYNTAX_VALUES = new Set(["num", "text", "bool", "player", "field", "var", "progress", "setHas", "setSize", "contains",
   "+", "-", "*", "/", "=", "!=", "<", "<=", ">", ">=", "and", "or", "not"]);
 const SYNTAX_STATEMENTS = new Set(["if", "repeat", "waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "stop",
-  "setVar", "changeVar", "addToSet", "clearSet", "setProgress", "addProgress", "note"]);
+  "setVar", "changeVar", "addToSet", "clearSet", "setProgress", "addProgress", "note",
+  // A stage's: "forever { }", "repeat until cond { }", "wait 2 seconds".
+  "forever", "repeatUntil", "waitSeconds"]);
 // The names a script calls: values ("regionCount(player)") and actions ("unlock()").
 export const CALLABLE_VALUES = Object.freeze(Object.keys(VALUE_OPS).filter((op) => !SYNTAX_VALUES.has(op)));
 export const CALLABLE_STATEMENTS = Object.freeze(Object.keys(STATEMENT_OPS).filter((op) => !SYNTAX_STATEMENTS.has(op)));
@@ -662,6 +664,17 @@ const createParser = (tokens, ranges) => {
   const statement = () => {
     const token = peek();
     if (isWord(token, "if")) return ifStatement();
+    if (isWord(token, "forever") && isSign(peek(1), "{")) {
+      next();
+      return mark({ op: "forever", do: block() }, token, lastToken());
+    }
+    if (isWord(token, "repeat") && isWord(peek(1), "until")) {
+      next();
+      next();
+      const cond = expression();
+      const body = block();
+      return mark({ op: "repeatUntil", ...(cond !== NONE ? { cond } : {}), do: body }, token, lastToken());
+    }
     if (isWord(token, "repeat")) {
       next();
       const times = expression();
@@ -798,6 +811,10 @@ const createParser = (tokens, ranges) => {
       return mark(node, token, lastToken());
     }
     const days = expression();
+    if (isWord(peek(), "seconds")) {
+      next();
+      return mark(days === NONE ? { op: "waitSeconds" } : { op: "waitSeconds", seconds: days }, token, lastToken());
+    }
     daysWord();
     return mark(days === NONE ? { op: "waitDays" } : { op: "waitDays", days }, token, lastToken());
   };
@@ -1014,6 +1031,9 @@ const statementText = (node, context, level) => {
     case "note": return commentLines(node.text, level);
     case "if": return [`${pad}${ifText(node, context, level)}`];
     case "repeat": return [`${pad}repeat ${valueText(node.times, context)} ${blockText(node.do, context, level)}`];
+    case "forever": return [`${pad}forever ${blockText(node.do, context, level)}`];
+    case "repeatUntil": return [`${pad}repeat until ${valueText(node.cond, context)} ${blockText(node.do, context, level)}`];
+    case "waitSeconds": return [`${pad}wait ${valueText(node.seconds, context)} seconds`];
     case "stop": return [`${pad}stop`];
     case "waitUntil": return [`${pad}wait until ${valueText(node.cond, context)}`];
     case "waitHeld": return [`${pad}wait until ${valueText(node.cond, context)} for ${daysText(node.days, context)}`];

@@ -9,7 +9,7 @@
 
 import { ALL_TRIGGERS as TRIGGERS, ALL_TRIGGER_IDS as TRIGGER_IDS, KINDS, STATEMENT_OPS, VALUE_OPS } from "../../runtime/language/vocabulary.js";
 import { statementBlock, valueBlock } from "./astBlocks.js";
-import { IF_ELSE_BLOCK, PICKER_KINDS, TOOLBOX_TEXT, familyOfValue, hatBlockType, pickBlockType } from "./blockDefinitions.js";
+import { IF_ELSE_BLOCK, PICKER_KINDS, TOOLBOX_TEXT, familyOfStatement, familyOfValue, hatBlockType, pickBlockType } from "./blockDefinitions.js";
 import { TOOLBOX_CATEGORIES, categoryStyleName } from "./blocklyTheme.js";
 
 const TOOLBOX_VALUES = Object.freeze({
@@ -23,7 +23,8 @@ const HIDDEN_VALUES = new Set(["sharedGame"]);
 const KIND_PICKERS = Object.freeze({
   achievement: (pick) => !["scriptedEvent", "modStat", "panel", "panelButton"].includes(pick),
   event: (pick) => !["achievement", "modStat", "panel", "panelButton"].includes(pick),
-  mod: (pick) => pick !== "achievement",
+  mod: (pick) => !["achievement", "sprite", "costume", "backdrop", "key"].includes(pick),
+  stage: (pick) => ["sprite", "costume", "backdrop", "key", "country", "region", "stat"].includes(pick),
 });
 
 const toolboxBlock = (json) => ({ kind: "block", ...json });
@@ -89,22 +90,29 @@ export const toolboxDefinition = (translate = (text) => text, { kind = "achievem
   // Control and waits.
   const control = byCategory.get("control");
   control.push(statement("if", { then: [], else: [] }), toolboxBlock({ type: IF_ELSE_BLOCK }), statement("repeat"));
-  control.push(statement("waitUntil"), statement("waitHeld"), statement("waitDays"));
-  control.push(
-    statement("waitFor", { trigger: "war_ended", timeout: [] }),
-    statement("waitFor", { trigger: "treaty_signed", within: { op: "num", value: 30 }, timeout: [] }),
-    statement("waitFor", { trigger: "date_reached", date: "1950-01-01", timeout: [] }),
-    statement("waitFor", { trigger: "date_reached", date: "1950-01-01", within: { op: "num", value: 30 }, timeout: [] }),
-  );
-  control.push(statement("hold"), statement("stop"), statement("note"));
+  // A stage's loops and waits.
+  if (hasStatement("forever")) control.push(statement("forever", { do: [] }), statement("repeatUntil", { do: [] }), statement("waitSeconds", { seconds: { op: "num", value: 1 } }));
+  control.push(statement("waitUntil"));
+  if (hasStatement("waitDays")) {
+    control.push(statement("waitHeld"), statement("waitDays"));
+    control.push(
+      statement("waitFor", { trigger: "war_ended", timeout: [] }),
+      statement("waitFor", { trigger: "treaty_signed", within: { op: "num", value: 30 }, timeout: [] }),
+      statement("waitFor", { trigger: "date_reached", date: "1950-01-01", timeout: [] }),
+      statement("waitFor", { trigger: "date_reached", date: "1950-01-01", within: { op: "num", value: 30 }, timeout: [] }),
+    );
+    control.push(statement("hold"));
+  }
+  control.push(statement("stop"), statement("note"));
   // Messages and questions.
   for (const op of MESSAGE_STATEMENTS) if (hasStatement(op)) byCategory.get(kind === "achievement" ? "actions" : "messages").push(statement(op));
   // Actions: what the program does (an achievement unlocks; an event or a mod changes the world).
   if (hasStatement("unlock")) byCategory.get("actions").unshift(statement("unlock"));
-  const placedStatements = new Set(["if", "repeat", "waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "stop", "note", "unlock", ...VARIABLE_STATEMENTS, ...MESSAGE_STATEMENTS]);
+  const placedStatements = new Set(["if", "repeat", "waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "stop", "note", "unlock", "forever", "repeatUntil", "waitSeconds", ...VARIABLE_STATEMENTS, ...MESSAGE_STATEMENTS]);
   for (const op of Object.keys(STATEMENT_OPS)) {
     if (placedStatements.has(op) || !hasStatement(op)) continue;
-    const family = STATEMENT_OPS[op].writes ? "actions" : (op === "setModStat" || op === "changeModStat" ? "figures" : "control");
+    const own = familyOfStatement(op);
+    const family = STATEMENT_OPS[op].writes ? "actions" : (byCategory.has(own) && own !== "notes" ? own : "control");
     byCategory.get(family).push(statement(op));
   }
   return {

@@ -149,6 +149,16 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     // What the player or a screen did, heard at the next reading.
     answer: (ask, choice) => queued.push({ type: "choice_made", payload: { ask: String(ask), choice: String(choice) } }),
     pressButton: (modId, panel, button) => queued.push({ type: "panel_button", targetMod: String(modId), payload: { panel: String(panel), button: String(button) } }),
+    // One of a mod's buttons on the game's interface pressed; a message from its stage.
+    pressInterfaceButton: (modId, button) => queued.push({ type: "interface_button", targetMod: String(modId), payload: { button: String(button) } }),
+    stageMessage: (modId, text) => queued.push({ type: "stage_message", targetMod: String(modId), payload: { text: String(text).slice(0, 600) } }),
+    // What a mod's stage reads of the world now: { player, game, reader }.
+    stageContext(docs, modId) {
+      const facts = factsOf(docs);
+      const context = contextFor(docs, facts);
+      const entry = entries.find((candidate) => candidate.kind === "mod" && candidate.source?.modId === modId) ?? { source: { modId } };
+      return { player: context.player, game: context.game, reader: context.readerFor(entry) };
+    },
     hasQueued: () => queued.length > 0,
     // A later reading. `ownWrite`: the world changed by this session's own last plan.
     // → { triggers, process(world) => plan }  (plan: see apply below), or null when nothing is to run
