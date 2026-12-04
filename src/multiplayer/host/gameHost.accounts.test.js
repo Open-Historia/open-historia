@@ -149,6 +149,28 @@ test("a muted player cannot write to the others; the rest of the game stands", a
   assert.doesNotMatch(String(ackOf({ id: "p-ada-2" }, id(6))?.error ?? ""), /muted/);
 });
 
+test("a muted host cannot write to the strangers who joined its public game either", async () => {
+  const s = setup();
+  // host/engineMain.js reads the host's own mute from its account as the public game opens.
+  const mutedHost = { ...hostScreen, account: { ...HOST_ACCOUNT, muted: true } };
+  s.host.join(mutedHost);
+  s.host.join(bo);
+  await s.host.receive(bo, { t: "pick", id: id(1), country: ESTONIA });
+  await flush();
+  const ackOf = (player, requestId) => s.sent.filter((entry) => entry.id === player.id && entry.message.t === "ack" && entry.message.id === requestId).at(-1)?.message;
+  await s.host.receive(mutedHost, { t: "post", id: id(2), text: "Hello, everyone." });
+  await flush();
+  assert.match(String(ackOf(mutedHost, id(2))?.error ?? ""), /muted/, "the host's post is refused");
+  // Its mute is never shown to the players.
+  assert.doesNotMatch(JSON.stringify(s.lobbyOf(bo)), /muted/);
+  // Unmuted, the host writes as before.
+  const freeHost = { ...hostScreen, id: "host-screen-2", account: HOST_ACCOUNT };
+  s.host.join(freeHost);
+  await s.host.receive(freeHost, { t: "post", id: id(3), text: "Hello again." });
+  await flush();
+  assert.doesNotMatch(String(ackOf(freeHost, id(3))?.error ?? ""), /muted/);
+});
+
 test("a private game's lobby names no account, and reads as before", async () => {
   const s = setup();
   s.host.join({ ...hostScreen, account: undefined });

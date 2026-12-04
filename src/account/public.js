@@ -5,6 +5,7 @@
 // leaderboard named, so a changed profile is never read from an old copy.
 // Reporting needs an account.
 
+import { getStoredLanguage } from "../runtime/i18n.js";
 import { CloudError, cloudBaseUrl, cloudRequest } from "./session.js";
 
 export const REPORT_CATEGORIES = Object.freeze([
@@ -57,11 +58,21 @@ export const reportPlayer = ({ reported, category, note = "", message = "", room
 // fragment (never sent to a server). Only an account with the role sees the button.
 export const moderationPageUrl = (accessToken) => `${cloudBaseUrl()}/mod#t=${encodeURIComponent(accessToken)}`;
 
-// "1,234", "12.3 k", "4.5 M" for the boards' large numbers.
-export const compactNumber = (value) => {
+// The boards' large numbers, as the player writes them: "1,234" and "12.3K" in
+// English, "1.234" and "12.345" in German, "12,3 k" in French. Below 10,000
+// the whole number, above it the language's own short form. `language`: the
+// interface language's code (runtime/i18n.js getStoredLanguage), English by default.
+export const compactNumber = (value, language = getStoredLanguage()) => {
   const number = Number(value) || 0;
-  if (number < 10_000) return number.toLocaleString("en-US");
-  if (number < 1_000_000) return `${(number / 1000).toFixed(number < 100_000 ? 1 : 0)} k`;
-  if (number < 1_000_000_000) return `${(number / 1_000_000).toFixed(1)} M`;
-  return `${(number / 1_000_000_000).toFixed(1)} B`;
+  const locale = language || undefined;
+  try {
+    if (number < 10_000) return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(number);
+    return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(number);
+  } catch {
+    // A language Intl does not know: as English writes it.
+    if (number < 10_000) return number.toLocaleString("en-US");
+    if (number < 1_000_000) return `${(number / 1000).toFixed(number < 100_000 ? 1 : 0)} k`;
+    if (number < 1_000_000_000) return `${(number / 1_000_000).toFixed(1)} M`;
+    return `${(number / 1_000_000_000).toFixed(1)} B`;
+  }
 };

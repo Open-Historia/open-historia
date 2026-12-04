@@ -16,6 +16,11 @@
 //            App plugin's appUrlOpen.
 //
 // The scopes are the least a sign-in needs: openid email profile.
+//
+// A sign-in the player walks away from never answers: closing Google's page
+// sends nothing back. So it can be cancelled from the game (a `signal`), and on
+// Android closing the Custom Tab cancels it too (the Browser plugin's
+// browserFinished, a moment after, in case the answer was on its way).
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import { randomBytes, toBase64Url, utf8 } from "./crypto.js";
@@ -77,6 +82,11 @@ export const buildAuthorizeUrl = ({ clientId, redirectUri, challenge, state }) =
   return `${AUTHORIZE_URL}?${params}`;
 };
 
+const cancelled = () => new CloudError(0, "google-cancelled", "Google sign-in was cancelled.");
+// How long after the Custom Tab closes an answer may still arrive: the
+// redirect to the app can land just after the tab is gone.
+export const LATE_ANSWER_MS = 1500;
+
 const finish = async ({ code, state, error }) => {
   const pending = takePending();
   if (error) throw new CloudError(400, "google-cancelled", "Google sign-in was cancelled.");
@@ -86,12 +96,15 @@ const finish = async ({ code, state, error }) => {
 
 // Starts the sign-in. Resolves with { account, recoveryCode } where the
 // platform finishes it in place (desktop, Android); on the website the page
-// leaves for Google and the promise never resolves.
-export const startGoogleSignIn = async () => {
+// leaves for Google and the promise never resolves. `signal` (an AbortSignal)
+// cancels the wait for Google's answer: the promise rejects with
+// google-cancelled. `platform` is for tests.
+export const startGoogleSignIn = async ({ signal = null, platform: asked = "" } = {}) => {
   if (!cloudBaseUrl()) throw new CloudError(0, "no-cloud", "Accounts are not available in this version of Open Historia.");
   const config = await cloudConfig();
   if (!config.google) throw new CloudError(503, "google-off", "Google sign-in is not available yet.");
-  const platform = platformOf();
+  if (signal?.aborted) throw cancelled();
+  const platform = asked || platformOf();
   const verifier = toBase64Url(randomBytes(32));
   const challenge = toBase64Url(sha256(utf8(verifier)));
   const target = await returnTarget(platform);
@@ -106,7 +119,13 @@ export const startGoogleSignIn = async () => {
   if (platform === "desktop") {
     // The app sends a page's new windows to the system browser (electron/main.cjs).
     window.open(url, "_blank", "noopener");
-    const response = await fetch(`/api/oauth/wait?state=${encodeURIComponent(state)}`, { cache: "no-store" });
+    let response;
+    try {
+      response = await fetch(`/api/oauth/wait?state=${encodeURIComponent(state)}`, { cache: "no-store", ...(signal ? { signal } : {}) });
+    } catch (failure) {
+      if (signal?.aborted) throw cancelled();
+      throw failure;
+    }
     if (!response.ok) throw new CloudError(response.status, "google-timeout", "The sign-in took too long. Try again.");
     return finish({ ...(await response.json()), state });
   }
@@ -115,11 +134,38 @@ export const startGoogleSignIn = async () => {
   if (!app?.addListener) throw new CloudError(0, "google-unsupported", "Update the app to sign in with Google.");
   return new Promise((resolve, reject) => {
     let handle = null;
-    const done = (fn, value) => {
+    let closedHandle = null;
+    let late = null;
+    let settled = false;
+    // The answer came: the tab closing after it (it does, as the app opens)
+    // cancels nothing, however long the answer then takes to finish.
+    let answered = false;
+    const done = (fn, value, { closeTab = true } = {}) => {
+      if (settled) return;
+      settled = true;
+      if (late) clearTimeout(late);
+      signal?.removeEventListener?.("abort", onAbort);
       void handle?.remove?.();
-      void browser?.close?.().catch(() => {});
+      void closedHandle?.remove?.();
+      if (closeTab) void browser?.close?.()?.catch?.(() => {});
       fn(value);
     };
+    // Once the answer is in, it is finished rather than dropped half-way.
+    const onAbort = () => {
+      if (!answered) done(reject, cancelled());
+    };
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+    // The player closed the Custom Tab. Unless the answer lands in a moment,
+    // nothing will: the sign-in is over.
+    if (browser?.addListener) {
+      Promise.resolve(browser.addListener("browserFinished", () => {
+        if (settled || answered || late) return;
+        late = setTimeout(() => done(reject, cancelled(), { closeTab: false }), LATE_ANSWER_MS);
+      })).then((listener) => {
+        closedHandle = listener;
+        if (settled) void listener?.remove?.();
+      }, () => {});
+    }
     Promise.resolve(app.addListener("appUrlOpen", (event) => {
       let answer;
       try {
@@ -127,11 +173,20 @@ export const startGoogleSignIn = async () => {
       } catch {
         return;
       }
-      if (!answer.href.startsWith(target)) return;
+      if (!answer.href.startsWith(target) || settled) return;
+      answered = true;
+      if (late) {
+        clearTimeout(late);
+        late = null;
+      }
       finish({ code: answer.searchParams.get("code"), state: answer.searchParams.get("state"), error: answer.searchParams.get("error") })
         .then((value) => done(resolve, value), (failure) => done(reject, failure));
     })).then((listener) => {
       handle = listener;
+      if (settled) {
+        void listener?.remove?.();
+        return undefined;
+      }
       return browser?.open ? browser.open({ url }) : window.open(url, "_system");
     }).catch((failure) => done(reject, failure));
   });

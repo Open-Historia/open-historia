@@ -25,6 +25,7 @@
 
 import { useSyncExternalStore } from "react";
 import { fromBase64Url, toBase64Url } from "./wire.js";
+import { sanctionInForce } from "./sanctions.js";
 
 // The keys (Argon2id, XChaCha20) load with the first sign-in or sync, not
 // with the menu, which only asks whether anyone is signed in.
@@ -44,35 +45,44 @@ const storage = () => {
   }
 };
 
-// An address stored on the device (oh:cloud:url) is a developer's: the
-// screenshots' local Worker. It counts only in a development build (or
-// outside Vite, in node's tests), never in a build players run: anything
-// that could write that key would otherwise send the sign-in's keys and the
-// wrapped vault keys to a server of its choosing.
+// The cloud's address: a build's VITE_OH_CLOUD_URL, or in development one
+// this device was pointed at (oh:cloud:url: the screenshots' local Worker).
+// "" when there is none, and then everything here says the account features
+// are not offered.
+//
+// The device's own address counts only where nobody plays: a development
+// build, or code run outside any build (node: the tests, cloud/dev/smoke.mjs).
+// A build players run never takes it, with or without a cloud of its own:
+// anything that could write that key would otherwise be sent the player's
+// email, password-derived login key, sessions and wrapped vault keys.
 export const storedCloudUrlHonoured = (env) => !env || env.DEV === true;
+const trimUrl = (value) => String(value ?? "").trim().replace(/\/+$/, "");
+export const resolveCloudUrl = ({ own = "", built = "", development = false } = {}) => {
+  const mine = trimUrl(own);
+  const theBuilds = trimUrl(built);
+  if (development && /^https?:\/\/[^\s/]+$/.test(mine)) return mine;
+  return theBuilds;
+};
 
-const viteEnv = () => {
+const buildEnv = () => {
   try {
-    return import.meta.env;
+    return import.meta.env ?? null;
   } catch {
-    return undefined;
+    return null;
   }
 };
 
-// The cloud's address: a build's VITE_OH_CLOUD_URL, or in development one
-// this device was pointed at. "" when there is none, and then everything here
-// says the account features are not offered.
 export const cloudBaseUrl = () => {
-  const env = viteEnv();
-  if (storedCloudUrlHonoured(env)) {
-    try {
-      const own = String(storage()?.getItem(CLOUD_URL_KEY) || "").trim().replace(/\/+$/, "");
-      if (/^https?:\/\/[^\s/]+$/.test(own)) return own;
-    } catch {
-      // the build's
-    }
+  let own = "";
+  try {
+    own = storage()?.getItem(CLOUD_URL_KEY) || "";
+  } catch {
+    own = "";
   }
-  return String(env?.VITE_OH_CLOUD_URL || "").trim().replace(/\/+$/, "");
+  const env = buildEnv();
+  // No build's environment at all: node, never a player's game.
+  const development = storedCloudUrlHonoured(env);
+  return resolveCloudUrl({ own, built: env?.VITE_OH_CLOUD_URL || "", development });
 };
 
 export const accountsOffered = () => Boolean(cloudBaseUrl());
@@ -181,10 +191,13 @@ export const subscribeAccount = (listener) => {
 export const useAccount = () => useSyncExternalStore(subscribeAccount, getAccountState, getAccountState);
 
 // The account in brief, for code that only asks (the multiplayer lobby).
+// `ban`: the ban from the public lobbies in force, or null. `muted`: whether a
+// moderator's mute there is in force (account/sanctions.js), which a public
+// game's host reads for its own seat as for every other (host/engineMain.js).
 export const accountSnapshot = () => {
   const account = state.account;
-  const ban = account?.ban && Number(account.ban.until) > Date.now() / 1000 ? account.ban : null;
-  return { signedIn: state.signedIn, id: account?.id || "", name: account?.displayName || "", ban };
+  const ban = sanctionInForce(account?.ban) ? account.ban : null;
+  return { signedIn: state.signedIn, id: account?.id || "", name: account?.displayName || "", ban, muted: sanctionInForce(account?.mute) };
 };
 
 // The vault's keys while it is open on this device, else null.

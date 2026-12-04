@@ -29,6 +29,7 @@
 // close 4003); it is said with its reason and end, and nothing is tried again.
 
 import { accountSnapshot, cloudBaseUrl, getAccessToken } from "../../account/session.js";
+import { oneLine as oneLineOf, sanctionEnd, sanctionForGood, sanctionInForce } from "../../account/sanctions.js";
 import { createPeer } from "../transport/peer.js";
 import { canonicalJson, signedRoomMessage } from "../publicRoom.js";
 import { ACCOUNT_ID, ACCOUNT_NAME, FILTER_KEYS, checkListing, listingQuery } from "./publicServers.js";
@@ -42,31 +43,20 @@ const ACCOUNT = Object.freeze({ getAccessToken, cloudBaseUrl, accountSnapshot })
 export const SIGNED_OUT = "Sign in to play in public lobbies.";
 export const NOT_OFFERED = "Public lobbies are not offered by this version of the game.";
 
-// A ban's end that means "for good": cloud/src/tokens.js PERMANENT
-// (9999-12-31), which the client does not import (the cloud is its own package).
-const FOR_GOOD = 253_402_300_799;
+const oneLine = (value, max = 300) => oneLineOf(value, max);
 
-const oneLine = (value, max = 300) => String(value ?? "").replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max);
-
-const nowSeconds = () => Math.floor(Date.now() / 1000);
-const inForce = (until, at = nowSeconds()) => until === undefined || until === null || Number(until) > at;
-
-// When a ban ends, in the player's own way of writing dates. `until` is unix
-// seconds, as the token's `mb` claim and the lobby's error give it.
-const banEnd = (until, { locale, timeZone } = {}) => {
-  try {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", ...(timeZone ? { timeZone } : {}) }).format(new Date(Number(until) * 1000));
-  } catch {
-    return new Date(Number(until) * 1000).toUTCString();
-  }
-};
+// A ban whose `until` (unix seconds, as the token's `mb` claim and the lobby's
+// error give it) is null or missing is for good (account/sanctions.js).
+const inForce = (until) => sanctionInForce({ until });
 
 // "You can't play in public lobbies until <date>: <reason>." or "… for good: <reason>."
-export const banWords = ({ until, reason } = {}, options = {}) => {
-  const why = oneLine(reason).replace(/[.\s]+$/, "");
-  const end = Number(until);
-  const when = until === undefined || until === null || !Number.isFinite(end) || end >= FOR_GOOD ? "for good" : `until ${banEnd(end, options)}`;
-  return `You can't play in public lobbies ${when}${why ? `: ${why}` : ""}.`;
+// Each a whole sentence, so a language can put the date and the reason where
+// its own grammar wants them (the moderator's reason is shown as written).
+export const banWords = ({ until, reason: written } = {}, options = {}) => {
+  const reason = oneLine(written).replace(/[.\s]+$/, "");
+  if (sanctionForGood({ until })) return reason ? `You can't play in public lobbies for good: ${reason}.` : "You can't play in public lobbies for good.";
+  const date = sanctionEnd(until, options);
+  return reason ? `You can't play in public lobbies until ${date}: ${reason}.` : `You can't play in public lobbies until ${date}.`;
 };
 
 // Why this device may not use the public lobbies now, in words; "" when it may.
@@ -449,7 +439,8 @@ export const createLobbyConnection = ({
     const token = base ? await tokenNow() : "";
     if (!token || closed || ended) return false;
     try {
-      const response = await fetchWithin(fetchImpl, lobbyRoomsUrl(base, "page=0"), { headers: { Authorization: `Bearer ${token}` }, credentials: "omit" }, requestTimeoutMs, timers);
+      // i18n-ignore: a header.
+    const response = await fetchWithin(fetchImpl, lobbyRoomsUrl(base, "page=0"), { headers: { Authorization: `Bearer ${token}` }, credentials: "omit" }, requestTimeoutMs, timers);
       const why = await refusalOf(response);
       if (closed || ended || !why) return false;
       if (why.code === "banned") {
@@ -735,6 +726,7 @@ export const lobbyPeerFactory = ({ lobby, roomId = null, peerFactory = (options)
       if (closedHere) return;
       closedHere = true;
       // As transport/peer.js's close: the session hears "closed here".
+      // i18n-ignore: the session's reason, never shown.
       if (real) real.close();
       else options.onClose?.("closed here");
     },
@@ -926,6 +918,7 @@ export const listPublicLobbies = async ({
   }
   if (!token) return { error: "Your account could not be checked just now. Try again in a moment.", code: "unreachable" };
   try {
+    // i18n-ignore: a header.
     const response = await fetchWithin(fetchImpl, lobbyRoomsUrl(base, listingQuery(filters, page)), { headers: { Authorization: `Bearer ${token}` }, credentials: "omit" }, timeoutMs, timers);
     const why = await refusalOf(response);
     if (why?.code === "banned") {

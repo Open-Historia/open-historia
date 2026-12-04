@@ -6,7 +6,7 @@
 // Reduce motion), amber when it stopped or the account's space is full, grey
 // when it is not running.
 
-import React from "react";
+import React, { useInsertionEffect } from "react";
 import { useAccount } from "../../../account/session.js";
 import { useSyncStatus } from "../../../account/sync/status.js";
 import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
@@ -38,7 +38,12 @@ const PersonIcon = ({ size }) => (
 // The round mark: the initial, or a figure when signed out, and the sync dot.
 const AccountMark = ({ size, signedIn, initial, dot }) => {
   const still = reduceMotionEnabled();
-  if (dot === "busy" && !still) ensureStyle();
+  const pulsing = dot === "busy" && !still;
+  // The pulse's keyframes go into the page once, before the mark is drawn,
+  // never while it renders.
+  useInsertionEffect(() => {
+    if (pulsing) ensureStyle();
+  }, [pulsing]);
   return (
     <span style={{ display: "inline-flex", flexShrink: 0, height: size, position: "relative", width: size }}>
       <span

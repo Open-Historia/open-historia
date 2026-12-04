@@ -369,7 +369,8 @@ const ignored = (p) => Boolean(p.findParent((q) => q.node?.leadingComments?.some
 // prose is collected as well. `factoriesOnly`: only the arguments of the
 // `factories` calls are read (the desktop app's main process, whose other
 // strings never reach the screen).
-export const extractFromSource = (code, file, { jsx = true, catchAll = jsx, factories = {}, messages = false, factoriesOnly = false } = {}) => {
+// `answerMessages`: the cloud's answers, json({ error, message }): the `message`.
+export const extractFromSource = (code, file, { jsx = true, catchAll = jsx, factories = {}, messages = false, factoriesOnly = false, answerMessages = false } = {}) => {
   const exact = new Map(); // text -> first location
   const patterns = new Map();
   const add = (map, text, node) => {
@@ -611,10 +612,15 @@ export const extractFromSource = (code, file, { jsx = true, catchAll = jsx, fact
       if (p.findParent((q) => q.isCallExpression() && (calleeName(q.node.callee) === "console" || NON_UI_CALLS.has(calleeName(q.node.callee))))) return;
       addShape(shapeOf(p.node, code), p.node, { requireProse: true });
     },
+    // new Error(message), and an error class that takes a status or a code
+    // first: new CloudError(status, code, message), new LobbyError(code,
+    // message). Whichever of its arguments reads as prose is the message.
     NewExpression(p) {
-      if (!messages || !/Error$/.test(calleeName(p.node.callee)) || !p.node.arguments[0]) return;
-      const shape = shapeOf(p.node.arguments[0], code);
-      if (shape) addShape(shape, p.node.arguments[0], { requireProse: true });
+      if (!messages || !/Error$/.test(calleeName(p.node.callee))) return;
+      for (const arg of p.node.arguments) {
+        const shape = shapeOf(arg, code);
+        if (shape) addShape(shape, arg, { requireProse: true });
+      }
     },
     StringLiteral(p) {
       if (!catchAll || (!jsx && joinsText(p.parentPath))) return;
@@ -641,7 +647,22 @@ export const extractFromSource = (code, file, { jsx = true, catchAll = jsx, fact
       if (shape) addShape(shape, arg);
     }
   };
-  const active = factoriesOnly ? { CallExpression: factoryArguments } : visitors;
+  // json({ error: "code", message: "…" }, status): the message the game shows.
+  const answerMessage = (p) => {
+    if (calleeName(p.node.callee) !== "json") return;
+    const body = p.node.arguments[0];
+    if (body?.type !== "ObjectExpression") return;
+    for (const property of body.properties) {
+      if (property.type !== "ObjectProperty" || (property.key?.name ?? property.key?.value) !== "message") continue;
+      const shape = shapeOf(property.value, code);
+      if (shape) addShape(shape, property.value, { requireProse: true });
+    }
+  };
+  const onlyCalls = (p) => {
+    factoryArguments(p);
+    if (answerMessages) answerMessage(p);
+  };
+  const active = factoriesOnly ? { CallExpression: onlyCalls } : visitors;
   // Whatever sits under an i18n-ignore comment is skipped by every visitor.
   traverse(ast, Object.fromEntries(Object.entries(active).map(([type, visit]) => [type, (p) => {
     if (!ignored(p)) visit(p);
@@ -684,6 +705,15 @@ const MESSAGE_FILES = [
   "src/Game/GameUI/advisorInstitutionDrafts.js", "src/Game/GameUI/countryEditorPolitical.js",
   // The GM tools' Puppet States editor: what it refuses with shows in the panel.
   "src/Game/GameUI/puppetStatesTool.js",
+  // Accounts (2026-12-03): what signing in, the vault, Google, the leaderboard,
+  // reports (their reasons, a REPORT_CATEGORIES registry) and sync refuse or
+  // fail with is shown on the Account page as it is. Their technical lines are
+  // marked i18n-ignore.
+  "src/account/session.js", "src/account/google.js", "src/account/public.js", "src/account/crypto.js",
+  "src/account/sync/status.js", "src/account/sync/sources.js", "src/account/sync/errors.js",
+  "src/account/sync/engine.js", "src/account/sync/remote.js",
+  // A public game's join: why it ended (a wrong password, a room gone).
+  "src/multiplayer/publicRoom.js",
 ];
 // Plain .js split out of a .jsx panel so node can test it: its prose is the
 // panel's own and is read the way the panel's is, every string that reads like
@@ -738,6 +768,9 @@ const PROSE_FILES = [
   "src/multiplayer/host/orderCap.js",
   "src/multiplayer/host/engineMain.js", "src/multiplayer/host/settings.js", "src/multiplayer/host/advisorDesk.js",
   "src/multiplayer/signaling/publicServers.js",
+  // The public lobbies: what the host's screen and the listing say when they
+  // refuse or cannot be reached, signed out, not offered, banned.
+  "src/multiplayer/signaling/lobbyServer.js",
   // Who pays for what, the host's answers a round, the Game Master and the round's payer.
   "src/multiplayer/costRules.js", "src/multiplayer/host/hostAnswers.js", "src/multiplayer/host/gameMaster.js",
   "src/multiplayer/host/roundPayers.js", "src/multiplayer/client/roundPayer.js",
@@ -759,6 +792,18 @@ const MESSAGE_ONLY_FILES = [
 // main process translates with uiWord() (electron/uiWords.cjs). Only what is
 // handed to uiWord is read.
 const WORD_FILES = ["electron/main.cjs", "electron/payloadUpdate.cjs", "electron/layeredUpdate.cjs"];
+// The cloud (cloud/src, its own package): the messages its answers carry,
+// which the game shows as they are (a wrong password, a full account, a
+// report refused, a lobby that turned an offer away). Only what reaches an
+// answer is read: the message of a fail(status, code, message), of the
+// lobby's refuse(code, message) and errorMessage(code, message), and the
+// `message` of a json({ error, message }) it sends.
+const CLOUD_DIR = "cloud/src";
+const CLOUD_FACTORIES = { fail: [2], refuse: [1], errorMessage: [1] };
+const cloudFiles = (root) => walkFiles(path.join(root, ...CLOUD_DIR.split("/")))
+  .filter((file) => file.endsWith(".js") && !/\.test\.js$/.test(file))
+  .map((file) => path.relative(root, file).split(path.sep).join("/"))
+  .sort();
 const JS_REGISTRY_FILES = [
   "src/Game/AI/gameplayPrompts.js", "src/Game/AI/promptGuidance.js", "src/Game/AI/providerConfig.js",
   "src/Game/AI/structuredMode.js", "src/Game/AI/playerFocus.js", "src/Game/AI/simulationStatus.js",
@@ -779,7 +824,7 @@ export const interfaceFiles = (root) => {
     if (rel.startsWith("src/Game/AI/")) return false;
     return JS_REGISTRY_DIRS.some((dir) => rel.startsWith(`${dir}/`));
   });
-  const outside = [...JS_REGISTRY_FILES, ...WORD_FILES]
+  const outside = [...JS_REGISTRY_FILES, ...WORD_FILES, ...cloudFiles(root)]
     .filter((rel) => !rel.startsWith("src/"))
     .map((rel) => path.join(root, ...rel.split("/")))
     .filter((file) => fs.existsSync(file));
@@ -796,11 +841,13 @@ export const extractTree = (root) => {
     const jsx = rel.endsWith(".jsx");
     const prose = PROSE_FILES.includes(rel);
     const word = WORD_FILES.includes(rel);
+    const cloud = rel.startsWith(`${CLOUD_DIR}/`);
     const result = extractFromSource(code, rel, {
       jsx,
       catchAll: jsx || prose,
-      factories: FACTORIES,
-      factoriesOnly: word,
+      factories: cloud ? CLOUD_FACTORIES : FACTORIES,
+      factoriesOnly: word || cloud,
+      answerMessages: cloud,
       messages: jsx || prose || MESSAGE_FILES.includes(rel) || MESSAGE_ONLY_FILES.includes(rel),
     });
     if (result.error) errors.push(result.error);

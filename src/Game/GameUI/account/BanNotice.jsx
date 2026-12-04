@@ -14,32 +14,12 @@
 // asked for; with none configured at all, no appeal line is shown.
 
 import React, { useEffect, useState } from "react";
+import { oneLine, sanctionEnd, sanctionForGood } from "../../../account/sanctions.js";
 import { cloudConfig } from "../../../account/session.js";
 import { getStoredLanguage } from "../../../runtime/i18n.js";
 
-// A ban's end that means "for good": the cloud's PERMANENT (9999-12-31,
-// cloud/src/tokens.js), which the game does not import (the cloud is its own package).
-const FOR_GOOD = 253_402_300_799;
-
-const oneLine = (value, max = 2000) => String(value ?? "").replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max);
-
-// Whether the ban has no end.
-const forGoodOf = (ban) => {
-  if (ban?.forGood === true) return true;
-  const until = Number(ban?.until);
-  return ban?.until === null || ban?.until === undefined || !Number.isFinite(until) || until >= FOR_GOOD;
-};
-
-// When it ends, in the player's language: the day and the time, since a short
-// ban ends within the day.
-const endOf = (until) => {
-  const when = new Date(Number(until) * 1000);
-  try {
-    return new Intl.DateTimeFormat(getStoredLanguage() || undefined, { dateStyle: "long", timeStyle: "short" }).format(when);
-  } catch {
-    return when.toLocaleString();
-  }
-};
+// When it ends, in the player's language (account/sanctions.js, as the lobby says it).
+const endOf = (until) => sanctionEnd(until, { locale: getStoredLanguage() || undefined });
 
 const box = {
   background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))",
@@ -77,7 +57,7 @@ export default function BanNotice({ ban, style = null }) {
   if (!ban) return null;
   const appeal = ownAppeal || configAppeal;
   const reason = oneLine(ban.reason);
-  const forGood = forGoodOf(ban);
+  const forGood = sanctionForGood(ban);
   const date = forGood ? "" : endOf(ban.until);
   return (
     <div role="status" style={{ ...box, ...style }}>

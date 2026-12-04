@@ -15,7 +15,7 @@
 // says it is saved (accountNotices.js keeps it through tab changes and the
 // menu's remounts).
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   CloudError,
   acknowledgeWarning,
@@ -38,6 +38,7 @@ import {
   useAccount,
 } from "../../../account/session.js";
 import { platformOf, startGoogleSignIn } from "../../../account/google.js";
+import { sanctionInForce } from "../../../account/sanctions.js";
 import { moderationPageUrl } from "../../../account/public.js";
 import { answerKeysQuestion, syncNow, useSyncStatus } from "../../../account/sync/status.js";
 import { readReplacedBackups } from "../../../account/sync/engine.js";
@@ -182,7 +183,12 @@ const SignedOut = ({ config, configError, onRetry }) => {
   const [problem, setProblem] = useState("");
   const [error, setError] = useState("");
   const [google, setGoogle] = useState(false);
+  // The Google sign-in under way, to cancel: from its Cancel, when the email
+  // form is used instead, and when this page goes.
+  const googleRun = useRef(null);
   const task = useTask();
+  const cancelGoogle = () => googleRun.current?.abort();
+  useEffect(() => () => googleRun.current?.abort(), []);
 
   const needsCheck = Boolean(config?.turnstileUrl);
   const switchMode = (next) => {
@@ -207,6 +213,7 @@ const SignedOut = ({ config, configError, onRetry }) => {
     if (!issue && needsCheck && !token) issue = "robot";
     setProblem(issue);
     if (issue) return;
+    cancelGoogle();
     try {
       await task.run(async (onProgress) => {
         if (mode === "create") {
@@ -228,24 +235,30 @@ const SignedOut = ({ config, configError, onRetry }) => {
 
   const withGoogle = async () => {
     if (google) return;
+    const run = new AbortController();
+    googleRun.current = run;
     setGoogle(true);
     setError("");
     clearGoogleError();
     try {
-      const answer = await startGoogleSignIn();
+      const answer = await startGoogleSignIn({ signal: run.signal });
       if (answer?.recoveryCode) showRecoveryCode(answer.recoveryCode);
     } catch (failure) {
-      setError(reasonOf(failure));
+      // Cancelled from here: the player knows; nothing to say.
+      if (!run.signal.aborted) setError(reasonOf(failure));
     } finally {
-      setGoogle(false);
+      if (googleRun.current === run) {
+        googleRun.current = null;
+        setGoogle(false);
+      }
     }
   };
 
   const tabs = (
-    <div role="tablist" aria-label="How to sign in" style={{ ...row, gap: "0.45rem", marginBottom: "1rem" }}>
-      <button aria-selected={mode === "signin"} className="oh-tap-row" onClick={() => switchMode("signin")} role="tab" style={pill(mode === "signin")} type="button">Sign in</button>
-      <button aria-selected={mode === "create"} className="oh-tap-row" onClick={() => switchMode("create")} role="tab" style={pill(mode === "create")} type="button">Create account</button>
-      <button aria-selected={mode === "recover"} className="oh-tap-row" onClick={() => switchMode("recover")} role="tab" style={pill(mode === "recover")} type="button">Forgot password</button>
+    <div role="group" aria-label="How to sign in" style={{ ...row, gap: "0.45rem", marginBottom: "1rem" }}>
+      <button aria-pressed={mode === "signin"} className="oh-tap-row" onClick={() => switchMode("signin")} style={pill(mode === "signin")} type="button">Sign in</button>
+      <button aria-pressed={mode === "create"} className="oh-tap-row" onClick={() => switchMode("create")} style={pill(mode === "create")} type="button">Create account</button>
+      <button aria-pressed={mode === "recover"} className="oh-tap-row" onClick={() => switchMode("recover")} style={pill(mode === "recover")} type="button">Forgot password</button>
     </div>
   );
 
@@ -276,8 +289,13 @@ const SignedOut = ({ config, configError, onRetry }) => {
                 <button className="oh-tap-row" disabled={google || task.busy} onClick={withGoogle} style={{ ...button, minHeight: "2.75rem", width: "100%" }} type="button">
                   Sign in with Google
                 </button>
-                {google && platformOf() === "desktop" && (
-                  <p role="status" style={note}>Finish signing in with Google in your browser, then come back here.</p>
+                {google && (
+                  <div style={{ ...row, alignItems: "center", justifyContent: "space-between", marginTop: "0.5rem" }}>
+                    <p role="status" style={{ ...note, flex: "1 1 14rem", margin: 0 }}>
+                      {platformOf() === "desktop" ? "Finish signing in with Google in your browser, then come back here." : "Signing in with Google…"}
+                    </p>
+                    <button className="oh-tap-row" onClick={cancelGoogle} style={{ ...button, flexShrink: 0 }} type="button">Cancel</button>
+                  </div>
                 )}
                 <div aria-hidden="true" style={{ alignItems: "center", color: "rgba(255,255,255,0.4)", display: "flex", fontSize: "0.76rem", gap: "0.6rem", margin: "1rem 0 0" }}>
                   <span style={{ background: "rgba(255,255,255,0.1)", flex: 1, height: "1px" }} />
@@ -324,7 +342,7 @@ const SignedOut = ({ config, configError, onRetry }) => {
               {problem === "robot" && <p role="alert" style={errorText}>Finish the robot check first.</p>}
               <ErrorLine error={error} />
               <div style={row}>
-                <button className="oh-tap-row" disabled={task.busy || google} style={{ ...primary, minHeight: "2.75rem" }} type="submit">
+                <button className="oh-tap-row" disabled={task.busy} style={{ ...primary, minHeight: "2.75rem" }} type="submit">
                   {mode === "create" ? "Create account" : mode === "recover" ? "Set the new password" : "Sign in"}
                 </button>
                 {mode === "signin" && (
@@ -380,9 +398,9 @@ const VaultCard = ({ account }) => {
           : "What you sync is encrypted, and this device does not have the key yet. Enter your recovery code to open it here."}
       </p>
       {hasPassphrase && (
-        <div role="tablist" aria-label="How to open" style={{ ...row, gap: "0.45rem", marginBottom: "0.9rem" }}>
-          <button aria-selected={way === "passphrase"} className="oh-tap-row" onClick={() => { setWay("passphrase"); setError(""); }} role="tab" style={pill(way === "passphrase")} type="button">Vault passphrase</button>
-          <button aria-selected={way === "code"} className="oh-tap-row" onClick={() => { setWay("code"); setError(""); }} role="tab" style={pill(way === "code")} type="button">Recovery code</button>
+        <div role="group" aria-label="How to open" style={{ ...row, gap: "0.45rem", marginBottom: "0.9rem" }}>
+          <button aria-pressed={way === "passphrase"} className="oh-tap-row" onClick={() => { setWay("passphrase"); setError(""); }} style={pill(way === "passphrase")} type="button">Vault passphrase</button>
+          <button aria-pressed={way === "code"} className="oh-tap-row" onClick={() => { setWay("code"); setError(""); }} style={pill(way === "code")} type="button">Recovery code</button>
         </div>
       )}
       <form onSubmit={open} style={{ alignItems: "flex-end", display: "flex", flexWrap: "wrap", gap: "0.7rem" }}>
@@ -1019,7 +1037,7 @@ const LeaveCard = ({ account }) => {
 
 // --- The page -----------------------------------------------------------------------
 
-const activeBan = (ban) => (ban && (ban.forGood || Number(ban.until) * 1000 > Date.now()) ? ban : null);
+const activeBan = (ban) => (sanctionInForce(ban) ? ban : null);
 
 export const AccountScreen = () => {
   const { signedIn, account, vault } = useAccount();

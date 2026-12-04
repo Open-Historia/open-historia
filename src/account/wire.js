@@ -16,6 +16,7 @@ export const toBase64Url = (input) => {
 
 export const fromBase64Url = (text) => {
   const clean = String(text ?? "");
+  // i18n-ignore: a stored value that is not one; never shown.
   if (!/^[A-Za-z0-9_-]*$/.test(clean)) throw new TypeError("not base64url");
   const binary = atob(clean.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((clean.length + 3) % 4));
   const out = new Uint8Array(binary.length);
