@@ -99,7 +99,8 @@ export const TRIGGERS = Object.freeze({
   spy_changed: { fields: { owner: NAME, target: NAME, change: f("text", "spyChange"), ownedByPlayer: BOOL, targetsPlayer: BOOL } },
   // A figure on a country's sheet moved (and the game's own: reputation, intelligence, war weariness, war resources).
   stat_changed: { fields: { country: NAME, stat: f("text", "stat"), before: NUM, after: NUM, delta: NUM, isPlayer: BOOL } },
-  player_country_changed: { fields: { from: NAME, to: NAME } },
+  // `renamed`: the same country under a new name (worldFacts.js renamesBetween), not another country played.
+  player_country_changed: { fields: { from: NAME, to: NAME, renamed: BOOL } },
   group_formed: { fields: { group: f("text", "group") } },
   group_ended: { fields: { group: f("text", "group"), foughtPlayer: BOOL } },
   // The player wrote to another government.

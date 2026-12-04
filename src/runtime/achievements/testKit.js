@@ -17,6 +17,7 @@ import { normalizeAchievement } from "./definitions.js";
 import { createAchievementEngine } from "./engine.js";
 import { createReader } from "./reads.js";
 import { buildFacts, diffFacts } from "./worldFacts.js";
+import { createMemoryProfile } from "./memoryProfile.js";
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -24,24 +25,9 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 export const mapOf = (holdings) => Object.entries(holdings).flatMap(([country, count]) =>
   Array.from({ length: count }, (_, index) => ({ id: `${country.slice(0, 3).toUpperCase()}-${index + 1}`, name: `${country} ${index + 1}`, country })));
 
-// The profile of a device: what it has unlocked, its progress and variables.
-export const createProfile = ({ unlocked = [] } = {}) => {
-  const done = new Set(unlocked);
-  const progress = new Map();
-  const vars = new Map();
-  return {
-    done,
-    progress,
-    vars,
-    isUnlocked: (key) => done.has(key),
-    unlock: (key) => done.add(key),
-    getProgress: (key) => progress.get(key) ?? 0,
-    setProgress: (key, value) => progress.set(key, value),
-    getVar: (key, name) => vars.get(`${key}|${name}`),
-    setVar: (key, name, value) => vars.set(`${key}|${name}`, value),
-    unlockedCount: () => done.size,
-  };
-};
+// The profile of a device: what it has unlocked, its progress and variables
+// (memoryProfile.js: each game's share kept apart, as the page keeps them).
+export const createProfile = ({ unlocked = [], profile = {} } = {}) => createMemoryProfile({ unlocked, profile });
 
 export const DEFAULT_MAP = Object.freeze({ France: 4, Spain: 4, Germany: 4, Italy: 4, England: 4 });
 
@@ -70,6 +56,7 @@ export const campaign = ({
     return { key: `global:${def.id}`, def: checked.def };
   });
   const engine = createAchievementEngine({ entries, profile });
+  const scopeOf = new Map(entries.map(({ key, def }) => [key, def.progress?.scope ?? "game"]));
   const read = () => buildFacts({ ...docs, catalog });
   let facts = null;
   const context = (current) => ({
@@ -166,7 +153,7 @@ export const campaign = ({
     unlocked: (id) => profile.isUnlocked(`global:${id}`),
     progress: (id) => {
       const key = `global:${id}`;
-      return profile.progress.has(key) ? profile.progress.get(key) : engine.programState(key)?.progress ?? 0;
+      return scopeOf.get(key) === "profile" ? profile.getProgress(key) : engine.programState(key)?.progress ?? 0;
     },
   };
 };

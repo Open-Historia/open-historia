@@ -10,6 +10,7 @@
 
 import { useSyncExternalStore } from "react";
 import { mergeAchievementProfiles, normalizeAchievementProfile } from "../../../server/achievementProfile.js";
+import { gameShareAccess } from "./memoryProfile.js";
 
 const API = "/api/achievements";
 const WRITE_DELAY_MS = 800;
@@ -109,16 +110,9 @@ export const profileAccess = (meta = () => ({})) => ({
     if (!next.unlocked[key]) next.unlocked[key] = { at: new Date().toISOString(), ...meta() };
     return next;
   }),
-  getProgress: (key) => profile.progress[key] ?? 0,
-  setProgress: (key, value) => update((next) => {
-    next.progress[key] = Math.max(0, Number(value) || 0);
-    return next;
-  }),
-  getVar: (key, name) => profile.vars[key]?.[name],
-  setVar: (key, name, value) => update((next) => {
-    next.vars[key] = { ...(next.vars[key] ?? {}), [name]: value };
-    return next;
-  }),
+  // What the other games added to a counter or variable kept across games,
+  // and this game's own share, written whole (engine.js, memoryProfile.js).
+  ...gameShareAccess({ get: () => profile, change: update }),
   unlockedCount: () => Object.keys(profile.unlocked).filter((key) => key.startsWith("global:")).length,
 });
 

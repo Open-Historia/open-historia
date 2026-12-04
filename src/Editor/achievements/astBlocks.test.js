@@ -213,3 +213,19 @@ test("the menus offer the ledgers' own words", () => {
   assert.deepEqual(values(OPTION_TEXT.unitType), [...UNIT_TYPES]);
   assert.deepEqual(values(OPTION_TEXT.spyStatus), [...SPY_STATUSES]);
 });
+
+// Review 2026-12-03: the game's own achievements are blocks an author can open,
+// and read back as the very same programs (the same programHash, so a save's
+// waiting threads would carry on).
+test("every one of the game's own achievements reads back from blocks with the same programHash", async () => {
+  const { GLOBAL_ACHIEVEMENTS } = await import("../../runtime/achievements/globalAchievements.js");
+  const { programHash } = await import("../../runtime/achievements/programFormat.js");
+  for (const def of GLOBAL_ACHIEVEMENTS) {
+    const checked = validateProgram(def.program);
+    assert.equal(checked.ok, true, `${def.id}: ${JSON.stringify(checked.problems)}`);
+    const back = blocksToProgram(JSON.parse(JSON.stringify(programToBlocks(checked.program))), { variables: checked.program.variables, note: checked.program.note });
+    const again = validateProgram(back.program);
+    assert.equal(again.ok, true, def.id);
+    assert.equal(programHash(again.program), programHash(checked.program), def.id);
+  }
+});

@@ -16,6 +16,17 @@
 // earliest unlock is kept), progress and numbers keep the higher value, sets
 // keep every member. Two tabs or two devices merging their writes cannot undo
 // each other. Pure.
+//
+// What each game added to the progress and variables kept across games is its
+// SHARE, kept apart by game:
+//   shares: { [game]: { rev, progress: { [key]: n }, vars: { [key]: { [name]: value } } } }
+// A counter is what the profile had before shares (`progress`, `vars`) plus
+// every game's share; a set is all their members. The game keeps its own share
+// in its own achievements state too, so a turn undone takes back exactly what
+// it added, and a turn played again adds it once (an undo never counts toward
+// anything kept across games). Each game's share is written whole and the
+// newer one (`rev`) is kept, as the game's own save is: two games in two tabs
+// add up instead of one write losing the other's count.
 
 export const ACHIEVEMENT_PROFILE_VERSION = 1;
 const MAX_UNLOCKED = 5000;
@@ -24,12 +35,20 @@ const MAX_SCENARIOS = 300;
 const MAX_SCENARIO_LIST = 100;
 const MAX_SET = 500;
 const MAX_TEXT = 240;
+// Games with a share; past this the oldest are folded into the counters before shares.
+const MAX_GAMES = 2000;
+const MAX_GAME_ID = 160;
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const text = (value, max = MAX_TEXT) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const KEY = /^(global|scenario):[^\s]{1,300}$/;
 const isKey = (value) => typeof value === "string" && KEY.test(value) && value !== "__proto__";
 const SAFE = (key) => typeof key === "string" && key && key !== "__proto__" && key !== "constructor" && key !== "prototype";
+// A variable's name (language/check.js isVariableName: it begins with a letter
+// or digit, so never "__proto__"): any other name is an own key like any other,
+// "constructor" and "toString" too.
+const VARIABLE_NAME_SAFE = (name) => typeof name === "string" && name.length > 0 && name !== "__proto__";
+const own = (object, key) => Boolean(object) && Object.prototype.hasOwnProperty.call(object, key);
 
 const readUnlock = (value) => {
   if (!isRecord(value)) return null;
@@ -79,11 +98,7 @@ export const normalizeAchievementProfile = (raw) => {
   const vars = {};
   for (const [key, values] of Object.entries(isRecord(source.vars) ? source.vars : {}).slice(0, MAX_KEYS)) {
     if (!isKey(key) || !isRecord(values)) continue;
-    const kept = {};
-    for (const [name, value] of Object.entries(values).slice(0, 32)) {
-      const read = SAFE(name) ? readVarValue(value) : null;
-      if (read !== null) kept[text(name, 40)] = read;
-    }
+    const kept = readVars(values);
     if (Object.keys(kept).length) vars[key] = kept;
   }
   const scenarios = {};
@@ -91,7 +106,120 @@ export const normalizeAchievementProfile = (raw) => {
     const copy = SAFE(key) && key.length <= 200 ? readScenarioCopy(value) : null;
     if (copy) scenarios[key] = copy;
   }
-  return { version: ACHIEVEMENT_PROFILE_VERSION, unlocked, progress, vars, scenarios };
+  const shares = readShares(source.shares, { progress, vars });
+  return { version: ACHIEVEMENT_PROFILE_VERSION, unlocked, progress, vars, scenarios, ...(Object.keys(shares).length ? { shares } : {}) };
+};
+
+function readVars(values) {
+  const kept = {};
+  for (const [name, value] of Object.entries(values).slice(0, 32)) {
+    const read = VARIABLE_NAME_SAFE(name) ? readVarValue(value) : null;
+    if (read !== null) kept[text(name, 40)] = read;
+  }
+  return kept;
+}
+
+// One game's share, read strictly. null when it holds nothing.
+const readShare = (value) => {
+  if (!isRecord(value)) return null;
+  const rev = Number(value.rev);
+  const progress = {};
+  for (const [key, count] of Object.entries(isRecord(value.progress) ? value.progress : {}).slice(0, MAX_KEYS)) {
+    if (isKey(key) && Number.isFinite(Number(count)) && Number(count) > 0) progress[key] = Number(count);
+  }
+  const vars = {};
+  for (const [key, values] of Object.entries(isRecord(value.vars) ? value.vars : {}).slice(0, MAX_KEYS)) {
+    if (!isKey(key) || !isRecord(values)) continue;
+    const kept = readVars(values);
+    if (Object.keys(kept).length) vars[key] = kept;
+  }
+  if (!Object.keys(progress).length && !Object.keys(vars).length) return { rev: Number.isFinite(rev) ? rev : 0, progress, vars, empty: true };
+  return { rev: Number.isFinite(rev) ? rev : 0, progress, vars };
+};
+
+// Adds what a share holds into the counters kept before shares (`base`): a
+// game folded away when there are too many still counts.
+const foldShare = (base, share) => {
+  for (const [key, count] of Object.entries(share.progress)) base.progress[key] = (base.progress[key] ?? 0) + count;
+  for (const [key, values] of Object.entries(share.vars)) {
+    const kept = { ...(base.vars[key] ?? {}) };
+    for (const [name, value] of Object.entries(values)) {
+      const before = own(kept, name) ? kept[name] : undefined;
+      if (typeof value === "number") kept[name] = (typeof before === "number" ? before : 0) + value;
+      else if (Array.isArray(value)) kept[name] = [...new Set([...(Array.isArray(before) ? before : []), ...value])].slice(0, MAX_SET);
+      else if (before === undefined) kept[name] = value;
+    }
+    base.vars[key] = kept;
+  }
+};
+
+const readShares = (raw, base) => {
+  const read = [];
+  for (const [game, value] of Object.entries(isRecord(raw) ? raw : {})) {
+    if (!SAFE(game) || game.length > MAX_GAME_ID) continue;
+    const share = readShare(value);
+    if (share) read.push([game, share]);
+  }
+  read.sort((a, b) => b[1].rev - a[1].rev);
+  const shares = {};
+  read.forEach(([game, share], index) => {
+    if (index >= MAX_GAMES) {
+      foldShare(base, share);
+      return;
+    }
+    // An emptied share is kept (its rev stands against an older full one) while it is recent.
+    const { empty, ...kept } = share;
+    if (!empty || index < MAX_GAMES / 4) shares[game] = kept;
+  });
+  return shares;
+};
+
+// --- Reading a profile -----------------------------------------------------------
+
+// A counter kept across games: what the profile had before shares and every
+// game's share. `except`: leave that game's share out (it is reading its own).
+export const profileProgress = (profile, key, { except = null } = {}) => {
+  let total = Number(profile?.progress?.[key]) || 0;
+  for (const [game, share] of Object.entries(profile?.shares ?? {})) {
+    if (game !== except && own(share.progress, key)) total += Number(share.progress[key]) || 0;
+  }
+  return total;
+};
+
+// A variable kept across games, as profileProgress: a number is its value
+// from before shares (else `initial`) plus every game's change to it, a set
+// holds every member, text and yes/no are the newest game's (else the old
+// value). undefined when nothing holds it.
+export const profileVariable = (profile, key, name, { except = null, initial = 0 } = {}) => {
+  const base = profile?.vars?.[key];
+  const parts = [];
+  if (own(base, name)) parts.push({ rev: -Infinity, value: base[name] });
+  for (const [game, share] of Object.entries(profile?.shares ?? {})) {
+    const values = share.vars?.[key];
+    if (game !== except && own(values, name)) parts.push({ rev: share.rev, value: values[name] });
+  }
+  if (!parts.length) return undefined;
+  // Oldest first: a set lists its members in the order the games added them.
+  parts.sort((a, b) => a.rev - b.rev);
+  if (parts.some((part) => Array.isArray(part.value))) {
+    return [...new Set(parts.flatMap((part) => (Array.isArray(part.value) ? part.value : [])))].slice(0, MAX_SET);
+  }
+  if (parts.every((part) => typeof part.value === "number")) {
+    const start = parts[0].rev === -Infinity ? 0 : Number(initial) || 0;
+    return parts.reduce((sum, part) => sum + part.value, start);
+  }
+  return parts.reduce((newest, part) => (part.rev >= newest.rev ? part : newest)).value;
+};
+
+// The profile with one game's share replaced by `share` ({ progress, vars }), as of `rev`.
+export const withGameShare = (profile, game, share, rev = Date.now()) => {
+  const id = String(game ?? "");
+  const next = normalizeAchievementProfile(profile);
+  if (!SAFE(id) || id.length > MAX_GAME_ID) return next;
+  return normalizeAchievementProfile({
+    ...next,
+    shares: { ...(next.shares ?? {}), [id]: { rev, progress: share?.progress ?? {}, vars: share?.vars ?? {} } },
+  });
 };
 
 const mergeVar = (stored, incoming) => {
@@ -121,5 +249,10 @@ export const mergeAchievementProfiles = (stored, incoming) => {
   for (const [key, copy] of Object.entries(b.scenarios)) {
     if (!scenarios[key] || (copy.updatedAt || "") >= (scenarios[key].updatedAt || "")) scenarios[key] = copy;
   }
-  return normalizeAchievementProfile({ unlocked, progress, vars, scenarios });
+  // Each game's share whole: the newer one.
+  const shares = { ...(a.shares ?? {}) };
+  for (const [game, share] of Object.entries(b.shares ?? {})) {
+    if (!shares[game] || share.rev >= shares[game].rev) shares[game] = share;
+  }
+  return normalizeAchievementProfile({ unlocked, progress, vars, scenarios, shares });
 };

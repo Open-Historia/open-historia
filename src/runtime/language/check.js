@@ -64,14 +64,19 @@ const problem = (path, code, detail = "") => ({ path: [...path], code, ...(detai
 // Whether a value's type fits a slot's.
 const fits = (want, got) => want === "any" || got === "any" || want === got;
 
+// How deep the walks over a program that is not checked yet go: past every
+// kind's depth limit (which the check then refuses), never as deep as a file
+// nests (JSON.parse takes any depth; the walk must not run out of stack).
+const WALK_DEPTH = 64;
+
 // The triggers a statement list waits for, anywhere inside it.
-export const collectWaitTriggers = (list, out = []) => {
-  if (!Array.isArray(list)) return out;
+export const collectWaitTriggers = (list, out = [], depth = 0) => {
+  if (!Array.isArray(list) || depth > WALK_DEPTH) return out;
   for (const node of list) {
     if (!isRecord(node)) continue;
     if (node.op === "waitFor" && typeof node.trigger === "string") out.push(node.trigger);
-    const spec = STATEMENT_OPS[node.op];
-    for (const listName of spec?.lists ?? []) collectWaitTriggers(node[listName], out);
+    const spec = has(STATEMENT_OPS, node.op) ? STATEMENT_OPS[node.op] : null;
+    for (const listName of spec?.lists ?? []) collectWaitTriggers(node[listName], out, depth + 1);
   }
   return out;
 };
@@ -357,12 +362,13 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
   };
 };
 
-const containsOp = (list, op) => {
-  if (!Array.isArray(list)) return false;
+const containsOp = (list, op, depth = 0) => {
+  if (!Array.isArray(list) || depth > WALK_DEPTH) return false;
   for (const node of list) {
     if (!isRecord(node)) continue;
     if (node.op === op) return true;
-    for (const listName of STATEMENT_OPS[node.op]?.lists ?? []) if (containsOp(node[listName], op)) return true;
+    const spec = has(STATEMENT_OPS, node.op) ? STATEMENT_OPS[node.op] : null;
+    for (const listName of spec?.lists ?? []) if (containsOp(node[listName], op, depth + 1)) return true;
   }
   return false;
 };

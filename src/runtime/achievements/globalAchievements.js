@@ -740,7 +740,7 @@ export const GLOBAL_ACHIEVEMENTS = Object.freeze([
     program: program(
       { variables: [declare("countries", { scope: "profile", type: "set" })] },
       on("game_start", addToSet("countries", me()), setProgress(setSize("countries"))),
-      on("player_country_changed", addToSet("countries", field("to")), setProgress(setSize("countries"))),
+      on("player_country_changed", not(yes("renamed")), addToSet("countries", field("to")), setProgress(setSize("countries"))),
     ),
   }),
   define({
@@ -751,7 +751,7 @@ export const GLOBAL_ACHIEVEMENTS = Object.freeze([
     program: program(
       { variables: [declare("countries", { scope: "profile", type: "set" })] },
       on("game_start", addToSet("countries", me()), setProgress(setSize("countries"))),
-      on("player_country_changed", addToSet("countries", field("to")), setProgress(setSize("countries"))),
+      on("player_country_changed", not(yes("renamed")), addToSet("countries", field("to")), setProgress(setSize("countries"))),
     ),
   }),
   define({

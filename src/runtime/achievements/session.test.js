@@ -226,3 +226,192 @@ test("a mod's mark arriving mid-game stops the game's own from then on", () => {
   assert.equal(profile.isUnlocked("global:skips"), false);
   assert.equal(session.state().globalVoid.mod, "Faith");
 });
+
+// Review 2026-12-03, C1. Undo writes the restored world before it says so
+// (oh:rolled-back), and the page's batch reads it first: the reading goes
+// BACK in time, and its difference from the last is the undone turn in
+// reverse (a region lost becomes a region gained). That reading is the
+// rollback itself, never a turn: it runs nothing and puts back the checkpoint.
+const CAPTURE = define("capture", program(on("region_gained", unlock())));
+const RESTORATION = define("restoration", program(
+  { variables: [{ name: "lost", type: "set" }] },
+  on("region_lost", { op: "addToSet", name: "lost", item: field("region") }),
+  on("region_gained", { op: "setHas", name: "lost", item: field("region") }, unlock()),
+));
+const undoSession = (profile, globals = [CAPTURE, RESTORATION]) => createAchievementSession({
+  game: { id: "g-undo", name: "Game", scenarioKey: "scn", scenarioName: "Test scenario" }, profile, globals, now: () => "2026-12-01T00:00:00.000Z",
+});
+
+test("C1: an undone turn read before oh:rolled-back unlocks nothing: the backwards reading is the rollback", () => {
+  const profile = createProfile();
+  const session = undoSession(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  // The turn: Spain takes a French region.
+  const turned = session.update(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "FRA-1": "Spain" } }));
+  assert.ok(turned.triggers.some((trigger) => trigger.type === "region_lost"));
+  assert.deepEqual(session.state().programs["global:restoration"].vars.lost, ["France 1"]);
+  // Undo: the restored world reaches the page's batch first.
+  const undone = session.update(docsAt("1900-01-01", 1));
+  assert.deepEqual(undone.triggers, [], "the reversed turn is never heard");
+  assert.deepEqual(undone.result.unlocked, []);
+  assert.equal(profile.isUnlocked("global:capture"), false);
+  assert.equal(profile.isUnlocked("global:restoration"), false);
+  // The achievements are as they stood when round 1 began.
+  assert.deepEqual(session.state().programs["global:restoration"].vars.lost, []);
+  // oh:rolled-back arrives afterwards: nothing left to do, nothing unlocks.
+  session.rolledBack(docsAt("1900-01-01", 1));
+  assert.equal(profile.isUnlocked("global:capture"), false);
+  // Play goes on from the restored world.
+  const next = session.update(docsAt("1900-02-01", 2));
+  assert.deepEqual(next.result.unlocked, []);
+});
+
+test("C1: a reading earlier in the same round (an Intervene's shorter turn) runs nothing either", () => {
+  const profile = createProfile();
+  const session = undoSession(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  session.update(docsAt("1900-03-01", 2, { regionOwnershipOverrides: { "FRA-1": "Spain" } }));
+  const earlier = session.update(docsAt("1900-02-01", 2));
+  assert.deepEqual(earlier.triggers, []);
+  assert.equal(profile.isUnlocked("global:capture"), false);
+  assert.equal(profile.isUnlocked("global:restoration"), false);
+});
+
+test("C1: a rollback past the kept checkpoints still runs nothing", () => {
+  const profile = createProfile();
+  const session = undoSession(profile);
+  session.begin(docsAt("1900-01-01", 1, { regionOwnershipOverrides: { "FRA-1": "Spain" } }), { savedState: {}, catalog });
+  session.update(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "FRA-1": "Spain" } }));
+  // Back to round 1 (Spain held it) from a state whose checkpoints were lost.
+  session.state().checkpoints = [];
+  const back = session.update(docsAt("1899-12-01", 1, {}));
+  assert.deepEqual(back.triggers, []);
+  assert.equal(profile.isUnlocked("global:capture"), false);
+});
+
+// Review 2026-12-03, I1: what a turn added to a counter kept across games
+// goes back with the turn when it is undone, so a turn played again counts
+// once: winning one war five times by undo is one war won.
+const CAREER = define("career", program(on("war_ended", is("result", "won"), addProgress(1))), { progress: { target: 5, scope: "profile" } });
+const CHRONICLE = define("chronicle", program(on("turn", addProgress(1))), { progress: { target: 3, scope: "profile" } });
+const PLACES = define("places", program(
+  { variables: [{ name: "seen", scope: "profile", type: "set" }] },
+  on("region_gained", { op: "addToSet", name: "seen", item: field("region") }),
+));
+const WON = { ...WAR, status: "ended", endedDate: "1900-02-01", outcome: { lost: ["Spain"], dissolved: [] } };
+const careerSession = (profile, id = "g-career") => createAchievementSession({
+  game: { id, name: "Game", scenarioKey: "scn", scenarioName: "Test scenario" }, profile, globals: [CAREER, CHRONICLE, PLACES], now: () => "2026-12-01T00:00:00.000Z",
+});
+
+test("I1: a war won, undone and won again five times is one war won", () => {
+  const profile = createProfile();
+  const session = careerSession(profile);
+  session.begin(docsAt("1900-01-01", 1, { wars: [WAR] }), { savedState: {}, catalog });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    session.update(docsAt("1900-02-01", 2, { wars: [WON] }));
+    assert.equal(profile.getProgress("global:career"), 1);
+    // Undo, read by a batch or by oh:rolled-back, either way.
+    if (attempt % 2) session.update(docsAt("1900-01-01", 1, { wars: [WAR] }));
+    else session.rolledBack(docsAt("1900-01-01", 1, { wars: [WAR] }));
+    assert.equal(profile.getProgress("global:career"), 0, "the undone war is taken back from the count");
+  }
+  assert.equal(profile.isUnlocked("global:career"), false);
+  // Undo then Retry: the time skip counts once.
+  session.update(docsAt("1900-02-01", 2, { wars: [WAR] }));
+  session.update(docsAt("1900-01-01", 1, { wars: [WAR] }));
+  session.update(docsAt("1900-02-01", 2, { wars: [WAR] }));
+  assert.equal(profile.getProgress("global:chronicle"), 1);
+});
+
+test("I1: a set kept across games loses what an undone turn added to it", () => {
+  const profile = createProfile();
+  const session = careerSession(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  session.update(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "SPA-1": "France" } }));
+  assert.deepEqual(profile.getVar("global:places", "seen"), ["Spain 1"]);
+  session.update(docsAt("1900-01-01", 1));
+  session.update(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "SPA-2": "France" } }));
+  assert.deepEqual(profile.getVar("global:places", "seen"), ["Spain 2"]);
+});
+
+test("I1: counts kept across games add up from game to game, and a copied save brings no count of its own", () => {
+  const profile = createProfile();
+  const first = careerSession(profile, "g-first");
+  first.begin(docsAt("1900-01-01", 1, { wars: [WAR] }), { savedState: {}, catalog });
+  first.update(docsAt("1900-02-01", 2, { wars: [WON] }));
+  const saved = JSON.parse(JSON.stringify(first.state()));
+  // The same game opened again: its share is the same share.
+  const again = careerSession(profile, "g-first");
+  again.begin(docsAt("1900-02-01", 2, { wars: [WON] }), { savedState: saved, catalog });
+  assert.equal(profile.getProgress("global:career"), 1);
+  // A copy of the save is another game: what the original counted is not counted twice.
+  const copy = careerSession(profile, "g-copy");
+  copy.begin(docsAt("1900-02-01", 2, { wars: [WON] }), { savedState: saved, catalog });
+  copy.update(docsAt("1900-03-01", 3, { wars: [WON] }));
+  assert.equal(profile.getProgress("global:career"), 1);
+  assert.equal(profile.getProgress("global:chronicle"), 2, "the copy's own turn counts");
+  // Another game's war adds to it.
+  const second = careerSession(profile, "g-second");
+  second.begin(docsAt("1900-01-01", 1, { wars: [WAR] }), { savedState: {}, catalog });
+  second.update(docsAt("1900-02-01", 2, { wars: [WON] }));
+  assert.equal(profile.getProgress("global:career"), 2);
+});
+
+test("I1: an old profile's counts carry on, with this game's added on top", () => {
+  const profile = createProfile({ profile: { progress: { "global:career": 4 } } });
+  const session = careerSession(profile);
+  session.begin(docsAt("1900-01-01", 1, { wars: [WAR] }), { savedState: {}, catalog });
+  const out = session.update(docsAt("1900-02-01", 2, { wars: [WON] }));
+  assert.deepEqual(out.result.unlocked.map((entry) => entry.key), ["global:career"]);
+  assert.equal(profile.getProgress("global:career"), 5);
+});
+
+// Review 2026-12-03, I2: the player's country taking a new name is "A New
+// Name", never "Spoils of War", and not another country played.
+test("I2: a rename unlocks A New Name, takes no region and counts no other country", async () => {
+  const { GLOBAL_ACHIEVEMENTS } = await import("./globalAchievements.js");
+  const pick = (...ids) => GLOBAL_ACHIEVEMENTS.filter((def) => ids.includes(def.id));
+  const profile = createProfile();
+  const session = createAchievementSession({
+    game: { id: "g-rename", scenarioKey: "scn", scenarioName: "S" }, profile,
+    globals: pick("war-capture", "war-gain-tenth", "secret-new-name", "var-hats"), now: () => "2026-12-01T00:00:00.000Z",
+  });
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  const renamed = {
+    regionOwnershipOverrides: { "FRA-1": "French Republic", "FRA-2": "French Republic", "FRA-3": "French Republic" },
+    polityOverrides: { "French Republic": { name: "French Republic", formerNames: ["France"] } },
+  };
+  const out = session.update(docsAt("1900-02-01", 2, renamed, { country: "French Republic" }));
+  assert.deepEqual(out.result.unlocked.map((entry) => entry.key), ["global:secret-new-name"]);
+  assert.deepEqual(profile.getVar("global:var-hats", "countries"), ["France"]);
+});
+
+// Review 2026-12-03, I3: game_start is per program. A program changed by an
+// update (its waiting threads start afresh) or added by one hears it when the
+// game is next opened; the others do not hear it again.
+test("I3: a changed or new program that starts on game_start starts again in an existing save", () => {
+  const warCount = { op: "warCount", country: { op: "player" } };
+  const fronts = (count) => define("fronts", program(on("game_start", { op: "waitUntil", cond: { op: ">=", a: warCount, b: { op: "num", value: count } } }, unlock())));
+  const added = define("added", program(on("game_start", unlock())));
+  const profile = createProfile();
+  const sessionWith = (globals) => createAchievementSession({ game: { id: "g-i3", scenarioKey: "scn", scenarioName: "S" }, profile, globals, now: () => "2026-12-01T00:00:00.000Z" });
+  const first = sessionWith([START, fronts(3)]);
+  first.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  assert.equal(Object.keys(first.state().programs["global:fronts"].threads).length, 1);
+  const saved = JSON.parse(JSON.stringify(first.state()));
+  profile.done.delete("global:start");
+
+  // An update changes the program and adds another.
+  const second = sessionWith([START, fronts(2), added]);
+  const begun = second.begin(docsAt("1900-02-01", 2), { savedState: saved, catalog });
+  assert.deepEqual(begun.result.unlocked.map((entry) => entry.key), ["global:added"]);
+  assert.equal(profile.isUnlocked("global:start"), false, "an unchanged program does not hear game_start again");
+  assert.equal(Object.keys(second.state().programs["global:fronts"].threads).length, 1, "the changed program waits again");
+  const WAR2 = { ...WAR, id: "w2", sideB: ["Spain"] };
+  const out = second.update(docsAt("1900-03-01", 3, { wars: [WAR, WAR2] }));
+  assert.ok(out.result.unlocked.some((entry) => entry.key === "global:fronts"));
+  // game_start of an existing save says it is not a new game.
+  const spy = define("spy", program(on("game_start", { op: "if", cond: { op: "field", name: "fresh" }, then: [unlock()], else: [] })));
+  sessionWith([START, fronts(2), added, spy]).begin(docsAt("1900-03-01", 3), { savedState: JSON.parse(JSON.stringify(second.state())), catalog });
+  assert.equal(profile.isUnlocked("global:spy"), false);
+});

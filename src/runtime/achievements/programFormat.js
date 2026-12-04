@@ -1,10 +1,10 @@
 /*! Open Historia — the achievement program format © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // An achievement is a small program the game runs as it watches a campaign:
-// "when a war ends, if we won, add one to the progress". The game's own 80-odd
-// achievements (globalAchievements.js) and every scenario's own (made with
-// blocks in the Workshop) are written in this one format, so whatever the
-// blocks can say, the game's own achievements can say too, and the other way
-// round.
+// "when a war ends, if we won, add one to the progress". The game's own
+// achievements (more than a hundred: globalAchievements.js) and every
+// scenario's own (made with blocks in the Workshop) are written in this one
+// format, so whatever the blocks can say, the game's own achievements can say
+// too, and the other way round.
 //
 // The format is the achievement KIND of the game's one safe language
 // (runtime/language/: its words in vocabulary.js, its checker in check.js),

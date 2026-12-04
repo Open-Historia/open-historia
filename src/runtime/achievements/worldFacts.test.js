@@ -6,12 +6,12 @@
 // comes out of comparing two readings of the world, ledger by ledger, once per
 // change; a first reading is no change; names are matched as names (case,
 // accents and spacing aside, in any script); only the regions the map draws
-// are counted; and one comparison never yields more than its cap.
+// are counted; and one comparison never yields more than its cap of each kind.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MAX_TRIGGERS_PER_DIFF, buildFacts, diffFacts } from "./worldFacts.js";
+import { TRIGGER_CAPS, buildFacts, diffFacts } from "./worldFacts.js";
 import { TRIGGER_IDS } from "./triggers.js";
 
 const CATALOG = [
@@ -55,7 +55,7 @@ test("turn: the clock moved, with the days and the dates", () => {
 });
 
 test("player_country_changed", () => {
-  assert.deepEqual(one(changes({}, {}, { country: "France" }, { country: "Spain" }), "player_country_changed"), { from: "France", to: "Spain" });
+  assert.deepEqual(one(changes({}, {}, { country: "France" }, { country: "Spain" }), "player_country_changed"), { from: "France", to: "Spain", renamed: false });
   // The same country written another way is no change.
   assert.deepEqual(changes({}, {}, { country: "France" }, { country: "FRANCE" }), []);
 });
@@ -346,11 +346,83 @@ test("a hand-drawn map counts only the regions it draws", () => {
   assert.equal(reading({}, { catalog }).regionTotal, 4);
 });
 
-test("one comparison yields at most MAX_TRIGGERS_PER_DIFF triggers", () => {
+test("one comparison yields at most its cap of each kind of trigger", () => {
   const catalog = Array.from({ length: 3000 }, (_, index) => ({ id: `x${index}`, name: `Place ${index}`, country: "Spain" }));
   catalog.push({ id: "home", name: "Home", country: "France" });
   const overrides = Object.fromEntries(catalog.filter((row) => row.country === "Spain").map((row) => [row.id, "France"]));
   const list = diffFacts(reading({}, { catalog }), reading({ regionOwnershipOverrides: overrides }, { catalog }));
-  assert.equal(list.length, MAX_TRIGGERS_PER_DIFF);
   assert.equal(list[0].type, "region_changed");
+  assert.equal(of(list, "region_changed").length, TRIGGER_CAPS.region_changed);
+  assert.equal(of(list, "region_gained").length, TRIGGER_CAPS.region_gained);
+  // Spain's fall is still told.
+  assert.equal(of(list, "polity_dissolved").length, 1);
+});
+
+// Review 2026-12-03, I7: a flood of one kind (every figure of 250 countries
+// recalibrated) never pushes another kind out (the turn's notable event).
+test("I7: a flood of figures leaves room for the turn's events, messages and groups", () => {
+  const sheets = (value) => Object.fromEntries(Array.from({ length: 250 }, (_, country) => [`Country ${country}`, {
+    customStats: Object.fromEntries(Array.from({ length: 17 }, (_, figure) => [`figure${figure}`, value])),
+  }]));
+  const before = reading({ countryStats: sheets(1) });
+  const after = reading({ countryStats: sheets(2), groups: { League: { name: "League" } } }, {
+    events: [{ id: "e1", title: "A notable event", notable: true, playerRelated: true }],
+    chats: [{ id: "c1", countries: [{ name: "Spain" }], messages: [{ role: "user", text: "Hello" }] }],
+  });
+  before.events = new Map();
+  before.messages = new Map();
+  const list = diffFacts(before, after);
+  assert.equal(of(list, "stat_changed").length, TRIGGER_CAPS.stat_changed);
+  assert.equal(of(list, "event_applied").length, 1);
+  assert.equal(of(list, "message_sent").length, 1);
+  assert.equal(of(list, "group_formed").length, 1);
+});
+
+// Review 2026-12-03, I2. A rename re-keys a country: its regions, figures and
+// relations move from the old name to the new. That is one country taking a
+// new name, never a conquest, a founding or a fall.
+const FRANCE_REGIONS = ["r1", "r2", "r3", "r4", "r5"];
+const renamedWorld = (from, to, ids, { former = true, extra = {} } = {}) => ({
+  regionOwnershipOverrides: Object.fromEntries(ids.map((id) => [id, to])),
+  polityOverrides: { [to]: { name: to, ...(former ? { formerNames: [from] } : {}) } },
+  ...extra,
+});
+
+test("I2: the player's country renamed takes no region and founds nothing", () => {
+  const list = changes({}, renamedWorld("France", "French Republic", FRANCE_REGIONS), { country: "France" }, { country: "French Republic", round: 2, date: "1900-02-01" });
+  assert.deepEqual(one(list, "player_country_changed"), { from: "France", to: "French Republic", renamed: true });
+  for (const type of ["region_changed", "region_gained", "region_lost", "polity_founded", "polity_dissolved"]) {
+    assert.deepEqual(of(list, type), [], `${type} on a rename`);
+  }
+});
+
+test("I2: another country renamed (its record names the old name) is a rename too", () => {
+  const list = changes({}, renamedWorld("Spain", "Kingdom of Spain", ["r6", "r7", "r8"]));
+  for (const type of ["region_changed", "polity_founded", "polity_dissolved"]) assert.deepEqual(of(list, type), [], `${type} on a rename`);
+});
+
+test("I2: a renamed country's figures and relations are its own: nothing changed", () => {
+  const before = { internationalReputation: { France: 60 }, warWeariness: [{ country: "France", value: 12 }], relations: [{ a: "France", b: "Spain", score: 80, status: "friendly" }], countryStats: { France: { stability: 70 } } };
+  const after = renamedWorld("France", "French Republic", FRANCE_REGIONS, {
+    extra: { internationalReputation: { "French Republic": 60 }, warWeariness: [{ country: "French Republic", value: 12 }], relations: [{ a: "French Republic", b: "Spain", score: 80, status: "friendly" }], countryStats: { "French Republic": { stability: 70 } } },
+  });
+  const list = changes(before, after, { country: "France" }, { country: "French Republic" });
+  assert.deepEqual(of(list, "stat_changed"), []);
+  assert.deepEqual(of(list, "relation_changed"), []);
+  // A figure that did move is told under the new name, from the old one's value.
+  const moved = changes(before, { ...after, internationalReputation: { "French Republic": 50 } }, { country: "France" }, { country: "French Republic" });
+  assert.deepEqual(one(moved, "stat_changed"), { country: "French Republic", stat: "reputation", before: 60, after: 50, delta: -10, isPlayer: true });
+});
+
+test("I2: a country renamed in a war is not a country joining it", () => {
+  const list = changes({ wars: [war()] }, renamedWorld("Spain", "Kingdom of Spain", ["r6", "r7", "r8"], { extra: { wars: [war({ sideB: ["Kingdom of Spain"] })] } }));
+  assert.deepEqual(of(list, "war_joined"), []);
+});
+
+test("I2: a conquest is still a conquest: a country taking all of another's land", () => {
+  const list = changes({}, { regionOwnershipOverrides: { r6: "France", r7: "France", r8: "France" } });
+  assert.equal(of(list, "region_gained").length, 3);
+  assert.deepEqual(one(list, "polity_dissolved"), { country: "Spain", reason: "landless", by: "France", isPlayer: false });
+  // And switching to play another country that was already there is no rename.
+  assert.equal(one(changes({}, {}, { country: "France" }, { country: "Spain" }), "player_country_changed").renamed, false);
 });

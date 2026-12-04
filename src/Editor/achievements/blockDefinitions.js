@@ -322,6 +322,7 @@ export const FIELD_TEXT = Object.freeze({
   region: { optionLabel: "region" },
   from: { optionLabel: "from" },
   to: { optionLabel: "to" },
+  renamed: { optionLabel: "renamed" },
   reason: { optionLabel: "how it fell" },
   by: { optionLabel: "taken by" },
   overlord: { optionLabel: "overlord" },
@@ -488,6 +489,14 @@ export const familyOfStatement = (op) => FAMILY_OF_STATEMENT[op] ?? "control";
 //   scriptedEvents [name]  the scenario's scripted events, by their titles
 //   modStats [{ value, label }] panels [name] panelButtons [name]   a mod's own
 //   sprites costumes backdrops buttons [name]   a mod's stage and interface
+// The countries a picker offers, from a scenario's country options ({ code,
+// name }, newGameWorld.js buildScenarioCountryOptions): by the name the game's
+// facts compare against (a renamed polity's name), never the key it is kept
+// under. A program that already names a key keeps it (pickerOptions `current`).
+export const countryPickerNames = (options) => [...new Set((Array.isArray(options) ? options : [])
+  .map((option) => String(option?.name || option?.code || "").trim())
+  .filter(Boolean))];
+
 const EMPTY_PICKER_DATA = Object.freeze({ kind: "achievement", countries: [], regions: [], groups: [], stats: [], unitTypes: [], achievements: [], variables: [], scriptedEvents: [], modStats: [], panels: [], panelButtons: [], sprites: [], costumes: [], backdrops: [], buttons: [] });
 let pickerData = EMPTY_PICKER_DATA;
 export const setPickerData = (data = {}) => {

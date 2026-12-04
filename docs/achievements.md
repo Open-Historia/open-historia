@@ -74,7 +74,7 @@ Every node is an object whose `op` is one of a closed table. Nothing is ever `ev
 | `hold` cond, days | the condition stayed true at every reading for that many days | it was false once: its `broken` statements run and the script ends |
 | `stop` | | the script ends |
 
-A script that starts is a **thread**: a stack of statement lists and positions (plus a repeat's count), what it waits for, and the details of the trigger that moved it last. A thread is plain JSON and is kept in the game's save, so "win a war, then sign a peace within 30 days, then hold 5 regions for a year" survives closing the game between the steps. One script runs at most once at a time: a trigger that fires while its thread waits starts nothing. A program changed since its threads were saved (its `programHash` differs) starts afresh and keeps its progress.
+A script that starts is a **thread**: a stack of statement lists and positions (plus a repeat's count), what it waits for, and the details of the trigger that moved it last. A thread is plain JSON and is kept in the game's save, so "win a war, then sign a peace within 30 days, then hold 5 regions for a year" survives closing the game between the steps. One script runs at most once at a time: a trigger that fires while its thread waits starts nothing. A program changed since its threads were saved (its `programHash` differs) starts afresh and keeps its progress; it, and a program the save has never run (one an update added), hears `game_start` (with `fresh: false`) the next time the game is opened, so a script that starts on it waits again. The programs the save already ran do not hear it again.
 
 ## Triggers, and where they come from
 
@@ -82,7 +82,7 @@ There is no hook in any writer of the world. After each write, the page reads th
 
 | Trigger | Fields | Read from |
 |---|---|---|
-| `game_start` | fresh, scenario, fromCommunity | the first time a game is watched (session.js) |
+| `game_start` | fresh, scenario, fromCommunity | the first time a game is watched, and for a program new to the game or changed since, the next time it is (session.js) |
 | `turn` | days, fromDate, toDate, round | `game.gameDate`, `game.round` |
 | `date_reached` (its own `date`) | fromDate, toDate | a turn crossing the date (engine.js) |
 | `event_applied` | importance, tags, notable, involvesPlayer, warRelated | new ids in `events` |
@@ -104,7 +104,7 @@ There is no hook in any writer of the world. After each write, the page reads th
 | `message_sent` | to, group | the player's messages in `chat` |
 | `achievement_unlocked` | achievement, global | an unlock in the same batch (engine.js) |
 
-`diffFacts` emits at most 4,000 triggers per comparison, in a fixed order (time, map, countries, wars, treaties, relations, puppets, projects, structures, forces, spies, figures, groups, events, messages), so a thread waiting for a treaty can hear the treaty signed in the same turn its war ended.
+`diffFacts` emits at most 500 triggers of each kind per comparison (1,500 of `region_changed`, `region_gained`, `region_lost` and `stat_changed`: `TRIGGER_CAPS`), so a flood of one kind never pushes out another, in a fixed order (time, map, countries, wars, treaties, relations, puppets, projects, structures, forces, spies, figures, groups, events, messages), so a thread waiting for a treaty can hear the treaty signed in the same turn its war ended.
 
 ## The engine
 
@@ -115,8 +115,8 @@ There is no hook in any writer of the world. After each write, the page reads th
 | What | Where | Why there |
 |---|---|---|
 | A scenario's achievements | `world.achievements` `{ format: "oh-scenario-achievements", version: 1, list }` | The world travels with the scenario: bundles, the hub, a new game (`TEMPLATE_WORLD_OVERRIDE_KEYS`). Read strictly by `normalizeScenarioAchievements`: a bad or over-budget achievement is left out with its reason, the rest run, and a scenario made before achievements has none. |
-| A game's progress | `storage/achievements.json` (`JSON_URLS.achievements`, a runtime-only asset in both stores) `{ version, programs: { key: { hash, vars, progress, threads, done } }, startedAt, checkpoints, void? }` | Its own file, written only through the canonical write queue (`mutateAchievementsState`), so no turn writer can overwrite it from an older copy. Kept out of the restore points; it carries the last 12 rounds' states itself (`checkpoints`), and a turn undone (`oh:rolled-back`) puts back the one for the round the world returned to. It goes with a game's export. |
-| The player's achievements | desktop: `server/data/achievements.json` (`GET/PUT /api/achievements`); web and Android: IndexedDB `achievements-profile` (`src/runtime/web/settingsStore.js`) | Beside the settings, so updates never touch it. A write is merged, never put in place: unlocks stay (the earliest is kept), numbers and progress keep the higher value, sets keep every member (`mergeAchievementProfiles`). The save-move to https and the Android app's id move carry it. |
+| A game's progress | `storage/achievements.json` (`JSON_URLS.achievements`, a runtime-only asset in both stores) `{ version, owner, programs: { key: { hash, vars, progress, threads, done, shares? } }, startedAt, checkpoints, void? }` | Its own file, written only through the canonical write queue (`mutateAchievementsState`), so no turn writer can overwrite it from an older copy. Kept out of the restore points; it carries the last 12 rounds' states itself (`checkpoints`), and a turn undone puts back the one for the round the world returned to: at `oh:rolled-back`, or at the first reading whose clock went back, whichever comes first (that reading is never run as a turn). `shares` is this game's part of the progress and variables kept across games, so it goes back with the rest; `owner` is the game's id (a copied save brings no shares). It goes with a game's export. |
+| The player's achievements | desktop: `server/data/achievements.json` (`GET/PUT /api/achievements`); web and Android: IndexedDB `achievements-profile` (`src/runtime/web/settingsStore.js`) | Beside the settings, so updates never touch it. A write is merged, never put in place: unlocks stay (the earliest is kept), numbers and progress keep the higher value, sets keep every member (`mergeAchievementProfiles`). What each game adds to a counter or variable kept across games is its own share (`shares: { [game]: { rev, progress, vars } }`), written whole by that game; the newer share of a game is kept, so an undone turn takes back what it added, and two games in two tabs add up. A counter is the old value plus every game's share (`profileProgress`, `profileVariable`). The save-move to https and the Android app's id move carry it. |
 
 Keys: `global:<id>` for the game's own, `scenario:<scenario id>:<id>` for a scenario's. Progress has a scope: `game` (in the game's file) or `profile` (counted across games). Variables have the same two scopes.
 

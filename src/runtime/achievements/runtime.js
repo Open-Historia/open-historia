@@ -10,15 +10,23 @@
 //   3. after each write (gathered for a moment, so one turn's documents are
 //      one batch) hands the documents to the game's session (session.js),
 //      which compares them with the last reading and runs what changed;
-//   4. writes the game's achievements file when anything moved, the profile
-//      when something was unlocked or counted, and says so on the page
-//      (ACHIEVEMENT_UNLOCKED_EVENT: the toast).
+//   4. writes the game's achievements file when anything moved (at once, one
+//      write at a time), the profile when something was unlocked or counted,
+//      and says so on the page (ACHIEVEMENT_UNLOCKED_EVENT: the toast).
+// It belongs to one game: once the page's addresses point at another (a game
+// opened from the menu moves them before this runtime is stopped), it reads
+// and writes nothing more, so the next game's documents are never read as this
+// game's next turn, nor this game's state written into the next game's file.
 // It makes no AI request, ever, and never writes the world.
 //
 // Nothing runs in a shared game (the owner, 2026-12-01: "multiplayer has no
 // achievements at all"), nor in a game the cheats changed (eligibility.js).
 // A turn undone (oh:rolled-back) puts the achievements back as they stood at
-// the start of the round the world went back to.
+// the start of the round the world went back to: at once, as the event
+// arrives (undo has written the restored documents, and the store holds them,
+// before it says so), so no batch reads the undone turn in reverse and an
+// Intervene's shorter turn lands on the restored state. A batch that reads the
+// restored documents first is the rollback too (session.js).
 
 import { useSyncExternalStore } from "react";
 import { getRuntimeValue, subscribeRuntime } from "../runtimeStore.js";
@@ -29,11 +37,10 @@ import { filterToRenderedRegions } from "../renderedRegions.js";
 import { createAchievementSession } from "./session.js";
 import { loadAchievementProfile, profileAccess, rememberScenarioAchievements } from "./profileStore.js";
 import { markAchievementsVoid } from "./cheatMark.js";
-import { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_VOID_EVENT, ACHIEVEMENT_UNLOCKED_EVENT } from "./events.js";
+import { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_SUSPEND_EVENT, ACHIEVEMENTS_VOID_EVENT, ACHIEVEMENT_UNLOCKED_EVENT } from "./events.js";
 
 export { ACHIEVEMENT_UNLOCKED_EVENT };
 const BATCH_DELAY_MS = 350;
-const STATE_WRITE_DELAY_MS = 1200;
 
 // What the screens are shown of the open game:
 //   mode       "off" (no game) | "loading" | "on" | "shared" | "void"
@@ -57,63 +64,96 @@ export const useAchievementStatus = () => useSyncExternalStore(subscribeAchievem
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-const announce = (result) => {
-  if (typeof window === "undefined") return;
+const announce = (result, target) => {
+  if (!target) return;
   for (const { key, def } of result.unlocked) {
-    window.dispatchEvent(new CustomEvent(ACHIEVEMENT_UNLOCKED_EVENT, {
+    target.dispatchEvent(new CustomEvent(ACHIEVEMENT_UNLOCKED_EVENT, {
       detail: { key, id: def.id, title: def.title, description: def.description, icon: def.icon, scenario: key.startsWith("scenario:") },
     }));
   }
   for (const toast of result.toasts) {
-    window.dispatchEvent(new CustomEvent(ACHIEVEMENT_UNLOCKED_EVENT, { detail: { key: toast.key, message: toast.text, scenario: true } }));
+    target.dispatchEvent(new CustomEvent(ACHIEVEMENT_UNLOCKED_EVENT, { detail: { key: toast.key, message: toast.text, scenario: true } }));
   }
 };
 
+// What the runtime reads and writes, and where it listens: the page's own by
+// default (a test hands in its own).
+const pageIo = () => ({
+  gameUrl: () => String(JSON_URLS.game || ""),
+  value: (key) => getRuntimeValue(key),
+  subscribe: (key, listener) => subscribeRuntime(key, listener),
+  readState: () => readJson(JSON_URLS.achievements, { defaultValue: {}, force: true }),
+  writeState: (mutator) => mutateAchievementsState(mutator),
+  loadProfile: () => loadAchievementProfile(),
+  profile: (meta) => profileAccess(meta),
+  regions: async (world) => filterToRenderedRegions(await loadRegionCatalog().catch(() => []), world),
+  liveShared: () => inSharedGame(),
+  markVoid: (by) => markAchievementsVoid(by),
+  rememberScenario: (key, name, list) => rememberScenarioAchievements(key, name, list),
+  events: typeof window !== "undefined" ? window : null,
+});
+
 // Starts watching the open game. `game`: { id, name, scenarioKey, scenarioName,
 // fromCommunity }. Returns stop().
-export const startAchievementRuntime = (game = {}) => {
+export const startAchievementRuntime = (game = {}, { io: ioOverrides = null, session: sessionOverrides = null } = {}) => {
+  const io = { ...pageIo(), ...(ioOverrides ?? {}) };
   let stopped = false;
   let started = false;
   let timer = null;
-  let stateTimer = null;
+  // The state's writes: one at a time; a change made meanwhile is written after it.
+  let writing = false;
+  let writeAgain = false;
+  // The game this runtime belongs to, by its address.
+  const ownGameUrl = io.gameUrl();
+  const isOwnGame = () => io.gameUrl() === ownGameUrl;
+  // A hand change was announced (onSuspend): no batch runs in this session.
+  let suspendedBy = null;
   const unsubscribers = [];
 
-  const profile = profileAccess(() => ({
+  const profile = io.profile(() => ({
     game: String(game.id ?? ""),
     gameName: String(game.name ?? ""),
     scenario: String(game.scenarioName ?? ""),
-    date: String(getRuntimeValue("game")?.gameDate ?? ""),
+    date: String(io.value("game")?.gameDate ?? ""),
   }));
-  const session = createAchievementSession({ game, profile });
+  const session = createAchievementSession({ game, profile, ...(sessionOverrides ?? {}) });
 
   const readings = () => ({
-    world: getRuntimeValue("world"),
-    game: getRuntimeValue("game"),
-    events: getRuntimeValue("events") ?? [],
-    chats: getRuntimeValue("chat") ?? [],
+    world: io.value("world"),
+    game: io.value("game"),
+    events: io.value("events") ?? [],
+    chats: io.value("chat") ?? [],
   });
 
+  // Writes the state as it is now. The write is made for the game active when
+  // it is made (gameState.js mutateRuntimeDocument), so it is made only while
+  // that is this one.
   const writeState = () => {
-    stateTimer = null;
     const state = session.state();
-    if (!state) return;
+    if (!state || !isOwnGame()) return;
+    if (writing) {
+      writeAgain = true;
+      return;
+    }
+    writing = true;
+    writeAgain = false;
     const value = clone(state);
     // The cheat mark (and a mod's), once in the file, is never written away.
-    void mutateAchievementsState((current) => ({
-      ...value,
-      ...(current?.void ? { void: current.void } : {}),
-      ...(current?.globalVoid ? { globalVoid: current.globalVoid } : {}),
-    }))
-      .catch((error) => console.warn("[achievements] the game's progress could not be saved:", error?.message || error));
+    Promise.resolve()
+      .then(() => io.writeState((current) => ({
+        ...value,
+        ...(current?.void ? { void: current.void } : {}),
+        ...(current?.globalVoid ? { globalVoid: current.globalVoid } : {}),
+      })))
+      .catch((error) => console.warn("[achievements] the game's progress could not be saved:", error?.message || error))
+      .finally(() => {
+        writing = false;
+        if (writeAgain) writeState();
+      });
   };
-  const saveState = ({ now = false } = {}) => {
+  const saveState = () => {
     if (stopped) return;
-    if (now) {
-      if (stateTimer) clearTimeout(stateTimer);
-      writeState();
-    } else if (!stateTimer) {
-      stateTimer = setTimeout(writeState, STATE_WRITE_DELAY_MS);
-    }
+    writeState();
   };
 
   const publish = () => setStatus({
@@ -124,11 +164,11 @@ export const startAchievementRuntime = (game = {}) => {
   });
 
   const settle = (outcome) => {
-    announce(outcome.result);
+    announce(outcome.result, io.events);
     if (outcome.needsMark) {
       // Marked by its world, or by its own records of earlier cheats: the
       // achievements file is marked too, through the one door.
-      void markAchievementsVoid(outcome.mark?.by || "cheats");
+      void io.markVoid(outcome.mark?.by || "cheats");
     }
     if (outcome.result.changed || outcome.result.unlocked.length) saveState();
     publish();
@@ -138,23 +178,28 @@ export const startAchievementRuntime = (game = {}) => {
     started = true;
     setStatus({ mode: "loading" });
     const [savedState] = await Promise.all([
-      readJson(JSON_URLS.achievements, { defaultValue: {}, force: true }).catch(() => ({})),
-      loadAchievementProfile(),
+      Promise.resolve().then(() => io.readState()).catch(() => ({})),
+      io.loadProfile(),
     ]);
-    const regions = filterToRenderedRegions(await loadRegionCatalog().catch(() => []), docs.world);
+    const regions = await io.regions(docs.world);
     if (stopped) return;
-    const outcome = session.begin(readings(), { savedState, catalog: regions, liveShared: inSharedGame() });
+    const outcome = session.begin(readings(), { savedState, catalog: regions, liveShared: io.liveShared() });
+    // Suspended while the files were read: the first reading may already be the changed world.
+    if (suspendedBy && outcome.mode === "on") {
+      session.suspended(suspendedBy);
+      publish();
+      return;
+    }
     const scenario = session.scenario();
     setStatus({ scenario: { key: game.scenarioKey ?? "", name: game.scenarioName ?? "", list: scenario.list, rejected: scenario.rejected } });
-    if (game.scenarioKey && outcome.mode !== "shared") rememberScenarioAchievements(game.scenarioKey, game.scenarioName ?? "", scenario.list);
-    if (outcome.mode === "on" && outcome.result.changed) saveState({ now: true });
+    if (game.scenarioKey && outcome.mode !== "shared") io.rememberScenario(game.scenarioKey, game.scenarioName ?? "", scenario.list);
     settle(outcome);
   };
 
   // One batch: the documents as they are now, against the last reading.
   const runBatch = () => {
     timer = null;
-    if (stopped) return;
+    if (stopped || !isOwnGame()) return;
     const docs = readings();
     if (!docs.world || !docs.game) return;
     if (!started) {
@@ -162,24 +207,38 @@ export const startAchievementRuntime = (game = {}) => {
       return;
     }
     if (session.mode() !== "on") return;
-    settle(session.update(docs, { liveShared: inSharedGame() }));
+    settle(session.update(docs, { liveShared: io.liveShared() }));
   };
 
   const schedule = () => {
-    if (stopped || timer) return;
+    if (stopped || timer || !isOwnGame()) return;
     timer = setTimeout(runBatch, BATCH_DELAY_MS);
   };
 
+  // At once: the restored documents are in the store (see the top of this file).
   const onRolledBack = () => {
     if (stopped || session.mode() !== "on") return;
-    // Once the restored documents have reached the store.
-    setTimeout(() => {
-      if (stopped || session.mode() !== "on") return;
-      if (session.rolledBack(readings())) saveState({ now: true });
-      publish();
-    }, BATCH_DELAY_MS * 2);
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (!isOwnGame()) return;
+    if (session.rolledBack(readings())) saveState();
+    publish();
   };
 
+  // A hand change is about to be written (cheatMark.js suspendAchievements):
+  // stop before it reaches the store, and drop the batch that waits.
+  const onSuspend = (event) => {
+    if (stopped) return;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    suspendedBy = event?.detail ?? { by: "cheats" };
+    session.suspended(suspendedBy);
+    publish();
+  };
   const onVoid = (event) => {
     if (stopped) return;
     session.voided(event?.detail ?? null);
@@ -188,32 +247,25 @@ export const startAchievementRuntime = (game = {}) => {
   const onGlobalVoid = (event) => {
     if (stopped || session.mode() !== "on") return;
     session.globalVoided(event?.detail ?? null, readings());
-    saveState({ now: true });
+    saveState();
     publish();
   };
 
-  for (const key of ["world", "game", "events", "chat"]) unsubscribers.push(subscribeRuntime(key, schedule));
-  if (typeof window !== "undefined") {
-    window.addEventListener("oh:rolled-back", onRolledBack);
-    window.addEventListener(ACHIEVEMENTS_VOID_EVENT, onVoid);
-    window.addEventListener(ACHIEVEMENTS_GLOBAL_VOID_EVENT, onGlobalVoid);
-  }
+  const listeners = [
+    ["oh:rolled-back", onRolledBack],
+    [ACHIEVEMENTS_SUSPEND_EVENT, onSuspend],
+    [ACHIEVEMENTS_VOID_EVENT, onVoid],
+    [ACHIEVEMENTS_GLOBAL_VOID_EVENT, onGlobalVoid],
+  ];
+  for (const key of ["world", "game", "events", "chat"]) unsubscribers.push(io.subscribe(key, schedule));
+  for (const [name, listener] of listeners) io.events?.addEventListener(name, listener);
   schedule();
 
   return () => {
     stopped = true;
     if (timer) clearTimeout(timer);
-    if (stateTimer) {
-      // What waited to be written is written now, so a game left mid-batch keeps it.
-      clearTimeout(stateTimer);
-      writeState();
-    }
     for (const unsubscribe of unsubscribers) unsubscribe();
-    if (typeof window !== "undefined") {
-      window.removeEventListener("oh:rolled-back", onRolledBack);
-      window.removeEventListener(ACHIEVEMENTS_VOID_EVENT, onVoid);
-      window.removeEventListener(ACHIEVEMENTS_GLOBAL_VOID_EVENT, onGlobalVoid);
-    }
+    for (const [name, listener] of listeners) io.events?.removeEventListener(name, listener);
     setStatus(IDLE);
   };
 };
