@@ -26,6 +26,7 @@ import { blocksToProgram, programToBlocks } from "./astBlocks.js";
 import { defineAchievementBlocks, setPickerData } from "./blockDefinitions.js";
 import { WORKSPACE_COLOURS, blocklyTheme } from "./blocklyTheme.js";
 import { toolboxDefinition } from "./toolbox.js";
+import { createPendingReport } from "./pendingReport.js";
 
 // Blockly's own words in each language the game ships, by the game's code.
 const BLOCKLY_LOCALES = {
@@ -110,8 +111,9 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
   // this editor by achievement, so another achievement is another editor).
   useEffect(() => {
     let disposed = false;
-    let timer = null;
+    let pending = null;
     let observer = null;
+    let leave = null;
     (async () => {
       try {
         await ensureLocale();
@@ -158,11 +160,17 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
           const checked = checkProgram(back.program, { kind });
           onChangeRef.current?.({ program: back.program, problems: checked.problems, loose: back.loose, unknown: back.unknown });
         };
+        pending = createPendingReport(report);
         workspace.addChangeListener((event) => {
           if (event.isUiEvent || readOnly) return;
-          clearTimeout(timer);
-          timer = setTimeout(report, 350);
+          pending.schedule();
         });
+        // Pressing anything outside the blocks (Save, Close) first reports what
+        // waits, so the press acts on the program as the author left it.
+        leave = (event) => {
+          if (!hostRef.current?.contains(event.target)) pending?.flush();
+        };
+        document.addEventListener("pointerdown", leave, true);
         if (typeof ResizeObserver !== "undefined") {
           observer = new ResizeObserver(() => Blockly.svgResize(workspace));
           observer.observe(hostRef.current);
@@ -174,7 +182,9 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
     })();
     return () => {
       disposed = true;
-      clearTimeout(timer);
+      if (leave) document.removeEventListener("pointerdown", leave, true);
+      // The last change is reported before the blocks go.
+      if (workspaceRef.current) pending?.flush();
       observer?.disconnect();
       workspaceRef.current?.dispose();
       workspaceRef.current = null;
