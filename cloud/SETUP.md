@@ -69,7 +69,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 | `OH_MAX_TURNS_PER_DAY` | 600 | Turns one account may add to the leaderboard in a UTC day. |
 | `OH_MAX_TOKENS_PER_DAY` | 30,000,000 | Output tokens one account may add in a UTC day. |
 | `OH_TURN_TTL_SECONDS` | 43200 | With a TURN relay, how long a credential lasts, and so how long a relayed game connection can last: the game does not renew one mid-game. 12 hours; at most 172800 (Cloudflare's 48 h). |
-| `OH_ACCESS_TTL_SECONDS` | 1800 | Access token lifetime: also how long a ban made elsewhere can take to reach a token (the lobby gets bans at once). |
+| `OH_ACCESS_TTL_SECONDS` | 1800 | Access token lifetime: how long the lobby, which checks tokens without the database, can go on seeing a token made before a ban or mute (both are also pushed to open sockets at once). Every other signed-in request checks its session, so signing out, revoking a device, a password change and a deletion count at once. |
 | `OH_APP_ORIGINS` | the site, the apps, localhost | Pages allowed to call the API. |
 
 ## Expected use of the free plan
@@ -79,11 +79,11 @@ Per **100 daily active players**, each signed in, playing about two hours a day 
 | Service | Free allowance | Expected per 100 DAU | Share |
 |---|---|---|---|
 | Workers requests | 100,000 / day | ~8,000 / day (≈80 a player: ~10 syncs × 3–4 requests, token renewals every 30 min, stats batches, the leaderboard and profiles, the lobby) | 8 % |
-| D1 rows written | 100,000 / day | ~5,500 / day (a session row per renewal, one row per synced item that changed, stats batches) | 6 % |
-| D1 rows read | 5,000,000 / day | ~60,000 / day (incl. the hourly cron) | 1 % |
+| D1 rows written | 100,000 / day | ~12,000 / day (≈120 a player, counting the index entries D1 also counts: a token renewal is 4 rows, about 8 a day; each sync that changed something about 7 (two for its upload, the revision, each changed item and its revision index); a stats batch about 4; the cron one per account it looks at, at most 4 a day) | 12 % |
+| D1 rows read | 5,000,000 / day | ~150,000 / day (each signed-in request checks its session: one read; the hourly leaderboard reads the whole `stats` table, since its indexes cost more in writes than they saved in reads) | 3 % |
 | D1 storage | 5 GB | ~25 MB (one small row per item; sessions; stats) | <1 % |
-| R2 class A (writes, lists) | 1,000,000 / month | ~360,000 / month (≈120 a player a day: each sync uploads only the chunks that changed since the last one, about 15) | 36 % |
-| R2 class B (reads) | 10,000,000 / month | ~300,000 / month (the other device's downloads; edge-cache misses) | 3 % |
+| R2 class A (writes, lists) | 1,000,000 / month | ~390,000 / month (≈120 chunk uploads a player a day, each sync uploading only the chunks that changed, about 12; the cron's listings, a few a day per account; profiles and the leaderboard). Bounded at 30,000 chunk uploads a day in all (`OH_SYNC_PUTS_PER_DAY_TOTAL`) | 39 % |
+| R2 class B (reads) | 10,000,000 / month | ~1,000,000 / month (the other device's downloads; a HEAD for each chunk an upload or a commit names, which is how the Worker knows what the account holds without a database row per chunk; edge-cache misses) | 10 % |
 | R2 storage | 10 GB | ~3 GB (≈30 MB a player; at most `OH_SYNC_QUOTA_MB` each) | 30 % |
 | Durable Object requests | 100,000 / day | ~3,000 / day (lobby sockets, messages at 1/20, alarms; keepalive pings are answered without waking it) | 3 % |
 | Durable Object duration | 13,000 GB-s / day | well under 1 % (hibernates between messages) | <1 % |
@@ -91,6 +91,10 @@ Per **100 daily active players**, each signed in, playing about two hours a day 
 | KV | not used | – | – |
 | Cache API, Turnstile, cron triggers | free | 24 cron runs a day | – |
 
-**What runs out first:** R2 storage, if players fill their quota (100 players × 100 MB = 10 GB); typical use reaches it at around 300 active players. Next, R2 class A writes at roughly 250–300 heavy daily players. Workers requests last, at about 1,200. Lower `OH_SYNC_QUOTA_MB` to stretch storage. On the free plan a limit that is reached makes the requests of that kind fail until 00:00 UTC (R2: until the month turns); the game says "sync stopped" and keeps everything on the device, and single player is never affected.
+**What runs out first:** R2 storage, if players fill their quota (100 players × 100 MB = 10 GB); typical use reaches it at around 300 active players. Next, R2 class A writes at roughly 250 heavy daily players: there the daily bound makes sync wait for the next day instead of billing. Then D1 writes at about 800, and Workers requests at about 1,200. Lower `OH_SYNC_QUOTA_MB` to stretch storage. On the free plan a limit that is reached makes the requests of that kind fail until 00:00 UTC (R2: until the month turns); the game says "sync stopped" and keeps everything on the device, and single player is never affected.
 
 The TURN relay (step 10) is the only part that can cost money, and only in `"cloudflare"` mode past 1,000 GB a month.
+
+**Limits worth knowing:**
+- Every signed-in write (sync, stats, achievements, scenario claims, reports) is limited to 120 a minute per account (`WRITE_LIMITER`), and sign-in to 10 a minute per address (`AUTH_LIMITER`). Both are counted per Cloudflare location, not worldwide. For a wider net, add a free WAF rate-limiting rule on `api.openhistoria.com/v1/*` by IP in the dashboard (Security → WAF → Rate limiting rules).
+- One Durable Object holds the whole public lobby: at most 1,000 sockets, 8 per account. About 125 throwaway accounts could fill it. Sign-up passes Turnstile, a ban follows the address or Google account it was given to, and `OH_LOBBY_VERIFIED_ONLY = "on"` keeps public lobbies to Google accounts if that is ever needed.
