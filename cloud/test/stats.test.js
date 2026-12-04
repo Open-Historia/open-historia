@@ -99,3 +99,26 @@ test("imports count for a scenario claimed before its post was made, and only th
   const rows = await env.DB.prepare("SELECT account_id, imports FROM stats ORDER BY imports DESC").all();
   assert.deepEqual(rows.results.map((row) => [row.account_id, row.imports]), [[ada.id, 40]]);
 });
+
+test("M1: reports sent together are held to the day's bounds between them", async () => {
+  const env = fakeEnv({ OH_MAX_TURNS_PER_DAY: "600" });
+  const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
+  env.DB.latencyMs = 5;
+  const answers = await Promise.all(Array.from({ length: 10 }, () => call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 600 } })));
+  env.DB.latencyMs = 0;
+  const kept = answers.reduce((sum, answer) => sum + answer.data.kept.turns, 0);
+  assert.equal(kept, 600);
+  assert.equal(await env.DB.prepare("SELECT turns FROM stats WHERE account_id = ?").bind(ada.id).first("turns"), 600);
+});
+
+test("M2: a batch sent again (its answer was lost) is counted once", async () => {
+  const env = fakeEnv();
+  const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
+  const body = { turns: 3, outputTokens: 100, batch: "b-0001" };
+  assert.equal((await call(env, "POST", "/v1/stats", { token: ada.token, body })).data.kept.turns, 3);
+  const again = await call(env, "POST", "/v1/stats", { token: ada.token, body });
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.data.kept, { turns: 0, outputTokens: 0 });
+  await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 2, batch: "b-0002" } });
+  assert.equal(await env.DB.prepare("SELECT turns FROM stats WHERE account_id = ?").bind(ada.id).first("turns"), 5);
+});

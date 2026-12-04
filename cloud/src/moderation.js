@@ -16,7 +16,7 @@ import { freeNameLike, loadAccount, nameKeyOf, nameTaken, nowSeconds, requireDis
 import { fail, json, readJson } from "./http.js";
 import { pushBan, pushMute, pushUnban } from "./lobbyRoutes.js";
 import { clearSanction, pruneSanctions, recordSanction } from "./sanctions.js";
-import { writeProfile } from "./stats.js";
+import { writeProfileLogged } from "./stats.js";
 import { PERMANENT, newId } from "./tokens.js";
 
 export const REPORT_CATEGORIES = Object.freeze([
@@ -240,7 +240,7 @@ export const moderate = async (request, env, config, auth, ctx) => {
         db.prepare("UPDATE stats SET turns = 0, output_tokens = 0, updated_at = ? WHERE account_id = ?").bind(nowSeconds(), target.id),
         db.prepare("DELETE FROM stats_daily WHERE account_id = ?").bind(target.id),
       ]);
-      ctx?.waitUntil?.(writeProfile(env, target.id));
+      ctx?.waitUntil?.(writeProfileLogged(env, target.id));
       break;
     case "rename": {
       reason = needReason(body);
@@ -250,14 +250,14 @@ export const moderate = async (request, env, config, auth, ctx) => {
       detail.from = target.display_name;
       detail.to = name;
       await db.prepare("UPDATE accounts SET display_name = ?, name_key = ?, name_changed_at = ? WHERE id = ?").bind(name, nameKeyOf(name), nowSeconds(), target.id).run();
-      ctx?.waitUntil?.(writeProfile(env, target.id));
+      ctx?.waitUntil?.(writeProfileLogged(env, target.id));
       break;
     }
     case "hide-profile":
     case "unhide-profile":
       reason = body.action === "hide-profile" ? needReason(body) : clean(body.reason, 300);
       await db.prepare("UPDATE accounts SET hidden = ? WHERE id = ?").bind(body.action === "hide-profile" ? 1 : 0, target.id).run();
-      ctx?.waitUntil?.(writeProfile(env, target.id));
+      ctx?.waitUntil?.(writeProfileLogged(env, target.id));
       break;
     case "set-role": {
       if (!["user", "mod"].includes(body.role)) fail(400, "bad-role", "A role is user or moderator.");

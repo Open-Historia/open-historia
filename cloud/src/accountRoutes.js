@@ -8,7 +8,7 @@
 import { accountView, nameKeyOf, nameTaken, nowSeconds, requireAccount, requireDisplayName } from "./accounts.js";
 import { limitAttempts } from "./auth.js";
 import { fail, json, readJson } from "./http.js";
-import { writeProfile } from "./stats.js";
+import { writeProfileLogged } from "./stats.js";
 import { decodeKey, sameText, verifierOf } from "./tokens.js";
 
 const RENAME_EVERY_SECONDS = 24 * 3600;
@@ -47,7 +47,7 @@ export const patchAccount = async (request, env, config, auth, ctx) => {
   row = await requireAccount(env.DB, row.id);
   // The public profile follows at once (its name, or that it is unlisted);
   // the leaderboard at its next hourly making.
-  ctx?.waitUntil?.(writeProfile(env, row.id));
+  ctx?.waitUntil?.(writeProfileLogged(env, row.id));
   return json({ account: accountView(row, config, await usage(env.DB, row.id, config)) });
 };
 

@@ -35,31 +35,58 @@ const whole = (value) => {
 
 // --- Reporting -------------------------------------------------------------------------
 
-// POST /v1/stats { turns, outputTokens } → what was kept, and the totals.
+// The batch ids an account sent last: a batch sent again is not counted.
+const BATCHES_KEPT = 8;
+const BATCH_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
+// POST /v1/stats { turns, outputTokens, batch? } → what was kept.
+// One batch of statements, which D1 runs as one transaction: the day's
+// bound is read inside it, so reports sent together cannot pass it between
+// them, and a batch id seen among the account's last few (an answer lost on
+// the way, two pages sending the same batch) adds nothing.
 export const reportStats = async (request, env, config, auth, ctx) => {
   const body = await readJson(request, 4 * 1024);
   const turns = Math.min(whole(body.turns), config.maxTurnsPerDay);
   const tokens = Math.min(whole(body.outputTokens), config.maxTokensPerDay);
   if (!turns && !tokens) return json({ kept: { turns: 0, outputTokens: 0 } });
+  const batch = typeof body.batch === "string" && BATCH_ID.test(body.batch) ? body.batch : "";
   const db = env.DB;
   const day = utcDay();
-  const today = await db.prepare("SELECT turns, output_tokens FROM stats_daily WHERE account_id = ? AND day = ?").bind(auth.sub, day).first();
-  const keptTurns = Math.max(0, Math.min(turns, config.maxTurnsPerDay - Number(today?.turns || 0)));
-  const keptTokens = Math.max(0, Math.min(tokens, config.maxTokensPerDay - Number(today?.output_tokens || 0)));
-  if (keptTurns || keptTokens) {
-    await db.batch([
-      db.prepare(
-        `INSERT INTO stats_daily (account_id, day, turns, output_tokens) VALUES (?, ?, ?, ?)
-         ON CONFLICT(account_id, day) DO UPDATE SET turns = turns + excluded.turns, output_tokens = output_tokens + excluded.output_tokens`,
-      ).bind(auth.sub, day, keptTurns, keptTokens),
-      db.prepare(
-        `INSERT INTO stats (account_id, turns, output_tokens, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(account_id) DO UPDATE SET turns = turns + excluded.turns, output_tokens = output_tokens + excluded.output_tokens, updated_at = excluded.updated_at`,
-      ).bind(auth.sub, keptTurns, keptTokens, nowSeconds()),
-    ]);
-    ctx?.waitUntil?.(writeProfile(env, auth.sub));
-  }
-  return json({ kept: { turns: keptTurns, outputTokens: keptTokens } });
+  // ?1 account, ?2 day, ?3 turns, ?4 tokens, ?5 ?6 the daily bounds, ?7 now, ?8 the batch id.
+  const fresh = `NOT EXISTS (SELECT 1 FROM stats s, json_each(COALESCE(s.last_batch, '[]')) j WHERE s.account_id = ?1 AND ?8 != '' AND j.value = ?8)`;
+  const daily = (column) => `(SELECT ${column} FROM stats_daily WHERE account_id = ?1 AND day = ?2)`;
+  const values = [auth.sub, day, turns, tokens, config.maxTurnsPerDay, config.maxTokensPerDay, nowSeconds(), batch];
+  // Each statement is bound with the values up to the highest ?N it uses.
+  const highest = (sql) => Math.max(...[...sql.matchAll(/\?(\d)/g)].map((match) => Number(match[1])));
+  const statement = (sql) => db.prepare(sql).bind(...values.slice(0, highest(sql)));
+  const outcomes = await db.batch([
+    statement("INSERT OR IGNORE INTO stats_daily (account_id, day) VALUES (?1, ?2)"),
+    statement("INSERT OR IGNORE INTO stats (account_id, updated_at) VALUES (?1, ?7)"),
+    statement("SELECT turns, output_tokens FROM stats_daily WHERE account_id = ?1 AND day = ?2"),
+    statement(`UPDATE stats SET
+       turns = turns + MAX(0, MIN(?3, ?5 - ${daily("turns")})),
+       output_tokens = output_tokens + MAX(0, MIN(?4, ?6 - ${daily("output_tokens")})),
+       updated_at = ?7
+     WHERE account_id = ?1 AND ${fresh}`),
+    statement(`UPDATE stats_daily SET turns = MIN(turns + ?3, ?5), output_tokens = MIN(output_tokens + ?4, ?6)
+     WHERE account_id = ?1 AND day = ?2 AND ${fresh}`),
+    statement(`UPDATE stats SET last_batch = (
+       SELECT json_group_array(value) FROM (
+         SELECT value FROM (
+           SELECT ?8 AS value, 0 AS place
+           UNION ALL SELECT j.value, j.key + 1 FROM stats s, json_each(COALESCE(s.last_batch, '[]')) j WHERE s.account_id = ?1
+         ) ORDER BY place LIMIT ${BATCHES_KEPT}))
+     WHERE account_id = ?1 AND ?8 != '' AND ${fresh}`),
+    statement("SELECT turns, output_tokens FROM stats_daily WHERE account_id = ?1 AND day = ?2"),
+  ]);
+  const before = outcomes[2]?.results?.[0] ?? { turns: 0, output_tokens: 0 };
+  const after = outcomes[6]?.results?.[0] ?? before;
+  const kept = {
+    turns: Math.max(0, Number(after.turns) - Number(before.turns)),
+    outputTokens: Math.max(0, Number(after.output_tokens) - Number(before.output_tokens)),
+  };
+  if (kept.turns || kept.outputTokens) ctx?.waitUntil?.(writeProfileLogged(env, auth.sub));
+  return json({ kept });
 };
 
 // --- Public achievements ------------------------------------------------------------------
@@ -101,13 +128,20 @@ export const reportAchievements = async (request, env, config, auth, ctx) => {
     `INSERT INTO profiles (account_id, version, achievements, updated_at) VALUES (?, 1, ?, ?)
      ON CONFLICT(account_id) DO UPDATE SET achievements = excluded.achievements, updated_at = excluded.updated_at`,
   ).bind(auth.sub, value, now).run();
-  ctx?.waitUntil?.(writeProfile(env, auth.sub));
+  ctx?.waitUntil?.(writeProfileLogged(env, auth.sub));
   return json({ ok: true, unlocked: unlocked.length, progress: progress.length });
 };
 
 // The public profile's JSON, written to R2 (or removed: a hidden, unlisted or
 // deleted account has none). Its version goes up with each write, and every
 // link carries it, so no cache serves an old copy for long.
+// writeProfile for work that runs after the answer (ctx.waitUntil): a failure
+// there would otherwise vanish without a trace.
+export const writeProfileLogged = (env, accountId) => writeProfile(env, accountId).catch((error) => {
+  console.error(`cloud: the public profile of ${accountId} was not written`, error?.message || error);
+  return null;
+});
+
 export const writeProfile = async (env, accountId) => {
   const db = env.DB;
   const account = await db.prepare("SELECT id, display_name, listed, hidden, created_at FROM accounts WHERE id = ?").bind(accountId).first();
