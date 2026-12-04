@@ -161,8 +161,10 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   "achievements", "achievementsVoid", "globalAchievementsVoid",
   // The engine's state of the scenario's scripted events' and the mods'
   // programs, and what they made happen for the next skip to be told
-  // (runtime/language/): run on the host alone, they reach no view.
-  "programState", "programLog",
+  // (runtime/language/): run on the host alone, they reach no view. The
+  // scenario's own mods with them (language/scenarioMods.js): their programs
+  // never leave the host; players are told their names in the lobby.
+  "programState", "programLog", "scenarioMods",
 ]);
 
 // The host seat's single-player features (a scene in progress, the key its own

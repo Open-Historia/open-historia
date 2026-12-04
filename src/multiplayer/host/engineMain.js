@@ -26,6 +26,7 @@
 import { getLibraryState, refreshLibraryCatalog } from "../../runtime/library.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { setPolityFlag } from "../../runtime/polityFlags.js";
+import { scenarioModRecords } from "../../runtime/language/scenarioMods.js";
 import { eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
 import {
   mutateActionsState,
@@ -609,8 +610,12 @@ const boot = async () => {
       scenario: lobbyScenario,
       features: sharedGameFeaturesOf(getActiveFeatures()),
       rules: readRules(),
-      // The game's mods, as its save recorded them: every player is told them before taking a seat.
-      mods: (Array.isArray(started.game?.mods) ? started.game.mods : []).map((record) => ({ name: record?.name, version: record?.version, changesWorld: record?.blocksGlobal === true })),
+      // The game's mods, as its save recorded them (the scenario's own first,
+      // runtime/language/scenarioMods.js): every player is told them before taking a seat.
+      mods: [
+        ...scenarioModRecords(started.world?.scenarioMods).map((record) => ({ name: record.name, version: record.version, changesWorld: record.blocksGlobal === true, fromScenario: true })),
+        ...(Array.isArray(started.game?.mods) ? started.game.mods : []).map((record) => ({ name: record?.name, version: record?.version, changesWorld: record?.blocksGlobal === true })),
+      ],
       countries: gameCountries(started.world, started.game),
       countriesOf: (now) => gameCountries(now.world, now.game),
       campaign,

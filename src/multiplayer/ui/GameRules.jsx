@@ -78,6 +78,7 @@ export const GameMods = ({ shared }) => {
       {mods.map((mod) => (
         <div key={`${mod.name}-${mod.version}`} style={{ fontSize: "0.74rem", lineHeight: 1.5 }}>
           <span data-no-translate="">{`${mod.name} ${mod.version}`}</span>
+          {mod.fromScenario ? <span style={{ color: "rgba(255,255,255,0.55)" }}>{" · the scenario's"}</span> : null}
           {mod.changesWorld ? <span style={{ color: "#fde68a" }}>{" · changes the world"}</span> : null}
         </div>
       ))}

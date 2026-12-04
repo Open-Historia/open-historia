@@ -3992,12 +3992,13 @@ test("the lobby names the host's mods, by name and version only, before a seat i
   const s = setup({ mods: [
     { name: "Faith and Crowns", version: "1.2", changesWorld: true, programs: [{ secret: "CANARY-PROGRAM" }], apiKey: "CANARY-KEY" },
     { name: "Clock", version: "0.1" },
+    { name: "Scenario Rules", version: "2", changesWorld: false, fromScenario: true },
   ] });
   s.host.join(s.hostPlayer);
   s.host.join(s.guest);
   await s.clock.flush();
   const lobby = s.to(s.guest, "lobby").at(-1);
-  assert.deepEqual(lobby.mods, [{ name: "Faith and Crowns", version: "1.2", changesWorld: true }, { name: "Clock", version: "0.1", changesWorld: false }]);
+  assert.deepEqual(lobby.mods, [{ name: "Faith and Crowns", version: "1.2", changesWorld: true }, { name: "Clock", version: "0.1", changesWorld: false }, { name: "Scenario Rules", version: "2", changesWorld: false, fromScenario: true }]);
   assert.equal(validate(HOST_MESSAGES.lobby, lobby).ok, true);
   const wire = JSON.stringify(s.sent);
   for (const canary of ["CANARY-PROGRAM", "CANARY-KEY", "apiKey"]) assert.equal(wire.includes(canary), false, canary);

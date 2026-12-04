@@ -81,6 +81,8 @@ export const PROBLEM_TEXT = Object.freeze({
   "bad-row": "A row of a panel could not be read.",
   "unknown-stat": "A panel shows a figure the mod does not have.",
   "mod-too-large": "This mod's file is too large.",
+  "too-many-mods": "A scenario may have at most 12 mods; this one is past them.",
+  "duplicate-mod": "Two of the scenario's mods share one id.",
 });
 
 // The same problems for a scripted event or a mod: only the words that name

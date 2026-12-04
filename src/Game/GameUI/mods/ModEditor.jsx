@@ -198,8 +198,12 @@ const TestSection = ({ mod, scenarios, scenarioId, setScenarioId, scenario }) =>
   );
 };
 
-// Props: mod (as being made), scenarios (the player's, for names and the Test), onSave(mod) → result, onClose.
-const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose }) => {
+// What Save is called and says it did: a general mod is saved on the device; a
+// scenario's is kept in the scenario's form (ScenarioModsPanel.jsx).
+const SAVE_WORDS = Object.freeze({ button: "Save", done: "Saved." });
+
+// Props: mod (as being made), scenarios (the player's, for names and the Test), onSave(mod) → result, onClose, saveWords.
+const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose, saveWords = SAVE_WORDS }) => {
   const isMobile = useIsMobile();
   const [mod, setMod] = useState(initial);
   const [section, setSection] = useState("about");
@@ -225,7 +229,7 @@ const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose }) => {
     setStatus("");
     const result = await onSave(mod);
     setSaving(false);
-    setStatus(result?.ok ? "Saved." : "It could not be saved: fix the problems above.");
+    setStatus(result?.ok ? saveWords.done : "It could not be saved: fix the problems above.");
   };
 
   return (
@@ -244,10 +248,10 @@ const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose }) => {
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
           <button onClick={onClose} style={button} type="button">Close</button>
-          <button disabled={saving} onClick={save} style={accentButton} type="button">{saving ? "Saving…" : "Save"}</button>
+          <button disabled={saving} onClick={save} style={accentButton} type="button">{saving ? "Saving…" : saveWords.button}</button>
         </div>
       </div>
-      {status ? <div aria-live="polite" style={{ ...hint, color: status === "Saved." ? ACCENT : "#fca5a5" }}>{status}</div> : null}
+      {status ? <div aria-live="polite" style={{ ...hint, color: status === saveWords.done || status.startsWith("Saved as") ? ACCENT : "#fca5a5" }}>{status}</div> : null}
       {!checked.ok ? (
         <ul role="alert" style={{ color: "#fca5a5", fontSize: "0.74rem", lineHeight: 1.5, margin: 0, paddingLeft: "1.1rem" }}>
           {[...new Set(checked.problems.map((entry) => entry.code))].slice(0, 6).map((code) => <li key={code}>{problemText(code, { kind: "mod" })}</li>)}

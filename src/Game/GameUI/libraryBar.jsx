@@ -63,6 +63,7 @@ import ScenarioUnitTypes from "./ScenarioUnitTypes.jsx";
 import { compactWarSettings } from "./scenarioWarSettings.js";
 import { formUnitTypes, savedUnitTypes, withRenamedUnitTypeOwners } from "./scenarioUnitTypes.js";
 import { scenarioAchievementsRecord } from "../../runtime/achievements/definitions.js";
+import { scenarioModsRecord } from "../../runtime/language/scenarioMods.js";
 import { militaryDefaultsFor } from "../../Editor/militaryForm.js";
 import ScenarioMusicPanel, { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
@@ -73,6 +74,8 @@ const PoliticalWorldGenerationPanel = lazy(() => import("./PoliticalWorldGenerat
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
 // The Workshop's Achievements tab, with its block editor: a chunk of its own (Blockly comes with it).
 const ScenarioAchievementsPanel = lazy(() => import("./ScenarioAchievementsPanel.jsx"));
+// A scenario's own mods (ScenarioModsPanel.jsx), made with the mod editor.
+const ScenarioModsPanel = lazy(() => import("./ScenarioModsPanel.jsx"));
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
 import { UNIT_TYPES } from "../../runtime/gameState.js";
@@ -650,6 +653,7 @@ const gameAssetAccept = {
 
 const editorSectionLabels = {
   achievements: "Achievements",
+  mods: "Mods",
   assets: "Assets",
   bundles: "Bundles",
   features: "Features",
@@ -703,6 +707,8 @@ const buildScenarioEditorState = (details) => {
     unitTypes: formUnitTypes(world),
     // Its own achievements (the Achievements tab: ScenarioAchievementsPanel.jsx), as written; [] for none.
     achievements: Array.isArray(world.achievements?.list) ? world.achievements.list : [],
+    // Its own mods (the Mods tab: ScenarioModsPanel.jsx), as written; [] for none.
+    scenarioMods: Array.isArray(world.scenarioMods?.list) ? world.scenarioMods.list : [],
   };
 };
 
@@ -2039,7 +2045,7 @@ const CreateScenarioTile = ({ busy, onCreate }) => (
 const EDITOR_SECTION_GROUPS = Object.freeze([
   Object.freeze({ label: "Presentation", sections: Object.freeze(["overview", "assets", "music", "languages"]) }),
   Object.freeze({ label: "Setting", sections: Object.freeze(["world", "history", "politics"]) }),
-  Object.freeze({ label: "Rules and AI", sections: Object.freeze(["stats", "features", "achievements", "prompts"]) }),
+  Object.freeze({ label: "Rules and AI", sections: Object.freeze(["stats", "features", "achievements", "mods", "prompts"]) }),
   Object.freeze({ label: "Sharing", sections: Object.freeze(["bundles"]) }),
 ]);
 
@@ -2054,6 +2060,7 @@ const EDITOR_SECTION_BLURBS = Object.freeze({
   stats: "The national stats every country is measured by.",
   features: "Which gameplay features are on, and under Wars how its wars are fought, every country's military and the fronts it begins with.",
   achievements: "Achievements players can earn in it, built with blocks.",
+  mods: "Mods that come with it, as blocks or text: they load into every game started from it.",
   prompts: "The instructions the AI follows.",
   bundles: "Download it as one file to share or keep.",
 });
@@ -2082,6 +2089,7 @@ const EditorSectionIcon = ({ kind, size = 17 }) => {
     stats: <><path d="M5 19.5V11M10 19.5V6M15 19.5v-6M20 19.5V9" /></>,
     features: <><path d="M6 6.5h12M6 12h12M6 17.5h12" /><circle cx="9" cy="6.5" r="1.8" /><circle cx="15" cy="12" r="1.8" /><circle cx="10" cy="17.5" r="1.8" /></>,
     achievements: <><path d="M8 4.5h8v5a4 4 0 0 1-8 0z" /><path d="M8 6.5H5.5a2.5 2.5 0 0 0 2.6 3.4M16 6.5h2.5a2.5 2.5 0 0 1-2.6 3.4M12 13.5v3M9 19.5h6M10 16.5h4" /></>,
+    mods: <><path d="M9.5 4.5h5v3a1.6 1.6 0 1 0 0 3.2v3h-3a1.6 1.6 0 1 1-3.2 0h-3v-5h3a1.6 1.6 0 1 0 0-3.2h-3" /><path d="M14.5 13.7h5v5.8h-5.8v-3a1.6 1.6 0 1 0-3.2 0v3" /></>,
     prompts: <><path d="M5 5.5h14v10H9.5L5 19.5z" /><path d="M8.5 9.5h7M8.5 12.5h4.5" /></>,
     bundles: <><path d="M12 4.5v10M8 10.5l4 4 4-4" /><path d="M5 16.5v2a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-2" /></>,
   };
@@ -2147,7 +2155,7 @@ const EditorDrawer = ({
   const record = kind === "scenario" ? details.scenario : details.game;
   const visibleSections =
     kind === "scenario"
-      ? ["overview", "world", "history", "politics", "stats", "features", "achievements", "prompts", "assets", "music", "languages", "bundles"]
+      ? ["overview", "world", "history", "politics", "stats", "features", "achievements", "mods", "prompts", "assets", "music", "languages", "bundles"]
       : ["overview", "world", "features", "prompts", "assets"];
   const groups = EDITOR_SECTION_GROUPS
     .map((group) => ({ ...group, sections: group.sections.filter((key) => visibleSections.includes(key)) }))
@@ -2777,6 +2785,17 @@ const EditorDrawer = ({
         </Suspense>
       )}
 
+      {/* Its own mods (ScenarioModsPanel.jsx). Part of the form: Save below writes them. */}
+      {editorSection === "mods" && kind === "scenario" && (
+        <Suspense fallback={<div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.82rem", padding: "1rem" }}>Opening mods…</div>}>
+          <ScenarioModsPanel
+            details={details}
+            onChange={(next) => onChange("scenarioMods", next)}
+            value={formState.scenarioMods ?? []}
+          />
+        </Suspense>
+      )}
+
       {editorSection === "music" && kind === "scenario" && (
         <ScenarioMusicPanel
           music={formState.music}
@@ -3289,6 +3308,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           .then((colors) => { if (colors && typeof colors === "object" && isCurrent()) setPickerColors(colors); })
           .catch(() => {});
         setPickerGroups(scenarioGroupsFor(details?.data?.world));
+        setPickerScenarioMods(details?.data?.world?.scenarioMods ?? null);
         // Load custom region geometry so the map renders the scenario's actual
         // boundaries instead of the stock world seed.
         if (details?.data?.world?.customRegions) {
@@ -3984,6 +4004,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
             ...(scenarioAchievementsRecord(editorState.achievements) || currentWorld.achievements !== undefined
               ? { achievements: scenarioAchievementsRecord(editorState.achievements) }
               : {}),
+            // Its own mods, the same way (runtime/language/scenarioMods.js).
+            ...(scenarioModsRecord(editorState.scenarioMods) || currentWorld.scenarioMods !== undefined
+              ? { scenarioMods: scenarioModsRecord(editorState.scenarioMods) }
+              : {}),
           },
         });
         if (editorStatsFailed) {
@@ -4380,6 +4404,8 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // Which tab of the new-game dialog: pick an existing country, or invent one.
   const [pickerTab, setPickerTab] = useState("country"); // "country" | "faction" | "group"
   const [pickerGroups, setPickerGroups] = useState([]);
+  // The mods the scenario being started comes with (runtime/language/scenarioMods.js), for its start screen.
+  const [pickerScenarioMods, setPickerScenarioMods] = useState(null);
   // "Play as a group" only for a scenario with groups switched on
   // (server/gameFeatures.js): a game made from one with them off has none.
   const pickerOffersGroups = isFeatureEnabled(normalizeFeatureSettings(countryPicker?.features), "groups");
@@ -5145,7 +5171,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                 )}
                 {!playGameId && (
                   <Suspense fallback={null}>
-                    <LazyNewGameMods onOpenModding={() => { setDifficultyPick(null); setCountryPicker(null); openLibraryTab("modding"); }} />
+                    <LazyNewGameMods onOpenModding={() => { setDifficultyPick(null); setCountryPicker(null); openLibraryTab("modding"); }} scenarioMods={pickerScenarioMods} />
                   </Suspense>
                 )}
                 {!playGameId && (

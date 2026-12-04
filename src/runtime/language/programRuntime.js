@@ -3,9 +3,12 @@
 // While a game is open (a single-player game here; a shared game on its host
 // only, multiplayer/host/engineMain.js) it
 //   1. finds the game's programs: its scenario's scripted events decided by a
-//      program, and the mods its save recorded (game.mods), each as installed
-//      on this device (mods/modStore.js), and sets them as the open game's
-//      (mods/activeGameMods.js: their AI rules, figures and panels);
+//      program, its scenario's own mods (world.scenarioMods: language/
+//      scenarioMods.js), and the general mods its save recorded (game.mods),
+//      each as installed on this device (mods/modStore.js), the scenario's
+//      first; sets them as the open game's (mods/activeGameMods.js: their AI
+//      rules, figures and panels); and records the scenario's in the save
+//      (game.scenarioMods) beside the general ones;
 //   2. marks the game through the cheat mark's door (achievements/cheatMark.js,
 //      by "mod" and the mod's name) when a mod changes the world: the game's
 //      own achievements end, the scenario's go on;
@@ -24,13 +27,14 @@
 
 import { getRuntimeValue, subscribeRuntime } from "../runtimeStore.js";
 import { loadRegionCatalog } from "../assets.js";
-import { mutateEventsState, mutateWorldState, normalizeEventEntry } from "../gameState.js";
+import { mutateEventsState, mutateGameData, mutateWorldState, normalizeEventEntry } from "../gameState.js";
 import { filterToRenderedRegions } from "../renderedRegions.js";
 import { getActiveWorldDirection } from "../gameFeatures.js";
 import { isSimulationBusy } from "../../Game/AI/simulationStatus.js";
 import { markAchievementsVoid } from "../achievements/cheatMark.js";
 import { createProgramSession } from "./programSession.js";
 import { modWorldChanges } from "./mods.js";
+import { scenarioModRecords, scenarioModsForGame } from "./scenarioMods.js";
 import { installedMod, loadModLibrary } from "../mods/modStore.js";
 import { setActiveGameMods } from "../mods/activeGameMods.js";
 
@@ -143,8 +147,15 @@ export const startProgramRuntime = (game = {}) => {
     await loadModLibrary();
     if (stopped) return;
     const docs = readings();
-    const mods = gameModsFrom(docs.game?.mods);
+    // The scenario's own mods first, then the general ones in their order.
+    const mods = [...scenarioModsForGame(docs.world?.scenarioMods), ...gameModsFrom(docs.game?.mods)];
     setActiveGameMods(mods);
+    // Which of its scenario's mods the game runs, kept in its save beside its general ones.
+    const records = scenarioModRecords(docs.world?.scenarioMods);
+    if (JSON.stringify(records) !== JSON.stringify(docs.game?.scenarioMods ?? [])) {
+      void mutateGameData((current) => (current && typeof current === "object" ? { ...current, scenarioMods: records } : null))
+        .catch((error) => console.warn("[programs] the game's scenario mods could not be recorded:", error?.message || error));
+    }
     // A mod that changes the world: the game's own achievements end (never in a shared game, which has none).
     const changers = mods.filter((mod) => modWorldChanges(mod).blocksGlobal);
     if (changers.length && !game.shared) void markAchievementsVoid("mod", { mod: changers.map((mod) => mod.name).join(", ").slice(0, 120) });
