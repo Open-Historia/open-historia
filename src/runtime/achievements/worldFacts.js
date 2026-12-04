@@ -130,9 +130,13 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
   const polities = new Map();
   const dissolved = new Set();
   for (const [key, entry] of counts) polities.set(key, entry.name);
+  // The names each polity was keyed by before a rename re-keyed it (gameState.js formerNames).
+  const formerNames = new Map();
   for (const [key, record] of Object.entries(isRecord(w.polityOverrides) ? w.polityOverrides : {})) {
     const name = clean(record?.name) || clean(key);
     if (!name) continue;
+    const former = list(record?.formerNames).map(clean).filter(Boolean).map(nameKey);
+    if (former.length) formerNames.set(nameKey(name), former);
     if (lower(record?.status) === "dissolved") {
       dissolved.add(nameKey(name));
       polities.delete(nameKey(name));
@@ -143,6 +147,7 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
   if (player && !dissolved.has(facts.playerKey) && !polities.has(facts.playerKey)) polities.set(facts.playerKey, player);
   facts.polities = polities;
   facts.dissolved = dissolved;
+  facts.formerNames = formerNames;
 
   // Groups, and the regions each controls.
   const groups = new Map();
@@ -271,6 +276,29 @@ export const atWarIn = (facts, a, b) => {
   return false;
 };
 
+// The countries that took a new name between two readings: new name key -> old
+// name key. A rename re-keys a polity (its regions, figures and relations move
+// to the new name), so it is told apart from a conquest by the structured
+// records, never by the words: the new name's record names the old one among
+// its former names (server/polityRename.js), or the player's country changed
+// to a name new to the map. Either way the old name is gone and the new one
+// was not there before. (A name new to the map taking all of a country's land
+// with no such record is a country founded and one fallen.)
+const renamesBetween = (before, after) => {
+  const out = new Map();
+  const taken = new Set();
+  const consider = (oldKey, newKey) => {
+    if (!oldKey || !newKey || oldKey === newKey || out.has(newKey) || taken.has(oldKey)) return;
+    if (!before.polities.has(oldKey) || after.polities.has(oldKey) || after.dissolved.has(oldKey)) return;
+    if (before.polities.has(newKey) || !after.polities.has(newKey)) return;
+    out.set(newKey, oldKey);
+    taken.add(oldKey);
+  };
+  for (const [newKey, olds] of after.formerNames ?? []) for (const oldKey of olds) consider(oldKey, newKey);
+  if (before.player && after.player) consider(before.playerKey, after.playerKey);
+  return out;
+};
+
 // The triggers between two readings, in a fixed order: time, the map,
 // countries, wars, treaties and offers, relations and puppets, projects,
 // structures, forces, spies, figures, groups, events, messages. A null
@@ -283,10 +311,15 @@ export const diffFacts = (before, after) => {
   };
   const player = after.player;
   const isPlayer = (name) => Boolean(player) && sameName(name, player);
+  // Countries renamed: new key -> old key, and the other way.
+  const renames = renamesBetween(before, after);
+  const renamedFrom = new Set(renames.values());
+  const formerKey = (key) => renames.get(key) ?? key;
+  const isRename = (from, to) => renames.get(nameKey(to)) === nameKey(from);
 
   // Time.
   if (after.player && before.player && !sameName(before.player, after.player)) {
-    push("player_country_changed", { from: before.player, to: after.player });
+    push("player_country_changed", { from: before.player, to: after.player, renamed: isRename(before.player, after.player) });
   }
   if ((after.dayNumber ?? 0) > (before.dayNumber ?? 0) || after.round > before.round) {
     push("turn", {
@@ -301,7 +334,7 @@ export const diffFacts = (before, after) => {
   const takenFrom = new Map();
   for (const [id, to] of after.owners) {
     const from = before.owners.get(id);
-    if (!from || sameName(from, to)) continue;
+    if (!from || sameName(from, to) || isRename(from, to)) continue;
     const region = after.regionNames.get(id) ?? id;
     push("region_changed", { region, from, to });
     if (isPlayer(to)) push("region_gained", { region, from });
@@ -314,9 +347,10 @@ export const diffFacts = (before, after) => {
 
   // Countries that came onto the map, and those that fell.
   for (const [key, name] of after.polities) {
-    if (!before.polities.has(key) && !before.dissolved.has(key)) push("polity_founded", { country: name });
+    if (!before.polities.has(key) && !before.dissolved.has(key) && !renames.has(key)) push("polity_founded", { country: name });
   }
   for (const [key, name] of before.polities) {
+    if (renamedFrom.has(key)) continue;
     const nowDissolved = after.dissolved.has(key) && !before.dissolved.has(key);
     const heldLand = (before.counts.get(key)?.count ?? 0) > 0;
     const holdsLand = (after.counts.get(key)?.count ?? 0) > 0;
@@ -338,7 +372,8 @@ export const diffFacts = (before, after) => {
     } else {
       // Countries that joined a war already being fought.
       const joined = [...war.sideA.map((name) => ["A", name]), ...war.sideB.map((name) => ["B", name])]
-        .filter(([, name]) => !warSideOf(was.record ?? was, name));
+        .filter(([, name]) => !warSideOf(was.record ?? was, name)
+          && !(renames.has(nameKey(name)) && warSideOf(was.record ?? was, before.polities.get(renames.get(nameKey(name))) ?? "")));
       for (const [joinedSide, name] of joined) {
         const own = joinedSide === "A" ? war.sideA : war.sideB;
         const other = joinedSide === "A" ? war.sideB : war.sideA;
@@ -408,7 +443,7 @@ export const diffFacts = (before, after) => {
 
   // Relations.
   for (const [pair, row] of after.relations) {
-    const was = before.relations.get(pair);
+    const was = before.relations.get(pair) ?? before.relations.get([formerKey(nameKey(row.a)), formerKey(nameKey(row.b))].sort().join("|"));
     const fromScore = was ? was.score : 0;
     if (was && was.score === row.score && was.status === row.status) continue;
     const involvesPlayer = isPlayer(row.a) || isPlayer(row.b);
@@ -493,16 +528,18 @@ export const diffFacts = (before, after) => {
   };
   if (after.stats && before.stats) {
     for (const [key, entry] of after.stats) {
-      const was = before.stats.get(key);
+      const was = before.stats.get(key) ?? before.stats.get(formerKey(key));
       if (!was) continue;
       for (const [path, value] of entry.figures) figure(entry.name, path, was.figures.get(path), value);
     }
   }
   const polityName = (key) => after.polities.get(key) ?? before.polities.get(key) ?? after.figureNames?.get(key) ?? before.figureNames?.get(key) ?? key;
   for (const [figureName, fallback] of [["reputation", null], ["intelligence", null], ["warWeariness", 0], ["warResources", RESOURCES_FULL]]) {
-    const keys = new Set([...after[figureName].keys(), ...before[figureName].keys()]);
+    // A renamed country's figure is told under its new name, from its old name's value.
+    const keys = new Set([...after[figureName].keys(), ...[...before[figureName].keys()].filter((key) => !renamedFrom.has(key))]);
     for (const key of keys) {
-      const was = before[figureName].has(key) ? before[figureName].get(key) : fallback;
+      const beforeKey = before[figureName].has(key) ? key : formerKey(key);
+      const was = before[figureName].has(beforeKey) ? before[figureName].get(beforeKey) : fallback;
       const now = after[figureName].has(key) ? after[figureName].get(key) : fallback;
       figure(polityName(key), figureName, was, now);
     }

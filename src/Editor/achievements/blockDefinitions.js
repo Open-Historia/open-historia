@@ -322,6 +322,7 @@ export const FIELD_TEXT = Object.freeze({
   region: { optionLabel: "region" },
   from: { optionLabel: "from" },
   to: { optionLabel: "to" },
+  renamed: { optionLabel: "renamed" },
   reason: { optionLabel: "how it fell" },
   by: { optionLabel: "taken by" },
   overlord: { optionLabel: "overlord" },

@@ -365,3 +365,23 @@ test("I1: an old profile's counts carry on, with this game's added on top", () =
   assert.deepEqual(out.result.unlocked.map((entry) => entry.key), ["global:career"]);
   assert.equal(profile.getProgress("global:career"), 5);
 });
+
+// Review 2026-12-03, I2: the player's country taking a new name is "A New
+// Name", never "Spoils of War", and not another country played.
+test("I2: a rename unlocks A New Name, takes no region and counts no other country", async () => {
+  const { GLOBAL_ACHIEVEMENTS } = await import("./globalAchievements.js");
+  const pick = (...ids) => GLOBAL_ACHIEVEMENTS.filter((def) => ids.includes(def.id));
+  const profile = createProfile();
+  const session = createAchievementSession({
+    game: { id: "g-rename", scenarioKey: "scn", scenarioName: "S" }, profile,
+    globals: pick("war-capture", "war-gain-tenth", "secret-new-name", "var-hats"), now: () => "2026-12-01T00:00:00.000Z",
+  });
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  const renamed = {
+    regionOwnershipOverrides: { "FRA-1": "French Republic", "FRA-2": "French Republic", "FRA-3": "French Republic" },
+    polityOverrides: { "French Republic": { name: "French Republic", formerNames: ["France"] } },
+  };
+  const out = session.update(docsAt("1900-02-01", 2, renamed, { country: "French Republic" }));
+  assert.deepEqual(out.result.unlocked.map((entry) => entry.key), ["global:secret-new-name"]);
+  assert.deepEqual(profile.getVar("global:var-hats", "countries"), ["France"]);
+});

@@ -292,7 +292,11 @@ const SIMULATIONS = {
     for (const name of ["France", "Spain", "Germany", "Italy", "England"]) c = play("var-hats", { profile, player: name });
     return c;
   },
-  "var-chameleon": () => play("var-chameleon", {}, ...Array.from({ length: 19 }, (_, index) => (e) => e.rename(`Successor State ${index + 1}`))),
+  // Twenty countries played in turn (a country taking a new name is the same country: worldFacts.js).
+  "var-chameleon": () => {
+    const countries = Array.from({ length: 20 }, (_, index) => `N${String(index + 1).padStart(2, "0")} Land`);
+    return play("var-chameleon", { player: countries[0], map: Object.fromEntries(countries.map((name) => [name, 1])) }, ...countries.slice(1).map((name) => (e) => e.rename(name)));
+  },
   "var-community": () => play("var-community", { fromCommunity: true }),
 
   // Challenge
