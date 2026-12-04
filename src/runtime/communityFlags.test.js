@@ -20,6 +20,7 @@ import {
   flagPostInstallable,
   flagPublishQuery,
   loadCommunityFlagDataUrl,
+  loadCommunityFlagFile,
   loadCommunityFlagPack,
 } from "./communityFlags.js";
 import { HUB_FILE_TEXTS, HUB_INDEX_URL } from "./hubFiles.js";
@@ -78,6 +79,10 @@ const PACK_HEAVY = "https://github.com/user-attachments/files/207/heavy-scenario
 const PACK_EMPTY = "https://github.com/user-attachments/files/205/empty.json";
 const PACK_GONE = "https://github.com/user-attachments/files/206/gone.zip";
 const PACK_UNCHECKED = "https://github.com/user-attachments/files/208/unchecked-scenario.zip";
+// Flag files (the flag creator's design and a PNG, never SVG: server/flagFile.js).
+const FLAG_FILE = "https://github.com/user-attachments/files/301/plains.ohflag.json";
+const FLAG_FILE_BAD = "https://github.com/user-attachments/files/302/broken.ohflag.json";
+const FLAG_SVG_COPY = "https://github.com/user-attachments/files/303/sneaky.svg";
 const RED = "data:image/png;base64,UkVE";
 const BLUE = "data:image/png;base64,QkxVRQ==";
 const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
@@ -95,6 +100,20 @@ const COPIES = {
   [PACK_HEAVY]: `${RELEASES}/scenarios-1/p13-207-heavy-scenario-6a6a6a6a.zip`,
   [PACK_EMPTY]: `${RELEASES}/scenarios-1/p14-205-empty-7b7b7b7b.json`,
   [PACK_GONE]: `${RELEASES}/scenarios-1/p15-206-gone-8c8c8c8c.zip`,
+  [FLAG_FILE]: `${RELEASES}/flags-1/p20-301-plains.ohflag-9d9d9d9d.json`,
+  [FLAG_FILE_BAD]: `${RELEASES}/flags-1/p21-302-broken.ohflag-0e0e0e0e.json`,
+  [FLAG_SVG_COPY]: `${RELEASES}/flags-1/p22-303-sneaky-1f1f1f1f.svg`,
+};
+// A flag file's picture, released beside it (the hub's index `pictures`).
+const PICTURES = { [COPIES[FLAG_FILE]]: `${RELEASES}/flags-1/p20-301-plains.ohflag-9d9d9d9d-picture.png` };
+const TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+const PLAINS = {
+  format: "oh-flag-file",
+  version: 1,
+  name: "Republic of the Plains",
+  author: "a player",
+  design: { format: "oh-flag", version: 1, ratio: { h: 2, w: 3 }, layers: [{ id: "a", kind: "rect", x: 450, y: 300, w: 900, h: 600, fill: "#1f6b45" }] },
+  picture: TINY_PNG,
 };
 
 // What the stubbed hub serves, by address; every download is recorded.
@@ -105,6 +124,9 @@ const files = new Map([
   // The attachments themselves, so a test can see that nothing asks for one.
   [FLAG_PNG, PNG_BYTES],
   [FLAG_UNCHECKED, PNG_BYTES],
+  [COPIES[FLAG_FILE], new TextEncoder().encode(JSON.stringify(PLAINS))],
+  [COPIES[FLAG_FILE_BAD], new TextEncoder().encode(JSON.stringify({ ...PLAINS, picture: "data:image/svg+xml;base64,PHN2Zy8+" }))],
+  [COPIES[FLAG_SVG_COPY], new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')],
 ]);
 const downloads = [];
 const fetched = [];
@@ -118,6 +140,7 @@ globalThis.fetch = async (input) => {
     return Response.json({
       version: 2,
       files: COPIES,
+      pictures: PICTURES,
       imports: {},
       posts: [...flagIssues.map((entry) => ({ ...entry, kind: "flag" })), ...scenarioIssues.map((entry) => ({ ...entry, kind: "scenario" }))],
       suggestions: {},
@@ -238,4 +261,34 @@ test("a pack with no custom flags, no bundle, or no checked copy says so", async
   // A copy the hub lists and no longer has: the download's own failure.
   await assert.rejects(loadCommunityFlagPack({ packUrl: PACK_GONE }), /Not found on the hub/);
   await assert.rejects(loadCommunityFlagPack({ packUrl: PACK_UNCHECKED }), { message: HUB_FILE_TEXTS.notReleased });
+});
+
+// The owner, 2026-12-03: no SVG anywhere a flag is shared.
+test("a flag post with a flag file is listed as editable, its card showing the picture released beside it", async () => {
+  flagIssues = [
+    issue(20, "[Flag] Republic of the Plains", `### Flag file or image
+[plains.ohflag.json](${FLAG_FILE})`),
+    issue(22, "[Flag] Sneaky", `[sneaky.svg](${FLAG_SVG_COPY})`),
+  ];
+  scenarioIssues = [];
+  const posts = await fetchCommunityFlags({ force: true });
+  const plains = posts.find((post) => post.id === 20);
+  assert.equal(plains.designed, true);
+  assert.equal(plains.flagFileUrl, FLAG_FILE);
+  assert.equal(plains.pictureUrl, PICTURES[COPIES[FLAG_FILE]], "the card shows the PNG, never the file");
+  assert.equal(flagPostInstallable(plains), true);
+});
+
+test("using a flag file's flag takes its PNG; editing a copy takes its design, read again here", async () => {
+  downloads.length = 0;
+  assert.equal(await loadCommunityFlagDataUrl({ flagFileUrl: FLAG_FILE }), TINY_PNG);
+  const file = await loadCommunityFlagFile({ flagFileUrl: FLAG_FILE });
+  assert.equal(file.name, "Republic of the Plains");
+  assert.equal(file.design.layers[0].fill, "#1f6b45");
+  assert.deepEqual(downloads, [COPIES[FLAG_FILE], COPIES[FLAG_FILE]], "from the hub's checked copy");
+  await assert.rejects(loadCommunityFlagFile({ flagFileUrl: FLAG_FILE_BAD }), /picture is not a PNG/);
+});
+
+test("anything the hub serves that is not a raster picture is refused, never labelled one", async () => {
+  await assert.rejects(loadCommunityFlagDataUrl({ imageUrl: FLAG_SVG_COPY }), /not a picture the game can use/);
 });

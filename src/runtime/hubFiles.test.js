@@ -110,7 +110,8 @@ test("an index from before the hub kept a list lists nothing, and none of its co
   // A version that says 2 with no list is no better.
   assert.equal(normalizeHubIndex({ version: 2, files: { [ATTACHMENT]: COPY } }).listed, false);
   for (const junk of [null, undefined, [], "text", 4]) {
-    assert.deepEqual(normalizeHubIndex(junk), { listed: false, files: {}, imports: {}, posts: [], suggestions: {}, updates: {} });
+    // (pictures: a flag file's picture, since 2026-12-03.)
+    assert.deepEqual(normalizeHubIndex(junk), { listed: false, files: {}, imports: {}, posts: [], suggestions: {}, updates: {}, pictures: {} });
   }
 });
 

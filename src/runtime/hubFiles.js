@@ -157,7 +157,7 @@ export const normalizeHubIndex = (raw) => {
     if (/^\d+$/.test(post) && Number.isSafeInteger(number) && number >= 0) imports[post] = number;
   }
   if (!(Number(source.version) >= 2) || !Array.isArray(source.posts)) {
-    return { listed: false, files: {}, imports, posts: [], suggestions: {}, updates: {} };
+    return { listed: false, files: {}, imports, posts: [], suggestions: {}, updates: {}, pictures: {} };
   }
   const files = {};
   for (const [from, to] of Object.entries(record(source.files) ?? {})) {
@@ -189,7 +189,15 @@ export const normalizeHubIndex = (raw) => {
     const update = hubReleaseUrl(to);
     if (copy && update && copies.has(copy)) updates[copy] = update;
   }
-  return { listed: true, files, imports, posts, suggestions, updates };
+  // A flag file's picture (pictureCopyOf): a PNG the hub released beside it,
+  // for the cards. A flag file is never an SVG, nor is anything the hub releases.
+  const pictures = {};
+  for (const [from, to] of Object.entries(record(source.pictures) ?? {})) {
+    const copy = hubReleaseUrl(from);
+    const picture = hubReleaseUrl(to);
+    if (copy && picture && copies.has(copy)) pictures[copy] = picture;
+  }
+  return { listed: true, files, imports, posts, suggestions, updates, pictures };
 };
 
 // What fetchHubIndex answers with when the hub's file could not be had at all.
@@ -201,6 +209,7 @@ const UNREAD_INDEX = Object.freeze({
   posts: Object.freeze([]),
   suggestions: Object.freeze({}),
   updates: Object.freeze({}),
+  pictures: Object.freeze({}),
 });
 
 // Why an index gives no list and no files, as a sentence for the player, or
@@ -280,6 +289,11 @@ export const releaseCopyOf = (index, fileUrl) => {
 // A scenario file's update copy, or null when the hub has none (yet): the same
 // bytes as its checked copy `release`, in a file of their own whose downloads
 // the hub does not count, so that updating a scenario is not an import.
+export const pictureCopyOf = (index, release) => {
+  const copy = record(index?.pictures) ? index.pictures[String(release ?? "")] : null;
+  return typeof copy === "string" && copy ? copy : null;
+};
+
 export const updateCopyOf = (index, release) => {
   const copy = record(index?.updates) ? index.updates[String(release ?? "")] : null;
   return typeof copy === "string" && copy ? copy : null;
