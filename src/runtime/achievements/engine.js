@@ -25,7 +25,7 @@
 
 import { gameDateDayNumber } from "../gameDates.js";
 import { LIMITS, programHash } from "./programFormat.js";
-import { StepBudgetError, evaluate, readThread, releaseWait, reviewWait, runThread, startThread, stepBudget, truthy, waitMatches } from "./interpreter.js";
+import { StepBudgetError, readThread, releaseWait, reviewWait, runThread, startThread, stepBudget, truthy, waitMatches } from "./interpreter.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -114,7 +114,6 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
   // The programs this state had not seen, or had seen as another program: they
   // start afresh, and hear game_start when the game is next watched (session.js).
   const freshKeys = [];
-  let usedTriggers = new Set();
 
   const indexOne = (entry) => {
     const { key, def } = entry;
@@ -149,11 +148,6 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
       }
     }
     indexOne(entry);
-  }
-  usedTriggers = new Set(hatIndex.keys());
-  for (const entry of byKey.values()) {
-    for (const thread of Object.values(current.programs[entry.key].threads)) if (thread.wait?.kind === "event") usedTriggers.add(thread.wait.trigger);
-    for (const script of entry.def.program.scripts) collectWaitTriggers(script.do, usedTriggers);
   }
 
   // What the other games added, read once per batch (they do not change while it runs).
@@ -427,8 +421,6 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
   };
 
   return {
-    // The triggers some program could hear: a caller may skip reading what nobody listens to.
-    listensTo: (type) => usedTriggers.has(type) || type === "turn",
     // One batch: the triggers of one change of the world, then every waiting
     // thread looked at again. `context`: { player, game, reader, dayNumber }.
     // → { unlocked: [{ key, def }], toasts, overBudget, changed }
@@ -505,22 +497,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     state: () => current,
     // A program's own state, for the Workshop's test and the screens.
     programState: (key) => current.programs[key] ?? null,
-    evaluateFor: (key, node, context) => {
-      const entry = byKey.get(key);
-      if (!entry) return null;
-      const { env } = envFor(entry, context, {}, { unlocked: [], toasts: [], overBudget: [], changed: false });
-      return evaluate(node, env);
-    },
   };
 };
 
 const gameDayOf = (date) => gameDateDayNumber(date);
-
-const collectWaitTriggers = (list, out) => {
-  if (!Array.isArray(list)) return out;
-  for (const node of list) {
-    if (node?.op === "waitFor") out.add(node.trigger);
-    for (const name of ["then", "else", "do", "timeout", "broken"]) collectWaitTriggers(node?.[name], out);
-  }
-  return out;
-};

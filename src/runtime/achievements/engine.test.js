@@ -412,15 +412,6 @@ test("a changed program starts afresh but keeps its progress; a corrupted thread
   }
 });
 
-test("the engine says which triggers it listens to", () => {
-  const profile = makeProfile();
-  const engine = createAchievementEngine({ entries: [entry("l", program(on("war_ended", waitFor("treaty_signed"), unlock())))], profile });
-  assert.equal(engine.listensTo("war_ended"), true);
-  assert.equal(engine.listensTo("treaty_signed"), true);
-  assert.equal(engine.listensTo("turn"), true, "turns pass dates and wake waits");
-  assert.equal(engine.listensTo("spy_changed"), false);
-});
-
 test("values: names compared as names, numbers as numbers, nothing divided by zero", () => {
   const env = { payload: {}, game: { date: "1900-03-01", startDate: "1900-01-01", round: 4 }, player: "France", reader: null, vars: { get: () => null }, progress: () => 0, spend: stepBudget() };
   assert.equal(sameValue("Côte d'Ivoire", "cote d’ivoire"), true);
