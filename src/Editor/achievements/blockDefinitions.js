@@ -23,13 +23,15 @@
 // here, so this file loads in plain Node for the tests and the game's main
 // bundle never carries Blockly.
 
-import { STATEMENT_OPS, VALUE_OPS } from "../../runtime/achievements/programFormat.js";
-import { ALL_FIELDS, TRIGGERS, TRIGGER_IDS } from "../../runtime/achievements/triggers.js";
+import { ALL_TRIGGERS as TRIGGERS, ALL_TRIGGER_IDS as TRIGGER_IDS, KINDS, STATEMENT_OPS, VALUE_OPS } from "../../runtime/language/vocabulary.js";
 import { GAME_FIGURES } from "../../runtime/achievements/worldFacts.js";
 import { UNIT_TYPES } from "../../runtime/unitTypes.js";
 import { EVENT_TAG_ENUM } from "../../runtime/eventTags.js";
 import { DIFFICULTY_LEVELS } from "../../runtime/difficulty.js";
 import { BLOCK_FAMILIES, blockStyleName } from "./blocklyTheme.js";
+
+// Every detail any trigger gives (and a question's answer), in order of first appearance.
+export const ALL_FIELDS = Object.freeze([...new Set([...TRIGGER_IDS.flatMap((id) => Object.keys(TRIGGERS[id].fields)), "choice", "question"])]);
 
 // --- Names of the blocks ----------------------------------------------------------
 
@@ -135,6 +137,13 @@ export const BLOCK_TEXT = Object.freeze({
   groupRegions: { blockLabel: "regions controlled by {{group}}" },
   achievementsUnlocked: { blockLabel: "achievements unlocked" },
   achievementUnlocked: { blockLabel: "the achievement {{achievement}} is unlocked" },
+  // A scripted event's and a mod's values.
+  chance: { blockLabel: "chance of {{percent}} percent" },
+  random: { blockLabel: "a random number from {{min}} to {{max}}" },
+  join: { blockLabel: "{{a}} joined with {{b}}" },
+  answer: { blockLabel: "the player's answer" },
+  happened: { blockLabel: "the event {{event}} has happened" },
+  modStat: { blockLabel: "{{stat}} of {{country}} (this mod's)" },
   // Statements.
   unlock: { blockLabel: "unlock this achievement" },
   setProgress: { blockLabel: "set progress to {{value}}" },
@@ -155,6 +164,27 @@ export const BLOCK_TEXT = Object.freeze({
   waitForDateWithin: { blockLabel: "wait for the date {{date}} within {{within}} days" },
   hold: { blockLabel: "keep {{cond}} true for {{days}} days" },
   stop: { blockLabel: "stop this script" },
+  note: { blockLabel: "note: {{text}}" },
+  // What a scripted event or a mod does.
+  message: { blockLabel: "show the message {{text}}" },
+  notice: { blockLabel: "show a notice titled {{title}} saying {{text}}" },
+  happen: { blockLabel: "this event happens, with the outcome {{outcome}}" },
+  callEvent: { blockLabel: "call the event {{event}}" },
+  addEvent: { blockLabel: "write an event into the history titled {{title}} saying {{text}}" },
+  tellAi: { blockLabel: "tell the AI {{text}}" },
+  ask: { blockLabel: "ask the player {{question}} with the answers {{a}} {{b}} {{c}} {{d}}" },
+  changeStat: { blockLabel: "change {{stat}} of {{country}} by {{by}}" },
+  setStat: { blockLabel: "set {{stat}} of {{country}} to {{to}}" },
+  moveRegion: { blockLabel: "give {{region}} to {{to}}" },
+  dissolveCountry: { blockLabel: "dissolve {{country}}, its land to {{heir}}" },
+  startWar: { blockLabel: "{{attacker}} goes to war with {{defender}}, named {{name}}" },
+  endWar: { blockLabel: "end the war between {{a}} and {{b}}, lost by {{loser}}" },
+  signTreaty: { blockLabel: "{{a}} and {{b}} sign {{type}}" },
+  endTreaty: { blockLabel: "end {{type}} between {{a}} and {{b}}" },
+  changeRelation: { blockLabel: "change relations between {{a}} and {{b}} by {{by}}" },
+  addUnits: { blockLabel: "raise {{count}} {{unitType}} units for {{country}} in {{region}}" },
+  setModStat: { blockLabel: "set this mod's {{stat}} of {{country}} to {{to}}" },
+  changeModStat: { blockLabel: "change this mod's {{stat}} of {{country}} by {{by}}" },
   // The second lines.
   onlyIf: { blockLabel: "only if {{filter}}" },
   otherwise: { blockLabel: "otherwise" },
@@ -197,6 +227,9 @@ export const TRIGGER_TEXT = Object.freeze({
   group_ended: { hatLabel: "when a group ends", optionLabel: "a group to end" },
   message_sent: { hatLabel: "when the player sends a message", optionLabel: "the player to send a message" },
   achievement_unlocked: { hatLabel: "when an achievement is unlocked", optionLabel: "an achievement to be unlocked" },
+  scripted_event: { hatLabel: "when a scripted event happens", optionLabel: "a scripted event to happen" },
+  called: { hatLabel: "when this event is called", optionLabel: "this event to be called" },
+  panel_button: { hatLabel: "when a button of this mod is pressed", optionLabel: "a button to be pressed" },
 });
 
 // How the "trigger's …" menu names each detail a trigger carries.
@@ -265,6 +298,14 @@ export const FIELD_TEXT = Object.freeze({
   foughtPlayer: { optionLabel: "fought the player" },
   achievement: { optionLabel: "achievement" },
   global: { optionLabel: "the game's own" },
+  event: { optionLabel: "event" },
+  outcome: { optionLabel: "outcome" },
+  byProgram: { optionLabel: "made to happen by a program" },
+  caller: { optionLabel: "calling event" },
+  panel: { optionLabel: "panel" },
+  button: { optionLabel: "button" },
+  choice: { optionLabel: "the player's answer" },
+  question: { optionLabel: "question" },
 });
 
 // The closed words of the game's ledgers, as the menus show them. `value` is
@@ -323,6 +364,7 @@ export const TOOLBOX_TEXT = Object.freeze({
   variables: { categoryLabel: "Variables and progress" },
   control: { categoryLabel: "Waits and control" },
   actions: { categoryLabel: "Actions" },
+  messages: { categoryLabel: "Messages and questions" },
 });
 
 // --- Which family colours each block --------------------------------------------
@@ -339,11 +381,16 @@ const FAMILY_OF_VALUE = Object.freeze({
   atWar: "war", warCount: "war", everAtWar: "war", warsWon: "war", warsLost: "war", unitCount: "forces", structureCount: "forces",
   spyCount: "forces", projectCount: "forces", groupExists: "forces", isGroup: "forces", groupCount: "forces", groupRegions: "forces",
   achievementsUnlocked: "game", achievementUnlocked: "game",
+  chance: "math", random: "math", join: "values", answer: "game", happened: "game", modStat: "figures",
 });
 const FAMILY_OF_STATEMENT = Object.freeze({
   unlock: "actions", setProgress: "variables", addProgress: "variables", setVar: "variables", changeVar: "variables",
   addToSet: "variables", clearSet: "variables", toast: "actions", if: "control", repeat: "control", waitUntil: "control",
   waitHeld: "control", waitDays: "control", waitFor: "control", hold: "control", stop: "control",
+  note: "notes", message: "messages", notice: "messages", ask: "messages", tellAi: "messages",
+  happen: "actions", callEvent: "actions", addEvent: "actions", changeStat: "actions", setStat: "actions",
+  moveRegion: "actions", dissolveCountry: "actions", startWar: "actions", endWar: "actions", signTreaty: "actions",
+  endTreaty: "actions", changeRelation: "actions", addUnits: "actions", setModStat: "figures", changeModStat: "figures",
 });
 export const familyOfValue = (op) => FAMILY_OF_VALUE[op] ?? "values";
 export const familyOfStatement = (op) => FAMILY_OF_STATEMENT[op] ?? "control";
@@ -356,7 +403,9 @@ export const familyOfStatement = (op) => FAMILY_OF_STATEMENT[op] ?? "control";
 //   stats      [{ value, label }] the sheet's paths (the game's own figures are added)
 //   unitTypes  [{ value, label }] the scenario's own types (value: the type's id, label: its name)
 //   achievements [{ value, label }] variables [name]
-const EMPTY_PICKER_DATA = Object.freeze({ countries: [], regions: [], groups: [], stats: [], unitTypes: [], achievements: [], variables: [] });
+//   scriptedEvents [name]  the scenario's scripted events, by their titles
+//   modStats [{ value, label }] panels [name] panelButtons [name]   a mod's own
+const EMPTY_PICKER_DATA = Object.freeze({ kind: "achievement", countries: [], regions: [], groups: [], stats: [], unitTypes: [], achievements: [], variables: [], scriptedEvents: [], modStats: [], panels: [], panelButtons: [] });
 let pickerData = EMPTY_PICKER_DATA;
 export const setPickerData = (data = {}) => {
   const names = (value) => [...new Set((Array.isArray(value) ? value : []).map((entry) => String(entry ?? "").trim()).filter(Boolean))];
@@ -364,6 +413,7 @@ export const setPickerData = (data = {}) => {
     .map((entry) => (typeof entry === "string" ? { value: entry, label: entry } : { value: String(entry?.value ?? ""), label: String(entry?.label ?? entry?.value ?? "") }))
     .filter((entry) => entry.value);
   pickerData = {
+    kind: KINDS[data.kind] ? data.kind : "achievement",
     countries: names(data.countries).sort((a, b) => a.localeCompare(b)),
     regions: names(data.regions).sort((a, b) => a.localeCompare(b)),
     groups: names(data.groups).sort((a, b) => a.localeCompare(b)),
@@ -371,6 +421,10 @@ export const setPickerData = (data = {}) => {
     unitTypes: rows(data.unitTypes),
     achievements: rows(data.achievements),
     variables: names(data.variables),
+    scriptedEvents: names(data.scriptedEvents),
+    modStats: rows(data.modStats),
+    panels: names(data.panels),
+    panelButtons: names(data.panelButtons),
   };
 };
 export const getPickerData = () => pickerData;
@@ -401,6 +455,18 @@ export const pickerOptions = (pick, { optional = false, current = "" } = {}) => 
       break;
     case "achievement":
       out = pickerData.achievements.map((row) => [row.label, row.value]);
+      break;
+    case "scriptedEvent":
+      out = pickerData.scriptedEvents.map((name) => [name, name]);
+      break;
+    case "modStat":
+      out = pickerData.modStats.map((row) => [row.label, row.value]);
+      break;
+    case "panel":
+      out = pickerData.panels.map((name) => [name, name]);
+      break;
+    case "panelButton":
+      out = pickerData.panelButtons.map((name) => [name, name]);
       break;
     case "difficulty":
       out = DIFFICULTY_LEVELS.map((level) => [t(level.label), level.id]);
@@ -439,7 +505,8 @@ export const variableOptions = (current = "") => {
   return out.length ? out : [[translateText(EDITOR_TEXT.noVariables.optionLabel), ""]];
 };
 export const triggerOptions = (current = "", { dates = false } = {}) => {
-  const out = TRIGGER_IDS.filter((id) => (dates ? id === "date_reached" : id !== "date_reached"))
+  const heard = KINDS[pickerData.kind]?.triggers ?? KINDS.achievement.triggers;
+  const out = TRIGGER_IDS.filter((id) => heard.has(id) && !TRIGGERS[id].targeted && (dates ? id === "date_reached" : id !== "date_reached"))
     .map((id) => [translateText(TRIGGER_TEXT[id]?.optionLabel ?? id), id]);
   if (current && !out.some(([, value]) => value === current)) out.push([current, current]);
   return out;
@@ -515,7 +582,9 @@ const statementBlockJson = (type, op, lines, extra = {}) => {
     json[`message${index}`] = message;
     json[`args${index}`] = args;
   });
-  if (op === "stop") delete json.nextStatement;
+  // "stop" takes a block under it: steps after a stop never run, but a
+  // program's text may hold them, and the blocks must show whatever the text
+  // holds (switching between the two loses nothing).
   return json;
 };
 
@@ -526,7 +595,7 @@ const statementBlocksJson = () => {
   for (const [op, spec] of Object.entries(STATEMENT_OPS)) {
     const args = {};
     if (spec.named === "variable") args.name = { type: "field_oh_choice", name: "NAME", choice: "variable", value: "" };
-    if (spec.message) args.text = { type: "field_input", name: "TEXT", text: "" };
+    if (spec.message || spec.noteText) args.text = { type: "field_input", name: "TEXT", text: "" };
     for (const [name, argSpec] of Object.entries(spec.args)) args[name] = valueArg(name, argSpec);
     if (op === "if") {
       // "if … then" with its body under the line, and the same with an otherwise.
@@ -587,6 +656,7 @@ const hatBlocksJson = () => TRIGGER_IDS.map((trigger) => {
 // Every picker kind any argument of the format names, plus the event tags.
 export const PICKER_KINDS = Object.freeze([...new Set([
   ...Object.values(VALUE_OPS).flatMap((spec) => Object.values(spec.args).map((argSpec) => argSpec.pick).filter(Boolean)),
+  ...Object.values(STATEMENT_OPS).flatMap((spec) => Object.values(spec.args).map((argSpec) => argSpec.pick).filter(Boolean)),
   "warResult", "playerRole", "treatyEnd", "polityEnd", "puppetStatus", "puppetKind", "spyChange", "treatyAnswer",
   "peaceAnswer", "eventImportance", "eventTag", "relationStatus", "treatyType", "structureFamily", "unitType", "difficulty",
 ])]);

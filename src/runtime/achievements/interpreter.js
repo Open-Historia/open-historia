@@ -17,6 +17,7 @@
 import { nameKey, sameName } from "../../../server/nameKey.js";
 import { gameDateDayNumber, gameDateYear } from "../gameDates.js";
 import { LIMITS, WAIT_OPS } from "./programFormat.js";
+import { STATEMENT_OPS } from "../language/vocabulary.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -84,6 +85,8 @@ const arithmetic = (op, a, b) => {
 //   vars       { get(name) }, the program's variables
 //   progress   () => the achievement's progress
 //   spend      () => counts one step (throws StepBudgetError past the budget)
+//   random     () => a number in [0, 1) from the game's own seed (events and mods)
+//   answer     the player's last answer to this thread's question (ask)
 export const evaluate = (node, env) => {
   env.spend();
   if (!isRecord(node)) return null;
@@ -154,6 +157,24 @@ export const evaluate = (node, env) => {
       const b = gameDateDayNumber(toText(evaluate(node.b, env)));
       return a !== null && b !== null && a > b;
     }
+    // Chance: the engine's seeded roll, never the page's own Math.random.
+    case "chance": {
+      const percent = toNumber(evaluate(node.percent, env)) ?? 0;
+      if (typeof env.random !== "function") return false;
+      if (percent >= 100) return true;
+      if (percent <= 0) return false;
+      return env.random() * 100 < percent;
+    }
+    case "random": {
+      const a = Math.round(toNumber(evaluate(node.min, env)) ?? 0);
+      const b = Math.round(toNumber(evaluate(node.max, env)) ?? 0);
+      const low = Math.min(a, b);
+      const high = Math.max(a, b);
+      if (typeof env.random !== "function") return low;
+      return low + Math.floor(env.random() * (high - low + 1));
+    }
+    case "join": return `${toText(evaluate(node.a, env))}${toText(evaluate(node.b, env))}`.slice(0, LIMITS.text * 2);
+    case "answer": return typeof env.answer === "string" ? env.answer : "";
     default: {
       if (!env.reader?.has(node.op)) return null;
       // A world read: its arguments, read first, in the order the format lists them.
@@ -199,8 +220,11 @@ const clampDays = (value) => Math.max(0, Math.min(LIMITS.days, Math.round(Number
 
 // Runs a thread until it ends or waits. `effects` carries out what the program
 // does: { unlock(), setProgress(n), addProgress(n), setVar(name, v), changeVar(name, n),
-// addToSet(name, item), clearSet(name), toast(text) }. Returns the thread as it
-// now is (waiting), or null when it ended. Throws StepBudgetError past the budget.
+// addToSet(name, item), clearSet(name), toast(text) }, and for an event or a mod
+// act(op, args) (an action: language/actions.js carries it out once the run is
+// over) and ask({ question, options }) => the question's id. Returns the thread
+// as it now is (waiting), or null when it ended. Throws StepBudgetError past the
+// budget.
 export const runThread = (program, thread, env, effects) => {
   const day = today(env);
   while (thread.stack.length > 0) {
@@ -229,6 +253,18 @@ export const runThread = (program, thread, env, effects) => {
       case "addToSet": effects.addToSet(statement.name, toText(evaluate(statement.item, env))); break;
       case "clearSet": effects.clearSet(statement.name); break;
       case "toast": effects.toast(statement.text); break;
+      // A comment does nothing.
+      case "note": break;
+      case "ask": {
+        const read = (node) => (node ? toText(evaluate(node, env)) : "");
+        const options = [read(statement.a), read(statement.b), read(statement.c), read(statement.d)]
+          .map((option) => option.slice(0, LIMITS.text)).filter(Boolean);
+        const question = read(statement.question).slice(0, LIMITS.text * 2);
+        const id = typeof effects.ask === "function" ? effects.ask({ question, options }) : "";
+        if (!id) break;
+        thread.wait = { kind: "choice", at, ask: id };
+        return thread;
+      }
       case "if": {
         const branch = truthy(statement.cond, env) ? "then" : "else";
         if ((statement[branch] ?? []).length) thread.stack.push({ path: [...at, branch], i: 0 });
@@ -275,12 +311,29 @@ export const runThread = (program, thread, env, effects) => {
         thread.wait = { kind: "hold", at, until: day + days };
         return thread;
       }
-      default:
+      default: {
+        // An action of an event or a mod: its arguments read now, in the order
+        // the language lists them, and handed to the engine to carry out.
+        const spec = STATEMENT_OPS[statement.op];
+        if (!spec || typeof effects.act !== "function") break;
+        const args = {};
+        for (const name of Object.keys(spec.args)) {
+          if (!statement[name]) continue;
+          const value = evaluate(statement[name], env);
+          args[name] = value === null || value === undefined ? "" : value;
+        }
+        effects.act(statement.op, args);
         break;
+      }
     }
   }
   return null;
 };
+
+// Whether a thread waiting for the player's answer is answered by this trigger
+// (the engine's own "choice_made", naming the question).
+export const answerMatches = (thread, event) => thread?.wait?.kind === "choice"
+  && event?.type === "choice_made" && String(event.payload?.ask ?? "") === String(thread.wait.ask ?? "");
 
 // Whether a waiting thread's wait for a trigger is met by this one.
 export const waitMatches = (program, thread, event, env) => {
@@ -321,6 +374,9 @@ export const reviewWait = (program, thread, env) => {
       return day >= wait.until ? "resume" : "wait";
     case "event":
       return wait.deadline !== null && wait.deadline !== undefined && day > wait.deadline ? "broken" : "wait";
+    // A question waits for its answer, however long.
+    case "choice":
+      return "wait";
     default:
       return "broken";
   }
@@ -360,6 +416,7 @@ export const readThread = (program, raw) => {
     payload: isRecord(raw.payload) ? raw.payload : {},
     stack,
     wait,
+    ...(typeof raw.answer === "string" ? { answer: raw.answer } : {}),
   };
 };
 

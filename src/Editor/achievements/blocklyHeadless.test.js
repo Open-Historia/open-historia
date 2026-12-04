@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 import { validateProgram, VALUE_OPS } from "../../runtime/achievements/programFormat.js";
+import { KINDS } from "../../runtime/language/vocabulary.js";
 import { TRIGGERS, TRIGGER_IDS } from "../../runtime/achievements/triggers.js";
 import { and, contains, declare, eq, field, ge, hold, num, on, player, program, read, stop, text, unlock, waitFor } from "../../runtime/achievements/build.js";
 import { blocksToProgram, programToBlocks } from "./astBlocks.js";
@@ -92,19 +93,28 @@ test("a name the scenario no longer offers is kept, not reset to the first in th
   assert.deepEqual(back.program, gone);
 });
 
+// Three kinds of program share these blocks (runtime/language/vocabulary.js
+// KINDS): each kind's toolbox offers its own, and together they offer every block.
 test("every block the toolbox offers is one Blockly can make, and every block type is offered", () => {
-  const toolbox = toolboxDefinition();
   const offered = new Set();
   const workspace = new Blockly.Workspace();
   try {
-    for (const category of toolbox.contents) {
-      assert.ok(category.contents.length > 0, category.name);
-      for (const entry of category.contents) {
-        const { kind, ...json } = entry;
-        assert.equal(kind, "block");
-        const block = Blockly.serialization.blocks.append(json, workspace);
-        offered.add(block.type);
+    for (const kind of Object.keys(KINDS)) {
+      const own = new Set();
+      for (const category of toolboxDefinition((text) => text, { kind }).contents) {
+        assert.ok(category.contents.length > 0, category.name);
+        for (const entry of category.contents) {
+          const { kind: entryKind, ...json } = entry;
+          assert.equal(entryKind, "block");
+          const block = Blockly.serialization.blocks.append(json, workspace);
+          offered.add(block.type);
+          own.add(block.type);
+        }
       }
+      // A kind is offered none of another kind's own words.
+      if (kind === "achievement") for (const type of ["oh_s_startWar", "oh_v_chance", "oh_s_ask", "oh_when_called"]) assert.equal(own.has(type), false, type);
+      if (kind === "event") for (const type of ["oh_s_unlock", "oh_v_progress", "oh_s_setModStat", "oh_when_panel_button", "oh_when_achievement_unlocked"]) assert.equal(own.has(type), false, type);
+      if (kind === "mod") for (const type of ["oh_s_unlock", "oh_s_happen", "oh_when_called"]) assert.equal(own.has(type), false, type);
     }
   } finally {
     workspace.dispose();

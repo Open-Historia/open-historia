@@ -17,14 +17,23 @@
 //   a number or text  a shadow number or text block, the same way
 //   "if"              "if … then", or "if … then … otherwise" when it has an else
 //   "waitFor"         four shapes: a trigger or a date, with or without "within"
+//   a comment step    a "note" block holding its line
+//   a script's comment  the comment on its hat (Blockly's own comment bubble); a
+//                     comment put on any other block is kept as a note before
+//                     its step
+//   the name the text form gives a trigger's details ("when war started (war)")
+//                     rides in the hat's (or the wait's) data, unseen
 // Blocks not under a hat (loose blocks) are not part of any script and are
 // dropped, and a block of a kind this file does not know is dropped with
 // everything under it; both are counted, so the editor can say so.
 //
+// Every kind of program (an achievement, a scripted event, a mod: the one
+// language of runtime/language/) uses these same blocks; the toolbox offers
+// each kind its own (toolbox.js).
+//
 // Pure, and loads in plain Node.
 
-import { PROGRAM_FORMAT, PROGRAM_VERSION, STATEMENT_OPS, VALUE_OPS } from "../../runtime/achievements/programFormat.js";
-import { TRIGGERS, TRIGGER_IDS } from "../../runtime/achievements/triggers.js";
+import { ALL_TRIGGERS as TRIGGERS, ALL_TRIGGER_IDS as TRIGGER_IDS, KIND_FORMATS, PROGRAM_VERSION, STATEMENT_OPS, VALUE_OPS } from "../../runtime/language/vocabulary.js";
 import {
   ANY_VALUE,
   IF_ELSE_BLOCK,
@@ -41,6 +50,24 @@ import {
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const inputName = (arg) => arg.toUpperCase();
 const LIST_INPUTS = Object.freeze({ then: "THEN", else: "ELSE", do: "DO", timeout: "TIMEOUT", broken: "BROKEN" });
+
+// What a block keeps unseen (Blockly's `data`): the name of a trigger's details.
+const dataOf = (as) => (as ? { data: JSON.stringify({ as }) } : {});
+const readData = (block) => {
+  if (typeof block?.data !== "string" || !block.data) return {};
+  try {
+    const value = JSON.parse(block.data);
+    return isRecord(value) ? value : {};
+  } catch {
+    return {};
+  }
+};
+// A comment bubble on a block, as Blockly saves it.
+const commentIcon = (text) => ({ icons: { comment: { text, pinned: false, height: 96, width: 220 } } });
+const commentOf = (block) => {
+  const text = block?.icons?.comment?.text;
+  return typeof text === "string" && text.trim() ? text.replace(/\r\n?/g, "\n") : "";
+};
 
 const VALUE_OF_TYPE = new Map(Object.keys(VALUE_OPS).map((op) => [valueBlockType(op), op]));
 const STATEMENT_OF_TYPE = new Map(Object.keys(STATEMENT_OPS).filter((op) => op !== "waitFor").map((op) => [statementBlockType(op), op]));
@@ -114,7 +141,7 @@ export const statementBlock = (node) => {
   const block = { type };
   const fields = {};
   if (spec.named) fields.NAME = String(node.name ?? "");
-  if (spec.message) fields.TEXT = String(node.text ?? "");
+  if (spec.message || spec.noteText) fields.TEXT = String(node.text ?? "");
   if (Object.keys(fields).length) block.fields = fields;
   const inputs = {};
   for (const [arg, argSpec] of Object.entries(spec.args)) {
@@ -135,7 +162,7 @@ const waitForBlock = (node) => {
   const hasTimeout = Array.isArray(node.timeout) && node.timeout.length > 0;
   const timed = hasWithin || hasTimeout;
   const type = dated ? (timed ? WAIT_FOR_BLOCKS.dateWithin : WAIT_FOR_BLOCKS.date) : (timed ? WAIT_FOR_BLOCKS.within : WAIT_FOR_BLOCKS.plain);
-  const block = { type, fields: dated ? { DATE: String(node.date ?? "") } : { TRIGGER: String(node.trigger ?? "") } };
+  const block = { type, fields: dated ? { DATE: String(node.date ?? "") } : { TRIGGER: String(node.trigger ?? "") }, ...dataOf(node.as) };
   const inputs = {};
   if (isRecord(node.filter)) {
     const filter = valueBlock(node.filter);
@@ -156,7 +183,7 @@ const waitForBlock = (node) => {
 export const scriptBlock = (script) => {
   const trigger = script?.when?.trigger;
   if (!TRIGGERS[trigger]) return null;
-  const block = { type: hatBlockType(trigger) };
+  const block = { type: hatBlockType(trigger), ...dataOf(script.when.as), ...(script.note ? commentIcon(script.note) : {}) };
   if (TRIGGERS[trigger].date) block.fields = { DATE: String(script.when.date ?? "") };
   if (isRecord(script.when.filter)) {
     const filter = valueBlock(script.when.filter);
@@ -189,7 +216,13 @@ export const programToBlocks = (program) => {
 
 // What was left out while reading the blocks: loose blocks (not under a hat)
 // and blocks of a kind no program has.
-const tally = () => ({ loose: 0, unknown: 0 });
+const tally = () => ({ loose: 0, unknown: 0, notes: [] });
+
+// A comment put on a block that is not a hat: kept, as comment steps before its step.
+const keepComment = (block, counts) => {
+  const text = commentOf(block);
+  if (text) counts.notes.push(...text.split("\n").map((line) => line.replace(/\s+$/u, "")).filter(Boolean));
+};
 
 const pickValue = (value) => {
   const text = String(value ?? "");
@@ -204,6 +237,7 @@ const blockOfInput = (input) => (isRecord(input) ? (isRecord(input.block) ? inpu
 // empty slot, a block of no known kind).
 export const blockValue = (block, counts = tally()) => {
   if (!isRecord(block)) return undefined;
+  keepComment(block, counts);
   const pick = PICK_OF_TYPE.get(block.type);
   if (pick) return pickValue(block.fields?.VALUE);
   const op = VALUE_OF_TYPE.get(block.type);
@@ -230,7 +264,10 @@ const chainOf = (input, counts) => {
   let block = isRecord(input) && isRecord(input.block) ? input.block : null;
   let guard = 0;
   while (block && guard < 5000) {
+    const notesBefore = counts.notes.length;
     const node = blockStatement(block, counts);
+    // The comments on this step and on its values, before it.
+    for (const text of counts.notes.splice(notesBefore)) out.push({ op: "note", text });
     if (node) out.push(node);
     block = isRecord(block.next) && isRecord(block.next.block) ? block.next.block : null;
     guard += 1;
@@ -243,6 +280,7 @@ const WAIT_FOR_TYPES = new Set(Object.values(WAIT_FOR_BLOCKS));
 // A stacking block as a statement, or null for one of no known kind.
 export const blockStatement = (block, counts = tally()) => {
   if (!isRecord(block)) return null;
+  keepComment(block, counts);
   const fields = isRecord(block.fields) ? block.fields : {};
   const inputs = isRecord(block.inputs) ? block.inputs : {};
   if (WAIT_FOR_TYPES.has(block.type)) {
@@ -250,6 +288,8 @@ export const blockStatement = (block, counts = tally()) => {
     const timed = block.type === WAIT_FOR_BLOCKS.within || block.type === WAIT_FOR_BLOCKS.dateWithin;
     const node = { op: "waitFor", trigger: dated ? "date_reached" : String(fields.TRIGGER ?? "") };
     if (dated) node.date = String(fields.DATE ?? "");
+    const { as } = readData(block);
+    if (typeof as === "string" && as) node.as = as;
     const filter = blockValue(blockOfInput(inputs.FILTER), counts);
     if (filter !== undefined) node.filter = filter;
     if (timed) {
@@ -267,7 +307,7 @@ export const blockStatement = (block, counts = tally()) => {
   const spec = STATEMENT_OPS[op];
   const node = { op };
   if (spec.named) node.name = String(fields.NAME ?? "");
-  if (spec.message) node.text = String(fields.TEXT ?? "");
+  if (spec.message || spec.noteText) node.text = String(fields.TEXT ?? "");
   for (const arg of Object.keys(spec.args)) {
     const value = blockValue(blockOfInput(inputs[inputName(arg)]), counts);
     if (value !== undefined) node[arg] = value;
@@ -277,9 +317,10 @@ export const blockStatement = (block, counts = tally()) => {
 };
 
 // Blockly's workspace JSON as a program. `variables` are the program's own
-// (the panel's form keeps them; they are no blocks).
+// (the panel's form keeps them; they are no blocks), `note` the program's own
+// comment (the text form's comment at its end), `kind` its kind.
 // → { program, loose, unknown }
-export const blocksToProgram = (workspace, { variables = [] } = {}) => {
+export const blocksToProgram = (workspace, { variables = [], note = "", kind = "achievement" } = {}) => {
   const counts = tally();
   const top = Array.isArray(workspace?.blocks?.blocks) ? workspace.blocks.blocks : [];
   // Read top to bottom, as the author laid the scripts out.
@@ -293,12 +334,26 @@ export const blocksToProgram = (workspace, { variables = [] } = {}) => {
     }
     const when = { trigger };
     if (TRIGGERS[trigger].date) when.date = String(block.fields?.DATE ?? "");
+    const notesBefore = counts.notes.length;
     const filter = blockValue(blockOfInput(block.inputs?.FILTER), counts);
     if (filter !== undefined) when.filter = filter;
-    scripts.push({ when, do: chainOf(block.next, counts) });
+    const { as } = readData(block);
+    if (typeof as === "string" && as) when.as = as;
+    // A comment on a block inside the filter is a comment step first in its script.
+    const headerNotes = counts.notes.splice(notesBefore).map((text) => ({ op: "note", text }));
+    const script = { when, do: [...headerNotes, ...chainOf(block.next, counts)] };
+    const comment = commentOf(block);
+    if (comment) script.note = comment;
+    scripts.push(script);
   }
   return {
-    program: { format: PROGRAM_FORMAT, version: PROGRAM_VERSION, variables: Array.isArray(variables) ? variables : [], scripts },
+    program: {
+      format: KIND_FORMATS[kind] ?? KIND_FORMATS.achievement,
+      version: PROGRAM_VERSION,
+      ...(note ? { note } : {}),
+      variables: Array.isArray(variables) ? variables : [],
+      scripts,
+    },
     loose: counts.loose,
     unknown: counts.unknown,
   };

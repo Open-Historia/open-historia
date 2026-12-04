@@ -28,6 +28,9 @@ export const BLOCK_FAMILIES = Object.freeze({
   control: Object.freeze({ primary: "#a98a2a", secondary: "#8b7223", tertiary: "#66531a" }),
   actions: Object.freeze({ primary: "#1f9fcf", secondary: "#1a84ab", tertiary: "#13617e" }),
   values: Object.freeze({ primary: "#5d6470", secondary: "#4c525c", tertiary: "#383c44" }),
+  // A scripted event's or a mod's words to the player, and the comments.
+  messages: Object.freeze({ primary: "#5e7f9e", secondary: "#4e6984", tertiary: "#3a4e62" }),
+  notes: Object.freeze({ primary: "#55595f", secondary: "#474a4f", tertiary: "#35383c" }),
 });
 
 // The toolbox's categories, in order, each with the family that colours it.
@@ -45,6 +48,7 @@ export const TOOLBOX_CATEGORIES = Object.freeze([
   Object.freeze({ id: "variables", family: "variables" }),
   Object.freeze({ id: "control", family: "control" }),
   Object.freeze({ id: "actions", family: "actions" }),
+  Object.freeze({ id: "messages", family: "messages" }),
 ]);
 
 export const WORKSPACE_COLOURS = Object.freeze({
