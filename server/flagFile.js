@@ -186,10 +186,29 @@ export const readFlagDesign = (raw) => {
   }
 };
 
-/** A PNG flag picture as a data URL, or "" when it is not one. */
+// The largest flag picture, as its own bytes say it is (a 480 px flag is far less).
+export const FLAG_PICTURE_MOST_SIDE = 4096;
+
+/**
+ * A PNG flag picture as a data URL, or "" when it is not one. A PNG by its own
+ * bytes (its signature and header), never by its label, and of a size a flag
+ * can be: a few bytes can say "30000 by 30000".
+ */
 export const flagPictureOf = (value) => {
   const text = String(value ?? "");
   if (text.length > FLAG_PICTURE_MAX_CHARS || !PNG_DATA_URL.test(text)) return "";
+  let head;
+  try {
+    head = atob(text.slice(text.indexOf(",") + 1, text.indexOf(",") + 1 + 32));
+  } catch {
+    return "";
+  }
+  const at = (index) => head.charCodeAt(index);
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (head.length < 24 || signature.some((byte, index) => at(index) !== byte) || head.slice(12, 16) !== "IHDR") return "";
+  const width = ((at(16) << 24) | (at(17) << 16) | (at(18) << 8) | at(19)) >>> 0;
+  const height = ((at(20) << 24) | (at(21) << 16) | (at(22) << 8) | at(23)) >>> 0;
+  if (width < 1 || height < 1 || width > FLAG_PICTURE_MOST_SIDE || height > FLAG_PICTURE_MOST_SIDE) return "";
   return text;
 };
 
