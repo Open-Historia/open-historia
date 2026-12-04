@@ -124,3 +124,22 @@ test("a creator SVG without its design, or with a broken one, gives no design", 
   assert.equal(designOfCreatorSvg('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>').code, "no-design");
   assert.equal(designOfCreatorSvg('<svg><metadata id="oh-flag">{oops</metadata></svg>').code, "bad-design");
 });
+
+// Review of 2026-12-03: "shared pictures are raster only, checked by their bytes".
+test("a flag file's picture is a PNG by its own bytes, not by its label, and of a flag's size", () => {
+  assert.equal(flagPictureOf(PNG), PNG);
+  // Markup labelled a PNG.
+  assert.equal(flagPictureOf(`data:image/png;base64,${Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>x()</script></svg>").toString("base64")}`), "");
+  // A JPEG's bytes labelled a PNG.
+  assert.equal(flagPictureOf(`data:image/png;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]).toString("base64")}`), "");
+  // A few bytes that say 30000 by 30000.
+  const head = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).copy(head, 0);
+  head.write("IHDR", 12, "latin1");
+  head.writeUInt32BE(30000, 16);
+  head.writeUInt32BE(30000, 20);
+  assert.equal(flagPictureOf(`data:image/png;base64,${head.toString("base64")}`), "");
+  const design = { format: "oh-flag", version: 1, ratio: { h: 2, w: 3 }, layers: [{ id: "r", kind: "rect", x: 450, y: 300, w: 900, h: 600, fill: "#123456" }] };
+  const file = readFlagFile({ format: FLAG_FILE_FORMAT, version: 1, name: "Plains", design, picture: `data:image/png;base64,${Buffer.from("<svg/>").toString("base64")}` });
+  assert.deepEqual([file.ok, file.code], [false, "bad-picture"]);
+});

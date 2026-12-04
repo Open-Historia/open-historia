@@ -7,7 +7,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { problemText } from "../../../runtime/language/problems.js";
 import { installMod, loadModLibrary, useInstalledMods } from "../../../runtime/mods/modStore.js";
-import { downloadCommunityMod, fetchCommunityMods } from "../../../runtime/mods/communityMods.js";
+import { downloadCommunityMod, fetchCommunityMods, modChangesOf } from "../../../runtime/mods/communityMods.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { AchievementIcon } from "../achievements/achievementIcons.jsx";
 
@@ -29,10 +29,12 @@ const badge = (tone) => ({
 
 const ModCard = ({ post, here, busy, onInstall }) => {
   const label = busy ? "Installing…" : here ? (here.mod?.version === post.version ? "Install again" : "Update") : "Install";
+  // The post's word until the mod is here; then what the mod itself says.
+  const changesWorld = here?.ok ? here.changes.blocksGlobal === true : post.changesWorld;
   return (
     <div style={{ ...card, display: "grid", gap: "0.5rem", gridTemplateRows: "auto 1fr auto" }}>
       <div style={{ alignItems: "flex-start", display: "flex", gap: "0.7rem" }}>
-        <span style={{ alignItems: "center", background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "12px", color: post.changesWorld ? "#fde68a" : ACCENT, display: "flex", flexShrink: 0, height: "2.6rem", justifyContent: "center", width: "2.6rem" }}>
+        <span style={{ alignItems: "center", background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "12px", color: changesWorld ? "#fde68a" : ACCENT, display: "flex", flexShrink: 0, height: "2.6rem", justifyContent: "center", width: "2.6rem" }}>
           <AchievementIcon name="gear" size={22} />
         </span>
         <div style={{ minWidth: 0 }}>
@@ -43,11 +45,11 @@ const ModCard = ({ post, here, busy, onInstall }) => {
       <div style={{ display: "grid", gap: "0.4rem", alignContent: "start" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
           {post.official ? <span style={badge("ok")}>Official</span> : null}
-          {post.changesWorld ? <span style={badge("warn")}>Changes the world</span> : <span style={badge("ok")}>Keeps achievements</span>}
+          {changesWorld ? <span style={badge("warn")}>Changes the world</span> : <span style={badge("ok")}>Keeps achievements</span>}
           {here ? <span style={badge("ok")}>{here.mod?.version === post.version ? "Installed" : "Update available"}</span> : null}
         </div>
         {post.description ? <div data-no-translate="" style={{ ...hint, color: "rgba(255,255,255,0.72)", display: "-webkit-box", overflow: "hidden", WebkitBoxOrient: "vertical", WebkitLineClamp: 3 }}>{post.description}</div> : null}
-        {post.changesWorld ? <div style={{ ...hint, color: "rgba(253,230,138,0.85)" }}>Games using it earn only their scenario's achievements.</div> : null}
+        {changesWorld ? <div style={{ ...hint, color: "rgba(253,230,138,0.85)" }}>Games using it earn only their scenario's achievements.</div> : null}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
         <button disabled={busy} onClick={() => onInstall(post)} style={accentButton} type="button">{label}</button>
@@ -65,6 +67,7 @@ const CommunityMods = ({ onOpenModding }) => {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(null);
   const [status, setStatus] = useState("");
+  const [warning, setWarning] = useState("");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("newest");
 
@@ -86,6 +89,7 @@ const CommunityMods = ({ onOpenModding }) => {
   const install = async (post) => {
     setBusy(post.id);
     setStatus("");
+    setWarning("");
     try {
       const read = await downloadCommunityMod(post);
       if (!read.ok) {
@@ -94,6 +98,9 @@ const CommunityMods = ({ onOpenModding }) => {
       }
       const result = await installMod(read.mod);
       setStatus(result.ok ? (result.replaced ? `Updated ${read.mod.name}.` : `Installed ${read.mod.name}. Turn it on in the Modding tab to use it in new games.`) : "It could not be saved on this device.");
+      // Its post said it keeps achievements, and the mod itself changes the world.
+      const changes = modChangesOf(post, read.mod);
+      if (result.ok && changes.changesWorld && !changes.asPosted) setWarning("Its post says it keeps achievements, but this mod changes the world: games using it earn only their scenario's achievements.");
     } catch (failure) {
       setStatus(String(failure?.message || failure));
     } finally {
@@ -118,6 +125,7 @@ const CommunityMods = ({ onOpenModding }) => {
         </div>
       </div>
       {status ? <div aria-live="polite" style={{ ...hint, color: "#e6f7fe" }}>{status}</div> : null}
+      {warning ? <div role="alert" style={{ ...hint, color: "#fde68a" }}>{warning}</div> : null}
       {error ? <div role="alert" style={{ ...hint, color: "#fca5a5" }}>{error}</div> : null}
       {posts === null ? (
         <div role="status" style={hint}>Reading the community's mods…</div>

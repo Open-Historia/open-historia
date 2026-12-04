@@ -25,7 +25,7 @@
 // It makes no AI request: the next time skip is told what happened
 // (Game/AI/programHappenings.js).
 
-import { getRuntimeValue, subscribeRuntime } from "../runtimeStore.js";
+import { getRuntimeValue, refreshRuntimeState, subscribeRuntime } from "../runtimeStore.js";
 import { loadRegionCatalog } from "../assets.js";
 import { mutateEventsState, mutateGameData, mutateWorldState, normalizeEventEntry } from "../gameState.js";
 import { filterToRenderedRegions } from "../renderedRegions.js";
@@ -76,6 +76,10 @@ export const startProgramRuntime = (game = {}) => {
   let session = null;
   let timer = null;
   let ownWrite = false;
+  // One batch at a time: one that is asked for while another is being
+  // written runs after it (two would each read the world before the other's write).
+  let running = false;
+  let again = false;
   let catalog = [];
   const unsubscribers = [];
 
@@ -105,11 +109,28 @@ export const startProgramRuntime = (game = {}) => {
   const runBatch = async () => {
     timer = null;
     if (stopped || !session) return;
+    if (running) {
+      again = true;
+      return;
+    }
     // Never while a turn is being resolved: try again once it has landed.
     if (isSimulationBusy()) {
       timer = setTimeout(() => void runBatch(), BUSY_RETRY_MS);
       return;
     }
+    running = true;
+    try {
+      await batch();
+    } finally {
+      running = false;
+      if (again && !stopped) {
+        again = false;
+        schedule();
+      }
+    }
+  };
+
+  const batch = async () => {
     const docs = readings();
     if (!docs.world || !docs.game) return;
     const reading = session.read(docs, { ownWrite });
@@ -131,7 +152,13 @@ export const startProgramRuntime = (game = {}) => {
       const history = plan.history.map((event, index) => normalizeEventEntry(event, index)).filter(Boolean);
       await mutateEventsState((events) => [...(Array.isArray(events) ? events : []), ...history]).catch((error) => console.warn("[programs] the history could not be written:", error?.message || error));
     }
-    for (const entry of plan.refused) console.info(`[programs] ${entry.key}: ${entry.op} was not carried out (${entry.reason}).`);
+    // What was refused, once per kind of refusal (a loop refused a thousand times is one line).
+    const refusals = new Map();
+    for (const entry of plan.refused) {
+      const line = `${entry.key}: ${entry.op} was not carried out (${entry.reason})`;
+      refusals.set(line, (refusals.get(line) ?? 0) + 1);
+    }
+    for (const [line, times] of refusals) console.info(`[programs] ${line}${times > 1 ? `, ${times} times` : ""}.`);
     for (const key of plan.overBudget) console.warn(`[programs] ${key} ran past its step budget and was stopped.`);
     say(plan.messages);
     if (plan.asks.length && game.autoAnswer) {
@@ -147,9 +174,19 @@ export const startProgramRuntime = (game = {}) => {
   };
 
   const begin = async () => {
-    await loadModLibrary();
+    // The store reads a document only once something asks for it: read the
+    // game's own here, or a game opened before any screen had read them would
+    // start with no mods and none of its scenario's programs.
+    await Promise.all([
+      loadModLibrary(),
+      refreshRuntimeState(["world", "game", "events", "chat"], { force: false }).catch(() => {}),
+    ]);
     if (stopped) return;
     const docs = readings();
+    if (!docs.world || !docs.game) {
+      console.warn("[programs] the game's documents could not be read; its mods and programs do not run this time.");
+      return;
+    }
     // The scenario's own mods first, then the general ones in their order.
     const mods = [...scenarioModsForGame(docs.world?.scenarioMods), ...gameModsFrom(docs.game?.mods)];
     setActiveGameMods(mods);
@@ -211,10 +248,12 @@ export const startProgramRuntime = (game = {}) => {
       schedule(0);
       return true;
     },
+    // A stage may send every frame: its messages are heard with the next
+    // batch, a moment later, not each in a batch (and a write) of its own.
     fromStage: (modId, text) => {
       if (!session) return false;
       session.stageMessage(modId, text);
-      schedule(0);
+      schedule();
       return true;
     },
     stageContext: (modId) => {

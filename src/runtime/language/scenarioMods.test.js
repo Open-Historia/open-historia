@@ -91,3 +91,20 @@ test("the achievements ruling: a scenario mod that changes the world is named; o
   assert.deepEqual(scenarioModsChangeWorld(scenarioModsRecord([counter, changer])).map((mod) => mod.name), ["Changer"]);
   assert.deepEqual(scenarioModRecords(scenarioModsRecord([counter, changer])).map((record) => [record.id, record.blocksGlobal]), [["counter", false], ["changer", true]]);
 });
+
+// Review of 2026-12-03: a mod's id may be 48 characters, and "scenario--" before
+// it was cut back to 48, so two long ids could become one (and the engine kept
+// only the first of the two).
+test("two scenario mods with long ids keep ids of their own in a game, and both run", () => {
+  const stem = "a".repeat(38);
+  const one = { ...blankMod({ name: "One" }), id: `${stem}-one`.slice(0, 41) };
+  const two = { ...blankMod({ name: "Two" }), id: `${stem}-two`.slice(0, 41) };
+  assert.notEqual(one.id, two.id);
+  const ids = scenarioModsForGame(scenarioModsRecord([one, two])).map((mod) => mod.id);
+  assert.equal(new Set(ids).size, 2, ids.join(" / "));
+  assert.ok(ids.every((id) => /^[a-z0-9][a-z0-9-]{0,47}$/.test(id) && id.startsWith("scenario--")), ids.join(" / "));
+  const { entries } = programEntriesFor({ mods: scenarioModsForGame(scenarioModsRecord([one, two])) });
+  assert.equal(new Set(entries.map((entry) => entry.key)).size, 2);
+  // A short id is as it was.
+  assert.equal(scenarioModsForGame(scenarioModsRecord([{ ...blankMod({ name: "Short" }), id: "short" }]))[0].id, "scenario--short");
+});

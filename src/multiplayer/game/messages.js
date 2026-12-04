@@ -511,10 +511,18 @@ export const HOST_MESSAGES = Object.freeze({
     // What the Game Master changed in this game, newest last (decision 8).
     gameMaster: list(GAME_MASTER_ENTRY, GAME_MASTER_LOG_MAX),
     // The mods the host's game runs, on the host (runtime/language/programRuntime.js):
-    // every player sees them before taking a seat. Names and versions only: a
-    // mod's programs never leave the host. The scenario's own mods come first
-    // (fromScenario), then the host's general ones.
-    mods: list(obj({ name: str(80), version: str(24), changesWorld: bool(), fromScenario: bool() }, ["fromScenario"]), 32),
+    // every player sees them before taking a seat. Names and versions, and the
+    // names and bounds of the figures each keeps (world.modStats, by `id`), for
+    // every country panel: a mod's programs never leave the host. The
+    // scenario's own mods come first (fromScenario), then the host's general ones.
+    mods: list(obj({
+      name: str(80),
+      version: str(24),
+      changesWorld: bool(),
+      fromScenario: bool(),
+      id: str(48),
+      stats: list(obj({ id: str(40), name: str(40), initial: num(-1e9, 1e9), min: num(-1e9, 1e9), max: num(-1e9, 1e9), format: str(8, { enum: ["percent"] }) }, ["min", "max", "format"]), 16),
+    }, ["fromScenario", "id", "stats"]), 32),
   }, ["changes", "features", "rules", "gameMaster", "mods"]),
   round: obj({
     t: literal("round"),

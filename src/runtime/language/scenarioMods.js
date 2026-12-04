@@ -75,9 +75,21 @@ export const scenarioModsRecord = (list) => {
   return rows.length ? { format: SCENARIO_MODS_FORMAT, version: SCENARIO_MODS_VERSION, list: rows } : null;
 };
 
+// A scenario mod's id in a game: the prefix and its own id, or, when the two
+// would be longer than an id may be, its id cut short with a fingerprint of
+// the whole (two long ids that begin alike must stay two).
+export const scenarioModGameId = (id) => {
+  const whole = `${SCENARIO_MOD_PREFIX}${id}`;
+  if (whole.length <= 48) return whole;
+  let hash = 0x811c9dc5;
+  for (const char of String(id)) hash = Math.imul(hash ^ char.codePointAt(0), 0x01000193) >>> 0;
+  const mark = hash.toString(36).padStart(7, "0").slice(-7);
+  return `${`${SCENARIO_MOD_PREFIX}${id}`.slice(0, 48 - mark.length - 1).replace(/-+$/, "")}-${mark}`;
+};
+
 // A scenario's mods as a game runs them: each under an id of its own.
 export const scenarioModsForGame = (raw) => normalizeScenarioMods(raw).list
-  .map((mod) => ({ ...mod, id: `${SCENARIO_MOD_PREFIX}${mod.id}`.slice(0, 48).replace(/-+$/, ""), fromScenario: true }));
+  .map((mod) => ({ ...mod, id: scenarioModGameId(mod.id), fromScenario: true }));
 
 // What a game records of its scenario's mods (game.json `scenarioMods`).
 export const scenarioModRecords = (raw) => normalizeScenarioMods(raw).list.map(modSaveRecord);

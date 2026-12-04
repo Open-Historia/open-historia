@@ -55,6 +55,7 @@ import { rewordAction } from "../../runtime/actionEdit.js";
 import { huntSeenBy, opaqueId, withFleetOrdered, withLineGivenUp, withOrdersSeen, withRenamed } from "./onlyOrdered.js";
 import { agentOrderFor } from "./agents.js";
 import { institutionThreadRefusal } from "./institutions.js";
+import { modStatDefinitions } from "../../runtime/language/mods.js";
 import { acceptStructure, canSettleStructure, moveStructure, structureMoveRefusal } from "../../runtime/structurePlacement.js";
 import { applyWarRoomOp, cleanWarRoomOp } from "../../runtime/fronts/warRoomOps.js";
 import { applyFortifyOp, cleanFortifyOp } from "../../runtime/fronts/fortifyOps.js";
@@ -407,12 +408,18 @@ export const createGameHost = ({
     answers.get(device).set(ack.id, ack);
   }
   let roundRules = rules && typeof rules === "object" ? { ...rules } : null;
-  const gameMods = (Array.isArray(mods) ? mods : []).slice(0, 32).map((mod) => ({
-    name: clean(mod?.name).slice(0, 80),
-    version: clean(mod?.version).slice(0, 24),
-    changesWorld: mod?.changesWorld === true,
-    ...(mod?.fromScenario === true ? { fromScenario: true } : {}),
-  })).filter((mod) => mod.name);
+  const gameMods = (Array.isArray(mods) ? mods : []).slice(0, 32).map((mod) => {
+    const id = /^[a-z0-9][a-z0-9-]{0,47}$/.test(String(mod?.id ?? "")) ? String(mod.id) : "";
+    const stats = id ? modStatDefinitions(mod?.stats) : [];
+    return {
+      name: clean(mod?.name).slice(0, 80),
+      version: clean(mod?.version).slice(0, 24),
+      changesWorld: mod?.changesWorld === true,
+      ...(mod?.fromScenario === true ? { fromScenario: true } : {}),
+      ...(id ? { id } : {}),
+      ...(stats.length ? { stats } : {}),
+    };
+  }).filter((mod) => mod.name);
   // Who answers a player's message to a government the AI plays (settings.js
   // `replies`): the host's computer, or the writer's own device. The host may
   // change it while the game runs (control.setReplies).

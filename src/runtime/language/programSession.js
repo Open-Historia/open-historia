@@ -27,7 +27,7 @@ import { buildFacts, diffFacts } from "../achievements/worldFacts.js";
 import { checkProgram } from "./check.js";
 import { createProgramEngine, PROGRAM_STATE_FIELD } from "./programEngine.js";
 import { createProgramReader } from "./programReader.js";
-import { applyProgramActions } from "./actions.js";
+import { MOST_WRITES_PER_BATCH, applyProgramActions } from "./actions.js";
 import { modHash, normalizeMod } from "./mods.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -37,6 +37,14 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export const CASCADE_MOST = 6;
 export const CASCADE_ROUNDS = 4;
+// Words to the player one batch says (a toast, a notice): a loop of a thousand
+// messages is a few, not a thousand toasts. A mod's interface's own requests
+// (a button shown, a message to its stage) have a bound of their own.
+export const MOST_MESSAGES_PER_BATCH = 20;
+export const MOST_UI_PER_BATCH = 100;
+// What waits for a mod at the next reading (its stage's messages, its buttons
+// pressed): a stage sending every frame fills it, and the rest wait no longer.
+export const MOST_QUEUED_PER_MOD = 32;
 
 // The programs of a game. `programEvents`: the scenario's events decided by a
 // program; `mods`: the mods the game runs (as installed), in their order.
@@ -127,6 +135,14 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     }),
   });
 
+  // A mod's own request, queued while it has room.
+  const queueFor = (modId, trigger) => {
+    const waiting = queued.filter((entry) => entry.targetMod === String(modId)).length;
+    if (waiting >= MOST_QUEUED_PER_MOD) return false;
+    queued.push(trigger);
+    return true;
+  };
+
   const factsOf = (docs) => buildFacts({ world: docs.world, game: docs.game, events: docs.events ?? [], chats: docs.chats ?? [], catalog });
 
   return {
@@ -148,10 +164,10 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     },
     // What the player or a screen did, heard at the next reading.
     answer: (ask, choice) => queued.push({ type: "choice_made", payload: { ask: String(ask), choice: String(choice) } }),
-    pressButton: (modId, panel, button) => queued.push({ type: "panel_button", targetMod: String(modId), payload: { panel: String(panel), button: String(button) } }),
+    pressButton: (modId, panel, button) => queueFor(modId, { type: "panel_button", targetMod: String(modId), payload: { panel: String(panel), button: String(button) } }),
     // One of a mod's buttons on the game's interface pressed; a message from its stage.
-    pressInterfaceButton: (modId, button) => queued.push({ type: "interface_button", targetMod: String(modId), payload: { button: String(button) } }),
-    stageMessage: (modId, text) => queued.push({ type: "stage_message", targetMod: String(modId), payload: { text: String(text).slice(0, 600) } }),
+    pressInterfaceButton: (modId, button) => queueFor(modId, { type: "interface_button", targetMod: String(modId), payload: { button: String(button) } }),
+    stageMessage: (modId, text) => queueFor(modId, { type: "stage_message", targetMod: String(modId), payload: { text: String(text).slice(0, 600) } }),
     // What a mod's stage reads of the world now: { player, game, reader }.
     stageContext(docs, modId) {
       const facts = factsOf(docs);
@@ -188,6 +204,8 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       let current = world;
       const out = { history: [], messages: [], asks: [], refused: [], overBudget: [], changed: false };
       let triggers = reading.triggers;
+      // One share of world changes for the whole batch, every round together.
+      const writes = { left: MOST_WRITES_PER_BATCH };
       for (let round_ = 0; round_ < CASCADE_ROUNDS && triggers.length; round_ += 1) {
         const result = engine.process(triggers, reading.context);
         out.messages.push(...result.messages);
@@ -198,7 +216,7 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
         const applied = applyProgramActions({
           world: current,
           actions: result.actions,
-          context: { date, round, player: reading.context.player, regionCatalog, placeOf },
+          context: { date, round, player: reading.context.player, regionCatalog, placeOf, writes },
         });
         current = applied.world;
         out.history.push(...applied.history);
@@ -213,6 +231,13 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
         triggers = applied.triggers;
       }
       if (out.changed) current = { ...current, [PROGRAM_STATE_FIELD]: clone(engine.state()) };
+      // A bounded few words for the player; the interface's requests by their own bound.
+      const words = out.messages.filter((message) => message.kind !== "ui");
+      const face = out.messages.filter((message) => message.kind === "ui");
+      if (words.length > MOST_MESSAGES_PER_BATCH || face.length > MOST_UI_PER_BATCH) {
+        const kept = new Set([...words.slice(0, MOST_MESSAGES_PER_BATCH), ...face.slice(0, MOST_UI_PER_BATCH)]);
+        out.messages = out.messages.filter((message) => kept.has(message));
+      }
       return { world: current, ...out };
     },
     asks: () => engine?.asks() ?? [],

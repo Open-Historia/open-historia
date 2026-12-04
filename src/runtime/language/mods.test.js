@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { AI_RULES_PER_GAME, aiRulesOfMods, blankMod, modHash, modIdFromName, modSaveRecord, modWorldChanges, normalizeMod } from "./mods.js";
+import { AI_RULES_PER_GAME, aiRulesOfMods, blankMod, modHash, modIdFromName, modPictureOf, modSaveRecord, modWorldChanges, normalizeMod } from "./mods.js";
 import { parseProgramText } from "./text.js";
 import { programWrites } from "./writes.js";
 
@@ -87,4 +87,60 @@ test("a save records which mod, which version, and whether it changes the world"
   const changed = normalizeMod({ ...mod, programs: [{ ...mod.programs[0], name: "Renamed" }] }).mod;
   assert.notEqual(modHash(changed), record.hash);
   assert.equal(modHash(normalizeMod(mod).mod), record.hash);
+});
+
+// --- Review of 2026-12-03: a picture's size is read from its own bytes too ---------
+
+// The first bytes of a picture of each kind, saying the size given (a real
+// file's header: the size is all a decoder reads before it sets memory aside).
+const pictureHead = (kind, width, height) => {
+  const bytes = [];
+  const u32be = (n) => bytes.push((n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
+  const u16le = (n) => bytes.push(n & 255, (n >>> 8) & 255);
+  const u24le = (n) => bytes.push(n & 255, (n >>> 8) & 255, (n >>> 16) & 255);
+  if (kind === "png") {
+    bytes.push(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    u32be(13);
+    bytes.push(...Buffer.from("IHDR"));
+    u32be(width);
+    u32be(height);
+    bytes.push(8, 6, 0, 0, 0, 0, 0, 0, 0);
+  } else if (kind === "gif") {
+    bytes.push(...Buffer.from("GIF89a"));
+    u16le(width);
+    u16le(height);
+    bytes.push(0, 0, 0);
+  } else if (kind === "webp") {
+    bytes.push(...Buffer.from("RIFF"), 0, 0, 0, 0, ...Buffer.from("WEBPVP8X"), 10, 0, 0, 0, 0, 0, 0, 0);
+    u24le(width - 1);
+    u24le(height - 1);
+  } else if (kind === "jpeg") {
+    bytes.push(0xff, 0xd8, 0xff, 0xe0, 0, 16, ...Buffer.from("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0);
+    bytes.push(0xff, 0xc0, 0, 17, 8);
+    bytes.push((height >>> 8) & 255, height & 255, (width >>> 8) & 255, width & 255);
+    bytes.push(3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1);
+  }
+  bytes.push(...new Array(32).fill(0));
+  const mime = kind === "jpeg" ? "jpeg" : kind;
+  return `data:image/${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+};
+
+test("a mod's picture says its size in its bytes, and one too large for any stage is refused", () => {
+  for (const kind of ["png", "gif", "webp", "jpeg"]) {
+    assert.notEqual(modPictureOf(pictureHead(kind, 64, 48)), "", `a small ${kind} is a picture`);
+    // A few kilobytes that would take gigabytes once drawn.
+    assert.equal(modPictureOf(pictureHead(kind, 30000, 30000)), "", `a ${kind} of 30000 by 30000 is refused`);
+    assert.equal(modPictureOf(pictureHead(kind, 20000, 10)), "", `a ${kind} 20000 wide is refused`);
+  }
+});
+
+// Review of 2026-12-03: a shared game's players are sent the mods' figures
+// (world.modStats) and nothing to name them by; a save's record of a mod now
+// keeps its figures' names and bounds (never its programs), for every seat.
+test("a save's record of a mod keeps its figures' names and bounds, and nothing of its programs", () => {
+  const mod = normalizeMod({ ...blankMod({ name: "Faith" }), stats: [{ id: "Faith", name: "Faith", initial: 50, min: 0, max: 100, format: "percent" }, { id: "Zeal", name: "Zeal" }] }).mod;
+  const record = modSaveRecord(mod);
+  assert.deepEqual(record.stats, [{ id: "Faith", name: "Faith", initial: 50, min: 0, max: 100, format: "percent" }, { id: "Zeal", name: "Zeal", initial: 0 }]);
+  assert.equal("programs" in record, false);
+  assert.equal("stats" in modSaveRecord(normalizeMod(blankMod({ name: "Plain" })).mod), false);
 });

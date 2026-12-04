@@ -16,6 +16,8 @@ import { useTouchPrimary } from "../../../runtime/mobileUi.js";
 const ACCENT = "#2bc1f3";
 const STEP = 1 / 30;
 const MOST_DECODED_PIXELS = 4_000_000;
+// How often the stage asks again what the world is (reading it is a walk over the whole world).
+const WORLD_READ_MS = 500;
 
 const button = { alignItems: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "9px", color: "#f4f4f5", cursor: "pointer", display: "inline-flex", fontFamily: "inherit", fontSize: "0.78rem", fontWeight: 700, gap: "0.35rem", justifyContent: "center", minHeight: "2.1rem", padding: "0 0.7rem" };
 
@@ -27,18 +29,21 @@ const decodePictures = async (pictures) => {
     image.onload = () => {
       const width = image.naturalWidth || 1;
       const height = image.naturalHeight || 1;
+      // A picture larger than a stage ever needs is not drawn at all (language/mods.js refuses one as well).
+      if (width * height > MOST_DECODED_PIXELS) {
+        resolve();
+        return;
+      }
       let rgba = null;
-      if (width * height <= MOST_DECODED_PIXELS) {
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = width;
-          canvas.height = height;
-          const context = canvas.getContext("2d", { willReadFrequently: true });
-          context.drawImage(image, 0, 0);
-          rgba = context.getImageData(0, 0, width, height).data;
-        } catch {
-          rgba = null;
-        }
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        context.drawImage(image, 0, 0);
+        rgba = context.getImageData(0, 0, width, height).data;
+      } catch {
+        rgba = null;
       }
       out.set(picture, { width, height, rgba, image });
       resolve();
@@ -162,14 +167,24 @@ const StageView = ({ mod, autoStart = true, context = null, onToGame = () => {},
 
   const start = () => {
     if (!stage || !decoded) return;
-    const seen = callbacks.current.context?.() ?? null;
+    // The world as it is now, asked again every WORLD_READ_MS while the stage plays.
+    let seen = null;
+    let seenAt = -Infinity;
+    const live = () => {
+      const now = performance.now();
+      if (now - seenAt >= WORLD_READ_MS) {
+        seen = callbacks.current.context?.() ?? null;
+        seenAt = now;
+      }
+      return seen;
+    };
     try {
       engineRef.current = createStageEngine({
         stage,
         programs: (stage.programs ?? []).map((entry) => ({ key: entry.id, program: entry.program })),
         pictures: { info: (picture) => decoded.get(picture) ?? null },
-        reader: seen?.reader ?? null,
-        context: { player: seen?.player ?? "", game: seen?.game ?? {} },
+        reader: () => live()?.reader ?? null,
+        context: () => ({ player: live()?.player ?? "", game: live()?.game ?? {} }),
         onToGame: (text) => callbacks.current.onToGame(text),
         onMessage: (text) => callbacks.current.onMessage(text),
       });

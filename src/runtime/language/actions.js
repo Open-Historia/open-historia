@@ -49,6 +49,7 @@ import { contentWarId, warSideOf } from "../warRecord.js";
 import { recordWarEndings } from "../warEndings.js";
 import { statMeasure, statValueOf } from "../projectEngine.js";
 import { appendProgramLog, readModStat, writeModStat } from "./ledgers.js";
+import { WRITE_OPS } from "./vocabulary.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -63,6 +64,11 @@ export const SIGNABLE_TREATY_TYPES = Object.freeze([
 ]);
 const UNIT_KINDS = new Set(["infantry", "armor", "air", "naval", "artillery", "garrison"]);
 export const MOST_UNITS_PER_ACTION = 6;
+// The world-changing actions one batch carries out (every round of what its
+// actions set off together): each goes through a door that reads the whole
+// world again, so a loop of a thousand would hold the game for minutes. Past
+// it, an action is refused ("too-many-actions") and the rest go on.
+export const MOST_WRITES_PER_BATCH = 48;
 
 // --- Countries, regions and figures, by name ----------------------------------------
 
@@ -144,12 +150,31 @@ const ACTIONS = {
     const kind = UNIT_KINDS.has(fold(unitType)) ? fold(unitType) : (own ? clean(own.base) || "infantry" : "infantry");
     const place = (region ? context.placeOf?.(region, owner) : null) ?? buildOwnerFootprint(world, owner)[0] ?? context.placeOf?.("", owner) ?? null;
     if (!place || !Number.isFinite(place.lng) || !Number.isFinite(place.lat)) return refuse("no-place");
-    const stem = `program-${fold(owner).replace(/[^a-z0-9]+/g, "-")}-${context.round}-${context.seq()}`;
+    // Each unit under an id and a name of its own: the door raises no second
+    // unit of an id, nor of a name its owner already has on the map ("Infantry
+    // 1" raised again would be that unit, said again), so the numbers go on
+    // from the owner's highest.
+    const before = list(world.units);
+    const ids = new Set(before.map((unit) => String(unit?.id ?? "")));
+    const label = clean(own?.name) || `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
+    const prefix = `${fold(label)} `;
+    let number = before.filter((unit) => fold(unit?.ownerCode) === fold(owner))
+      .map((unit) => fold(unit?.name))
+      .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+      .reduce((most, name) => Math.max(most, Number(name.slice(prefix.length))), 0);
+    const stem = `program-${fold(owner).replace(/[^a-z0-9]+/g, "-")}-${context.round}`;
+    let serial = 0;
+    const freshId = () => {
+      do serial += 1;
+      while (ids.has(`${stem}-${serial}`));
+      ids.add(`${stem}-${serial}`);
+      return `${stem}-${serial}`;
+    };
     const unitOps = Array.from({ length: many }, (_, at) => ({
       op: "spawn",
       unit: {
-        id: `${stem}-${at + 1}`,
-        name: `${clean(own?.name || kind)} ${at + 1}`,
+        id: freshId(),
+        name: `${label} ${(number += 1)}`,
         type: kind,
         ...(own ? { unitType: own.id } : {}),
         ownerCode: owner,
@@ -158,7 +183,10 @@ const ACTIONS = {
         strength: 100,
       },
     }));
-    return { world: throughEventDoor(world, { unitOps }, context) };
+    const next = throughEventDoor(world, { unitOps }, context);
+    // A door that raised none of them (a type its owner may not field, a kind
+    // the scenario fights without) did nothing: it is no "done".
+    return list(next.units).length > before.length ? { world: next } : refuse("not-raised");
   },
 
   dissolveCountry: (world, { country, heir }, context) => {
@@ -393,6 +421,8 @@ const throughEventDoor = (world, impacts, context) => {
 export const applyProgramActions = ({ world, actions = [], context = {} }) => {
   let current = isRecord(world) ? world : {};
   const out = { history: [], triggers: [], messages: [], applied: [], refused: [] };
+  // The batch's share of world-changing actions: the caller's, shared by its rounds, or this call's own.
+  const writes = isRecord(context.writes) && Number.isFinite(context.writes.left) ? context.writes : { left: MOST_WRITES_PER_BATCH };
   let sequence = 0;
   const seq = () => {
     sequence += 1;
@@ -403,6 +433,13 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
     if (!handler) {
       out.refused.push({ key: action?.key, op: action?.op, reason: "unknown-action" });
       continue;
+    }
+    if (WRITE_OPS.has(action.op)) {
+      if (writes.left <= 0) {
+        out.refused.push({ key: action.key, op: action.op, reason: "too-many-actions" });
+        continue;
+      }
+      writes.left -= 1;
     }
     const source = isRecord(action.source) ? action.source : {};
     const own = {

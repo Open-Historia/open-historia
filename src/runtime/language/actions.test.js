@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ACTION_OPS, applyProgramActions } from "./actions.js";
+import { ACTION_OPS, MOST_WRITES_PER_BATCH, applyProgramActions } from "./actions.js";
 import { readModStat, programLogForRound } from "./ledgers.js";
 import { EXTRA_STATEMENT_OPS } from "./vocabulary.js";
 
@@ -155,4 +155,43 @@ test("the world handed in is never changed", () => {
   const before = JSON.stringify(world);
   run([{ op: "changeStat", args: { country: "France", stat: "stability", by: 5 } }, { op: "moveRegion", args: { region: "Bavaria", to: "Spain" } }, { op: "dissolveCountry", args: { country: "Spain", heir: "France" } }], world);
   assert.equal(JSON.stringify(world), before);
+});
+
+// --- Review of 2026-12-03 -----------------------------------------------------------
+
+test("forces: units raised again are raised again, in this batch and in a later one, each under a name of its own", () => {
+  const raise = { op: "addUnits", args: { country: "France", unitType: "infantry", count: 2 } };
+  const first = run([raise, raise]);
+  const raised = first.world.units.filter((unit) => unit.id.startsWith("program-"));
+  assert.equal(raised.length, 4, "two raisings of two");
+  assert.equal(new Set(raised.map((unit) => unit.name)).size, 4, raised.map((unit) => unit.name).join(", "));
+  // A later turn's raising.
+  const later = applyProgramActions({ world: first.world, context: { ...context, round: 5 }, actions: [{ key: "k", source: eventSource, ...raise }] });
+  assert.equal(later.world.units.filter((unit) => unit.id.startsWith("program-")).length, 6);
+  assert.deepEqual(later.refused, []);
+});
+
+test("forces: a raising that raises nothing says so, never that it was done", () => {
+  // Hussars only Spain may field: France's are not raised by the door.
+  const world = { ...baseWorld(), unitTypes: [{ id: "hussars", name: "Hussars", base: "infantry", owners: ["Spain"] }] };
+  const result = run([{ op: "addUnits", args: { country: "France", unitType: "Hussars", count: 2 } }], world);
+  assert.equal(result.world.units.filter((unit) => unit.id.startsWith("program-")).length, 0);
+  assert.deepEqual(result.applied, []);
+  assert.deepEqual(result.refused.map((entry) => entry.reason), ["not-raised"]);
+});
+
+test("a batch carries out at most its share of world-changing actions: a loop of a thousand cannot freeze the game", () => {
+  const actions = Array.from({ length: 1000 }, () => ({ op: "changeStat", args: { country: "France", stat: "stability", by: 0.01 } }));
+  const result = run(actions);
+  assert.equal(result.applied.length, MOST_WRITES_PER_BATCH);
+  assert.equal(result.refused.length, 1000 - MOST_WRITES_PER_BATCH);
+  assert.ok(result.refused.every((entry) => entry.reason === "too-many-actions"));
+  // Words to the player are no world change: they are not counted against it.
+  const said = run([...actions.slice(0, MOST_WRITES_PER_BATCH), { op: "message", args: { text: "Done." } }]);
+  assert.deepEqual(said.refused, []);
+  // The share is the batch's, across the rounds of what its actions set off.
+  const writes = { left: 3 };
+  const a = applyProgramActions({ world: baseWorld(), context: { ...context, writes }, actions: actions.slice(0, 2).map((entry) => ({ key: "k", source: eventSource, ...entry })) });
+  const b = applyProgramActions({ world: a.world, context: { ...context, writes }, actions: actions.slice(0, 2).map((entry) => ({ key: "k", source: eventSource, ...entry })) });
+  assert.deepEqual([a.applied.length, b.applied.length, b.refused.length], [2, 1, 1]);
 });
