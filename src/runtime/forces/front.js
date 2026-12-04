@@ -36,7 +36,7 @@
 import { samplesOf } from "./atlas.js";
 import { ATTACK_LAPSE_DAYS, COME_UP_FROM, COME_UP_TO, CONTACT_KM, DEEP_KM, LINE_GAP, RANK_BAND_KM, RANK_KM, RANK_LEAST, RANK_SLACK_KM, ROOM_KM, SPREAD_ROOM_KM, STALL_DAYS, STALL_KM, STEER_KM, STEER_PRESS, FALL_BACK_SEARCH_KM, FRONT_KM_OF_TAKE, GAVE_REST_DAYS, HOLD_BACK_TO, MARCH_KM, OUTFLANKED_FROM_KM, OUTFLANKED_NARROW, OUTFLANKED_NECK_KM, SLIDE_BAND, SLIDE_FAR_KM, SLIDE_KM, SLIDE_LEAST_DEPTH, SLIDE_NEAR_KM, STRAIGHT_FURTHER, TAKE_KM, TRIAL_FIDELITY } from "./constants.js";
 import { waitingOrders } from "./deploy.js";
-import { kmBetween, localKm, offsetBy } from "./globe.js";
+import { kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
 import { inContactAt } from "./march.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
@@ -85,8 +85,9 @@ const enemyAbout = (run, side, lng, lat, reach) => {
   let least = Infinity;
   let ax = 0;
   let ay = 0;
+  const local = localKmAround(lng, lat, measure);
   for (const point of side.enemy.near(lng, lat, reach)) {
-    const [x, y] = localKm(point.lng, point.lat, lng, lat, measure);
+    const [x, y] = local(point.lng, point.lat);
     const km = Math.sqrt(x * x + y * y);
     if (km > reach) continue;
     if (km < least) least = km;
@@ -188,9 +189,10 @@ export const holdTheLine = (run) => {
         let cx = 0;
         let cy = 0;
         let closest = Infinity;
+        const local = localKmAround(here[0], here[1], measure);
         for (const other of side.fighting.near(here[0], here[1], SLIDE_FAR_KM * scale)) {
           if (other === troop) continue;
-          const [x, y] = localKm(other.lng, other.lat, here[0], here[1], measure);
+          const [x, y] = local(other.lng, other.lat);
           const km = Math.sqrt(x * x + y * y);
           if (!(km > 0) || km > SLIDE_FAR_KM * scale) continue;
           if (km < closest) closest = km;

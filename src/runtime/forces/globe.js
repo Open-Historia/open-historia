@@ -140,6 +140,16 @@ export const kmBetween = (lngA, latA, lngB, latB, measure = PLAIN) => {
   return factor > 0 && factor !== 1 ? km * factor : km;
 };
 
+// Fewer kilometres than kmBetween gives between two places can never be: what their latitudes alone set apart (on a
+// globe, its meridian's length between them; on a flat sheet or a projection measured its own way, nothing is said:
+// 0), a hair less. A place this far from another is no nearer than this, and kmBetween need not be asked whether it
+// is within a distance less than it.
+export const kmApartAtLeast = (latA, latB, measure = PLAIN) => {
+  if (measure.flat || measure.metric) return 0;
+  const factor = measure.factor > 0 && measure.factor !== 1 ? measure.factor : 1;
+  return Math.abs(latB - latA) * EARTH_KM * RAD * factor * (1 - 1e-9);
+};
+
 // The point a share of the way from one place to another, as [lng, lat]: along
 // the great circle on a globe, along the straight line on a flat sheet.
 export const pointBetween = (lngA, latA, lngB, latB, share, measure = PLAIN) => {

@@ -68,6 +68,7 @@ import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent } from "./intent.js";
 import { nameKey } from "./parties.js";
+import { foeTroopsOf } from "./nearby.js";
 import { placeApart, separationKm } from "./separation.js";
 import { takeable, whollyOurs } from "./taking.js";
 import { placeOnLine } from "./works.js";
@@ -669,7 +670,7 @@ const taskOfAttack = (run, order) => {
   const regions = new Set(order.regions.map((id) => atlas.indexOf.get(id)).filter((region) => region !== undefined));
   const scoped = regions.size > 0 || Boolean(order.to) || Boolean(order.target);
   const target = order.target.toLowerCase();
-  const prey = run.troops.filter((other) => !other.gone && other.region >= 0 && relations.hostile(order.owner, other.owner)
+  const prey = foeTroopsOf(run, order.owner).filter((other) => !other.gone && other.region >= 0 && relations.hostile(order.owner, other.owner)
     && (!target || other.key === target)
     && (regions.size === 0 || regions.has(other.region))
     && (!order.to || regions.size > 0 || kmBetween(order.to[0], order.to[1], other.lng, other.lat, atlas.measure) <= HUNT_KM));

@@ -48,8 +48,9 @@
 import { findRoute } from "./atlas.js";
 import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
 import { legsLeft } from "./conditions.js";
-import { drawFrom, kmBetween, pointBetween } from "./globe.js";
+import { drawFrom, kmApartAtLeast, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
+import { anyFoeNear, foesNear } from "./nearby.js";
 import { mayEmbark } from "./air.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
@@ -143,11 +144,7 @@ const ownAhead = (run, troop, region, end, most) => {
 const wary = (run, troop) => {
   if (!run.nearby) return true;
   const reach = WARY_KM[run.era];
-  for (const other of run.nearby.near(troop.lng, troop.lat, reach)) {
-    if (other.gone || !run.relations.hostile(troop.owner, other.owner)) continue;
-    if (kmBetween(troop.lng, troop.lat, other.lng, other.lat, run.atlas.measure) <= reach) return true;
-  }
-  return false;
+  return anyFoeNear(run, troop.owner, troop.lng, troop.lat, reach, (other) => !other.gone && run.relations.hostile(troop.owner, other.owner) && kmBetween(troop.lng, troop.lat, other.lng, other.lat, run.atlas.measure) <= reach);
 };
 
 // How many kilometres a day a formation makes in a region today (-1 is a strait's crossing).
@@ -190,19 +187,74 @@ export const paceIn = (run, troop, region, own = -1, about = null) => {
 export const inContactAt = (run, troop, lng, lat) => {
   const reach = CONTACT_KM[run.era];
   const found = [];
-  // (By the squares the run files its formations in, where it does: nearby.js.)
-  const near = run.nearby ? run.nearby.near(lng, lat, reach) : run.atlas.regionsNear(lng, lat, reach).flatMap((region) => run.byRegion.get(region) ?? []);
+  // (By the squares the run files its formations in, where it does, and of those only the enemy's: nearby.js.)
+  const near = run.nearby ? foesNear(run, troop.owner, lng, lat, reach) : run.atlas.regionsNear(lng, lat, reach).flatMap((region) => run.byRegion.get(region) ?? []);
   for (const other of near) {
     if (other.gone || other.out || !run.relations.hostile(troop.owner, other.owner)) continue;
-    if (kmBetween(lng, lat, other.lng, other.lat, run.atlas.measure) <= reach) found.push(other);
+    if (kmApartAtLeast(lat, other.lat, run.atlas.measure) <= reach && kmBetween(lng, lat, other.lng, other.lat, run.atlas.measure) <= reach) found.push(other);
   }
   return found;
 };
 
-const overland = (run, troop, from, to) => findRoute(run.atlas, from, to, {
-  enter: (region) => mayStand(run, troop, region),
-  cost: (region) => 1 / Math.max(1e-3, groundPaceOf(run, region)),
-});
+// (Whether it may go into each region, asked once a region of the search: a route's search comes to a region by each
+// of its borders.)
+// A route found is kept with the map, by where it was from and to, with every answer its search was given: whether the
+// formation might go into each region it asked of, and what each region's ground weighed. The search asks only those,
+// and goes the same way for the same answers: asked again from the same place to the same place (another formation
+// of the same order, a commander's copies of the war trying their plans, the next day), where every one of those
+// regions gives the same answer today, it is the same route. Where any gives another, it is found again.
+const ROUTES_KEPT_MOST = 32768;
+const routeOf = (route) => (route ? { points: [...route.points], regions: [...route.regions], km: route.km } : null);
+const overland = (run, troop, from, to) => {
+  const { atlas } = run;
+  const may = new Map();
+  const stands = (region) => {
+    let known = may.get(region);
+    if (known === undefined) {
+      known = mayStand(run, troop, region);
+      may.set(region, known);
+    }
+    return known;
+  };
+  const weight = (region) => 1 / Math.max(1e-3, groundPaceOf(run, region));
+  if (!atlas.routesKept) atlas.routesKept = new Map();
+  const key = `${from.lng}|${from.lat}|${from.region ?? ""}|${to.lng}|${to.lat}|${to.region ?? ""}`;
+  const kept = atlas.routesKept.get(key) ?? atlas.routesOld?.get(key);
+  if (kept) {
+    let same = true;
+    for (let at = 0; same && at < kept.entered.length; at += 2) same = stands(kept.entered[at]) === kept.entered[at + 1];
+    for (let at = 0; same && at < kept.weighed.length; at += 2) same = weight(kept.weighed[at]) === kept.weighed[at + 1];
+    if (same) return routeOf(kept.route);
+  }
+  const entered = [];
+  const weighed = [];
+  const askedIn = new Set();
+  const askedOf = new Set();
+  const route = findRoute(atlas, from, to, {
+    enter: (region) => {
+      const answer = stands(region);
+      if (!askedIn.has(region)) {
+        askedIn.add(region);
+        entered.push(region, answer);
+      }
+      return answer;
+    },
+    cost: (region) => {
+      const answer = weight(region);
+      if (!askedOf.has(region)) {
+        askedOf.add(region);
+        weighed.push(region, answer);
+      }
+      return answer;
+    },
+  });
+  if (atlas.routesKept.size >= ROUTES_KEPT_MOST) {
+    atlas.routesOld = atlas.routesKept;
+    atlas.routesKept = new Map();
+  }
+  atlas.routesKept.set(key, { entered, weighed, route });
+  return routeOf(route);
+};
 
 // The regions with a harbour that can be got to overland from one, the nearest first (itself first of all).
 const harbourRegions = (run, troop, start) => {

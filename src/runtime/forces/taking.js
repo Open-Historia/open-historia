@@ -107,7 +107,7 @@ import { acrossLink, inRegion, linkPlace, samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
 import { cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { enemyNearShape } from "./lines.js";
-import { sheetOf } from "./nearby.js";
+import { foesNear, sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { crossingHeld, networkOf } from "./supply.js";
 
@@ -659,7 +659,8 @@ const sweepLines = (run, painters, { lay, chance }) => {
     if (run.nearby) {
       const middle = pointBetween(a.here[0], a.here[1], b.here[0], b.here[1], 0.5, measure);
       const within = (span / 2 + 2 * Math.max(a.km, b.km)) * (1 + FOES_SLACK) + FOES_SLACK_KM;
-      among = run.nearby.near(middle[0], middle[1], within).filter((other) => !other.gone && !other.out && (run.relations.hostile(a.troop.owner, other.owner) || run.relations.hostile(b.troop.owner, other.owner)));
+      // (The two are of one country: lineNeighbours. Its enemies alone are asked after: nearby.js foesNear.)
+      among = foesNear(run, a.troop.owner, middle[0], middle[1], within).filter((other) => !other.gone && !other.out && (run.relations.hostile(a.troop.owner, other.owner) || run.relations.hostile(b.troop.owner, other.owner)));
     }
     const fromBefore = (share) => {
       const place = share * (before.length - 1);
@@ -821,50 +822,6 @@ const CROSSING_NEAR_KM = 30;
 // Ground of one side joined over more than this many pieces and regions is no pocket: it is a country.
 const SURROUNDED_MOST = 40;
 
-// Ground surrounded. "make it so if you surround an area and there are no
-// enemy troops in it it just fills it in with a nice animation in conqour
-// mode" (the owner, 2026-11-15). Ground of one side, of any size and in as
-// many regions as it runs over, that its enemy holds all round (his ground,
-// painted or his own land, and the coast), with nobody of its own side's
-// standing on it, falls to the enemy round it, at once:
-//
-//   the ground   what one side holds, joined: the parts of a region's ground
-//                (the places it is measured at, beside one another) and the
-//                regions nobody has taken any of, joined across a border at
-//                a crossing its side holds on both sides
-//   surrounded   everything round it is its enemy's, or the sea, or a
-//                country outside the war (a wall like the sea, unless it
-//                lets the ground's side through). Where it runs on past
-//                SURROUNDED_MOST pieces and regions it is not surrounded,
-//                and its side's seat (the part of the region its capital
-//                stands on; with none known, the most of what it holds) is
-//                never a pocket: that is the country itself
-//   empty        no formation of its side stands on it: one that does is a
-//                pocket to be fought for, and holds it
-//   in conquer   the enemy round it has formations conquering near it: what
-//   mode         surrounds it is an advance, not a line standing still. (Ground
-//                that was the enemy's own, taken from him and left with
-//                nobody on it, goes back to him whatever his troops are doing)
-//
-// It falls to the enemy that holds the most of what lies round it. A region
-// that was wholly within it is his in the records that day; of a region it
-// was a part of, what it held there falls as one fill (ground.js): the places
-// it held, and the ground between them as far as the strokes round it, leaf by
-// leaf of the ground tree. No shape is made up for it ("why is it using
-// circles like that at all", the owner, 2026-11-15): where the run is to be
-// drawn the leaves it took are handed out (fillsMade). The whole of it is noted in
-// run.filled as one, for the map to show its border closing in
-// (Game/Map/forcesFillShapes.js, ForcesLayers.jsx).
-//
-// Ground narrower than the places a region is measured at lie apart (a strip
-// between two lanes of an advance a few kilometres broad, a corner left at a
-// border) is not seen rightly by that reading: two of the enemy's places on
-// either side of a band are beside one another, a strip may hold none of them,
-// and a formation standing on it may be nearer a place across the band. So what
-// this reading finds in regions with ground taken in them is read again on the
-// ground itself (narrowReader, below), and that reading decides it.
-//   painted   the regions that had ground taken in them as the evening began (some may have been handed over since)
-//   narrow    the evening's narrowReader
 // Rings all but closed: "if you surround an area and there are no enemy troops in it it just fills it in" (the owner).
 // Ground of the enemy's beside what was taken today that a formation's brush, going through, would take from side to
 // side wherever it leads out (ground.js roomsClosed: narrower than TAKE_KM between the ground taken round it and the
@@ -918,6 +875,54 @@ const closeRings = (run) => {
   }
 };
 
+// Ground surrounded. "make it so if you surround an area and there are no
+// enemy troops in it it just fills it in with a nice animation in conqour
+// mode" (the owner, 2026-11-15). Ground of one side, of any size and in as
+// many regions as it runs over, that its enemy holds all round (his ground,
+// painted or his own land, and the coast), with nobody of its own side's
+// standing on it, falls to the enemy round it, at once:
+//
+//   the ground   what one side holds, joined: the parts of a region's ground
+//                (the places it is measured at, beside one another) and the
+//                regions nobody has taken any of, joined across a border at
+//                a crossing its side holds on both sides
+//   surrounded   everything round it is its enemy's, or the sea, or a
+//                country outside the war (a wall like the sea, unless it
+//                lets the ground's side through). Where it runs on past
+//                SURROUNDED_MOST pieces and regions it is not surrounded,
+//                and its side's seat (the part of the region its capital
+//                stands on; with none known, the most of what it holds) is
+//                never a pocket: that is the country itself
+//   empty        no formation of its side stands on it: one that does is a
+//                pocket to be fought for, and holds it
+//   in conquer   the enemy round it has formations conquering near it: what
+//   mode         surrounds it is an advance, not a line standing still. (Ground
+//                that was the enemy's own, taken from him and left with
+//                nobody on it, goes back to him whatever his troops are doing)
+//
+// It falls to the enemy that holds the most of what lies round it. A region
+// that was wholly within it is his in the records that day; of a region it
+// was a part of, what it held there falls as one fill (ground.js): the places
+// it held, and the ground between them as far as the strokes round it, leaf by
+// leaf of the ground tree. No shape is made up for it ("why is it using
+// circles like that at all", the owner, 2026-11-15): where the run is to be
+// drawn the leaves it took are handed out (fillsMade). The whole of it is noted in
+// run.filled as one, for the map to show its border closing in
+// (Game/Map/forcesFillShapes.js, ForcesLayers.jsx).
+//
+// Ground narrower than the places a region is measured at lie apart (a strip
+// between two lanes of an advance a few kilometres broad, a corner left at a
+// border) is not seen rightly by that reading: two of the enemy's places on
+// either side of a band are beside one another, a strip may hold none of them,
+// and a formation standing on it may be nearer a place across the band. So what
+// this reading finds in regions with ground taken in them is read again on the
+// ground itself (narrowReader, below), and that reading decides it.
+//   painted   the regions that had ground taken in them as the evening began (some may have been handed over since)
+//   narrow    the evening's narrowReader
+// A square of a region's places by its column and row, as one number (each well within SQUARE_SPAN of the region's
+// first place: a region is never a million of its spacings across).
+const SQUARE_SPAN = 1 << 22;
+const squareKey = (column, row) => (column + SQUARE_SPAN / 2) * SQUARE_SPAN + (row + SQUARE_SPAN / 2);
 const fillSurrounded = (run, painted = [], narrow = null) => {
   const { atlas, ground, relations, holders, era } = run;
   const { measure } = atlas;
@@ -981,7 +986,7 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
       const origin = [places[0], places[1]];
       const filed = new Map();
       for (let at = 0; at < count; at += 1) {
-        const key = `${Math.floor(((places[at * 2] - origin[0]) * kx) / spacing)}|${Math.floor(((places[at * 2 + 1] - origin[1]) * ky) / spacing)}`;
+        const key = squareKey(Math.floor(((places[at * 2] - origin[0]) * kx) / spacing), Math.floor(((places[at * 2 + 1] - origin[1]) * ky) / spacing));
         const bucket = filed.get(key);
         if (bucket) bucket.push(at);
         else filed.set(key, [at]);
@@ -1004,7 +1009,7 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
     let least = near * near;
     for (let dx = -steps; dx <= steps; dx += 1) {
       for (let dy = -steps; dy <= steps; dy += 1) {
-        for (const at of read.filed.get(`${cx + dx}|${cy + dy}`) ?? []) {
+        for (const at of read.filed.get(squareKey(cx + dx, cy + dy)) ?? []) {
           const x = (read.places[at * 2] - lng) * kx;
           const y = (read.places[at * 2 + 1] - lat) * ky;
           const far = x * x + y * y;
