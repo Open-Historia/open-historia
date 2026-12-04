@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { diplomaticViewOf } from "./diplomap.mjs";
+import { flagFileBytes } from "./flagFiles.mjs";
 
 const WORLD = 4096;
 const RAD = Math.PI / 180;
@@ -169,7 +170,8 @@ export const register = (ctx) => {
         const kind = data[1].toLowerCase();
         const ext = kind.startsWith("svg") ? "svg" : kind === "jpeg" || kind === "jpg" ? "jpg" : kind;
         try {
-          const body = data[2] ? Buffer.from(data[3], "base64") : Buffer.from(decodeURIComponent(data[3]), "utf8");
+          const body = flagFileBytes(engine, ext, data[2] ? Buffer.from(data[3], "base64") : Buffer.from(decodeURIComponent(data[3]), "utf8"));
+          if (!body) throw new Error("not a flag that can be drawn");
           const hash = crypto.createHash("sha1").update(body).digest("hex").slice(0, 24);
           file = path.join(ctx.cacheDir, "flags", `${hash}.${ext}`);
           if (!fs.existsSync(file)) {

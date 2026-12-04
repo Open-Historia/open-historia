@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { flagFileBytes } from "./flagFiles.mjs";
 
 const SEEN_KEY = "oh:chat-seen";
 const CURSOR_KEY = "oh:chat-notification-cursors-v2";
@@ -87,7 +88,13 @@ export const register = (ctx) => {
     if (!data) return "";
     const kind = data[1].toLowerCase();
     const extension = kind === "svg+xml" ? "svg" : kind === "jpg" ? "jpeg" : kind;
-    const bytes = data[2] ? Buffer.from(data[3], "base64") : Buffer.from(decodeURIComponent(data[3]), "utf8");
+    let bytes;
+    try {
+      bytes = flagFileBytes(engine, extension, data[2] ? Buffer.from(data[3], "base64") : Buffer.from(decodeURIComponent(data[3]), "utf8"));
+    } catch {
+      bytes = null;
+    }
+    if (!bytes) return "";
     const sha = crypto.createHash("sha1").update(bytes).digest("hex");
     const file = path.join(flagCache, `${sha}.${extension}`);
     if (!fs.existsSync(file)) {

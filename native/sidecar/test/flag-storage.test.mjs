@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..", "..", "..");
-const { saveFlagToLibrary, storableFlag } = await import(pathToFileURL(path.join(here, "..", "handlers", "country.mjs")).href);
+const { flagFile, saveFlagToLibrary, storableFlag } = await import(pathToFileURL(path.join(here, "..", "handlers", "country.mjs")).href);
 const fcFlagSvg = await import(pathToFileURL(path.join(repo, "server", "flagSvg.js")).href);
 
 const saved = [];
@@ -48,4 +50,28 @@ test("the flag library is handed the cleaned flag", async () => {
 
 test("an engine bundle without the flag cleaner refuses rather than storing raw SVG", () => {
   assert.throws(() => storableFlag({ engine: {} }, svgValue(designed)), /missing part of the game engine/);
+});
+
+test("a flag file the app draws holds the cleaned SVG, and none is written for one the cleaner refuses", () => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "oh-flag-files-"));
+  try {
+    const drawn = flagFile({ ...ctx, repo, cacheDir }, svgValue(designed));
+    assert.ok(drawn.endsWith(".svg"));
+    const text = fs.readFileSync(drawn, "utf8");
+    assert.ok(!text.includes("script") && !text.includes("onclick"), text);
+    let bomb = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 600'><defs><rect id='a0' width='1' height='1'/>";
+    for (let i = 1; i <= 30; i += 1) bomb += `<g id='a${i}'><use href='#a${i - 1}'/><use href='#a${i - 1}' x='1'/></g>`;
+    bomb += "</defs><use href='#a30'/></svg>";
+    assert.equal(flagFile({ ...ctx, repo, cacheDir }, svgValue(bomb)), "");
+    assert.equal(fs.readdirSync(path.join(cacheDir, "flags")).length, 1, "only the cleaned flag was written");
+  } finally {
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
+
+test("every sidecar handler that writes a flag file takes its bytes from flagFileBytes", () => {
+  for (const name of ["country.mjs", "chat.mjs", "warmap.mjs", "projects.mjs"]) {
+    const source = fs.readFileSync(path.join(here, "..", "handlers", name), "utf8");
+    assert.match(source, /flagFileBytes\(/, name);
+  }
 });

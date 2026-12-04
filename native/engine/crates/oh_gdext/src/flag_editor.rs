@@ -126,6 +126,8 @@ impl FlagCraft {
         GString::from(flagcraft::api::template_preview(&id.to_string(), ratio(h, w), &[]).unwrap_or_default().as_str())
     }
 
+    /// An SVG cleaned to the flag policy, or "" when it is refused: the flag creator cleans every
+    /// SVG with it before ThorVG draws it (flag_creator.gd trace_of_svg).
     #[func]
     fn sanitize_svg(svg: GString) -> GString {
         GString::from(flagcraft::sanitize::document(&svg.to_string()).unwrap_or_default().as_str())
@@ -182,6 +184,31 @@ mod tests {
         assert_eq!(session.error, "the flag is empty");
         assert!(!session.load_font("cinzel-400", -1, vec![1, 2, 3]));
         assert!(!session.load_font("cinzel-400", 0, vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn hostile_files_are_refused_not_a_crash() {
+        // A stack overflow aborts the whole app (godot-rust cannot catch it): a file nested
+        // thousands deep, or a <use> chain that doubles 30 times, must fail to open, on the
+        // 1 MB stack of a Windows main thread.
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(|| {
+                let mut session = Session::default();
+                let deep = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2">{}<rect width="3" height="2"/>{}</svg>"#, "<g>".repeat(5000), "</g>".repeat(5000));
+                assert!(!session.open(&deep));
+                assert!(session.error.contains("nested too deeply"), "{}", session.error);
+                let mut bomb = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600"><defs><rect id="a0" width="1" height="1"/>"#);
+                for i in 1..=30 {
+                    bomb.push_str(&format!(r##"<g id="a{i}"><use href="#a{}"/><use href="#a{}" x="1"/></g>"##, i - 1, i - 1));
+                }
+                bomb.push_str(r##"</defs><use href="#a30"/></svg>"##);
+                assert!(!session.open(&bomb));
+                assert!(flagcraft::sanitize::document(&bomb).is_err(), "and the cleaner trace_of_svg calls refuses it");
+            })
+            .expect("thread")
+            .join()
+            .expect("no crash");
     }
 
     #[test]

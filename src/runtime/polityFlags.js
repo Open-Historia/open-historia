@@ -12,6 +12,7 @@ import { mutateFlagsState } from "./gameState.js";
 import { flagImageUrlFromGid } from "./countryFlags.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity, resolveStockCountryCode } from "./polityIdentity.js";
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
+import { flagValueForDisplay, flagValueForStorage } from "../../server/flagSvg.js";
 
 const str = (value) => String(value ?? "").trim();
 const norm = (value) => str(value).toLowerCase();
@@ -121,6 +122,11 @@ const customFlagForCandidates = (flags, candidates) => {
 };
 
 // `identityIndex`: the world's (polityIdentity.js buildPolityIdentityIndex), for a caller resolving many flags at once.
+//
+// A chosen flag (flags.json, or the flag on the polity's record) is handed out
+// as flagValueForDisplay makes it: an SVG one cleaned again, so a save from
+// before the cleaner or a flag a modified host or guest wrote is never drawn as
+// it came; null when the cleaner refuses it.
 export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = null } = {}) => {
   const input = typeof polity === "string" ? { name: polity } : (polity || {});
   const polityKey = uniqueResolvedIdentity(input, world, identityIndex);
@@ -135,7 +141,7 @@ export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = n
   ]);
   if (custom) {
     return {
-      imageUrl: custom.imageUrl,
+      imageUrl: flagValueForDisplay(custom.imageUrl),
       polityKey: polityKey || custom.key,
       source: "custom",
     };
@@ -143,7 +149,7 @@ export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = n
 
   if (str(record?.flag)) {
     return {
-      imageUrl: str(record.flag),
+      imageUrl: flagValueForDisplay(str(record.flag)),
       polityKey,
       source: "legacy-polity",
     };
@@ -246,9 +252,17 @@ export const resolveWritablePolityKey = (polity, world) => {
 
 // `fence`: the entry of a shared game's host queue it is set in (the "flag"
 // request, multiplayer/host/gameHost.js), which its write carries.
-export const setPolityFlag = async ({ polity, world, dataUrl, fence = null }) => {
+//
+// Every flag set here passes flagValueForStorage first (server/flagSvg.js): an
+// SVG flag is cleaned to the flag SVG policy and stored as base64, anything
+// else is kept as it is. This is the one door for a country's flag, so the
+// flag creator, an upload, a community flag, and a shared game's guest (whose
+// request the host applies through this same function, also when the native
+// app's engine hosts) all arrive cleaned.
+export const setPolityFlag = async ({ polity, world, dataUrl: rawDataUrl, fence = null }) => {
   const key = resolveWritablePolityKey(polity, world);
   if (!key) throw new Error("Cannot change a flag without a resolvable polity identity.");
+  const dataUrl = flagValueForStorage(str(rawDataUrl));
 
   // In a shared game the flags are the host's, drawn on every map: a page asks
   // for the change ("flag" request), the host makes it for the asker's own

@@ -27,7 +27,9 @@ const FLAG_HEIGHT := 600.0
 const SNAP_PX := 8.0
 const ADD_COLOUR := "#fcd116"
 const VECTORCRAFT := "VectorCraft · github.com/storytold/vectorcraft · 50608f3cdf9f48b653efd23e2f43a705ac4c6964"
-const LICENCE_FILES := ["NOTICE", "LICENSE-MIT", "LICENSE-APACHE"]
+# Under public/licenses (as the web creator's About lists them): VectorCraft's notices, and every
+# crate the flag creator's core links into the app (scripts/flagcraft/third-party.mjs).
+const LICENCE_FILES := ["vectorcraft/NOTICE", "vectorcraft/LICENSE-MIT", "vectorcraft/LICENSE-APACHE", "flagcraft/THIRD-PARTY.txt"]
 const DESKTOP_TABS := [["start", "Start"], ["symbols", "Symbols"], ["shapes", "Shapes"], ["text", "Text"], ["import", "Import"]]
 const PHONE_TABS := [["start", "Start"], ["symbols", "Symbols"], ["shapes", "Shapes"], ["text", "Text"], ["import", "Import"], ["layers", "Layers"], ["edit", "Edit"]]
 const TEMPLATE_NAMES := {
@@ -148,16 +150,30 @@ static func made_here(svg: String) -> bool:
 	return svg.contains(CREATOR_MARK)
 
 
+# The SVG inside a flag value, or "" when it is not an SVG data: URL. The type is read the way a
+# browser reads it (server/flagSvg.js dataUrlParts): tabs and line breaks dropped anywhere, spaces
+# at the ends, the type trimmed and lowercased, ";base64" with any spaces before it, so no
+# spelling of image/svg+xml ("image/svg+xml ;base64", "data: image/svg+xml") passes as a picture.
 static func svg_of_value(value: String) -> String:
-	var text := value.strip_edges()
-	if not text.begins_with("data:image/svg+xml"):
+	var text := value.replace("\t", "").replace("\n", "").replace("\r", "").strip_edges()
+	if not text.to_lower().begins_with("data:"):
 		return ""
 	var comma := text.find(",")
 	if comma < 0:
 		return ""
+	var kind := text.substr(5, comma - 5).strip_edges()
+	var base64 := false
+	var lower := kind.to_lower()
+	if lower.ends_with("base64"):
+		var stem := lower.substr(0, lower.length() - 6).rstrip(" ")
+		if stem.ends_with(";"):
+			base64 = true
+			kind = kind.substr(0, stem.length() - 1)
+	if kind.split(";")[0].strip_edges().to_lower() != "image/svg+xml":
+		return ""
 	var body := text.substr(comma + 1)
-	if text.substr(0, comma).contains(";base64"):
-		return Marshalls.base64_to_utf8(body)
+	if base64:
+		return Marshalls.base64_to_utf8(body.replace(" ", ""))
 	return body.uri_decode()
 
 
@@ -167,7 +183,14 @@ static func svg_of_file(path: String) -> String:
 	return FileAccess.get_file_as_string(path)
 
 
+# A picture of an SVG flag. The SVG is cleaned first by the flag creator's core (the same policy
+# and rules as server/flagSvg.js, crates/flagcraft/src/sanitize.rs), so ThorVG never draws a file
+# as it came: one that names its own parts in a doubling chain, or nests thousands deep, is
+# refused there and draws nothing.
 static func trace_of_svg(svg: String) -> String:
+	if svg.is_empty() or not ClassDB.class_exists("FlagCraft"):
+		return ""
+	svg = str(ClassDB.class_call_static(&"FlagCraft", &"sanitize_svg", svg))
 	if svg.is_empty():
 		return ""
 	var image := Image.new()
@@ -1856,7 +1879,7 @@ func _open_about() -> void:
 	column.add_child(_section_title("Licences"))
 	var parts := PackedStringArray()
 	for file in LICENCE_FILES:
-		var path := UI.repo_path("public/licenses/vectorcraft".path_join(str(file)))
+		var path := UI.repo_path("public/licenses".path_join(str(file)))
 		if FileAccess.file_exists(path):
 			parts.append(FileAccess.get_file_as_string(path).strip_edges())
 	var pre := PanelContainer.new()

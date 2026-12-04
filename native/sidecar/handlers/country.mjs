@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { flagFileBytes } from "./flagFiles.mjs";
 
 const EXTRA_MODULES = Object.freeze({
   politicalKnowledge: "ctPoliticalKnowledge",
@@ -143,10 +144,11 @@ export const flagFile = (ctx, url) => {
   const ext = kind.startsWith("svg") ? "svg" : kind === "jpeg" || kind === "jpg" ? "jpg" : kind;
   let body;
   try {
-    body = data[2] ? Buffer.from(data[3], "base64") : Buffer.from(decodeURIComponent(data[3]), "utf8");
+    body = flagFileBytes(ctx.engine, ext, data[2] ? Buffer.from(data[3], "base64") : Buffer.from(decodeURIComponent(data[3]), "utf8"));
   } catch {
     return "";
   }
+  if (!body) return "";
   const hash = crypto.createHash("sha1").update(body).digest("hex").slice(0, 24);
   const file = path.join(ctx.cacheDir, "flags", `${hash}.${ext}`);
   if (!fs.existsSync(file)) {

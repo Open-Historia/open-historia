@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { flagFileBytes } from "./flagFiles.mjs";
 
 const FLAGCDN_URL = /^https?:\/\/flagcdn\.com\/(?:(?:[wh]\d+|\d+x\d+)\/)?([a-z]{2}(?:-[a-z]{2,3})?)\.(svg|png|webp|jpe?g)(?:[?#].*)?$/i;
 const RASTER_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg" };
@@ -166,9 +167,9 @@ export const register = (ctx) => {
         if (response.ok) {
           const type = clean(response.headers.get("content-type")).split(";")[0].toLowerCase();
           const extension = RASTER_TYPES[type] || (source.toLowerCase().endsWith(".svg") ? "svg" : "");
-          if (extension) {
-            const bytes = Buffer.from(await response.arrayBuffer());
-            const target = path.join(cacheDir, "flags", `${crypto.createHash("sha256").update(source).digest("hex")}.${extension}`);
+          const bytes = extension ? flagFileBytes(engine, extension, Buffer.from(await response.arrayBuffer())) : null;
+          if (bytes) {
+            const target = path.join(cacheDir, "flags", `${crypto.createHash("sha256").update(bytes).digest("hex")}.${extension}`);
             fs.mkdirSync(path.dirname(target), { recursive: true });
             fs.writeFileSync(target, bytes);
             file = target;

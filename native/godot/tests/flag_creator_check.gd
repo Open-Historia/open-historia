@@ -198,9 +198,34 @@ func _run() -> void:
 	_check("closing with changes asks first", (again.get("_confirm_bar") as Control).visible and not bool(again.get("_closing")))
 	again.call("_close", false)
 	await _frames(2)
+	_check_cleaning()
 	anchor.queue_free()
 	await _frames(2)
 	_finish()
+
+
+# The review of 2026-12-03: every way a flag value or file reaches ThorVG is cleaned first.
+func _check_cleaning() -> void:
+	var plain := "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 2'><script>x()</script><rect width='3' height='2' fill='#ce1126'/></svg>"
+	var b64 := Marshalls.utf8_to_base64(plain)
+	for spelling in ["data:image/svg+xml ;base64,", "data: image/svg+xml;base64,", "DATA:IMAGE/SVG+XML; BASE64,", " data:image/svg\t+xml;base64,"]:
+		_check("\"%s\" is read as an SVG flag" % spelling.strip_edges(), FlagCreator.svg_of_value(spelling + b64) == plain)
+	_check("a PNG flag is not read as an SVG", FlagCreator.svg_of_value("data:image/png;base64,iVBORw0KGgo=").is_empty())
+	var cleaned := str(ClassDB.class_call_static(&"FlagCraft", &"sanitize_svg", plain))
+	_check("the core cleans an SVG before it is drawn", not cleaned.is_empty() and not cleaned.contains("script"), cleaned)
+	_check("an ordinary SVG flag is still drawn", FlagCreator.trace_of_svg(plain).begins_with("data:image/png;base64,"))
+	var bomb := "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 600'><defs><rect id='a0' width='1' height='1'/>"
+	for i in range(1, 31):
+		bomb += "<g id='a%d'><use href='#a%d'/><use href='#a%d' x='1'/></g>" % [i, i - 1, i - 1]
+	bomb += "</defs><use href='#a30'/></svg>"
+	var began := Time.get_ticks_msec()
+	_check("a <use> chain that doubles 30 times is never drawn", FlagCreator.trace_of_svg(bomb).is_empty() and Time.get_ticks_msec() - began < 2000, "%d ms" % (Time.get_ticks_msec() - began))
+	var deep := "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 2'>" + "<g>".repeat(5000) + "<rect width='3' height='2'/>" + "</g>".repeat(5000) + "</svg>"
+	_check("a file nested 5,000 deep is refused, not a crash", FlagCreator.trace_of_svg(deep).is_empty())
+	var fc: Object = ClassDB.instantiate("FlagCraft")
+	_check("opening a file nested 5,000 deep is refused, not a crash", not bool(fc.call("open", deep)))
+	for file in FlagCreator.LICENCE_FILES:
+		_check("the About lists %s" % file, FileAccess.file_exists(UI.repo_path("public/licenses".path_join(str(file)))))
 
 
 func _finish() -> void:
