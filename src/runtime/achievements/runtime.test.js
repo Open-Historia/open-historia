@@ -116,3 +116,39 @@ test("I5: a suspended game runs no batch, even one already scheduled", async (t)
   assert.equal(p.file.value.void, undefined);
   stop();
 });
+
+// Review 2026-12-03, I8: switching games rotates the runtime's addresses
+// before the old game's runtime is stopped. Nothing of the old game is then
+// written into the new game's file, nothing it waited to write is lost, and
+// the new game's documents are never read as the old game's next turn.
+test("I8: a game left right after a turn writes its own file, never the next game's", async (t) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  const files = new Map([["old", {}], ["new", { startedAt: "2026-01-01T00:00:00.000Z", programs: {} }]]);
+  let active = "old";
+  const p = page();
+  p.put(docsAt("1900-01-01", 1));
+  const stop = p.start({ io: {
+    gameUrl: () => active,
+    readState: async () => files.get(active),
+    // As mutateRuntimeDocument: the file of the game active when the write is made.
+    writeState: async (mutator) => { const url = active; files.set(url, mutator(files.get(url))); },
+  } });
+  mock.timers.tick(400);
+  await settle();
+  // A turn lands: Spain takes a French region.
+  p.put(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "FRA-1": "Spain" } }));
+  mock.timers.tick(400);
+  await settle();
+  // The player opens another game at once: the addresses move, its documents load...
+  active = "new";
+  p.put(docsAt("1950-01-01", 7, { regionOwnershipOverrides: { "SPA-1": "France" } }));
+  mock.timers.tick(400);
+  await settle();
+  // ...and only then is the old game's runtime stopped.
+  stop();
+  await settle();
+  assert.deepEqual(files.get("new"), { startedAt: "2026-01-01T00:00:00.000Z", programs: {} }, "the new game's file is untouched");
+  assert.deepEqual(files.get("old").programs["global:restoration"].vars.lost, ["France 1"], "the old game kept its turn");
+  assert.equal(p.profile.isUnlocked("global:capture"), false, "the new game's world was not read as a turn of the old");
+});
