@@ -7,15 +7,25 @@
 //     after a sync, never a loop;
 //   - when the game is put away (the tab hidden, the app sent to the
 //     background), if anything changed;
-//   - when the player presses Sync now.
+//   - when the player presses Sync now (which also tries again what an
+//     earlier sync could not read);
+//   - when what waited for the loaded game can go: another game is opened,
+//     or the loaded one is left.
 // One at a time: a trigger during a sync asks for one more after it.
+//
+// The AI keys: a device that has AI connections, meeting an account for the
+// first time (a shared computer, someone else's account), does not put them
+// in that account by itself. It asks once (keysQuestion), and leaves them out
+// until the player says yes; the answer is kept per account on the device.
 
 import { useSyncExternalStore } from "react";
 import { getLibraryState, refreshLibraryCatalog, subscribeToLibraryState } from "../../runtime/library.js";
+import { subscribeGameEntry } from "../../runtime/gameEntry.js";
 import { ACCOUNT_CHANGED_EVENT, accountsOffered, deviceLabel, getAccountState, openVault } from "../session.js";
 // The engine, its sources and the crypto load with the first sync, not with
 // the menu (the Account button only needs the status below).
 import { QuotaError } from "./errors.js";
+import { editorOpenOn } from "./openEditors.js";
 
 export const SYNC_EVERY_MS = 15 * 60_000;
 
@@ -30,6 +40,9 @@ const INITIAL = Object.freeze({
   notes: [],
   waiting: 0,
   dirty: false,
+  // The device has AI keys and this account has not been told yet whether
+  // they may sync to it (the Account page asks: answerKeysQuestion).
+  keysQuestion: false,
 });
 
 let status = INITIAL;
@@ -45,13 +58,17 @@ export const subscribeSyncStatus = (listener) => {
 };
 export const useSyncStatus = () => useSyncExternalStore(subscribeSyncStatus, getSyncStatus, getSyncStatus);
 
-// What the screen around the game tells sync: whether a game is being played
-// and which. Until it says, the active game counts as open, so nothing is ever
-// written under a game in play.
+// What the screen around the game tells sync (sources.js says what each
+// means): whether a game is loaded (in play or behind the menu) and which,
+// whether it is being played right now, and which documents are open in an
+// editor. Until it says, the active game counts as loaded and in play, so
+// nothing is ever written under a game, nor read in the middle of a turn.
 let environment = {
-  gameOpen: () => true,
+  gameLoaded: () => true,
+  gameInPlay: () => true,
   openGameId: () => getLibraryState()?.activeGameId ?? getLibraryState()?.activeGame?.id ?? "",
   openScenarioId: () => getLibraryState()?.activeGame?.scenarioId ?? "",
+  editorOpen: editorOpenOn,
 };
 export const configureSync = (patch) => {
   environment = { ...environment, ...patch };
@@ -72,7 +89,59 @@ const describe = (error) => {
   return String(error?.message || error || "Sync stopped.");
 };
 
-export const runSync = async ({ reason = "" } = {}) => {
+// --- The AI keys' question -----------------------------------------------------------
+
+const KEYS_CHOICE_PREFIX = "oh:sync:keys:v1:";
+const localStore = () => {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+};
+const readKeysChoice = (accountId) => {
+  try {
+    return localStore()?.getItem(`${KEYS_CHOICE_PREFIX}${accountId}`) || "";
+  } catch {
+    return "";
+  }
+};
+const writeKeysChoice = (accountId, choice) => {
+  try {
+    localStore()?.setItem(`${KEYS_CHOICE_PREFIX}${accountId}`, choice);
+  } catch {
+    // asked again next time
+  }
+};
+const deviceHasKeys = () => {
+  try {
+    const list = JSON.parse(localStore()?.getItem("ai_connections") || "[]");
+    return Array.isArray(list) && list.length > 0;
+  } catch {
+    return false;
+  }
+};
+
+// Whether this run may carry the AI keys. "yes"/"no": the player's answer.
+// None yet: a device that already synced this account (its sync state), or
+// has no keys of its own, goes on; one that has keys and meets the account
+// for the first time leaves them out and asks ("ask" until answered).
+export const keysChoiceFor = ({ choice, firstSync, hasKeys }) => {
+  if (choice === "yes" || choice === "no") return choice;
+  if (choice === "ask" || (firstSync && hasKeys)) return "ask";
+  return "yes";
+};
+
+// The player's answer on the Account page.
+export const answerKeysQuestion = (yes) => {
+  const account = getAccountState().account;
+  if (!account?.id) return;
+  writeKeysChoice(account.id, yes ? "yes" : "no");
+  set({ keysQuestion: false });
+  if (yes) void runSync({ reason: "keys" });
+};
+
+export const runSync = async ({ reason = "", retryFailed = false } = {}) => {
   if (!ready()) {
     set({ state: getAccountState().signedIn ? "locked" : "off" });
     return null;
@@ -94,11 +163,24 @@ export const runSync = async ({ reason = "" } = {}) => {
         import("./sources.js"),
       ]);
       if (!keys) throw new Error("Your synced things are not open on this device.");
+      const stateKey = syncStateKey(account.id, keys.check);
+      let firstSync = true;
+      try {
+        firstSync = !localStore()?.getItem(stateKey);
+      } catch {
+        firstSync = true;
+      }
+      const keysChoice = keysChoiceFor({ choice: readKeysChoice(account.id), firstSync, hasKeys: deviceHasKeys() });
+      if (keysChoice !== readKeysChoice(account.id)) writeKeysChoice(account.id, keysChoice);
+      set({ keysQuestion: keysChoice === "ask" });
       const engine = createSyncEngine({
         sources: createSources({
-          gameOpen: () => environment.gameOpen(),
+          gameLoaded: () => environment.gameLoaded(),
+          gameInPlay: () => environment.gameInPlay(),
           openGameId: () => environment.openGameId(),
           openScenarioId: () => environment.openScenarioId(),
+          editorOpen: (kind, id) => environment.editorOpen(kind, id),
+          include: { keys: keysChoice === "yes" },
           hub: {
             download: async (pointer) => (await import("../../runtime/hubPosts.js")).downloadHubScenario(pointer),
           },
@@ -108,10 +190,10 @@ export const runSync = async ({ reason = "" } = {}) => {
         remote: cloudSyncRemote(),
         keys,
         device: deviceLabel(),
-        stateKey: syncStateKey(account.id, keys.check),
+        stateKey,
         onProgress: (progress) => set({ phase: progress.phase, progress }),
       });
-      const outcome = await engine.run();
+      const outcome = await engine.run({ retryFailed });
       if (outcome.applied) await refreshLibraryCatalog({ force: true }).catch(() => {});
       set({
         state: "idle",
@@ -146,7 +228,7 @@ export const runSync = async ({ reason = "" } = {}) => {
   return running;
 };
 
-export const syncNow = () => runSync({ reason: "sync now" });
+export const syncNow = () => runSync({ reason: "sync now", retryFailed: true });
 
 // Something changed: one sync within SYNC_EVERY_MS of the last.
 export const markDirty = () => {
@@ -172,6 +254,16 @@ export const startSync = () => {
   started = true;
   window.addEventListener("oh:turn-complete", markDirty);
   window.addEventListener("oh:achievement-unlocked", markDirty);
+  // What waited for the loaded game goes once another game is opened, or
+  // the loaded one is left (archived, deleted).
+  let lastLoaded = "";
+  const noteLoadedGame = () => {
+    const loaded = environment.gameLoaded() ? String(environment.openGameId() || "") : "";
+    if (loaded === lastLoaded) return;
+    const left = lastLoaded;
+    lastLoaded = loaded;
+    if (left && status.waiting) void runSync({ reason: "game left" });
+  };
   let lastToken = getLibraryState()?.token ?? "";
   subscribeToLibraryState(() => {
     const token = getLibraryState()?.token ?? "";
@@ -179,7 +271,10 @@ export const startSync = () => {
       lastToken = token;
       markDirty();
     }
+    noteLoadedGame();
   });
+  subscribeGameEntry(noteLoadedGame);
+  noteLoadedGame();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden" && status.dirty) void runSync({ reason: "put away" });
   });

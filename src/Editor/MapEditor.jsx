@@ -74,6 +74,7 @@ import FmgPanel from "./fmg/FmgPanel.jsx";
 import SuggestionReviewPanel, { useSuggestionMarkup, useSuggestionReview } from "./SuggestionReviewPanel.jsx";
 import { checkFmgAvailable, generateFmgWorld } from "./fmg/fmgDriver.js";
 import { fmgToEditorSeed } from "./fmg/fmgImport.js";
+import { noteOpenEditor } from "../account/sync/openEditors.js";
 
 const hexToRgb = (value) => {
   const m = /^#?([a-f0-9]{6})$/i.exec(String(value || "").trim());
@@ -941,6 +942,11 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     docIdRef.current = id;
     setDocId(id);
   };
+  // Sync never writes under the map open here (account/sync/openEditors.js).
+  useEffect(() => {
+    noteOpenEditor("workshop", docId);
+    return () => noteOpenEditor("workshop", null);
+  }, [docId]);
   // d.editCount() when the document last matched what is stored.
   const savedEditsRef = useRef(0);
   // Why the last save failed (the store's own words), for the "Save failed"

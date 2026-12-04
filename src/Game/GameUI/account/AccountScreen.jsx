@@ -39,7 +39,7 @@ import {
 } from "../../../account/session.js";
 import { platformOf, startGoogleSignIn } from "../../../account/google.js";
 import { moderationPageUrl } from "../../../account/public.js";
-import { syncNow, useSyncStatus } from "../../../account/sync/status.js";
+import { answerKeysQuestion, syncNow, useSyncStatus } from "../../../account/sync/status.js";
 import { readReplacedBackups } from "../../../account/sync/engine.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { clearGoogleError, recoveryCodeSaved, showRecoveryCode, useAccountNotices } from "./accountNotices.js";
@@ -591,6 +591,10 @@ const RestoreBackup = ({ kind }) => {
 const SyncNote = ({ entry, limit }) => {
   const name = entry.name || "";
   const count = Number(entry.deletionsHeld) || 0;
+  const unreadable = Number(entry.unreadable) || 0;
+  if (unreadable) return <li>{unreadable} synced things could not be read on this device and were set aside. Sync now tries them again.</li>;
+  if (entry.unavailable) return <li>Some of your things could not be read on this device, so they sat this sync out. Nothing was changed.</li>;
+  if (entry.missing) return <li>Something could not be uploaded completely. It is tried again at the next sync.</li>;
   if (entry.conflict) return <li>Two copies of “{name}” were kept: one was changed on another device.</li>;
   if (entry.tooLarge) {
     const size = megabytes(entry.size);
@@ -641,6 +645,15 @@ const SyncCard = ({ account, vault, config }) => {
       {sync.state === "error" && sync.message ? <p style={{ ...note, marginTop: "0.35rem" }}>{sync.message}</p> : null}
       {sync.state === "quota" && <p style={{ ...note, marginTop: "0.35rem" }}>Delete some old games or scenarios to make room, then sync again.</p>}
       {vault === "none" && <p style={{ ...note, marginTop: "0.35rem" }}>Sign out, then sign in again with Google to set it up.</p>}
+      {sync.keysQuestion && (
+        <div style={{ ...notice, display: "flex", flexDirection: "column", gap: "0.7rem", marginTop: "0.8rem" }}>
+          <span>This device has AI connections and keys that are not in this account. Sync them to this account?</span>
+          <div style={row}>
+            <button className="oh-tap-row" onClick={() => answerKeysQuestion(true)} style={primary} type="button">Sync them</button>
+            <button className="oh-tap-row" onClick={() => answerKeysQuestion(false)} style={button} type="button">Keep them on this device</button>
+          </div>
+        </div>
+      )}
       {quotaBytes > 0 && (
         <div style={{ marginTop: "1rem" }}>
           <div style={{ ...barTrack, height: "0.55rem" }}>
@@ -652,7 +665,7 @@ const SyncCard = ({ account, vault, config }) => {
       {(notes.length > 0 || sync.waiting > 0) && (
         <ul style={{ color: "rgba(255,255,255,0.8)", display: "flex", flexDirection: "column", fontSize: "0.84rem", gap: "0.5rem", lineHeight: 1.5, margin: "1rem 0 0", paddingLeft: "1.1rem" }}>
           {notes.map((entry, index) => <SyncNote entry={entry} key={`${entry.kind}-${index}`} limit={config?.maxItemBytes || 0} />)}
-          {sync.waiting > 0 && <li>Changes to the game you&apos;re playing sync when you return to the main menu.</li>}
+          {sync.waiting > 0 && <li>Changes from your other devices to the game you have open wait until you leave it.</li>}
         </ul>
       )}
       <div style={{ marginTop: "1rem" }}>
