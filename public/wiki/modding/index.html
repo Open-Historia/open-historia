@@ -112,7 +112,7 @@
     <h1>Modding</h1>
     <p class="tagline">Mods for every game you start: their figures, AI rules, panels and programs, written as blocks or text, Describe it, and how they touch achievements and shared games.</p>
     
-    <nav class="wiki-toc" aria-label="On this page"><b>On this page</b><ul><li class="d2"><a href="#the-modding-tab">The Modding tab</a></li><li class="d2"><a href="#mods-in-scenarios">Mods in scenarios</a></li><li class="d2"><a href="#starting-a-game-with-mods">Starting a game with mods</a></li><li class="d2"><a href="#what-a-mod-can-do">What a mod can do</a></li><li class="d2"><a href="#mods-and-achievements">Mods and achievements</a></li><li class="d2"><a href="#writing-a-program">Writing a program</a></li><li class="d2"><a href="#describe-it">Describe it</a></li><li class="d2"><a href="#sharing-mods">Sharing mods</a></li><li class="d2"><a href="#mods-in-shared-games">Mods in shared games</a></li></ul></nav>
+    <nav class="wiki-toc" aria-label="On this page"><b>On this page</b><ul><li class="d2"><a href="#the-modding-tab">The Modding tab</a></li><li class="d2"><a href="#a-stage-and-buttons-of-its-own">A stage, and buttons of its own</a></li><li class="d2"><a href="#mods-in-scenarios">Mods in scenarios</a></li><li class="d2"><a href="#starting-a-game-with-mods">Starting a game with mods</a></li><li class="d2"><a href="#what-a-mod-can-do">What a mod can do</a></li><li class="d2"><a href="#mods-and-achievements">Mods and achievements</a></li><li class="d2"><a href="#writing-a-program">Writing a program</a></li><li class="d2"><a href="#describe-it">Describe it</a></li><li class="d2"><a href="#sharing-mods">Sharing mods</a></li><li class="d2"><a href="#mods-in-shared-games">Mods in shared games</a></li></ul></nav>
     <p>Mods add rules, figures, panels and events to every game you start with them turned on. They are
 written in the game&#39;s own small language, as <strong>blocks</strong> or as <strong>text</strong>: never as code, so a mod
 can never run anything on your device. The same language writes scenario
@@ -126,6 +126,21 @@ world</strong> or only shows and counts (see below).</p>
 <p><strong>New mod</strong> opens the mod editor on a fresh mod; <strong>Import a mod file</strong> installs a <code>.ohmod.json</code>
 file someone sent you. <strong>Find mods in the Community tab</strong> opens the <strong>Mods</strong> of the
 <a href="/wiki/community-hub/">Community tab</a>, where mods other players shared are installed and updated.</p>
+<h2 id="a-stage-and-buttons-of-its-own">A stage, and buttons of its own</h2>
+<p>A mod can have a <strong>stage</strong>: a window of sprites it plays frame by frame, with the keys and the mouse,
+like a Scratch project. In the mod editor, <strong>Stage</strong> gives the mod one: add sprites with costumes
+(your own PNG, JPEG, GIF or WebP pictures, or quick squares and circles), backdrops, and the stage&#39;s
+programs, in blocks or text. <strong>Try it</strong> plays the stage right there: press ▶, click the stage and use
+the keys.</p>
+<p>A stage&#39;s programs move, turn, size, show and hide sprites, change their costumes, copy them, write
+on the stage, and check what touches what, which colour a sprite stands on, the keys, the mouse and
+a timer. <code>forever</code> and <code>repeat until</code> take one round a frame; <code>wait 2 seconds</code> waits on the stage&#39;s
+own clock. A stage can read the game, but changes nothing itself: <strong>tell the game</strong> sends the mod a
+message, and the mod&#39;s programs may change the world from it.</p>
+<p><strong>Interface</strong> gives the mod buttons and menus on the game&#39;s screen. Pressing one runs the mod&#39;s
+&quot;when this mod&#39;s button on the game&#39;s screen is pressed&quot; scripts, or opens the stage. The mod&#39;s
+programs can open the stage, send it messages, and show, hide or relabel the buttons. On a phone the
+stage shows arrow and space keys to hold.</p>
 <h2 id="mods-in-scenarios">Mods in scenarios</h2>
 <p>A scenario can come with mods of its own. In the Workshop, a scenario&#39;s <strong>Mods</strong> tab (in <strong>Rules and
 AI</strong>, beside <strong>Achievements</strong>) lists them: <strong>Add a mod</strong> makes one, <strong>Import a mod file</strong> adds one,

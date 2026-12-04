@@ -33,6 +33,9 @@ Added the same day:
    in load order. A game records both, with versions.
 7. The **Community** tab browses **Scenarios**, **Flags** and **Mods** behind one switcher. The hub's
    general mods are found, installed and updated there; the Modding tab manages and makes them.
+9. "A lot of freedom": a mod may have a **stage** (sprites run frame by frame, like a Scratch project,
+   so that even a game like Appel could be built on top of a game) and **buttons and menus on the game's
+   screen**. Still one safe language, never code.
 8. No SVG is shared anywhere: a flag from the flag creator goes to the hub as a flag file (its design
    as checked data, and a PNG), see [flag-creator.md](flag-creator.md#sharing-a-flag).
 
@@ -186,6 +189,45 @@ rule, makes the mod a world-changer. When a game using one opens, `programRuntim
 `markAchievementsVoid("mod", { mod })`: the mark (`world.globalAchievementsVoid`, and `globalVoid` in
 the achievements file) ends the game's own achievements and keeps its scenario's
 (`eligibility.js globalVoidMarkOf`, `session.js`). The cheats' mark still ends everything.
+
+## Stages and interfaces
+
+A stage is a fourth kind of program, `stage` (format `oh-stage-program`, budget `STAGE_LIMITS`: 128
+scripts, 8000 nodes, 20,000 steps a run), and a mod's optional `stage` and `interface`
+(`language/mods.js`):
+
+```text
+stage:     { width, height, backdrops: [{ name, picture }],
+             sprites: [{ name, x, y, size, direction, shown, costumes: [{ name, picture }] }],
+             programs: [{ id, name, program }] }          at most 64 sprites, 24 costumes each, 16 backdrops
+interface: { buttons: [{ id, label, icon, menu, opens: "stage" | "", shown }], menus: [{ id, label, icon }] }
+```
+
+A picture is a PNG, JPEG, GIF or WebP data URL whose bytes say so (`modPictureOf`); the editor redraws
+every picture a player adds through a canvas into a PNG. Never an SVG. A mod file may be 8 MB with its
+pictures (the hub checks every picture in it).
+
+`language/stageEngine.js` runs a stage in plain Node: `start()` (the green flag), `tick({ seconds,
+keysDown, pressed, clicks, mouse })` once a frame, `receive(text)`, `snapshot()` for the window to
+draw. Coordinates are Scratch's (0 0 the middle, y up, direction 90 is right). The interpreter gained
+`forever`, `repeat until` (one round a frame: a wait of kind `frame`) and `wait N seconds` (kind
+`seconds`, on the stage's clock). Triggers: green flag, frame, key pressed, sprite clicked, stage
+clicked, message received, clone started, game message. Senses: `touching` (opaque pixels sampled
+over the overlap; `"edge"`, `"mouse"`), `touchingColor` (what is drawn under the sprite, within 8 a
+channel), `keyDown`, the mouse, `timer`. Clones are named copies (`cloneSprite`, `deleteSprite`).
+Budgets: per run of a script, 120,000 steps a frame, 300 sprites, 600 threads, 64 texts; a script past
+its budget is stopped and the stage goes on. `stageEngine.test.js` plays a platformer start to flag.
+
+A stage reads the world (`programRuntime.js stageWorldContext`) and never writes it: it has no writing
+action, and `sendToGame(text)` is heard by the mod's game side as `when stage message`, whose programs
+may act. The game side has `openStage`, `closeStage`, `sendToStage` (heard as `when game message`),
+`showButton`, `hideButton`, `setButtonLabel`: display actions, which do not touch the achievements
+ruling. They reach the page as `PROGRAM_UI_EVENT`; `programs/ModInterface.jsx` puts the buttons and
+menus beside the Mods button (`when interface button`) and opens the stage in a window
+(`programs/StageView.jsx`: a canvas at 30 frames a second, keys, mouse, touch keys on a phone). In a
+shared game a mod runs on the host, so its buttons and stage are the host's. The mod editor's Stage tab
+(`mods/StageEditor.jsx`) has Try it, sprites, costumes, backdrops and the stage's programs; its
+Interface tab the buttons and menus.
 
 ## Scenario mods
 
