@@ -8,7 +8,12 @@ import init, { FlagEditor, catalog, sanitizeSvg, templatePreview } from "./wasm/
 
 let loading = null;
 
-/** The core, once: `{ FlagEditor, catalog, templatePreview, sanitizeSvg }`. */
+/**
+ * The core, once: `{ FlagEditor, catalog, templatePreview, sanitizeSvg }`.
+ * (`sanitizeSvg` is the Rust cleaner: the game stores flags through the
+ * JavaScript one, server/flagSvg.js, and the tests hold the two to the same
+ * output through this.)
+ */
 export const loadFlagcraft = () => {
     loading ??= init().then(() => ({ FlagEditor, catalog: JSON.parse(catalog()), templatePreview, sanitizeSvg }));
     loading.catch(() => { loading = null; });

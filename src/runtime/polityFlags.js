@@ -12,7 +12,7 @@ import { mutateFlagsState } from "./gameState.js";
 import { flagImageUrlFromGid } from "./countryFlags.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity, resolveStockCountryCode } from "./polityIdentity.js";
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
-import { flagValueForStorage } from "../../server/flagSvg.js";
+import { flagValueForDisplay, flagValueForStorage } from "../../server/flagSvg.js";
 
 const str = (value) => String(value ?? "").trim();
 const norm = (value) => str(value).toLowerCase();
@@ -122,6 +122,11 @@ const customFlagForCandidates = (flags, candidates) => {
 };
 
 // `identityIndex`: the world's (polityIdentity.js buildPolityIdentityIndex), for a caller resolving many flags at once.
+//
+// A chosen flag (flags.json, or the flag on the polity's record) is handed out
+// as flagValueForDisplay makes it: an SVG one cleaned again, so a save from
+// before the cleaner or a flag a modified host or guest wrote is never drawn as
+// it came; null when the cleaner refuses it.
 export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = null } = {}) => {
   const input = typeof polity === "string" ? { name: polity } : (polity || {});
   const polityKey = uniqueResolvedIdentity(input, world, identityIndex);
@@ -136,7 +141,7 @@ export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = n
   ]);
   if (custom) {
     return {
-      imageUrl: custom.imageUrl,
+      imageUrl: flagValueForDisplay(custom.imageUrl),
       polityKey: polityKey || custom.key,
       source: "custom",
     };
@@ -144,7 +149,7 @@ export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = n
 
   if (str(record?.flag)) {
     return {
-      imageUrl: str(record.flag),
+      imageUrl: flagValueForDisplay(str(record.flag)),
       polityKey,
       source: "legacy-polity",
     };

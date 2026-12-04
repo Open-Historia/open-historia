@@ -12,6 +12,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { DATA_DIR } from "./dataDir.js";
+import { flagValueForStorage } from "./flagSvg.js";
 import { validateFlagDataUrl } from "./flagValidation.js";
 import { nameId } from "./nameId.js";
 
@@ -49,9 +50,10 @@ const exactPolity = (value) => (typeof value === "string" && value.length <= 200
 export const listFlags = () => readAll();
 
 export const createFlag = (body = {}) => {
-  const dataUrl = String(body.dataUrl || "");
-  // A known image type, real base64, at most 2 MB (flagValidation.js), the same
-  // rule as the website's and the app's library.
+  // An SVG flag is cleaned first (flagSvg.js), as every door that stores a
+  // flag does. Then a known image type, real base64, at most 2 MB
+  // (flagValidation.js), the same rule as the website's and the app's library.
+  const dataUrl = flagValueForStorage(String(body.dataUrl || ""));
   validateFlagDataUrl(dataUrl);
   const flags = readAll();
   const contentHash = hashOf(dataUrl);

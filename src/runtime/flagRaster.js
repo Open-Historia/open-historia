@@ -7,8 +7,12 @@
 // in the flag creator, or any other SVG data URL) is rasterised here to the
 // same width, its height from its own shape, so a canvas never has to guess the
 // size of an SVG (one with only a viewBox reports 0, or 300 by 150).
+//
+// The SVG drawn is the flag cleaned again (server/flagSvg.js flagValueForDisplay):
+// a save from before the cleaner, or a flag a modified client sent, is never
+// handed to the browser as it came. One the cleaner refuses is not drawn.
 
-import { isSvgFlagValue, svgFromFlagValue } from "../../server/flagSvg.js";
+import { flagValueForDisplay, isSvgFlagValue, svgFromFlagValue } from "../../server/flagSvg.js";
 
 export const FLAG_RASTER_WIDTH = 160;
 const DEFAULT_SHAPE = { width: 3, height: 2 };
@@ -37,7 +41,11 @@ export const flagRasterSize = (svg, maxWidth = FLAG_RASTER_WIDTH) => {
   return { width: maxWidth, height: Math.max(1, Math.round(maxWidth / aspect)) };
 };
 
+// The last few PNGs, newest last. Keyed by the flag value (a string the flags
+// map already holds), at most CACHE_MAX of them, so it never keeps more than a
+// few megabytes of old flags alive.
 const cache = new Map();
+const CACHE_MAX = 100;
 
 /**
  * A PNG data URL of an SVG flag value, `FLAG_RASTER_WIDTH` wide (cached), or
@@ -45,8 +53,14 @@ const cache = new Map();
  */
 export const svgFlagAsPng = (value) => {
   if (!isSvgFlagValue(value)) return Promise.resolve(value);
-  if (cache.has(value)) return cache.get(value);
-  const svg = svgFromFlagValue(value);
+  if (cache.has(value)) {
+    const hit = cache.get(value);
+    cache.delete(value);
+    cache.set(value, hit);
+    return hit;
+  }
+  const clean = flagValueForDisplay(value);
+  const svg = clean == null ? null : svgFromFlagValue(clean);
   const size = flagRasterSize(svg);
   const job = new Promise((resolve, reject) => {
     if (svg == null) {
@@ -66,11 +80,10 @@ export const svgFlagAsPng = (value) => {
       }
     };
     image.onerror = () => reject(new Error("SVG flag failed to draw"));
-    image.src = value;
+    image.src = clean;
   });
   job.catch(() => cache.delete(value));
   cache.set(value, job);
-  // Kept small: a few hundred flags at most are on a map at once.
-  if (cache.size > 400) cache.delete(cache.keys().next().value);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   return job;
 };
