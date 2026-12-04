@@ -242,10 +242,10 @@ const SignedOut = ({ config, configError, onRetry }) => {
   };
 
   const tabs = (
-    <div role="tablist" aria-label="How to sign in" style={{ ...row, gap: "0.45rem", marginBottom: "1rem" }}>
-      <button aria-selected={mode === "signin"} className="oh-tap-row" onClick={() => switchMode("signin")} role="tab" style={pill(mode === "signin")} type="button">Sign in</button>
-      <button aria-selected={mode === "create"} className="oh-tap-row" onClick={() => switchMode("create")} role="tab" style={pill(mode === "create")} type="button">Create account</button>
-      <button aria-selected={mode === "recover"} className="oh-tap-row" onClick={() => switchMode("recover")} role="tab" style={pill(mode === "recover")} type="button">Forgot password</button>
+    <div role="group" aria-label="How to sign in" style={{ ...row, gap: "0.45rem", marginBottom: "1rem" }}>
+      <button aria-pressed={mode === "signin"} className="oh-tap-row" onClick={() => switchMode("signin")} style={pill(mode === "signin")} type="button">Sign in</button>
+      <button aria-pressed={mode === "create"} className="oh-tap-row" onClick={() => switchMode("create")} style={pill(mode === "create")} type="button">Create account</button>
+      <button aria-pressed={mode === "recover"} className="oh-tap-row" onClick={() => switchMode("recover")} style={pill(mode === "recover")} type="button">Forgot password</button>
     </div>
   );
 
@@ -380,9 +380,9 @@ const VaultCard = ({ account }) => {
           : "What you sync is encrypted, and this device does not have the key yet. Enter your recovery code to open it here."}
       </p>
       {hasPassphrase && (
-        <div role="tablist" aria-label="How to open" style={{ ...row, gap: "0.45rem", marginBottom: "0.9rem" }}>
-          <button aria-selected={way === "passphrase"} className="oh-tap-row" onClick={() => { setWay("passphrase"); setError(""); }} role="tab" style={pill(way === "passphrase")} type="button">Vault passphrase</button>
-          <button aria-selected={way === "code"} className="oh-tap-row" onClick={() => { setWay("code"); setError(""); }} role="tab" style={pill(way === "code")} type="button">Recovery code</button>
+        <div role="group" aria-label="How to open" style={{ ...row, gap: "0.45rem", marginBottom: "0.9rem" }}>
+          <button aria-pressed={way === "passphrase"} className="oh-tap-row" onClick={() => { setWay("passphrase"); setError(""); }} style={pill(way === "passphrase")} type="button">Vault passphrase</button>
+          <button aria-pressed={way === "code"} className="oh-tap-row" onClick={() => { setWay("code"); setError(""); }} style={pill(way === "code")} type="button">Recovery code</button>
         </div>
       )}
       <form onSubmit={open} style={{ alignItems: "flex-end", display: "flex", flexWrap: "wrap", gap: "0.7rem" }}>

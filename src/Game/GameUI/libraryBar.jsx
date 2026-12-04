@@ -2894,6 +2894,9 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     menuOpenDefault = open;
     setMenuOpenState(open);
     if (!open) setMenuOverGame(false);
+    // The mark's page lives on the menu: closed with it (a phone's Back into
+    // the game), so it is not still open the next time the menu is.
+    if (!open) setMarkOpen(false);
     mainMenuListeners.forEach((listener) => listener());
     // Back on the menu from a game: what sync held back while it was being
     // played goes now (account/sync/status.js noteMainMenu).

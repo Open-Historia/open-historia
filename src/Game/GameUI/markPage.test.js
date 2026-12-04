@@ -77,7 +77,9 @@ test("the main menu's mark opens the page, and its rail no longer has Achievemen
 
 test("Escape closes the page, but not while an update's banners are open over it", () => {
   const source = read("./MarkPage.jsx");
-  assert.match(source, /if \(viewing\) return undefined;\s+const onKey = \(event\) => \{\s+if \(event\.key === "Escape"\) onClose\?\.\(\);/);
+  // Driven by keys and Back in markPageKeys.test.js; here, the wiring.
+  assert.match(source, /if \(viewing\) return undefined;\s+const onKey = \(event\) => \{\s+if \(event\.key === "Escape" && !event\.defaultPrevented\) onClose\?\.\(\);/);
+  assert.match(source, /useBackToClose\(true, onClose\);\s+useBackToClose\(Boolean\(viewing\), \(\) => setViewing\(null\)\);/);
   assert.match(source, /\{shown === "updates" && <UpdateTimeline onView=\{setViewing\} \/>\}/);
   assert.match(source, /\{viewing && <UpdateNotice onClose=\{\(\) => setViewing\(null\)\} updates=\{\[viewing\]\} \/>\}/);
 });

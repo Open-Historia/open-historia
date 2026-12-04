@@ -12,6 +12,7 @@
 import React, { useEffect, useState } from "react";
 import { BOARDS, compactNumber, fetchLeaderboard } from "../../../account/public.js";
 import { accountsOffered, useAccount } from "../../../account/session.js";
+import { useBackToClose } from "../../../runtime/backToClose.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { ACCENT, button, card, errorText, lead, note, pill, primary, row } from "./accountStyles.js";
 import { boardRows } from "./accountWords.js";
@@ -55,6 +56,21 @@ export const LeaderboardScreen = ({ onOpenAccount }) => {
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(null);
 
+  // A player's profile is a step of its own: a phone's Back and Escape go back
+  // to the board, not out of the page it is on. The Escape is taken before the
+  // page sees it (capture), and marked as taken (MarkPage.jsx reads that).
+  useBackToClose(Boolean(open), () => setOpen(null));
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      setOpen(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]);
+
   useEffect(() => {
     let live = true;
     fetchLeaderboard().then(
@@ -78,9 +94,10 @@ export const LeaderboardScreen = ({ onOpenAccount }) => {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.9rem", maxWidth: "52rem", minWidth: 0, width: "100%" }}>
-      <div role="tablist" aria-label="Leaderboards" style={{ ...row, gap: "0.45rem" }}>
+      {/* A switch between boards, the same list redrawn: pressed buttons, not tabs. */}
+      <div role="group" aria-label="Leaderboards" style={{ ...row, gap: "0.45rem" }}>
         {BOARDS.map((entry) => (
-          <button aria-selected={board === entry.id} className="oh-tap-row" key={entry.id} onClick={() => setBoard(entry.id)} role="tab" style={pill(board === entry.id)} type="button">
+          <button aria-pressed={board === entry.id} className="oh-tap-row" key={entry.id} onClick={() => setBoard(entry.id)} style={pill(board === entry.id)} type="button">
             {entry.label}
           </button>
         ))}
