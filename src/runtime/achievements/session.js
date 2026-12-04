@@ -11,6 +11,14 @@
 //     changed (engine.js);
 //   - keeps the achievements as they stood at the start of each of the last
 //     rounds, and puts them back when a turn is undone.
+//
+// A reading that moves the clock BACK is a turn undone, whoever reads it
+// first: undo writes the restored world before it says so (oh:rolled-back),
+// and the page may read it in between. Its difference from the last reading is
+// the undone turn in reverse (a region lost comes back as a region gained), so
+// it is never run: the achievements are put back as they stood when the
+// restored round began, and the reading becomes the new starting point. An
+// undo can unlock nothing and count nothing.
 // Pure, and loads in plain Node.
 
 import { createAchievementEngine, normalizeEngineState } from "./engine.js";
@@ -84,6 +92,28 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
   };
   const run = (triggers, docs, facts) => (engine && triggers.length ? engine.process(triggers, contextFor(docs, facts)) : empty());
 
+  // A reading earlier than the last: a turn undone (or an Intervene's shorter
+  // turn in its place), never a turn.
+  const wentBack = (facts) => facts.round < baseline.round
+    || (facts.dayNumber !== null && baseline.dayNumber !== null && facts.dayNumber < baseline.dayNumber);
+  // The achievements as they stood when the newest round not after the
+  // reading's began (the undone turns' checkpoints go), and the reading as the
+  // new starting point. → whether a checkpoint was put back.
+  const rewind = (docs, facts) => {
+    const checkpoint = (state.checkpoints ?? [])
+      .filter((entry) => Number(entry.round) <= facts.round)
+      .reduce((newest, entry) => (!newest || Number(entry.round) > Number(newest.round) ? entry : newest), null);
+    if (checkpoint) {
+      state.programs = clone(checkpoint.programs);
+      state.checkpoints = state.checkpoints.filter((entry) => Number(entry.round) < Number(checkpoint.round));
+      const parts = achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals, withGlobals: !globalMark });
+      engine = createAchievementEngine({ entries: parts.entries, state, profile });
+      state = engine.state();
+    }
+    baseline = facts;
+    return Boolean(checkpoint);
+  };
+
   return {
     // The first reading. `savedState`: the game's achievements file as read;
     // `liveShared`: this page is in a shared game now. → { mode, mark, result, needsMark }
@@ -126,6 +156,10 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       const nowGlobalMark = globalVoidMarkOf({ world: docs.world, state });
       if (nowGlobalMark && !globalMark) this.globalVoided(nowGlobalMark, docs);
       const facts = factsOf(docs);
+      if (wentBack(facts)) {
+        const restored = rewind(docs, facts);
+        return { mode, mark: null, result: { ...empty(), changed: restored }, triggers: [], needsMark: false };
+      }
       const triggers = diffFacts(baseline, facts);
       if (triggers.some((trigger) => trigger.type === "turn") && baseline.round !== facts.round) {
         // The achievements as they stood when this round began, for an undo.
@@ -136,21 +170,17 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       if (triggers.length) result.changed = true;
       return { mode, mark: null, result, triggers, needsMark: false };
     },
-    // A turn undone: the achievements as they stood at the start of the round
-    // the world went back to, and the restored world as the new starting point.
+    // A turn undone (oh:rolled-back): the achievements as they stood at the
+    // start of the round the world went back to, and the restored world as the
+    // new starting point. Nothing to do when a reading already did it.
     rolledBack(docs) {
       if (!engine) return false;
-      const round = Number(docs.game?.round) || 1;
-      const checkpoint = (state.checkpoints ?? []).find((entry) => entry.round === round);
-      if (checkpoint) {
-        state.programs = clone(checkpoint.programs);
-        state.checkpoints = state.checkpoints.filter((entry) => entry.round < round);
-        const parts = achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals, withGlobals: !globalMark });
-        engine = createAchievementEngine({ entries: parts.entries, state, profile });
-        state = engine.state();
+      const facts = factsOf(docs);
+      if (facts.round === baseline.round && facts.dayNumber === baseline.dayNumber) {
+        baseline = facts;
+        return false;
       }
-      baseline = factsOf(docs);
-      return Boolean(checkpoint);
+      return rewind(docs, facts);
     },
     // A mod changed the world: from now on only the scenario's achievements run.
     globalVoided(why, docs = null) {

@@ -226,3 +226,65 @@ test("a mod's mark arriving mid-game stops the game's own from then on", () => {
   assert.equal(profile.isUnlocked("global:skips"), false);
   assert.equal(session.state().globalVoid.mod, "Faith");
 });
+
+// Review 2026-12-03, C1. Undo writes the restored world before it says so
+// (oh:rolled-back), and the page's batch reads it first: the reading goes
+// BACK in time, and its difference from the last is the undone turn in
+// reverse (a region lost becomes a region gained). That reading is the
+// rollback itself, never a turn: it runs nothing and puts back the checkpoint.
+const CAPTURE = define("capture", program(on("region_gained", unlock())));
+const RESTORATION = define("restoration", program(
+  { variables: [{ name: "lost", type: "set" }] },
+  on("region_lost", { op: "addToSet", name: "lost", item: field("region") }),
+  on("region_gained", { op: "setHas", name: "lost", item: field("region") }, unlock()),
+));
+const undoSession = (profile, globals = [CAPTURE, RESTORATION]) => createAchievementSession({
+  game: { id: "g-undo", name: "Game", scenarioKey: "scn", scenarioName: "Test scenario" }, profile, globals, now: () => "2026-12-01T00:00:00.000Z",
+});
+
+test("C1: an undone turn read before oh:rolled-back unlocks nothing: the backwards reading is the rollback", () => {
+  const profile = createProfile();
+  const session = undoSession(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  // The turn: Spain takes a French region.
+  const turned = session.update(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "FRA-1": "Spain" } }));
+  assert.ok(turned.triggers.some((trigger) => trigger.type === "region_lost"));
+  assert.deepEqual(session.state().programs["global:restoration"].vars.lost, ["France 1"]);
+  // Undo: the restored world reaches the page's batch first.
+  const undone = session.update(docsAt("1900-01-01", 1));
+  assert.deepEqual(undone.triggers, [], "the reversed turn is never heard");
+  assert.deepEqual(undone.result.unlocked, []);
+  assert.equal(profile.isUnlocked("global:capture"), false);
+  assert.equal(profile.isUnlocked("global:restoration"), false);
+  // The achievements are as they stood when round 1 began.
+  assert.deepEqual(session.state().programs["global:restoration"].vars.lost, []);
+  // oh:rolled-back arrives afterwards: nothing left to do, nothing unlocks.
+  session.rolledBack(docsAt("1900-01-01", 1));
+  assert.equal(profile.isUnlocked("global:capture"), false);
+  // Play goes on from the restored world.
+  const next = session.update(docsAt("1900-02-01", 2));
+  assert.deepEqual(next.result.unlocked, []);
+});
+
+test("C1: a reading earlier in the same round (an Intervene's shorter turn) runs nothing either", () => {
+  const profile = createProfile();
+  const session = undoSession(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  session.update(docsAt("1900-03-01", 2, { regionOwnershipOverrides: { "FRA-1": "Spain" } }));
+  const earlier = session.update(docsAt("1900-02-01", 2));
+  assert.deepEqual(earlier.triggers, []);
+  assert.equal(profile.isUnlocked("global:capture"), false);
+  assert.equal(profile.isUnlocked("global:restoration"), false);
+});
+
+test("C1: a rollback past the kept checkpoints still runs nothing", () => {
+  const profile = createProfile();
+  const session = undoSession(profile);
+  session.begin(docsAt("1900-01-01", 1, { regionOwnershipOverrides: { "FRA-1": "Spain" } }), { savedState: {}, catalog });
+  session.update(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "FRA-1": "Spain" } }));
+  // Back to round 1 (Spain held it) from a state whose checkpoints were lost.
+  session.state().checkpoints = [];
+  const back = session.update(docsAt("1899-12-01", 1, {}));
+  assert.deepEqual(back.triggers, []);
+  assert.equal(profile.isUnlocked("global:capture"), false);
+});
