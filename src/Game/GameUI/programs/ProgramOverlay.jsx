@@ -19,6 +19,7 @@ import { readModStat } from "../../../runtime/language/ledgers.js";
 import { checkSaveMods } from "../../../runtime/language/programSession.js";
 import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
 import { useInstalledMods } from "../../../runtime/mods/modStore.js";
+import ModInterface from "./ModInterface.jsx";
 import { useRuntimeState } from "../../../runtime/useRuntimeState.js";
 import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
 import { AchievementIcon } from "../achievements/achievementIcons.jsx";
@@ -261,12 +262,19 @@ const SaveCheck = ({ hidden, gameId }) => {
   );
 };
 
+// The mods' own buttons and menus sit beside the Mods button (when there is one).
+const ModButtons = ({ hidden }) => {
+  const mods = useActiveGameMods();
+  return <ModInterface hidden={hidden} leftOffset={mods.some((mod) => mod.panels?.length) ? "6.6rem" : "0.75rem"} />;
+};
+
 const ProgramOverlay = ({ hidden = false, gameId = "", playerCountry = "" }) => (
   <>
     <SaveCheck gameId={gameId} hidden={hidden} />
     <Messages hidden={hidden} />
     <Questions hidden={hidden} />
     <Panels hidden={hidden} playerCountry={playerCountry} />
+    <ModButtons hidden={hidden} />
   </>
 );
 

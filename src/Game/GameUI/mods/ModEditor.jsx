@@ -28,6 +28,8 @@ import { exportModFile, publishMod } from "../../../runtime/mods/communityMods.j
 import { AchievementIcon } from "../achievements/achievementIcons.jsx";
 
 const ProgramEditor = lazy(() => import("../../../Editor/language/ProgramEditor.jsx"));
+const StageSection = lazy(() => import("./StageEditor.jsx").then((module) => ({ default: module.StageSection })));
+const InterfaceSection = lazy(() => import("./StageEditor.jsx").then((module) => ({ default: module.InterfaceSection })));
 
 const ACCENT = "#2bc1f3";
 const SECTIONS = Object.freeze([
@@ -36,6 +38,8 @@ const SECTIONS = Object.freeze([
   { id: "figures", label: "Figures" },
   { id: "rules", label: "AI rules" },
   { id: "panels", label: "Panels" },
+  { id: "stage", label: "Stage" },
+  { id: "interface", label: "Interface" },
   { id: "test", label: "Test" },
   { id: "share", label: "Share" },
 ]);
@@ -221,7 +225,8 @@ const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose, saveWords = 
     modStats: mod.stats.map((stat) => ({ value: stat.name, label: stat.name })),
     panels: mod.panels.map((panel) => panel.title),
     panelButtons: mod.panels.flatMap((panel) => panel.rows.filter((row) => row.kind === "button").map((row) => row.label)),
-  }), [scenario.names, mod.stats, mod.panels]);
+    buttons: (mod.interface?.buttons ?? []).map((button) => button.label),
+  }), [scenario.names, mod.stats, mod.panels, mod.interface]);
   const ruleChars = mod.aiRules.reduce((sum, rule) => sum + String(rule.text ?? "").length, 0);
 
   const save = async () => {
@@ -405,6 +410,18 @@ const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose, saveWords = 
           })}
           <div><button disabled={mod.panels.length >= MOD_LIMITS.panels} onClick={() => set({ panels: [...mod.panels, { id: freeId(mod.panels.map((entry) => entry.id), "panel"), title: mod.name, rows: [] }] })} style={button} type="button">Add a panel</button></div>
         </div>
+      ) : null}
+
+      {section === "stage" ? (
+        <Suspense fallback={<div style={hint}>Opening the stage…</div>}>
+          <StageSection mod={mod} scenarioNames={scenario.names} set={set} />
+        </Suspense>
+      ) : null}
+
+      {section === "interface" ? (
+        <Suspense fallback={<div style={hint}>Opening…</div>}>
+          <InterfaceSection mod={mod} set={set} />
+        </Suspense>
       ) : null}
 
       {section === "test" ? (
