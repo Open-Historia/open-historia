@@ -830,6 +830,9 @@ const SURROUNDED_MOST = 40;
 // it does not hold his seat. A way out as broad as a brush, or broader, leaves it open.
 // (A room is at least this many times the square of a brush's breadth: a disc two brushes across.)
 const ROOM_LEAST = 3.14;
+// ...and at most this many: what is bigger and surrounded whole is fillSurrounded's (a ring all but closed is looked for
+// no farther than that from the ground taken today).
+const ROOM_MOST = 30;
 const closeRings = (run) => {
   const { atlas, ground, relations, holders, era } = run;
   const sides = {
@@ -837,7 +840,7 @@ const closeRings = (run) => {
     hostile: (one, other) => relations.hostile(one, other),
     lets: (holder, other) => relations.feeds(holder, other),
   };
-  for (const room of ground.roomsClosed(sides, TAKE_KM[era])) {
+  for (const room of ground.roomsClosed(sides, TAKE_KM[era], ROOM_MOST * TAKE_KM[era] * TAKE_KM[era])) {
     // (Ground no broader than a few brushes is narrow ground, not a room: closeNarrow's.)
     if (room.km2 < ROOM_LEAST * TAKE_KM[era] * TAKE_KM[era]) continue;
     const inRoom = new Set(room.leaves);

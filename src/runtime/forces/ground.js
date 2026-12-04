@@ -732,6 +732,14 @@ export const createGround = (atlas, holders, stored = {}) => {
     out[1] = (v[1] + v[3] + v[5]) / 3;
     return out;
   };
+  // A leaf's short side, in kilometres at the scale where it lies.
+  const legKm = (n) => {
+    cornersOf(s.t, n, v);
+    const [sx, sy] = kmPerUnitAt(toLat((v[1] + v[3] + v[5]) / 3));
+    const ex = (v[2] - v[0]) * sx;
+    const ey = (v[3] - v[1]) * sy;
+    return Math.sqrt(ex * ex + ey * ey);
+  };
   // Who holds a leaf's own ground ("" in the sea).
   const holderOfLeaf = (n) => (s.t.reg[n] === SEA ? "" : nameIn(n, s.t.reg[n]));
 
@@ -742,12 +750,16 @@ export const createGround = (atlas, holders, stored = {}) => {
   // that lets nobody through), and
   // the ground round it as far as half that again (what such a brush going through the room would have taken: the
   // room's own shape, never one made up). A room is closed where none of it reaches ground of its side's that nobody
-  // has painted (the country behind it) nor runs on past `most` leaves.
+  // has painted (the country behind it) nor runs on past `mostKm2` (more than a ring all but closed: what is surrounded
+  // whole is taking.js fillSurrounded's) or `most` leaves.
   //   sides   { together(one, other), hostile(one, other), lets(holder, other) (other lets the holder's side through) }
   // Returns [{ holder, to, leaves, km2, box }] in the order found: `to` the painter whose ground today closed it, `box`
   // [west, south, east, north] what it covers (in the world's one turn, its west maybe past the 180th meridian's east).
   const SHUT_MOST = 64;
-  const roomsClosed = (sides, widthKm, most = 4000) => {
+  // (How far a right triangle's middle lies from its nearest side, as a share of a short side: 1 / (3 x the square root
+  // of 2).)
+  const LEG_TO_MIDDLE = 0.2357;
+  const roomsClosed = (sides, widthKm, mostKm2, most = 4000) => {
     const half = widthKm / 2;
     const found = [];
     const laid = s.todayLaid ?? [];
@@ -826,12 +838,28 @@ export const createGround = (atlas, holders, stored = {}) => {
       cornersOf(s.t, n, corner);
       const mx = (corner[0] + corner[2] + corner[4]) / 3;
       const my = (corner[1] + corner[3] + corner[5]) / 3;
+      const [sx, sy] = kmPerUnitAt(toLat(my));
+      const ex = (corner[2] - corner[0]) * sx;
+      const ey = (corner[3] - corner[1]) * sy;
+      const leg = Math.sqrt(ex * ex + ey * ey);
+      // (Small enough that every place of it lies within half the breadth of the enemy's ground beside it, with no border
+      // through that: a place of it lies no farther than 1.12 of a short side from any half of one of its edges.)
+      if (1.2 * leg <= half) {
+        for (let edge = 0; edge < 3; edge += 1) {
+          const next = s.t.nb[n * 3 + edge];
+          if (next >= 0 && !(s.t.flag[next] & MIXED) && enemyOf(next, holder)) {
+            deepKept.set(n, false);
+            return false;
+          }
+        }
+      }
+      // (Of the holder's side's alone and so broad that half the breadth round its middle lies within it: deep.)
+      if (!(s.t.flag[n] & MIXED) && LEG_TO_MIDDLE * leg >= half) {
+        deepKept.set(n, true);
+        return true;
+      }
       let open = clear(mx, my, holder);
       if (!open) {
-        const [sx, sy] = kmPerUnitAt(toLat(my));
-        const ex = (corner[2] - corner[0]) * sx;
-        const ey = (corner[3] - corner[1]) * sy;
-        const leg = Math.sqrt(ex * ex + ey * ey);
         const steps = Math.min(16, Math.ceil((4 * leg) / half));
         for (let i = 0; i < steps && !open; i += 1) {
           for (let j = 0; i + j < steps && !open; j += 1) {
@@ -854,125 +882,151 @@ export const createGround = (atlas, holders, stored = {}) => {
       } else out.push(n);
       return out;
     };
+    // The seeds: the holder's ground beside what each painter painted today, a holder's together, in the order found.
+    const seeded = new Set();
+    const groups = new Map();
     for (let index = 0; index < laid.length; index += 2) {
       const painter = s.names[laid[index + 1]];
       for (const p of leavesOf(laid[index], [])) {
         if (!painter || !sides.together(holderOfLeaf(p), painter)) continue;
         for (let edge = 0; edge < 3; edge += 1) {
           const seed = s.t.nb[p * 3 + edge];
-          if (seed < 0 || taken.has(seed)) continue;
+          if (seed < 0 || seeded.has(seed)) continue;
           const holder = holderOfLeaf(seed);
           if (!holder || !sides.hostile(painter, holder) || kindOf(seed, holder) !== 1) continue;
-          // The holder's ground near the seed, within the breadth of it: the deep leaves there, rooms to look at.
-          middleOf(seed, at);
-          const [sx, sy] = kmPerUnitAt(toLat(at[1]));
-          const near = [seed];
-          const seenNear = new Set([seed]);
-          const cores = [];
-          for (let step = 0; step < near.length; step += 1) {
-            const n = near[step];
-            if (deep(n, holder)) {
-              cores.push(n);
-              continue;
+          seeded.add(seed);
+          const key = nameKey(holder);
+          const group = groups.get(key) ?? groups.set(key, { holder, seeds: [] }).get(key);
+          group.seeds.push(seed, painter);
+        }
+      }
+    }
+    for (const { holder, seeds } of groups.values()) {
+      // The holder's ground within half the breadth and a half again of the seeds (the nearest a room's deep ground
+      // beside them lies is half the breadth off), searched from all of them at once, each leaf once, from the seed it
+      // was first reached from: the deep leaves there, the rooms to look at, each with its painter. (A leaf so near its
+      // seed that all of it lies within half the breadth of the painted ground the seed touches is not asked.)
+      const near = [];
+      const origin = new Map();
+      for (let index = 0; index < seeds.length; index += 2) {
+        middleOf(seeds[index], at);
+        near.push(seeds[index]);
+        origin.set(seeds[index], [at[0], at[1], seeds[index + 1], legKm(seeds[index])]);
+      }
+      const reach = 1.5 * half;
+      const cores = [];
+      for (let step = 0; step < near.length; step += 1) {
+        const n = near[step];
+        const [ox, oy, painter, seedLeg] = origin.get(n);
+        const [sx, sy] = kmPerUnitAt(toLat(oy));
+        middleOf(n, point);
+        const fx = (point[0] - ox) * sx;
+        const fy = (point[1] - oy) * sy;
+        const fromSeed = Math.sqrt(fx * fx + fy * fy);
+        if (fromSeed + 0.75 * legKm(n) + 1.12 * seedLeg > half && deep(n, holder)) {
+          cores.push(n, painter);
+          continue;
+        }
+        for (let across = 0; across < 3; across += 1) {
+          const next = s.t.nb[n * 3 + across];
+          if (next < 0 || origin.has(next) || kindOf(next, holder) !== 1) continue;
+          middleOf(next, point);
+          const dx = (point[0] - ox) * sx;
+          const dy = (point[1] - oy) * sy;
+          if (dx * dx + dy * dy > reach * reach) continue;
+          origin.set(next, [ox, oy, painter, seedLeg]);
+          near.push(next);
+        }
+      }
+      for (let index = 0; index < cores.length; index += 2) {
+        const core = cores[index];
+        const painter = cores[index + 1];
+        if (roomOf.has(core) || taken.has(core)) continue;
+        // The room: deep leaves joined to it, till the way out is reached, or ground known open.
+        const room = [core];
+        const inRoom = new Set([core]);
+        let roomCells = CELLS[s.t.depth[core]];
+        let open = false;
+        for (let step = 0; step < room.length && !open; step += 1) {
+          const n = room[step];
+          for (let across = 0; across < 3 && !open; across += 1) {
+            const next = s.t.nb[n * 3 + across];
+            if (next < 0 || inRoom.has(next)) continue;
+            const kind = kindOf(next, holder);
+            if (kind === 2 || roomOf.get(next) === -1) open = true;
+            else if (kind === 1 && deep(next, holder)) {
+              inRoom.add(next);
+              room.push(next);
+              roomCells += CELLS[s.t.depth[next]];
+              if (room.length > most || roomCells * CELL_KM2 > mostKm2) open = true;
             }
-            for (let across = 0; across < 3; across += 1) {
-              const next = s.t.nb[n * 3 + across];
-              if (next < 0 || seenNear.has(next)) continue;
-              seenNear.add(next);
-              if (kindOf(next, holder) !== 1) continue;
-              middleOf(next, point);
-              const dx = (point[0] - at[0]) * sx;
-              const dy = (point[1] - at[1]) * sy;
-              if (dx * dx + dy * dy <= widthKm * widthKm) near.push(next);
-            }
-          }
-          for (const core of cores) {
-            if (roomOf.has(core)) continue;
-            // The room: deep leaves joined to it, till the way out is reached, or ground known open.
-            const room = [core];
-            const inRoom = new Set([core]);
-            let open = false;
-            for (let step = 0; step < room.length && !open; step += 1) {
-              const n = room[step];
-              for (let across = 0; across < 3 && !open; across += 1) {
-                const next = s.t.nb[n * 3 + across];
-                if (next < 0 || inRoom.has(next)) continue;
-                const kind = kindOf(next, holder);
-                if (kind === 2 || roomOf.get(next) === -1) open = true;
-                else if (kind === 1 && deep(next, holder)) {
-                  inRoom.add(next);
-                  room.push(next);
-                  if (room.length > most) open = true;
-                }
-              }
-            }
-            const number = open ? -1 : found.length;
-            for (const n of room) roomOf.set(n, number);
-            if (open) continue;
-            // The ground round it, as far as half the breadth from it: each leaf of the holder's reached from the room,
-            // nearer than that to the leaf of it it was reached from.
-            const source = new Map(room.map((n) => [n, n]));
-            const leaves = [...room];
-            for (let step = 0; step < leaves.length; step += 1) {
-              const n = leaves[step];
-              for (let across = 0; across < 3; across += 1) {
-                const next = s.t.nb[n * 3 + across];
-                if (next < 0 || source.has(next) || roomOf.has(next) || taken.has(next) || deepKept.get(next) === true || kindOf(next, holder) !== 1) continue;
-                const from = source.get(n);
-                middleOf(next, point);
-                const [nx, ny] = kmPerUnitAt(toLat(point[1]));
-                if (kmToTriangle(point[0], point[1], cornersOf(s.t, from, w), nx, ny) > half) continue;
-                source.set(next, from);
-                leaves.push(next);
-              }
-            }
-            // (And what of the holder's ground that leaves shut in, between it and the enemy's, too small to lead anywhere:
-            // a strip along its wall a leaf too far from the room, not a sliver left behind.)
-            const inFill = new Set(leaves);
-            for (let step = 0, count = leaves.length; step < count; step += 1) {
-              for (let across = 0; across < 3; across += 1) {
-                const first = s.t.nb[leaves[step] * 3 + across];
-                if (first < 0 || inFill.has(first) || taken.has(first) || kindOf(first, holder) !== 1) continue;
-                const shut = [first];
-                const seen = new Set([first]);
-                let closed = true;
-                for (let at2 = 0; at2 < shut.length && closed; at2 += 1) {
-                  for (let side = 0; side < 3 && closed; side += 1) {
-                    const next = s.t.nb[shut[at2] * 3 + side];
-                    if (next < 0 || seen.has(next) || inFill.has(next)) continue;
-                    seen.add(next);
-                    const kind = kindOf(next, holder);
-                    if (kind === 2 || taken.has(next)) closed = false;
-                    else if (kind === 1) {
-                      shut.push(next);
-                      if (shut.length > SHUT_MOST) closed = false;
-                    }
-                  }
-                }
-                if (!closed) continue;
-                for (const n of shut) {
-                  inFill.add(n);
-                  leaves.push(n);
-                }
-              }
-            }
-            let cells = 0;
-            let west = Infinity;
-            let east = -Infinity;
-            let south = Infinity;
-            let north = -Infinity;
-            for (const n of leaves) {
-              taken.add(n);
-              cells += CELLS[s.t.depth[n]];
-              cornersOf(s.t, n, w);
-              west = Math.min(west, w[0], w[2], w[4]);
-              east = Math.max(east, w[0], w[2], w[4]);
-              south = Math.min(south, w[1], w[3], w[5]);
-              north = Math.max(north, w[1], w[3], w[5]);
-            }
-            found.push({ holder, to: painter, leaves, km2: cells * CELL_KM2, box: [toLng(west), toLat(south), toLng(east), toLat(north)] });
           }
         }
+        const number = open ? -1 : found.length;
+        for (const n of room) roomOf.set(n, number);
+        if (open) continue;
+        // The ground round it, as far as half the breadth from it: each leaf of the holder's reached from the room,
+        // nearer than that to the leaf of it it was reached from.
+        const source = new Map(room.map((n) => [n, n]));
+        const leaves = [...room];
+        for (let step = 0; step < leaves.length; step += 1) {
+          const n = leaves[step];
+          for (let across = 0; across < 3; across += 1) {
+            const next = s.t.nb[n * 3 + across];
+            if (next < 0 || source.has(next) || roomOf.has(next) || taken.has(next) || deepKept.get(next) === true || kindOf(next, holder) !== 1) continue;
+            const from = source.get(n);
+            middleOf(next, point);
+            const [nx, ny] = kmPerUnitAt(toLat(point[1]));
+            if (kmToTriangle(point[0], point[1], cornersOf(s.t, from, w), nx, ny) > half) continue;
+            source.set(next, from);
+            leaves.push(next);
+          }
+        }
+        // (And what of the holder's ground that leaves shut in, between it and the enemy's, too small to lead anywhere:
+        // a strip along its wall a leaf too far from the room, not a sliver left behind.)
+        const inFill = new Set(leaves);
+        for (let step = 0, count = leaves.length; step < count; step += 1) {
+          for (let across = 0; across < 3; across += 1) {
+            const first = s.t.nb[leaves[step] * 3 + across];
+            if (first < 0 || inFill.has(first) || taken.has(first) || kindOf(first, holder) !== 1) continue;
+            const shut = [first];
+            const seen = new Set([first]);
+            let closed = true;
+            for (let at2 = 0; at2 < shut.length && closed; at2 += 1) {
+              for (let side = 0; side < 3 && closed; side += 1) {
+                const next = s.t.nb[shut[at2] * 3 + side];
+                if (next < 0 || seen.has(next) || inFill.has(next)) continue;
+                seen.add(next);
+                const kind = kindOf(next, holder);
+                if (kind === 2 || taken.has(next)) closed = false;
+                else if (kind === 1) {
+                  shut.push(next);
+                  if (shut.length > SHUT_MOST) closed = false;
+                }
+              }
+            }
+            if (!closed) continue;
+            for (const n of shut) {
+              inFill.add(n);
+              leaves.push(n);
+            }
+          }
+        }
+        let cells = 0;
+        let west = Infinity;
+        let east = -Infinity;
+        let south = Infinity;
+        let north = -Infinity;
+        for (const n of leaves) {
+          taken.add(n);
+          cells += CELLS[s.t.depth[n]];
+          cornersOf(s.t, n, w);
+          west = Math.min(west, w[0], w[2], w[4]);
+          east = Math.max(east, w[0], w[2], w[4]);
+          south = Math.min(south, w[1], w[3], w[5]);
+          north = Math.max(north, w[1], w[3], w[5]);
+        }
+        found.push({ holder, to: painter, leaves, km2: cells * CELL_KM2, box: [toLng(west), toLat(south), toLng(east), toLat(north)] });
       }
     }
     return found;
