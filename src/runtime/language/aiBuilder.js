@@ -94,6 +94,7 @@ export const describeProgram = async ({ kind = "achievement", request = "", name
   const system = buildDescribeSystemPrompt(kind, names);
   const currentText = current ? printProgramText(current) : "";
   const messages = [{ role: "user", parts: [{ text: describeUserMessage(words, currentText) }] }];
+  // i18n-ignore: the debug log's label.
   const options = { taskKey: AI_BUILDER_TASK_KEY, logLabel: `describe it: ${kind}`, languageMode: "none", maxTokens: AI_BUILDER_MAX_TOKENS, ...(signal ? { signal } : {}) };
   let requests = 0;
   let answer;
@@ -115,7 +116,9 @@ export const describeProgram = async ({ kind = "achievement", request = "", name
   ];
   try {
     requests += 1;
-    answer = await callModel(system, repair, { ...options, logLabel: `describe it: ${kind} (repair)` });
+    // i18n-ignore: the debug log's label.
+    const repairLabel = `describe it: ${kind} (repair)`;
+    answer = await callModel(system, repair, { ...options, logLabel: repairLabel });
   } catch (error) {
     return { ...reading, ok: false, requests, error: "request-failed", message: String(error?.message || error).slice(0, 400) };
   }

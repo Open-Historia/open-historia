@@ -18,6 +18,8 @@
 //   keys         the AI connections, API keys included (the owner's decision:
 //                in the vault, end to end encrypted, never in the open).
 //   achievements the achievement profile, merged, never replaced.
+//   mods         the mods installed on the device (server/modLibrary.js),
+//                merged: both devices' mods, this device's choice of what is on.
 //
 // Left out because they come back by themselves: downloaded map tiles and
 // basemaps, the hub's cache, the translation models, the music, logs.
@@ -28,6 +30,7 @@
 // settings"); achievements merge.
 
 import { BUILT_IN_SCENARIO_IDS } from "../../runtime/web/storeConstants.js";
+import { mergeModLibraries } from "../../../server/modLibrary.js";
 
 export const SETTINGS_KEYS = Object.freeze([
   "ui_language",
@@ -277,5 +280,14 @@ export const createSources = (env) => {
       await env.onAchievementsChanged?.();
     });
 
-  return [scenario, game, workshop, settings, keys, achievements];
+  // Merged on the way in: the other device's mods join this one's (server/modLibrary.js).
+  const mods = single("mods", "merge",
+    async () => api(fetchImpl, "/api/mods"),
+    async (value) => {
+      const here = await api(fetchImpl, "/api/mods").catch(() => ({}));
+      await api(fetchImpl, "/api/mods", { method: "PUT", body: mergeModLibraries(here, value ?? {}) });
+      await env.onModsChanged?.();
+    });
+
+  return [scenario, game, workshop, settings, keys, achievements, mods];
 };

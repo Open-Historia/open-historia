@@ -140,6 +140,9 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
         Blockly.Events.disable();
         try {
           Blockly.serialization.workspaces.load(programToBlocks(program), workspace);
+          // The scripts in a column, none over another (their heights are known
+          // only once drawn), in the order they were written.
+          workspace.cleanUp();
         } finally {
           Blockly.Events.enable();
         }

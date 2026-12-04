@@ -53,6 +53,7 @@ const useTyped = (still, total, every = TYPE_EVERY_MS) => {
 // One line of the program, in its colours: [text, colour] pieces.
 const CODE_LINES = [
   [["// The crisis of July 1914", CODE_COMMENT]],
+  // i18n-ignore: a program's text, not interface.
   [["when ", CODE_KEYWORD], ["date reached ", CODE_TRIGGER], ["\"1914-06-28\"", CODE_STRING], [" {", BENCH_PAPER]],
   [["  happen", BENCH_PAPER], ["()", BENCH_SOFT]],
   [["  startWar", BENCH_PAPER], ["(", BENCH_SOFT], ["\"Austria\"", CODE_STRING], [", ", BENCH_SOFT], ["\"Serbia\"", CODE_STRING], [")", BENCH_SOFT]],

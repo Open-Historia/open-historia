@@ -179,9 +179,11 @@ const ACTIONS = {
     if (live) return { world };
     const id = contentWarId({ sideA: [a], sideB: [b], startedDate: context.date });
     const title = clean(name, 120);
+    // i18n-ignore: the war ledger's own note (its name, then its cause).
+    const note = title ? `Title: ${title}; ${clean(context.sourceName)}` : clean(context.sourceName);
     const applied = applyWarUpdates({
       world,
-      updates: [{ id, op: "start", actors: [a], opponents: [b], eventIds: [], baselineDate: context.date, note: title ? `Title: ${title}; ${clean(context.sourceName)}` : clean(context.sourceName) }],
+      updates: [{ id, op: "start", actors: [a], opponents: [b], eventIds: [], baselineDate: context.date, note }],
       events: [],
       stopDate: context.date,
       round: context.round,

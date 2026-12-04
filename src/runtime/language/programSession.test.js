@@ -131,3 +131,16 @@ test("a program that does not read is reported and never run; the others run", (
   assert.deepEqual(session.rejected().map((entry) => [entry.kind, entry.name, entry.problems[0].code]), [["event", "Broken", "not-in-kind"]]);
   assert.deepEqual(session.entries().map((entry) => entry.key), ["event:crisis"]);
 });
+
+test("an old save, with no program events and no mods, runs nothing and writes nothing", () => {
+  const old = { ...baseWorld(), countryStats: { France: { stability: 50 } } };
+  const session = createProgramSession({ game: { id: "old" }, programEvents: [], mods: [], scriptedEvents: [{ id: "dated", date: "1900-03-01", title: "A dated event" }] });
+  assert.deepEqual(session.entries(), []);
+  assert.deepEqual(session.begin(docsAt("1900-01-01", 1, old), { catalog }), { running: false });
+  const plan = session.apply(old, session.read(docsAt("1900-04-01", 2, old)), { date: "1900-04-01", round: 2 });
+  assert.equal(plan.changed, false);
+  assert.equal(plan.world, old, "the very same world: nothing written");
+  assert.equal("programState" in plan.world, false);
+  // And a save that records no mods has nothing missing or changed.
+  assert.deepEqual(checkSaveMods(undefined, [faith]), { entries: [], missing: [], changed: [] });
+});

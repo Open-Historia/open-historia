@@ -19,7 +19,8 @@ import { lintGutter, linter } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
 
 import { ALL_TRIGGERS, KINDS, STATEMENT_OPS, VALUE_OPS } from "../../runtime/language/vocabulary.js";
-import { CALLABLE_STATEMENTS, CALLABLE_VALUES, RESERVED_WORDS, triggerWords } from "../../runtime/language/text.js";
+import { CALLABLE_STATEMENTS, CALLABLE_VALUES, RESERVED_WORDS, parseErrorWords, triggerWords } from "../../runtime/language/text.js";
+import { uiString } from "../../runtime/translator.js";
 import { readProgramText } from "../../runtime/language/aiBuilder.js";
 import { problemText } from "../../runtime/language/problems.js";
 import { BLOCK_TEXT, FIELD_TEXT, TRIGGER_TEXT } from "../achievements/blockDefinitions.js";
@@ -29,7 +30,12 @@ const CALLABLE = new Set([...CALLABLE_VALUES, ...CALLABLE_STATEMENTS]);
 const KEYWORDS = new Set(RESERVED_WORDS);
 const TRIGGER_WORDS = new Set(Object.keys(ALL_TRIGGERS).flatMap((id) => id.split("_")));
 const SLOT = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
-const describe = (key) => String(BLOCK_TEXT[key]?.blockLabel ?? BLOCK_TEXT[key]?.layout ?? "").replace(SLOT, (_whole, name) => name);
+// A value's or action's words, in the player's language, its slots named.
+const describe = (key) => {
+  const label = BLOCK_TEXT[key]?.blockLabel;
+  const text = label ? uiString(label, Object.fromEntries([...label.matchAll(SLOT)].map((match) => [match[1], `{{${match[1]}}}`]))) : BLOCK_TEXT[key]?.layout ?? "";
+  return String(text).replace(SLOT, (_whole, name) => name);
+};
 
 // The language's words, coloured. A word after "when" or "wait for" is a trigger's.
 const ohLanguage = StreamLanguage.define({
@@ -103,6 +109,9 @@ const theme = EditorView.theme({
   ".cm-placeholder": { color: "#5a5a62" },
 }, { dark: true });
 
+// i18n-ignore: a program's text, not interface.
+const PLACEHOLDER_PROGRAM = "when turn {\n  // what happens\n}";
+
 const argsOf = (spec) => Object.entries(spec.args).map(([name, arg]) => `${name}${arg.optional ? "?" : ""}`).join(", ");
 
 // What may be written next, from the language and the scenario.
@@ -132,7 +141,7 @@ const completionSource = (kindRef, namesRef) => (context) => {
     for (const trigger of vocabulary.triggers) for (const field of Object.keys(ALL_TRIGGERS[trigger].fields)) fields.add(field);
     return {
       from: dotted.from + dot + 1,
-      options: [...fields].map((field) => ({ label: field, type: "property", detail: FIELD_TEXT[field]?.optionLabel ?? "" })),
+      options: [...fields].map((field) => ({ label: field, type: "property", detail: FIELD_TEXT[field]?.optionLabel ? uiString(FIELD_TEXT[field].optionLabel) : "" })),
     };
   }
   const word = context.matchBefore(/[\p{L}_][\p{L}\p{N}_]*/u);
@@ -146,7 +155,7 @@ const completionSource = (kindRef, namesRef) => (context) => {
       options: [...vocabulary.triggers].map((trigger) => ({
         label: triggerWords(trigger),
         type: "type",
-        detail: String(TRIGGER_TEXT[trigger]?.hatLabel ?? "").replace(SLOT, "…"),
+        detail: String(uiString(TRIGGER_TEXT[trigger]?.hatLabel ?? "", { date: "{{date}}" })).replace(SLOT, "…"),
         apply: ALL_TRIGGERS[trigger].date ? `${triggerWords(trigger)} "1900-01-01"` : triggerWords(trigger),
       })),
     };
@@ -169,12 +178,12 @@ const lintSource = (kindRef, onStatusRef, extraCheckRef) => (view) => {
   const clamp = (value) => Math.max(0, Math.min(length, value));
   if (reading.parseError) {
     const from = clamp(reading.parseError.from);
-    return [{ from, to: clamp(Math.max(reading.parseError.to, from + 1)), severity: "error", message: reading.parseError.message }];
+    return [{ from, to: clamp(Math.max(reading.parseError.to, from + 1)), severity: "error", message: parseErrorWords(reading.parseError, uiString) }];
   }
   return reading.problems.map((problem) => {
     const from = clamp(problem.from ?? 0);
     const to = clamp(problem.to ?? Math.min(length, from + 1));
-    return { from, to: Math.max(to, Math.min(length, from + 1)), severity: "error", message: problemText(problem.code, { kind: kindRef.current }) };
+    return { from, to: Math.max(to, Math.min(length, from + 1)), severity: "error", message: uiString(problemText(problem.code, { kind: kindRef.current })) };
   });
 };
 
@@ -225,7 +234,8 @@ const ProgramTextEditor = ({ value, kind = "achievement", names = null, onChange
           autocompletion({ override: [completionSource(kindRef, namesRef)], activateOnTyping: true, icons: false }),
           linter(lintSource(kindRef, onStatusRef, extraCheckRef), { delay: 300 }),
           lintGutter(),
-          placeholderText("when turn {\n  // what happens\n}"),
+          // i18n-ignore: a program's text, not interface.
+          placeholderText(PLACEHOLDER_PROGRAM),
           keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...completionKeymap, indentWithTab]),
           EditorView.lineWrapping,
           readOnlyRef.current.of(EditorState.readOnly.of(readOnly)),

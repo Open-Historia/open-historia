@@ -115,6 +115,8 @@ export const PARSE_ERROR_TEXT = Object.freeze({
   "too-deep": "This is nested too deeply.",
   "too-long": "This program is too long to read.",
   "none-not-allowed": "\"none\" can only stand for a value left empty.",
+  // A suggestion after an unknown name (the editors add it to the message, translated).
+  suggestion: "Did you mean {{name}}?",
 });
 
 export class ProgramParseError extends Error {
@@ -123,6 +125,7 @@ export class ProgramParseError extends Error {
     this.name = "ProgramParseError";
     this.code = code;
     this.params = params ?? {};
+    this.suggestion = params?.suggestion ?? "";
     this.from = token?.from ?? 0;
     this.to = token?.to ?? this.from;
     this.line = token?.line ?? 1;
@@ -132,6 +135,16 @@ export class ProgramParseError extends Error {
 
 export const fillParseError = (code, params = {}) => String(PARSE_ERROR_TEXT[code] ?? PARSE_ERROR_TEXT.expected)
   .replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (_whole, slot) => String(params?.[slot] ?? ""));
+
+// A parse error in the player's words: `translate(template, params)` is the
+// game's (runtime/translator.js uiString), the suggestion its own sentence.
+export const parseErrorWords = (error, translate = (text, params) => fillParseErrorText(text, params)) => {
+  if (!error) return "";
+  const { hint: _hint, suggestion: _suggestion, ...params } = error.params ?? {};
+  const base = translate(PARSE_ERROR_TEXT[error.code] ?? PARSE_ERROR_TEXT.expected, { ...params, hint: "" });
+  return error.suggestion ? `${base} ${translate(PARSE_ERROR_TEXT.suggestion, { name: error.suggestion })}` : base;
+};
+const fillParseErrorText = (text, params = {}) => String(text).replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (_whole, slot) => String(params?.[slot] ?? ""));
 
 // The closest of `names` to `name`, for "did you mean …".
 const editDistance = (a, b) => {
@@ -298,7 +311,7 @@ export const parseProgramText = (text, { kind = "achievement" } = {}) => {
     if (!(error instanceof ProgramParseError)) throw error;
     return {
       ok: false,
-      error: { code: error.code, params: error.params, message: error.message, from: error.from, to: error.to, line: error.line, col: error.col },
+      error: { code: error.code, params: error.params, message: error.message, suggestion: error.suggestion, from: error.from, to: error.to, line: error.line, col: error.col },
     };
   }
 };
@@ -536,7 +549,8 @@ const createParser = (tokens, ranges) => {
         if (CALLABLE_VALUE_SET.has(token.value)) return callArguments(token.value, VALUE_OPS[token.value], token);
         if (CALLABLE_STATEMENT_SET.has(token.value)) fail("not-a-value", { name: token.value }, token);
         const hint = closestName(token.value, CALLABLE_VALUES);
-        fail("unknown-function", { name: token.value, hint: hint ? ` Did you mean ${hint}?` : "" }, token);
+        // i18n-ignore: the English message is the AI's; the editors say it in the player's words.
+        fail("unknown-function", { name: token.value, hint: hint ? ` Did you mean ${hint}?` : "", suggestion: hint }, token);
       }
       if (token.type === "ident" && bindings.has(token.value) && isSign(after, ".")) return fieldAccess(token);
       if (isSign(after, ".")) {
@@ -608,7 +622,8 @@ const createParser = (tokens, ranges) => {
     if (!words.length) fail("expected", { expected: "a trigger (such as war started)", found: describe(first) }, first);
     if (!has(ALL_TRIGGERS, name)) {
       const hint = closestName(name, Object.keys(ALL_TRIGGERS));
-      fail("unknown-trigger", { name: words.join(" "), hint: hint ? ` Did you mean ${triggerWords(hint)}?` : "" }, { ...first, to: lastToken().to });
+      // i18n-ignore: the English message is the AI's; the editors say it in the player's words.
+      fail("unknown-trigger", { name: words.join(" "), hint: hint ? ` Did you mean ${triggerWords(hint)}?` : "", suggestion: hint ? triggerWords(hint) : "" }, { ...first, to: lastToken().to });
     }
     const out = { trigger: name };
     if (ALL_TRIGGERS[name].date) {
@@ -711,7 +726,8 @@ const createParser = (tokens, ranges) => {
     if (!CALLABLE_STATEMENT_SET.has(name)) {
       if (CALLABLE_VALUE_SET.has(name)) fail("not-an-action", { name }, token);
       const hint = closestName(name, CALLABLE_STATEMENTS);
-      fail("unknown-function", { name, hint: hint ? ` Did you mean ${hint}?` : "" }, token);
+      // i18n-ignore: the English message is the AI's; the editors say it in the player's words.
+      fail("unknown-function", { name, hint: hint ? ` Did you mean ${hint}?` : "", suggestion: hint }, token);
     }
     const spec = STATEMENT_OPS[name];
     // A message whose words are written into the program as they are.

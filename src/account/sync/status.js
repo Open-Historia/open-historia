@@ -103,6 +103,7 @@ export const runSync = async ({ reason = "" } = {}) => {
             download: async (pointer) => (await import("../../runtime/hubPosts.js")).downloadHubScenario(pointer),
           },
           onAchievementsChanged: async () => (await import("../../runtime/achievements/profileStore.js")).loadAchievementProfile({ force: true }),
+          onModsChanged: async () => (await import("../../runtime/mods/modStore.js")).loadModLibrary({ force: true }),
         }),
         remote: cloudSyncRemote(),
         keys,
