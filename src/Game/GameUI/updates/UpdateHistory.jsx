@@ -6,20 +6,22 @@
 // Every update in notes.js, newest first, by month along a line: a major one
 // as a card in its own colours (its theme's, or its palette's) whose banners
 // open whole (UpdateNotice.jsx) with View; a minor one plainly, its lines
-// shown where it stands. Opened from the main menu's mark (libraryBar.jsx
-// MenuRail); nothing in it is remembered as seen.
+// shown where it stands. Since 2026-12-03 it is the Updates tab of the page
+// the main menu's mark opens (../MarkPage.jsx), which scrolls it and shows the
+// update View opens; nothing in it is remembered as seen.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo } from "react";
 
-import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../../runtime/mobileUi.js";
 import { UPDATES } from "./notes.js";
-import { NOTICE_Z, formatUpdateDate, noticeDate, useStill, motion } from "./updateKit.jsx";
-import { UpdateNotice, chromeOf } from "./UpdateNotice.jsx";
+import { formatUpdateDate, noticeDate, useStill, motion } from "./updateKit.jsx";
+import { chromeOf } from "./UpdateNotice.jsx";
 
 const INK = "#f4f4f5";
 const SOFT = "rgba(244,244,245,0.66)";
 const FAINT = "rgba(244,244,245,0.42)";
 const LINE = "rgba(255,255,255,0.12)";
+// The page's own ground (MarkPage.jsx), which the month headings and a minor update's dot stand on.
+const GROUND = "var(--oh-ui-bg, #0b0c0f)";
 // The month an update falls in, as the timeline heads it: "October 2026" (in the player's language).
 const monthOf = (date) => formatUpdateDate(String(date || "").slice(0, 7), { month: "long", year: "numeric" });
 
@@ -35,7 +37,7 @@ const UpdateCard = ({ update, onView, delay }) => {
       <span
         aria-hidden="true"
         style={{
-          background: major ? accent : "#0b0c0f",
+          background: major ? accent : GROUND,
           border: `2px solid ${accent}`,
           borderRadius: major ? "4px" : "50%",
           height: major ? "0.95rem" : "0.6rem",
@@ -91,21 +93,8 @@ const UpdateCard = ({ update, onView, delay }) => {
   );
 };
 
-// The timeline, over the main menu. `onClose` takes it away.
-export const UpdateHistory = ({ onClose, updates = UPDATES }) => {
-  const still = useStill();
-  const [viewing, setViewing] = useState(null);
-  const viewingRef = useRef(null);
-  viewingRef.current = viewing;
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    const onKey = (event) => {
-      if (event.key === "Escape" && !viewingRef.current) closeRef.current?.();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+// The timeline itself. `onView(update)` opens a major update's banners whole.
+export const UpdateTimeline = ({ onView, updates = UPDATES }) => {
   const months = useMemo(() => {
     const groups = [];
     for (const update of updates) {
@@ -117,51 +106,21 @@ export const UpdateHistory = ({ onClose, updates = UPDATES }) => {
   }, [updates]);
   let order = 0;
   return (
-    <>
-      <div
-        aria-label="Update history"
-        aria-modal="true"
-        className="oh-upd-anim"
-        data-oh-no-motion={still ? "" : undefined}
-        role="dialog"
-        style={{ background: "#0b0c0f", color: INK, display: "flex", flexDirection: "column", fontFamily: "sans-serif", inset: 0, position: "fixed", zIndex: NOTICE_Z - 10, ...motion(still, "ohUpdFade", 250) }}
-      >
-        <div style={{ alignItems: "center", borderBottom: `1px solid ${LINE}`, display: "flex", flexShrink: 0, gap: "0.8rem", padding: `calc(0.8rem + ${SAFE_TOP}) calc(1rem + ${SAFE_RIGHT}) 0.8rem calc(1rem + ${SAFE_LEFT})` }}>
-          <img alt="" src="/logo.png" style={{ height: "2.2rem", width: "2.2rem" }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: "1.05rem", fontWeight: 850 }}>Update history</div>
-            <div style={{ color: FAINT, fontSize: "0.74rem" }}>Every update to Open Historia, newest first.</div>
-          </div>
-          <button
-            aria-label="Close"
-            className="oh-tap"
-            onClick={onClose}
-            style={{ background: "rgba(255,255,255,0.06)", border: `1px solid ${LINE}`, borderRadius: "999px", color: INK, cursor: "pointer", fontSize: "1.1rem", height: "2.3rem", width: "2.3rem" }}
-            type="button"
-          >
-            ×
-          </button>
-        </div>
-        <div className="oh-upd-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: `1.2rem calc(1rem + ${SAFE_RIGHT}) calc(2rem + ${SAFE_BOTTOM}) calc(1rem + ${SAFE_LEFT})` }}>
-          <div style={{ margin: "0 auto", maxWidth: "46rem", position: "relative" }}>
-            <span aria-hidden="true" style={{ background: LINE, bottom: 0, left: "1.06rem", position: "absolute", top: "0.4rem", width: "2px" }} />
-            {months.map((group) => (
-              <section key={group.month}>
-                <div style={{ background: "#0b0c0f", color: FAINT, fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.14em", margin: "0.4rem 0 0.8rem", paddingLeft: "2.4rem", position: "relative", textTransform: "uppercase" }}>{group.month}</div>
-                <ul style={{ margin: 0, padding: 0 }}>
-                  {group.updates.map((update) => {
-                    order += 1;
-                    return <UpdateCard delay={Math.min(order, 12) * 50} key={update.id} onView={setViewing} update={update} />;
-                  })}
-                </ul>
-              </section>
-            ))}
-          </div>
-        </div>
-      </div>
-      {viewing && <UpdateNotice onClose={() => setViewing(null)} updates={[viewing]} />}
-    </>
+    <div style={{ margin: "0 auto", maxWidth: "46rem", position: "relative" }}>
+      <span aria-hidden="true" style={{ background: LINE, bottom: 0, left: "1.06rem", position: "absolute", top: "0.4rem", width: "2px" }} />
+      {months.map((group) => (
+        <section key={group.month}>
+          <div style={{ background: GROUND, color: FAINT, fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.14em", margin: "0.4rem 0 0.8rem", paddingLeft: "2.4rem", position: "relative", textTransform: "uppercase" }}>{group.month}</div>
+          <ul style={{ margin: 0, padding: 0 }}>
+            {group.updates.map((update) => {
+              order += 1;
+              return <UpdateCard delay={Math.min(order, 12) * 50} key={update.id} onView={onView} update={update} />;
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 };
 
-export default UpdateHistory;
+export default UpdateTimeline;

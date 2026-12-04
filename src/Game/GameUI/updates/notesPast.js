@@ -1,7 +1,7 @@
 /*! Open Historia — the updates before there were notices, as the notice tells them © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The two months of updates before the notice behind the vault door existed
 // (2026-08-15 to 2026-10-14), written from what reached players (merged pull
-// requests and the release lines), so the history (UpdateHistory.jsx) shows
+// requests and the release lines), so the timeline of updates (UpdateHistory.jsx, the Updates tab of MarkPage.jsx) shows
 // every update. "look through every commit to the repo in the past 2 months
 // to fill the time line and make the update banners for every update (not
 // super small changes but do include minor updates)" (the owner, 2026-10-15).
