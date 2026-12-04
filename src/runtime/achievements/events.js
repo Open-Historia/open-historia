@@ -9,3 +9,6 @@ export const ACHIEVEMENT_UNLOCKED_EVENT = "oh:achievement-unlocked";
 export const ACHIEVEMENTS_VOID_EVENT = "oh:achievements-void";
 // Asks the game's screen to open the Achievements panel.
 export const OPEN_ACHIEVEMENTS_EVENT = "oh:open-achievements";
+// The open game was marked as no longer earning the game's OWN achievements (a
+// mod that changes the world): detail is the mark, with the mod's name.
+export const ACHIEVEMENTS_GLOBAL_VOID_EVENT = "oh:achievements-global-void";

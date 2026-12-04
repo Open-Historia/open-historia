@@ -19,21 +19,32 @@
 // simulationReminders: every one of them written only by the cheats), and is
 // marked the first time it is opened.
 //
+// A third ruling (the owner, 2026-12-03): "A mod that can change the world
+// makes the game ineligible for global achievements permanently, through the
+// same door as cheats, with a reason saying which mod ... A scenario's own
+// achievements still count." That mark is kept beside the cheats' (world.
+// globalAchievementsVoid, and `globalVoid` in the achievements file), set
+// through the same door (cheatMark.js markAchievementsVoid("mod", { mod })),
+// and ends the game's OWN achievements only: the scenario's go on.
+//
 // Pure, and loads in plain Node.
 
 export const VOID_FIELD = "achievementsVoid";
+export const GLOBAL_VOID_FIELD = "globalAchievementsVoid";
 // Why a game no longer earns achievements.
-export const VOID_REASONS = Object.freeze(["cheats", "game-editor", "earlier-cheats"]);
+export const VOID_REASONS = Object.freeze(["cheats", "game-editor", "earlier-cheats", "mod"]);
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
-export const voidMark = ({ by = "cheats", round = 0, date = "", at = "" } = {}) => ({
+export const voidMark = ({ by = "cheats", round = 0, date = "", at = "", mod = "" } = {}) => ({
   by: VOID_REASONS.includes(by) ? by : "cheats",
   round: Math.max(0, Math.trunc(Number(round) || 0)),
   date: clean(date),
   at: clean(at),
+  // Which mod changed the world (a "mod" mark only).
+  ...(by === "mod" && clean(mod) ? { mod: clean(mod).slice(0, 120) } : {}),
 });
 
 const readMark = (value) => (isRecord(value) ? voidMark(value) : null);
@@ -58,6 +69,17 @@ export const earlierCheatMark = (world) => {
 // achievements.
 export const voidMarkOf = ({ world = null, state = null } = {}) =>
   readMark(state?.void) ?? readMark(world?.[VOID_FIELD]) ?? earlierCheatMark(world);
+
+// The world with a mod's mark on the game's own achievements, or the world as
+// it is when it already has one.
+export const withGlobalVoidMark = (world, mark) => {
+  const base = isRecord(world) ? world : {};
+  return isRecord(base[GLOBAL_VOID_FIELD]) ? base : { ...base, [GLOBAL_VOID_FIELD]: voidMark({ ...mark, by: "mod" }) };
+};
+
+// The mod's mark a game carries (it earns its scenario's achievements, not the game's own), or null.
+export const globalVoidMarkOf = ({ world = null, state = null } = {}) =>
+  readMark(state?.globalVoid) ?? readMark(world?.[GLOBAL_VOID_FIELD]);
 
 // Whether a save is, or was, a shared game: its host listed other people's
 // countries, or it holds what only a shared game writes (multiplayer/host:

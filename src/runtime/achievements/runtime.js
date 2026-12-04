@@ -29,7 +29,7 @@ import { filterToRenderedRegions } from "../renderedRegions.js";
 import { createAchievementSession } from "./session.js";
 import { loadAchievementProfile, profileAccess, rememberScenarioAchievements } from "./profileStore.js";
 import { markAchievementsVoid } from "./cheatMark.js";
-import { ACHIEVEMENTS_VOID_EVENT, ACHIEVEMENT_UNLOCKED_EVENT } from "./events.js";
+import { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_VOID_EVENT, ACHIEVEMENT_UNLOCKED_EVENT } from "./events.js";
 
 export { ACHIEVEMENT_UNLOCKED_EVENT };
 const BATCH_DELAY_MS = 350;
@@ -38,9 +38,10 @@ const STATE_WRITE_DELAY_MS = 1200;
 // What the screens are shown of the open game:
 //   mode       "off" (no game) | "loading" | "on" | "shared" | "void"
 //   mark       the cheat mark, in "void"
+//   globalMark a mod's mark: the game's own achievements are off, the scenario's on
 //   scenario   { key, name, list, rejected } — the scenario's own achievements
 //   programs   the game's achievement state, by key (progress of the game's own scope)
-const IDLE = Object.freeze({ mode: "off", mark: null, scenario: null, programs: {} });
+const IDLE = Object.freeze({ mode: "off", mark: null, globalMark: null, scenario: null, programs: {} });
 let status = IDLE;
 const listeners = new Set();
 const setStatus = (next) => {
@@ -97,8 +98,12 @@ export const startAchievementRuntime = (game = {}) => {
     const state = session.state();
     if (!state) return;
     const value = clone(state);
-    // The cheat mark, once in the file, is never written away.
-    void mutateAchievementsState((current) => (current?.void ? { ...value, void: current.void } : value))
+    // The cheat mark (and a mod's), once in the file, is never written away.
+    void mutateAchievementsState((current) => ({
+      ...value,
+      ...(current?.void ? { void: current.void } : {}),
+      ...(current?.globalVoid ? { globalVoid: current.globalVoid } : {}),
+    }))
       .catch((error) => console.warn("[achievements] the game's progress could not be saved:", error?.message || error));
   };
   const saveState = ({ now = false } = {}) => {
@@ -114,6 +119,7 @@ export const startAchievementRuntime = (game = {}) => {
   const publish = () => setStatus({
     mode: session.mode(),
     mark: session.mark(),
+    globalMark: session.globalMark(),
     programs: session.state() ? clone(session.state().programs) : {},
   });
 
@@ -179,11 +185,18 @@ export const startAchievementRuntime = (game = {}) => {
     session.voided(event?.detail ?? null);
     publish();
   };
+  const onGlobalVoid = (event) => {
+    if (stopped || session.mode() !== "on") return;
+    session.globalVoided(event?.detail ?? null, readings());
+    saveState({ now: true });
+    publish();
+  };
 
   for (const key of ["world", "game", "events", "chat"]) unsubscribers.push(subscribeRuntime(key, schedule));
   if (typeof window !== "undefined") {
     window.addEventListener("oh:rolled-back", onRolledBack);
     window.addEventListener(ACHIEVEMENTS_VOID_EVENT, onVoid);
+    window.addEventListener(ACHIEVEMENTS_GLOBAL_VOID_EVENT, onGlobalVoid);
   }
   schedule();
 
@@ -199,6 +212,7 @@ export const startAchievementRuntime = (game = {}) => {
     if (typeof window !== "undefined") {
       window.removeEventListener("oh:rolled-back", onRolledBack);
       window.removeEventListener(ACHIEVEMENTS_VOID_EVENT, onVoid);
+      window.removeEventListener(ACHIEVEMENTS_GLOBAL_VOID_EVENT, onGlobalVoid);
     }
     setStatus(IDLE);
   };

@@ -1,0 +1,422 @@
+/*! Open Historia — what a scripted event or a mod does to the world, through the engine's own doors © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// A run of an event's or a mod's program hands back its actions (the
+// interpreter's act(op, args)); here they are carried out, in order, each
+// through the door the engine already has for it. No action writes a field
+// of the world itself:
+//
+//   changeStat, setStat     a country's sheet: gameState.js applyCountryStatPatchToWorld
+//                           (the projects' and the treaties' door); its standing:
+//                           agreementEngine.js withReputation
+//   moveRegion              an event's region transfers: gameState.js applyEventImpactsToWorld
+//   addUnits                an event's unit spawns: the same door
+//   dissolveCountry         gameState.js dissolvePolity (the one door a country falls by)
+//   startWar, endWar        the war ledger: nativeWarLedger.js applyWarUpdates, and the
+//                           war's outcome: warEndings.js recordWarEndings
+//   signTreaty, endTreaty   an agreement made or ended: agreementEngine.js
+//                           settleAgreementStarts / settleAgreementEnds
+//   changeRelation          agreementEngine.js withRelationShift
+//   happen, addEvent        an event written into the history (the caller appends
+//                           it through the events document's write queue) and the
+//                           program log the next skip's prompt reads (ledgers.js)
+//   tellAi                  the program log
+//   setModStat, changeModStat   the mod's own figures (ledgers.js)
+//   callEvent               a "called" trigger for the event named
+//   toast, message, notice  words for the player (the caller shows them)
+//
+// An action that cannot be carried out (a country or region nobody has, a
+// figure the sheet lacks) is refused with its reason and the rest go on: a
+// program never breaks a turn. Names are the map's names, never ids: a region
+// named by several regions of the map moves them all, as "holds region"
+// reads them all.
+//
+// An author's numbers are the author's: a change is held only to what its
+// figure can be (points 0-100, nothing below zero), not to the caps the AI's
+// guesses are held to. A change of GDP or of the population is in percent.
+//
+// Pure, and loads in plain Node: the caller (language/programRuntime.js) reads
+// and writes the documents.
+
+import {
+  applyCountryStatPatchToWorld,
+  applyEventImpactsToWorld,
+  buildOwnerFootprint,
+  dissolvePolity,
+  normalizeWorldState,
+} from "../gameState.js";
+import { settleAgreementEnds, settleAgreementStarts, withRelationShift, withReputation } from "../../Game/AI/agreementEngine.js";
+import { applyWarUpdates } from "../../Game/AI/nativeWarLedger.js";
+import { contentWarId, warSideOf } from "../warRecord.js";
+import { recordWarEndings } from "../warEndings.js";
+import { statMeasure, statValueOf } from "../projectEngine.js";
+import { appendProgramLog, readModStat, writeModStat } from "./ledgers.js";
+
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const list = (value) => (Array.isArray(value) ? value : []);
+const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
+const fold = (value) => clean(value).toLocaleLowerCase();
+const finite = (value) => (Number.isFinite(Number(value)) ? Number(value) : null);
+
+// The treaty types an action may sign (the world's agreement types).
+export const SIGNABLE_TREATY_TYPES = Object.freeze([
+  "alliance", "mutual_defense", "guarantee", "non_aggression", "friendship_consultation", "trade_economic",
+  "military_cooperation", "military_access", "neutrality", "peace_settlement", "other",
+]);
+const UNIT_KINDS = new Set(["infantry", "armor", "air", "naval", "artillery", "garrison"]);
+export const MOST_UNITS_PER_ACTION = 6;
+
+// --- Countries, regions and figures, by name ----------------------------------------
+
+const countryIn = (world, name) => {
+  const wanted = fold(name);
+  if (!wanted) return "";
+  const sheets = Object.keys(world?.countryStats ?? {});
+  const overrides = Object.entries(world?.polityOverrides ?? {});
+  return sheets.find((key) => fold(key) === wanted)
+    ?? overrides.find(([key, row]) => fold(key) === wanted || fold(row?.name) === wanted)?.[0]
+    ?? Object.values(world?.regionOwnershipOverrides ?? {}).find((owner) => fold(owner) === wanted)
+    ?? Object.keys(world?.groups ?? {}).find((key) => fold(key) === wanted)
+    ?? "";
+};
+const knownCountry = (world, name, context) => countryIn(world, name)
+  || list(context.regionCatalog).some((row) => fold(row?.country) === fold(name))
+  || (context.player && fold(context.player) === fold(name) ? clean(context.player) : "");
+
+const regionsNamed = (catalog, name) => {
+  const wanted = fold(name);
+  if (!wanted) return [];
+  const byName = list(catalog).filter((row) => fold(row?.name) === wanted);
+  return byName.length ? byName : list(catalog).filter((row) => fold(row?.id) === wanted);
+};
+
+const ownerOf = (world, row) => clean(world?.regionOwnershipOverrides?.[row.id]) || clean(row.country);
+
+// A new value of a figure on the scale it lives on.
+const settleFigure = (path, measure, current, value) => {
+  let next = value;
+  const key = path.split(".")[1];
+  if (measure === "points" || (measure === "custom" && current >= 0 && current <= 100)) next = Math.max(0, Math.min(100, next));
+  if (measure === "rate" && key === "unemployment") next = Math.max(0, Math.min(100, next));
+  if (measure === "debt" || measure === "percentGdp" || measure === "percentPopulation") next = Math.max(0, next);
+  if (measure === "percentPopulation") next = Math.round(next);
+  return Math.round(next * 10000) / 10000;
+};
+
+const statPatch = (path, value) => {
+  const [head, key] = path.split(".");
+  return head === "stability" ? { stability: value } : { [head]: { [key]: value } };
+};
+
+// --- The actions -------------------------------------------------------------------
+
+const refuse = (reason) => ({ refused: reason });
+
+const ACTIONS = {
+  changeStat: (world, args, context) => figureAction(world, args, context, "change"),
+  setStat: (world, args, context) => figureAction(world, args, context, "set"),
+
+  changeRelation: (world, { a, b, by }, context) => {
+    const x = knownCountry(world, a, context);
+    const y = knownCountry(world, b, context);
+    if (!x || !y) return refuse("no-country");
+    if (fold(x) === fold(y)) return refuse("same-country");
+    const delta = finite(by);
+    if (!delta) return refuse("no-change");
+    return { world: withRelationShift(world, x, y, delta, { date: context.date, round: context.round }) };
+  },
+
+  moveRegion: (world, { region, to }, context) => {
+    const rows = regionsNamed(context.regionCatalog, region);
+    if (!rows.length) return refuse("no-region");
+    const owner = knownCountry(world, to, context) || clean(to);
+    if (!owner) return refuse("no-country");
+    const transfers = rows.filter((row) => fold(ownerOf(world, row)) !== fold(owner))
+      .map((row) => ({ regionId: row.id, regionName: clean(row.name), fromCode: ownerOf(world, row), toCode: owner, note: clean(context.sourceName) }));
+    if (!transfers.length) return { world };
+    return { world: throughEventDoor(world, { regionTransfers: transfers }, context) };
+  },
+
+  addUnits: (world, { country, unitType, count, region }, context) => {
+    const owner = knownCountry(world, country, context);
+    if (!owner) return refuse("no-country");
+    const many = Math.max(0, Math.min(MOST_UNITS_PER_ACTION, Math.round(finite(count) ?? 0)));
+    if (!many) return refuse("no-change");
+    const own = list(world.unitTypes).find((type) => fold(type?.id) === fold(unitType) || fold(type?.name) === fold(unitType));
+    const kind = UNIT_KINDS.has(fold(unitType)) ? fold(unitType) : (own ? clean(own.base) || "infantry" : "infantry");
+    const place = (region ? context.placeOf?.(region, owner) : null) ?? buildOwnerFootprint(world, owner)[0] ?? context.placeOf?.("", owner) ?? null;
+    if (!place || !Number.isFinite(place.lng) || !Number.isFinite(place.lat)) return refuse("no-place");
+    const stem = `program-${fold(owner).replace(/[^a-z0-9]+/g, "-")}-${context.round}-${context.seq()}`;
+    const unitOps = Array.from({ length: many }, (_, at) => ({
+      op: "spawn",
+      unit: {
+        id: `${stem}-${at + 1}`,
+        name: `${clean(own?.name || kind)} ${at + 1}`,
+        type: kind,
+        ...(own ? { unitType: own.id } : {}),
+        ownerCode: owner,
+        lng: place.lng + (at % 3) * 0.08,
+        lat: place.lat + Math.floor(at / 3) * 0.08,
+        strength: 100,
+      },
+    }));
+    return { world: throughEventDoor(world, { unitOps }, context) };
+  },
+
+  dissolveCountry: (world, { country, heir }, context) => {
+    const code = countryIn(world, country);
+    if (!code) return refuse("no-country");
+    const next = normalizeWorldState(world);
+    const heirName = heir ? knownCountry(next, heir, context) : "";
+    const done = dissolvePolity(next, code, { heir: heirName, date: context.date, eventId: context.carrierId() });
+    return done ? { world: next } : refuse("still-holds-land");
+  },
+
+  startWar: (world, { attacker, defender, name }, context) => {
+    const a = knownCountry(world, attacker, context);
+    const b = knownCountry(world, defender, context);
+    if (!a || !b) return refuse("no-country");
+    if (fold(a) === fold(b)) return refuse("same-country");
+    const live = list(world.wars).some((war) => war?.status !== "ended" && warSideOf(war, a) && warSideOf(war, b) && warSideOf(war, a) !== warSideOf(war, b));
+    if (live) return { world };
+    const id = contentWarId({ sideA: [a], sideB: [b], startedDate: context.date });
+    const title = clean(name, 120);
+    const applied = applyWarUpdates({
+      world,
+      updates: [{ id, op: "start", actors: [a], opponents: [b], eventIds: [], baselineDate: context.date, note: title ? `Title: ${title}; ${clean(context.sourceName)}` : clean(context.sourceName) }],
+      events: [],
+      stopDate: context.date,
+      round: context.round,
+      limit: Infinity,
+    });
+    return applied.appliedIds.length ? { world: applied.world } : refuse("refused-by-ledger");
+  },
+
+  endWar: (world, { a, b, loser }, context) => {
+    const x = knownCountry(world, a, context);
+    const y = knownCountry(world, b, context);
+    if (!x || !y) return refuse("no-country");
+    const wars = list(world.wars).filter((war) => war?.status !== "ended" && warSideOf(war, x) && warSideOf(war, y) && warSideOf(war, x) !== warSideOf(war, y));
+    if (!wars.length) return refuse("no-war");
+    const applied = applyWarUpdates({
+      world,
+      updates: wars.map((war) => ({ id: war.id, op: "end", actors: [], opponents: [], eventIds: [], baselineDate: context.date, note: clean(context.sourceName) })),
+      events: [],
+      stopDate: context.date,
+      round: context.round,
+      limit: Infinity,
+    });
+    let next = applied.world;
+    const losing = loser ? knownCountry(next, loser, context) : "";
+    if (losing) {
+      const read = wars.map((war) => {
+        const side = warSideOf(war, losing);
+        if (!side) return null;
+        return { warId: war.id, lost: side === "A" ? war.sideA : war.sideB, won: side === "A" ? war.sideB : war.sideA, dissolved: "", landTo: "" };
+      }).filter(Boolean);
+      next = { ...next, wars: recordWarEndings(next.wars, read, { date: context.date }) };
+    }
+    return { world: next };
+  },
+
+  signTreaty: (world, { type, a, b }, context) => {
+    const kind = fold(type).replace(/[ -]+/g, "_");
+    if (!SIGNABLE_TREATY_TYPES.includes(kind)) return refuse("no-treaty-type");
+    const x = knownCountry(world, a, context);
+    const y = knownCountry(world, b, context);
+    if (!x || !y) return refuse("no-country");
+    if (fold(x) === fold(y)) return refuse("same-country");
+    const id = `program-treaty-${kind}-${fold(x)}-${fold(y)}-${context.round}-${context.seq()}`.replace(/[^a-z0-9_-]+/g, "-").slice(0, 160);
+    const agreement = {
+      id,
+      title: clean(context.sourceName, 120) || kind,
+      type: kind,
+      status: "active",
+      parties: [x, y],
+      startedDate: context.date,
+      lastUpdatedDate: context.date,
+      terms: "",
+      createdRound: context.round,
+      updatedRound: context.round,
+      ...(kind === "guarantee" ? { guarantor: x, beneficiary: y } : {}),
+    };
+    // Through the door every signed agreement goes through: it supersedes one of its kind between the two.
+    const signed = settleAgreementStarts({ ...world, agreements: [agreement, ...list(world.agreements)] }, { date: context.date, round: context.round, regions: context.regionCatalog });
+    return { world: signed.world };
+  },
+
+  endTreaty: (world, { type, a, b }, context) => {
+    const kind = fold(type).replace(/[ -]+/g, "_");
+    const x = knownCountry(world, a, context);
+    const y = knownCountry(world, b, context);
+    if (!x || !y) return refuse("no-country");
+    const matches = (agreement) => ["active", "suspended"].includes(fold(agreement?.status || "active"))
+      && (kind === "any" || fold(agreement?.type) === kind)
+      && list(agreement?.parties).some((party) => fold(party) === fold(x))
+      && list(agreement?.parties).some((party) => fold(party) === fold(y));
+    if (!list(world.agreements).some(matches)) return refuse("no-treaty");
+    const ended = {
+      ...world,
+      agreements: list(world.agreements).map((agreement) => (matches(agreement)
+        ? { ...agreement, status: "ended", endedDate: context.date, lastUpdatedDate: context.date, updatedRound: context.round }
+        : agreement)),
+    };
+    return { world: settleAgreementEnds(ended, { date: context.date, round: context.round, regions: context.regionCatalog }).world };
+  },
+
+  setModStat: (world, { country, stat, to }, context) => {
+    const owner = knownCountry(world, country, context) || clean(country);
+    const result = writeModStat(world, context.modId, owner, stat, to, context.modStats);
+    return result.refused ? refuse(result.refused) : { world: result.world };
+  },
+  changeModStat: (world, { country, stat, by }, context) => {
+    const owner = knownCountry(world, country, context) || clean(country);
+    const before = readModStat(world, context.modId, owner, stat, context.modStats);
+    if (before === null) return refuse("unknown-figure");
+    const result = writeModStat(world, context.modId, owner, stat, before + (finite(by) ?? 0), context.modStats);
+    return result.refused ? refuse(result.refused) : { world: result.world };
+  },
+
+  happen: (world, { outcome }, context) => {
+    if (context.sourceKind !== "event") return refuse("not-an-event");
+    const outcomeName = clean(outcome, 140);
+    const found = list(context.outcomes).find((entry) => fold(entry?.title) === fold(outcomeName));
+    const title = outcomeName ? `${clean(context.sourceName, 140)}: ${outcomeName}` : clean(context.sourceName, 140);
+    const text = clean(found?.text || context.sourceText || "", 4000);
+    context.history.push(historyEvent(context, title, text));
+    context.triggers.push({ type: "scripted_event", payload: { event: clean(context.sourceName), outcome: outcomeName, byProgram: true } });
+    return { world: appendProgramLog(world, [{ round: context.round, date: context.date, kind: "event", title, text, source: { kind: "event", name: context.sourceName } }]) };
+  },
+  addEvent: (world, { title, text }, context) => {
+    const heading = clean(title, 160);
+    if (!heading) return refuse("no-title");
+    const body = clean(text, 4000);
+    context.history.push(historyEvent(context, heading, body));
+    return { world: appendProgramLog(world, [{ round: context.round, date: context.date, kind: "event", title: heading, text: body, source: { kind: context.sourceKind, name: context.sourceName } }]) };
+  },
+  tellAi: (world, { text }, context) => {
+    const body = clean(text, 600);
+    if (!body) return refuse("no-text");
+    return { world: appendProgramLog(world, [{ round: context.round, date: context.date, kind: "note", title: "", text: body, source: { kind: context.sourceKind, name: context.sourceName } }]) };
+  },
+  callEvent: (world, { event }, context) => {
+    const name = clean(event, 160);
+    if (!name) return refuse("no-event");
+    context.triggers.push({ type: "called", targetEvent: name, payload: { caller: clean(context.sourceName) } });
+    return { world };
+  },
+
+  message: (world, { text }, context) => say(world, context, { kind: "toast", text }),
+  notice: (world, { title, text }, context) => say(world, context, { kind: "notice", title, text }),
+};
+
+const say = (world, context, { kind, title = "", text = "" }) => {
+  const body = clean(text, 600);
+  if (!body) return refuse("no-text");
+  context.messages.push({ kind, title: clean(title, 120), text: body, source: { kind: context.sourceKind, name: context.sourceName } });
+  return { world };
+};
+
+const historyEvent = (context, title, text) => ({
+  id: `program-${fold(context.sourceKind)}-${context.round}-${context.seq()}`,
+  date: context.date,
+  title,
+  description: text,
+  kind: "world",
+  importance: "major",
+  source: context.sourceKind === "mod" ? "mod" : "scripted",
+  // Which program wrote it: the timeline says so, and the next skip's prompt reads it (ledgers.js).
+  programSource: { kind: context.sourceKind, name: clean(context.sourceName, 120) },
+});
+
+// A sheet's figure changed or set; a country's standing through its own door.
+const figureAction = (world, { country, stat, by, to }, context, mode) => {
+  const path = clean(stat, 80);
+  const amount = finite(mode === "change" ? by : to);
+  if (amount === null) return refuse("not-a-number");
+  const owner = knownCountry(world, country, context);
+  if (!owner) return refuse("no-country");
+  if (path === "reputation") {
+    const current = finite(world?.internationalReputation?.[countryIn(world, owner)]) ?? 50;
+    const delta = mode === "change" ? amount : amount - current;
+    return delta ? { world: withReputation(world, owner, delta) } : { world };
+  }
+  if (["intelligence", "warWeariness", "warResources"].includes(path)) return refuse("figure-not-changeable");
+  const measure = statMeasure(path);
+  if (!measure) return refuse("unknown-figure");
+  const sheetKey = Object.keys(world?.countryStats ?? {}).find((key) => fold(key) === fold(owner));
+  if (!sheetKey) return refuse("no-sheet");
+  const sheet = world.countryStats[sheetKey];
+  const current = statValueOf(sheet, path);
+  if (!Number.isFinite(current)) return refuse("no-figure");
+  const percent = measure === "percentGdp" || measure === "percentPopulation";
+  const raw = mode === "set" ? amount : percent ? current * (1 + amount / 100) : current + amount;
+  const value = settleFigure(path, measure, current, raw);
+  if (value === current) return { world };
+  const next = { ...world, countryStats: { ...world.countryStats } };
+  applyCountryStatPatchToWorld(next, sheetKey, statPatch(path, value));
+  return { world: next };
+};
+
+// The event door: impacts carried by an event that is not on the timeline.
+const throughEventDoor = (world, impacts, context) => {
+  const carrier = { id: context.carrierId(), date: context.date, title: clean(context.sourceName, 140) || "Program", impacts };
+  const applied = applyEventImpactsToWorld({ world, events: [carrier], round: context.round, boardOnlyEventIds: [carrier.id], regionCatalog: context.regionCatalog });
+  return applied.world;
+};
+
+// Every action of a batch, in order.
+//   world     the world as it stands now
+//   actions   [{ key, op, args, source: { kind: "event" | "mod", name, text?, outcomes?, modId?, modStats? } }]
+//   context   { date, round, player, regionCatalog: [{ id, name, country }], placeOf?(region, owner) => { lng, lat } }
+// → { world, history: [event], triggers: [trigger], messages: [{ kind, title, text, source }],
+//     applied: [{ key, op }], refused: [{ key, op, reason }] }
+export const applyProgramActions = ({ world, actions = [], context = {} }) => {
+  let current = isRecord(world) ? world : {};
+  const out = { history: [], triggers: [], messages: [], applied: [], refused: [] };
+  let sequence = 0;
+  const seq = () => {
+    sequence += 1;
+    return sequence;
+  };
+  for (const action of list(actions)) {
+    const handler = ACTIONS[action?.op];
+    if (!handler) {
+      out.refused.push({ key: action?.key, op: action?.op, reason: "unknown-action" });
+      continue;
+    }
+    const source = isRecord(action.source) ? action.source : {};
+    const own = {
+      date: clean(context.date, 40),
+      round: Math.max(0, Math.trunc(Number(context.round) || 0)),
+      player: clean(context.player),
+      regionCatalog: list(context.regionCatalog),
+      placeOf: typeof context.placeOf === "function" ? context.placeOf : null,
+      sourceKind: source.kind === "mod" ? "mod" : "event",
+      sourceName: clean(source.name, 160),
+      sourceText: String(source.text ?? ""),
+      outcomes: list(source.outcomes),
+      modId: clean(source.modId, 80),
+      modStats: list(source.modStats),
+      history: out.history,
+      triggers: out.triggers,
+      messages: out.messages,
+      seq,
+      carrierId: () => `program-carrier-${clean(context.round)}-${seq()}`,
+    };
+    let result;
+    try {
+      result = handler(current, isRecord(action.args) ? action.args : {}, own);
+    } catch (error) {
+      // A door that throws refuses this action only: the turn goes on.
+      result = refuse(`error: ${String(error?.message || error).slice(0, 120)}`);
+    }
+    if (result.refused) {
+      out.refused.push({ key: action.key, op: action.op, reason: result.refused });
+      continue;
+    }
+    current = result.world ?? current;
+    out.applied.push({ key: action.key, op: action.op });
+  }
+  return { world: current, ...out };
+};
+
+export const ACTION_OPS = Object.freeze(Object.keys(ACTIONS));

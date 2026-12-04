@@ -14,6 +14,11 @@
 //     say it was changed so before achievements existed.
 // (The AI debug console only reads; it changes nothing.)
 //
+// A mod that changes the world goes through this same door, by "mod" and with
+// the mod's name (language/programRuntime.js, when a game using it opens): its
+// mark ends the game's OWN achievements only (eligibility.js
+// GLOBAL_VOID_FIELD), and the scenario's go on.
+//
 // The mark goes into the world, through the canonical write queue, and into
 // the game's achievements file, which no restore point holds; then the page is
 // told (ACHIEVEMENTS_VOID_EVENT), and the achievements of the open game stop.
@@ -21,20 +26,22 @@
 import { getLibraryState, saveGame } from "../library.js";
 import { JSON_URLS } from "../assets.js";
 import { mutateAchievementsState, mutateWorldState, readGameData } from "../gameState.js";
-import { VOID_FIELD, voidMark, withVoidMark } from "./eligibility.js";
-import { ACHIEVEMENTS_VOID_EVENT } from "./events.js";
+import { GLOBAL_VOID_FIELD, VOID_FIELD, voidMark, withGlobalVoidMark, withVoidMark } from "./eligibility.js";
+import { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_VOID_EVENT } from "./events.js";
 
-export { ACHIEVEMENTS_VOID_EVENT };
+export { ACHIEVEMENTS_GLOBAL_VOID_EVENT, ACHIEVEMENTS_VOID_EVENT };
 
 // The open game marked in this session, by its runtime address, so a panel
 // that saves on every keystroke marks it once.
 let markedUrl = "";
+let globalMarkedUrl = "";
 
 // Marks a game as no longer earning achievements. `by`: eligibility.js
 // VOID_REASONS. `gameId`: a game other than the open one (the game editor can
 // edit any game), marked through its library record. Never throws; resolves to
 // whether a mark was written.
-export const markAchievementsVoid = async (by = "cheats", { gameId = "" } = {}) => {
+export const markAchievementsVoid = async (by = "cheats", { gameId = "", mod = "" } = {}) => {
+  if (by === "mod") return markGlobalAchievementsVoid({ gameId, mod });
   try {
     const activeId = String(getLibraryState()?.activeGameId ?? "");
     const at = new Date().toISOString();
@@ -59,6 +66,32 @@ export const markAchievementsVoid = async (by = "cheats", { gameId = "" } = {}) 
   }
 };
 
+// A mod that changes the world: the game's own achievements end, its scenario's go on.
+const markGlobalAchievementsVoid = async ({ gameId = "", mod = "" } = {}) => {
+  try {
+    const activeId = String(getLibraryState()?.activeGameId ?? "");
+    const at = new Date().toISOString();
+    if (gameId && gameId !== activeId) {
+      const details = await saveGame(gameId, { worldPatch: { [GLOBAL_VOID_FIELD]: voidMark({ by: "mod", mod, at }) } }, { refresh: false });
+      return Boolean(details);
+    }
+    const url = String(JSON_URLS.game || "");
+    if (!url || globalMarkedUrl === url) return false;
+    const game = await readGameData({ force: false }).catch(() => null);
+    const mark = voidMark({ by: "mod", mod, round: game?.round, date: game?.gameDate || game?.startDate, at });
+    await Promise.all([
+      mutateWorldState((world) => (world && typeof world === "object" && world[GLOBAL_VOID_FIELD] ? null : withGlobalVoidMark(world, mark))),
+      mutateAchievementsState((state) => (state && typeof state === "object" && state.globalVoid ? null : { ...(state && typeof state === "object" ? state : {}), globalVoid: mark })),
+    ]);
+    globalMarkedUrl = url;
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(ACHIEVEMENTS_GLOBAL_VOID_EVENT, { detail: mark }));
+    return true;
+  } catch (error) {
+    console.warn("[achievements] the game could not be marked as no longer earning the game's own achievements:", error?.message || error);
+    return false;
+  }
+};
+
 // The writers a cheats tool uses, each marking the game once its write has
 // landed: `markingWriters({ writeWorldState, mutateWorldState, … })` returns
 // the same names. A write that fails marks nothing.
@@ -74,4 +107,5 @@ export const markingWriters = (writers, by = "cheats", { mark = markAchievements
 // For the tests: forget which game was marked in this session.
 export const __resetCheatMarkForTests = () => {
   markedUrl = "";
+  globalMarkedUrl = "";
 };

@@ -31,7 +31,7 @@ const MAX_ADDED_TRIGGERS = 256;
 
 // A game's achievement state as the save keeps it, read strictly.
 //   { version, programs: { [key]: { hash, vars, progress, threads: { [script]: thread }, done } },
-//     void?: { at, round, date, by }, startedAt?, checkpoints?: [{ round, programs }] }
+//     void?: { at, round, date, by }, globalVoid?: { …, by: "mod", mod }, startedAt?, checkpoints?: [{ round, programs }] }
 export const normalizeEngineState = (raw) => {
   const state = isRecord(raw) ? raw : {};
   const programs = {};
@@ -49,6 +49,7 @@ export const normalizeEngineState = (raw) => {
     version: STATE_VERSION,
     programs,
     ...(isRecord(state.void) ? { void: state.void } : {}),
+    ...(isRecord(state.globalVoid) ? { globalVoid: state.globalVoid } : {}),
     ...(typeof state.startedAt === "string" ? { startedAt: state.startedAt } : {}),
     ...(Array.isArray(state.checkpoints) ? { checkpoints: state.checkpoints.filter(isRecord).slice(-16) } : {}),
   };

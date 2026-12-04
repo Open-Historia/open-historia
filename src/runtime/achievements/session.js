@@ -18,7 +18,7 @@ import { buildFacts, diffFacts } from "./worldFacts.js";
 import { createReader } from "./reads.js";
 import { globalKey, normalizeAchievement, normalizeScenarioAchievements, scenarioKey as scenarioAchievementKey } from "./definitions.js";
 import { GLOBAL_ACHIEVEMENTS } from "./globalAchievements.js";
-import { achievementEligibility } from "./eligibility.js";
+import { achievementEligibility, globalVoidMarkOf } from "./eligibility.js";
 
 export const CHECKPOINTS_KEPT = 12;
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -36,11 +36,12 @@ export const checkedGlobals = (globals = GLOBAL_ACHIEVEMENTS) => {
 };
 
 // The achievements a game runs: the game's own, and its scenario's (the copy its world carries).
-export const achievementEntriesFor = ({ world, scenarioKey = "", globals = GLOBAL_ACHIEVEMENTS }) => {
+// `withGlobals` false: only the scenario's (a mod changed the world: eligibility.js).
+export const achievementEntriesFor = ({ world, scenarioKey = "", globals = GLOBAL_ACHIEVEMENTS, withGlobals = true }) => {
   const scenario = normalizeScenarioAchievements(world?.achievements);
   return {
     entries: [
-      ...checkedGlobals(globals).map((def) => ({ key: globalKey(def.id), def })),
+      ...(withGlobals ? checkedGlobals(globals).map((def) => ({ key: globalKey(def.id), def })) : []),
       ...(scenarioKey ? scenario.list.map((def) => ({ key: scenarioAchievementKey(scenarioKey, def.id), def })) : []),
     ],
     scenario,
@@ -57,6 +58,8 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
   let catalog = [];
   let mode = "off";
   let mark = null;
+  // A mod's mark: the game's own achievements are not run, the scenario's are.
+  let globalMark = null;
   let scenario = { list: [], rejected: [] };
 
   const factsOf = (docs) => buildFacts({ world: docs.world, game: docs.game, events: docs.events ?? [], chats: docs.chats ?? [], catalog });
@@ -96,7 +99,9 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
         return { ...out, needsMark: eligibility.reason === "void" && !state.void };
       }
       catalog = Array.isArray(regions) ? regions : [];
-      engine = createAchievementEngine({ entries: parts.entries, state, profile });
+      globalMark = globalVoidMarkOf({ world: docs.world, state });
+      const entries = globalMark ? achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals, withGlobals: false }).entries : parts.entries;
+      engine = createAchievementEngine({ entries, state, profile });
       state = engine.state();
       baseline = factsOf(docs);
       mode = "on";
@@ -117,6 +122,9 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
         const needsMark = eligibility.reason === "void" && !state.void;
         return { ...stopWith(eligibility.reason, eligibility.mark ?? null), triggers: [], needsMark };
       }
+      // A mod's mark that arrived since: the game's own achievements stop, the scenario's go on.
+      const nowGlobalMark = globalVoidMarkOf({ world: docs.world, state });
+      if (nowGlobalMark && !globalMark) this.globalVoided(nowGlobalMark, docs);
       const facts = factsOf(docs);
       const triggers = diffFacts(baseline, facts);
       if (triggers.some((trigger) => trigger.type === "turn") && baseline.round !== facts.round) {
@@ -137,12 +145,23 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       if (checkpoint) {
         state.programs = clone(checkpoint.programs);
         state.checkpoints = state.checkpoints.filter((entry) => entry.round < round);
-        const parts = achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals });
+        const parts = achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals, withGlobals: !globalMark });
         engine = createAchievementEngine({ entries: parts.entries, state, profile });
         state = engine.state();
       }
       baseline = factsOf(docs);
       return Boolean(checkpoint);
+    },
+    // A mod changed the world: from now on only the scenario's achievements run.
+    globalVoided(why, docs = null) {
+      if (!state || globalMark) return;
+      globalMark = why ?? { by: "mod" };
+      state.globalVoid = state.globalVoid ?? globalMark;
+      if (!engine) return;
+      const world = docs?.world ?? null;
+      const parts = achievementEntriesFor({ world, scenarioKey: game.scenarioKey, globals, withGlobals: false });
+      engine = createAchievementEngine({ entries: parts.entries, state, profile });
+      state = engine.state();
     },
     // The game was marked: it evaluates nothing from now on.
     voided(why) {
@@ -152,6 +171,7 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
     state: () => state,
     mode: () => mode,
     mark: () => mark,
+    globalMark: () => globalMark,
     scenario: () => scenario,
   };
 };

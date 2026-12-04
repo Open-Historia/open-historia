@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 
 import { createAchievementSession } from "./session.js";
 import { normalizeAchievement, scenarioAchievementsRecord } from "./definitions.js";
-import { VOID_FIELD, voidMark } from "./eligibility.js";
+import { GLOBAL_VOID_FIELD, VOID_FIELD, voidMark } from "./eligibility.js";
 import { createProfile, mapOf } from "./testKit.js";
 import { addProgress, eq, field, gt, is, on, program, unlock, waitFor, yes } from "./build.js";
 
@@ -195,4 +195,34 @@ test("every one of the game's own achievements runs through a session without th
   const session = createAchievementSession({ game: { id: "g", scenarioKey: "s", scenarioName: "S" }, profile: createProfile() });
   assert.doesNotThrow(() => session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog }));
   assert.doesNotThrow(() => session.update(docsAt("1901-02-01", 2, { wars: [WAR] })));
+});
+
+// The owner's third ruling (2026-12-03): a mod that changes the world ends the
+// game's OWN achievements for good; the scenario's own still count.
+test("a mod's mark: the game's own achievements stop, the scenario's run on, and it is never written away", () => {
+  const scenarioOwn = { format: "oh-scenario-achievements", version: 1, list: [{ id: "own", title: "Own", program: program(on("turn", unlock())) }] };
+  const profile = createProfile();
+  const session = sessionFor(profile);
+  const mark = voidMark({ by: "mod", mod: "Faith and Crowns", round: 1, date: "1900-01-01" });
+  assert.deepEqual(mark, { by: "mod", round: 1, date: "1900-01-01", at: "", mod: "Faith and Crowns" });
+  const begun = session.begin(docsAt("1900-01-01", 1, { achievements: scenarioOwn, [GLOBAL_VOID_FIELD]: mark }), { savedState: {}, catalog });
+  assert.equal(begun.mode, "on");
+  // game_start's global achievement is not run.
+  assert.deepEqual(begun.result.unlocked, []);
+  assert.equal(session.globalMark().mod, "Faith and Crowns");
+  const turned = session.update(docsAt("1900-03-01", 2, { achievements: scenarioOwn, [GLOBAL_VOID_FIELD]: mark }));
+  assert.deepEqual(turned.result.unlocked.map((entry) => entry.key), ["scenario:scn:own"]);
+  assert.equal(profile.isUnlocked("global:skips"), false);
+});
+
+test("a mod's mark arriving mid-game stops the game's own from then on", () => {
+  const profile = createProfile();
+  const session = sessionFor(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: {}, catalog });
+  assert.equal(profile.isUnlocked("global:start"), true);
+  const mark = voidMark({ by: "mod", mod: "Faith" });
+  session.update(docsAt("1900-02-01", 2, { [GLOBAL_VOID_FIELD]: mark }));
+  for (let round = 3; round < 15; round += 1) session.update(docsAt(`${1900 + round}-01-01`, round, { [GLOBAL_VOID_FIELD]: mark }));
+  assert.equal(profile.isUnlocked("global:skips"), false);
+  assert.equal(session.state().globalVoid.mod, "Faith");
 });
