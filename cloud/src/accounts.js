@@ -3,7 +3,11 @@
 //   - A display name is the player's public name (leaderboard, profile,
 //     lobbies). 3 to 24 characters of any script: letters, marks, digits,
 //     spaces and _ - . ' only, with at least one letter or digit, unique
-//     whatever its case or Unicode form. What a name SAYS is not judged here:
+//     whatever its case or Unicode form, and unique by what it LOOKS like
+//     (nameKeyOf: Cyrillic and Greek letters that look Latin, a capital I or
+//     a 1 for an l, a 0 for an o, "rn" for "m"). Each word is written in one
+//     alphabet (or the ones a language writes together, as Japanese does),
+//     and a letter carries at most two marks. What a name SAYS is not judged here:
 //     there is no word list (the owner's rule, no keywording anywhere); an
 //     offensive name is renamed by a moderator (moderation.js).
 //   - An email is never shown to anyone but its owner.
@@ -24,6 +28,40 @@ export const NAME_MAX = 24;
 // pass for another, so none is allowed.
 const NAME_CHARS = /^[\p{L}\p{M}\p{N} _.'-]+$/u;
 const HAS_WORD = /[\p{L}\p{N}]/u;
+// More than two marks on one letter: text that spills over its neighbours.
+const MARK_PILE = /\p{M}{3,}/u;
+
+// The scripts a word's letters are in. A letter of any other script counts as
+// a script of its own ("other").
+const SCRIPTS = Object.entries({
+  Latin: /\p{Script=Latin}/u,
+  Cyrillic: /\p{Script=Cyrillic}/u,
+  Greek: /\p{Script=Greek}/u,
+  Armenian: /\p{Script=Armenian}/u,
+  Georgian: /\p{Script=Georgian}/u,
+  Hebrew: /\p{Script=Hebrew}/u,
+  Arabic: /\p{Script=Arabic}/u,
+  Devanagari: /\p{Script=Devanagari}/u,
+  Thai: /\p{Script=Thai}/u,
+  Han: /\p{Script=Han}/u,
+  Hiragana: /\p{Script=Hiragana}/u,
+  Katakana: /\p{Script=Katakana}/u,
+  Hangul: /\p{Script=Hangul}/u,
+  Bopomofo: /\p{Script=Bopomofo}/u,
+});
+const scriptOf = (letter) => SCRIPTS.find(([, pattern]) => pattern.test(letter))?.[0] ?? "other";
+// The scripts written together in one word (Unicode TS #39, "highly
+// restrictive"): Japanese, Chinese with Bopomofo, Korean, each with Latin.
+const TOGETHER = [
+  new Set(["Latin", "Han", "Hiragana", "Katakana"]),
+  new Set(["Latin", "Han", "Bopomofo"]),
+  new Set(["Latin", "Han", "Hangul"]),
+];
+const oneScriptPerWord = (name) => name.split(/[\s_.'-]+/u).every((word) => {
+  const scripts = new Set([...word].filter((char) => /\p{L}/u.test(char)).map(scriptOf));
+  if (scripts.has("other") && scripts.size > 1) return false;
+  return scripts.size <= 1 || TOGETHER.some((group) => [...scripts].every((script) => group.has(script)));
+});
 
 export const cleanDisplayName = (raw) => String(raw ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
 
@@ -35,10 +73,38 @@ export const displayNameProblem = (raw) => {
   if (length > NAME_MAX) return `A name has at most ${NAME_MAX} characters.`;
   if (!NAME_CHARS.test(name)) return "A name can have letters, numbers, spaces and _ - . ' only.";
   if (!HAS_WORD.test(name)) return "A name needs at least one letter or number.";
+  if (MARK_PILE.test(name)) return "A letter in a name can carry at most two accents or marks.";
+  if (!oneScriptPerWord(name)) return "Each word of a name is written in one alphabet.";
   return "";
 };
 
-export const nameKeyOf = (raw) => cleanDisplayName(raw).toLowerCase().normalize("NFKC");
+// Letters that look like Latin ones, and Latin letters and digits that look
+// like each other, mapped to one form (a compact part of Unicode TS #39's
+// confusables), in their own case first: two names that look alike share a
+// key, so the second is taken.
+const LOOKALIKES = new Map(Object.entries({
+  // Cyrillic
+  "\u0410": "A", "\u0430": "a", "\u0412": "B", "\u0415": "E", "\u0435": "e", "\u041a": "K", "\u043a": "k", "\u041c": "M",
+  "\u041d": "H", "\u041e": "O", "\u043e": "o", "\u0420": "P", "\u0440": "p", "\u0421": "C", "\u0441": "c", "\u0422": "T",
+  "\u0443": "y", "\u0425": "X", "\u0445": "x", "\u0405": "S", "\u0455": "s", "\u0406": "I", "\u0456": "i", "\u0408": "J",
+  "\u0458": "j", "\u04ae": "Y", "\u04bb": "h", "\u04c0": "I", "\u04cf": "l", "\u051a": "Q", "\u051b": "q", "\u051c": "W",
+  "\u051d": "w", "\u0501": "d",
+  // Greek
+  "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0396": "Z", "\u0397": "H", "\u0399": "I", "\u039a": "K", "\u039c": "M",
+  "\u039d": "N", "\u039f": "O", "\u03bf": "o", "\u03a1": "P", "\u03c1": "p", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X",
+  "\u03bd": "v", "\u03b9": "i", "\u03ba": "k", "\u03b1": "a",
+}));
+// Then, in lower case, the Latin letters and digits that pass for each
+// other: l, a capital I and 1 (and a dotless i) all read as i; 0 as o; "rn"
+// as m; "vv" as w.
+const LOWER_LOOKALIKES = new Map(Object.entries({ l: "i", 1: "i", "\u0131": "i", 0: "o" }));
+const skeleton = (name) => {
+  const latin = [...name].map((char) => LOOKALIKES.get(char) ?? char).join("").toLowerCase();
+  return [...latin].map((char) => LOWER_LOOKALIKES.get(char) ?? char).join("").replace(/rn/g, "m").replace(/vv/g, "w");
+};
+
+// The key a name is unique by: its case, its Unicode form and its lookalikes folded.
+export const nameKeyOf = (raw) => skeleton(cleanDisplayName(raw)).normalize("NFKC");
 
 export const requireDisplayName = (raw) => {
   const problem = displayNameProblem(raw);

@@ -176,14 +176,22 @@ export const writeProfile = async (env, accountId) => {
 // --- Serving the public JSON -----------------------------------------------------------------
 
 const memory = new Map();
-export const __clearPublicMemory = () => memory.clear();
+// When each profile was last read from R2 past its cached copy (getProfile).
+const freshReads = new Map();
+const FRESH_EVERY_MS = 5000;
+export const __clearPublicMemory = () => {
+  memory.clear();
+  freshReads.clear();
+};
 
-const cachedPublic = async (env, ctx, objectKey, cacheUrl, ttl) => {
-  const hit = memory.get(cacheUrl);
+// `fresh`: skip both copies (they are older than what was asked for) and
+// read R2, putting what it holds in their place.
+const cachedPublic = async (env, ctx, objectKey, cacheUrl, ttl, { fresh = false } = {}) => {
+  const hit = fresh ? null : memory.get(cacheUrl);
   if (hit && Date.now() - hit.at < MEMORY_TTL_MS) return hit.body;
   const edge = typeof caches !== "undefined" ? caches.default : null;
   const request = new Request(cacheUrl);
-  const cached = edge ? await edge.match(request) : null;
+  const cached = edge && !fresh ? await edge.match(request) : null;
   if (cached) {
     const body = await cached.text();
     memory.set(cacheUrl, { at: Date.now(), body });
@@ -208,10 +216,30 @@ export const getLeaderboard = async (request, env, config, ctx, cors) => {
   return publicJson(body ?? JSON.stringify({ generatedAt: null, boards: { turns: [], outputTokens: [], imports: [] } }), BOARD_TTL_SECONDS, cors);
 };
 
+const versionIn = (body) => {
+  try {
+    return Number(JSON.parse(body)?.version) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+// Cached under the id alone, so a made-up ?v= is no way around the cache
+// (each would be an R2 read and a Worker run of its own). The version a link
+// carries only says how new a copy must be: an older cached one is read again.
 export const getProfile = async (request, env, config, ctx, cors, id, url) => {
   if (!/^a[0-9a-f]{24}$/.test(id)) fail(404, "no-profile", "There is no such player.");
   const version = Math.max(0, Math.trunc(Number(url.searchParams.get("v")) || 0));
-  const body = await cachedPublic(env, ctx, profileKey(id), `https://cache.openhistoria.internal/profiles/${id}?v=${version}`, PROFILE_TTL_SECONDS);
+  const cacheUrl = `https://cache.openhistoria.internal/profiles/${id}`;
+  let body = await cachedPublic(env, ctx, profileKey(id), cacheUrl, PROFILE_TTL_SECONDS);
+  if (body !== null && version > versionIn(body) && Date.now() - (freshReads.get(id) ?? 0) > FRESH_EVERY_MS) {
+    // At most one such read per profile every few seconds: a version from
+    // the future is no way around the cache either.
+    freshReads.delete(id);
+    freshReads.set(id, Date.now());
+    if (freshReads.size > 500) freshReads.delete(freshReads.keys().next().value);
+    body = await cachedPublic(env, ctx, profileKey(id), cacheUrl, PROFILE_TTL_SECONDS, { fresh: true });
+  }
   if (body === null) fail(404, "no-profile", "This player's profile is not public.");
   return publicJson(body, PROFILE_TTL_SECONDS, cors);
 };

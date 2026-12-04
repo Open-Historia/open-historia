@@ -107,3 +107,10 @@ test("the moderation page is served with a strict policy and needs no data to lo
   assert.match(page.data, /Open Historia moderation/);
   assert.ok(!page.data.includes("${"), "no template text left in the page");
 });
+
+test("M10: the moderation page says a report's attached message is the reporter's quote, not verified", async () => {
+  const env = fakeEnv();
+  const page = await call(env, "GET", "/mod");
+  assert.match(page.data, /Quoted by the reporter \(not verified\)/);
+  assert.doesNotMatch(page.data, /The message they attached:/);
+});

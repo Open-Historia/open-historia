@@ -57,23 +57,35 @@ const storage = () => {
   }
 };
 
-// The cloud's address: a build's VITE_OH_CLOUD_URL, or one this device was
-// pointed at (development, the screenshots' local Worker). "" when there is
-// none, and then everything here says the account features are not offered.
+// An address stored on the device (oh:cloud:url) is a developer's: the
+// screenshots' local Worker. It counts only in a development build (or
+// outside Vite, in node's tests), never in a build players run: anything
+// that could write that key would otherwise send the sign-in's keys and the
+// wrapped vault keys to a server of its choosing.
+export const storedCloudUrlHonoured = (env) => !env || env.DEV === true;
+
+const viteEnv = () => {
+  try {
+    return import.meta.env;
+  } catch {
+    return undefined;
+  }
+};
+
+// The cloud's address: a build's VITE_OH_CLOUD_URL, or in development one
+// this device was pointed at. "" when there is none, and then everything here
+// says the account features are not offered.
 export const cloudBaseUrl = () => {
-  try {
-    const own = String(storage()?.getItem(CLOUD_URL_KEY) || "").trim().replace(/\/+$/, "");
-    if (/^https?:\/\/[^\s/]+$/.test(own)) return own;
-  } catch {
-    // the build's
+  const env = viteEnv();
+  if (storedCloudUrlHonoured(env)) {
+    try {
+      const own = String(storage()?.getItem(CLOUD_URL_KEY) || "").trim().replace(/\/+$/, "");
+      if (/^https?:\/\/[^\s/]+$/.test(own)) return own;
+    } catch {
+      // the build's
+    }
   }
-  let built = "";
-  try {
-    built = String(import.meta.env?.VITE_OH_CLOUD_URL || "");
-  } catch {
-    built = "";
-  }
-  return built.trim().replace(/\/+$/, "");
+  return String(env?.VITE_OH_CLOUD_URL || "").trim().replace(/\/+$/, "");
 };
 
 export const accountsOffered = () => Boolean(cloudBaseUrl());

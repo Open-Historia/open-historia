@@ -186,3 +186,9 @@ test("M4: a session ended by the server keeps this device's vault key for the sa
   assert.equal(vaultKeyNow(), null);
   assert.equal(memory.has("oh:sync:replaced:v1"), false);
 });
+
+test("N3: a cloud address stored on the device counts only in a development build, never in one players run", () => {
+  assert.equal(session.storedCloudUrlHonoured({ DEV: true, PROD: false }), true);
+  assert.equal(session.storedCloudUrlHonoured({ DEV: false, PROD: true }), false);
+  assert.equal(session.storedCloudUrlHonoured(undefined), true, "outside Vite (these tests)");
+});

@@ -205,3 +205,31 @@ test("N2: a Google account is deleted only within minutes of signing in", async 
   await env.DB.prepare("UPDATE sessions SET created_at = created_at + 3600").run();
   assert.equal((await call(env, "DELETE", "/v1/account", { token: answer.access, body: { confirm: "delete" } })).status, 200);
 });
+
+// --- M11: names that pass for one another --------------------------------------------------
+
+test("M11: a name mixing alphabets in a word, a lookalike in another alphabet, or a pile of marks is refused", async () => {
+  const env = fakeEnv();
+  await makeAccount(env, { email: "ark@example.test", name: "Arkniem" });
+  await makeAccount(env, { email: "will@example.test", name: "William", fill: 9 });
+  await makeAccount(env, { email: "pope@example.test", name: "Pope", fill: 17 });
+  const signUp = (name, fill) => call(env, "POST", "/v1/auth/signup", {
+    body: {
+      email: `${fill}@example.test`, displayName: name, authKey: Buffer.alloc(32, fill).toString("base64url"), salt: Buffer.alloc(16, fill).toString("base64url"),
+      kdf: { alg: "argon2id", m: 19456, t: 2, p: 1 },
+      vault: { wrappedByPassword: Buffer.alloc(72, fill).toString("base64url"), wrappedByRecovery: Buffer.alloc(72, fill).toString("base64url"), recoveryAuth: Buffer.alloc(32, fill).toString("base64url"), proof: Buffer.alloc(32, fill).toString("base64url") },
+    },
+  });
+  const cyrillicA = "Аrkniem"; // a Cyrillic А in a Latin word
+  assert.equal((await signUp(cyrillicA, 30)).data.error, "bad-name");
+  assert.equal((await signUp("Роре", 31)).data.error, "name-taken", "Роре, all Cyrillic, looks like Pope");
+  assert.equal((await signUp("WiIliam", 32)).data.error, "name-taken", "a capital I for an l");
+  assert.equal((await signUp("Wi11iam", 33)).data.error, "name-taken", "ones for ls");
+  assert.equal((await signUp("P0pe", 34)).data.error, "name-taken", "a zero for an o");
+  assert.equal((await signUp("Á̂̃̄da", 35)).data.error, "bad-name", "a letter under a pile of marks");
+  // Real names in one script, or the scripts a language writes together, are fine.
+  assert.equal((await signUp("Вильгельм", 36)).status, 201);
+  assert.equal((await signUp("山田たろう", 37)).status, 201);
+  assert.equal((await signUp("José María", 38)).status, 201);
+  assert.equal((await signUp("Ada Вильгельм", 39)).status, 201, "each word in one alphabet");
+});
