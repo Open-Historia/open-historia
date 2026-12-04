@@ -21,7 +21,11 @@
 //     world. The stage itself only reads it.
 //
 // Bounded: each run of a script has its budget of steps, a frame has its own,
-// and sprites, clones, threads and texts are counted. Pure, and loads in plain
+// and sprites, clones, threads and texts are counted. A collision or a colour
+// test pays for the pixels it looks at (PIXELS_PER_STEP a step), so no read is
+// free work. A script starts or carries on only while its frame has the room
+// for a whole run of it (RESERVE): a busy frame leaves the rest for the next
+// one, in turn, and never stops a script for another's work. Pure, and loads in plain
 // Node: what a picture holds is handed in (`pictures.info`), so tests run the
 // stage without a browser, and the window (Game/GameUI/programs/StageView.jsx)
 // draws what snapshot() says.
@@ -36,6 +40,10 @@ export const MAX_STAGE_THREADS = 600;
 export const MAX_STAGE_TEXTS = 64;
 // Statements and values in one frame, every script together.
 export const FRAME_STEPS = 120000;
+// Pixels a collision or colour test looks at for one step of its script's budget.
+export const PIXELS_PER_STEP = 16;
+// The lines a stage's log keeps (its latest).
+export const LOG_KEPT = 50;
 // Rounds of messages answered within one frame (a broadcast heard, which broadcasts...).
 const MESSAGE_ROUNDS = 8;
 const MAX_TO_GAME_PER_FRAME = 8;
@@ -83,6 +91,8 @@ export const keyName = (key) => {
  * `reader`: the world's reads ({ has, read }), or null; `context`: { player, game }.
  * `onToGame(text)`, `onMessage(text)`: what the stage sends out.
  */
+// `reader` and `context` may each be a function, asked again every frame, so
+// the stage reads the world as it is now.
 export const createStageEngine = ({ stage = {}, programs = [], pictures = { info: () => null }, reader = null, context = {}, random = Math.random, onToGame = () => {}, onMessage = () => {} } = {}) => {
   const width = clamp(Math.round(finite(stage.width, STAGE_WIDTH)), 120, 1280);
   const height = clamp(Math.round(finite(stage.height, STAGE_HEIGHT)), 90, 960);
@@ -90,6 +100,9 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   const originals = (Array.isArray(stage.sprites) ? stage.sprites : []).filter((entry) => isRecord(entry) && clean(entry.name));
   const entries = programs.filter((entry) => entry?.program && Array.isArray(entry.program.scripts));
   const limits = KINDS.stage.limits ?? STAGE_LIMITS;
+  // What a frame must have left for a script to run in it: a run of it, and
+  // the look at its wait or its trigger's condition before.
+  const RESERVE = 2 * limits.steps;
 
   let sprites = new Map();
   let order = [];
@@ -101,12 +114,57 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   let frame = 0;
   let timerFrom = 0;
   let running = false;
-  let frameSpend = null;
+  let frameUsed = 0;
   let toGameThisFrame = 0;
   const keysDown = new Set();
   const mouse = { x: 0, y: 0, down: false };
   let queued = [];
+  // Triggers a busy frame left for the next one.
+  let carried = [];
   const log = [];
+  const note = (line) => {
+    log.push(line);
+    if (log.length > LOG_KEPT) log.splice(0, log.length - LOG_KEPT);
+  };
+  // The world as this frame reads it (reader and context, asked once a frame).
+  const resolve = (value, fallback) => {
+    if (typeof value !== "function") return value ?? fallback;
+    try {
+      return value() ?? fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  let world = { reader: null, context: {} };
+  const readWorld = () => {
+    const seen = resolve(reader, null);
+    world = { reader: seen && typeof seen.has === "function" && typeof seen.read === "function" ? seen : null, context: resolve(context, {}) };
+  };
+
+  // The frame's budget: every step of every script, and a check that it holds.
+  const frameSpend = () => {
+    frameUsed += 1;
+    if (frameUsed > FRAME_STEPS) throw new StepBudgetError();
+  };
+  const roomToRun = () => FRAME_STEPS - frameUsed >= RESERVE;
+  // A look at pixels, paid by the script whose read it is.
+  let payer = null;
+  let looks = 0;
+  const look = () => {
+    looks += 1;
+    if (looks < PIXELS_PER_STEP) return;
+    looks = 0;
+    payer?.();
+  };
+  const paidBy = (spend, work) => {
+    const before = payer;
+    payer = spend;
+    try {
+      return work();
+    } finally {
+      payer = before;
+    }
+  };
 
   const spriteOf = (name) => {
     const wanted = clean(name);
@@ -152,12 +210,14 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     return [Math.floor(u), Math.floor(v)];
   };
   const opaqueAt = (sprite, info, px, py) => {
+    look();
     const at = pixelAt(sprite, info, px, py);
     if (!at) return false;
     if (!info.rgba) return true;
     return info.rgba[(at[1] * info.width + at[0]) * 4 + 3] > 16;
   };
   const colorAt = (sprite, info, px, py) => {
+    look();
     const at = pixelAt(sprite, info, px, py);
     if (!at) return null;
     if (!info.rgba) return [255, 255, 255];
@@ -244,9 +304,9 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   // --- reads ---------------------------------------------------------------------
 
   const stageReader = {
-    has: (op) => STAGE_VALUES.has(op) || Boolean(reader?.has(op)),
+    has: (op) => STAGE_VALUES.has(op) || Boolean(world.reader?.has(op)),
     read: (op, args) => {
-      if (!STAGE_VALUES.has(op)) return reader ? reader.read(op, args) : null;
+      if (!STAGE_VALUES.has(op)) return world.reader ? world.reader.read(op, args) : null;
       const sprite = args.sprite !== undefined ? spriteOf(args.sprite) : null;
       switch (op) {
         case "spriteX": return sprite ? sprite.x : 0;
@@ -408,8 +468,8 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     const perRun = stepBudget(limits.steps);
     return {
       payload: payload ?? {},
-      game: context.game ?? {},
-      player: context.player ?? "",
+      game: world.context.game ?? {},
+      player: world.context.player ?? "",
       reader: stageReader,
       vars: { get: (name) => own.get(name) },
       progress: () => 0,
@@ -426,11 +486,12 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   const run = (record) => {
     const entry = record.entry;
     let after = null;
+    const env = envFor(entry, record.thread.payload);
     try {
-      after = runThread(entry.program, record.thread, envFor(entry, record.thread.payload), effectsFor(entry));
+      after = paidBy(env.spend, () => runThread(entry.program, record.thread, env, effectsFor(entry)));
     } catch (error) {
       if (!(error instanceof StepBudgetError)) throw error;
-      log.push(`${entry.key}: a script ran past its budget and was stopped.`);
+      note(`${entry.key}: a script ran past its budget and was stopped.`);
       after = null;
     }
     record.thread = after;
@@ -441,12 +502,19 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     for (const entry of entries) entry.program.scripts.forEach((script, index) => { if (script.when.trigger === type) out.push({ entry, index, script }); });
     return out;
   };
-  const fire = (event) => {
-    for (const { entry, index, script } of hats(event.type)) {
+  // A trigger heard: its scripts start, from hat `from` on. → the hat it
+  // stopped at when the frame had no more room (the rest wait for the next
+  // frame), or -1 when every one was heard.
+  const fire = (event, from = 0) => {
+    const all = hats(event.type);
+    for (let at = from; at < all.length; at += 1) {
+      const { entry, index, script } = all[at];
+      if (!roomToRun()) return at;
       if (script.when.filter) {
         let passes = false;
+        const env = envFor(entry, event.payload);
         try {
-          passes = truthy(script.when.filter, envFor(entry, event.payload));
+          passes = paidBy(env.spend, () => truthy(script.when.filter, env));
         } catch (error) {
           if (!(error instanceof StepBudgetError)) throw error;
         }
@@ -462,6 +530,7 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
       run(record);
     }
     threads = threads.filter((record) => record.thread);
+    return -1;
   };
 
   const reset = () => {
@@ -482,14 +551,23 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     frame = 0;
     timerFrom = 0;
     queued = [];
+    carried = [];
     keysDown.clear();
   };
 
+  // The triggers queued, a few rounds deep. What a full frame could not hear
+  // is carried to the next (a frame's own "frame" trigger comes again anyway).
   const drain = () => {
     for (let round = 0; round < MESSAGE_ROUNDS && queued.length; round += 1) {
       const now = queued;
       queued = [];
-      for (const event of now) fire(event);
+      for (let at = 0; at < now.length; at += 1) {
+        const stoppedAt = fire(now[at].event ?? now[at], now[at].from ?? 0);
+        if (stoppedAt < 0) continue;
+        carried = [...carried, { event: now[at].event ?? now[at], from: stoppedAt }, ...now.slice(at + 1), ...queued].slice(0, 400);
+        queued = [];
+        return;
+      }
     }
     queued = [];
   };
@@ -501,20 +579,22 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     start() {
       reset();
       running = true;
-      frameSpend = stepBudget(FRAME_STEPS);
+      frameUsed = 0;
       toGameThisFrame = 0;
+      readWorld();
       try {
-        fire({ type: "green_flag", payload: {} });
+        queued = [{ type: "green_flag", payload: {} }];
         drain();
       } catch (error) {
         if (!(error instanceof StepBudgetError)) throw error;
-        log.push("The stage's first frame ran past its budget.");
+        note("The stage's first frame ran past its budget.");
       }
     },
     stop() {
       running = false;
       threads = [];
       queued = [];
+      carried = [];
     },
     running: () => running,
     // One frame. `input`: { seconds, keysDown: [key], pressed: [key], clicks: [{ x, y }], mouse: { x, y, down } }.
@@ -522,8 +602,9 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
       if (!running) return;
       clock += clamp(finite(input.seconds, 1 / 30), 0, 0.25);
       frame += 1;
-      frameSpend = stepBudget(FRAME_STEPS);
+      frameUsed = 0;
       toGameThisFrame = 0;
+      readWorld();
       keysDown.clear();
       for (const key of input.keysDown ?? []) keysDown.add(keyName(key));
       if (isRecord(input.mouse)) {
@@ -532,11 +613,32 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
         mouse.down = input.mouse.down === true;
       }
       try {
-        // Waiting scripts whose wait is over carry on.
-        for (const record of [...threads]) {
+        // What the last frame had no room for comes first: it is the oldest.
+        if (carried.length) {
+          queued = [...carried, ...queued];
+          carried = [];
+          drain();
+        }
+        // Waiting scripts whose wait is over carry on: those a busy frame
+        // left waiting first, then the rest, while the frame has room.
+        const turn = [...threads.filter((record) => record.deferred), ...threads.filter((record) => !record.deferred)];
+        for (const record of turn) {
           if (!record.thread?.wait) continue;
+          if (!roomToRun()) {
+            record.deferred = true;
+            continue;
+          }
+          record.deferred = false;
           const env = envFor(record.entry, record.thread.payload);
-          const outcome = reviewWait(record.entry.program, record.thread, env);
+          let outcome = "wait";
+          try {
+            outcome = paidBy(env.spend, () => reviewWait(record.entry.program, record.thread, env));
+          } catch (error) {
+            if (!(error instanceof StepBudgetError)) throw error;
+            note(`${record.entry.key}: a script's wait ran past its budget and the script was stopped.`);
+            record.thread = null;
+            continue;
+          }
           if (outcome === "wait") continue;
           releaseWait(record.entry.program, record.thread, outcome);
           run(record);
@@ -550,11 +652,15 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
           queue(hit ? "sprite_clicked" : "stage_clicked", hit ? { sprite: hit.name, x, y } : { x, y });
         }
         drain();
-        fire({ type: "frame", payload: { frame, seconds: clamp(finite(input.seconds, 1 / 30), 0, 0.25) } });
-        drain();
+        if (!carried.length) {
+          queue("frame", { frame, seconds: clamp(finite(input.seconds, 1 / 30), 0, 0.25) });
+          drain();
+          // A frame's own trigger comes again next frame: it is never carried.
+          carried = carried.filter((entry) => (entry.event ?? entry).type !== "frame");
+        }
       } catch (error) {
         if (!(error instanceof StepBudgetError)) throw error;
-        log.push(`Frame ${frame} ran past its budget: the rest of it was skipped.`);
+        note(`Frame ${frame} ran past its budget: the rest of it was skipped.`);
       }
     },
     // The mod's game side sent the stage a message (sendToStage).

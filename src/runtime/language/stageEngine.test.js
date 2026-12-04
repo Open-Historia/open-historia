@@ -224,3 +224,105 @@ test("a mod's pictures are raster pictures told by their bytes: never an SVG", (
   const twice = normalizeMod({ ...blankMod({ name: "Twice" }), stage: { sprites: [{ name: "A", costumes: [{ name: "c", picture: PNG }] }, { name: "a", costumes: [{ name: "c", picture: PNG }] }] } });
   assert.equal(twice.problems[0].code, "duplicate-sprite");
 });
+
+// --- Review of 2026-12-03: what a stage's frames cost, and what they keep ---------
+
+// Pictures whose pixels count how often they are looked at: "solid" is
+// opaque, "clear" is not (a look at it finds nothing, and goes on looking).
+const countingPictures = (sizes) => {
+  const counter = { reads: 0 };
+  const infos = new Map(Object.entries(sizes).map(([picture, [width, height, alpha]]) => {
+    const rgba = new Proxy(new Uint8ClampedArray(width * height * 4).fill(alpha), {
+      get(target, key) {
+        if (typeof key === "string" && /^\d+$/.test(key)) counter.reads += 1;
+        const value = target[key];
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    return [picture, { width, height, rgba }];
+  }));
+  return { counter, pictures: { info: (picture) => infos.get(picture) ?? null } };
+};
+
+test("a collision is paid for by the pixels it looks at: a frame of them cannot freeze the page", () => {
+  const { counter, pictures } = countingPictures({ solid: [200, 200, 255], clear: [200, 200, 0] });
+  // A sprite over fifty see-through ones: each colour test looks under every one of them, at every sample.
+  const sprites = [
+    ...Array.from({ length: 50 }, (_, index) => ({ name: `Glass ${index}`, costumes: costume("clear") })),
+    { name: "A", costumes: costume("solid") },
+  ];
+  const engine = createStageEngine({
+    stage: { sprites },
+    programs: [{ key: "p", program: stageProgram(`var hits = 0
+when green flag {
+  repeat 20 {
+    if touchingColor("A", "#123456") {
+      hits += 1
+    }
+  }
+}`) }],
+    pictures,
+  });
+  engine.start();
+  // Twenty such tests would look at some 2.5 million pixels; a script's budget
+  // pays for a bounded number of looks, and the script is stopped past it.
+  assert.ok(counter.reads < 1_000_000, `${counter.reads} pixel reads in one frame`);
+  assert.match(engine.log().join(" "), /budget/);
+});
+
+test("a frame over its budget waits for the next: its scripts are never stopped for another's work", () => {
+  // Eight scripts, each well within its own budget, together over a frame's.
+  const heavy = (index) => `when green flag {
+  forever {
+    repeat 8 {
+      repeat 1000 {
+        n${index} += 1
+      }
+    }
+  }
+}`;
+  const programs = Array.from({ length: 8 }, (_, index) => ({ key: `p${index}`, program: stageProgram(`var n${index} = 0\n${heavy(index)}`) }));
+  const engine = createStageEngine({ stage: {}, programs, pictures: solidPictures({}) });
+  engine.start();
+  for (let frame = 0; frame < 6; frame += 1) engine.tick({ seconds: 1 / 30 });
+  assert.equal(engine.threadCount(), 8, "every script still runs");
+  // And each of them has had its turns.
+  for (let index = 0; index < 8; index += 1) assert.ok(engine.variables(`p${index}`)[`n${index}`] > 0, `script ${index} ran`);
+});
+
+test("a stage's log keeps its latest lines, not one for every frame forever", () => {
+  const engine = createStageEngine({
+    stage: {},
+    // Over its own budget every frame: a line each time.
+    programs: [{ key: "p", program: stageProgram("var x = 0\nwhen frame {\n  repeat 1000 {\n    repeat 1000 {\n      x += 1\n    }\n  }\n}") }],
+    pictures: solidPictures({}),
+  });
+  engine.start();
+  for (let frame = 0; frame < 400; frame += 1) engine.tick({ seconds: 1 / 30 });
+  assert.ok(engine.log().length <= 100, `${engine.log().length} lines`);
+});
+
+test("a stage reads the world as it is now, not as it was when it started", () => {
+  let gdp = 100;
+  let player = "France";
+  const engine = createStageEngine({
+    stage: {},
+    programs: [{ key: "p", program: stageProgram(`var seen = 0
+var who = ""
+when frame {
+  seen = stat(player, "economy.gdp")
+  who = player
+}`) }],
+    pictures: solidPictures({}),
+    reader: () => ({ has: (op) => op === "stat", read: () => gdp }),
+    context: () => ({ player, game: {} }),
+  });
+  engine.start();
+  engine.tick({ seconds: 1 / 30 });
+  assert.equal(engine.variables("p").seen, 100);
+  gdp = 250;
+  player = "Spain";
+  engine.tick({ seconds: 1 / 30 });
+  assert.equal(engine.variables("p").seen, 250);
+  assert.equal(engine.variables("p").who, "Spain");
+});
