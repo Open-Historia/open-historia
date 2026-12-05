@@ -184,3 +184,15 @@ test("actual N010 service is paid before one-off expenditure; same-day income is
   const funded=tickProjects({...options,exceptionalTransactions:[row("1",last),row("-1",last,"other-order","other-event")]});
   assert.equal(funded.finance.ledger.receipts.filter(r=>r.type==="service").reduce((sum,r)=>sum+Number(r.principalMinor),0),100);
 });
+
+test("event-only exceptional receipts keep real source identity and coexist with legacy Action receipts",()=>{
+ const world=base(),event={owner,date:first,sourceKind:"event",sourceEventId:"actual-collection",deltaMinor:"40"};
+ const treasury=settle(world.nationalTreasury,[row("10"),event]);
+ const rows=treasury.settlement.receipts[0].exceptionalTransactions;
+ assert.equal(balance(treasury),148);
+ assert.equal(rows.find(r=>r.sourceEventId==="actual-collection").actionId,undefined);
+ assert.equal(rows.find(r=>r.sourceEventId==="actual-collection").sourceKind,"event");
+ assert.deepEqual(normalizeNationalTreasury(treasury),treasury);
+ assert.throws(()=>settle(world.nationalTreasury,[{...event,actionId:"invented"}]),/Treasury:/);
+ assert.throws(()=>settle(world.nationalTreasury,[event,{...event,date:last}]),/duplicate exceptional/);
+});

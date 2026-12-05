@@ -4,7 +4,7 @@
 // daily payment evidence before committing immutable fiscal receipts.
 import { isCanonicalGameDate, gameDateDayNumber } from "./gameDates.js";
 import { normalizeProjectFinance } from "./projectFinance.js";
-import { projectOwnerOf } from "./projectEngine.js";
+import { projectCumulativeMinor, projectOwnerOf } from "./projectEngine.js";
 import { NATIONAL_TREASURY_UNIT } from "./nationalTreasury.js";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -20,8 +20,8 @@ const paidCents = (project) => {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) {
     fail("invalid Project cumulative payment");
   }
-  const cents = Math.round(raw * 100);
-  if (!Number.isSafeInteger(cents) || Math.abs(raw * 100 - cents) > 0.000001) {
+  const cents = projectCumulativeMinor(raw);
+  if (cents === null) {
     fail("unsafe or fractional Project cumulative cents");
   }
   return BigInt(cents);

@@ -666,3 +666,54 @@ test("trusted identical scenario seed lineage recovers legacy identities across 
  ])assert.equal(recoverLegacyScenarioTerritory(alter),null);
  assert.equal(recoverLegacyScenarioTerritory({...input,world:recovered}),null);
 });
+
+// The original hash depended on the host's default collation. Keep an
+// independent fixture of that released wire format to check migration.
+const legacyTerritoryHash=rows=>{
+ const source=["mode=legal","geographySource=rendered",...rows.map(row=>[row.baseGeography,row.total,row.regions.map(r=>r.id).sort().join(",")].join("|"))].join("\n");
+ let hash=2166136261;
+ for(let i=0;i<source.length;i++){hash^=source.charCodeAt(i);hash=Math.imul(hash,16777619);}
+ return "territory-"+(hash>>>0).toString(36);
+};
+test("territorial identity fingerprint is independent of host collation and input order",async()=>{
+ const {nativeStatsTerritorialFingerprint:fingerprint}=await import("./nativeStatsTerritoryIdentity.js");
+ const rows=["Cayenne Coast","Calvados","Cantal","Djanet","Dyona"].map((baseGeography,i)=>({baseGeography,total:1,regions:[{id:String(i)}]}));
+ const sorted=locale=>[...rows].sort((a,b)=>a.baseGeography.localeCompare(b.baseGeography,locale));
+ assert.notDeepEqual(sorted("lv"),sorted("en"));
+ assert.equal(fingerprint(sorted("lv")),fingerprint(sorted("en")));
+ assert.equal(fingerprint(rows),fingerprint([...rows].reverse()));
+ assert.notEqual(fingerprint(rows),fingerprint(rows,{mode:"defacto"}));
+ assert.notEqual(fingerprint(rows),fingerprint(rows,{rendered:false}));
+ assert.notEqual(fingerprint(rows),fingerprint(rows.map((r,i)=>i===0?{...r,total:2}:r)));
+ assert.notEqual(fingerprint(rows),fingerprint(rows.map((r,i)=>i===0?{...r,regions:[{id:"different"}]}:r)));
+});
+test("a proven pending scope can read the other locale's legacy fingerprint and settle without revaluing existing stock",async()=>{
+ const {buildNativePendingValuationBasis,applyNativePendingValuation}=await import("./nativeStatsAutomaticTerritory.js");
+ const names=["Cayenne Coast","Calvados","Cantal","Djanet","Dyona"],map=names.map((name,i)=>({id:String(i),name,country:name,bakedOwner:i===2?B:A}));
+ const rows=map.map(r=>({baseGeography:r.name,total:1,regions:[{id:r.id}]}));
+ const sorted=locale=>[...rows].sort((a,b)=>a.baseGeography.localeCompare(b.baseGeography,locale));
+ const current=legacyTerritoryHash(sorted(undefined)),other=["lv","en"].map(l=>legacyTerritoryHash(sorted(l))).find(h=>h!==current);
+ assert.ok(other);
+ const world=normalizeWorldState({regionOwnershipOverrides:{"2":A},countryStats:{[A]:{territorialScope:"mapped",
+  territorialComponents:map.filter(r=>r.id!=="2").map(r=>({geography:r.name,group:"core",population:100,gdpPerCapita:1000})),
+  continuity:{assessedDate:date,lastProgressedDate:date,assessedRound:1,territorialFingerprint:other,
+   territorialMembership:map.filter(r=>r.id!=="2").map(r=>({geography:r.name,regionIds:[r.id]})),territorialPendingRegionIds:["2"]}}}});
+ const input={world,regionCatalog:map,date,round:1,countries:[A]},frozen=structuredClone(world);
+ const plan=buildNativePendingValuationBasis(input);
+ assert.equal(plan?.country,A);
+ assert.deepEqual(plan.regions.map(r=>r.regionId),["2"]);
+ const read=await buildTargetStatsTerritorialBasisKernel({bundle:{world},code:A,scenarioCatalog:map});
+ assert.equal(read.fingerprint,other,"unchanged legacy proof remains compatible with existing assessment comparisons");
+ const proposal={country:A,parts:[{regionId:"2",group:"core",population:10,gdpPerCapita:1000,source:"Controlled locale regression."}]};
+ const next=applyNativePendingValuation({...input,basis:plan,proposal});
+ assert.ok(next);
+ assert.match(next.countryStats[A].continuity.territorialFingerprint,/^territory-v2-[a-f0-9]{64}$/);
+ assert.equal(next.countryStats[A].population.total,world.countryStats[A].population.total+10);
+ assert.deepEqual(next.countryStats[A].continuity.territorialPendingRegionIds,[]);
+ for(const old of world.countryStats[A].territorialComponents)assert.deepEqual(next.countryStats[A].territorialComponents.find(r=>r.geography===old.geography),old);
+ const bad=structuredClone(world);bad.countryStats[A].continuity.territorialFingerprint="territory-invalid";
+ assert.equal(buildNativePendingValuationBasis({...input,world:bad}),null);
+ assert.equal(buildNativePendingValuationBasis({...input,regionCatalog:[...map,{id:"new-elsewhere",name:"Other",country:"Calvados",bakedOwner:B}]}),null,"changed base totals cannot masquerade as collation");
+ assert.equal(applyNativePendingValuation({...input,world:{...world,regionOwnershipOverrides:{"2":C}},basis:plan,proposal}),null);
+ assert.deepEqual(world,frozen);
+});

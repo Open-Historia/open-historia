@@ -772,3 +772,30 @@ test("G4B2: arrears are bounded and cannot be laundered into a zero-cash receipt
   assert.throws(() => run(max, "1912-01-01", "1912-03-01"), /Treasury:.*arrears.*bounds/);
   assert.deepEqual(max, before);
 });
+
+test("large canonical Project cents survive accepted daily settlement, reload and split periods with all projects active", () => {
+  const start = normalizeWorldState({ ...economic(), projects: [
+    project("roads", "France", 0.30, { spent: 150000000.01 }),
+    project("schools", "France", 0.60, { spent: 150000000.02 }),
+    project("bridges", "France", 0.90, { spent: 10000000000.03 }),
+  ], nationalTreasury: treasury([account("France", {
+    liquidCashMinor: 1000, monthlyCashFlows: { revenueMinor: 0, ordinaryExpenditureMinor: 0 },
+  })]) });
+  const frozen = structuredClone(start);
+  const one = run(start, "1912-01-01", "1912-01-02");
+  assert.deepEqual(one.projects.map(p => p.spent), [150000000.02, 150000000.04, 10000000000.06]);
+  const receipt = one.nationalTreasury.settlement.receipts[0];
+  assert.equal(receipt.ordinaryProjectMinor, 6);
+  assert.equal(receipt.closingCashMinor, 994);
+  assert.deepEqual(receipt.projectCharges.map(r => [r.projectId,r.paidMinor]).sort(), [["bridges",3],["roads",1],["schools",2]]);
+  const reloaded = normalizeWorldState(JSON.parse(JSON.stringify(one)));
+  const split = run(reloaded, "1912-01-02", "1912-01-08");
+  const full = run(start, "1912-01-01", "1912-01-08");
+  assert.deepEqual(split.projects.map(p => p.spent), full.projects.map(p => p.spent));
+  assert.deepEqual(split.nationalTreasury.settlement.receipts.flatMap(r => r.projectCharges), full.nationalTreasury.settlement.receipts.flatMap(r => r.projectCharges));
+  assert.equal(full.nationalTreasury.settlement.receipts[0].closingCashMinor, 958);
+  assert.equal(split.nationalTreasury.settlement.receipts.at(-1).closingCashMinor, 958);
+  assert.deepEqual(split.nationalTreasury.settlement.receipts[0], receipt);
+  assert.ok(full.projects.every(p => p.status === "active"));
+  assert.deepEqual(start, frozen);
+});

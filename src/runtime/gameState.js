@@ -35,7 +35,7 @@ import { displayNameMigrations, renamePolityInColors, renamePolityInWorld, sameP
 import { nameId } from "../../server/nameId.js";
 import { nameKey } from "../../server/nameKey.js";
 import { renameInBattlefields, renameInTransports } from "../../server/battlefieldNames.js";
-import { canPlayerDirect } from "./projects.js";
+import { canPlayerDirect, spyOperationProjectId } from "./projects.js";
 import {
   ADJUSTMENTS_KEPT,
   DAYS_PER_MONTH,
@@ -103,6 +103,7 @@ import { assertNativeReparationWorld, prepareNativeReparationClaims, settleNativ
 import { prepareAcceptedFiscalRates } from "./nationalTreasuryTurn.js";
 import { prepareNativeAgreementFunding,applyNativeAgreementDebt } from "./nativeAgreementTurn.js";
 import { normalizeFiscalIntent, normalizeFiscalOutcome, normalizeManualFiscalApproval } from "./fiscalAction.js";
+import { normalizeOrdinaryFiscalEffect,normalizeFiscalClaim,fiscalClaimMatchesEffect } from "./ordinaryFiscalEffect.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import { planAutomaticHeldTerritoryRecovery, planAutomaticTerritorialTransfers } from "./nativeStatsAutomaticTerritory.js";
 import { assertUnallocatedTerritoryDisjoint, nativeUnallocatedWriteOptions, normalizeNativeStatsAllocationHistory, normalizeNativeUnallocatedTerritory } from "./nativeStatsUnallocatedTerritory.js";
@@ -2626,14 +2627,24 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
         onRefusal(op.project.id, "reviewed project date changed");
         continue;
       }
+      // Native spy creates address a deployment, not a country-shaped title.
+      // Keep ordinary model/player title matching unchanged.
+      const nativeSpyCreate = engine && op.project.kind === "operation"
+        && !op.project.ownerCode && op.project.linkedSpyIds.length === 1
+        && op.project.id === spyOperationProjectId(op.project.linkedSpyIds[0]);
       const existingIndex = findProjectIndexForOp(next, {
-        projectId: op.project.id, name: op.project.name,
+        projectId: op.project.id, name: nativeSpyCreate ? "" : op.project.name,
       }, { owner: op.project.ownerCode, host });
       if (existingIndex !== -1) {
         // Re-announcing a running project is a restatement, not a second one:
         // only what it said is taken, and never its progress or its course. A
         // plan is taken only by an entry still waiting for one.
         const existing = next[existingIndex];
+        if (nativeSpyCreate && (existing.kind !== "operation" || existing.linkedSpyIds.length !== 1
+          || existing.linkedSpyIds[0] !== op.project.linkedSpyIds[0])) {
+          onRefusal(existing.id, "duplicate project ID");
+          continue;
+        }
         if (reviewed) {
           onRefusal(existing.id, "reviewed project already exists");
           continue;
@@ -2653,7 +2664,7 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
       }
       // IDs cannot be recycled across owners, and a name-only create must not
       // guess which of two same-owner entries it is restating.
-      const ambiguousName = next.filter((project) => findProjectIndexForOp(
+      const ambiguousName = !nativeSpyCreate && next.filter((project) => findProjectIndexForOp(
         [project], { name: op.project.name }, { owner: op.project.ownerCode, host },
       ) !== -1).length > 1;
       if (ambiguousName || next.some((project) => project.id === op.project.id)) {
@@ -3817,6 +3828,11 @@ export const normalizeEventEntry = (entry, index = 0) => {
   const concerns = normalizeEventConcerns(entry.concerns, { toName: (name) => toCountryName(name) });
   const interactiveTranscript = normalizeRenamedKind(entry.kind) === "interactive"
     ? normalizeInteractiveTranscript(entry.interactiveTranscript) : null;
+  const ordinaryFiscalEffect=normalizeOrdinaryFiscalEffect(entry.fiscalEffect);
+  const fiscalClaim=normalizeFiscalClaim(entry.fiscalClaim,presentation.description);
+  const fiscalIncomplete=entry.fiscalEffectIncomplete===true
+    ||(entry.fiscalEffect!==undefined&&!ordinaryFiscalEffect)
+    ||(entry.fiscalClaim!==undefined&&!fiscalClaimMatchesEffect(fiscalClaim,ordinaryFiscalEffect));
 
   return {
     createdAt: normalizeOptionalString(entry.createdAt) || new Date().toISOString(),
@@ -3834,6 +3850,8 @@ export const normalizeEventEntry = (entry, index = 0) => {
     id: normalizeOptionalString(entry.id) || generateId(`event-${index}`),
     impacts: normalizeEventImpacts(entry.impacts, entry),
     ...(entry.fiscalOutcome === undefined ? {} : {fiscalOutcome:normalizeFiscalOutcome(entry.fiscalOutcome)}),
+    ...(ordinaryFiscalEffect&&!fiscalIncomplete ? {fiscalEffect:ordinaryFiscalEffect} : {}),
+    ...(fiscalIncomplete ? {fiscalEffectIncomplete:true} : {}),
     // Native admission evidence, not an AI-writable political record.
     ...(entry.politicalOutcomeIncomplete === true ? {politicalOutcomeIncomplete:true} : {}),
     agency: normalizeEventAgency(entry.agency),

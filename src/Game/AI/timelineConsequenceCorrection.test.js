@@ -871,6 +871,34 @@ test("iszlev captured party split: preserve prior unknown seats, recover only th
   assert.deepEqual(getPoliticalProfile(committed,R),after);
   assert.equal(settleOrders([pendingAction],normalizeEvents([completed]))[0].status,"resolved");
  }
+ // Controlled supplementary source sentence, not a reconstruction of
+ // an unstated platform in the captured historical event.
+ const evidence="Conservatives for Russia adopted a platform of protecting traditional cultural institutions.";
+ const profile={publicDescription:evidence,publicPriorities:["protecting traditional cultural institutions"]};
+ for(const [label,metadata,priorPatch,profileAccepted] of [
+  ["exact source",profile,null,true],
+  ["fabricated source",{publicDescription:"Conservatives for Russia will abolish elections."},null,false],
+  ["unsupported policy",{...profile,publicPriorities:["abolish elections"]},null,false],
+  ["explicit later disposition",profile,{publicDescription:"Existing description"},false]
+ ]){
+  const linked=priorPatch?pack("update-party",R,{partyId:created,patch:priorPatch}):null;
+  const e=make([create,reduction,support,...(linked?[linked]:[]),sibling]);
+  e.description+=" "+evidence;
+  const {candidate,claimContext}=prepare([e],"");
+  const plan=buildTimelineConsequencePlan(candidate,w,claimContext);
+  assert.equal(plan.targets.length,1,label);
+  const out=applyTimelineConsequenceResponse(candidate,plan,{eventRepairs:[{eventId:e.id,eventNumber:1,reason:"Complete the stated split and quoted platform",politicalActorOps:[pack("update-party",R,{partyId:created,patch:{seats:3,...metadata}})]}],summary:"Controlled profile"});
+  assert.equal(out.applied,1,JSON.stringify({label,out}));
+  assert.equal(out.rejected.length,profileAccepted?0:1,label);
+  assert.deepEqual(e.impacts.politicalActorOps.slice(1),[reduction,support,...(linked?[linked]:[]),sibling]);
+  const after=getPoliticalProfile(advancePoliticalActorPreview(w,[e]),R),party=after.parties.find(p=>p.id===created);
+  assert.equal(party.seats,3);assert.equal(party.support.percent,2);
+  assert.equal(party.publicDescription,profileAccepted?evidence:priorPatch?.publicDescription);
+  assert.deepEqual(party.publicPriorities,profileAccepted?profile.publicPriorities:undefined);
+  assert.equal(after.parties.find(p=>p.id===donor).seats,24);
+  assert.equal(assessPoliticalLegislativeCoverage(after).recorded,442);
+  assert.equal(assessPoliticalLegislativeCoverage(after).unaccounted,8);
+ }
  assert.equal(JSON.stringify(w),before);
  // Ordinary party formation, unrelated seat losses, and explicit allocations
  // are not treated as this narrow omission.
@@ -945,4 +973,539 @@ test("ideological realignment requires explicit disposition of established class
  assert.equal(buildTimelineConsequencePlan(ambiguity.candidate,w,ambiguity.claimContext).targets.length,0);
  const sparse=fixture();assert.equal(settleGeneratedPoliticalEvent(sparse,make()).refused.length,0);
  assert.equal(JSON.stringify(w),frozen);
+});
+
+test("iszlev session 11: full dissolution into two successors is one conserved political transaction",async()=>{
+ const {settleGeneratedPoliticalEvent}=await import("./politicalClaimRepair.js");
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse}=await import("./timelineConsequenceCorrection.js");
+ const {assessPoliticalLegislativeCoverage}=await import("../../runtime/politicalLegislature.js");
+ const donor="a-just-russia",first="social-justice-party",second="traditional-values-party";
+ // Exact observed roster and known seats from the supplied R2 snapshot.
+ const w=normalizeWorldState({customRegions:true,ownerCodes:[R,V],polityOverrides:{[R]:{name:R,status:"active"},[V]:{name:V,status:"active"}},politicalActors:{byPolity:{[R]:{polityKey:R,politicalSystem:{type:"semi_presidential_republic",representation:"electoral"},government:{form:"Semi-Presidential Republic",legislature:"State Duma",legislatureSeats:450,rulingPartyIds:["united-russia"]},parties:[
+  {id:"united-russia",name:"United Russia",seats:324},{id:"kprf",name:"Communist Party of the Russian Federation",seats:57},{id:"ldpr",name:"Liberal-Democratic Party of Russia",seats:21},{id:donor,name:"A Just Russia",seats:27},{id:"custom-party-muocg1n7",name:"New People",seats:13},{id,name:"Yabloko",seats:0}]},[V]:{polityKey:V,government:{form:"Republic",headOfState:"Other President"}}}}});
+ const p1={id:first,name:"Social Justice Party",ideology:"Left-wing Nationalism"},p2={id:second,name:"Traditional Values Party",ideology:"Social Conservatism"};
+ const create1=pack("create-party",R,{party:p1}),create2=pack("create-party",R,{party:p2}),dissolve=pack("dissolve-party",R,{partyId:donor});
+ const sibling=pack("replace-leader",V,{office:"headOfState",leader:"Independent successor"});
+ const make=(ops=[create1,create2,dissolve,sibling])=>ev("segment-1-event-1",ops,{date:"2026-01-17",title:"A Just Russia Splinters Into Rival Factions",description:"After weeks of internal ideological warfare, the party 'A Just Russia' formally dissolved, splitting into two distinct entities. The first, the Social Justice Party, has positioned itself as a left-wing nationalist force, emphasizing state-led economic redistribution and a hardline 'Russia First' approach to sovereignty. The second, the Traditional Values Party, has embraced a socially conservative platform, focusing on the preservation of Orthodox Christian ethics and the reversal of liberal social trends. The split has left the smaller opposition fragmented, with the two new parties dividing the previous party's 27 Duma seats based on a negotiated settlement between the departing factions."});
+ const initial=JSON.stringify(w);
+ const held=settleGeneratedPoliticalEvent(w,make());
+ assert.deepEqual(held.operations,[sibling]);
+ assert.equal(held.refused.length,3);
+ assert.deepEqual(getPoliticalProfile(held.world,R),getPoliticalProfile(w,R));
+ const pending={id:"split-action",kind:"action",status:"planned"};
+ const heldEvent={...make(),politicalOutcomeIncomplete:true,impacts:{actionIds:[pending.id],politicalActorOps:held.operations}};
+ const native=applyEventImpactsToWorld({world:w,events:[heldEvent],requirePoliticalActorOps:true}).world;
+ assert.deepEqual(getPoliticalProfile(native,R),getPoliticalProfile(w,R));
+ assert.equal(settleOrders([pending],normalizeEvents([heldEvent]))[0].status,"planned");
+ const alloc=(partyId,seats)=>pack("update-party",R,{partyId,patch:{seats}});
+ // Controlled test allocations only; the captured narrative did not specify the proportions.
+ for(const [label,proposal,ok] of [
+  ["complete conserved allocation",[alloc(first,15),alloc(second,12)],true],
+  ["missing successor",[alloc(first,27)],false],
+  ["lost seat",[alloc(first,15),alloc(second,11)],false],
+  ["invented seat",[alloc(first,15),alloc(second,13)],false],
+  ["duplicate",[alloc(first,15),alloc(first,12)],false],
+  ["wrong recipient",[alloc(first,15),alloc(id,12)],false],
+  ["zero",[alloc(first,27),alloc(second,0)],false],
+  ["extra field",[pack("update-party",R,{partyId:first,patch:{seats:15,ideology:"Changed"}}),alloc(second,12)],false]
+ ]){
+  const e=make(),before=JSON.stringify(e),{candidate,claimContext}=prepare([e],"1~"+R+"~parties");
+  const plan=buildTimelineConsequencePlan(candidate,w,claimContext);
+  assert.equal(plan.targets.length,1,label);
+  const target=JSON.parse(plan.userMessage).politicalTargets[0].partyReorganization;
+  assert.equal(target.donor.seats,27);
+  const result=applyTimelineConsequenceResponse(candidate,plan,{eventRepairs:[{eventId:e.id,eventNumber:1,reason:"Complete the stated split and allocation.",politicalActorOps:proposal}],summary:"Controlled correction"});
+  assert.equal(result.applied,Number(ok),JSON.stringify({label,result}));
+  if(!ok){assert.equal(JSON.stringify(e),before);continue;}
+  assert.equal(e.impacts.politicalActorOps[0].op,"transfer-party-seats");
+  assert.deepEqual(e.impacts.politicalActorOps.slice(1),[sibling]);
+  const final=settleGeneratedPoliticalEvent(w,e);
+  assert.equal(final.refused.length,0);
+  const actor=getPoliticalProfile(final.world,R);
+  assert.equal(actor.parties.some(p=>p.id===donor),false);
+  assert.deepEqual(actor.parties.find(p=>p.id===first),{...p1,seats:15});
+  assert.deepEqual(actor.parties.find(p=>p.id===second),{...p2,seats:12});
+  assert.equal(assessPoliticalLegislativeCoverage(actor).recorded,442);
+  assert.equal(assessPoliticalLegislativeCoverage(actor).unaccounted,8);
+  assert.deepEqual(getPoliticalProfile(applyEventImpactsToWorld({world:w,events:[e],requirePoliticalActorOps:true}).world,R),actor);
+ }
+ assert.equal(JSON.stringify(w),initial);
+ // Explicit, conserved legacy allocations and standalone dissolution retain their behavior.
+ assert.equal(settleGeneratedPoliticalEvent(w,make([pack("create-party",R,{party:{...p1,seats:15}}),pack("create-party",R,{party:{...p2,seats:12}}),dissolve])).refused.length,0);
+ assert.equal(settleGeneratedPoliticalEvent(w,make([dissolve])).refused.length,0);
+ assert.equal(settleGeneratedPoliticalEvent(w,make([create1,create2])).refused.length,0);
+ // A different actor and unrelated same-actor facts may survive a held transaction.
+ const independent=pack("set-party-support",R,{partyId:"united-russia",percent:48});
+ const withIndependent=settleGeneratedPoliticalEvent(w,make([create1,create2,dissolve,independent,sibling]));
+ assert.deepEqual(withIndependent.operations,[independent,sibling]);
+ assert.equal(getPoliticalProfile(withIndependent.world,R).parties.find(p=>p.id==="united-russia").support.percent,48);
+ assert.equal(assessPoliticalLegislativeCoverage(getPoliticalProfile(withIndependent.world,R)).recorded,442);
+ for(const ops of [
+  [create1,create2,pack("dissolve-party",R,{partyId:donor}),pack("update-party",R,{partyId:first,patch:{seats:8}})],
+  [pack("create-party",R,{party:{...p1,seats:14}}),pack("create-party",R,{party:{...p2,seats:14}}),dissolve],
+  [pack("create-party",R,{party:{id:"united-russia",name:"Duplicate"}}),dissolve]
+ ]){
+  const held=settleGeneratedPoliticalEvent(w,make(ops));
+  assert.deepEqual(getPoliticalProfile(held.world,R),getPoliticalProfile(w,R));
+  assert.ok(held.refused.length);
+ }
+ // The already specified half of a split cannot be overwritten by correction.
+ const partiallySpecified=make([pack("create-party",R,{party:{...p1,seats:15}}),create2,dissolve,sibling]);
+ const partial=prepare([partiallySpecified],"1~"+R+"~parties");
+ const partialPlan=buildTimelineConsequencePlan(partial.candidate,w,partial.claimContext);
+ assert.equal(partialPlan.targets.length,1);
+ const reply=ops=>({eventRepairs:[{eventId:partiallySpecified.id,eventNumber:1,reason:"Complete the stated split.",politicalActorOps:ops}],summary:"Correction"});
+ assert.equal(applyTimelineConsequenceResponse(partial.candidate,partialPlan,reply([alloc(first,16),alloc(second,11)])).applied,0);
+ assert.equal(applyTimelineConsequenceResponse(partial.candidate,partialPlan,reply([alloc(second,12)])).applied,1);
+ const complete=settleGeneratedPoliticalEvent(w,partiallySpecified);
+ assert.equal(complete.refused.length,0);
+ assert.equal(getPoliticalProfile(complete.world,R).parties.find(p=>p.id===first).seats,15);
+ assert.equal(getPoliticalProfile(complete.world,R).parties.find(p=>p.id===second).seats,12);
+
+ // Source-backed optional public profile completion belongs inside the same
+ // conserved transfer, not a second update of an uncreated identity.
+ const firstProfile={publicDescription:"The first, the Social Justice Party, has positioned itself as a left-wing nationalist force, emphasizing state-led economic redistribution and a hardline 'Russia First' approach to sovereignty.",publicPriorities:["state-led economic redistribution"],publicForeignPolicy:["'Russia First' approach to sovereignty"]};
+ const secondProfile={publicDescription:"The second, the Traditional Values Party, has embraced a socially conservative platform, focusing on the preservation of Orthodox Christian ethics and the reversal of liberal social trends.",publicPriorities:["preservation of Orthodox Christian ethics","reversal of liberal social trends"]};
+ const profileOp=(partyId,seats,profile)=>pack("update-party",R,{partyId,patch:{...(seats===null?{}:{seats}),...profile}});
+ const cases=[
+  ["both profiles",[profileOp(first,15,firstProfile),profileOp(second,12,secondProfile)],true,true],
+  ["cross-party source",[profileOp(first,15,secondProfile),profileOp(second,12,secondProfile)],true,false],
+  ["invented source",[profileOp(first,15,{...firstProfile,publicDescription:"Social Justice Party wants to abolish elections."}),profileOp(second,12,secondProfile)],true,false],
+  ["unsupported policy",[profileOp(first,15,{...firstProfile,publicPriorities:["abolish elections"]}),profileOp(second,12,secondProfile)],true,false],
+  ["unrelated field",[profileOp(first,15,{...firstProfile,leader:{name:"Invented leader"}}),alloc(second,12)],false,false]
+ ];
+ for(const [label,proposal,ok,profileOK] of cases){
+  const e=make(),before=JSON.stringify(e),{candidate,claimContext}=prepare([e],"1~"+R+"~parties");
+  const plan=buildTimelineConsequencePlan(candidate,w,claimContext);
+  const result=applyTimelineConsequenceResponse(candidate,plan,{eventRepairs:[{eventId:e.id,eventNumber:1,reason:"Complete the stated split and quoted public platforms.",politicalActorOps:proposal}],summary:"Controlled profile completion"});
+  assert.equal(result.applied,Number(ok),JSON.stringify({label,result}));
+  if(!ok){assert.equal(JSON.stringify(e),before);continue;}
+  const final=settleGeneratedPoliticalEvent(w,e);
+  assert.equal(final.refused.length,0);
+  const actor=getPoliticalProfile(final.world,R);
+  assert.deepEqual(actor.parties.find(p=>p.id===first),{...p1,...(profileOK?firstProfile:{}),seats:15});
+  assert.deepEqual(actor.parties.find(p=>p.id===second),{...p2,...secondProfile,seats:12});
+  assert.equal(result.rejected.length,profileOK?0:1);
+  assert.equal(assessPoliticalLegislativeCoverage(actor).recorded,442);
+  assert.equal(assessPoliticalLegislativeCoverage(actor).unaccounted,8);
+  assert.deepEqual(getPoliticalProfile(applyEventImpactsToWorld({world:w,events:[e],requirePoliticalActorOps:true}).world,R),actor);
+ }
+ // A pre-established seat allocation is not authority to replace any
+ // authored profile field; optional additions are only for absent fields.
+ for(const [label,party,proposal,ok] of [
+  ["known seats can acquire missing profile",{...p1,seats:15},[profileOp(first,null,firstProfile),profileOp(second,12,secondProfile)],true],
+  ["known description stays intact",{...p1,seats:15,publicDescription:"Established description"},[profileOp(first,null,firstProfile),profileOp(second,12,secondProfile)],false]
+ ]){
+  const e=make([pack("create-party",R,{party}),create2,dissolve,sibling]),before=JSON.stringify(e);
+  const {candidate,claimContext}=prepare([e],"1~"+R+"~parties"),plan=buildTimelineConsequencePlan(candidate,w,claimContext);
+  const result=applyTimelineConsequenceResponse(candidate,plan,{eventRepairs:[{eventId:e.id,eventNumber:1,reason:"Complete quoted platforms.",politicalActorOps:proposal}],summary:"Controlled completion"});
+  assert.equal(result.applied,1,JSON.stringify({label,result}));
+  assert.notEqual(JSON.stringify(e),before);
+  assert.equal(result.rejected.length,ok?0:1);
+  const actor=getPoliticalProfile(settleGeneratedPoliticalEvent(w,e).world,R);
+  assert.deepEqual(actor.parties.find(p=>p.id===first),{...party,...(ok?firstProfile:{}),seats:15});
+  assert.deepEqual(actor.parties.find(p=>p.id===second),{...p2,...secondProfile,seats:12});
+ }
+ const unnamed=make();unnamed.title="Political developments";unnamed.description="A change in the legislature.";
+ const unresolved=prepare([unnamed],"1~"+R+"~parties");
+ assert.equal(buildTimelineConsequencePlan(unresolved.candidate,w,unresolved.claimContext).targets.length,0);
+ assert.equal(settleGeneratedPoliticalEvent(w,unnamed).refused.length,3);
+
+});
+
+const VENEZUELA_R2_PROFILE={"polityKey":"Bolivarian Republic of Venezuela","politicalSystem":{"type":"personalist_regime","representation":"elite_factions","regimeCharacter":"authoritarian","label":"Bolivarian presidential republic under a personalist authoritarian regime","notes":"Formally a presidential republic with a National Assembly and regular elections, but power is concentrated in President Nicol\u00e1s Maduro, the PSUV apparatus, the FANB high command and armed colectivos. The 2024 presidential result is rejected as fraudulent by the opposition and by much of the hemisphere, and the Unitary Platform's competing victory claim remains the central unresolved fact of Venezuelan politics. A United States military build-up in the Caribbean has raised external pressure to its highest level in years."},"goals":["Preserve the incumbent leadership and the Bolivarian project against external and internal challenges","Break the sanctions regime and restore oil export volumes through licensing and allied buyers","Deter any foreign military action and keep the FANB high command loyal and united","Prevent the opposition from converting its 2024 election claim into an alternative centre of authority"],"fears":["A United States strike or decapitation operation following the Caribbean force build-up","Fracture inside the FANB and the loss of armed forces loyalty","Renewed mass opposition mobilisation with foreign backing","Collapse of oil revenues, the currency and the patronage system"],"ambitions":["Consolidate a multipolar alignment with Russia, China, Iran and Cuba as a durable counterweight to United States pressure"],"government":{"form":"Personalist authoritarian regime (presidential republic)","headOfState":{"name":"Nicol\u00e1s Maduro Moros","title":"President of the Bolivarian Republic of Venezuela"},"headOfGovernment":{"name":"Nicol\u00e1s Maduro Moros","title":"President of the Bolivarian Republic of Venezuela"},"ideology":"Bolivarian socialism and anti-imperialist nationalism: preservation of the incumbent leadership, state control of oil rents, and alignment with Russia, China and Iran against the United States","legislature":"National Assembly","legislatureSeats":277,"rulingPartyIds":[],"coalitionPartyIds":[]},"powerBlocs":[{"id":"chavista-core","name":"Chavista core (PSUV and Maduro loyalists)","leader":"Nicol\u00e1s Maduro Moros"},{"id":"fanb-high-command","name":"FANB high command and military economic complex","leader":"Vladimir Padrino L\u00f3pez"},{"id":"unitary-platform","name":"Unitary Platform and democratic opposition","leader":"Mar\u00eda Corina Machado"},{"id":"colectivos","name":"Colectivos and armed party militias","leader":"Colectivo command networks"},{"id":"private-business","name":"Private business and agro-industrial associations","leader":"Business federation leadership"}]};
+const VENEZUELA_R2_US={"polityKey":"United States of America","government":{"form":"Federal Presidential Republic","headOfState":"Donald Trump","headOfGovernment":"Donald Trump"}};
+const VENEZUELA_R2_CAPTURE={"id":"event-ai-r0002-20260103-005","date":"2026-01-03","title":"Operation Absolute Resolve: Maduro Captured","description":"In a stunning midnight operation, United States Special Operations Forces infiltrated Caracas and captured President Nicol\u00e1s Maduro in a high-stakes raid known as Operation Absolute Resolve. The operation was a joint effort involving intelligence from defecting Venezuelan military officers and tactical precision from JSOC. Maduro was swiftly extracted from the country and transported to a secure US military facility for interrogation. The vacuum left by his sudden disappearance was immediately filled by Vice President Delcy Rodriguez, who assumed the presidency under the oversight of the Venezuelan military high command. The US government framed the operation as a necessary step to remove a 'dictator' and restore stability to the region, though the act was widely condemned as a kidnapping by the Global South.","importance":"major","kind":"military","playerRelated":false,"notable":true,"concerns":["United States of America","Bolivarian Republic of Venezuela"],"impacts":{"politicalActorOps":[{"op":"replace-leader","polityKey":"Bolivarian Republic of Venezuela","argsJson":"{\"office\":\"headOfGovernment\",\"leader\":{\"name\":\"Delcy Rodriguez\"}}"},{"op":"replace-leader","polityKey":"Bolivarian Republic of Venezuela","argsJson":"{\"office\":\"headOfState\",\"leader\":{\"name\":\"Delcy Rodriguez\"}}"}]}};
+const VENEZUELA_R2_PIVOT={"id":"event-ai-r0002-20260108-009","date":"2026-01-08","title":"President Rodriguez Pivots Venezuela Toward Washington","description":"In a dramatic reversal of Venezuelan foreign policy, President Delcy Rodriguez announced a new era of 'pragmatic cooperation' with the United States. Under the guidance of US advisors, Rodriguez began a process of minimal democratization, including the release of thousands of political prisoners and the invitation of international observers to monitor the electoral process. In exchange, the Trump administration began lifting the draconian economic sanctions that had crippled the Venezuelan economy and signed a series of preferential trade deals to resume the purchase of Venezuelan oil. This shift effectively turned Venezuela into a client state of the United States, trading political autonomy for an influx of American investment and economic stability, thereby securing US dominance over the Caribbean basin.","importance":"major","kind":"diplomacy","playerRelated":false,"notable":true,"concerns":["Bolivarian Republic of Venezuela","United States of America"],"impacts":{"polityChanges":[{"code":"Bolivarian Republic of Venezuela","operation":"update","stats":{"customStats":{"internationalReputation":35}}}],"politicalActorOps":[]}};
+
+test("session 11: omitted strategic realignment can use the existing bounded correction without a new call",async()=>{
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse,runTimelineConsequenceCorrection,timelineConsequenceCorrectionTool,TIMELINE_CONSEQUENCE_CORRECTION_TOOL}=await import("./timelineConsequenceCorrection.js");
+ const {collectTimelineConsequenceToolCalls:collect}=await import("./timelineConsequenceWire.js");
+ const VEN=VENEZUELA_R2_PROFILE.polityKey,US=VENEZUELA_R2_US.polityKey;
+ const w=normalizeWorldState({customRegions:true,ownerCodes:[R,VEN,US],polityOverrides:Object.fromEntries([R,VEN,US].map(key=>[key,{name:key,status:"active"}])),politicalActors:{byPolity:{[R]:{polityKey:R,government:{form:"Republic"}},[VEN]:VENEZUELA_R2_PROFILE,[US]:VENEZUELA_R2_US}}});
+ const before=JSON.stringify(w),make=()=>prepare([structuredClone(VENEZUELA_R2_CAPTURE),structuredClone(VENEZUELA_R2_PIVOT)],"");
+ const original=VENEZUELA_R2_PROFILE.ambitions[0],newPriority="Pursue pragmatic cooperation with the United States";
+ const evidence=VENEZUELA_R2_PIVOT.description.split(". ")[0]+".";
+ const linked={eventId:VENEZUELA_R2_CAPTURE.id,eventNumber:1,reason:"Explicit linked-role disposition.",politicalActorOps:[pack("update-power-bloc",VEN,{blocId:"chavista-core",patch:{leader:null}})]};
+ const repair={eventId:VENEZUELA_R2_PIVOT.id,eventNumber:2,polityKey:VEN,amendments:[{field:"ambitions",previous:original,next:newPriority,evidence}]};
+ const planFor=({candidate,claimContext},playerPolity=R)=>buildTimelineConsequencePlan(candidate,w,claimContext,{playerPolity});
+ const quiet=prepare([{...structuredClone(VENEZUELA_R2_PIVOT),importance:"minor"}],"");
+ const quietPlan=planFor(quiet);
+ assert.equal(quietPlan.targets.length,0);
+ assert.equal(quietPlan.strategyTargets?.length??0,0,"quiet skip must not trigger a review request");
+ assert.equal(timelineConsequenceCorrectionTool(quietPlan),TIMELINE_CONSEQUENCE_CORRECTION_TOOL);
+ assert.equal(Object.hasOwn(TIMELINE_CONSEQUENCE_CORRECTION_TOOL.schema.properties,"strategyRepairs"),false);
+ let calls=0;
+ const budget=createJumpBudget({cap:3,only:SKIP_SPENDERS});
+ const quietRun=await runTimelineConsequenceCorrection({state:{},candidate:quiet.candidate,plan:quietPlan,budget,execute:async()=>{calls++;return {eventRepairs:[],summary:""};}});
+ assert.equal(quietRun.attempted,false);assert.equal(calls,0);
+ for(const [label,variant,ok] of [
+  ["exact prior and source",repair,true],
+  ["wrong prior",{...repair,amendments:[{...repair.amendments[0],previous:"not a recorded ambition"}]},false],
+  ["fabricated evidence",{...repair,amendments:[{...repair.amendments[0],evidence:"Delcy Rodriguez declares a completely invented strategy."}]},false],
+  ["unrelated field",{...repair,amendments:[{...repair.amendments[0],field:"domesticPressures"}]},false],
+  ["wrong actor",{...repair,polityKey:US},false],
+  ["wrong event number",{...repair,eventNumber:1},false],
+  ["unattributed excerpt",{...repair,amendments:[{...repair.amendments[0],evidence:"In exchange, the Trump administration began lifting the draconian economic sanctions that had crippled the Venezuelan economy"}]},false],
+  ["duplicate mutation",{...repair,amendments:[repair.amendments[0],repair.amendments[0]]},false]
+ ]){
+  const state=make(),plan=planFor(state);
+  assert.equal(plan.targets.length,1,label);
+  assert.deepEqual(plan.strategyTargets.map(t=>[t.eventId,t.polityKey]),[[repair.eventId,VEN]],label);
+  const result=applyTimelineConsequenceResponse(state.candidate,plan,{eventRepairs:[linked],strategyRepairs:[variant],summary:"Controlled correction"});
+  assert.equal(result.applied,ok?2:1,JSON.stringify({label,result}));
+  const pivot=state.candidate.events[1];
+  assert.equal(pivot.impacts.politicalActorOps.length,ok?1:0);
+  const final=advancePoliticalActorPreview(w,state.candidate.events);
+  const a=getPoliticalProfile(final,VEN);
+  assert.deepEqual(a.goals,VENEZUELA_R2_PROFILE.goals);
+  assert.deepEqual(a.fears,VENEZUELA_R2_PROFILE.fears);
+  assert.deepEqual(a.ambitions,ok?[newPriority]:[original]);
+  assert.equal(a.powerBlocs.find(b=>b.id==="chavista-core").leader,undefined);
+  assert.deepEqual(getPoliticalProfile(final,US),getPoliticalProfile(w,US));
+  assert.deepEqual(getPoliticalProfile(applyEventImpactsToWorld({world:w,events:state.candidate.events,requirePoliticalActorOps:true}).world,VEN),a);
+ }
+ const human=make(),humanPlan=planFor(human,VEN);assert.equal(humanPlan.strategyTargets.length,0);
+ assert.equal(applyTimelineConsequenceResponse(human.candidate,humanPlan,{eventRepairs:[linked],strategyRepairs:[repair],summary:"No player strategy"}).applied,1);
+ assert.deepEqual(human.candidate.events[1].impacts.politicalActorOps,[]);
+ const call=value=>({function:{name:TIMELINE_CONSEQUENCE_CORRECTION_TOOL.name,arguments:value}});
+ for(const [label,optional,ok] of [
+  ["valid split terminal",[repair],true],
+  ["malformed optional",null,false],
+  ["oversized optional",Array(4).fill(repair),false]
+ ]){
+  const state=make(),plan=planFor(state),tool=timelineConsequenceCorrectionTool(plan);
+  assert.ok(tool.schema.properties.strategyRepairs,label);
+  const merged=collect([call({eventRepairs:[linked],summary:"Required correction"}),call({eventRepairs:[],strategyRepairs:optional,summary:"Optional review"})],tool);
+  assert.equal(merged.transportError,undefined,label);
+  const result=applyTimelineConsequenceResponse(state.candidate,plan,merged);
+  assert.equal(result.applied,ok?2:1,JSON.stringify({label,result}));
+  assert.equal(result.rejected.length,ok?0:1);
+ }
+ const badDirect=make(),badDirectPlan=planFor(badDirect);
+ assert.equal(applyTimelineConsequenceResponse(badDirect.candidate,badDirectPlan,{eventRepairs:[linked],strategyRepairs:{bad:true},summary:"Malformed optional"}).applied,1);
+ const explicit=make();explicit.candidate.events[1].impacts.politicalActorOps=[pack("set-strategy",VEN,{patch:{ambitions:["Existing write"]}})];
+ assert.equal(planFor(explicit).strategyTargets.length,0);
+ const state=make(),plan=planFor(state),s={};
+ const run=await runTimelineConsequenceCorrection({state:s,candidate:state.candidate,plan,budget,execute:async()=>{calls++;return {eventRepairs:[linked],strategyRepairs:[repair],summary:"Controlled"};}});
+ assert.equal(run.applied,2);assert.equal(calls,1);
+ await runTimelineConsequenceCorrection({state:s,candidate:state.candidate,plan,budget,execute:async()=>{calls++;}});
+ assert.equal(calls,1);
+ assert.equal(JSON.stringify(w),before);
+});
+
+test("standalone source-named party formation can complete missing public profile in its original native creation",async()=>{
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse,runTimelineConsequenceCorrection}=await import("./timelineConsequenceCorrection.js");
+ const w=fixture(),before=JSON.stringify(w),partyId="civic-reform",party={id:partyId,name:"Civic Reform Party",ideology:"Social Liberalism",seats:0};
+ const evidence="The Civic Reform Party has adopted a platform of independent courts and transparent public procurement.";
+ const description=evidence+" A separate group, Yabloko, advocates rural subsidies.";
+ const profile={publicDescription:evidence,publicPriorities:["independent courts","transparent public procurement"]};
+ const create=pack("create-party",R,{party}),support=pack("set-party-support",R,{partyId,percent:4});
+ const make=(ops=[create,support],extra={},claims="")=>prepare([ev("formation",ops,{kind:"politics",importance:"minor",concerns:[R],title:"New political organization",description,...extra})],claims);
+ const planFor=s=>buildTimelineConsequencePlan(s.candidate,w,s.claimContext,{playerPolity:R});
+ const op=(patch=profile,quote=evidence,id=partyId)=>pack("update-party",R,{partyId:id,patch,evidence:quote});
+ const response=(ops=[op()])=>({eventRepairs:[{eventId:"formation",eventNumber:1,reason:"Complete stated public platform",politicalActorOps:ops}],summary:"Controlled profile"});
+ const s=make(),plan=planFor(s);
+ assert.equal(plan.targets.length,0);
+ assert.equal(plan.profileTargets?.length??0,1,"admitted sparse formation must have an exact review address");
+ const early=buildTimelineConsequencePlan(s.candidate,w,s.claimContext,{playerPolity:R,allowStandaloneReview:false});
+ assert.equal(early.profileTargets.length,0,"optional formation must not preempt a later segment's native correction");
+ const earlyClaim=make([create],{description:evidence},"1~"+R+"~party-policy");
+ assert.equal(buildTimelineConsequencePlan(earlyClaim.candidate,w,earlyClaim.claimContext,{playerPolity:R,allowStandaloneReview:false}).profileTargets.length,1,"explicit missing policy still has required priority");
+ const budget=createJumpBudget({cap:3,only:SKIP_SPENDERS}),state={};let calls=0;
+ const run=await runTimelineConsequenceCorrection({state,candidate:s.candidate,plan,budget,execute:async()=>{calls++;return response();}});
+ assert.equal(run.applied,1,JSON.stringify(run));assert.equal(calls,1);assert.equal(budget.spent,1);
+ await runTimelineConsequenceCorrection({state,candidate:s.candidate,plan,budget,execute:async()=>{calls++;return response();}});assert.equal(calls,1);
+ const result=s.candidate.events[0].impacts.politicalActorOps;
+ assert.deepEqual(result,[pack("create-party",R,{party:{...party,...profile}}),support]);
+ const actual=getPoliticalProfile(advancePoliticalActorPreview(w,s.candidate.events),R).parties.find(p=>p.id===partyId);
+ assert.deepEqual(actual,{...party,...profile,support:{percent:4,basis:"campaign-derived"}});
+ assert.deepEqual(getPoliticalProfile(applyEventImpactsToWorld({world:w,events:s.candidate.events,requirePoliticalActorOps:true}).world,R).parties.find(p=>p.id===partyId),actual);
+ for(const [label,ops] of [
+  ["wrong party",[op(profile,evidence,id)]],
+  ["fabricated quote",[op(profile,"Civic Reform Party will abolish elections.")]],
+  ["cross-party quote",[op({publicDescription:"Yabloko, advocates rural subsidies.",publicPriorities:["rural subsidies"]},"Yabloko, advocates rural subsidies.")]],
+  ["invented priority",[op({...profile,publicPriorities:["abolish elections"]})]],
+  ["explicit reading",[op({...profile,seats:15})]],
+  ["duplicate",[op(),op()]]
+ ]){
+  const next=make(),p=planFor(next),initial=JSON.stringify(next.candidate);
+  const out=applyTimelineConsequenceResponse(next.candidate,p,response(ops));
+  assert.equal(out.applied,0,label);assert.ok(out.rejected.length,label);assert.equal(JSON.stringify(next.candidate),initial,label);
+ }
+ for(const [label,ops,extra] of [
+  ["unnamed",[create],{description:"A group has been founded."}],
+  ["unscoped",[create],{concerns:[]}],
+  ["private",[create],{audience:["recipient"]}],
+  ["already described",[pack("create-party",R,{party:{...party,publicDescription:"Known platform"}})],{}],
+  ["same-event explicit disposition",[create,pack("update-party",R,{partyId,patch:{publicDescription:null,publicPriorities:[],goals:[],publicForeignPolicy:[]}})],{}]
+ ]){
+  const p=planFor(make(ops,extra));assert.equal(p.profileTargets?.length??0,0,label);
+ }
+ const noResult=make(),none=applyTimelineConsequenceResponse(noResult.candidate,planFor(noResult),{eventRepairs:[],summary:"Nothing established"});
+ assert.equal(none.applied,0);assert.deepEqual(noResult.candidate.events[0].impacts.politicalActorOps,[create,support]);
+ const blocked=make(),noBudget=createJumpBudget({cap:1,only:SKIP_SPENDERS});noBudget.take("jump");
+ assert.equal((await runTimelineConsequenceCorrection({state:{},candidate:blocked.candidate,plan:planFor(blocked),budget:noBudget,execute:async()=>{throw Error("unexpected call");}})).attempted,false);
+ assert.equal(JSON.stringify(w),before);
+});
+
+test("explicit new-party policy and already-conserved transfers enrich creation without overlapping native lifecycle writes",async()=>{
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse}=await import("./timelineConsequenceCorrection.js");
+ const w=fixture(),partyId="rural-reform",party={id:partyId,name:"Rural Reform Party",ideology:"Agrarianism"};
+ const evidence="The Rural Reform Party has adopted a programme to protect small farmers.";
+ const profile={publicDescription:evidence,publicPriorities:["protect small farmers"]};
+ const make=(op,claims)=>prepare([ev("new", [op], {kind:"politics",importance:"major",concerns:[R],description:evidence,title:"Party organization"})],claims);
+ const proposed=pack("update-party",R,{partyId,patch:profile,evidence});
+ for(const [label,operation,claims,expected] of [
+  ["explicit policy",pack("create-party",R,{party}),"1~"+R+"~party-policy",pack("create-party",R,{party:{...party,...profile}})],
+  ["conserved transfer",pack("transfer-party-seats",R,{newParties:[party],transfers:[{fromPartyId:"ruling",toPartyId:partyId,seats:5}]}),"1~"+R+"~parties",pack("transfer-party-seats",R,{newParties:[{...party,...profile}],transfers:[{fromPartyId:"ruling",toPartyId:partyId,seats:5}]})]
+ ]){
+  const s=make(operation,claims),plan=buildTimelineConsequencePlan(s.candidate,w,s.claimContext,{playerPolity:R});
+  assert.equal(plan.profileTargets?.length??0,1,label);
+  const out=applyTimelineConsequenceResponse(s.candidate,plan,{eventRepairs:[{eventId:"new",eventNumber:1,reason:"Exact source",politicalActorOps:[proposed]}],summary:"Controlled"});
+  assert.equal(out.applied,1,JSON.stringify({label,out}));
+  assert.deepEqual(s.candidate.events[0].impacts.politicalActorOps,[expected]);
+  const final=getPoliticalProfile(advancePoliticalActorPreview(w,s.candidate.events),R);
+  assert.deepEqual(final.parties.find(p=>p.id===partyId),{...party,...profile,...(label==="conserved transfer"?{seats:5}:{})});
+  assert.equal(final.parties.find(p=>p.id==="ruling").seats,label==="conserved transfer"?75:80);
+ }
+});
+
+test("standalone major strategic realignment uses one available correction slot, not a mandatory review",async()=>{
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse,runTimelineConsequenceCorrection}=await import("./timelineConsequenceCorrection.js");
+ const VEN=VENEZUELA_R2_PROFILE.polityKey,US=VENEZUELA_R2_US.polityKey;
+ const actor={...VENEZUELA_R2_PROFILE,government:{...VENEZUELA_R2_PROFILE.government,headOfState:{name:"Delcy Rodriguez"},headOfGovernment:{name:"Delcy Rodriguez"}}};
+ const w=normalizeWorldState({customRegions:true,ownerCodes:[R,VEN,US],polityOverrides:Object.fromEntries([R,VEN,US].map(key=>[key,{name:key,status:"active"}])),politicalActors:{byPolity:{[R]:{polityKey:R,government:{form:"Republic"}},[VEN]:actor,[US]:VENEZUELA_R2_US}}});
+ const previous=actor.ambitions[0],next="Pursue pragmatic cooperation with the United States",evidence=VENEZUELA_R2_PIVOT.description.split(". ")[0]+".";
+ const make=(changes={})=>prepare([{...structuredClone(VENEZUELA_R2_PIVOT),...changes}],"");
+ const planFor=(s,playerPolity=R)=>buildTimelineConsequencePlan(s.candidate,w,s.claimContext,{playerPolity});
+ const s=make(),plan=planFor(s),budget=createJumpBudget({cap:3,only:SKIP_SPENDERS});let calls=0;
+ assert.equal(plan.targets.length,0);assert.equal(plan.strategyTargets.length,1);
+ const repair={eventId:s.candidate.events[0].id,eventNumber:1,polityKey:VEN,amendments:[{field:"ambitions",previous,next,evidence}]};
+ const run=await runTimelineConsequenceCorrection({state:{},candidate:s.candidate,plan,budget,execute:async()=>{calls++;return {eventRepairs:[],strategyRepairs:[repair],summary:"Controlled"};}});
+ assert.equal(run.applied,1,JSON.stringify(run));assert.equal(calls,1);
+ const actual=getPoliticalProfile(advancePoliticalActorPreview(w,s.candidate.events),VEN);
+ assert.deepEqual(actual.ambitions,[next]);assert.deepEqual(actual.goals,actor.goals);
+ // Other major political/diplomatic events can have an explicit decision
+ // maker even when no polity-stat mutation happens.
+ for(const kind of ["politics","diplomacy"]){
+  const s=make({kind,actors:[VEN],impacts:{politicalActorOps:[]}}),p=planFor(s);
+  assert.equal(p.strategyTargets.length,1,kind);
+  assert.equal(applyTimelineConsequenceResponse(s.candidate,p,{eventRepairs:[],strategyRepairs:[repair],summary:"Controlled"}).applied,1);
+ }
+ for(const [label,changes] of [
+  ["no anchor",{impacts:{politicalActorOps:[]}}],
+  ["ambiguous chooser",{actors:[VEN,US],impacts:{politicalActorOps:[]}}],
+  ["conflicting chooser",{actors:[US]}],
+  ["no source attribution",{title:"Diplomatic development",description:"A change was announced."}],
+  ["minor",{importance:"minor"}],
+  ["player related",{playerRelated:true}],
+  ["unknown actor",{actors:["Unknown"],impacts:{politicalActorOps:[]}}]
+ ])assert.equal(planFor(make(changes)).strategyTargets.length,0,label);
+ assert.equal(planFor(make(),VEN).strategyTargets.length,0);
+ const multi=make();assert.equal(buildTimelineConsequencePlan(multi.candidate,w,multi.claimContext,{playerPolity:R,playerPolities:[R,VEN]}).strategyTargets.length,0,"other human countries are protected");
+ assert.equal(buildTimelineConsequencePlan(multi.candidate,w,multi.claimContext,{playerPolity:R,playerPolities:[R,"Unknown human"]}).strategyTargets.length,0,"unresolved human identity fails closed");
+ assert.equal(buildTimelineConsequencePlan(multi.candidate,w,multi.claimContext,{playerPolity:R,allowStandaloneReview:false}).strategyTargets.length,0,"optional strategy must not spend before the final segment");
+ const linked=prepare([structuredClone(VENEZUELA_R2_CAPTURE),structuredClone(VENEZUELA_R2_PIVOT)],"");
+ // Use the pre-capture world for the previous regression's same-turn
+ // piggyback case; a required repair is permitted even on an early segment.
+ const earlier=normalizeWorldState({customRegions:true,ownerCodes:[R,VEN,US],polityOverrides:Object.fromEntries([R,VEN,US].map(key=>[key,{name:key,status:"active"}])),politicalActors:{byPolity:{[R]:{polityKey:R,government:{form:"Republic"}},[VEN]:VENEZUELA_R2_PROFILE,[US]:VENEZUELA_R2_US}}});
+ const piggyback=buildTimelineConsequencePlan(linked.candidate,earlier,linked.claimContext,{playerPolity:R,allowStandaloneReview:false});
+ assert.equal(piggyback.targets.length,1);assert.equal(piggyback.strategyTargets.length,1);
+ const denied=make(),b=createJumpBudget({cap:1,only:SKIP_SPENDERS});b.take("jump");
+ assert.equal((await runTimelineConsequenceCorrection({state:{},candidate:denied.candidate,plan:planFor(denied),budget:b,execute:async()=>{throw Error("unexpected call");}})).attempted,false);
+});
+
+test("new-party public evidence is uniquely attributed across concerned polities even with identical local IDs",async()=>{
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse}=await import("./timelineConsequenceCorrection.js");
+ const w=fixture(),party={id:"civic-reform",name:"Civic Reform Party"};
+ const evidence="The Civic Reform Party adopted a programme to protect small farmers.";
+ const make=(a=party,b=party,description=evidence)=>prepare([ev("ambiguous",[
+  pack("create-party",R,{party:a}),pack("create-party",V,{party:b})
+ ],{kind:"politics",concerns:[R,V],title:"New political organizations",description})],"");
+ const planFor=s=>buildTimelineConsequencePlan(s.candidate,w,s.claimContext,{playerPolity:R});
+ const response=(polityKey,quote)=>({eventRepairs:[{eventId:"ambiguous",eventNumber:1,reason:"Exact source",politicalActorOps:[pack("update-party",polityKey,{partyId:party.id,patch:{publicDescription:quote,publicPriorities:["protect small farmers"]},evidence:quote})]}],summary:"Controlled"});
+ const ambiguous=make(),before=JSON.stringify(ambiguous.candidate),plan=planFor(ambiguous);
+ assert.equal(plan.profileTargets.length,0,"same display name in two countries is not a unique evidence address");
+ assert.equal(applyTimelineConsequenceResponse(ambiguous.candidate,plan,response(V,evidence)).applied,0);
+ assert.equal(JSON.stringify(ambiguous.candidate),before);
+ const quote="The Rural Civic Alliance adopted a programme to protect small farmers.";
+ const named=()=>make({...party,aliases:["Rural Civic Alliance"]},{...party,aliases:["Coastal Civic Alliance"]},quote);
+ const correct=named(),p=planFor(correct);
+ assert.equal(p.profileTargets.length,1);assert.deepEqual(p.profileTargets[0].parties.map(row=>row.polityKey),[R]);
+ assert.equal(applyTimelineConsequenceResponse(correct.candidate,p,response(R,quote)).applied,1);
+ const final=advancePoliticalActorPreview(w,correct.candidate.events);
+ assert.equal(getPoliticalProfile(final,R).parties.find(x=>x.id===party.id).publicDescription,quote);
+ assert.equal(getPoliticalProfile(final,V).parties.find(x=>x.id===party.id).publicDescription,undefined);
+ const wrong=named(),wrongBefore=JSON.stringify(wrong.candidate);
+ assert.equal(applyTimelineConsequenceResponse(wrong.candidate,planFor(wrong),response(V,quote)).applied,0);
+ assert.equal(JSON.stringify(wrong.candidate),wrongBefore);
+});
+
+test("a refused exact-source party reference is a bounded correction target even without a separate political claim",async()=>{
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse,runTimelineConsequenceCorrection}=await import("./timelineConsequenceCorrection.js");
+ const w=fixture(),before=JSON.stringify(w),patch={publicPriorities:["Independent courts"]};
+ const refused=pack("update-party",R,{patch}),fixed=pack("update-party",R,{patch,partyId:id});
+ const peer=pack("set-party-support",R,{partyId:"ruling",percent:48});
+ const make=(ops=[refused],description="Yabloko adopts a platform of independent courts.",extra={})=>prepare([ev("reference",ops,{description,concerns:[R],...extra})],"");
+ const planFor=s=>buildTimelineConsequencePlan(s.candidate,w,s.claimContext);
+ const response=ops=>({eventRepairs:[{eventId:"reference",eventNumber:1,reason:"Exact source-named reference only",politicalActorOps:ops}],summary:"Controlled"});
+ const s=make(),plan=planFor(s);
+ assert.equal(plan.targets.length,1,"refusal itself establishes the repair obligation");
+ assert.equal(JSON.parse(plan.userMessage).politicalTargets[0].referenceOnly.operationNumber,1);
+ let calls=0;
+ const budget=createJumpBudget({cap:3,only:SKIP_SPENDERS});budget.take("jump");
+ const state={},result=await runTimelineConsequenceCorrection({state,candidate:s.candidate,plan,budget,execute:async()=>{calls++;return response([fixed]);}});
+ assert.equal(result.applied,1,JSON.stringify(result));assert.equal(calls,1);assert.equal(budget.spent,2);
+ assert.deepEqual(s.candidate.events[0].impacts.politicalActorOps,[fixed]);
+ assert.deepEqual(getPoliticalProfile(applyEventImpactsToWorld({world:w,events:s.candidate.events,requirePoliticalActorOps:true}).world,R).parties.find(p=>p.id===id).publicPriorities,patch.publicPriorities);
+ const sibling=make([refused,peer]),siblingPlan=planFor(sibling);
+ assert.equal(applyTimelineConsequenceResponse(sibling.candidate,siblingPlan,response([fixed])).applied,1);
+ assert.deepEqual(sibling.candidate.events[0].impacts.politicalActorOps,[fixed,peer],"original operation order retained");
+ for(const [label,proposal] of [
+  ["wrong ID",[pack("update-party",R,{partyId:"ruling",patch})]],
+  ["changed payload",[pack("update-party",R,{partyId:id,patch:{publicPriorities:["Different policy"]}})]],
+  ["extra mutation",[fixed,pack("set-party-support",R,{partyId:"ruling",percent:99})]],
+  ["wrong polity",[pack("update-party",V,{partyId:id,patch})]],
+  ["duplicate",[fixed,fixed]]
+ ]){
+  const next=make(),p=planFor(next),initial=JSON.stringify(next.candidate);
+  const out=applyTimelineConsequenceResponse(next.candidate,p,response(proposal));
+  assert.equal(out.applied,0,label);assert.equal(JSON.stringify(next.candidate),initial,label);
+ }
+ for(const [label,ops,description,extra] of [
+  ["unnamed",[refused],"The opposition adopts a new platform.",{}],
+  ["ambiguous",[refused],"Yabloko and Ruling party adopt a new platform.",{}],
+  ["malformed payload",[pack("update-party",R,{patch:[]})],"Yabloko adopts a platform.",{}],
+  ["competing write",[refused,pack("update-party",R,{partyId:id,patch:{publicPriorities:["Established policy"]}})],"Yabloko adopts a platform.",{}],
+  ["private",[refused],"Yabloko adopts a platform.",{audience:["recipient"]}],
+  ["multiple refusals",[refused,pack("update-party",R,{patch:{goals:["Another"]}})],"Yabloko adopts a platform.",{}]
+ ]){
+  const next=make(ops,description,extra),p=planFor(next);
+  assert.equal(JSON.parse(p.userMessage).politicalTargets?.some(t=>t.referenceOnly),false,label);
+ }
+ const exhausted=make(),b=createJumpBudget({cap:1,only:SKIP_SPENDERS});b.take("jump");
+ assert.equal((await runTimelineConsequenceCorrection({state:{},candidate:exhausted.candidate,plan:planFor(exhausted),budget:b,execute:async()=>{throw Error("unexpected call");}})).attempted,false);
+ assert.equal(JSON.stringify(w),before);
+});
+
+test("omitted fiscal consequence uses the same bounded correction, preserves prose, and is admitted by native fiscal authority",async()=>{
+ const {buildTimelineConsequencePlan,timelineConsequenceCorrectionTool,runTimelineConsequenceCorrection}=await import("./timelineConsequenceCorrection.js");
+ const world=normalizeWorldState({nationalTreasury:{version:1,accountingUnit:"USD_2026_CENTS",accounts:[{owner:"France",cashAsOfDate:"2026-01-01",liquidCashMinor:1000,source:{kind:"scenario",id:"finance"},monthlyCashFlows:{revenueMinor:300,ordinaryExpenditureMinor:150}}],settlement:{version:1,receipts:[]}}});
+ const action={id:"tax-reform",kind:"action",source:"advisor",status:"planned",text:"Enact the specified tax reform."};
+ const basis="The government has increased monthly revenue by 30 cents under the authorized reform.";
+ const event=ev("fiscal-reform",[],{source:"ai",description:basis,kind:"player",playerRelated:true,tags:["Economy"],agency:{principal:"France",principalKind:"polity",sovereignPolity:"France",authority:"player-order",authorityRef:action.id},
+  impacts:{actionIds:[action.id]},fiscalClaim:{lane:"rates",basis}});
+ const {candidate,claimContext}=prepare([event],"");
+ const inputs={world,game:{country:"France",gameDate:"2026-01-01",round:1},actions:[action],mode:"jump",shared:false,unseen:false,clearActions:true,toDate:"2026-01-04",priorEvents:[],previousEvents:[],directive:"Own Treasury current rates"};
+ const plan=buildTimelineConsequencePlan(candidate,world,claimContext,{playerPolity:"France",fiscalContext:inputs});
+ assert.equal(plan.fiscalReview.targets.length,1);
+ assert.ok(timelineConsequenceCorrectionTool(plan).schema.properties.fiscalRepairs);
+ const budget=createJumpBudget({cap:2,only:SKIP_SPENDERS});budget.take("jump");
+ const state={},effect={actionId:action.id,effectiveDate:event.date,revenueDeltaMinor:"30",ordinaryExpenditureDeltaMinor:"0",cashDeltaMinor:"0",basis};
+ const response={eventRepairs:[],summary:"Complete the fiscal consequence.",fiscalRepairs:[{eventId:event.id,eventNumber:1,effect}]};
+ const result=await runTimelineConsequenceCorrection({state,candidate,plan,budget,execute:async()=>response});
+ assert.equal(result.fiscalApplied,1,JSON.stringify(result));
+ assert.equal(result.applied,0);
+ assert.deepEqual(event.fiscalEffect,effect);assert.equal(event.description,basis);assert.equal(budget.spent,2);
+});
+
+test("fiscal correction is bounded, refuses stale or forged effects, and preserves independent political repairs",async()=>{
+ const {buildTimelineConsequencePlan,timelineConsequenceCorrectionTool,applyTimelineConsequenceResponse}=await import("./timelineConsequenceCorrection.js");
+ const {collectTimelineConsequenceToolCalls}=await import("./timelineConsequenceWire.js");
+ const world=normalizeWorldState({...fixture(),nationalTreasury:{version:1,accountingUnit:"USD_2026_CENTS",accounts:[{owner:"France",cashAsOfDate:"2026-01-01",liquidCashMinor:1000,source:{kind:"scenario",id:"finance"},monthlyCashFlows:{revenueMinor:300,ordinaryExpenditureMinor:150}}],settlement:{version:1,receipts:[]}}});
+ const action={id:"tax-reform",kind:"action",source:"advisor",status:"planned",text:"Enact the specified tax reform."};
+ const basis="The government has increased monthly revenue by 30 cents under the authorized reform.";
+ const make=(extra={})=>ev("fiscal-reform",[],{source:"ai",description:basis,kind:"player",playerRelated:true,tags:["Economy"],agency:{principal:"France",principalKind:"polity",sovereignPolity:"France",authority:"player-order",authorityRef:action.id},
+  impacts:{actionIds:[action.id]},...extra});
+ const inputs={world,game:{country:"France",gameDate:"2026-01-01",round:1},actions:[action],mode:"jump",shared:false,unseen:false,clearActions:true,toDate:"2026-01-04",priorEvents:[],previousEvents:[],directive:"Own Treasury current rates"};
+ const build=(events,claims="",opts={})=>{
+  const {candidate,claimContext}=prepare(events,claims);
+  const plan=buildTimelineConsequencePlan(candidate,world,claimContext,{playerPolity:"France",fiscalContext:inputs,...opts});
+  return {candidate,plan};
+ };
+ const effect={actionId:action.id,effectiveDate:"2026-01-03",revenueDeltaMinor:"30",ordinaryExpenditureDeltaMinor:"0",cashDeltaMinor:"0",basis};
+ assert.equal(build([make()]).plan.fiscalReview,null,"a tag alone cannot spend a request");
+ assert.equal(build([make({impacts:{actionIds:[action.id],polityChanges:[{code:"France",stats:{backend:{budgetBalance:2}}}]}})]).plan.fiscalReview.targets.length,1);
+ assert.equal(build([make({fiscalClaim:{lane:"rates",basis}})],"",{allowStandaloneReview:false}).plan.fiscalReview.targets.length,1,"explicit incomplete assertion may be repaired before final segment");
+ assert.equal(build([make({fiscalEffect:effect,fiscalClaim:{lane:"rates",basis}})]).plan.fiscalReview,null,"no rewriting existing valid effects");
+ for(const bad of [{...effect,actionId:"not-authorized"},{...effect,basis:"Unsupported invented realized monetary consequence."},{...effect,revenueDeltaMinor:"100"},{...effect,revenueDeltaMinor:"0",cashDeltaMinor:"30"}]){
+  const event=make({fiscalClaim:{lane:"rates",basis}}),{candidate,plan}=build([event]);
+  const result=applyTimelineConsequenceResponse(candidate,plan,{eventRepairs:[],summary:"bad",fiscalRepairs:[{eventId:event.id,eventNumber:1,effect:bad}]});
+  assert.equal(result.fiscalApplied,0,JSON.stringify(result));assert.equal(event.fiscalEffect,undefined);
+ }
+ const political=ev("political",[pack("set-party-support",R,{partyId:"invented-id",percent:44})],{description:"Yabloko rises to 44 percent in polling."});
+ const event=make({fiscalClaim:{lane:"rates",basis}}),{candidate,plan}=build([political,event],"1~"+R+"~parties");
+ const tool=timelineConsequenceCorrectionTool(plan);
+ const response={eventRepairs:[{eventId:political.id,eventNumber:1,reason:"Exact canonical party named by source.",politicalActorOps:[pack("set-party-support",R,{partyId:id,percent:44})]}],summary:"Repair",fiscalRepairs:Array.from({length:4},()=>({eventId:event.id,eventNumber:2,effect}))};
+ const merged=collectTimelineConsequenceToolCalls([{function:{name:tool.name,arguments:JSON.stringify(response)}}],tool);
+ assert.equal(merged.fiscalRepairs,null);
+ const result=applyTimelineConsequenceResponse(candidate,plan,merged);
+ assert.equal(result.applied,1,JSON.stringify(result));assert.equal(result.fiscalApplied,0);assert.equal(event.fiscalEffect,undefined);
+});
+
+test("F6 live regression: misplaced mixed-lane fiscal effect is reviewed with its exact second cited order",async()=>{
+ const {normalizeGameplayPayload}=await import("./gameplaySchemas.js");
+ const {buildFiscalConsequenceReview,applyFiscalConsequenceReview,admittedFiscalConsequenceIds}=await import("./fiscalConsequenceReview.js");
+ const {bindWorldEventAuthorityRefs}=await import("./nativeWorldIntegrity.js");
+ const world=normalizeWorldState({nationalTreasury:{version:1,accountingUnit:"USD_2026_CENTS",accounts:[{owner:"France",cashAsOfDate:"2026-01-01",liquidCashMinor:1000,source:{kind:"scenario",id:"finance"},monthlyCashFlows:{revenueMinor:300,ordinaryExpenditureMinor:150}}],settlement:{version:1,receipts:[]}}});
+ const actions=["broad-reform","specific-decree"].map(id=>({id,kind:"action",source:"advisor",status:"planned",text:"Enact the specified tax reform."}));
+ const basis="Effective immediately, monthly revenue is raised by 30 cents and ordinary expenditure reduced by 10 cents; no exceptional cash receipt.";
+ const effect={actionId:actions[1].id,effectiveDate:"2026-01-03",revenueDeltaMinor:"30",ordinaryExpenditureDeltaMinor:"-10",cashDeltaMinor:"0",basis};
+ const malformed={...effect,cashDeltaMinor:"40",basis:"Paraphrased rates and savings."};
+ const raw=ev("fiscal-reform",[],{description:basis,kind:"player",playerRelated:true,tags:["Economy"],impacts:{actionIds:actions.map(a=>a.id),fiscalEffect:malformed}});
+ const context={world,game:{country:"France",gameDate:"2026-01-01",round:1},actions,mode:"jump",shared:false,unseen:false,clearActions:true,toDate:"2026-01-04",priorEvents:[],previousEvents:[],directive:"Own Treasury current rates"};
+ const candidate=normalizeGameplayPayload("jumpForward",{events:[raw],clearActions:true,stopDate:context.toDate,summary:"Decree"});
+ const e=candidate.events[0];
+ assert.deepEqual(e.fiscalEffect,malformed);
+ assert.equal(e.impacts.fiscalEffect,undefined);
+ assert.equal(normalizeEvents([e])[0].fiscalEffectIncomplete,true);
+ assert.equal(admittedFiscalConsequenceIds(context,[e]).size,0);
+ const review=buildFiscalConsequenceReview(candidate,context,{allowStandaloneReview:true});
+ assert.equal(review.targets.length,1);
+ assert.equal(review.targets[0].scope.actionId,actions[1].id);
+ assert.equal(e.agency,undefined,"projection must not mutate source provenance");
+ const row={eventId:e.id,eventNumber:1,effect};
+ assert.equal(applyFiscalConsequenceReview(candidate,review,[{...row,effect:{...effect,actionId:actions[0].id}}]).applied,0);
+ assert.equal(applyFiscalConsequenceReview(candidate,review,[{...row,effect:{...effect,cashDeltaMinor:"40"}}]).applied,0);
+ assert.equal(applyFiscalConsequenceReview(candidate,review,[row]).applied,1);
+ assert.deepEqual(e.fiscalEffect,effect);
+ assert.deepEqual([...admittedFiscalConsequenceIds(context,[e])],[e.id]);
+ bindWorldEventAuthorityRefs(candidate,{world,gameCountry:"France",actions,chats:[]});
+ assert.equal(candidate.events[0].agency.sovereignActors[0].authorityRef,actions[1].id);
+ assert.equal(buildFiscalConsequenceReview(candidate,context,{allowStandaloneReview:true}),null);
+ const foreign={...raw,impacts:{...raw.impacts,fiscalEffect:{...malformed,actionId:"not-authorized"}}};
+ const rejected=normalizeGameplayPayload("jumpForward",{events:[foreign]});
+ assert.equal(buildFiscalConsequenceReview(rejected,context,{allowStandaloneReview:true}),null);
+ const forged=normalizeGameplayPayload("jumpForward",{events:[{...raw,agency:{principal:"France",principalKind:"polity",sovereignPolity:"France",authority:"player-order",authorityRef:"not-authorized"}}]});
+ assert.equal(buildFiscalConsequenceReview(forged,context,{allowStandaloneReview:true}),null);
+ const conflict=normalizeGameplayPayload("jumpForward",{events:[{...raw,fiscalEffect:effect}]}).events[0];
+ assert.equal(conflict.fiscalEffect,undefined);
+ assert.equal(conflict.fiscalEffectIncomplete,true);
+ assert.equal(admittedFiscalConsequenceIds(context,[conflict]).size,0);
+});
+
+
+test("F6C omitted clearActions uses the same fiscal review and commit semantics",async()=>{
+ const {segmentClearsActions,mergeSegmentPayloads}=await import("./jumpSegments.js");
+ const {normalizeGameplayPayload}=await import("./gameplaySchemas.js");
+ const {buildFiscalConsequenceReview}=await import("./fiscalConsequenceReview.js");
+ const {readFileSync}=await import("node:fs");
+ const world=normalizeWorldState({nationalTreasury:{version:1,accountingUnit:"USD_2026_CENTS",accounts:[{owner:"France",cashAsOfDate:"2026-01-01",liquidCashMinor:1000,source:{kind:"scenario",id:"finance"},monthlyCashFlows:{revenueMinor:300,ordinaryExpenditureMinor:150}}],settlement:{version:1,receipts:[]}}});
+ const actions=["broad-reform","specific-decree"].map(id=>({id,kind:"action",source:"advisor",status:"planned",text:"Enact the specified tax reform."}));
+ const raw=ev("fiscal-reform",[],{description:"The government enacted the fiscal decree, improving the ordinary net position.",kind:"economy",playerRelated:true,impacts:{actionIds:actions.map(a=>a.id),fiscalEffect:{actionId:actions[1].id,effectiveDate:"2026-01-03",revenueDeltaMinor:"30",ordinaryExpenditureDeltaMinor:"-10",cashDeltaMinor:"40",basis:"Paraphrased rates and savings."}}});
+ const candidate=normalizeGameplayPayload("jumpForward",{events:[raw],stopDate:"2026-01-04",summary:"Decree"});
+ assert.equal(candidate.clearActions,undefined);
+ const context={world,game:{country:"France",gameDate:"2026-01-01",round:1},actions,mode:"jump",shared:false,unseen:false,toDate:candidate.stopDate,priorEvents:[],previousEvents:[],directive:"Own Treasury current rates"};
+ for(const value of [undefined,true,false]){
+  const input={...candidate,clearActions:value};
+  const clears=segmentClearsActions(input);
+  assert.equal(clears,mergeSegmentPayloads([input]).clearActions);
+  const review=buildFiscalConsequenceReview(input,{...context,clearActions:clears},{allowStandaloneReview:true});
+  assert.equal(review?.targets.length??0,value===false?0:1);
+ }
+ assert.equal(segmentClearsActions(candidate,{clearActions:false}),false);
+ assert.equal(segmentClearsActions({...candidate,clearActions:false},{clearActions:true}),true);
+ const gameplay=readFileSync(new URL("./gameplay.js",import.meta.url),"utf8");
+ assert.match(gameplay,/clearActions:segmentClearsActions\(candidate,context\.amend\)/);
 });

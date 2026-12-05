@@ -110,3 +110,10 @@ test("adviser context includes recent actual one-off receipt identities and date
   assert.equal(governmentFinanceAdvisorContext(world,current,{unseen:true}),"");
   assert.deepEqual(world,before);
 });
+
+test("ordinary fiscal policy is adviser default and enforceable typed limits remain opt-in",()=>{
+ const context=governmentFinanceAdvisorContext(base(),game);
+ assert.match(context,/ordinary fiscal Actions by default/i);
+ assert.match(context,/only when the player explicitly requests an enforceable limit/i);
+ assert.doesNotMatch(context,/For a NEW fiscal Action add fiscalIntent/);
+});

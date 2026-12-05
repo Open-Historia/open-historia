@@ -33,7 +33,7 @@
 // same stat-sheet write the Stats pane's Refresh uses (persistStatSheet).
 
 import { countryStatsTrackingMonthsElapsed, guardCountryStatContinuity, isCompleteCountryStatSheet, mergeCountryStatPatch } from "../../runtime/countryStats.js";
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { diffGameDays, isGameDate } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { describeCustomStatsAssessment, describeCustomMetricEvidence } from "./customStatsAssessment.js";
@@ -56,6 +56,8 @@ export const STATS_REFRESH_KEYS = Object.freeze({
   months: "ai_stats_refresh_months",
   // { [campaign]: the game date of the last run that asked }: the bound.
   lastRun: "ai_stats_refresh_last_date",
+  // Separate device-side retry bookkeeping, never authority over world state.
+  territoryAttempt: "ai_stats_territory_attempt",
 });
 const LAST_RUN_CAMPAIGNS_KEPT = 40;
 
@@ -128,6 +130,52 @@ export const rememberStatsRefreshDate = (storage, campaign, date) => {
   runs[key] = value;
   const kept = Object.entries(runs).slice(-LAST_RUN_CAMPAIGNS_KEPT);
   return write(storage, STATS_REFRESH_KEYS.lastRun, JSON.stringify(Object.fromEntries(kept)));
+};
+
+// Required native territorial accounting is not a periodic general sheet
+// reassessment. Keep its attempts separately, with bounded retries and
+// rotation across unresolved work. A restored/undone turn may try again.
+const TERRITORIAL_RETRY_DAYS=7;
+const territoryAttempts=storage=>{
+  try{
+    const parsed=JSON.parse(read(storage,STATS_REFRESH_KEYS.territoryAttempt)||"{}");
+    return isRecord(parsed)?parsed:{};
+  }catch{return {};}
+};
+export const readTerritorialRefreshAttempt=(storage,campaign)=>{
+  const prior=territoryAttempts(storage)[clean(campaign)];
+  if(!isRecord(prior)||!isGameDate(prior.date)||!Number.isSafeInteger(prior.round)||prior.round<0
+    ||(prior.kind!=="pending"&&prior.kind!=="stock"))return null;
+  return {date:prior.date,round:prior.round,kind:prior.kind,
+    pendingCountry:clean(prior.pendingCountry),stockKey:clean(prior.stockKey)};
+};
+export const territorialRefreshRunDue=({date,round,previous}={})=>{
+  if(!isGameDate(date)||!Number.isSafeInteger(round)||round<0)return false;
+  if(!previous)return true;
+  const elapsed=diffGameDays(previous.date,date);
+  return elapsed!==null&&(elapsed<0||round<previous.round||
+    (round>previous.round&&elapsed>=TERRITORIAL_RETRY_DAYS));
+};
+export const rotateTerritorialCandidates=(values,last)=>{
+  const ordered=[...new Set(list(values))],index=ordered.indexOf(last);
+  return index<0?ordered:[...ordered.slice(index+1),...ordered.slice(0,index+1)];
+};
+export const chooseTerritorialRefresh=({pending=null,stock=null,previous}={})=>{
+  if(pending&&(!stock||previous?.kind!=="pending"))
+    return {pendingValuationBasis:pending,stockAllocationBasis:null};
+  return {pendingValuationBasis:null,stockAllocationBasis:stock};
+};
+export const rememberTerritorialRefreshAttempt=(storage,campaign,{date,round,pendingValuationBasis,stockAllocationBasis}={})=>{
+  const key=clean(campaign),prior=readTerritorialRefreshAttempt(storage,campaign);
+  if(!key||!isGameDate(date)||!Number.isSafeInteger(round)||round<0
+    ||Boolean(pendingValuationBasis)===Boolean(stockAllocationBasis))return false;
+  const attempts=territoryAttempts(storage);
+  delete attempts[key];
+  attempts[key]={date,round,kind:pendingValuationBasis?"pending":"stock",
+    pendingCountry:clean(pendingValuationBasis?.country??prior?.pendingCountry),
+    stockKey:clean(stockAllocationBasis?.stockKey??prior?.stockKey)};
+  return write(storage,STATS_REFRESH_KEYS.territoryAttempt,JSON.stringify(Object.fromEntries(
+    Object.entries(attempts).slice(-LAST_RUN_CAMPAIGNS_KEPT))));
 };
 
 // --- The schedule ----------------------------------------------------------
@@ -245,13 +293,14 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
   const custom = isRecord(sheet);
   const asked = list(countries).map((entry) => ({ ...entry, name: clean(entry?.name) })).filter((entry) => entry.name);
   const scoped = custom && asked.length > 0 && asked.every(entry => entry.assessment);
-  const example = scoped ? JSON.stringify({ updates: [{ country: "a country's name exactly as given" }] }) : custom
+  const territoryOnly=asked.length===0&&!shared&&Boolean(stockAllocationBasis||pendingValuationBasis);
+  const example = territoryOnly ? JSON.stringify({updates:[]}) : scoped ? JSON.stringify({ updates: [{ country: "a country's name exactly as given" }] }) : custom
     ? list(sheet.keys).length
       ? `{"updates":[{"country":"a country's name exactly as given","customStats":{"${clean(list(sheet.keys)[0])}":0},"backend":{"population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40}}]}`
       : `{"updates":[{"country":"a country's name exactly as given","backend":{"population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40}}]}`
     : `{"updates":[{"country":"a country's name exactly as given","stability":48,"indices":${JSON.stringify(Object.fromEntries(list(indexKeys).map((key) => [clean(key), 62]).filter(([key]) => key)))}}]}`;
   const systemPrompt = [
-    "You keep the stat sheets of several countries in a running alternate-history campaign up to date, all in one answer.",
+    territoryOnly?"Native territorial accounting only. Return updates: [] and only the authorized territorial sidecar if defensible. No other country readings.":"You keep the stat sheets of several countries in a running alternate-history campaign up to date, all in one answer.",
     "Each country's current sheet is campaign canon. Move it only as far as the developments listed since its last assessment warrant, over the time that has passed. With nothing to go on, a figure stays as it is.",
     "Respect the campaign date and the campaign's own events: what happened in real history after the campaign began is not canon.",
     "A development already reflected in a sheet is not applied again.",
@@ -304,7 +353,8 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
     ].join("\n"):"",
     !shared&&pendingValuationBasis?[
       "GENUINELY UNVALUED LEGAL REGIONS (optional new local readings only):",
-      JSON.stringify({country:pendingValuationBasis.country,regions:pendingValuationBasis.regions})
+      JSON.stringify({country:pendingValuationBasis.country,regions:pendingValuationBasis.regions,
+        establishedExamples:list(pendingValuationBasis.owners?.[0]?.components).slice(0,8)})
     ].join("\n"):"",
   ].filter(Boolean).join("\n\n");
   return { systemPrompt, userMessage, asked: asked.map((entry) => entry.name) };

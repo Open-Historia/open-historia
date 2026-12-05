@@ -13,7 +13,7 @@ import {
 import { gameDateDayNumber, parseGameDate } from "../../runtime/gameDates.js";
 import { standardStatsPreviousSummary } from "../../runtime/countryStatsOwnership.js";
 import { nativeStatsMembershipOf, partitionNativeStatsRows } from "../../runtime/nativeStatsScopeReview.js";
-import { statsSeedOwner, nativeStatsRegionIdentity, nativeStatsTerritorialFingerprint } from "../../runtime/nativeStatsTerritoryIdentity.js";
+import { statsSeedOwner, nativeStatsRegionIdentity, nativeStatsTerritorialFingerprintForRead } from "../../runtime/nativeStatsTerritoryIdentity.js";
 import { regionOwnerName } from "./regionVocab.js";
 import { STATS_DEMOGRAPHIC_TAGS, STATS_ECONOMIC_TAGS, eventConcernsTarget, eventHasAnyTag } from "./statsEventEvidence.js";
 
@@ -1274,7 +1274,7 @@ export const buildTargetStatsTerritorialBasisKernel = async ({
     // Few enough components for the model to split each bucket between them
     // (gameplay.js decides WHEN a split is asked for).
     componentDetail,
-    fingerprint: nativeStatsTerritorialFingerprint(plannedRows,{mode,rendered:Boolean(renderedCatalog.length)}),
+    fingerprint: nativeStatsTerritorialFingerprintForRead(plannedRows,world.countryStats?.[target]?.continuity?.territorialFingerprint,{mode,rendered:Boolean(renderedCatalog.length)}),
     mode,
     referenceContext: referenceLines.slice(0, 24).join("\n") + (referenceLines.length > 24 ? `\n(+${referenceLines.length - 24} more donor anchors retained natively but omitted from the bounded AI context)` : ""),
   };

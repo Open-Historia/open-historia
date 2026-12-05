@@ -172,18 +172,20 @@ const normalizeCharges = (raw, fromDay, toDay, type) => {
 // One-off cash is not a rate, loan, Project charge or debt adjustment.
 // Identity is tied to the immutable account source, not its renameable owner.
 const exceptionalId = (account, row) => {
-  const data = JSON.stringify(["national-exceptional-v1", account.source.kind, account.source.id,
-    row.actionId, row.sourceEventId, row.date, row.deltaMinor]);
+  const data = JSON.stringify(row.sourceKind==="event"?
+    ["national-exceptional-event-v1",account.source.kind,account.source.id,row.sourceEventId,row.date,row.deltaMinor]:
+    ["national-exceptional-v1", account.source.kind, account.source.id,row.actionId, row.sourceEventId, row.date, row.deltaMinor]);
   return "exceptional-v1:" + Array.from(sha256(new TextEncoder().encode(data)), byte => byte.toString(16).padStart(2, "0")).join("");
 };
 const exceptionalOrder = (a, b) => dateOf(a.date) - dateOf(b.date)
-  || a.sourceEventId.localeCompare(b.sourceEventId, "en") || a.actionId.localeCompare(b.actionId, "en");
+  || a.sourceEventId.localeCompare(b.sourceEventId, "en") || (a.actionId??"").localeCompare(b.actionId??"", "en");
 const normalizeExceptionalRow = (account, row, fromDay, toDay, persisted) => {
-  exactKeys(row, ["actionId", "sourceEventId", "date", "deltaMinor", ...(persisted ? ["id"] : [])]);
+  const eventOnly=row?.sourceKind==="event";
+  exactKeys(row, [eventOnly?"sourceKind":"actionId", "sourceEventId", "date", "deltaMinor", ...(persisted ? ["id"] : [])]);
   const day = dateOf(row.date);
   if (day <= fromDay || day > toDay) fail("exceptional transaction outside accepted period");
   if (typeof row.deltaMinor !== "string" || !/^-?[1-9][0-9]{0,29}$/.test(row.deltaMinor)) fail("invalid exceptional cash delta");
-  const normalized = { actionId: identifier(row.actionId), sourceEventId: identifier(row.sourceEventId),
+  const normalized = { ...(eventOnly?{sourceKind:"event"}:{actionId:identifier(row.actionId)}), sourceEventId: identifier(row.sourceEventId),
     date: row.date, deltaMinor: row.deltaMinor };
   const id = exceptionalId(account, normalized);
   if (persisted && row.id !== id) fail("exceptional transaction identity conflicts with accepted content");
@@ -192,8 +194,9 @@ const normalizeExceptionalRow = (account, row, fromDay, toDay, persisted) => {
 const exceptionalSeen = (receipts, rateAmendments = []) => {
   const actions = new Set(), events = new Set(rateAmendments.map(row => row.sourceEventId));
   for (const receipt of receipts) for (const row of receipt.exceptionalTransactions ?? []) {
-    if (actions.has(row.actionId) || events.has(row.sourceEventId)) fail("duplicate exceptional transaction source");
-    actions.add(row.actionId); events.add(row.sourceEventId);
+    if ((row.actionId!==undefined&&actions.has(row.actionId)) || events.has(row.sourceEventId)) fail("duplicate exceptional transaction source");
+    if(row.actionId!==undefined)actions.add(row.actionId);
+    events.add(row.sourceEventId);
   }
   return { actions, events };
 };
@@ -204,13 +207,14 @@ const prepareExceptionalRows = (accounts, settlement, raw, fromDay, toDay) => {
   const seen = exceptionalSeen(settlement.receipts, settlement.rateAmendments);
   const owners = new Map(accounts.map((account, index) => [account.owner, index]));
   for (const item of raw) {
-    exactKeys(item, ["owner", "actionId", "sourceEventId", "date", "deltaMinor"]);
+    exactKeys(item, ["owner", item?.sourceKind==="event"?"sourceKind":"actionId", "sourceEventId", "date", "deltaMinor"]);
     const { owner, ...row } = item;
     const index = owners.get(identifier(owner));
     if (index === undefined) fail("exceptional transaction has no sourced account");
     const entry = normalizeExceptionalRow(accounts[index], row, fromDay, toDay, false);
-    if (seen.actions.has(entry.actionId) || seen.events.has(entry.sourceEventId)) fail("duplicate exceptional transaction source");
-    seen.actions.add(entry.actionId); seen.events.add(entry.sourceEventId);
+    if ((entry.actionId!==undefined&&seen.actions.has(entry.actionId)) || seen.events.has(entry.sourceEventId)) fail("duplicate exceptional transaction source");
+    if(entry.actionId!==undefined)seen.actions.add(entry.actionId);
+    seen.events.add(entry.sourceEventId);
     groups[index].push(entry);
   }
   for (const group of groups) group.sort(exceptionalOrder);

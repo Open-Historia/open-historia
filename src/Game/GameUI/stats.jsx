@@ -1463,6 +1463,7 @@ const StatsRefreshCadence = () => {
         <details><summary>How auto-refresh works</summary><p>{interval===0
             ?"Off: a country's stat sheet changes only when a time skip changes it, or when you refresh it manually."
             :"After a time skip, once "+interval+" months of game time have passed since the last refresh, one background request updates changed stat sheets for up to "+refreshMost+" countries, yours first. A long skip makes at most one such request, subject to the daily background request cap."}</p>
+            {role!=="host"&&<p>In solo games, pending territorial accounting can run after a time skip regardless of this interval, subject to the background request limit.</p>}
             {role==="host"&&<p>In a shared game this runs only on the host, and only while the host's AI answers for every player.</p>}</details>
     </section>;
 };

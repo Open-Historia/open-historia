@@ -753,6 +753,7 @@ export const curateGeneratedEventsWithHidden = async ({
   mode = "",
   analyzeBatch = null,
   isSparedFromFiller = null,
+  fiscalConsequenceIds = null,
   signal = null,
 } = {}) => {
   const incoming = asArray(events);
@@ -865,6 +866,10 @@ export const curateGeneratedEventsWithHidden = async ({
           history,
           saturationByStoryline,
         });
+        if(evaluation.wouldAction!=="KEEP"&&!["UNSUPPORTED_REVERSAL","EVIDENCED_REDUNDANCY"].includes(evaluation.route)&&fiscalConsequenceIds?.has(normalizeString(event.id))){
+          return {...evaluation,wouldAction:"KEEP",actualAction:"KEEP",route:"STRUCTURED_IMPACT_KEEP",
+            enforcementReason:"Native provisional fiscal source retained for settlement."};
+        }
         if (evaluation.wouldAction === "KEEP" || !spared(event)) return evaluation;
         return {
           ...evaluation,

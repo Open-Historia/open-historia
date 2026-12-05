@@ -113,6 +113,24 @@ const finite = (value) => {
   return Number.isFinite(number) ? number : NaN;
 };
 const round2 = (value) => Math.round(value * 100) / 100;
+// The canonical public payment is a Number encoding whole USD cents. Test
+// the encoding's round trip, not the floating-point error of multiplying it
+// by 100. At large magnitudes two neighboring cents may encode as the same
+// Number; those are not uniquely recoverable and must still be refused.
+export const projectCumulativeMinor = (value) => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  let cents = Math.round(value * 100);
+  // Near the safe-integer boundary the multiplication can round to an
+  // adjacent cent. Recover only the candidate that encodes back exactly.
+  if (cents / 100 !== value) {
+    if ((cents - 1) / 100 === value) cents -= 1;
+    else if ((cents + 1) / 100 === value) cents += 1;
+  }
+  if (!Number.isSafeInteger(cents) || cents < 0 || cents / 100 !== value
+    || (cents > 0 && (cents - 1) / 100 === value)
+    || (cents + 1) / 100 === value) return null;
+  return cents;
+};
 // Projects pay daily, but their public paid-to-date value is in cents. Rounding
 // that value on EVERY day used to discard the fractional cents forever: a
 // $1/month project recorded $0.90 after 30 fully paid days. Carry the sub-cent
@@ -141,8 +159,8 @@ const bookProjectPayment = (project, paid, cash = null, loanMinor = 0) => {
     // receipt. Round only the ordinary payment plus its existing carry, then
     // bound that increment by the actual remaining liquid cents. A loan-only
     // day must not convert a previous fractional carry into a new cash debit.
-    const first = Math.round(prior * 100);
-    if (!Number.isSafeInteger(first) || first < 0 || !Number.isSafeInteger(loanMinor) || loanMinor < 0) {
+    const first = projectCumulativeMinor(project.spent === undefined ? 0 : project.spent);
+    if (first === null || !Number.isSafeInteger(loanMinor) || loanMinor < 0) {
       throw new RangeError("Treasury: Project payment cannot reconcile to exact cents.");
     }
     const ordinary = Math.max(0, paid - loanMinor / 100);
@@ -153,7 +171,7 @@ const bookProjectPayment = (project, paid, cash = null, loanMinor = 0) => {
     const exact = BigInt(first) + BigInt(loanMinor) + increment;
     if (exact > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("Treasury: Project payment exceeds exact cents.");
     booked = Number(exact) / 100;
-    if (Math.round(booked * 100) !== Number(exact)) throw new RangeError("Treasury: Project payment cannot represent exact cents.");
+    if (projectCumulativeMinor(booked) !== Number(exact)) throw new RangeError("Treasury: Project payment cannot represent exact cents.");
     remainder = accrued - Number(increment) / 100;
   }
   if (!Number.isFinite(booked) || booked < 0 || !Number.isFinite(remainder) || Math.abs(remainder) > 0.00500001) {
@@ -1122,14 +1140,14 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   // Only an explicitly opted-in fiscal clock requests native daily receipts.
   // The existing Project path does not gain a second money writer.
   const payAndAudit = (project, paid, loan, owner, date) => {
-    const before = Number(project.spent) || 0;
-    const first = Math.round(before * 100), loanMinor = Math.round(loan * 100);
+    const first = projectCumulativeMinor(project.spent === undefined ? 0 : project.spent);
+    const loanMinor = Math.round(loan * 100);
     const cash = available(owner);
     if (cash !== null) paid = loan + cashLimitedPool(owner, Math.max(0, paid - loan));
     bookProjectPayment(project, paid, cash, loanMinor);
     if (cash === null && !payments) return paid;
-    const last = Math.round(project.spent * 100);
-    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last < first
+    const last = projectCumulativeMinor(project.spent);
+    if (first === null || last === null || last < first
       || !Number.isSafeInteger(loanMinor) || loanMinor < 0 || loanMinor > last - first) {
       throw new Error("Treasury: Project daily payment cannot reconcile to exact cents.");
     }

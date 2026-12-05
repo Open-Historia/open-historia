@@ -321,6 +321,7 @@ export const buildEventHistoryText = (
       const date = normalizeString(event.date) || "undated";
       const description = inFull(event) ? normalizeString(event.description) : eventDigestOf(event);
       const impactNotes = [];
+      if (event.fiscalEffectIncomplete === true) impactNotes.push("Fiscal outcome incomplete: proposed monetary consequence was not settled; canonical Treasury prevails.");
       if (event.politicalOutcomeIncomplete === true) impactNotes.push("Political outcome incomplete: the narrative is not proof of unapplied political changes; current canonical Political World prevails.");
 
       if (event.impacts.regionTransfers.length > 0) {

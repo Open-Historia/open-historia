@@ -93,7 +93,9 @@ test("the [Social Media] block goes into the live records only while the game ha
 
 test("the field is sent with the feature, read when the turn is written, and the turn keeps itself if the posts break", () => {
   // Poll answers whether or not a poll is open: the same function every turn, which a provider caches with the prompt.
-  assert.match(gameplay, /const taskTool = JUMP_TASK_KEYS\.has\(taskKey\)\n(?: {4}\/\/[^\n]*\n)* {4}\? withSocialPosts\(advisedTool, isActiveFeatureEnabled\("socialMedia"\), \{ polls: true \}\)\n {4}: advisedTool;/);
+  assert.match(gameplay, /const featureTaskTool = JUMP_TASK_KEYS\.has\(taskKey\)\n(?: {4}\/\/[^\n]*\n)* {4}\? withSocialPosts\(advisedTool, isActiveFeatureEnabled\("socialMedia"\), \{ polls: true \}\)\n {4}: advisedTool;/);
+  assert.match(gameplay,/const taskTool=withOrdinaryFiscalEffects\(featureTaskTool,JUMP_TASK_KEYS\.has\(taskKey\)&&Boolean\(variables\?\.ordinaryFiscalDirective\)\);/);
+  assert.match(gameplay,/return withRequestedStatSheetTool\(taskKey, withFiscalActionOutcomes\(taskTool,/);
   assert.match(gameplay, /parseWithoutTrailingFields\(rawText, \[POLL_RESULTS_FIELD, SOCIAL_POSTS_FIELD, AGENT_REPORTS_FIELD, HISTORY_FIELD, SEAT_ADVICE_FIELD\]\)/);
   const finish = body(gameplay, "const finishTimelineJump = async");
   assert.match(finish, /socialPosts: merged\.socialPosts,/);

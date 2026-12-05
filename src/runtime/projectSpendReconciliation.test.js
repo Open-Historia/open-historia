@@ -127,3 +127,20 @@ test("P2B2b: accepted World returns proposals only when a treasury baseline exis
   }, ...period }), /Treasury: baseline changed/);
   assert.throws(() => advanceProjectsInWorld({ baseWorld: bare, world: start, ...period }), /Treasury: baseline introduced/);
 });
+
+test("large canonical Project dollars decode to unique exact cents without a fixed multiply tolerance", () => {
+  const opening = [project("roads", "France", 30, { spent: 150000000.02 })];
+  const closing = [{ ...opening[0], spent: 150000001.03 }];
+  const proposal = reconcile(opening, { projects: closing });
+  assert.equal(proposal.projectCosts[0].paidMinor, 101);
+  assert.equal(proposal.projectCosts[0].ordinaryMinor, 101);
+  for (const spent of [150000000.021, 1.005, 70368744177664.02, 1e15, -1, NaN, Infinity, "150000000.02"]) {
+    assert.throws(() => reconcile(opening, { projects: [{ ...closing[0], spent }] }), /cumulative|fractional/);
+  }
+  const large = [project("roads", "France", 30, { spent: 10000000000.03 })];
+  assert.equal(reconcile(large, { projects: [{ ...large[0], spent: 10000000000.04 }] }).projectCosts[0].paidMinor, 1);
+  // These cents are uniquely representable even when multiplication lands
+  // exactly on a half-cent at the edge of binary64 precision.
+  const boundary = [project("roads", "France", 30, { spent: 35184372088832.02 })];
+  assert.equal(reconcile(boundary, { projects: [{ ...boundary[0], spent: 35184372088832.03 }] }).projectCosts[0].paidMinor, 1);
+});

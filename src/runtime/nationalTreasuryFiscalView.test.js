@@ -104,3 +104,16 @@ test("G4B2: own current fiscal context differentiates paid result from newly inc
   assert.equal(fiscal.treasuryFiscalContext(next, game, { shared: true }), "");
   assert.equal(fiscal.treasuryFiscalContext(next, game, { target: "Germany" }), "");
 });
+
+test("fiscal context distinguishes current and scheduled rates from latest paid interval",async()=>{
+ const {appendNationalTreasuryRateAmendment}=await import("./nationalTreasurySettlement.js");
+ const date="1912-01-01",end="1912-01-02",effectiveDate="1912-01-03",game={country:"France",gameDate:end};
+ const base=normalizeWorldState({nationalTreasury:{version:1,accountingUnit:"USD_2026_CENTS",accounts:[{owner:"France",cashAsOfDate:date,liquidCashMinor:1000,source:{kind:"scenario",id:"rates"},monthlyCashFlows:{revenueMinor:100,ordinaryExpenditureMinor:40}}],settlement:{version:1,receipts:[]}}});
+ const world=advanceProjectsInWorld({baseWorld:base,world:base,fromDate:date,toDate:end,host:"France"}).world;
+ world.nationalTreasury=appendNationalTreasuryRateAmendment(world.nationalTreasury,{owner:"France",effectiveDate,sourceEventId:"pending",monthlyCashFlows:{revenueMinor:120,ordinaryExpenditureMinor:50}},{gameDate:end,authorize:()=>true});
+ const projected=JSON.parse(fiscal.treasuryFiscalContext(world,game).split("\n").at(-1));
+ assert.equal(projected.receiptId,world.nationalTreasury.settlement.receipts[0].id);
+ assert.deepEqual(projected.currentMonthlyCashFlows,{revenueMinor:100,ordinaryExpenditureMinor:40});
+ assert.deepEqual(projected.pendingRates,[{effectiveDate,monthlyCashFlows:{revenueMinor:120,ordinaryExpenditureMinor:50}}]);
+ assert.equal(fiscal.treasuryFiscalContext(world,game,{unseen:true}),"");
+});

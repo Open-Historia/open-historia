@@ -1,6 +1,8 @@
 /*! Open Historia — portions (briefing dossiers + timeout/fallback hardening) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { isPolityLandless } from "../../runtime/gameState.js";
-import { acceptedFiscalActionReview } from "../../runtime/fiscalActionTurn.js";
+import { acceptedFiscalActionReview,acceptedOrdinaryFiscalReview } from "../../runtime/fiscalActionTurn.js";
+import { ordinaryFiscalDirective } from "../../runtime/ordinaryFiscalEffect.js";
+import { admittedFiscalConsequenceIds } from "./fiscalConsequenceReview.js";
 import { prepareNativeReparationClaims } from "../../runtime/nativeReparationTurn.js";
 import { createNativeAgreementCollector,settleNativeAgreementPayments,executeNativeAgreementBoundary,prepareNativeAgreementFunding } from "../../runtime/nativeAgreementTurn.js";
 import { fiscalActionDirective, createManualFiscalDraft } from "../../runtime/fiscalAction.js";
@@ -46,7 +48,7 @@ import { MILITARY_CHANGE_RULE, describeMilitaryStanding } from "../../runtime/mi
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { conflictSheetTargets, hasConflictStatsBackend, missingConflictBackendPatch, readableFigure, statsBackendOf, statsBackendPatch, statsBackendTurnRule } from "../../runtime/statsBackend.js";
 import { CONFLICT_BACKENDS_MOST, conflictBackendsRequest, readConflictBackends } from "./conflictBackends.js";
-import { STATS_REFRESH_EVIDENCE_MOST, compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshStockAllocation, readStatsRefreshPendingValuation, readStatsRefreshUpdates, rememberStatsRefreshDate, readStandardManualAssessment, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
+import { STATS_REFRESH_EVIDENCE_MOST, compactStatSheet, describeStatsRefreshEvidence, deviceStorage, lastStatsRefreshDate, pickStatsRefreshCountries, readStatsRefreshMonths, readStatsRefreshStockAllocation, readStatsRefreshPendingValuation, readStatsRefreshUpdates, rememberStatsRefreshDate, readTerritorialRefreshAttempt, rememberTerritorialRefreshAttempt, territorialRefreshRunDue, rotateTerritorialCandidates, chooseTerritorialRefresh, readStandardManualAssessment, readStandardStatsRefresh, selectStatsRefreshEvidence, statsRefreshRequest, statsRefreshRunDue } from "./statsRefresh.js";
 import { MILITARY_BATCH_MOST, hasMilitaryFigures, militaryRatingRequest, militaryTargets, missingInitialMilitaryFigures, nextRatingBatch, ratedFigures, ratedScaleOf, readMilitaryRatings, readinessBindingEnabled, waitForRating, wantsRating } from "./militaryRating.js";
 import { peopleFor } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
@@ -153,7 +155,7 @@ import {
   validatePoliticalImpactCompleteness,
 } from "./politicalImpactCompleteness.js";
 import {POLITICAL_CLAIM_WIRE_EFFECTS} from "./politicalClaimWire.js";
-import {buildTimelineConsequencePlan,runTimelineConsequenceCorrection,TIMELINE_CONSEQUENCE_CORRECTION_TOOL,recoverPoliticalEventConcerns,resetPoliticalOutcomeAnnotations} from "./timelineConsequenceCorrection.js";
+import {buildTimelineConsequencePlan,runTimelineConsequenceCorrection,timelineConsequenceCorrectionTool,recoverPoliticalEventConcerns,resetPoliticalOutcomeAnnotations} from "./timelineConsequenceCorrection.js";
 import {recoverExactScriptedSlots,buildScriptedSlotBindingPlan,deduplicateAuthoredSlotEffects} from "./scriptedEventSlots.js";
 import {
   completeGeneratedElectionReason,
@@ -190,6 +192,7 @@ import {
   eventCountRangeForDays,
   formatDurationLabel,
   mergeSegmentPayloads,
+  segmentClearsActions,
   planJumpSegments,
   segmentEventRange,
 } from "./jumpSegments.js";
@@ -289,6 +292,7 @@ import {
   withOccupationSettlements,
   withScriptedBeat,
   withFiscalActionOutcomes,
+  withOrdinaryFiscalEffects,
   withWarEndings,
   withWarFigures,
   withIntelligenceRating,
@@ -331,7 +335,7 @@ import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders } from "./nativeFrontLedger.js";
-import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
+import { buildOwnerAliasMap, canonicalOwnerName, toCountryName, ownerIdentityKey } from "../../runtime/ownerNames.js";
 import { countryGidFromIdentity } from "../../runtime/countryFlags.js";
 import { foldRegionKey, foldedRegionIndex, nearestRegionNames, regionNamedIn, regionsFoldedAs } from "./regionMatch.js";
 import { marchStoryCapturers } from "./storyMarch.js";
@@ -1124,6 +1128,7 @@ const validateSegmentStorylines = (candidate, {
   targetDate,
   gameCountry,
   board = [],
+  fiscalConsequenceIds = null,
   receipt = null,
 }) => {
   normalizeWorldStorylineEventLinks(candidate);
@@ -1144,10 +1149,11 @@ const validateSegmentStorylines = (candidate, {
     strict,
     board,
     playerCountry,
+    fiscalConsequenceIds,
   });
   if (consequenceError) return `[world consequence] ${consequenceError}`;
   candidate.boardProvisionalEventIds = strict
-    ? boardProvisionalConsequenceIndexes(candidate, { board, playerCountry })
+    ? boardProvisionalConsequenceIndexes(candidate, { board, playerCountry, fiscalConsequenceIds })
       .map((index) => normalizeString(normalizeArray(candidate?.events)[index]?.id))
       .filter(Boolean)
     : [];
@@ -3563,7 +3569,7 @@ const taskToolFor = (taskKey, { statSheetDefinition, customFullStatSheet, custom
   const advisedTool = JUMP_TASK_KEYS.has(taskKey) && normalizeString(variables?.seatAdviceDirective) ? withSeatAdvice(settlingTool) : settlingTool;
   // And the social posts after all of it, or none where the game has no Rostra
   // (gameplaySchemas.js withSocialPosts).
-  const taskTool = JUMP_TASK_KEYS.has(taskKey)
+  const featureTaskTool = JUMP_TASK_KEYS.has(taskKey)
     // Its poll answers whether or not a poll is open, so the function stays the
     // same from turn to turn (a provider caches it with the prompt); answers to
     // polls that are not open are dropped (socialFeed.js readSkipPollResults).
@@ -3571,6 +3577,7 @@ const taskToolFor = (taskKey, { statSheetDefinition, customFullStatSheet, custom
     : advisedTool;
   // Both normal requests and background batches use the same Stats tool
   // requirements; only the task-specific feature layers above differ.
+  const taskTool=withOrdinaryFiscalEffects(featureTaskTool,JUMP_TASK_KEYS.has(taskKey)&&Boolean(variables?.ordinaryFiscalDirective));
   return withRequestedStatSheetTool(taskKey, withFiscalActionOutcomes(taskTool,
     JUMP_TASK_KEYS.has(taskKey)&&Boolean(variables?.fiscalActionDirective)), variables, { customFullStatSheet, statIndexRows });
 };
@@ -5396,7 +5403,8 @@ const afterJumpWritten = async (applied, { applyArgs, signal, phases = null, dat
   }
   reportJumpRequests(requests);
   // The stat sheets kept up to date, at the interval the player picks in
-  // Advanced Statistics (6 game months unless changed; Off stops it): after the skip's requests are reported, as a background request
+  // Advanced Statistics (6 game months unless changed; Off stops periodic
+  // reassessment). Pending native territory has its own cadence. After the skip's requests are reported, as a background request
   // of its own that waits for the world to be idle. Never awaited: the skip is
   // done, and nothing here may hold it or count against it.
   void refreshStaleStatSheets().catch(() => null);
@@ -9288,6 +9296,20 @@ const applySimulationResult = async ({
   const spareForFocus = (event) => spareForPlayer(event) || frontOrderedEventIds.has(normalizeString(event?.id));
   // An order is answered only by an event that cites its id (playerFocus.js
   // settleOrders): one the skip told without its id is carried over as overdue.
+  const fiscalBoardConflicts=events=>{
+    const ops=[...reviewedBoardOps.values()].flat();
+    return events.filter(event=>event.fiscalEffect?.actionId===""&&event.agency?.authority==="canonical-process"
+      &&normalizeArray(baseWorld.projects).some(project=>project.id===event.agency.authorityRef
+        &&ops.some(op=>normalizeString(op.projectId||op.project?.id)===project.id
+          ||ownerIdentityKey(op.name||op.project?.name)===ownerIdentityKey(project.name)))).map(event=>event.id);
+  };
+  const fiscalConsequenceIds=admittedFiscalConsequenceIds({
+    world:baseWorld,game:baseGame,actions:normalizeActions(activeBaseActions),mode:result.mode,
+    shared:inSharedGame()||hostingSharedGame(),unseen:unseenEvents.unseenFor(baseWorld).size>0,
+    clearActions:result.clearActions===true,toDate:normalizeString(result.stopDate)||baseGame.gameDate,priorEvents,
+    blockedSourceIds:[...reviewedBoardOps.keys(),...fiscalBoardConflicts(dedupedEvents),...normalizeArray(result.agreementUpdates).flatMap(row=>row.eventIds??[]),
+      ...normalizeArray(result.warUpdates).flatMap(row=>row.eventIds??[])],
+  },dedupedEvents);
   const mainCuration = await curateGeneratedEventsWithHidden({
     events: dedupedEvents,
     priorEvents,
@@ -9297,6 +9319,7 @@ const applySimulationResult = async ({
     mode: result.mode,
     analyzeBatch: curatorAnalyzeBatch,
     isSparedFromFiller: spareForFocus,
+    fiscalConsequenceIds,
     signal: projects?.signal,
   });
   let curatedEvents = mainCuration.events;
@@ -9608,12 +9631,37 @@ const applySimulationResult = async ({
     if(rendered.length)statsRegionCatalog=rendered;
   }
 
-  const fiscal=acceptedFiscalActionReview({world:baseWorld,game:baseGame,events:freshEvents,actions:plannedActionSnapshot,
+  let fiscal=acceptedFiscalActionReview({world:baseWorld,game:baseGame,events:freshEvents,actions:plannedActionSnapshot,
     mode:result.mode,shared:inSharedGame()||hostingSharedGame(),unseen:reveal!=="shown"&&unseenEvents.unseenFor(baseWorld).size>0,
     clearActions:result.clearActions===true,toDate:nextGame.gameDate});
-  const projectTurn = ["jump", "auto"].includes(result.mode) && diffGameDays(baseGame.gameDate, nextGame.gameDate) > 0
+  const reviewedFiscal=fiscal;
+  const ordinary=acceptedOrdinaryFiscalReview({world:baseWorld,game:baseGame,events:freshEvents,actions:plannedActionSnapshot,
+    mode:result.mode,shared:inSharedGame()||hostingSharedGame(),unseen:reveal!=="shown"&&unseenEvents.unseenFor(baseWorld).size>0,
+    clearActions:result.clearActions===true,toDate:nextGame.gameDate,priorEvents,
+    blockedSourceIds:[...agreementUpdates,...warUpdates].flatMap(row=>row.eventIds??[]).concat([...reviewedBoardOps.keys()].map(id=>canonicalEventIdentity.idMap.get(id)||id),fiscalBoardConflicts(freshEvents))},reviewedFiscal);
+  const withholdFiscal=(event,reason)=>{
+    delete event.fiscalEffect;
+    event.fiscalEffectIncomplete=true;
+    noteReceipt(receipt,"dropped","Fiscal effect "+event.id+": "+reason+" Native Treasury retained.");
+  };
+  ordinary.rejected.forEach(({event,reason})=>withholdFiscal(event,reason));
+  for(const event of freshEvents)if(event.fiscalEffectIncomplete===true&&!ordinary.rejected.some(row=>row.event===event))
+    noteReceipt(receipt,"dropped","Fiscal effect "+event.id+": asserted or malformed fiscal effect was not completed. Native Treasury retained.");
+  fiscal=ordinary.fiscal;
+  const prepareFiscalTurn=()=>["jump", "auto"].includes(result.mode) && diffGameDays(baseGame.gameDate, nextGame.gameDate) > 0
     ? prepareProjectTurn({ baseWorld, fromDate: baseGame.gameDate, toDate: nextGame.gameDate, host: projectsHost(baseGame), round: nextGame.round, fiscalRateReview:fiscal?.review })
     : null;
+  let projectTurn;
+  try{projectTurn=prepareFiscalTurn();}
+  catch(error){
+    if(!ordinary.accepted.length)throw error;
+    // Optional ordinary consequences must not defeat an otherwise valid turn.
+    // Retry the same native calculation without the optional batch; any
+    // independent accounting or reviewed fiscal failure still propagates.
+    ordinary.accepted.forEach(({event})=>withholdFiscal(event,"Native settlement rejected the proposed batch."));
+    fiscal=reviewedFiscal;
+    projectTurn=prepareFiscalTurn();
+  }
   if(fiscal?.review&&!projectTurn)throw new Error("Fiscal Action: no advancing settlement period.");
   const impactMerge = applyEventImpactsToWorld({
     colors: baseColors,
@@ -14810,8 +14858,8 @@ export const ensureCountryAssessed = (target, options = {}) =>
 // (afterJumpWritten), and a request of its own, never the skip's: a first
 // reading like the others (background, under the day's cap, after whatever is
 // running, one at a time a campaign, silent when it fails). At most one
-// request a skip, and only once the interval has passed in game time since the
-// last, for the stale sheets: the players' own first.
+// request a skip. Ordinary stale sheets keep their configured interval; native
+// pending territorial work is independently due under its bounded retry schedule.
 // What it is told goes through the same write as the Stats pane's Refresh
 // (persistStatSheet), held to the same continuity rules.
 //
@@ -14820,7 +14868,7 @@ export const ensureCountryAssessed = (target, options = {}) =>
 // the host's AI makes no background readings, and a guest's page never asks.
 export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) => {
   const months = readStatsRefreshMonths();
-  if (!months || inSharedGame() || !hostReadsFigures()) return Promise.resolve(null);
+  if (inSharedGame() || !hostReadsFigures()) return Promise.resolve(null);
   return firstReading("stats refresh", "the stale stat sheets", reason, async () => {
     const campaign = activeCampaignId();
     await waitForSimulationIdle();
@@ -14828,17 +14876,37 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
     const round = Math.max(0, Math.trunc(Number(bundle.game?.round) || 0));
     const currentDate = normalizeString(bundle.game?.gameDate || bundle.game?.startDate);
     const storage = deviceStorage();
-    if (!statsRefreshRunDue({ months, date: currentDate, lastDate: lastStatsRefreshDate(storage, campaign), startDate: normalizeString(bundle.game?.startDate) })) return null;
+    const ordinaryDue=statsRefreshRunDue({ months, date: currentDate, lastDate: lastStatsRefreshDate(storage, campaign), startDate: normalizeString(bundle.game?.startDate) });
     const world = normalizeWorldState(bundle.world);
+    const players = humanCountriesOf(bundle.game);
+    const territoryPrevious=readTerritorialRefreshAttempt(storage,campaign);
+    const territoryCountries=Object.keys(world.countryStats??{}).sort((a,b)=>
+      Number(players.includes(b))-Number(players.includes(a))||a.localeCompare(b));
+    let stockAllocationBasis=null,pendingValuationBasis=null;
+    // Independently due even when the ordinary sheet is fresh or periodic
+    // refresh is Off. Existing background allowance and one request per run
+    // still apply. No new skip failure path or shared-world write.
+    if(!inSharedGame()&&!hostingSharedGame()&&territorialRefreshRunDue({date:currentDate,round,previous:territoryPrevious})
+      &&(world.nativeStatsUnallocatedComponents?.length||territoryCountries.some(code=>world.countryStats[code]?.continuity?.territorialPendingRegionIds?.length))){
+      try{
+        const catalog=await loadScenarioRegionCatalog({force:false});
+        const input={world,regionCatalog:catalog,date:currentDate,round,countries:territoryCountries};
+        const stock=buildNativeStockAllocationBasis({...input,afterStockKey:territoryPrevious?.stockKey});
+        const pending=buildNativePendingValuationBasis({...input,countries:rotateTerritorialCandidates(territoryCountries,territoryPrevious?.pendingCountry)});
+        ({stockAllocationBasis,pendingValuationBasis}=chooseTerritorialRefresh({stock,pending,previous:territoryPrevious}));
+      }catch(error){
+        console.warn("[stats] Native territorial accounting basis unavailable.",error?.message||error);
+      }
+    }
+    if(!ordinaryDue&&!stockAllocationBasis&&!pendingValuationBasis)return null;
     const definition = await loadStatSheetDefinition();
     const keys = definition.custom ? statSheetKeys(definition) : [];
-    const players = humanCountriesOf(bundle.game);
     // Every country with a whole sheet, and what has changed under it since.
     const groups = new Set(Object.keys(world.groups || {}).map((key) => key.toLowerCase()));
     const looked = new Map();
     const candidates = [];
     const compositionRegistry=compositionCategoryRegistry(world.countryStats,flattenStatSheetRows(definition));
-    for (const [name, raw] of Object.entries(world.countryStats || {})) {
+    for (const [name, raw] of ordinaryDue?Object.entries(world.countryStats || {}):[]) {
       if (!normalizeString(name) || groups.has(name.toLowerCase())) continue;
       const previous = normalizeCountryStatSheet(raw);
       let fresh = 0;
@@ -14873,35 +14941,8 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
         if (side.some((name) => playing.has(normalizeString(name).toLowerCase()))) opponents.push(...sides[1 - index]);
       });
     }
-    const names = pickStatsRefreshCountries({ candidates, players, opponents, date: currentDate, months }).filter((name) => looked.has(name));
-    if (names.length === 0) return null;
-    // Opportunistic only: the existing cadence, selected countries and
-    // request allowance have already decided whether a refresh is needed.
-    // No mandatory repair request or retry, and no shared-write expansion.
-    let stockAllocationBasis=null;
-    if(world.nativeStatsUnallocatedComponents?.length&&!inSharedGame()&&!hostingSharedGame()){
-      try{
-        const catalog=await loadScenarioRegionCatalog({force:false});
-        stockAllocationBasis=buildNativeStockAllocationBasis({world,regionCatalog:catalog,date:currentDate,round,countries:names});
-      }catch(error){
-        console.warn("[stats] Optional held-stock allocation basis unavailable.",error?.message||error);
-      }
-    }
-    let pendingValuationBasis=null;
-    if(names.some(code=>world.countryStats?.[code]?.continuity?.territorialPendingRegionIds?.length)&&!inSharedGame()&&!hostingSharedGame()){
-      try{
-        const catalog=await loadScenarioRegionCatalog({force:false});
-        pendingValuationBasis=buildNativePendingValuationBasis({world,regionCatalog:catalog,date:currentDate,round,countries:names});
-      }catch(error){
-        console.warn("[stats] Optional new territorial reading basis unavailable.",error?.message||error);
-      }
-    }
-    // One bounded sidecar per request. Alternate the two categories when
-    // both qualify, rather than enlarging the ordinary refresh response.
-    if(stockAllocationBasis&&pendingValuationBasis){
-      if(round%2===0)pendingValuationBasis=null;
-      else stockAllocationBasis=null;
-    }
+    const names = ordinaryDue?pickStatsRefreshCountries({ candidates, players, opponents, date: currentDate, months }).filter((name) => looked.has(name)):[];
+    if (names.length === 0&&!stockAllocationBasis&&!pendingValuationBasis) return null;
     // The scenario's strategic indices, as the Stats pane's own sheet has them.
     const loadedRows = definition.custom ? [] : normalizeArray((await loadStatIndexDefinition({ definition }))?.rows);
     const rows = definition.custom ? [] : loadedRows.length ? loadedRows : DEFAULT_STAT_INDEX_ROWS;
@@ -14933,7 +14974,8 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
     });
     // Counted as the request is made: one whose answer is lost was still spent.
     if (!backgroundAiAllowance().allowed || activeCampaignId() !== campaign) return null;
-    rememberStatsRefreshDate(storage, campaign, currentDate);
+    if(names.length)rememberStatsRefreshDate(storage, campaign, currentDate);
+    if(stockAllocationBasis||pendingValuationBasis)rememberTerritorialRefreshAttempt(storage,campaign,{date:currentDate,round,stockAllocationBasis,pendingValuationBasis});
     const response = await callAIWithTaskLimit(systemPrompt, [{ role: "user", parts: [{ text: userMessage }] }], {
       reasoningEnabled: false,
       taskKey: "countryStatSheet",
@@ -14944,6 +14986,8 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
     const read = readStatsRefreshUpdates(refreshPayload, asked);
     const stockProposal=readStatsRefreshStockAllocation(refreshPayload,stockAllocationBasis);
     const pendingProposal=readStatsRefreshPendingValuation(refreshPayload,pendingValuationBasis);
+    if((stockAllocationBasis&&!stockProposal)||(pendingValuationBasis&&!pendingProposal))
+      logDebugEvent("turn","Native territorial assessment returned no usable proposal; existing readings retained.");
     if (read.length === 0&&!stockProposal&&!pendingProposal) return null;
     const kept = [];
     const landed = await statsWrite(campaign, null, { inOrder: "stats-refresh" }, async ({ inEntry, fence }) => {
@@ -15028,16 +15072,18 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
       // cannot take them back or turn a completed skip into a failed one.
       if(stockProposal&&stockAllocationBasis){
         try{
-          await persistNativeStockAllocation({campaign,date:currentDate,round,countries:names,
+          const accepted=await persistNativeStockAllocation({campaign,date:currentDate,round,countries:territoryCountries,
             basis:stockAllocationBasis,proposal:stockProposal,fence});
+          if(!accepted)logDebugEvent("turn","Native held stock allocation withheld: invalid or stale basis; retry later.");
         }catch(error){
           console.warn("[stats] Optional held-stock allocation withheld; existing readings retained.",error?.message||error);
         }
       }
       if(pendingProposal&&pendingValuationBasis){
         try{
-          await persistNativeStockAllocation({campaign,date:currentDate,round,countries:names,
+          const accepted=await persistNativeStockAllocation({campaign,date:currentDate,round,countries:territoryCountries,
             basis:pendingValuationBasis,proposal:pendingProposal,fence,pendingValuation:true});
+          if(!accepted)logDebugEvent("turn","Native new territory valuation withheld: invalid or stale basis; retry later.");
         }catch(error){
           console.warn("[stats] Optional new territorial readings withheld; existing readings retained.",error?.message||error);
         }
@@ -15260,7 +15306,7 @@ const persistNativeStockAllocation=async({campaign,date,round,countries,basis,pr
   },{emitEvents:false,fence});
   if(settled){
     for(const {code} of basis.owners)announceStatSheet(code,settled.countryStats[code],pendingValuation?"native-pending-valuation":"native-stock-allocation");
-    logDebugEvent("turn",pendingValuation?"Native unvalued territory assessed without an additional request.":"Native held territorial stock allocated without an additional request.",{countries:basis.owners.map(row=>row.code)});
+    logDebugEvent("turn",pendingValuation?"Native unvalued territory assessed automatically.":"Native held territorial stock allocated automatically.",{countries:basis.owners.map(row=>row.code)});
   }
   return settled;
 };
@@ -16352,7 +16398,7 @@ export const refinePlayerAction = async (rawInput, { persist = true, signal } = 
     // stops rather than running to completion unheard.
     signal,
     userMessage: "Convert the player's raw intent into one structured in-game command as JSON only.",
-    systemPromptSuffix:canDraftFiscal?`For an explicitly fiscal domestic Action only, you may add fiscalIntent {metric: revenueMinor | ordinaryExpenditureMinor | cashDeltaMinor, maxDeltaMinor: signed nonzero modeled USD-2026 cents string}. Current fiscal rates: ${JSON.stringify(fiscalView.monthlyCashFlows)} per 30 days. A recurring rate is per 30 days; one-off cash is domestic non-project, non-financing only. Propose a defensible bounded maximum, never infer an amount from unrelated GDP growth, and do not claim it is enacted. Omit fiscalIntent if uncertain, for ordinary Actions, chats, loans, Projects or treaty transfers. The player reviews and submits the terms separately.`:"Do not return fiscalIntent.",
+    systemPromptSuffix:canDraftFiscal?`Keep ordinary policy Actions as the default. Only when the player explicitly requests an enforceable single-metric fiscal limit may you add fiscalIntent {metric: revenueMinor | ordinaryExpenditureMinor | cashDeltaMinor, maxDeltaMinor: signed nonzero modeled USD-2026 cents string}. Current fiscal rates: ${JSON.stringify(fiscalView.monthlyCashFlows)} per 30 days. A recurring rate is per 30 days; one-off cash is domestic non-project, non-financing only. Propose a defensible bounded maximum, never infer an amount from unrelated GDP growth, and do not claim it is enacted. Omit fiscalIntent if uncertain, for ordinary Actions, chats, loans, Projects or treaty transfers. The player reviews and submits the terms separately.`:"Do not return fiscalIntent.",
     variables,
   });
 
@@ -18227,6 +18273,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
     variables,
   } = context;
   const segmentCount = segmentDays.length;
+  const fiscalPriorEvents=normalizeEvents(bundle.events);
+  const fiscalScopeUnavailable=inSharedGame()||hostingSharedGame()||dateStep<1||unseenEvents.unseenFor(bundle.world).size>0;
 
   // A segmented jump takes as long as the segments put together, so the spinner
   // has to say which one is running or a correct turn looks like a hung one. The
@@ -18519,6 +18567,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         ...variables,
         electionObligationsContext: describeElectionAttention(electionAttention),
         fiscalActionDirective:fiscalActionDirective(fiscalOrders,state.generatedSoFar,fiscalOrders.length?nationalTreasuryView(bundle.world,bundle.game):null),
+        ordinaryFiscalDirective:ordinaryFiscalDirective(bundle.world,bundle.game,normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)),state.generatedSoFar,fiscalScopeUnavailable,fiscalPriorEvents),
         covertOperations: segmentIndex === 0 ? covertBrief : "",
         covertHiddenTargets,
         playerFocusWorldShare: segmentShares.world,
@@ -18679,6 +18728,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // (playerTurnFailures.js): the whole skip again, or only those events.
           normalizeString(context.retryDirective),
           segmentVariables.fiscalActionDirective,
+          segmentVariables.ordinaryFiscalDirective,
           context.amend ? buildPlayerEventRetryDirective(context.amend.failures, { originDate, targetDate }) : "",
           buildSegmentInstruction({
           mode,
@@ -18823,28 +18873,40 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             for(const adjustment of recoverExactScriptedSlots(candidate.events,due))
               noteReceipt(draft,"adjusted",adjustment.event+": "+adjustment.reason);
           }
+          const fiscalContext=segmentVariables.ordinaryFiscalDirective?{
+            world:bundle.world,game:bundle.game,actions:normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)),
+            mode,shared:false,unseen:false,clearActions:segmentClearsActions(candidate,context.amend),
+            toDate:normalizeString(candidate.stopDate)||segmentTarget,priorEvents:fiscalPriorEvents,previousEvents:state.generatedSoFar,
+            blockedSourceIds:[...normalizeArray(candidate.agreementUpdates),...normalizeArray(candidate.warUpdates)].flatMap(row=>row.eventIds??[]),
+            directive:segmentVariables.ordinaryFiscalDirective,
+          }:null;
           // One conditional request shared by political consequences and authored
           // source slots. It runs before fallback insertion and native settlement,
           // uses the existing retry budget, and never holds a playable turn by itself.
           if(!state.timelineConsequenceCorrectionAttempted&&state.requests?.budget?.free>0&&!signal?.aborted){
             const bindingPlan=buildScriptedSlotBindingPlan(candidate.events,due);
-            const plan=buildTimelineConsequencePlan(candidate,ledgerWorld,politicalClaimContext,{bindingPlan});
+            const plan=buildTimelineConsequencePlan(candidate,ledgerWorld,politicalClaimContext,{
+              bindingPlan,playerPolity:bundle.game.country,playerPolities:humanCountriesOf(bundle.game),
+              allowStandaloneReview:isFinalSegment,fiscalContext,
+            });
+            const correctionTool=timelineConsequenceCorrectionTool(plan);
             const correction=await runTimelineConsequenceCorrection({
               state,candidate,plan,budget:state.requests.budget,signal,
               execute:async({systemPrompt,userMessage})=>{
                 const response=await callRepairAI({
                   systemPrompt,userMessage,taskKey:"politicalClaimRepair",
-                  tool:TIMELINE_CONSEQUENCE_CORRECTION_TOOL,signal,hardLimitMs:60000,
+                  tool:correctionTool,signal,hardLimitMs:60000,
                   onRequest:jumpTaskOptions(state.requests,"jumpRetry").onRequest,
                 });
                 const rawText=typeof response==="string"?response:normalizeString(response?.rawText);
-                return response?.toolInput??unwrapMimickedToolCall(extractJsonPayload(rawText),TIMELINE_CONSEQUENCE_CORRECTION_TOOL.name);
+                return response?.toolInput??unwrapMimickedToolCall(extractJsonPayload(rawText),correctionTool.name);
               },
             });
             if(correction.attempted){
               if(correction.applied)noteReceipt(draft,"adjusted","Recovered coherent political consequences for "+correction.applied+" event(s).");
+              if(correction.fiscalApplied)noteReceipt(draft,"adjusted","Recovered source-bound fiscal consequences for "+correction.fiscalApplied+" event(s).");
               for(const adjustment of correction.bindings||[])noteReceipt(draft,"adjusted",adjustment.event+": "+adjustment.reason);
-              logDebugEvent("ai","Bounded timeline consequence correction",{politicalEvents:correction.applied,bindings:correction.bindings?.length||0,rejected:correction.rejected,error:correction.error||""},{verbose:true});
+              logDebugEvent("ai","Bounded timeline consequence correction",{politicalEvents:correction.applied,fiscalEvents:correction.fiscalApplied??0,bindings:correction.bindings?.length||0,rejected:correction.rejected,error:correction.error||""},{verbose:true});
             }
           }
           if(hasScripted){
@@ -18929,6 +18991,11 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             verifyNativeScriptedRecords(boundNativeOutcomes, candidate, ledgerWorld);
           } catch (error) { return error.message; }
           screenSegmentFrontOrders(candidate, { game: bundle.game, actions: playerActionsFor(bundle.actions,bundle.game,bundle.world), receipt: draft });
+          const fiscalConsequenceIds=admittedFiscalConsequenceIds(fiscalContext?{...fiscalContext,
+            toDate:normalizeString(candidate.stopDate)||segmentTarget,
+            blockedSourceIds:[...fiscalContext.blockedSourceIds,...normalizeArray(candidate.agreementUpdates).flatMap(row=>row.eventIds??[]),
+              ...normalizeArray(candidate.warUpdates).flatMap(row=>row.eventIds??[])],
+          }:null,candidate.events);
           const storylineError = validateSegmentStorylines(candidate, {
             world: ledgerWorld,
             analysis: worldInitiative.analysis,
@@ -18938,6 +19005,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             targetDate: segmentTarget,
             gameCountry: bundle.game.country,
             board: normalizeArray(bundle.world?.projects),
+            fiscalConsequenceIds,
             receipt: draft,
           });
           if (!storylineError) {
@@ -20413,7 +20481,7 @@ export const retryHeldPlayerEvents = async ({ keep = false, onEvents, onProgress
         failures,
         orderIds: normalizeArray(failures?.orders).map((order) => order.id),
         stopDate: normalizeString(lastPayload.stopDate) || context.targetDate,
-        clearActions: lastPayload.clearActions !== false,
+        clearActions: segmentClearsActions(lastPayload),
       },
     };
     // A fresh decision to spend, as any retry is.

@@ -5,6 +5,8 @@ import { eligibleGovernmentSource,governmentSourceText } from "./recordedGovernm
 import { buildOwnerAliasMap,createOwnerResolver,toCountryName } from "./ownerNames.js";
 import { normalizeFiscalIntent,normalizeFiscalOutcome,withinFiscalLimit,sameFiscalIntent,isApprovedFiscalAction } from "./fiscalAction.js";
 
+import { planOrdinaryFiscalEffects,ordinaryFiscalFingerprint } from "./ordinaryFiscalEffect.js";
+
 const fail=message=>{throw new Error("Fiscal Action: "+message);};
 const fingerprint=event=>JSON.stringify([governmentSourceText(event),event.playerRelated,event.kind??null,event.audience??[],event.agency??null,event.impacts?.actionIds??[],event.fiscalOutcome??null]);
 const exactRate=(a,b)=>BigInt(a.revenueMinor)===BigInt(b.revenueMinor)&&BigInt(a.ordinaryExpenditureMinor)===BigInt(b.ordinaryExpenditureMinor);
@@ -73,4 +75,42 @@ export function acceptedFiscalActionReview({world,game,events,actions,mode,share
       &&fingerprint(source.event)===fingerprint(event)&&entry.sourceEventId===event.id&&entry.actionId===action.id
       &&entry.owner===owner&&entry.date===source.outcome.effectiveDate&&entry.deltaMinor===source.outcome.deltaMinor);
   }}:null};
+}
+
+// The reviewed path remains unchanged. Ordinary effects have a separate
+// admission plan but ride the SAME dated settlement and receipt writer.
+export function acceptedOrdinaryFiscalReview(inputs,reviewed){
+ const {accepted,rejected}=planOrdinaryFiscalEffects(inputs,reviewed?.review);
+ const captures=new Map(accepted.map(row=>{
+  const policyId=row.event.fiscalEffect.policyEventId;
+  const policy=policyId?inputs.priorEvents?.find(event=>event.id===policyId):null;
+  return [row.event.id,{fingerprint:ordinaryFiscalFingerprint(row.event),outcome:row.outcome,action:structuredClone(row.action),
+   policyId,policyFingerprint:policy?ordinaryFiscalFingerprint(policy):null}];
+ }));
+ const verifyEvents=finalEvents=>{
+  reviewed?.verifyEvents(finalEvents);
+  for(const [id,source] of captures){
+   const rows=finalEvents.filter(event=>event.id===id);
+   if(rows.length!==1||ordinaryFiscalFingerprint(rows[0])!==source.fingerprint)fail("accepted ordinary fiscal source changed or was removed");
+   if(source.policyId){
+    const policy=finalEvents.filter(event=>event.id===source.policyId);
+    if(policy.length!==1||ordinaryFiscalFingerprint(policy[0])!==source.policyFingerprint)fail("accepted fiscal policy source changed or was removed");
+   }
+  }
+ };
+ if(!accepted.length)return {fiscal:reviewed,accepted,rejected};
+ const prior=reviewed?.review;
+ const review={...prior,game:inputs.game,mode:inputs.mode,shared:inputs.shared,unseen:inputs.unseen,events:inputs.events,actions:inputs.actions,
+  outcomes:[...(prior?.outcomes??[]),...accepted.filter(row=>!row.cash).map(row=>row.outcome)],
+  cashOutcomes:[...(prior?.cashOutcomes??[]),...accepted.filter(row=>row.cash).map(row=>row.outcome)],
+  ordinarySources:accepted.map(row=>row.event.id),ordinaryClearActions:inputs.clearActions,ordinaryPriorEvents:inputs.priorEvents??[],ordinaryBlockedSourceIds:inputs.blockedSourceIds??[],
+  authorize:payload=>prior?.authorize(payload)===true,
+  authorizeCash:payload=>prior?.authorizeCash?.(payload)===true,
+  authorizeOrdinary:({event,action,outcome,policyEvent})=>{
+   const source=captures.get(event.id);
+   return Boolean(source&&source.fingerprint===ordinaryFiscalFingerprint(event)&&JSON.stringify(source.action)===JSON.stringify(action)
+    &&JSON.stringify(source.outcome)===JSON.stringify(outcome)
+    &&(policyEvent?ordinaryFiscalFingerprint(policyEvent):null)===source.policyFingerprint);
+  }};
+ return {fiscal:{review,verifyEvents},accepted,rejected};
 }

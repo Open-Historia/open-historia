@@ -261,3 +261,271 @@ test("action refinement offers optional fiscal terms, without making ordinary ou
  assert.match(ui,/setFiscalDraft\(refined.fiscalDraft\?\?null\)/);
  assert.match(ui,/setInputValue\(event.target.value\);setFiscalDraft\(null\)/);
 });
+
+test("ordinary accepted policy carries paired fiscal consequences through canonical event normalization",()=>{
+ const ordinary=normalizeActions([{id:"ordinary-tax",text:"Enact tax and procurement reform.",kind:"action",source:"advisor",status:"planned"}])[0];
+ const effect={actionId:ordinary.id,effectiveDate:"1912-01-12",revenueDeltaMinor:"60",ordinaryExpenditureDeltaMinor:"-30",cashDeltaMinor:"0",basis:"The government has raised recurring revenue and reduced ordinary spending."};
+ const events=normalizeEvents([{id:"ordinary-reform",date:"1912-01-12",title:"Reform enacted",description:effect.basis,kind:"player",playerRelated:true,agency:{principal:host,principalKind:"polity",sovereignPolity:host,authority:"player-order",authorityRef:ordinary.id},impacts:{actionIds:[ordinary.id]},fiscalEffect:effect}]);
+ assert.deepEqual(events[0].fiscalEffect,effect);
+});
+
+const ordinaryOrder=(id="ordinary-tax")=>normalizeActions([{id,text:"Enact the stated domestic fiscal reform.",kind:"action",source:"advisor",status:"planned"}])[0];
+const ordinaryEvent=(action,patch={},effectPatch={})=>{
+ const basis="The government has realized the authorized fiscal reform.";
+ return normalizeEvents([{id:"ordinary-"+action.id,date:"1912-01-12",title:"Reform enacted",description:basis,kind:"player",source:"ai",playerRelated:true,agency:{principal:host,principalKind:"polity",sovereignPolity:host,authority:"player-order",authorityRef:action.id},impacts:{actionIds:[action.id]},fiscalEffect:{actionId:action.id,effectiveDate:"1912-01-12",revenueDeltaMinor:"60",ordinaryExpenditureDeltaMinor:"-30",cashDeltaMinor:"0",basis,...effectPatch},...patch}])[0];
+};
+test("ordinary paired rate changes and exceptional cash settle without separately reviewed fiscal Actions",async()=>{
+ const {acceptedOrdinaryFiscalReview}=await import("./fiscalActionTurn.js");
+ const world=base(),before=structuredClone(world),rate=ordinaryOrder(),cash=ordinaryOrder("cash-tax");
+ const events=[ordinaryEvent(rate),ordinaryEvent(cash,{}, {revenueDeltaMinor:"0",ordinaryExpenditureDeltaMinor:"0",cashDeltaMinor:"40"})];
+ const admission=acceptedOrdinaryFiscalReview(inputs(world,[rate,cash],events),null);
+ assert.equal(admission.rejected.length,0);
+ assert.equal(admission.accepted.length,2);
+ assert.equal(rate.fiscalIntent,undefined);
+ const token=prepareProjectTurn({baseWorld:world,...period,fiscalRateReview:admission.fiscal.review});
+ const eventWorld=applyEventImpactsToWorld({world,events,motion:{originDate:fromDate,statsToDate:toDate,round},projectTurn:token}).world;
+ const next=token.finish(eventWorld,{events}).released.world;
+ admission.fiscal.verifyEvents(normalizeEvents(JSON.parse(JSON.stringify(events))));
+ const settlement=next.nationalTreasury.settlement,receipt=settlement.receipts[0];
+ assert.deepEqual(settlement.rateAmendments[0].monthlyCashFlows,{revenueMinor:360,ordinaryExpenditureMinor:120});
+ assert.equal(receipt.revenueMinor,340);
+ assert.equal(receipt.ordinaryExpenditureMinor,130);
+ assert.equal(receipt.exceptionalTransactions[0].deltaMinor,"40");
+ assert.equal(receipt.closingCashMinor,450);
+ assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(next))).nationalTreasury,next.nationalTreasury);
+ assert.deepEqual(world,before);
+ assert.throws(()=>admission.fiscal.verifyEvents([{...events[0],description:"Changed source"},events[1]]),/source changed/);
+ assert.throws(()=>prepareProjectTurn({baseWorld:world,...period,fiscalRateReview:{...admission.fiscal.review,outcomes:[{...admission.fiscal.review.outcomes[0],monthlyCashFlows:{revenueMinor:999,ordinaryExpenditureMinor:120}}]}}),/native admission plan/);
+});
+test("ordinary fiscal effects refuse wrong authority, duplicate orders, reviewed-limit bypass, and excluded source",async()=>{
+ const {acceptedOrdinaryFiscalReview}=await import("./fiscalActionTurn.js");
+ const world=base(),action=ordinaryOrder(),event=ordinaryEvent(action);
+ const cases=[
+ inputs(world,[],[event]),inputs(world,[action],[event],{shared:true}),inputs(world,[action],[event],{unseen:true}),
+ inputs(world,[action],[event],{clearActions:false}),inputs(world,[action],[event],{mode:"gm"}),
+ inputs(world,[action],[{...event,agency:null}]),inputs(world,[action],[{...event,audience:["France"]}]),
+ inputs(world,[action],[{...event,description:"Different evidence."}]),
+ inputs(world,[action],[event],{blockedSourceIds:[event.id]}),
+ inputs(world,[action],[event],{priorEvents:[event]}),
+ inputs(world,[action],[event,{...event,id:"duplicate"}]),
+ inputs(world,[{...action,fiscalIntent:{metric:"revenueMinor",maxDeltaMinor:"10"}}],[event]),
+ inputs(world,[action],[ordinaryEvent(action,{}, {revenueDeltaMinor:"76"})]),
+ inputs(world,[action],[ordinaryEvent(action,{}, {effectiveDate:"1912-01-01"})]),
+ inputs(world,[action],[{...event,impacts:{...event.impacts,projectOps:[{id:"roads"}]}}]),
+ inputs(world,[action],[ordinaryEvent(action,{}, {revenueDeltaMinor:"0",ordinaryExpenditureDeltaMinor:"0",cashDeltaMinor:"40",effectiveDate:"1912-02-01"})])
+ ];
+ for(const candidate of cases){
+  const admission=acceptedOrdinaryFiscalReview(candidate,null);
+  assert.equal(admission.accepted.length,0,JSON.stringify(candidate.events));
+  assert.ok(admission.rejected.length);
+  assert.equal(admission.fiscal,null);
+ }
+ const malformed=ordinaryEvent(action,{}, {cashDeltaMinor:"20"});
+ assert.equal(malformed.fiscalEffect,undefined);
+ assert.equal(malformed.fiscalEffectIncomplete,true);
+});
+test("ordinary fiscal tool remains conditional and normalized provider fields are retained",async()=>{
+ const {withOrdinaryFiscalEffects}=await import("../Game/AI/gameplaySchemas.js");
+ const {ordinaryFiscalDirective}=await import("./ordinaryFiscalEffect.js");
+ const action=ordinaryOrder(),event=ordinaryEvent(action),lean=getGameplayTool("jumpForward"),world=base();
+ assert.equal(withOrdinaryFiscalEffects(lean,false),lean);
+ assert.equal(lean.schema.properties.events.items.properties.fiscalEffect,undefined);
+ assert.ok(withOrdinaryFiscalEffects(lean,true).schema.properties.events.items.properties.fiscalEffect);
+ assert.match(ordinaryFiscalDirective(world,game,[action],[],false),/USD-2026 cents/);
+ assert.equal(ordinaryFiscalDirective(world,game,[action],[],true),"");
+ assert.match(ordinaryFiscalDirective(world,game,[action],[event],false),/Eligible ordinary action IDs: \[\]/);
+ assert.match(ordinaryFiscalDirective(world,game,[],[],false),/Without a fresh order/);
+ for(const task of ["jumpForward","autoJumpForward"]){
+  const raw={summary:"Fiscal reform",stopDate:toDate,clearActions:true,events:[{
+   date:event.date,title:event.title,description:event.description,importance:"major",kind:"player",playerRelated:true,notable:true,tags:["Economy"],
+   warId:"",combatants:[],impacts:{actionIds:[action.id],regionTransfers:[],polityChanges:[],createdChats:[],unitOps:[],markerOps:[],spyOps:[],regionClaims:[]},fiscalEffect:event.fiscalEffect,
+  }],storylineUpdates:"",warUpdates:"",relationUpdates:"",agreementUpdates:""};
+  const normalized=normalizeGameplayPayload(task,raw),checked=validateGameplayPayload(task,normalized);
+  assert.equal(checked.valid,true,checked.error);
+  assert.deepEqual(normalizeEvents(normalized.events)[0].fiscalEffect,event.fiscalEffect);
+ }
+});
+
+test("ordinary fiscal effects preserve reviewed limits and aggregate guardrails",async()=>{
+ const {acceptedOrdinaryFiscalReview}=await import("./fiscalActionTurn.js");
+ const world=base(),typed=queue("revenueMinor","60")[0],action=ordinaryOrder();
+ const typedEvents=eventFor(typed,"60"),event=ordinaryEvent(action,{date:"1912-01-13"},{effectiveDate:"1912-01-13"});
+ const events=[...typedEvents,event],actions=[typed,action],input=inputs(world,actions,events);
+ const reviewed=acceptedFiscalActionReview(input);
+ const admission=acceptedOrdinaryFiscalReview(input,reviewed);
+ assert.equal(admission.accepted.length,1);
+ assert.deepEqual(admission.fiscal.review.outcomes.map(row=>row.monthlyCashFlows),[
+  {revenueMinor:360,ordinaryExpenditureMinor:150},{revenueMinor:420,ordinaryExpenditureMinor:120}]);
+ const token=prepareProjectTurn({baseWorld:world,...period,fiscalRateReview:admission.fiscal.review});
+ const next=token.finish(applyEventImpactsToWorld({world,events,motion:{originDate:fromDate,statsToDate:toDate,round},projectTurn:token}).world,{events}).released.world;
+ assert.equal(next.nationalTreasury.settlement.rateAmendments.length,2);
+ const second=ordinaryOrder("second"),third=ordinaryEvent(second,{date:"1912-01-14"},{effectiveDate:"1912-01-14",revenueDeltaMinor:"60",ordinaryExpenditureDeltaMinor:"0"});
+ const over=acceptedOrdinaryFiscalReview(inputs(world,[action,second],[event,third]),null);
+ assert.equal(over.accepted.length,1);assert.equal(over.rejected.length,1);
+ const wrong=acceptedOrdinaryFiscalReview(inputs(world,[action],[{...event,source:"scenario"}]),null);
+ assert.equal(wrong.accepted.length,0);
+ assert.throws(()=>admission.fiscal.verifyEvents([...typedEvents,{...event,source:"scenario"}]),/source changed/);
+});
+
+const policySource=()=>ordinaryEvent(ordinaryOrder("past-tax"),{id:"past-policy",date:"1911-12-20",description:"The government authorizes the tax collection program.",fiscalEffect:undefined});
+const autonomousEvent=(patch={},effectPatch={})=>{
+ const basis="The tax office collected 40 cents in additional domestic receipts.";
+ return normalizeEvents([{id:"realized-tax",date:"1912-01-12",title:"Tax program receipts",description:basis,source:"ai",kind:"world",playerRelated:true,concerns:[host],agency:{principal:"Tax office",principalKind:"domestic-actor",authority:"delegated-routine",jurisdictionPolity:host,mandateBasis:"Implement previously authorized tax collection."},impacts:{},fiscalEffect:{actionId:"",policyEventId:"past-policy",policyBasis:"The government authorizes the tax collection program.",effectiveDate:"1912-01-12",revenueDeltaMinor:"0",ordinaryExpenditureDeltaMinor:"0",cashDeltaMinor:"40",basis,...effectPatch},...patch}])[0];
+};
+test("already-authorized policy follow-through books real event-only cash without a fresh Action",async()=>{
+ const {acceptedOrdinaryFiscalReview}=await import("./fiscalActionTurn.js");
+ const world=base(),event=autonomousEvent(),priorEvents=[policySource()];
+ assert.equal(event.fiscalEffect?.policyEventId,"past-policy");
+ const admission=acceptedOrdinaryFiscalReview(inputs(world,[],[event],{priorEvents}),null);
+ assert.equal(admission.accepted.length,1);
+ const token=prepareProjectTurn({baseWorld:world,...period,fiscalRateReview:admission.fiscal.review});
+ const next=token.finish(applyEventImpactsToWorld({world,events:[event],motion:{originDate:fromDate,statsToDate:toDate,round},projectTurn:token}).world,{events:[event]}).released.world;
+ const tx=next.nationalTreasury.settlement.receipts[0].exceptionalTransactions[0];
+ assert.equal(tx.sourceKind,"event");assert.equal(tx.sourceEventId,event.id);assert.equal(tx.actionId,undefined);assert.equal(tx.deltaMinor,"40");
+ admission.fiscal.verifyEvents([...priorEvents,event]);
+ assert.throws(()=>admission.fiscal.verifyEvents([event]),/policy source changed/);
+ assert.throws(()=>prepareProjectTurn({baseWorld:world,...period,fiscalRateReview:{...admission.fiscal.review,
+  ordinaryPriorEvents:[{...priorEvents[0],title:"Changed prior policy"}]}}),/ordinary fiscal source not authorized/);
+ assert.equal(next.nationalTreasury.settlement.receipts[0].closingCashMinor,390);
+ assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(next))).nationalTreasury,next.nationalTreasury);
+});
+
+test("autonomous fiscal admission rejects invented mandates, wrong jurisdiction, private and sovereign sources, and reviewed-limit bypass",async()=>{
+ const {acceptedOrdinaryFiscalReview}=await import("./fiscalActionTurn.js");
+ const world=base(),prior=policySource(),event=autonomousEvent(),priorEvents=[prior];
+ const refuse=(events,patch={})=>{
+  const result=acceptedOrdinaryFiscalReview(inputs(world,[],events,{priorEvents,...patch}),null);
+  assert.equal(result.accepted.length,0,JSON.stringify(events));
+  assert.equal(result.fiscal,null);
+ };
+ for(const candidate of [
+  {...event,agency:{...event.agency,jurisdictionPolity:"Germany"}},
+  {...event,agency:{...event.agency,principal:"France"}},
+  {...event,agency:{...event.agency,sovereignPolity:host}},
+  {...event,agency:{...event.agency,authority:"independent"}},
+  {...event,agency:{...event.agency,authorityRef:"invented"}},
+  {...event,concerns:["Germany"]},
+  {...event,audience:[host]},
+  {...event,impacts:{...event.impacts,actionIds:["new-order"]}},
+  {...event,impacts:{...event.impacts,politicalActorOps:[{op:"create-party"}]}},
+  {...event,fiscalEffect:{...event.fiscalEffect,policyBasis:"An unrelated earlier policy mandate."}},
+  {...event,fiscalEffect:{...event.fiscalEffect,policyEventId:"missing-policy"}},
+  {...event,fiscalEffect:{...event.fiscalEffect,effectiveDate:"1912-02-01"}},
+ ])refuse([candidate]);
+ for(const patch of [{priorEvents:[]},{priorEvents:[prior,prior]},{priorEvents:[{...prior,fiscalEffectIncomplete:true}]},
+  {priorEvents:[{...prior,fiscalOutcome:{actionId:"past-tax",deltaMinor:"40",effectiveDate:"1911-12-20"}}]},
+  {priorEvents:[{...prior,date:"1912-01-02"}]},{blockedSourceIds:[event.id]},{shared:true},{unseen:true},{mode:"gm"}])refuse([event],patch);
+ assert.equal(acceptedOrdinaryFiscalReview(inputs(world,[],[event],{priorEvents,clearActions:false}),null).accepted.length,1);
+});
+test("established own Project benefits and non-sovereign economic rate changes use the same settlement, not fresh authority",async()=>{
+ const {acceptedOrdinaryFiscalReview}=await import("./fiscalActionTurn.js");
+ const world=base(),project={...world.projects[0],status:"active",established:true,progress:100,plan:{...world.projects[0].plan,ongoing:true,yields:[]}};
+ world.projects=[project];
+ const rateBasis="The operating roads now produce 30 cents in additional recurring tax revenue.";
+ const make=(agency,patch={},effectPatch={})=>normalizeEvents([{id:"benefit",source:"ai",date:"1912-01-12",kind:"world",playerRelated:true,concerns:[host],title:"Fiscal benefit",description:rateBasis,
+  impacts:{},agency,fiscalEffect:{actionId:"",effectiveDate:"1912-01-12",revenueDeltaMinor:"30",ordinaryExpenditureDeltaMinor:"0",cashDeltaMinor:"0",basis:rateBasis,...effectPatch},...patch}])[0];
+ const agency={principal:"Operating road network",principalKind:"domestic-process",authority:"canonical-process",authorityRef:"roads"};
+ const projectEvent=make(agency),accept=(event,worldOverride=world,extra=[])=>acceptedOrdinaryFiscalReview(inputs(worldOverride,[],[event,...extra]),null);
+ assert.equal(accept(projectEvent).accepted.length,1);
+ for(const change of [{ownerCode:"Germany"},{established:false},{status:"cancelled"},{belief:true},{plan:{...project.plan,ongoing:false}}])
+  assert.equal(accept(projectEvent,{...world,projects:[{...project,...change}]}).accepted.length,0);
+ assert.equal(accept(make({...agency,authorityRef:"unknown-project"})).accepted.length,0);
+ assert.equal(accept(make(agency,{}, {ordinaryExpenditureDeltaMinor:"10"})).accepted.length,0);
+ assert.equal(accept(projectEvent,world,[{id:"closure",impacts:{projectOps:[{op:"close",projectId:"roads"}]}}]).accepted.length,0);
+ const external={principal:"External demand shock",principalKind:"exogenous-process",authority:"external-consequence"};
+ const externalEvent=make(external,{id:"external",description:"Export contraction reduces realized recurring domestic tax revenue.",date:"1912-01-13"},
+  {effectiveDate:"1912-01-13",revenueDeltaMinor:"-10",basis:"Export contraction reduces realized recurring domestic tax revenue."});
+ assert.equal(accept(externalEvent).accepted.length,1);
+ assert.equal(accept(make(external,{}, {ordinaryExpenditureDeltaMinor:"-10"})).accepted.length,0);
+ assert.equal(accept(make(external,{}, {revenueDeltaMinor:"0",cashDeltaMinor:"40"})).accepted.length,0);
+ assert.equal(accept(make({...external,principalKind:"polity"})).accepted.length,0);
+ const events=[projectEvent,externalEvent],admission=acceptedOrdinaryFiscalReview(inputs(world,[],events),null);
+ assert.equal(admission.accepted.length,2);
+ const token=prepareProjectTurn({baseWorld:world,...period,fiscalRateReview:admission.fiscal.review});
+ const next=token.finish(applyEventImpactsToWorld({world,events,motion:{originDate:fromDate,statsToDate:toDate,round},projectTurn:token}).world,{events}).released.world;
+ assert.deepEqual(next.nationalTreasury.settlement.rateAmendments.map(row=>row.monthlyCashFlows),[
+  {revenueMinor:330,ordinaryExpenditureMinor:150},{revenueMinor:320,ordinaryExpenditureMinor:150}]);
+});
+test("a later renamed event cannot rebook the same realized policy receipt; event-only and legacy cash history reconcile",async()=>{
+ const {acceptedOrdinaryFiscalReview}=await import("./fiscalActionTurn.js");
+ const {governmentFinanceHistory,governmentFinanceAdvisorContext}=await import("./governmentFinanceView.js");
+ const world=base(),event=autonomousEvent(),priorEvents=[policySource()],order=ordinaryOrder("separate-cash");
+ const orderEvent=ordinaryEvent(order,{}, {revenueDeltaMinor:"0",ordinaryExpenditureDeltaMinor:"0",cashDeltaMinor:"20"});
+ const events=[event,orderEvent],admission=acceptedOrdinaryFiscalReview(inputs(world,[order],events,{priorEvents}),null);
+ assert.equal(admission.accepted.length,2);
+ const token=prepareProjectTurn({baseWorld:world,...period,fiscalRateReview:admission.fiscal.review});
+ const next=token.finish(applyEventImpactsToWorld({world,events,motion:{originDate:fromDate,statsToDate:toDate,round},projectTurn:token}).world,{events}).released.world;
+ const current={...game,round,gameDate:toDate},history=governmentFinanceHistory(next,current);
+ const row=history.find(r=>r.sourceEventId===event.id);
+ assert.equal(row.sourceKind,"event");assert.equal(Object.hasOwn(row,"actionId"),false);
+ assert.equal(history.find(r=>r.sourceEventId===orderEvent.id).actionId,order.id);
+ const context=JSON.parse(governmentFinanceAdvisorContext(next,current).split("\n").at(-1));
+ assert.equal(context.recentExceptionalTransactions.find(r=>r.sourceEventId===event.id).sourceKind,"event");
+ const copy={...event,id:"new-wording-id",date:"1912-02-01",fiscalEffect:{...event.fiscalEffect,effectiveDate:"1912-02-01"}};
+ const result=acceptedOrdinaryFiscalReview(inputs(next,[],[copy],{game:current,toDate:"1912-02-01",priorEvents:[...priorEvents,...events]}),null);
+ assert.equal(result.accepted.length,0);
+ assert.equal(result.rejected.length,1);
+});
+test("autonomous fields survive checked jump wire and use captured prior events in the actual segment caller",async()=>{
+ const {withOrdinaryFiscalEffects}=await import("../Game/AI/gameplaySchemas.js");
+ const {ordinaryFiscalDirective}=await import("./ordinaryFiscalEffect.js");
+ const event=autonomousEvent(),prior=policySource(),world=base();
+ const directive=ordinaryFiscalDirective(world,game,[],[],false,[prior]);
+ assert.match(directive,/past-policy/);
+ assert.match(directive,/The government authorizes the tax collection program/);
+ const tool=withOrdinaryFiscalEffects(getGameplayTool("jumpForward"),Boolean(directive));
+ assert.ok(tool.schema.properties.events.items.properties.fiscalEffect.properties.policyBasis);
+ for(const task of ["jumpForward","autoJumpForward"]){
+  const raw={summary:"Realized collections",stopDate:toDate,clearActions:true,events:[{
+   date:event.date,title:event.title,description:event.description,importance:"minor",kind:"world",playerRelated:true,notable:false,tags:["Economy"],
+   warId:"",combatants:[],impacts:{actionIds:[],regionTransfers:[],polityChanges:[],createdChats:[],unitOps:[],markerOps:[],spyOps:[],regionClaims:[]},fiscalEffect:event.fiscalEffect,
+  }],storylineUpdates:"",warUpdates:"",relationUpdates:"",agreementUpdates:""};
+  const normalized=normalizeGameplayPayload(task,raw),checked=validateGameplayPayload(task,normalized);
+  assert.equal(checked.valid,true,checked.error);
+  assert.deepEqual(normalizeEvents(normalized.events)[0].fiscalEffect,event.fiscalEffect);
+ }
+ const src=readFileSync(new URL("../Game/AI/gameplay.js",import.meta.url),"utf8");
+ const segment=src.slice(src.indexOf("const runJumpSegments = async"),src.indexOf("const finishTimelineJump = async"));
+ assert.match(segment,/const fiscalPriorEvents=normalizeEvents\(bundle.events\);/);
+ assert.match(segment,/ordinaryFiscalDirective\([^\n]+fiscalScopeUnavailable,fiscalPriorEvents\)/);
+});
+
+test("explicit unfulfilled fiscal claim survives normalization as incomplete, never as money",()=>{
+ const event=ordinaryEvent(ordinaryOrder());
+ const claim={lane:"rates",basis:event.description};
+ const normalized=normalizeEvents([{...event,fiscalEffect:undefined,fiscalClaim:claim}])[0];
+ assert.equal(normalized.fiscalEffect,undefined);
+ assert.equal(normalized.fiscalEffectIncomplete,true);
+ assert.equal(normalized.fiscalClaim,undefined);
+ const completed=normalizeEvents([{...event,fiscalClaim:claim}])[0];
+ assert.deepEqual(completed.fiscalEffect,event.fiscalEffect);
+ assert.equal(completed.fiscalEffectIncomplete,undefined);
+ const conflicting=normalizeEvents([{...event,fiscalClaim:{...claim,lane:"cash"}}])[0];
+ assert.equal(conflicting.fiscalEffect,undefined);
+ assert.equal(conflicting.fiscalEffectIncomplete,true);
+});
+
+test("provider claim is checked in both skip wire contracts; provisional admission honors authority and reviewed limits",async()=>{
+ const {withOrdinaryFiscalEffects}=await import("../Game/AI/gameplaySchemas.js");
+ const {admittedFiscalConsequenceIds}=await import("../Game/AI/fiscalConsequenceReview.js");
+ const action=ordinaryOrder(),event=ordinaryEvent(action),world=base(),claim={lane:"rates",basis:event.description};
+ assert.ok(withOrdinaryFiscalEffects(getGameplayTool("jumpForward"),true).schema.properties.events.items.properties.fiscalClaim);
+ for(const task of ["jumpForward","autoJumpForward"]){
+  const raw={summary:"Fiscal reform",stopDate:toDate,clearActions:true,events:[{
+   date:event.date,title:event.title,description:event.description,importance:"major",kind:"player",playerRelated:true,notable:true,tags:["Economy"],
+   warId:"",combatants:[],impacts:{actionIds:[action.id],regionTransfers:[],polityChanges:[],createdChats:[],unitOps:[],markerOps:[],spyOps:[],regionClaims:[]},fiscalClaim:claim,
+  }],storylineUpdates:"",warUpdates:"",relationUpdates:"",agreementUpdates:""};
+  const normalized=normalizeGameplayPayload(task,raw),checked=validateGameplayPayload(task,normalized);
+  assert.equal(checked.valid,true,checked.error);
+  assert.equal(normalizeEvents(normalized.events)[0].fiscalEffectIncomplete,true);
+ }
+ const context=inputs(world,[action],[event]);
+ assert.deepEqual([...admittedFiscalConsequenceIds(context,[event])],[event.id]);
+ assert.equal(admittedFiscalConsequenceIds({...context,blockedSourceIds:[event.id]},[event]).size,0);
+ assert.equal(admittedFiscalConsequenceIds(context,[{...event,agency:{...event.agency,authority:"delegated-routine"}}]).size,0);
+ assert.equal(admittedFiscalConsequenceIds(context,[{...event,fiscalClaim:{lane:"cash",basis:event.description}}]).size,0);
+ const typed=queue("revenueMinor","60")[0],typedEvent=eventFor(typed,"60",{source:"ai",agency:{principal:host,principalKind:"polity",sovereignPolity:host,authority:"player-order",authorityRef:typed.id}})[0];
+ assert.deepEqual([...admittedFiscalConsequenceIds(inputs(world,[typed],[typedEvent]),[typedEvent])],[typedEvent.id]);
+ const over={...typedEvent,fiscalOutcome:{...typedEvent.fiscalOutcome,deltaMinor:"61"}};
+ assert.equal(admittedFiscalConsequenceIds(inputs(world,[typed],[over]),[over]).size,0);
+});

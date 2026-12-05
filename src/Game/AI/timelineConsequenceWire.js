@@ -1,7 +1,7 @@
 // Transport only: retain addressed terminal submissions from one provider
 // response. Never combine competing event mutations or choose a winner.
 export const TIMELINE_CONSEQUENCE_TOOL_NAME = "submit_timeline_consequences";
-export const TIMELINE_CONSEQUENCE_LIMITS = Object.freeze({eventRepairs:8,electionRepairs:12,bindings:8});
+export const TIMELINE_CONSEQUENCE_LIMITS = Object.freeze({eventRepairs:8,electionRepairs:12,bindings:8,strategyRepairs:3,fiscalRepairs:3});
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const keys = Object.keys(TIMELINE_CONSEQUENCE_LIMITS);
 const failure = transportError => ({transportError});
@@ -11,7 +11,8 @@ export const collectTimelineConsequenceToolCalls = (calls,tool) => {
   const matching=(Array.isArray(calls)?calls:[]).filter(call=>call?.function?.name===tool.name);
   if(!matching.length)return null;
   // There cannot be more useful fragments than the total permitted rows.
-  if(matching.length>Object.values(TIMELINE_CONSEQUENCE_LIMITS).reduce((a,b)=>a+b,0))
+  const {eventRepairs,electionRepairs,bindings}=TIMELINE_CONSEQUENCE_LIMITS;
+  if(matching.length>eventRepairs+electionRepairs+bindings)
     return failure("Too many terminal consequence submissions.");
   const merged={eventRepairs:[],summary:""},summaries=[];
   for(const [index,call] of matching.entries()){
@@ -23,8 +24,14 @@ export const collectTimelineConsequenceToolCalls = (calls,tool) => {
       return failure("Malformed consequence submission "+(index+1)+".");
     for(const key of keys){
       if(!Object.hasOwn(value,key))continue;
-      if(!Array.isArray(value[key])||(merged[key]?.length??0)+value[key].length>TIMELINE_CONSEQUENCE_LIMITS[key])
-        return failure("Consequence submission exceeds the "+key+" limit.");
+      const invalid=!Array.isArray(value[key])||(merged[key]?.length??0)+value[key].length>TIMELINE_CONSEQUENCE_LIMITS[key];
+      // The optional review must not poison an otherwise well-formed native
+      // correction. Refuse its entire family (including later fragments);
+      // null is a refusal marker, not a valid strategy submission.
+      if(["strategyRepairs","fiscalRepairs"].includes(key)&&(invalid||merged[key]===null||!tool.schema?.properties?.[key])){
+        merged[key]=null;continue;
+      }
+      if(invalid)return failure("Consequence submission exceeds the "+key+" limit.");
       merged[key]=[...(merged[key]??[]),...value[key]];
     }
     summaries.push(value.summary);

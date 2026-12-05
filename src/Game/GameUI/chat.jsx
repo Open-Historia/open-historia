@@ -3679,7 +3679,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         assertNoTurnRunning();
         const fresh = await readWorldState({ force: true });
         const committed = { ...fresh, spies: next, spySeal: isSeal(fresh?.spySeal) ? fresh.spySeal : newSeal() };
-        const ops = spyOperationOps(next, committed.projects, { date: gameDate, playerPolity: playerCountry });
+        const ops = spyOperationOps(next, committed.projects, { date: gameDate, playerPolity: playerCountry, recoveryArchive: committed.projectRecoveryArchive });
         const toWrite = ops.length
             ? applyProjectOpsToWorld({ actor: "engine", date: gameDate, ops, playerCountry, world: committed }).world
             : committed;

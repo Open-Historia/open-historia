@@ -214,7 +214,8 @@ test("a time skip is still one request: the refresh is a background request of i
 test("a shared game: only the host's engine, and only while its own AI answers for everyone; never a guest's page", () => {
   const gameplay = withoutComments(source("./gameplay.js"));
   const refresh = gameplay.slice(gameplay.indexOf("export const refreshStaleStatSheets"), gameplay.indexOf("export const assessPoliticalLandscape"));
-  assert.match(refresh, /if \(!months \|\| inSharedGame\(\) \|\| !hostReadsFigures\(\)\) return Promise\.resolve\(null\);/);
+  assert.match(refresh, /if \(inSharedGame\(\) \|\| !hostReadsFigures\(\)\) return Promise\.resolve\(null\);/);
+  assert.match(refresh,/if\(!inSharedGame\(\)&&!hostingSharedGame\(\)&&territorialRefreshRunDue\(/);
   assert.match(refresh, /statsWrite\(campaign, null, \{ inOrder: "stats-refresh" \}, async \(\{ inEntry, fence \}\) => \{/, "the write is one entry of the host's order, through its fence");
 });
 
@@ -309,8 +310,9 @@ test("optional native stock allocation uses an existing refresh response and doe
 test("opportunistic allocation is admitted after normal updates through one fenced native World transaction, never an extra request",()=>{
  const gameplay=withoutComments(source("./gameplay.js"));
  const refresh=gameplay.slice(gameplay.indexOf("export const refreshStaleStatSheets"),gameplay.indexOf("export const assessPoliticalLandscape"));
- assert.ok(refresh.indexOf("if (names.length === 0) return null;")<refresh.indexOf("buildNativeStockAllocationBasis("));
- assert.match(refresh,/world\.nativeStatsUnallocatedComponents\?\.length&&!inSharedGame\(\)&&!hostingSharedGame\(\)/);
+ assert.ok(refresh.indexOf("buildNativeStockAllocationBasis(")<refresh.indexOf("if (names.length === 0&&!stockAllocationBasis&&!pendingValuationBasis) return null;"));
+ assert.match(refresh,/if\(!inSharedGame\(\)&&!hostingSharedGame\(\)&&territorialRefreshRunDue\(/);
+ assert.match(refresh,/if\(!ordinaryDue&&!stockAllocationBasis&&!pendingValuationBasis\)return null;/);
  assert.ok(refresh.indexOf("await persistStatSheet(")<refresh.indexOf("await persistNativeStockAllocation("));
  assert.match(refresh,/if\(stockProposal&&stockAllocationBasis\)\{\s*try\{/);
  assert.equal((refresh.match(/callAIWithTaskLimit\(/g)||[]).length,1);
@@ -337,8 +339,40 @@ test("optional pending valuation is isolated, bounded and available only in the 
  assert.equal(readStatsRefreshPendingValuation({pendingValuation:[]},pendingValuationBasis),null);
  const gameplay=withoutComments(source("./gameplay.js"));
  const refresh=gameplay.slice(gameplay.indexOf("export const refreshStaleStatSheets"),gameplay.indexOf("export const assessPoliticalLandscape"));
- assert.ok(refresh.indexOf("if (names.length === 0) return null;")<refresh.indexOf("buildNativePendingValuationBasis("));
- assert.match(refresh,/if\(stockAllocationBasis&&pendingValuationBasis\)\{\s*if\(round%2===0\)pendingValuationBasis=null;\s*else stockAllocationBasis=null;/);
+ assert.ok(refresh.indexOf("buildNativePendingValuationBasis(")<refresh.indexOf("if (names.length === 0&&!stockAllocationBasis&&!pendingValuationBasis) return null;"));
+ assert.match(refresh,/chooseTerritorialRefresh\(\{stock,pending,previous:territoryPrevious\}\)/);
+ assert.match(refresh,/if\(names.length\)rememberStatsRefreshDate\(/);
+ assert.match(refresh,/if\(stockAllocationBasis\|\|pendingValuationBasis\)rememberTerritorialRefreshAttempt\(/);
  assert.equal((refresh.match(/callAIWithTaskLimit\(/g)||[]).length,1);
  assert.match(refresh,/if\(pendingProposal&&pendingValuationBasis\)\{\s*try\{/);
+});
+
+test("pending territorial accounting has its own bounded schedule, independent of general refresh cadence",async()=>{
+ const {territorialRefreshRunDue,readTerritorialRefreshAttempt,rememberTerritorialRefreshAttempt,chooseTerritorialRefresh,rotateTerritorialCandidates}=await import("./statsRefresh.js");
+ const storage=createMemoryStorage(),campaign="france-imported",date="1912-05-15",round=29;
+ const regular={months:6,date,startDate:"1912-01-01"};
+ assert.equal(statsRefreshRunDue(regular),false);
+ const previous=readTerritorialRefreshAttempt(storage,campaign);
+ assert.equal(territorialRefreshRunDue({date,round,previous}),true);
+ const pending={country:"France",regions:[{regionId:"137",name:"Tangier",owner:"France"}]};
+ const held={stockKey:"held-1"};
+ const selected=chooseTerritorialRefresh({pending,stock:held,previous});
+ assert.equal(selected.pendingValuationBasis,pending);
+ assert.equal(selected.stockAllocationBasis,null);
+ rememberTerritorialRefreshAttempt(storage,campaign,{date,round,...selected});
+ const last=readTerritorialRefreshAttempt(storage,campaign);
+ assert.equal(lastStatsRefreshDate(storage,campaign),null,"territory-only work does not postpone ordinary refresh");
+ assert.equal(territorialRefreshRunDue({date,round,previous:last}),false);
+ assert.equal(territorialRefreshRunDue({date:"1912-05-16",round:30,previous:last}),false);
+ assert.equal(territorialRefreshRunDue({date:"1912-05-22",round:31,previous:last}),true);
+ assert.equal(territorialRefreshRunDue({date:"1912-05-10",round:28,previous:last}),true,"Undo cannot strand the restored scope");
+ assert.equal(territorialRefreshRunDue({date,round,previous:readTerritorialRefreshAttempt(storage,"other")}),true);
+ assert.equal(chooseTerritorialRefresh({pending,stock:held,previous:last}).stockAllocationBasis,held,"alternate attempts, not round parity");
+ assert.deepEqual(rotateTerritorialCandidates(["France","Belgium","Spain"],last.pendingCountry),["Belgium","Spain","France"]);
+ const only=statsRefreshRequest({date,countries:[],pendingValuationBasis:pending});
+ assert.deepEqual(only.asked,[]);
+ assert.match(only.systemPrompt,/territorial accounting only/i);
+ assert.match(only.systemPrompt,/"updates":\[\]/);
+ assert.match(only.userMessage,/"regionId":"137"/);
+ assert.deepEqual(readStatsRefreshUpdates({updates:[{country:"France",economy:{gdp:1}}]},only.asked),[]);
 });

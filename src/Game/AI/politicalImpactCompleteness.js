@@ -6,6 +6,7 @@ import { isUnknownPolity } from "../../runtime/polityFounding.js";
 import { basisMovesTheMap, normalizeTerritoryBasis } from "../../runtime/territoryBasis.js";
 import { scriptedImpactsOf } from "./scriptedEventImpacts.js";
 import { normalizeElectionSchedule } from "../../runtime/electionSchedule.js";
+import { PUBLIC_POLICY_FIELDS } from "./politicalContinuityReview.js";
 
 // Whether a timeline event that changes a polity's government, leader, parties,
 // coalition or system carries the Political World ops that make the change.
@@ -581,10 +582,18 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
       kind:"election-schedule", expected:["typed nextElection"],
       message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " changes its election schedule but has no matching typed nextElection write.",
     };
-    if (effects.has("party-policy") && !polityEntries.some(entry =>
-      ["update-party","update-power-bloc"].includes(entry.op) &&
-      ["goals","publicPriorities","publicForeignPolicy"].some(field => Array.isArray(parsedArgs(entry).patch?.[field]))
-    )) return {
+    if (effects.has("party-policy") && !polityEntries.some(entry => {
+      const args=parsedArgs(entry);
+      if(["update-party","update-power-bloc"].includes(entry.op))
+        return PUBLIC_POLICY_FIELDS.some(field=>Array.isArray(args.patch?.[field]));
+      // A new entity's established public platform is already a canonical
+      // policy write. Do not ask for a redundant update of its new identity.
+      const created=entry.op==="create-party"?[args.party]:
+        entry.op==="create-power-bloc"?[args.bloc||args.powerBloc]:
+        entry.op==="transfer-party-seats"?list(args.newParties):[];
+      return created.some(entity=>PUBLIC_POLICY_FIELDS.some(field=>
+        list(entity?.[field]).some(value=>typeof value==="string"&&clean(value))));
+    })) return {
       kind:"party-policy", expected:["party or bloc policy update"],
       message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " changes a party or power bloc policy but has no matching structured policy write.",
     };

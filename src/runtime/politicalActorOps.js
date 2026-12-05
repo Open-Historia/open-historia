@@ -56,7 +56,7 @@ export const POLITICAL_ACTOR_OPS = Object.freeze({
 // live world; state-dependent identity checks still happen during application.
 export const POLITICAL_ACTOR_GENERATED_OP_EXAMPLES = Object.freeze({
   [POLITICAL_ACTOR_OPS.CREATE_PARTY]: Object.freeze({
-    party: Object.freeze({ id: "stable-party-id", name: "Party Name", ideology: "Political ideology" }),
+    party: Object.freeze({ id: "stable-party-id", name: "Party Name", ideology: "Political ideology", publicDescription: "Public description", publicPriorities: Object.freeze(["Established domestic priority"]), publicForeignPolicy: Object.freeze(["Established foreign policy"]) }),
   }),
   [POLITICAL_ACTOR_OPS.UPDATE_PARTY]: Object.freeze({
     partyId: "stable-party-id",
@@ -115,10 +115,10 @@ export const POLITICAL_ACTOR_GENERATED_OP_EXAMPLES = Object.freeze({
 });
 
 const GENERATED_OP_NOTES = Object.freeze({
-  [POLITICAL_ACTOR_OPS.CREATE_PARTY]: "party fields MUST be nested under party; do not put name/id/ideology at argsJson root. A party can also carry nameNative and shortNameNative (its name and abbreviation as its own speakers write them: correct grammar, real words and that language's capitalisation, never a word-for-word gloss), ideologyFamily (one of the ten ideologies), subideology, role (opposition, extraParliamentary, underground, exile or banned; the government's parties are set by form-coalition), seats and founded",
+  [POLITICAL_ACTOR_OPS.CREATE_PARTY]: "party fields MUST be nested under party; do not put name/id/ideology at argsJson root. A party can also carry nameNative and shortNameNative (its name and abbreviation as its own speakers write them: correct grammar, real words and that language's capitalisation, never a word-for-word gloss), ideologyFamily (one of the ten ideologies), subideology, role (opposition, extraParliamentary, underground, exile or banned; the government's parties are set by form-coalition), seats and founded. Include established publicDescription, publicPriorities and publicForeignPolicy in the party itself when the event supplies them; unknown facts stay omitted",
   [POLITICAL_ACTOR_OPS.UPDATE_PARTY]: "patch takes any party field, seats and role among them; a rename gives name, shortName, nameNative and shortNameNative together; changing an established ideology explicitly retains, replaces or clears (null if unknown) its established ideologyFamily, subideology and politicalPosition",
   [POLITICAL_ACTOR_OPS.DISSOLVE_PARTY]: "a party dissolved, merged away or abolished: it leaves the list and the government",
-  [POLITICAL_ACTOR_OPS.TRANSFER_PARTY_SEATS]: "explicit parliamentary defections/splits/mergers: exact IDs, known seats, positive integers; optional newParties:[{id,name,...}] creates recipients (omit seats/governing flags). For a merger, dissolvePartyIds lists only existing donors transferring every seat to survivors. If dissolved donors govern, include governmentMembership:{rulingPartyIds:[],coalitionPartyIds:[]} with complete final IDs, retaining surviving members in their roles; only direct recipients of dissolved governing donors may replace them. No inferred dissolution, government succession or election result; do not duplicate seat or lifecycle writes.",
+  [POLITICAL_ACTOR_OPS.TRANSFER_PARTY_SEATS]: "explicit parliamentary defections/splits/mergers: exact IDs, known seats, positive integers; optional newParties:[{id,name,...}] creates recipients with the same supported public profile fields as create-party (omit seats/governing flags). For a merger, dissolvePartyIds lists only existing donors transferring every seat to survivors. If dissolved donors govern, include governmentMembership:{rulingPartyIds:[],coalitionPartyIds:[]} with complete final IDs, retaining surviving members in their roles; only direct recipients of dissolved governing donors may replace them. No inferred dissolution, government succession or election result; do not duplicate seat or lifecycle writes.",
   [POLITICAL_ACTOR_OPS.CREATE_POWER_BLOC]: "power-bloc fields MUST be nested under bloc (or powerBloc)",
   [POLITICAL_ACTOR_OPS.SET_PARTY_SUPPORT]: "use for electoral/popular support; percent is 0-100",
   [POLITICAL_ACTOR_OPS.SET_PARTY_INFLUENCE]: "use for non-electoral or party-state influence; percent is 0-100",

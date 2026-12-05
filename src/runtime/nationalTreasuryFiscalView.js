@@ -78,18 +78,18 @@ export const formatFiscalMinor = (value, displayCurrency = "USD") =>
 // Own government, nonshared, settled current clock. One accepted receipt only.
 // This is context for judgment, never permission to spend or book money.
 export const treasuryFiscalContext = (world, game, options = {}) => {
-  if (options.shared || !world?.nationalTreasury?.settlement?.receipts?.length) return "";
+  if (options.shared || options.unseen || !world?.nationalTreasury?.settlement?.receipts?.length) return "";
   const view = nationalTreasuryView(world, game, options);
   if (view.status !== "settled") return "";
   const result = modeledFiscalResult(view.receipts[0]);
   if (!result) return "";
   return [
     "[Own-government modeled fiscal settlement]",
-    "Latest accepted interval only; exact constant-2026 USD cents. Partial coverage, not the national annual budget balance. Project expense includes restricted loan-funded costs; interest is expense, principal is financing. Cash change is distinct from the modeled result. Already settled: do not book these flows again, infer missing fiscal coverage, annualize the result, or rewrite Treasury cash.",
+    "Latest accepted interval and current/scheduled rates; exact constant-2026 USD cents. currentMonthlyCashFlows are per 30 days; pending rates are not active until their effectiveDate. Partial coverage, not the national annual budget balance. Project expense includes restricted loan-funded costs; interest is expense, principal is financing. Cash change is distinct from the modeled result. Already settled: do not book these flows again, infer missing fiscal coverage, annualize the result, or rewrite Treasury cash.",
     ...(Object.hasOwn(result, "ordinaryDueMinor") ? ["Ordinary expenditure is cash paid, including clearance of prior ordinary arrears. Ordinary due is newly incurred this interval. Closing modeled ordinary arrears are unpaid obligations since " + view.ordinaryArrearsSince + ", not N010 loan arrears or assessed total public debt. The modeled result is paid-basis for ordinary expenditure; unpaid obligations are not savings."] : []),
     ...(result.exceptionalIncomeMinor !== undefined ? ["One-off income/expenditure are accepted domestic non-financing cash movements, not recurring rates or a second Project/loan payment."] : []),
     ...(result.reparationIncomeMinor !== undefined ? ["Reparation income and expenditure are actual paid cash movements, not newly accrued obligations or an additional debt adjustment. An external recipient has no assessed Treasury balance. Incoming payments from modeled foreign funding are debt-financed under the legacy macro assumption, not verified foreign liquidity."] : []),
     ...(result.agreementIncomeMinor!==undefined?["Agreement payments in this interval are actual collection of previously accepted obligations. New effects booked at the accepted boundary are separate from the interval. Do not book these amounts again."]:[]),
-    JSON.stringify(result),
+    JSON.stringify({...result,currentMonthlyCashFlows:view.monthlyCashFlows,pendingRates:view.pendingRates.slice(0,8).map(({effectiveDate,monthlyCashFlows})=>({effectiveDate,monthlyCashFlows})),omittedPendingRates:Math.max(0,view.pendingRates.length-8)}),
   ].join("\n");
 };

@@ -674,6 +674,62 @@ const generatedPartySplitGaps=(result,source,withheld)=>{
   return gaps;
 };
 
+export const PARTY_REORGANIZATION_SEATS_REQUIRED = "Party formation and dissolution must preserve the established legislative allocation.";
+
+// The old lifecycle vocabulary is still valid for standalone founding and
+// dissolution. But a same-event formation plus seated dissolution must not
+// erase known seats while the successors await their allocation. Hold the
+// linked generated operations together, not just the missing seat write.
+const generatedPartyReorganizationGaps=(result,source,withheld)=>{
+  const gaps=[];
+  for(const [polityKey,prior] of result.before){
+    if(prior?.politicalSystem?.representation!=="electoral")continue;
+    const after=result.world.politicalActors.byPolity[polityKey];
+    const oldCoverage=assessPoliticalLegislativeCoverage(prior),newCoverage=assessPoliticalLegislativeCoverage(after);
+    if(!oldCoverage.capacity||oldCoverage.status==="overallocated"||newCoverage.capacity!==oldCoverage.capacity||
+      newCoverage.recorded===oldCoverage.recorded)continue;
+    const related=result.accepted.filter(entry=>entry.key===polityKey);
+    if(related.some(entry=>entry.authored||!source.includes(entry.source)||withheld.has(entry.source)||
+      entry.packed!==entry.source||
+      entry.packed.op==="set-government"&&parseArgs(entry.packed).args?.electionResolution?.outcome==="held"))continue;
+    const creates=related.filter(entry=>entry.packed.op==="create-party");
+    const attemptedCreates=source.filter(packed=>packed.op==="create-party"&&
+      (getPoliticalProfileKey(result.world,packed.polityKey)||packed.polityKey)===polityKey&&!withheld.has(packed));
+    if(!attemptedCreates.length)continue;
+    const dissolves=related.filter(entry=>entry.packed.op==="dissolve-party");
+    const donors=dissolves.map(entry=>{
+      const a=parseArgs(entry.packed).args;
+      const matches=politicalPartyMatches(prior,a.partyId||a.party);
+      return matches.length===1?{id:matches[0].id,name:matches[0].name,seats:seatInteger(matches[0].seats)}:null;
+    });
+    if(!donors.some(p=>p?.seats>0))continue;
+    const recipients=creates.map(entry=>{
+      const party=parseArgs(entry.packed).args.party;
+      const row=list(after.parties).find(p=>p.id===party.id);
+      return {id:party.id,name:party.name,seats:seatInteger(row?.seats)};
+    });
+    const ids=new Set([...donors.filter(Boolean),...recipients].map(p=>p.id));
+    const group=related.filter(entry=>{
+      if(creates.includes(entry)||dissolves.includes(entry))return true;
+      if(!["update-party","set-party-support","set-party-influence","set-party-leader","leave-coalition"].includes(entry.packed.op))return false;
+      const a=parseArgs(entry.packed).args,token=a.partyId||a.party;
+      return ids.has(token)||[prior,after].some(actor=>politicalPartyMatches(actor,token).some(p=>ids.has(p.id)));
+    });
+    const governing=new Set([...list(prior.government?.rulingPartyIds),...list(prior.government?.coalitionPartyIds)]);
+    const pure=donors.length===1&&donors[0]?.seats>0&&!governing.has(donors[0].id)&&
+      creates.length===attemptedCreates.length&&creates.length>0&&creates.length<=16&&
+      group.length===creates.length+dissolves.length&&
+      related.every(entry=>group.includes(entry)||entry.packed.op!=="transfer-party-seats"&&
+        entry.packed.op!=="form-coalition"&&entry.packed.op!=="set-government"&&
+        !(entry.packed.op==="update-party"&&Object.hasOwn(parseArgs(entry.packed).args?.patch??{},"seats")))&&
+      recipients.every(p=>p.id&&p.name&&(p.seats===null||p.seats>0))&&
+      new Set(recipients.map(p=>p.id)).size===recipients.length;
+    gaps.push({polityKey,donors,recipients,pure,priorUnaccounted:oldCoverage.unaccounted,
+      creationIndexes:creates.map(entry=>source.indexOf(entry.source)),operationIndexes:group.map(entry=>source.indexOf(entry.source))});
+  }
+  return gaps;
+};
+
 // An optional relative transfer may never supersede an independent absolute
 // seat allocation or an authored outcome. Check before applying it, so a
 // competing transfer cannot make otherwise valid legacy operations fail the
@@ -748,7 +804,7 @@ export const HELD_LEGISLATIVE_RESULT_REQUIRED = "Held legislative election requi
 // the original state; no peer may rely on a closure we did not admit.
 // Historical journal replay and non-held schedule transitions are unchanged.
 export const settleGeneratedPoliticalEvent = (world,event,options={}) => {
-  const source=list(event?.impacts?.politicalActorOps),withheld=new Map(),partySplitGaps=[],ideologyGaps=[];
+  const source=list(event?.impacts?.politicalActorOps),withheld=new Map(),partySplitGaps=[],partyReorganizationGaps=[],ideologyGaps=[];
   let result;
   while(true){
     const candidate=withheld.size?{...event,impacts:{...event.impacts,
@@ -762,6 +818,14 @@ export const settleGeneratedPoliticalEvent = (world,event,options={}) => {
           result.accepted.filter(peer=>peer.key===entry.key).map(peer=>peer.packed));
     });
     let added=0;
+    for(const gap of generatedPartyReorganizationGaps(result,source,withheld)){
+      partyReorganizationGaps.push(gap);
+      for(const index of gap.operationIndexes){
+        const packed=source[index];
+        withheld.set(packed,{op:packed.op,polityKey:packed.polityKey,source:packed,reason:PARTY_REORGANIZATION_SEATS_REQUIRED});
+        added++;
+      }
+    }
     for(const gap of generatedPartySplitGaps(result,source,withheld)){
       partySplitGaps.push(gap);
       for(const index of gap.operationIndexes){
@@ -786,7 +850,7 @@ export const settleGeneratedPoliticalEvent = (world,event,options={}) => {
     }
     if(!added)break;
   }
-  return {world:result.world,operations:result.operations,refused:[...result.refused,...withheld.values()],adjusted:result.adjusted,partySplitGaps,ideologyGaps};
+  return {world:result.world,operations:result.operations,refused:[...result.refused,...withheld.values()],adjusted:result.adjusted,partySplitGaps,partyReorganizationGaps,ideologyGaps};
 };
 
 // Detect only the exact missing-resolution native guard. This detached scan

@@ -1,7 +1,7 @@
 /*! Autonomous, exact whole-component legal transfers. No estimates or state writes. */
 import { aggregateTerritorialEconomy, appendCountryStatHistorySample, normalizeCountryStatSheet } from "./countryStats.js";
 import { nativeStatsMembershipOf, partitionNativeStatsRows } from "./nativeStatsScopeReview.js";
-import { nativeStatsRegionIdentity, nativeStatsTerritorialFingerprint } from "./nativeStatsTerritoryIdentity.js";
+import { nativeStatsRegionIdentity, nativeStatsTerritorialFingerprint, nativeStatsTerritorialFingerprintMatches } from "./nativeStatsTerritoryIdentity.js";
 import { buildOwnerAliasMap, createOwnerResolver, isDissolvedPolity } from "./ownerNames.js";
 import { compareGameDates, isGameDate } from "./gameDates.js";
 import { appendNativeStockAllocationReceipt, assertUnallocatedTerritoryDisjoint, MAX_NATIVE_ALLOCATION_REGIONS, nativeStockAllocationReceipt, normalizeNativeUnallocatedTerritory, readConservedStockParts, nativePendingValuationReceipt, readNewNativeTerritorialParts, unallocatedNativeRegionIds } from "./nativeStatsUnallocatedTerritory.js";
@@ -50,7 +50,7 @@ const prove=(sheet,scope,code,{allowHeld=false}={})=>{
   // A malformed explicit scope is not legacy missing evidence.
   if(!known&&Object.hasOwn(sheet.continuity??{},"territorialMembership"))return null;
   const rows=scope.prior(code,known),membership=membershipOf(rows);
-  if(!rows.length||nativeStatsTerritorialFingerprint(rows)!==sheet.continuity?.territorialFingerprint)return null;
+  if(!rows.length||!nativeStatsTerritorialFingerprintMatches(rows,sheet.continuity?.territorialFingerprint))return null;
   const pending=sheet.continuity?.territorialPendingRegionIds??[];
   const assessed=known??membership;
   const represented=[...ids(assessed),...pending].sort();
@@ -275,7 +275,7 @@ export const planAutomaticTerritorialTransfers=({before,after,transfers,regionCa
 // This basis is native and immutable across the existing assessment request.
 // Include the quantitative stock and current coverage, but not unrelated
 // ordinary assessment metadata that can legitimately change in that response.
-export const buildNativeStockAllocationBasis=({world,regionCatalog,date,round,countries,stockKey}={})=>{
+export const buildNativeStockAllocationBasis=({world,regionCatalog,date,round,countries,stockKey,afterStockKey}={})=>{
   if(!world?.nativeStatsUnallocatedComponents?.length||!asArray(regionCatalog).length||!asArray(countries).length
     ||!isGameDate(date)||!Number.isSafeInteger(round)||round<0)return null;
   assertUnallocatedTerritoryDisjoint(world);
@@ -283,7 +283,9 @@ export const buildNativeStockAllocationBasis=({world,regionCatalog,date,round,co
   const scope=mapScope(regionCatalog,world,world,resolve);
   if(!scope)return null;
   const claims=scopeClaims(world),stocks=normalizeNativeUnallocatedTerritory(world.nativeStatsUnallocatedComponents);
-  for(const stock of stocks){
+  const last=stockKey===undefined?stocks.findIndex(stock=>stock.regionIds[0]===afterStockKey):-1;
+  const ordered=last<0?stocks:[...stocks.slice(last+1),...stocks.slice(0,last+1)];
+  for(const stock of ordered){
     if(stockKey!==undefined&&stock.regionIds[0]!==stockKey)continue;
     if(stock.regionIds.length>MAX_NATIVE_ALLOCATION_REGIONS||compareGameDates(stock.heldAt,date)>0)continue;
     const regions=stock.regionIds.map(regionId=>{

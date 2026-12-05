@@ -707,3 +707,16 @@ test("linked roles are checked against the preceding event, not the pre-turn sna
   const second=event("Second","",[op("replace-leader",{office:"headOfGovernment",leader:"C"})]);
   assert.equal(issueOf([first,second],{world}),null);
 });
+
+test("explicit party-policy claim recognizes a supported platform in a newly established canonical entity",()=>{
+ const claims="1~The Baltic Union~party-policy";
+ const policy={publicPriorities:["Protect small farmers"]};
+ for(const [kind,args] of [
+  ["create-party",{party:{id:"new",name:"New Party",...policy}}],
+  ["create-power-bloc",{bloc:{id:"new",name:"New Bloc",...policy}}],
+  ["transfer-party-seats",{newParties:[{id:"new",name:"New Party",...policy}],transfers:[{fromPartyId:"old",toPartyId:"new",seats:1}]}]
+ ]){
+  assert.equal(issueOf(event("New platform","",[op(kind,args)]),{claims}),null,kind);
+ }
+ assert.equal(issueOf(event("New platform","",[op("create-party",{party:{id:"new",name:"New Party",publicPriorities:[]}})]),{claims})?.kind,"party-policy");
+});
