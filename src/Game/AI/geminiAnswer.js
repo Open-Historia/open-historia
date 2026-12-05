@@ -359,6 +359,7 @@ export async function askGeminiAnswer(io, {
             // the canned fallback, which is what the buffered path protected them
             // from. (Mirrors the OpenAI-compatible path.)
             const streamedError = data?.error;
+            if (!replyText && streamedError && await io.retryStreamQuota?.(streamedError,attempt)) continue;
             if (!replyText && isBusyErrorPayload(streamedError) && !retriedAfterOverload && attempt < retries
                 && io.canRetryBeforeDeadline(io.overloadedRetryDelay)) {
                 retriedAfterOverload = true;

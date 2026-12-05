@@ -368,6 +368,7 @@ export const TASKS_WITHOUT_DIFFICULTY = Object.freeze(new Set([
   "politicalWorldGeneration",
   "politicalWorldVerification",
   "scenarioTranslation",
+  "scenarioPromptWriting",
   "campaignChronicle",
   "projectFinanceReview",
 ]));

@@ -1,0 +1,92 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {normalizeStatSheetDefinition,flattenStatSheetRows,readCompositionValue,compositionCategories,compositionCounts,sameCustomStatValue,compositionValueSchema,compositionContractDescription,illustrativeComposition,compositionCategoryRegistry} from "../../runtime/statIndexDefinitions.js";
+import {mergeCountryStatPatch,normalizeCountryStatSheet,buildCountryStatHistorySample,isCompleteCustomCountryStatSheet} from "../../runtime/countryStats.js";
+import {normalizeWorldState,applyCountryStatPatchToWorld} from "../../runtime/gameState.js";
+import {resolveNationalStatReading} from "../../runtime/statsMetricBindings.js";
+import {statAssessmentContext} from "../../runtime/statAssessmentReceipts.js";
+import {buildCustomStatsAssessment,readCustomStatsAssessment,describeCustomStatsAssessment} from "./customStatsAssessment.js";
+import {getGameplayToolForCustomStatSheet} from "./gameplaySchemas.js";
+import {countryCustomStatFormFromSheet,countryCustomStatEditFromForm,compositionEditorKey} from "../GameUI/countryEditorStats.js";
+import {addStatsMetric,patchStatsMetric} from "../GameUI/advancedStatsDraft.js";
+const config={mode:"dynamic",maxCategories:5,totalMetric:"totalPopulation"};
+const makeDefinition=composition=>normalizeStatSheetDefinition({version:2,sections:[{key:"national",label:"National",stats:[{key:"ethnicity",kind:"composition",label:"Ethnicity",composition}]}]},{fallbackStandard:false});
+const definition=makeDefinition(config),row=flattenStatSheetRows(definition)[0];
+const val=shares=>({kind:"composition",mode:"dynamic",shares});
+const latvia=val({Latvian:6300,Russian:2400,Belarusian:300,Ukrainian:300,Other:700});
+const usa=val({"Group A":5800,"Group B":1900,"Group C":1200,"Group D":600,Other:500});
+const base=()=>mergeCountryStatPatch(null,{population:{total:100003},economy:{gdp:2e9}});
+const accept=(previous,value,reason="legacy-baseline")=>{
+ const plan=buildCustomStatsAssessment({previous,definition,decision:{reason}});
+ return readCustomStatsAssessment({customStats:{ethnicity:value}},plan,definition);
+};
+test("dynamic composition shares one definition, not one taxonomy, across countries",()=>{
+ const a=base(),b=base(),aa=accept(a,latvia),bb=accept(b,usa);
+ assert.equal(aa.error,"");assert.equal(bb.error,"");
+ const world=normalizeWorldState({countryStats:{Latvia:a,USA:b}});
+ const opts={assessmentContext:statAssessmentContext("manual-custom",[],[]),date:"2026-01-08",round:2};
+ const l=applyCountryStatPatchToWorld(world,"Latvia",aa.patch,opts);
+ const u=applyCountryStatPatchToWorld(world,"USA",bb.patch,opts);
+ assert.deepEqual(l.customStats.ethnicity,readCompositionValue(latvia,config));
+ assert.deepEqual(u.customStats.ethnicity,readCompositionValue(usa,config));
+ assert.equal(isCompleteCustomCountryStatSheet(l,definition),true);
+ assert.equal(isCompleteCustomCountryStatSheet(u,definition),true);
+ assert.equal(resolveNationalStatReading(row,l).status,"ready");
+ assert.deepEqual(compositionCategories(u.customStats.ethnicity,config).map(c=>c.label),["Group A","Group B","Group C","Group D","Other"]);
+ assert.equal(Object.values(compositionCounts(l.customStats.ethnicity,l.population.total)).reduce((a,b)=>a+b,0),l.population.total);
+ assert.deepEqual(normalizeCountryStatSheet(JSON.parse(JSON.stringify(u))).customStats.ethnicity,u.customStats.ethnicity);
+ assert.deepEqual(buildCountryStatHistorySample(l,{date:"2026-01-08",round:2}).customStats.ethnicity,l.customStats.ethnicity);
+ assert.deepEqual(u.statAssessmentReceipts.at(-1).changes.find(c=>c.metric==="customStats.ethnicity").after,u.customStats.ethnicity);
+});
+test("native category cap includes mandatory Other and rejects malformed or duplicate groups",()=>{
+ const bad=[val({["\ufb03".repeat(30)]:10000,Other:0}),val({["toString"]:10000,Other:0}),val({A:5000,B:1000,C:1000,D:1000,E:1000,Other:1000}),val({A:10000}),val({A:9999,Other:0}),val({A:4999.5,B:5000.5,Other:0}),val({Latvian:5000,latvian:5000,Other:0}),val({A:10000,B:0,Other:0}),val({A:9000,Other:1000,other:0}),{kind:"composition",shares:{A:5000,B:5000}}];
+ for(const v of bad){assert.equal(readCompositionValue(v,config),null);assert.notEqual(accept(base(),v).error,"");}
+ assert.equal(readCompositionValue(val({A:10000,Other:0}),config).shares.Other,0);
+ assert.throws(()=>makeDefinition({...config,maxCategories:1}),/limit/);
+ assert.throws(()=>makeDefinition({...config,maxCategories:65}),/limit/);
+ assert.throws(()=>makeDefinition({...config,categories:[]}),/limit/);
+ const schema=compositionValueSchema(config);assert.equal(schema.properties.shares.maxProperties,5);assert.deepEqual(schema.properties.shares.required,["Other"]);
+ const plan=buildCustomStatsAssessment({previous:base(),definition,decision:{reason:"legacy-baseline"}});
+ assert.match(describeCustomStatsAssessment(plan),/largest 4/);
+ const tool=getGameplayToolForCustomStatSheet("countryStatSheet",[row],{custom:true,assessment:plan});
+ assert.equal(tool.schema.properties.customStats.properties.ethnicity.properties.shares.maxProperties,5);
+});
+test("dynamic membership can change on evidence; previous history and stable identities survive",()=>{
+ const previous=mergeCountryStatPatch(base(),accept(base(),latvia).patch);
+ const next=val({Latvian:6200,Russian:2400,Belarusian:300,Polish:400,Other:700});
+ const result=accept(previous,next,"changed-canonical-evidence");assert.equal(result.error,"");
+ const merged=mergeCountryStatPatch(previous,result.patch);
+ assert.equal(merged.customStats.ethnicity.shares.Polish,400);
+ assert.equal(previous.customStats.ethnicity.shares.Ukrainian,300);
+ assert.equal(compositionCategories(previous.customStats.ethnicity).find(c=>c.label==="Latvian").identity,compositionCategories(merged.customStats.ethnicity).find(c=>c.label==="Latvian").identity);
+ assert.equal(compositionCategories(previous.customStats.ethnicity).find(c=>c.label==="Latvian").color,compositionCategories(merged.customStats.ethnicity).find(c=>c.label==="Latvian").color);
+ const caseOnly=val({latvian:6300,Russian:2400,Belarusian:300,Ukrainian:300,Other:700});
+ assert.ok(sameCustomStatValue(caseOnly,latvia));assert.deepEqual(accept(previous,caseOnly,"changed-canonical-evidence").patch,{});
+ const fixed={categories:[{key:"a",label:"A",color:"#000000"},{key:"b",label:"B",color:"#ffffff"}]};
+ assert.throws(()=>mergeCountryStatPatch(previous,{customStats:{ethnicity:illustrativeComposition(fixed)}}),/explicit review/);
+ assert.equal(isCompleteCustomCountryStatSheet(previous,makeDefinition({...config,maxCategories:3})),false);
+});
+test("designer mode changes and manual country editing preserve atomic native values",()=>{
+ const fixed=addStatsMetric([{key:"national",label:"National",stats:[]}],"national","Ethnicity","composition");
+ const sections=patchStatsMetric(fixed.sections,fixed.key,{composition:config});
+ assert.equal(sections[0].stats[0].composition.maxCategories,5);
+ const sheet=mergeCountryStatPatch(base(),accept(base(),latvia).patch);
+ const loaded=countryCustomStatFormFromSheet({sheet,definition});
+ const field=compositionEditorKey("ethnicity","dynamic");
+ assert.match(loaded[field],/Latvian: 63/);
+ const form={...loaded,[field]:"Latvian: 60\\nRussian: 30\\nOther: 10".replaceAll("\\n","\n")};
+ const edit=countryCustomStatEditFromForm({form,loaded,definition});
+ assert.deepEqual(edit.patch.customStats.ethnicity,readCompositionValue(val({Latvian:6000,Russian:3000,Other:1000}),config));
+ assert.throws(()=>countryCustomStatEditFromForm({form:{...loaded,[field]:"A: 90\\nOther: 9".replaceAll("\\n","\n")},loaded,definition}),/100%/);
+ assert.match(compositionContractDescription(config),/mandatory Other/);
+});
+
+test("campaign category registry is a bounded read-only projection of accepted names",()=>{
+ const world={Latvia:mergeCountryStatPatch(base(),accept(base(),latvia).patch),USA:mergeCountryStatPatch(base(),accept(base(),usa).patch)};
+ const registry=compositionCategoryRegistry(world,[row]);
+ assert.ok(registry.ethnicity.includes("Latvian"));assert.ok(registry.ethnicity.includes("Group A"));
+ assert.ok(!registry.ethnicity.includes("Other"));assert.ok(registry.ethnicity.length<=10);
+ const plan=buildCustomStatsAssessment({previous:base(),definition,decision:{reason:"legacy-baseline"},compositionRegistry:registry});
+ assert.match(describeCustomStatsAssessment(plan),/Known category names in this campaign/);
+ assert.ok(plan.dynamicCompositionTargets[0].knownCategories.includes("Latvian"));
+});

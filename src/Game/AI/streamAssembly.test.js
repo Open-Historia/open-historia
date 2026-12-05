@@ -705,3 +705,30 @@ test("gemini: a JSON-text answer is counted as it is written, and a thought summ
   assert.equal(cut.closedEarly, true);
   assert.equal(cut.candidates[0].content.parts[0].text, first);
 });
+
+test("N019: explicit DONE ends the reply even if the gateway leaves its socket open",async()=>{
+ const enc=new TextEncoder();let cancelled=false;
+ const frames=[{choices:[{delta:{tool_calls:[{function:{name:"submit_jump_result",arguments:'{"events":[]}'}}]},finish_reason:"tool_calls"}]}];
+ const body=new ReadableStream({start(c){c.enqueue(enc.encode("data: "+JSON.stringify(frames[0])+"\n\ndata: [DONE]\n\ndata: "+JSON.stringify({choices:[{delta:{content:"stray bytes"}}]})+"\n\n"));},cancel(){cancelled=true;}});
+ const data=await readOpenAIStreamedResponse({body});
+ assert.equal(cancelled,true);assert.equal(data.closedEarly,undefined);
+ assert.equal(data.choices[0].message.content,"");
+ assert.deepEqual(JSON.parse(data.choices[0].message.tool_calls[0].function.arguments),{events:[]});
+});
+test("N019: body reset after explicit finish retains the completed envelope; mid-answer reset and abort still throw",async()=>{
+ const enc=new TextEncoder();
+ const response=(finish,error)=>{let n=0;return {body:new ReadableStream({pull(c){if(n++===0)c.enqueue(enc.encode("data: "+JSON.stringify({choices:[{delta:{content:'{"events":[]}'},...(finish?{finish_reason:"stop"}:{})} ]})+"\n\n"));else c.error(error);}})}};
+ const broken=new TypeError("Error in input stream");
+ const data=await readOpenAIStreamedResponse(response(true,broken));assert.equal(data.closedAfterFinish,true);assert.equal(data.closedEarly,undefined);
+ assert.equal(data.choices[0].message.content,'{"events":[]}');
+ await assert.rejects(readOpenAIStreamedResponse(response(false,broken)),e=>e===broken);
+ const abort=new DOMException("Cancelled","AbortError");await assert.rejects(readOpenAIStreamedResponse(response(true,abort)),e=>e===abort);
+});
+
+test("N019: reset after length/content-filter termination is not reclassified as a completed successful response",async()=>{
+ const enc=new TextEncoder(),broken=new TypeError("network error");
+ for(const finish_reason of ["length","content_filter"]){
+  let n=0;const body=new ReadableStream({pull(c){if(n++===0)c.enqueue(enc.encode("data: "+JSON.stringify({choices:[{delta:{content:"partial"},finish_reason}]})+"\n\n"));else c.error(broken);}});
+  await assert.rejects(readOpenAIStreamedResponse({body}),e=>e===broken);
+ }
+});

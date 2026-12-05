@@ -104,8 +104,12 @@ export const audienceIncludes = (audience, polity) =>
  */
 export const audienceSeesChat = (audience, chat, { player = "" } = {}) => {
   if (isSimulationAudience(audience)) return true;
-  if (clean(player) && audienceIncludes(audience, player)) return true;
-  return audienceAmong(audience, chat?.countries);
+  if (!chat || typeof chat !== "object") return false;
+  // Explicit thread ownership wins over the legacy implicit player.
+  if (chat.player != null && typeof chat.player !== "string") return false;
+  const owner = clean(chat.player) || clean(player);
+  if (owner && audienceIncludes(audience, owner)) return true;
+  return audienceAmong(audience, chat.countries);
 };
 
 /**

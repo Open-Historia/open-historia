@@ -356,9 +356,26 @@ test("main.jsx tells Gemini how many rounds are answered, and hands every Gemini
   assert.match(main, /const result = await dispatch\(conversation, \{ lookupTools: tools, requireOutputTool, lookupRoundsAnswered: carried \+ round \}\);/);
   const callGemini = main.slice(main.indexOf("async function callGemini("), main.indexOf("// Extra output tokens allowed when reasoning is on"));
   assert.match(callGemini, /lookupRoundsAnswered = 0,/);
-  assert.match(callGemini, /return askGeminiAnswer\(\{/);
-  assert.match(callGemini, /\n {8}lookupRoundsAnswered,\n/);
-  assert.match(callGemini, /\n {8}onToolStream,\n/);
+  assert.match(callGemini, /return await askGeminiAnswer\(\{/);
+  assert.match(callGemini, /\n {12}lookupRoundsAnswered,\n/);
+  assert.match(callGemini, /\n {12}onToolStream,\n/);
   // The call's line in the log says a watched answer streams.
   assert.match(main, /streaming: Boolean\(providerOpts\.onChunk \|\| providerOpts\.onToolStream\),/);
+});
+
+test("paced Gemini tasks route streamed quota errors to the existing bounded quota policy",async()=>{
+  reset();
+  const quotaError={code:429,status:"RESOURCE_EXHAUSTED",details:[{quotaId:"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"},{retryDelay:"20s"}]};
+  const {io,requests}=fakeGemini([sse([{error:quotaError}]),callsReply([[SKIP.name,ANSWER]])]);
+  const seen=[];
+  io.retryStreamQuota=async(error,attempt)=>{seen.push({error,attempt});return true;};
+  const result=await askGeminiAnswer(io,{model:MODEL,systemPrompt:"S",history:[],tool:SKIP,retries:3});
+  assert.deepEqual(result.toolInput,ANSWER);
+  assert.deepEqual(seen,[{error:quotaError,attempt:1}]);
+  assert.equal(requests.length,2);
+  const spent={...quotaError,details:[{quotaId:"GenerateRequestsPerDayPerProjectPerModel-FreeTier"},{retryDelay:"20s"}]};
+  const next=fakeGemini([sse([{error:spent}]),callsReply([[SKIP.name,ANSWER]])]);
+  next.io.retryStreamQuota=async(error,attempt)=>{assert.deepEqual(error,spent);assert.equal(attempt,1);throw Object.assign(new Error("provider quota spent"),{providerFailure:{kind:"spent"}});};
+  await assert.rejects(askGeminiAnswer(next.io,{model:MODEL,systemPrompt:"S",history:[],tool:SKIP,retries:3}),e=>e.providerFailure?.kind==="spent");
+  assert.equal(next.requests.length,1);
 });

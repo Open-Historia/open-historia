@@ -52,7 +52,7 @@
 // means from, its own chart of the map (runtime/warRoomChart.js chartOf), and a
 // maker of ids.
 
-import { EFFECT_TYPES, normalizeProjectPlan, pricePlanForOwner, sheetOf } from "../../runtime/projectEngine.js";
+import { EFFECT_TYPES, assertProjectOpsEffectCapacity, assertReviewedProjectPrice, normalizeProjectPlan, pricePlanForOwner, projectFundingMode, projectPlanHasReadiness, projectStatSheetOf, sheetOf } from "../../runtime/projectEngine.js";
 import { isProjectOpen } from "../../runtime/projects.js";
 // The sea off a country's own land, as a structure may be moved to it.
 import { STRUCTURE_SEA_KM } from "../../runtime/structurePlacement.js";
@@ -68,6 +68,7 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => (Array.isArray(value) ? value : []);
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const opOf = (raw) => clean(raw?.op || raw?.action).toLowerCase();
+const hasBudgetAuthority = plan => isRecord(plan) && (Object.hasOwn(plan,"monthlyCeilingMinor") || Object.hasOwn(plan,"budgetRevision"));
 // The fields a government gives a new effort of its own.
 const CREATE_FIELDS = Object.freeze(["name", "summary", "kind", "secrecy", "tags", "focus"]);
 // Who may know of a programme (gameState.js normalizeProjectEntry).
@@ -76,6 +77,7 @@ const SECRECY_LEVELS = new Set(["public", "restricted", "covert"]);
 // Why a page's op was not taken, in the host's words (rule 10).
 export const PROJECT_REFUSALS = Object.freeze({
   theirs: "That is not one of your own programmes.",
+  budget: "Reviewed Project budget authority is not available in shared games.",
   story: "In a shared game a project is funded, planned or called off; what becomes of it is the round's to tell.",
   ops: "That is nothing a government does to its own projects.",
   most: `You run ${SEAT_OPEN_PROJECTS_MOST} projects at once already: finish or call one off before you open another.`,
@@ -121,7 +123,7 @@ export const opsPlaceStructures = (ops) => list(ops).some((raw) => {
 // or the project's `focus`). null for no plan. `owner`: the seat's country;
 // `world`: the host's, for its means; `chart`: the host's map (a plan that
 // builds at a point is refused when it could not be read: seatProjectOps).
-export const seatPlanOf = (plan, { owner = "", world = {}, chart = null, focus = null } = {}) => {
+export const seatPlanOf = (plan, { owner = "", world = {}, chart = null, focus = null, statDefinition = null } = {}) => {
   if (!isRecord(plan) || !normalizeProjectPlan(plan)) return null;
   const own = (effect) => {
     if (!isRecord(effect)) return [];
@@ -146,15 +148,19 @@ export const seatPlanOf = (plan, { owner = "", world = {}, chart = null, focus =
     effects: list(plan.effects).flatMap(own),
     ...(Array.isArray(plan.yields) ? { yields: plan.yields.flatMap(own) } : {}),
   };
-  const sheet = sheetOf(world, owner);
-  return pricePlanForOwner(shaped, sheet, { sheetFor: (country) => sheetOf(world, country) });
+  const readSheet = projectPlanHasReadiness(shaped) ? projectStatSheetOf : sheetOf;
+  const sheet = readSheet(world, owner);
+  const accepted = pricePlanForOwner(shaped, sheet, { owner, sheetFor: (country) => readSheet(world, country), statDefinition, fundingMode: projectFundingMode(world) });
+  assertReviewedProjectPrice(plan, accepted);
+  return accepted;
 };
 
 // The ops the host applies for a page's `ops`, on the seat's own `board`:
 // { ops, refusal }, `refusal` the first reason one was left out ("" for none).
 // `mint()` makes a project's id; `chart` is the host's map, read when the ops
 // build a structure at a point (opsPlaceStructures).
-export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint = () => "", chart = null } = {}) => {
+export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint = () => "", chart = null, statDefinition = null } = {}) => {
+  assertProjectOpsEffectCapacity(ops);
   const out = [];
   let refusal = "";
   const refuse = (reason) => {
@@ -175,6 +181,7 @@ export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint
       continue;
     }
     if (op === "create") {
+      if (hasBudgetAuthority(source.plan)) { refuse("budget"); continue; }
       const name = named(raw);
       if (!name) continue;
       const restated = onBoard(name);
@@ -194,7 +201,7 @@ export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint
         continue;
       }
       const project = Object.fromEntries(CREATE_FIELDS.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
-      const plan = seatPlanOf(source.plan, { owner: country, world, chart, focus: source.focus });
+      const plan = seatPlanOf(source.plan, { owner: country, world, chart, focus: source.focus, statDefinition });
       out.push({ op: "create", project: { ...project, name, id: restated ? clean(restated.id) : mint(), ...(plan ? { plan } : {}) } });
       if (!restated) open += 1;
       continue;
@@ -204,20 +211,22 @@ export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint
     if (op === "update") {
       // Where the game's own door reads an update's fields (gameState.js normalizeProjectOp).
       const patch = isRecord(raw.patch) ? raw.patch : isRecord(raw.project) ? raw.project : raw;
+      if (hasBudgetAuthority(patch.plan)) { refuse("budget"); continue; }
       // A plan's structure with no point of its own stands at the entry's focus.
       const focus = (list(board).find((row) => (target.projectId && clean(row?.id) === target.projectId) || (target.name && sameName(row?.name, target.name))) ?? null)?.focus ?? null;
       if (isRecord(patch.plan) && placesStructure(patch.plan, focus) && !readable(chart)) {
         refuse("chart");
         continue;
       }
-      const plan = isRecord(patch.plan) ? seatPlanOf(patch.plan, { owner: country, world, chart, focus }) : null;
+      const plan = isRecord(patch.plan) ? seatPlanOf(patch.plan, { owner: country, world, chart, focus, statDefinition }) : null;
       const funding = clean(patch.funding);
       const secrecy = SECRECY_LEVELS.has(clean(patch.secrecy).toLowerCase()) ? clean(patch.secrecy).toLowerCase() : "";
       if (!funding && !plan && !secrecy) {
         refuse("story");
         continue;
       }
-      out.push({ op: "update", ...target, patch: { ...(funding ? { funding } : {}), ...(secrecy ? { secrecy } : {}), ...(plan ? { plan } : {}) } });
+      out.push({ op: "update", ...target, patch: { ...(funding ? { funding } : {}), ...(secrecy ? { secrecy } : {}), ...(plan ? { plan } : {}),
+        ...(plan?.plannedAt && typeof patch.summary === "string" ? { summary: patch.summary.slice(0, 1200) } : {}) } });
       continue;
     }
     if (op === "cancel") {

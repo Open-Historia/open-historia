@@ -3,6 +3,7 @@
 // independent economy store, or automatic historical re-baselining.
 import { diffGameDays, normalizeGameDate } from "./gameDates.js";
 import { aggregateTerritorialEconomy, normalizeCountryStatSheet } from "./countryStats.js";
+import { advanceCustomGrowthSheet, normalizeFrozenCustomGrowthRules } from "./customStatGrowth.js";
 
 const DAYS_PER_YEAR = 365.2425;
 const MAX_GROWTH = 100;
@@ -36,7 +37,7 @@ const distributePopulation = (components, total) => {
   return components.map((row, index) => ({ ...row, population: integers[index] }));
 };
 
-const advanceSheet = (source, { fromDate, toDate }) => {
+const advanceSheet = (source, { fromDate, toDate, fundingMode }) => {
   // Validate raw, pre-normalization rates. An unbounded provider value must not
   // be silently clamped to a plausible rate and then compounded.
   const growth = rateOf(source?.economy?.gdpGrowth, MIN_GROWTH, MAX_GROWTH);
@@ -46,7 +47,7 @@ const advanceSheet = (source, { fromDate, toDate }) => {
   if (source?.continuity?.progressionBlocked === true) return null;
 
   const sheet = normalizeCountryStatSheet(source);
-  if (!sheet) return null;
+  if (!sheet || sheet.continuity?.progressionBlocked === true) return null;
   const priorCursor = sheet.continuity?.lastProgressedDate;
   const priorDate = priorCursor ? normalizeGameDate(priorCursor) : fromDate;
   if (priorCursor && !priorDate) return null;
@@ -78,9 +79,15 @@ const advanceSheet = (source, { fromDate, toDate }) => {
 
   const baselineGdp = Number(sheet.economy?.gdp);
   const hasGdp = Number.isFinite(baselineGdp) && baselineGdp > 0;
-  // A legacy national backend needs actual GDP as well as population. An
-  // optional population trend on its own cannot establish an economic sheet.
-  if (!mapped && !hasGdp && sheet.territorialScope !== "nonterritorial") return null;
+  // A legacy monetary backend needs actual GDP. Explicitly nonmonetary
+  // worlds may progress a known aggregate-only population, without claiming
+  // territorial coverage or inventing GDP. A partial component ledger, explicit
+  // mapped scope, population split, or unresolved legal-title hold is not such
+  // an aggregate. Keep the existing explicit nonterritorial path unchanged.
+  const populationOnly = fundingMode === "nonmonetary"
+    && sheet.territorialScope === undefined && !Array.isArray(components)
+    && sheet.population?.coreIntegrated === undefined && sheet.population?.otherTerritories === undefined;
+  if (!mapped && !hasGdp && sheet.territorialScope !== "nonterritorial" && !populationOnly) return null;
   if (growth !== null && !hasGdp) return null;
   const previousExactGdp = hasGdp
     ? baselineGdp + safeCarry(sheet.continuity?.gdpRemainder, 1e9)
@@ -135,18 +142,21 @@ const advanceSheet = (source, { fromDate, toDate }) => {
 // Advance each valid national ledger from its latest persisted cursor, or from
 // the beginning of the FIRST eligible post-upgrade turn for older saves.
 // Events may change a growth rate at their own date between these calls.
-export const advanceCountryStatsInterval = (countryStats, { fromDate, toDate } = {}) => {
+export const advanceCountryStatsInterval = (countryStats, { fromDate, toDate, fundingMode = "gdp-proxy", customGrowthRules = [] } = {}) => {
   const from = normalizeGameDate(fromDate);
   const to = normalizeGameDate(toDate);
   const days = from && to ? diffGameDays(from, to) : null;
   if (!from || !to || !(days > 0) || !countryStats || typeof countryStats !== "object" || Array.isArray(countryStats)) {
     return { countryStats, advanced: [] };
   }
+  const growthRules = normalizeFrozenCustomGrowthRules(customGrowthRules);
   let next = countryStats;
   const advanced = [];
   for (const [code, sheet] of Object.entries(countryStats)) {
     if (!code || !sheet || typeof sheet !== "object") continue;
-    const updated = advanceSheet(sheet, { fromDate: from, toDate: to });
+    const native = advanceSheet(sheet, { fromDate: from, toDate: to, fundingMode });
+    const custom = advanceCustomGrowthSheet(native || sheet, growthRules, { fromDate: from, toDate: to });
+    const updated = custom ? normalizeCountryStatSheet(custom) : native;
     if (!updated) continue;
     if (next === countryStats) next = { ...countryStats };
     next[code] = updated;

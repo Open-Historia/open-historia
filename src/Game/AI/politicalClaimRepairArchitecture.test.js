@@ -5,15 +5,21 @@ import fs from "node:fs";
 const source = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
 const providerConfig = fs.readFileSync(new URL("./providerConfig.js", import.meta.url), "utf8");
 
-test("timeline final-attempt Political World repair is wired through the bounded native-validation seam", () => {
-  assert.match(source, /from "\.\/politicalClaimRepair\.js"/);
-  assert.match(source, /const repairGeneratedPoliticalClaims = async/);
-  assert.match(source, /taskKey: "politicalClaimRepair"/);
-  assert.match(source, /tool: POLITICAL_CLAIM_REPAIR_TOOL/);
-  assert.match(source, /requests\?\.budget && !requests\.budget\.take\("repair"\)/);
-  assert.match(source, /Number\(attempt\) >= 2 && politicalClaimContext\.mode === "structured"/);
-  assert.match(source, /politicalClaimRepair: finalAttempt/);
-  assert.match(source, /politicalImpactCompletenessFailure\(candidate, \{ world, claimContext: politicalClaimContext \}\)/);
+test("normal timeline settles operations individually, with only bounded conditional pre-admission correction",()=>{
+ assert.ok(source.includes("settleGeneratedPoliticalEvent(politicalValidationWorld,event,"));
+ const start=source.indexOf("const runJumpSegments = async");
+ const end=source.indexOf("const ledgerError = validateSegmentLedgers",start);
+ assert.ok(start>=0&&end>start);
+ const jump=source.slice(start,end);
+ assert.match(jump,/gracefulTimeline: true,\s*preflightPoliticalRefusals,/);
+ assert.match(jump,/onPoliticalRefused:\(event,refusal\)=>\{\s*preflightPoliticalRefusals\.add\(event\.id\)/);
+ assert.match(source,/if\(gracefulTimeline\)resetPoliticalOutcomeAnnotations\(containers\.map\(\(\{event\}\)=>event\),preflightPoliticalRefusals\)/);
+ const correction=jump.indexOf("await runTimelineConsequenceCorrection(");
+ const insertion=jump.indexOf("ensureScriptedEventsWithImpacts(candidate.events,due");
+ assert.ok(correction>=0&&insertion>correction,"correction must precede authored fallback insertion");
+ assert.match(jump,/!state\.timelineConsequenceCorrectionAttempted&&state\.requests\?\.budget\?\.free>0/);
+ assert.doesNotMatch(jump,/politicalClaimRepair:|repairGeneratedPoliticalClaims\(|reviewValidPayload:|repairInvalidPayload:/);
+ assert.match(source,/if\(gracefulTimeline\)\{\s*for\(const issue of politicalIssues\)\{[\s\S]*?event\.politicalOutcomeIncomplete=true;\s*noteReceipt/);
 });
 
 test("unresolved canonical Political World repair bypasses canned fallback and is held", () => {
@@ -40,4 +46,25 @@ test("late salvage cannot erase a Political World no-fallback hold", () => {
   const salvageBlock = source.slice(salvageStart, fallbackStart);
   assert.ok(salvageBlock.includes("catch (error)"));
   assert.ok(salvageBlock.includes("if (shouldPreventDeterministicFallback(error)) throw error;"));
+});
+
+test("existing optional repair budget remains bounded outside normal acceptance",()=>{
+ const repair=fs.readFileSync(new URL("./politicalClaimRepair.js",import.meta.url),"utf8");
+ assert.match(repair,/budget && !budget\.take\("jumpRetry"\)/);
+ assert.doesNotMatch(repair,/budget\.take\("repair"\)/);
+});
+
+test("no speculative political review; description repair precedes schema salvage",()=>{
+  assert.doesNotMatch(source,/collectPoliticalContinuityReviews|validationFailure?.reviewOnly|continuityReviews/);
+  const repair=source.indexOf("const repaired = await repairInvalidPayload(parsed, validation");
+  const salvage=source.indexOf("salvageTaskAnswer(",repair);
+  assert.ok(repair>=0 && salvage>repair);
+  assert.match(source.slice(repair,salvage),/validation = checkAnswer\(parsed\)/);
+});
+
+test("a thrown native verdict finalizes the exact task attempt",()=>{
+  const runner=source.slice(source.indexOf("const runJsonTask = async"),source.indexOf("// ---- Storyline motion repair"));
+  assert.match(runner,/const attemptSink = activeAttemptSink = \{\}/);
+  assert.match(runner,/if \(activeAttemptSink\?\.record\?\.awaitingOutcome\) \{\s*attachAttemptOutcome\(activeAttemptSink\.record,\{ok:false,validationError:/);
+  assert.doesNotMatch(source,/const repairGeneratedPoliticalClaims = async/);
 });

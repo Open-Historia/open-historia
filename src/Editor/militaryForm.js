@@ -34,6 +34,7 @@ export const MILITARY_FIELD_KINDS = Object.freeze({
   air: "figure",
   spending: "figure",
   weariness: "figure",
+  readiness: "figure",
   manpowerShare: "percent",
   cavalryShare: "share",
   siegeShare: "share",
@@ -81,7 +82,7 @@ export const withMilitaryField = (military, field, text) => {
     next[field] = men;
   } else {
     const number = readFigure(raw);
-    if (!Number.isFinite(number)) return { military: kept, ok: false };
+    if (!Number.isFinite(number) || (field === "readiness" && (!Number.isInteger(number) || number < 0 || number > 100))) return { military: kept, ok: false };
     next[field] = kind === "share" ? number / 100 : number;
   }
   return { military: normalizeMilitaryStats(next), ok: true };

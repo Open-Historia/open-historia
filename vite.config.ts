@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { reactMapMountGuard, reactMapMountGuardOptimizer } from './scripts/react-map-mount-guard.mjs'
 
 // The big map binaries live in public/ so the dev server and the Express server can
 // serve them off disk, but NEITHER build serves them from the bundle: the desktop
@@ -179,7 +180,9 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: transformersRuntimeAliases,
   },
+  optimizeDeps: { esbuildOptions: { plugins: [reactMapMountGuardOptimizer()] } },
   plugins: [
+    reactMapMountGuard(),
     react({
       babel: {
         plugins: [['babel-plugin-react-compiler']],

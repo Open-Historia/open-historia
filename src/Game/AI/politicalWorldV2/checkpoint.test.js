@@ -175,3 +175,32 @@ test("a checkpoint saved before partial Apply existed reads with an empty log, a
     { at: "2026-09-29T01:00:00.000Z", polities: ["Borduria"], institutions: false, depthByPolity: {} },
   ]);
 });
+
+test("whole-world call grants are explicit bounded choices without enlarging detached review grants", async () => {
+  const { grantPoliticalWorldV2ModelCalls, POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS } = await import("./checkpoint.js");
+  const original = {...createPoliticalWorldV2Checkpoint({scenarioId:"grant-choices"}),modelCalls:175,totalModelCallCeiling:175,status:"paused",pauseReason:"total-model-call-budget",lastError:"Limit reached",generationTiming:{totalElapsedMs:120000,lastRunElapsedMs:60000,priorTimeUnknown:true}};
+  assert.deepEqual(POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS,[25,100,250,500]);
+  for(const amount of POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS){
+    const granted=grantPoliticalWorldV2ModelCalls(original,{amount});
+    assert.equal(granted.totalModelCallCeiling,175+amount);
+    assert.equal(granted.ceilingGrants.at(-1).amount,amount);
+    assert.equal(granted.pauseReason,"");
+    assert.equal(granted.modelCalls,175);
+    assert.deepEqual(granted.generationTiming,original.generationTiming);
+    assert.deepEqual(granted.stagedWorld,original.stagedWorld);
+  }
+  assert.equal(original.totalModelCallCeiling,175);
+  for(const amount of [0,-25,26,501,Infinity,NaN,null,"250"])assert.throws(()=>grantPoliticalWorldV2ModelCalls(original,{amount}),/Invalid Political World v2 call grant/);
+  const review={...original,actorReviewOnly:true};
+  assert.equal(grantPoliticalWorldV2ModelCalls(review).totalModelCallCeiling,207);
+  assert.throws(()=>grantPoliticalWorldV2ModelCalls(review,{amount:500}),/Invalid Political World v2 call grant/);
+});
+test("optional generation timing preserves valid measurements and never invents legacy elapsed time",()=>{
+  const base=createPoliticalWorldV2Checkpoint({scenarioId:"timing"});
+  assert.equal(normalizePoliticalWorldV2Checkpoint(base).generationTiming,undefined);
+  const timing={totalElapsedMs:123000,lastRunElapsedMs:25000,priorTimeUnknown:false};
+  assert.deepEqual(normalizePoliticalWorldV2Checkpoint({...base,generationTiming:timing}).generationTiming,timing);
+  for(const invalid of [null,{}, {...timing,totalElapsedMs:-1},{...timing,lastRunElapsedMs:123001},{...timing,priorTimeUnknown:"false"}]){
+    assert.equal(normalizePoliticalWorldV2Checkpoint({...base,generationTiming:invalid}).generationTiming,undefined);
+  }
+});

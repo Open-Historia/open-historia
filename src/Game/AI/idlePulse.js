@@ -30,18 +30,24 @@ const clean = (value) => String(value ?? "").trim();
 // The player's units are the ones enforceUnitVolume (gameState.js) exempts.
 // `player` is the player's polity, or every polity people play in a shared
 // game (runtime/humanPolities.js humanCountriesOf).
-export const idlePulseUnitOps = (world, unitOps, player) => {
+export const idlePulseUnitOps = (world, unitOps, player, { actor = "" } = {}) => {
   const playerNames = new Set((Array.isArray(player) ? player : [player])
     .map((name) => toCountryName(clean(name)).toLowerCase())
     .filter(Boolean));
   const isPlayers = (ownerCode) => playerNames.has(toCountryName(clean(ownerCode)).toLowerCase());
+  const actorKey = toCountryName(clean(actor)).toLowerCase();
+  const ownsActor = (ownerCode) => !actorKey || toCountryName(clean(ownerCode)).toLowerCase() === actorKey;
   const units = new Map((Array.isArray(world?.units) ? world.units : []).map((unit) => [clean(unit?.id), unit]));
   return (Array.isArray(unitOps) ? unitOps : [])
     .filter((op) => {
       if (!op || typeof op !== "object") return false;
-      if (op.op === "spawn") return !isPlayers(op.unit?.ownerCode);
+      if (op.op === "spawn") {
+        const existing = units.get(clean(op.unit?.id));
+        return !isPlayers(op.unit?.ownerCode) && ownsActor(op.unit?.ownerCode)
+          && (!existing || ownsActor(existing.ownerCode));
+      }
       const unit = units.get(clean(op.unitId));
-      if (!unit || unit.source === "player" || isPlayers(unit.ownerCode)) return false;
+      if (!unit || unit.source === "player" || isPlayers(unit.ownerCode) || !ownsActor(unit.ownerCode)) return false;
       return !(op.op === "move" && unit.type === "garrison");
     })
     .slice(0, 2);

@@ -712,3 +712,29 @@ test("refusing a call to arms marks the broken alliance endApplied so onEnd does
   const scoreAfterTurn = afterTurn.relations.find((r) => [r.a, r.b].sort().join("|") === "Aland|Border Guard")?.score;
   assert.equal(scoreAfterTurn, 30, "onEnd did not double-fire after onBreak");
 });
+
+test("same-day separate peaces with one payer preserve both reparation obligations through World reload",()=>{
+  const id="war-"+ "x".repeat(130)+"-r2";
+  const state=world({wars:[{...WAR,id,sideA:["Aland","Cisland"],sideB:["Borduria"]}]});
+  const before=structuredClone(state),date="1915-01-10",players=["Aland","Cisland"];
+  const settle=(input,receiver)=>makePeace(input,{warId:id,from:"Borduria",to:receiver,date,round:9,players,
+    terms:{territory:TERRITORY_RESTORED,reparations:{payer:"Borduria",receiver,share:0.02,years:2}}});
+  const first=settle(state,"Aland");
+  assert.equal(first.reparations.length,1);
+  assert.equal(first.reparations[0].warId,id);
+  assert.equal(first.wars.find(row=>row.id===id).status,"active");
+  const second=settle(first,"Cisland");
+  assert.equal(second.wars.find(row=>row.id===id).status,"ended");
+  assert.equal(second.reparations.length,2);
+  assert.equal(second.peaceTreaties.length,2);
+  assert.equal(new Set(second.peaceTreaties.map(row=>row.id)).size,2);
+  assert.ok(second.peaceTreaties.every(row=>row.warId===id));
+  assert.deepEqual(second.peaceTreaties[0],first.peaceTreaties[0]);
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(second))).peaceTreaties,second.peaceTreaties);
+  assert.equal(new Set(second.reparations.map(row=>row.id)).size,2);
+  assert.deepEqual(second.reparations.map(row=>row.receiver).sort(),["Aland","Cisland"]);
+  assert.deepEqual(second.reparations[0],first.reparations[0]);
+  assert.ok(second.reparations.every(row=>row.warId===id&&row.paidDays===0));
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(second))).reparations,second.reparations);
+  assert.deepEqual(state,before);
+});

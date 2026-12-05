@@ -112,11 +112,13 @@ export const SCHEMA_SALVAGE_MAX_REMOVALS = 24;
 // returns the path of the list item a fault sits in that may go whole (the Game
 // Master's: one operation of one event, answerImpactOps.js), or null, and a null
 // ends the salvage with the original error, as an unsalvageable answer does.
+// Returning undefined delegates to the ordinary smallest-removal planner.
 export const salvageBySchema = (value, validate, {
     maxRemovals = SCHEMA_SALVAGE_MAX_REMOVALS,
     describe = null,
     protectedPathPrefixes = [],
     confineTo = null,
+    allowRemoval = null,
 } = {}) => {
     const removed = [];
     let verdict = validate(value);
@@ -127,8 +129,9 @@ export const salvageBySchema = (value, validate, {
         const parsed = parseErrorPath(verdict.error);
         if (!parsed) break;
         let removal;
-        if (typeof confineTo === "function") {
-            const itemPath = confineTo(parsed.segments);
+        const confined = typeof confineTo === "function" ? confineTo(parsed.segments, value) : undefined;
+        if (confined !== undefined) {
+            const itemPath = confined;
             const list = Array.isArray(itemPath) ? valueAt(value, itemPath.slice(0, -1)) : null;
             const itemIndex = Array.isArray(itemPath) ? itemPath.at(-1) : -1;
             removal = Array.isArray(list) && itemIndex >= 0 && itemIndex < list.length ? { kind: "item", path: itemPath } : null;
@@ -144,7 +147,7 @@ export const salvageBySchema = (value, validate, {
                 || removalPath.startsWith(`${normalized}[`)
                 || removalPath.startsWith(`${normalized}.`);
         });
-        if (protectedRemoval) break;
+        if (protectedRemoval || (typeof allowRemoval === "function" && !allowRemoval(removal, parsed, value))) break;
         let label = "";
         try {
             label = describe ? String(describe(value, removal.path) ?? "") : "";

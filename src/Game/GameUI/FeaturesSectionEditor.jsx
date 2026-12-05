@@ -2,6 +2,7 @@
 import React from "react";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import ScriptedEventsEditor from "./ScriptedEventsEditor.jsx";
+import { patchScenarioFeatureDraft } from "./scriptedEventAuthoring.js";
 import {
   FEATURE_DEFINITIONS,
   normalizeFeatureSettings,
@@ -54,7 +55,7 @@ const ScriptedEventsCheck = ({ text, currentDate, includeOrigin, isGame }) => {
 // institutions from (ScriptedEventsEditor). `extras` holds what a feature's card
 // shows under its settings, by the feature's key: the scenario editor's war
 // settings, military and fronts under Wars.
-const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenarioId = "", onChange, styles, currentDate = "", firstSkipAhead = true, extras = null }) => {
+const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenarioId = "", onChange, styles, currentDate = "", firstSkipAhead = true, extras = null, featureKeys = null, settingKeys = null, onScriptedManagerChange }) => {
   const isGame = kind === "game";
   const base = normalizeFeatureSettings(scenarioFeatures);
   const effective = isGame ? resolveFeatures(scenarioFeatures, features) : normalizeFeatureSettings(features);
@@ -66,7 +67,7 @@ const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenar
   // A game's patch with `undefined` values removes those overrides.
   const setFeature = (key, patch) => {
     if (!isGame) {
-      onChange({ ...effective, [key]: { ...effective[key], ...patch } });
+      onChange(patchScenarioFeatureDraft(features,key,patch));
       return;
     }
     const current = { ...(overrides[key] ?? {}) };
@@ -96,7 +97,7 @@ const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenar
           : "What games made from this scenario play with. Each game can override these in its own editor."}
       </div>
       <div style={{ display: "grid", gap: "0.7rem" }}>
-        {FEATURE_DEFINITIONS.map((definition) => {
+        {FEATURE_DEFINITIONS.filter(definition=>!featureKeys||featureKeys.includes(definition.key)).map((definition) => {
           const override = overrides[definition.key] ?? {};
           const enabledState = !isGame
             ? (effective[definition.key].enabled ? "on" : "off")
@@ -124,7 +125,7 @@ const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenar
               </div>
               {definition.settings.length > 0 && (
                 <div style={{ display: "grid", gap: "0.6rem", marginTop: "0.6rem" }}>
-                  {definition.settings.map((setting) => {
+                  {definition.settings.filter(setting=>!settingKeys||settingKeys.includes(setting.key)).map((setting) => {
                     const overridden = isGame && override[setting.key] !== undefined;
                     const value = isGame ? (override[setting.key] ?? "") : effective[definition.key][setting.key];
                     if (setting.type === "scripted-events") {
@@ -154,6 +155,7 @@ const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenar
                             world={world}
                             scenarioId={scenarioId}
                             styles={styles}
+                            onManagerOpenChange={onScriptedManagerChange}
                             onChange={(next) => setFeature(definition.key, { [setting.key]: next })}
                             onUseScenarioDefault={() => setFeature(definition.key, { [setting.key]: undefined })}
                             onStartOverride={() => setFeature(definition.key, { [setting.key]: cloneScenario() })}

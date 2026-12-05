@@ -3619,9 +3619,9 @@ const SettingsMenu = ({
             setActiveSettingsSection(null);
         }, 230);
     };
-    // On a phone, Back steps out of the workspace to the quick menu first, as
-    // Escape does; the Back after that closes the menu (main.jsx).
-    useBackToClose(Boolean(activeSettingsSection), backToMenu);
+    // In a game, Back returns to the quick menu first. App settings have no
+    // quick menu behind them; the parent Back entry closes them directly.
+    useBackToClose(Boolean(activeSettingsSection)&&scope!=="app", backToMenu);
 
     if (activeSettingsSection) {
         return (

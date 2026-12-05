@@ -38,16 +38,30 @@ export const mustersFor = (run, war) => run.mech?.muster === true && !run.input?
 
 // The share of a country's levy that has come in `days` after its call-up began: its peacetime army
 // (MUSTER_STANDING_SHARE) and, of the rest, what its curve has called up; all of it where no curve is known.
-export const musterShare = (run, name, days) => {
+// Integer duration units: 200 is the authored curve, 150 is 75% of
+// its duration, 250 is 125%. Missing readiness has no gameplay penalty.
+export const MUSTER_DURATION_NEUTRAL = 200;
+const validDuration = value => Number.isInteger(value) && value >= 150 && value <= 250;
+export const readinessMusterDuration = readiness =>
+  Number.isInteger(readiness) && readiness >= 0 && readiness <= 100 ? 250 - readiness : MUSTER_DURATION_NEUTRAL;
+export const musterDurationOf = (run, name) => {
+  const duration = run.musterOf?.(name)?.readinessDuration;
+  return validDuration(duration) ? duration : MUSTER_DURATION_NEUTRAL;
+};
+export const musterElapsedDay = (days, duration = MUSTER_DURATION_NEUTRAL) =>
+  Math.floor(days * MUSTER_DURATION_NEUTRAL / (validDuration(duration) ? duration : MUSTER_DURATION_NEUTRAL));
+
+export const musterShare = (run, name, days, duration = MUSTER_DURATION_NEUTRAL) => {
   const table = run.musterOf?.(name)?.table;
   if (!Array.isArray(table) || table.length === 0 || !(days >= 0)) return 1;
-  const at = Math.floor(days);
+  const at = musterElapsedDay(days, duration);
   const called = at >= table.length ? 1 : table[at];
   return MUSTER_STANDING_SHARE + (1 - MUSTER_STANDING_SHARE) * called;
 };
 
 // The days a country's call-up had behind it when the war began: its curve's first point for the side that began it, none for the other.
-export const headStartOf = (run, name, starter) => (starter ? Math.max(0, Math.round(Number(run.musterOf?.(name)?.head) || 0)) : 0);
+export const headStartOf = (run, name, starter, duration = MUSTER_DURATION_NEUTRAL) =>
+  starter ? Math.max(0, Math.round((Number(run.musterOf?.(name)?.head) || 0) * duration / MUSTER_DURATION_NEUTRAL)) : 0;
 
 // Which `keep` of `count` things in a row to keep: spread evenly along it.
 export const spreadPick = (count, keep) => {
@@ -60,7 +74,11 @@ export const spreadPick = (count, keep) => {
 // The levy as a battle holds it: [{ o, t, r, f }] a side, from what was kept.
 export const readLevy = (value) => [0, 1].map((side) => (Array.isArray(value?.[side]) ? value[side] : [])
   .filter((entry) => Array.isArray(entry) && Number.isInteger(entry[0]) && entry[0] >= 0 && entry[1] > 0 && entry[2] >= 0 && typeof entry[3] === "string" && entry[3])
-  .map(([o, t, r, f]) => ({ o, t: Math.floor(t), r: Math.min(Math.floor(t), Math.floor(r)), f })));
+  .map(([o, t, r, f, d]) => {
+    if (d !== undefined && !validDuration(d)) throw new Error("Invalid saved readiness muster duration.");
+    return { o, t: Math.floor(t), r: Math.min(Math.floor(t), Math.floor(r)), f,
+      ...(d !== undefined && d !== MUSTER_DURATION_NEUTRAL ? { d } : {}) };
+  }));
 
 // What a side is still owed, in counters.
 export const levyPending = (levy, side) => (Array.isArray(levy?.[side]) ? levy[side] : []).reduce((sum, entry) => sum + Math.max(0, entry.t - entry.r), 0);

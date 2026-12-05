@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { DEFAULT_MUSTER, fitMuster, musterCurvePoints, musterDays, musterTable } from "../mustering.js";
 import { describeBattlefield } from "./brief.js";
 import { runFronts } from "./engine.js";
-import { spreadPick } from "./muster.js";
+import { spreadPick, musterShare, readinessMusterDuration, readLevy } from "./muster.js";
 import { normalizeBattlefield } from "./record.js";
 import { frontInput, syntheticMap } from "./syntheticMap.js";
 
@@ -105,4 +105,39 @@ test("a war under way when the game began has its armies, as does one with muste
   assert.deepEqual(underWay.battlefields[0].troops, plain.battlefields[0].troops);
   const scenario = runFronts(war({ days: 5, gameBegan: "" }));
   assert.deepEqual(scenario.battlefields[0].troops, plain.battlefields[0].troops, "no game start: nothing to muster against");
+});
+
+test("opt-in readiness scales new muster durations without changing the authored curve", () => {
+  assert.deepEqual([null,0,50,100,101,"80"].map(readinessMusterDuration),[200,250,200,150,200,200]);
+  const run={musterOf:()=>curve};
+  assert.equal(musterShare(run,"Aland",16,150),MUSTER_STANDING_SHARE+(1-MUSTER_STANDING_SHARE)*.5);
+  assert.equal(musterShare(run,"Aland",27,250),MUSTER_STANDING_SHARE+(1-MUSTER_STANDING_SHARE)*.5);
+  assert.equal(musterShare(run,"Aland",68,150),1);
+  assert.equal(musterShare(run,"Aland",113,250),1);
+  assert.equal(musterShare(run,"Aland",21),musterShare(run,"Aland",21,200));
+  const fast=countsByDay(war({musterOf:()=>({...curve,readinessDuration:150})}));
+  const slow=countsByDay(war({musterOf:()=>({...curve,readinessDuration:250})}));
+  assert.ok(fast.borduria(20)>slow.borduria(20));
+});
+test("a saved levy keeps its chosen duration after readiness changes; legacy carry stays neutral",()=>{
+  const make=d=>()=>({...curve,readinessDuration:d});
+  const first=runFronts(war({days:10,musterOf:make(150)}));
+  const record=normalizeBattlefield(JSON.parse(JSON.stringify(first.battlefields[0])));
+  const levy=record.brief.carry.levy.flat();
+  assert.ok(levy.length>0);assert.ok(levy.every(entry=>entry[4]===150));
+  const next=d=>runFronts(war({battlefields:[record],fromDate:record.asOf,days:20,musterOf:make(d)}));
+  assert.deepEqual(next(250).battlefields[0].troops,next(150).battlefields[0].troops);
+  assert.deepEqual(next(250).battlefields[0].brief.carry.levy,next(150).battlefields[0].brief.carry.levy);
+  const legacy=runFronts(war({days:10})).battlefields[0];
+  assert.ok(legacy.brief.carry.levy.flat().every(entry=>entry.length===4));
+  const continueLegacy=d=>runFronts(war({battlefields:[legacy],fromDate:legacy.asOf,days:20,musterOf:make(d)}));
+  assert.deepEqual(continueLegacy(150).battlefields[0].troops,continueLegacy(200).battlefields[0].troops);
+  assert.throws(()=>readLevy([[[0,10,3,"2024-03-01",149]],[]]),/Invalid saved readiness muster duration/);
+});
+test("a new front in an older war cannot retroactively scale mobilization already elapsed",()=>{
+  const baseline=war({fromDate:"2024-03-10",days:5});
+  const neutral=runFronts(baseline).battlefields[0];
+  const fast=runFronts({...baseline,musterOf:()=>({...curve,readinessDuration:150})}).battlefields[0];
+  assert.deepEqual(fast.troops,neutral.troops);
+  assert.deepEqual(fast.brief.carry.levy,neutral.brief.carry.levy);
 });

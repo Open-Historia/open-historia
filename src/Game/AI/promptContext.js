@@ -1,3 +1,4 @@
+import { fiscalActionPrompt } from "../../runtime/fiscalAction.js";
 import dayjs from "dayjs";
 import { JSON_URLS, getNationTags, loadRegionCatalog, loadScenarioRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
 import { resolveAllCountryTags, resolveCountryTags } from "../../runtime/countryTags.js";
@@ -19,13 +20,14 @@ import { HISTORY_TIERS, hasHistoryTiers, renderCanonFacts, renderHistoryTiers } 
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { describeUnitTypesForPrompt, normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
 import { isPendingAction, selectFocusPowers } from "./regionFocus.js";
-import { filterChatsVisibleTo } from "./chatVisibility.js";
+import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
+import { hasActorControl, scopedActionBundle } from "../../runtime/playerControlActions.js";
 import { buildForcePostureText } from "./forcePosture.js";
 import { regionNamer, unitHandles } from "./nameRefs.js";
 import { describePlayerGroupForPrompt } from "../../runtime/groups.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { deriveProjectFlags, isBelief, isPlayerProject, isProjectOpen } from "../../runtime/projects.js";
-import { describeEffects, estimateProjectFinish } from "../../runtime/projectEngine.js";
+import { describeEffects, estimateProjectFinish, hasSettledProjectTreasury, projectOwnerOf } from "../../runtime/projectEngine.js";
 import { readableFigure } from "../../runtime/statsBackend.js";
 import { buildTerritoryIndex } from "./territoryOutlines.js";
 import { compareGameDates, compareGameDatesNewestFirst, diffGameDays, formatGameDateReadable, isGameDate } from "../../runtime/gameDates.js";
@@ -319,6 +321,8 @@ export const buildEventHistoryText = (
       const date = normalizeString(event.date) || "undated";
       const description = inFull(event) ? normalizeString(event.description) : eventDigestOf(event);
       const impactNotes = [];
+      if (event.fiscalEffectIncomplete === true) impactNotes.push("Fiscal outcome incomplete: proposed monetary consequence was not settled; canonical Treasury prevails.");
+      if (event.politicalOutcomeIncomplete === true) impactNotes.push("Political outcome incomplete: the narrative is not proof of unapplied political changes; current canonical Political World prevails.");
 
       if (event.impacts.regionTransfers.length > 0) {
         impactNotes.push(
@@ -374,7 +378,7 @@ export const buildEventHistoryText = (
   for (const event of others.slice().reverse()) {
     if (lines.length >= alsoListed) break;
     const digest = normalizeString(event.digest);
-    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}`;
+    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}${event.politicalOutcomeIncomplete===true ? " [Political outcome incomplete; canonical state prevails.]" : ""}`;
     if (line.length + 1 > room) break;
     room -= line.length + 1;
     lines.unshift(line);
@@ -1076,7 +1080,7 @@ export const buildActionHistoryText = (actions, { includeResolved = false, inclu
     const kindLabel = `${action.kind === "chat" ? "chat" : "action"}${action.ownerCode ? `, ${action.ownerCode}` : ""}`;
     const statusLabel = action.status !== "planned" ? ` [${action.status}]` : "";
     const id = ids && action.status === "planned" && action.id ? `[${action.id}] ` : "";
-    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}`;
+    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`;
   };
 
   if (!includeResolved) {
@@ -1477,7 +1481,7 @@ export const buildPlannedActionsWithIdsText = (actions) => {
   const planned = normalizeActions(actions).filter((action) => action.status === "planned");
   if (planned.length === 0) return "No planned actions are currently queued.";
   return planned
-    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}`)
+    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`)
     .join("\n");
 };
 
@@ -1532,7 +1536,8 @@ export const buildProjectsSummaryText = (world, game, { compact = false, closedL
     const status = normalizeString(project.status);
     if (status === "complete") return `done ${normalizeString(project.completedAt) || ""}`.trim();
     if (!isProjectOpen(project)) return "";
-    const date = normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
+    const date = hasSettledProjectTreasury(world, projectOwnerOf(project, player))
+      ? "" : normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
     return date ? `done ~${date}` : "no finish in sight";
   };
   const row = (project) => {
@@ -2557,6 +2562,8 @@ export const buildPromptContext = async (bundle, {
   targetDate = "",
   taskKey = "",
 } = {}) => {
+  bundle = scopedActionBundle(bundle);
+  if (conversation && hasActorControl(bundle.game) && !chatVisibleTo) chatVisibleTo = bundle.game.country;
   // Phase 9.5B: the save still remembers everything, but each task should only pay
   // to CONSTRUCT context it can actually see. A null requiredKeys set is the
   // compatibility path and preserves the legacy "build everything" behavior.
@@ -2810,7 +2817,9 @@ export const buildPromptContext = async (bundle, {
     }));
     promptChats = split.active;
     archivedChats = split.archived;
-    currentChat = normalizedChat ?? promptChats[0] ?? null;
+    const directChat = normalizedChat && hasActorControl(bundle.game) && chatVisibleTo
+      && !isChatVisibleTo(normalizedChat,chatVisibleTo) ? null : normalizedChat;
+    currentChat = directChat ?? promptChats[0] ?? null;
   }
 
   if (wants("chat")) result.chat = JSON.stringify(promptChats);

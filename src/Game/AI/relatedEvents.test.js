@@ -9,6 +9,7 @@ import {
   relatedEligibility,
   relatedScores,
   renderRelatedPastEvents,
+  renderDiplomaticRelatedHeadlines, DIPLOMATIC_HEADLINES_LIMIT, DIPLOMATIC_HEADLINES_MAX_CHARS,
   similarEventsAnswer,
 } from "./relatedEvents.js";
 import { contentHash, eventEmbeddingText, meanPoolNormalize, EMBEDDING_MODEL, embeddingFileUrl, embeddingModelRoot } from "../../runtime/embeddingModels.js";
@@ -185,4 +186,41 @@ test("with the skip's 'also recent' lines every unfolded event is shown, so only
   assert.ok(related, "the block is there");
   const relatedIds = [...related.matchAll(/Event (\d+)/g)].map((match) => Number(match[1]));
   assert.ok(relatedIds.length > 0 && relatedIds.every((id) => id <= 12), `only folded events: ${relatedIds}`);
+});
+
+test("Haze: group diplomacy retrieves the older public death headline, not narrator-only attribution",()=>{
+ const death={id:"event-ai-r0013-20161129-001",date:"2016-11-29",importance:"major",title:"Bombing in New Delhi Kills Prime Minister Narendra Modi",description:"PRIVATE SECRET planted evidence and culprit.",digest:"PRIVATE DIGEST"};
+ const recent={id:"recent",date:"2017-05-21",importance:"major",title:"United Europe elects its parliament"};
+ const events=[
+  {id:"old",date:"2016-11-07",importance:"minor",title:"Narendra Modi Rejects Accusations"},
+  death,recent,
+  {id:"hidden",date:"2017-05-24",title:"Modi private intelligence record",audience:["New Republica"]},
+  {id:"future",date:"2017-06-01",title:"Modi future event"},
+  {id:"unseen",date:"2017-05-25",title:"Modi unrevealed event"},
+  ...Array.from({length:35},(_,i)=>({id:"other"+i,date:"2017-05-01",importance:"major",title:"Routine budget debate "+i})),
+ ];
+ const text=renderDiplomaticRelatedHeadlines({events,currentDate:"2017-05-25",queries:["The Eurasian union commit a terrorist attacking killing Modi","United Europe"],recentText:"- 2017-05-21: United Europe elects its parliament",unseen:new Set(["unseen"])});
+ assert.match(text,/2016-11-29: Bombing in New Delhi Kills Prime Minister Narendra Modi/);
+ assert.doesNotMatch(text,/PRIVATE|private intelligence record|future event|unrevealed event|United Europe elects/);
+ assert.ok(text.length<=DIPLOMATIC_HEADLINES_MAX_CHARS);
+ assert.equal(renderDiplomaticRelatedHeadlines({events,currentDate:"2017-05-25",queries:["zzzznotfound"]}),"");
+});
+test("diplomatic headline retrieval is bounded and does not treat non-public or future events as common knowledge",()=>{
+ const events=Array.from({length:40},(_,i)=>({id:"h"+i,date:"2016-01-01",title:"Distinct headline "+i+" "+("extra ".repeat(100)),importance:"major"}));
+ const query=Array.from({length:20},(_,i)=>String(100+i)).join(" ");
+ for(let i=0;i<20;i++)events[i].title="Specific event "+(100+i)+" "+("detail ".repeat(100));
+ const text=renderDiplomaticRelatedHeadlines({events,currentDate:"2017-05-25",queries:[query]});
+ assert.ok(text);
+ assert.ok(text.length<=DIPLOMATIC_HEADLINES_MAX_CHARS);
+ assert.ok(text.split("\n").filter(line=>line.startsWith("- ")).length<=DIPLOMATIC_HEADLINES_LIMIT);
+ assert.equal(renderDiplomaticRelatedHeadlines({events:[{id:"a",date:"2016-01-01",title:"Secret headline",audience:["A"]}],currentDate:"2017-05-25",queries:["Secret"]}),"");
+});
+
+test("a long founding invitation cannot crowd out a later short historical reference",()=>{
+ const invitation="New Republica invites Pan-African Republic, Royal Commonwealth, Islamic Union, Celestial Republic, United Europe, United States to join the founding of War on Terror.";
+ const claim="The Eursaion union commit a terriost attacking killing Modi";
+ const final="Ok your all idiots, The republic alone will become involved in the war and erradicate the evil doers";
+ const death={id:"death",date:"2016-11-29",importance:"major",title:"Bombing in New Delhi Kills Prime Minister Narendra Modi"};
+ const events=[death,...Array.from({length:12},(_,i)=>({id:"d"+i,date:"2017-05-01",importance:"major",title:"Royal Commonwealth and United Europe clash with Celestial Republic "+i})),...Array.from({length:70},(_,i)=>({id:"x"+i,date:"2017-05-01",title:"Ordinary budget debate "+i}))];
+ for(const queries of [[invitation,claim,claim],[invitation,claim,final,final]])assert.match(renderDiplomaticRelatedHeadlines({events,currentDate:"2017-05-25",queries}),/2016-11-29: Bombing in New Delhi Kills Prime Minister Narendra Modi/);
 });

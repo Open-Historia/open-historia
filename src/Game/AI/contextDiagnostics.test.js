@@ -9,7 +9,7 @@
 // itself must never carry campaign text.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPromptFingerprint } from "./contextDiagnostics.js";
+import { buildPromptFingerprint, resolveTemplateVariableDemand } from "./contextDiagnostics.js";
 
 const attempt = (overrides = {}) => ({
     promptTemplate: "You are the world. {{regionCatalog}} {{statSheets}}",
@@ -98,4 +98,14 @@ test("a record the builders read is not measured as JSON nobody sends", () => {
     const fingerprint = buildPromptFingerprint(attempt());
     const statSheets = fingerprint.sections.find((section) => section.key === "statSheets");
     assert.deepEqual(statSheets, { key: "statSheets", record: true });
+});
+
+test("G5K: internal capabilities and callbacks are not rendered prompt variables", () => {
+    const variables = { playerCountry: "Germany", nativeBackendCalibration: Symbol("private capability"), callback: () => null, outcome: new WeakMap() };
+    const demand = resolveTemplateVariableDemand({ taskKey: "countryStatSheet", promptTemplate: "Assess {{playerCountry}}.", variables });
+    assert.equal(demand.totalCandidateChars, "Germany".length);
+    const fingerprint = buildPromptFingerprint(attempt({ variables }));
+    assert.deepEqual(fingerprint.sections.find(row => row.key === "nativeBackendCalibration"), { key: "nativeBackendCalibration", record: true });
+    assert.deepEqual(fingerprint.sections.find(row => row.key === "callback"), { key: "callback", record: true });
+    assert.equal(JSON.stringify(fingerprint).includes("private capability"), false);
 });

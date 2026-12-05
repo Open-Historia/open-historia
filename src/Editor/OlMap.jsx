@@ -27,6 +27,7 @@ import { regionMoveInteractions } from "./regionMoveInteractions.js";
 import { restoreCarvedEdited } from "./regionCarveHistory.js";
 import { splitRegionFeature } from "./regionScissors.js";
 import { toolForHotkey } from "./editorToolHotkeys.js";
+import { editorShortcutKey,editorShortcutBlocked,isEditorTextInput } from "../runtime/editorShortcutKey.js";
 import { useBrowserOnline } from "../runtime/networkStatus.js";
 import { alertDialog, hasOpenUiDialog } from "../runtime/uiDialog.js";
 import VectorLayer from "ol/layer/Vector";
@@ -1427,12 +1428,11 @@ const OlMap = ({
     };
 
     const onKeyDown = (e) => {
-      if (hasOpenUiDialog()) return;
-      const ae = document.activeElement;
-      const typing = ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName);
+      if (hasOpenUiDialog() || editorShortcutBlocked(e) || e.altKey) return;
+      const typing = isEditorTextInput(e.target) || isEditorTextInput(document.activeElement);
       // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo
       if ((e.ctrlKey || e.metaKey) && !typing) {
-        const k = e.key.toLowerCase();
+        const k = editorShortcutKey(e);
         if (k === "z" && !e.shiftKey) {
           e.preventDefault();
           // Mid-sketch, Ctrl+Z belongs to the sketch. Undoing a whole region
@@ -1452,7 +1452,7 @@ const OlMap = ({
       }
       // Tool letters are map-editor shortcuts, not text input, browser
       // shortcuts or a request to abandon an unfinished geometry sketch.
-      const toolShortcut = toolForHotkey(e, {
+      const toolShortcut = typing ? null : toolForHotkey(e, {
         sketching: Boolean(activeDrawRef.current && placedPointsRef.current.length),
         modalOpen: Boolean(document.querySelector('[role="dialog"][aria-modal="true"]')),
       });

@@ -3,6 +3,15 @@ import fs from "fs";
 import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
+import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "./scenarioDiplomacyReview.js";
+import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
+import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
+import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
+import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
+import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
+import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS } from "./runtimeActorTransition.js";
+import { createHash } from "node:crypto";
+import { applyUnitOrderCommit, isUnitOrderCommit, validateUnitOrderJournal } from "./runtimeUnitOrder.js";
 import { standInOf } from "./sharedGameStandIn.js";
 import { layOutScenarioBundle } from "./mapProjection.js";
 import path from "path";
@@ -556,6 +565,8 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   // Explicit scenario Projects funding basis. Non-monetary scenarios need no
   // modern GDP metric and do not invent a cash ledger.
   "projectFundingMode",
+  // Explicit cash opening is inherited only with the fresh-game guard below.
+  "nationalTreasury",
   "customCities",
   "customGeometry",
   "customRegions",
@@ -567,6 +578,7 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "politicalActors",
   "institutions",
   "powerStatus",
+  "relations",
   "agreements",
   "units",
   // What the Workshop authors besides the map: structures (markers), puppet
@@ -584,6 +596,7 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "seas",
   "simulationRules",
   "startingTimelineText",
+  "startingStatBaselines",
   // The scenario's pre-history (src/runtime/scenarioPrehistory.js): applied by
   // the game the first time it is opened, then dropped from its world.
   "prehistory",
@@ -1235,6 +1248,10 @@ const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) => {
   const nextWorld = {
     ...cloneJson(baseWorld ?? {}),
   };
+  // The default scenario is only a map/structure fallback. Its cash cannot
+  // become another scenario's authored opening when that source has no ledger.
+  if (!Object.hasOwn(scenarioWorld ?? {}, "nationalTreasury")) delete nextWorld.nationalTreasury;
+  if (!Object.hasOwn(scenarioWorld ?? {}, "startingStatBaselines")) delete nextWorld.startingStatBaselines;
 
   for (const key of TEMPLATE_WORLD_OVERRIDE_KEYS) {
     if (!(key in (scenarioWorld ?? {}))) {
@@ -1919,6 +1936,7 @@ const readGameFigures = (gameId) => {
   const events = readJsonFile(eventsPath, []);
   const figures = {
     country: String(gameData?.country ?? "").trim(),
+    controlRevision: gameData?.playerControl?.revision??0,
     currentDate: String(gameData?.gameDate ?? "").trim(),
     eventCount: Array.isArray(events) ? events.length : 0,
     pendingActions: Array.isArray(actions)
@@ -1982,6 +2000,7 @@ const buildGameCatalog = () => {
       cacheToken,
       canDelete: true,
       country: figures.country,
+      controlRevision: figures.controlRevision,
        coverImageUrl: ownCoverImageUrl ?? scenario?.coverImageUrl ?? null,
        currentDate: figures.currentDate,
        eventCount: figures.eventCount,
@@ -2325,6 +2344,20 @@ const createScenario = ({
   ? getScenarioSummary(seedScenarioId)
   : null;
 
+  if (sourceScenario) {
+    const sourceWorld = readJsonFile(getScenarioJsonPath(seedScenarioId, "world"), {});
+    const sourceGame = readJsonFile(getScenarioJsonPath(seedScenarioId, "game"), {});
+    const sourceSnapshot = {
+      actions: readJsonFile(getScenarioJsonPath(seedScenarioId, "actions"), []),
+      chat: readJsonFile(getScenarioJsonPath(seedScenarioId, "chat"), []),
+      world: sourceWorld,
+    };
+    const seededGame = scenarioLooksLikeRuntimeSnapshot(sourceSnapshot)
+      ? buildFreshGameSeedFromScenario({ baseGame: readDefaultScenarioJsonAsset("game"), scenarioGame: sourceGame })
+      : sourceGame;
+    assertFreshScenarioTreasurySeed(sourceWorld, seededGame?.gameDate);
+  }
+
   ensureDirectory(scenarioDir);
   ensureDirectory(path.join(scenarioDir, "storage"));
 
@@ -2425,6 +2458,7 @@ const createGame = ({
   seedGameId,
   setActive,
   subtitle,
+  treasuryReview,
 } = {}) => {
   ensureGameStore();
 
@@ -2474,6 +2508,24 @@ const createGame = ({
       getGameJsonPath(resolvedGameId, "game"),
       canonicalizeGameCountry(gamePatch, readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world)),
       JSON_ASSET_DEFAULTS.game,
+    );
+  }
+
+  // Seed copies (not deliberate game-to-game clones) cannot import a prior
+  // fiscal settlement or start an activated ledger on a different date.
+  if (!cloning) {
+    const freshWorld = readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world);
+    const freshDate = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game)?.gameDate;
+    assertFreshScenarioTreasurySeed(freshWorld, freshDate);
+    const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);
+    const openingWorld = seedScenarioStatBaselines(freshWorld, readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
+    const growthSeed = seedCustomStatGrowth(openingWorld, statsDefinition);
+    if (growthSeed !== freshWorld) writeJsonFile(getGameJsonPath(resolvedGameId, "world"), growthSeed);
+    // The scenario's claim alone is not consent to run a cash-settling game.
+    // Check the new-game request against its CURRENT authored source.
+    assertTreasuryIntakeReview(
+      readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world),
+      nextScenarioId, freshDate, treasuryReview,
     );
   }
 
@@ -2548,7 +2600,7 @@ const createGame = ({
 // store alike: hubOrigin only as null, which unlinks the scenario from the post
 // it was downloaded from (a write that tries to link one is refused),
 // hubPublished (the player's own posts) and hubReviews (suggestions reviewed).
-const updateScenario = (scenarioId, body = {}) => {
+const updateScenario = (scenarioId, body = {}, { bundleReplacement = false } = {}) => {
   const {
     accentColor,
     countryNameOverrides,
@@ -2566,6 +2618,7 @@ const updateScenario = (scenarioId, body = {}) => {
     promptsPatch,
     setActive,
     storage,
+    statsDefinition,
     subtitle,
     world,
     worldPatch,
@@ -2578,17 +2631,40 @@ const updateScenario = (scenarioId, body = {}) => {
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
 
+  if (Object.hasOwn(body, "reconcileStartingDiplomacy")) {
+    const worldPath = getScenarioJsonPath(scenarioId, "world");
+    const savedWorld = readJsonFile(worldPath, JSON_ASSET_DEFAULTS.world);
+    const savedGame = readJsonFile(getScenarioJsonPath(scenarioId, "game"), JSON_ASSET_DEFAULTS.game);
+    const nextWorld = applyReviewedScenarioDiplomacy(scenarioId, savedWorld, savedGame, body);
+    // The ledgers and removal of the old seeds share one atomic file replacement.
+    // No unrelated scenario asset is rewritten by this transaction.
+    writeJsonFileAtomic(worldPath, nextWorld);
+    invalidateOwnerSchemaCache("scenario", scenarioId);
+    writeScenarioMeta(scenarioId, {});
+    return getScenarioDetails(scenarioId);
+  }
+
   // A write that only records hub bookkeeping is not an edit: it must not stamp
   // updatedAt, and must not mark a downloaded copy as changed.
   const provenance = pickHubProvenance(body);
   const edits = [accentColor, countryNameOverrides, description, eyebrow, features, game, gamePatch, heroSubtitle,
-    heroTitle, languages, music, name, prompts, promptsPatch, storage, subtitle, world, worldPatch].some((value) => value !== undefined);
+    heroTitle, languages, music, name, prompts, promptsPatch, storage, statsDefinition, subtitle, world, worldPatch].some((value) => value !== undefined);
   if (Object.keys(provenance).length && !edits) {
     writeScenarioMeta(scenarioId, provenance, { touch: false });
     if (setActive) setSelectedScenario(scenarioId);
     return getScenarioDetails(scenarioId);
   }
 
+  if (!bundleReplacement && (world || worldPatch || game || gamePatch)) {
+    assertScenarioDiplomaticHistoryPatch(readJsonFile(getScenarioJsonPath(scenarioId,"world"),JSON_ASSET_DEFAULTS.world),
+      readJsonFile(getScenarioJsonPath(scenarioId,"game"),JSON_ASSET_DEFAULTS.game),body);
+  }
+  if (statsDefinition !== undefined && statsDefinition !== null) assertCustomStatsAsset(statsDefinition);
+  if (world || worldPatch || statsDefinition !== undefined) {
+    const savedWorld=readJsonFile(getScenarioJsonPath(scenarioId,"world"),JSON_ASSET_DEFAULTS.world);
+    const nextWorld=world??{...savedWorld,...worldPatch};
+    if(nextWorld.startingStatBaselines!==undefined)assertScenarioBaselineDefinition(nextWorld,statsDefinition===undefined?readJsonFile(getScenarioJsonPath(scenarioId,"stats"),null):statsDefinition);
+  }
   const currentMeta = readScenarioMeta(scenarioId);
   writeScenarioMeta(scenarioId, {
     accentColor: String(accentColor ?? currentMeta.accentColor).trim() || currentMeta.accentColor,
@@ -2658,6 +2734,15 @@ const updateScenario = (scenarioId, body = {}) => {
     }
   }
 
+  // Baselines and their definition are prevalidated together above. Keep the
+  // existing scenario save boundary; desktop multi-file crash atomicity is
+  // handled by the separate persistence workstream.
+  if(statsDefinition!==undefined){
+    const statsPath=getScenarioJsonPath(scenarioId,"stats");
+    if(statsDefinition===null)removeFileIfPresent(statsPath);
+    else writeJsonFile(statsPath,statsDefinition);
+  }
+
   // Bookkeeping riding along with an edit lands after it, as written.
   if (Object.keys(provenance).length) writeScenarioMeta(scenarioId, provenance, { touch: false });
 
@@ -2700,6 +2785,11 @@ const updateGame = (
   }
   // Refused before anything is written: an edit that also opens the game.
   if (setActive) assertActiveGameMayChange(gameId);
+  recoverPendingTurnCommit(gameId);
+  if (game || gamePatch) {
+    const current=readJsonFile(getGameJsonPath(gameId,"game"),{});
+    assertUnchangedControl(current,game??{...current,...gamePatch});
+  }
 
   // Re-pointing a game at another scenario: "Import & play" on a game whose map
   // this library lacked, once the map is here. Only ever at a scenario this
@@ -3120,6 +3210,11 @@ const uploadScenarioAsset = (scenarioId, assetKey, dataBuffer, contentType = "")
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
 
+  if (assetKey === "stats") {
+    const definition=JSON.parse(dataBuffer.toString("utf8"));
+    assertCustomStatsAsset(definition);
+    assertScenarioBaselineDefinition(readJsonFile(getScenarioJsonPath(scenarioId,"world"),{}),definition);
+  }
   const targetPath = getScenarioUploadPath(scenarioId, assetKey);
   ensureDirectory(path.dirname(targetPath));
   fs.writeFileSync(targetPath, dataBuffer);
@@ -3144,6 +3239,7 @@ const removeScenarioAsset = (scenarioId, assetKey) => {
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
 
+  if(assetKey==="stats")assertScenarioBaselineDefinition(readJsonFile(getScenarioJsonPath(scenarioId,"world"),{}),null);
   removeFileIfPresent(getScenarioUploadPath(scenarioId, assetKey));
   writeScenarioMeta(
     scenarioId,
@@ -3767,6 +3863,7 @@ const canonicalizeTurnCommit = (payload) => {
   validateTurnCommitShape(payload);
   const world = canonicalizeWorldCountryRefs(payload.world);
   return {
+    ...actorTransitionSidecars(payload),
     actions: payload.actions,
     chat: payload.chat,
     events: payload.events,
@@ -3798,8 +3895,10 @@ const recoverPendingTurnCommit = (gameId) => {
   if (!journal || journal.version !== 1 || !journal.assets) {
     throw new Error(`Invalid pending turn commit journal for ${gameId}.`);
   }
-  const assets = canonicalizeTurnCommit(journal.assets);
-  for (const key of TURN_COMMIT_ASSET_KEYS) writeJsonFileAtomic(getGameJsonPath(gameId, key), assets[key]);
+  const paired = journal.kind === "unit-order";
+  const assets = paired ? validateUnitOrderJournal(journal.assets) : canonicalizeTurnCommit(journal.assets);
+  const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
+  for (const key of keys) writeJsonFileAtomic(getGameJsonPath(gameId, key), assets[key]);
   fs.rmSync(journalPath, { force: true });
   writeGameMeta(gameId, {});
   return true;
@@ -3809,7 +3908,7 @@ const recoverPendingTurnCommit = (gameId) => {
 // written before any canonical domain is replaced. Each file is then replaced
 // atomically. A crash/error mid-commit leaves the journal for the next read or
 // write to finish. `failAfterAssetIndex` is only a deterministic test seam.
-const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1 } = {}) => {
+const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1, controlSession } = {}) => {
   ensureGameStore();
   // Checked BEFORE ensureRuntimeWriteGameId, which creates and activates a game
   // when none is active: a turn stamped for a campaign the player deleted while
@@ -3824,15 +3923,31 @@ const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1 } = {}) => {
         : `Turn commit belongs to game "${expectedGameId}", but no game is active.`);
     }
   }
+  const paired = isUnitOrderCommit(payload);
+  if (paired && !expectedGameId) throw new Error("Unit order requires an active campaign.");
+  const transition = Object.keys(actorTransitionSidecars(payload)).length > 0 || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor");
+  if (transition && !expectedGameId) throw new Error("Actor transition requires an expected campaign.");
   const activeGameId = ensureRuntimeWriteGameId();
   recoverPendingTurnCommit(activeGameId);
-  const assets = canonicalizeTurnCommit(payload);
+  const liveGame=readJsonFile(getGameJsonPath(activeGameId,"game"),{});
+  assertControlSession(controlSession,activeGameId,liveGame,{explicit:transition||paired});
+  if (!paired) assertActorTransitionRequest(payload,liveGame);
+  if (payload.expectedActor) {
+    const actual=Object.fromEntries(TRANSITION_BASE_KEYS.map(key=>[key,createHash("sha256").update(JSON.stringify(readRuntimeJsonAsset(key).data)).digest("hex")]));
+    assertTransitionBase(payload.expectedTransitionBase,actual);
+  }
+  const assets = paired ? applyUnitOrderCommit(payload,activeGameId,
+    readJsonFile(getGameJsonPath(activeGameId,"game"),null),
+    readJsonFile(getGameJsonPath(activeGameId,"actions"),null),
+    readJsonFile(getGameJsonPath(activeGameId,"world"),null),resolveOwnerRef)
+    : canonicalizeTurnCommit(payload);
   const transactionId = `turn-${Date.now()}-${process.pid}-${Math.random().toString(16).slice(2)}`;
   const journalPath = turnCommitJournalPath(activeGameId);
-  writeJsonFileAtomic(journalPath, { version: 1, transactionId, createdAt: new Date().toISOString(), assets });
+  writeJsonFileAtomic(journalPath, { version: 1, ...(paired?{kind:"unit-order"}:{}), transactionId, createdAt: new Date().toISOString(), assets });
 
-  for (let index = 0; index < TURN_COMMIT_ASSET_KEYS.length; index += 1) {
-    const key = TURN_COMMIT_ASSET_KEYS[index];
+  const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index];
     writeJsonFileAtomic(getGameJsonPath(activeGameId, key), assets[key]);
     if (index === failAfterAssetIndex) throw new Error(`Injected turn-commit failure after ${key}.`);
   }
@@ -4039,10 +4154,16 @@ const readRuntimeJsonAssetAsStored = (assetKey) => {
 // `readBack: false` skips reading the stored record back for the reply (the
 // route's Prefer: return=minimal): the rollback archive is written whole every
 // turn, 8-21 MB on a long game, and nothing on the page needs it echoed.
-const writeRuntimeJsonAsset = (assetKey, value, { readBack = true } = {}) => {
+const writeRuntimeJsonAsset = (assetKey, value, { readBack = true, expectedGameId, expectedActor, controlSession } = {}) => {
   ensureGameStore();
   const pendingGameId = getActiveGameId();
+  if (expectedActor === undefined) assertExpectedRuntimeWorldGame(assetKey, expectedGameId, pendingGameId);
   if (pendingGameId) recoverPendingTurnCommit(pendingGameId);
+  const controlGame=pendingGameId?readJsonFile(getGameJsonPath(pendingGameId,"game"),{}):{};
+  assertControlSession(controlSession,pendingGameId,controlGame,{explicit:expectedActor!==undefined});
+  if (assetKey==="game") assertUnchangedControl(controlGame,value);
+  if (expectedActor !== undefined) assertRuntimeActorWrite(assetKey, expectedGameId, expectedActor, pendingGameId,
+    pendingGameId ? readJsonFile(getGameJsonPath(pendingGameId, "game"), {}) : null);
 
   // Custom region/city geometry is scenario-scoped, and readRuntimeJsonAsset
   // already resolves it that way. The write path did not, so GET
@@ -4515,6 +4636,8 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
     throw new Error("Unsupported scenario bundle schema.");
   }
   assertBundleHasBasicMap(bundle.data, bundle.assets);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
+  assertScenarioBundleBaselines(bundle);
 
   // A file that declares its map's projection is laid out here, once
   // (mapProjection.js); any other bundle passes through untouched.
@@ -4558,7 +4681,8 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
       events: data.events ?? [],
     },
     world: data.world ?? {},
-  });
+    ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
+  }, { bundleReplacement: true });
 
   for (const [assetKey, assetValue] of Object.entries(assets)) {
     if (!(Object.hasOwn(UPLOADABLE_SCENARIO_ASSET_FILES, assetKey))) {
@@ -4646,6 +4770,8 @@ const updateScenarioFromBundle = (scenarioId, bundle) => {
     throw new Error(`Scenario not found: ${scenarioId}`);
   }
   assertBundleHasBasicMap(bundle.data, bundle.assets);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
+  assertScenarioBundleBaselines(bundle);
 
   const scenario = bundle.scenario && typeof bundle.scenario === "object" ? bundle.scenario : {};
   const data = bundle.data && typeof bundle.data === "object" ? bundle.data : {};
@@ -4691,7 +4817,8 @@ const updateScenarioFromBundle = (scenarioId, bundle) => {
       events: data.events ?? [],
     },
     world,
-  });
+    ...(world.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
+  }, { bundleReplacement: true });
 
   for (const assetKey of Object.keys(UPLOADABLE_SCENARIO_ASSET_FILES)) {
     if (keepBackground && assetKey === "backgroundData") continue;

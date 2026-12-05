@@ -229,3 +229,10 @@ test("the fallback catalog is used when there is no rendered scenario catalog", 
   const text = buildTargetDossierKernel({ bundle: { world: {} }, code: "France", scenarioCatalog: [], fallbackCatalog: CATALOG });
   assert.match(text, /holds 3 regions/);
 });
+
+test("dossier agrees with the native plan when a geographical country has another political seed owner",()=>{
+ const catalog=[{id:"a",name:"A",country:"France",bakedOwner:"Ruritania"},{id:"b",name:"B",country:"France",bakedOwner:""}];
+ assert.match(dossier("Ruritania",{},catalog),/holds 1 region/);
+ assert.match(dossier("France",{},catalog),/holds no regions/);
+ assert.match(dossier("France",{regionOwnershipOverrides:{a:"France"}},catalog),/holds 1 region/);
+});

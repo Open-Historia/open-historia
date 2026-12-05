@@ -105,7 +105,7 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   // Rostra, the social network (runtime/socialFeed.js): posts are public.
   "socialFeed", "publicStatementCursor",
   // The stat sheets, and how each has moved: public figures (see the limits above).
-  "countryStats", "countryStatsHistory",
+  "countryStats", "countryStatsHistory", "customStatGrowthRules", "nativeStatsUnallocatedComponents", "nativeStatsAllocationHistory",
   // The map itself, as the scenario draws it: how it is projected, its region
   // types (a sea, a wasteland), its seas, whether it is drawn by hand, how its
   // cities' people are counted, its countries' common names, and which built-in
@@ -133,7 +133,8 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // records, not public game intelligence; the archive may contain covert work.
   "projectSeatLoans", "projectRecoveryArchive",
   // Finance V1 is single-player bookkeeping; never disclose the ledger or residual debt.
-  "projectFinance", "projectFinanceDebt",
+  // Stats v1.5 cash baselines are private accounting and not multiplayer authority.
+  "projectFinance", "projectFinanceDebt", "nationalTreasury",
   "storylines",
   // What a seat's person left waiting while nobody shared the game (heldSeats.js):
   // given back to the game before anything is sent, and never in a view.
@@ -151,6 +152,8 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // (runtime/scenarioPrehistory.js) and its fronts (AI/frontScenario.js). A game
   // holds what they made (its events, its battlefields), which the views carry.
   "prehistory", "scenarioFronts",
+  // Scenario-only authoring map is consumed at fresh-game creation; never send it.
+  "startingStatBaselines",
   // What an old save kept apart, folded into the Political World on reading
   // (runtime/politicalLandscapeFold.js).
   "politics",
@@ -460,6 +463,13 @@ export const projectWorld = (world, viewer, { host = "", hiddenEventIds = new Se
   const full = normalizeWorldState(world);
   const out = {};
   for (const key of PUBLIC_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
+  // Readings remain public; assessment provenance may reference private events.
+  // Never transmit the private receipt metadata, even when a solo save is hosted.
+  if (out.countryStats) out.countryStats = Object.fromEntries(Object.entries(out.countryStats).map(([key, sheet]) => {
+    const projected = { ...sheet };
+    delete projected.statAssessmentReceipts;
+    return [key, projected];
+  }));
   for (const [key, filter] of Object.entries(FILTERED_WORLD_KEYS)) out[key] = filter(full, viewer, { host, hiddenEventIds, readers, actions, date });
   if (same(host, viewer)) for (const key of HOST_SEAT_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
   // The seal of the viewer's own agents' traffic, which its intercepts view is

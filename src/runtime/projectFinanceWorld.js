@@ -1,7 +1,11 @@
 /*! Open Historia - native Project Finance world and debt ownership. AGPL-3.0-or-later. */
 import { appendProjectFinanceCommand, normalizeProjectFinance, projectFinanceSnapshot } from "./projectFinance.js";
 import { mergeCountryStatPatch } from "./countryStats.js";
-import { addGameDays, compareGameDates, normalizeGameDate } from "./gameDates.js";
+import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { normalizeNationalTreasury } from "./nationalTreasury.js";
+import { appendMarketTreasuryDraw, fiscalCashBalances } from "./nationalTreasurySettlement.js";
+import { findExactGovernmentSource } from "./recordedGovernmentSource.js";
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
 import { projectFundingMode, projectOwnerOf } from "./projectEngine.js";
 import { isBelief, isProjectOpen } from "./projects.js";
@@ -141,6 +145,7 @@ export const financeWorldFields = (world) => {
     return {};
   }
   const ledger = normalizeProjectFinance(world.projectFinance);
+  if (ledger.receipts.some(row=>row.type==="authorize"&&row.repaymentSource==="treasury")&&!world.nationalTreasury?.settlement) fail("sovereign financing requires a settled Treasury");
   if (projectFundingMode(world) === "nonmonetary" && ledger.receipts.length) {
     fail("monetary financing in a non-monetary campaign");
   }
@@ -262,29 +267,12 @@ export const financeReviewStamp = (world, game) => {
     round: game.round,
     date: game.gameDate,
     ledger: JSON.stringify(world.projectFinance ?? null),
+    treasury: JSON.stringify(world.nationalTreasury ?? null),
     baseline: JSON.stringify([economy?.gdp, economy?.publicDebt, world.projectFinanceDebt ?? []]),
   };
 };
 
-export const financeSourceText = (event) => JSON.stringify([event?.id, event?.date, event?.title, event?.description]);
-
-export const eligibleFinanceSource = (event, actor, resolve = (value) => value) => Boolean(
-  event?.id
-  && event?.date
-  && typeof event.description === "string"
-  && event.description.trim()
-  && event.playerRelated
-  && !event.audience?.length
-  && event.kind !== "espionage"
-  && (
-    !event.agency?.principal
-    || [
-      event.agency.principal,
-      event.agency.sovereignPolity,
-      ...(event.agency.sovereignActors ?? []).map((row) => row.polity),
-    ].some((name) => name && resolve(name) === actor)
-  ),
-);
+export { governmentSourceText as financeSourceText, eligibleGovernmentSource as eligibleFinanceSource } from "./recordedGovernmentSource.js";
 
 const requireOwnedPaidProject = (world, projectId, actor) => {
   const rows = (world.projects ?? []).filter(
@@ -296,20 +284,13 @@ const requireOwnedPaidProject = (world, projectId, actor) => {
   return rows[0];
 };
 
-const requireExactSource = ({ events, sourceId, expectedSource, currentDate, actor, resolve }) => {
-  const matches = events.filter((event) => event.id === sourceId);
-  const event = matches[0];
-  if (
-    matches.length !== 1
-    || !eligibleFinanceSource(event, actor, resolve)
-    || financeSourceText(event) !== expectedSource
-    || normalizeGameDate(event.date) !== event.date
-    || compareGameDates(event.date, currentDate) > 0
-  ) {
-    fail("source event is unavailable, changed or not a recorded event of your government");
-  }
+const requireExactSource = (input) => {
+  const event = findExactGovernmentSource(input);
+  if (!event) fail("source event is unavailable, changed or not a recorded event of your government");
   return event;
 };
+
+export const recordedGovernmentLoanFacilityId = sourceId => buildReceiptId("facility",sourceId);
 
 const buildReceiptId = (type, sourceId) => {
   if (typeof sourceId !== "string" || sourceId.length > 180) {
@@ -372,12 +353,15 @@ export const bookProjectFinance = ({ world, game, events, command, expected, sha
       actor,
       resolve,
     });
-    if (world.projectFinance?.receipts?.some((receipt) => receipt.type === command.type && receipt.sourceEventId === sourceEvent.id)) {
+    if (world.projectFinance?.receipts?.some((receipt) => receipt.sourceEventId === sourceEvent.id && (receipt.type === command.type || receipt.contractDate || receipt.recordedLoan || receipt.type==="restrictedExpense" || command.type==="restrictedExpense"))) {
       fail("this source has already been booked");
     }
     return sourceEvent;
   };
 
+  if (command.type === "recordGovernmentLoan") {
+    return bookRecordedGovernmentLoan({world,game,events,command,actor,resolve});
+  }
   if (command.type === "authorize") {
     const event = requireUnbookedSource();
     const facilityId = buildReceiptId("facility", event.id);
@@ -424,7 +408,7 @@ export const bookProjectFinance = ({ world, game, events, command, expected, sha
   } else if (command.type === "draw") {
     const event = requireUnbookedSource();
     const facility = projectFinanceSnapshot(ledger, currentDate).find(
-      (entry) => entry.terms.facilityId === command.facilityId && entry.terms.borrower === actor,
+      (entry) => entry.terms.facilityId === command.facilityId && entry.terms.borrower === actor && entry.terms.repaymentSource === "projectAllowance",
     );
     if (!facility) fail("facility not owned by the current government");
     const projectId = command.projectId;
@@ -461,9 +445,34 @@ export const bookProjectFinance = ({ world, game, events, command, expected, sha
     const serializedOther = serializeMinor(otherMinorBig);
     if (existingRow) existingRow.otherMinor = serializedOther;
     else debt.push({ owner: actor, otherMinor: serializedOther });
+  } else if(["extendEligibility","restrictedExpense"].includes(command.type)){
+    const facility=projectFinanceSnapshot(ledger,currentDate).find(row=>row.terms.facilityId===command.facilityId&&row.terms.borrower===actor&&row.terms.contractDate&&row.terms.earmark);
+    if(!facility)fail("select a recorded restricted sovereign loan");
+    const treasury=normalizeNationalTreasury(world.nationalTreasury,{resolveOwner:resolve,projectFinance:world.projectFinance});
+    const balances=fiscalCashBalances(treasury);
+    if(!treasury?.settlement||!treasury.accounts.some(row=>row.owner===actor)||!balances?.length||balances.some(row=>row.asOfDate!==currentDate))fail("recorded expenditure requires a current settled Treasury");
+    if(command.type==="extendEligibility"){
+      const event=requireExactSource({events,sourceId:facility.terms.sourceEventId,expectedSource:command.expectedSource,currentDate,actor,resolve});
+      if(!event.description.includes(facility.terms.earmark)||command.fitsEarmark!==true)fail("confirm new Project fits the recorded restriction");
+      requireOwnedPaidProject(world,command.projectId,actor);
+      const id="finance:eligibility:"+marketHash([facility.terms.facilityId,command.projectId]);
+      if(facility.terms.projectIds.includes(command.projectId))fail("Project already eligible");
+      ledger=appendAuthorizedReceipt(ledger,{id,type:"extendEligibility",facilityId:facility.terms.facilityId,date:currentDate,mandateId:id,projectId:command.projectId});
+    }else{
+      const event=requireUnbookedSource();
+      if(command.notPreviouslyPaid!==true||command.fitsEarmark!==true||typeof command.sourceEvidence!=="string"||!command.sourceEvidence.trim()||command.sourceEvidence.length>1000||!event.description.includes(command.sourceEvidence)
+        ||typeof command.expensePurpose!=="string"||!command.expensePurpose.trim()||!command.sourceEvidence.includes(command.expensePurpose))fail("confirm actual unbooked expenditure within the recorded restriction and exact source evidence");
+      const id=buildReceiptId("restrictedExpense",event.id);
+      ledger=appendAuthorizedReceipt(ledger,{id,type:"restrictedExpense",facilityId:facility.terms.facilityId,date:currentDate,mandateId:id,
+        sourceEventId:event.id,sourceDate:event.date,bucketId:command.bucketId,amountMinor:command.amountMinor,expensePurpose:command.expensePurpose,sourceEvidence:command.sourceEvidence});
+    }
+    // A restricted expenditure must not reuse an event already credited or
+    // debited by the Treasury. Validate the existing cash history with the
+    // candidate ledger before permitting this independent reserve movement.
+    normalizeNationalTreasury(world.nationalTreasury,{resolveOwner:resolve,projectFinance:ledger});
   } else if (["allocate", "release", "return"].includes(command.type)) {
     const facility = projectFinanceSnapshot(ledger, currentDate).find(
-      (entry) => entry.terms.facilityId === command.facilityId && entry.terms.borrower === actor,
+      (entry) => entry.terms.facilityId === command.facilityId && entry.terms.borrower === actor && (entry.terms.repaymentSource === "projectAllowance" || (entry.terms.earmark && command.type!=="return")),
     );
     if (!facility) fail("facility not owned by the current government");
     const bucket = facility.buckets.find((entry) => entry.id === command.bucketId);
@@ -494,6 +503,141 @@ export const bookProjectFinance = ({ world, game, events, command, expected, sha
   }
 
   return refreshFinanceDebtRatios({ ...world, projectFinance: ledger, projectFinanceDebt: debt });
+};
+
+// The source review is deliberately human-confirmed. The exact accepted event
+// establishes provenance, not a license to infer missing financial terms.
+// This path is for an issued, fully disbursed loan whose full principal remains
+// outstanding and whose proceeds and payments have not already been booked.
+const bookRecordedGovernmentLoan = ({world,game,events,command,actor,resolve})=>{
+  const date=game.gameDate;
+  const event=requireExactSource({events,sourceId:command.sourceId,expectedSource:command.expectedSource,currentDate:date,actor,resolve});
+  if(command.fullUnspentOutstanding!==true||command.annualCouponConfirmed!==true
+    ||!["alreadyIncluded","additional"].includes(command.debtTreatment))fail("confirm full unspent proceeds, outstanding principal, annual coupon terms and debt treatment");
+  if(world.projectFinance?.receipts?.some(row=>row.sourceEventId===event.id))fail("this source has already been booked");
+  const treasury=normalizeNationalTreasury(world.nationalTreasury,{resolveOwner:resolve,projectFinance:world.projectFinance});
+  const balances=fiscalCashBalances(treasury);
+  if(!treasury?.settlement||!treasury.accounts.some(row=>row.owner===actor)||!balances?.length||balances.some(row=>row.asOfDate!==date))fail("recorded loan requires a current settled Treasury");
+  if(treasury.settlement.receipts.some(row=>row.exceptionalTransactions?.some(tx=>tx.sourceEventId===event.id)))fail("this source already has a Treasury cash transaction");
+  if(typeof command.sourceEvidence!=="string"||!command.sourceEvidence.trim()||command.sourceEvidence.length>1000||!event.description.includes(command.sourceEvidence))fail("select exact evidence of disbursement and terms from the source");
+  if(!["restricted","unrestricted"].includes(command.proceedsScope))fail("confirm whether proceeds are restricted");
+  const restricted=command.proceedsScope==="restricted";
+  if(restricted ? typeof command.earmark!=="string"||!command.earmark.trim()||command.earmark.length>1000||!event.description.includes(command.earmark) : command.earmark!==null)fail("record the exact earmark, or explicitly confirm unrestricted proceeds");
+  if(!Array.isArray(command.projectIds)||(!restricted&&command.projectIds.length))fail("unrestricted proceeds have no Project earmarks");
+  for(const projectId of command.projectIds)requireOwnedPaidProject(world,projectId,actor);
+  if(!isCanonicalGameDate(command.contractDate)||compareGameDates(command.contractDate,event.date)>0||!isCanonicalGameDate(command.maturity)||compareGameDates(command.maturity,date)<=0)fail("confirm original contract date and future maturity; past-maturity loans require separate review");
+  if(!Number.isSafeInteger(command.limitMinor)||command.limitMinor<=0||!Number.isSafeInteger(command.annualRateBps)||command.annualRateBps<0||command.annualRateBps>10000)fail("invalid principal or interest");
+  const days=diffGameDays(command.contractDate,command.maturity);
+  if(!Number.isSafeInteger(days)||days<=0||BigInt(command.limitMinor)*(3650000n+BigInt(command.annualRateBps)*BigInt(days))>MAX_SAFE_BIGINT*3650000n)fail("loan exceeds supported accounting range");
+  const lender=command.lenderKind==="market"&&["domestic","international"].includes(command.lenderId)
+    ? {lenderKind:"market",lenderId:command.lenderId}
+    : ["polity","institution"].includes(command.lenderKind)?validateLender(world,command.lenderKind,command.lenderId,actor,resolve):fail("select recorded lender");
+  const facilityId=buildReceiptId("facility",event.id);
+  const terms={id:buildReceiptId("authorize",event.id),type:"authorize",facilityId,date,mandateId:buildReceiptId("mandate-authorize",event.id),
+    sourceEventId:event.id,borrower:actor,...lender,currency:command.currency,minorDigits:command.minorDigits,originalLimitMinor:command.originalLimitMinor,
+    limitMinor:command.limitMinor,equivalenceBasis:command.equivalenceBasis,annualRateBps:command.annualRateBps,maturity:command.maturity,
+    repaymentSource:"treasury",projectIds:command.projectIds,contractDate:command.contractDate,sourceEvidence:command.sourceEvidence,earmark:restricted?command.earmark:null};
+  const draw={id:buildReceiptId("draw",event.id),type:"draw",facilityId,date,mandateId:buildReceiptId("mandate-draw",event.id),
+    sourceEventId:event.id,originalMinor:terms.originalLimitMinor,amountMinor:terms.limitMinor,eligibleFrom:addGameDays(date,1),supplierId:null,projectId:null,recordedLoan:true};
+  let ledger=appendAuthorizedReceipt(world.projectFinance,terms);
+  ledger=appendAuthorizedReceipt(ledger,draw);
+  // Validate accumulated historical interest now; accepted settlement receipts
+  // and the original cash opening remain immutable.
+  projectFinanceSnapshot(ledger,date);
+  const nextTreasury=restricted?normalizeNationalTreasury(treasury,{resolveOwner:resolve,projectFinance:ledger}):
+    appendMarketTreasuryDraw(treasury,{gameDate:date,financeBefore:world.projectFinance,financeAfter:ledger,resolveOwner:resolve,
+      authorize:entry=>entry.terms.id===terms.id&&entry.draw.id===draw.id&&entry.entry.amountMinor===draw.amountMinor});
+  const debt=(world.projectFinanceDebt??[]).map(row=>({...row}));
+  const row=debt.find(item=>item.owner===actor);
+  let residual=row?parseMinorBigInt(row.otherMinor):assessedPrincipalBigInt(world.countryStats?.[actor]);
+  if(command.debtTreatment==="alreadyIncluded"){
+    if(residual<BigInt(draw.amountMinor))fail("confirmed included principal exceeds the untracked aggregate debt");
+    residual-=BigInt(draw.amountMinor);
+  }
+  if(row)row.otherMinor=serializeMinor(residual);else debt.push({owner:actor,otherMinor:serializeMinor(residual)});
+  return refreshFinanceDebtRatios({...world,nationalTreasury:nextTreasury,projectFinance:ledger,projectFinanceDebt:debt});
+};
+
+// Market credit is a native simulation policy, not an AI promise of consent.
+// Only modeled capital markets can offer loans here. Named governments and
+// institutions continue to require explicit negotiated/source-linked consent.
+export const ACCEPT_MARKET_OFFER = "accept-market-offer-v1";
+const marketHash = value => Array.from(sha256(new TextEncoder().encode(JSON.stringify(value))),byte=>byte.toString(16).padStart(2,"0")).join("");
+const smaller = (a,b) => a<b?a:b;
+const nonnegative = n => n>0n?n:0n;
+export const previewMarketLoan = ({world,game,request,shared=false,unseen=false}={}) => {
+  if(!world||!game||shared||unseen||world.activeInteractive||projectFundingMode(world)!=="gdp-proxy")fail("market borrowing requires a fully revealed single-player monetary campaign outside a scene");
+  const resolve=createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
+  const actor=resolve(toCountryName(game.country)),date=game.gameDate;
+  if(!actor||!isCanonicalGameDate(date)||!Number.isSafeInteger(game.round)||game.round<0)fail("missing current government or fiscal clock");
+  const treasury=normalizeNationalTreasury(world.nationalTreasury,{resolveOwner:resolve,projectFinance:world.projectFinance});
+  const account=treasury?.accounts.find(row=>row.owner===actor);
+  const balances=fiscalCashBalances(treasury);
+  if(!account||!balances?.length||balances.some(row=>row.asOfDate!==date))fail("market borrowing requires a current settled Treasury");
+  if(!request||Object.keys(request).length!==3||!["domestic","international"].includes(request.market)
+    ||!Number.isSafeInteger(request.amountMinor)||request.amountMinor<=0||!Number.isSafeInteger(request.years)||request.years<1||request.years>30)fail("invalid market borrowing request");
+  const sheet=world.countryStats?.[actor],gdp=baselineGDP(sheet);
+  const residual=world.projectFinanceDebt?.find(row=>row.owner===actor);
+  const debt=residual?parseMinorBigInt(residual.otherMinor)+(principalByOwner(world.projectFinance).get(actor)??0n):assessedPrincipalBigInt(sheet);
+  const gdpMinor=BigInt(Math.round(gdp*100));
+  if(gdpMinor<=0n||gdpMinor>=10n**30n)fail("GDP outside supported financial range");
+  const activeRate=(treasury.settlement.rateAmendments??[]).filter(row=>row.owner===actor&&compareGameDates(row.effectiveDate,date)<=0).at(-1);
+  const rates=activeRate?.monthlyCashFlows??account.monthlyCashFlows;
+  const revenue=parseMinorBigInt(rates.revenueMinor),ordinary=parseMinorBigInt(rates.ordinaryExpenditureMinor);
+  const annualRevenue=revenue*12n;
+  const last=treasury.settlement.receipts.findLast(row=>row.owner===actor);
+  const arrears=parseMinorBigInt(last?.closingOrdinaryArrearsMinor??0);
+  const facilities=projectFinanceSnapshot(world.projectFinance,date).filter(row=>row.terms.borrower===actor);
+  const existingCoupon=facilities.reduce((sum,row)=>sum+(BigInt(row.outstandingMinor)*BigInt(row.terms.annualRateBps)+9999n)/10000n,0n);
+  const overdue=facilities.reduce((sum,row)=>sum+BigInt(row.arrearsInterestMinor)+BigInt(row.arrearsPrincipalMinor),0n);
+  // Transparent first-pass credit model: exposure and recurring servicing
+  // capacity, rather than a cooldown or a per-click money cap. These are
+  // simulation tuning coefficients, not claimed historical market rates.
+  const domestic=request.market==="domestic";
+  const debtBps=Number(smaller(debt*10000n/gdpMinor,100000n));
+  const deficitBps=revenue===0n?10000:Number(smaller(nonnegative(ordinary-revenue)*10000n/revenue,10000n));
+  const rateBps=Math.min(2500,(domestic?250:350)+Math.floor(debtBps/40)+Math.floor(deficitBps/20)+(arrears>0n?150:0)+request.years*5);
+  const debtCeiling=smaller(gdpMinor*(domestic?150n:120n)/100n,annualRevenue*(domestic?5n:4n));
+  const exposureHeadroom=nonnegative(debtCeiling-debt);
+  const couponHeadroom=nonnegative(annualRevenue/10n-existingCoupon);
+  const serviceHeadroom=couponHeadroom*10000n/BigInt(rateBps);
+  // Existing overdue loan service blocks new modeled market credit; ordinary
+  // arrears increase the rate, but do not prevent legitimate emergency credit.
+  const accountingHeadroom=BigInt(Number.MAX_SAFE_INTEGER)*10000n/(10000n+BigInt(rateBps)*BigInt(request.years));
+  const capacity=overdue>0n?0n:smaller(smaller(exposureHeadroom,serviceHeadroom),accountingHeadroom);
+  const amount=smaller(BigInt(request.amountMinor),capacity);
+  const maturity=addGameDays(date,365*request.years);
+  if(!isCanonicalGameDate(maturity)||compareGameDates(maturity,date)<=0)fail("invalid market loan maturity");
+  const stamp={...financeReviewStamp(world,game),treasury:JSON.stringify(treasury),revision:game.playerControl?.revision??0};
+  const offer={market:request.market,requestedMinor:request.amountMinor,principalMinor:Number(amount),annualRateBps:rateBps,
+    annualInterestMinor:serializeMinor(amount*BigInt(rateBps)/10000n),maturity,years:request.years,
+    capacityMinor:serializeMinor(capacity),reason:amount===0n?(overdue>0n?"overdue-loan-service":"insufficient-credit-capacity"):amount<BigInt(request.amountMinor)?"reduced-by-credit-capacity":null};
+  const id="market-offer-v1:"+marketHash([stamp,offer]);
+  return {version:1,id,request:{...request},offer,stamp,actor};
+};
+
+export const acceptMarketLoan = ({world,game,review,approval,shared=false,unseen=false}={}) => {
+  if(approval!==ACCEPT_MARKET_OFFER||review?.version!==1)fail("explicit market loan acceptance required");
+  const current=previewMarketLoan({world,game,request:review.request,shared,unseen});
+  if(JSON.stringify(current)!==JSON.stringify(review))fail("campaign or offer changed; request a fresh financing offer");
+  const {offer,actor,id}=current;
+  if(!offer.principalMinor)fail("market did not offer credit");
+  const common={facilityId:id,date:game.gameDate,marketOfferId:id};
+  const terms={...common,id:id+":authorize",type:"authorize",mandateId:id+":authorize",borrower:actor,lenderKind:"market",lenderId:offer.market,
+    currency:"USD",minorDigits:2,originalLimitMinor:offer.principalMinor,limitMinor:offer.principalMinor,equivalenceBasis:"Native modeled 2026 USD capital-market offer",
+    annualRateBps:offer.annualRateBps,maturity:offer.maturity,repaymentSource:"treasury",projectIds:[]};
+  const draw={...common,id:id+":draw",type:"draw",mandateId:id+":draw",originalMinor:offer.principalMinor,amountMinor:offer.principalMinor,
+    eligibleFrom:game.gameDate,supplierId:null,projectId:null};
+  let ledger=appendAuthorizedReceipt(world.projectFinance,terms);
+  ledger=appendAuthorizedReceipt(ledger,draw);
+  const resolve=createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
+  const treasury=appendMarketTreasuryDraw(normalizeNationalTreasury(world.nationalTreasury,{resolveOwner:resolve,projectFinance:world.projectFinance}),{
+    gameDate:game.gameDate,financeBefore:world.projectFinance,financeAfter:ledger,resolveOwner:resolve,
+    authorize:entry=>entry.terms.id===terms.id&&entry.draw.id===draw.id&&entry.entry.drawId===draw.id&&entry.entry.amountMinor===offer.principalMinor,
+  });
+  const debt=(world.projectFinanceDebt??[]).map(row=>({...row}));
+  if(!debt.some(row=>row.owner===actor))debt.push({owner:actor,otherMinor:serializeMinor(assessedPrincipalBigInt(world.countryStats?.[actor]))});
+  return refreshFinanceDebtRatios({...world,nationalTreasury:treasury,projectFinance:ledger,projectFinanceDebt:debt});
 };
 
 // A model may suggest terms but these records remain a player's explicit

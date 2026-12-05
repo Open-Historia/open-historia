@@ -350,3 +350,76 @@ test("institution channels reject generic membership mutations without rejecting
   assert.equal(result.rejected.length, 1);
   assert.match(result.rejected[0].reason, /institution ledger/i);
 });
+
+test("N038: documented ballot aliases survive the gameplay transport and address exact options",async()=>{
+ const {normalizeGameplayPayload,validateGameplayPayload}=await import("./gameplaySchemas.js");
+ const pollId="poll-1912-02-04-5",optionId=pollId+"-o1";
+ const base={type:"poll_vote",actorName:"France",pollRef:pollId};
+ const current=roster({polls:[{id:pollId,options:[{id:optionId,label:"Adopt and sign"},{id:pollId+"-o2",label:"Reject"}],votes:{Bavaria:optionId}}]});
+ for(const alias of [{voteChoice:"adopt-and-sign"},{vote:"o1"},{choice:optionId},{optionRef:"Adopt and sign",voteChoice:optionId}]){
+  const payload=normalizeGameplayPayload("chatActions",{actions:[{...base,...alias}]});
+  assert.equal(validateGameplayPayload("chatActions",payload).valid,true);
+  const out=applyChatActionBatch(payload.actions,current,{});
+  assert.equal(out.applied.length,1,JSON.stringify(out));
+  assert.equal(out.events[0].optionId,optionId);
+ }
+ for(const alias of [{content:"I vote to adopt and sign"},{vote:"adopt"},{vote:"o9"},{vote:"o1",choice:"o2"},{vote:"poll-elsewhere-o1"}]){
+  const payload=normalizeGameplayPayload("chatActions",{actions:[{...base,...alias}]});
+  assert.equal(applyChatActionBatch(payload.actions,current,{}).applied.length,0);
+ }
+ const opening=normalizeGameplayPayload("chatActions",{actions:[{type:"create_poll",actorName:"France",pollRef:"convention",question:"Adopt?",options:[{optionRef:"adopt",label:"Adopt and sign"},{optionRef:"reject",label:"Reject"}]},{type:"poll_vote",actorName:"France",pollRef:"convention",voteChoice:"adopt"},{type:"poll_vote",actorName:"Prussia",pollRef:"convention",vote:"reject"}]});
+ const out=applyChatActionBatch(opening.actions,roster(),{});
+ assert.equal(out.applied.length,3,JSON.stringify(out));
+ assert.deepEqual(out.unansweredPolls,[]);
+});
+test("N038: an ambiguous reference never chooses a ballot by array order",()=>{
+ for(const options of [
+ [{id:"o1",label:"Adopt and sign"},{id:"o2",label:"Adopt-and-sign"}],
+ [{id:"o1",label:"Same"},{id:"o2",label:"Same"}]
+ ]){
+  const out=applyChatActionBatch([{type:"poll_vote",actorName:"France",pollRef:"p",optionRef:options[0].label}],roster({polls:[{id:"p",options,votes:{}}]}),{});
+  assert.equal(out.events.length,0);
+  assert.match(out.rejected[0].reason,/ambiguous/);
+ }
+ const out=applyChatActionBatch([
+ {type:"create_poll",actorName:"France",pollRef:"p",question:"Choose",options:[{optionRef:"same",label:"One"},{optionRef:"same",label:"Two"}]},
+ {type:"poll_vote",actorName:"France",pollRef:"p",optionRef:"same"}],roster(),{});
+ assert.equal(out.events.filter(e=>e.kind==="poll_vote_cast").length,0);
+});
+test("N038: existing poll votes are first-write only within the new batch, as well as across turns",()=>{
+ const base={type:"poll_vote",actorName:"France",pollRef:"p"};
+ const current=roster({polls:[{id:"p",options:[{id:"p-o1",label:"Yes"},{id:"p-o2",label:"No"}],votes:{}}]});
+ const out=applyChatActionBatch([{...base,optionRef:"p-o1"},{...base,optionRef:"p-o2"},{...base,actorName:"Bavaria",optionRef:"p-o1"},{...base,actorName:"Atlantis",optionRef:"p-o1"}],current,{});
+ assert.equal(out.events.length,1);
+ assert.equal(out.events[0].optionId,"p-o1");
+ assert.equal(out.rejected.length,3);
+ assert.match(out.rejected[0].reason,/already voted/);
+});
+
+test("N038: only a complete normalized label or its actual derived ref matches; no truncated prose guessing",()=>{
+ const prefix="x".repeat(40),label=prefix+" one";
+ const current=roster({polls:[{id:"p",options:[{id:"p-o1",label},{id:"p-o2",label:"Reject"}],votes:{}}]});
+ const vote=optionRef=>applyChatActionBatch([{type:"poll_vote",actorName:"France",pollRef:"p",optionRef}],current,{});
+ assert.equal(vote(prefix+" two").applied.length,0);
+ assert.equal(vote(label).applied.length,1);
+ assert.equal(vote(prefix).applied.length,1);
+});
+test("N038: admission cannot promise options the native thread projection would drop",async()=>{
+ const {POLL_OPTION_LIMIT}=await import("../../runtime/chatThreads.js");
+ const options=Array.from({length:POLL_OPTION_LIMIT},(_,i)=>({id:"p-o"+(i+1),label:"Option "+(i+1)}));
+ const current=roster({polls:[{id:"p",options,votes:{}}]});
+ const out=applyChatActionBatch([
+ {type:"add_poll_option",actorName:"France",pollRef:"p",optionRef:"extra",label:"Extra"},
+ {type:"poll_vote",actorName:"France",pollRef:"p",optionRef:"extra"},
+ {type:"create_poll",actorName:"France",pollRef:"p",question:"Shadow existing?",options:["Yes","No"]},
+ {type:"create_poll",actorName:"Prussia",pollRef:"q",question:"Too many?",options:[...options.map(x=>x.label),"Extra"]},
+ ],current,{});
+ assert.equal(out.events.length,0);
+ assert.equal(out.rejected.length,4);
+});
+
+test("N038: exact canonical option IDs remain authoritative over display labels",()=>{
+ const current=roster({polls:[{id:"p",options:[{id:"p-o1",label:"Yes"},{id:"p-o2",label:"p-o1"}],votes:{}}]});
+ const out=applyChatActionBatch([{type:"poll_vote",actorName:"France",pollRef:"p",optionRef:"p-o1"}],current,{});
+ assert.equal(out.events[0].optionId,"p-o1");
+});

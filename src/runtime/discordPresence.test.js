@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-import { PRESENCE_GONE, PRESENCE_HEARTBEAT_MS, presenceAllowed, presenceFor } from "./discordPresence.js";
+import { PRESENCE_GONE, PRESENCE_HEARTBEAT_MS, presenceAllowed, presenceFor, editorPresenceScene, registerEditorPresence, readEditorPresence, withParty } from "./discordPresence.js";
 import { MAP_SETTING_KEYS } from "./mapSettings.js";
 import { normalizePresence, PRESENCE_STALE_MS } from "../../server/discordPresence.js";
 
@@ -140,4 +140,36 @@ test("N008: HUD subscribes to canonical game.json date instead of trusting the l
   assert.match(hud, /const liveGameDate = useRuntimeState\("game", selectPlayedDate\)/);
   assert.match(hud, /useDiscordPresence\(presenceFor\(\{[\s\S]{0,230}gameDate: liveGameDate,/);
   assert.match(hud, /const selectPlayedDate = \(game\) =>/);
+});
+
+test("editor scene leases prioritize the map, restore the scenario, and release on close", () => {
+  assert.equal(editorPresenceScene(), null);
+  assert.equal(editorPresenceScene({scenarioOpen:true}), "scenario-editor");
+  assert.equal(editorPresenceScene({mapOpen:true,scenarioOpen:true}), "map-editor");
+  const scenario = registerEditorPresence("scenario-editor");
+  const map = registerEditorPresence("map-editor");
+  const secondMap = registerEditorPresence("map-editor");
+  try {
+    assert.equal(readEditorPresence(), "map-editor");
+    map();
+    assert.equal(readEditorPresence(), "map-editor", "an earlier cleanup cannot clear a later editor");
+    secondMap();
+    assert.equal(readEditorPresence(), "scenario-editor");
+    scenario();
+    assert.equal(readEditorPresence(), null);
+    const party={token:"test",players:1,seats:2};
+    assert.deepEqual(withParty({scene:"map-editor"},party),{scene:"map-editor"});
+    assert.deepEqual(withParty({scene:"scenario-editor"},party),{scene:"scenario-editor"});
+    assert.deepEqual(withParty({scene:"menu"},party),{scene:"menu",party});
+  } finally { scenario(); map(); secondMap(); }
+});
+test("library editor visibility drives the existing HUD reporter; standalone map has its own reporter",()=>{
+  const library=fs.readFileSync(new URL("../Game/GameUI/libraryBar.jsx",import.meta.url),"utf8");
+  const app=fs.readFileSync(new URL("../App.jsx",import.meta.url),"utf8");
+  const runtime=fs.readFileSync(new URL("./discordPresence.js",import.meta.url),"utf8");
+  assert.match(library,/useEditorPresence\(editorPresenceScene\(\{\s*mapOpen: isMapEditorOpen,\s*scenarioOpen: editorKind === "scenario" && Boolean\(editorDetails && editorState\)/);
+  assert.doesNotMatch(library,/useDiscordPresence\(/);
+  assert.match(runtime,/const presence = editorScene \? \{ scene: editorScene \} : basePresence;/);
+  assert.match(app,/function StandaloneMapEditor\(\) \{\s*useDiscordPresence\(\{ scene: "map-editor" \}\)/);
+  assert.match(app,/if \(params.has\("editor"\)\) \{\s*return <StandaloneMapEditor \/>;/);
 });

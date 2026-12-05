@@ -19,8 +19,13 @@ import {
 import { fallbackAvailability, formatResetTime, runWithFallback } from "./fallbackRunner.js";
 import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, requestLedger, savingRequests, unlimitedRequests } from "./requestBudget.js";
 import { requestActivity } from "./requestActivity.js";
+import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
+import { TIMELINE_CONSEQUENCE_TOOL_NAME, collectTimelineConsequenceToolCalls } from "./timelineConsequenceWire.js";
 import { agentClient } from "./agentConnection.js";
-import { onSimulationsIdle } from "./simulationStatus.js";
+import { onSimulationsIdle, isSimulationBusy } from "./simulationStatus.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { normalizeAdvisorRequestMode, permitsTypedAdvisorRequest, typedAdvisorRequestDirective, typedAdvisorQuestion, runTypedAdvisorRequest, typedProjectHistory } from "./advisorRequestModes.js";
 import { hostingSharedGame } from "../../runtime/humanPolities.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import {
@@ -39,10 +44,12 @@ import { createKoboldCppMemory, endpointOriginOf, isKoboldCppModelName, saysKobo
 import { MIN_CACHEABLE_PREFIX_CHARS, renderTemplateCached, splitSystemPromptForCache } from "./promptLayout.js";
 import { looksLikeModelFilePath, resolveServedModelId } from "./modelIds.js";
 import { RELAY_CUT_OFF_MESSAGE, isRelayRefusal, isRelayUnreachable, relayUnreachableReason, withRelayCutoffHint } from "./relayResponse.js";
+import { observeProviderTransport, describeTransportFailure, normalizeTransportEvent, structuredAnswerKind, resolvePinnedModelEntries, politicalFactReasoningOff, politicalFactRetryMode, structuredResponseObservation } from "./transportDiagnostics.js";
 import { attachLookupRound, attachCallMetrics, attachRequestOutcome, attachAttemptOutcome, finishAiRecord, isTelemetryEnabled, startAiRecord } from "./telemetry.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { describePlayerGroupForPrompt, normalizeGroups } from "../../runtime/groups.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
+import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import { describeGroupLeaderBrief } from "./groupDealTalk.js";
 import { describeTreatyTalk } from "./treatyTalk.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
@@ -104,6 +111,7 @@ import { createRelayOnlyOrigins } from "./relayOrigins.js";
 import { createFirstByteTimer, createStreamUsage, normalizeUsage, sumUsage } from "./usageStats.js";
 import { toGeminiSchema } from "./geminiSchema.js";
 import { askGeminiAnswer, geminiAnswersAsText } from "./geminiAnswer.js";
+import { geminiPoliticalPacer, geminiPoliticalPacingSettings, isGeminiPoliticalPacedTask } from "./geminiPoliticalPacing.js";
 import {
     applyAnthropicFrame,
     applyGeminiFrame,
@@ -120,6 +128,8 @@ import {
 import {
     answerLookupCalls,
     answeredLookupKeys,
+    answeredMapEvidenceKeys,
+    mapLookupEvidenceKey,
     anthropicMessagesFromHistory,
     appendLookupRound,
     carriedRoundCount,
@@ -149,15 +159,22 @@ import { findPastTalks } from "./relatedEventsSearch.js";
 import { collapseRepeatedWorldContext } from "./promptDedupe.js";
 import { promptVariableDemand } from "./contextDiagnostics.js";
 import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
-import { foreignAgentBrief, intelligenceOf } from "../../runtime/spycraft.js";
+import { foreignAgentBrief, ratedIntelligenceOf } from "../../runtime/spycraft.js";
+import { militaryPower } from "../../runtime/militaryPower.js";
+import { militaryReadinessOf } from "../../runtime/militaryStats.js";
 import { describeCountryStatsForAdvisor, normalizeCountryStatsHistory } from "../../runtime/countryStats.js";
 import { describeWorldLedgersForAdvisor, polityEntry } from "./advisorLedgers.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
+import { EFFECTS_MOST, YIELDS_MOST, describeProjectStatTargets } from "../../runtime/projectEngine.js";
 import { renderReminders } from "../../runtime/gmChanges.js";
 import { describeGoalForAdvisor, playerGoalOf } from "../../runtime/playerGoal.js";
 import { describeReportsForPrompt, normalizeReports } from "../../runtime/reports.js";
 import { describeDocumentsForAdvisor } from "../../runtime/reportDelivery.js";
 import { viewAsSeen } from "../../runtime/gameState.js";
+import { hasActorControl, playerActionsFor, playerChatsFor } from "../../runtime/playerControlActions.js";
+import { advisorOfSeat } from "../../runtime/seatAdvisors.js";
+import { getRuntimeSlice } from "../../runtime/runtimeStore.js";
+import { governmentFinanceAdvisorContext } from "../../runtime/governmentFinanceView.js";
 import { advisorRostraContext } from "../../runtime/advisorRostra.js";
 import { publicAudienceOptions, publicIssuerOptions, publicStatementContext, permitsPublicDraft } from "../../runtime/publicCommunications.js";
 import { withCatchUp } from "./conversationCatchUp.js";
@@ -452,6 +469,8 @@ function extractOpenAIReasoning(data) {
 }
 
 function extractOpenAIToolInput(data, tool) {
+    if (tool?.name === TIMELINE_CONSEQUENCE_TOOL_NAME) return collectTimelineConsequenceToolCalls(data?.choices?.[0]?.message?.tool_calls,tool);
+    if (isPoliticalActorTool(tool)) return collectPoliticalActorToolCalls(data?.choices?.[0]?.message?.tool_calls,tool);
     const call = (data?.choices?.[0]?.message?.tool_calls ?? [])
     .find((entry) => entry?.function?.name === tool?.name);
     const args = call?.function?.arguments;
@@ -646,7 +665,9 @@ const relayFetch = async (url, { method = "POST", headers = {}, payload, signal 
     });
     if (isRelayRefusal(response)) relayOnlyOrigins.delete(endpointOrigin(url));
     if (isRelayUnreachable(response)) {
-        throw unreachableServerError(endpointOrigin(url), (await relayUnreachableReason(response)) || String(response.status));
+        const error = unreachableServerError(endpointOrigin(url), (await relayUnreachableReason(response)) || String(response.status));
+        error.transportStatus = response.status;
+        throw error;
     }
     return withRelayCutoffHint(response, signal);
 };
@@ -664,25 +685,26 @@ const directFetch = (url, { method = "POST", headers = {}, payload, signal } = {
 // trigger the relay fallback.
 async function providerFetch(url, options = {}) {
     const origin = endpointOrigin(url);
+    const send = (route, request) => observeProviderTransport(route, request, options.onTransport, {streamRequested: options.payload?.stream === true});
 
     if (PAGE_IS_LOCAL && relayOnlyOrigins.has(origin)) {
-        return relayOnlyOrigins.remember(origin, await relayFetch(url, options));
+        return relayOnlyOrigins.remember(origin, await send("relay", () => relayFetch(url, options)));
     }
     // In the app, a backend on the player's own network goes native first: stock
     // Ollama and LM Studio send no CORS headers, so the direct attempt is doomed
     // and would only cost the request. Anything else proves it first.
     if (NATIVE_HTTP && (relayOnlyOrigins.has(origin) || isLocalEndpoint(url))) {
-        return relayOnlyOrigins.remember(origin, await nativeHttpFetch(url, options));
+        return relayOnlyOrigins.remember(origin, await send("native", () => nativeHttpFetch(url, options)));
     }
     try {
-        return await directFetch(url, options);
+        return await send("direct", () => directFetch(url, options));
     } catch (error) {
         const aborted = options.signal?.aborted || error?.name === "AbortError";
         if (PAGE_IS_LOCAL && !aborted && error instanceof TypeError) {
-            return relayOnlyOrigins.remember(origin, await relayFetch(url, options));
+            return relayOnlyOrigins.remember(origin, await send("relay", () => relayFetch(url, options)));
         }
         if (NATIVE_HTTP && !aborted && error instanceof TypeError) {
-            return relayOnlyOrigins.remember(origin, await nativeHttpFetch(url, options));
+            return relayOnlyOrigins.remember(origin, await send("native", () => nativeHttpFetch(url, options)));
         }
         // Hosted page, local backend, and the browser rejected the reply: this is
         // almost always the backend not allowing this origin, and "Failed to fetch"
@@ -1148,8 +1170,10 @@ async function callGemini(systemPrompt, history, {
     onRequest,
     onSend,
     onToolStream,
+    onTransport,
     onUnmarkedEnd,
     onUsage,
+    politicalWorldBeforeProviderRequest,
     rateLimitPolicy = "next",
     retries = 3,
     retryDelay = 15000,
@@ -1178,20 +1202,22 @@ async function callGemini(systemPrompt, history, {
 
     const customParams = parseCustomParams(settings.customParams, "Gemini");
     const samplingConfig = temperatureBody(taskKey);
+    const paced = isGeminiPoliticalPacedTask(taskKey);
 
     // Sorted once for every retryable status either path below can see, so the
     // Fallback list and the retry count agree (shouldRetryProviderFailure).
     // Chat waits less for a busy model than a turn does: a player is watching.
-    const retryOrFail = async (response, attempt, busyDelay = retryDelay) => {
-        const payload = await readErrorPayload(response);
-        const failure = classifyProviderFailure({ status: response.status, payload });
-        const details = extractErrorMessage(payload, `Gemini returned ${response.status}.`);
+    let pacing = null;
+    const retryFailure = async (status, payload, attempt, busyDelay = retryDelay) => {
+        const failure = classifyProviderFailure({ status, payload });
+        if (failure.kind === "rateLimited") pacing?.cooldown(failure.waitMs);
+        const details = extractErrorMessage(payload, `Gemini returned ${status}.`);
         if (failure.kind === "spent") {
             throw providerFailureError(`Gemini returned 429: the allowance or balance on this key is used up. ${details}`.trim(), failure);
         }
         // Honour the provider's own RetryInfo when it sent one; it knows the
         // window better than a fixed guess does.
-        const wait = failure.kind === "rateLimited" ? (failure.waitMs ?? retryDelay) : busyDelay;
+        const wait = failure.kind === "rateLimited" ? (failure.waitMs ?? (pacing ? 60000 : retryDelay)) : busyDelay;
         if (!shouldRetryProviderFailure({ failure, attempt, retries, canFallBack, rateLimitPolicy }) || !canRetryBeforeDeadline(deadline, wait)) {
             if (failure.kind === "rateLimited") {
                 throw providerFailureError(
@@ -1203,11 +1229,14 @@ async function callGemini(systemPrompt, history, {
             if (failure.kind === "busy") {
                 throw providerFailureError(`Gemini is temporarily unavailable after ${attempt} attempt${attempt === 1 ? "" : "s"}. Try again in a minute.`, failure);
             }
-            throw refusedRequestError("Gemini", extractErrorMessage(payload, `Gemini API request failed (${response.status})`), failure);
+            throw refusedRequestError("Gemini", extractErrorMessage(payload, `Gemini API request failed (${status})`), failure);
         }
         console.warn(`[ai] Gemini ${failure.kind === "rateLimited" ? "rate limited" : "is busy"}. Retrying in ${wait / 1000}s... (attempt ${attempt}/${retries})`);
-        await sleep(wait, signal);
+        // The shared gate owns the 429 wait, rather than a separate sleep.
+        if (!pacing || failure.kind !== "rateLimited") await sleep(wait, signal);
     };
+    const retryOrFail = async (response, attempt, busyDelay = retryDelay) =>
+        retryFailure(response.status, await readErrorPayload(response), attempt, busyDelay);
 
     // Advisor/chat streaming: with an onChunk callback (and no tool), use the
     // streaming endpoint so the reply appears token-by-token. maxOutputTokens
@@ -1290,43 +1319,67 @@ async function callGemini(systemPrompt, history, {
     // A task's answer, or a reply in words with no output function: the
     // requests and their forms are geminiAnswer.js's (askGeminiAnswer), the
     // provider's own rules and errors handed to it here.
-    return askGeminiAnswer({
-        fetch: (url, init) => fetch(url, init),
-        url: (stream) => (stream ? getGeminiStreamUrl(model, apiKey) : getGeminiUrl(model, apiKey)),
-        retryOrFail: (response, attempt) => retryOrFail(response, attempt),
-        sleep: (ms) => sleep(ms, signal),
-        readErrorPayload,
-        readJsonAnswer: (response) => readJsonAnswer(response, "Gemini"),
-        refusedRequestError: (message, failure) => refusedRequestError("Gemini", message, failure),
-        retriesSpentError: () => retriesSpentError("Gemini", retries),
-        failIfClosedEarly: (data, text) => failIfClosedEarly(data, text),
-        keepProseClosedEarly: (closedEarly, text) => keepProseClosedEarly(closedEarly, text, onUnmarkedEnd),
-        canRetryBeforeDeadline: (delayMs) => canRetryBeforeDeadline(deadline, delayMs),
-        waitingCannotFix,
-        retryableStatuses: RETRYABLE_HTTP_STATUSES,
-        overloadedRetryDelay: OVERLOADED_RETRY_DELAY,
-    }, {
-        model,
-        systemPrompt,
-        history,
-        tool,
-        lookupTools,
-        requireOutputTool,
-        lookupRoundsAnswered,
-        retries,
-        generationConfig: {
-            ...samplingConfig,
-            ...(getReasoningEnabled() ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
-        },
-        customParams,
-        signal,
-        onActivity,
-        onReceived,
-        onRequest,
-        onSend,
-        onToolStream,
-        onUsage,
-    });
+    if (paced) pacing = geminiPoliticalPacer.open({apiKey,model,limit:geminiPoliticalPacingSettings.get(model)});
+    try {
+        return await askGeminiAnswer({
+            fetch: async (url, init) => {
+                if (!pacing) return fetch(url, init);
+                return pacing.request({signal,deadline,beforeSend:politicalWorldBeforeProviderRequest,
+                    onWait: row => onTransport?.({stage:"quota-wait",...row})},sentAt=>{
+                    onSend?.();
+                    return observeProviderTransport("direct",()=>fetch(url,init),event=>onTransport?.({
+                        ...event,...(event?.stage==="send"?{sentAt}:{})
+                    }),{streamRequested:Boolean(tool)});
+                });
+            },
+            url: (stream) => (stream ? getGeminiStreamUrl(model, apiKey) : getGeminiUrl(model, apiKey)),
+            retryOrFail: (response, attempt) => retryOrFail(response, attempt),
+            // A quota error inside an HTTP 200 stream is still a quota error.
+            retryStreamQuota: pacing ? async (error,attempt) => {
+                const status=Number(error?.code)||(String(error?.status).toUpperCase()==="RESOURCE_EXHAUSTED"?429:0);
+                if(status!==429)return false;
+                await retryFailure(status,{error},attempt);
+                return true;
+            } : undefined,
+            sleep: (ms) => sleep(ms, signal),
+            readErrorPayload,
+            readJsonAnswer: (response) => readJsonAnswer(response, "Gemini"),
+            refusedRequestError: (message, failure) => refusedRequestError("Gemini", message, failure),
+            retriesSpentError: () => retriesSpentError("Gemini", retries),
+            failIfClosedEarly: (data, text) => failIfClosedEarly(data, text),
+            keepProseClosedEarly: (closedEarly, text) => keepProseClosedEarly(closedEarly, text, onUnmarkedEnd),
+            canRetryBeforeDeadline: (delayMs) => canRetryBeforeDeadline(deadline, delayMs),
+            waitingCannotFix,
+            retryableStatuses: RETRYABLE_HTTP_STATUSES,
+            overloadedRetryDelay: OVERLOADED_RETRY_DELAY,
+        }, {
+            model,
+            systemPrompt,
+            history,
+            tool,
+            lookupTools,
+            requireOutputTool,
+            lookupRoundsAnswered,
+            retries,
+            generationConfig: {
+                ...samplingConfig,
+                ...(getReasoningEnabled() ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
+            },
+            customParams,
+            signal,
+            onActivity,
+            onReceived,
+            onRequest,
+            onSend: pacing ? undefined : onSend,
+            onToolStream,
+            onUsage,
+        });
+    } catch (error) {
+        // Stop unsent siblings only for a terminal provider failure. A
+        // cancellation belongs to its own signal, not another active review.
+        if (pacing && error?.providerFailure && !signal?.aborted) pacing.stop(error.providerFailure,error.message);
+        throw error;
+    } finally { pacing?.close(); }
 }
 
 // Extra output tokens allowed when reasoning is on, because on an OpenAI-style
@@ -1382,6 +1435,8 @@ async function callOpenAIStyleChatCompletions({
     onUsage,
     allowJsonSchemaFallback = false,
     configuredStructuredMode = "auto",
+    politicalFactPreferJsonSchema = false,
+    onTransport,
     observerKey = "",
     maxTokens,
     tokenLimitField = "max_tokens",
@@ -1410,7 +1465,10 @@ async function callOpenAIStyleChatCompletions({
     // method; a configured mode starts lower, skipping rungs this endpoint has
     // already been shown not to honour. Either way the ladder can still walk
     // down from here — a setting is a starting point, never a lock.
-    const startedStructuredMode = startingStructuredMode(configuredStructuredMode);
+    const startedStructuredMode = startingStructuredMode(politicalFactRetryMode({
+        configured: configuredStructuredMode, compatible: allowJsonSchemaFallback,
+        toolName: tool?.name, preferJsonSchema: politicalFactPreferJsonSchema,
+    }));
     let structuredMode = tool ? startedStructuredMode : "text";
     // How much this request carries, for the context-window message below:
     // the number the player needs to compare against the model's limit.
@@ -1444,6 +1502,8 @@ async function callOpenAIStyleChatCompletions({
     const ownTemperature = temperatureBody(taskKey);
     let disableTemperature = temperatureRefusals.refuses(samplingKey);
     const wantsReasoning = getReasoningEnabled();
+    const politicalFactTask = tool?.name === "submit_political_facts" && taskKey === "politicalWorldGeneration";
+    const factReasoningOff = politicalFactReasoningOff({endpoint,enabled:wantsReasoning,taskKey:politicalFactTask?taskKey:""});
 
     let attempt = 1;
     while (attempt <= retries) {
@@ -1489,6 +1549,7 @@ async function callOpenAIStyleChatCompletions({
         const response = await providerFetch(`${normalizeEndpoint(endpoint)}/chat/completions`, {
             headers,
             signal,
+            onTransport,
             payload: {
                 model,
                 ...(streamThisRequest ? { stream: true } : {}),
@@ -1530,6 +1591,7 @@ async function callOpenAIStyleChatCompletions({
                 ...(koboldCppLimit ? { [tokenLimitField]: koboldCppLimit } : {}),
                 ...(disableTemperature ? {} : ownTemperature),
                 ...(promptCacheKey ? { prompt_cache_key: promptCacheKey } : {}),
+                ...factReasoningOff,
                 ...requestCustomParams,
                 ...(structuredMode === "tool" && disableToolReasoning ? { reasoning_effort: "none" } : {}),
                 ...(structuredMode === "tool" ? {
@@ -1739,6 +1801,7 @@ async function callOpenAIStyleChatCompletions({
         const data = responseType.includes("text/event-stream")
             ? await readOpenAIStreamedResponse(response, onActivity, onToolStream, onReceived)
             : await readJsonAnswer(response, providerLabel);
+        if (data?.closedAfterFinish) logDebugEvent("ai-call", "OpenAI-compatible stream closed after its explicit finish frame; validating the completed response.", undefined, { verbose: true });
         onUsage?.(data);
         // The answer names its server: a KoboldCpp is remembered for one.
         noteKoboldCpp(endpoint, data);
@@ -1761,7 +1824,19 @@ async function callOpenAIStyleChatCompletions({
 
         if (tool) {
             const toolInput = structuredMode === "tool" ? extractOpenAIToolInput(data, tool) : null;
-            if (toolInput) return { rawText: text, toolInput };
+            if (politicalFactTask) {
+                try { onTransport?.(structuredResponseObservation({
+                    data, mode:structuredMode, text, reasoning:extractOpenAIReasoning(data),
+                    toolRaw:extractOpenAIToolRaw(data,tool), toolInput,
+                    reasoningRequested:wantsReasoning,
+                    explicitReasoningControl:Boolean(wantsReasoning||Object.keys(factReasoningOff).length||requestCustomParams.reasoning_effort!==undefined||requestCustomParams.reasoning!==undefined||disableToolReasoning),
+                    streamRequested:streamThisRequest,
+                })); } catch {/* diagnostic only */}
+            }
+            if (toolInput) {
+                if (isPoliticalActorTool(tool) && data?.closedEarly && toolInput._pwTransportErrors?.length && !toolInput.proposals?.length) throw connectionClosedError();
+                return { rawText: text, toolInput };
+            }
             failIfClosedEarly(data, (structuredMode === "tool" && extractOpenAIToolRaw(data, tool)) || text);
             // Not the answer but a question: the model called lookup functions.
             if (structuredMode === "tool" && lookupDeclarations.length) {
@@ -1814,7 +1889,12 @@ async function callOpenAIStyleChatCompletions({
             // Reasoning that came back alone is judged here as it was before it
             // was read apart from the answer, so this step is taken when it
             // always was and not more often.
-            if (isProseWithoutPayload(text || reasoningText) && canRetryBeforeDeadline(deadline, 0)) {
+            // Fact tasks already own the bounded next attempt. Do not spend
+            // another hidden request on reasoning-only output or discard raw
+            // tool arguments just because the provider also supplied reasoning.
+            // A genuinely empty answer returns to the native scheduler, which
+            // may choose a different channel on its next budgeted attempt.
+            if ((!politicalFactTask || Boolean(text.trim() && !extractOpenAIToolRaw(data,tool))) && isProseWithoutPayload(text || reasoningText) && canRetryBeforeDeadline(deadline, 0)) {
                 // The rung order lives in structuredMode.js, with the tests that
                 // pin it. Native OpenAI enforces tool_choice, so it never steps
                 // down out of tool mode - a deliberating model there is a
@@ -2803,6 +2883,7 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
     let conversation = withCarriedRounds(baseHistory, carry);
     // Every call this task has already had answered, on this attempt or an earlier one.
     const answeredKeys = answeredLookupKeys(carry?.rounds);
+    const answeredMapEvidence = answeredMapEvidenceKeys(carry?.rounds);
     let outputOnly = carry?.outputOnly === true;
     let roundStartedAt = Date.now();
     for (let round = 0; ; round += 1) {
@@ -2829,21 +2910,26 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
         const { results, answered, repeated } = await answerLookupCalls(calls, {
             execute: lookups.execute,
             answeredKeys,
+            answeredMapEvidence,
             outputToolName,
         });
         for (const call of calls) answeredKeys.add(lookupCallKey(call));
+        for (const result of results) {
+            const key = mapLookupEvidenceKey(result.name, result.response);
+            if (key) answeredMapEvidence.add(key);
+        }
         // Always logged: the calls and what they cost, one line. The full
         // arguments and answers ride along only in detailed mode.
         logDebugEvent("ai-call", `${label}: lookup round ${round + 1} on ${provider}: ${answered.map((entry) => entry.label).join("; ")}.`, {
             answers: answered.map((entry) => (entry.repeated
                 ? `${entry.name} REPEATED, not answered again`
-                : `${entry.name} ${entry.error ? "ERROR " : ""}${entry.response.length} chars`)).join("; "),
+                : `${entry.name} ${entry.repeatedEvidence ? "REPEATED MAP EVIDENCE " : ""}${entry.error ? "ERROR " : ""}${entry.response.length} chars`)).join("; "),
             modelMs: elapsedMs,
         });
         if (repeated && !outputOnly) {
             outputOnly = true;
             if (carry && typeof carry === "object") carry.outputOnly = true;
-            logDebugEvent("ai-call", `${label}: ${provider} asked a lookup it already had the answer to; from here it is offered only ${outputToolName || "its answer"}.`);
+            logDebugEvent("ai-call", `${label}: ${provider} repeated a lookup or returned identical resolved map evidence; from here it is offered only ${outputToolName || "its answer"}.`);
         }
         logDebugEvent("ai-call", `${label}: lookup round ${round + 1} in full.`, answered.map((entry) => ({
             call: entry.label, args: entry.args, response: entry.response,
@@ -2939,7 +3025,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // interactive event): together they decide whether an Agent entry answers
     // the call (providerConfig.js entryServesCall).
     const {
-        languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, lookups = null,
+        languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, __metricsSink: metricsSink = null, __pinnedModel: pinnedModel = null, lookups = null,
         requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "", agentKind = "",
         groupDebug = null,
         ...providerOpts
@@ -2992,7 +3078,8 @@ export async function callAI(systemPrompt, history, opts = {}) {
         return carried;
     }
 
-    const { entries, preferredEntryId } = resolveTaskFallbackEntries(providerOpts.taskKey);
+    const routing = resolveTaskFallbackEntries(providerOpts.taskKey);
+    const { entries, preferredEntryId } = pinnedModel ? resolvePinnedModelEntries(routing.entries, pinnedModel) : routing;
     // Named for where the call STARTS; the answer names who actually answered.
     const firstChoice = entries.find((entry) => entry.id === preferredEntryId) ?? entries[0];
     const provider = firstChoice?.provider ?? "(none)";
@@ -3050,7 +3137,9 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // HERE, under the lookup rounds, the retries and the Fallback list, rather
     // than per call — one callAI can be many requests. The ledger must never
     // cost a call its answer.
+    let providerResponses = 0;
     const noteRequest = (status) => {
+        providerResponses++;
         try {
             // The generation's own count, for the AI debug console.
             attachRequestOutcome(record, status);
@@ -3078,6 +3167,14 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // The output limit the attempt in hand was given (entryOutputLimit): the
     // last attempt is the one that answered.
     let attemptLimit = { tokens: 0, source: "" };
+    let answeredProvider = "", answeredModel = "", answerKind = "";
+    const transportEvents = [];
+    const noteTransport = event => {
+        const safe = normalizeTransportEvent({ ...event, provider: answeredProvider, model: answeredModel });
+        if (!safe) return;
+        if (transportEvents.length < 48) transportEvents.push(safe);
+        if (safe.stage === "error" || safe.stage === "body-error") logDebugEvent("ai", `${label}: transport failure details`, safe, { problem: true });
+    };
     // The reply handed back came off a stream that ended without saying it had
     // (keepProseClosedEarly). Set by the request whose reply is returned: each
     // request starts it afresh.
@@ -3149,6 +3246,8 @@ export async function callAI(systemPrompt, history, opts = {}) {
                 { kind: "tooBig", reason: "no entry in the Fallback list can fit this request" },
             ),
             attempt: (entry, { canFallBack, onChunk }) => {
+                answeredProvider = entry.provider;
+                answeredModel = entry.model;
                 if (record) record.provider = entry.provider;
                 // The output limit is the entry's as much as the call's: its
                 // custom parameters can name one, and KoboldCpp is given one
@@ -3170,7 +3269,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
                     // Open from here until this round's answer is in or has
                     // failed: one request, or several when the provider path
                     // asks again (it says so with onSend).
-                    const live = showsActivity ? requestActivity.open({ label: `${label} → ${entry.label}` }) : null;
+                    const live = showsActivity ? requestActivity.open({ label: `${label} - ${entry.label}`, taskKey: providerOpts.taskKey }) : null;
                     endedUnmarked = false;
                     return dispatchToProvider(entry.provider, systemPrompt, roundHistory, {
                         ...providerOpts,
@@ -3181,6 +3280,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
                         rateLimitPolicy: getRateLimitPolicy(),
                         koboldCpp,
                         onActivity: timer.note,
+                        onTransport: noteTransport,
                         onSend: live?.sent,
                         onReceived: live?.received,
                         onAgentWait: live?.agentWaiting,
@@ -3197,10 +3297,15 @@ export async function callAI(systemPrompt, history, opts = {}) {
                             usage = sumUsage(usage, reported);
                         },
                         // The model the provider actually resolved (overrides, discovery).
-                        onModel: (model) => { if (record) record.model = String(model ?? ""); },
+                        onModel: (model) => { answeredModel = String(model ?? ""); if (record) record.model = answeredModel; if (pinnedModel && answeredModel !== pinnedModel.model) throw new Error("Pinned benchmark model changed before request"); },
                     }).catch((error) => {
                         rememberContextWindow(entry, error);
-                        throw asUnreachable(error, providerOpts.signal);
+                        const classified = asUnreachable(error, providerOpts.signal);
+                        if (isUnreachableError(classified) && !classified?.transportReported) {
+                            const lastRoute = transportEvents.findLast(event => event.provider === entry.provider && event.model === answeredModel && event.stage === "headers")?.route;
+                            noteTransport({ stage: classified.connectionClosed ? "body-error" : "error", route: classified.connectionClosed ? lastRoute : undefined, ...describeTransportFailure(classified) });
+                        }
+                        throw classified;
                     }).finally(() => live?.close());
                 }, {
                     label,
@@ -3215,11 +3320,17 @@ export async function callAI(systemPrompt, history, opts = {}) {
                     },
                 });
             },
-            onMark: ({ entry, failure, state }) => logFallbackMark(label, entry, failure, state),
+            onMark: ({ entry, failure, state }) => {
+                logFallbackMark(label, entry, failure, state);
+                const safe = normalizeTransportEvent({stage:"fallback", provider:entry.provider, model:entry.model, failureKind:failure.kind, failureReason:failure.reason === "could not be reached" ? "unreachable" : "", retryAt:state?.skipUntil ?? state?.spentUntil});
+                if (safe && transportEvents.length < 48) transportEvents.push(safe);
+            },
             onSwitch: announceFallbackSwitch,
             formatTime: formatResetTime,
         });
-        logDebugEvent("ai-call", `${label}: ${answeredBy.label} [${answeredBy.provider}] answered in ${elapsedSeconds(startedAt)}.`, {
+        answerKind = structuredAnswerKind(result);
+        logDebugEvent("ai-call", `${label}: ${answeredBy.label} [${answeredBy.provider}] ${["empty","reasoning-only"].includes(answerKind) ? "returned no usable answer" : "answered"} in ${elapsedSeconds(startedAt)}.`, {
+            answerKind,
             replyChars: typeof result === "string" ? result.length : String(result?.rawText ?? "").length,
             viaToolCall: Boolean(result?.toolInput),
             ...(lookupRounds ? { lookupRounds, lookupCalls } : {}),
@@ -3278,7 +3389,16 @@ export async function callAI(systemPrompt, history, opts = {}) {
         finishAiRecord(record, { ok: false, error: cancelled ? "cancelled" : String(error?.message || error) });
         throw error;
     } finally {
-        requestScope.finish();
+        try {
+            if (metricsSink && typeof metricsSink === "object") Object.assign(metricsSink, {
+                ...(usage || {}), provider: answeredProvider, model: answeredModel,
+                estimatedRequestTokens: requestTokens, outputLimitTokens: attemptLimit.tokens || undefined,
+                outputLimitSource: attemptLimit.source, firstByteMs: timer.firstByteMs ?? undefined,
+                providerResponses, stoppedAtOutputLimit: answerCutAtLimit, streamEndedUnmarked: endedUnmarked, answerKind, transportEvents,
+            });
+        } catch { /* Optional diagnostics must never change the answer. */ } finally {
+            requestScope.finish();
+        }
     }
 }
 
@@ -3449,17 +3569,18 @@ ${plannedActionsWithIds}`;
 // a trace — the button just never appears, with nothing to explain why. The
 // JSON now carries only the explicit destination identity, and advisor.jsx
 // pulls the actual text back out of the blockquote itself, positionally.
+// i18n-ignore: model-only message drafting contract, not player interface text.
 const ADVISOR_MESSAGE_DRAFT_DIRECTIVE = `[Drafting Messages to Send]
 Whenever you draft an actual diplomatic message the player could send right now — not a summary or paraphrase, but the literal message text — write it as a markdown blockquote (a line starting with "> "), and quote nothing else in the reply that way. Immediately after all such blockquotes, append one fenced \`\`\`senddraft block containing a JSON array with one entry per drafted message, in the SAME ORDER the blockquotes appear. Do not repeat the message text in JSON.
 
 Before drafting, check the player's correspondence with that recipient. A letter the player has already sent is done: do not draft it again, even reworded, unless the player asks for it to be sent again. Refer to it by its date and draft only what is new, such as a reply to their answer or the next step.
 
 Every draft MUST carry an explicit destination:
-- Private bilateral: {"targetType":"private","country":"<exact recipient polity name>"}.
+- Private correspondence: {"targetType":"private","country":"<exact recipient polity name or explicitly requested solo personal recipient name>"}.
 - Institution Council: {"targetType":"institution-council","institutionId":"<exact institution id>","country":"<optional display recipient>"}.
 - Institution lifecycle/accession hearing: {"targetType":"institution-lifecycle","institutionId":"<exact institution id>","caseId":"<exact lifecycle case id>","country":"<counterparty display name>"}.
 
-Use only exact ids exposed in [Current Diplomatic & Institutional Options]. NEVER omit targetType for an institutional message and NEVER assume the current/latest diplomacy chat is the destination. If you are drafting ordinary bilateral correspondence, targetType must be "private" even when that polity also shares an institution with the player. Omit the block entirely when you have not drafted a sendable message this turn.
+For polity and institutional destinations use exact identities exposed in [Current Diplomatic & Institutional Options]. For explicitly requested solo personal correspondence, use the exact person name as country, even if no thread or polity of that name exists; follow the personal correspondence rule in that section. NEVER omit targetType for an institutional message and NEVER assume the current/latest diplomacy chat is the destination. If you are drafting ordinary bilateral correspondence, targetType must be "private" even when that polity also shares an institution with the player. Omit the block entirely when you have not drafted a sendable message this turn.
 
 Example:
 > Your Excellency, I write to propose a mutual non-aggression pact between our nations...
@@ -3506,6 +3627,8 @@ How many regions a power holds says how much land it has, never how strong it is
 // directives above.
 // The advisor must not offer what the UI cannot deliver: the player places
 // formations and states intent for them, and never moves or fights them by hand.
+// i18n-ignore: model-only placement advice contract, not player interface text.
+const ADVISOR_DEPLOY_ADVICE_ONLY = "[Placing Forces] Advise on formations in prose only. This conversation cannot offer placement buttons. Refer the player to their chief advisor or the Forces panel for placement; never claim a unit was placed.";
 const ADVISOR_DEPLOY_DIRECTIVE = `[Placing Forces]
 The player can place their own formations on the map; they cannot move or fight them, so never offer to march or attack with anything. When you specifically recommend placing a NEW formation of theirs somewhere, and you know where, append a fenced \`\`\`deploy block after your normal prose (never instead of it) containing a JSON array with one entry per recommended deployment: {"type":"infantry|armor|air|naval|artillery|garrison","name":"<what to call it>","composition":"<what it is made of, e.g. 2 frigates>","strength":<1-100, percent of established strength>,"lng":<real longitude>,"lat":<real latitude>}.
 Use real coordinates for the place you are actually recommending — 0,0 is open ocean and is never valid. Omit the block entirely unless you are recommending a specific placement at a specific place; most replies need none, and a general discussion of strategy is not a deployment. Anything the player places is a REQUEST: the simulation confirms, repositions or rejects it, so say so rather than promising it will stand.
@@ -3565,7 +3688,7 @@ Example of a table that earns its place:
 // that if the advisor never opens one, nothing will — hence the instruction to
 // open one whenever a sustained effort is actually settled on, rather than
 // waiting to be asked.
-const buildAdvisorProjectsDirective = (projectsSummary) => `[Projects & Operations]
+const buildAdvisorProjectsDirective = (projectsSummary, statDefinition) => `[Projects & Operations]
 The player has a Projects & Operations board: their long-term efforts — research and industrial programmes, construction projects, military and covert operations, sustained political campaigns — and the projects of other countries their services know of. The engine runs every project by itself: each day its owner's budget pays its monthly cost, and the work moves at the pace its plan, its funding and the country's economy and stability allow. Its checkpoints, its completion and what it then does to the world (its effects) are the engine's. The player starts their own projects from the Projects tab (a name and a goal, then a plan they accept or discard), sets each one's funding — none, low, normal or high: what it costs a month and how fast it goes — and may call one off. Neither you nor they move a project's progress or its dates.
 
 You can change the board directly from this conversation, with no separate confirmation step, in a fenced \`\`\`projects block:
@@ -3576,7 +3699,8 @@ You can change the board directly from this conversation, with no separate confi
 That is all you can do to the board. You never move a project's progress, complete it, or set it back: the engine runs it, and only the world's events set a project back. You never open another country's project: the world opens those, in its time skips. Proactively RECOMMEND projects in prose during strategy discussions; a recommendation is not a board change. Never reopen an abandoned effort unless the player explicitly asks.
 
 [How a Plan Is Written]
-durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. ${PROJECT_EFFECTS_RULE}
+durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. At most ${EFFECTS_MOST} distinct completion effects and ${YIELDS_MOST} monthly yields per plan. ${PROJECT_EFFECTS_RULE}
+Scenario metric targets: ${describeProjectStatTargets(statDefinition) || "[]"} Use only listed independent customStats keys; if a valid measurable benefit is uncertain, open a planning entry without a plan for review.
 
 [Whose project it is]
 A project the board marks with another country's name is THEIRS: the player only watches it. If they tell you to cancel, fund or otherwise steer another government's programme, REFUSE in one sentence — nobody here holds that lever — and send no op for it. Offer instead what they can do: their OWN effort against it (sabotage, a covert operation, diplomatic pressure, an embargo, outbuilding them), which is a project of theirs you may open once they settle on it. Their programme runs on until the world's events stop it.
@@ -3716,20 +3840,23 @@ ${lines.join("\n")}${more > 0 ? `\n…and ${more} more.` : ""}`;
 // country), with the scenario's own labels when it defines a custom sheet, and
 // the recorded samples its Advanced statistics chart. A definition that fails
 // to load still leaves the standard figures.
-async function describePlayerStatsForAdvisor(worldData, country) {
+async function describePlayerStatsForAdvisor(worldData, country, displayCurrency, definition) {
     const name = String(country || "").trim();
     const sheet = polityEntry(worldData?.countryStats, name);
     if (!sheet) return "";
-    const definition = await loadStatSheetDefinition().catch(() => null);
     return describeCountryStatsForAdvisor(sheet, {
         name,
         definition,
-        intelligence: intelligenceOf(worldData, name),
+        displayCurrency,
+        intelligence: ratedIntelligenceOf(worldData, name),
+        militaryReadiness: definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryReadiness")) ? militaryReadinessOf(worldData, name) : null,
+        militaryPower: militaryPower(worldData, name),
         history: polityEntry(normalizeCountryStatsHistory(worldData?.countryStatsHistory), name),
     });
 }
 
-async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = false, meetingMode = false, noLookups = false, currentQuestion = "" } = {}) {
+async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = false, meetingMode = false, noLookups = false, currentQuestion = "", requestMode = "chat" } = {}) {
+    const typed = requestMode !== "chat";
     if (recipient && advisorRecipientType(recipient) !== ADVISOR_RECIPIENT_TYPES.MINISTER) {
         // This branch deliberately reads NO actions, private diplomatic chats,
         // Advisor transcripts or prompt pack. World is used only by viewAsSeen
@@ -3751,7 +3878,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         };
     }
     await ensurePromptsLoaded();
-    const [savedGame, actionData, savedChats, savedWorld, savedEvents, advisorData] = await Promise.all([
+    const [savedGame, savedActions, savedChats, savedWorld, savedEvents, savedAdvisor] = await Promise.all([
         readJson(JSON_URLS.game, { defaultValue: {} }),
         readJson(JSON_URLS.actions, { defaultValue: [] }),
         readJson(JSON_URLS.chat, { defaultValue: [] }),
@@ -3762,10 +3889,16 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     // While a skip is being revealed, the advisor knows what the player has been
     // shown and no more (runtime/unseenEvents.js): an event still to come — or
     // one Intervene may yet discard — is not something its staff can speak of.
-    const { game: gameData, chats: chatData, world: worldData, events: eventData } = await viewAsSeen({
+    const { game: gameData, chats: seenChats, world: worldData, events: eventData, unseen: hiddenFinanceEvents } = await viewAsSeen({
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
 
+    if (typed && (hiddenFinanceEvents?.size || worldData.activeInteractive || isSimulationBusy())) {
+        throw new Error("Finish the current turn or event reveal before preparing a typed Advisor draft.");
+    }
+    const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
+    const advisorData=advisorOfSeat(savedAdvisor,"");
+    const chatData=hasActorControl(savedGame) ? filterChatsVisibleTo(seenChats,savedGame.country) : seenChats;
     // The older conversations kept on file nearest to what the player asks
     // (AI/chatArchive.js): a moment at most, on this device.
     const lastQuestion = [...(Array.isArray(advisorData) ? advisorData : [])].reverse()
@@ -3800,7 +3933,8 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         plannedActions: PLANNED_ACTIONS_IN_ACTION_PLANNING,
     };
     const helperValues = resolveHelperValues(promptPack.helpers, variables);
-    const officialStats = await describePlayerStatsForAdvisor(worldData, gameData?.country || "");
+    const statDefinition = await loadStatSheetDefinition().catch(() => null);
+    const officialStats = await describePlayerStatsForAdvisor(worldData, gameData?.country || "", gameData?.economicDisplayCurrency, statDefinition);
 
     // The briefing and the rules also ride inside the world summary; keep one
     // copy of each, as runJsonTask does for the gameplay tasks.
@@ -3822,6 +3956,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         world: worldData,
         playerPolity: gameData?.country || "",
         chats: chatData,
+        allowPersonalCorrespondence: !isSharedMultiplayerSession(),
     });
     // The regions the player lawfully owns, holds or claims where those differ
     // (standingContext.js): "is it ours or only occupied?" answered from the
@@ -3841,6 +3976,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // contradicted the panel the player was looking at. A country with no
         // sheet yet is told to estimate, and to say so.
         describeOurFigures(worldData, gameData?.country || "", { statistics: officialStats }),
+        governmentFinanceAdvisorContext(worldData,gameData,{shared:isSharedMultiplayerSession(),unseen:Boolean(hiddenFinanceEvents?.size)}),
         ADVISOR_MILITARY_STRENGTH_DIRECTIVE,
         // The country's wars and their fronts, as its general staff knows them
         // (advisorWars.js): "the advisor should know everything thats going on
@@ -3851,21 +3987,24 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         describeWeatherForAdvisor({ world: worldData, player: gameData?.country || "", date: gameData?.gameDate || "" }),
         // (The seasons and the weather, which the map shows with no words:
         // advisorWeather.js.)
-        discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds),
+        typed ? "[Current Planned Actions]\n" + variables.plannedActionsWithIds : discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds),
         discussionOnly || meetingMode ? "" : renderPendingAdvisorActionDrafts(
             pendingAdvisorActionDrafts(advisorData, actionData, recipient?.id || CHIEF_ADVISOR_THREAD)),
-        discussionOnly ? "" : ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
+        typed || discussionOnly ? "" : ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
         advisorRostraContext({feed:worldData?.socialFeed,round:gameData?.round,query:currentQuestion,enabled:isActiveFeatureEnabled("socialMedia")}),
         publicStatementContext(eventData,worldData,gameData),
-        permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? [
+        !typed && permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? [
             "[Official public communications]",
             "When asked to prepare a public speech, proclamation, press release or official public statement, write a brief introduction, then a fenced publicstatement JSON array of at most four objects. Use {title,body,issuerId,audience:{kind,target}}. issuerId may be omitted for the canonical default, or use an exact issuing-office id listed below. Body must be complete plain text, at most 4000 characters; title at most 180. Do not also repeat the body in a blockquote. Audience kind: domestic, worldwide, foreign-public, or institution. target is empty for domestic/worldwide, otherwise an exact canonical ID listed below. Public address to a foreign population or institution is distinct from private diplomacy. The issuing government is determined natively. This only prepares a draft; the human must review and publish it. Never claim publication, legal enactment or a Rostra post before a native receipt. Do not create Actions merely to publish an address.",
             "Available issuing offices: "+JSON.stringify(publicIssuerOptions(worldData,gameData)),
             "Available public audiences (IDs and labels): "+JSON.stringify(publicAudienceOptions(worldData)),
         ].join("\n") : "",
-        discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
-        discussionOnly || meetingMode ? "" : ADVISOR_DEPLOY_DIRECTIVE,
-        discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary),
+        typed || discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
+        typed || discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
+        typed ? [
+            "[Current Projects & Operations]", variables.projectsSummary,
+            requestMode === "project" ? PROJECT_EFFECTS_RULE + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition) || "[]") : "",
+        ].filter(Boolean).join("\n") : discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
         // Subordinations as the PLAYER knows them (runtime/puppets.js). worldData
         // is already the world as the player has been shown it (viewAsSeen), so a
         // subordination a still-unrevealed event installed is not on it yet —
@@ -3887,10 +4026,10 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // The Game Master's standing reminders (runtime/gmChanges.js): what is
         // true now, whatever the record says. Empty — and so absent — without any.
         renderReminders(worldData?.simulationReminders, { formatDate: formatDateReadable }),
-        ADVISOR_FORMATTING_DIRECTIVE,
+        typed ? "" : ADVISOR_FORMATTING_DIRECTIVE,
         // One-to-one replies retain their durable memory suffix. Group
         // speakers may pass without memory; shared batches use a JSON field.
-        advisorMemoryDirectiveForMode(meetingMode),
+        typed ? "" : advisorMemoryDirectiveForMode(meetingMode),
     ].filter(Boolean);
     // A manually created contact speaks as its own persistent personality.
     // Its profile is supplied every call, outside history compaction. Only
@@ -3908,12 +4047,25 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         ? `[Advisor Recipient — Persistent Identity]
 You are ${recipient.name}, known to the player as ${recipient.title}. You are speaking to the player as this specific person, NOT as their chief advisor.
 ${officeContext}
-${recipient.personality ? `Personality and operating principles: ${recipient.personality}\n` : ""}Maintain this identity across turns. Speak within your actual knowledge and office; do not invent appointments or authority. ${discussionOnly
+${recipient.personality ? `Personality and operating principles: ${recipient.personality}\n` : ""}Maintain this identity across turns. Speak within your actual knowledge and office; do not invent appointments or authority. ${typed ? "Prepare only the selected typed draft for human review; no canonical changes are authorized." : discussionOnly
   ? "This conversation is discussion-only. Propose plans in prose, but do not emit executable blocks or claim that you changed game state."
-  : "You may propose Actions for human review using fenced actions blocks, but they are NOT queued until the player explicitly selects Proceed; never claim to have executed one. You may also create or update Projects with fenced projects blocks once the player has clearly committed to the sustained effort, or when recording substantiated progress; those Project edits go directly to the existing board without an extra approval. Recommend potential Projects freely in prose, but do not open speculative ones or claim institutional powers merely from your typed title."} ${permitsPublicDraft(recipient.id, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? "You can also draft official public statements using the publicstatement contract above for explicit player review and publication; this is neither an Action nor a Rostra post." : ""} No other canonical government mutations are authorized by this conversation.`
+  : "You may propose Actions for human review using fenced actions blocks, but they are NOT queued until the player explicitly selects Proceed; never claim to have executed one. You may also create or update Projects with fenced projects blocks once the player has clearly committed to the sustained effort, or when recording substantiated progress; those Project edits go directly to the existing board without an extra approval. Recommend potential Projects freely in prose, but do not open speculative ones or claim institutional powers merely from your typed title."} ${!typed && permitsPublicDraft(recipient.id, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? "You can also draft official public statements using the publicstatement contract above for explicit player review and publication; this is neither an Action nor a Rostra post." : ""} No other canonical government mutations are authorized by this conversation.`
         : "";
     const chiefIdentity = recipient || meetingMode === "batch" ? "" : describeChiefAdvisorOverride(chiefAdvisorProfile(advisorData));
-    return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity].filter(Boolean).join("\n\n")}`, lookups };
+    const budgetDirective = permitsTypedAdvisorRequest(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) && worldData.projectFundingMode !== "nonmonetary" ? [
+        "[Project financial recommendations]",
+        "Native monthly ceilings constrain actual spending including funding levels, overruns and loan-funded costs. You may recommend lower or higher cost/ceiling, but the human must review every financial amendment. Never claim a change already occurred. In ordinary Chat, offer at most one review-only ```projectbudget fenced JSON array containing {\"projectId\":\"exact ID\",\"monthlyCeilingMinor\":123456789} (USD cents per 30 days), optional monthlyCost (USD), durationDays, or null ceiling to recommend removal. Do not combine with direct projects mutations. In typed Project mode use the supplied response schema instead.",
+        JSON.stringify((worldData.projects || []).filter(p => p.plan && !p.belief && !p.believedBy && ["active","paused","stalled"].includes(p.status) && (!p.ownerCode || p.ownerCode === gameData.country)).slice(0,200).map(p=>({id:p.id,name:p.name,monthlyCost:p.plan.monthlyCost,durationDays:p.plan.durationDays,monthlyCeilingMinor:p.plan.monthlyCeilingMinor,progress:p.progress,funding:p.funding,costOverrun:p.costOverrun,benefitVersion:p.plan.benefitVersion}))),
+    ].join("\n") : "";
+    // i18n-ignore: provider-bound typed request contract and canonical options.
+    const typedDirective = typed ? [
+        typedAdvisorRequestDirective(requestMode),
+        requestMode === "statement" ? "Available issuing offices: " + JSON.stringify(publicIssuerOptions(worldData, gameData)) : "",
+        requestMode === "statement" ? "Available public audiences: " + JSON.stringify(publicAudienceOptions(worldData)) : "",
+        requestMode === "letter" ? "Canonical bilateral recipient options (exact IDs; personal recipients are a separate explicit choice): " + JSON.stringify(publicAudienceOptions(worldData).polities) : "",
+    ].filter(Boolean).join("\n") : "";
+    return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity, budgetDirective, typedDirective].filter(Boolean).join("\n\n")}`, lookups,
+        ...(typed ? { typedContext: { world: worldData, game: gameData, actions: actionData, statDefinition } } : {}) };
 }
 
 // Each group member speaks in their own persistent minister/chief persona.
@@ -3921,11 +4073,15 @@ ${recipient.personality ? `Personality and operating principles: ${recipient.per
 // specific speaker's saved reply and pass them through native validation.
 // Sequential batches preserve full participation with optional independent generation.
 export async function sendAdvisorGroupMessage({ threadId, messages, onSpeakerChunk, onSpeakerComplete, onBatchComplete, shouldAbort } = {}) {
-    const [stored, currentActions] = await Promise.all([
-        readJson(JSON_URLS.advisor, { defaultValue: [], force: true }),
-        readJson(JSON_URLS.actions, { defaultValue: [], force: true }),
+    const [rawAdvisor, rawActions, game, world] = await Promise.all([
+        readJson(JSON_URLS.advisor, { force: true }),
+        readJson(JSON_URLS.actions, { force: true }),
+        readJson(JSON_URLS.game, { force: true }),
+        readJson(JSON_URLS.world, { force: true }),
     ]);
-    if (!Array.isArray(currentActions)) throw new Error("Current Actions could not be verified for Advisor proposal review.");
+    if (!Array.isArray(rawActions)||!Array.isArray(rawAdvisor)) throw new Error("Current Actions or Advisor could not be verified for proposal review.");
+    const stored = advisorOfSeat(rawAdvisor,"");
+    const currentActions = playerActionsFor(rawActions,game,world);
     const group = advisorGroupForReply(stored, threadId);
     const persistedGroupMessages = advisorMessagesFor(stored, threadId);
     const contacts = advisorContacts(stored);
@@ -4098,6 +4254,7 @@ Decide independently whether you need to speak as ${name}. Address a substantive
 // to appear there too, a second copy that changed with every message.
 export async function buildDiplomaticSystemPrompt(countries, playerCountry, speakingAs = "", {
     chatId = "",
+    onIdentity = null,
     // The player's line answered now is a treaty proposal (chat.jsx's Propose deal): the leader writes the
     // treaty as the game models it on a hidden TREATY line (AI/treatyTalk.js).
     proposal = false,
@@ -4106,7 +4263,7 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // The panel passes its country objects; `- ${country}` of one read
     // "- [object Object]", and every leader was told that was the table.
     const participantList = countries.map(participantName).filter(Boolean).map((name) => `- ${name}`).join("\n");
-    const [savedGame, actionData, savedChats, savedWorld, savedEvents, advisorData] = await Promise.all([
+    const [savedGame, savedActions, savedChats, savedWorld, savedEvents, savedAdvisor] = await Promise.all([
         readJson(JSON_URLS.game, { defaultValue: {} }),
         readJson(JSON_URLS.actions, { defaultValue: [] }),
         readJson(JSON_URLS.chat, { defaultValue: [] }),
@@ -4120,6 +4277,8 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
 
+    const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
+    const advisorData=hasActorControl(savedGame) ? [] : advisorOfSeat(savedAdvisor,"");
     // A leader only knows the conversations they are actually in. The leader
     // prompt carries the recent chat history, and this used to hand it EVERY
     // chat — so the polity answering here could see, and react to, what the
@@ -4172,7 +4331,8 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // turned gets the cover story the player wrote instead, and believes it.
     // The four most recently active, not the last four stored: the store lists
     // chats newest-created first, and an old thread can hold the newest cable.
-    const otherChats = speaker ? chats.filter((chat) => !isChatVisibleTo(chat, speaker)) : chats;
+    const heldChats=playerChatsFor(chats,savedGame,savedWorld);
+    const otherChats = speaker ? heldChats.filter((chat) => !isChatVisibleTo(chat, speaker)) : heldChats;
     const stolen = [
         ...sortDiplomaticChatsByRecentActivity(otherChats).slice(0, 4).map((chat) => {
             const who = (chat.countries || []).map((c) => c?.name).filter(Boolean).join(", ");
@@ -4277,6 +4437,13 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // And at war with the player, what it decides of peace it says on a hidden
     // PEACE line (describePeaceTalk), which the panel carries out.
     const playerName = playerCountry || gameData?.country || "";
+    const officeNames = (polity) => {
+        const actor = getPoliticalProfile(worldData, polity);
+        return [actor?.government?.headOfState, actor?.government?.headOfGovernment, actor?.leader]
+            .map(value => typeof value === "string" ? value : value?.name).filter(Boolean);
+    };
+    const identity = { speakingAs: participantName(speaker), playerCountry: toCountryName(playerName), speakerNames: officeNames(speaker), playerNames: officeNames(playerName), gameDate: gameData?.gameDate || "" };
+    onIdentity?.(identity);
     const wars = speaker ? buildWarStatsBlock({ world: worldData, countries: [speaker], heading: OWN_WARS_HEADING, max: 1800 }) : "";
     const peaceTalk = speaker && playerName ? describePeaceTalk({ world: worldData, speaker, player: playerName, form: "line" }) : "";
 
@@ -4288,7 +4455,9 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
 // Each recipient has an independent in-memory history, durable memory and
 // conversation generation. Legacy calls (without a threadId) use "chief".
 const advisorSessions = createAdvisorSessionRegistry();
-const advisorState = (threadId = "chief") => advisorSessions.get(threadId);
+const advisorState = (threadId = "chief") => advisorSessions.get(JSON.stringify([
+    JSON_URLS.game,getRuntimeSlice("game")?.playerControl?.revision??0,threadId,
+]));
 const diplomaticConversation = createConversationGeneration();
 const MAX_LIVE_CHAT_MESSAGES = 24;
 const RETAINED_LIVE_CHAT_MESSAGES = 18;
@@ -4320,7 +4489,11 @@ function compactConversationHistory(history) {
 // moved on since the last exchange (conversationCatchUp.js). The model reads it
 // ahead of what the player typed; it goes no further than this history.
 export async function sendMessage(userMessage, options) {
-    const { catchUp = "", threadId = "chief", recipient = null, ...opts } = options || {};
+    const { catchUp = "", threadId = "chief", recipient = null, requestMode: requestedMode = "chat", retryTypedRequest = false, monthlyCeilingMinor, ...opts } = options || {};
+    const requestMode = normalizeAdvisorRequestMode(requestedMode);
+    const typed = requestMode !== "chat";
+    const campaign = typed ? getLibraryState()?.activeGameId : null;
+    const gameUrl = typed ? String(JSON_URLS.game || "") : "";
     // The persisted contact, not an arbitrary UI profile, selects the prompt
     // audience. Resolve it before reading government context or calling AI.
     const storedRecipient = threadId === "chief" ? null : advisorRecipientForReply(
@@ -4328,6 +4501,9 @@ export async function sendMessage(userMessage, options) {
         threadId, recipient,
     );
     assertAdvisorRecipientCanReply(threadId, storedRecipient);
+    if (typed && (!campaign || !permitsTypedAdvisorRequest(threadId, storedRecipient, { sharedGame: isSharedMultiplayerSession() }))) {
+        throw new Error("Typed Advisor requests require an active solo domestic Advisor / Minister conversation.");
+    }
     const character = storedRecipient && advisorRecipientType(storedRecipient) !== ADVISOR_RECIPIENT_TYPES.MINISTER;
     const state = advisorState(threadId);
     // The conversation this reply is for, and its history, taken before the
@@ -4337,9 +4513,12 @@ export async function sendMessage(userMessage, options) {
     // Filter only provider-bound minister/chief history; retain the saved transcript.
     const priorHistory = character ? state.history : sanitizeAdvisorModelHistory(state.history);
     const memoryContext = advisorMemoryContextEntry(state.memory);
-    const { systemPrompt, lookups } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage });
-    const asked = { role: "user", parts: [{ text: withCatchUp(userMessage, catchUp) }] };
-    const history = compactConversationHistory([...priorHistory, asked]);
+    const { systemPrompt, lookups, typedContext } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage, requestMode });
+    const asked = { role: "user", parts: [{ text: withCatchUp(typedAdvisorQuestion(userMessage, requestMode, monthlyCeilingMinor), catchUp) }] };
+    const last = priorHistory.at(-1);
+    const retryAlreadyInHistory = typed && retryTypedRequest && last?.role === "user"
+        && last.parts?.length === 1 && last.parts[0].text === asked.parts[0].text;
+    const history = compactConversationHistory([...(retryAlreadyInHistory ? priorHistory.slice(0, -1) : priorHistory), asked]);
     if (state.conversation.isCurrent(conversation)) state.history = history;
 
     // Both halves of the exchange, in full, in detailed mode. The question is
@@ -4350,6 +4529,37 @@ export async function sendMessage(userMessage, options) {
     logDebugEvent("advisor", "Advisor prompt assembled.", conversationShape(systemPrompt, history), { verbose: true });
 
     try {
+        if (typed) {
+            const scope = actorStamp(typedContext.game);
+            const assertCurrent = async () => {
+                if (getLibraryState()?.activeGameId !== campaign || String(JSON_URLS.game || "") !== gameUrl
+                    || !state.conversation.isCurrent(conversation) || isSharedMultiplayerSession() || isSimulationBusy()) {
+                    throw new Error("Campaign or conversation changed during typed Advisor drafting.");
+                }
+                assertActorStamp(scope, await readJson(JSON_URLS.game, { force: true }));
+            };
+            const typedLookups = lookups ? { ...lookups, carry: createLookupCarry() } : null;
+            const result = await runTypedAdvisorRequest({
+                mode: requestMode, context: { ...typedContext, monthlyCeilingMinor }, assertCurrent,
+                ask: async ({ tool, correction, attempt }) => {
+                    const repair = correction ? [{
+                        role: "user", parts: [{ text: "[One native format correction. Preserve the requested scope and established facts; fix only the invalid draft. Return the complete selected response contract.]\n" + JSON.stringify(correction) }],
+                    }] : [];
+                    const answer = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history, ...repair],
+                        { maxTokens: 8192, ...opts, onChunk: undefined, tool, languageMode: "chat", logLabel: "advisor " + requestMode + (attempt ? " correction" : ""),
+                            taskKey: "advisor", agentKind: "advisor", ...(typedLookups ? { lookups: typedLookups } : {}) });
+                    logDebugEvent("advisor", "Typed Advisor " + requestMode + " response.", answer, { verbose: true });
+                    return answer;
+                },
+            });
+            await assertCurrent();
+            if (state.conversation.isCurrent(conversation)) {
+                if (result.memory) state.memory = result.memory;
+                state.history.push({ role: "model", parts: [{ text: redactHistoricalAdvisorActionBlocks(result.reply) + typedProjectHistory(result.projectDraft) }] });
+            }
+            logDebugEvent("advisor", "Typed Advisor draft reviewed.", { mode: requestMode, status: result.status, corrected: result.corrected }, { verbose: true });
+            return result;
+        }
         // maxTokens 8192 caps the reply; onChunk (passed by the advisor UI) streams
         // it token-by-token. Providers that can't stream still return the full reply
         // here, so the advisor works either way.
@@ -4408,8 +4618,8 @@ export function loadHistory(savedMessages, threadId = "chief", { character = fal
     .map((msg) => ({
         role: msg.role === "user" ? "user" : "model",
         // Preserve the question's original catch-up across reloads.
-        parts: [{ text: msg.role === "user" ? withCatchUp(msg.text, msg.catchUp)
-            : character ? msg.text : renderHistoricalAdvisorReply(msg) }],
+        parts: [{ text: msg.role === "user" ? withCatchUp(typedAdvisorQuestion(msg.text, msg.requestMode ?? "chat", msg.monthlyCeilingMinor), msg.catchUp)
+            : character ? msg.text : renderHistoricalAdvisorReply(msg) + typedProjectHistory(msg.typedProjectDraft) }],
     }));
     // Redact historical machine instructions BEFORE older turns are compacted
     // into a synthetic user-side summary. Characters do not have Action authority.
@@ -4494,13 +4704,14 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
     const priorHistory = diplomaticHistory;
     const priorMemory = diplomaticMemorySummary;
     const priorMemoryTime = diplomaticMemoryThroughTime;
-    const freshPrompt = await buildDiplomaticSystemPrompt(countries, null, speakingAs, { chatId, proposal });
+    let identity = {};
+    const freshPrompt = await buildDiplomaticSystemPrompt(countries, null, speakingAs, { chatId, proposal, onIdentity: value => { identity = value; } });
 
-    const asked = { role: "user", parts: [{ text: withCatchUp(playerMessage, catchUp) }] };
+    const asked = { role: "user", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "user", speaker: identity.playerCountry, time: opts.messageTime || identity.gameDate, text: withCatchUp(playerMessage, catchUp) }, formatDateReadable) }] };
     const history = compactConversationHistory([...priorHistory, asked]);
     if (diplomaticConversation.isCurrent(conversation)) diplomaticHistory = history;
 
-    const turnInstruction = buildDiplomaticTurnInstruction({ speakingAs, priorMemory });
+    const turnInstruction = buildDiplomaticTurnInstruction({ speakingAs, playerCountry: identity.playerCountry, priorMemory });
 
     const memoryContext = diplomaticMemoryContextEntry(priorMemory, priorMemoryTime, formatDateReadable);
     const historyWithInstruction = [
@@ -4521,7 +4732,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
 
     try {
         const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy → ${speakingAs}`, taskKey: "diplomacy", agentKind: "diplomacy" });
-        const { reply, reaction, memorySummary: generatedMemorySummary, peace, treaty } = parseDiplomaticEnvelope(raw);
+        const { reply, reaction, memorySummary: generatedMemorySummary, peace, treaty } = parseDiplomaticEnvelope(raw, identity);
         // A reply that dropped the memory line keeps the last one; the
         // thread never forgets what it knew because one answer was terse.
         const memorySummary = generatedMemorySummary || priorMemory;
@@ -4541,7 +4752,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         // A reply that was only its PEACE line is remembered as that line, as the model wrote it, so the thread knows
         // what was decided.
         const remembered = reply || (treaty ? `TREATY:${treaty}` : "") || String(raw ?? "").match(/^[ \t]*PEACE[ \t]*:.*$/im)?.[0]?.trim() || "";
-        if (stillOpen) diplomaticHistory.push({ role: "model", parts: [{ text: `[${speakingAs}]: ${remembered}` }] });
+        if (stillOpen) diplomaticHistory.push({ role: "model", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "leader", speaker: speakingAs, text: remembered, time: opts.messageTime || identity.gameDate }, formatDateReadable) }] });
         // `peace`: what the leader decided of peace with the player, its hidden
         // PEACE line, "" for nothing (the panel carries it out: gameplay.js answerPeaceInChat).
         // `treaty`: what the leader decided of a treaty and the treaty itself, its hidden TREATY line
@@ -4564,7 +4775,8 @@ export async function buildDiplomaticEvaluationRequest({
     priorMessages = [],
     chatId = "",
 } = {}) {
-    const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId });
+    let identity = {};
+    const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId, onIdentity: value => { identity = value; } });
 
     const priorMemory = latestSavedDiplomaticMemory(priorMessages);
     let history = priorMessages
@@ -4574,10 +4786,10 @@ export async function buildDiplomaticEvaluationRequest({
             parts: [{ text: formatDiplomaticTranscriptEntry(withCatchUpOn(msg), formatDateReadable) }],
         }));
     history = compactConversationHistory(history);
-    history.push({ role: "user", parts: [{ text: playerMessage }] });
+    history.push({ role: "user", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "user", speaker: identity.playerCountry, text: playerMessage, time: identity.gameDate }, formatDateReadable) }] });
     history = compactConversationHistory(history);
 
-    const turnInstruction = buildDiplomaticTurnInstruction({ speakingAs, priorMemory: priorMemory?.summary || "" });
+    const turnInstruction = buildDiplomaticTurnInstruction({ speakingAs, playerCountry: identity.playerCountry, priorMemory: priorMemory?.summary || "" });
     const memoryContext = diplomaticMemoryContextEntry(priorMemory?.summary, priorMemory?.time, formatDateReadable);
     const historyWithInstruction = [
         ...(memoryContext ? [memoryContext] : []),
@@ -4588,6 +4800,7 @@ export async function buildDiplomaticEvaluationRequest({
     return {
         systemPrompt,
         history: historyWithInstruction,
+        identity,
     };
 }
 
@@ -4618,7 +4831,7 @@ export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, 
 
     try {
         const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy (advisor draft) → ${speakingAs}`, taskKey: "diplomacy", agentKind: "diplomacy" });
-        const parsed = parseDiplomaticEnvelope(raw);
+        const parsed = parseDiplomaticEnvelope(raw, request.identity);
         if (!parsed.memorySummary && priorMemory?.summary) parsed.memorySummary = priorMemory.summary;
         logDebugEvent("diplomacy",
             `${speakingAs} → player in ${elapsedSeconds(startedAt)}${parsed.reaction ? ` (reaction ${parsed.reaction})` : ""}.`,

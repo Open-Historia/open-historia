@@ -171,16 +171,18 @@ export const rankRelevantPolities = (bundle, { event = null, candidates = null }
 // read as the ones not to pick.
 export const buildIdleDiplomacyPoliticalDecisionSet = (
   bundle,
-  { event = null, maxActors = IDLE_BACKGROUND_LIMIT } = {},
+  { event = null, maxActors = IDLE_BACKGROUND_LIMIT, speaker = "" } = {},
 ) => {
   const world = bundle?.world || {};
   const player = clean(bundle?.game?.country);
   const empty = { ...buildBoundedPoliticalDecisionContextSet(world, { actorPolities: [], maxActors: 0 }), listed: [], player, fetched: new Set(), open: false };
   if (!player) return empty;
-  const names = eligiblePolities(world, player);
+  const names = eligiblePolities(world, player)
+    .filter((name) => !speaker || lower(name) === lower(speaker));
   if (!names.length) return empty;
 
-  const relevant = rankRelevantPolities(bundle, { event }).map((entry) => entry.name);
+  const relevant = rankRelevantPolities(bundle, { event }).map((entry) => entry.name)
+    .filter((name) => names.includes(name));
   const listed = [...relevant, ...names.filter((name) => !relevant.includes(name))];
   const cap = Math.max(0, Number(maxActors) || 0);
   const shown = (relevant.length ? relevant : listed).slice(0, relevant.length ? cap : Math.min(cap, QUIET_BACKGROUND_COUNT));

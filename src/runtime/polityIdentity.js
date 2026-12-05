@@ -407,3 +407,26 @@ export const resolvePolityIdentity = (
       ),
   };
 };
+
+// Resolve an authored target or human seat through the canonical identity
+// registry. Ambiguous/missing identities cannot satisfy either predicate.
+export const resolveScriptedPolityIdentity = (world, value) => {
+  if (typeof value !== "string" || !value.trim()) return "";
+  const result = resolvePolityIdentity(value, world, {
+    allowUnknown: false, requireActive: true, allowStockBase: !world?.customRegions,
+  });
+  if (result.resolved) {
+    return normalizeString(world?.polityOverrides?.[result.resolved]?.status).toLowerCase() === "dissolved" ? "" : result.resolved;
+  }
+  // Legacy custom maps can have an exact owner key but no declared identity.
+  // Never override a declared-but-inactive or ambiguous identity with it.
+  if (result.status !== "unresolved" || result.candidates.length) return "";
+  const key = normalizeString(value);
+  const record = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  if (Object.hasOwn(record(world?.polityOverrides), key)) return "";
+  const owners = new Set([
+    ...(Array.isArray(world?.ownerCodes) ? world.ownerCodes : []),
+    ...Object.values(record(world?.regionOwnershipOverrides)),
+  ]);
+  return owners.has(key) ? key : "";
+};

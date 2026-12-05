@@ -9,7 +9,7 @@ test("Country Editor loads the authoritative scenario Stats definition alongside
   assert.match(source,/loadStatSheetDefinition\(\)/);
   assert.match(source,/readWorldState\(\{ force: true \}\),\s*readGameData\(\{ force: true \}\),/);
   assert.match(source,/\.then\(\(\[world, gameData, colors, statsRead\]\) =>/);
-  assert.match(source,/countryCustomStatFormFromSheet\(\{ sheet, definition: statsDefinition, liveIntelligence \}\)/);
+  assert.match(source,/countryCustomStatFormFromSheet\(\{ sheet, definition: statsDefinition, liveIntelligence, treasuryCash \}\)/);
 });
 
 test("scenario-defined Stats have a distinct edit surface; component-only guard applies only to standard Stats",()=>{
@@ -46,4 +46,11 @@ test("pre-existing Political World editing remains independent and standard Stat
   assert.match(source,/changed, politicalActor: nextPoliticalActor,/);
   assert.match(source,/fromDisplayCurrency\(Number\(form\.gdpB\) \* 1e9, baseline\.economicDisplayCurrency\)/,
     "the standard GDP editor must convert changed display amounts to the shared canonical unit");
+});
+
+test("P0: native editor reads the private ledger, passes a fresh sheet, and marks separately owned fields read-only",()=>{
+ assert.match(source,/nationalTreasuryView\(world, gameData, \{ target, shared: isSharedGame\(gameData\) \}\)/);
+ assert.match(source,/definition: baseline\.statsDefinition, liveIntelligence: baseline\.liveIntelligence, sheet: sheetBefore/);
+ assert.match(source,/readOnly=\{Boolean\(countryNativeStatEditBlocker\(stat, baseline\?\.sheet\)\)\}/);
+ assert.match(source,/loadStatSheetDefinition\(\{ force: true \}\)/);
 });

@@ -12,6 +12,7 @@
 // militaryProfile), with the rule for changing them.
 
 import { militaryProfile } from "./militaryPower.js";
+import { militaryReadinessOf } from "./militaryStats.js";
 import { warSettingsOf } from "./warSettings.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -34,7 +35,8 @@ const enemiesOf = (world, name) => {
 
 const line = (world, name, own) => {
   const { figures } = militaryProfile(world, name);
-  return `- ${name}${own ? ` (${own})` : ""}: troop quality ${Math.round(figures.quality)}, technology ${Math.round(figures.technology)}, spending ${Math.round(figures.spending)}, manpower ${figures.manpowerShare}% of its people, land ${Math.round(figures.land)}, sea ${Math.round(figures.sea)}, air ${Math.round(figures.air)}`;
+  const readiness = militaryReadinessOf(world, name);
+  return `- ${name}${own ? ` (${own})` : ""}: troop quality ${Math.round(figures.quality)}, technology ${Math.round(figures.technology)}, spending ${Math.round(figures.spending)}, manpower ${figures.manpowerShare}% of its people, land ${Math.round(figures.land)}, sea ${Math.round(figures.sea)}, air ${Math.round(figures.air)}${readiness === null ? "" : ", readiness " + readiness + "/100"}`;
 };
 
 // The lines, or "" where the scenario does not weigh countries' figures or there is no player.
@@ -66,4 +68,4 @@ export const describeMilitaryStanding = (world, player, { most = 6, people = [] 
 };
 
 // What the model is told of them, under the lines.
-export const MILITARY_CHANGE_RULE = "Each figure is 0-100 against the rest of the world (50 the middle), and manpower is the share of its people it could call up in a war (every man fit to serve, not the army it keeps). They move only through what happens: when this period's events change how a polity fights, write the CHANGE on its impacts.polityChanges entry as military: { quality, technology, spending, manpower, land, sea, air }, only the figures that moved, each -40 to 40 (manpower in points of that share). Training and exercises raise quality; modernising, research and new weapons raise technology; a bigger defence budget raises spending; conscription, mobilisation or a larger standing army raise manpower and land; new warships raise sea; new aircraft raise air. Heavy losses, purges, cuts, demobilisation, sanctions on parts and neglect lower them. Size each change to what the period actually delivered: a month moves a figure a point or two, a year of real effort several, a decade of determined rearmament twenty or more. An order only just given moves nothing yet.";
+export const MILITARY_CHANGE_RULE = "Each figure is 0-100 against the rest of the world (50 the middle), and manpower is the share of its people it could call up in a war (every man fit to serve, not the army it keeps). They move only through what happens: when this period's events change how a polity fights, write the CHANGE on its impacts.polityChanges entry as military: { quality, technology, spending, manpower, land, sea, air }, only the figures that moved, each -40 to 40 (manpower in points of that share). Training and exercises raise quality; modernising, research and new weapons raise technology; a bigger defence budget raises spending; conscription, mobilisation or a larger standing army raise manpower and land; new warships raise sea; new aircraft raise air. Heavy losses, purges, cuts, demobilisation, sanctions on parts and neglect lower them. Size each change to what the period actually delivered: a month moves a figure a point or two, a year of real effort several, a decade of determined rearmament twenty or more. An order only just given moves nothing yet. For recorded readiness, military.readiness is a signed integer change up to 40 points from completed preparedness reforms or deterioration, never a promise or an invented baseline. Readiness is distinct from troop quality, supply and relative strength.";
