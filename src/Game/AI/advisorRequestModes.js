@@ -10,6 +10,8 @@ import { parseAdvisorReply } from "../GameUI/advisorReply.js";
 import { toPlainText } from "../GameUI/advisorDrafts.js";
 import { normalizePublicDraft, permitsPublicDraft, publicIssuer, resolvePublicAudience, publicAudienceOptions } from "../../runtime/publicCommunications.js";
 import { actorStamp } from "../../../server/runtimeActorTransition.js";
+import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
+import { hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 import { PROJECT_BENEFIT_VERSION, DURATION_LEAST, DURATION_MOST, MILESTONES_MOST } from "../../runtime/projectEngine.js";
 
 export const ADVISOR_REQUEST_MODES = Object.freeze([
@@ -59,7 +61,8 @@ const PROPOSALS = Object.freeze({
     }, ["kind", "target"]),
   }, ["title", "body", "audience"]),
   letter: object({
-    country: string("Exact canonical recipient ID from the supplied bilateral options."),
+    country: string("Exact canonical polity ID, or exact named person for explicitly requested personal correspondence."),
+    recipientKind: enumText(["polity", "personal"], "Default polity; personal only for a player-requested direct personal message or continuation of an existing personal thread."),
     text: string("Complete private diplomatic letter, maximum 12000 characters, plain text."),
   }, ["country", "text"]),
 });
@@ -84,7 +87,7 @@ export const typedAdvisorRequestDirective = mode => [
   "The human selected this mode for the current message. Your output is ONLY the JSON/tool contract supplied with this request, not the legacy fenced-block or ADVISOR_MEMORY format. Write the conversational introduction in text, the durable memory in memory, and exactly one requested proposal in proposal. A genuinely impossible or inappropriate request may be explicitly declined with a substantive explanation and an empty proposal. Never silently omit the requested deliverable or switch to another mode.",
   "You are preparing work for human review, not authorizing or executing it. No statement is published, letter sent, Action queued or Project opened by your reply. Never include machine-readable fences or a memory suffix in narrative text.",
   mode === "project" ? "Plan one new sustained undertaking OR propose a financial amendment to one existing own open Project using its exact ID. Preserve historical work and all existing benefits/checkpoints on amendment. Never authorize a change yourself. A player-entered spending ceiling binds the reviewed proposal; if no ceiling is entered, recommend a sensible price and optionally a ceiling. You may advise a higher allocation, but cannot override an explicit ceiling. The native engine prices benefits. Use constant 2026 USD; no cash in non-monetary scenarios. Do not promise numerical results beyond the proposed effect rows. Use the reviewed card as the source of exact price and duration; do not state conflicting estimates as final terms." : "",
-  mode === "letter" ? "Draft one private bilateral message to an existing polity from the exact recipient options. Formal institutional business and Council messages use ordinary Chat." : "",
+  mode === "letter" ? "Draft one private message. Default to the exact foreign polity ID. When the player explicitly requests a direct personal recipient (including DM > Name), or a reply in an existing personal thread, set recipientKind to personal and country to the exact person name. A new named recipient need not be a registered polity. Do not substitute their country. Formal institutional business and Council messages use ordinary Chat." : "",
 ].filter(Boolean).join("\n");
 
 export const typedAdvisorQuestion = (text, mode = "chat", monthlyCeilingMinor) => !ADVISOR_REQUEST_MODES.some(entry => entry.id === mode && mode !== "chat") ? text
@@ -194,9 +197,23 @@ export const parseTypedAdvisorResponse = (answer, mode, context = {}) => {
     reply = text + "\n\n" + fence("publicstatement", [draft]);
   } else if (mode === "letter") {
     const country = plain(proposal.country, 180, "Diplomatic recipient");
-    const options = publicAudienceOptions(world).polities;
-    const matches = exactOption(options, country);
-    if (matches.length !== 1 || country === publicIssuer(world, game).polity) throw new Error("Use an existing foreign bilateral recipient ID.");
+    const options = publicAudienceOptions(world);
+    const matches = exactOption(options.polities, country);
+    const issuer = publicIssuer(world, game).polity;
+    if (proposal.recipientKind === "personal") {
+      // This is a review-only conversation destination, never a polity ID.
+      // Retain exact canonical validation for the ordinary bilateral route.
+      const identity = resolvePolityIdentity(country, world, { allowUnknown: false, requireActive: false, allowStockBase: !world?.customRegions });
+      const folded = country.toLowerCase();
+      const collides = [...options.polities, ...options.institutions].some(row =>
+        [row.id, row.label].some(name => String(name || "").toLowerCase() === folded));
+      if (/\p{Cc}/u.test(country) || country === issuer
+        || identity.resolved || identity.candidates.length || collides || hasChatDiplomaticAuthority(world, country)) {
+        throw new Error("Personal correspondence requires an exact person name distinct from canonical polities, groups and institutions.");
+      }
+    } else if (matches.length !== 1 || country === issuer) {
+      throw new Error("Use an existing foreign bilateral recipient ID, or explicitly select personal correspondence for a named person requested by the player.");
+    }
     const body = plain(proposal.text, 12000, "Diplomatic letter");
     rejectReserved(body);
     const quote = body.split(/\r?\n/).map(line => "> " + line).join("\n");

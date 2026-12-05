@@ -45,3 +45,19 @@ test("long values are grouped for display without changing decimal precision or 
  assert.throws(()=>parseBaselineNumber("42,00"));
  assert.throws(()=>parseBaselineNumber("0."));
 });
+
+
+test("intelligence is available in every baseline layout without making live assessment writable",()=>{
+ const native=baselineWorkbenchGroups(null).flatMap(g=>g.stats).filter(r=>r.key==="intelligenceService");
+ assert.equal(native.length,1);assert.equal(native[0].family,"native");
+ const bound={custom:true,version:2,sections:[{key:"national",label:"National",stats:[{key:"spy",label:"Spy service",kind:"index",nativeMetric:"intelligenceService"}]}]};
+ const groups=baselineWorkbenchGroups(bound);
+ assert.equal(groups[0].stats[0].id,"native:intelligenceService");
+ assert.equal(groups[0].stats[0].label,"Spy service");
+ assert.equal(groups.flatMap(g=>g.stats).filter(r=>r.family==="native"&&r.key==="intelligenceService").length,1);
+ const legacy={custom:true,version:2,sections:[{key:"national",label:"National",stats:[{key:"intelligenceService",label:"Intelligence",kind:"index"}]}]};
+ const rows=baselineWorkbenchGroups(legacy).flatMap(g=>g.stats).filter(r=>r.key==="intelligenceService");
+ assert.equal(rows.length,2);
+ assert.ok(rows.some(r=>r.family==="customStats"&&r.legacyIntelligence));
+ assert.ok(rows.some(r=>r.family==="native"));
+});

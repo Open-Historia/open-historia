@@ -103,6 +103,19 @@ test("N039: signing a funded agreement once cannot repeat cash settlement throug
  const ended={...saved,agreements:saved.agreements.map(a=>({...a,status:"ended",endApplied:true}))};
  assert.equal(run(ended,[aid]).next,null);
 });
+test("QA21 a personal participant cannot sign a table agreement, while real actors still can",()=>{
+ const world=base(),before=JSON.stringify(world);
+ const personal={type:"trade_economic",title:"Personal pact",parties:["France","King George V"],terms:"Not a state agreement",effects:{onSign:[{type:"reputation",party:"France",change:5}]}};
+ const opts={governments:[...governments,"King George V"]};
+ const out=run(world,[personal],undefined,opts);
+ assert.equal(out.next,null);
+ assert.equal(out.rejected.length,1);
+ assert.equal(JSON.stringify(world),before);
+ const together=run(world,[personal,treaty],undefined,opts);
+ assert.equal(together.next.agreements.length,1);
+ assert.equal(together.next.agreements[0].title,treaty.title);
+ assert.equal(together.next.internationalReputation.France,50);
+});
 test("N039: no native conversation receipt, no signing; malformed treaty rows stay refused",()=>{
  const world=base(),before=JSON.stringify(world);
  assert.equal(run(world,[treaty],null).next,null);

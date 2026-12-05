@@ -105,3 +105,33 @@ test("first standard assessment completes the native ledger without rerating exi
  assert.match(dossier,/Current canonical population: 1900001/);
  assert.doesNotMatch(dossier,/1800000/);
 });
+
+
+test("scenario intelligence baselines seed only the canonical espionage ledger, including zero",async()=>{
+ const {normalizeWorldState}=await import("./gameState.js");
+ const {intelligenceOf,isIntelligenceRated}=await import("./spycraft.js");
+ const {nativeStatOwnerMetric}=await import("./statIndexDefinitions.js");
+ const source={...world,startingStatBaselines:{Latvia:{native:{intelligenceService:0}},Estonia:{native:{intelligenceService:83}}}};
+ const prior={...world,intelligence:{Latvia:42,Former:55},countryStats:{Latvia:{stability:70}}};
+ const before=structuredClone(prior);
+ for(const d of [null,definition]){
+  const fresh=seedScenarioStatBaselines(prior,source,d);
+  assert.deepEqual(fresh.intelligence,{Latvia:0,Estonia:83,Former:55});
+  assert.equal(fresh.countryStats,prior.countryStats);
+  assert.equal(fresh.countryStats.Estonia,undefined);
+  assert.equal(fresh.countryStats.Latvia.intelligenceService,undefined);
+  assert.deepEqual(prior,before);
+  const saved=normalizeWorldState(JSON.parse(JSON.stringify(fresh)));
+  assert.equal(intelligenceOf(saved,"Latvia"),0);
+  assert.ok(isIntelligenceRated(saved,"Latvia"));
+  assert.equal(intelligenceOf(saved,"Estonia"),83);
+  assert.equal(isIntelligenceRated(saved,"Unrated"),false);
+  assert.equal(saved.startingStatBaselines,undefined);
+ }
+ assert.equal(nativeStatOwnerMetric("intelligenceService"),null);
+ assert.deepEqual(baselineNativeRows().find(r=>r.id==="intelligenceService"),{id:"intelligenceService",label:"Intelligence service",kind:"index",path:undefined,ledger:"intelligence",minimum:0,maximum:100,integer:true});
+ for(const value of [-1,101,12.5,null,"70",true,NaN])assert.throws(()=>validateStartingStatBaselines({Latvia:{native:{intelligenceService:value}}},world,null),/Invalid native reading/);
+ assert.throws(()=>validateStartingStatBaselines({Unknown:{native:{intelligenceService:42}}},world,null),/Unknown or inactive/);
+ const blank=seedScenarioStatBaselines(prior,{...world,startingStatBaselines:{}},null);
+ assert.equal(blank,prior);
+});

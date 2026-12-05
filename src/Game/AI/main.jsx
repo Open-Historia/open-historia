@@ -3569,17 +3569,18 @@ ${plannedActionsWithIds}`;
 // a trace — the button just never appears, with nothing to explain why. The
 // JSON now carries only the explicit destination identity, and advisor.jsx
 // pulls the actual text back out of the blockquote itself, positionally.
+// i18n-ignore: model-only message drafting contract, not player interface text.
 const ADVISOR_MESSAGE_DRAFT_DIRECTIVE = `[Drafting Messages to Send]
 Whenever you draft an actual diplomatic message the player could send right now — not a summary or paraphrase, but the literal message text — write it as a markdown blockquote (a line starting with "> "), and quote nothing else in the reply that way. Immediately after all such blockquotes, append one fenced \`\`\`senddraft block containing a JSON array with one entry per drafted message, in the SAME ORDER the blockquotes appear. Do not repeat the message text in JSON.
 
 Before drafting, check the player's correspondence with that recipient. A letter the player has already sent is done: do not draft it again, even reworded, unless the player asks for it to be sent again. Refer to it by its date and draft only what is new, such as a reply to their answer or the next step.
 
 Every draft MUST carry an explicit destination:
-- Private bilateral: {"targetType":"private","country":"<exact recipient polity name>"}.
+- Private correspondence: {"targetType":"private","country":"<exact recipient polity name or explicitly requested solo personal recipient name>"}.
 - Institution Council: {"targetType":"institution-council","institutionId":"<exact institution id>","country":"<optional display recipient>"}.
 - Institution lifecycle/accession hearing: {"targetType":"institution-lifecycle","institutionId":"<exact institution id>","caseId":"<exact lifecycle case id>","country":"<counterparty display name>"}.
 
-Use only exact ids exposed in [Current Diplomatic & Institutional Options]. NEVER omit targetType for an institutional message and NEVER assume the current/latest diplomacy chat is the destination. If you are drafting ordinary bilateral correspondence, targetType must be "private" even when that polity also shares an institution with the player. Omit the block entirely when you have not drafted a sendable message this turn.
+For polity and institutional destinations use exact identities exposed in [Current Diplomatic & Institutional Options]. For explicitly requested solo personal correspondence, use the exact person name as country, even if no thread or polity of that name exists; follow the personal correspondence rule in that section. NEVER omit targetType for an institutional message and NEVER assume the current/latest diplomacy chat is the destination. If you are drafting ordinary bilateral correspondence, targetType must be "private" even when that polity also shares an institution with the player. Omit the block entirely when you have not drafted a sendable message this turn.
 
 Example:
 > Your Excellency, I write to propose a mutual non-aggression pact between our nations...
@@ -3955,6 +3956,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         world: worldData,
         playerPolity: gameData?.country || "",
         chats: chatData,
+        allowPersonalCorrespondence: !isSharedMultiplayerSession(),
     });
     // The regions the player lawfully owns, holds or claims where those differ
     // (standingContext.js): "is it ours or only occupied?" answered from the
@@ -4055,11 +4057,12 @@ ${recipient.personality ? `Personality and operating principles: ${recipient.per
         "Native monthly ceilings constrain actual spending including funding levels, overruns and loan-funded costs. You may recommend lower or higher cost/ceiling, but the human must review every financial amendment. Never claim a change already occurred. In ordinary Chat, offer at most one review-only ```projectbudget fenced JSON array containing {\"projectId\":\"exact ID\",\"monthlyCeilingMinor\":123456789} (USD cents per 30 days), optional monthlyCost (USD), durationDays, or null ceiling to recommend removal. Do not combine with direct projects mutations. In typed Project mode use the supplied response schema instead.",
         JSON.stringify((worldData.projects || []).filter(p => p.plan && !p.belief && !p.believedBy && ["active","paused","stalled"].includes(p.status) && (!p.ownerCode || p.ownerCode === gameData.country)).slice(0,200).map(p=>({id:p.id,name:p.name,monthlyCost:p.plan.monthlyCost,durationDays:p.plan.durationDays,monthlyCeilingMinor:p.plan.monthlyCeilingMinor,progress:p.progress,funding:p.funding,costOverrun:p.costOverrun,benefitVersion:p.plan.benefitVersion}))),
     ].join("\n") : "";
+    // i18n-ignore: provider-bound typed request contract and canonical options.
     const typedDirective = typed ? [
         typedAdvisorRequestDirective(requestMode),
         requestMode === "statement" ? "Available issuing offices: " + JSON.stringify(publicIssuerOptions(worldData, gameData)) : "",
         requestMode === "statement" ? "Available public audiences: " + JSON.stringify(publicAudienceOptions(worldData)) : "",
-        requestMode === "letter" ? "Bilateral recipient options (exact IDs): " + JSON.stringify(publicAudienceOptions(worldData).polities) : "",
+        requestMode === "letter" ? "Canonical bilateral recipient options (exact IDs; personal recipients are a separate explicit choice): " + JSON.stringify(publicAudienceOptions(worldData).polities) : "",
     ].filter(Boolean).join("\n") : "";
     return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity, budgetDirective, typedDirective].filter(Boolean).join("\n\n")}`, lookups,
         ...(typed ? { typedContext: { world: worldData, game: gameData, actions: actionData, statDefinition } } : {}) };

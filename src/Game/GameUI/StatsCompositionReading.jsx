@@ -10,7 +10,10 @@ export default function StatsCompositionReading({stat,value,appearance="donut",o
   const total=denominator?.value, source=denominator?.stat;
   const counts=reading&&source&&denominator.status==="ready"?compositionAmounts(reading,total,source.decimals):null;
   const format=n=>formatCustomStatValue(source,n,{economicDisplayCurrency:displayCurrency});
-  const rows=reading?compositionCategories(reading,config).map(category=>({...category,bps:reading.shares[category.key]})):[];
+  // Hide only a genuinely empty residual category in the read-only UI.
+  // The accepted reading, category registry and exact counts are unchanged.
+  const rows=reading?compositionCategories(reading,config).map(category=>({...category,bps:reading.shares[category.key]}))
+    .filter(row=>!(row.bps===0&&[row.identity,row.key,row.label].some(name=>typeof name==="string"&&name.trim().toLowerCase()==="other"))):[];
   const starts=rows.map((_,i)=>rows.slice(0,i).reduce((sum,r)=>sum+r.bps,0));
   return <div className="oh-swg-reading oh-swg-composition" data-presentation={appearance} data-text-size={options.textSize??"normal"} style={{textAlign:options.align||undefined}}>
     <div className="oh-swg-label" dir="auto">{stat.icon} {stat.label}</div>

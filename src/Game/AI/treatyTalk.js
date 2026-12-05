@@ -24,7 +24,7 @@
 
 import { AGREEMENT_TYPE_VALUES } from "./nativeDiplomaticDirector.js";
 import { AGREEMENT_EFFECTS_FORMAT, canonicalizeAgreementEffects, normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
-import { dealsBetween, groupPartyKey, isGroupParty, relationBetween } from "../../runtime/groupParties.js";
+import { dealsBetween, groupPartyKey, hasChatDiplomaticAuthority, isGroupParty, relationBetween } from "../../runtime/groupParties.js";
 import { normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
 import { relationBandForScore } from "../../runtime/diplomaticStance.js";
 
@@ -129,6 +129,9 @@ const inForceLines = (world, a, b) => dealsBetween(world, a, b).map((agreement) 
 // The short form (no proposal) only lists the treaties in force and how to break one; "" when there are none.
 export const describeTreatyTalk = ({ world = {}, speaker = "", player = "", proposal = false, speakerIsGroup = null, playerIsGroup = null } = {}) => {
   if (!clean(speaker) || !clean(player)) return "";
+  if (!hasChatDiplomaticAuthority(world, speaker) || !hasChatDiplomaticAuthority(world, player)) {
+    return "[Personal correspondence]\nContinue the conversation in character. This is not a formal treaty or peace channel; do not emit treaty or peace control lines.";
+  }
   const inForce = inForceLines(world, speaker, player);
   const breakLine = `To break one of them, end the reply with the hidden line ${TREATY_LINE}:{"answer":"break","title":"<its exact title>"}.`;
   if (!proposal) return inForce.length ? ["[Treaties]", `In force between ${speaker} and ${player}:`, ...inForce, breakLine].join("\n") : "";

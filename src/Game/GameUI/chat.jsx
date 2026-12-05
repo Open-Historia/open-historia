@@ -12,7 +12,7 @@ import { sendDiplomaticMessage, startDiplomaticChat, loadDiplomaticHistory } fro
 import { SharedGameRefusal, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
 import { AgreementsInForce, ProposalBox, ProposeDealButton, TreatyCard, treatyReasonText } from "./treatyCards.jsx";
 import { groupBannerDataUrl, pickableGroupsOf } from "./groupBanner.js";
-import { dealsBetween } from "../../runtime/groupParties.js";
+import { dealsBetween, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 import { findGroupKey } from "../../runtime/groups.js";
 import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
@@ -1480,7 +1480,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // player: the treaties drafted in this thread at its foot, the agreements in force between the two with
     // their effects, and the parchment left of the message box that opens a proposal.
     const groupsOnHere = useActiveFeatures().groups?.enabled !== false;
-    const treatyCounterpart = peaceCounterpart && !peaceWithPerson && !inSharedGame() ? String(peaceCounterpart.name ?? "").trim() : "";
+    const treatyCounterpart = peaceCounterpart && !peaceWithPerson && !inSharedGame() && hasChatDiplomaticAuthority(world, peaceCounterpart.name) && hasChatDiplomaticAuthority(world, playerCountry) ? String(peaceCounterpart.name ?? "").trim() : "";
     const threadTreatyDrafts = useMemo(() => {
         if (!treatyCounterpart) return [];
         const pair = [String(playerCountry ?? "").trim().toLowerCase(), treatyCounterpart.toLowerCase()].sort().join("|");

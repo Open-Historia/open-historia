@@ -5,6 +5,7 @@ import { readTreaty, treatyAgreement } from "./treatyTalk.js";
 import { sameAgreementParties, settleAgreementStarts } from "./agreementEngine.js";
 import { executeNativeAgreementBoundary } from "../../runtime/nativeAgreementTurn.js";
 import { applyCountryStatPatchToWorld } from "../../runtime/gameState.js";
+import { hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 
 const clean=value=>String(value??"").trim();
 const fold=value=>clean(value).toLowerCase();
@@ -44,7 +45,7 @@ export const tableTreatiesWorld=(world,raw,{
     refuse(null,"Treaty admission requires the native conversation receipt");return null;
   }
   const blocked=refusedBallotParties(outcome,resolve);
-  const roster=new Set(list(governments).map(name=>fold(resolve(name))).filter(Boolean));
+  const roster=new Set(list(governments).filter(name=>hasChatDiplomaticAuthority(world,name)).map(name=>fold(resolve(name))).filter(Boolean));
   const prior=list(world?.agreements),made=[];
   for(const entry of parsed.slice(0,4)){
     if(!entry||typeof entry!=="object"||Array.isArray(entry)||
@@ -54,7 +55,7 @@ export const tableTreatiesWorld=(world,raw,{
     const treaty=readTreaty({...entry,answer:"accept"});
     if(!treaty){refuse(entry,"Treaty type or parties are invalid");continue;}
     const parties=treaty.parties.map(resolve);
-    if(new Set(parties.map(fold)).size!==parties.length||!parties.every(name=>roster.has(fold(name)))){
+    if(!treaty.parties.every(name=>hasChatDiplomaticAuthority(world,name))||new Set(parties.map(fold)).size!==parties.length||!parties.every(name=>roster.has(fold(name)))){
       refuse(entry,"Treaty parties must be distinct AI governments at this table");continue;
     }
     if(blocked.has("")||parties.some(name=>blocked.has(fold(name)))){

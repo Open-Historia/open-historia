@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { normalizeWorldState } from "../../runtime/gameState.js";
-import { normalizeAdvisorRequestMode, permitsTypedAdvisorRequest, typedAdvisorQuestion, typedAdvisorTool, parseTypedAdvisorResponse, runTypedAdvisorRequest, typedProjectHistory } from "./advisorRequestModes.js";
+import { normalizeAdvisorRequestMode, permitsTypedAdvisorRequest, typedAdvisorQuestion, typedAdvisorTool, typedAdvisorRequestDirective, parseTypedAdvisorResponse, runTypedAdvisorRequest, typedProjectHistory } from "./advisorRequestModes.js";
 import { parseAdvisorReply } from "../GameUI/advisorReply.js";
 import { findTypedProjectReply, planTypedProjectStart, typedProjectPresence } from "../GameUI/advisorTypedProjectApproval.js";
 
@@ -67,6 +67,34 @@ test("malformed, incomplete, duplicate, foreign or mismatched proposals fail clo
  assert.throws(()=>parse("project",{...project,owner:"Germany"}));
  assert.throws(()=>parse("project",{...project,effects:[{type:"stat",stat:"economy.gdp",change:99}]}));
  assert.equal(parseTypedAdvisorResponse(JSON.stringify({status:"declined",text:"No viable proposal.",memory:"",proposal:[]}),"project",context).status,"declined");
+});
+test("QA21 explicit personal letters preserve the requested name and body without creating a polity",async()=>{
+ const before=structuredClone(context);
+ const requested={country:"King George V",recipientKind:"personal",text:"Sire,\n\nHappy New Year."};
+ let calls=0;
+ const result=await runTypedAdvisorRequest({mode:"letter",context,ask:async()=>{calls++;return {toolInput:response(requested)};}});
+ assert.equal(calls,1);
+ assert.equal(result.corrected,false);
+ const [draft]=parseAdvisorReply(result.reply).messageDrafts;
+ assert.equal(draft.targetType,"private");
+ assert.equal(draft.country,requested.country);
+ assert.equal(draft.text,requested.text);
+ assert.deepEqual(context,before);
+ for(const country of ["France","Germany","germany","", "x".repeat(181),"King\nGeorge V"]) {
+  assert.throws(()=>parse("letter",{...requested,country}));
+ }
+ assert.throws(()=>parse("letter",{country:requested.country,text:requested.text}));
+ assert.equal(parse("letter",{...letter,recipientKind:"polity"}).status,"draft");
+ assert.equal(parseAdvisorReply(parse("letter",{...requested,country:"Ain\u0101rs \u0160lesers"}).reply).messageDrafts[0].country,"Ain\u0101rs \u0160lesers");
+ const institutionContext={...context,world:{...world,institutions:{byId:{"test-council":{id:"test-council",name:"Test Council",status:"active"}}}}};
+ assert.throws(()=>parse("letter",{...requested,country:"Test Council"},institutionContext));
+ assert.throws(()=>parse("letter",{...requested,country:"test-council"},institutionContext));
+ const groupContext={...context,world:{...world,groups:{"Existing group":{description:"A recognized campaign group"}}}};
+ assert.throws(()=>parse("letter",{...requested,country:"Existing group"},groupContext));
+ const next=parse("letter",{...requested,text:"Thank you for your reply."});
+ assert.equal(parseAdvisorReply(next.reply).messageDrafts[0].country,requested.country);
+ assert.match(typedAdvisorRequestDirective("letter"),/default to the exact foreign polity ID/i);
+ assert.match(typedAdvisorRequestDirective("letter"),/existing personal thread/);
 });
 test("exact existing Action targets survive review, resolved and repeated orders do not",()=>{
  const planned={...action,id:"queued-action",status:"planned"};

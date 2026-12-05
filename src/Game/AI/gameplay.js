@@ -321,7 +321,7 @@ import { TREATIES_FIELD, describeTableTreaties, readTreaty, treatyAgreement } fr
 import { tableTreatiesWorld, uniqueAgreementId } from "./tableTreaties.js";
 import { answerTreaty, recordDraftedTreaty } from "../../runtime/treatyOffers.js";
 import { AGREEMENT_EFFECTS_FORMAT, canonicalizeAgreementEffects } from "../../runtime/agreementEffects.js";
-import { groupPartyKey } from "../../runtime/groupParties.js";
+import { groupPartyKey, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 import { holdPlayersWars } from "./playersWarsHold.js";
 // A person's land is theirs to give: a completed project cedes none they hold (runProjectsEngine).
 import { cessionsPeopleKeep, polityChangesPeopleKeep } from "../../runtime/projectCessions.js";
@@ -16788,9 +16788,10 @@ export const runChatActionBatch = async ({
   // Nor where the turn is words alone: no peace is answered from there.
   // Treaties among the governments the AI plays at an ordinary table (treatyTalk.js): never at an
   // institution's, never in words alone.
+  const treatyActors = aiParticipants.filter(name => hasChatDiplomaticAuthority(bundle.world, name));
   const tableTreaties = stored.institutionId || stored.lifecycleInstitutionId || formalBusinessRequested || wordsOnly
     ? ""
-    : describeTableTreaties({ governments: aiParticipants, people: [player, ...otherPeople] });
+    : describeTableTreaties({ governments: treatyActors, people: [player, ...otherPeople, ...aiParticipants.filter(name => !treatyActors.includes(name))] });
   const peaceTalks = stored.institutionId || stored.lifecycleInstitutionId || formalBusinessRequested || wordsOnly
     ? []
     : aiParticipants.map((speaker) => describePeaceTalk({ world: bundle.world, speaker, player, form: "field" })).filter(Boolean);
@@ -17410,6 +17411,10 @@ export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", 
   const regions = verdict.verdict === "accept" ? await peaceRegionCatalog() : [];
   let answer = { outcome: "", reason: "" };
   await mutateWorldState((world) => {
+    if (!hasChatDiplomaticAuthority(world, speaker) || !hasChatDiplomaticAuthority(world, person)) {
+      answer = { outcome: "", reason: "not a canonical diplomatic party" };
+      return null;
+    }
     answer = answerPeaceProposal(world, {
       from: normalizeString(speaker),
       to: person,
@@ -17465,6 +17470,10 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
   let answer = { outcome: "", reason: "" };
   let resolvedPerson = rawPerson;
   await mutateWorldState((world) => {
+    if (!hasChatDiplomaticAuthority(world, speaker) || !hasChatDiplomaticAuthority(world, rawPerson)) {
+      answer = { outcome: "", reason: "not a canonical diplomatic party" };
+      return null;
+    }
     const resolve = resolveTreatyParty(world);
     const resolveGroup = resolveTreatyGroup(world);
     const leader = resolve(speaker);

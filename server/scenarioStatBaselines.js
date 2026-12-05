@@ -12,10 +12,14 @@ const safeKey=k=>!Object.hasOwn(Object.prototype,k)&&k!=="prototype";
 export const normalizeBaselineDefinition=input=>normalizeStatSheetDefinition(input?.custom===false?null:input);
 const nativeLabels={gdp:"GDP (annual, 2026 USD)",totalPopulation:"Total population",budgetBalance:"Budget balance (% of GDP)",publicDebt:"Public debt (% of GDP)",nationalStability:"National stability",foodAutonomy:"Food autonomy",energyAutonomy:"Energy autonomy",economicIndependence:"Economic independence",internalSecurity:"Internal security",sovereignty:"Sovereignty",inflation:"Inflation",unemployment:"Unemployment"};
 const backendKey=id=>id==="totalPopulation"?"population":id;
+// Scenario authoring has its own opening-state authority. Intelligence is
+// presentation-only in the assessment schema, but a scenario can seed its
+// canonical espionage ledger without adding a countryStats reading.
+export const baselineNativeOwnerMetric=id=>id==="intelligenceService"?id:nativeStatOwnerMetric(id);
 export const baselineNativeRows=()=>{
- return Object.entries(NATIONAL_NATIVE_METRICS).filter(([id,m])=>m.path&&nativeStatOwnerMetric(id)===id&&id!=="gdpPerCapita").map(([id,m])=>{
+ return Object.entries(NATIONAL_NATIVE_METRICS).filter(([id,m])=>baselineNativeOwnerMetric(id)===id&&(m.path||id==="intelligenceService")&&id!=="gdpPerCapita").map(([id,m])=>{
   const bounds=STATS_BACKEND_BOUNDS[backendKey(id)];
-  return {id,label:m.label??nativeLabels[id]??id,kind:m.kind,path:m.path,minimum:bounds?.[0]??m.minimum,maximum:bounds?.[1]??m.maximum,integer:id==="totalPopulation"||m.kind==="index"};
+  return {id,label:m.label??nativeLabels[id]??id,kind:m.kind,path:m.path,...(id==="intelligenceService"?{ledger:"intelligence"}:{}),minimum:bounds?.[0]??m.minimum,maximum:bounds?.[1]??m.maximum,integer:id==="totalPopulation"||m.kind==="index"};
  });
 };
 const validateNative=(row,value)=>{
@@ -70,6 +74,8 @@ export function seedScenarioStatBaselines(freshWorld,sourceWorld,definition){
  const baselines=validateStartingStatBaselines(sourceWorld?.startingStatBaselines,sourceWorld,definition??null);
  if(!Object.keys(baselines).length)return Object.hasOwn(freshWorld,"startingStatBaselines")?world:freshWorld;
  const stats={...world.countryStats};
+ let intelligence=world.intelligence;
+ let changedStats=false;
  const nativeRows=new Map(baselineNativeRows(definition).map(r=>[r.id,r]));
  for(const [polity,entry] of Object.entries(baselines)){
   const previous=object(stats[polity])?stats[polity]:{};
@@ -87,7 +93,11 @@ export function seedScenarioStatBaselines(freshWorld,sourceWorld,definition){
    next.customStats=values;
   }
   for(const [id,v] of Object.entries(native)){
-   const {path}=nativeRows.get(id);
+   const {path,ledger}=nativeRows.get(id);
+   if(ledger==="intelligence"){
+    intelligence={...intelligence,[polity]:v};
+    continue;
+   }
    if(path.length===1)next[path[0]]=v;
    else next[path[0]]={...next[path[0]],[path[1]]:v};
    if(path[0]==="indices"){
@@ -101,9 +111,12 @@ export function seedScenarioStatBaselines(freshWorld,sourceWorld,definition){
    if(next.economy){next.economy={...next.economy};delete next.economy.gdpPerCapita;}
    next=withDerivedWholeGdpPerCapita(next);
   }
-  stats[polity]=next;
+  if(entry.customStats||Object.keys(native).some(id=>nativeRows.get(id).ledger!=="intelligence")){
+   stats[polity]=next;
+   changedStats=true;
+  }
  }
- return {...world,countryStats:stats};
+ return {...world,...(changedStats?{countryStats:stats}:{}),...(intelligence!==world.intelligence?{intelligence}:{})};
 }
 export function assertScenarioBaselineDefinition(world,definition){
  if(world?.startingStatBaselines!==undefined)seedScenarioStatBaselines(world,world,definition);

@@ -43,7 +43,7 @@ test("scenario opening readings survive desktop export/import, seed fresh games 
 
  {
  const id=store.createScenario({name:"Standard baseline QA"}).scenario.id;
- const native={Latvia:{native:{totalPopulation:1900000,gdp:42000000000,budgetBalance:0,annualPopulationGrowth:-0.4}}};
+ const native={Latvia:{native:{totalPopulation:1900000,gdp:42000000000,budgetBalance:0,annualPopulationGrowth:-0.4,intelligenceService:0}}};
  const world={ownerSchema:4,customRegions:true,ownerCodes:["Latvia"],polityOverrides:{Latvia:{name:"Latvia",population:1800000}},startingStatBaselines:native};
  store.updateScenario(id,{world});
  assert.deepEqual(store.getScenarioDetails(id).data.world.startingStatBaselines,native);
@@ -54,18 +54,21 @@ test("scenario opening readings survive desktop export/import, seed fresh games 
  assert.equal(initial.countryStats.Latvia.population.total,1900000);
  assert.equal(initial.countryStats.Latvia.economy.budgetBalance,0);
  assert.equal(initial.countryStats.Latvia.population.annualGrowthRate,-0.4);
+ assert.equal(initial.intelligence.Latvia,0);
  assert.equal(initial.startingStatBaselines,undefined);
  assert.equal(initial.polityOverrides.Latvia.population,1800000);
  store.updateScenario(imported,{statsDefinition:serializeStatSheet(defaultCustomStatSheetDefinition())});
  store.updateScenario(imported,{statsDefinition:null});
  assert.deepEqual(store.getScenarioDetails(imported).data.world.startingStatBaselines,native);
- const changed={Latvia:{native:{...native.Latvia.native,totalPopulation:2000000}}};
+ const changed={Latvia:{native:{...native.Latvia.native,totalPopulation:2000000,intelligenceService:87}}};
  store.updateScenario(imported,{worldPatch:{startingStatBaselines:changed}});
  const fresh=store.createGame({name:"Second opening",scenarioId:imported}).game.id;
  assert.equal(store.getGameDetails(fresh).data.world.countryStats.Latvia.population.total,2000000);
+ assert.equal(store.getGameDetails(fresh).data.world.intelligence.Latvia,87);
  assert.deepEqual(store.getGameDetails(game).data.world,initial);
  const clone=store.createGame({name:"Clone opening",seedGameId:game}).game.id;
  assert.deepEqual(store.getGameDetails(clone).data.world.countryStats,initial.countryStats);
+ assert.equal(store.getGameDetails(clone).data.world.intelligence.Latvia,0);
  assert.throws(()=>store.updateScenario(imported,{worldPatch:{startingStatBaselines:{Latvia:{customStats:{nationalStability:20}}}}}),/Custom opening readings require/);
 
  }
