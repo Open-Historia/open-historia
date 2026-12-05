@@ -412,6 +412,8 @@ import {
 } from "./foldedSkip.js";
 import { geminiDeclaredChars } from "./geminiAnswer.js";
 import { buildIdleConversationBrief, idleThreadChangedSince } from "../../runtime/idleConversationContext.js";
+import { chooseIdleDiplomacyActor, buildIdleActorBundle, idleActorMatches } from "./idleDiplomaticKnowledge.js";
+import { groupReplyLengthDirective } from "./diplomaticReplyLength.js";
 import { isSeal, newSeal, newSpyReportId, openExchange, openPoliticalAssessment, sealExchange, sealOf, sealPoliticalAssessment, spySealingWorks, withSealFor } from "../../runtime/spySeal.js";
 import {
   buildActionHistoryText,
@@ -621,7 +623,6 @@ import { buildIdleInstitutionRoutingContext, resolveIdleInstitutionRoute } from 
 import {
   GOVERNMENT_BACKGROUND_FUNCTION,
   buildIdleDiplomacyPoliticalDecisionSet,
-  idleDiplomacyLookups,
   idleDiplomacyPoliticalContextText,
   idleDiplomacySpeakerHasContext,
 } from "./idlePoliticalDiplomacyContext.js";
@@ -3743,8 +3744,8 @@ const buildTaskSystemPrompt = async (taskKey, { variables, lookups = null, remin
     systemPrompt = `${systemPrompt}\n\n[World Pulse]\nOnly minutes of real time have passed and the game date has NOT advanced, so any movement is a step, never a redeployment. Return at most two unitOps, and an empty list is the normal answer. Move only what already has a reason to move: a war under way, a crisis already named in recent events, a border already tense, a fleet already at sea. Never invent a new conflict here.\nPrefer moving or re-posturing an EXISTING unit over spawning one. Prefer movement ${playerName} can actually see - near their borders, waters, allies and rivals; a division shuffling across the far side of the world is invisible and not worth an operation. Never move a garrison, and never touch a unit owned by ${playerName}.\nWrite composition and a one-sentence note on anything you spawn, and set posture on anything you touch. Return a sighting ONLY when the movement is inside or near ${playerName}'s sphere and their services would plausibly have seen it; otherwise sighting is null and the movement is silent.\n
 
 [What the Sender Knows]
-You are shown every chat in the campaign so you can judge WHO would plausibly speak and about what. The polity you then write as does NOT share that view. It knows only: the chats it was itself a participant in, whatever is public knowledge in the events above, and what ${playerName} has told it directly. It has NOT read ${playerName}'s correspondence with anyone else.
-So use the wider picture to choose the sender and the moment — never to give them knowledge they could not have. A polity must not reference, allude to, or react to something said in a conversation it was not part of, and must not echo another leader's turn of phrase. If a private exchange elsewhere is the only reason a message would make sense, that is a message this polity cannot send: pick a different sender, or return chat as null.`;
+The engine selects the sole acting government before constructing this request. The supplied records and conversations are scoped to that government; use only the selected government's own knowledge and public facts. A different government may not speak or have its forces moved in this request.
+Judge whether the selected government has a genuine reason to speak at this moment — never to give them knowledge they could not have. A polity must not reference, allude to, or react to something said in a conversation it was not part of, and must not echo another leader's turn of phrase. If a private exchange elsewhere is the only reason a message would make sense, that is a message this polity cannot send: return chat as null.`;
   }
 
   // Event Editor NPC reaction: a one-shot evaluation of one authored event. The
@@ -16843,6 +16844,9 @@ export const runChatActionBatch = async ({
             : institutionDebateRequested && formalInstitutionPrompt && normalizeString(institutionProposalId)
               ? `A formal proposal has just been tabled for debate: ${normalizeString(institutionProposalId)}. Begin the Council's opening debate NOW in this same request. The proposal already exists in the formal agenda: do NOT lodge a duplicate and do NOT submit it for voting yet. Have 1-3 relevant AI member governments send concise, substantive opening positions using send_message; they may support, oppose, question, or propose an amendment when genuinely warranted. Do not wait for another player message before beginning the debate.`
               : "Nobody has spoken since your last turn; decide whether anyone would speak now.",
+      playerMessage && !formalBusinessRequested && !lifecycleResponseRequested
+        ? groupReplyLengthDirective({ messages: shownMessages, player, threadOwner, speakers: aiParticipants, playerMessage })
+        : "",
       relatedHeadlines,
       politicalDecisionPrompt,
       // The player's reputation and each AI participant's (standingContext.js):
@@ -22147,7 +22151,21 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
     const beforeSignature = eventSignature(event);
 
     const openChats = playerChatsFor(normalizeChats(bundle.chats),bundle.game,bundle.world);
-    const conversationBrief = buildIdleConversationBrief(openChats);
+    const idleActor = chooseIdleDiplomacyActor(bundle, {
+      event, people: humanCountriesOf(bundle.game),
+      candidates: mergePolityCatalog(await loadCountryNames(), bundle.world),
+    });
+    if (!idleActor) {
+      await removeQueueEntry({ reactionResult: "silent" });
+      return debug ? { processed: 1, reason: "no-eligible-sender" } : null;
+    }
+    const scopedBundle = buildIdleActorBundle(bundle, idleActor, { chats: openChats });
+    const visibleEvent = scopedBundle.events.find((entry) => entry.id === event.id);
+    if (!visibleEvent) {
+      await removeQueueEntry({ reactionResult: "silent" });
+      return debug ? { processed: 1, reason: "event-not-visible-to-sender" } : null;
+    }
+    const conversationBrief = buildIdleConversationBrief(scopedBundle.chats);
     const conversationContext = [
       "",
       "These are the conversations already open with the player, oldest message first:",
@@ -22157,17 +22175,15 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
       "If you write to a polity already in an open thread, the note is appended there. Reply to what was actually said; never restart the conversation or parrot an existing message.",
     ].join("\n");
 
-    // Every government that may write, the most relevant first with their
-    // background; any other's is fetched with government_background
-    // (idlePoliticalDiplomacyContext.js).
-    const politicalDecisionSet = buildIdleDiplomacyPoliticalDecisionSet(bundle, { event });
-    const reactionLookups = idleDiplomacyLookups(buildTaskLookups(bundle), { world: bundle.world, decisionSet: politicalDecisionSet, canFetch: !savingRequests() });
+    // Only the native-selected government receives a private political capsule.
+    const politicalDecisionSet = buildIdleDiplomacyPoliticalDecisionSet(scopedBundle, { event: visibleEvent, speaker: idleActor });
+    const reactionLookups = buildTaskLookups(scopedBundle, { audience: viewerAudience([idleActor]) });
     const politicalDecisionContext = idleDiplomacyPoliticalContextText(politicalDecisionSet, {
       canFetch: Boolean(reactionLookups?.tools?.some((tool) => tool?.name === GOVERNMENT_BACKGROUND_FUNCTION)),
     });
     const variables = {
-      ...(await buildTemplateVariables(bundle, { taskKey: "idleDiplomacy", lookups: true })),
-      eventDiplomaticReactionContext: eventReactionPromptText(event, bundle.game?.country),
+      ...(await buildTemplateVariables(scopedBundle, { taskKey: "idleDiplomacy", lookups: true, conversation: true, chatVisibleTo: idleActor, respondingPolityName: idleActor })),
+      eventDiplomaticReactionContext: eventReactionPromptText(visibleEvent, bundle.game?.country),
     };
 
     let payload;
@@ -22175,7 +22191,7 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
       ({ payload } = await runJsonTask("idleDiplomacy", {
         lookups: reactionLookups,
         userMessage:
-          "Evaluate the supplied canonical event once. Decide whether one AI-controlled polity or a genuinely joint small group would naturally send the player a diplomatic note about it right now, or whether silence is the natural outcome. Return unitOps as an empty array and no sighting."
+          `Evaluate the supplied canonical event once as ${idleActor}, the sole selected government. Decide whether this government would naturally send the player a diplomatic note now, or remain silent. Return unitOps as an empty array and no sighting.`
           + `\n\n${noteVoiceText(normalizeString(bundle.game?.country))}`
           + conversationContext
           + (politicalDecisionContext ? `\n\n${politicalDecisionContext}` : "")
@@ -22187,6 +22203,13 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
             return "$.chat.countries must contain at least one known non-player polity (or chat must be null).";
           }
           const speaker = normalizeString(candidate.chat.speaker) || normalizeString(countries[0]?.name || countries[0]?.code);
+          if (!idleActorMatches(idleActor, candidate.chat, countries)) {
+            if (!finalAttempt) return "Only the selected government may send a note; otherwise chat must be null.";
+            candidate.chat = null;
+            candidate.unitOps = [];
+            candidate.sighting = null;
+            return "";
+          }
           // A government writes only with its background, in the list or fetched with
           // government_background in this request. On the last attempt one without
           // it sends nothing: the letter is never put under another government's name.
@@ -23265,7 +23288,6 @@ export const maybeSendIdleDiplomacy = async () => {
     const bundle = await readGameStateBundle({ force: true });
     if (!normalizeString(bundle.game?.country)) return null; // no active game
     const openChats = playerChatsFor(normalizeChats(bundle.chats),bundle.game,bundle.world).filter((chat) => !isLifecycleNegotiationChat(chat));
-    const conversationBrief = buildIdleConversationBrief(openChats);
     // The same world the last pulses answered empty on: a second roll, before
     // anything is built or asked.
     const fingerprint = idlePulseFingerprint({
@@ -23275,18 +23297,23 @@ export const maybeSendIdleDiplomacy = async () => {
       chats: openChats,
     });
     if (Math.random() >= idlePulseBackoff.share(fingerprint)) return null;
+    const idleActor = chooseIdleDiplomacyActor(bundle, {
+      people: humanCountriesOf(bundle.game),
+      candidates: mergePolityCatalog(await loadCountryNames(), bundle.world),
+    });
+    if (!idleActor) return null;
+    const scopedBundle = buildIdleActorBundle(bundle, idleActor, { chats: openChats });
+    const conversationBrief = buildIdleConversationBrief(scopedBundle.chats);
     // Nobody is waiting on this, and the map may be moving: it draws between the stages.
     await nextTask();
-    const variables = await buildTemplateVariables(bundle, { taskKey: "idleDiplomacy", lookups: true, pause: nextTask });
+    const variables = await buildTemplateVariables(scopedBundle, { taskKey: "idleDiplomacy", lookups: true, pause: nextTask, conversation: true, chatVisibleTo: idleActor, respondingPolityName: idleActor });
     await nextTask();
-    const institutionRoutingContext = buildIdleInstitutionRoutingContext(bundle.world, bundle.game.country);
+    const institutionRoutingContext = buildIdleInstitutionRoutingContext(scopedBundle.world, bundle.game.country);
     await nextTask();
-    // Every government that may write, the most relevant first with their
-    // background; any other's is fetched with government_background
-    // (idlePoliticalDiplomacyContext.js).
-    const politicalDecisionSet = buildIdleDiplomacyPoliticalDecisionSet(bundle);
+    // Only the native-selected government receives a private political capsule.
+    const politicalDecisionSet = buildIdleDiplomacyPoliticalDecisionSet(scopedBundle, { speaker: idleActor });
     await nextTask();
-    const pulseLookups = idleDiplomacyLookups(buildTaskLookups(bundle), { world: bundle.world, decisionSet: politicalDecisionSet, canFetch: !savingRequests() });
+    const pulseLookups = buildTaskLookups(scopedBundle, { audience: viewerAudience([idleActor]) });
     const politicalDecisionContext = idleDiplomacyPoliticalContextText(politicalDecisionSet, {
       canFetch: Boolean(pulseLookups?.tools?.some((tool) => tool?.name === GOVERNMENT_BACKGROUND_FUNCTION)),
     });
@@ -23294,8 +23321,8 @@ export const maybeSendIdleDiplomacy = async () => {
     // own figures (warStatsPrompt.js): an ally running short may write to ask
     // for help, a beaten enemy to seek terms. No request of its own.
     const idleWarStats = buildWarStatsBlock({
-      world: bundle.world,
-      countries: warsOf(bundle.world, bundle.game?.country).flatMap((war) => [...normalizeArray(war.sideA), ...normalizeArray(war.sideB)]).filter((name) => regionKey(name) !== regionKey(bundle.game?.country)),
+      world: scopedBundle.world,
+      countries: [idleActor],
       max: 2000,
     });
     // Lifecycle accession/founding negotiations are excluded on purpose. A
@@ -23325,7 +23352,7 @@ export const maybeSendIdleDiplomacy = async () => {
     const { payload } = await runJsonTask("idleDiplomacy", {
       lookups: pulseLookups,
       requestKind: BACKGROUND_REQUEST,
-      userMessage: "A quiet moment between rounds. Decide whether any single polity would send the player a short diplomatic note right now, and whether any forces would visibly move."
+      userMessage: `A quiet moment between rounds. The sole selected government is ${idleActor}. Decide whether it would send the player a short diplomatic note now, and whether its own forces would visibly move. Other governments may not act in this request.`
         + `\n\n${noteVoiceText(bundle.game.country)}`
         + conversationContext
         + (institutionRoutingContext ? `\n\n${institutionRoutingContext}` : "")
@@ -23342,6 +23369,13 @@ export const maybeSendIdleDiplomacy = async () => {
           return "$.chat.countries must contain at least one known non-player polity (or chat must be null).";
         }
         const speaker = normalizeString(candidate.chat.speaker) || normalizeString(countries[0]?.name || countries[0]?.code);
+        if (!idleActorMatches(idleActor, candidate.chat, countries)) {
+          if (!finalAttempt) return "Only the selected government may send a note; otherwise chat must be null.";
+          candidate.chat = null;
+          candidate.unitOps = [];
+          candidate.sighting = null;
+          return "";
+        }
         // A government writes only with its background, in the list or fetched with
         // government_background in this request. On the last attempt one without
         // it sends nothing: the letter is never put under another government's name.
@@ -23375,7 +23409,8 @@ export const maybeSendIdleDiplomacy = async () => {
     // --- movement ---------------------------------------------------------
     // Only what the world may do: never the player's forces (idlePulse.js).
     // With nothing left there is nothing to apply and no sighting to report.
-    const unitOps = idlePulseUnitOps(bundle.world, normalizeArray(payload.unitOps), humanCountriesOf(bundle.game));
+    const proposedUnitOps = normalizeArray(payload.unitOps);
+    const unitOps = idlePulseUnitOps(scopedBundle.world, proposedUnitOps, humanCountriesOf(bundle.game), { actor: idleActor });
     idlePulseBackoff.note(fingerprint, unitOps.length === 0 && !payload.chat);
     if (unitOps.length > 0 && !isSimulationBusy() && !leftCampaign(campaign)) {
       // Placed by name, and kept off each other, like a turn's own ops.
@@ -23392,10 +23427,11 @@ export const maybeSendIdleDiplomacy = async () => {
           // jump that started while the model was thinking owns the world now,
           // and a campaign the player has left is not this pulse's to move.
           if (isSimulationBusy() || leftCampaign(campaign)) return null;
+          if (idlePulseUnitOps(latest, unitOps, humanCountriesOf(bundle.game), { actor: idleActor }).length !== unitOps.length) return null;
           moved = true;
           return applyIdlePulseUnitOps(latest, bundle, unitOps, { onWater });
         });
-        if (moved && payload.sighting && !isSimulationBusy()) {
+        if (moved && unitOps.length === proposedUnitOps.length && payload.sighting && !isSimulationBusy()) {
           await appendSightingEvent(bundle, payload.sighting, unitOps, campaign);
         }
       } catch (error) {
