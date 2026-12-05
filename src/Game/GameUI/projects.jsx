@@ -55,6 +55,10 @@ import { ProjectBudgetEditor, ProjectBudgetInput } from "./projectBudgetControls
 import { parseProjectBudgetInput } from "../../runtime/projectBudgetAuthority.js";
 import { treasuryCashRunway } from "../../runtime/governmentFinanceView.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
+import { unseenEvents } from "../../runtime/unseenEvents.js";
+import { confirmDialog } from "../../runtime/uiDialog.js";
+import { playerWriteOptions } from "../../runtime/playerControlActions.js";
+import { isSimulationBusy, enterSimulation, endSimulation } from "../AI/simulationStatus.js";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { projectFinanceSnapshot } from "../../runtime/projectFinance.js";
 import { projectOwnerOf, DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, hasSettledProjectTreasury, ownerMeans, projectFundingProjection, statMeasure, projectOpsContainPlan, projectCustomContractOf } from "../../runtime/projectEngine.js";
@@ -1634,32 +1638,51 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
       if (!answer?.ok) throw new Error(answer?.error || uiString("The host did not take that."));
       return;
     }
-    // Shared canonical queue: read the latest world *inside* the mutation.
-    // This serializes Projects edits with other page writers and the Stats
-    // worker handoff, and rejects a queued edit after a campaign switch.
-    await mutateWorldState(async (world) => {
-      const statDefinition = projectOpsContainPlan(ops) ? await loadStatSheetDefinition() : null;
-      if (projectOpsContainPlan(ops)) {
-        const current = await readGameData({ force: true });
-        if (String(current?.gameDate ?? "") !== gameDate || (Number(current?.round) || 0) !== round
-          || toCountryName(String(current?.country ?? "")) !== playerCountry) {
-          throw new Error(uiString("Campaign changed. Refresh before reviewing again."));
-        }
+    if (isSimulationBusy()) {
+      throw new Error("Finish the current simulation before updating projects.");
+    }
+    await enterSimulation();
+    try {
+      const current = await readGameData({ force: true });
+      const liveDate = String(current?.gameDate ?? "");
+      const liveRound = Number(current?.round) || 0;
+      const liveCountry = toCountryName(String(current?.country ?? ""));
+      if (liveDate !== gameDate || liveRound !== round || liveCountry !== playerCountry) {
+        throw new Error(uiString("Campaign changed. Refresh before reviewing again."));
       }
-      const { refusedProjectIds, world: nextWorld } = applyProjectOpsToWorld({
-        actor: "player",
-        date: gameDate,
-        ops,
-        playerCountry,
-        round,
-        world,
-        statDefinition,
-        reviewedPlan: true,
-      });
-      if (refusedProjectIds.length > 0) throw new Error(uiString("Project change refused: not authorized or the board is full."));
-      return nextWorld;
-    });
-  }, [gameDate, playerCountry, round]);
+      const writeOptions = activeGameId ? playerWriteOptions(current, activeGameId) : undefined;
+      // Shared canonical queue: read the latest world *inside* the mutation.
+      // This serializes Projects edits with other page writers and the Stats
+      // worker handoff, and rejects a queued edit after a campaign switch.
+      await mutateWorldState(async (world) => {
+        if (world.activeInteractive || unseenEvents.unseenFor(world).size > 0) {
+          throw new Error("Finish the current event reveal before updating projects.");
+        }
+        const statDefinition = projectOpsContainPlan(ops) ? await loadStatSheetDefinition() : null;
+        if (projectOpsContainPlan(ops)) {
+          const latest = await readGameData({ force: true });
+          if (String(latest?.gameDate ?? "") !== gameDate || (Number(latest?.round) || 0) !== round
+            || toCountryName(String(latest?.country ?? "")) !== playerCountry) {
+            throw new Error(uiString("Campaign changed. Refresh before reviewing again."));
+          }
+        }
+        const { refusedProjectIds, world: nextWorld } = applyProjectOpsToWorld({
+          actor: "player",
+          date: gameDate,
+          ops,
+          playerCountry,
+          round,
+          world,
+          statDefinition,
+          reviewedPlan: true,
+        });
+        if (refusedProjectIds.length > 0) throw new Error(uiString("Project change refused: not authorized or the board is full."));
+        return nextWorld;
+      }, writeOptions);
+    } finally {
+      endSimulation();
+    }
+  }, [activeGameId, gameDate, playerCountry, round]);
 
   const setFunding = useCallback(async (project, funding) => {
     if (project.funding === funding) return;
@@ -1710,44 +1733,72 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   // recovery tool instead: this panel has no authority over guest seat boards.
   const archiveClosed = useCallback(async () => {
     if (inSharedGame() || archiveBusy) return;
-    if (!window.confirm(uiString("Archive all closed projects to free board slots? Their history will be preserved, and no running project will be affected."))) return;
+    if (isSimulationBusy()) {
+      setArchiveMessage({ text: "Finish the current simulation before archiving closed projects.", error: true });
+      return;
+    }
+    if (!(await confirmDialog(uiString("Archive all closed projects to free board slots? Their history will be preserved, and no running project will be affected.")))) return;
+    if (isSimulationBusy()) {
+      setArchiveMessage({ text: "Finish the current simulation before archiving closed projects.", error: true });
+      return;
+    }
     setArchiveBusy(true);
     setArchiveMessage({ text: "", error: false });
+    await enterSimulation();
     try {
+      const current = await readGameData({ force: true });
+      const writeOptions = activeGameId ? playerWriteOptions(current, activeGameId) : undefined;
       let moved = 0;
       await mutateWorldState((world) => {
+        if (world.activeInteractive || unseenEvents.unseenFor(world).size > 0) {
+          throw new Error("Finish the current event reveal before archiving closed projects.");
+        }
         const next = archiveClosedProjectsInWorld(world, { date: gameDate });
         // Counted as the player knows the board: a foreign power's covert work is archived too, never told.
         const kept = new Set(next.projects.map((project) => project?.id));
         moved = (world.projects ?? []).filter((project) => !kept.has(project?.id) && isKnownToPlayer(project, playerCountry)).length;
         return next;
-      });
+      }, writeOptions);
       await refreshRuntimeState(["world"]);
       setArchiveMessage({ text: uiString("Archived {{count}} closed project records.", { count: moved }), error: false });
     } catch (failure) {
       setArchiveMessage({ text: String(failure?.message || failure), error: true });
     } finally {
+      endSimulation();
       setArchiveBusy(false);
     }
-  }, [archiveBusy, gameDate, playerCountry]);
+  }, [activeGameId, archiveBusy, gameDate, playerCountry]);
 
   const restoreArchived = useCallback(async () => {
     if (inSharedGame() || archiveBusy || !archiveSelection) return;
+    if (isSimulationBusy()) {
+      setArchiveMessage({ text: "Finish the current simulation before restoring archived projects.", error: true });
+      return;
+    }
     setArchiveBusy(true);
     setArchiveMessage({ text: "", error: false });
+    await enterSimulation();
     try {
-      await mutateWorldState((world) => restoreArchivedProjectInWorld(world, {
-        projectId: archiveSelection, date: gameDate,
-      }));
+      const current = await readGameData({ force: true });
+      const writeOptions = activeGameId ? playerWriteOptions(current, activeGameId) : undefined;
+      await mutateWorldState((world) => {
+        if (world.activeInteractive || unseenEvents.unseenFor(world).size > 0) {
+          throw new Error("Finish the current event reveal before restoring archived projects.");
+        }
+        return restoreArchivedProjectInWorld(world, {
+          projectId: archiveSelection, date: gameDate,
+        });
+      }, writeOptions);
       await refreshRuntimeState(["world"]);
       setArchiveSelection("");
       setArchiveMessage({ text: uiString("Archived project restored to the live board."), error: false });
     } catch (failure) {
       setArchiveMessage({ text: String(failure?.message || failure), error: true });
     } finally {
+      endSimulation();
       setArchiveBusy(false);
     }
-  }, [archiveBusy, archiveSelection, gameDate]);
+  }, [activeGameId, archiveBusy, archiveSelection, gameDate]);
 
   // A waiting entry receives the same explicit draft review as new work.
   // Opening this subview never writes or starts the project.

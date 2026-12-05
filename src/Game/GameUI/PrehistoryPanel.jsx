@@ -593,7 +593,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
             {activeReview.result.receipt.map((item,index)=>{
               const relation=item.kind==="relation";
               const row=(relation?activeReview.result.patch.relations:activeReview.result.patch.agreements).find(entry=>entry.id===item.canonicalId);
-              return row?<div key={item.kind+"-"+item.ref+"-"+index} data-no-translate><strong>{relation?[row.a,row.b].join(" / ")+" ("+row.score+")":row.title}</strong>{item.operation&&<small>{item.operation} ? {item.operationStatus}{item.operationScore!==undefined?" ("+item.operationScore+")":""}</small>}<div>{relation?row.summary:row.terms}</div></div>:null;
+              return row?<div key={item.kind+"-"+item.ref+"-"+index} data-no-translate><strong>{relation?[row.a,row.b].join(" / ")+" ("+row.score+")":row.title}</strong>{item.operation&&<small>{item.operation} {"\u2192"} {item.operationStatus}{item.operationScore!==undefined?" ("+item.operationScore+")":""}</small>}<div>{relation?row.summary:row.terms}</div></div>:null;
             })}
           </div>
         </details>

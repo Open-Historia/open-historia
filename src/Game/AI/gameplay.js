@@ -18580,7 +18580,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       const segmentVariables = {
         ...variables,
         electionObligationsContext: describeElectionAttention(electionAttention),
-        fiscalActionDirective:fiscalActionDirective(fiscalOrders,state.generatedSoFar,fiscalOrders.length?nationalTreasuryView(bundle.world,bundle.game):null),
+        fiscalActionDirective:fiscalActionDirective(fiscalOrders,state.generatedSoFar,fiscalOrders.length?nationalTreasuryView(bundle.world,bundle.game):null,bundle.game),
         ordinaryFiscalDirective:ordinaryFiscalDirective(bundle.world,bundle.game,normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)),state.generatedSoFar,fiscalScopeUnavailable,fiscalPriorEvents),
         covertOperations: segmentIndex === 0 ? covertBrief : "",
         covertHiddenTargets,
@@ -18898,6 +18898,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // source slots. It runs before fallback insertion and native settlement,
           // uses the existing retry budget, and never holds a playable turn by itself.
           if(!state.timelineConsequenceCorrectionAttempted&&state.requests?.budget?.free>0&&!signal?.aborted){
+            if(hasScripted)bindScriptedPoliticalClaims(scriptedEventsCarryingImpacts(candidate.events),scriptedPoliticalImpactRequirements(due));
             const bindingPlan=buildScriptedSlotBindingPlan(candidate.events,due);
             const plan=buildTimelineConsequencePlan(candidate,ledgerWorld,politicalClaimContext,{
               bindingPlan,playerPolity:bundle.game.country,playerPolities:humanCountriesOf(bundle.game),
@@ -20231,7 +20232,7 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   // — goes into the prompt, so the events tell what happens to them instead of
   // guessing. The same days are run again when the answer is applied.
   const forecast=projectsForecastText(projectsPeriod(bundle, targetDate).outcomes, bundle.world, projectsHost(bundle.game));
-  const projectsForecast=fiscalActionDirective(normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)))
+  const projectsForecast=fiscalActionDirective(normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)),[],null,bundle.game)
     ?"Project forecast assumes unchanged government rates; actual progress will be recalculated from accepted fiscal outcomes. Do not claim provisional cash-dependent milestones as certain.\n"+forecast
     :forecast;
   // Guarantee at least one event per queued action, so each planned action has a

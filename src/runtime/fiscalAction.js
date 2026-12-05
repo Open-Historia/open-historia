@@ -29,9 +29,9 @@ export function fiscalActionPrompt(action){
   return " [Approved fiscal limit: "+metric+" "+maxDeltaMinor+" signed USD-2026 cents"
     +(metric==="cashDeltaMinor"?" once, positive income/negative expense":" per 30 days")+"]";
 }
-export function fiscalActionDirective(actions,priorEvents=[],treasury=null){
+export function fiscalActionDirective(actions,priorEvents=[],treasury=null,game=null){
   const answered=new Set(priorEvents.map(event=>event.fiscalOutcome?.actionId).filter(Boolean));
-  const pending=actions.filter(action=>action.status==="planned"&&action.fiscalIntent&&!answered.has(action.id));
+  const pending=actions.filter(action=>action.status==="planned"&&action.fiscalIntent&&!answered.has(action.id)&&(!game||isApprovedFiscalAction(action,game)));
   if(!pending.length)return "";
   const scheduled=treasury?.pendingRates?.at(-1);
   const rates=scheduled?.monthlyCashFlows??treasury?.monthlyCashFlows;

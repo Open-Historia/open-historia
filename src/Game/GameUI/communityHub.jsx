@@ -606,14 +606,20 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
       // search weight: title > description > author
       score: countHits(post.title) * 5 + countHits(post.description) * 3 + countHits(post.author),
     }));
-    weighted.sort((a, b) =>
-      b.score - a.score ||
-      (b.post.installs ?? -1) - (a.post.installs ?? -1) ||
-      b.post.upvotes - a.post.upvotes ||
-      b.post.createdAt.localeCompare(a.post.createdAt),
-    );
+    weighted.sort((a, b) => {
+      if (browseSort === "likes") {
+        return b.score - a.score || b.post.upvotes - a.post.upvotes || b.post.createdAt.localeCompare(a.post.createdAt);
+      }
+      if (browseSort === "recent") {
+        return b.score - a.score || b.post.createdAt.localeCompare(a.post.createdAt);
+      }
+      return b.score - a.score ||
+        (b.post.installs ?? -1) - (a.post.installs ?? -1) ||
+        b.post.upvotes - a.post.upvotes ||
+        b.post.createdAt.localeCompare(a.post.createdAt);
+    });
     return weighted.map((entry) => entry.post);
-  }, [filteredPosts, searchQuery]);
+  }, [browseSort, filteredPosts, searchQuery]);
 
   // Featured posts get one dedicated shelf. Everything else lives in one
   // browse grid whose ordering changes in place, so popular scenarios do not
@@ -913,7 +919,7 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
           )}
 
           {featuredPosts.length > 0 && !searchQuery.trim() && !creatorFilter && !libraryFilter && !dateFrom && !dateTo && <FeaturedShelf posts={featuredPosts} onSelect={selectPost} libraryOf={libraryOf}/>}
-          {rows && <header className="oh-hub-section-heading oh-hub-browse-heading"><h2>Browse Community</h2><span data-no-translate>{filteredPosts.length}</span></header>}
+          {rows && <header className="oh-hub-section-heading oh-hub-browse-heading"><h2>Browse Community</h2><span data-no-translate>{(searchQuery.trim() ? searchResults : rows.browse).length}</span></header>}
           <div className="oh-hub-filter-bar">
             <input
               type="text"

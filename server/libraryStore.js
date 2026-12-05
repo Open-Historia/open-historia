@@ -2476,11 +2476,15 @@ const createGame = ({
   // (getGameScenarioSummary): a save whose map is missing still clones.
   let sourceScenario = null;
   let sourceGame = null;
-  const cloning = Boolean(seedGameId && fs.existsSync(getGameDirectory(seedGameId)));
+  const requestedSeedGameId = String(seedGameId ?? "").trim();
+  const cloning = Boolean(requestedSeedGameId);
+  if (cloning && !fs.existsSync(getGameDirectory(requestedSeedGameId))) {
+    throw new Error(`Game not found: ${requestedSeedGameId}`);
+  }
   const nextScenarioId = String(scenarioId ?? DEFAULT_SCENARIO_ID).trim() || DEFAULT_SCENARIO_ID;
 
   if (cloning) {
-    sourceGame = getGameSummary(seedGameId);
+    sourceGame = getGameSummary(requestedSeedGameId);
   } else {
     sourceScenario = getScenarioSummary(nextScenarioId);
   }
@@ -2662,7 +2666,7 @@ const updateScenario = (scenarioId, body = {}, { bundleReplacement = false } = {
   if (statsDefinition !== undefined && statsDefinition !== null) assertCustomStatsAsset(statsDefinition);
   if (world || worldPatch || statsDefinition !== undefined) {
     const savedWorld=readJsonFile(getScenarioJsonPath(scenarioId,"world"),JSON_ASSET_DEFAULTS.world);
-    const nextWorld=world??{...savedWorld,...worldPatch};
+    const nextWorld=canonicalizeWorldCountryRefs(world??{...savedWorld,...worldPatch});
     if(nextWorld.startingStatBaselines!==undefined)assertScenarioBaselineDefinition(nextWorld,statsDefinition===undefined?readJsonFile(getScenarioJsonPath(scenarioId,"stats"),null):statsDefinition);
   }
   const currentMeta = readScenarioMeta(scenarioId);
@@ -2775,6 +2779,7 @@ const updateGame = (
     world,
     worldPatch,
   } = {},
+  { controlSession } = {},
 ) => {
   assertEconomicDisplayCurrencyChoice(game);
   assertEconomicDisplayCurrencyChoice(gamePatch);
@@ -2786,9 +2791,12 @@ const updateGame = (
   // Refused before anything is written: an edit that also opens the game.
   if (setActive) assertActiveGameMayChange(gameId);
   recoverPendingTurnCommit(gameId);
-  if (game || gamePatch) {
-    const current=readJsonFile(getGameJsonPath(gameId,"game"),{});
-    assertUnchangedControl(current,game??{...current,...gamePatch});
+  if (game || gamePatch || world || worldPatch || storage) {
+    const current = readJsonFile(getGameJsonPath(gameId, "game"), {});
+    assertControlSession(controlSession, gameId, current);
+    if (game || gamePatch) {
+      assertUnchangedControl(current, game ?? { ...current, ...gamePatch });
+    }
   }
 
   // Re-pointing a game at another scenario: "Import & play" on a game whose map
@@ -3937,9 +3945,9 @@ const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1, controlSessi
     assertTransitionBase(payload.expectedTransitionBase,actual);
   }
   const assets = paired ? applyUnitOrderCommit(payload,activeGameId,
-    readJsonFile(getGameJsonPath(activeGameId,"game"),null),
-    readJsonFile(getGameJsonPath(activeGameId,"actions"),null),
-    readJsonFile(getGameJsonPath(activeGameId,"world"),null),resolveOwnerRef)
+    readJsonFile(getGameJsonPath(activeGameId,"game"),JSON_ASSET_DEFAULTS.game),
+    readJsonFile(getGameJsonPath(activeGameId,"actions"),JSON_ASSET_DEFAULTS.actions),
+    readJsonFile(getGameJsonPath(activeGameId,"world"),JSON_ASSET_DEFAULTS.world),resolveOwnerRef)
     : canonicalizeTurnCommit(payload);
   const transactionId = `turn-${Date.now()}-${process.pid}-${Math.random().toString(16).slice(2)}`;
   const journalPath = turnCommitJournalPath(activeGameId);
@@ -5118,9 +5126,13 @@ const readGameSnapshots = (gameId) => {
   return readRestorePoints(gameId);
 };
 
-const writeGameSnapshots = (gameId, snapshots) => {
+const writeGameSnapshots = (gameId, snapshots, { controlSession } = {}) => {
   ensureGameStore();
   getGameSummary(gameId);
+  const current = readJsonFile(getGameJsonPath(gameId, "game"), {});
+  if (controlSession !== undefined || readRestorePoints(gameId).length > 0) {
+    assertControlSession(controlSession, gameId, current);
+  }
   storeRestorePoints(gameId, Array.isArray(snapshots) ? snapshots : [], { reuse: false });
   return { ok: true };
 };
@@ -5151,9 +5163,10 @@ const readGameParkedTurn = (gameId) => {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 };
 
-const writeGameParkedTurn = (gameId, parkedTurn) => {
+const writeGameParkedTurn = (gameId, parkedTurn, { controlSession } = {}) => {
   ensureGameStore();
   getGameSummary(gameId);
+  assertControlSession(controlSession, gameId, readJsonFile(getGameJsonPath(gameId, "game"), {}));
   if (!parkedTurn || typeof parkedTurn !== "object" || Array.isArray(parkedTurn)) {
     throw new Error("A kept turn must be an object.");
   }
@@ -5164,9 +5177,10 @@ const writeGameParkedTurn = (gameId, parkedTurn) => {
   return { ok: true };
 };
 
-const removeGameParkedTurn = (gameId) => {
+const removeGameParkedTurn = (gameId, { controlSession } = {}) => {
   ensureGameStore();
   getGameSummary(gameId);
+  assertControlSession(controlSession, gameId, readJsonFile(getGameJsonPath(gameId, "game"), {}));
   fs.rmSync(getGameParkedTurnPath(gameId), { force: true });
   return { ok: true };
 };

@@ -420,7 +420,15 @@ async function executeScopedAuthoringTask({task,inputs,checkpoint,polityKey,call
     const response=await callModel(request.system,[{role:"user",parts:[{text:request.user}]}],{signal,taskKey:"politicalWorldGeneration",logLabel:"political world scoped batch "+(request.phase||"foundation"),maxTokens:16384,tool:request.tool});
     abort();
     const wire=toolResponsePayload(response,request.tool.name),prior=task.draft;
+    const envelope=obj(response)&&["toolInput","rawText","chatText","reasoningText"].some(k=>own(response,k));
+    const droppedEnvelope=envelope&&wire===response;
     try{
+      if(droppedEnvelope){
+        const kind=structuredAnswerKind(response);
+        throw Error(kind==="reasoning-only"?"Provider returned reasoning without usable structured political facts":
+          kind==="empty"?"Provider returned no usable structured political facts":
+          "Provider returned text without a complete JSON political fact object");
+      }
       const result=prior.calls?compileMinimalCompletion({input:task.target,draft:prior,representation,request,wire}):compileMinimalAuthoringProposal({input:task.target,representation,wire});
       task.draft=result.draft;
       if(!prior.calls)Object.assign(task.draft.records[0].prototypeEvidence,{request,representation});
@@ -433,7 +441,7 @@ async function executeScopedAuthoringTask({task,inputs,checkpoint,polityKey,call
       d.phase="enrichment";d.calls=prior.calls+1;d.authoringAttempted||=[];d.authorReviewPending=true;
       const message=String(error?.message||error).slice(0,1200);
       d.rejected.push({section:"envelope",call:d.calls,error:message});
-      const evidence={request,...(obj(wire)&&JSON.stringify(wire).length<=512000?{wire:clone(wire)}:{})};
+      const evidence={request,...(!droppedEnvelope&&obj(wire)&&JSON.stringify(wire).length<=512000?{wire:clone(wire)}:{})};
       d.records.push({index:d.calls,groups:[],status:"failed",error:message,...(prior.calls?{completionEvidence:evidence}:{failedFoundationEvidence:evidence})});
       task.draft=d;
     }

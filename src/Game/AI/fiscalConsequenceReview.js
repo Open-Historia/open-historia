@@ -78,12 +78,13 @@ export function buildFiscalConsequenceReview(candidate,context,{allowStandaloneR
   const claim=normalizeFiscalClaim(raw.fiscalClaim,event.description);
   const macro=hasOwnBudgetChange(event,resolve,owner)||hasOwnBudgetChange(raw,resolve,owner);
   const malformed=repairable(raw);
+  const incomplete=raw.fiscalEffectIncomplete===true;
   if(malformed&&raw.fiscalEffect?.actionId!==scope.actionId)continue;
-  if(!claim&&!malformed&&!(macro&&(allowStandaloneReview||existingReview))&&!(existingReview&&list(event.tags).includes("Economy")))continue;
+  if(!claim&&!malformed&&!incomplete&&!(macro&&(allowStandaloneReview||existingReview))&&!(existingReview&&list(event.tags).includes("Economy")))continue;
   // A missing agency with multiple cited orders needs an exact fiscal citation,
   // not a guess about which action authorized money.
   if(!raw.agency&&scope.actionId&&!malformed&&list(raw.impacts?.actionIds).filter(id=>list(context.actions).some(a=>ordinaryFiscalAction(a)&&a.id===id)).length!==1)continue;
-  candidates.push({eventId:event.id,eventNumber:index+1,scope,claim,submitted:submission(raw),priority:claim||malformed?0:macro?1:2,
+  candidates.push({eventId:event.id,eventNumber:index+1,scope,claim,submitted:submission(raw),priority:claim||malformed||incomplete?0:macro?1:2,
    date:event.date,title:event.title,description:event.description,agency:event.agency});
  }
  const selected=candidates.sort((a,b)=>a.priority-b.priority||a.eventNumber-b.eventNumber).slice(0,TIMELINE_CONSEQUENCE_LIMITS.fiscalRepairs);

@@ -795,12 +795,12 @@ export const appendNationalTreasuryAccount = (treasury, account, {
 // callback and the live campaign clock; no AI/world patch or scenario approval
 // string is authorization. Does not persist state or authenticate a reviewer.
 export const appendNationalTreasuryRateAmendment = (treasury, raw, {
-  gameDate, authorize, projectFinance,
+  gameDate, authorize, projectFinance, resolveOwner = (owner) => owner,
 } = {}) => {
   if (!treasury?.settlement || typeof authorize !== "function") fail("no authorized rate amendment command");
   exactKeys(raw, ["owner", "effectiveDate", "sourceEventId", "monthlyCashFlows"]);
-  const current = settlementSnapshot(treasury.accounts, treasury.settlement);
-  assertFinanceReceiptIntegrity(treasury.accounts, current.settlement, current.states, projectFinance, (owner) => owner);
+  const current = settlementSnapshot(treasury.accounts, treasury.settlement, resolveOwner);
+  assertFinanceReceiptIntegrity(treasury.accounts, current.settlement, current.states, projectFinance, resolveOwner);
   dateOf(gameDate);
   if (current.states.some((state) => state.asOfDate !== gameDate)) fail("rate amendment clock does not match accepted fiscal date");
   const owner = identifier(raw.owner), index = treasury.accounts.findIndex((account) => account.owner === owner);
@@ -816,7 +816,7 @@ export const appendNationalTreasuryRateAmendment = (treasury, raw, {
   const candidate = { id: rateId(account, entry), ...entry };
   const result = settlementSnapshot(treasury.accounts, {
     ...current.settlement, rateAmendments: [...(current.settlement.rateAmendments ?? []), candidate],
-  });
+  }, resolveOwner);
   if (authorize(structuredClone(candidate), structuredClone(account)) !== true) fail("rate amendment mandate refused");
   return { ...treasury, settlement: result.settlement };
 };
@@ -848,11 +848,11 @@ export const appendMarketTreasuryDraw = (treasury,{gameDate,financeBefore,financ
 // against actual accepted Agreement lifecycle execution. No caller in
 // gameplay uses this command yet. No generic World patch or AI authorization.
 export const appendNationalTreasuryAgreementBoundary=(treasury,occurrences,{
-  gameDate,authorize,projectFinance,externalNames,resolveOwner,funding=[],
+  gameDate,authorize,projectFinance,externalNames,resolveOwner=owner=>owner,funding=[],
 }={})=>{
   if(!treasury?.settlement||typeof authorize!=="function")fail("no authorized Agreement boundary command");
-  const current=settlementSnapshot(treasury.accounts,treasury.settlement);
-  assertFinanceReceiptIntegrity(treasury.accounts,current.settlement,current.states,projectFinance,owner=>owner);
+  const current=settlementSnapshot(treasury.accounts,treasury.settlement,resolveOwner);
+  assertFinanceReceiptIntegrity(treasury.accounts,current.settlement,current.states,projectFinance,resolveOwner);
   dateOf(gameDate);
   if(current.states.some(s=>s.asOfDate!==gameDate))fail("Agreement boundary clock mismatch");
   const boundaries=current.settlement.agreementBoundaries??[];
@@ -864,7 +864,7 @@ export const appendNationalTreasuryAgreementBoundary=(treasury,occurrences,{
     date:gameDate,occurrences:sources,reparationRows:latest?.toDate===gameDate?latest.rows:[],funding});
   if(authorize(structuredClone(result.entry))!==true)fail("Agreement boundary mandate refused");
   const validated=settlementSnapshot(treasury.accounts,{...current.settlement,
-    agreementBoundaries:[...boundaries,result.entry]});
+    agreementBoundaries:[...boundaries,result.entry]},resolveOwner);
   return {...treasury,settlement:validated.settlement};
 };
 

@@ -46,7 +46,7 @@ const ownPolicy=(event,owner,resolve)=>Boolean(event?.source==="ai"&&eligibleGov
  &&event.agency?.sovereignActors?.some(row=>resolve(toCountryName(row.polity))===owner&&row.authority==="player-order"
    &&identity(row.authorityRef)&&event.impacts?.actionIds?.includes(row.authorityRef)));
 const ownOperatingProject=(project,owner,resolve)=>project?.status==="active"&&project.established===true
- &&project.plan?.ongoing===true&&!isBelief(project)&&resolve(toCountryName(project.ownerCode))===owner;
+ &&project.plan?.ongoing===true&&!isBelief(project)&&resolve(toCountryName(project.ownerCode||owner))===owner;
 const projectMutated=(project,events)=>events.some(event=>(event.impacts?.projectOps??[]).some(op=>
  (op.projectId||op.project?.id)===project.id||ownerIdentityKey(op.name||op.project?.name)===ownerIdentityKey(project.name)));
 export function ordinaryFiscalDirective(world,game,actions,previous,shared,priorEvents=[]){

@@ -55,7 +55,7 @@ const prepare = (
     owner: actor, effectiveDate: command.effectiveDate, sourceEventId: event.id,
     monthlyCashFlows: command.monthlyCashFlows,
   }, {
-    gameDate: game.gameDate, projectFinance: world.projectFinance,
+    gameDate: game.gameDate, projectFinance: world.projectFinance, resolveOwner: resolve,
     authorize: (candidate) => candidate.owner === actor
       && candidate.acceptedAt === game.gameDate
       && candidate.sourceEventId === event.id

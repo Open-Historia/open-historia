@@ -7,6 +7,7 @@ import { isSharedMultiplayerSession } from "../multiplayer/client/sharedGameBrid
 import { isSimulationBusy, enterSimulation, endSimulation } from "../Game/AI/simulationStatus.js";
 import { acceptMarketLoan, bookProjectFinance, eligibleFinanceSource, financeReviewStamp } from "./projectFinanceWorld.js";
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
+import { playerWriteOptions } from "./playerControlActions.js";
 
 const assertActiveSinglePlayerCampaign = (scope) => {
   if (!scope?.campaignId || !scope.gameUrl || getLibraryState().activeGameId !== scope.campaignId
@@ -35,7 +36,7 @@ export const captureFinanceReview = async () => {
   assertActiveSinglePlayerCampaign(scope);
   assertWorldReady(world);
 
-  if (isSimulationBusy() || first.round !== game.round || first.country !== game.country || first.gameDate !== game.gameDate) {
+  if (isSimulationBusy() || first.round !== game.round || first.country !== game.country || first.gameDate !== game.gameDate || (first.playerControl?.revision ?? 0) !== (game.playerControl?.revision ?? 0)) {
     throw new Error("Campaign changed; reopen the finance review.");
   }
   const resolve = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
@@ -59,6 +60,7 @@ const commitFinanceCommand = async (review, execute) => {
   await enterSimulation();
   try {
     assertActiveSinglePlayerCampaign(accepted);
+    const currentGame = await readGameData({ force: true });
     return await mutateWorldState(async (world) => {
       assertActiveSinglePlayerCampaign(accepted);
       assertWorldReady(world);
@@ -72,7 +74,7 @@ const commitFinanceCommand = async (review, execute) => {
         shared: isSharedMultiplayerSession(),
         unseen: unseenEvents.unseenFor(world).size > 0,
       });
-    }, { expectedGameId: accepted.campaignId });
+    }, playerWriteOptions(currentGame, accepted.campaignId));
   } finally {
     endSimulation();
   }

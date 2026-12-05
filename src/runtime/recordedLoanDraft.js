@@ -11,6 +11,15 @@ export function parseFinanceMillions(text, minorDigits=2){
   return value>0n&&value<=BigInt(Number.MAX_SAFE_INTEGER)?Number(value):null;
 }
 
+const shiftDecimalPlaces = (raw, shift) => {
+  const [whole, fraction = ""] = String(raw).split(".");
+  if (!shift) return fraction ? `${whole}.${fraction}` : whole;
+  const padded = fraction.padEnd(shift, "0");
+  const intPart = (whole + padded.slice(0, shift)).replace(/^0+(?=\d)/, "");
+  const fracPart = padded.slice(shift).replace(/0+$/, "");
+  return fracPart ? `${intPart}.${fracPart}` : intPart;
+};
+
 // A unique, explicit token can help fill a form. Nothing here establishes
 // consent, receipt, outstanding principal, repayment schedule or restriction.
 // Multiple values are deliberately left blank, and no model call is made.
@@ -30,7 +39,7 @@ export function draftRecordedLoan(event){
   return {
     sourceEvidence:evidence.length<=1000?evidence:"",
     currency:money.length===1?(money[0][1]?.toUpperCase()||"EUR"):"",
-    amount:money.length===1?String(Number(money[0][3])*(money[0][4].toLowerCase()==="billion"?1000:1)):"",
+    amount:money.length===1?shiftDecimalPlaces(money[0][3],money[0][4].toLowerCase()==="billion"?3:0):"",
     rate:rates.length===1?rates[0][1]:"",
     contractDate:start?formatGameDate(start):"",maturity,
     proceedsScope:restrictions.length===1?"restricted":"",

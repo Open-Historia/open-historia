@@ -79,3 +79,5 @@ electron/channel.json
 
 # Relocatable wiki preview (scripts/build-wiki-preview.mjs) — a build output, like dist-site.
 dist-wiki-preview/
+# Temporary desktop-packaging bundle (scripts/package-desktop.mjs)
+server/scenarioDiplomacyReview.generated.mjs

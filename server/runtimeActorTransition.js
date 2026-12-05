@@ -1,4 +1,5 @@
 /*! Open Historia - actor transition contract shared by desktop and web. AGPL-3.0-or-later. */
+import { sha256 } from "@noble/hashes/sha2.js";
 import { nameKey } from "./nameKey.js";
 
 const record = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -73,15 +74,22 @@ export const assertControlSession=(offered,activeId,game,{explicit=false}={})=>{
 };
 export const assertUnchangedControl=(before,after)=>{
   if (controlRevisionOf(before)!==controlRevisionOf(after)) fail("ordinary write cannot change actor revision");
-  if (before?.playerControl!==undefined && !same(before.country,after?.country)) fail("ordinary write cannot change the controlling government");
+  if (before?.playerControl!==undefined) {
+    if (!same(before.country,after?.country)) fail("ordinary write cannot change the controlling government");
+    const prevFormer = Array.isArray(before.playerControl.formerCountries) ? before.playerControl.formerCountries.map(nameKey) : [];
+    const nextFormer = Array.isArray(after?.playerControl?.formerCountries) ? after.playerControl.formerCountries.map(nameKey) : [];
+    if (prevFormer.length !== nextFormer.length || prevFormer.some((name, index) => name !== nextFormer[index])) {
+      fail("ordinary write cannot change former controlling actors");
+    }
+  }
 };
 export const TRANSITION_BASE_KEYS=Object.freeze(["actions","chat","events","game","colors","world","advisor","intercepts"]);
-export const transitionBaseHashes=async docs=>Object.fromEntries(await Promise.all(TRANSITION_BASE_KEYS.map(async key=>{
+export const transitionBaseHashes=async docs=>Object.fromEntries(TRANSITION_BASE_KEYS.map(key=>{
   if (!Object.hasOwn(docs,key))fail("incomplete transition base");
   const bytes=new TextEncoder().encode(JSON.stringify(docs[key]));
-  const hash=await globalThis.crypto.subtle.digest("SHA-256",bytes);
-  return [key,Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("")];
-})));
+  const hash=sha256(bytes);
+  return [key,Array.from(hash,n=>n.toString(16).padStart(2,"0")).join("")];
+}));
 export const assertTransitionBase=(expected,actual)=>{
   if (!record(expected)||Object.keys(expected).length!==TRANSITION_BASE_KEYS.length
       || TRANSITION_BASE_KEYS.some(key=>expected[key]!==actual[key])) fail("campaign documents changed; reopen the country switch");

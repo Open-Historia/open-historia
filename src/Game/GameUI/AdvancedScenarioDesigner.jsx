@@ -289,7 +289,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
           <div><strong>{uiString("Undo")}</strong> <kbd data-no-translate>Ctrl+Z</kbd></div>
           <label><strong>{uiString("Redo")}</strong><select value={redoMode} onChange={e=>{setRedoMode(e.target.value);writeDesignerRedoPreference(e.target.value);}}><option value="both" data-no-translate>Ctrl+Shift+Z / Ctrl+Y</option><option value="shiftZ" data-no-translate>Ctrl+Shift+Z</option><option value="y" data-no-translate>Ctrl+Y</option></select></label>
           <div><strong>{uiString("Copy")}</strong> <kbd data-no-translate>Ctrl+C</kbd></div><div><strong>{uiString("Paste")}</strong> <kbd data-no-translate>Ctrl+V</kbd></div>
-          {[["Cut","Ctrl+X"],["Delete","Delete"],["Duplicate","Ctrl+D"],["Save","Ctrl+S"],["Move widget","Arrow keys"],["Resize widget","Shift+Arrow"],["Lock position","Ctrl+L / L"],["Fit artboard","F"],["Zoom","+/?"],["Cancel or deselect","Esc"],["Keyboard shortcuts","?"]].map(([label,key])=><div key={label}><strong>{uiString(label)}</strong> <kbd data-no-translate>{key}</kbd></div>)}
+          {[["Cut","Ctrl+X"],["Delete","Delete"],["Duplicate","Ctrl+D"],["Save","Ctrl+S"],["Move widget","Arrow keys"],["Resize widget","Shift+Arrow"],["Lock position","Ctrl+L / L"],["Fit artboard","F"],["Zoom","+/-"],["Cancel or deselect","Esc"],["Keyboard shortcuts","?"]].map(([label,key])=><div key={label}><strong>{uiString(label)}</strong> <kbd data-no-translate>{key}</kbd></div>)}
         </section>}
         {error && <div role="alert" className="oh-ad-error">{error}</div>}
         {saveBlocked && <div role="alert" className="oh-ad-error">Review the existing prompt limits before saving.</div>}

@@ -1656,7 +1656,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                         action={normalized}
                         displayCurrency={game.economicDisplayCurrency}
                         refusal={refusedOrders[normalized.id] ?? null}
-                        locked={turnRunning && movesUnit(normalized)}
+                        locked={turnRunning && (movesUnit(normalized) || Boolean(normalized.fiscalIntent))}
                         editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
                         sharedGame={sharedGame}
                         onEdit={(fields) => handleEdit(normalized.id, fields)}

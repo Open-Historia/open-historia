@@ -187,7 +187,7 @@ test("the Stats chart's history backfill saves nothing on a shared page", () => 
   const backfill = source.indexOf("rollback history backfill could not be persisted");
   assert.ok(backfill > 0, "the backfill is where it was");
   const guard = source.lastIndexOf("if (!inSharedGame() && JSON.stringify(persistedSeries) !== JSON.stringify(stored))", backfill);
-  const write = source.lastIndexOf("await writeWorldState({", backfill);
+  const write = source.lastIndexOf("await mutateWorldState(", backfill);
   assert.ok(guard > 0 && guard < write, "its one write is behind the shared game's guard");
 });
 

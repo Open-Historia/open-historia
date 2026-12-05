@@ -2325,7 +2325,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       const treasuryReview = await reviewTreasuryForFreshGame(scenario);
       if (treasuryReview === null) { setMenuOpen(true); return; }
       const canonicalCountry = toCountryName(countryCode);
-      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null) };
+      const gamePatch = {
+        ...(canonicalCountry ? { country: canonicalCountry } : null),
+        ...(difficulty ? { difficulty } : null),
+        ...(displayCurrency ? { economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) } : null),
+      };
       await createGame({
         name: `${scenario.name} Session`,
         scenarioId: scenario.id,
@@ -4048,7 +4052,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // Country picker resolution: in the Apply-&-Play flow update the active game;
   // in the normal "New Game" flow create a new game.
-  const choosePlayCountry = async (countryCode, difficulty) => {
+  const choosePlayCountry = async (countryCode, difficulty, displayCurrency) => {
     const gid = playGameId;
     setCountryPicker(null);
     setCustomRegionData(null); setPickerOwnerOverrides(null); setPickerColors(null); setPickerBackground(null);
@@ -4057,7 +4061,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setMenuOpen(false);
     try {
       const canonicalCountry = toCountryName(countryCode);
-      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null) };
+      const gamePatch = {
+        ...(canonicalCountry ? { country: canonicalCountry } : null),
+        ...(difficulty ? { difficulty } : null),
+        ...(displayCurrency ? { economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) } : null),
+      };
       if (Object.keys(gamePatch).length) {
         await saveGame(gid, { gamePatch });
       }
@@ -4089,7 +4097,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     }
     const countryCode = draft?.countryCode || "";
     if (playGameId) {
-      choosePlayCountry(countryCode, difficultyId);
+      choosePlayCountry(countryCode, difficultyId, pickerEconomicCurrency);
     } else {
       startGameForCountry(countryPicker, countryCode, difficultyId, pickerEconomicCurrency);
     }
@@ -4505,7 +4513,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       </span>
                     </div>
                     <div style={{ fontWeight: 800, fontSize: isMobile ? "1.1rem" : "1.3rem", marginTop: "0.2rem", letterSpacing: "-0.01em" }}>
-                      {pickerTab === "group" ? "Play as a group" : "Choose your country"}
+                      {pickerTab === "group" && pickerOffersGroups ? "Play as a group" : pickerTab === "faction" || (pickerTab === "group" && !pickerOffersGroups) ? "Create faction" : "Choose your country"}
                     </div>
                   </div>
 
@@ -4541,20 +4549,39 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       <button
                         type="button"
                         className="oh-tap-row"
-                        onClick={() => setPickerTab("group")}
+                        onClick={() => setPickerTab("faction")}
                         style={touchFit({
                           ...themeButtonStyle,
                           border: "none",
                           borderRadius: 7,
                           fontSize: "0.8rem",
                           fontWeight: 700,
-                          background: pickerTab === "group" ? "rgba(255,255,255,0.14)" : "transparent",
-                          color: pickerTab === "group" ? "#fff" : "rgba(255,255,255,0.6)",
+                          background: pickerTab === "faction" ? "rgba(255,255,255,0.14)" : "transparent",
+                          color: pickerTab === "faction" ? "#fff" : "rgba(255,255,255,0.6)",
                           padding: "0.4rem 0.85rem",
                         }, touch)}
                       >
-                        Play as a group
+                        Create faction
                       </button>
+                      {pickerOffersGroups && (
+                        <button
+                          type="button"
+                          className="oh-tap-row"
+                          onClick={() => setPickerTab("group")}
+                          style={touchFit({
+                            ...themeButtonStyle,
+                            border: "none",
+                            borderRadius: 7,
+                            fontSize: "0.8rem",
+                            fontWeight: 700,
+                            background: pickerTab === "group" ? "rgba(255,255,255,0.14)" : "transparent",
+                            color: pickerTab === "group" ? "#fff" : "rgba(255,255,255,0.6)",
+                            padding: "0.4rem 0.85rem",
+                          }, touch)}
+                        >
+                          Play as a group
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -4605,10 +4632,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       onCancel={() => { closeCountryPicker(); setPickerTab("country"); }}
                     />
                   </div>
-                ) : pickerTab === "group" && !playGameId ? (
+                ) : (pickerTab === "faction" || pickerTab === "group") && !playGameId ? (
                   <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflowY: "auto" }}>
                     <FactionCreator
-                      mode="group"
+                      mode="faction"
                       regionsGeojson={customRegionData}
                       ownerOverrides={pickerOwnerOverrides}
                       customBackground={pickerBackground}

@@ -115,7 +115,12 @@ function ScopeChanges({review}){
 
 export default function NativeStatsCalibrationReview({ target, sheet, definition, own, shared, gameKey, date, round }) {
   const eligible = nativeStatsCalibrationAllowed(sheet, definition, { own, shared });
-  const intent = nativeStatsCalibrationIntent(sheet);
+  let intent = null;
+  try {
+    intent = nativeStatsCalibrationIntent(sheet);
+  } catch {
+    intent = null;
+  }
   const canRevalue = nativeStatsCalibrationAllowed(sheet,definition,{own,shared,intent:"revalue"});
   const calibrated = Boolean(definition?.custom && sheet?.territorialComponents?.length && sheet?.statAssessmentReceipts?.some(row=>["manual-native-calibration","manual-native-reconciliation","manual-native-revaluation"].includes(row.kind)));
   const [review,setReview] = useState(null);

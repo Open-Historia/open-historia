@@ -12,7 +12,7 @@ export const switchPlayerControl=async({game,target,eligibleCountries,legacyOwne
   const campaignId=getLibraryState()?.activeGameId;
   const expectedActor=actorStamp(game);
   if (!campaignId||!controlSessionIsCurrent(campaignId,expectedActor.revision)) throw new Error("Reload the campaign before changing countries.");
-  if (import.meta.env?.VITE_OH_WEB && !globalThis.navigator?.locks?.request) throw new Error("Country switching requires a browser with shared write locking.");
+  if (import.meta.env?.VITE_OH_WEB && !import.meta.env?.VITE_OH_NATIVE && !globalThis.navigator?.locks?.request) throw new Error("Country switching requires a browser with shared write locking.");
   if (inSharedGame()||game.humanCountries?.length) throw new Error("Leave the shared game before changing countries.");
   if (isSimulationBusy()||isChatGenerationLikely()) throw new Error("Finish the current turn or generation before changing countries.");
   beginSimulation();

@@ -112,7 +112,7 @@ const advanceSheet = (source, { fromDate, toDate, fundingMode }) => {
     const multiplier = gdpTarget / afterPopulationGdp;
     const nextComponents = withPopulation.map((row) => ({
       ...row,
-      gdpPerCapita: Math.round(row.gdpPerCapita * multiplier * 100) / 100,
+      gdpPerCapita: row.population === 0 ? row.gdpPerCapita : Math.round(row.gdpPerCapita * multiplier * 100) / 100,
     }));
     if (nextComponents.some((row) => !(row.gdpPerCapita > 0) || !Number.isFinite(row.gdpPerCapita))) return null;
     const computed = aggregateTerritorialEconomy(nextComponents);

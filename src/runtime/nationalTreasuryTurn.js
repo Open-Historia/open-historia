@@ -99,7 +99,7 @@ export function prepareAcceptedFiscalRates(base,period,review){
     }else treasury=appendNationalTreasuryRateAmendment(treasury,{
       owner,effectiveDate:outcome.effectiveDate,sourceEventId:event.id,monthlyCashFlows:outcome.monthlyCashFlows,
     },{
-      gameDate:fromDate,projectFinance:base.projectFinance,
+      gameDate:fromDate,projectFinance:base.projectFinance,resolveOwner:resolve,
       authorize:entry=>ordinary||authorize(structuredClone({entry,action,event}))===true,
     });
     if(!eventOnly)usedActions.add(action.id);

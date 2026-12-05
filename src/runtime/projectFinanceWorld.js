@@ -266,6 +266,7 @@ export const financeReviewStamp = (world, game) => {
     country: game.country,
     round: game.round,
     date: game.gameDate,
+    actorRevision: game.playerControl?.revision ?? 0,
     ledger: JSON.stringify(world.projectFinance ?? null),
     treasury: JSON.stringify(world.nationalTreasury ?? null),
     baseline: JSON.stringify([economy?.gdp, economy?.publicDebt, world.projectFinanceDebt ?? []]),
@@ -579,7 +580,7 @@ export const previewMarketLoan = ({world,game,request,shared=false,unseen=false}
   const sheet=world.countryStats?.[actor],gdp=baselineGDP(sheet);
   const residual=world.projectFinanceDebt?.find(row=>row.owner===actor);
   const debt=residual?parseMinorBigInt(residual.otherMinor)+(principalByOwner(world.projectFinance).get(actor)??0n):assessedPrincipalBigInt(sheet);
-  const gdpMinor=BigInt(Math.round(gdp*100));
+  const gdpMinor=Number.isInteger(gdp)?BigInt(gdp)*100n:Number.isSafeInteger(Math.round(gdp*100))?BigInt(Math.round(gdp*100)):0n;
   if(gdpMinor<=0n||gdpMinor>=10n**30n)fail("GDP outside supported financial range");
   const activeRate=(treasury.settlement.rateAmendments??[]).filter(row=>row.owner===actor&&compareGameDates(row.effectiveDate,date)<=0).at(-1);
   const rates=activeRate?.monthlyCashFlows??account.monthlyCashFlows;

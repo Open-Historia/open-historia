@@ -631,6 +631,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         () => new Map(polities.map((polity) => [polity.code, polity.name])),
         [polities],
     );
+    const nameOfRef = useRef(nameOf);
+    nameOfRef.current = nameOf;
 
     useEffect(() => {
         if (!target) {
@@ -676,7 +678,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 const loadedCapabilities = countryCapabilityFormFromWorld(world, target);
                 const loadedPolitics = politicalEditorStateFromWorld(world, target);
                 const loadedForm = {
-                    name: polity.name || nameOf.get(target) || target,
+                    name: polity.name || nameOfRef.current.get(target) || target,
                     color,
                     capital: sheet?.capital || "",
                     continent: sheet?.continent || "",
@@ -735,7 +737,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         return () => {
             cancelled = true;
         };
-    }, [target, reloadKey, nameOf, setStatus]);
+    }, [target, reloadKey, setStatus]);
 
     const change = (key, value) => setForm((current) => ({ ...current, [key]: value }));
     const changeCustomStat = (key, value) => setCustomStatForm((current) => ({ ...current, [key]: value }));
@@ -1491,7 +1493,10 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.
                             </div>
                             {(baseline?.statsDefinition?.sections || []).map((section) => {
-                                const rows = section.stats.filter(stat => ((page==="economy") === ["treasuryCash","gdp","gdpPerCapita","totalPopulation","annualPopulationGrowth","gdpGrowth","gdpGrowthMonthly","inflation","unemployment","publicDebt","budgetBalance"].includes(stat.nativeMetric)));
+                                const rows = section.stats.filter(stat =>
+                                    stat.key !== "intelligenceService"
+                                    && !["intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric)
+                                    && ((page==="economy") === ["treasuryCash","gdp","gdpPerCapita","totalPopulation","annualPopulationGrowth","gdpGrowth","gdpGrowthMonthly","inflation","unemployment","publicDebt","budgetBalance"].includes(stat.nativeMetric)));
                                 return rows.length > 0 && (
                                 <div key={section.key} style={{ marginTop: "0.75rem" }}>
                                     <div style={{ ...editorSectionLabelStyle, color: "var(--oh-ui-text, rgba(255,255,255,0.72))", marginBottom: "0.4rem" }}>
@@ -2733,10 +2738,11 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                         disabled={busy}
                                         onClick={() => runBusy(async () => {
                                             // A fresh request, as if the reaction had just been switched on.
-                                            const next = (events ?? []).map((entry, index) => index === sourceIndex
-                                                ? { ...entry, npcReaction: { enabled: true } }
-                                                : entry);
-                                            const persisted = await persist(next);
+                                            const persisted = await persist({
+                                                shown: event,
+                                                index: sourceIndex,
+                                                update: (entry) => ({ ...entry, npcReaction: { enabled: true } }),
+                                            });
                                             const persistedEvent = persisted.find((candidate) => eventReactionIdentity(candidate) === eventReactionIdentity(event));
                                             if (persistedEvent) await syncReactionQueueForEvent(persistedEvent, true, { restart: true });
                                             return "NPC reaction queued again. It is checked after the grace window.";

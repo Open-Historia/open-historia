@@ -1173,7 +1173,7 @@ const writeRuntimeTurnState = (payload,controlSession) => serializeWrite(async (
   }
   if (paired) {
     const assets=applyUnitOrderCommit(payload,activeGame.id,jsonAsset(activeGame,"game"),
-      activeGame.json?.actions,activeGame.json?.world,resolveOwnerRef);
+      jsonAsset(activeGame,"actions"),jsonAsset(activeGame,"world"),resolveOwnerRef);
     activeGame={...activeGame,json:{...activeGame.json,...assets}};
     writeGameMeta(activeGame,{});
     await putGame(activeGame);
@@ -1270,6 +1270,16 @@ const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, e
   if (SCENARIO_GEOJSON_ASSET_KEYS.includes(assetKey)) return writeRuntimeScenarioGeojson(assetKey, value);
   if (!JSON_ASSET_KEYS.includes(assetKey) && !OPTIONAL_JSON_ASSET_KEYS.includes(assetKey) && !RUNTIME_ONLY_JSON_ASSET_KEYS.includes(assetKey)) {
     throw new Error(`Unsupported JSON asset key: ${assetKey}`);
+  }
+  const expectedShape = JSON_ASSET_DEFAULTS[assetKey];
+  if (expectedShape !== undefined) {
+    const wantArray = Array.isArray(expectedShape);
+    const shapeOk = wantArray
+      ? Array.isArray(value)
+      : Boolean(value) && typeof value === "object" && !Array.isArray(value);
+    if (!shapeOk) {
+      throw new Error(`Refusing to write ${assetKey}: expected ${wantArray ? "an array" : "an object"}.`);
+    }
   }
   activeGame ??= await getActiveGameRecord();
   if (!activeGame) {
@@ -1632,7 +1642,7 @@ const createGame = async (body = {}) => {
   return getGameDetails(id);
 };
 
-const updateGame = async (id, body = {}) => {
+const updateGame = async (id, body = {}, { controlSession } = {}) => {
   assertEconomicDisplayCurrencyChoice(body.game);
   assertEconomicDisplayCurrencyChoice(body.gamePatch);
   // "Import & play" points a game whose map was missing at the scenario it just
@@ -1646,9 +1656,12 @@ const updateGame = async (id, body = {}) => {
   await mutateGame(id, async (record) => {
     await migrateOwnerSchema(record, "game");
     wasArchived = readGameMeta(id, record.meta ?? {}).archived;
-    if (body.game || body.gamePatch) {
-      const current=jsonAsset(record,"game");
-      assertUnchangedControl(current,body.game??{...current,...body.gamePatch});
+    if (body.game || body.gamePatch || body.world || body.worldPatch || body.storage) {
+      const current = jsonAsset(record, "game");
+      assertControlSession(controlSession, id, current);
+      if (body.game || body.gamePatch) {
+        assertUnchangedControl(current, body.game ?? { ...current, ...body.gamePatch });
+      }
     }
     const updates = pickMetaUpdates(body);
     if (typeof body.archived === "boolean") updates.archived = body.archived;
@@ -2679,8 +2692,15 @@ const readGameSnapshots = async (id) => {
   return readRestorePoints(record);
 };
 
-const writeGameSnapshots = async (id, snapshots) => {
-  await mutateGame(id, (record) => setGameSnapshots(record, Array.isArray(snapshots) ? snapshots : []), { reuseRestorePoints: false });
+const writeGameSnapshots = async (id, snapshots, { controlSession } = {}) => {
+  await mutateGame(id, async (record) => {
+    const current = jsonAsset(record, "game");
+    const existing = await readGameSnapshots(id).catch(() => []);
+    if (controlSession !== undefined || existing.length > 0) {
+      assertControlSession(controlSession, id, current);
+    }
+    return setGameSnapshots(record, Array.isArray(snapshots) ? snapshots : []);
+  }, { reuseRestorePoints: false });
   return { ok: true };
 };
 
@@ -2701,8 +2721,10 @@ const readGameParkedTurn = async (id) => {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 };
 
-const writeGameParkedTurn = async (id, parkedTurn) => {
+const writeGameParkedTurn = async (id, parkedTurn, { controlSession } = {}) => {
   await assertGameExists(id);
+  const record = await getGame(id);
+  assertControlSession(controlSession, id, record ? jsonAsset(record, "game") : {});
   if (!parkedTurn || typeof parkedTurn !== "object" || Array.isArray(parkedTurn)) {
     throw new Error("A kept turn must be an object.");
   }
@@ -2713,8 +2735,10 @@ const writeGameParkedTurn = async (id, parkedTurn) => {
   return { ok: true };
 };
 
-const removeGameParkedTurn = async (id) => {
+const removeGameParkedTurn = async (id, { controlSession } = {}) => {
   await assertGameExists(id);
+  const record = await getGame(id);
+  assertControlSession(controlSession, id, record ? jsonAsset(record, "game") : {});
   await idbDelete(STORES.kv, parkedTurnKey(id));
   return { ok: true };
 };
@@ -2760,8 +2784,10 @@ export const handleRuntimeInstitutionLogo = async ({ method, segments }) => {
   }
 };
 
-export const handleGames = async ({ method, segments, body, rawBody, contentType, rangeHeader }) => {
+export const handleGames = async ({ method, segments, body, rawBody, contentType, rangeHeader, query }) => {
   const id = segments[0] ? decodeURIComponent(segments[0]) : null;
+  const sessions = query?.getAll("controlSession") ?? [];
+  const controlSession = sessions.length === 1 ? sessions[0] : sessions.length ? sessions : undefined;
   try {
     if (!id) {
       if (method === "POST") return jsonResponse(await createGame(body ?? {}), 201);
@@ -2774,19 +2800,19 @@ export const handleGames = async ({ method, segments, body, rawBody, contentType
     const sub = segments[1];
     if (!sub) {
       if (method === "GET") return jsonResponse(await getGameDetails(id));
-      if (method === "PUT") return jsonResponse(await updateGame(id, body ?? {}));
+      if (method === "PUT") return jsonResponse(await updateGame(id, body ?? {}, { controlSession }));
       if (method === "DELETE") return jsonResponse(await deleteGame(id));
       return null;
     }
     if (sub === "export" && method === "GET") return jsonResponse(await exportGameBundle(id));
     if (sub === "snapshots") {
       if (method === "GET") return jsonResponse(await readGameSnapshots(id));
-      if (method === "PUT") return jsonResponse(await writeGameSnapshots(id, body));
+      if (method === "PUT") return jsonResponse(await writeGameSnapshots(id, body, { controlSession }));
     }
     if (sub === "parked-turn") {
       if (method === "GET") return jsonResponse(await readGameParkedTurn(id));
-      if (method === "PUT") return jsonResponse(await writeGameParkedTurn(id, body));
-      if (method === "DELETE") return jsonResponse(await removeGameParkedTurn(id));
+      if (method === "PUT") return jsonResponse(await writeGameParkedTurn(id, body, { controlSession }));
+      if (method === "DELETE") return jsonResponse(await removeGameParkedTurn(id, { controlSession }));
     }
     if (sub === "assets" && segments[2]) {
       const key = decodeURIComponent(segments[2]);

@@ -704,8 +704,13 @@ export const projectForViewer = ({ world, game, events, chat, actions, intercept
   return {
     ...parts,
     world: seenWorld,
-    // (Without the host's marks of the requests it applied: host/requestLedger.js.)
-    game: copy({ ...(isRecord(game) ? withoutLedger(game) : {}), country: seat }),
+    // (Without the host's marks of the requests it applied: host/requestLedger.js,
+    // or solo playerControl history which never applies to shared seats.)
+    game: copy((() => {
+      const base = isRecord(game) ? withoutLedger(game) : {};
+      const { playerControl: _soloControl, ...rest } = base;
+      return { ...rest, country: seat };
+    })()),
     events: copy(seenEvents),
     // Their advisor's conversation, with the secrets their government keeps
     // (advisorDesk.js): made for this view, never stored.

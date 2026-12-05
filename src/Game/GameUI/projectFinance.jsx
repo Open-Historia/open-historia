@@ -271,7 +271,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
       ...(facility
         ? {
           sourceId: ["draw","extendEligibility"].includes(nextMode) ? facility.terms.sourceEventId : "",
-          projectId: facility.terms.projectIds.length === 1 ? facility.terms.projectIds[0] : "",
+          projectId: nextMode !== "extendEligibility" && facility.terms.projectIds.length === 1 ? facility.terms.projectIds[0] : "",
         }
         : {}),
       bucketId: bucket?.id || "",
@@ -685,11 +685,11 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                   <strong>{uiString(historyLabels[row.kind]||row.kind)}</strong>
                   {row.amountMinor!==null&&<strong data-no-translate>{formatFiscalMinor(row.amountMinor,displayCurrency)}</strong>}
                 </div>
-                <span data-no-translate style={mutedStyle}>{row.fromDate?row.fromDate+" - ":""}{row.date}{name?" ? "+name:""}</span>
+                <span data-no-translate style={mutedStyle}>{row.fromDate?row.fromDate+" - ":""}{row.date}{name?" · "+name:""}</span>
                 {row.expensePurpose&&<span style={mutedStyle} data-no-translate>{row.expensePurpose}</span>}
                 {row.modeledForeignFunding&&<span style={mutedStyle}>{uiString("Modeled foreign debt funding")}</span>}
                 {row.scope==="financing"&&<span style={mutedStyle}>{uiString("Financing record; not a recorded Treasury cash movement.")}</span>}
-                {row.restrictedMinor&&BigInt(row.restrictedMinor)>0n&&<span style={mutedStyle}>{uiString("Restricted loan-funded portion")}: <span data-no-translate>{formatFiscalMinor(row.restrictedMinor,displayCurrency)}</span> ? {uiString("Change in liquid cash")}: <span data-no-translate>{formatFiscalMinor(row.cashDeltaMinor,displayCurrency)}</span></span>}
+                {row.restrictedMinor&&BigInt(row.restrictedMinor)>0n&&<span style={mutedStyle}>{uiString("Restricted loan-funded portion")}: <span data-no-translate>{formatFiscalMinor(row.restrictedMinor,displayCurrency)}</span> · {uiString("Change in liquid cash")}: <span data-no-translate>{formatFiscalMinor(row.cashDeltaMinor,displayCurrency)}</span></span>}
                 <div style={flexStyle}>
                   {projectExists&&onOpenProject&&<button style={buttonStyle} onClick={()=>onOpenProject(row.projectId)}>{uiString("View project")}</button>}
                   {row.facilityIds?.map(id=>{

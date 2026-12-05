@@ -408,7 +408,7 @@ export const seedCustomStatGrowth = (world, definition) => seedGrowthWorld(world
 // Optional JSON assets are byte-faithful. Validate newly supported explicit
 // contracts without rewriting unrelated legacy definitions.
 export const assertCustomStatsAsset = (raw) => {
-  if (raw?.layout !== undefined || raw?.sections?.some?.(s=>s?.stats?.some?.(row=>row?.kind==="composition"||row?.composition!==undefined))) normalizeStatSheetDefinition(raw, { fallbackStandard: false });
+  if (raw?.layout !== undefined || raw?.sections?.some?.(s=>s?.stats?.some?.(row=>row?.kind==="composition"||row?.composition!==undefined||row?.nativeMetric!==undefined))) normalizeStatSheetDefinition(raw, { fallbackStandard: false });
   if (hasCustomGrowthRules(raw)) compileCustomStatGrowthRules(raw);
   const rows = Array.isArray(raw?.sections)
     ? raw.sections.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])

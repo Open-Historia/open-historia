@@ -98,12 +98,12 @@ export const planAutomaticHeldTerritoryRecovery=({world,regionCatalog,date,resol
   if(!candidates.length||!asArray(regionCatalog).length||!isGameDate(date))return {};
   const scope=mapScope(regionCatalog,world,world,resolveOwner);
   if(!scope)return {};
-  const claims=scopeClaims(world),updates={};
+  const claims=scopeClaims(world),reserved=unallocatedNativeRegionIds(world),updates={};
   for(const [code,sheet] of candidates){
     if(isDissolvedPolity(world,code)||[sheet.continuity.lastProgressedDate,sheet.continuity.assessedDate]
       .some(cursor=>cursor&&(!isGameDate(cursor)||compareGameDates(cursor,date)>0)))continue;
     const proof=prove(sheet,scope,code,{allowHeld:true});
-    if(!proof||[...ids(proof.membership),...proof.pending].some(id=>
+    if(!proof||ids(proof.membership).some(id=>reserved.has(id))||[...ids(proof.membership),...proof.pending].some(id=>
       [...(claims.get(id)??[])].some(claim=>claim!==code)))continue;
     // Do not catch up intervals whose historical geography and rates cannot
     // be reconstructed. Resume on the accepted turn's actual opening date.
@@ -241,8 +241,9 @@ export const planAutomaticTerritorialTransfers=({before,after,transfers,regionCa
       const assessedMembership=plannedMembership.filter(row=>byName.has(fold(row.geography)));
       const economy={...live.economy};
       for(const key of ["gdp","gdpPerCapita","coreGdpPerCapita","otherGdpPerCapita"])delete economy[key];
+      const { populationRemainder: _pRem, gdpRemainder: _gRem, ...liveContinuity } = live.continuity ?? {};
       const next=normalizeCountryStatSheet({...live,economy,territorialComponents:assessedMembership.map(row=>byName.get(fold(row.geography))),
-        continuity:{...live.continuity,territorialMembership:assessedMembership,
+        continuity:{...liveContinuity,territorialMembership:assessedMembership,
           ...(pending.length||live.continuity?.territorialPendingRegionIds!==undefined?{territorialPendingRegionIds:pending}:{}),
           territorialFingerprint:nativeStatsTerritorialFingerprint(planned),
           progressionBlocked:false,lastProgressedDate:date,
@@ -338,8 +339,9 @@ const installNativeTerritorialReadings=({world,scope,owner,own,regionById,date})
     const assessedMembership=plannedMembership.filter(row=>byName.has(fold(row.geography)));
     const economy={...sheet.economy};
     for(const key of ["gdp","gdpPerCapita","coreGdpPerCapita","otherGdpPerCapita"])delete economy[key];
+    const { populationRemainder: _pRem, gdpRemainder: _gRem, ...sheetContinuity } = sheet.continuity ?? {};
     const next=normalizeCountryStatSheet({...sheet,economy,territorialComponents:assessedMembership.map(row=>byName.get(fold(row.geography))),
-      continuity:{...sheet.continuity,territorialMembership:assessedMembership,territorialPendingRegionIds:pending,
+      continuity:{...sheetContinuity,territorialMembership:assessedMembership,territorialPendingRegionIds:pending,
         territorialFingerprint:nativeStatsTerritorialFingerprint(planned),progressionBlocked:false,lastProgressedDate:date}});
     if(!next||next.continuity?.progressionBlocked||!same(next.continuity?.territorialMembership,assessedMembership)
       ||!same(next.territorialComponents,assessedMembership.map(row=>byName.get(fold(row.geography)))))return null;

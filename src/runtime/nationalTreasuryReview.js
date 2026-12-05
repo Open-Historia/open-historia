@@ -6,6 +6,7 @@ import { isSharedMultiplayerSession } from "../multiplayer/client/sharedGameBrid
 import { isSimulationBusy, enterSimulation, endSimulation } from "../Game/AI/simulationStatus.js";
 import { unseenEvents } from "./unseenEvents.js";
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
+import { playerWriteOptions } from "./playerControlActions.js";
 import { isCanonicalGameDate, compareGameDates } from "./gameDates.js";
 import { projectFundingMode } from "./projectEngine.js";
 import { eligibleGovernmentSource } from "./recordedGovernmentSource.js";
@@ -78,8 +79,13 @@ export const captureTreasuryRateReview = async () => {
     : treasury.accounts.some((account) => account.cashAsOfDate !== game.gameDate)) {
     fail("current game date does not match the settled fiscal clock");
   }
-  const used = new Set((treasury.settlement.rateAmendments ?? [])
-    .filter((entry) => entry.owner === actor).map((entry) => entry.sourceEventId));
+  const used = new Set([
+    ...(treasury.settlement.rateAmendments ?? [])
+      .filter((entry) => entry.owner === actor).map((entry) => entry.sourceEventId),
+    ...(treasury.settlement.receipts ?? [])
+      .filter((receipt) => receipt.owner === actor)
+      .flatMap((receipt) => (receipt.exceptionalTransactions ?? []).map((tx) => tx.sourceEventId)),
+  ].filter(Boolean));
   return { ...capture, events: capture.events.filter((event) => !used.has(event.id)) };
 };
 
@@ -108,6 +114,7 @@ const commitFiscalReview = async (ticket, approval, requiredApproval, apply, app
   await enterSimulation();
   try {
     assertScope(accepted);
+    const currentGame = await readGameData({ force: true });
     const saved = await mutateWorldState(async (world) => {
       assertScope(accepted);
       assertReady(world);
@@ -120,7 +127,7 @@ const commitFiscalReview = async (ticket, approval, requiredApproval, apply, app
         world, game, events, review: accepted.review, approval,
         shared: isSharedMultiplayerSession(), unseen: unseenEvents.unseenFor(world).size > 0,
       });
-    }, { expectedGameId: accepted.campaignId });
+    }, playerWriteOptions(currentGame, accepted.campaignId));
     return { campaignId: accepted.campaignId, world: saved, published: matchesScope(accepted) };
   } finally {
     endSimulation();

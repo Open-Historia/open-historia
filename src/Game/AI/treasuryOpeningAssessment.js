@@ -75,7 +75,7 @@ export const treasuryOpeningAssessmentRequest = capture => {
     .sort((a,b)=>Number(eventHasAnyTag(b,STATS_ECONOMIC_TAGS))-Number(eventHasAnyTag(a,STATS_ECONOMIC_TAGS)) || compareGameDates(b.date,a.date))
     .slice(0,OPENING_EVIDENCE_LIMIT)
     .map(event=>({id:event.id,expectedSource:governmentSourceText(event)}));
-  const projects = (world.projects??[]).filter(row=>resolve(row.ownerCode)===actor)
+  const projects = (world.projects??[]).filter(row=>resolve(row.ownerCode||actor)===actor)
     .slice(0,12).map(row=>({name:row.name,status:row.status,monthlyCost:row.plan?.monthlyCost}));
   return {
     tool:TREASURY_OPENING_ASSESSMENT_TOOL,sources,

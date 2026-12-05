@@ -306,7 +306,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("warWeariness", mapRows(world?.warWeariness, (row) => ({ ...row, country: one(row.country) })));
   put("warResources", mapRows(world?.warResources, (row) => ({ ...row, country: one(row.country) })));
   put("attrition", mapRows(world?.attrition, (row) => ({ ...row, country: one(row.country) })));
-  for (const field of ["countryStats", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
+  for (const field of ["countryStats", "countryStatsHistory", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
     put(field, mapKeys(world?.[field], fromKey, to));
   }
   put("politicalActors", rekeyPoliticalActors(world?.politicalActors, fromKey, to));
@@ -365,6 +365,10 @@ export const renamePolityInChats = (chats, from, to) =>
 export const renamePolityInActions = (actions, from, to) =>
   mapRows(actions, (action) => ({
     ...action,
+    ...(action.ownerCode !== undefined ? { ownerCode: mapName(action.ownerCode, from, to) } : {}),
+    ...(isRecord(action.fiscalApproval) && samePolityName(action.fiscalApproval.owner, from)
+      ? { fiscalApproval: { ...action.fiscalApproval, owner: to } }
+      : {}),
     participants: mapList(action.participants, from, to),
     invitees: mapList(action.invitees, from, to),
   }));

@@ -920,8 +920,8 @@ export const pricePlanForOwner = (plan, sheet, options = {}) => {
     // In an established programme even low funding pays the same monthly
     // yield when fully funded. Price that yield at the lowest active rate.
     const authorized = dailyCeilingMinor(bounded);
-    const ceiling = Math.min(Math.floor(Math.min(1e15, budget * COST_SHARE_OF_BUDGET_MOST) * 100) / 100,
-      authorized === null ? Infinity : authorized * DAYS_PER_MONTH / 100);
+    const authorizedMonthly = authorized === null ? Infinity : bounded.monthlyCeilingMinor / 100;
+    const ceiling = Math.min(Math.floor(Math.min(1e15, budget * COST_SHARE_OF_BUDGET_MOST) * 100) / 100, authorizedMonthly);
     const whole = units * budget * CAPACITY_MOST;
     const recurring = worth.monthly * PLAN_WORTH_BUDGET_MONTHS * budget / FUNDING_RATE.low;
     if (recurring > ceiling || (whole > 0 && ceiling <= 0)) {
@@ -930,7 +930,8 @@ export const pricePlanForOwner = (plan, sheet, options = {}) => {
     if (whole > 0) days = Math.max(days, Math.ceil(whole * DAYS_PER_MONTH / ceiling));
     if (days > DURATION_MOST) throw new Error("Project benefits exceed the maximum funded duration.");
     const required = Math.max(whole * DAYS_PER_MONTH / days, recurring);
-    const minimum = required > 0 ? Math.max(.01, Math.ceil(required * 100 - 1e-8) / 100) : 0;
+    const eps = Math.max(1e-8, Number.EPSILON * required * 100 * 8);
+    const minimum = required > 0 ? Math.max(.01, Math.ceil(required * 100 - eps) / 100) : 0;
     // No silent clipping of a proposed cost or a recurring promise against
     // the government's limit. The caller must review a coherent lower plan.
     if (authorized !== null && bounded.monthlyCost > ceiling) throw new Error("Proposed Project cost exceeds the authorized monthly ceiling. Revise the scope, cost or duration.");

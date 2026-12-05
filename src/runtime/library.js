@@ -12,7 +12,7 @@ import { logDebugEvent, setDebugLogContext } from "./debugLog.js";
 import { setActiveFeatures } from "./gameFeatures.js";
 import { enqueueContentStrings } from "./translator.js";
 import { withScenarioLicense } from "./scenarioLicense.js";
-import { bindControlSession } from "./playerControlSession.js";
+import { bindControlSession, controlSessionUrlForGame } from "./playerControlSession.js";
 
 const LIBRARY_API_ROOT = "/api/library";
 const SCENARIOS_API_ROOT = "/api/scenarios";
@@ -566,7 +566,7 @@ export const readGameSnapshotsText = async (gameId) => {
 
 export const writeGameSnapshotsText = async (gameId, snapshotsText) => {
   const response = await fetch(
-    `${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/snapshots`,
+    controlSessionUrlForGame(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/snapshots`, gameId),
     {
       body: snapshotsText,
       headers: { "Content-Type": "application/json" },
@@ -583,10 +583,10 @@ export const readGameParkedTurn = async (gameId) =>
   requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`);
 
 export const writeGameParkedTurn = async (gameId, parkedTurn) =>
-  requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`, { body: parkedTurn, method: "PUT" });
+  requestJson(controlSessionUrlForGame(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`, gameId), { body: parkedTurn, method: "PUT" });
 
 export const removeGameParkedTurn = async (gameId) =>
-  requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`, { method: "DELETE" });
+  requestJson(controlSessionUrlForGame(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`, gameId), { method: "DELETE" });
 
 export const loadGameDetails = async (gameId) =>
   requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}`);
@@ -653,7 +653,7 @@ export const createGame = async (payload, { forSharedGame = false } = {}) => {
 
 export const saveGame = async (gameId, payload, { refresh = true, forSharedGame = false } = {}) => {
   assertNoSharedGame({ forSharedGame });
-  const details = await requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}`, {
+  const details = await requestJson(controlSessionUrlForGame(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}`, gameId), {
     body: payload,
     method: "PUT",
   });

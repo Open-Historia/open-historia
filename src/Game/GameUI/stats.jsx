@@ -9,7 +9,7 @@ import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { groupsOnTerritory } from "../../runtime/groups.js";
 import { extendBounds } from "./eventFocus.js";
 import { showEventOnTimeline, warTimelineEventId, warTimelineEventOpensWar } from "./turnReveal.js";
-import { isPolityLandless, mutateWorldState, readGameData, readWorldStateView, writeWorldState } from "../../runtime/gameState.js";
+import { isPolityLandless, mutateWorldState, readGameData, readWorldStateView } from "../../runtime/gameState.js";
 import { getLibraryState, useLibraryState } from "../../runtime/library.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { economicDisplayUnitLabel, formatEconomicDisplayValue, getActiveEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
@@ -1480,7 +1480,7 @@ const AdvancedCompositionPanel=({metric,samples,rows,displayCurrency})=>{
         <section className="oh-as-card"><header className="oh-as-section-head"><div><h2>{metric.label}</h2><p>Recorded distribution at a campaign date</p></div>
             <label className="oh-as-date">Snapshot<select aria-label="Composition snapshot" value={current?current.id:""} onChange={event=>setChosen(event.target.value)}>{!history.length&&<option value="">No snapshots</option>}{history.map(item=><option key={item.id} value={item.id}>{formatHistoryDate(item.sample.date)} {"\u00b7"} {item.value?"Recorded":"Not available"}</option>)}</select></label></header>
             <div className="oh-as-actions">{["donut","pie","stacked","table"].map(mode=><button type="button" className="oh-as-button" key={mode} aria-pressed={appearance===mode} onClick={()=>setAppearance(mode)}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div>
-            <StatsCompositionReading stat={metric.stat} value={current?.value} denominator={current?.denominator} displayCurrency={displayCurrency} appearance={appearance}/>
+            {(current?.value || current?.status !== "review-required") && <StatsCompositionReading stat={metric.stat} value={current?.value} denominator={current?.denominator} displayCurrency={displayCurrency} appearance={appearance}/>}
             {current?.status==="review-required"&&<p role="status">Composition requires review.</p>}
         </section>
         {comparison&&<section className="oh-as-card"><h3>Change since {formatHistoryDate(previous.sample.date)}</h3><div className="oh-as-comparison" role="table" aria-label="Composition changes"><div role="row" className="oh-as-comparison-heading"><span role="columnheader">Category</span><span role="columnheader">Earlier</span><span role="columnheader">Selected</span><span role="columnheader">Change</span></div>{comparison.map(row=><div role="row" key={row.identity}><span role="cell">{row.label}</span><span role="cell">{share(row.before)}</span><span role="cell">{share(row.after)}</span><span role="cell">{row.before===null||row.after===null?"\u2014":((row.after-row.before)/100).toLocaleString(undefined,{maximumFractionDigits:2,signDisplay:"exceptZero"})+" pp"}</span></div>)}</div><p>Missing categories are not treated as zero.</p></section>}
@@ -1798,8 +1798,10 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     const [worldSnapshot, setWorldSnapshot] = useState(null);
     const worldSnapshotRef = useRef(null);
     const statsLoadRef = useRef({ sequence: 0, controller: null });
-    // The sheet this pane is generating itself: { code, sequence } while one runs.
+    // The sheet this pane is generating itself: { gameKey, code, sequence } while one runs.
     const generatingRef = useRef(null);
+    const selectionRef = useRef({ gameKey: player.gameKey, code: targetCountry });
+    selectionRef.current = { gameKey: player.gameKey, code: targetCountry };
     const [statsView, setStatsView] = useState("politics");
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [sourceReviewFocus, setSourceReviewFocus] = useState(null);
@@ -2019,8 +2021,11 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     // background AI (see the effect below).
     const loadSheet = useCallback(async ({ force = false, forceReassess = false, generate = true } = {}) => {
         const code = targetCountry;
+        const gameKey = player.gameKey;
         if (!code) return;
-        const cacheKey = `${player.gameKey}:${code}`;
+        const isCurrentSelection = () => selectionRef.current.gameKey === gameKey && selectionRef.current.code === code;
+        const cacheKey = `${gameKey}:${code}`;
+        const alreadyGeneratingSame = !force && generatingRef.current?.code === code && generatingRef.current?.gameKey === gameKey;
         // The AI's partial stat changes, kept aside so they can be layered over
         // whichever full sheet we end up with (cached or freshly generated).
         let aiOverride = null;
@@ -2032,6 +2037,14 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 fundingMode: projectFundingMode(world), requireBoundNativeReadings: true })
             && !isPolityLandless(world, code));
         let assessmentWorld = null;
+        let preSequence = statsLoadRef.current.sequence;
+        if (!alreadyGeneratingSame) {
+            statsLoadRef.current.controller?.abort?.(
+                new DOMException("Superseded by another country selection.", "AbortError")
+            );
+            preSequence = statsLoadRef.current.sequence + 1;
+            statsLoadRef.current = { sequence: preSequence, controller: null };
+        }
         if (!force) {
             // The persisted, AI-maintained sheet in world state wins and SURVIVES date
             // changes — it changes only when the AI changes it (polityChanges.stats).
@@ -2039,6 +2052,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             // already has the live canonical snapshot in memory.
             try {
                 const world = worldSnapshotRef.current || await readWorldStateView({ force: false });
+                if (!alreadyGeneratingSame && statsLoadRef.current.sequence !== preSequence) return;
+                if (!isCurrentSelection()) return;
                 assessmentWorld = world;
                 const persisted = world?.countryStats?.[code];
                 needsBoundRepair = boundRepairNeeded(persisted, world);
@@ -2058,6 +2073,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 if (persisted && typeof persisted === "object" && !persistedNeedsNativeAudit) aiOverride = persisted;
                 if (persistedNeedsNativeAudit) aiOverride = null;
             } catch { /* fall through to the device cache / regenerate */ }
+            if (!isCurrentSelection()) return;
             // Device-cache fallback — no longer date-gated, so it persists across dates.
             const cached = memoryCache.get(cacheKey) ?? readStoredSheets()[cacheKey];
             if (
@@ -2074,7 +2090,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             }
             // Already generating this polity's sheet: that run fills the card.
             // Starting another would abort it after its request was paid for.
-            if (generatingRef.current?.code === code) return;
+            if (alreadyGeneratingSame) return;
             if (!generate) {
                 setState({ status: "idle", sheet: null, error: "" });
                 return;
@@ -2086,7 +2102,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         const controller = new AbortController();
         const sequence = statsLoadRef.current.sequence + 1;
         statsLoadRef.current = { sequence, controller };
-        generatingRef.current = { code, sequence };
+        generatingRef.current = { gameKey, code, sequence };
 
         // `waiting` says why the card may sit for minutes (issue #724): the sheet
         // now holds off until the world is idle, and a spinner that gives no
@@ -2118,7 +2134,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 if (pendingUsable) {
                     const sheet = finalizeCountryStatSheet(pending);
                     rememberSheet(cacheKey, { date: player.date, sheet });
-                    setState((current) => (targetCountry === code ? { status: "ready", sheet, error: "" } : current));
+                    setState((current) => (isCurrentSelection() ? { status: "ready", sheet, error: "" } : current));
                     return;
                 }
             }
@@ -2154,14 +2170,14 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             if (statsLoadRef.current.sequence !== sequence || controller.signal.aborted) return;
             startTransition(() => {
                 setState((current) =>
-                    targetCountry === code ? { status: "ready", sheet, error: "" } : current);
+                    isCurrentSelection() ? { status: "ready", sheet, error: "" } : current);
             });
             return;
         } catch (error) {
             if (controller.signal.aborted || error?.name === "AbortError") return;
             if (statsLoadRef.current.sequence !== sequence) return;
             setState((current) =>
-                targetCountry === code
+                isCurrentSelection()
                     ? { status: "error", sheet: null, error: error?.message || "The stat sheet failed." }
                     : current);
         } finally {
@@ -2171,10 +2187,11 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     }, [targetCountry, player.gameKey, player.date, player.startDate, player.round, player.code, displayName, statSheetDefinition, sharedGame]);
 
     useEffect(() => () => {
+        statsLoadRef.current.sequence += 1;
         statsLoadRef.current.controller?.abort?.(
             new DOMException("Stats panel/selection changed.", "AbortError")
         );
-    }, [targetCountry]);
+    }, [targetCountry, player.gameKey]);
 
     // Cheats 2.0 country edits mutate the same canonical world.countryStats seam.
     // If this pane is already open, consume the lightweight local event and refresh
@@ -2264,19 +2281,23 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
         // Cold-open fallback only. Once loaded, oh:world-updated keeps the snapshot
         // current and country inspection becomes a pure in-memory UI operation.
+        let cancelled = false;
         readWorldStateView({ force: false })
             .then((world) => {
+                if (cancelled) return;
                 worldSnapshotRef.current = world || {};
                 setWorldSnapshot(world || {});
                 setPolity(world?.polityOverrides?.[targetCountry] ?? null);
                 setPlayerLandless(isPolityLandless(world, player.code));
             })
             .catch(() => {
+                if (cancelled) return;
                 setWorldSnapshot(null);
                 setPolity(null);
                 setPlayerLandless(false);
             });
-    }, [active, targetCountry, player.code, worldSnapshot]);
+        return () => { cancelled = true; };
+    }, [active, targetCountry, player.code, player.gameKey, worldSnapshot]);
 
     // Opening the pane on a polity is what gets that polity its numbers: the
     // stat sheet and, once the sheet is in, a first reading of its
@@ -2303,7 +2324,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             void loadSheet({ generate: false });
         } else {
             loadSheet({ generate: false }).finally(() => {
-                if (cancelled || generatingRef.current?.code === targetCountry) return;
+                if (cancelled || (generatingRef.current?.code === targetCountry && generatingRef.current?.gameKey === player.gameKey)) return;
                 void ensureCountryAssessed(targetCountry, { reason: "stats pane" });
             });
         }
@@ -2387,26 +2408,28 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 // door 3); the chart above shows what the view holds.
                 if (!inSharedGame() && JSON.stringify(persistedSeries) !== JSON.stringify(stored)) {
                     try {
-                        // Re-read immediately before the best-effort migration write so
-                        // opening a chart cannot put a stale pre-turn world object back
-                        // over newer canonical state. Only the compact history field is
-                        // merged onto this freshest copy.
-                        const latestWorld = await readWorldStateView({ force: false });
-                        let latestHistory = mergeCountryStatsHistory(
-                            latestWorld?.countryStatsHistory,
-                            recoveredHistory,
-                        );
-                        const latestKey = canonicalPolityKey(targetCountry, latestWorld) || targetCountry;
-                        latestHistory = appendCountryStatHistorySample(
-                            latestHistory,
-                            targetCountry,
-                            latestWorld?.countryStats?.[latestKey] || latestWorld?.countryStats?.[targetCountry] || currentSheet,
-                            { date: player.date, round: player.round },
-                        );
-                        await writeWorldState({
-                            ...latestWorld,
-                            countryStatsHistory: latestHistory,
-                        });
+                        if (cancelled || selectionRef.current.gameKey !== player.gameKey || selectionRef.current.code !== targetCountry) return;
+                        const expectedGameId = String(activeGameId || "");
+                        await mutateWorldState((latestWorld) => {
+                            if (cancelled || selectionRef.current.gameKey !== player.gameKey || selectionRef.current.code !== targetCountry) {
+                                return latestWorld;
+                            }
+                            let latestHistory = mergeCountryStatsHistory(
+                                latestWorld?.countryStatsHistory,
+                                recoveredHistory,
+                            );
+                            const latestKey = canonicalPolityKey(targetCountry, latestWorld) || targetCountry;
+                            latestHistory = appendCountryStatHistorySample(
+                                latestHistory,
+                                targetCountry,
+                                latestWorld?.countryStats?.[latestKey] || latestWorld?.countryStats?.[targetCountry] || currentSheet,
+                                { date: player.date, round: player.round },
+                            );
+                            return {
+                                ...latestWorld,
+                                countryStatsHistory: latestHistory,
+                            };
+                        }, expectedGameId ? { expectedGameId } : undefined);
                     } catch (error) {
                         console.warn("[stats 8B.3] rollback history backfill could not be persisted; chart remains available this session.", error);
                     }
@@ -2420,7 +2443,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
         loadHistory();
         return () => { cancelled = true; };
-    }, [active, advancedOpen, targetCountry, player.date, player.round, state.sheet]);
+    }, [active, advancedOpen, targetCountry, player.gameKey, player.date, player.round, state.sheet, activeGameId]);
 
     const sheet = state.sheet;
     // Preview never mutates the scenario or the campaign. This is a per-save
@@ -2512,7 +2535,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             const savedEntry = { date: player.date, sheet: revised };
             rememberSheet(savedCacheKey, savedEntry);
             storeSheet(savedCacheKey, savedEntry);
-            setState({ status: "ready", sheet: revised, error: "" });
+            if (selectionRef.current.code === reviewedCountry && selectionRef.current.gameKey === player.gameKey) {
+                setState({ status: "ready", sheet: revised, error: "" });
+            }
             setSourceReviewAction({ target: "", step: "", busy: false, error: "" });
         } catch (error) {
             setSourceReviewAction({

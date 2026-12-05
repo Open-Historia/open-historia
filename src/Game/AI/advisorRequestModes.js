@@ -218,6 +218,11 @@ export const parseTypedAdvisorResponse = (answer, mode, context = {}) => {
     rejectReserved(body);
     const quote = body.split(/\r?\n/).map(line => "> " + line).join("\n");
     reply = text + "\n\n" + quote + "\n" + fence("senddraft", [{ targetType: "private", country }]);
+    const parsedLetter = parseAdvisorReply(reply);
+    if (parsedLetter.messageDrafts?.length !== 1 || parsedLetter.draftProblems.length
+      || parsedLetter.messageDrafts[0].country !== country || parsedLetter.messageDrafts[0].text !== toPlainText(body)) {
+      throw new Error("The exact letter could not be bound to its destination.");
+    }
   } else throw new Error("Unsupported typed request.");
   const parsed = parseAdvisorReply(reply);
   if (parsed.projectsProposal || parsed.deployments?.length || parsed.institutionDrafts?.length || parsed.chartConfig
@@ -226,10 +231,7 @@ export const parseTypedAdvisorResponse = (answer, mode, context = {}) => {
     || (mode !== "letter" && parsed.messageDrafts)) throw new Error("Unexpected native output channel.");
   if (mode === "action" && (parsed.actionsProposal?.length !== 1 || parsed.actionBlockProblems.length)) throw new Error("The Action could not be prepared for review.");
   if (mode === "statement" && (!parsed.publicDrafts?.[0] || parsed.publicProblems.length)) throw new Error("The statement could not be prepared for review.");
-  if (mode === "letter" && (parsed.messageDrafts?.length !== 1 || parsed.draftProblems.length
-    || parsed.messageDrafts[0].country !== proposal.country || parsed.messageDrafts[0].text !== toPlainText(proposal.text))) {
-    throw new Error("The exact letter could not be bound to its destination.");
-  }
+  if (mode === "letter" && (parsed.messageDrafts?.length !== 1 || parsed.draftProblems.length)) throw new Error("The exact letter could not be bound to its destination.");
   return { reply, memory, status: "draft" };
 };
 

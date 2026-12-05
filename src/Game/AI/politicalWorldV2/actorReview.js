@@ -10,6 +10,7 @@ import { STAGED_ACTOR_CONTRACT } from "./stagedActorContract.js";
 import { FACT_ACTOR_CONTRACT, prepareFactActorTask } from "../politicalWorldV3/factActorTask.js";
 import { MINIMAL_AUTHORING_PROTOTYPE, buildMinimalAuthoringRequest, compileMinimalAuthoringProposal, buildMinimalCompletionRequest, compileMinimalCompletion, explicitSourceClassification } from "../politicalWorldV3/minimalAuthoringProposal.js";
 import { toolResponsePayload } from "../toolResponsePayload.js";
+import { structuredAnswerKind } from "../transportDiagnostics.js";
 import { normalizePoliticalWorldCallMetric } from "./callMetrics.js";
 import { politicalEvidencePolicy, isHistoricalExperiment, historicalExperimentAllowed } from "../politicalWorldV3/evidencePolicy.js";
 import { openAuthorReviewSource, evaluateAuthorReview } from "../politicalWorldV3/authorReviewDraft.js";
@@ -165,7 +166,18 @@ export async function runMinimalPoliticalAuthoringReview({prepared,representatio
     const response=await callModel(request.system,[{role:"user",parts:[{text:request.user}]}],{signal,taskKey:"politicalWorldGeneration",logLabel:"political world minimal authoring prototype",maxTokens:16384,tool:request.tool,__pinnedModel:prepared.modelPin,__metricsSink:sink});
     const elapsedMs=Date.now()-started;
     abort();
-    const wire=toolResponsePayload(response,request.tool.name);
+    const assertStructuredWire=(response,wire)=>{
+      const isEnv=response&&typeof response==="object"&&!Array.isArray(response)
+        &&["toolInput","rawText","chatText","reasoningText"].some(k=>Object.prototype.hasOwnProperty.call(response,k));
+      if(isEnv&&wire===response){
+        const kind=structuredAnswerKind(response);
+        throw Error(kind==="reasoning-only"?"Provider returned reasoning without usable structured political facts":
+          kind==="empty"?"Provider returned no usable structured political facts":
+          "Provider returned text without a complete JSON political fact object");
+      }
+      return wire;
+    };
+    const wire=assertStructuredWire(response,toolResponsePayload(response,request.tool.name));
     const result=compileMinimalAuthoringProposal({input:task.target,representation,wire});
     Object.assign(result.draft.records[0].prototypeEvidence,{request,representation});
     checkpoint.factDraftsByPolity={[key]:result.draft};
@@ -203,7 +215,7 @@ export async function runMinimalPoliticalAuthoringReview({prepared,representatio
         if(!saved.persistence?.durable)throw Error("Completion reservation could not be saved durably; no provider call made");
         const response=await callModel(completion.system,[{role:"user",parts:[{text:completion.user}]}],{signal,taskKey:"politicalWorldGeneration",logLabel:"political world authoring "+phase+" completion",maxTokens:16384,tool:completion.tool,__pinnedModel:prepared.modelPin,__metricsSink:metrics});
         abort();
-        reply=toolResponsePayload(response,completion.tool.name);
+        reply=assertStructuredWire(response,toolResponsePayload(response,completion.tool.name));
         const completed=compileMinimalCompletion({input:task.target,draft:currentDraft,representation,request:completion,wire:reply});
         currentDraft=completed.draft;
         checkpoint.factDraftsByPolity[key]=currentDraft;

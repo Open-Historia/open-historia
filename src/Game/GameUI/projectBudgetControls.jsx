@@ -123,6 +123,16 @@ export const ProjectBudgetEditor = ({project,displayCurrency,disabled=false,chro
     setCurrency(displayCurrency);setAmount(projectBudgetInputValue(project.plan.monthlyCeilingMinor,displayCurrency));
   };
   const change=setter=>value=>{setter(value);setReview(null);setError("");};
+  const changeCurrency=nextCurrency=>{
+    const prevInput=projectBudgetInputValue(project.plan.monthlyCeilingMinor,currency);
+    if(amount===prevInput){
+      setAmount(projectBudgetInputValue(project.plan.monthlyCeilingMinor,nextCurrency));
+    }else if(amount.trim()){
+      const minor=parseProjectBudgetInput(amount,currency);
+      if(minor!==null)setAmount(projectBudgetInputValue(minor,nextCurrency));
+    }
+    setCurrency(nextCurrency);setReview(null);setError("");
+  };
   const prepare=async()=>{
     if(disabled||pending.current)return;
     pending.current=true;setBusy(true);setError("");setReview(null);
@@ -165,7 +175,7 @@ export const ProjectBudgetEditor = ({project,displayCurrency,disabled=false,chro
       </button>
     </div>
     {open&&<div style={{display:"flex",flexDirection:"column",gap:".5rem",marginTop:".55rem",padding:".65rem",border:"1px solid var(--oh-ui-line, rgba(255,255,255,0.12))",borderRadius:"8px",background:"rgba(255,255,255,0.025)"}}>
-      <ProjectBudgetInput amount={amount} onAmount={change(setAmount)} currency={currency} onCurrency={change(setCurrency)} amendment disabled={busy} inputChrome={inputStyle}/>
+      <ProjectBudgetInput amount={amount} onAmount={change(setAmount)} currency={currency} onCurrency={changeCurrency} amendment disabled={busy} inputChrome={inputStyle}/>
       {project.plan.benefitVersion===PROJECT_BENEFIT_VERSION&&<>
         <label style={label}>{uiString("New base monthly cost (optional)")} ({currency})
           <BudgetAmountInput style={inputStyle} value={cost} onChange={change(setCost)} disabled={busy}/>

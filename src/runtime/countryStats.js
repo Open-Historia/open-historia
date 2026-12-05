@@ -968,7 +968,7 @@ export const expandTerritorialMacroEstimates = (
       : 1;
     const finalBucket = scaled.components.map((component) => ({
       ...component,
-      gdpPerCapita: Math.max(1, Math.round(component.gdpPerCapita * pcRatio * 100) / 100),
+      gdpPerCapita: component.population === 0 ? component.gdpPerCapita : Math.max(0.01, Math.round(component.gdpPerCapita * pcRatio * 100) / 100),
     }));
 
     output.push(...finalBucket);
@@ -992,8 +992,8 @@ export const expandTerritorialMacroEstimates = (
 const scaleComponentProductivity = (components, predicate, ratio) => {
   if (!Number.isFinite(ratio) || !(ratio > 0)) return components;
   return components.map((component) => (
-    predicate(component)
-      ? { ...component, gdpPerCapita: Math.max(1, Math.round(component.gdpPerCapita * ratio * 100) / 100) }
+    predicate(component) && component.population !== 0
+      ? { ...component, gdpPerCapita: Math.max(0.01, Math.round(component.gdpPerCapita * ratio * 100) / 100) }
       : component
   ));
 };
