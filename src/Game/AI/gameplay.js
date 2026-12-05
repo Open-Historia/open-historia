@@ -13506,7 +13506,8 @@ export const assessTreasuryBudget=({expectedOwner,expectedScope,signal}={})=>req
 // The plan for a project the player has named: { name, summary, kind, secrecy,
 // tags, focus, plan, owner } with `plan` bounded to the country's means
 // (projectEngine.js boundPlanForOwner). Throws when no usable plan came back.
-export const planProject = async ({ name = "", goal = "", previousDraft = null, revision = "", signal = null } = {}) => {
+export const planProject = async ({ name = "", goal = "", previousDraft = null, revision = "", monthlyCeilingMinor: requestedCeiling, signal = null } = {}) => {
+  const monthlyCeilingMinor = requestedCeiling === null ? undefined : requestedCeiling ?? previousDraft?.plan?.monthlyCeilingMinor;
   const wanted = normalizeString(name);
   if (!wanted) throw new Error("Give the project a name.");
   if (isSimulationBusy()) throw new Error("A turn is being resolved: plan the project once it has landed.");
@@ -13524,7 +13525,7 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
   assertScope();
   const { payload } = await runJsonTask("projectPlan", {
     signal,
-    userMessage: buildProjectPlanRequest({ name: wanted, goal, previousDraft, revision }),
+    userMessage: buildProjectPlanRequest({ name: wanted, goal, previousDraft, revision, monthlyCeilingMinor }),
     systemPromptSuffix: "Prioritize the government's requested objective and the relevant assessed scenario metrics. Do not pad the plan with unrelated gains. Describe the undertaking and any unmet objective honestly; the effect rows, not numerical promises in prose, specify the mechanical benefits. If an exact target is unrealistic or unsupported, explain the limitation instead of promising it. Use annual GDP growth points for native growth, not a duplicate monthly display (annual rate = ((1 + monthly rate/100)^12 - 1) * 100). On revision preserve unaffected objectives and follow the newest requested change.",
     variables: {
       ...variables,
@@ -13534,7 +13535,7 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
     },
     validatePayload: (candidate) => {
       try {
-        reviewProjectPlanCandidate(candidate, { world, owner, statDefinition });
+        reviewProjectPlanCandidate(candidate, { world, owner, statDefinition, monthlyCeilingMinor });
         return "";
       } catch (error) {
         return normalizeString(error?.message || error);
@@ -13549,7 +13550,7 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
     || Number(current.game?.round) !== Number(bundle.game?.round)) {
     throw new Error("The campaign advanced while planning. Review a new plan before starting.");
   }
-  const plan = reviewProjectPlanCandidate(payload, { world, owner, statDefinition });
+  const plan = reviewProjectPlanCandidate(payload, { world, owner, statDefinition, monthlyCeilingMinor });
   const focus = payload?.focus && Number.isFinite(Number(payload.focus.lng)) && Number.isFinite(Number(payload.focus.lat))
     ? { lng: Number(payload.focus.lng), lat: Number(payload.focus.lat) }
     : null;

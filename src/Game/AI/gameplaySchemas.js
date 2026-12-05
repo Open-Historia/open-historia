@@ -5084,7 +5084,7 @@ const valueType = (value) => {
 const propertyPath = (path, key) =>
   /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
 
-const validateAgainstSchema = (schema, value, path) => {
+export const validateAgainstSchema = (schema, value, path) => {
   if (schema===customReadingTransportSchema&&typeof value==="object")return readCompositionValue(value)?"":path+" must be a valid complete composition reading.";
   if (Array.isArray(schema.anyOf)) {
     const errors = schema.anyOf.map((candidate) => validateAgainstSchema(candidate, value, path));

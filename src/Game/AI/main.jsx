@@ -22,7 +22,10 @@ import { requestActivity } from "./requestActivity.js";
 import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
 import { TIMELINE_CONSEQUENCE_TOOL_NAME, collectTimelineConsequenceToolCalls } from "./timelineConsequenceWire.js";
 import { agentClient } from "./agentConnection.js";
-import { onSimulationsIdle } from "./simulationStatus.js";
+import { onSimulationsIdle, isSimulationBusy } from "./simulationStatus.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { normalizeAdvisorRequestMode, permitsTypedAdvisorRequest, typedAdvisorRequestDirective, typedAdvisorQuestion, runTypedAdvisorRequest, typedProjectHistory } from "./advisorRequestModes.js";
 import { hostingSharedGame } from "../../runtime/humanPolities.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import {
@@ -3851,7 +3854,8 @@ async function describePlayerStatsForAdvisor(worldData, country, displayCurrency
     });
 }
 
-async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = false, meetingMode = false, noLookups = false, currentQuestion = "" } = {}) {
+async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = false, meetingMode = false, noLookups = false, currentQuestion = "", requestMode = "chat" } = {}) {
+    const typed = requestMode !== "chat";
     if (recipient && advisorRecipientType(recipient) !== ADVISOR_RECIPIENT_TYPES.MINISTER) {
         // This branch deliberately reads NO actions, private diplomatic chats,
         // Advisor transcripts or prompt pack. World is used only by viewAsSeen
@@ -3888,6 +3892,9 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
 
+    if (typed && (hiddenFinanceEvents?.size || worldData.activeInteractive || isSimulationBusy())) {
+        throw new Error("Finish the current turn or event reveal before preparing a typed Advisor draft.");
+    }
     const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
     const advisorData=advisorOfSeat(savedAdvisor,"");
     const chatData=hasActorControl(savedGame) ? filterChatsVisibleTo(seenChats,savedGame.country) : seenChats;
@@ -3978,21 +3985,24 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         describeWeatherForAdvisor({ world: worldData, player: gameData?.country || "", date: gameData?.gameDate || "" }),
         // (The seasons and the weather, which the map shows with no words:
         // advisorWeather.js.)
-        discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds),
+        typed ? "[Current Planned Actions]\n" + variables.plannedActionsWithIds : discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds),
         discussionOnly || meetingMode ? "" : renderPendingAdvisorActionDrafts(
             pendingAdvisorActionDrafts(advisorData, actionData, recipient?.id || CHIEF_ADVISOR_THREAD)),
-        discussionOnly ? "" : ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
+        typed || discussionOnly ? "" : ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
         advisorRostraContext({feed:worldData?.socialFeed,round:gameData?.round,query:currentQuestion,enabled:isActiveFeatureEnabled("socialMedia")}),
         publicStatementContext(eventData,worldData,gameData),
-        permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? [
+        !typed && permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? [
             "[Official public communications]",
             "When asked to prepare a public speech, proclamation, press release or official public statement, write a brief introduction, then a fenced publicstatement JSON array of at most four objects. Use {title,body,issuerId,audience:{kind,target}}. issuerId may be omitted for the canonical default, or use an exact issuing-office id listed below. Body must be complete plain text, at most 4000 characters; title at most 180. Do not also repeat the body in a blockquote. Audience kind: domestic, worldwide, foreign-public, or institution. target is empty for domestic/worldwide, otherwise an exact canonical ID listed below. Public address to a foreign population or institution is distinct from private diplomacy. The issuing government is determined natively. This only prepares a draft; the human must review and publish it. Never claim publication, legal enactment or a Rostra post before a native receipt. Do not create Actions merely to publish an address.",
             "Available issuing offices: "+JSON.stringify(publicIssuerOptions(worldData,gameData)),
             "Available public audiences (IDs and labels): "+JSON.stringify(publicAudienceOptions(worldData)),
         ].join("\n") : "",
-        discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
-        discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
-        discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
+        typed || discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
+        typed || discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
+        typed ? [
+            "[Current Projects & Operations]", variables.projectsSummary,
+            requestMode === "project" ? PROJECT_EFFECTS_RULE + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition) || "[]") : "",
+        ].filter(Boolean).join("\n") : discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
         // Subordinations as the PLAYER knows them (runtime/puppets.js). worldData
         // is already the world as the player has been shown it (viewAsSeen), so a
         // subordination a still-unrevealed event installed is not on it yet —
@@ -4014,10 +4024,10 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // The Game Master's standing reminders (runtime/gmChanges.js): what is
         // true now, whatever the record says. Empty — and so absent — without any.
         renderReminders(worldData?.simulationReminders, { formatDate: formatDateReadable }),
-        ADVISOR_FORMATTING_DIRECTIVE,
+        typed ? "" : ADVISOR_FORMATTING_DIRECTIVE,
         // One-to-one replies retain their durable memory suffix. Group
         // speakers may pass without memory; shared batches use a JSON field.
-        advisorMemoryDirectiveForMode(meetingMode),
+        typed ? "" : advisorMemoryDirectiveForMode(meetingMode),
     ].filter(Boolean);
     // A manually created contact speaks as its own persistent personality.
     // Its profile is supplied every call, outside history compaction. Only
@@ -4035,12 +4045,24 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         ? `[Advisor Recipient — Persistent Identity]
 You are ${recipient.name}, known to the player as ${recipient.title}. You are speaking to the player as this specific person, NOT as their chief advisor.
 ${officeContext}
-${recipient.personality ? `Personality and operating principles: ${recipient.personality}\n` : ""}Maintain this identity across turns. Speak within your actual knowledge and office; do not invent appointments or authority. ${discussionOnly
+${recipient.personality ? `Personality and operating principles: ${recipient.personality}\n` : ""}Maintain this identity across turns. Speak within your actual knowledge and office; do not invent appointments or authority. ${typed ? "Prepare only the selected typed draft for human review; no canonical changes are authorized." : discussionOnly
   ? "This conversation is discussion-only. Propose plans in prose, but do not emit executable blocks or claim that you changed game state."
-  : "You may propose Actions for human review using fenced actions blocks, but they are NOT queued until the player explicitly selects Proceed; never claim to have executed one. You may also create or update Projects with fenced projects blocks once the player has clearly committed to the sustained effort, or when recording substantiated progress; those Project edits go directly to the existing board without an extra approval. Recommend potential Projects freely in prose, but do not open speculative ones or claim institutional powers merely from your typed title."} ${permitsPublicDraft(recipient.id, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? "You can also draft official public statements using the publicstatement contract above for explicit player review and publication; this is neither an Action nor a Rostra post." : ""} No other canonical government mutations are authorized by this conversation.`
+  : "You may propose Actions for human review using fenced actions blocks, but they are NOT queued until the player explicitly selects Proceed; never claim to have executed one. You may also create or update Projects with fenced projects blocks once the player has clearly committed to the sustained effort, or when recording substantiated progress; those Project edits go directly to the existing board without an extra approval. Recommend potential Projects freely in prose, but do not open speculative ones or claim institutional powers merely from your typed title."} ${!typed && permitsPublicDraft(recipient.id, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? "You can also draft official public statements using the publicstatement contract above for explicit player review and publication; this is neither an Action nor a Rostra post." : ""} No other canonical government mutations are authorized by this conversation.`
         : "";
     const chiefIdentity = recipient || meetingMode === "batch" ? "" : describeChiefAdvisorOverride(chiefAdvisorProfile(advisorData));
-    return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity].filter(Boolean).join("\n\n")}`, lookups };
+    const budgetDirective = permitsTypedAdvisorRequest(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) && worldData.projectFundingMode !== "nonmonetary" ? [
+        "[Project financial recommendations]",
+        "Native monthly ceilings constrain actual spending including funding levels, overruns and loan-funded costs. You may recommend lower or higher cost/ceiling, but the human must review every financial amendment. Never claim a change already occurred. In ordinary Chat, offer at most one review-only ```projectbudget fenced JSON array containing {\"projectId\":\"exact ID\",\"monthlyCeilingMinor\":123456789} (USD cents per 30 days), optional monthlyCost (USD), durationDays, or null ceiling to recommend removal. Do not combine with direct projects mutations. In typed Project mode use the supplied response schema instead.",
+        JSON.stringify((worldData.projects || []).filter(p => p.plan && !p.belief && !p.believedBy && ["active","paused","stalled"].includes(p.status) && (!p.ownerCode || p.ownerCode === gameData.country)).slice(0,200).map(p=>({id:p.id,name:p.name,monthlyCost:p.plan.monthlyCost,durationDays:p.plan.durationDays,monthlyCeilingMinor:p.plan.monthlyCeilingMinor,progress:p.progress,funding:p.funding,costOverrun:p.costOverrun,benefitVersion:p.plan.benefitVersion}))),
+    ].join("\n") : "";
+    const typedDirective = typed ? [
+        typedAdvisorRequestDirective(requestMode),
+        requestMode === "statement" ? "Available issuing offices: " + JSON.stringify(publicIssuerOptions(worldData, gameData)) : "",
+        requestMode === "statement" ? "Available public audiences: " + JSON.stringify(publicAudienceOptions(worldData)) : "",
+        requestMode === "letter" ? "Bilateral recipient options (exact IDs): " + JSON.stringify(publicAudienceOptions(worldData).polities) : "",
+    ].filter(Boolean).join("\n") : "";
+    return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity, budgetDirective, typedDirective].filter(Boolean).join("\n\n")}`, lookups,
+        ...(typed ? { typedContext: { world: worldData, game: gameData, actions: actionData, statDefinition } } : {}) };
 }
 
 // Each group member speaks in their own persistent minister/chief persona.
@@ -4464,7 +4486,11 @@ function compactConversationHistory(history) {
 // moved on since the last exchange (conversationCatchUp.js). The model reads it
 // ahead of what the player typed; it goes no further than this history.
 export async function sendMessage(userMessage, options) {
-    const { catchUp = "", threadId = "chief", recipient = null, ...opts } = options || {};
+    const { catchUp = "", threadId = "chief", recipient = null, requestMode: requestedMode = "chat", retryTypedRequest = false, monthlyCeilingMinor, ...opts } = options || {};
+    const requestMode = normalizeAdvisorRequestMode(requestedMode);
+    const typed = requestMode !== "chat";
+    const campaign = typed ? getLibraryState()?.activeGameId : null;
+    const gameUrl = typed ? String(JSON_URLS.game || "") : "";
     // The persisted contact, not an arbitrary UI profile, selects the prompt
     // audience. Resolve it before reading government context or calling AI.
     const storedRecipient = threadId === "chief" ? null : advisorRecipientForReply(
@@ -4472,6 +4498,9 @@ export async function sendMessage(userMessage, options) {
         threadId, recipient,
     );
     assertAdvisorRecipientCanReply(threadId, storedRecipient);
+    if (typed && (!campaign || !permitsTypedAdvisorRequest(threadId, storedRecipient, { sharedGame: isSharedMultiplayerSession() }))) {
+        throw new Error("Typed Advisor requests require an active solo domestic Advisor / Minister conversation.");
+    }
     const character = storedRecipient && advisorRecipientType(storedRecipient) !== ADVISOR_RECIPIENT_TYPES.MINISTER;
     const state = advisorState(threadId);
     // The conversation this reply is for, and its history, taken before the
@@ -4481,9 +4510,12 @@ export async function sendMessage(userMessage, options) {
     // Filter only provider-bound minister/chief history; retain the saved transcript.
     const priorHistory = character ? state.history : sanitizeAdvisorModelHistory(state.history);
     const memoryContext = advisorMemoryContextEntry(state.memory);
-    const { systemPrompt, lookups } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage });
-    const asked = { role: "user", parts: [{ text: withCatchUp(userMessage, catchUp) }] };
-    const history = compactConversationHistory([...priorHistory, asked]);
+    const { systemPrompt, lookups, typedContext } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage, requestMode });
+    const asked = { role: "user", parts: [{ text: withCatchUp(typedAdvisorQuestion(userMessage, requestMode, monthlyCeilingMinor), catchUp) }] };
+    const last = priorHistory.at(-1);
+    const retryAlreadyInHistory = typed && retryTypedRequest && last?.role === "user"
+        && last.parts?.length === 1 && last.parts[0].text === asked.parts[0].text;
+    const history = compactConversationHistory([...(retryAlreadyInHistory ? priorHistory.slice(0, -1) : priorHistory), asked]);
     if (state.conversation.isCurrent(conversation)) state.history = history;
 
     // Both halves of the exchange, in full, in detailed mode. The question is
@@ -4494,6 +4526,37 @@ export async function sendMessage(userMessage, options) {
     logDebugEvent("advisor", "Advisor prompt assembled.", conversationShape(systemPrompt, history), { verbose: true });
 
     try {
+        if (typed) {
+            const scope = actorStamp(typedContext.game);
+            const assertCurrent = async () => {
+                if (getLibraryState()?.activeGameId !== campaign || String(JSON_URLS.game || "") !== gameUrl
+                    || !state.conversation.isCurrent(conversation) || isSharedMultiplayerSession() || isSimulationBusy()) {
+                    throw new Error("Campaign or conversation changed during typed Advisor drafting.");
+                }
+                assertActorStamp(scope, await readJson(JSON_URLS.game, { force: true }));
+            };
+            const typedLookups = lookups ? { ...lookups, carry: createLookupCarry() } : null;
+            const result = await runTypedAdvisorRequest({
+                mode: requestMode, context: { ...typedContext, monthlyCeilingMinor }, assertCurrent,
+                ask: async ({ tool, correction, attempt }) => {
+                    const repair = correction ? [{
+                        role: "user", parts: [{ text: "[One native format correction. Preserve the requested scope and established facts; fix only the invalid draft. Return the complete selected response contract.]\n" + JSON.stringify(correction) }],
+                    }] : [];
+                    const answer = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history, ...repair],
+                        { maxTokens: 8192, ...opts, onChunk: undefined, tool, languageMode: "chat", logLabel: "advisor " + requestMode + (attempt ? " correction" : ""),
+                            taskKey: "advisor", agentKind: "advisor", ...(typedLookups ? { lookups: typedLookups } : {}) });
+                    logDebugEvent("advisor", "Typed Advisor " + requestMode + " response.", answer, { verbose: true });
+                    return answer;
+                },
+            });
+            await assertCurrent();
+            if (state.conversation.isCurrent(conversation)) {
+                if (result.memory) state.memory = result.memory;
+                state.history.push({ role: "model", parts: [{ text: redactHistoricalAdvisorActionBlocks(result.reply) + typedProjectHistory(result.projectDraft) }] });
+            }
+            logDebugEvent("advisor", "Typed Advisor draft reviewed.", { mode: requestMode, status: result.status, corrected: result.corrected }, { verbose: true });
+            return result;
+        }
         // maxTokens 8192 caps the reply; onChunk (passed by the advisor UI) streams
         // it token-by-token. Providers that can't stream still return the full reply
         // here, so the advisor works either way.
@@ -4552,8 +4615,8 @@ export function loadHistory(savedMessages, threadId = "chief", { character = fal
     .map((msg) => ({
         role: msg.role === "user" ? "user" : "model",
         // Preserve the question's original catch-up across reloads.
-        parts: [{ text: msg.role === "user" ? withCatchUp(msg.text, msg.catchUp)
-            : character ? msg.text : renderHistoricalAdvisorReply(msg) }],
+        parts: [{ text: msg.role === "user" ? withCatchUp(typedAdvisorQuestion(msg.text, msg.requestMode ?? "chat", msg.monthlyCeilingMinor), msg.catchUp)
+            : character ? msg.text : renderHistoricalAdvisorReply(msg) + typedProjectHistory(msg.typedProjectDraft) }],
     }));
     // Redact historical machine instructions BEFORE older turns are compacted
     // into a synthetic user-side summary. Characters do not have Action authority.

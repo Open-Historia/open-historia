@@ -2587,7 +2587,7 @@ const resolveProjectOpOwner = (raw, resolveOwner) => {
 //   engine                 the engine's own ops (the covert-operation sync and
 //                          the doubt), which may also set a status.
 export const applyProjectOps = (projects, ops, ctx = {}) => {
-  const { date = "", eventId = "", round = 0, engine = false, host = "", boundPlan = (plan) => plan, onRefusal = () => {} } = ctx;
+  const { date = "", eventId = "", round = 0, engine = false, host = "", allowBudgetCeiling = false, boundPlan = (plan) => plan, onRefusal = () => {} } = ctx;
   const stamp = new Date().toISOString();
   let next = normalizeProjects(projects);
 
@@ -2622,6 +2622,10 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
     const op = normalizeProjectOp(raw);
     if (!op) continue;
     if (op.op === "create") {
+      if (Object.hasOwn(op.project.plan ?? {}, "budgetRevision") || (!allowBudgetCeiling && Object.hasOwn(op.project.plan ?? {}, "monthlyCeilingMinor"))) {
+        onRefusal(op.project.id, "Project ceiling requires reviewed player authority");
+        continue;
+      }
       const reviewed = op.project.plan?.plannedAt;
       if (reviewed && date && reviewed !== date) {
         onRefusal(op.project.id, "reviewed project date changed");
@@ -2700,6 +2704,10 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
 
     if (op.op === "update") {
       const patch = op.patch && typeof op.patch === "object" ? op.patch : {};
+      if (Object.hasOwn(patch.plan ?? {}, "budgetRevision") || (!allowBudgetCeiling && Object.hasOwn(patch.plan ?? {}, "monthlyCeilingMinor"))) {
+        onRefusal(current.id, "Project ceiling requires reviewed player authority");
+        continue;
+      }
       const merged = { ...current };
       for (const field of [...PROJECT_PATCHABLE_FIELDS, ...(engine ? ENGINE_PATCHABLE_FIELDS : [])]) {
         // Written under the CANONICAL key whichever alias carried it.
@@ -7021,6 +7029,7 @@ export const applyProjectOpsToWorld = ({
     round,
     host: player,
     engine: actor === "engine",
+    allowBudgetCeiling: reviewedPlan && actor === "player",
     boundPlan: projectPlanBounder(nextWorld, player, statDefinition, reviewedPlan && actor === "player"),
     onRefusal: (id) => refused.add(id),
   });

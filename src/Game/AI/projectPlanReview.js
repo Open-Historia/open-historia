@@ -4,10 +4,11 @@ import { acceptProjectPlanInWorld, normalizeProjectEffect, normalizeProjectPlan,
 const clean = (value, max) => String(value ?? "").trim().slice(0, max);
 const list = value => Array.isArray(value) ? value : [];
 
-export const buildProjectPlanRequest = ({ name, goal, previousDraft, revision } = {}) => {
+export const buildProjectPlanRequest = ({ name, goal, previousDraft, revision, monthlyCeilingMinor } = {}) => {
   const wanted = clean(name, 120);
   if (!wanted) throw new Error("Give the project a name.");
-  const original = `Name: ${wanted}\nWhat it is for: ${clean(goal, 600) || "as its name says"}`;
+  const budget = monthlyCeilingMinor === undefined ? "" : `\nNative maximum expenditure: ${monthlyCeilingMinor} constant-2026 USD cents per 30 days. Return a viable lower or equal price; reduce scope or extend time rather than exceed it.`;
+  const original = `Name: ${wanted}\nWhat it is for: ${clean(goal, 600) || "as its name says"}${budget}`;
   if (!previousDraft) return `Plan this project.\n${original}`;
   const change = clean(revision, 600);
   if (!change) throw new Error("Describe what should change.");
@@ -33,8 +34,15 @@ const sameAmount = (a, b) => typeof a === "number" && Number.isFinite(a)
 // before review. A promised effect is different: silently clipping or dropping
 // it would make the proposal's own claims misleading. Use the existing native
 // engine as the authority and reject mismatched proposals via its normal retry.
-export const reviewProjectPlanCandidate = (candidate, { world, owner, statDefinition } = {}) => {
-  const plan = acceptProjectPlanInWorld({ ...candidate, benefitVersion: PROJECT_BENEFIT_VERSION }, world, owner, statDefinition);
+export const reviewProjectPlanCandidate = (candidate, { world, owner, statDefinition, monthlyCeilingMinor } = {}) => {
+  // Budget authority comes from the caller, never the generated candidate.
+  const { monthlyCeilingMinor: _untrustedCeiling, budgetRevision: _untrustedRevision, ...proposal } = candidate;
+  if (monthlyCeilingMinor !== undefined && Number(candidate.monthlyCost) > monthlyCeilingMinor / 100) {
+    throw new Error("Proposed Project cost exceeds the authorized monthly ceiling. Revise the scope, cost or duration.");
+  }
+  const plan = acceptProjectPlanInWorld({ ...proposal, benefitVersion: PROJECT_BENEFIT_VERSION,
+    ...(monthlyCeilingMinor !== undefined ? { monthlyCeilingMinor } : {}),
+  }, world, owner, statDefinition);
   if (!plan) throw new Error("durationDays and monthlyCost are required.");
   if (!plan.ongoing && list(candidate.yields).length) throw new Error("Monthly benefits require an ongoing programme.");
   const check = (raw, accepted, scale) => {

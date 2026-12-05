@@ -197,3 +197,31 @@ test("STATS8-011 missing audience preserves wording for review but cannot author
  assert.deepEqual(publish({draft:{...recovered,audience:draft.audience}}).events[0].publicStatement.body,speech.body);
  for(const bad of [{...speech,body:"x".repeat(4001)},{...speech,issuerId:"foreign-ruler"},{...speech,audience:null},{...speech,audience:{kind:"foreign-public",target:""}}])assert.equal(parse(bad).publicDrafts[0],null);
 });
+
+test("complete public statement survives fused memory marker and exact targetless audience shorthand", async () => {
+ const {splitAdvisorMemory}=await import("../Game/AI/advisorMemory.js");
+ const fence=String.fromCharCode(96).repeat(3);
+ const worldwide={...draft,audience:{kind:"worldwide",target:""}};
+ const duplicate=JSON.stringify(worldwide).slice(0,-1)+',"audience":"worldwide"}';
+ const raw="Draft below.\n\n"+fence+"publicstatement\n["+duplicate+"]\n"+fence+"ADVISOR_MEMORY:remember";
+ const saved=splitAdvisorMemory(raw);
+ assert.equal(saved.memory,"remember");
+ const parsed=parseAdvisorReply(saved.reply);
+ assert.deepEqual(parsed.publicDrafts,[worldwide]);
+ assert.equal(parsed.text,"Draft below.");
+ assert.deepEqual(parsed.publicProblems,[]);
+ assert.equal(parseAdvisorReply(saved.reply,{streaming:true}).publicDrafts,null);
+ assert.equal(parseAdvisorReply(saved.reply.slice(0,-3)).publicDrafts,null);
+ // Only a draft adapter accepts exact targetless shorthand. The canonical
+ // publication planner still requires the full shape and explicit confirmation.
+ const shorthand={...draft,audience:"worldwide"};
+ assert.equal(normalizePublicDraft(shorthand),null);
+ assert.throws(()=>publish({draft:shorthand}));
+ assert.throws(()=>publish({draft:parsed.publicDrafts[0],confirmed:false}));
+ assert.deepEqual(publish({draft:parsed.publicDrafts[0]}).events[0].publicStatement.audience,worldwide.audience);
+ const parse=value=>parseAdvisorReply(fence+"publicstatement\n"+JSON.stringify([value])+"\n"+fence);
+ assert.deepEqual(parse({...draft,audience:"domestic"}).publicDrafts,[draft]);
+ for(const bad of [{...draft,audience:"foreign-public"},{...draft,audience:"institution"},{...draft,audience:"private"},{...draft,audience:"WORLDWIDE"},{...draft,audience:"worldwide",body:"x".repeat(4001)},{...draft,audience:"worldwide",issuerId:"foreign-ruler"}]) {
+   assert.equal(parse(bad).publicDrafts[0],null);
+ }
+});

@@ -14,6 +14,7 @@ import { buildMessageDrafts, extractBlockquotes } from "./advisorDrafts.js";
 import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
 import { stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
+import { extractAdvisorBudgetRecommendation } from "../AI/advisorProjectBudgetRecommendation.js";
 
 // A ```chart or ```publicstatement fence that never closed (the reply ran out)
 // is not matched by extractFencedJson and would print its JSON into the bubble.
@@ -37,7 +38,13 @@ const blockProblems = (json, reason) => {
 // selection. This is not a normalized publication draft: the empty kind
 // cannot pass normalizePublicDraft or the native publication planner.
 const publicReviewDraft = (input) => {
-  const valid = normalizePublicDraft(input);
+  // Model output may use an exact targetless audience token rather than the
+  // object shape. Adapt only that unambiguous draft shorthand here; canonical
+  // publication validation and human confirmation remain unchanged.
+  const adapted = input?.audience === "domestic" || input?.audience === "worldwide"
+    ? { ...input, audience: { kind: input.audience, target: "" } }
+    : input;
+  const valid = normalizePublicDraft(adapted);
   if (valid || !input || typeof input !== "object" || Array.isArray(input) || Object.hasOwn(input, "audience")) return valid;
   const wording = normalizePublicDraft({ ...input, audience: { kind: "domestic", target: "" } });
   return wording ? { ...wording, audience: { kind: "", target: "" } } : null;
@@ -101,7 +108,8 @@ const extractActionBlocks = (rawText, { streaming }) => {
 // `streaming`: the reply is still arriving, so an open fence is hidden rather
 // than salvaged (advisorBlocks.js extractFencedJson).
 export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming = false, canPlaceDeployments = true } = {}) => {
-  const { rest: chartRest, json: chartJson, reason: chartReason } = extractFencedJson(String(rawText ?? ""), "chart");
+  const budget = extractAdvisorBudgetRecommendation(rawText,{streaming});
+  const { rest: chartRest, json: chartJson, reason: chartReason } = extractFencedJson(budget.rest, "chart");
   const unclosedChart = !chartJson && !chartReason && UNCLOSED_CHART.test(chartRest);
   const afterChart = unclosedChart ? chartRest.replace(UNCLOSED_CHART, "") : chartRest;
   // Checked before it is drawn (advisorBlocks.js validateChartConfig): a chart
@@ -153,6 +161,7 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
     deployments: deployments.length ? deployments : null,
     projectsProposal: Array.isArray(projectsRaw) ? projectsRaw : null,
     projectsTruncated,
+    ...(budget.found ? { budgetProposal: budget.proposal, budgetProblem: budget.problem, budgetBlockPresent: true } : {}),
     draftProblems,
     institutionDraftProblems,
     deployProblems,

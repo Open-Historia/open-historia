@@ -51,6 +51,8 @@ import {
   sortProjects,
 } from "../../runtime/projects.js";
 import { ProjectFinancePanel } from "./projectFinance.jsx";
+import { ProjectBudgetEditor, ProjectBudgetInput } from "./projectBudgetControls.jsx";
+import { parseProjectBudgetInput } from "../../runtime/projectBudgetAuthority.js";
 import { treasuryCashRunway } from "../../runtime/governmentFinanceView.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
@@ -477,6 +479,7 @@ const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefini
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.8rem", fontSize: "0.72rem", color: "rgba(255,255,255,0.8)" }}>
         <span>{uiString("{{days}} days of work", { days: plan.durationDays })}</span>
         {!costShown && <span>{uiString("{{amount}} a month", { amount: formatMoney(plan.monthlyCost, displayCurrency) })}</span>}
+        {plan.monthlyCeilingMinor !== undefined && <span>{uiString("Maximum monthly expenditure")}: {formatTreasuryMinor(plan.monthlyCeilingMinor,displayCurrency)}</span>}
         {plan.ongoing && <span>{uiString("Runs on once set up")}</span>}
       </div>
       <PlannedEffects plan={plan} owner={owner} statDefinition={statDefinition} settled={settled}/>
@@ -536,7 +539,7 @@ const Milestones = ({ plan }) => {
 
 // ---- one card --------------------------------------------------------------
 
-const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurrency, statDefinition, eventTitles, expanded, financeFocus, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
+const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurrency, sharedSession, statDefinition, eventTitles, expanded, financeFocus, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
   const flags = deriveProjectFlags(project);
   const open = isProjectOpen(project);
   const mine = isPlayerProject(project, playerCountry);
@@ -716,6 +719,9 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         )}
       </div>}
 
+      {detailsOpen && open && mine && project.plan && fundingMode !== "nonmonetary" && !sharedSession &&
+        <ProjectBudgetEditor project={project} displayCurrency={displayCurrency} disabled={busy}
+          chrome={{ ghostButtonStyle, accentButtonStyle, inputStyle, smallLabel }} Chevron={TagMenuChevron}/>}
       {detailsOpen && open && mine && (
         <div style={{
           alignItems: "center",
@@ -826,9 +832,11 @@ const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, 
   </div>
 );
 
-const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, statDefinition, onStarted, writeOps, existingProject = null, gameDate, round }) => {
+const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, sharedSession, statDefinition, onStarted, writeOps, existingProject = null, gameDate, round }) => {
   const [name, setName] = useState(existingProject?.name || "");
   const [goal, setGoal] = useState(existingProject?.summary || "");
+  const [budgetAmount,setBudgetAmount]=useState("");
+  const [budgetCurrency,setBudgetCurrency]=useState(displayCurrency);
   const [editing, setEditing] = useState(false);
   const [revision, setRevision] = useState("");
   const [planning, setPlanning] = useState(false);
@@ -855,6 +863,8 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
   const reset = () => {
     setName(existingProject?.name || "");
     setGoal(existingProject?.summary || "");
+    setBudgetAmount("");
+    setBudgetCurrency(displayCurrency);
     setDraft(null);
     setError("");
     setEditing(false);
@@ -870,9 +880,10 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
     setPlanning(true);
     setError("");
     try {
+      const monthlyCeilingMinor = fundingMode === "nonmonetary" || sharedSession ? null : parseProjectBudgetInput(budgetAmount,budgetCurrency) ?? null;
       const planned = draft
-        ? await planProject({ name: name.trim(), goal: goal.trim(), previousDraft: draft, revision: revision.trim(), signal: controller.signal })
-        : await planProject({ name: name.trim(), goal: goal.trim(), signal: controller.signal });
+        ? await planProject({ name: name.trim(), goal: goal.trim(), previousDraft: draft, revision: revision.trim(), monthlyCeilingMinor, signal: controller.signal })
+        : await planProject({ name: name.trim(), goal: goal.trim(), monthlyCeilingMinor, signal: controller.signal });
       if (alive.current && !controller.signal.aborted) {
         setDraft(existingProject ? { ...planned, name: existingProject.name } : planned);
         setEditing(false);
@@ -952,6 +963,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
             disabled={planning}
             style={{ ...inputStyle, resize: "vertical" }}
           />
+          {!sharedSession && fundingMode !== "nonmonetary" && <ProjectBudgetInput amount={budgetAmount} onAmount={setBudgetAmount} currency={budgetCurrency} onCurrency={setBudgetCurrency} disabled={planning||saving}/>}
           <div style={{ alignItems: "center", display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
             <button type="button" className="oh-tap-row" disabled={!name.trim() || planning} style={{ ...accentButtonStyle, opacity: !name.trim() || planning ? 0.5 : 1 }} onClick={plan}>
               {planning ? uiString("Planning…") : uiString("Plan it")}
@@ -983,6 +995,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
         onEdit={() => { setEditing(true); setError(""); }}
         onDiscard={() => { setDraft(null); setRevision(""); setEditing(false); setError(""); }} />}
       {draft && editing && <>
+        {!sharedSession && fundingMode !== "nonmonetary" && <ProjectBudgetInput amount={budgetAmount} onAmount={setBudgetAmount} currency={budgetCurrency} onCurrency={setBudgetCurrency} disabled={planning||saving}/>}
         <textarea value={revision} onChange={event => setRevision(event.target.value)}
           placeholder={uiString("What should change?")} aria-label={uiString("What should change?")}
           rows={3} maxLength={600} disabled={planning} style={{ ...inputStyle, resize: "vertical" }} />
@@ -1769,6 +1782,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
       financeFocus={financeFocus?.id===project.id?financeFocus.serial:0}
       project={project}
       fundingMode={means.mode}
+      sharedSession={sharedSession}
       fundingProjection={fundingProjection?.byProject.get(project.id)}
       displayCurrency={displayCurrency}
       statDefinition={statDefinition}
@@ -1796,9 +1810,9 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
 
   return (
     <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
-      <NewProject key={creationKey} open={creationOpen} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition} writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => setShowClosed(false)} />
+      <NewProject key={creationKey} open={creationOpen} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} sharedSession={sharedSession} statDefinition={statDefinition} writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => setShowClosed(false)} />
       {reviewTarget && <NewProject key={JSON.stringify([creationKey, reviewTarget.id])} open={reviewOpen} active={isOpen} onClose={closeReview}
-        existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition}
+        existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} sharedSession={sharedSession} statDefinition={statDefinition}
         writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => { setPlanningSelection(null); setShowClosed(false); }} />}
       {showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} onAskAdvisor={askAdvisor}
         onOpenProject={id=>{const project=known.find(row=>row.id===id);if(!project)return;setQuery("");setActiveTags([]);setShowClosed(isProjectClosed(project));setExpandedId(id);setFinanceFocus(previous=>({id,serial:(previous?.serial??0)+1}));closeFinance();}} />}
@@ -1980,4 +1994,4 @@ const ProjectsTabIcon = ({ size = 13 }) => (
   </svg>
 );
 
-export { ProjectsBoard, ProjectsTabIcon };
+export { ProjectsBoard, ProjectsTabIcon, PlanFacts, Milestones };
