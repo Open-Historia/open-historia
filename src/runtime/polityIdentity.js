@@ -208,9 +208,27 @@ const chooseUnique = (candidates) => {
 // (Every region's owner counted once for both: it is most of the index's cost.)
 export const buildPolityIdentityIndex = (world) => lookedUp(world, "polityIdentityIndex", () => {
   const ownershipCounts = countOwnedRegions(world);
+  const declared = buildDeclaredPolities(world, ownershipCounts);
+  const byOwnKey = new Map();
+  const byAllName = new Map();
+  const byGadm0 = new Map();
+  const add = (map, key, candidate) => {
+    if (!key) return;
+    let bucket = map.get(key);
+    if (!bucket) { bucket = []; map.set(key, bucket); }
+    if (!bucket.includes(candidate)) bucket.push(candidate);
+  };
+  for (const candidate of declared) {
+    for (const key of candidate.ownKeys) add(byOwnKey, key, candidate);
+    for (const key of candidate.normalizedNames) add(byAllName, key, candidate);
+    for (const code of candidate.mapRefs.gadm0) add(byGadm0, code, candidate);
+  }
   return {
-    declared: buildDeclaredPolities(world, ownershipCounts),
+    declared,
     ownershipCounts,
+    byOwnKey,
+    byAllName,
+    byGadm0,
   };
 });
 
@@ -250,34 +268,44 @@ export const resolvePolityIdentity = (
       : buildPolityIdentityIndex(world);
 
   const stockCodes = stockCodesForToken(token, stockName);
-  const mapRefMatches = allowMapRefs && stockCodes.length
-    ? index.declared.filter((candidate) =>
-        candidate.mapRefs.gadm0.some((code) => stockCodes.includes(code)) &&
-        (!requireActive || candidate.active))
-    : [];
+  const lookupMapRef = (codes) => {
+    if (!allowMapRefs || !codes.length) return [];
+    if (index.byGadm0 instanceof Map) {
+      const seen = new Set();
+      const hits = [];
+      for (const code of codes) {
+        for (const candidate of index.byGadm0.get(code) ?? []) {
+          if (!seen.has(candidate)) { seen.add(candidate); hits.push(candidate); }
+        }
+      }
+      return hits;
+    }
+    return index.declared.filter((candidate) => candidate.mapRefs.gadm0.some((code) => codes.includes(code)));
+  };
+  const allMapRefMatches = lookupMapRef(stockCodes);
+  const mapRefMatches = requireActive ? allMapRefMatches.filter((candidate) => candidate.active) : allMapRefMatches;
 
   // A name with no letters or digits names nobody.
   const answersTo = (keys) => Boolean(normalizedInput) && keys.includes(normalizedInput);
+  const byNameHits = (field) => {
+    if (!normalizedInput) return [];
+    const map = field === "ownKeys" ? index.byOwnKey : index.byAllName;
+    if (map instanceof Map) return map.get(normalizedInput) ?? [];
+    return index.declared.filter((candidate) => answersTo(candidate[field]));
+  };
 
-  const declaredRelated = index.declared.filter(
-    (candidate) =>
-      answersTo(candidate.normalizedNames) ||
-      (allowMapRefs && candidate.mapRefs.gadm0.some((code) => stockCodes.includes(code))),
-  );
+  const nameRelated = byNameHits("normalizedNames");
+  const declaredRelated = allMapRefMatches.length
+    ? [...new Set([...nameRelated, ...allMapRefMatches])]
+    : nameRelated;
 
   // 1. exact declared identity: a polity's own key, code or name first, then
   // the names it also answers to (aliases, former names).
   // declared state beats raw ownership strings, because a poisoned save may
   // already contain one bogus owner called "Greece".
   for (const field of ["ownKeys", "normalizedNames"]) {
-    const exact = index.declared.filter(
-      (candidate) =>
-        answersTo(candidate[field]) &&
-        (
-          !requireActive ||
-          candidate.active
-        ),
-    );
+    const rawExact = byNameHits(field);
+    const exact = requireActive ? rawExact.filter((candidate) => candidate.active) : rawExact;
     const choice = chooseUnique(exact);
 
     if (choice.candidate) {

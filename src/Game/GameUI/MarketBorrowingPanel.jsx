@@ -1,5 +1,5 @@
 /*! Open Historia - native modeled capital-market loan review. */
-import React,{useEffect,useState} from "react";
+import React,{useState} from "react";
 import { previewMarketLoan } from "../../runtime/projectFinanceWorld.js";
 import { canonicalMinorFromModeledMoney,economicDisplayUnitLabel } from "../../runtime/economicDisplayCurrency.js";
 import { parseFinanceMillions } from "../../runtime/recordedLoanDraft.js";
@@ -10,7 +10,6 @@ export function MarketBorrowingPanel({review,displayCurrency,mayEdit,busy=false,
   const {cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}=styles;
   const [market,setMarket]=useState("domestic"),[amount,setAmount]=useState(""),[years,setYears]=useState("10");
   const [quote,setQuote]=useState(null),[error,setError]=useState("");
-  useEffect(()=>{setQuote(null);setError("");},[review,displayCurrency]);
   const change=(setter,value)=>{setter(value);setQuote(null);setError("");};
   const requestOffer=()=>{
     try{

@@ -104,8 +104,9 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   "peaceTreaties",
   // Rostra, the social network (runtime/socialFeed.js): posts are public.
   "socialFeed", "publicStatementCursor",
-  // The stat sheets, and how each has moved: public figures (see the limits above).
-  "countryStats", "countryStatsHistory", "customStatGrowthRules", "nativeStatsUnallocatedComponents", "nativeStatsAllocationHistory",
+  // The stat sheets, and how each has moved: public figures (countryStats itself is
+  // filtered via FILTERED_WORLD_KEYS with an explicit public-field allowlist).
+  "countryStatsHistory", "customStatGrowthRules", "nativeStatsUnallocatedComponents", "nativeStatsAllocationHistory",
   // The map itself, as the scenario draws it: how it is projected, its region
   // types (a sea, a wasteland), its seas, whether it is drawn by hand, how its
   // cities' people are counted, its countries' common names, and which built-in
@@ -433,6 +434,21 @@ const FILTERED_WORLD_KEYS = Object.freeze({
     return { ...ledger, byPolity };
   },
 
+  // Readings remain public; assessment provenance (statAssessmentReceipts) may
+  // reference private events and is excluded via explicit allowlist.
+  countryStats: (world) => {
+    const PUBLIC_STAT_KEYS = [
+      "capital", "capitalMap", "continent", "government", "leader", "stability",
+      "customStats", "statSourceReconciliations", "indices", "indexKeys",
+      "gdpBreakdown", "territorialScope", "economy", "population",
+      "territorialComponents", "continuity", "military", "statsSchemaVersion",
+    ];
+    const stats = isRecord(world.countryStats) ? world.countryStats : {};
+    return Object.fromEntries(
+      Object.entries(stats).map(([key, sheet]) => [key, isRecord(sheet) ? pick(sheet, PUBLIC_STAT_KEYS) : sheet]),
+    );
+  },
+
   // A member sees its institution's business; everyone sees what it is; and a
   // country an institution's case is about, or that opened it, sees that case
   // in full: an invited player was sent no case, so its hearing and its
@@ -463,13 +479,6 @@ export const projectWorld = (world, viewer, { host = "", hiddenEventIds = new Se
   const full = worldNormalized ? world : normalizeWorldState(world);
   const out = {};
   for (const key of PUBLIC_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
-  // Readings remain public; assessment provenance may reference private events.
-  // Never transmit the private receipt metadata, even when a solo save is hosted.
-  if (out.countryStats) out.countryStats = Object.fromEntries(Object.entries(out.countryStats).map(([key, sheet]) => {
-    const projected = { ...sheet };
-    delete projected.statAssessmentReceipts;
-    return [key, projected];
-  }));
   for (const [key, filter] of Object.entries(FILTERED_WORLD_KEYS)) out[key] = filter(full, viewer, { host, hiddenEventIds, readers, actions, date });
   if (same(host, viewer)) for (const key of HOST_SEAT_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
   // The seal of the viewer's own agents' traffic, which its intercepts view is

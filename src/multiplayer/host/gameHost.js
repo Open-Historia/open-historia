@@ -62,7 +62,7 @@ import { applyFortifyOp, cleanFortifyOp } from "../../runtime/fronts/fortifyOps.
 import { applyFleetOp, cleanFleetOp } from "../../runtime/naval/fleetOps.js";
 import { applyAirStrikeOp, cleanAirStrikeOp } from "../../runtime/fronts/airStrikeOps.js";
 import { frontCitiesOf } from "../../runtime/frontCities.js";
-import { activeTransportMedia, activeWars, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
+import { getActiveFeatures, isFeatureEnabled, transportMediaOf, warsOf } from "../../runtime/gameFeatures.js";
 import { transportFiguresOf } from "../../runtime/militaryStats.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
@@ -166,6 +166,15 @@ const isRecord = (value) => Boolean(value) && typeof value === "object" && !Arra
 const wordsOf = (value) => String(value ?? "").replace(/\r\n?/g, "\n").trim();
 // Who is in a thread besides its owner, by name.
 const membersOf = (chat) => list(chat?.countries).map((entry) => clean(typeof entry === "object" && entry ? entry.name ?? entry.code : entry)).filter(Boolean);
+const resolveThreadAccess = (chat, seatCountry, hostCountry, { allowClosed = false } = {}) => {
+  if (!chat) return { allowed: false, owner: "", members: [] };
+  const owner = clean(chat.player) || hostCountry;
+  const members = membersOf(chat);
+  const retired = list(chat.retiredFor).some((name) => same(name, seatCountry));
+  const inIt = !retired && (same(owner, seatCountry) || members.some((name) => same(name, seatCountry)));
+  const allowed = inIt && (allowClosed || chat.status !== "closed");
+  return { allowed, owner, members };
+};
 // An institution's Council or a hearing: its governments vote and decide in
 // their answer, which only the host's own game can carry out.
 const isInstitutionThread = (chat) => Boolean(clean(chat?.institutionId) || clean(chat?.lifecycleInstitutionId));
@@ -1571,7 +1580,7 @@ export const createGameHost = ({
       await store.updateForces(({ world, game }) => {
         // A hunt is for a convoy the hunter can see (host/onlyOrdered.js).
         const asked = huntSeenBy(sent, world?.transports, seat.country);
-        const result = applyWarRoomOp(world?.battlefields, asked, { player: seat.country, date: clean(game?.gameDate), transports: world?.transports, era: eraSettingOf(world), media: activeTransportMedia(), military: transportFiguresOf(world, seat.country) });
+        const result = applyWarRoomOp(world?.battlefields, asked, { player: seat.country, date: clean(game?.gameDate), transports: world?.transports, era: eraSettingOf(world), media: transportMediaOf(features ?? getActiveFeatures()), military: transportFiguresOf(world, seat.country) });
         if (result.error) {
           refusal = result.error;
           return null;
@@ -1645,7 +1654,7 @@ export const createGameHost = ({
       let refusal = "";
       await store.updateForces(({ world, game }) => {
         const cities = cityMap ? frontCitiesOf(cityMap, world, game) : null;
-        const result = applyAirStrikeOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, cities, air: activeWars().air });
+        const result = applyAirStrikeOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, cities, air: warsOf(features ?? getActiveFeatures()).air });
         if (result.error) {
           refusal = result.error;
           return null;
@@ -1943,7 +1952,7 @@ export const createGameHost = ({
     // the feed keeps its newest posts, and one player posting without end
     // pushed everyone else's out of it.
     post: async (connection, { text, quote, choices }, seat, { store }) => {
-      if (!isActiveFeatureEnabled("socialMedia")) return "This game has no social media.";
+      if (!isFeatureEnabled(features ?? getActiveFeatures(), "socialMedia")) return "This game has no social media.";
       const allowed = Number(settings.postsPerRound) || DEFAULT_SETTINGS.postsPerRound;
       let refusal = "";
       await store.updateForces(({ world, game }) => {
@@ -2093,9 +2102,8 @@ export const createGameHost = ({
         const all = list(chats);
         const index = all.findIndex((chat) => clean(chat?.id) === id);
         const chat = all[index];
-        const owner = chat ? clean(chat.player) || hostCountry : "";
-        const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
-        if (!chat || retired || chat.status === "closed" || !(same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)))) {
+        const { allowed } = resolveThreadAccess(chat, seat.country, hostCountry);
+        if (!allowed) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2219,10 +2227,8 @@ export const createGameHost = ({
         const all = list(chats);
         const index = all.findIndex((chat) => clean(chat?.id) === id);
         const chat = all[index];
-        const owner = chat ? clean(chat.player) || hostCountry : "";
-        const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
-        const inIt = chat && !retired && (same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)));
-        if (!inIt || (chat.status === "closed" && op !== "close")) {
+        const { allowed, owner } = resolveThreadAccess(chat, seat.country, hostCountry, { allowClosed: op === "close" });
+        if (!allowed) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2337,11 +2343,8 @@ export const createGameHost = ({
           ? { id: chatId, player: seat.country, countries: recipients.map((country) => ({ code: country, name: country })), messages: [] }
           : all[found];
         // A thread's owner is chat.player, or the host's seat when blank.
-        const owner = chat ? clean(chat.player) || hostCountry : "";
-        const members = membersOf(chat);
-        const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
-        const inIt = chat && !retired && (same(owner, seat.country) || members.some((name) => same(name, seat.country)));
-        if (!inIt || chat.status === "closed") {
+        const { allowed, owner, members } = resolveThreadAccess(chat, seat.country, hostCountry);
+        if (!allowed) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2438,10 +2441,8 @@ export const createGameHost = ({
     answer: async (connection, { thread }, seat, { store }) => {
       const docs = await store.read();
       const chat = list(docs?.chat).find((entry) => clean(entry?.id) === clean(thread));
-      const owner = chat ? clean(chat.player) || hostCountry : "";
-      const members = membersOf(chat);
-      const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
-      if (!chat || retired || chat.status === "closed" || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) {
+      const { allowed, owner, members } = resolveThreadAccess(chat, seat.country, hostCountry);
+      if (!allowed) {
         return "You are not in that conversation.";
       }
       const last = list(chat.messages).filter((line) => isRecord(line) && clean(line.text)).at(-1);
@@ -2477,10 +2478,8 @@ export const createGameHost = ({
         const all = list(chats);
         const index = all.findIndex((chat) => clean(chat?.id) === waiting.thread);
         const chat = all[index];
-        const owner = chat ? clean(chat.player) || hostCountry : "";
-        const members = membersOf(chat);
-        const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
-        if (!chat || retired || chat.status === "closed" || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) {
+        const { allowed, owner, members } = resolveThreadAccess(chat, seat.country, hostCountry);
+        if (!allowed) {
           refusal = "You are not in that conversation.";
           return null;
         }

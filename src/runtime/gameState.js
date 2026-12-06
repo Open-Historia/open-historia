@@ -4590,8 +4590,10 @@ export const normalizeWorldState = (world) => {
     groupAreas,
     regionOwnershipOverrides,
     regionSovereigntyOverrides,
-    simulationHistory: normalizeArray(nextWorld.simulationHistory)
-      .map((entry, index, entries) => {
+    simulationHistory: (() => {
+      const entries = normalizeArray(nextWorld.simulationHistory);
+      const newestReceiptIndex = entries.findIndex((candidate) => candidate && typeof candidate === "object" && candidate.receipt);
+      return entries.map((entry, index) => {
         if (!entry || typeof entry !== "object") {
           return null;
         }
@@ -4602,7 +4604,6 @@ export const normalizeWorldState = (world) => {
         // "Newest receipt", not "newest entry": a Game Master intervention or a
         // resolved interactive event is recorded here too and carries none, and it must not
         // cost the simulator what it was about to be told.
-        const newestReceiptIndex = entries.findIndex((candidate) => candidate && typeof candidate === "object" && candidate.receipt);
         const receipt = normalizeApplicationReceipt(entry.receipt, { keepNotes: index === newestReceiptIndex });
         // Taken out of the spread so a malformed receipt is dropped, not kept raw;
         // and the scene a time skip used to propose (under either name), which
@@ -4634,7 +4635,8 @@ export const normalizeWorldState = (world) => {
           toDate: normalizeOptionalString(entry.toDate || entry.endDate || entry.date),
         };
       })
-      .filter(Boolean),
+      .filter(Boolean);
+    })(),
     markers: normalizeMarkers(nextWorld.markers),
     reports: normalizeReports(nextWorld.reports),
     chatKnowledgeCursors: (() => {

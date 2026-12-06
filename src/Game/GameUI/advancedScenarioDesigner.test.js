@@ -123,7 +123,7 @@ test("Overview reuses existing asset, bundle, community, music and language auth
   assert.match(designer,/<ScenarioLanguagesPanel key=\{details\?\.scenario\?\.id\}/);
   assert.match(designer,/\{communityCard\}/);
   assert.match(drawer,/<ScenarioCommunityCard/);
-  assert.match(designer,/onClick=\{\(\)=>attemptNavigation\(\(\)=>\{if\(discardBaselineScratch\(\)\)latestMapOpen\.current\(\);\}\)\}/);
+  assert.match(designer,/onClick=\{\(\)=>attemptNavigation\((?:async )?\(\)=>\{if\((?:await )?discardBaselineScratch\(\)\)latestMapOpen\.current\(\);\}\)\}/);
   assert.match(drawer,/designerBaselineInputRef.current/);
 });
 test("both editors use the same starting-condition controls and keep funding distinct",()=>{

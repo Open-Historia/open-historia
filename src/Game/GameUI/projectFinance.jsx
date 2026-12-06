@@ -704,7 +704,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
 
           </>
         )}
-        {review&&mode==="market"&&<MarketBorrowingPanel review={review} displayCurrency={displayCurrency} mayEdit={mayEdit} busy={busy||aiBusy} onAccept={commitMarket} onBack={()=>{setMode("list");setTab("overview");}} styles={{cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}}/>}
+        {review&&mode==="market"&&<MarketBorrowingPanel key={`${review.stamp?.campaignId||""}:${review.stamp?.actor||""}:${displayCurrency}`} review={review} displayCurrency={displayCurrency} mayEdit={mayEdit} busy={busy||aiBusy} onAccept={commitMarket} onBack={()=>{setMode("list");setTab("overview");}} styles={{cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}}/>}
         {review&&mode==="recorded"&&<RecordedLoanPanel review={review} displayCurrency={displayCurrency} mayEdit={mayEdit} blockedReason={blockedReason} busy={busy||aiBusy} status={status} onRefresh={stale?refresh:null} projects={projects} lenderOptions={lenderOptions} onAccept={commitRecorded} onBack={()=>{setMode("list");setTab("overview");}} styles={{cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}}/>}
         {review && mode !== "list" && mode!=="market" && mode!=="recorded" && (
           <>

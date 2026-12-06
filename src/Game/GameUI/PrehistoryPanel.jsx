@@ -12,6 +12,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { startingHistoryDraftState } from "./designerWorldContext.js";
 import { normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
+import { confirmDialog } from "../../runtime/uiDialog.js";
 
 import { downloadScenarioJsonAsset, saveScenario } from "../../runtime/library.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
@@ -401,15 +402,15 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
       setError(nextError?.message || String(nextError));
     }
   };
-  const removeCanonical = (agreement) => {
-    if (!window.confirm("Remove this existing agreement from the scenario? Existing campaigns will not change.")) return;
+  const removeCanonical = async (agreement) => {
+    if (!(await confirmDialog("Remove this existing agreement from the scenario? Existing campaigns will not change."))) return;
     applyCanonicalEdit((current) => removeScenarioCanonicalAgreement(current, agreement.id));
     setSelectedFactKey("");
   };
 
   const generate = async () => {
     if (!scenarioId || blocked || operationRef.current || !startDate) return;
-    if ((draft.events.length || countPrehistoryUpdates(draft)) && !window.confirm("Replace the events and Day-one facts below with a newly generated pre-history? You can still discard the result before saving.")) return;
+    if ((draft.events.length || countPrehistoryUpdates(draft)) && !(await confirmDialog("Replace the events and Day-one facts below with a newly generated pre-history? You can still discard the result before saving."))) return;
     setError("");
     setMessage("");
     const controller = new AbortController();
@@ -625,7 +626,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
           <div style={hintStyle}>Resolve the conflicting scores before saving. Other draft changes will be preserved.</div>
           <div style={{display:"flex",gap:"0.4rem",flexWrap:"wrap",marginTop:"0.4rem"}}>
             {c.origin==="native-baseline"&&<button type="button" disabled={blocked} className="oh-tap" style={buttonStyle} onClick={()=>resolveConflict(entry,"keep-baseline")}>Use existing score and wording</button>}
-            <button type="button" disabled={blocked} className="oh-tap" style={buttonStyle} onClick={()=>{if(window.confirm("Remove only this conflicting Day-one fact from the draft?"))resolveConflict(entry,"remove");}}>Remove conflicting fact</button>
+            <button type="button" disabled={blocked} className="oh-tap" style={buttonStyle} onClick={async ()=>{if(await confirmDialog("Remove only this conflicting Day-one fact from the draft?"))resolveConflict(entry,"remove");}}>Remove conflicting fact</button>
             {designer&&!agreementsOnly&&<button type="button" disabled={blocked} className="oh-tap" style={buttonStyle} onClick={()=>{setHistoryView("facts");setFactFilter("relation");setRecordSearch("");setSelectedFactKey(["canonicalUpdates",entry.index].join(":"));}}>Review relationship</button>}
           </div>
           <div style={hintStyle}>To change the native scenario relationship itself, remove the conflicting fact and edit the relationship in the Map Editor.</div>
