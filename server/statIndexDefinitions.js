@@ -401,38 +401,42 @@ export const compileCustomStatGrowthRules = (input) => compileGrowthRulesFromRow
 
 const hasCustomGrowthRules = raw => (Array.isArray(raw?.sections) && raw.sections.some(section => Array.isArray(section?.stats) && section.stats.some(row => row?.compoundGrowth !== undefined)))
   || (Array.isArray(raw?.indices) && raw.indices.some(row => row?.compoundGrowth !== undefined))
-  || (Array.isArray(raw) && raw.some(row => row?.compoundGrowth !== undefined));
+  || (Array.isArray(raw) && raw.some(row => row?.compoundGrowth !== undefined || (Array.isArray(row?.stats) && row.stats.some(stat => stat?.compoundGrowth !== undefined))));
 
 export const seedCustomStatGrowth = (world, definition) => seedGrowthWorld(world, hasCustomGrowthRules(definition) ? compileCustomStatGrowthRules(definition) : []);
 
 // Optional JSON assets are byte-faithful. Validate newly supported explicit
 // contracts without rewriting unrelated legacy definitions.
 export const assertCustomStatsAsset = (raw) => {
-  if (raw?.layout !== undefined || raw?.sections?.some?.(s=>s?.stats?.some?.(row=>row?.kind==="composition"||row?.composition!==undefined||row?.nativeMetric!==undefined))) normalizeStatSheetDefinition(raw, { fallbackStandard: false });
-  if (hasCustomGrowthRules(raw)) compileCustomStatGrowthRules(raw);
   const rows = Array.isArray(raw?.sections)
     ? raw.sections.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
     : Array.isArray(raw?.indices) ? raw.indices : Array.isArray(raw) ? raw : [];
   const influenceRows = Array.isArray(raw) && raw.some(row => Array.isArray(row?.stats))
     ? raw.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
     : rows;
+  let normalizedCache = null;
+  const getNormalized = () => (normalizedCache ??= normalizeStatSheetDefinition(raw, { fallbackStandard: false }));
+  if (raw?.layout !== undefined || influenceRows.some(row => row?.kind === "composition" || row?.composition !== undefined || row?.nativeMetric !== undefined)) {
+    getNormalized();
+  }
+  if (hasCustomGrowthRules(raw)) compileGrowthRulesFromRows(getNormalized().sections.flatMap(section => section.stats));
   const colorRows=influenceRows.filter(row=>row?.colorBands!==undefined);
   if(colorRows.length){
-    const normalized=normalizeStatSheetDefinition(raw,{fallbackStandard:false});
+    const normalized=getNormalized();
     if(normalized.sections.flatMap(section=>section.stats).filter(row=>row.colorBands).length!==colorRows.length)
       throw new Error("Statistic colour bands are outside the saved Stats definition.");
   }
   const authoredInfluences = influenceRows.filter(row => normalizeStatInfluence(row?.simulationInfluence));
   if (authoredInfluences.length) {
-    const normalized = normalizeStatSheetDefinition(raw, { fallbackStandard: false });
+    const normalized = getNormalized();
     if (normalized.sections.flatMap(section => section.stats).filter(row => row.simulationInfluence).length !== authoredInfluences.length) {
       throw new Error("Statistic simulation influence is outside the saved Stats definition.");
     }
   }
   for (const metric of ["gdpGrowthMonthly", "treasuryCash"]) {
-    const count = rows.filter(row => row?.nativeMetric === metric).length;
+    const count = influenceRows.filter(row => row?.nativeMetric === metric).length;
     if (!count) continue;
-    const normalized = normalizeStatSheetDefinition(raw, { fallbackStandard: false });
+    const normalized = getNormalized();
     if (normalized.sections.flatMap(section => section.stats).filter(row => row.nativeMetric === metric).length !== count) {
       throw new Error(metric === "gdpGrowthMonthly"
         ? "Monthly GDP growth projection is outside the saved Stats definition."

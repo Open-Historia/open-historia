@@ -167,23 +167,21 @@ const suppliedBodies = (battle, side) => {
   const mostHeld = new Int32Array(bodies.count);
   const holderOf = new Int32Array(pieces.count).fill(-1);
   const heldBy = new Int32Array(pieces.count);
-  for (let body = 0; body < bodies.count; body += 1) {
-    for (let piece = 0; piece < pieces.count; piece += 1) {
-      const cells = held.get(body * pieces.count + piece) ?? 0;
-      if (cells > mostHeld[body]) {
-        mostHeld[body] = cells;
-        mostOf[body] = piece;
-      }
+  for (const [key, cells] of held) {
+    const body = Math.floor(key / pieces.count);
+    const piece = key - body * pieces.count;
+    if (cells > mostHeld[body]) {
+      mostHeld[body] = cells;
+      mostOf[body] = piece;
     }
   }
-  for (let body = 0; body < bodies.count; body += 1) {
+  for (const [key, cells] of held) {
+    const body = Math.floor(key / pieces.count);
     if (mostOf[body] < 0) continue;
-    for (let piece = 0; piece < pieces.count; piece += 1) {
-      const cells = held.get(body * pieces.count + piece) ?? 0;
-      if (cells > 0 && cells >= mostHeld[body] * SUPPLY_PIECE_SHARE && cells > heldBy[piece]) {
-        heldBy[piece] = cells;
-        holderOf[piece] = body;
-      }
+    const piece = key - body * pieces.count;
+    if (cells > 0 && cells >= mostHeld[body] * SUPPLY_PIECE_SHARE && cells > heldBy[piece]) {
+      heldBy[piece] = cells;
+      holderOf[piece] = body;
     }
   }
   const supplied = new Uint8Array(bodies.count);
@@ -437,13 +435,15 @@ export const refreshSupply = (battle, day, era) => {
   const kmEach = arena.frame.km / 5;
   // (A step may cost up to 7 * CORRIDOR_COST: as many rounds as that and more, a power of two.)
   const corridors = battle.corridors === true;
-  const ringSize = corridors ? 32 : 8;
+  const maxStep = 7 * (corridors ? CORRIDOR_COST : 1);
+  let ringSize = 8;
+  while (ringSize <= maxStep) ringSize *= 2;
   const near = corridors ? new Int32Array(size) : null;
   // CORRIDOR_KM in thirds of a cell (ground.js distanceFrom).
   const nearThirds = (CORRIDOR_KM * 3) / arena.frame.km;
   battle.supply = [null, null];
   for (const side of [HOLDER_SIDE_A, HOLDER_SIDE_B]) {
-    const bodies = bodiesOf(field, side);
+    const bodyLabel = battle.bodyOf?.[side] ?? bodiesOf(field, side).label;
     const supplied = battle.supplied[side];
     const cost = new Int32Array(size).fill(-1);
     const rounds = Array.from({ length: ringSize }, () => []);
@@ -459,7 +459,7 @@ export const refreshSupply = (battle, day, era) => {
     const exposed = (cell) => corridors && near[cell] < nearThirds;
     let homeless = true;
     for (let index = 0; index < size; index += 1) {
-      if (field.holders[index] !== side || !supplied[bodies.label[index]] || battle.homeSide[arena.region[index]] !== side) continue;
+      if (field.holders[index] !== side || !supplied[bodyLabel[index]] || battle.homeSide[arena.region[index]] !== side) continue;
       reach(index, 0);
       homeless = false;
     }
@@ -472,7 +472,7 @@ export const refreshSupply = (battle, day, era) => {
     }
     // With its country beyond the frame, a side is at home wherever it is fed.
     if (homeless) {
-      for (let index = 0; index < size; index += 1) if (field.holders[index] === side && supplied[bodies.label[index]]) reach(index, 0);
+      for (let index = 0; index < size; index += 1) if (field.holders[index] === side && supplied[bodyLabel[index]]) reach(index, 0);
     }
     for (let value = 0; waiting > 0; value += 1) {
       const round = rounds[value & mask];

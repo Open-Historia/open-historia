@@ -267,9 +267,14 @@ export const PeaceTermsForm = ({ viewer, enemy, person = false, busy = false, on
     if (sending || busy) return;
     setSending(true);
     setSaid("");
-    const error = await onSend?.(termsFromForm({ viewer, enemy, ground: territory, money, country, theirs, ours, more }));
-    setSending(false);
-    if (error) setSaid(refusalText(error));
+    try {
+      const error = await onSend?.(termsFromForm({ viewer, enemy, ground: territory, money, country, theirs, ours, more }));
+      if (error) setSaid(refusalText(error));
+    } catch (error) {
+      setSaid(refusalText(error?.message || String(error || "")));
+    } finally {
+      setSending(false);
+    }
   };
   return (
     <div data-peace-terms-form="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)", display: "flex", flexDirection: "column", gap: ".38rem" }}>

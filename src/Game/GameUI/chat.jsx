@@ -420,7 +420,10 @@ const nationColorFromCode = (code, map) => {
 const useNationColor = (code) => {
     const [color, setColor] = useState(null);
     useEffect(() => {
-        if (!code) return;
+        if (!code) {
+            setColor(null);
+            return;
+        }
         let cancelled = false;
         getNationColors().then(map => {
             if (!cancelled) setColor(nationColorFromCode(code, map));
@@ -5380,13 +5383,30 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
             void check(null, { force: false });
         };
 
+        let visibilityHandle = null;
+        let visibilityUsedIdle = false;
+        const cancelVisibilityHandle = () => {
+            if (visibilityHandle === null) return;
+            if (visibilityUsedIdle && typeof window.cancelIdleCallback === "function") {
+                window.cancelIdleCallback(visibilityHandle);
+            } else {
+                clearTimeout(visibilityHandle);
+            }
+            visibilityHandle = null;
+        };
         const onVisibilityChange = () => {
             if (document.hidden) return;
-            const run = () => void check(null, { force: true });
+            cancelVisibilityHandle();
+            const run = () => {
+                visibilityHandle = null;
+                if (!cancelled) void check(null, { force: true });
+            };
             if (typeof window.requestIdleCallback === "function") {
-                window.requestIdleCallback(run, { timeout: 2500 });
+                visibilityUsedIdle = true;
+                visibilityHandle = window.requestIdleCallback(run, { timeout: 2500 });
             } else {
-                window.setTimeout(run, 250);
+                visibilityUsedIdle = false;
+                visibilityHandle = window.setTimeout(run, 250);
             }
         };
 
@@ -5416,6 +5436,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
 
         return () => {
             cancelled = true;
+            cancelVisibilityHandle();
             clearInterval(safety);
             document.removeEventListener("visibilitychange", onVisibilityChange);
             window.removeEventListener("oh:runtime-json-updated", onRuntimeUpdate);

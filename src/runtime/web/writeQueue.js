@@ -28,7 +28,7 @@ let tail = Promise.resolve();
 // one failed write can never wedge every later one.
 export const serializeWrite = (task) => {
   const run=()=>globalThis.navigator?.locks?.request
-    ? globalThis.navigator.locks.request("openhistoria-runtime-write",task)
+    ? globalThis.navigator.locks.request("openhistoria-runtime-write", () => task())
     : task();
   const result = tail.then(run, run);
   tail = result.then(

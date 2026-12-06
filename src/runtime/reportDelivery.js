@@ -204,19 +204,40 @@ export const withoutOrphanedDocuments = (intercepts, reports) => {
   const stolen = new Set(asArray(reports)
     .filter((report) => asArray(report?.interceptedBy).length > 0)
     .map((report) => documentExchangeId(report.id)));
-  let changed = false;
-  const next = {};
-  for (const [target, entry] of Object.entries(source)) {
-    const exchanges = asArray(entry?.exchanges);
-    const kept = exchanges.filter((exchange) => !isDocumentExchange(exchange) || stolen.has(asText(exchange.id)));
-    if (kept.length === exchanges.length) {
-      next[target] = entry;
-      continue;
+  const filterTable = (table) => {
+    let changed = false;
+    const next = {};
+    for (const [target, entry] of Object.entries(table)) {
+      if (target === "@seats" && entry && typeof entry === "object" && !Array.isArray(entry)) {
+        let seatsChanged = false;
+        const nextSeats = {};
+        for (const [seat, seatTable] of Object.entries(entry)) {
+          if (!seatTable || typeof seatTable !== "object" || Array.isArray(seatTable)) continue;
+          const filtered = filterTable(seatTable);
+          if (filtered !== seatTable) seatsChanged = true;
+          if (Object.keys(filtered).length) nextSeats[seat] = filtered;
+        }
+        if (seatsChanged) {
+          changed = true;
+          if (Object.keys(nextSeats).length) next[target] = nextSeats;
+        } else {
+          next[target] = entry;
+        }
+        continue;
+      }
+      const exchanges = asArray(entry?.exchanges);
+      const kept = exchanges.filter((exchange) => !isDocumentExchange(exchange) || stolen.has(asText(exchange.id)));
+      if (kept.length === exchanges.length) {
+        next[target] = entry;
+        continue;
+      }
+      changed = true;
+      if (kept.length) next[target] = { ...entry, exchanges: kept };
     }
-    changed = true;
-    if (kept.length) next[target] = { ...entry, exchanges: kept };
-  }
-  return changed ? next : intercepts;
+    return changed ? next : table;
+  };
+  const result = filterTable(source);
+  return result === source ? intercepts : result;
 };
 
 // The file after the player's service has read what it stole: the narrator is

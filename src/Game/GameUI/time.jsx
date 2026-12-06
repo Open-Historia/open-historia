@@ -417,7 +417,10 @@ const loadRegionBounds = async () => {
                                                 (props) => props?.HASC_1,
                                                 (props) => props?.fid,
             ],
-        );
+        ).catch((error) => {
+            regionBoundsPromise = null;
+            throw error;
+        });
     }
 
     return regionBoundsPromise;
@@ -434,7 +437,10 @@ const loadCountryBounds = async () => {
                                                  (props) => props?.ISO_A3,
                                                  (props) => props?.iso_a3,
             ],
-        );
+        ).catch((error) => {
+            countryBoundsPromise = null;
+            throw error;
+        });
     }
 
     return countryBoundsPromise;
@@ -3772,7 +3778,11 @@ const DateWidget = ({
     // skip this page ran itself; and once the player has read the round
     // through, the host is told, so planning begins when everyone has.
     const openPanelOnRoundRef = React.useRef(null);
-    openPanelOnRoundRef.current = () => setPanel("history");
+    React.useLayoutEffect(() => {
+        openPanelOnRoundRef.current = () => setPanel("history");
+    });
+    const strikeReplayTimerRef = React.useRef(0);
+    useEffect(() => () => clearTimeout(strikeReplayTimerRef.current), []);
     useEffect(() => {
         const onLanded = () => { if (inSharedGame()) openPanelOnRoundRef.current?.(); };
         window.addEventListener(SHARED_ROUND_LANDED, onLanded);
@@ -3870,7 +3880,8 @@ const DateWidget = ({
             const bounds = strikeBounds(strikesOfEvent(worldStrikes, event?.id));
             if (bounds) focusMapOnBounds(mapRef, bounds);
             // (Once the camera is on its way there: a launch is over in a moment.)
-            window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
+            clearTimeout(strikeReplayTimerRef.current);
+            strikeReplayTimerRef.current = window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
         },
     }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, events, unseenEventIds, eventFlag]);
 

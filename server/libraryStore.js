@@ -2722,7 +2722,10 @@ const updateScenario = (scenarioId, body = {}, { bundleReplacement = false } = {
     writeJsonFile(getScenarioJsonPath(scenarioId, "world"), canonicalizeWorldCountryRefs(world));
     invalidateOwnerSchemaCache("scenario", scenarioId);
   } else if (worldPatch && typeof worldPatch === "object") {
-    mergeJsonAsset(getScenarioJsonPath(scenarioId, "world"), canonicalizeWorldCountryRefs(worldPatch), JSON_ASSET_DEFAULTS.world);
+    const worldPath = getScenarioJsonPath(scenarioId, "world");
+    const currentWorld = readJsonFile(worldPath, JSON_ASSET_DEFAULTS.world);
+    const mergedWorld = !Array.isArray(worldPatch) ? { ...currentWorld, ...worldPatch } : cloneJson(worldPatch);
+    writeJsonFile(worldPath, canonicalizeWorldCountryRefs(mergedWorld));
     invalidateOwnerSchemaCache("scenario", scenarioId);
   }
 
@@ -2873,7 +2876,10 @@ const updateGame = (
     writeJsonFile(getGameJsonPath(gameId, "world"), canonicalizeWorldCountryRefs(world));
     invalidateOwnerSchemaCache("game", gameId);
   } else if (worldPatch && typeof worldPatch === "object") {
-    mergeJsonAsset(getGameJsonPath(gameId, "world"), canonicalizeWorldCountryRefs(worldPatch), JSON_ASSET_DEFAULTS.world);
+    const worldPath = getGameJsonPath(gameId, "world");
+    const currentWorld = readJsonFile(worldPath, JSON_ASSET_DEFAULTS.world);
+    const mergedWorld = !Array.isArray(worldPatch) ? { ...currentWorld, ...worldPatch } : cloneJson(worldPatch);
+    writeJsonFile(worldPath, canonicalizeWorldCountryRefs(mergedWorld));
     invalidateOwnerSchemaCache("game", gameId);
   }
 
@@ -3219,6 +3225,7 @@ const uploadScenarioAsset = (scenarioId, assetKey, dataBuffer, contentType = "")
     assertCustomStatsAsset(definition);
     assertScenarioBaselineDefinition(readJsonFile(getScenarioJsonPath(scenarioId,"world"),{}),definition);
   }
+  const normalizedCoverType = assetKey === COVER_IMAGE_ASSET_KEY ? normalizeImageContentType(contentType) : null;
   const targetPath = getScenarioUploadPath(scenarioId, assetKey);
   ensureDirectory(path.dirname(targetPath));
   fs.writeFileSync(targetPath, dataBuffer);
@@ -3226,7 +3233,7 @@ const uploadScenarioAsset = (scenarioId, assetKey, dataBuffer, contentType = "")
   writeScenarioMeta(
     scenarioId,
     assetKey === COVER_IMAGE_ASSET_KEY
-    ? { coverImageContentType: normalizeImageContentType(contentType) }
+    ? { coverImageContentType: normalizedCoverType }
     : assetKey === "backgroundData" ? BASEMAP_CHOSEN : {},
   );
   return getScenarioDetails(scenarioId);
@@ -3263,13 +3270,14 @@ const uploadGameAsset = (gameId, assetKey, dataBuffer, contentType = "") => {
     throw new Error(`Game not found: ${gameId}`);
   }
 
+  const normalizedCoverType = assetKey === COVER_IMAGE_ASSET_KEY ? normalizeImageContentType(contentType) : null;
   const targetPath = getGameUploadPath(gameId, assetKey);
   ensureDirectory(path.dirname(targetPath));
   fs.writeFileSync(targetPath, dataBuffer);
   writeGameMeta(
     gameId,
     assetKey === COVER_IMAGE_ASSET_KEY
-    ? { coverImageContentType: normalizeImageContentType(contentType) }
+    ? { coverImageContentType: normalizedCoverType }
     : {},
   );
   return getGameDetails(gameId);
@@ -4714,10 +4722,11 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
 const applyScenarioBundleAsset = (scenarioId, assetKey, assetValue) => {
   if (assetKey === COVER_IMAGE_ASSET_KEY) {
     if (assetValue?.mode === "embedded") {
+      const normalizedCoverType = normalizeImageContentType(assetValue.contentType);
       const decoded = Buffer.from(String(assetValue.data ?? ""), "base64");
       fs.writeFileSync(getScenarioUploadPath(scenarioId, assetKey), decoded);
       writeScenarioMeta(scenarioId, {
-        coverImageContentType: normalizeImageContentType(assetValue.contentType),
+        coverImageContentType: normalizedCoverType,
       });
     } else {
       removeFileIfPresent(getScenarioUploadPath(scenarioId, assetKey));

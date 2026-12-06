@@ -383,9 +383,11 @@ const setupAutoUpdater = () => {
 const installAutoUpdater = () => {
   const autoUpdater = setupAutoUpdater();
   if (!autoUpdater) return null;
+  let downloadPromise = null;
   globalThis.__ohAutoUpdate = {
     status: () => updateState,
     download: () => {
+      if (downloadPromise) return downloadPromise;
       // checkForUpdates has to have run first — downloadUpdate with nothing found
       // rejects. Chaining them here means the page needs one call, not two.
       //
@@ -404,7 +406,7 @@ const installAutoUpdater = () => {
       // "offer the installer download instead", and it is a settled state, so the
       // page stops polling for a download that is never coming.
       setUpdateState({ state: "checking", error: "" });
-      autoUpdater
+      downloadPromise = autoUpdater
         .checkForUpdates()
         .then((result) =>
           result?.isUpdateAvailable
@@ -416,7 +418,9 @@ const installAutoUpdater = () => {
                   : uiWord("This build cannot replace itself in place."),
               }),
         )
-        .catch((error) => setUpdateState({ state: "error", error: String(error?.message || error) }));
+        .catch((error) => setUpdateState({ state: "error", error: String(error?.message || error) }))
+        .finally(() => { downloadPromise = null; });
+      return downloadPromise;
     },
     // isSilent: the whole point is that the player does not meet an installer.
     // The NSIS build is assisted (oneClick: false) and per-user (perMachine:
@@ -518,7 +522,12 @@ const installSharedGameEngine = () => {
         engineWindow = null;
         engineCredential = "";
       });
-      await engineWindow.loadURL(`${origin}/engine.html#credential=${engineCredential}`);
+      try {
+        await engineWindow.loadURL(`${origin}/engine.html#credential=${engineCredential}`);
+      } catch (error) {
+        closeEngineWindow();
+        throw error;
+      }
       return { open: true };
     },
     close: () => {

@@ -1114,12 +1114,13 @@ export const applyInstitutionStatusResolution = ({
   const matchingLifecycleCase = sourceProposalId
     ? Object.values(institution.lifecycleCases || {}).find((entry) => clean(entry?.proposalId) === clean(sourceProposalId)) || null
     : null;
+  const previousStatus = lower(institution.status);
   institution.status = nextStatus;
   institution.lastUpdatedDate = clean(date) || institution.lastUpdatedDate || "";
   institution.sourceProposalIds = unique([...(institution.sourceProposalIds || []), sourceProposalId], 24);
   if (matchingLifecycleCase) institution.lifecycleCases = { ...(institution.lifecycleCases || {}), [matchingLifecycleCase.id]: { ...matchingLifecycleCase, status: "resolved", resolvedDate: clean(date), updatedDate: clean(date) } };
   if (nextStatus === "dissolved") institution.dissolvedDate = clean(date) || institution.dissolvedDate || "";
-  if (nextStatus === "active" && lower(institution.status) !== "dissolved") institution.dissolvedDate = "";
+  if (nextStatus === "active" && previousStatus === "dissolved") institution.dissolvedDate = "";
   appendInstitutionMembershipHistory(institution, {
     action: nextStatus === "dissolved" ? "dissolved" : nextStatus === "active" ? "reactivated" : "role-changed",
     actor: matchingLifecycleCase?.initiatedBy || "", date: clean(date), sourceCaseId: matchingLifecycleCase?.id || "", sourceProposalId, reason: clean(note),

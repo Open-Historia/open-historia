@@ -450,7 +450,7 @@ export function finishAnthropicStream(state) {
 
 export async function readAnthropicStreamedResponse(response, onActivity, onToolProgress, onReceived) {
     const state = createAnthropicStreamState();
-    const { done } = await readSSE(response, (chunk) => applyAnthropicFrame(state, chunk, onToolProgress), onActivity, receivedReporter(state, onReceived));
+    const { done } = await readSSE(response, (chunk) => applyAnthropicFrame(state, chunk, onToolProgress), onActivity, receivedReporter(state, onReceived), () => Boolean(state.stopReason || state.stopped));
     state.done = done;
     return finishAnthropicStream(state);
 }
@@ -642,7 +642,7 @@ export function finishGeminiStream(state) {
 
 export async function readGeminiStreamedResponse(response, onActivity, onToolProgress, onReceived) {
     const state = createGeminiStreamState();
-    const { done } = await readSSE(response, (chunk) => applyGeminiFrame(state, chunk, onToolProgress), onActivity, receivedReporter(state, onReceived));
+    const { done } = await readSSE(response, (chunk) => applyGeminiFrame(state, chunk, onToolProgress), onActivity, receivedReporter(state, onReceived), () => Boolean(state.finishReason));
     state.done = done;
     return finishGeminiStream(state);
 }

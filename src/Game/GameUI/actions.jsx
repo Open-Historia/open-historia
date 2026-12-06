@@ -1277,6 +1277,10 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         improveAbortRef.current?.abort(new DOMException("Improve cancelled.", "AbortError"));
     };
 
+    React.useEffect(() => () => {
+        improveAbortRef.current?.abort(new DOMException("Improve cancelled.", "AbortError"));
+    }, []);
+
     const handleDelete = async (index) => {
         let removed = actions[index];
         if (inSharedGame()) {
@@ -1407,6 +1411,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         <div
         ref={panelRef}
         className="oh-government-portfolio"
+        inert={!isOpen || undefined}
         style={{
             backdropFilter: "blur(8px)",
             backgroundColor: "var(--oh-ui-bg, rgba(24, 24, 27, 0.95))",

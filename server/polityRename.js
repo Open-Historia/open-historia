@@ -214,6 +214,7 @@ const renameGroupKey = (groups, from, to) => {
   const own = Object.keys(groups).find((key) => samePolityName(key, from));
   const forces = Object.keys(groups).filter((key) => isRecord(groups[key]) && samePolityName(str(groups[key].owner), from));
   if (!own && forces.length === 0) return groups;
+  if (own) refuseClash(groups, own, to);
   const out = {};
   for (const [key, value] of Object.entries(groups)) {
     if (key !== own) {

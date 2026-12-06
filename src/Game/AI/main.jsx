@@ -889,8 +889,11 @@ async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, on
             for (const line of lines) {
                 if (!line.startsWith("data:")) continue;
                 const payload = line.slice(5).trim();
-                if (payload === "[DONE]") finished = true;
-                if (!payload || payload === "[DONE]") continue;
+                if (payload === "[DONE]") {
+                    finished = true;
+                    break;
+                }
+                if (!payload) continue;
                 let json;
                 try { json = JSON.parse(payload); } catch { continue; }
                 frames += 1;
@@ -903,7 +906,10 @@ async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, on
                 // mid-stream. Keep the FIRST one — it is the cause; anything
                 // after it is fallout.
                 if (!streamError && json?.error) streamError = json.error;
-                if (json?.choices?.[0]?.finish_reason) finishReason = json.choices[0].finish_reason;
+                const reportedFinish = json?.choices?.[0]?.finish_reason
+                    || json?.delta?.stop_reason
+                    || json?.candidates?.[0]?.finishReason;
+                if (reportedFinish) finishReason = reportedFinish;
                 // Keep the first few frames and nothing more: enough to show the
                 // shape a gateway is using, small enough to paste into a report.
                 if (sample.length < 3) sample.push(payload.slice(0, 400));
@@ -915,7 +921,10 @@ async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, on
                 if (reasoningDelta) reasoning += reasoningDelta;
                 if (contentDelta) { full += contentDelta; try { onChunk(contentDelta, full); } catch { /* UI callback must not break the stream */ } }
             }
-            if (done) break;
+            if (done || finished) {
+                if (!done) reader.cancel().catch(() => {});
+                break;
+            }
         }
     } finally {
         try { reader.releaseLock(); } catch { /* already closed */ }
@@ -1385,9 +1394,12 @@ async function callGemini(systemPrompt, history, {
             onUsage,
         });
     } catch (error) {
-        // Stop unsent siblings only for a terminal provider failure. A
-        // cancellation belongs to its own signal, not another active review.
-        if (pacing && error?.providerFailure && !signal?.aborted) pacing.stop(error.providerFailure,error.message);
+        // Stop unsent siblings only for a bucket-terminal provider failure. A
+        // cancellation or single-request limit belongs to its own call.
+        const failureKind = typeof error?.providerFailure === "string" ? error.providerFailure : error?.providerFailure?.kind;
+        if (pacing && (failureKind === "spent" || failureKind === "unusable") && !signal?.aborted) {
+            pacing.stop(error.providerFailure,error.message);
+        }
         throw error;
     } finally { pacing?.close(); }
 }
@@ -1574,14 +1586,14 @@ async function callOpenAIStyleChatCompletions({
                 // fell back to non-tool modes, which DID carry it). Providers that
                 // reject the tools+reasoning combination surface the documented
                 // error below and the call retries without it.
-                ...(getReasoningEnabled() && !disableToolReasoning ? { reasoning_effort: "medium" } : {}),
+                ...(wantsReasoning && !disableToolReasoning ? { reasoning_effort: "medium" } : {}),
                 // Thinking-class local models (Qwen3, Seed-OSS) key on
                 // enable_thinking, not reasoning_effort — textgen/oobabooga
                 // honors it per-request, llama.cpp/LM Studio ignore unknown
                 // fields. Local endpoints only: strict cloud APIs reject
                 // unknown parameters. Sent only when the toggle is ON so a
                 // server-side --enable-thinking default is never overridden.
-                ...(streamLocalEndpoint && getReasoningEnabled() && !disableToolReasoning ? { enable_thinking: true } : {}),
+                ...(streamLocalEndpoint && wantsReasoning && !disableToolReasoning ? { enable_thinking: true } : {}),
                 // No cap unless a caller asked for a specific budget: omit the field so
                 // the provider uses the model's own maximum (long turns aren't truncated).
                 //
@@ -2296,14 +2308,14 @@ async function callAnthropic(systemPrompt, history, {
         // The request goes out now: the skip's progress row starts its count
         // from here, again on every retry (requestActivity.js).
         onSend?.();
-        onTransport?.({ phase: "send", attempt, endpoint: `${ANTHROPIC_API_ENDPOINT}/messages`, transport: "direct" });
+        onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
         const response = await fetch(`${ANTHROPIC_API_ENDPOINT}/messages`, {
             method: "POST",
             headers,
             body: JSON.stringify(body),
             signal,
         });
-        onTransport?.({ phase: "headers", attempt, status: response.status, transport: "direct" });
+        onTransport?.({ stage: "headers", attempt, status: response.status, route: "direct" });
         onRequest?.(response.status);
 
         if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
@@ -5061,12 +5073,18 @@ export async function retrieveAIBatch(customId) {
     }
 
     if (batch?.processing_status !== "ended") return { status: "pending", payload: null, rawText: "" };
-    pendingBatchIds.delete(customId);
 
     try {
         const resultsResponse = await fetch(batch.results_url, { headers });
-        if (!resultsResponse.ok) return { status: "failed", payload: null, rawText: "" };
+        if (!resultsResponse.ok) {
+            if (resultsResponse.status === 429 || resultsResponse.status >= 500) {
+                return { status: "pending", payload: null, rawText: "" };
+            }
+            pendingBatchIds.delete(customId);
+            return { status: "failed", payload: null, rawText: "" };
+        }
         const jsonl = await resultsResponse.text();
+        pendingBatchIds.delete(customId);
         for (const line of jsonl.split("\n")) {
             if (!line.trim()) continue;
             let row;

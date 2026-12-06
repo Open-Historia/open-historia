@@ -1580,7 +1580,8 @@ export const createGameHost = ({
       await store.updateForces(({ world, game }) => {
         // A hunt is for a convoy the hunter can see (host/onlyOrdered.js).
         const asked = huntSeenBy(sent, world?.transports, seat.country);
-        const result = applyWarRoomOp(world?.battlefields, asked, { player: seat.country, date: clean(game?.gameDate), transports: world?.transports, era: eraSettingOf(world), media: transportMediaOf(features ?? getActiveFeatures()), military: transportFiguresOf(world, seat.country) });
+        const activeTransportMedia = () => transportMediaOf(features ?? getActiveFeatures());
+        const result = applyWarRoomOp(world?.battlefields, asked, { player: seat.country, date: clean(game?.gameDate), transports: world?.transports, era: eraSettingOf(world), media: activeTransportMedia(), military: transportFiguresOf(world, seat.country) });
         if (result.error) {
           refusal = result.error;
           return null;
@@ -1654,7 +1655,8 @@ export const createGameHost = ({
       let refusal = "";
       await store.updateForces(({ world, game }) => {
         const cities = cityMap ? frontCitiesOf(cityMap, world, game) : null;
-        const result = applyAirStrikeOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, cities, air: warsOf(features ?? getActiveFeatures()).air });
+        const activeWars = () => warsOf(features ?? getActiveFeatures());
+        const result = applyAirStrikeOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, cities, air: activeWars().air });
         if (result.error) {
           refusal = result.error;
           return null;

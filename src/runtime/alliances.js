@@ -234,7 +234,7 @@ export const callsForTurn = ({ world = {}, wars = [], began = [], calls = [], pl
         next.push({ ...call, status: "open" });
         continue;
       }
-      if (called >= ALLIES_CALLED_MOST || room <= 0) break;
+      if (called >= ALLIES_CALLED_MOST || room <= 0) continue;
       if (typeof honours === "function" && honours(entry.ally, defender) === false) {
         broken.push({ ally: entry.ally, defender, via: entry.via, warId: id });
         next.push({ ...call, status: "refused", answeredRound: now });

@@ -248,8 +248,10 @@ export const normalizeChatEvents = (events) => {
     if (list.length <= CHAT_EVENTS_LIMIT) return list;
     const structural = new Set(["chat_created", "member_joined", "member_left", "title_changed"]);
     const keep = list.filter((event) => structural.has(event.kind));
-    const rest = list.filter((event) => !structural.has(event.kind)).slice(-(CHAT_EVENTS_LIMIT - keep.length));
-    return list.filter((event) => keep.includes(event) || rest.includes(event));
+    const room = Math.max(0, CHAT_EVENTS_LIMIT - keep.length);
+    const rest = room > 0 ? list.filter((event) => !structural.has(event.kind)).slice(-room) : [];
+    const retained = new Set([...keep, ...rest]);
+    return list.filter((event) => retained.has(event));
 };
 
 // ---------------------------------------------------------------------------
@@ -464,7 +466,8 @@ export const projectChatThread = (events) => {
         }
         // poll_vote_cast — the first vote an actor casts on a poll is final.
         const poll = polls.get(event.pollId);
-        if (!poll || poll.votes[event.by] || !poll.options.some((option) => option.id === event.optionId)) continue;
+        const alreadyVoted = poll && Object.keys(poll.votes).some((voter) => fold(voter) === fold(event.by));
+        if (!poll || alreadyVoted || !poll.options.some((option) => option.id === event.optionId)) continue;
         poll.votes[event.by] = event.optionId;
     }
 
@@ -510,16 +513,22 @@ export const threadAsSeenBy = (events, polity) => {
     if (!wanted) return projectChatThread(log);
     let inside = false;
     const visible = [];
+    const matchesWanted = (member) => (
+        fold(member?.name) === wanted
+        || fold(member?.code) === wanted
+        || fold(member?.polityKey) === wanted
+    );
     for (const event of log) {
         if (event.kind === "chat_created") { visible.push(event); continue; }
         if (event.kind === "member_joined") {
-            if (fold(event.member?.name) === wanted || fold(event.member?.code) === wanted) inside = true;
-            visible.push(event);
+            if (matchesWanted(event.member)) inside = true;
+            if (inside) visible.push(event);
             continue;
         }
         if (event.kind === "member_left") {
-            if (fold(event.member?.name) === wanted || fold(event.member?.code) === wanted) inside = false;
-            visible.push(event);
+            const wasInside = inside;
+            if (matchesWanted(event.member)) inside = false;
+            if (wasInside) visible.push(event);
             continue;
         }
         if (inside) visible.push(event);

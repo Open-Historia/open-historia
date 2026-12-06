@@ -737,6 +737,9 @@ export const applyInstitutionLifecycleCommandCore = ({
   if (!institutionId) throw new Error("Institution lifecycle command requires institutionId.");
   const baseInstitution = resolveInstitutionRecord(world, institutionId);
   if (!baseInstitution) throw new Error(`Unknown institution ${institutionId}.`);
+  if (lower(baseInstitution.status) === "dissolved") {
+    throw new Error("Institution is not active.");
+  }
 
   if (type === "apply") {
     const applicant = canonicalPolity(command.polity || player, world);
@@ -816,15 +819,25 @@ export const applyInstitutionLifecycleCommandCore = ({
     // Still refused: the status it holds already or a lower one (a full member
     // is invited to nothing), and a suspended member, whose way back is
     // reinstatement.
-    const invitedStatus = lower(command.requestedStatus) || "member";
-    const standing = institutionAccessionStanding(baseInstitution, target, invitedStatus);
+    const requestedStatus = lower(command.requestedStatus) || "member";
+    const allowedStatuses = new Set(list(baseInstitution.charter?.lifecycle?.accession?.allowedStatuses).map(lower));
+    if (
+      requestedStatus === "suspended"
+      || !["member", "observer", "associate", "participant", "candidate"].includes(requestedStatus)
+      || (allowedStatuses.size && !allowedStatuses.has(requestedStatus))
+    ) {
+      throw new Error(`${baseInstitution.name} does not accept ${requestedStatus} applications under its current charter.`);
+    }
+    const standing = institutionAccessionStanding(baseInstitution, target, requestedStatus);
     if (standing === "held") throw new Error(`${target} is already represented in ${baseInstitution.name}.`);
     if (standing === "suspended") throw suspendedError(target, baseInstitution.name);
     const caseId = lifecycleCaseId(baseInstitution.id, "invitation", target, date);
     const result = mutateInstitution(world, baseInstitution.id, (institution, localWorld) => {
+      const existing = Object.values(caseMap(institution)).find((entry) => samePolity(entry.polity, target) && caseIsOpen(entry));
+      if (existing) return { error: `${target} already has an open lifecycle case in ${institution.name}.` };
       const lifecycleCase = setCase(institution, {
         id: caseId, kind: "invitation", status: "pending", polity: target, initiatedBy: inviter,
-        requestedStatus: invitedStatus, createdDate: date, updatedDate: date,
+        requestedStatus, createdDate: date, updatedDate: date,
         reason: clean(command.reason), terms: clean(command.terms),
       }, localWorld);
       upsertHistory(institution, { action: "invited", polity: target, actor: inviter, date: clean(date), status: lifecycleCase.requestedStatus, sourceCaseId: lifecycleCase.id, reason: clean(command.reason) });
@@ -975,6 +988,8 @@ export const applyInstitutionLifecycleCommandCore = ({
     if (mode === "approval") {
       const caseId = lifecycleCaseId(baseInstitution.id, "withdrawal", polity, date);
       const result = mutateInstitution(world, baseInstitution.id, (institution, localWorld) => {
+        const existing = Object.values(caseMap(institution)).find((entry) => entry.kind === "withdrawal" && samePolity(entry.polity, polity) && caseIsOpen(entry));
+        if (existing) return { error: `${polity} already has an open withdrawal case in ${institution.name}.` };
         const lifecycleCase = setCase(institution, { id: caseId, kind: "withdrawal", status: "pending-approval", polity, initiatedBy: polity, requestedStatus: member.status, createdDate: date, updatedDate: date, reason: clean(command.reason) }, localWorld);
         const proposal = createLifecycleProposal(institution, lifecycleCase, localWorld, date, { op: "leave", status: member.status, title: `${polity} withdrawal from ${institution.name}`, summary: clean(command.reason) || `${polity} requests withdrawal from ${institution.name}.` });
         lifecycleCase.proposalId = proposal.id; setCase(institution, lifecycleCase, localWorld);
@@ -988,6 +1003,8 @@ export const applyInstitutionLifecycleCommandCore = ({
       // Game dates, BC included (runtime/gameDates.js).
       const effectiveDate = addGameDays(clean(date), noticeDays) || clean(date);
       const result = mutateInstitution(world, baseInstitution.id, (institution, localWorld) => {
+        const existing = Object.values(caseMap(institution)).find((entry) => entry.kind === "withdrawal" && samePolity(entry.polity, polity) && caseIsOpen(entry));
+        if (existing) return { error: `${polity} already has an open withdrawal case in ${institution.name}.` };
         const lifecycleCase = setCase(institution, { id: lifecycleCaseId(institution.id, "withdrawal", polity, date), kind: "withdrawal", status: "pending", polity, initiatedBy: polity, requestedStatus: member.status, createdDate: date, updatedDate: date, effectiveDate, reason: clean(command.reason) }, localWorld);
         return { lifecycleCase };
       });
@@ -1040,6 +1057,14 @@ export const applyInstitutionLifecycleCommandCore = ({
     const kind = type === "expel" ? "expulsion" : type === "suspend" ? "suspension" : type === "reinstate" ? "reinstate" : "dissolution";
     const caseId = lifecycleCaseId(baseInstitution.id, kind, target || baseInstitution.id, date);
     const result = mutateInstitution(world, baseInstitution.id, (institution, localWorld) => {
+      const existing = Object.values(caseMap(institution)).find((entry) => (
+        entry.kind === kind
+        && (type === "dissolve" || samePolity(entry.polity, target))
+        && caseIsOpen(entry)
+      ));
+      if (existing) {
+        return { error: type === "dissolve" ? `${institution.name} already has an open dissolution case.` : `${target} already has an open ${kind} case in ${institution.name}.` };
+      }
       const lifecycleCase = setCase(institution, { id: caseId, kind, status: "pending-approval", polity: target, initiatedBy: initiator, requestedStatus: memberByPolity(institution, target)?.status || "member", createdDate: date, updatedDate: date, reason: clean(command.reason) }, localWorld);
       const op = type === "expel" ? "leave" : type === "suspend" ? "suspend" : type === "reinstate" ? "restore" : "dissolve";
       const proposal = createLifecycleProposal(institution, lifecycleCase, localWorld, date, {

@@ -89,7 +89,7 @@ test("transfer controls use the existing toolbar, file bridge and draft callback
  assert.match(source,/acceptFor\("\.json,application\/json"\)/);
  assert.match(source,/assertStatsImportBaselines\(next,current.baselines,current.world\)/);
  assert.match(source,/current.onChange\(next\)/);
- assert.match(source,/window.confirm\(uiString\("Replace the current custom statistics\?/);
+ assert.match(source,/confirmDialog\(uiString\("Replace the current custom statistics\?/);
  assert.match(source,/transferToken.current!==token/);
 });
 

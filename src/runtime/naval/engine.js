@@ -239,12 +239,16 @@ const homeWater = (grid, cells, capital) => {
   return grid.centreOf(open ?? best);
 };
 
+const wrapLng = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
+const deltaLng = (fromLng, toLng) => wrapLng(toLng - fromLng);
+
 // Whether a straight course between two places is water all the way, on the sheet.
 const openWater = (grid, from, to) => {
   if (!grid) return false;
-  const steps = Math.max(2, Math.ceil(Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])) / (grid.step * 0.5)));
+  const dLng = deltaLng(from[0], to[0]);
+  const steps = Math.max(2, Math.ceil(Math.max(Math.abs(dLng), Math.abs(to[1] - from[1])) / (grid.step * 0.5)));
   for (let step = 0; step <= steps; step += 1) {
-    const cell = grid.cellOf(from[0] + ((to[0] - from[0]) * step) / steps, from[1] + ((to[1] - from[1]) * step) / steps);
+    const cell = grid.cellOf(wrapLng(from[0] + (dLng * step) / steps), from[1] + ((to[1] - from[1]) * step) / steps);
     if (cell < 0 || grid.land[cell] >= grid.full) return false;
   }
   return true;
@@ -427,7 +431,9 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
           const far = km(fleet.lng, fleet.lat, fleet.home[0], fleet.home[1]);
           if (far <= 1) continue;
           const share = Math.min(1, FLEET_KM_PER_DAY[era] / far);
-          const to = share >= 1 ? [fleet.home[0], fleet.home[1]] : [fleet.lng + (fleet.home[0] - fleet.lng) * share, fleet.lat + (fleet.home[1] - fleet.lat) * share];
+          const to = share >= 1
+            ? [fleet.home[0], fleet.home[1]]
+            : [wrapLng(fleet.lng + deltaLng(fleet.lng, fleet.home[0]) * share), fleet.lat + (fleet.home[1] - fleet.lat) * share];
           if (openWater(grid, [fleet.lng, fleet.lat], to)) [fleet.lng, fleet.lat] = to;
           continue;
         }
@@ -444,7 +450,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
         }
         if (!target || least <= reach * 0.5 || least > reach * SORTIE_REACHES) continue;
         const share = Math.min(1, FLEET_KM_PER_DAY[era] / least, (least - reach * 0.5) / least);
-        const to = [fleet.lng + (target.lng - fleet.lng) * share, fleet.lat + (target.lat - fleet.lat) * share];
+        const to = [wrapLng(fleet.lng + deltaLng(fleet.lng, target.lng) * share), fleet.lat + (target.lat - fleet.lat) * share];
         if (!openWater(grid, [fleet.lng, fleet.lat], to)) continue;
         [fleet.lng, fleet.lat] = to;
       }
@@ -468,7 +474,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
       const keen = Math.max(keenOf(one.posture), keenOf(two.posture));
       const shy = Math.min(keenOf(one.posture), keenOf(two.posture)) <= POSTURE_KEEN.withdrawing ? EVADES : 1;
       if (chanceOf(`${seed}|${day}|${one.id}|${two.id}|meet`) >= (ENGAGE_LEAST + ENGAGE_SPAN * keen) * shy * Math.min(shelterOf(one), shelterOf(two)) * (stormy(one, day) || stormy(two, day) ? STORM_ENGAGE : 1)) continue;
-      const lng = (one.lng + two.lng) / 2;
+      const lng = wrapLng(one.lng + deltaLng(one.lng, two.lng) / 2);
       const lat = (one.lat + two.lat) / 2;
       // Every fleet of the two sides that is in reach of it joins.
       const sides = [[one], [two]];
@@ -481,7 +487,8 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
       }
       const weights = sides.map((side, index) => side.reduce((sum, fleet) => sum + fleet.strength * navyFactor(weightOf(fleet.owner)) * seaOf(fleet.owner) * fightsOf(fleet.posture) * (fleet.attack ?? 1), 0)
         * (0.85 + 0.3 * chanceOf(`${seed}|${day}|${one.id}|${two.id}|luck${index}`)));
-      const share = weights[0] / (weights[0] + weights[1]);
+      const totalWeight = weights[0] + weights[1];
+      const share = totalWeight > 0 ? weights[0] / totalWeight : 0.5;
       const hard = 0.5 + 0.7 * Math.max(...sides.flat().map((fleet) => keenOf(fleet.posture)));
       const told = sides.map((side, index) => {
         const mine = index === 0 ? share : 1 - share;

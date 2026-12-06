@@ -60,6 +60,7 @@ import { createCoarseRegionsCache } from "./coarseRegionsCache.js";
 import { onMemoryPressure } from "../memoryPressure.js";
 import { musicTracksDropped, usedMusicTrackIds } from "../../../server/keptMusic.js";
 import { scenarioLanguagePack, withoutScenarioLanguages } from "../../../server/scenarioLanguages.js";
+import { httpStatusOf } from "../../../server/storeError.js";
 import { sweepKeptMusic } from "../keptMusic.js";
 
 const SCENARIO_MANIFEST_KEY = "scenario-manifest";
@@ -1105,7 +1106,7 @@ const setGameSnapshots = (record, snapshots) => {
 // Restore points are not on the record (readRestorePoints).
 const runtimeValueFromRecord = (record, assetKey, scenarioScope = false) => {
   if (OPTIONAL_JSON_ASSET_KEYS.includes(assetKey)) return record[assetKey];
-  if (assetKey === "intercepts") return scenarioScope ? undefined : record.json?.intercepts; // spy reports: game-only, plain json slot
+  if (RUNTIME_ONLY_JSON_ASSET_KEYS.includes(assetKey)) return scenarioScope ? undefined : record.json?.[assetKey];
   if (JSON_ASSET_KEYS.includes(assetKey)) return record.json?.[assetKey];
   return undefined;
 };
@@ -2845,7 +2846,7 @@ export const handleRuntimeTurnCommit = async ({ method, body, query, hasBody }) 
     const sessions=query?.getAll("controlSession")??[];
     return jsonResponse(await writeRuntimeTurnState(body ?? {},sessions.length===1?sessions[0]:sessions.length?sessions:undefined));
   } catch (error) {
-    return errorResponse(error.message, 400);
+    return errorResponse(error.message, httpStatusOf(error, 400));
   }
 };
 
@@ -2873,7 +2874,7 @@ export const handleRuntimeJson = async ({ method, segments, body, prefer, query,
     }
     return null;
   } catch (error) {
-    return errorResponse(error.message, method === "GET" ? 404 : 400);
+    return errorResponse(error.message, httpStatusOf(error, method === "GET" ? 404 : 400));
   }
 };
 

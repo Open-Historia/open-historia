@@ -9,6 +9,7 @@ import https from "https";
 import os from "os";
 import path from "path";
 import url from "url";
+import { StoreError, httpStatusOf } from "./storeError.js";
 import {
   createGame,
   createScenario,
@@ -334,6 +335,7 @@ try {
 // one failure from another without reading the words (the AI relay marks an
 // endpoint it could not connect to).
 const sendError = (res, statusCode, error, extra = undefined) => {
+  const effectiveStatus = error instanceof StoreError ? httpStatusOf(error, statusCode) : statusCode;
   const message = error instanceof Error ? error.message : String(error);
   // Node hides WHAT failed behind a bare "fetch failed" / "socket hang up" and
   // puts the real cause on error.cause — which is the difference between a
@@ -349,13 +351,13 @@ const sendError = (res, statusCode, error, extra = undefined) => {
   // Single choke point for every API failure, which is what makes logging them
   // one line rather than forty.
   appendLog({
-    level: statusCode >= 500 ? "error" : "warn",
+    level: effectiveStatus >= 500 ? "error" : "warn",
     source: "server",
-    event: `http.${statusCode}`,
+    event: `http.${effectiveStatus}`,
     message: reported,
     data: error instanceof Error && error.stack ? { stack: error.stack } : undefined,
   });
-  res.status(statusCode).json({ error: reported, ...extra });
+  res.status(effectiveStatus).json({ error: reported, ...extra });
 };
 
 // An optional asset a scenario or game simply does not have — its stats sheet,
@@ -2043,10 +2045,15 @@ app.get("/api/hub/file", async (req, res) => {
     // import: the temp file is served and removed instead.
     fs.mkdirSync(HUB_CACHE_DIR, { recursive: true });
     const download = `${cache.body}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    await saveCappedBody(upstream.body, download, HUB_MAX_BUNDLE_BYTES);
-    // Kept and handed on under the current bundle name, whatever the post says.
-    const renamed = await renameScenarioBundleBytes(fs.readFileSync(download));
-    if (renamed.changed) fs.writeFileSync(download, renamed.bytes);
+    try {
+      await saveCappedBody(upstream.body, download, HUB_MAX_BUNDLE_BYTES);
+      // Kept and handed on under the current bundle name, whatever the post says.
+      const renamed = await renameScenarioBundleBytes(fs.readFileSync(download));
+      if (renamed.changed) fs.writeFileSync(download, renamed.bytes);
+    } catch (downloadError) {
+      fs.rmSync(download, { force: true });
+      throw downloadError;
+    }
     try {
       fs.writeFileSync(cache.type, contentType);
       fs.renameSync(download, cache.body);

@@ -352,7 +352,6 @@ const Main = ({
   // The main menu's Settings are for every game; a game's ☰ adds its own.
   const [settingsScope, setSettingsScope] = useState("game");
   const [isCheatsOpen, setIsCheatsOpen] = useState(false);
-  const [shouldLoadCheats, setShouldLoadCheats] = useState(false);
   const [isDebugConsoleOpen, setIsDebugConsoleOpen] = useState(false);
   const debugLauncher = useRef(null);
   const openDebugConsole = () => {
@@ -615,7 +614,7 @@ const Main = ({
     return () => window.removeEventListener("ai:fallback-changed", refresh);
   }, []);
 
-  const toggleFullscreen = (shouldBeFull) => {
+  const toggleFullscreen = async (shouldBeFull) => {
     // Mobile Safari (iOS/iPad) exposes the Fullscreen API webkit-prefixed, and
     // iPhone Safari doesn't support element fullscreen at all — so probe for the
     // right methods and never call an undefined one (which threw before, so the
@@ -626,17 +625,18 @@ const Main = ({
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
     try {
       if (shouldBeFull) {
-        if (!fsElement && request) {
-          const result = request.call(el);
-          if (result && typeof result.catch === "function") {
-            result.catch((error) => console.error("Error with fullscreen", error));
-          }
-        }
-      } else if (fsElement && exit) {
-        exit.call(document);
+        if (fsElement) return true;
+        if (!request) return false;
+        await request.call(el);
+        return true;
       }
+      if (!fsElement) return true;
+      if (!exit) return false;
+      await exit.call(document);
+      return true;
     } catch (error) {
       console.error("Error with fullscreen", error);
+      return false;
     }
   };
 
@@ -1089,7 +1089,6 @@ const Main = ({
           // The game master's tools write the game itself, which in a shared
           // game is the host's engine's alone: they are not offered there.
           onOpenCheats={sharedRole ? undefined : () => {
-            setShouldLoadCheats(true);
             setIsCheatsOpen(true);
             setIsSettingsOpen(false);
           }}
@@ -1098,11 +1097,13 @@ const Main = ({
           isFullscreenEnabled={isFullscreenEnabled}
           isGlobeEnabled={isGlobeEnabled}
           isTerrainEnabled={isTerrainEnabled}
-          onToggleFullscreen={() => {
+          onToggleFullscreen={async () => {
             const newState = !isFullscreenEnabled;
-            setIsFullscreenEnabled(newState);
-            toggleFullscreen(newState);
-            logSettingChange("Fullscreen", newState);
+            const changed = await toggleFullscreen(newState);
+            if (changed) {
+              setIsFullscreenEnabled(newState);
+              logSettingChange("Fullscreen", newState);
+            }
           }}
           onToggleGlobe={() => {
             setIsGlobeEnabled(!isGlobeEnabled);

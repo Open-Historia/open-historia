@@ -4287,11 +4287,12 @@ const runJsonTask = async (taskKey, {
   }
 
   const controller = new AbortController();
+  const onSignalAbort = () => controller.abort(signal.reason);
   // Let an external signal (the player pressing Cancel) abort the in-flight AI
   // call too — the abort propagates through callAI to the server relay.
   if (signal) {
     if (signal.aborted) controller.abort(signal.reason);
-    else signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+    else signal.addEventListener("abort", onSignalAbort, { once: true });
   }
   const idleMs = taskIdleTimeoutMs();
   const timeoutError = new Error(
@@ -4501,10 +4502,13 @@ const runJsonTask = async (taskKey, {
               ...(lookupRounds === null ? {} : { maxRounds: Number.isInteger(lookups.maxRounds) ? Math.min(lookups.maxRounds, lookupRounds) : lookupRounds }),
               carry: lookupCarry,
               onRound: () => {
+                // The request this round is about to make is one of the skip's.
+                const taken = budget?.take(`${spender || taskKey}Lookup`);
+                if (taken === false) {
+                  throw new Error(`Request budget exhausted before lookup round for "${taskKey}".`);
+                }
                 idle.cancel();
                 idle.start();
-                // The request this round is about to make is one of the skip's.
-                budget?.take(`${spender || taskKey}Lookup`);
               },
             }
             : null,
@@ -5146,6 +5150,7 @@ const runJsonTask = async (taskKey, {
     logDebugEvent("ai", `Task "${taskKey}" failed${controller.signal.aborted || cancelledAll ? " (aborted)" : ""}: ${failureReason}`, actualError instanceof Error ? actualError : undefined, { problem: true });
   } finally {
     idle.cancel();
+    signal?.removeEventListener("abort", onSignalAbort);
   }
 
   // A deliberate user cancel must NOT silently fall back to canned events —
@@ -5530,10 +5535,9 @@ export const applyParkedTurn = async ({ signal } = {}) => {
     logDebugEvent("turn", "The kept skip was discarded: its campaign moved on after the skip began.");
     throw new Error(PARKED_TURN_STALE_NOTE);
   }
-  // Taken and marked busy in one step. Another call got there first when it is
-  // no longer on the shelf, and the turn is applied once.
-  if (takeParkedTurn() !== parked) return null;
-  beginSimulation();
+  // Taken and marked busy in one atomic step. Another call got there first when
+  // it is no longer on the shelf, and the turn is applied once.
+  if (takeParkedTurn({ holdLock: true }) !== parked) return null;
   try {
     if (applyArgs.projects) applyArgs.projects = { ...applyArgs.projects, signal };
     const applied = await applySimulationResult(applyArgs);
@@ -19279,7 +19283,13 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
     // coalition or leader mutation true. Hold even a one-segment jump so Retry
     // can ask the AI again while the campaign date/state remain untouched.
     if (shouldPreventDeterministicFallback(error) || state.scriptedBindingFailure) {
-      holdTurn(HELD_TURN.segment, { context, state });
+      const heldError = segmentHeldError({
+        cause: error,
+        completedSegments: state.segmentPayloads.length,
+        segmentCount,
+        segmentIndex,
+      });
+      holdTurn(HELD_TURN.segment, { context, state, message: heldError.message });
       const failureDomain = state.scriptedBindingFailure ? "Scripted event binding" : error?.canonicalIntegrity === "timeline-transaction" ? "Timeline transaction" : "Political World repair";
       console.warn(`[ai] ${failureDomain} failed (${reason}) — the turn is held, not canned.`);
       logDebugEvent("warn", `[turn] ${failureDomain} failed; the turn is HELD and nothing was written.`, {
@@ -19288,12 +19298,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         segmentIndex,
         reason,
       });
-      throw segmentHeldError({
-        cause: error,
-        completedSegments: state.segmentPayloads.length,
-        segmentCount,
-        segmentIndex,
-      });
+      throw heldError;
     }
 
     // A single call reaching here has already exhausted its own fallback, so there
@@ -19829,9 +19834,10 @@ const runSceneReview = async ({ context, merged, signal, state, agentKind = "", 
   // player's Cancel. One request, no second try: a review that fails leaves the
   // turn exactly as the simulator wrote it, which is a whole turn.
   const controller = new AbortController();
+  const onSignalAbort = () => controller.abort(signal.reason);
   if (signal) {
     if (signal.aborted) controller.abort(signal.reason);
-    else signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+    else signal.addEventListener("abort", onSignalAbort, { once: true });
   }
   const idleMs = taskIdleTimeoutMs();
   const idle = createIdleDeadline(
@@ -19864,6 +19870,7 @@ const runSceneReview = async ({ context, merged, signal, state, agentKind = "", 
     return review;
   } finally {
     idle.cancel();
+    signal?.removeEventListener("abort", onSignalAbort);
   }
 
   // Each part is judged by its own job's schema, and repaired the way that job's
@@ -20390,6 +20397,10 @@ export const retryPendingChecksJump = async ({ onProgress, signal, withoutFailed
   const held = getHeldTurn(HELD_TURN.checks);
   if (!held) throw new Error("There is no turn waiting on its checks.");
   const { context, state } = held;
+  if (await heldTurnIsStale(context.bundle?.game)) {
+    holdTurn(HELD_TURN.checks, null);
+    throw new Error(HELD_TURN_STALE_NOTE);
+  }
   beginSimulation();
   try {
     // The checks that answered are given their answers back either way; the
@@ -20474,6 +20485,10 @@ export const retryHeldPlayerEvents = async ({ keep = false, onEvents, onProgress
   const held = getHeldTurn(HELD_TURN.events);
   if (!held) throw new Error("There is no turn waiting on your events.");
   const { context, state, failures } = held;
+  if (await heldTurnIsStale(context.bundle?.game)) {
+    holdTurn(HELD_TURN.events, null);
+    throw new Error(HELD_TURN_STALE_NOTE);
+  }
   beginSimulation();
   try {
     if (keep) {
