@@ -1,0 +1,136 @@
+/* Shared Actions / Projects presentation. Canonical state stays in the existing runtime. */
+.oh-government-portfolio { --oh-portfolio-accent: var(--oh-ui-accent, #7dd3fc); }
+.oh-government-portfolio :focus-visible { outline: 2px solid var(--oh-ui-focus, #7dd3fc); outline-offset: 2px; }
+.oh-government-scroll { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent; }
+.oh-order-body, .oh-goal-summary { color: var(--oh-ui-muted, rgba(255,255,255,.78)); font-size: .82rem; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.oh-order-body[data-expanded="false"], .oh-goal-summary[data-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.oh-order-disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: .4rem; border: 0; background: transparent; color: var(--oh-portfolio-accent); padding: .25rem 0; font-size: .75rem; font-weight: 650; cursor: pointer; text-align: left; }
+.oh-order-card button:disabled { cursor: not-allowed; }
+@media (max-width: 700px) { .oh-government-portfolio { border-radius: 12px !important; } .oh-order-card { padding: .7rem !important; } }
+@media (pointer: coarse) { .oh-order-card .oh-tap, .oh-order-disclosure { min-height: 44px; } .oh-order-card .oh-tap { min-width: 44px; } }
+
+.oh-project-card { display: flex; flex-direction: column; min-width: 0; }
+.oh-project-title { background: none; border: 0; color: var(--oh-ui-text, #f1f5f9); padding: 0; display: flex; align-items: center; text-align: left; font-size: .94rem; font-weight: 750; gap: .55rem; cursor: pointer; width: 100%; min-width: 0; line-height: 1.4; }
+.oh-project-update[data-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.oh-project-milestones { border-left: 1px solid var(--oh-ui-line, rgba(255,255,255,.16)); margin-left: .3rem; padding-left: .6rem; }
+.oh-project-milestone { overflow-wrap: anywhere; line-height: 1.45; }
+.oh-portfolio-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .9rem; }
+.oh-portfolio-value { font-size: 1.22rem; line-height: 1.35; font-weight: 750; margin-top: .25rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@media (max-width: 370px) { .oh-portfolio-metrics { grid-template-columns: minmax(0,1fr); gap: .7rem; } }
+@media (pointer: coarse) { .oh-project-card .oh-tap, .oh-project-card .oh-tap-row { min-height: 44px; } }
+
+.oh-finance-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.35rem; }
+.oh-finance-tabs button { border:1px solid var(--oh-ui-line,#394653); color:var(--oh-ui-text,#eef3f7); background:var(--oh-ui-overlay-card,#202c38); font:inherit; font-size:.75rem; font-weight:650; min-height:2.5rem; border-radius:8px; padding:.4rem .25rem; cursor:pointer; overflow-wrap:anywhere; }
+.oh-finance-tabs button[aria-pressed="true"] { color:var(--oh-ui-accent,#85cbe6); background:var(--oh-ui-active,#294657); border-color:var(--oh-ui-accent,#85cbe6); }
+.oh-finance-view main { min-width:0; overflow-wrap:anywhere; }
+.oh-finance-view input, .oh-finance-view select { max-width:100%; }
+@media (pointer: coarse) { .oh-finance-view button { min-height:44px; } }
+
+.oh-treasury-card { margin-top:.85rem; border:1px solid var(--oh-ui-line,#394653); background:var(--oh-ui-overlay-card,rgba(30,41,59,.75)); color:var(--oh-ui-text,#e2e8f0); border-radius:12px; padding:.85rem; min-width:0; overflow-wrap:anywhere; font-size:.78rem; }
+.oh-treasury-card header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem; }
+.oh-treasury-muted { color:var(--oh-ui-muted,#a3b2c3); font-size:.7rem; line-height:1.45; }
+.oh-treasury-card summary { cursor:pointer; color:var(--oh-ui-accent,#85cbe6); font-weight:650; padding:.55rem 0; }
+.oh-treasury-rows { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.4rem; margin:.5rem 0; font-size:.73rem; }
+.oh-treasury-rows dt { color:var(--oh-ui-muted,#a3b2c3); }
+.oh-treasury-rows dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+.oh-treasury-receipt { border-top:1px solid var(--oh-ui-line,#394653); padding:.6rem 0; }
+@media(pointer:coarse) { .oh-treasury-card summary { min-height:44px; box-sizing:border-box; } }
+
+.oh-treasury-review-launch,.oh-treasury-review button { border:1px solid var(--oh-ui-line,#394653); border-radius:8px; background:var(--oh-ui-overlay-card,#202c38); color:var(--oh-ui-text,#eef3f7); padding:.55rem .7rem; font:inherit; font-weight:650; cursor:pointer; min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.oh-treasury-review-launch { margin-top:.7rem; color:var(--oh-ui-accent,#85cbe6); width:100%; }
+.oh-treasury-review { display:grid; min-width:0; gap:.65rem; border:1px solid var(--oh-ui-line,#394653); border-radius:10px; background:var(--oh-ui-surface,#182530); padding:.7rem; margin-top:.7rem; }
+.oh-treasury-review p { margin:0; line-height:1.5; }
+.oh-treasury-review label { display:grid; gap:.3rem; min-width:0; }
+.oh-treasury-review select,.oh-treasury-review input:not([type="checkbox"]) { box-sizing:border-box; width:100%; min-width:0; max-width:100%; padding:.5rem; background:var(--oh-ui-bg,#15202b); color:var(--oh-ui-text,#eef3f7); border:1px solid var(--oh-ui-line,#394653); border-radius:7px; font:inherit; }
+.oh-native-scope-review textarea { box-sizing:border-box; width:100%; min-width:0; max-width:100%; padding:.5rem; resize:vertical; background:var(--oh-ui-bg,#15202b); color:var(--oh-ui-text,#eef3f7); border:1px solid var(--oh-ui-line,#394653); border-radius:7px; font:inherit; }
+.oh-native-scope-mapping { display:grid; gap:.55rem; min-width:0; max-height:22rem; overflow:auto; }
+.oh-native-scope-mapping small { overflow-wrap:anywhere; }
+.oh-treasury-source { display:grid; gap:.5rem; min-width:0; background:var(--oh-ui-overlay-card,#202c38); padding:.6rem; border-radius:8px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.oh-treasury-review .oh-treasury-confirm { display:flex; align-items:flex-start; gap:.5rem; line-height:1.5; }
+.oh-treasury-confirm input { flex-shrink:0; }
+.oh-treasury-review button:disabled { opacity:.5; cursor:not-allowed; }
+.oh-treasury-error { color:#fca5a5; }
+@media(pointer:coarse){.oh-treasury-review button,.oh-treasury-review-launch,.oh-treasury-review select,.oh-treasury-review input:not([type="checkbox"]){min-height:44px;}}
+
+
+/* Planned and applied Project effects are values, not another control panel.
+   Use the game's chrome tokens; a signed delta is not necessarily good/bad. */
+.oh-project-benefit-block { display:grid; gap:.35rem; margin-top:.45rem; min-width:0; }
+.oh-project-benefit-heading { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:.25rem .6rem; min-width:0; }
+.oh-project-benefit-heading strong { font-size:.75rem; font-weight:700; overflow-wrap:anywhere; min-width:0; color:var(--oh-ui-text,#eef3f7); }
+.oh-project-benefit-values { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.35rem; min-width:0; }
+.oh-project-benefit-value { display:flex; flex-direction:column; justify-content:center; gap:.2rem; min-width:0; padding:.45rem .55rem; border:1px solid var(--oh-ui-line,rgba(255,255,255,.10)); background:var(--oh-ui-surface,rgba(255,255,255,.04)); border-radius:8px; overflow-wrap:anywhere; }
+.oh-project-benefit-value span { color:var(--oh-ui-muted,rgba(255,255,255,.72)); font-size:.72rem; line-height:1.35; }
+.oh-project-benefit-value strong { color:var(--oh-ui-text,#eef3f7); font-size:1rem; font-weight:750; font-variant-numeric:tabular-nums; line-height:1.2; }
+.oh-project-benefit-applied { padding:.5rem .55rem; border-left:2px solid var(--oh-ui-accent,#7dd3fc); background:var(--oh-ui-overlay-card,rgba(255,255,255,.045)); border-radius:7px; }
+.oh-project-benefit-more { color:var(--oh-ui-muted,#a3b2c3); font-size:.68rem; grid-column:1/-1; text-align:right; }
+@media (max-width:370px) { .oh-project-benefit-values { grid-template-columns:minmax(0,1fr); } }
+
+/* The portfolio header and cards share one usable viewport at every width. */
+.oh-projects-board-scroll { flex:1; flex-direction:column; min-height:0; overflow-y:auto; }
+.oh-projects-board-scroll > * { flex-shrink:0; }
+
+.oh-treasury-widget { display:grid; align-content:start; gap:.3rem; min-width:0; padding:.64rem .48rem; border-bottom:1px solid var(--oh-ui-line,rgba(156,188,211,.13)); font-size:.72rem; }
+.oh-treasury-widget header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.25rem; }
+
+/* Review flows with the National section, outside authored grid geometry. */
+.oh-treasury-inline { background:transparent; border:0; border-bottom:1px solid var(--oh-grey-border); border-radius:0; margin:.35rem 0 .6rem; padding:.65rem .5rem; color:var(--oh-grey-text); font-size:.78rem; min-width:0; overflow-wrap:anywhere; }
+.oh-treasury-inline > header > button { width:auto; margin:0; }
+.oh-treasury-inline .oh-treasury-review { border:0; border-radius:0; background:transparent; padding:0; margin:0; }
+.oh-treasury-review > header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; }
+.oh-treasury-inline .oh-treasury-review button,.oh-treasury-inline .oh-treasury-review-launch { background:var(--oh-grey-raised); border-color:var(--oh-grey-border); color:var(--oh-ui-accent); }
+.oh-treasury-inline .oh-treasury-review select,.oh-treasury-inline .oh-treasury-review input:not([type="checkbox"]) { background:var(--oh-grey-bg); border-color:var(--oh-grey-border); color:var(--oh-grey-text); }
+.oh-treasury-proposal { display:grid; gap:.55rem; min-width:0; }
+.oh-treasury-proposal-values { grid-template-columns:minmax(0,1fr) minmax(0,max-content); gap:.5rem .65rem; align-items:baseline; margin:.15rem 0; }
+.oh-treasury-proposal-values dd { font-size:1rem; font-weight:750; overflow-wrap:anywhere; }
+.oh-treasury-proposal-values dt:first-child,.oh-treasury-proposal-values dd:first-of-type { padding-bottom:.35rem; border-bottom:1px solid var(--oh-grey-border); }
+.oh-treasury-provenance { min-width:0; overflow-wrap:anywhere; }
+.oh-treasury-provenance p { margin:.5rem 0; white-space:pre-wrap; }
+.oh-treasury-provenance > summary { cursor:pointer; color:var(--oh-ui-accent); }
+.oh-swg-finance-review:disabled { opacity:.55; cursor:default; }
+
+/* Assessment activity belongs to National Stats, not the Treasury card. */
+.oh-stat-history { min-width:0; margin:.35rem 0; padding:.55rem .5rem; border-bottom:1px solid var(--oh-grey-border); font-size:.76rem; color:var(--oh-grey-text); overflow-wrap:anywhere; }
+.oh-stat-history>summary { cursor:pointer; font-weight:700; padding:.35rem 0; color:var(--oh-ui-accent); }
+.oh-stat-history>summary>.oh-stat-history-counts { display:flex; flex-wrap:wrap; margin:.2rem 0 0 1rem; }
+.oh-stat-history-counts { display:flex; flex-wrap:wrap; gap:.25rem .6rem; font-size:.68rem; font-weight:400; color:var(--oh-grey-muted); }
+.oh-stat-history-group>h4 { font-size:.69rem; color:var(--oh-grey-muted); margin:.6rem 0 0; font-weight:650; }
+.oh-stat-history-sources { margin:.5rem 0; }
+.oh-stat-history-sources>summary { color:var(--oh-ui-accent); cursor:pointer; font-weight:650; }
+.oh-stat-history-body { display:grid; gap:.5rem; min-width:0; }
+.oh-stat-history-muted { color:var(--oh-grey-muted); font-size:.68rem; line-height:1.4; margin:.15rem 0; }
+.oh-stat-history-receipt { min-width:0; padding:.35rem 0; border-top:1px solid var(--oh-grey-border); }
+.oh-stat-history-receipt>summary { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:.25rem; cursor:pointer; }
+.oh-stat-history-receipt>summary>span { display:grid; gap:.1rem; }
+.oh-stat-history-receipt>summary>span>strong::before { content:"\25B8  "; color:var(--oh-ui-accent); }
+.oh-stat-history-receipt[open]>summary>span>strong::before { content:"\25BE  "; }
+.oh-stat-history-receipt>summary>time { font-size:.68rem; color:var(--oh-grey-muted); }
+.oh-stat-history-rows { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 .6rem; margin:.35rem 0; }
+.oh-stat-history-rows>dt,.oh-stat-history-rows>dd { padding:.4rem 0; border-bottom:1px solid var(--oh-grey-border); min-width:0; }
+.oh-stat-history-rows>dt { color:var(--oh-grey-muted); }
+.oh-stat-history-rows>dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
+.oh-stat-history-current { font-weight:650; }
+.oh-stat-history-previous { color:var(--oh-grey-muted); }
+.oh-stat-history-composition { display:grid; gap:.15rem; text-align:start; }
+.oh-stat-history-composition>span { display:flex; justify-content:space-between; gap:.4rem; }
+.oh-stat-history-rows>dt:has(+ dd .oh-stat-history-composition) { grid-column:1/-1; border-bottom:0; padding-bottom:.1rem; font-weight:650; }
+.oh-stat-history-rows>dd:has(.oh-stat-history-composition) { grid-column:1/-1; }
+.oh-stat-history-composition>span>span:first-child { min-width:0; overflow-wrap:anywhere; }
+.oh-stat-history-composition>span>span:last-child { flex-shrink:0; text-align:end; }
+.oh-stat-history-evidence { display:block; width:100%; padding:.35rem; margin:.2rem 0; text-align:start; font:inherit; color:var(--oh-ui-accent); background:var(--oh-grey-raised); border:1px solid var(--oh-grey-border); border-radius:4px; cursor:pointer; overflow-wrap:anywhere; }
+.oh-stat-history summary:focus-visible,.oh-stat-history-evidence:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:2px; }
+
+/* Budget composition is descriptive; use the same theme tokens as Finance. */
+.oh-government-budget { display:grid; gap:.75rem; margin-top:.8rem; min-width:0; }
+.oh-budget-section { border-top:1px solid var(--oh-ui-line,#394653); padding-top:.75rem; display:grid; gap:.5rem; min-width:0; }
+.oh-budget-section > p { margin:0; }
+.oh-budget-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap:.6rem; min-width:0; }
+.oh-budget-side { background:var(--oh-ui-overlay-card,rgba(30,41,59,.75)); border:1px solid var(--oh-ui-line,#394653); border-radius:8px; padding:.6rem; min-width:0; display:grid; align-content:start; gap:.5rem; }
+.oh-budget-category-line { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.25rem .5rem; min-width:0; }
+.oh-budget-category-line > strong:last-child { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.oh-budget-categories { display:grid; gap:.55rem; min-width:0; }
+.oh-budget-category { display:grid; gap:.25rem; min-width:0; }
+.oh-budget-track { height:.32rem; border-radius:4px; background:var(--oh-ui-line,#394653); overflow:hidden; }
+.oh-budget-track > span { display:block; height:100%; background:var(--oh-ui-accent,#85cbe6); border-radius:4px; }
+.oh-budget-track > .oh-budget-unclassified { background:var(--oh-ui-muted,#a3b2c3); }
+.oh-budget-section details p { overflow-wrap:anywhere; }

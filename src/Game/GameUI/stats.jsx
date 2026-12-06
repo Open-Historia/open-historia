@@ -9,8 +9,8 @@ import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { groupsOnTerritory } from "../../runtime/groups.js";
 import { extendBounds } from "./eventFocus.js";
 import { showEventOnTimeline, warTimelineEventId, warTimelineEventOpensWar } from "./turnReveal.js";
-import { isPolityLandless, readGameData, readWorldStateView, writeWorldState } from "../../runtime/gameState.js";
-import { useLibraryState } from "../../runtime/library.js";
+import { isPolityLandless, mutateWorldState, readGameData, readWorldStateView } from "../../runtime/gameState.js";
+import { getLibraryState, useLibraryState } from "../../runtime/library.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { economicDisplayUnitLabel, formatEconomicDisplayValue, getActiveEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "../../runtime/polityIdentity.js";
@@ -20,7 +20,7 @@ import { buildPlayerPoliticalKnowledgeView, buildPublicPoliticalView, buildPubli
 import { resolveCountryTags } from "../../runtime/countryTags.js";
 import { powerTierForPolity } from "../../runtime/powerStatus.js";
 import { livePuppetsFor, puppetKindLabel, puppetSummaryFor } from "../../runtime/puppets.js";
-import { intelligenceOf } from "../../runtime/spycraft.js";
+import { intelligenceOf, ratedIntelligenceOf } from "../../runtime/spycraft.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import COUNTRY_NAMES from "../../runtime/generated/countryNames.js";
 import { REGION_SELECTED_EVENT } from "../Selection/Regions.jsx";
@@ -32,8 +32,22 @@ import { relationBandForScore } from "../../runtime/diplomaticStance.js";
 import { RELATION_CATEGORY_LABELS } from "../../runtime/diplomaticViews.js";
 import { assessPoliticalLandscape, ensureCountryAssessed, ensureIntelligenceRated, ensureMilitaryFigures, generateCountryStatSheet, pendingCountryStatSheet, readOpenedIntercepts } from "../AI/gameplayLazy.js";
 import { wantsRating } from "../AI/militaryRating.js";
-import { militaryLookup } from "../../runtime/militaryStats.js";
+import { militaryLookup, militaryReadinessOf } from "../../runtime/militaryStats.js";
 import PoliticalOverview from "./PoliticalOverview.jsx";
+import NationalTreasuryCard, { ClassifiedTreasuryReading } from "./NationalTreasuryCard.jsx";
+import { STATS_FINANCE_WIDGET, statsSectionLimit } from "../../runtime/statIndexDefinitions.js";
+import { projectFundingMode } from "../../runtime/projectEngine.js";
+import { conditionalStatColor } from "./statColorPresentation.js";
+import { StatsWidgetGrid, StatsWidgetReading } from "./StatsWidgetGrid.jsx";
+import StatsCompositionReading from "./StatsCompositionReading.jsx";
+import { advancedHistoryDomain, advancedCompositionHistory, advancedCompositionComparison, advancedCompositionSummary } from "./advancedStatisticsPresentation.js";
+import "./advancedStatistics.css";
+import NativeStatsCalibrationReview from "./NativeStatsCalibrationReview.jsx";
+import { nativeStatsCalibrationAllowed } from "../../runtime/nativeStatsCalibrationReview.js";
+import StatAssessmentHistory from "./StatAssessmentHistory.jsx";
+import { useUnseenEventIds } from "./useUnseenEvents.js";
+import { unseenEvents } from "../../runtime/unseenEvents.js";
+import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor } from "./countryRanking.js";
 import { MANPOWER_PERCENT, formatMilitaryPower, militaryProfile } from "../../runtime/militaryPower.js";
@@ -44,10 +58,12 @@ import { PeaceControls, ReparationsNote } from "./warAndPeace.jsx";
 import { WarReportsList } from "./afterAction.jsx";
 import { institutionPortfolioForPolity } from "../../runtime/institutionLifecycleCore.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
-import { inSharedGame, sharedGameRole, sharedRequestsHeld, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
+import { inSharedGame, isSharedMultiplayerSession, sharedGameRole, sharedRequestsHeld, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { logSettingChange } from "../../runtime/debugLog.js";
 import { STATS_REFRESH_BATCH_MOST, STATS_REFRESH_MONTH_CHOICES, deviceStorage, readStatsRefreshMonths, writeStatsRefreshMonths } from "../AI/statsRefresh.js";
 import { validateGameplayPayload } from "../AI/gameplaySchemas.js";
+import { planBoundNativeBaselineRepair } from "../AI/customStatsAssessment.js";
+import { hostingSharedGame } from "../../runtime/humanPolities.js";
 import {
     appendCountryStatHistorySample,
     buildCountryStatHistorySample,
@@ -66,11 +82,17 @@ import {
     DEFAULT_STAT_INDEX_ROWS,
     flattenStatSheetRows,
     loadStatSheetDefinition,
-    statSheetKeys,
     readCustomStatNumber,
     hasRecordedCustomStatValues,
 } from "../../runtime/statsSheet.js";
 import { customGdpSourceCurrency, formatCustomStatValue } from "./customStatFormatting.js";
+import { resolveNationalStatReading, resolveCompositionDenominator } from "../../runtime/statsMetricBindings.js";
+import {
+    applyNationalStatsSourceReviewToWorld,
+    assertNationalStatsReviewCampaign,
+    previewNationalStatsSourceReconciliation,
+} from "../../runtime/statsSourceReconciliation.js";
+import { KEEP_NATIVE_DECISION } from "../../runtime/statsSourceReconciliationRecord.js";
 import { onMemoryPressure } from "../../runtime/memoryPressure.js";
 import { nameInitials } from "../../../server/nameKey.js";
 
@@ -109,16 +131,24 @@ const POWER_TIER_LABELS = Object.freeze({
 // game keeps on it in the backend (runtime/militaryStats.js), which the schema does not list. Checked with them, every
 // sheet that had them "failed validation: $.military is not allowed" and the Economy tab could not open.
 const withoutBackendFields = (sheet) => {
-    if (!sheet || typeof sheet !== "object" || !("military" in sheet)) return sheet;
+    if (!sheet || typeof sheet !== "object") return sheet;
     const checked = { ...sheet };
     delete checked.military;
+    delete checked.statAssessmentReceipts;
     return checked;
 };
 
 const isDisplayableStatSheet = (value, definition) => {
     const sheet = finalizeCountryStatSheet(value);
     if (definition?.custom) {
-        return hasRecordedCustomStatValues(sheet?.customStats, definition);
+        if (hasRecordedCustomStatValues(sheet?.customStats, definition)) return true;
+        // A native-only custom sheet does not have customStats at all. Show
+        // its canonical values (or a real legacy-review warning), not "No stats".
+        return flattenStatSheetRows(definition).some((stat) => {
+            if (!stat.nativeMetric) return false;
+            const status = resolveNationalStatReading(stat, sheet).status;
+            return status === "ready" || status === "review-required" || (status === "context-required" && Boolean(sheet));
+        });
     }
     return isCompleteCountryStatSheet(sheet) && validateGameplayPayload("countryStatSheet", withoutBackendFields(sheet)).valid;
 };
@@ -272,6 +302,8 @@ const customMetricUnit = (stat) => [
     stat?.kind || "number",
     String(stat?.prefix || ""),
     String(stat?.suffix || ""),
+    customGdpSourceCurrency(stat)||"",
+    stat?.kind==="number"&&!stat?.prefix&&!stat?.suffix?stat.key:"",
 ].join(":");
 
 const customMetricUnitLabel = (stat, displayCurrency) => {
@@ -294,7 +326,7 @@ const EconomyCard = ({ label, value, sub, tone }) => (
 
 // All 0–100 indices share one compact treatment. The surrounding section grid
 // retains each scenario author's exact section and metric order.
-const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa" }) => {
+const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa", valueColor }) => {
     const numeric = readCustomStatNumber(value);
     const bounded = clamp01(numeric);
     return (
@@ -302,7 +334,7 @@ const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa" }) => {
             <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.7rem", minHeight: "1.9em", overflowWrap: "anywhere" }}>
                 {icon} {label}
             </div>
-            <div data-no-translate style={{ fontSize: "1.12rem", fontWeight: 800, margin: "0.25rem 0 0.5rem" }}>
+            <div data-no-translate style={{ color:valueColor, fontSize: "1.12rem", fontWeight: 800, margin: "0.25rem 0 0.5rem" }}>
                 {Number.isFinite(numeric) ? bounded : "—"}
                 {Number.isFinite(numeric) && <span style={{ color: "rgba(255,255,255,0.4)", fontSize: "0.62rem", fontWeight: 600 }}> / 100</span>}
             </div>
@@ -311,35 +343,117 @@ const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa" }) => {
     );
 };
 
-const CustomStatCard = ({ stat, value, displayCurrency }) => {
+const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver, driverValue, history, historyScope }) => {
+    const bandColor=conditionalStatColor(stat,readCustomStatNumber(value),{history,historyScope});
     const formatted = formatCustomStatValue(stat, value, { economicDisplayCurrency: displayCurrency });
     if (stat.kind === "index") {
-        return <IndexMetricCard icon={stat.icon} label={stat.label} value={value} color={stat.color || "#a1a1aa"} />;
+        return <IndexMetricCard icon={stat.icon} label={stat.label} value={value} color={bandColor || stat.color || "#a1a1aa"} valueColor={bandColor} />;
     }
     return (
         <div className="oh-country-economic-datum" style={{ ...cardStyle, background: "none", border: 0, borderBottom: "1px solid rgba(156,188,211,0.13)", borderRadius: 0, padding: "0.64rem 0.48rem" }}>
             <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.05em", marginBottom: "0.3rem", textTransform: "uppercase" }}>
                 {stat.icon} {stat.label}
             </div>
-            <div data-no-translate style={{ color: stat.color || "#e7e7e9", fontSize: "1.05rem", fontWeight: 800, overflowWrap: "anywhere" }}>
+            <div data-no-translate style={{ color: bandColor || stat.color || "#e7e7e9", fontSize: "1.05rem", fontWeight: 800, overflowWrap: "anywhere" }}>
                 {formatted}
             </div>
+            {stat.nativeMetric === "gdpGrowthMonthly" && <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.4, marginTop: "0.25rem" }}>Effective monthly equivalent of annual GDP growth</div>}
+            {growthRule && (
+                <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.4, marginTop: "0.25rem" }}>
+                    Native compound growth: {growthDriver?.label ?? growthRule.rateKey} · {growthRule.period === "month" ? "Monthly" : "Annual"}
+                    {typeof driverValue !== "number" || !Number.isFinite(driverValue) || driverValue < growthRule.rateMinimum || driverValue > growthRule.rateMaximum
+                        || typeof value !== "number" || !Number.isFinite(value) || value < growthRule.minimum || value > growthRule.maximum
+                        ? <div>Paused — valid stock and rate required.</div> : null}
+                </div>
+            )}
         </div>
     );
 };
 
-// The custom-sheet row the default layout calls "Intelligence service" is a
-// separate value generated with the sheet. Beside the live rating espionage
-// actually uses (world.intelligence, IntelligenceServiceCard) it would show a
-// second, different number under the same name, so it is not drawn then.
-const LIVE_INTELLIGENCE_STAT_KEYS = Object.freeze(["intelligenceService"]);
-
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
-const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency }) => {
+const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, monetary = true, ratedIntelligence = null, world = null, onReviewSource = null }) => {
+    const unseen=useUnseenEventIds();
+    // Read-only display: use accepted persistent history plus the visible current
+    // sheet, never the snapshot backfill writer or a new provider assessment.
+    const history=useMemo(()=>{
+        const usesHistory=definition.layout?.widgets.some(w=>["delta","sparkline","bars","line"].includes(w.appearance))
+          ||definition.sections.some(s=>s.stats.some(stat=>stat.colorBands?.mode==="change"));
+        if(unseen.size||!usesHistory)return [];
+        const samples=Array.isArray(historicalSamples)?historicalSamples:[];
+        const current=buildCountryStatHistorySample(sheet,{date,round});
+        return current?[...samples,current]:samples;
+    },[unseen.size,definition.layout,definition.sections,historicalSamples,sheet,date,round]);
+    const historyScope={date,round};
     const values = sheet?.customStats || {};
+    const rows = new Map(definition.sections.flatMap(section => section.stats).map(stat => [stat.key, stat]));
     const sections = definition.sections
-        .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key)) }))
+        .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key) && (stat.nativeMetric !== "treasuryCash" || (!shared && monetary))) }))
         .filter((section) => section.stats.length > 0);
+
+    const visibleKeys = new Set(sections.flatMap(section => section.stats).map(stat => stat.key));
+    const widgets = definition.layout?.widgets.filter(widget => visibleKeys.has(widget.metricKey)||(widget.system==="assessmentHistory"&&own&&!shared&&!unseen.size)||(widget.system===STATS_FINANCE_WIDGET&&own&&!shared&&monetary));
+    const powerVisible = sections.some(section => section.stats.some(stat =>
+        stat.nativeMetric === "militaryPower" && (!definition.layout || widgets.some(widget => widget.metricKey === stat.key))));
+    const readinessVisible = sections.some(section => section.stats.some(stat =>
+        stat.nativeMetric === "militaryReadiness" && (!definition.layout || widgets.some(widget => widget.metricKey === stat.key))));
+    const nativeMilitaryProfile = useMilitaryProfile(powerVisible || readinessVisible ? world : null, target, readinessVisible);
+    const nativeMilitaryReadiness = readinessVisible ? militaryReadinessOf(world, target) : null;
+    // One expanded review in the section flow, outside fixed-size widgets.
+    const [treasurySection,setTreasurySection]=useState(null);
+    const treasuryScope=JSON.stringify([target,date,round]);
+    const activeTreasurySection=own&&!shared&&monetary&&treasurySection?.scope===treasuryScope?treasurySection.section:null;
+    const closeTreasury=useCallback(()=>setTreasurySection(null),[]);
+    const openTreasury=section=>setTreasurySection({scope:treasuryScope,section});
+    const treasuryDetails=section=>activeTreasurySection===section.key&&<NationalTreasuryCard target={target} own={own} shared={shared} inlineDetails onCloseDetails={closeTreasury}/>;
+    const sourceStateNote = status => status === "review-required"
+        ? onReviewSource
+            ? <button type="button" className="oh-stat-source-review-link" onClick={onReviewSource}>Review statistic source</button>
+            : "Statistics source review required."
+        : status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding.";
+    const renderStat = (stat, widget = null, sectionKey) => {
+        // A foreign Treasury slot is layout-only: do not resolve a legacy
+        // value, inspect an account or offer a details action.
+        if (stat.nativeMetric === "treasuryCash" && !own)
+            return !shared && monetary ? <ClassifiedTreasuryReading key={stat.key} stat={stat} options={widget?.options}/> : null;
+        if(stat.kind==="composition")return <StatsWidgetReading key={stat.key} stat={stat} value={values[stat.key]} appearance={widget?.appearance??"donut"} options={widget?.options} denominator={resolveCompositionDenominator(stat,[...rows.values()],sheet)} displayCurrency={displayCurrency}/>;
+        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence, militaryPower: nativeMilitaryProfile?.power ?? null, militaryReadiness: nativeMilitaryReadiness }) : null;
+        if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} layoutWidget={Boolean(widget)} widgetOptions={widget?.options} onDetails={()=>openTreasury(sectionKey)} detailsOpen={Boolean(activeTreasurySection)} />;
+        // Keep the existing live intelligence alias at its authored
+        // position rather than injecting a second compulsory card.
+        if (!stat.nativeMetric && stat.key === "intelligenceService" && stat.kind === "index" && intelligence !== null && intelligence !== undefined)
+            return widget ? <StatsWidgetReading stat={stat} value={intelligence} appearance={widget.appearance} options={widget.options} displayCurrency={displayCurrency}/> : <CustomStatCard key={stat.key} stat={stat} value={intelligence} displayCurrency={displayCurrency} />;
+        if (reading && reading.status !== "ready") {
+            if (widget) return <StatsWidgetReading stat={stat} value={null} appearance={widget.appearance} options={widget.options} displayCurrency={displayCurrency}><div className="oh-swg-note" data-oh-stat-source-state={reading.status}>{sourceStateNote(reading.status)}</div></StatsWidgetReading>;
+            return (
+                <div key={stat.key} data-oh-stat-source-state={reading.status} style={{ ...cardStyle, padding: "0.64rem 0.48rem" }}>
+                    <div style={{ fontSize: "0.7rem", fontWeight: 750 }}>{stat.icon} {stat.label}</div>
+                    <div style={{ fontSize: "0.7rem", marginTop: "0.35rem", opacity: 0.76 }}>
+                        {sourceStateNote(reading.status)}
+                    </div>
+                </div>
+            );
+        }
+        const growthRule = stat.nativeMetric ? null : growthRules.find(rule => rule.targetKey === stat.key);
+        if (widget) {
+            const value = reading ? reading.value : values[stat.key], driverValue = growthRule ? values[growthRule.rateKey] : undefined;
+            const paused = growthRule && (typeof driverValue !== "number" || !Number.isFinite(driverValue) || driverValue < growthRule.rateMinimum || driverValue > growthRule.rateMaximum || typeof value !== "number" || !Number.isFinite(value) || value < growthRule.minimum || value > growthRule.maximum);
+            return <StatsWidgetReading stat={stat} value={value} displayCurrency={displayCurrency} appearance={widget.appearance} options={widget.options} history={history} historyScope={historyScope}>
+                {stat.nativeMetric === "gdpGrowthMonthly" && <div className="oh-swg-note">Effective monthly equivalent of annual GDP growth</div>}
+                {growthRule && <div className="oh-swg-note">Native compound growth: {rows.get(growthRule.rateKey)?.label ?? growthRule.rateKey} / {growthRule.period === "month" ? "Monthly" : "Annual"}{paused && <div>Paused - valid stock and rate required.</div>}</div>}
+            </StatsWidgetReading>;
+        }
+        return <CustomStatCard key={stat.key} stat={stat} value={reading ? reading.value : values[stat.key]} displayCurrency={displayCurrency}
+            history={history} historyScope={historyScope} growthRule={growthRule} growthDriver={rows.get(growthRule?.rateKey)} driverValue={growthRule ? values[growthRule.rateKey] : undefined} />;
+    };
+    if (definition.layout) return <>
+        {definition.sections.filter(section => widgets.some(widget => widget.sectionKey === section.key)).map((section, sectionIndex) => (
+            <React.Fragment key={section.key}>
+                <div className="oh-country-stat-category" data-first={sectionIndex === 0 ? "true" : undefined} style={{ ...sectionTitleStyle, margin: undefined }}>{section.icon} {section.label}</div>
+                <StatsWidgetGrid section={section} widgets={widgets} maxPerRow={statsSectionLimit(definition.layout,section.key)} renderWidget={widget => widget.system==="assessmentHistory"?<StatAssessmentHistory sheet={sheet} own={own} shared={shared} definition={definition} hiddenKeys={intelligence!=null?[...hiddenKeys,"intelligenceService"]:hiddenKeys} displayCurrency={displayCurrency} layoutWidget/>:widget.system===STATS_FINANCE_WIDGET?<NationalTreasuryCard target={target} own={own} shared={shared} financeWidget onDetails={()=>openTreasury(section.key)} detailsOpen={Boolean(activeTreasurySection)}/>:renderStat(rows.get(widget.metricKey), widget, section.key)} />
+                {treasuryDetails(section)}
+            </React.Fragment>
+        ))}
+    </>;
     return (
         <>
             {sections.map((section, sectionIndex) => (
@@ -348,10 +462,11 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency 
                         {section.icon || "◆"} {section.label}
                     </div>
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(12rem, 100%), 1fr))" }}>
-                        {section.stats.map((stat) => (
-                            <CustomStatCard key={stat.key} stat={stat} value={values[stat.key]} displayCurrency={displayCurrency} />
-                        ))}
+                        {section.stats.map((stat) => {
+                            return renderStat(stat,null,section.key);
+                        })}
                     </div>
+                    {treasuryDetails(section)}
                 </React.Fragment>
             ))}
         </>
@@ -410,7 +525,7 @@ const MilitaryBar = ({ value, mark, color }) => (
     </div>
 );
 
-const MilitaryCard = ({ world, country, style }) => {
+const useMilitaryProfile = (world, country, includeReadiness = false) => {
     const profile = useMemo(() => {
         if (!world || !country) return null;
         return militaryProfile(world, country);
@@ -418,17 +533,22 @@ const MilitaryCard = ({ world, country, style }) => {
     // A country with no people known, or figures never rated, is rated against the others now that it is looked at
     // (militaryRating.js): "if it is not pregenerated, it should just generate it whenever it is needed for the game
     // for a country" (the owner, 2026-10-16). Background AI, once a sitting.
-    const unrated = Boolean(profile) && (profile.power === null || (profile.counted && wantsRating(militaryLookup(world)(country))));
+    const unrated = Boolean(profile) && (profile.power === null || (profile.counted && wantsRating(militaryLookup(world)(country)))
+        || (includeReadiness && militaryReadinessOf(world, country) === null));
     useEffect(() => {
         if (unrated) void ensureMilitaryFigures([country], { reason: "its Military card" });
     }, [unrated, country]);
+    return profile;
+};
+const MilitaryCard = ({ world, country, style }) => {
+    const profile = useMilitaryProfile(world, country);
     if (!profile) return null;
     const { figures, own } = profile;
     // What attrition has cost it in its war (runtime/attrition.js), where the scenario counts it.
     const worn = warSettingsOf(world).mechanics.attrition ? attritionOf(world?.attrition, country) : null;
     const power = formatMilitaryPower(profile.power);
     return (
-        <div style={{ ...cardStyle, ...style }}>
+        <div className="oh-as-military-card" style={{ ...cardStyle, ...style }}>
             <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
                 <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
                     Military power
@@ -1090,11 +1210,14 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
             key: section.key,
             label: section.label,
             icon: section.icon || "◆",
-            metrics: section.stats.map((stat) => ({
+            metrics: section.stats.filter(stat => !["treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric)).map((stat) => ({
                 key: stat.key,
+                stat,
                 label: stat.label,
-                unit: customMetricUnit(stat),
-                unitLabel: customMetricUnitLabel(stat, displayCurrency),
+                unit: stat.kind==="composition"?"composition:"+stat.key:customMetricUnit(stat),
+                composition: stat.kind==="composition",
+                origin: stat.nativeMetric?"Native":"Scenario-defined",
+                unitLabel: stat.kind==="composition"?"Distribution":customMetricUnitLabel(stat, displayCurrency),
                 color: stat.color || "#a1a1aa",
                 format: (value) => formatCustomStatValue(stat, value, { economicDisplayCurrency: displayCurrency }),
                 bounded01: stat.kind === "index" || (Number(stat.minimum) === 0 && Number(stat.maximum) === 100),
@@ -1108,8 +1231,8 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
             label: "Headline economy",
             icon: "◈",
             metrics: [
-                { key: "gdp", label: "GDP", unit: "gdp", color: "#34d399", format: formatDollarTotal },
-                { key: "gdpPerCapita", label: "GDP per capita", unit: "gdpPerCapita", color: "#e7e7e9", format: formatDollarPerCapita },
+                { key: "gdp", label: "GDP", unit: "gdp", color: "#34d399", format: value=>formatEconomicDisplayValue(value,displayCurrency,{compact:true}) },
+                { key: "gdpPerCapita", label: "GDP per capita", unit: "gdpPerCapita", color: "#94a3b8", format: value=>formatEconomicDisplayValue(value,displayCurrency,{perCapita:true}) },
                 { key: "population", label: "Population", unit: "population", color: "#94a3b8", format: formatPopulation },
             ],
         },
@@ -1150,7 +1273,7 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
                 { key: "services", label: "Services", unit: "sector", color: "#f59e0b", format: formatPercent },
             ],
         },
-    ];
+    ].map(group=>({...group,metrics:group.metrics.map(metric=>({...metric,origin:"Native",unitLabel:advancedUnitLabel(metric.unit,displayCurrency)}))}));
 };
 
 const ADVANCED_UNIT_LABELS = {
@@ -1162,9 +1285,9 @@ const ADVANCED_UNIT_LABELS = {
     sector: "Share of GDP · %",
 };
 
-const advancedUnitLabel = (unit) =>
+const advancedUnitLabel = (unit, displayCurrency = getActiveEconomicDisplayCurrency()) =>
     unit === "gdp" || unit === "gdpPerCapita"
-        ? `${ADVANCED_UNIT_LABELS[unit]} · ${economicDisplayUnitLabel(getActiveEconomicDisplayCurrency())}`
+        ? `${ADVANCED_UNIT_LABELS[unit]} · ${economicDisplayUnitLabel(displayCurrency)}`
         : ADVANCED_UNIT_LABELS[unit] || "Value";
 
 const formatHistoryDate = (value, { compact = false } = {}) => {
@@ -1184,17 +1307,6 @@ const historyDateMs = (value) => {
     return dayNumber === null ? NaN : dayNumber * 86400000;
 };
 
-const advancedRangeStyle = (active) => ({
-    backgroundColor: active ? "rgba(0,0,0,0.42)" : "rgba(255,255,255,0.04)",
-    border: `1px solid ${active ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.08)"}`,
-    borderRadius: "7px",
-    color: active ? "#f4f4f5" : "rgba(255,255,255,0.5)",
-    cursor: "pointer",
-    fontSize: "0.68rem",
-    fontWeight: 800,
-    padding: "0.42rem 0.62rem",
-});
-
 // `compact` (a phone): a narrower drawing. Scaled from 900 units down to a
 // phone's 340 px, its axis labels came out 4 px tall. `fill` (a touch screen
 // held sideways): the chart takes the height it is given rather than 340 px,
@@ -1204,11 +1316,11 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
     const metrics = metricKeys.map((key) => metricsByKey[key]).filter(Boolean);
     // Keep dated missing observations so a line cannot bridge an unknown interval.
     const validSamples = samples.filter((sample) => Number.isFinite(historyDateMs(sample.date)));
-    const hasValues = validSamples.some((sample) => metrics.some((metric) => Number.isFinite(historyMetricValue(sample, metric.key))));
+    const hasValues = validSamples.some((sample) => metrics.some((metric) => Number.isFinite(historyMetricValue(sample, metric.key, metric.stat))));
 
     if (!hasValues || !metrics.length) {
         return (
-            <div style={{ alignItems: "center", color: "rgba(255,255,255,0.38)", display: "flex", flex: 1, fontSize: "0.82rem", justifyContent: "center", minHeight: compact || fill ? "8rem" : "330px", textAlign: "center" }}>
+            <div style={{ alignItems: "center", color: "var(--oh-grey-muted)", display: "flex", flex: 1, fontSize: "0.82rem", justifyContent: "center", minHeight: compact || fill ? "8rem" : "330px", textAlign: "center" }}>
                 No historical samples are available for this selection yet.
             </div>
         );
@@ -1223,46 +1335,39 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
     const minTime = Math.min(...times);
     const maxTime = Math.max(...times);
     const timeSpan = Math.max(1, maxTime - minTime);
-    const values = validSamples.flatMap((sample) => metrics.map((metric) => historyMetricValue(sample, metric.key)).filter(Number.isFinite));
-    let minValue = Math.min(...values);
-    let maxValue = Math.max(...values);
+    const values = validSamples.flatMap((sample) => metrics.map((metric) => historyMetricValue(sample, metric.key, metric.stat)).filter(Number.isFinite));
     const unit = metrics[0]?.unit;
-    if (unit === "index" || unit === "sector" || metrics[0]?.bounded01) {
-        minValue = 0;
-        maxValue = 100;
-    } else {
-        const span = Math.max(0.0001, maxValue - minValue);
-        const padding = span * 0.12;
-        minValue -= padding;
-        maxValue += padding;
-        if (unit === "population" || unit === "gdp" || unit === "gdpPerCapita" || metrics[0]?.nonNegative) minValue = Math.max(0, minValue);
-        if (minValue === maxValue) {
-            minValue -= Math.abs(minValue || 1) * 0.08;
-            maxValue += Math.abs(maxValue || 1) * 0.08;
-        }
-    }
-    const valueSpan = Math.max(0.0001, maxValue - minValue);
-    const xFor = (sample) => pad.left + ((historyDateMs(sample.date) - minTime) / timeSpan) * plotWidth;
+    const {min:minValue,max:maxValue}=advancedHistoryDomain(values,{
+        bounded01:unit==="index"||unit==="sector"||metrics[0]?.bounded01,
+        nonNegative:["population","gdp","gdpPerCapita"].includes(unit)||metrics[0]?.nonNegative,
+    });
+    const valueSpan = maxValue - minValue;
+    const xFor = (sample) => pad.left + (minTime===maxTime ? 0.5 :(historyDateMs(sample.date) - minTime) / timeSpan) * plotWidth;
     const yFor = (value) => pad.top + plotHeight - ((Number(value) - minValue) / valueSpan) * plotHeight;
     const yTicks = Array.from({ length: 5 }, (_, index) => minValue + ((maxValue - minValue) * index) / 4).reverse();
     const xTickIndexes = [...new Set(Array.from({ length: Math.min(5, validSamples.length) }, (_, index) =>
         Math.round((index * (validSamples.length - 1)) / Math.max(1, Math.min(5, validSamples.length) - 1))))];
     const axisFormat = metrics[0]?.format || ((value) => String(value));
+    const tickLabels=yTicks.map(axisFormat);
+    const distinctTicks=new Set();
+    const tickVisibility=tickLabels.map(label=>{if(distinctTicks.has(label))return false;distinctTicks.add(label);return true;});
+    const observationDates=validSamples.filter(sample=>metrics.some(metric=>Number.isFinite(historyMetricValue(sample,metric.key,metric.stat))));
+    if(observationDates.length<2)return <div className="oh-as-empty"><strong>One recorded observation</strong><p>A trend will appear when another dated reading is available. The recorded values are shown above.</p></div>;
     const hovered = hoverIndex == null ? null : validSamples[hoverIndex];
     const hoverX = hovered ? xFor(hovered) : null;
 
-    const pathFor = (metric) => historyMetricPath(validSamples, metric.key, xFor, yFor);
+    const pathFor = (metric) => historyMetricPath(validSamples, metric.key, xFor, yFor, metric.stat);
 
     return (
         <div style={{ minHeight: 0, position: "relative", width: "100%" }}>
             <svg aria-label="Historical statistics chart" role="img" viewBox={`0 0 ${width} ${height}`} style={{ display: "block", height: "auto", maxHeight: "58vh", minHeight: "340px", width: "100%", ...(compact ? { maxHeight: "none", minHeight: 0 } : fill ? { height: "100%", maxHeight: "none", minHeight: 0 } : null) }}>
-                <rect x={pad.left} y={pad.top} width={plotWidth} height={plotHeight} rx="10" fill="rgba(8,8,10,0.18)" stroke="rgba(255,255,255,0.06)" />
-                {yTicks.map((tick, index) => {
+                <rect x={pad.left} y={pad.top} width={plotWidth} height={plotHeight} rx="10" fill="var(--oh-grey-bg)" stroke="var(--oh-grey-border)" />
+                {yTicks.map((_, index) => {
                     const y = pad.top + (plotHeight * index) / Math.max(1, yTicks.length - 1);
                     return (
                         <g key={`y-${index}`}>
-                            <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="rgba(255,255,255,0.08)" strokeDasharray={index === yTicks.length - 1 ? "0" : "3 6"} />
-                            <text x={pad.left - 12} y={y + 4} textAnchor="end" fill="rgba(255,255,255,0.42)" fontSize="12" fontWeight="600">{axisFormat(tick)}</text>
+                            <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="var(--oh-grey-border)" strokeDasharray={index === yTicks.length - 1 ? "0" : "3 6"} />
+                            <text x={pad.left - 12} y={y + 4} textAnchor="end" fill="var(--oh-grey-muted)" fontSize="12" fontWeight="600">{tickVisibility[index]?tickLabels[index]:""}</text>
                         </g>
                     );
                 })}
@@ -1271,8 +1376,8 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
                     const x = xFor(sample);
                     return (
                         <g key={`x-${sample.date}`}>
-                            <line x1={x} x2={x} y1={pad.top} y2={pad.top + plotHeight} stroke="rgba(255,255,255,0.05)" />
-                            <text x={x} y={height - 24} textAnchor="middle" fill="rgba(255,255,255,0.42)" fontSize="12" fontWeight="600">{formatHistoryDate(sample.date, { compact: true })}</text>
+                            <line x1={x} x2={x} y1={pad.top} y2={pad.top + plotHeight} stroke="var(--oh-grey-border)" />
+                            <text x={x} y={height - 24} textAnchor="middle" fill="var(--oh-grey-muted)" fontSize="12" fontWeight="600">{formatHistoryDate(sample.date, { compact: true })}</text>
                         </g>
                     );
                 })}
@@ -1280,17 +1385,17 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
                     <path key={metric.key} d={pathFor(metric)} fill="none" stroke={metric.color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ filter: `drop-shadow(0 0 5px ${metric.color}44)` }} />
                 ))}
                 {validSamples.length <= 24 && metrics.map((metric) => validSamples.map((sample) => {
-                    const value = historyMetricValue(sample, metric.key);
+                    const value = historyMetricValue(sample, metric.key, metric.stat);
                     if (!Number.isFinite(value)) return null;
-                    return <circle key={`${metric.key}-${sample.date}`} cx={xFor(sample)} cy={yFor(value)} r="3.7" fill={metric.color} stroke="#141417" strokeWidth="2" />;
+                    return <circle key={`${metric.key}-${sample.date}`} cx={xFor(sample)} cy={yFor(value)} r="3.7" fill={metric.color} stroke="var(--oh-grey-bg)" strokeWidth="2" />;
                 }))}
                 {hovered && (
                     <>
-                        <line x1={hoverX} x2={hoverX} y1={pad.top} y2={pad.top + plotHeight} stroke="rgba(255,255,255,0.34)" strokeWidth="1" />
+                        <line x1={hoverX} x2={hoverX} y1={pad.top} y2={pad.top + plotHeight} stroke="var(--oh-grey-muted)" strokeWidth="1" />
                         {metrics.map((metric) => {
-                            const value = historyMetricValue(hovered, metric.key);
+                            const value = historyMetricValue(hovered, metric.key, metric.stat);
                             if (!Number.isFinite(value)) return null;
-                            return <circle key={`hover-${metric.key}`} cx={hoverX} cy={yFor(value)} r="6" fill={metric.color} stroke="#141417" strokeWidth="3" />;
+                            return <circle key={`hover-${metric.key}`} cx={hoverX} cy={yFor(value)} r="6" fill={metric.color} stroke="var(--oh-grey-bg)" strokeWidth="3" />;
                         })}
                     </>
                 )}
@@ -1302,18 +1407,18 @@ const AdvancedLineChart = ({ samples, metricKeys, metricsByKey, compact = false,
                     const right = index === validSamples.length - 1 ? width - pad.right : (x + next) / 2;
                     return <rect key={`hit-${sample.date}`} x={left} y={pad.top} width={Math.max(2, right - left)} height={plotHeight} fill="transparent" onMouseEnter={() => setHoverIndex(index)} onMouseMove={() => setHoverIndex(index)} onMouseLeave={() => setHoverIndex(null)} />;
                 })}
-                <text x={pad.left} y="18" fill="rgba(255,255,255,0.38)" fontSize="11" fontWeight="700" letterSpacing="1">{metrics[0]?.unitLabel || advancedUnitLabel(unit)}</text>
+                <text x={pad.left} y="18" fill="var(--oh-grey-muted)" fontSize="11" fontWeight="700" letterSpacing="1">{metrics[0]?.unitLabel || advancedUnitLabel(unit)}</text>
             </svg>
             {hovered && (
-                <div style={{ backgroundColor: "rgba(16,16,18,0.96)", border: "1px solid rgba(148,163,184,0.22)", borderRadius: "10px", boxShadow: "0 12px 35px rgba(0,0,0,0.35)", left: `min(calc(${((hoverX / width) * 100).toFixed(2)}% + 10px), calc(100% - 190px))`, padding: "0.55rem 0.65rem", pointerEvents: "none", position: "absolute", top: "1.1rem", width: "180px", zIndex: 2 }}>
-                    <div data-no-translate style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.04em", marginBottom: "0.45rem", textTransform: "uppercase" }}>{formatHistoryDate(hovered.date)}</div>
+                <div style={{ backgroundColor: "var(--oh-grey-surface)", border: "1px solid var(--oh-grey-border-strong)", borderRadius: "10px", boxShadow: "0 12px 35px rgba(0,0,0,0.35)", left: `min(calc(${((hoverX / width) * 100).toFixed(2)}% + 10px), calc(100% - 190px))`, padding: "0.55rem 0.65rem", pointerEvents: "none", position: "absolute", top: "1.1rem", width: "180px", zIndex: 2 }}>
+                    <div data-no-translate style={{ color: "var(--oh-grey-muted)", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.04em", marginBottom: "0.45rem", textTransform: "uppercase" }}>{formatHistoryDate(hovered.date)}</div>
                     {metrics.map((metric) => {
-                        const value = historyMetricValue(hovered, metric.key);
+                        const value = historyMetricValue(hovered, metric.key, metric.stat);
                         if (!Number.isFinite(value)) return null;
                         return (
                             <div key={metric.key} style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between", marginTop: "0.28rem" }}>
-                                <span style={{ alignItems: "center", color: "rgba(255,255,255,0.62)", display: "flex", fontSize: "0.66rem", gap: "0.35rem", minWidth: 0 }}><span style={{ backgroundColor: metric.color, borderRadius: "999px", height: "7px", width: "7px" }} />{metric.label}</span>
-                                <span data-no-translate style={{ color: "#fff", fontSize: "0.7rem", fontWeight: 850 }}>{metric.format(value)}</span>
+                                <span style={{ alignItems: "center", color: "var(--oh-grey-muted)", display: "flex", fontSize: "0.66rem", gap: "0.35rem", minWidth: 0 }}><span style={{ backgroundColor: metric.color, borderRadius: "999px", height: "7px", width: "7px" }} />{metric.label}</span>
+                                <span data-no-translate style={{ color: "var(--oh-grey-text)", fontSize: "0.7rem", fontWeight: 850 }}>{metric.format(value)}</span>
                             </div>
                         );
                     })}
@@ -1349,48 +1454,38 @@ const StatsRefreshCadence = () => {
         setChosen(stored);
         logSettingChange("Stats auto-refresh cadence", stored ? `every ${stored} game months` : "off");
     };
-    return (
-        <div style={{ backgroundColor: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "12px", marginBottom: "1rem", padding: "0.75rem 0.8rem" }}>
-            <div style={{ color: "rgba(255,255,255,0.8)", fontSize: "0.72rem", fontWeight: 800, marginBottom: "0.5rem" }}>Auto-refresh cadence</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-                {STATS_REFRESH_MONTH_CHOICES.map((months) => {
-                    const active = interval === months;
-                    return (
-                        <button
-                        key={months}
-                        type="button"
-                        className="oh-tap-row"
-                        aria-pressed={active}
-                        onClick={() => choose(months)}
-                        style={{
-                            backgroundColor: active ? "rgba(0,0,0,0.42)" : "rgba(255,255,255,0.04)",
-                            border: `1px solid ${active ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.08)"}`,
-                            borderRadius: "999px",
-                            color: active ? "#f4f4f5" : "rgba(255,255,255,0.68)",
-                            cursor: "pointer",
-                            fontSize: "0.68rem",
-                            fontWeight: active ? 800 : 700,
-                            padding: "0.4rem 0.65rem",
-                        }}
-                        >
-                            {months === 0 ? "Off" : `${months} months`}
-                        </button>
-                    );
-                })}
-            </div>
-            <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.55rem" }}>
-                Current setting: <span style={{ color: "#dbeafe" }}>{countryStatsTrackingIntervalLabel(interval)}</span>.
-            </div>
-            <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.3rem" }}>
-                {interval === 0
-                    ? "Off: a country's stat sheet changes only when a time skip changes it, or when you refresh it from its ↻ menu."
-                    : `After a time skip, once ${interval} months of game time have passed since the last refresh, one background request brings up to date the stat sheets the news has changed, for up to ${refreshMost} countries, yours first. A long skip still makes at most one such request. It stops at the day's cap of requests nobody pressed a button for.`}
-            </div>
-            {role === "host" ? (
-                <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.3rem" }}>In a shared game this runs only on the host, and only while the host&apos;s AI answers for every player.</div>
-            ) : null}
+    return <section className="oh-as-card oh-as-cadence">
+        <h3>Auto-refresh cadence</h3>
+        <div className="oh-as-actions">
+            {STATS_REFRESH_MONTH_CHOICES.map((months)=><button key={months} type="button" className="oh-tap-row oh-as-button" aria-pressed={interval===months} onClick={()=>choose(months)}>{months===0?"Off":months+" months"}</button>)}
         </div>
-    );
+        <p>Current setting: <strong>{countryStatsTrackingIntervalLabel(interval)}</strong>.</p>
+        <details><summary>How auto-refresh works</summary><p>{interval===0
+            ?"Off: a country's stat sheet changes only when a time skip changes it, or when you refresh it manually."
+            :"After a time skip, once "+interval+" months of game time have passed since the last refresh, one background request updates changed stat sheets for up to "+refreshMost+" countries, yours first. A long skip makes at most one such request, subject to the daily background request cap."}</p>
+            {role!=="host"&&<p>In solo games, pending territorial accounting can run after a time skip regardless of this interval, subject to the background request limit.</p>}
+            {role==="host"&&<p>In a shared game this runs only on the host, and only while the host's AI answers for every player.</p>}</details>
+    </section>;
+};
+
+const AdvancedCompositionPanel=({metric,samples,rows,displayCurrency})=>{
+    const [appearance,setAppearance]=useState("donut");
+    const [chosen,setChosen]=useState("");
+    const history=useMemo(()=>advancedCompositionHistory(metric.stat,samples,rows),[metric.stat,samples,rows]);
+    const current=history.find(item=>item.id===chosen)??history.at(-1);
+    const previous=current?history.slice(0,current.index).findLast(item=>item.value):null;
+    const comparison=advancedCompositionComparison(metric.stat,previous,current);
+    const share=value=>value===null?"\u2014":(value/100).toLocaleString(undefined,{maximumFractionDigits:2})+"%";
+    return <div className="oh-as-composition">
+        <section className="oh-as-card"><header className="oh-as-section-head"><div><h2>{metric.label}</h2><p>Recorded distribution at a campaign date</p></div>
+            <label className="oh-as-date">Snapshot<select aria-label="Composition snapshot" value={current?current.id:""} onChange={event=>setChosen(event.target.value)}>{!history.length&&<option value="">No snapshots</option>}{history.map(item=><option key={item.id} value={item.id}>{formatHistoryDate(item.sample.date)} {"\u00b7"} {item.value?"Recorded":"Not available"}</option>)}</select></label></header>
+            <div className="oh-as-actions">{["donut","pie","stacked","table"].map(mode=><button type="button" className="oh-as-button" key={mode} aria-pressed={appearance===mode} onClick={()=>setAppearance(mode)}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div>
+            {(current?.value || current?.status !== "review-required") && <StatsCompositionReading stat={metric.stat} value={current?.value} denominator={current?.denominator} displayCurrency={displayCurrency} appearance={appearance}/>}
+            {current?.status==="review-required"&&<p role="status">Composition requires review.</p>}
+        </section>
+        {comparison&&<section className="oh-as-card"><h3>Change since {formatHistoryDate(previous.sample.date)}</h3><div className="oh-as-comparison" role="table" aria-label="Composition changes"><div role="row" className="oh-as-comparison-heading"><span role="columnheader">Category</span><span role="columnheader">Earlier</span><span role="columnheader">Selected</span><span role="columnheader">Change</span></div>{comparison.map(row=><div role="row" key={row.identity}><span role="cell">{row.label}</span><span role="cell">{share(row.before)}</span><span role="cell">{share(row.after)}</span><span role="cell">{row.before===null||row.after===null?"\u2014":((row.after-row.before)/100).toLocaleString(undefined,{maximumFractionDigits:2,signDisplay:"exceptZero"})+" pp"}</span></div>)}</div><p>Missing categories are not treated as zero.</p></section>}
+        <section className="oh-as-card"><h3>Recorded snapshots</h3><p>Select a date to inspect its distribution. Only accepted history is shown.</p><div className="oh-as-snapshot-list">{history.slice().reverse().map(item=><button type="button" className="oh-as-snapshot" aria-pressed={current?.id===item.id} key={item.id} onClick={()=>setChosen(item.id)}><strong>{formatHistoryDate(item.sample.date)}</strong>{item.value?<><span className="oh-as-distribution-bar" aria-hidden="true">{advancedCompositionSummary(metric.stat,item.value).map(row=><span key={row.identity} style={{width:row.share/100+"%",backgroundColor:row.color}} title={row.label+": "+share(row.share)}/>)}</span><span>{advancedCompositionSummary(metric.stat,item.value).slice(0,4).map(row=>row.label+" "+share(row.share)).join(" / ")}{advancedCompositionSummary(metric.stat,item.value).length>4?" / More categories":""}</span></>:<span>Not available</span>}</button>)}</div></section>
+    </div>;
 };
 
 const AdvancedStatsModal = ({
@@ -1407,9 +1502,11 @@ const AdvancedStatsModal = ({
     indexRows,
     statSheetDefinition,
     displayCurrency,
+    management,
 }) => {
-    const [metricKeys, setMetricKeys] = useState(["gdp"]);
+    const [requestedKeys, setMetricKeys] = useState(["gdp"]);
     const [range, setRange] = useState("all");
+    const [search,setSearch]=useState("");
     // A phone gets the whole screen and one column, the chart over the choice
     // of statistics. Any touch screen drops the fixed minimum heights, so a
     // phone held sideways keeps the header, and its ✕, on the screen.
@@ -1424,12 +1521,9 @@ const AdvancedStatsModal = ({
         metricGroups.flatMap((group) => group.metrics.map((metric) => [metric.key, metric])),
     ), [metricGroups]);
 
-    useEffect(() => {
-        if (!open) return;
-        const firstKey = metricGroups.flatMap((group) => group.metrics)[0]?.key;
-        if (!firstKey) return;
-        setMetricKeys((current) => current.some((key) => metricsByKey[key]) ? current.filter((key) => metricsByKey[key]) : [firstKey]);
-    }, [open, metricGroups, metricsByKey]);
+    const availableKeys = requestedKeys.filter(key=>Object.hasOwn(metricsByKey,key));
+    const firstKey = availableKeys[0]??metricGroups.flatMap(group=>group.metrics)[0]?.key;
+    const metricKeys = firstKey?[firstKey,...availableKeys.slice(1).filter(key=>metricsByKey[key].unit===metricsByKey[firstKey].unit)].slice(0,4):[];
 
     useEffect(() => {
         if (!open) return undefined;
@@ -1455,11 +1549,11 @@ const AdvancedStatsModal = ({
     const selectedMetrics = metricKeys.map((key) => metricsByKey[key]).filter(Boolean);
     const selectedUnit = selectedMetrics[0]?.unit || "gdp";
     const visibleSamples = historySamplesInRange(samples, range);
-    const first = visibleSamples[0];
-    const last = visibleSamples[visibleSamples.length - 1];
+    const composition=selectedMetrics.find(metric=>metric.composition);
 
     const toggleMetric = (metric) => {
-        setMetricKeys((current) => {
+        setMetricKeys(() => {
+            const current=metricKeys;
             if (current.includes(metric.key)) {
                 if (current.length === 1) return current;
                 return current.filter((key) => key !== metric.key);
@@ -1478,115 +1572,50 @@ const AdvancedStatsModal = ({
             : "No history yet";
 
     return createPortal(
-        <div role="dialog" aria-modal="true" aria-label={`Advanced statistics for ${countryName}`} style={{ alignItems: "center", background: "rgba(6,6,7,0.8)", backdropFilter: "blur(10px)", display: "flex", inset: 0, justifyContent: "center", padding: isMobile ? 0 : "clamp(0.8rem, 2vw, 1.6rem)", position: "fixed", zIndex: 2147483000 }}>
-            <div style={{ background: "rgba(20,20,22,0.995)", border: "1px solid var(--oh-hud-border)", borderRadius: "18px", boxShadow: "var(--oh-hud-shadow)", display: "flex", flexDirection: "column", height: `min(880px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1380px", minHeight: "580px", overflow: "hidden", width: "min(96vw, 1380px)", ...(isMobile ? phoneSheetStyle : fit ? { minHeight: 0 } : null) }}>
-                <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", gap: "0.75rem", padding: "0.85rem 1rem" }}>
-                    <div style={{ alignItems: "center", backgroundColor: "rgba(59,130,246,0.12)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "9px", display: "flex", flexShrink: 0, height: "2.25rem", justifyContent: "center", overflow: "hidden", width: "2.25rem" }}>
-                        {flagUrl ? <img alt="" src={bundledFlagUrl(flagUrl)} style={{ height: "100%", objectFit: "contain", width: "100%" }} /> : <span style={{ color: "#93c5fd", fontSize: "0.72rem", fontWeight: 900 }}>{flagFallback}</span>}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.35rem 0.65rem" }}>
-                            <span style={{ color: "#f8fafc", fontSize: "1rem", fontWeight: 900 }}>Advanced Statistics</span>
-                            <span style={{ color: "rgba(255,255,255,0.48)", fontSize: "0.76rem", fontWeight: 700 }}>{countryName}</span>
+        <div role="dialog" aria-modal="true" aria-label={"Advanced statistics for "+countryName} className="oh-as-overlay">
+            <div className="oh-as-shell" style={isMobile?phoneSheetStyle:{height:"calc("+APP_HEIGHT+" - 1.6rem)"}}>
+                <header className="oh-as-header">
+                    <div className="oh-as-flag">{flagUrl?<img alt="" src={bundledFlagUrl(flagUrl)}/>:flagFallback}</div>
+                    <div className="oh-as-title"><h1>Advanced Statistics <span> / {countryName}</span></h1><p>{sampleSpan} {"\u00b7"} {visibleSamples.length} {visibleSamples.length===1?"snapshot":"snapshots"}</p></div>
+                    <button type="button" className="oh-tap oh-as-button" onClick={onClose} aria-label="Close advanced statistics">{"\u00d7"}</button>
+                </header>
+                <div className="oh-as-body">
+                    <nav className="oh-as-directory" aria-label="Statistics">
+                        <h3>Statistics</h3>
+                        <input type="search" aria-label="Search statistics" placeholder="Search statistics" value={search} onChange={event=>setSearch(event.target.value)}/>
+                        <p>{metricKeys.length}/4 selected / compatible scales only</p>
+                        {metricGroups.map(group=>{const shown=group.metrics.filter(metric=>!search.trim()||metric.label.toLowerCase().includes(search.trim().toLowerCase()));return shown.length>0&&<section key={group.key}><h4>{group.label}</h4>{shown.map(metric=><button key={metric.key} type="button" className="oh-as-metric oh-tap-row" aria-pressed={metricKeys.includes(metric.key)} onClick={()=>toggleMetric(metric)}><span className="oh-as-dot" style={{background:metric.color}}/><span>{metric.label}<small>{metric.composition?"Distribution":metric.origin}</small></span><span aria-hidden="true">{metricKeys.includes(metric.key)?"\u2713":""}</span></button>)}</section>;})}
+                    </nav>
+                    <main className="oh-as-analysis">
+                        <div className="oh-as-section-head"><div><h2>{selectedMetrics.map(metric=>metric.label).join(" \u00b7 ")||"Statistics"}</h2><p>{composition?"Composition history":selectedMetrics[0]?.unitLabel||advancedUnitLabel(selectedUnit)}</p></div>
+                            <div className="oh-as-actions" aria-label="Time range">{[["all","All"],["1y","1 year"],["5y","5 years"],["10y","10 years"]].map(([key,label])=><button key={key} type="button" className="oh-as-button oh-tap-row" aria-pressed={range===key} onClick={()=>setRange(key)}>{label}</button>)}</div>
                         </div>
-                        <div style={{ color: "rgba(255,255,255,0.32)", fontSize: "0.64rem", marginTop: "0.15rem" }}>{sampleSpan} · {visibleSamples.length} snapshot{visibleSamples.length === 1 ? "" : "s"}</div>
-                    </div>
-                    <button type="button" className="oh-tap" onClick={onClose} aria-label="Close advanced statistics" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: "8px", color: "rgba(255,255,255,0.62)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.25rem", justifyContent: "center", width: "2.25rem" }}>×</button>
-                </div>
-
-                {/* On a phone one column that scrolls as a whole: the chart, its
-                    figures, then the time range and the statistics to plot. */}
-                <div style={{ display: "grid", flex: 1, gridTemplateColumns: "minmax(0, 1fr) minmax(285px, 330px)", minHeight: 0, ...(isMobile ? { display: "block", overflowY: "auto" } : null) }}>
-                    <div style={{ display: "flex", flexDirection: "column", minHeight: 0, padding: "1rem 1rem 0.9rem" }}>
-                        <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.55rem", justifyContent: "space-between", marginBottom: "0.35rem" }}>
-                            <div>
-                                <div style={{ color: "rgba(255,255,255,0.9)", fontSize: "0.82rem", fontWeight: 850 }}>{selectedMetrics.map((metric) => metric.label).join(" · ")}</div>
-                                <div style={{ color: "rgba(255,255,255,0.34)", fontSize: "0.64rem", marginTop: "0.15rem" }}>{selectedMetrics[0]?.unitLabel || advancedUnitLabel(selectedUnit)}</div>
-                            </div>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem" }}>
-                                {selectedMetrics.map((metric) => <span key={metric.key} style={{ alignItems: "center", color: "rgba(255,255,255,0.58)", display: "inline-flex", fontSize: "0.63rem", gap: "0.3rem" }}><span style={{ backgroundColor: metric.color, borderRadius: "999px", height: "7px", width: "7px" }} />{metric.label}</span>)}
-                            </div>
-                        </div>
-
-                        <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", display: "flex", flex: 1, minHeight: isMobile ? "10rem" : fit ? 0 : "390px", overflow: "hidden", padding: "0.35rem" }}>
-                            {status === "loading" ? (
-                                <div style={{ alignItems: "center", color: "rgba(255,255,255,0.42)", display: "flex", flex: 1, fontSize: "0.82rem", justifyContent: "center" }}>Loading campaign history…</div>
-                            ) : status === "error" ? (
-                                <div style={{ alignItems: "center", color: "#fca5a5", display: "flex", flex: 1, fontSize: "0.8rem", justifyContent: "center", padding: "2rem", textAlign: "center" }}>{error || "Historical Stats could not be loaded."}</div>
-                            ) : (
-                                <AdvancedLineChart samples={visibleSamples} metricKeys={metricKeys} metricsByKey={metricsByKey} compact={isMobile} fill={fit && !isMobile} />
-                            )}
-                        </div>
-
-                        {first && last && (
-                            <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: `repeat(${Math.min(isMobile ? 2 : 4, selectedMetrics.length)}, minmax(0, 1fr))`, marginTop: "0.7rem" }}>
-                                {selectedMetrics.map((metric) => {
-                                    const { end, delta } = historyMetricChange(visibleSamples, metric.key);
-                                    const deltaText = delta == null
-                                        ? "—"
-                                        : String(metric.unit || "").startsWith("custom:")
-                                            ? `${delta > 0 ? "+" : ""}${metric.format(delta)}`
-                                            : metric.unit === "gdp"
-                                                ? formatDollarTotal(delta)
-                                                : metric.unit === "gdpPerCapita"
-                                                    ? formatDollarPerCapita(delta)
-                                                    : metric.unit === "population"
-                                                        ? formatCompactNumber(delta)
-                                                        : `${delta > 0 ? "+" : ""}${Math.round(delta * 10) / 10}${metric.unit === "index" ? "" : " pp"}`;
-                                    return (
-                                        <div key={metric.key} style={{ backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "9px", minWidth: 0, padding: "0.55rem 0.65rem" }}>
-                                            <div style={{ color: "rgba(255,255,255,0.36)", fontSize: "0.55rem", fontWeight: 800, letterSpacing: "0.05em", overflow: "hidden", textOverflow: "ellipsis", textTransform: "uppercase", whiteSpace: "nowrap" }}>{metric.label}</div>
-                                            <div data-no-translate style={{ color: metric.color, fontSize: "0.92rem", fontWeight: 900, marginTop: "0.16rem" }}>{end === null ? "—" : metric.format(end)}</div>
-                                            <div style={{ color: delta == null ? "rgba(255,255,255,0.3)" : delta > 0 ? "#86efac" : delta < 0 ? "#fca5a5" : "rgba(255,255,255,0.42)", fontSize: "0.58rem", marginTop: "0.08rem" }}>{deltaText} over range</div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-
-                    <aside style={{ backgroundColor: "rgba(9,9,10,0.24)", borderLeft: "1px solid rgba(255,255,255,0.07)", minHeight: 0, overflowY: "auto", padding: "0.9rem 0.85rem 1rem", ...(isMobile ? { borderLeft: "none", borderTop: "1px solid rgba(255,255,255,0.07)", overflowY: "visible" } : null) }}>
+                        {status==="loading"?<div className="oh-as-empty">Loading campaign history...</div>:status==="error"?<div role="alert" className="oh-as-empty">{error||"Historical Stats could not be loaded."}</div>:!selectedMetrics.length?<div className="oh-as-empty">No chartable statistics in this layout.</div>:composition?
+                            <AdvancedCompositionPanel key={composition.key+":"+range} metric={composition} samples={visibleSamples} rows={statSheetDefinition.sections.flatMap(section=>section.stats)} displayCurrency={displayCurrency}/>:
+                            <>
+                            <div className="oh-as-readings">{selectedMetrics.map(metric=>{
+                                const {end,delta}=historyMetricChange(visibleSamples, metric.key, metric.stat);
+                                const rate=metric.stat?.kind==="percentage"||["economicPercent","sector"].includes(metric.unit);
+                                const change=delta===null?null:rate?delta.toLocaleString(undefined,{maximumFractionDigits:4,signDisplay:"exceptZero"})+" pp":metric.format(Math.abs(delta));
+                                const deltaText=delta===null?"No earlier reading":(rate?"":delta>0?"+":delta<0?"-":"")+change+" over range";
+                                const latest=visibleSamples.findLast(sample=>Number.isFinite(historyMetricValue(sample, metric.key, metric.stat)));
+                                return <section key={metric.key} className="oh-as-card oh-as-reading"><span className="oh-as-reading-label"><span className="oh-as-dot" style={{background:metric.color}}/>{metric.label}</span><strong data-no-translate>{end===null?"\u2014":metric.format(end)}</strong><small>{deltaText}</small><small>{metric.origin}{latest?" / "+formatHistoryDate(latest.date):""}</small></section>;
+                            })}</div>
+                            <section className="oh-as-card oh-as-graph"><header className="oh-as-section-head"><div><h3>Historical trend</h3><p>Recorded observations / missing readings leave gaps</p></div></header>
+                                <AdvancedLineChart samples={visibleSamples} metricKeys={metricKeys} metricsByKey={metricsByKey} compact={isMobile} fill={fit&&!isMobile}/>
+                            </section>
+                            <section className="oh-as-card"><h3>Observations</h3><div className="oh-as-table-scroll"><table><thead><tr><th>Date</th>{selectedMetrics.map(metric=><th key={metric.key}>{metric.label}</th>)}</tr></thead><tbody>{visibleSamples.slice().reverse().map((sample,index)=><tr key={sample.date+":"+sample.round+":"+index}><th>{formatHistoryDate(sample.date)}</th>{selectedMetrics.map(metric=>{const value=historyMetricValue(sample,metric.key,metric.stat);return <td key={metric.key} data-no-translate>{Number.isFinite(value)?metric.format(value):"\u2014"}</td>;})}</tr>)}</tbody></table></div></section>
+                            </>}
+                    </main>
+                    <aside className="oh-as-inspector" aria-label="Statistics management">
+                        <h3>Management</h3>
                         <StatsRefreshCadence />
-                        <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.58rem", fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase" }}>Time range</div>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.5rem" }}>
-                            {[['all', 'All'], ['1y', '1 year'], ['5y', '5 years'], ['10y', '10 years']].map(([key, label]) => <button key={key} type="button" className="oh-tap-row" onClick={() => setRange(key)} style={advancedRangeStyle(range === key)}>{label}</button>)}
-                        </div>
-
-                        <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginTop: "1rem" }}>
-                            <span style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.58rem", fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase" }}>Statistics</span>
-                            <span style={{ color: "rgba(147,197,253,0.8)", fontSize: "0.58rem", fontWeight: 800 }}>Selected {metricKeys.length}/4</span>
-                        </div>
-                        <div style={{ color: "rgba(255,255,255,0.28)", fontSize: "0.58rem", lineHeight: 1.4, marginTop: "0.3rem" }}>Compatible metrics can share a chart. Choosing a different scale switches the graph automatically.</div>
-
-                        {metricGroups.map((group) => (
-                            <div key={group.key} style={{ borderTop: "1px solid rgba(255,255,255,0.07)", marginTop: "0.75rem", paddingTop: "0.65rem" }}>
-                                <div style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.68rem", fontWeight: 850, marginBottom: "0.35rem" }}>{group.icon} {group.label}</div>
-                                <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                                    {group.metrics.map((metric) => {
-                                        const checked = metricKeys.includes(metric.key);
-                                        const compatible = !selectedMetrics.length || selectedUnit === metric.unit || checked;
-                                        return (
-                                            <button key={metric.key} type="button" className="oh-tap-row" onClick={() => toggleMetric(metric)} style={{ alignItems: "center", backgroundColor: checked ? `${metric.color}16` : "transparent", border: `1px solid ${checked ? `${metric.color}50` : "transparent"}`, borderRadius: "7px", color: checked ? "rgba(255,255,255,0.9)" : compatible ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.32)", cursor: "pointer", display: "flex", fontSize: "0.66rem", fontWeight: checked ? 800 : 650, gap: "0.45rem", padding: "0.38rem 0.45rem", textAlign: "left", width: "100%" }}>
-                                                <span aria-hidden="true" style={{ alignItems: "center", backgroundColor: checked ? metric.color : "rgba(255,255,255,0.08)", border: `1px solid ${checked ? metric.color : "rgba(255,255,255,0.13)"}`, borderRadius: "4px", color: "#121214", display: "inline-flex", flexShrink: 0, fontSize: "0.55rem", fontWeight: 1000, height: "14px", justifyContent: "center", width: "14px" }}>{checked ? "✓" : ""}</span>
-                                                <span style={{ flex: 1, minWidth: 0 }}>{metric.label}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        ))}
-
-                        <div style={{ backgroundColor: "rgba(59,130,246,0.07)", border: "1px solid rgba(96,165,250,0.14)", borderRadius: "9px", marginTop: "0.85rem", padding: "0.6rem 0.65rem" }}>
-                            <div style={{ color: "#bfdbfe", fontSize: "0.63rem", fontWeight: 850 }}>Campaign history</div>
-                            <div style={{ color: "rgba(255,255,255,0.38)", fontSize: "0.58rem", lineHeight: 1.45, marginTop: "0.2rem" }}>
-                                {persistentCount} permanent sample{persistentCount === 1 ? "" : "s"}{recoveredCount > 0 ? ` · ${recoveredCount} recovered from rollback snapshots` : ""}. A completed turn that changes these figures is recorded automatically.
-                            </div>
-                        </div>
+                        {management}
+                        <section className="oh-as-card"><h3>Campaign history</h3><p>{persistentCount} permanent {persistentCount===1?"sample":"samples"}{recoveredCount>0?" \u00b7 "+recoveredCount+" recovered from rollback snapshots":""}. Completed turns that change these figures are recorded automatically.</p></section>
                     </aside>
                 </div>
             </div>
-        </div>,
-        document.body,
+        </div>,document.body,
     );
 };
 
@@ -1643,11 +1672,11 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
     // not pregenerated, it should just generate it whenever it is needed for the game for a country" (the owner,
     // 2026-10-16). Nobody's sheet is assessed.
     const unrated = useMemo(() => {
-        if (metric?.key !== "military" || !ranking) return [];
+        if ((metric?.key !== "military" && !["militaryPower", "militaryReadiness"].includes(metric?.stat?.nativeMetric)) || !ranking) return [];
         const ranked = new Set(ranking.rows.map((row) => row.key));
         const lookup = warSettingsOf(world ?? {}).mechanics.military ? militaryLookup(world ?? {}) : null;
         return countries.map((country) => country.key).filter((key) => !ranked.has(key) || (lookup !== null && wantsRating(lookup(key))));
-    }, [metric?.key, ranking, countries, world]);
+    }, [metric?.key, metric?.stat?.nativeMetric, ranking, countries, world]);
     const unratedKey = unrated.join("|");
     // What a shared game's host said it did not rate, and why (gameplayLazy.js ratingsFromHost): the ranking stayed
     // part empty with nothing to say for it (the review of 2026-11-18, wars 9).
@@ -1754,6 +1783,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     // In a shared game a sheet once written stands, for everyone: its figures
     // move only as the rounds move them, so there is nothing to read again.
     const sharedGame = Boolean(useSyncExternalStore(subscribeSharedGameRole, sharedGameRole, sharedGameRole));
+    const sourceReviewUnseen = useUnseenEventIds();
     // A sheet asked of the host while a round is resolved waits for the round
     // (host/requestWaits.js): said as the world finishing its update, not left
     // to look stuck.
@@ -1768,15 +1798,24 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     const [worldSnapshot, setWorldSnapshot] = useState(null);
     const worldSnapshotRef = useRef(null);
     const statsLoadRef = useRef({ sequence: 0, controller: null });
-    // The sheet this pane is generating itself: { code, sequence } while one runs.
+    // The sheet this pane is generating itself: { gameKey, code, sequence } while one runs.
     const generatingRef = useRef(null);
+    const selectionRef = useRef({ gameKey: player.gameKey, code: targetCountry });
+    selectionRef.current = { gameKey: player.gameKey, code: targetCountry };
     const [statsView, setStatsView] = useState("politics");
     const [advancedOpen, setAdvancedOpen] = useState(false);
+    const [sourceReviewFocus, setSourceReviewFocus] = useState(null);
+    const sourceReviewRegion = useRef(null);
+    const closeAdvanced = useCallback(() => {
+        setSourceReviewFocus(null);
+        setAdvancedOpen(false);
+    }, []);
     // The ↻ menu, open for one polity only: `step` is "open" or "confirm" (the
     // rebuild asked for, not yet confirmed). Pointing the pane elsewhere closes it.
     const [refreshMenu, setRefreshMenu] = useState({ target: "", step: "" });
+    const [sourceReviewAction, setSourceReviewAction] = useState({ target: "", step: "", busy: false, error: "" });
     // On a phone, Back closes the statistics sheet on top, not the advisor under it.
-    useBackToClose(advancedOpen, () => setAdvancedOpen(false));
+    useBackToClose(advancedOpen, closeAdvanced);
     const touch = useTouchPrimary();
     const [historyState, setHistoryState] = useState({ status: "idle", samples: [], error: "", recoveredCount: 0, persistentCount: 0 });
     const [state, setState] = useState({ status: "idle", sheet: null, error: "" });
@@ -1982,11 +2021,30 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     // background AI (see the effect below).
     const loadSheet = useCallback(async ({ force = false, forceReassess = false, generate = true } = {}) => {
         const code = targetCountry;
+        const gameKey = player.gameKey;
         if (!code) return;
-        const cacheKey = `${player.gameKey}:${code}`;
+        const isCurrentSelection = () => selectionRef.current.gameKey === gameKey && selectionRef.current.code === code;
+        const cacheKey = `${gameKey}:${code}`;
+        const alreadyGeneratingSame = !force && generatingRef.current?.code === code && generatingRef.current?.gameKey === gameKey;
         // The AI's partial stat changes, kept aside so they can be layered over
         // whichever full sheet we end up with (cached or freshly generated).
         let aiOverride = null;
+        let needsBoundRepair = false;
+        const boundRepairNeeded = (sheet, world) => Boolean(generate && sheet && world && statSheetDefinition.custom
+            && !sharedGame && !inSharedGame() && !hostingSharedGame()
+            && sheet.territorialScope !== "nonterritorial"
+            && planBoundNativeBaselineRepair({ previous: sheet, definition: statSheetDefinition,
+                fundingMode: projectFundingMode(world), requireBoundNativeReadings: true })
+            && !isPolityLandless(world, code));
+        let assessmentWorld = null;
+        let preSequence = statsLoadRef.current.sequence;
+        if (!alreadyGeneratingSame) {
+            statsLoadRef.current.controller?.abort?.(
+                new DOMException("Superseded by another country selection.", "AbortError")
+            );
+            preSequence = statsLoadRef.current.sequence + 1;
+            statsLoadRef.current = { sequence: preSequence, controller: null };
+        }
         if (!force) {
             // The persisted, AI-maintained sheet in world state wins and SURVIVES date
             // changes — it changes only when the AI changes it (polityChanges.stats).
@@ -1994,12 +2052,16 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             // already has the live canonical snapshot in memory.
             try {
                 const world = worldSnapshotRef.current || await readWorldStateView({ force: false });
+                if (!alreadyGeneratingSame && statsLoadRef.current.sequence !== preSequence) return;
+                if (!isCurrentSelection()) return;
+                assessmentWorld = world;
                 const persisted = world?.countryStats?.[code];
+                needsBoundRepair = boundRepairNeeded(persisted, world);
                 const persistedIsValid = persisted && isDisplayableStatSheet(persisted, statSheetDefinition);
                 const persistedNeedsCapAudit = !statSheetDefinition.custom && persistedIsValid && needsLegacyComponentCapAudit(persisted);
                 const persistedNeedsCoverageCheck = !statSheetDefinition.custom && persistedIsValid &&
                     needsStartStatsCoverageVerification(persisted, player);
-                const persistedNeedsNativeAudit = persistedNeedsCapAudit || persistedNeedsCoverageCheck;
+                const persistedNeedsNativeAudit = persistedNeedsCapAudit || persistedNeedsCoverageCheck || needsBoundRepair;
                 if (persistedIsValid && !persistedNeedsNativeAudit) {
                     rememberSheet(cacheKey, { date: player.date, sheet: persisted });
                     setState({ status: "ready", sheet: persisted, error: "" });
@@ -2011,10 +2073,12 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 if (persisted && typeof persisted === "object" && !persistedNeedsNativeAudit) aiOverride = persisted;
                 if (persistedNeedsNativeAudit) aiOverride = null;
             } catch { /* fall through to the device cache / regenerate */ }
+            if (!isCurrentSelection()) return;
             // Device-cache fallback — no longer date-gated, so it persists across dates.
             const cached = memoryCache.get(cacheKey) ?? readStoredSheets()[cacheKey];
             if (
-                cached &&
+                cached && !needsBoundRepair &&
+                !boundRepairNeeded(cached.sheet, assessmentWorld) &&
                 isDisplayableStatSheet(cached.sheet, statSheetDefinition) &&
                 (statSheetDefinition.custom || !needsLegacyComponentCapAudit(cached.sheet)) &&
                 (statSheetDefinition.custom || !needsStartStatsCoverageVerification(cached.sheet, player))
@@ -2026,7 +2090,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             }
             // Already generating this polity's sheet: that run fills the card.
             // Starting another would abort it after its request was paid for.
-            if (generatingRef.current?.code === code) return;
+            if (alreadyGeneratingSame) return;
             if (!generate) {
                 setState({ status: "idle", sheet: null, error: "" });
                 return;
@@ -2038,7 +2102,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         const controller = new AbortController();
         const sequence = statsLoadRef.current.sequence + 1;
         statsLoadRef.current = { sequence, controller };
-        generatingRef.current = { code, sequence };
+        generatingRef.current = { gameKey, code, sequence };
 
         // `waiting` says why the card may sit for minutes (issue #724): the sheet
         // now holds off until the world is idle, and a spinner that gives no
@@ -2063,13 +2127,14 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 const pending = await pendingCountryStatSheet(code).catch(() => null);
                 if (statsLoadRef.current.sequence !== sequence || controller.signal.aborted) return;
                 const pendingUsable = pending &&
+                    !boundRepairNeeded(pending, assessmentWorld || worldSnapshotRef.current) &&
                     isDisplayableStatSheet(pending, statSheetDefinition) &&
                     (statSheetDefinition.custom || (!needsLegacyComponentCapAudit(pending) &&
                         !needsStartStatsCoverageVerification(pending, player)));
                 if (pendingUsable) {
                     const sheet = finalizeCountryStatSheet(pending);
                     rememberSheet(cacheKey, { date: player.date, sheet });
-                    setState((current) => (targetCountry === code ? { status: "ready", sheet, error: "" } : current));
+                    setState((current) => (isCurrentSelection() ? { status: "ready", sheet, error: "" } : current));
                     return;
                 }
             }
@@ -2087,7 +2152,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
             const generated = await generateCountryStatSheet({ code, name: generationName, forceReassess, signal: controller.signal });
             if (statSheetDefinition.custom) {
-                if (!isCompleteCustomCountryStatSheet(generated, statSheetKeys(statSheetDefinition))) {
+                if (!isCompleteCustomCountryStatSheet(generated, statSheetDefinition)) {
                     throw new Error("The scenario-defined stat sheet was incomplete.");
                 }
             } else {
@@ -2105,26 +2170,28 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             if (statsLoadRef.current.sequence !== sequence || controller.signal.aborted) return;
             startTransition(() => {
                 setState((current) =>
-                    targetCountry === code ? { status: "ready", sheet, error: "" } : current);
+                    isCurrentSelection() ? { status: "ready", sheet, error: "" } : current);
             });
+            return;
         } catch (error) {
             if (controller.signal.aborted || error?.name === "AbortError") return;
             if (statsLoadRef.current.sequence !== sequence) return;
             setState((current) =>
-                targetCountry === code
+                isCurrentSelection()
                     ? { status: "error", sheet: null, error: error?.message || "The stat sheet failed." }
                     : current);
         } finally {
             if (generatingRef.current?.sequence === sequence) generatingRef.current = null;
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [targetCountry, player.gameKey, player.date, player.startDate, player.round, displayName, statSheetDefinition]);
+    }, [targetCountry, player.gameKey, player.date, player.startDate, player.round, player.code, displayName, statSheetDefinition, sharedGame]);
 
     useEffect(() => () => {
+        statsLoadRef.current.sequence += 1;
         statsLoadRef.current.controller?.abort?.(
             new DOMException("Stats panel/selection changed.", "AbortError")
         );
-    }, [targetCountry]);
+    }, [targetCountry, player.gameKey]);
 
     // Cheats 2.0 country edits mutate the same canonical world.countryStats seam.
     // If this pane is already open, consume the lightweight local event and refresh
@@ -2214,19 +2281,23 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
         // Cold-open fallback only. Once loaded, oh:world-updated keeps the snapshot
         // current and country inspection becomes a pure in-memory UI operation.
+        let cancelled = false;
         readWorldStateView({ force: false })
             .then((world) => {
+                if (cancelled) return;
                 worldSnapshotRef.current = world || {};
                 setWorldSnapshot(world || {});
                 setPolity(world?.polityOverrides?.[targetCountry] ?? null);
                 setPlayerLandless(isPolityLandless(world, player.code));
             })
             .catch(() => {
+                if (cancelled) return;
                 setWorldSnapshot(null);
                 setPolity(null);
                 setPlayerLandless(false);
             });
-    }, [active, targetCountry, player.code, worldSnapshot]);
+        return () => { cancelled = true; };
+    }, [active, targetCountry, player.code, player.gameKey, worldSnapshot]);
 
     // Opening the pane on a polity is what gets that polity its numbers: the
     // stat sheet and, once the sheet is in, a first reading of its
@@ -2243,20 +2314,22 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         if (!active || !targetCountry || !statSheetDefinitionReady) return undefined;
         let cancelled = false;
         if (statsView === "economy") {
-            loadSheet().finally(() => {
-                if (!cancelled) void ensureIntelligenceRated(targetCountry, { reason: "stats pane" });
+            loadSheet().then(async () => {
+                if (cancelled) return;
+                // Opening Stats must never initiate a private Treasury review.
+                await ensureIntelligenceRated(targetCountry, { reason: "stats pane" }).catch(() => {});
             });
         } else if (statsView === "ranking") {
             // (Going down a ranking is not asking for each country it lists to be assessed: no request is made.)
             void loadSheet({ generate: false });
         } else {
             loadSheet({ generate: false }).finally(() => {
-                if (cancelled || generatingRef.current?.code === targetCountry) return;
+                if (cancelled || (generatingRef.current?.code === targetCountry && generatingRef.current?.gameKey === player.gameKey)) return;
                 void ensureCountryAssessed(targetCountry, { reason: "stats pane" });
             });
         }
         return () => { cancelled = true; };
-    }, [active, targetCountry, loadSheet, statSheetDefinitionReady, statsView]);
+    }, [active, targetCountry, loadSheet, statSheetDefinitionReady, statsView, player.gameKey, player.date, player.round]);
 
     useEffect(() => {
         if (!active || typeof window === "undefined") return undefined;
@@ -2335,26 +2408,28 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 // door 3); the chart above shows what the view holds.
                 if (!inSharedGame() && JSON.stringify(persistedSeries) !== JSON.stringify(stored)) {
                     try {
-                        // Re-read immediately before the best-effort migration write so
-                        // opening a chart cannot put a stale pre-turn world object back
-                        // over newer canonical state. Only the compact history field is
-                        // merged onto this freshest copy.
-                        const latestWorld = await readWorldStateView({ force: false });
-                        let latestHistory = mergeCountryStatsHistory(
-                            latestWorld?.countryStatsHistory,
-                            recoveredHistory,
-                        );
-                        const latestKey = canonicalPolityKey(targetCountry, latestWorld) || targetCountry;
-                        latestHistory = appendCountryStatHistorySample(
-                            latestHistory,
-                            targetCountry,
-                            latestWorld?.countryStats?.[latestKey] || latestWorld?.countryStats?.[targetCountry] || currentSheet,
-                            { date: player.date, round: player.round },
-                        );
-                        await writeWorldState({
-                            ...latestWorld,
-                            countryStatsHistory: latestHistory,
-                        });
+                        if (cancelled || selectionRef.current.gameKey !== player.gameKey || selectionRef.current.code !== targetCountry) return;
+                        const expectedGameId = String(activeGameId || "");
+                        await mutateWorldState((latestWorld) => {
+                            if (cancelled || selectionRef.current.gameKey !== player.gameKey || selectionRef.current.code !== targetCountry) {
+                                return latestWorld;
+                            }
+                            let latestHistory = mergeCountryStatsHistory(
+                                latestWorld?.countryStatsHistory,
+                                recoveredHistory,
+                            );
+                            const latestKey = canonicalPolityKey(targetCountry, latestWorld) || targetCountry;
+                            latestHistory = appendCountryStatHistorySample(
+                                latestHistory,
+                                targetCountry,
+                                latestWorld?.countryStats?.[latestKey] || latestWorld?.countryStats?.[targetCountry] || currentSheet,
+                                { date: player.date, round: player.round },
+                            );
+                            return {
+                                ...latestWorld,
+                                countryStatsHistory: latestHistory,
+                            };
+                        }, expectedGameId ? { expectedGameId } : undefined);
                     } catch (error) {
                         console.warn("[stats 8B.3] rollback history backfill could not be persisted; chart remains available this session.", error);
                     }
@@ -2368,9 +2443,109 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
         loadHistory();
         return () => { cancelled = true; };
-    }, [active, advancedOpen, targetCountry, player.date, player.round, state.sheet]);
+    }, [active, advancedOpen, targetCountry, player.gameKey, player.date, player.round, state.sheet, activeGameId]);
 
     const sheet = state.sheet;
+    // Preview never mutates the scenario or the campaign. This is a per-save
+    // source-ownership decision, not a global change to scenario stats.json.
+    const sourceReview = useMemo(() => {
+        if (!statSheetDefinition.custom || !sheet || !targetCountry || !player.date) return null;
+        try {
+            const review = previewNationalStatsSourceReconciliation({
+                definition: statSheetDefinition, country: targetCountry, sheet, date: player.date, round: player.round,
+                growthRules: worldSnapshot?.customStatGrowthRules ?? [],
+                projectWorld: worldSnapshot, projectHost: player.code,
+                shared: sharedGame || isSharedMultiplayerSession(), unseen: sourceReviewUnseen.size > 0,
+            });
+            // A custom sheet without any source collision needs no migration
+            // panel at all, including while game identity is still loading.
+            if (!review.entries.length && !review.blockers.length) return null;
+            // The same scenario/country/date may exist in several different
+            // campaigns with identical initial Stats. Never approve a source
+            // review while React still holds the previous game's sheet.
+            const gameId = String(activeGameId || "");
+            const gameUrl = String(JSON_URLS.game || "");
+            const campaignReady = Boolean(gameId && gameUrl && player.gameKey === gameId);
+            const scopedReview = {
+                ...review,
+                gameId,
+                gameUrl,
+                canApply: review.canApply && campaignReady,
+                blockers: campaignReady
+                    ? review.blockers
+                    : [...review.blockers, "The active campaign identity is not ready. Reopen this country's Statistics."],
+            };
+            return scopedReview.entries.length || scopedReview.blockers.length ? scopedReview : null;
+        } catch (error) {
+            return { canApply: false, entries: [], blockers: [error?.message || "Source review failed."] };
+        }
+    }, [sheet, statSheetDefinition, targetCountry, player.date, player.round, player.gameKey, activeGameId, player.code, worldSnapshot, sharedGame, sourceReviewUnseen.size]);
+    const activeSourceReviewAction = sourceReviewAction.target === targetCountry ? sourceReviewAction : null;
+    const sourceReviewScope = JSON.stringify([player.gameKey, targetCountry, player.date, player.round]);
+    const openSourceReview = () => {
+        if (!sourceReview || state.status !== "ready") return;
+        if (!sourceReviewAction.busy) setSourceReviewAction({ target: "", step: "", busy: false, error: "" });
+        setSourceReviewFocus(sourceReviewScope);
+        setAdvancedOpen(true);
+    };
+    // The review is rendered through the existing Advanced Statistics portal.
+    // Focus the exact region once, without approving anything or moving focus
+    // to a different campaign/polity if the selection changes.
+    useEffect(() => {
+        if (!advancedOpen || !sourceReviewFocus) return;
+        if (sourceReviewFocus === sourceReviewScope && sourceReviewRegion.current) {
+            sourceReviewRegion.current.scrollIntoView({ block: "start", inline: "nearest" });
+            sourceReviewRegion.current.focus({ preventScroll: true });
+        }
+        setSourceReviewFocus(null);
+    }, [advancedOpen, sourceReviewFocus, sourceReviewScope]);
+    const applySourceReview = async () => {
+        if (!sourceReview?.canApply || sharedGame || isSimulationBusy() || isSharedMultiplayerSession() || sourceReviewAction.busy) return;
+        const reviewedCountry = sourceReview.country;
+        const assertReviewedCampaign = () => assertNationalStatsReviewCampaign(sourceReview, {
+            activeGameId: getLibraryState()?.activeGameId,
+            activeGameUrl: JSON_URLS.game,
+        });
+        setSourceReviewAction({ target: reviewedCountry, step: "confirm", busy: true, error: "" });
+        try {
+            assertReviewedCampaign();
+            // The existing canonical write queue is also used by the Stats AI
+            // worker. Re-read the game, scenario definition and whole country
+            // sheet INSIDE that queue; never commit a stale preview or replace
+            // a world read before another turn completed.
+            await mutateWorldState(async (world) => {
+                assertReviewedCampaign();
+                if (isSimulationBusy()) throw new Error("A time skip is running; review the sources again afterwards.");
+                const currentGame = await readGameData({ force: true });
+                if (String(currentGame.gameDate || currentGame.startDate) !== sourceReview.date
+                    || Math.trunc(Number(currentGame.round) || 0) !== sourceReview.round) {
+                    throw new Error("The campaign date or round changed since the review. Reopen it.");
+                }
+                const definition = await loadStatSheetDefinition({ force: true });
+                assertReviewedCampaign();
+                return applyNationalStatsSourceReviewToWorld(world, sourceReview, definition, KEEP_NATIVE_DECISION, { projectHost: currentGame.country, shared: isSharedMultiplayerSession(), unseen: unseenEvents.unseenFor(world).size > 0 });
+            });
+            const current = await readWorldStateView({ force: true });
+            assertReviewedCampaign();
+            const revised = current?.countryStats?.[reviewedCountry];
+            if (!revised) throw new Error("The saved country could not be reloaded after source reconciliation.");
+            setWorldSnapshot(current);
+            worldSnapshotRef.current = current;
+            const savedCacheKey = `${player.gameKey}:${reviewedCountry}`;
+            const savedEntry = { date: player.date, sheet: revised };
+            rememberSheet(savedCacheKey, savedEntry);
+            storeSheet(savedCacheKey, savedEntry);
+            if (selectionRef.current.code === reviewedCountry && selectionRef.current.gameKey === player.gameKey) {
+                setState({ status: "ready", sheet: revised, error: "" });
+            }
+            setSourceReviewAction({ target: "", step: "", busy: false, error: "" });
+        } catch (error) {
+            setSourceReviewAction({
+                target: reviewedCountry, step: "open", busy: false,
+                error: error?.message || "The source migration was not saved.",
+            });
+        }
+    };
     const refreshMenuStep = refreshMenu.target === targetCountry && statsView === "economy" && state.status !== "loading" && !sharedGame
         ? refreshMenu.step
         : "";
@@ -2618,6 +2793,13 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             {/* Only a real Statistics hold needs a visible notice. Routine
                 progression dates and mechanics do not belong between the
                 country identity and its navigation tabs. */}
+            {statsView === "economy" && sheet?.continuity?.territorialPendingRegionIds?.length > 0 && !sheet?.continuity?.progressionBlocked && (
+                <div role="status" style={{ fontSize:"0.73rem", lineHeight:1.45, marginTop:"0.8rem",
+                    padding:"0.6rem 0.8rem", borderLeft:"3px solid #f59e0b",
+                    color:"var(--oh-ui-text, rgba(255,255,255,0.82))",background:"var(--oh-ui-overlay-card, rgba(245,158,11,0.08))",borderRadius:"6px" }}>
+                    GDP and population cover assessed territory only. Unassessed regions await valuation; existing readings continue to progress.
+                </div>
+            )}
             {statsView === "economy" && sheet?.continuity?.progressionBlocked && (
                 <div role="status" style={{
                     borderLeft: "3px solid #f59e0b",
@@ -2629,7 +2811,14 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     marginTop: "0.8rem",
                     padding: "0.6rem 0.8rem",
                 }}>
-                    Territory changed: refresh this country's Stats to update its geographic baseline before automatic progression resumes.
+                    {statSheetDefinition.custom ? (
+                        <>
+                            <span>Territory changed: automatic progression is paused until a mapped baseline is approved.</span>
+                            {nativeStatsCalibrationAllowed(sheet, statSheetDefinition, { own: isPlayer, shared: sharedGame }) && (
+                                <button type="button" className="oh-tap-row" style={{ ...refreshMenuButtonStyle, marginTop: "0.5rem", display: "block" }} onClick={() => setAdvancedOpen(true)}>Review mapped native baseline</button>
+                            )}
+                        </>
+                    ) : "Territory changed: refresh this country's Stats to update its geographic baseline before automatic progression resumes."}
                 </div>
             )}
             {statsView === "politics" && (
@@ -2700,11 +2889,22 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 <>
                 {statSheetDefinition.custom ? (
                     <>
-                    {intelligence !== null && <IntelligenceServiceCard value={intelligence} style={{ marginTop: "1rem" }} />}
                     <CustomStatsSheet
+                    key={resolvedTargetKey || targetCountry}
                     definition={statSheetDefinition}
                     sheet={sheet}
-                    hiddenKeys={intelligence !== null ? LIVE_INTELLIGENCE_STAT_KEYS : []}
+                    growthRules={worldSnapshot?.customStatGrowthRules ?? []}
+                    historicalSamples={worldSnapshot?.countryStatsHistory?.[resolvedTargetKey || targetCountry] ?? worldSnapshot?.countryStatsHistory?.[targetCountry]}
+                    date={player.date}
+                    round={player.round}
+                    target={resolvedTargetKey || targetCountry}
+                    own={isPlayer}
+                    shared={sharedGame}
+                    monetary={projectFundingMode(worldSnapshot)!=="nonmonetary"}
+                    intelligence={intelligence}
+                    ratedIntelligence={ratedIntelligenceOf(worldSnapshot, targetCountry)}
+                    onReviewSource={sourceReview && state.status === "ready" ? openSourceReview : null}
+                    world={worldSnapshot}
                     displayCurrency={displayCurrency}
                     />
                     </>
@@ -2802,10 +3002,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     </>
                 )}
 
-                {/* Its military power and the figures it is read from, on the
-                    standard sheet and on a scenario's own alike: the game works
-                    them out for every country (MilitaryCard). */}
-                {worldSnapshot && (
+                {/* Standard layout retains its military overview; custom
+                    layouts can inspect the native figures in Advanced. */}
+                {!statSheetDefinition.custom && worldSnapshot && (
                     <>
                     <div className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>⚔ Military</div>
                     <MilitaryCard world={worldSnapshot} country={resolvedTargetKey || targetCountry} />
@@ -2840,7 +3039,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         {advancedOpen && (
             <AdvancedStatsModal
             open
-            onClose={() => setAdvancedOpen(false)}
+            onClose={closeAdvanced}
             countryName={polity?.name || displayName || targetCountry}
             flagUrl={flagUrl && !flagFailed ? flagUrl : ""}
             flagFallback={initials}
@@ -2852,6 +3051,100 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             indexRows={indexRows}
             statSheetDefinition={statSheetDefinition}
             displayCurrency={displayCurrency}
+            management={<div data-oh-stat-management>
+            {state.status === "ready" && !statSheetDefinitionError && <NativeStatsCalibrationReview key={JSON.stringify([player.gameKey, resolvedTargetKey || targetCountry, player.date, player.round])} target={resolvedTargetKey || targetCountry} sheet={sheet} definition={statSheetDefinition} own={isPlayer} shared={sharedGame} gameKey={player.gameKey} date={player.date} round={player.round} />}
+            {state.status === "ready" && !statSheetDefinitionError && isPlayer && !sharedGame && <StatAssessmentHistory key={resolvedTargetKey || targetCountry} sheet={sheet} own={isPlayer} shared={sharedGame} definition={statSheetDefinition} hiddenKeys={intelligence !== null ? ["intelligenceService"] : []} displayCurrency={displayCurrency} />}
+
+            {sourceReview && state.status === "ready" && (
+                <section ref={sourceReviewRegion} tabIndex={-1} data-oh-stat-source-review role="region" aria-label="Statistics source review" style={{
+                    background: "var(--oh-ui-overlay-card, rgba(30,41,59,0.75))",
+                    border: "1px solid var(--oh-ui-border, rgba(148,163,184,0.24))",
+                    borderRadius: "10px", color: "var(--oh-ui-text, #e2e8f0)",
+                    marginTop: "0.9rem", padding: "0.7rem 0.8rem",
+                }}>
+                    <div style={{ fontSize: "0.78rem", fontWeight: 800 }}>Statistics source review — this campaign only</div>
+                    <p style={{ fontSize: "0.69rem", lineHeight: 1.5, margin: "0.4rem 0" }}>
+                        A creator-defined reading overlaps a newly selected native source. Values are not merged or converted automatically.
+                    </p>
+                    {sourceReview.blockers.map((reason, index) => (
+                        <p key={index} role="alert" style={{ fontSize: "0.68rem", lineHeight: 1.45, margin: "0.3rem 0" }}>{reason}</p>
+                    ))}
+                    {sourceReview.warnings?.map((warning, index) => (
+                        <p key={index} style={{ fontSize: "0.68rem", lineHeight: 1.45, margin: "0.3rem 0" }}>{warning}</p>
+                    ))}
+                    {sourceReview.entries.length > 0 && (
+                        <div style={{ display: "grid", gap: "0.3rem", margin: "0.5rem 0" }}>
+                            {sourceReview.entries.map((entry) => (
+                                <div key={`${entry.nativeMetric}:${entry.legacyKey}`} data-no-translate style={{ fontSize: "0.69rem", overflowWrap: "anywhere" }}>
+                                    {entry.legacyKey}: {entry.legacyValue.toLocaleString()} → native {entry.nativeMetric}: {entry.nativeMetric === "treasuryCash" ? formatTreasuryMinor(entry.nativeCashMinorAtReview, "USD") : entry.nativeValueAtReview.toLocaleString()}
+                                    {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    <p style={{ fontSize: "0.67rem", lineHeight: 1.5, margin: "0.4rem 0" }}>
+                        Approval retains existing canonical native values and archives each legacy value in this country's save. It never rescales territorial GDP, population, loans or Projects.
+                    </p>
+                    {sharedGame ? (
+                        <p style={{ fontSize: "0.67rem", lineHeight: 1.5 }}>Source migration is unavailable inside shared games.</p>
+                    ) : sourceReview.canApply ? (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.6rem" }}>
+                            {activeSourceReviewAction?.step !== "confirm" ? (
+                                <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
+                                    onClick={() => setSourceReviewAction({ target: targetCountry, step: "confirm", busy: false, error: "" })}>
+                                    Review and choose native source
+                                </button>
+                            ) : (
+                                <>
+                                    <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
+                                        disabled={Boolean(activeSourceReviewAction?.busy) || isSimulationBusy()}
+                                        onClick={applySourceReview}>
+                                        {activeSourceReviewAction?.busy ? "Saving source review…" : "Keep native values and archive legacy values"}
+                                    </button>
+                                    <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
+                                        disabled={Boolean(activeSourceReviewAction?.busy)}
+                                        onClick={() => setSourceReviewAction({ target: "", step: "", busy: false, error: "" })}>
+                                        Cancel
+                                    </button>
+                                </>
+                            )}
+                        </div>
+                    ) : (
+                        <p style={{ fontSize: "0.68rem", lineHeight: 1.5 }}>Resolve the blocked native baseline or independent source ownership before migration can be approved.</p>
+                    )}
+                    {activeSourceReviewAction?.error && (
+                        <p role="alert" style={{ fontSize: "0.69rem", margin: "0.5rem 0 0" }}>{activeSourceReviewAction.error}</p>
+                    )}
+                </section>
+            )}
+                    {Boolean(sheet?.statSourceReconciliations?.length) && (
+                        <details data-oh-stat-source-archive style={{
+                            background: "var(--oh-ui-overlay-card, rgba(30,41,59,0.75))",
+                            border: "1px solid var(--oh-ui-border, rgba(148,163,184,0.24))",
+                            borderRadius: "10px", color: "var(--oh-ui-text, #e2e8f0)",
+                            marginTop: "0.8rem", padding: "0.65rem 0.8rem",
+                        }}>
+                            <summary style={{ cursor: "pointer", fontSize: "0.73rem", fontWeight: 750 }}>
+                                Archived statistics source decisions ({sheet.statSourceReconciliations.length})
+                            </summary>
+                            <p style={{ fontSize: "0.67rem", lineHeight: 1.5 }}>
+                                These original readings were preserved when native source ownership was approved. They are historical evidence, not additional live statistics.
+                            </p>
+                            <div style={{ display: "grid", gap: "0.35rem" }}>
+                                {sheet.statSourceReconciliations.map((entry) => (
+                                    <div key={entry.id} data-no-translate style={{ fontSize: "0.66rem", overflowWrap: "anywhere" }}>
+                                        {entry.date} · {entry.legacyKey}: {entry.legacyValue.toLocaleString()} ·
+                                        native {entry.nativeMetric}{entry.nativeMetric !== "treasuryCash" && <>: {entry.nativeValueAtReview.toLocaleString()}</>} · {entry.decision}
+                                        {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
+                                    </div>
+                                ))}
+                            </div>
+                        </details>
+                    )}
+
+            {statSheetDefinition.custom && intelligence !== null && <IntelligenceServiceCard value={intelligence} style={{ marginTop: "0.6rem" }} />}
+            {statSheetDefinition.custom && worldSnapshot && <MilitaryCard world={worldSnapshot} country={resolvedTargetKey || targetCountry} />}
+            </div>}
             />
         )}
         </div>
@@ -2871,4 +3164,5 @@ const StatsPane = memo(function StatsPane({ active, mapRef, requestedTarget, onC
     );
 });
 
+export { AdvancedStatsModal };
 export default StatsPane;

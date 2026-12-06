@@ -95,13 +95,39 @@ const overlayGeneratedPath = (patch, stagedActor, rawPath) => {
   return out;
 };
 
-export const rebasePoliticalWorldVerificationEntry = (entry, stagedActor) => {
+const valueAtGeneratedPath = (actor, rawPath) => {
+  const parsed = splitPath(rawPath);
+  if (!parsed) return undefined;
+  const root = actor?.[parsed.root];
+  if (!parsed.entityId) return readObjectPath(root, parsed.tail);
+  const index = entityIndex(root, parsed.entityId);
+  return index < 0 ? undefined : readObjectPath(root[index], parsed.tail);
+};
+
+// Only paths actually materialized during this run have correction authority.
+// The published scenario may retain stale generated provenance from an earlier
+// authoring pass; its saved facts are the immutable baseline for this run.
+const currentRunGeneratedPaths = (entry, stagedActor, baselineActor) => {
+  const prior = object(baselineActor?.generationProvenance?.byPath);
+  const current = object(stagedActor?.generationProvenance?.byPath);
+  const applied = new Set((Array.isArray(entry?.validation?.appliedPaths) ? entry.validation.appliedPaths : []).map(clean));
+  const keys = new Set([...Object.keys(current), ...applied]);
+  return [...keys].filter(path => {
+    const value = valueAtGeneratedPath(stagedActor, path);
+    if (value === undefined || JSON.stringify(value) === JSON.stringify(valueAtGeneratedPath(baselineActor, path))) return false;
+    return applied.has(path) || JSON.stringify(current[path]) !== JSON.stringify(prior[path]);
+  });
+};
+
+export const rebasePoliticalWorldVerificationEntry = (entry, stagedActor, { baselineActor = undefined } = {}) => {
   const next = clone(entry);
   if (!next || !stagedActor || typeof stagedActor !== "object") return next;
-  const generatedPaths = Object.keys(object(stagedActor?.generationProvenance?.byPath)).map(clean).filter(Boolean);
-  if (!generatedPaths.length) return next;
+  const scoped = baselineActor !== undefined;
+  const generatedPaths = (scoped ? currentRunGeneratedPaths(entry, stagedActor, baselineActor)
+    : Object.keys(object(stagedActor?.generationProvenance?.byPath))).map(clean).filter(Boolean);
+  if (!scoped && !generatedPaths.length) return next;
 
-  let actorPatch = clone(next?.proposal?.actorPatch || {});
+  let actorPatch = scoped ? {} : clone(next?.proposal?.actorPatch || {});
   // Apply broader ownership first, then narrower paths so the current staged
   // actor wins deterministically at every generated-owned seam.
   const ordered = [...generatedPaths].sort((left, right) => left.length - right.length || left.localeCompare(right));
@@ -121,11 +147,10 @@ export const rebasePoliticalWorldVerificationEntry = (entry, stagedActor) => {
 };
 
 // The exact-date adjudicator's focused context for one sentinel challenge: the
-// issue plus up to 12 of the generated paths the sentinel challenged, so the
+// issue plus all generated paths the sentinel challenged, so the
 // adjudicator knows precisely which facts to re-check.
 export const historicalChallengeReviewContext = (challenge) => {
   const challengedFacts = (Array.isArray(challenge?.challengedFacts) ? challenge.challengedFacts : [])
-    .slice(0, 12)
     .map((fact) => `${clean(fact?.path)} = ${clean(fact?.display)}`)
     .filter((value) => value && value !== " = ");
   return [

@@ -1,5 +1,8 @@
 /*! Open Historia Continuum — Political World v2 checkpoint model */
 
+import { normalizePoliticalWorldCallMetrics } from "./callMetrics.js";
+import { ACTOR_STAGE_NAMES } from "./stagedActorContract.js";
+
 export const POLITICAL_WORLD_V2_CHECKPOINT_KIND = "political-world-checkpoint-v2";
 export const POLITICAL_WORLD_V2_CHECKPOINT_VERSION = 5;
 export const POLITICAL_WORLD_V2_DEFAULT_TOTAL_MODEL_CALL_CEILING = 100;
@@ -107,6 +110,7 @@ export const createPoliticalWorldV2Checkpoint = ({
   modelCalls: 0,
   modelCallsByType: {},
   modelCallsByStage: {},
+  modelCallMetrics: [],
   maxModelCalls: Number.isFinite(Number(maxModelCalls)) && Number(maxModelCalls) >= 0
     ? Math.trunc(Number(maxModelCalls))
     : null,
@@ -147,6 +151,7 @@ export const createPoliticalWorldV2Checkpoint = ({
     structuralReady: false,
     canonicalReady: false,
     unresolved: [],
+    legislativeReview: [],
     blockingErrors: [],
     warnings: [],
     counts: {},
@@ -170,11 +175,16 @@ export const normalizePoliticalWorldV2Checkpoint = (value = {}) => {
   if (!isPoliticalWorldV2Checkpoint(value)) return null;
   const next = clone(value);
   next.modelCalls = Math.max(0, Math.trunc(Number(next.modelCalls) || 0));
+  if (next.generationTiming !== undefined) {
+    const timing = next.generationTiming;
+    if (!Number.isSafeInteger(timing?.totalElapsedMs) || timing.totalElapsedMs < 0 || !Number.isSafeInteger(timing.lastRunElapsedMs) || timing.lastRunElapsedMs < 0 || timing.lastRunElapsedMs > timing.totalElapsedMs || typeof timing.priorTimeUnknown !== "boolean") delete next.generationTiming;
+  }
   const normalizeCallMap = (value) => Object.fromEntries(Object.entries(object(value))
     .map(([key, count]) => [clean(key), Math.max(0, Math.trunc(Number(count) || 0))])
     .filter(([key, count]) => key && count > 0));
   next.modelCallsByType = normalizeCallMap(next.modelCallsByType);
   next.modelCallsByStage = normalizeCallMap(next.modelCallsByStage);
+  next.modelCallMetrics = normalizePoliticalWorldCallMetrics(next.modelCallMetrics).filter(row => row.call <= next.modelCalls);
   next.maxModelCalls = Number.isFinite(Number(next.maxModelCalls)) && Number(next.maxModelCalls) >= 0
     ? Math.trunc(Number(next.maxModelCalls))
     : null;
@@ -220,12 +230,39 @@ export const normalizePoliticalWorldV2Checkpoint = (value = {}) => {
     officeholderCollisionRechecks: array(next?.verification?.officeholderCollisionRechecks).map(clean).filter(Boolean),
   };
   next.attempts = object(next.attempts);
+  // Absent means a legacy checkpoint. Preserve unknown version markers so an
+  // unsupported imported contract cannot silently resume using legacy work.
+  if(next.actorGenerationContract==null)delete next.actorGenerationContract;
+  if(next.actorScopedAuthoring!==undefined&&(next.actorScopedAuthoring!==true||next.actorReviewOnly!==true||next.actorGenerationContract!=="facts-v3"||next.actorEvidencePolicy!=="historical-authoring"))throw Error("Invalid detached scoped authoring checkpoint");
+  next.actorStageFeedback=Object.fromEntries(Object.entries(object(next.actorStageFeedback)).filter(([key])=>key.startsWith("political-actor-stage:")).map(([key,errors])=>[key,array(errors).filter(e=>typeof e==="string").slice(0,8).map(e=>e.slice(0,1200))]));
+  const diagnosticText=value=>typeof value==="string"?value.slice(0,1200):"";
+  const diagnosticErrors=values=>array(values).map(diagnosticText).filter(Boolean).slice(0,8);
+  next.actorStageDiagnostics=array(next.actorStageDiagnostics).filter(row=>ACTOR_STAGE_NAMES.includes(row?.stage)&&Number.isInteger(row?.call)&&row.call>0&&row.call<=next.modelCalls).slice(-256).map(row=>({
+    call:row.call,stage:row.stage,
+    rows:array(row.rows).slice(0,48).filter(r=>typeof r?.polity==="string"&&r.polity).map(r=>({polity:diagnosticText(r.polity),stage:row.stage,accepted:r.accepted===true,retained:r.retained===true,errors:diagnosticErrors(r.errors),units:array(r.units).slice(0,5).filter(u=>typeof u?.unit==="string").map(u=>({unit:diagnosticText(u.unit),attempts:Math.max(0,Math.trunc(Number(u.attempts)||0)),progress:u.progress===true}))})),
+    transport:array(row.transport).slice(0,4).map(t=>({...(Number.isSafeInteger(t?.matchingToolCalls)&&t.matchingToolCalls>=0?{matchingToolCalls:t.matchingToolCalls}:{}),warnings:diagnosticErrors(t?.warnings)})),
+  }));
   next.retryContext = {
     politicalActor: object(next?.retryContext?.politicalActor),
     governingAlignment: object(next?.retryContext?.governingAlignment),
     politicalSystemLocks: object(next?.retryContext?.politicalSystemLocks),
   };
   next.generationEntriesByPolity = object(next.generationEntriesByPolity);
+  if(next.actorGenerationContract==="facts-v3"){
+    if(next.factDraftsByPolity!=null&&(typeof next.factDraftsByPolity!=="object"||Array.isArray(next.factDraftsByPolity)))throw new Error("Invalid V3 checkpoint draft collection");
+    next.factDraftsByPolity=object(next.factDraftsByPolity);
+  }
+  if(next.authorReviewsByPolity!==undefined){
+    const reviews=next.authorReviewsByPolity;
+    if(next.actorReviewOnly!==true||next.actorGenerationContract!=="facts-v3"||!reviews||typeof reviews!=="object"||Array.isArray(reviews)||Object.keys(reviews).length>10||
+      Object.entries(reviews).some(([key,r])=>!r||r.kind!=="political-author-review-v1"||key!==r.polityKey||
+        !/^[a-f0-9]{64}$/.test(r.sourceFingerprint)||r.scenarioDate!==next.scenarioDate||
+        !Array.isArray(r.changes)||r.changes.length>2048||!Array.isArray(r.audit)||
+        !r.actorPatch||typeof r.actorPatch!=="object"||Array.isArray(r.actorPatch)||
+        typeof r.nativeComplete!=="boolean"||typeof r.accepted!=="boolean"||r.accepted&&!r.nativeComplete||r.canonicalApplyReady!==false||
+        !Number.isSafeInteger(r.elapsedReviewMs)||r.elapsedReviewMs<0))
+      throw new Error("Invalid detached author review collection");
+  }
   next.warnings = array(next.warnings).map(clean).filter(Boolean);
   next.currentTask = next.currentTask && typeof next.currentTask === "object" ? clone(next.currentTask) : null;
   // Legacy helper modules/tests may still manipulate jobs, but normal v3
@@ -239,6 +276,7 @@ export const normalizePoliticalWorldV2Checkpoint = (value = {}) => {
     structuralReady: next.quality?.structuralReady === true,
     canonicalReady: next.quality?.canonicalReady === true,
     unresolved: array(next.quality?.unresolved).map(clone),
+    legislativeReview: array(next.quality?.legislativeReview).map(clone),
     blockingErrors: array(next.quality?.blockingErrors).map(clean).filter(Boolean),
     warnings: array(next.quality?.warnings).map(clean).filter(Boolean),
     counts: clone(object(next.quality?.counts)),
@@ -263,14 +301,19 @@ export const recordPoliticalWorldV2ModelCall = (checkpoint, { type = "unknown", 
 // stays a safety net: the author lifts it a bounded step at a time, and every
 // step is recorded in ceilingGrants.
 export const POLITICAL_WORLD_V2_CEILING_GRANT = 25;
+export const POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS = Object.freeze([25, 100, 250, 500]);
+export const POLITICAL_ACTOR_REVIEW_CEILING_GRANT = 32;
 
-export const grantPoliticalWorldV2ModelCalls = (checkpoint, { now = new Date().toISOString() } = {}) => {
+export const grantPoliticalWorldV2ModelCalls = (checkpoint, { now = new Date().toISOString(), amount } = {}) => {
   const next = normalizePoliticalWorldV2Checkpoint(checkpoint);
   if (!next) throw new Error("Invalid Political World v2 checkpoint");
   const from = next.totalModelCallCeiling;
   // Counted from what was actually spent, so a grant always buys exactly the
   // step and never less when a legacy run was already over its ceiling.
-  const to = Math.max(from, next.modelCalls) + POLITICAL_WORLD_V2_CEILING_GRANT;
+  const step = amount === undefined ? (next.actorReviewOnly === true ? POLITICAL_ACTOR_REVIEW_CEILING_GRANT : POLITICAL_WORLD_V2_CEILING_GRANT) : amount;
+  if (next.actorReviewOnly === true ? step !== POLITICAL_ACTOR_REVIEW_CEILING_GRANT : !POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS.includes(step)) throw new Error("Invalid Political World v2 call grant");
+  const to = Math.max(from, next.modelCalls) + step;
+  if (!Number.isSafeInteger(to)) throw new Error("Invalid Political World v2 call ceiling");
   next.totalModelCallCeiling = to;
   next.ceilingGrants = [...next.ceilingGrants, { at: now, from, to, amount: to - from }];
   if (next.pauseReason === "total-model-call-budget") {

@@ -53,7 +53,7 @@ import { standingOf } from "./orders.js";
 import { leftOnLeg } from "./way.js";
 import { draw, formationsLeft, menOf, partLeft, sideFormationsLeft } from "./manpower.js";
 import { landWorth, mixOf } from "./military.js";
-import { headStartOf, levyOwed, levyPending, musterShare, mustersFor, readLevy, spreadPick } from "./muster.js";
+import { headStartOf, levyOwed, levyPending, musterDurationOf, MUSTER_DURATION_NEUTRAL, musterShare, mustersFor, readLevy, spreadPick } from "./muster.js";
 import { hasDeploy, readDeploy } from "./deploy.js";
 import { marchKept, marchesFor, readMarch, sendInland } from "./march.js";
 import { authoredForms, authoredTroops } from "./scenarioFronts.js";
@@ -570,14 +570,16 @@ export const raiseTroops = (battle, run, only = -1) => {
       battle.sides[side].forEach((member, owner) => {
         const mine = raised.filter((troop) => troop.owner === owner);
         if (mine.length === 0) return;
-        const head = headStartOf(run, member, starter);
         const began = building ? today : war.began;
+        // A new front in an older war must not rescale its past elapsed days.
+        const d = diffGameDays(began, today) === 0 ? musterDurationOf(run, member) : MUSTER_DURATION_NEUTRAL;
+        const head = headStartOf(run, member, starter, d);
         const since = head > 0 ? addGameDays(began, -head) || began : began;
         const days = diffGameDays(since, today);
-        const share = days === null ? 1 : musterShare(run, member, days);
+        const share = days === null ? 1 : musterShare(run, member, days, d);
         const now = Math.min(mine.length, Math.floor(mine.length * share));
         for (const at of spreadPick(mine.length, now)) keep.add(mine[at]);
-        owed.push({ o: owner, t: mine.length, r: now, f: since, mine });
+        owed.push({ o: owner, t: mine.length, r: now, f: since, mine, ...(d !== MUSTER_DURATION_NEUTRAL ? { d } : {}) });
       });
       // (A side stands with no fewer than the least it may, troops.js troopsLeast: the largest levy gives them.)
       const least = Math.min(raised.length, troopsLeast(run.troops));
@@ -593,7 +595,7 @@ export const raiseTroops = (battle, run, only = -1) => {
       if (present.length < raised.length) {
         battle.troops[side] = [...battle.troops[side].slice(0, first), ...present];
         battle.pool[side] -= (raised.length - present.length) * POOL_PER_TROOP * battle.edge[side].reserves;
-        for (const entry of owed) if (entry.r < entry.t) battle.levy[side].push({ o: entry.o, t: entry.t, r: entry.r, f: entry.f });
+        for (const entry of owed) if (entry.r < entry.t) battle.levy[side].push({ o: entry.o, t: entry.t, r: entry.r, f: entry.f, ...(entry.d !== undefined ? { d: entry.d } : {}) });
       }
     }
     // Where the side fights in swarms they gather behind the line, each swarm under a general of its own (swarms.js).
@@ -1082,7 +1084,7 @@ export const saveBattle = (battle, run, day, changes, brief) => {
         ...(swarms.some((list) => list.length > 0) ? { swarms } : {}),
         // What each member is still owed of its levy (muster.js), by its place in the side's list as saved.
         ...(levyOwed(battle.levy)
-          ? { levy: battle.levy.map((list, side) => list.filter((entry) => entry.r < entry.t && !battle.gone[side].has(entry.o)).map((entry) => [owners[side][entry.o], entry.t, entry.r, entry.f])) }
+          ? { levy: battle.levy.map((list, side) => list.filter((entry) => entry.r < entry.t && !battle.gone[side].has(entry.o)).map((entry) => [owners[side][entry.o], entry.t, entry.r, entry.f, ...(entry.d !== undefined ? [entry.d] : [])])) }
           : {}),
         // How worn out each troop is (fatigue.js), a letter a troop: only where the run tires troops and one is tired.
         ...(run.mech?.fatigue && battle.troops.some((list) => list.some((troop) => isLive(troop) && troop.fatigue > 0))

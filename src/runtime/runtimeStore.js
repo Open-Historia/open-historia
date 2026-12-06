@@ -23,9 +23,8 @@ import {
 //
 // The timer below is a backstop, not the update path. It exists for a writer no
 // event can reach, which after the channel means a save edited on disk while the
-// app runs. Note that `countryStats`/`countryStatsHistory` are patched out of
-// band by the stats worker (primeCountryStatsWorkerCommit) and so only become
-// current here on a backstop read; read them through readCountryStatsBundle.
+// app runs. A successful Stats worker commit publishes its accepted country
+// sheet/history slice without a second whole-world read or normalization.
 export const RUNTIME_BACKSTOP_MS = 60000;
 
 const normalizeIntercepts = (value) =>
@@ -51,6 +50,7 @@ const entries = new Map(
     loaded: false,
     stale: false,
     canonicalAt: 0,
+    statsRevision: 0,
     // The JSON text `value` was taken from, when a write applied as it is
     // carried it (applyValue). null when the value came any other way.
     text: null,
@@ -89,11 +89,14 @@ let generation = 0;
 export const runtimeGameStamp = (game) => ({
   round: Number(game?.round) || 0,
   date: game?.gameDate || "",
+  actorRevision: game?.playerControl?.revision??0,
 });
 
 // Behind the published round/date means the clock would go backwards.
 export const isStaleGameRead = (game, stamp) => {
-  const { round, date } = runtimeGameStamp(game);
+  const { round, date, actorRevision } = runtimeGameStamp(game);
+  const oldRevision=stamp.actorRevision??0;
+  if (actorRevision!==oldRevision) return actorRevision<oldRevision;
   return round < stamp.round || (round === stamp.round && date < stamp.date);
 };
 
@@ -136,7 +139,14 @@ const applyValue = (key, raw, { normalize = true, text = null } = {}) => {
   const next = normalize ? SOURCES[key].normalize(raw) : raw;
   const nextText = !normalize && typeof text === "string" ? text : null;
   entry.stale = false;
-  if (key === "game") gameStamp = runtimeGameStamp(next);
+  if (key === "game") {
+    const nextStamp=runtimeGameStamp(next);
+    if (nextStamp.actorRevision!==(gameStamp.actorRevision??0)) {
+      generation+=1;
+      for (const source of entries.values()) source.pending=null;
+    }
+    gameStamp=nextStamp;
+  }
   if (!known && entry.loaded && deepEqual(entry.value, next)) {
     // Still the held document; a text for it serves the next write.
     if (nextText !== null) entry.text = nextText;
@@ -153,8 +163,9 @@ const readOne = (key, force) => {
   const entry = entries.get(key);
   if (entry.pending) return entry.pending;
   const readIn = generation;
+  const statsRevision = entry.statsRevision;
   const pending = SOURCES[key].read({ force })
-    .then((value) => ({ key, value, generation: readIn }), () => null)
+    .then((value) => ({ key, value, generation: readIn, statsRevision }), () => null)
     // Only its own: a switch may already have replaced it with the new save's.
     .finally(() => { if (entry.pending === pending) entry.pending = null; });
   entry.pending = pending;
@@ -171,7 +182,14 @@ const refreshKeys = (keys, { force = true } = {}) => {
     // same stale turn.
     const game = results.find((result) => result?.key === "game");
     if (game && isStaleGameRead(game.value, gameStamp)) return;
+    if (game && runtimeGameStamp(game.value).actorRevision!==(gameStamp.actorRevision??0)) {
+      // A cross-tab read may have discovered a new actor alongside documents
+      // begun before that transition. Discard those projections and read again.
+      applyValue("game",game.value,{normalize:false});
+      return refreshKeys(wanted.filter(key=>key!=="game"),{force:true});
+    }
     for (const result of results) {
+      if (result.key === "world" && result.statsRevision !== entries.get("world").statsRevision) continue;
       applyValue(result.key, result.value, { normalize: false });
     }
   });
@@ -327,6 +345,27 @@ export const primeRuntimeValue = (key, value) => {
   if (!entries.has(key)) return;
   entries.get(key).canonicalAt = Date.now();
   applyValue(key, value);
+};
+
+// Only called after the scoped worker write has succeeded and the campaign
+// fence is still current. Keep unrelated domains and their selector identities.
+export const primeRuntimeCountryStats = ({ country, sheet, historySeries }) => {
+  if (typeof country !== "string" || !country || !sheet || typeof sheet !== "object") return;
+  const entry = entries.get("world");
+  entry.statsRevision += 1;
+  entry.pending = null; // an older in-flight world read cannot replace this slice
+  if (entry.loaded && entry.value) {
+    const previous = entry.value;
+    const next = { ...previous, countryStats: { ...previous.countryStats, [country]: sheet },
+      ...(Array.isArray(historySeries) ? { countryStatsHistory: { ...previous.countryStatsHistory, [country]: historySeries } } : {}) };
+    entry.value = next;
+    entry.text = null;
+    for (const sub of [...entry.subscribers]) notifyOne(sub, next);
+  } else {
+    entry.stale = true;
+    if (entry.subscribers.size) void refreshKeys(["world"]);
+  }
+  channel?.postMessage({ key: "world" });
 };
 
 export const refreshRuntimeState = (keys = activeKeys(), options) =>

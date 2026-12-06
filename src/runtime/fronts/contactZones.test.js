@@ -107,3 +107,18 @@ test("a deployment drawn over the war's other stretch of border goes to that str
   assert.equal(deployBattlefieldOf(battlefields, op, "Syldavia"), west.name);
   assert.equal(deployBattlefieldOf(battlefields.map((row) => (row === south ? { ...row, warId: "war-9" } : row)), op, "Aland"), west.name);
 });
+
+test("long polity names do not hang when a war opens two separate battlefields", () => {
+  const a = "Republic of Aland";
+  const b = "Democratic Autonomous Administration of the Eastern and Southern Territories of Borduria";
+  const sheet = syntheticMap({ layout, legend: { ...legend, A: a, B: b, S: { owner: a, sovereign: "Sudland" } }, west: 20, north: 46, step: 1 });
+  const { battlefields } = runFronts(frontInput(sheet, {
+    days: 0, wars: [], moments: [{ day: 0, type: "war", warId: "war-1", op: "start", names: [a], opponents: [b], title: "The war" }]
+  }));
+  assert.equal(battlefields.length, 2);
+  assert.equal(covers(battlefields, WEST).length, 1);
+  assert.equal(covers(battlefields, SOUTH).length, 1);
+  assert.equal(new Set(battlefields.map(row => row.name.toLowerCase())).size, 2);
+  assert.ok(battlefields.every(row => row.name.length <= 80));
+  assert.ok(battlefields.some(row => row.name.endsWith(" 2")));
+});

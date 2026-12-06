@@ -30,6 +30,176 @@ const lenientJsonParse = (value) => {
     ?? maybeJsonParse(escapeInnerQuotes(repairLooseJson(repaired)));
 };
 
+// A repaired envelope must not silently overwrite duplicate object keys.
+// The strict JSON parse is still the syntax authority; this lexical pass
+// only detects repeated keys (including escaped spellings).
+const uniqueJsonObjectKeys = source => {
+  const stack=[];
+  for(let i=0;i<source.length;i++){
+    const c=source[i];
+    if(c==="{" || c==="[") stack.push(c==="{"?new Set():null);
+    else if(c==="}" || c==="]") stack.pop();
+    else if(c==='"'){
+      const start=i++;
+      for(;i<source.length;i++){if(source[i]==="\\")i++;else if(source[i]==='"')break;}
+      let j=i+1;while(/\s/.test(source[j]||""))j++;
+      const keys=stack.at(-1);
+      if(keys&&source[j]===":"){const key=JSON.parse(source.slice(start,i+1));if(keys.has(key))return false;keys.add(key);}
+    }
+  }
+  return true;
+};
+
+// Jump events can arrive as one JSON array serialized into a string. Only
+// repair an unambiguous missing event-object closer at a sibling boundary:
+// [{...,"impacts":{...}, {"date":...}] -> [{...,"impacts":{...}}, {"date":...}]
+// A comma followed by an object cannot be a property in a JSON object. The
+// stack must be exactly the outer array and its event, and the previous
+// character must close an inner object. Never close an incomplete tail,
+// recover a prefix or discard any provider value. A premature event closer
+// immediately before another property of that event is the inverse slip.
+const repairJumpEventArrayText = (text,allowEnvelopeTail=false) => {
+  if (!text.trimStart().startsWith("[")) return null;
+  const stack = [], insertions = [], deletions = [], splitIndexes = new Set();
+  let quoted = false, escaped = false, previous = "", eventIndex = -1;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') { quoted = true; previous = char; continue; }
+    if (char === "{" || char === "[") {
+      if(char==="{"&&stack.length===1&&stack[0]==="[")eventIndex++;
+      stack.push(char);
+    }
+    else if (char === "}" || char === "]") {
+      // A closer after a complete nested object followed by a quoted key
+      // cannot end an array element. Remove only that premature delimiter.
+      if (char === "}" && stack.length === 2 && stack[0] === "[" && stack[1] === "{" && previous === "}" && /^\s*,\s*"(?:[^"\\]|\\.)+"\s*:/.test(text.slice(at+1))) {
+        deletions.push(at);
+        if (deletions.length > 32) return null;
+        continue;
+      }
+      if (stack.pop() !== (char === "}" ? "{" : "[")) return null;
+      if (allowEnvelopeTail && stack.length === 0) break;
+    } else if (char === "," && stack.length === 2 && stack[0] === "[" && stack[1] === "{" && previous === "}") {
+      let next = at + 1;
+      while (next < text.length && /\s/.test(text[next])) next++;
+      if (text[next] === "{") {
+        insertions.push(at);
+        splitIndexes.add(eventIndex+1);
+        stack.pop();
+        if (insertions.length > 4) return null;
+      }
+    }
+    if (!/\s/.test(char)) previous = char;
+  }
+  if (quoted || stack.length || (!insertions.length && !deletions.length)) return null;
+  let fixed = text;
+  const edits=[...insertions.map(at=>({at,insert:true})),...deletions.map(at=>({at,insert:false}))].sort((a,b)=>b.at-a.at);
+  for (const {at,insert} of edits) fixed = fixed.slice(0,at)+(insert?"}":"")+fixed.slice(at+(insert?0:1));
+  return {text:fixed,splitIndexes};
+};
+// An event with a complete date and supplied narrative does not need another
+// generation just because its headline was omitted. A digest is its own text.
+const hasText = value => typeof value === "string" && Boolean(value.trim());
+const completeRecoveredEvent = event => event && typeof event==="object" && !Array.isArray(event) &&
+  hasText(event.date) && (hasText(event.title)||hasText(event.digest)) &&
+  (hasText(event.description)||hasText(event.digest));
+const continuationFields = new Set(["title","importance","kind","notable","playerRelated","places","scriptedBeat","warId","combatants","tags","quote","audience","actors","concerns","storylineIds"]);
+// Only the exact boundary where a missing event closer was repaired can
+// contain a continuation. A metadata-only fragment with no date, narrative,
+// or impacts belongs to the preceding untitled narrative when fields agree.
+const joinRecoveredEventMetadata = (events, splitIndexes) => {
+  const joined=[];
+  for(const [index,event] of events.entries()){
+    const prior=joined.at(-1);
+    if(splitIndexes.has(index) && completeRecoveredEvent(prior) && !hasText(prior.title) &&
+      event && typeof event==="object" && !Array.isArray(event) && hasText(event.title) &&
+      Object.keys(event).every(key=>continuationFields.has(key) &&
+        (!Object.hasOwn(prior,key)||JSON.stringify(prior[key])===JSON.stringify(event[key])))){
+      joined[joined.length-1]={...prior,...event};
+    }else joined.push(event);
+  }
+  return joined;
+};
+export const decodeCompleteJumpEventArray = text => {
+  if (typeof text !== "string") return null;
+  try {
+    const direct = JSON.parse(text);
+    return Array.isArray(direct) && uniqueJsonObjectKeys(text) ? direct : null;
+  } catch { /* Only bounded sibling delimiter slips are recoverable. */ }
+  const fixed = repairJumpEventArrayText(text);
+  if (!fixed) return null;
+  try {
+    const decoded = JSON.parse(fixed.text);
+    if(!uniqueJsonObjectKeys(fixed.text)||!Array.isArray(decoded))return null;
+    const events=joinRecoveredEventMetadata(decoded,fixed.splitIndexes);
+    return events.length>1&&events.every(completeRecoveredEvent)?events:null;
+  } catch { return null; }
+};
+
+// Decode an encoded political repair array or its complete spilled envelope.
+// Reject duplicate keys, overlapping siblings and incomplete tails.
+export const decodePoliticalClaimRepairEnvelope = source => {
+  if (!source || typeof source.eventRepairs !== "string" || !source.eventRepairs.trimStart().startsWith("[")) return null;
+  const text = source.eventRepairs;
+  try {
+    const rows = JSON.parse(text);
+    return Array.isArray(rows) && uniqueJsonObjectKeys(text) ? {...source,eventRepairs:rows} : null;
+  } catch { /* The complete remainder of the envelope may be in the string. */ }
+  try {
+    const raw = '{"eventRepairs":' + text;
+    const inner = JSON.parse(raw);
+    if (!uniqueJsonObjectKeys(raw) || !Array.isArray(inner.eventRepairs) ||
+        Object.keys(inner).some(key=>!["eventRepairs","electionRepairs","summary"].includes(key) ||
+          (key!=="eventRepairs" && Object.hasOwn(source,key))) ||
+        Object.keys(inner).length < 2 ||
+        (Object.hasOwn(inner,"electionRepairs") && !Array.isArray(inner.electionRepairs)) ||
+        (Object.hasOwn(inner,"summary") && typeof inner.summary !== "string")) return null;
+    return {...source,...inner};
+  } catch { return null; }
+};
+
+// Some providers place the array and the remainder of the root object in
+// the events string. Recover only a fully parseable envelope. Identical
+// repeated fields agree; a presentation-only summary is read from the outer
+// answer. Conflicting canonical fields remain invalid.
+export const decodeSpilledJumpEnvelope = source => {
+  if (!source || typeof source.events !== "string" || !source.events.trimStart().startsWith("[")) return null;
+  try {
+    let raw = '{"events":' + source.events, inner, repaired=false, splitIndexes=new Set();
+    try { inner = JSON.parse(raw); } catch {
+      // Some encoded root envelopes have a single redundant array closer
+      // after their complete root object. Remove only that exact delimiter;
+      // require a full parse and the same complete-event/duplicate-key checks.
+      const trimmed=raw.replace(/(\})\s*\]\s*$/,"$1");
+      if(trimmed!==raw){
+        try { inner=JSON.parse(trimmed); raw=trimmed; repaired=true; } catch { /* No partial recovery. */ }
+      }
+      if(!repaired){
+        const fixed=repairJumpEventArrayText(source.events,true);
+        if (!fixed) return null;
+        raw='{"events":'+fixed.text;
+        inner=JSON.parse(raw);
+        splitIndexes=fixed.splitIndexes;
+        repaired=true;
+      }
+    }
+    if (!uniqueJsonObjectKeys(raw) || !Array.isArray(inner.events))return null;
+    const events=joinRecoveredEventMetadata(inner.events,splitIndexes);
+    if (!events.length || !events.every(completeRecoveredEvent) ||
+        Object.keys(inner).length < 2 ||
+        Object.keys(inner).some(key=>key!=="events" && Object.hasOwn(source,key) &&
+          !(key==="summary" && typeof source.summary==="string" && typeof inner.summary==="string") &&
+          JSON.stringify(source[key])!==JSON.stringify(inner[key]))) return null;
+    return {...inner,...source,events};
+  } catch { return null; }
+};
+
 // An answer written as a JavaScript object rather than as JSON: keys with no
 // quotes, strings in single quotes, a comment, a comma before a closing brace.
 //
@@ -204,10 +374,22 @@ const escapeInnerQuotes = (text) => {
   let out = "";
   let inString = false;
   let escaped = false;
+  let keyString = false;
+  let stringStart = 0;
+  let previous = "";
+  const containers = [];
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
     if (!inString) {
-      if (ch === '"') inString = true;
+      if (ch === '"') {
+        inString = true;
+        keyString = containers.at(-1) === "{" && (previous === "{" || previous === ",");
+        stringStart = i;
+      } else {
+        if (ch === "{" || ch === "[") containers.push(ch);
+        else if (ch === "}" || ch === "]") containers.pop();
+        if (!BLANK.test(ch)) previous = ch;
+      }
       out += ch;
       continue;
     }
@@ -217,8 +399,16 @@ const escapeInnerQuotes = (text) => {
       escaped = true;
     } else if (ch === '"') {
       const next = text.slice(i + 1).match(/^\s*(.?)/)[1];
-      if (next === "" || ",:}]".includes(next)) {
+      // A quote followed by a colon can close an outer object key. Inside a
+      // value, however, an escaped opening quote of a nested JSON property
+      // followed by a bare closing quote is a missing backslash (e.g. \"onSign":).
+      // Repair only that identifiable shape; never infer a missing key/value,
+      // separator, or container. The entire result must still parse as JSON.
+      const nestedKeyEnd = next === ":" && !keyString
+        && /[,{]\s*\\"[A-Za-z_$][\w$]*$/.test(text.slice(Math.max(stringStart + 1, i - 256), i));
+      if (!nestedKeyEnd && (next === "" || ",:}]".includes(next))) {
         inString = false;
+        previous = '"';
       } else {
         out += "\\\"";
         continue;

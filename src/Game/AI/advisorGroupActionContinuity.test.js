@@ -82,9 +82,11 @@ test("shared and individual group requests pass saved group-only proposal state 
   const from = source.indexOf("export async function sendAdvisorGroupMessage");
   const end = source.indexOf("export async function buildDiplomaticSystemPrompt", from);
   const body = source.slice(from, end);
-  assert.match(body, /readJson\(JSON_URLS\.actions, \{ defaultValue: \[\], force: true \}\)/);
+  assert.match(body, /readJson\(JSON_URLS\.actions, \{ force: true \}\)/);
+  assert.match(body, /const currentActions = playerActionsFor\(rawActions,game,world\)/);
+  assert.match(body, /const stored = advisorOfSeat\(rawAdvisor,""\)/);
   assert.match(body, /advisorMessagesFor\(stored, threadId\)/);
   assert.doesNotMatch(body, /requiredAdvisorGroupSpeakers|mustSpeak/);
   assert.equal((body.match(/renderAdvisorGroupHistory\(conversation, contacts, chiefName, GROUP_MEETING_CONTEXT_MAX_CHARS/g) || []).length, 2);
-  assert.match(body, /if \(!Array\.isArray\(currentActions\)\) throw/);
+  assert.match(body, /if \(!Array\.isArray\(rawActions\)\|\|!Array\.isArray\(rawAdvisor\)\) throw/);
 });

@@ -95,5 +95,5 @@ test("the game's screen tells the library the country of the game's own record, 
   // The record's empty value, before it is read, is null: never taken for "no country".
   assert.ok(read("./runtimeStore.js").includes("game: { read: readGameData, normalize: normalizeGameData, empty: null },"));
   // The cheat writes the record, which is what the screen follows.
-  assert.ok(read("../Game/GameUI/cheats.jsx").includes("await writeGameData({ ...current, country: target });"));
+  assert.ok(read("../Game/GameUI/cheats.jsx").includes("await switchPlayerControl({game,target,eligibleCountries:polities.map(row=>row.code),legacyOwner});"));
 });

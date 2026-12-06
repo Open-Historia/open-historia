@@ -279,3 +279,30 @@ test("clearing empties the console's copy too", async () => {
   assert.equal((await getAiRecords()).length, 0);
   assert.deepEqual(storedSizes(), {});
 });
+
+test("finished transport remains recoverable before validation verdict and after a canonical hold", async () => {
+  const record=startAiRecord({taskKey:"jumpForward",systemPrompt:"EXACT PROMPT",awaitingOutcome:true});
+  const raw=JSON.stringify({events:[{title:"Full native tool response",description:"x".repeat(90000)}]});
+  finishAiRecord(record,{ok:true,rawResponse:raw});
+  await flush();
+  assert.equal(rows.get(record.id)?.ok,null);
+  assert.equal(rows.get(record.id)?.rawResponse,raw);
+  assert.equal(rows.get(record.id)?.awaitingOutcome,true);
+  attachAttemptOutcome(record,{ok:false,validationError:"Canonical hold"});
+  await flush();
+  assert.equal(rows.get(record.id).ok,false);
+  assert.equal(rows.get(record.id).validationError,"Canonical hold");
+  assert.equal(rows.get(record.id).rawResponse,raw);
+});
+
+test("a verdict arriving before the pending telemetry write settles keeps the final status and full text",async()=>{
+  const record=startAiRecord({taskKey:"jumpForward",systemPrompt:"PROMPT",awaitingOutcome:true});
+  finishAiRecord(record,{ok:true,rawResponse:"FULL TOOL ANSWER"});
+  attachAttemptOutcome(record,{ok:false,validationError:"Native validation threw"});
+  await flush();
+  assert.equal(rows.size,1);
+  assert.equal(rows.get(record.id).rawResponse,"FULL TOOL ANSWER");
+  assert.equal(rows.get(record.id).awaitingOutcome,false);
+  assert.equal(rows.get(record.id).ok,false);
+  assert.equal(rows.get(record.id).validationError,"Native validation threw");
+});

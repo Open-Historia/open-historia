@@ -47,8 +47,9 @@ import { validate } from "../protocol/validate.js";
 import { digestText } from "../protocol/digest.js";
 import { withGoalProgress, withPlayerGoal } from "../../runtime/playerGoal.js";
 import { normalizeSocialFeed, withPlayerPost } from "../../runtime/socialFeed.js";
-import { applyProjectOpsToWorld, normalizeProjects } from "../../runtime/gameState.js";
+import { applyProjectOpsToWorld, normalizeProjects, normalizeWorldState } from "../../runtime/gameState.js";
 import { opsPlaceStructures, seatProjectOps } from "./seatProjects.js";
+import { projectOpsContainPlan } from "../../runtime/projectEngine.js";
 import { deployFor, disbandFor, revertOrderFor } from "./forces.js";
 import { orderCapRefusal } from "./orderCap.js";
 import { rewordAction } from "../../runtime/actionEdit.js";
@@ -61,12 +62,12 @@ import { applyFortifyOp, cleanFortifyOp } from "../../runtime/fronts/fortifyOps.
 import { applyFleetOp, cleanFleetOp } from "../../runtime/naval/fleetOps.js";
 import { applyAirStrikeOp, cleanAirStrikeOp } from "../../runtime/fronts/airStrikeOps.js";
 import { frontCitiesOf } from "../../runtime/frontCities.js";
-import { activeTransportMedia, activeWars, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
+import { getActiveFeatures, isFeatureEnabled, transportMediaOf, warsOf } from "../../runtime/gameFeatures.js";
 import { transportFiguresOf } from "../../runtime/militaryStats.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { playerDiplomacy } from "../../Game/AI/warAndPeace.js";
-import { unratedOf } from "../../Game/AI/militaryRating.js";
+import { readinessBindingEnabled, unratedOf } from "../../Game/AI/militaryRating.js";
 import { warBetween } from "../../runtime/peaceTerms.js";
 import { answerTreaty, proposeTreaty } from "../../runtime/treatyOffers.js";
 import { featureRefusal } from "./featureGates.js";
@@ -165,6 +166,15 @@ const isRecord = (value) => Boolean(value) && typeof value === "object" && !Arra
 const wordsOf = (value) => String(value ?? "").replace(/\r\n?/g, "\n").trim();
 // Who is in a thread besides its owner, by name.
 const membersOf = (chat) => list(chat?.countries).map((entry) => clean(typeof entry === "object" && entry ? entry.name ?? entry.code : entry)).filter(Boolean);
+const resolveThreadAccess = (chat, seatCountry, hostCountry, { allowClosed = false } = {}) => {
+  if (!chat) return { allowed: false, owner: "", members: [] };
+  const owner = clean(chat.player) || hostCountry;
+  const members = membersOf(chat);
+  const retired = list(chat.retiredFor).some((name) => same(name, seatCountry));
+  const inIt = !retired && (same(owner, seatCountry) || members.some((name) => same(name, seatCountry)));
+  const allowed = inIt && (allowClosed || chat.status !== "closed");
+  return { allowed, owner, members };
+};
 // An institution's Council or a hearing: its governments vote and decide in
 // their answer, which only the host's own game can carry out.
 const isInstitutionThread = (chat) => Boolean(clean(chat?.institutionId) || clean(chat?.lifecycleInstitutionId));
@@ -252,8 +262,10 @@ export const createGameHost = ({
   readCountry = async () => {},
   // Whether a country has its figures: a whole sheet, which stands.
   hasSheet = async () => false,
+  // Native host-only first-sheet basis, null if a canonical record already exists.
+  sheetBasis = async () => null,
   // Take a sheet a player's own device wrote ({ country, sheet, continuity,
-  // rating }): resolves { taken } (false when the country had its figures
+  // rating, expectedBasis, viewer }): resolves { taken } (false when the country had its figures
   // already), or rejects with the reason when it is no whole sheet.
   takeSheet = async () => ({ taken: false }),
   // Countries' military figures rated on the host's AI (gameplay.js
@@ -266,6 +278,7 @@ export const createGameHost = ({
   // is, whose the ground), which the war room's fortified lines and fleets
   // are held to; resolves with null when the map could not be read.
   readChart = async () => null,
+  readProjectStatDefinition = async () => null,
   // The map's cities file as the host's game serves it (GeoJSON), which a city
   // struck from the air is looked up on (runtime/frontCities.js): where it
   // stands and how many live there, never a page's count; resolves with null
@@ -443,7 +456,24 @@ export const createGameHost = ({
     while (ownReadings.size > OWN_READINGS_KEPT) ownReadings.delete(ownReadings.keys().next().value);
     return true;
   };
-  const readingLeftTo = (kind, country, seat) => Boolean(seat.id) && ownReadings.get(readingKey(kind, country))?.seat === seat.id;
+  const readingLeftTo = (kind, country, seat) => {
+    if (!seat.id) return false;
+    const held = ownReadings.get(readingKey(kind, country));
+    return Boolean(held && held.seat === seat.id && held.until > now());
+  };
+  // Stats grants are not the generic reading reservation: they bind a single
+  // write to a specific host-observed basis and are consumed only by its token.
+  const sheetGrants = new Map();
+  const sameSheetBasis = (a, b) => Boolean(a && b) && JSON.stringify(a) === JSON.stringify(b);
+  const offerSheetGrant = (country, seat, basis) => {
+    const key = fold(country), held = sheetGrants.get(key);
+    if (held && held.seat !== seat.id && held.until > now()) return null;
+    const grant = blindToken(16);
+    sheetGrants.delete(key);
+    sheetGrants.set(key, { grant, seat: seat.id, seatCountry: seat.country, country, basis, until: now() + READING_LEFT_MS });
+    while (sheetGrants.size > OWN_READINGS_KEPT) sheetGrants.delete(sheetGrants.keys().next().value);
+    return grant;
+  };
   // A country a person plays is read by that person's own device (or the
   // host's AI), never by another player's: a rival's figures are not another
   // player's to write first.
@@ -749,10 +779,11 @@ export const createGameHost = ({
       const seated = [...connections.values()].filter((connection) => viewerOf(connection) && (!only || connection === only));
       if (!seated.length) return;
       const docs = await store.read();
+      const normalizedDocs = docs?.world ? { ...docs, world: normalizeWorldState(docs.world) } : docs;
       for (const connection of seated) {
         const viewer = viewerOf(connection);
         if (!viewer) continue;
-        const view = projectForViewer(docs, viewer);
+        const view = projectForViewer(normalizedDocs, viewer, { worldNormalized: Boolean(docs?.world) });
         const whole = connection.sent.size === 0;
         const changed = {};
         for (const key of VIEW_KEYS) {
@@ -1259,7 +1290,9 @@ export const createGameHost = ({
     const inThread = () => ({ about: "thread", thread: chatId, line: table.lines?.get(who) ?? "" });
     void inSeatTurn(seat.id, () => onTable(chatId, async () => {
       table.waiting.delete(who);
-      const outcome = await replyTo({ chatId, seat: seat.country });
+      const liveSeat = seats.seatById(who);
+      if (stopped || !liveSeat?.country) return null;
+      const outcome = await replyTo({ chatId, seat: liveSeat.country });
       // (Its writing was an entry in the queue: every view follows on its own,
       // and a peace it made is told by the table's turn, onTable.)
       if (outcome?.unreachable) {
@@ -1402,7 +1435,8 @@ export const createGameHost = ({
         // (a lost answer, a second press), and is never another's.
         const held = id ? all.find((action) => clean(action?.id) === id) : null;
         if (held) {
-          if (!same(held.ownerCode, seat.country)) refusal = "That order is someone else's.";
+          const ownedBySeat = same(held.ownerCode, seat.country) || (!clean(held.ownerCode) && isHost(connection));
+          if (!ownedBySeat) refusal = "That order is someone else's.";
           else if (clean(held.status || "planned") !== "planned") refusal = "That order was carried out already.";
           else if (clean(held.text) !== body) refusal = "That order is queued already, in other words.";
           return null;
@@ -1443,7 +1477,8 @@ export const createGameHost = ({
       let refusal = "That is not one of your queued orders.";
       await store.updateActions((actions) => {
         const all = list(actions);
-        const index = all.findIndex((action) => clean(action?.id) === clean(order) && same(action?.ownerCode, seat.country));
+        const index = all.findIndex((action) => clean(action?.id) === clean(order)
+          && (same(action?.ownerCode, seat.country) || (!clean(action?.ownerCode) && isHost(connection))));
         if (index < 0) return null;
         if (clean(all[index]?.status || "planned") !== "planned") {
           refusal = "That order was carried out already.";
@@ -1464,7 +1499,9 @@ export const createGameHost = ({
       // the same write that takes it off the queue (host/forces.js).
       await store.updateForces(({ world, actions }) => {
         const withdrawn = list(actions).find((action) =>
-          clean(action?.id) === clean(order) && same(action?.ownerCode, seat.country) && clean(action?.status || "planned") === "planned");
+          clean(action?.id) === clean(order)
+          && (same(action?.ownerCode, seat.country) || (!clean(action?.ownerCode) && isHost(connection)))
+          && clean(action?.status || "planned") === "planned");
         if (!withdrawn) return null;
         found = true;
         const next = { actions: list(actions).filter((action) => action !== withdrawn) };
@@ -1549,6 +1586,7 @@ export const createGameHost = ({
       await store.updateForces(({ world, game }) => {
         // A hunt is for a convoy the hunter can see (host/onlyOrdered.js).
         const asked = huntSeenBy(sent, world?.transports, seat.country);
+        const activeTransportMedia = () => transportMediaOf(features ?? getActiveFeatures());
         const result = applyWarRoomOp(world?.battlefields, asked, { player: seat.country, date: clean(game?.gameDate), transports: world?.transports, era: eraSettingOf(world), media: activeTransportMedia(), military: transportFiguresOf(world, seat.country) });
         if (result.error) {
           refusal = result.error;
@@ -1623,6 +1661,7 @@ export const createGameHost = ({
       let refusal = "";
       await store.updateForces(({ world, game }) => {
         const cities = cityMap ? frontCitiesOf(cityMap, world, game) : null;
+        const activeWars = () => warsOf(features ?? getActiveFeatures());
         const result = applyAirStrikeOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, cities, air: activeWars().air });
         if (result.error) {
           refusal = result.error;
@@ -1668,16 +1707,28 @@ export const createGameHost = ({
     // its writing, so the pane can say why when it fails. The model is asked
     // outside the queue; the sheet is written under the game's own lock, which
     // a round being resolved holds (gameplay.js beginStatsWrite).
-    sheet: async (connection, { country }, seat) => {
-      const name = clean(country);
+    sheet: async (connection, { country, grantVersion }, seat) => {
+      const name = countriesNow.find(known => same(known, country));
+      if (!name) return "That is not a country of this game.";
       try {
         if (replies === "own" && !(await hasSheet(name))) {
           if (playedByAnother(name, seat)) return "Its figures are written when the player of that country opens them.";
           // Figures the war and the spies act on, of a country the asker has a
           // stake in, are the host's AI's to write (host/ownReadings.js).
-          if (!stakeIn(name, seat, (await store.read())?.world)) {
-            if (!leaveReading("sheet", name, seat)) return "Its figures are being written on another player's device: they show here when they are done.";
-            return { error: "", result: { answer: "own" } };
+          // Legacy clients cannot bind their answer to a grant; let the host
+          // read for them instead of spending a guest request we cannot accept.
+          if (grantVersion === 1) {
+            const docs = await store.read();
+            if (!stakeIn(name, seat, docs?.world)) {
+              const basis = await sheetBasis(name, docs, seat.country);
+              const acting = seatOf(connection);
+              if (stopped || !acting || acting.status !== SEAT_STATUS.HUMAN || acting.id !== seat.id || !same(acting.country, seat.country)) return "Your seat changed. Ask again.";
+              if (replies === "own" && basis && !playedByAnother(name, acting)) {
+                const grant = offerSheetGrant(name, acting, basis);
+                if (!grant) return "Its figures are being written on another player's device: they show here when they are done.";
+                return { error: "", result: { answer: "own", grant, date: basis.date, round: basis.round } };
+              }
+            }
           }
         }
         // One at a time for each player, each country's once (host/seatBounds.js).
@@ -1691,15 +1742,27 @@ export const createGameHost = ({
       return "";
     },
     // With settings.replies "own": the sheet a player's device wrote on its own
-    // AI key for a country that had none. The first to come is the sheet; one
-    // that comes after it is answered as written, and the page reads the one
-    // its view holds.
-    ownSheet: async (connection, { country, sheet, continuity, rating }, seat, { hold, fence }) => {
+    // AI key for a country that had no canonical record. Only a still-current
+    // single-use grant may land; a complete host reading that arrived first stands.
+    ownSheet: async (connection, { country, grant, sheet, continuity, rating }, seat, { hold, fence, store: entryStore }) => {
       if (replies !== "own") return "The host's AI writes the figures in this game.";
-      if (!readingLeftTo("sheet", country, seat)) return "Those figures were not left to your device.";
-      ownReadings.delete(readingKey("sheet", country));
+      const name = countriesNow.find(known => same(known, country));
+      const key = fold(name), held = sheetGrants.get(key);
+      if (!held || held.seat !== seat.id || held.grant !== grant || !same(held.country, name)) return "Those figures were not left to your device under this grant.";
+      sheetGrants.delete(key);
+      const stale = "The Stats reading is no longer current. Ask again; no figures were written.";
+      if (held.until <= now() || !same(held.seatCountry, seat.country)) return stale;
       try {
-        await hold(takeSheet({ country: clean(country), sheet, continuity: continuity ?? null, rating: rating ?? null, fence }));
+        const docs = await hold(entryStore.read());
+        if (stakeIn(name, seat, docs?.world) || playedByAnother(name, seat)) return stale;
+        // A finished host reading still wins, without accepting guest data.
+        if (await hold(hasSheet(name))) return "";
+        const basis = await hold(sheetBasis(name, docs, seat.country));
+        const acting = seatOf(connection);
+        if (!sameSheetBasis(held.basis, basis) || held.until <= now() || replies !== "own"
+            || !acting || acting.status !== SEAT_STATUS.HUMAN || acting.id !== seat.id || !same(acting.country, held.seatCountry)
+            || playedByAnother(name, acting) || !countriesNow.some(known => same(known, name))) return stale;
+        await hold(takeSheet({ country: name, sheet, continuity: continuity ?? null, rating: rating ?? null, expectedBasis: held.basis, viewer: seat.country, fence }));
       } catch (failure) {
         return clean(failure?.message || failure).slice(0, 280) || "The host could not take those figures.";
       }
@@ -1719,7 +1782,8 @@ export const createGameHost = ({
     ratings: async (connection, { countries }, seat) => {
       const known = list(countries).map((name) => countriesNow.find((country) => same(country, name))).filter(Boolean);
       const world = known.length ? (await store.read())?.world ?? {} : {};
-      const wanted = known.length ? unratedOf(world, known) : [];
+      const includeReadiness = known.length > 0 && readinessBindingEnabled(await readProjectStatDefinition());
+      const wanted = known.length ? unratedOf(world, known, { includeReadiness }) : [];
       if (!wanted.length) return "";
       // With each player's own AI: what no other person plays and the asker has
       // no stake in (host/ownReadings.js) is left to its device; its own
@@ -1732,12 +1796,17 @@ export const createGameHost = ({
           if (left.length >= RATINGS_LEFT_MOST) break;
           if (!playedByAnother(name, seat) && !stakeIn(name, seat, world) && leaveReading("military", name, seat)) left.push(name);
         }
-        if (hosts.length) void rateMilitary({ countries: hosts }).catch((failure) => log("warn", "the host could not rate the figures a player has a stake in", { error: String(failure?.message || failure) }));
+        if (hosts.length) {
+          const reading = hostReading(connection, seat, `ratings|${hosts.map(fold).sort().join(",")}`, () => rateMilitary({ countries: hosts }));
+          if (reading) void reading.catch((failure) => log("warn", "the host could not rate the figures a player has a stake in", { error: String(failure?.message || failure) }));
+        }
         return left.length ? { error: "", result: { answer: "own", countries: left } } : "";
       }
       let refused = "";
       try {
-        refused = clean((await rateMilitary({ countries: hosts }))?.refused);
+        const reading = hostReading(connection, seat, `ratings|${hosts.map(fold).sort().join(",")}`, () => rateMilitary({ countries: hosts }));
+        if (!reading) return BOUND_REFUSALS.readings;
+        refused = clean((await reading)?.refused);
       } catch (failure) {
         return failureFor(connection, failure, "The host could not rate those figures.");
       }
@@ -1746,7 +1815,7 @@ export const createGameHost = ({
       // empty with nothing to say for it (the review of 2026-11-18, wars 9). The
       // host's AI may decline (its day's background readings spent), or leave a
       // country out, which it is not asked of again this sitting.
-      const missed = unratedOf((await store.read())?.world ?? {}, wanted);
+      const missed = unratedOf((await store.read())?.world ?? {}, wanted, { includeReadiness });
       if (!missed.length) return "";
       if (refused) return refused;
       const count = missed.length;
@@ -1757,9 +1826,18 @@ export const createGameHost = ({
     // the countries left to it, each taken once, and only where the country
     // had none (gameplay.js takeMilitaryRatings): a device fills what is
     // missing and never writes over what stands.
-    ownRatings: async (connection, { ratings }, seat, { hold, fence }) => {
+    ownRatings: async (connection, { ratings }, seat, { store: entryStore, hold, fence }) => {
       if (replies !== "own") return "The host's AI rates the figures in this game.";
-      const left = list(ratings).filter((entry) => readingLeftTo("military", entry?.country, seat));
+      const world = (await hold(entryStore.read()))?.world ?? {};
+      const left = list(ratings).filter((entry) => {
+        const name = countriesNow.find((country) => same(country, entry?.country));
+        if (!name || !readingLeftTo("military", name, seat)) return false;
+        if (playedByAnother(name, seat) || stakeIn(name, seat, world)) {
+          ownReadings.delete(readingKey("military", name));
+          return false;
+        }
+        return true;
+      });
       if (!left.length) return "Those figures were not left to your device.";
       for (const entry of left) ownReadings.delete(readingKey("military", entry.country));
       await hold(takeRatings(left.map((entry) => ({
@@ -1882,7 +1960,7 @@ export const createGameHost = ({
     // the feed keeps its newest posts, and one player posting without end
     // pushed everyone else's out of it.
     post: async (connection, { text, quote, choices }, seat, { store }) => {
-      if (!isActiveFeatureEnabled("socialMedia")) return "This game has no social media.";
+      if (!isFeatureEnabled(features ?? getActiveFeatures(), "socialMedia")) return "This game has no social media.";
       const allowed = Number(settings.postsPerRound) || DEFAULT_SETTINGS.postsPerRound;
       let refusal = "";
       await store.updateForces(({ world, game }) => {
@@ -1928,6 +2006,7 @@ export const createGameHost = ({
       const turn = Number(docs?.game?.round) || 0;
       // A structure a plan builds is held to the host's own map (seatProjects.js).
       const chart = opsPlaceStructures(list(ops)) ? await hold(Promise.resolve().then(readChart).catch(() => null)) : null;
+      const statDefinition = projectOpsContainPlan(ops) ? await hold(Promise.resolve().then(readProjectStatDefinition)) : null;
       let refusal = "";
       await store.updateWorld((world) => {
         const mine = same(seat.country, hostCountry);
@@ -1938,7 +2017,13 @@ export const createGameHost = ({
         // its own work (host/seatProjects.js): ids the host's, a plan priced
         // and held to the seat's own country. And the player's, whoever on the
         // page wrote it: `by` is the page's word, and lifted nothing.
-        const door = seatProjectOps(list(ops), { board, world, country: seat.country, mint: () => mintId("project", now), chart });
+        let door;
+        try {
+          door = seatProjectOps(list(ops), { board, world, country: seat.country, mint: () => mintId("project", now), chart, statDefinition });
+        } catch (failure) {
+          refusal = clean(failure?.message || failure).slice(0, 280) || "Project change refused: not authorized or the board is full.";
+          return null;
+        }
         if (!door.ops.length) {
           refusal = door.refusal;
           return null;
@@ -1950,6 +2035,7 @@ export const createGameHost = ({
           playerCountry: seat.country,
           round: turn,
           world: { ...world, projects: board },
+          statDefinition,
         });
         const changed = JSON.stringify(next.projects) !== JSON.stringify(normalizeProjects(board));
         if (!changed) {
@@ -2024,8 +2110,8 @@ export const createGameHost = ({
         const all = list(chats);
         const index = all.findIndex((chat) => clean(chat?.id) === id);
         const chat = all[index];
-        const owner = chat ? clean(chat.player) || hostCountry : "";
-        if (!chat || !(same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)))) {
+        const { allowed } = resolveThreadAccess(chat, seat.country, hostCountry);
+        if (!allowed) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2090,6 +2176,7 @@ export const createGameHost = ({
       if (!name) return "Unknown country.";
       if (!readingLeftTo("parties", name, seat)) return "Those parties were not left to your device.";
       ownReadings.delete(readingKey("parties", name));
+      if (playedByAnother(name, seat)) return "Its parties are filled in when the player of that country opens them.";
       try {
         await hold(takeParties({ country: name, landscape, fence }));
       } catch (failure) {
@@ -2148,9 +2235,8 @@ export const createGameHost = ({
         const all = list(chats);
         const index = all.findIndex((chat) => clean(chat?.id) === id);
         const chat = all[index];
-        const owner = chat ? clean(chat.player) || hostCountry : "";
-        const inIt = chat && (same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)));
-        if (!inIt) {
+        const { allowed, owner } = resolveThreadAccess(chat, seat.country, hostCountry, { allowClosed: op === "close" });
+        if (!allowed) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2265,10 +2351,8 @@ export const createGameHost = ({
           ? { id: chatId, player: seat.country, countries: recipients.map((country) => ({ code: country, name: country })), messages: [] }
           : all[found];
         // A thread's owner is chat.player, or the host's seat when blank.
-        const owner = chat ? clean(chat.player) || hostCountry : "";
-        const members = membersOf(chat);
-        const inIt = chat && (same(owner, seat.country) || members.some((name) => same(name, seat.country)));
-        if (!inIt) {
+        const { allowed, owner, members } = resolveThreadAccess(chat, seat.country, hostCountry);
+        if (!allowed) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2365,9 +2449,10 @@ export const createGameHost = ({
     answer: async (connection, { thread }, seat, { store }) => {
       const docs = await store.read();
       const chat = list(docs?.chat).find((entry) => clean(entry?.id) === clean(thread));
-      const owner = chat ? clean(chat.player) || hostCountry : "";
-      const members = membersOf(chat);
-      if (!chat || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) return "You are not in that conversation.";
+      const { allowed, owner, members } = resolveThreadAccess(chat, seat.country, hostCountry);
+      if (!allowed) {
+        return "You are not in that conversation.";
+      }
       const last = list(chat.messages).filter((line) => isRecord(line) && clean(line.text)).at(-1);
       if (!last || !same(clean(last.speaker || last.code) || (clean(last.role) === "user" ? owner : ""), seat.country) || !clean(last.id)) {
         return "Your last message there has been answered already.";
@@ -2401,9 +2486,8 @@ export const createGameHost = ({
         const all = list(chats);
         const index = all.findIndex((chat) => clean(chat?.id) === waiting.thread);
         const chat = all[index];
-        const owner = chat ? clean(chat.player) || hostCountry : "";
-        const members = membersOf(chat);
-        if (!chat || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) {
+        const { allowed, owner, members } = resolveThreadAccess(chat, seat.country, hostCountry);
+        if (!allowed) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2733,6 +2817,8 @@ export const createGameHost = ({
       // is still answered from there; an answer the host has begun is finished.
       setReplies(mode) {
         if (!REPLY_MODES.includes(mode) || mode === replies) return false;
+        sheetGrants.clear();
+        ownReadings.clear();
         replies = mode;
         broadcastLobby();
         sessionChanged();

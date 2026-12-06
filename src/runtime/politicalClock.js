@@ -52,6 +52,7 @@ export const normalizePoliticalSimulationClock = (value) => {
     ...(Number.isInteger(lastProcessedRound) && lastProcessedRound >= 0 ? { lastProcessedRound } : {}),
     responseRemainderMonths: Number.isFinite(remainder) ? round4(clamp(remainder, 0, 0.9999)) : 0,
     ...(heldRegions ? { heldRegions } : {}),
+    ...(heldRegions && typeof source.heldRegionBasis === "string" && /^catalog:\d+:[0-9a-f]{1,8}$/.test(source.heldRegionBasis) ? { heldRegionBasis: source.heldRegionBasis } : {}),
   };
 };
 

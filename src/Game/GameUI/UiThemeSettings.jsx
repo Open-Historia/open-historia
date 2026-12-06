@@ -1,3 +1,4 @@
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useState } from "react";
 import {
   DEFAULT_UI_THEME,
@@ -32,11 +33,10 @@ function ThemeColorEditor({ colorKey, label, selected }) {
     <label className="oh-theme-color-field">
       <span className="oh-theme-color-label">{label}</span>
       <span className="oh-theme-color-controls">
-        <input
-          type="color"
+        <ColorPicker
           aria-label={label}
           value={normalizeUiColor(draft) || selected}
-          onChange={(event) => update(event.target.value)}
+          onChange={nextColor => update(nextColor)}
         />
         <input
           type="text"

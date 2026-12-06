@@ -1,6 +1,22 @@
 /*! Open Historia — pure authoring helpers for structured scripted-event predicates © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { getPoliticalProfile } from "../../runtime/politicalActors.js";
+import { resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
+import { normalizeFeatureSettings } from "../../../server/gameFeatures.js";
+
+// The scenario form may contain a partially typed event that cannot yet be
+// normalized. Preserve it when editing another feature or its enable switch.
+// The existing save boundary still normalizes the complete feature settings.
+export function patchScenarioFeatureDraft(features,key,patch){
+  const effective=normalizeFeatureSettings(features);
+  const rawEvents=features?.worldDirection?.scriptedEvents;
+  if(Array.isArray(rawEvents))effective.worldDirection={...effective.worldDirection,scriptedEvents:rawEvents};
+  // Retain in-progress author text across unrelated feature edits.
+  const rawRules=features?.worldDirection?.priorityRules;
+  if(typeof rawRules==="string")effective.worldDirection={...effective.worldDirection,priorityRules:rawRules};
+  return {...effective,[key]:{...effective[key],...patch}};
+}
 
 const text = (value) => String(value ?? "").trim();
 const record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -29,6 +45,15 @@ export const scriptedEventPolityOptions = (worldInput = {}) => {
   for (const id of Object.keys(power)) addOption(options, id, overrides[id]?.name || actors[id]?.name);
 
   return [...options.values()].sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id));
+};
+
+export const scriptedEventPartyOptions = (world, polity) => {
+  const key = resolveScriptedPolityIdentity(world, polity);
+  if (!key) return [];
+  return array(getPoliticalProfile(world, key)?.parties)
+    .filter(party => typeof party.id === "string" && party.id.trim() && party.id.length <= 160)
+    .map(party => ({id: party.id, label: text(party.name) || party.id}))
+    .sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id));
 };
 
 export const scriptedEventInstitutionOptions = (worldInput = {}) => {

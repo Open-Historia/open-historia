@@ -54,8 +54,8 @@ export const downloadToFile = async ({ url, dest, cap, isAllowed, fetchHop, onPr
     const location = response.headers.get("location");
     if (!location) break;
     const next = new URL(location, current);
+    response.body?.cancel?.().catch?.(() => {});
     if (!isAllowed(next)) {
-      response.body?.cancel?.().catch?.(() => {});
       throw Object.assign(new Error("The file redirected off GitHub."), { status: 400 });
     }
     current = next;

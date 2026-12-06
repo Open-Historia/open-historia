@@ -79,16 +79,17 @@ export const pageAnswersOf = (args = {}) => {
 
 // The map's shapes read here from the file the page names ({ url, names }), as its loadRegions would give them. The
 // page reading them itself and copying them across held it for about a second. Null where they cannot be read here.
-const regionsReadHere = async (ask) => {
+const regionsReadHere = async (ask, signal) => {
   try {
     const file = await ask("regionsFile");
     if (!file?.url || typeof fetch !== "function") return null;
-    const response = await fetch(file.url, { cache: "no-store", credentials: "same-origin" });
+    const response = await fetch(file.url, { cache: "no-store", credentials: "same-origin", signal });
     if (!response.ok) return null;
     const names = new Map(Array.isArray(file.names) ? file.names : []);
     const regions = engineRegionsOf(await response.json(), { nameOf: (id) => names.get(id) });
     return regions.length > 0 ? regions : null;
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || error?.name === "AbortError") throw error;
     return null;
   }
 };
@@ -96,7 +97,7 @@ const regionsReadHere = async (ask) => {
 // The run fought here: `data` as awayInputOf gave it; `ask(name, value)` asks the page; `pause` is called between
 // slices of the run (frontTurn.js runFrontTurn), and stops it by throwing; `rehearsers`, the cores its staff's plans
 // may be fought on together (runtime/fronts/mind/rehearsers.js).
-export const fightAway = (data = {}, { ask, pause = null, rehearsers = null } = {}) => {
+export const fightAway = (data = {}, { ask, pause = null, rehearsers = null, signal = null } = {}) => {
   const { staff = null, tempo = 0, strikes = [], readsMap = false, readsRegions = false, findsRegionsFile = false, ...rest } = data ?? {};
   const asks = Array.isArray(strikes) ? strikes : [];
   return runTurnFronts({
@@ -108,7 +109,7 @@ export const fightAway = (data = {}, { ask, pause = null, rehearsers = null } = 
         return read ? { ...read, arenas: arenasFor(String(read.map?.key ?? "")) } : read;
       },
     } : {}),
-    ...(readsRegions ? { loadRegions: async () => (findsRegionsFile ? await regionsReadHere(ask) : null) ?? ask("loadRegions") } : {}),
+    ...(readsRegions ? { loadRegions: async () => (findsRegionsFile ? await regionsReadHere(ask, signal) : null) ?? ask("loadRegions") } : {}),
     ...(typeof pause === "function" ? { pause } : {}),
     ...(tempo > 0 ? { tempoAllowance: (days) => territoryTempoAllowance(tempo, Math.max(1, days)) } : {}),
     ...(staff && trainedStaffPolicy() ? { staffPolicy: labStaffPolicy(staff), ...(rehearsers ? { rehearsers } : {}) } : {}),

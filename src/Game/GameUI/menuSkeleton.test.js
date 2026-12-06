@@ -39,67 +39,52 @@ const constant = (source, name) => new RegExp(`const ${name} = "([^"]+)";`).exec
 const SHELF = constant(libraryBar, "SHELF_CARD_WIDTH");
 const COMMUNITY_GRID = constant(hub, "COMMUNITY_GRID_TEMPLATE");
 
-test("the library's outlines are its cards' shape: a game's and a scenario's, as many as asked", () => {
-  const games = render(skeleton.MenuCardSkeletons, { count: 8, kind: "game", width: SHELF });
-  assert.equal(count(games, 'class="oh-skeleton"'), 8);
-  assert.equal(count(games, 'aria-hidden="true" class="oh-skeleton"'), 8, "every outline is hidden from a screen reader");
-  // GameCard: 24px corners, at least 22rem, 1.2rem in, a phone shelf's width.
-  assert.equal(count(games, "border-radius:24px"), 8);
-  assert.equal(count(games, "min-height:22rem"), 8);
-  assert.equal(count(games, "padding:1.2rem"), 8);
-  assert.equal(count(games, `flex:0 0 ${SHELF}`), 8);
-  const scenarios = render(skeleton.MenuCardSkeletons, { count: 3, kind: "scenario", width: SHELF });
-  assert.equal(count(scenarios, 'class="oh-skeleton"'), 3);
-  // ScenarioCard: at least 22rem, its title 4rem below the pill.
-  assert.equal(count(scenarios, "min-height:22rem"), 3);
-  assert.equal(count(scenarios, "margin-top:4rem"), 3);
-  // Words nowhere: an outline is shapes and nothing else.
-  for (const html of [games, scenarios]) assert.equal(seen(html).trim(), "");
+test("loading outlines match compact campaign rows and artwork-first scenario cards", () => {
+  const games = render(skeleton.MenuCardSkeletons,{count:8,kind:"game",width:SHELF});
+  assert.equal(count(games,'aria-hidden="true" class="oh-skeleton oh-menu-campaign-row"'),8);
+  assert.equal(count(games,"height:2.6rem"),8);
+  assert.equal(count(games,"height:2rem"),8);
+  const scenarios = render(skeleton.MenuCardSkeletons,{count:3,kind:"scenario",width:SHELF});
+  assert.equal(count(scenarios,'aria-hidden="true" class="oh-skeleton oh-menu-scenario-card"'),3);
+  assert.equal(count(scenarios,"aspect-ratio:16 / 9"),3);
+  assert.equal(count(scenarios,'class="oh-menu-scenario-body"'),3);
+  for(const html of [games,scenarios])assert.equal(seen(html).trim(),"");
 });
-
-test("the real cards are the size the outlines say", () => {
-  const card = (name, next) => libraryBar.slice(libraryBar.indexOf(`const ${name} = `), libraryBar.indexOf(next));
-  const game = card("GameCard", "// A responsive shelf on the main menu.");
-  const scenario = card("ScenarioCard", "// Edit, Clone and Export live behind");
-  for (const [source, height, padding] of [[game, "22rem", /padding: "0\.85rem 1\.05rem 1rem",/], [scenario, "22rem", /padding: "0\.85rem 1\.05rem 1rem",/]]) {
-    assert.match(source, /borderRadius: "24px",/);
-    assert.match(source, new RegExp(`minHeight: "${height}",`));
-    assert.match(source, padding);
-    assert.match(source, /flex: `0 0 \$\{SHELF_CARD_WIDTH\}`,/);
-  }
-  assert.match(hub, /aspectRatio: "16 \/ 9",/);
-  assert.match(hub, /const ScenarioCover = \(\{ post, borderRadius = "10px", marginBottom \}\) =>/);
-  assert.match(hub, /borderRadius: "16px",\s+boxShadow: "0 14px 32px rgba\(0,0,0,0\.45\)",\s+boxSizing: "border-box",\s+color: "#fff",\s+display: "flex",\s+flexDirection: "column",\s+flex: `0 0 \$\{CARD_WIDTH\}`,\s+gap: "0\.55rem",\s+maxWidth: CARD_WIDTH,\s+minWidth: 0,\s+padding: "0\.9rem",/);
-  assert.match(hub, /<div style=\{\{ display: "grid", gap: "0\.8rem", gridTemplateColumns: COMMUNITY_GRID_TEMPLATE, paddingBottom: "0\.35rem" \}\}>/);
-  const lobbies = read("../../multiplayer/ui/LobbiesTab.jsx");
-  assert.match(lobbies, /borderRadius: "18px",\s+padding: "1\.2rem 1\.3rem",/);
-  assert.match(lobbies, /<div style=\{\{ display: "grid", gap: "1\.1rem", maxWidth: "62rem", margin: "0" \}\}>/);
+test("real pages and loading outlines share the same new layout classes",()=>{
+  const css=read("./mainMenuV2.css");
+  assert.match(libraryBar,/oh-menu-resume-card/);
+  assert.match(libraryBar,/oh-menu-campaign-row/);
+  assert.match(libraryBar,/oh-menu-scenario-card/);
+  assert.match(libraryBar,/oh-menu-scenario-grid/);
+  assert.match(css,/\.oh-menu-campaign-list-header,\.oh-menu-campaign-row \{ display:grid;grid-template-columns:var\(--campaign-cols\)/);
+  assert.match(css,/\.oh-menu-scenario-cover \{[^}]*aspect-ratio:16\/9/);
+  assert.match(hub,/aspectRatio: "16 \/ 9",/);
+  assert.match(hub,/className="oh-hub-browse"[^>]*gridTemplateColumns: COMMUNITY_GRID_TEMPLATE/);
+  assert.match(hub,/className="oh-hub-editorial-body"/);
+  const lobbies=read("../../multiplayer/ui/LobbiesTab.jsx");
+  assert.match(lobbies,/borderRadius: "10px",\s+padding: "1\.2rem 1\.3rem",/);
+  assert.match(lobbies,/<div style=\{\{ display: "grid", gap: "1\.1rem", maxWidth: "62rem", margin: "0" \}\}>/);
 });
-
-test("the Community tab's outlines: its browse grid of posts, each with its 16:9 cover", () => {
-  const html = render(skeleton.CommunitySkeleton, { count: 6, gridTemplate: COMMUNITY_GRID, label: "Loading community scenarios…" });
-  assert.match(html, /^<div role="status"><span class="oh-visually-hidden">Loading community scenarios…<\/span><div aria-hidden="true">/);
-  assert.ok(html.includes(`grid-template-columns:${COMMUNITY_GRID}`));
-  assert.equal(count(html, 'class="oh-skeleton"'), 6);
-  assert.equal(count(html, "aspect-ratio:16 / 9"), 6);
-  assert.equal(count(html, "border-radius:16px"), 6);
-  assert.equal(count(html, "border-radius:10px;height:auto"), 6);
-  // The tab's own code still on its way: the help, the five controls and the
-  // licence line above the grid too, and still no words.
-  const whole = render(skeleton.CommunitySkeleton, { count: 2, gridTemplate: COMMUNITY_GRID, label: "Loading Community…", withHeader: true });
-  assert.equal(count(whole, 'class="oh-skeleton"'), 2);
-  assert.equal(count(whole, "height:2rem"), 5);
-  assert.equal(count(html, "height:2rem"), 0, "under the tab's own header, no second one");
-  for (const markup of [html, whole]) assert.equal(seen(markup).trim(), "");
-  assert.deepEqual(unseen(html), ["Loading community scenarios…"]);
-  assert.deepEqual(unseen(whole), ["Loading Community…"]);
+test("Community loading keeps 16:9 art and actual toolbar geometry",()=>{
+  const html=render(skeleton.CommunitySkeleton,{count:6,gridTemplate:COMMUNITY_GRID,label:"Loading community scenarios…"});
+  assert.match(html,/^<div role="status"><span class="oh-visually-hidden">Loading community scenarios…<\/span><div aria-hidden="true">/);
+  assert.ok(html.includes("grid-template-columns:"+COMMUNITY_GRID));
+  assert.equal(count(html,'class="oh-skeleton"'),6);
+  assert.equal(count(html,"aspect-ratio:16 / 9"),6);
+  assert.equal(count(html,'class="oh-hub-editorial-body"'),6);
+  const whole=render(skeleton.CommunitySkeleton,{count:2,gridTemplate:COMMUNITY_GRID,label:"Loading Community…",withHeader:true});
+  assert.equal(count(whole,'class="oh-skeleton"'),2);
+  assert.equal(count(whole,"height:2rem"),3);
+  for(const markup of [html,whole])assert.equal(seen(markup).trim(),"");
+  assert.deepEqual(unseen(html),["Loading community scenarios…"]);
+  assert.deepEqual(unseen(whole),["Loading Community…"]);
 });
 
 test("the Lobbies tab's outlines: its two cards, in its own column", () => {
   const html = render(skeleton.LobbiesSkeleton, { label: "Loading lobbies…" });
   assert.match(html, /^<div role="status"><span class="oh-visually-hidden">Loading lobbies…<\/span><div aria-hidden="true" style="display:grid;gap:1\.1rem;margin:0;max-width:62rem">/);
   assert.equal(count(html, 'class="oh-skeleton"'), 2);
-  assert.equal(count(html, "border-radius:18px;padding:1.2rem 1.3rem"), 2);
+  assert.equal(count(html, "border-radius:10px;padding:1.2rem 1.3rem"), 2);
   assert.equal(seen(html).trim(), "");
 });
 

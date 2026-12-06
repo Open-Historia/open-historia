@@ -1,4 +1,6 @@
 /*! Open Historia — how a Gemini task's answer is asked for © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { TIMELINE_CONSEQUENCE_TOOL_NAME, collectTimelineConsequenceToolCalls } from "./timelineConsequenceWire.js";
+import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
 // The requests behind one Gemini call that has an output function (a task) or
 // none (a plain reply): which form each is sent in, and what is read back from
 // it. main.jsx callGemini hands it everything that is the provider's business
@@ -111,9 +113,17 @@ export function joinGeminiParts(parts) {
 }
 
 export function extractGeminiToolInput(data, tool) {
-    const call = (data?.candidates?.[0]?.content?.parts ?? [])
-    .map((part) => part?.functionCall)
-    .find((entry) => entry?.name === tool?.name);
+    const calls = (data?.candidates?.[0]?.content?.parts ?? [])
+        .map((part) => part?.functionCall)
+        .filter((entry) => entry?.name === tool?.name);
+    if (!calls.length) return null;
+    if (tool?.name === TIMELINE_CONSEQUENCE_TOOL_NAME || isPoliticalActorTool(tool)) {
+        const adapted = calls.map((entry) => ({ function: { name: entry.name, arguments: entry.args } }));
+        return tool.name === TIMELINE_CONSEQUENCE_TOOL_NAME
+            ? collectTimelineConsequenceToolCalls(adapted, tool)
+            : collectPoliticalActorToolCalls(adapted, tool);
+    }
+    const call = calls[0];
     return call?.args && typeof call.args === "object" ? call.args : null;
 }
 
@@ -359,6 +369,7 @@ export async function askGeminiAnswer(io, {
             // the canned fallback, which is what the buffered path protected them
             // from. (Mirrors the OpenAI-compatible path.)
             const streamedError = data?.error;
+            if (!replyText && streamedError && await io.retryStreamQuota?.(streamedError,attempt)) continue;
             if (!replyText && isBusyErrorPayload(streamedError) && !retriedAfterOverload && attempt < retries
                 && io.canRetryBeforeDeadline(io.overloadedRetryDelay)) {
                 retriedAfterOverload = true;

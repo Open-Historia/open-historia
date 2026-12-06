@@ -39,6 +39,7 @@
 
 import { leaderAfterOfficeChange, normalizePoliticalActorRecord, normalizePoliticalActors, politicalSystemTypeOf } from "./politicalActors.js";
 import { normalizePoliticalLandscape, normalizePolitics } from "./politics.js";
+import { validateExplicitLegislativeEvent } from "./politicalLegislature.js";
 import { nameKey, sameName } from "../../server/nameKey.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -145,7 +146,8 @@ export const foldLandscapeIntoActor = (actor, landscape, { polityKey = "", newer
     : base.politicalSystem;
   if (read.legislature) government.legislature = read.legislature;
   if (read.legislatureSeats) government.legislatureSeats = read.legislatureSeats;
-  if (read.nextElection) government.nextElection = read.nextElection;
+  // A secondary landscape assessment must not move or reopen a canonical election.
+  if (read.nextElection && !government.nextElection) government.nextElection = read.nextElection;
   // (Named, not by id: the record's normalizer finds each among the parties, a new one included.)
   if (governing.length > 0) {
     government.rulingParties = governing;
@@ -154,7 +156,7 @@ export const foldLandscapeIntoActor = (actor, landscape, { polityKey = "", newer
     delete government.coalitionPartyIds;
     delete government.rulingParty;
   }
-  return {
+  const folded = {
     ...base,
     polityKey: clean(base.polityKey) || clean(polityKey),
     parties,
@@ -162,6 +164,14 @@ export const foldLandscapeIntoActor = (actor, landscape, { polityKey = "", newer
     ...(leader ? { leader } : {}),
     ...(politicalSystem ? { politicalSystem } : {}),
   };
+  const capacityError = validateExplicitLegislativeEvent(base, folded);
+  if (capacityError) {
+    // Legacy migration must remain readable; a live compile must not commit
+    // a conflicting new allocation against explicitly recorded categories.
+    if (newer) return base;
+    throw new Error(capacityError);
+  }
+  return folded;
 };
 
 // A world's Political World with what an old save kept in world.politics folded

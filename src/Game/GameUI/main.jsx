@@ -352,9 +352,17 @@ const Main = ({
   // The main menu's Settings are for every game; a game's ☰ adds its own.
   const [settingsScope, setSettingsScope] = useState("game");
   const [isCheatsOpen, setIsCheatsOpen] = useState(false);
-  const [shouldLoadCheats, setShouldLoadCheats] = useState(false);
   const [isDebugConsoleOpen, setIsDebugConsoleOpen] = useState(false);
-  const [shouldLoadDebugConsole, setShouldLoadDebugConsole] = useState(false);
+  const debugLauncher = useRef(null);
+  const openDebugConsole = () => {
+    debugLauncher.current = document.activeElement;
+    setIsSettingsOpen(false);
+    setIsDebugConsoleOpen(true);
+  };
+  const closeDebugConsole = () => {
+    setIsDebugConsoleOpen(false);
+    requestAnimationFrame(() => { if(debugLauncher.current?.isConnected)debugLauncher.current.focus({preventScroll:true}); });
+  };
   const [isInteractiveOpen, setIsInteractiveOpen] = useState(false);
   const [loreCampaignId, setLoreCampaignId] = useState("");
   const [isAdvisorOpen, setIsAdvisorOpen] = useState(false);
@@ -373,7 +381,7 @@ const Main = ({
   const [pendingCountryTarget, setPendingCountryTarget] = useState("");
   // Stable, so the memoized StatsPane still skips this component's re-renders.
   const consumeCountryTarget = useCallback(() => setPendingCountryTarget(""), []);
-  const [isForcesOpen, setIsForcesOpen] = useState(false);
+  const [forceHost, setForceHost] = useState(null);
   const [activeBottomPanel, setActiveBottomPanel] = useState(null);
   // Which tab the Actions panel is asked to show (actions.jsx): Projects &
   // Operations is its second tab, which the advisor's board card opens. A new
@@ -399,6 +407,7 @@ const Main = ({
   // names the country the game is really played as. Null until the record is
   // read; a game with no country says so with an empty name.
   const playedCountry = useRuntimeState("game", selectPlayedCountry);
+  const playerActorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
   const liveGameDate = useRuntimeState("game", selectPlayedDate);
   const liveGameStartDate = useRuntimeState("game", selectPlayedStartDate);
   useEffect(() => {
@@ -485,8 +494,9 @@ const Main = ({
   useEffect(() => {
     if (!sharedRole) return;
     setIsCheatsOpen(false);
-    setIsForcesOpen(false);
   }, [sharedRole]);
+  // Administrative selections are scoped to the entered campaign, not its individual world writes.
+  useEffect(() => { setIsCheatsOpen(false); }, [activeGame?.id, gameEntered, mainMenuOpen]);
 
   // Asked again while the warning is up. WebGL is refused for a moment while
   // the system's graphics process is being started again (a laptop changing
@@ -521,10 +531,10 @@ const Main = ({
       isCheatsOpen && "cheats",
       isAdvisorOpen && "advisor",
       isCountryOpen && "country",
-      isForcesOpen && "forces",
+      isCheatsOpen && Boolean(forceHost) && "forces",
     ].filter(Boolean);
     logDebugEvent("ui", `Open panels: ${open.length ? open.join(", ") : "(none)"}`, undefined, { verbose: true });
-  }, [activeBottomPanel, isSettingsOpen, isCheatsOpen, isAdvisorOpen, isCountryOpen, isForcesOpen]);
+  }, [activeBottomPanel, isSettingsOpen, isCheatsOpen, isAdvisorOpen, isCountryOpen, forceHost]);
 
   // Idle diplomacy drip: each real-world minute the game is open (and has a
   // running game), there is a small chance a polity messages the player's
@@ -578,13 +588,20 @@ const Main = ({
   // on a campaign the player has not entered.
   useEffect(() => {
     if (hasNoGames || mainMenuOpen || !gameEntered) return undefined;
+    const activity = createPlayerActivity();
+    const listenerOptions = { capture: true, passive: true };
+    for (const type of PLAYER_ACTIVITY_EVENTS) window.addEventListener(type, activity.note, listenerOptions);
     const iv = setInterval(() => {
       if (document.visibilityState !== "visible" || inSharedGame()) return;
+      if (!activity.isPresent()) return;
       import("../AI/gameplay.js")
         .then(({ maybeGatherIntelligence }) => maybeGatherIntelligence())
         .catch(() => {});
     }, 60000);
-    return () => clearInterval(iv);
+    return () => {
+      clearInterval(iv);
+      for (const type of PLAYER_ACTIVITY_EVENTS) window.removeEventListener(type, activity.note, listenerOptions);
+    };
   }, [hasNoGames, mainMenuOpen, gameEntered]);
 
   useEffect(() => {
@@ -604,7 +621,7 @@ const Main = ({
     return () => window.removeEventListener("ai:fallback-changed", refresh);
   }, []);
 
-  const toggleFullscreen = (shouldBeFull) => {
+  const toggleFullscreen = async (shouldBeFull) => {
     // Mobile Safari (iOS/iPad) exposes the Fullscreen API webkit-prefixed, and
     // iPhone Safari doesn't support element fullscreen at all — so probe for the
     // right methods and never call an undefined one (which threw before, so the
@@ -615,17 +632,18 @@ const Main = ({
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
     try {
       if (shouldBeFull) {
-        if (!fsElement && request) {
-          const result = request.call(el);
-          if (result && typeof result.catch === "function") {
-            result.catch((error) => console.error("Error with fullscreen", error));
-          }
-        }
-      } else if (fsElement && exit) {
-        exit.call(document);
+        if (fsElement) return true;
+        if (!request) return false;
+        await request.call(el);
+        return true;
       }
+      if (!fsElement) return true;
+      if (!exit) return false;
+      await exit.call(document);
+      return true;
     } catch (error) {
       console.error("Error with fullscreen", error);
+      return false;
     }
   };
 
@@ -803,9 +821,8 @@ const Main = ({
   useBackToClose(isAdvisorOpen, () => setIsAdvisorOpen(false));
   useBackToClose(isCountryOpen, () => setIsCountryOpen(false));
   useBackToClose(isWarRoomOpen, () => setIsWarRoomOpen(false));
-  useBackToClose(isForcesOpen, () => setIsForcesOpen(false));
   useBackToClose(isCheatsOpen, () => setIsCheatsOpen(false));
-  useBackToClose(isDebugConsoleOpen, () => setIsDebugConsoleOpen(false));
+  useBackToClose(isDebugConsoleOpen, closeDebugConsole);
   useBackToClose(isInteractiveOpen, () => setIsInteractiveOpen(false));
   useBackToClose(Boolean(loreCampaignId), () => setLoreCampaignId(""));
   useBackToClose(isSettingsOpen, () => {
@@ -832,6 +849,16 @@ const Main = ({
     window.addEventListener(MAP_CARD_OPENED, onCardOpened);
     return () => window.removeEventListener(MAP_CARD_OPENED, onCardOpened);
   }, [isMobile, activeBottomPanel]);
+
+  useEffect(()=>{
+    const openFinance=()=>{
+      if(!gameEntered||mainMenuOpen||sharedRole||!activeGame?.id||!playedCountry)return;
+      setActionsTab({tab:"projects",finance:true,campaignId:activeGame.id,country:playedCountry,actorEpoch:playerActorEpoch});
+      setActiveBottomPanel("actions");
+    };
+    window.addEventListener("oh:open-government-finances",openFinance);
+    return ()=>window.removeEventListener("oh:open-government-finances",openFinance);
+  },[gameEntered,mainMenuOpen,sharedRole,activeGame?.id,playedCountry,playerActorEpoch]);
 
   useEffect(() => {
     const openCountryStats = (event) => {
@@ -866,11 +893,11 @@ const Main = ({
     <>
       {showWebGLWarning && <WebGLWarningPopup />}
       <div data-oh-hud="" style={hudStyle}>
-        <LibraryTopBar onOpenSettings={() => {
+        <LibraryTopBar settingsOpen={isSettingsOpen} onOpenSettings={() => {
           setSettingsScope("app");
           setSettingsInitialSection("general");
           setIsSettingsOpen(true);
-        }} />
+        }} debugOpen={isDebugConsoleOpen} onOpenDebugConsole={openDebugConsole} />
         {/* The game's own controls, and with them everything they run (the
             date widget runs the game), are mounted when a game is opened and
             not before: at startup the menu above is all there is. */}
@@ -890,6 +917,7 @@ const Main = ({
               onOpenAdvisor={openAdvisor}
               activePanel={activeBottomPanel}
               onTogglePanel={toggleBottomPanel}
+              onSetPanel={setActiveBottomPanel}
               mapRef={mapRef}
               actionsTab={actionsTab}
             />
@@ -901,10 +929,11 @@ const Main = ({
             />
             <Search mapRef={mapRef} besideWarRoom={hasFronts} />
             <ForcesPanel
+              key={activeGame?.id}
               mapRef={mapRef}
               topOffset={TOP_BAR_OFFSET}
-              open={isForcesOpen}
-              onToggle={() => setIsForcesOpen((v) => !v)}
+              open={isCheatsOpen && Boolean(forceHost) && !sharedRole && !mainMenuOpen}
+              embeddedHost={forceHost}
             />
             <AdvisorButton
               isAdvisorOpen={isAdvisorOpen}
@@ -939,6 +968,7 @@ const Main = ({
       <Suspense fallback={null}>
         {shouldLoadAdvisor && (
           <LazyAdvisorPanel
+            key={playerActorEpoch}
             isAdvisorOpen={isAdvisorOpen}
             mapRef={mapRef}
             onClose={() => setIsAdvisorOpen(false)}
@@ -970,12 +1000,12 @@ const Main = ({
       </Suspense>
       <Suspense fallback={null}>
         <Presence open={isCheatsOpen}>
-          <LazyCheatsPanel open={isCheatsOpen} onClose={() => setIsCheatsOpen(false)} onOpenForces={() => { setIsCheatsOpen(false); setIsForcesOpen(true); }} />
+          <LazyCheatsPanel key={activeGame?.id} open={isCheatsOpen && gameEntered && !sharedRole && !mainMenuOpen} onClose={() => setIsCheatsOpen(false)} onForceHost={setForceHost} />
         </Presence>
       </Suspense>
       <Suspense fallback={null}>
         <Presence open={isDebugConsoleOpen}>
-          <LazyDebugConsole open={isDebugConsoleOpen} onClose={() => setIsDebugConsoleOpen(false)} />
+          <LazyDebugConsole open={isDebugConsoleOpen} onClose={closeDebugConsole} allowWorldExport={gameEntered&&!mainMenuOpen&&!hasNoGames} />
         </Presence>
       </Suspense>
       <Suspense fallback={null}>
@@ -1052,7 +1082,7 @@ const Main = ({
             gameName: activeGame?.name || "",
             scenarioName: runtimeScenario?.name || "",
             countryName: activeCountryName || activeGame?.country || "",
-            date: activeGame?.currentDate || "",
+            date: liveGameDate || activeGame?.currentDate || "",
           }}
           initialSection={settingsInitialSection}
           scope={settingsScope}
@@ -1066,24 +1096,21 @@ const Main = ({
           // The game master's tools write the game itself, which in a shared
           // game is the host's engine's alone: they are not offered there.
           onOpenCheats={sharedRole ? undefined : () => {
-            setShouldLoadCheats(true);
             setIsCheatsOpen(true);
             setIsSettingsOpen(false);
           }}
-          onOpenDebugConsole={() => {
-            setShouldLoadDebugConsole(true);
-            setIsDebugConsoleOpen(true);
-            setIsSettingsOpen(false);
-          }}
+          onOpenDebugConsole={openDebugConsole}
           topOffset={TOP_BAR_OFFSET}
           isFullscreenEnabled={isFullscreenEnabled}
           isGlobeEnabled={isGlobeEnabled}
           isTerrainEnabled={isTerrainEnabled}
-          onToggleFullscreen={() => {
+          onToggleFullscreen={async () => {
             const newState = !isFullscreenEnabled;
-            setIsFullscreenEnabled(newState);
-            toggleFullscreen(newState);
-            logSettingChange("Fullscreen", newState);
+            const changed = await toggleFullscreen(newState);
+            if (changed) {
+              setIsFullscreenEnabled(newState);
+              logSettingChange("Fullscreen", newState);
+            }
           }}
           onToggleGlobe={() => {
             setIsGlobeEnabled(!isGlobeEnabled);

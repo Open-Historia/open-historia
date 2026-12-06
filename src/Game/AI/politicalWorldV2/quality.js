@@ -5,6 +5,7 @@
  */
 
 import { isFinitePowerScore } from "../../../runtime/powerStatus.js";
+import { assessPoliticalLegislativeCoverage } from "../../../runtime/politicalWorldGeneration.js";
 import { derivePoliticalWorldV2MembershipSurface, incompletePoliticalWorldV2Actors } from "./simpleWorklist.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -71,12 +72,20 @@ export const evaluatePoliticalWorldV2Quality = ({
     dedupedUnresolved.push(item);
   }
 
+  const legislativeReview = expected.flatMap(polityKey => {
+    const actor = checkpoint?.stagedWorld?.politicalActors?.byPolity?.[polityKey];
+    if (actor?.politicalSystem?.representation !== "electoral") return [];
+    const coverage = assessPoliticalLegislativeCoverage(actor);
+    return ["unaccounted", "overallocated"].includes(coverage.status) ? [{ polityKey, ...coverage }] : [];
+  });
+  if (checkpoint?.actorReviewOnly === true) blockingErrors.push("Actor review is not a complete Political World.");
   const canonicalReady = dedupedUnresolved.length === 0 && blockingErrors.length === 0;
   return {
     structuralReady: clean(checkpoint?.status) !== "blocked",
     canonicalReady,
     unresolved: dedupedUnresolved,
     blockingErrors,
+    legislativeReview,
     warnings: unique(checkpoint?.warnings),
     counts: {
       polities: expected.length,

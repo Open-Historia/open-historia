@@ -25,16 +25,28 @@ const clampPct = (value, fallback = DEFAULT_INTELLIGENCE) => {
 };
 const clamp01 = (n, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, n));
 
+const samePolityName = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+const rawIntelligenceFor = (world, polity) => {
+  const table = world?.intelligence;
+  if (!table || typeof table !== "object") return undefined;
+  const trimmed = String(polity ?? "").trim();
+  if (!trimmed) return undefined;
+  if (Object.hasOwn(table, trimmed)) return table[trimmed];
+  const key = Object.keys(table).find((entry) => samePolityName(entry, trimmed));
+  return key ? table[key] : undefined;
+};
+
 // A polity's intelligence service, 0-100. Absent means "ordinary" rather than
 // "none": every country runs one, whether or not the AI has ever rated it.
 export const intelligenceOf = (world, polity) =>
-  clampPct(world?.intelligence?.[String(polity ?? "").trim()], DEFAULT_INTELLIGENCE);
+  clampPct(rawIntelligenceFor(world, polity), DEFAULT_INTELLIGENCE);
 
 // Whether anything has ever put a number on this service. intelligenceOf()
 // answers "ordinary" for an unrated one — right for the maths, wrong for the
 // question "does this polity still need its first reading".
-export const isIntelligenceRated = (world, polity) =>
-  Number.isFinite(Number(world?.intelligence?.[String(polity ?? "").trim()]));
+export const ratedIntelligenceOf = (world, polity) =>
+  normalizeIntelligenceRating(rawIntelligenceFor(world, polity));
+export const isIntelligenceRated = (world, polity) => ratedIntelligenceOf(world, polity) !== null;
 
 // A rating as the model wrote it -> what goes in the world, or null for junk.
 export const normalizeIntelligenceRating = (value) => {
@@ -160,11 +172,11 @@ const isLive = (spy) => spy.status === "active" || spy.status === "turned";
 // The player's own spies that still appear to be working. A turned spy is
 // included on purpose: from the owner's side it looks active until suspected.
 export const activeSpies = (world, owner) =>
-  normalizeSpies(world?.spies).filter((spy) => isLive(spy) && (!owner || spy.owner === owner));
+  normalizeSpies(world?.spies).filter((spy) => isLive(spy) && (!owner || samePolityName(spy.owner, owner)));
 
 // Every spy some other polity has in `target`, live or awaiting a decision.
 export const foreignSpies = (world, target) =>
-  normalizeSpies(world?.spies).filter((spy) => spy.target === target && (isLive(spy) || spy.status === "discovered"));
+  normalizeSpies(world?.spies).filter((spy) => samePolityName(spy.target, target) && (isLive(spy) || spy.status === "discovered"));
 
 // An agent's id: its owner, its target and a serial, never one another agent
 // holds (a recall, a turn or an exposure is applied to every agent with the
@@ -192,7 +204,7 @@ export const deploySpy = (world, target, { date = "", playerPolity = "", owner =
   const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
   if (who && same(name, who)) throw new Error("You cannot spy on yourself.");
   const spies = normalizeSpies(world?.spies);
-  const mine = spies.filter((spy) => spy.owner === who && isLive(spy));
+  const mine = spies.filter((spy) => samePolityName(spy.owner, who) && isLive(spy));
   if (mine.some((spy) => same(spy.target, name))) throw new Error(`A spy is already deployed in ${name}.`);
   if (mine.length >= MAX_ACTIVE_SPIES) {
     throw new Error(`Your service can run at most ${MAX_ACTIVE_SPIES} spies at once. Recall one first.`);
@@ -331,11 +343,11 @@ export const applySpyOps = (world, ops, { date = "", playerPolity = "" } = {}) =
     try {
       if (op === "deploy") {
         spies = deploySpy({ spies }, target, { date, playerPolity: owner });
-        const placed = spies.find((spy) => spy.owner === owner && isLive(spy) && same(spy.target, target));
+        const placed = spies.find((spy) => samePolityName(spy.owner, owner) && isLive(spy) && same(spy.target, target));
         if (placed && coverStory) spies = setCoverStory({ spies }, placed.id, coverStory);
         applied.push({ op, target: placed?.target || target });
       } else {
-        const spy = spies.find((entry) => entry.owner === owner && isLive(entry) && same(entry.target, target));
+        const spy = spies.find((entry) => samePolityName(entry.owner, owner) && isLive(entry) && same(entry.target, target));
         if (!spy) throw new Error(`No agent of yours is in ${target || "that country"}.`);
         spies = recallSpy({ spies }, spy.id);
         applied.push({ op, target: spy.target });
@@ -488,7 +500,8 @@ export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "
   const player = String(playerPolity ?? "").trim();
   const people = [...new Set([player, ...(Array.isArray(playerPolities) ? playerPolities : []).map((name) => String(name ?? "").trim())].filter(Boolean))];
   const shared = people.length > 1;
-  const isPerson = (polity) => people.includes(polity);
+  const samePolity = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+  const isPerson = (polity) => people.some((person) => samePolity(person, polity));
   const onlyFor = (polity) => (shared ? { audience: [polity] } : {});
   let spies = normalizeSpies(world?.spies);
   const events = [];
@@ -595,12 +608,12 @@ export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "
   // candidate. The player's rolls are keyed as they always were.
   for (const person of people) {
     const theirs = person === player ? candidates : (typeof candidatesFor === "function" ? candidatesFor(person) : []);
-    const inside = () => spies.filter((spy) => spy.target === person && (isLive(spy) || spy.status === "discovered"));
+    const inside = () => spies.filter((spy) => samePolity(spy.target, person) && (isLive(spy) || spy.status === "discovered"));
     for (const candidate of Array.isArray(theirs) ? theirs : []) {
       const polity = String(candidate?.polity ?? "").trim();
-      if (!polity || polity === person || (shared && isPerson(polity))) continue;
+      if (!polity || samePolity(polity, person) || (shared && isPerson(polity))) continue;
       if (inside().length >= MAX_FOREIGN_SPIES) break;
-      if (inside().some((spy) => spy.owner === polity)) continue;
+      if (inside().some((spy) => samePolity(spy.owner, polity))) continue;
       const key = person === player ? `${polity}:deploy` : `${polity}:deploy:${person}`;
       if (roll(key) < foreignDeployChance(intel(polity), { hostile: candidate?.hostile === true, hostility: candidate?.hostility })) {
         spies = [...spies, {

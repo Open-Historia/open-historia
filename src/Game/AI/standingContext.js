@@ -163,7 +163,7 @@ export const describeStatSheet = (sheetInput, name = "") => {
   const sheet = normalizeCountryStatSheet(sheetInput);
   if (!sheet) return "";
   const economic = asText(buildCompactEconomicContext(sheet));
-  const custom = Object.entries(asObject(sheet.customStats)).slice(0, 16).map(([key, value]) => `${key} ${value}`);
+  const custom = Object.entries(asObject(sheet.customStats)).slice(0, 16).map(([key, value]) => key+" "+(typeof value==="object"?JSON.stringify(value):value));
   const rest = [
     field("population", sheet.population?.total, compactNumber),
     field("stability", sheet.stability, (number) => `${number}/100`),

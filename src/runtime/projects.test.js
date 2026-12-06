@@ -800,3 +800,20 @@ test("a belief is one service's, believed through its own turned agent in that c
   assert.equal(plantedOn({ ...entry, ownerCode: "Saxony" }, { spies: [turned], players: ["France"] }), null, "its agent is in Prussia");
   assert.equal(plantedOn({ ...entry, ownerCode: "France" }, { spies: [turned], players: ["France"] }), null, "never of its own country");
 });
+
+
+test("archived operation presence is board-scoped, exact, and never an input for closing live work",()=>{
+ const active=spy();
+ const archived=linked({kind:"operation",status:"failed",ownerCode:""});
+ const archive=[{id:archived.id,board:"world",project:archived}];
+ const options={playerPolity:"France",recoveryArchive:archive,recoveryBoard:"world"};
+ assert.deepEqual(spyOperationOps([active],[],options),[]);
+ assert.deepEqual(spyOperationOps([spy({status:"exposed"})],[],options),[]);
+ assert.equal(spyOperationOps([active],[],{...options,recoveryBoard:"seat:France"}).length,1);
+ assert.equal(spyOperationOps([spy({id:"different-agent"})],[],options).length,1);
+ assert.equal(spyOperationOps([active],[],{...options,recoveryArchive:[{...archive[0],project:{...archived,ownerCode:"Germany"}}]}).length,1);
+ assert.equal(spyOperationOps([active],[],{...options,recoveryArchive:[{...archive[0],project:{...archived,kind:"project"}}]}).length,1);
+ assert.equal(spyOperationOps([active],[],{...options,recoveryBoard:"seat:france",recoveryArchive:[{...archive[0],board:"seat:France"}]}).length,0);
+ const live=linked({status:"active"});
+ assert.equal(spyOperationOps([spy({status:"exposed"})],[live],options)[0].op,"fail");
+});

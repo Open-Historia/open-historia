@@ -388,15 +388,25 @@ export const couldNotBeReached = () => ({ kind: "busy", reason: "could not be re
 // in every locale (Chromium's "Failed to fetch", Firefox's "NetworkError when
 // attempting to fetch resource.", Safari's "Load failed", Node's "fetch failed").
 const UNREACHABLE_TEXT = /failed to fetch|fetch failed|networkerror|network error|load failed|network request failed|error in (?:input|body) stream/i;
-export const isUnreachableError = (error) => error?.providerFailure?.reason === "could not be reached"
-    || (error instanceof TypeError && UNREACHABLE_TEXT.test(String(error.message)));
+export const isUnreachableError = (error) => {
+    for (let cur = error, depth = 0; cur && depth < 4; cur = cur.cause, depth += 1) {
+        if (cur?.providerFailure?.reason === "could not be reached") return true;
+        if (cur instanceof TypeError && UNREACHABLE_TEXT.test(String(cur.message))) return true;
+    }
+    return false;
+};
 
 // The same thing happening later: fetch() had answered, and the connection
 // broke while the body was being read. Chromium words that "network error" and
 // Firefox "Error in input stream" (or "body stream"). The list above knew
 // neither, so a model whose server went down mid-answer left no mark at all.
 const BROKEN_BODY_TEXT = /^network error$|^error in (?:input|body) stream$/i;
-export const isBrokenBodyError = (error) => error instanceof TypeError && BROKEN_BODY_TEXT.test(String(error.message).trim());
+export const isBrokenBodyError = (error) => {
+    for (let cur = error, depth = 0; cur && depth < 4; cur = cur.cause, depth += 1) {
+        if (cur instanceof TypeError && BROKEN_BODY_TEXT.test(String(cur.message).trim())) return true;
+    }
+    return false;
+};
 
 // The connection closed while the answer was still arriving. What the player
 // reads, whichever way it showed: a body that failed to read partway, or a
@@ -470,6 +480,8 @@ export const unreachableServerMessage = (server, reason) => {
 
 export const unreachableServerError = (server, reason) => {
     const error = new Error(unreachableServerMessage(server, reason));
+    // Keep the upstream transport code separately from the fallback policy.
+    error.transportCode = reason;
     error.providerFailure = couldNotBeReached();
     return error;
 };

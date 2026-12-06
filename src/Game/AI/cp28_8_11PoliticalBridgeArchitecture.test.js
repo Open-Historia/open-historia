@@ -24,7 +24,7 @@ test("generated events expose a compact politicalActorOps bridge and apply it af
   const unitOpsIndex = state.indexOf("if (event.impacts.unitOps?.length)", actorOpsIndex);
   assert.ok(renameIndex >= 0 && actorOpsIndex > renameIndex, "Political Actor mutation must follow polity rename in the same event");
   assert.ok(unitOpsIndex > actorOpsIndex, "Political Actor mutation remains inside the canonical event application sequence");
-  assert.match(state, /applyPoliticalActorOperation\(nextWorld, decoded\.operation\)/);
+  assert.match(state, /applyPoliticalActorOperation\(nextWorld, decoded\.operation, \{ eventDate: event\?\.date \}\)/);
 });
 
 test("idle and event-triggered diplomacy both consume bounded PWv2 context without adding a request", () => {

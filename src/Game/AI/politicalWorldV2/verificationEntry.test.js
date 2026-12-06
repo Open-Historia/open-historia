@@ -63,3 +63,15 @@ test("complex challenged paths fail closed instead of silently clearing an oblig
     challengedFacts: [{ path: "parties[0].identity", display: "{\"id\":\"party-a\",\"name\":\"Party A\"}" }],
   }, entry), true);
 });
+
+test("current run ownership excludes stale inherited generated provenance",()=>{
+  const baseline={polityKey:"Republic A",parties:[{id:"a",name:"Authored identity"}],generationProvenance:{byPath:{parties:{source:"generated",generatedAt:"old"}}}};
+  const staged=structuredClone(baseline);
+  staged.parties[0].seats=73;
+  staged.generationProvenance.byPath["parties[a].seats"]={source:"generated",generatedAt:"new"};
+  const entry=baseEntry("Republic A",{parties:[{id:"a",name:"Attempted overwrite",seats:73}]});
+  entry.validation.appliedPaths=["parties[a].seats"];
+  const rebased=rebasePoliticalWorldVerificationEntry(entry,staged,{baselineActor:baseline});
+  assert.deepEqual(rebased.proposal.actorPatch,{parties:[{id:"a",seats:73}]});
+  assert.deepEqual(rebased.validation.appliedPaths,["parties[a].seats"]);
+});

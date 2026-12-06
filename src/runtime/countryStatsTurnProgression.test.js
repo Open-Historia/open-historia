@@ -259,3 +259,22 @@ test("a missing authoritative region refuses time-advancing legal transfer witho
   }), /no matching region in the authoritative map catalog/);
   assert.deepEqual(before, original, "no partial World mutation reaches the canonical input");
 });
+
+test("G5G: accepted nonmonetary turn forwards actual funding authority to population progression", () => {
+  const before = world();
+  before.projectFundingMode = "nonmonetary";
+  before.countryStats.Aland = normalizeCountryStatSheet({ population: { total: 1000, annualGrowthRate: 2 }, customStats: { legitimacy: 55 } });
+  const after = apply(before, []);
+  assert.equal(after.countryStats.Aland.population.total, 1020);
+  assert.equal(after.countryStats.Aland.economy, undefined);
+  assert.equal(after.countryStats.Aland.territorialScope, undefined);
+  const change = event("population-policy", "2026-07-01", { polityChanges: [{ code: "Aland", stats: { population: { annualGrowthRate: -2 } } }] });
+  const changed = apply(before, [change]).countryStats.Aland;
+  assert.ok(changed.population.total < after.countryStats.Aland.population.total);
+  assert.equal(changed.economy, undefined);
+  const cession = event("handover-nonmonetary", "2026-07-01", { regionTransfers: [{ regionId: "region-A", fromCode: "Aland", toCode: "Borduria" }] });
+  const paused = apply(before, [cession]);
+  assert.equal(paused.countryStats.Aland.continuity.progressionBlocked, true);
+  assert.deepEqual(apply(paused, [], "2027-01-01", "2028-01-01").countryStats.Aland, paused.countryStats.Aland);
+  assert.deepEqual(apply({ ...before, projectFundingMode: "gdp-proxy" }, []).countryStats.Aland, before.countryStats.Aland);
+});

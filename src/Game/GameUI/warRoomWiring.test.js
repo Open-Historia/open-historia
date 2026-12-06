@@ -160,9 +160,9 @@ test("the war room writes through its own seam and asks one request a message", 
 test("a scenario's fronts are authored in the Workshop and built when its game is first entered", () => {
   const library = read("libraryBar.jsx");
   // Under the Wars feature in the Features tab, which was the War tab (2026-11-01).
-  assert.match(library, /\? \["overview", "world", "history", "politics"/);
-  assert.match(library, /extras=\{kind === "scenario" \? \{\s*fronts: \([\s\S]*?<ScenarioFrontsPanel/);
-  assert.match(read("ScenarioFrontsPanel.jsx"), /await saveScenario\(scenarioId, \{ worldPatch: \{ scenarioFronts: fronts \} \}\);\s*onDetailsChange\?\.\(nextDetails\);/);
+  assert.match(library, /kind === "scenario"\) return <AdvancedScenarioDesigner/);
+  assert.match(read("AdvancedScenarioDesigner.jsx"), /militaryTab==="fronts"&&<DesignerStartingFronts/);
+  assert.match(read("DesignerStartingFronts.jsx"), /field:"scenarioFronts",read:startingFrontsDraft,plan:planStartingFrontSave/);
   const time = read("time.jsx");
   assert.match(time, /maybeOpenScenarioFronts\(\)\s*\.then\(\(outcome\) => \{\s*if \(outcome === "later"\) scenarioFrontsAttemptedRef\.current = false;/);
   assert.match(time, /if \(\(fresh && prehistoryHasContent\(worldState\.prehistory\)\) \|\| isMainMenuOpen\(\)\) \{\s*return;/, "after the scenario's own pre-history, which writes the wars");

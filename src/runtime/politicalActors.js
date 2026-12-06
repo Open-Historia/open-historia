@@ -1,7 +1,10 @@
 /*! Open Historia — political actor runtime domain */
 
+import { normalizeElectionSchedule } from "./electionSchedule.js";
+import { LEGISLATIVE_EXTRA_SEAT_FIELDS, seatInteger } from "./politicalLegislature.js";
 import { resolveStockCountryCode } from "./polityIdentity.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
+import { normalizePoliticalIssueKey } from "./politicalIssueRegistry.js";
 import { PARTY_ROLES, findIdeology } from "./politics.js";
 import { lookedUp } from "./worldLookups.js";
 import { nameKey } from "../../server/nameKey.js";
@@ -79,6 +82,19 @@ export const representationForSystem = ({ type = "", parties = [], powerBlocs = 
     if (Array.isArray(parties) && parties.length) return POLITICAL_REPRESENTATIONS.ELECTORAL;
     if (Array.isArray(powerBlocs) && powerBlocs.length) return POLITICAL_REPRESENTATIONS.ELITE_FACTIONS;
     return POLITICAL_REPRESENTATIONS.NONE;
+};
+
+// Existing rosters may coexist: representation selects the party metric,
+// not whether independently recorded power blocs exist. Keep the primary
+// representation requirements separate from these quantitative channels.
+export const politicalLandscapeChannels = (actor, representation = actor?.politicalSystem?.representation) => {
+    const parties = Array.isArray(actor?.parties) ? actor.parties : [];
+    const blocs = Array.isArray(actor?.powerBlocs) ? actor.powerBlocs : [];
+    const channels = [];
+    if (representation === POLITICAL_REPRESENTATIONS.ELECTORAL) channels.push({ collection: "parties", metric: "support", entities: parties });
+    else if (representation === POLITICAL_REPRESENTATIONS.PARTY_STATE) channels.push({ collection: "parties", metric: "influence", entities: parties });
+    if (blocs.length) channels.push({ collection: "powerBlocs", metric: "influence", entities: blocs });
+    return channels;
 };
 
 // The systems whose government answers to a parliament.
@@ -163,7 +179,7 @@ const cloneActorValue = (value) => {
 };
 
 const clampPercent = (value) => {
-    if (value === null || value === undefined || value === "") return null;
+    if (typeof value !== "number" && !(typeof value === "string" && value.trim())) return null;
     const number = Number(value);
     if (!Number.isFinite(number)) return null;
     return Math.max(0, Math.min(100, Math.round(number * 10) / 10));
@@ -191,13 +207,6 @@ const clampSignedPercent = (value) => {
     return Math.max(-100, Math.min(100, Math.round(number * 10) / 10));
 };
 
-const POLITICAL_RESPONSE_ISSUE_KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-
-const normalizePoliticalResponseIssueKey = (value) => {
-    const key = clean(value).toLocaleLowerCase().replace(/[\s.]+/g, "_");
-    return POLITICAL_RESPONSE_ISSUE_KEY_PATTERN.test(key) ? key : "";
-};
-
 export const normalizePoliticalResponseIssue = (value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const out = {};
@@ -219,11 +228,13 @@ export const normalizePoliticalResponseIssue = (value) => {
 // simulator must not re-interpret arbitrary text every tick to rediscover an
 // actor's issue position. Public/intelligence projections whitelist fields and
 // therefore do not expose this profile to normal Country UI consumers.
+export const POLITICAL_RESPONSE_ATTRIBUTES = Object.freeze(["organization", "credibility", "inertia", "resilience"]);
+
 export const normalizePoliticalResponseProfile = (value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const out = {};
 
-    for (const key of ["organization", "credibility", "inertia", "resilience"]) {
+    for (const key of POLITICAL_RESPONSE_ATTRIBUTES) {
         const number = clampPercent(value[key]);
         if (number != null) out[key] = number;
     }
@@ -233,7 +244,7 @@ export const normalizePoliticalResponseProfile = (value) => {
         : {};
     const issues = {};
     for (const [rawKey, rawIssue] of Object.entries(sourceIssues).slice(0, 24)) {
-        const key = normalizePoliticalResponseIssueKey(rawKey);
+        const key = normalizePoliticalIssueKey(rawKey);
         if (!key) continue;
         const issue = normalizePoliticalResponseIssue(rawIssue);
         if (issue) issues[key] = issue;
@@ -292,7 +303,8 @@ const cleanStringArray = (value, limit = 32) => {
     return out;
 };
 
-const normalizeMetricRecord = (value, { depth = 0, maxDepth = 3, maxKeys = 32, clampNumeric = false } = {}) => {
+export const POLITICAL_METRIC_RECORD_MAX_KEYS = 32;
+const normalizeMetricRecord = (value, { depth = 0, maxDepth = 3, maxKeys = POLITICAL_METRIC_RECORD_MAX_KEYS, clampNumeric = false } = {}) => {
     if (!value || typeof value !== "object" || Array.isArray(value) || depth > maxDepth) return {};
     const out = {};
     for (const [rawKey, rawValue] of Object.entries(value).slice(0, maxKeys)) {
@@ -323,7 +335,7 @@ const normalizeMetricRecord = (value, { depth = 0, maxDepth = 3, maxKeys = 32, c
     return out;
 };
 
-const normalizeOfficeholder = (value) => {
+export const normalizeOfficeholder = (value) => {
     if (typeof value === "string") return clean(value);
     if (!value || typeof value !== "object" || Array.isArray(value)) return "";
     const name = clean(value.name || value.id);
@@ -555,17 +567,20 @@ const powerBlocTokens = (bloc) => [
     ...(Array.isArray(bloc?.aliases) ? bloc.aliases : []),
 ].map(clean).filter(Boolean);
 
-export const resolvePoliticalPowerBloc = (actorOrWorld, polityOrToken, maybeToken) => {
-    const actor = maybeToken === undefined
-        ? actorOrWorld
-        : getPoliticalProfile(actorOrWorld, polityOrToken);
-    const token = maybeToken === undefined ? polityOrToken : maybeToken;
-    if (!actor || !Array.isArray(actor.powerBlocs)) return null;
+// Exact stable IDs take priority over display names and aliases. Mutation
+// callers require a unique match; legacy display readers retain their view.
+const politicalEntityMatches = (rows, token, tokensOf) => {
+    if (!Array.isArray(rows)) return [];
+    const exact = rows.filter(row => row?.id === clean(token));
+    if (exact.length) return exact;
     const target = partyTokenKey(token);
-    if (!target) return null;
-    return actor.powerBlocs.find((bloc) =>
-        powerBlocTokens(bloc).some((candidate) => partyTokenKey(candidate) === target),
-    ) || null;
+    return target ? rows.filter(row => tokensOf(row).some(candidate => partyTokenKey(candidate) === target)) : [];
+};
+export const politicalPowerBlocMatches = (actor, token) => politicalEntityMatches(actor?.powerBlocs, token, powerBlocTokens);
+export const resolvePoliticalPowerBloc = (actorOrWorld, polityOrToken, maybeToken) => {
+    const actor = maybeToken === undefined ? actorOrWorld : getPoliticalProfile(actorOrWorld, polityOrToken);
+    const token = maybeToken === undefined ? polityOrToken : maybeToken;
+    return politicalPowerBlocMatches(actor, token)[0] || null;
 };
 
 // A polity's system as its record says it: the type and the representation
@@ -606,17 +621,11 @@ const partyTokens = (party) => [
     ...(Array.isArray(party?.aliases) ? party.aliases : []),
 ].map(clean).filter(Boolean);
 
+export const politicalPartyMatches = (actor, token) => politicalEntityMatches(actor?.parties, token, partyTokens);
 export const resolvePoliticalParty = (actorOrWorld, polityOrToken, maybeToken) => {
-    const actor = maybeToken === undefined
-        ? actorOrWorld
-        : getPoliticalProfile(actorOrWorld, polityOrToken);
+    const actor = maybeToken === undefined ? actorOrWorld : getPoliticalProfile(actorOrWorld, polityOrToken);
     const token = maybeToken === undefined ? polityOrToken : maybeToken;
-    if (!actor || !Array.isArray(actor.parties)) return null;
-    const target = partyTokenKey(token);
-    if (!target) return null;
-    return actor.parties.find((party) =>
-        partyTokens(party).some((candidate) => partyTokenKey(candidate) === target),
-    ) || null;
+    return politicalPartyMatches(actor, token)[0] || null;
 };
 
 const normalizePartyReferenceList = (value, parties, { deriveFromFlags = null } = {}) => {
@@ -678,14 +687,21 @@ export const normalizePoliticalGovernment = (value, parties = []) => {
     const out = cloneActorValue(source);
 
     // (legislature and nextElection, with legislatureSeats below: the Politics tab's, now the Political World's.)
-    for (const key of ["form", "ideology", "status", "coalitionName", "legislature", "nextElection"]) {
+    for (const key of ["form", "ideology", "status", "coalitionName", "legislature"]) {
         const text = clean(source[key]);
         if (text) out[key] = text;
         else delete out[key];
     }
+    const electionSchedule = normalizeElectionSchedule(source.nextElection);
+    if (electionSchedule !== null) out.nextElection = electionSchedule;
+    else delete out.nextElection;
     const legislatureSeats = Number(source.legislatureSeats);
     if (source.legislatureSeats !== null && source.legislatureSeats !== undefined && source.legislatureSeats !== "" && Number.isFinite(legislatureSeats) && legislatureSeats > 0) out.legislatureSeats = Math.round(legislatureSeats);
     else delete out.legislatureSeats;
+    for (const key of LEGISLATIVE_EXTRA_SEAT_FIELDS) {
+        const count = seatInteger(source[key]);
+        if (count === null) delete out[key]; else out[key] = count;
+    }
 
     const headOfState = normalizeOfficeholder(source.headOfState || source.headOfStateId);
     const headOfGovernment = normalizeOfficeholder(source.headOfGovernment || source.headOfGovernmentId);
@@ -787,7 +803,17 @@ export const leaderAfterOfficeChange = (leader, before, after) => {
     for (const office of ["headOfGovernment", "headOfState"]) {
         const was = normalizeOfficeholder(before?.[office]);
         const now = normalizeOfficeholder(after?.[office]);
-        if (!was || !now || sameOfficeholder(was, now) || !sameOfficeholder(leader, was)) continue;
+        if (!was || !sameOfficeholder(leader, was)) continue;
+        if (!now) {
+            // Only a deliberate null office write clears the old leader. An
+            // absent field in a legacy reading is not evidence of vacancy.
+            if (after?.[office] !== null) continue;
+            const otherOffice = office === "headOfState" ? "headOfGovernment" : "headOfState";
+            const remaining = normalizeOfficeholder(after?.[otherOffice]);
+            if (remaining && sameOfficeholder(leader, remaining)) return asLeaderOf(remaining, otherOffice, titleOf(remaining));
+            return undefined;
+        }
+        if (sameOfficeholder(was, now)) continue;
         return asLeaderOf(now, office, titleOf(leader));
     }
     return leader;

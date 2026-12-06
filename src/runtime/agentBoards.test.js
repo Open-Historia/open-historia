@@ -203,3 +203,46 @@ test("in single player a planted programme is the player's belief, refuted and c
   assert.deepEqual([autobahn.verification, autobahn.status], ["confirmed", "active"]);
   assert.deepEqual([gun.verification, gun.status, gun.belief], ["refuted", "failed", true]);
 });
+
+
+test("archived closed agent operation is recognized by exact spy identity during a solo turn", async()=>{
+ const {archiveClosedProjectsInWorld}=await import("./projectRecovery.js");
+ const game={country:"France",gameDate:"1936-01-20",round:2};
+ const agents=[{id:"spy-france-germany-2",owner:"France",target:"Germany",status:"active",deployedAt:"1936-01-01"},
+ {id:"spy-france-belgium-1",owner:"France",target:"Belgium",status:"exposed",deployedAt:"1936-01-01"}];
+ const initial=normalizeWorldState({spies:agents,projects:[]});
+ const opened=syncBoardsWithAgents(initial,{spymasters:["France"],host:"France",date:game.gameDate,round:2}).world;
+ const own=opened.projects.find(p=>p.linkedSpyIds.includes(agents[0].id));
+ assert.ok(own);
+ const closed=normalizeWorldState({...opened,projects:opened.projects.map(p=>({...p,status:"failed"}))});
+ const archived=archiveClosedProjectsInWorld(closed,{date:game.gameDate});
+ const frozen=structuredClone(archived);
+ const after=syncBoardsWithAgents(archived,{spymasters:["France"],host:"France",date:DATE,round:3});
+ assert.equal(after.ops,0);
+ assert.deepEqual(after.world.projects,[]);
+ assert.deepEqual(after.world.projectRecoveryArchive,archived.projectRecoveryArchive);
+ assert.doesNotThrow(()=>normalizeWorldState(after.world));
+ assert.deepEqual(archived,frozen);
+ // A genuinely different deployment must not be hidden by the old archive.
+ const newer={...archived,spies:[...archived.spies,{id:"spy-france-germany-3",owner:"France",target:"Germany",status:"active",deployedAt:DATE}]};
+ const later=syncBoardsWithAgents(newer,{spymasters:["France"],host:"France",date:DATE,round:3}).world;
+ assert.deepEqual(later.projects.map(p=>p.linkedSpyIds),[["spy-france-germany-3"]]);
+ assert.deepEqual(later.projectRecoveryArchive,archived.projectRecoveryArchive);
+ assert.doesNotThrow(()=>normalizeWorldState(later));
+});
+
+
+
+test("a new deployment preserves a closed operation with the same title on the live board", () => {
+  const prior = { id:"spy-operation:old-agent", name:"Agent in Germany", kind:"operation", ownerCode:"", status:"failed", linkedSpyIds:["old-agent"] };
+  const world = normalizeWorldState({projects:[prior],spies:[
+    {id:"old-agent",owner:"France",target:"Germany",status:"exposed",deployedAt:DATE},
+    {id:"new-agent",owner:"France",target:"Germany",status:"active",deployedAt:DATE}
+  ]});
+  const after = syncBoardsWithAgents(world,{spymasters:["France"],host:"France",date:DATE,round:3}).world;
+  assert.equal(after.projects.length,2);
+  assert.deepEqual(after.projects[0],world.projects[0]);
+  assert.equal(after.projects[1].id,"spy-operation:new-agent");
+  assert.deepEqual(after.projects[1].linkedSpyIds,["new-agent"]);
+  assert.doesNotThrow(()=>normalizeWorldState(after));
+});

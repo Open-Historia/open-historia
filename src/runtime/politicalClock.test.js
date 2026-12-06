@@ -84,3 +84,11 @@ test("the clock keeps the held-region snapshot and drops malformed counts", () =
   assert.equal(normalizePoliticalSimulationClock({ heldRegions: {} }).heldRegions, undefined);
   assert.equal(normalizePoliticalSimulationClock({ heldRegions: ["A"] }).heldRegions, undefined);
 });
+
+test("B2 held-region snapshot basis survives save normalization only when valid", () => {
+  const state={heldRegions:{A:4},heldRegionBasis:"catalog:5:123abc"};
+  assert.equal(normalizePoliticalSimulationClock(state).heldRegionBasis,state.heldRegionBasis);
+  assert.equal(normalizePoliticalSimulationClock({...state,heldRegionBasis:"overrides"}).heldRegionBasis,undefined);
+  assert.equal(normalizePoliticalSimulationClock({...state,heldRegionBasis:[state.heldRegionBasis]}).heldRegionBasis,undefined);
+  assert.equal(normalizePoliticalSimulationClock({...state,heldRegions:{}}).heldRegionBasis,undefined);
+});

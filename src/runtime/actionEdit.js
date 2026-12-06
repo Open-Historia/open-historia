@@ -68,6 +68,8 @@ export const rewordAction = (action, { title, text, chatStarter } = {}) => {
   else if (words && !hasOwnTitle(action)) next.title = wholeWordsTitle(action) ? words : titleFromWords(words);
   if (opening) next.chatStarter = opening;
   const changed = ["text", "rawInput", "title", "chatStarter"].some((key) => next[key] !== action[key]);
+  // The player approved the exact original fiscal scope, not arbitrary new words.
+  if(changed){delete next.fiscalIntent;delete next.fiscalApproval;}
   return changed ? next : action;
 };
 
@@ -88,6 +90,7 @@ export const roundTakesOrderChanges = (phase) => ROUND_PHASES_TAKING_ORDERS.has(
 
 export const orderEditBlock = (action, { turnRunning = false, sharedGame = false, roundPhase = "" } = {}) => {
   if (clean(action?.status || "planned") !== "planned") return ORDER_CARRIED_OUT_NOTE;
+  if(action?.fiscalIntent)return "Cancel this fiscal Action and propose new terms to change its approved financial limit.";
   if (sharedGame) return roundTakesOrderChanges(roundPhase) ? "" : ORDER_EDIT_ROUND_NOTE;
   return turnRunning ? ORDER_EDIT_TURN_NOTE : "";
 };

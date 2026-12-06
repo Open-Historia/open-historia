@@ -66,6 +66,23 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     fs.rmSync(request.dir, { recursive: true, force: true });
   };
 
+  const MAX_CLOSED_REQUESTS = 64;
+  const pruneClosedRequests = () => {
+    let closedCount = 0;
+    for (const request of requests.values()) {
+      if (request.state !== "waiting") closedCount += 1;
+    }
+    if (closedCount <= MAX_CLOSED_REQUESTS) return;
+    let toDrop = closedCount - MAX_CLOSED_REQUESTS;
+    for (const [id, request] of requests) {
+      if (request.state !== "waiting") {
+        requests.delete(id);
+        toDrop -= 1;
+        if (toDrop <= 0) break;
+      }
+    }
+  };
+
   const close = (request, state, answer) => {
     if (request.state !== "waiting") return false;
     request.state = state;
@@ -73,6 +90,7 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     if (answer !== undefined) request.answer = answer;
     removeFiles(request);
     log(`agent.${state}`, { id: request.id, task: request.task, skipId: request.skipId });
+    pruneClosedRequests();
     settle(waiters);
     return true;
   };
@@ -169,8 +187,10 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
       log("agent.lookup", { id: request.id, name });
       settle(waiters);
       const deadline = Date.now() + waitMs;
-      while (!call.answered && request.state === "waiting" && (call.handed || Date.now() < deadline)) {
-        await sleepUntilWoken(waiters, call.handed ? waitMs : deadline - Date.now());
+      const handedDeadline = Date.now() + Math.max(waitMs * 20, 600_000);
+      while (!call.answered && request.state === "waiting" && (call.handed ? Date.now() < handedDeadline : Date.now() < deadline)) {
+        const remaining = call.handed ? Math.min(waitMs, handedDeadline - Date.now()) : deadline - Date.now();
+        await sleepUntilWoken(waiters, remaining);
       }
       request.lookups.delete(call.callId);
       if (call.answered) return { ok: true, result: call.result };

@@ -52,8 +52,9 @@ test("political composition is still driven by the bounded public projection", (
   assert.match(politics, /buildPoliticalLandscapeViews\(profile\)/);
   assert.match(politics, /<GovernmentOverview profile=\{profile\}/);
   assert.match(politics, /className="oh-country-landscape-overview"/);
-  assert.match(politics, /landscape\.slices\.slice\(0, 4\)\.map/);
-  assert.match(politics, /<PartyDonut/);
+  assert.match(politics, /<PopularSupportBar entries=\{landscape\.entries\}/);
+  assert.match(politics, /<LegislatureOverview key=\{polityKey\} profile=\{profile\}/);
+  assert.doesNotMatch(politics, /<PartyDonut|seats recorded;|support mapped/);
   assert.match(politics, /<PartyRow/);
   assert.match(politics, /<InstitutionPortfolio rows=\{institutions\}/);
   assert.match(politics, /<IntelligenceAssessment intelligence=\{intelligence\}/);
@@ -173,8 +174,8 @@ test("a compact rectangular view switch stays below the displayed chart or bloc 
   assert.ok(chartIndex >= 0 && chartIndex < blocIndex && blocIndex < switchIndex && switchIndex < rowsIndex,
     "the single selector must follow either visual display and precede the party record list");
   assert.equal(politics.match(/className="oh-country-landscape-switch"/g)?.length, 1);
-  assert.match(politics, /maxWidth: "185px"/);
-  assert.match(css, /\.oh-country-landscape-overview\s*\{[\s\S]*?grid-template-columns: minmax\(170px, 1\.05fr\) minmax\(0, 1fr\);/);
+  assert.match(politics, /className="oh-country-support-track"/);
+  assert.match(css, /\.oh-country-support-track\s*\{display:flex/);
   const switchStyle = css.split(".oh-country-landscape-switch {")[1]?.split("}")[0] || "";
   const buttonStyle = css.split(".oh-country-landscape-switch button {")[1]?.split("}")[0] || "";
   assert.match(switchStyle, /width:\s*max-content;/);
@@ -205,7 +206,55 @@ test("Live Intelligence Service matches National ledger without replacing its ca
   assert.match(css, /\.oh-country-intelligence-stat-value\s*\{[\s\S]*?color: var\(--dossier-text\)/);
   assert.match(stats, /const intelligence = targetCountry && worldSnapshot \? intelligenceOf\(worldSnapshot, targetCountry\) : null;/);
   assert.equal((stats.match(/intelligence !== null && <IntelligenceServiceCard value=\{intelligence\}/g) || []).length, 2,
-    "both custom and standard National sheets must retain the live service rating");
-  assert.match(stats, /hiddenKeys=\{intelligence !== null \? LIVE_INTELLIGENCE_STAT_KEYS : \[\]\}/,
-    "the live rating must not be doubled with a generated custom metric");
+    "standard National and optional Advanced inspection retain the live service rating");
+  const custom=stats.slice(stats.indexOf("const CustomStatsSheet ="),stats.indexOf("const IntelligenceServiceCard ="));
+  assert.match(custom,/stat.key === "intelligenceService".*stat.kind === "index"/);
+  assert.match(custom,/<CustomStatCard key=\{stat.key\} stat=\{stat\} value=\{intelligence\}/);
+  assert.doesNotMatch(custom,/<IntelligenceServiceCard/,
+    "the live rating occupies its authored widget, not an additional compulsory card");
+});
+
+test("legislature detail is a public read-only dialog with independent support bar and seat groups",()=>{
+  assert.match(politics,/countryParliament\(profile\)/);
+  assert.match(politics,/countrySupportSegments\(entries\)/);
+  assert.match(politics,/onClick=\{\(\)=>setOpen\(true\)\}>View parliament/);
+  assert.match(politics,/<dialog ref=\{ref\} className="oh-country-parliament-dialog"/);
+  assert.match(politics,/chamber\.dots\.map/);
+  assert.match(politics,/chamber\.groups\.map/);
+  assert.match(politics,/useBackToClose\(true,close\)/);
+  assert.match(politics,/selectedGroup\?\.party/);
+  assert.match(politics,/Parliamentary majority undetermined/);
+  assert.match(css,/\.oh-country-parliament-dialog\s*\{[\s\S]*?background:var\(--oh-ui-bg/);
+  assert.match(css,/\.oh-country-executive-body,\.oh-country-legislature-body\s*\{[\s\S]*?background:var\(--dossier-surface\)/);
+});
+
+test("political overview Unicode separators are evaluated instead of printed literally",()=>{
+  assert.match(politics, /\{active\.shortName\|\|active\.name\} \{"\\u00b7"\} \{formatSupport\(active\.support\)\}/);
+  assert.doesNotMatch(politics, /\} +\\u[0-9a-f]{4} +\{/i);
+});
+
+test("parliamentary alignment follows the UI theme without changing authored party colours",()=>{
+  assert.match(politics, /const GOVERNMENT_TONE = "var\(--oh-ui-accent,#8acde6\)"/);
+  assert.match(politics, /const OPPOSITION_TONE = "var\(--oh-ui-muted,#a0a9b5\)"/);
+  assert.match(politics, /group.key === "government" \? GOVERNMENT_TONE : group.key === "opposition" \? OPPOSITION_TONE : groupColor\(group\)/);
+  assert.match(politics, /governing: GOVERNMENT_TONE,\s+coalition: GOVERNMENT_TONE,\s+opposition: OPPOSITION_TONE,/);
+  assert.match(politics, /detailed\|\|!chamber.electoral\?groupColor\(group\):balanceColor\(group\)/);
+  assert.match(politics, /group.party \? partyColor\(group.party\)/);
+  assert.match(politics, /backgroundColor:partyColor\(party\)/);
+  assert.match(css, /\.oh-country-majority-note\[data-majority="majority"\] \{color:var\(--oh-ui-accent,#8acde6\);\}/);
+});
+
+test("government card does not invent an office for a generic leader",()=>{
+  assert.match(politics,/buildExecutiveOfficePresentation\(profile,fallbackLeader\)/);
+  assert.doesNotMatch(politics,/government\.headOfState \|\| fallbackLeader/);
+  assert.match(politics,/\{leader&&<div><small>Leader<\/small>/);
+  assert.match(politics,/\{headOfGovernment&&<div><small>Head of government<\/small>/);
+});
+
+test("STATS9-001 country navigation wraps long labels at drawer width rather than only viewport width",()=>{
+  const buttonRule=css.match(/\.oh-country-dossier-tabs button\s*\{([^}]+)\}/)?.[1];
+  assert.ok(buttonRule);
+  assert.match(buttonRule,/white-space:\s*normal/);
+  assert.match(buttonRule,/overflow-wrap:\s*anywhere/);
+  assert.match(buttonRule,/text-align:\s*center/);
 });

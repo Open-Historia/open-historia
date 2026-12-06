@@ -4,6 +4,8 @@
 // simulation, so it can be tested without loading it, and so do the rules for
 // which restore points the turns left behind may be restored.
 import { campaignChanged } from "./campaignGuard.js";
+import { actorStamp, assertActorStamp } from "../../server/runtimeActorTransition.js";
+import { nameKey } from "../../server/nameKey.js";
 
 const idOf = (entry) => String(entry?.id ?? "").trim();
 
@@ -53,8 +55,13 @@ export const storedActionsForMerge = (raw) =>
 // so the round is the whole test.
 export const HELD_TURN_STALE_NOTE = "The campaign has changed since this turn was held, so it was discarded. Run the turn again.";
 
-export const heldTurnOutdated = (storedGame, baseGame) =>
-  Number(storedGame?.round || 1) !== Number(baseGame?.round || 1);
+export const heldTurnOutdated = (storedGame, baseGame) => {
+  if (storedGame?.playerControl !== undefined || baseGame?.playerControl !== undefined) {
+    try { assertActorStamp(actorStamp(baseGame),storedGame); return false; }
+    catch { return true; }
+  }
+  return Number(storedGame?.round || 1) !== Number(baseGame?.round || 1);
+};
 
 // Restore points (gameplay.js captureRollbackSnapshot), newest first. Each
 // records the round its turn STARTED on, and a turn always moves the round on
@@ -79,6 +86,7 @@ export const restorePointsFor = (snapshots, { round } = {}) => {
 };
 
 export const NO_RESTORE_POINT_NOTE = "The last turn has no restore point.";
+export const ACTOR_RESTORE_POINT_NOTE = "A restore point from before changing countries cannot be restored.";
 
 // A round of a shared game is every player's: the host does not undo it alone,
 // in the game or after it stopped being shared ("get rid of undoing a round",
@@ -94,10 +102,17 @@ export const RESTORE_POINT_NOT_SAVED_NOTE = "This turn was saved, but its restor
 // turns ago (a turn in between saved none, so restoring it would take back
 // more turns than the player asked), it was captured in another campaign, or it
 // is the start of a shared game's round (SHARED_ROUND_NOTE).
-export const restorePointProblem = (snapshots, { round, campaignId = "", index = 0 } = {}) => {
+export const restorePointProblem = (snapshots, { round, campaignId = "", index = 0, game = null } = {}) => {
   const snapshot = Array.isArray(snapshots) ? snapshots[index] : null;
   if (!snapshot) return NO_RESTORE_POINT_NOTE;
   if (snapshot.shared === true) return SHARED_ROUND_NOTE;
+  if (game?.playerControl!==undefined) {
+    try {
+      const current=actorStamp(game);
+      const prior=snapshot.state?.game?actorStamp(snapshot.state.game):snapshot.actor;
+      if (!prior || prior.revision!==current.revision || nameKey(prior.country)!==nameKey(current.country)) return ACTOR_RESTORE_POINT_NOTE;
+    } catch {return ACTOR_RESTORE_POINT_NOTE;}
+  } else if (game && (snapshot.state?.game?.playerControl!==undefined || snapshot.actor!==undefined)) return ACTOR_RESTORE_POINT_NOTE;
   if (campaignChanged(snapshot.campaignId, campaignId)) return NO_RESTORE_POINT_NOTE;
   const current = roundOf(round);
   const at = roundOf(snapshot.round);
@@ -108,9 +123,9 @@ export const restorePointProblem = (snapshots, { round, campaignId = "", index =
 // How many turns can be undone one after another from where the game stands:
 // the unbroken run of restore points from the last turn back. Counts the index
 // entries (the server's projection, id/round/dates only) as well as the list.
-export const undoableTurns = (snapshots, { round, campaignId = "" } = {}) => {
+export const undoableTurns = (snapshots, { round, campaignId = "", game = null } = {}) => {
   const list = restorePointsFor(snapshots, { round });
   let count = 0;
-  while (count < list.length && !restorePointProblem(list, { round, campaignId, index: count })) count += 1;
+  while (count < list.length && !restorePointProblem(list, { round, campaignId, index: count, game })) count += 1;
   return count;
 };

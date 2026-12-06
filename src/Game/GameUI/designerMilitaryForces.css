@@ -1,0 +1,85 @@
+/* Native military dossier; existing designer palette and scroll contract. */
+.oh-military-forces{grid-template-columns:minmax(205px,19%) minmax(0,1fr) minmax(235px,19%)}
+.oh-military-forces input,.oh-military-forces select{box-sizing:border-box;min-width:0;color:var(--oh-grey-text);background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border-strong);border-radius:6px;padding:.5rem;font:inherit}
+.oh-military-forces button{color:inherit;background:var(--oh-grey-raised);border:1px solid var(--oh-grey-border-strong);border-radius:6px;cursor:pointer;padding:.4rem .65rem;font:inherit}
+.oh-military-forces button:disabled{opacity:.5;cursor:not-allowed}
+.oh-military-forces button:focus-visible,.oh-military-forces input:focus-visible,.oh-military-forces select:focus-visible{outline:2px solid var(--oh-ui-accent);outline-offset:1px}
+.oh-military-forces .oh-politics-roster .oh-politics-sections{margin:0}
+.oh-military-forces .oh-politics-roster-row{padding:.55rem .5rem;background:transparent;border-color:transparent}
+.oh-military-forces .oh-politics-roster-row[aria-pressed=true]{background:var(--oh-ui-active);border-color:var(--oh-ui-accent)}
+.oh-military-forces .oh-politics-roster-row span>small{display:block;color:var(--oh-grey-muted);font-size:.67rem;margin-top:.18rem}
+.oh-military-rating-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:var(--oh-grey-border-strong)}
+.oh-military-rating-dot[data-rated]{background:var(--oh-ui-accent)}
+.oh-military-roster-footer{display:grid;gap:.45rem;border-top:1px solid var(--oh-grey-border);padding-top:.6rem;color:var(--oh-grey-muted)}
+.oh-military-main{display:flex;flex-direction:column;gap:.75rem}
+.oh-military-main>*{flex-shrink:0;min-width:0}
+.oh-military-profile-head{display:flex;align-items:center;gap:.9rem;min-width:0;border:1px solid var(--oh-grey-border);border-left:3px solid var(--oh-ui-accent);background:var(--oh-grey-surface);border-radius:9px;padding:1rem}
+.oh-military-profile-head>div{flex:1;min-width:0}
+.oh-military-profile-head small{color:var(--oh-grey-muted);font-weight:750;font-size:.68rem;letter-spacing:.08em;text-transform:uppercase}
+.oh-military-profile-head h1{font-size:clamp(1.05rem,1.3vw,1.5rem);margin:.15rem 0;overflow-wrap:anywhere;line-height:1.2}
+.oh-military-profile-head p{font-size:.76rem;color:var(--oh-grey-muted);margin:.2rem 0 0}
+.oh-military-profile-state{border:1px solid var(--oh-grey-border-strong);border-radius:5px;font-size:.72rem;padding:.3rem .5rem}
+.oh-military-card{display:flex;flex-direction:column;gap:.65rem;min-width:0;border:1px solid var(--oh-grey-border);border-radius:9px;background:var(--oh-grey-surface);padding:.9rem}
+.oh-military-card>header{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+.oh-military-card h2{font-size:.93rem;margin:0}
+.oh-military-card>p,.oh-military-plot>small{font-size:.72rem;line-height:1.4;margin:0;color:var(--oh-grey-muted)}
+.oh-military-capabilities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}
+.oh-military-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;align-items:start}
+.oh-military-figure,.oh-military-capability{display:grid;gap:.35rem;min-width:0}
+.oh-military-capability{padding:.8rem;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:7px;gap:.65rem}
+.oh-military-figure{padding:.45rem 0;border-bottom:1px solid var(--oh-grey-border)}
+.oh-military-figure:last-child{border-bottom:0}
+.oh-military-figure-head{display:flex;align-items:center;gap:.5rem}
+.oh-military-figure-head>div{flex:1;min-width:0}
+.oh-military-figure-head strong{font-size:.78rem}
+.oh-military-figure-head small{display:block;color:var(--oh-grey-muted);font-size:.68rem;line-height:1.35;margin-top:.2rem}
+.oh-military-figure-head svg{color:var(--oh-grey-muted);flex-shrink:0}
+.oh-military-figure-head input{width:5.7rem;max-width:45%;flex-shrink:0;font-size:.8rem}
+.oh-military-capability .oh-military-figure-head{flex-wrap:wrap}
+.oh-military-capability .oh-military-figure-head input{width:100%;max-width:100%}
+.oh-military-number{font-variant-numeric:tabular-nums;font-size:1.15rem;font-weight:750;line-height:1.25}
+.oh-military-number small{font-size:.7rem;font-weight:400;color:var(--oh-grey-muted)}
+.oh-military-capability .oh-military-number{font-size:1.8rem}
+.oh-military-track{height:5px;background:var(--oh-grey-border);border-radius:99px;overflow:hidden}
+.oh-military-track i{height:100%;display:block;background:var(--oh-ui-accent);border-radius:99px}
+.oh-military-track[data-inherited] i{opacity:.4}
+.oh-military-range{appearance:auto;accent-color:var(--oh-ui-accent);width:100%;height:1.05rem;padding:0!important;background:transparent!important;border:0!important;cursor:pointer}
+.oh-military-figure-foot{display:flex;justify-content:space-between;align-items:center;gap:.4rem;min-height:1rem;color:var(--oh-grey-muted);font-size:.67rem}
+.oh-military-figure-foot button{font-size:.68rem;padding:.2rem .4rem}
+.oh-military-composition{display:grid;gap:.4rem;margin-top:.25rem}
+.oh-military-composition>div{display:flex;height:12px;border-radius:5px;overflow:hidden}
+.oh-military-composition i:nth-child(1){background:#6c7891}.oh-military-composition i:nth-child(2){background:#bba270}.oh-military-composition i:nth-child(3){background:#8a80b8}
+.oh-military-composition small{color:var(--oh-grey-muted);line-height:1.5;font-size:.72rem}
+.oh-military-muster{display:grid;grid-template-columns:minmax(0,1fr) minmax(125px,29%);gap:.9rem;align-items:center}
+.oh-military-plot{min-width:0;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:7px;padding:.6rem}
+.oh-military-plot svg{display:block;max-height:250px}
+.oh-military-muster-controls{display:grid;gap:.75rem;min-width:0}
+.oh-military-muster-controls>small{font-size:.71rem;color:var(--oh-grey-muted)}
+.oh-military-muster-point{display:grid;gap:.25rem}.oh-military-muster-point strong{font-size:.75rem;color:var(--oh-grey-muted)}.oh-military-muster-point>span{font-size:1.1rem;font-weight:700}
+.oh-military-muster-point>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.oh-military-muster-point label{font-size:.67rem;display:grid;gap:.25rem}
+.oh-military-muster-point input{width:100%;font-size:.75rem}
+.oh-military-save{display:grid;gap:.4rem}.oh-military-save>strong{font-size:.75rem;color:var(--oh-grey-muted)}.oh-military-save>strong.oh-military-dirty{color:var(--oh-ui-accent)}
+.oh-military-save p{font-size:.75rem;color:#fca5a5;margin:0}
+.oh-military-save .oh-military-primary:not(:disabled){background:var(--oh-ui-active);border-color:var(--oh-ui-accent);font-weight:800;box-shadow:inset 0 0 0 1px var(--oh-ui-accent)}
+@media(max-width:1200px){.oh-military-forces{grid-template-columns:minmax(175px,25%) minmax(0,1fr);grid-auto-rows:max-content;align-content:start}}
+@media(max-width:900px){.oh-military-pair,.oh-military-muster{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:650px){.oh-military-forces{display:block}.oh-military-capabilities{grid-template-columns:1fr}.oh-military-profile-head{flex-wrap:wrap}}
+
+.oh-military-profile-head{padding:.8rem}
+.oh-military-card{padding:.8rem;gap:.45rem}
+.oh-military-capability{padding:.65rem;gap:.4rem}
+.oh-military-figure:not([data-editing]){grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label number" "track provenance";align-items:center;gap:.25rem .55rem;padding:.43rem 0}
+.oh-military-figure:not([data-editing]) .oh-military-figure-head{grid-area:label}
+.oh-military-figure:not([data-editing]) .oh-military-number{grid-area:number;text-align:right;font-size:1.04rem}
+.oh-military-figure:not([data-editing]) .oh-military-track{grid-area:track}
+.oh-military-figure:not([data-editing]) .oh-military-figure-foot{grid-area:provenance;justify-content:flex-end;min-height:0}
+.oh-military-figure[data-field=menPerCounter]:not([data-editing]){grid-template-areas:"label number" "label provenance"}
+.oh-military-plot svg{max-height:215px}
+@media(min-width:1201px){.oh-military-main{gap:.65rem;padding:.8rem}}
+
+.oh-military-plot svg[data-editing]{touch-action:none;user-select:none}
+.oh-military-plot [data-muster-point]{cursor:grab}
+.oh-military-plot [data-muster-point][data-dragging]{cursor:grabbing}
+.oh-military-plot [data-muster-point]:hover .oh-military-muster-handle,.oh-military-plot [data-muster-point][data-dragging] .oh-military-muster-handle{stroke:var(--oh-grey-text);r:7}
+.oh-military-plot .oh-military-muster-hint{display:block;margin-top:.25rem;color:var(--oh-ui-accent)}

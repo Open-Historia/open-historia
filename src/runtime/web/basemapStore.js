@@ -4,7 +4,7 @@
 // and the content hash is RECOMPUTED locally with the exact canonicalization the
 // server uses (basemapStore.js hashPayload) so local + community dedup agree.
 
-import { STORES, idbGet, idbGetAll, idbPut, idbDelete, kvGet, kvUpdate } from "./idb.js";
+import { STORES, idbGet, idbGetAll, idbTransaction, kvGet } from "./idb.js";
 import { cloneJson, nowIso, normalizeId, ensureUniqueId, sha256Hex, jsonResponse, errorResponse } from "./util.js";
 
 const MANIFEST_KEY = "basemaps-manifest";
@@ -88,14 +88,18 @@ const createBasemap = async (body = {}) => {
     updatedAt: timestamp,
   };
 
-  await idbPut(STORES.basemapMeta, meta);
-  await idbPut(STORES.basemapPayload, { id, payload: cloneJson(payload) });
-  await kvUpdate(MANIFEST_KEY, (current) => {
-    const base = current && typeof current === "object" ? current : { version: 1, order: [], byHash: {} };
-    const order = Array.isArray(base.order) ? base.order.filter((entry) => entry !== id) : [];
-    const byHash = { ...(base.byHash || {}), [contentHash]: id };
-    return { version: 1, order: [id, ...order], byHash };
-  }, { version: 1, order: [], byHash: {} });
+  const currentManifest = await getManifest();
+  const order = Array.isArray(currentManifest.order) ? currentManifest.order.filter((entry) => entry !== id) : [];
+  const nextManifest = {
+    version: 1,
+    order: [id, ...order],
+    byHash: { ...(currentManifest.byHash || {}), [contentHash]: id },
+  };
+  await idbTransaction([STORES.basemapMeta, STORES.basemapPayload, STORES.kv], "readwrite", (tx) => {
+    tx.objectStore(STORES.basemapMeta).put(meta);
+    tx.objectStore(STORES.basemapPayload).put({ id, payload: cloneJson(payload) });
+    tx.objectStore(STORES.kv).put({ key: MANIFEST_KEY, value: nextManifest });
+  });
 
   return meta;
 };
@@ -108,15 +112,16 @@ const getPayload = async (id) => {
 
 const deleteBasemap = async (id) => {
   const meta = await idbGet(STORES.basemapMeta, id);
-  await idbDelete(STORES.basemapMeta, id);
-  await idbDelete(STORES.basemapPayload, id);
-  await kvUpdate(MANIFEST_KEY, (current) => {
-    const base = current && typeof current === "object" ? current : { version: 1, order: [], byHash: {} };
-    const order = Array.isArray(base.order) ? base.order.filter((entry) => entry !== id) : [];
-    const byHash = { ...(base.byHash || {}) };
-    if (meta && byHash[meta.contentHash] === id) delete byHash[meta.contentHash];
-    return { version: 1, order, byHash };
-  }, { version: 1, order: [], byHash: {} });
+  const manifest = await getManifest();
+  const order = Array.isArray(manifest.order) ? manifest.order.filter((entry) => entry !== id) : [];
+  const byHash = { ...(manifest.byHash || {}) };
+  if (meta && byHash[meta.contentHash] === id) delete byHash[meta.contentHash];
+  const nextManifest = { version: 1, order, byHash };
+  await idbTransaction([STORES.basemapMeta, STORES.basemapPayload, STORES.kv], "readwrite", (tx) => {
+    tx.objectStore(STORES.basemapMeta).delete(id);
+    tx.objectStore(STORES.basemapPayload).delete(id);
+    tx.objectStore(STORES.kv).put({ key: MANIFEST_KEY, value: nextManifest });
+  });
   return { id, deleted: true };
 };
 

@@ -152,3 +152,41 @@ test("settlement cursor survives JSON save/reload and Undo-style restoration wit
   assert.deepEqual(next, expected);
   assert.deepEqual(settle(JSON.parse(JSON.stringify(initial)), "2026-01-01", "2026-05-01").countryStats, first);
 });
+
+test("G5G: explicit nonmonetary aggregate population can progress without establishing GDP or map scope", () => {
+  const source = normalizeCountryStatSheet({ population: { total: 1000, annualGrowthRate: 2 }, customStats: { legitimacy: 55 } });
+  const advance = (sheets, fromDate, toDate, fundingMode) => advanceCountryStatsInterval(sheets, { fromDate, toDate, fundingMode });
+  const start = "2026-01-01", mid = "2026-07-01", end = "2027-01-01";
+  const whole = advance({ A: source }, start, end, "nonmonetary");
+  assert.deepEqual(whole.advanced, ["A"]);
+  assert.equal(whole.countryStats.A.population.total, 1020);
+  assert.equal(whole.countryStats.A.economy, undefined);
+  assert.equal(whole.countryStats.A.territorialScope, undefined);
+  assert.equal(whole.countryStats.A.territorialComponents, undefined);
+  assert.deepEqual(whole.countryStats.A.customStats, source.customStats);
+  const first = advance({ A: source }, start, mid, "nonmonetary").countryStats;
+  const restored = JSON.parse(JSON.stringify(first));
+  const split = advance(restored, mid, end, "nonmonetary").countryStats;
+  assert.equal(split.A.population.total, whole.countryStats.A.population.total);
+  assert.ok(Math.abs(split.A.continuity.populationRemainder - whole.countryStats.A.continuity.populationRemainder) < 1e-8);
+  assert.deepEqual(advance(split, start, end, "nonmonetary").countryStats, split);
+  for (const mode of [undefined, "gdp-proxy", "unknown"]) {
+    assert.deepEqual(advance({ A: source }, start, end, mode).countryStats.A, source);
+  }
+});
+
+test("G5G: nonmonetary mode cannot bypass a geographic hold or partial mapped population ledger", () => {
+  const cases = [
+    { territorialScope: "mapped" },
+    { territorialComponents: [] },
+    { continuity: { progressionBlocked: true } },
+    { economy: { gdpGrowth: 1 } },
+    { population: { total: 1000, coreIntegrated: 800, otherTerritories: 200, annualGrowthRate: 2 } },
+  ];
+  for (const extra of cases) {
+    const source = normalizeCountryStatSheet({ population: { total: 1000, annualGrowthRate: 2 }, ...extra });
+    const result = advanceCountryStatsInterval({ A: source }, { fromDate: "2026-01-01", toDate: "2027-01-01", fundingMode: "nonmonetary" });
+    assert.deepEqual(result.advanced, []);
+    assert.deepEqual(result.countryStats.A, source);
+  }
+});
