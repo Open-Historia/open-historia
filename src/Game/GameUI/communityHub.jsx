@@ -522,6 +522,10 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
   useEffect(() => {
     selectedPostRef.current = selectedPost;
   }, [selectedPost]);
+  const missingMapRef = useRef(null);
+  useEffect(() => {
+    missingMapRef.current = missingMap;
+  }, [missingMap]);
 
   const clearBanners = () => {
     setNotice(null);
@@ -552,17 +556,30 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
     clearBanners();
   };
 
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   const load = (force) => {
+    const seq = loadSeqRef.current + 1;
+    loadSeqRef.current = seq;
     setError(null);
     fetchHubPosts({ force })
       .then((nextPosts) => {
+        if (!mountedRef.current || loadSeqRef.current !== seq) return;
         setFeaturedPosts(featuredForLaunch(nextPosts));
         setPosts(nextPosts);
         // New uploads appear over time: hand their strings to the translator
         // so only the not-yet-translated ones cost anything.
         enqueueStrings(nextPosts.flatMap((post) => [post.title, post.description]));
       })
-      .catch((nextError) => setError(nextError.message));
+      .catch((nextError) => {
+        if (!mountedRef.current || loadSeqRef.current !== seq) return;
+        setError(nextError.message);
+      });
   };
 
   useEffect(() => {
@@ -688,7 +705,7 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
       // While an earlier install's map offer is still open (perhaps downloading),
       // it keeps the page: moving on now would cancel it, and its answer moves on.
       // This scenario's own map, if any, is then offered over the map instead.
-      if (missingMap) return;
+      if (missingMapRef.current) return;
       // "Import & Play" goes on to the country picker, which opens over the
       // menu — once the map offer is answered, and unless the player has
       // already moved on to another post.
@@ -769,8 +786,8 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
       files[SCENARIO_LICENSE_FILE] = SCENARIO_LICENSE_TEXT;
       const fileName = `${scenario.id}-scenario.zip`;
       const zipped = await zipBundle(files);
-      saveBlobToDisk(zipped, fileName);
-      if (coverBlob && coverDownloadName) saveBlobToDisk(coverBlob, coverDownloadName);
+      await saveBlobToDisk(zipped, fileName);
+      if (coverBlob && coverDownloadName) await saveBlobToDisk(coverBlob, coverDownloadName);
       // When the scenario carries a basemap, tag the post with the basemap hash so
       // the community Basemaps browser (which surfaces scenario-carried basemaps) can
       // dedupe it against dedicated posts. When it carries custom flags, tag the

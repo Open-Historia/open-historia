@@ -4980,12 +4980,12 @@ export const primeCountryStatsWorkerCommit = async ({
   if (!key || !sheet || typeof sheet !== "object") return null;
 
   const raw = await readJson(JSON_URLS.world, {
-    defaultValue: WORLD_DEFAULTS,
+    defaultValue: null,
     force: false,
     clone: false,
   });
 
-  if (JSON_URLS.world !== expectedWorldUrl || !raw || typeof raw !== "object") return null;
+  if (JSON_URLS.world !== expectedWorldUrl || !raw || typeof raw !== "object" || raw === WORLD_DEFAULTS) return null;
   if (!raw.countryStats || typeof raw.countryStats !== "object") raw.countryStats = {};
   raw.countryStats[key] = sheet;
 
@@ -5015,17 +5015,22 @@ export const primeCountryStatsWorkerCommit = async ({
     }
   }
 
-  if (worldViewNormalized && typeof worldViewNormalized === "object") {
-    if (!worldViewNormalized.countryStats || typeof worldViewNormalized.countryStats !== "object") {
-      worldViewNormalized.countryStats = {};
-    }
-    worldViewNormalized.countryStats[key] = sheet;
-    if (Array.isArray(historySeries)) {
-      if (!worldViewNormalized.countryStatsHistory || typeof worldViewNormalized.countryStatsHistory !== "object") {
-        worldViewNormalized.countryStatsHistory = {};
-      }
-      worldViewNormalized.countryStatsHistory[key] = historySeries;
-    }
+  if (worldViewNormalized && typeof worldViewNormalized === "object" && worldViewNormalized !== WORLD_DEFAULTS) {
+    worldViewNormalized = {
+      ...worldViewNormalized,
+      countryStats: {
+        ...(worldViewNormalized.countryStats && typeof worldViewNormalized.countryStats === "object" ? worldViewNormalized.countryStats : {}),
+        [key]: sheet,
+      },
+      ...(Array.isArray(historySeries)
+        ? {
+          countryStatsHistory: {
+            ...(worldViewNormalized.countryStatsHistory && typeof worldViewNormalized.countryStatsHistory === "object" ? worldViewNormalized.countryStatsHistory : {}),
+            [key]: historySeries,
+          },
+        }
+        : {}),
+    };
   }
 
   return sheet;
@@ -5235,8 +5240,10 @@ const commitCanonicalTurnPayload = async (payload, {
     ...(Object.hasOwn(committed, "advisor") ? [{ url: JSON_URLS.advisor, value: committed.advisor }, { url: JSON_URLS.intercepts, value: committed.intercepts }] : []),
   ], { emitEvents });
 
+  const catalog = getPrimedScenarioRegionCatalog();
   worldViewRaw = committed.world;
-  worldViewNormalized = committed.world;
+  worldViewCatalog = catalog;
+  worldViewNormalized = withMapClaims(committed.world, catalog);
 
   reportPerfOperation(
     "canonical turn commit",
@@ -6648,10 +6655,10 @@ export const applyEventImpactsToWorld = ({
     }
     if (renamedHere.length) {
       renamedPolities.push(...renamedHere);
-      // The polity is keyed by its new name now: this event's unit, Political
-      // Actor and structure ops, and every later event, must resolve either name
-      // to the new key. This ordering is what makes rename + replace-leader in
-      // one event mutate one canonical actor rather than minting a stale-key twin.
+    }
+    if (renamedHere.length || event.impacts.polityChanges?.length) {
+      // Rebuild from committed polityOverrides so both applied renames and any
+      // refused/ignored previewPolityOverrides entries stay coherent.
       resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
     }
 
@@ -6708,7 +6715,7 @@ export const applyEventImpactsToWorld = ({
             allowUnknown: false,
             requireActive: false,
             allowStockBase: true,
-            identityIndex: diplomaticIdentityIndexOf(nextWorld),
+            identityIndex: buildPolityIdentityIndex(nextWorld),
           })?.resolved);
           const groupTag = `group: ${change.name}`.toLocaleLowerCase();
           const bareName = String(change.name ?? "").trim().toLocaleLowerCase();

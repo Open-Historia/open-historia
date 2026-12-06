@@ -294,7 +294,7 @@ const applyToRuntime = (view) => {
     }
     owner.turnKey = turn?.key ?? owner.turnKey ?? "";
   }
-  const outcome = owner.runtime.apply(view);
+  const outcome = owner.runtime.apply(view, verdict);
   reportView(owner, view, outcome);
   const applied = outcome.ok;
   if (applied && owner.gameId && game && typeof game === "object") {

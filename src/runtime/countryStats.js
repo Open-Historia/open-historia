@@ -494,7 +494,7 @@ export const normalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys 
 
   // If the component ledger exists, it is the arithmetic authority regardless
   // of whatever total numbers an old save or model wrote beside it.
-  if (components.length) return finalizeCountryStatSheet(out);
+  if (components.length) return finalizeCountryStatSheet(out, { indexKeys: expectedIndexKeys });
   if(out.continuity?.territorialPendingRegionIds?.length)out.continuity.progressionBlocked=true;
 
   return withDerivedWholeGdpPerCapita(out);
@@ -1468,11 +1468,18 @@ const normalizeHistorySeries = (value) => {
     .slice(-COUNTRY_STATS_HISTORY_MAX_SAMPLES);
 };
 
+const canonicalizeForHash = (value) => {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(canonicalizeForHash);
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalizeForHash(value[key])]));
+};
+
 // What a sample measured, without when: two samples that agree here are the
-// same reading. Normalized samples always list their fields in one order.
+// same reading. Canonicalize nested key order so customStats/indices insertion
+// order never defeats deduplication.
 const historySampleValues = (sample) => {
   const { date: _date, round: _round, historyVersion: _version, ...values } = sample;
-  return JSON.stringify(values);
+  return JSON.stringify(canonicalizeForHash(values));
 };
 
 // One normalized sample into one normalized, sorted series. A sample on a date

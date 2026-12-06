@@ -509,7 +509,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
           <strong style={{ fontSize: "1.1rem" }}>{uiString("Government Finances")}</strong>
           <div style={mutedStyle}>{uiString("Your government cash, spending and funding")}</div>
         </div>
-        <button style={buttonStyle} disabled={committingRef.current} onClick={closeView}>Back to projects</button>
+        <button style={buttonStyle} disabled={busy} onClick={closeView}>Back to projects</button>
       </header>
 
       <main style={{ padding: "1rem 1.1rem", display: "grid", gap: "0.85rem", fontSize: "0.88rem" }}>
@@ -704,7 +704,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
 
           </>
         )}
-        {review&&mode==="market"&&<MarketBorrowingPanel review={review} displayCurrency={displayCurrency} mayEdit={mayEdit} onAccept={commitMarket} onBack={()=>{setMode("list");setTab("overview");}} styles={{cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}}/>}
+        {review&&mode==="market"&&<MarketBorrowingPanel review={review} displayCurrency={displayCurrency} mayEdit={mayEdit} busy={busy||aiBusy} onAccept={commitMarket} onBack={()=>{setMode("list");setTab("overview");}} styles={{cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}}/>}
         {review&&mode==="recorded"&&<RecordedLoanPanel review={review} displayCurrency={displayCurrency} mayEdit={mayEdit} blockedReason={blockedReason} busy={busy||aiBusy} status={status} onRefresh={stale?refresh:null} projects={projects} lenderOptions={lenderOptions} onAccept={commitRecorded} onBack={()=>{setMode("list");setTab("overview");}} styles={{cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}}/>}
         {review && mode !== "list" && mode!=="market" && mode!=="recorded" && (
           <>

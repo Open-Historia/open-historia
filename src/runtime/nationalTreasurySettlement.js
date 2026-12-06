@@ -977,6 +977,18 @@ export const fiscalAgreementProgress = treasury => {
   if(!treasury?.settlement?.agreementBoundaries?.length)return emptyAgreementBoundaryState();
   return settlementSnapshot(treasury.accounts,treasury.settlement).agreementProgress;
 };
+export const fiscalTreasuryReplay = (treasury) => {
+  if (!treasury?.settlement) return null;
+  const { states, agreementProgress } = settlementSnapshot(treasury.accounts, treasury.settlement);
+  return {
+    balances: states.map((state, index) => ({
+      owner: treasury.accounts[index].owner,
+      asOfDate: state.asOfDate,
+      liquidCashMinor: minorOut(state.cash),
+    })),
+    agreementProgress,
+  };
+};
 export const fiscalCashBalances = (treasury) => {
   if (!treasury?.settlement) return null;
   const { states } = settlementSnapshot(treasury.accounts, treasury.settlement);

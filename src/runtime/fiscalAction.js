@@ -72,12 +72,15 @@ export function approveManualFiscalAction({action,draft,game,campaignId,approval
   const fiscalApproval=normalizeManualFiscalApproval({owner:game.country,date:game.gameDate,round:game.round,revision:revision(game),terms:approvalTerms(action,fiscalIntent)});
   return {...action,source:"reviewed-fiscal",fiscalIntent,fiscalApproval};
 }
-export function isApprovedFiscalAction(action,game){
+export function isApprovedFiscalAction(action,game,resolve=null){
   if(action?.source==="advisor")return true;
   if(action?.source!=="reviewed-fiscal"||!validScope(game))return false;
   try{
     const approval=normalizeManualFiscalApproval(action.fiscalApproval),intent=normalizeFiscalIntent(action.fiscalIntent);
-    return approval.owner===game.country&&approval.revision===revision(game)&&approval.round<=game.round
+    const sameOwner=typeof resolve==="function"
+      ? resolve(approval.owner)===resolve(game.country)
+      : approval.owner===game.country;
+    return sameOwner&&approval.revision===revision(game)&&approval.round<=game.round
       &&compareGameDates(approval.date,game.gameDate)<=0&&approval.terms===approvalTerms(action,intent);
   }catch{return false;}
 }

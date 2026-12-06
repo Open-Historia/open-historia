@@ -5,7 +5,7 @@ import { projectFundingMode } from "./projectEngine.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { treasuryOpeningContext } from "./nationalTreasuryOpening.js";
 import { budgetCompositionView } from "./treasuryBudgetComposition.js";
-import { fiscalCashBalances,fiscalAgreementProgress } from "./nationalTreasurySettlement.js";
+import { fiscalTreasuryReplay } from "./nationalTreasurySettlement.js";
 import { recordedReparationClaims,treasuryReparationAccountId } from "./treasuryReparationPeriod.js";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -61,8 +61,10 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
   const asOfDate = last?.toDate ?? account.cashAsOfDate;
   // Boundary payments are accepted at the same date, outside ordinary period
   // receipts. Read the actual replayed balance, never the preceding close.
-  const liquidCashMinor = (treasury.settlement.agreementBoundaries?.length || treasury.settlement.marketDraws?.length)
-    ? fiscalCashBalances(treasury).find(row=>row.owner===actor).liquidCashMinor
+  const needsReplay = Boolean(treasury.settlement.agreementBoundaries?.length || treasury.settlement.marketDraws?.length);
+  const replayed = needsReplay ? fiscalTreasuryReplay(treasury) : null;
+  const liquidCashMinor = replayed
+    ? replayed.balances.find(row=>row.owner===actor).liquidCashMinor
     : last?.closingCashMinor ?? account.liquidCashMinor;
   const schedule = (treasury.settlement.rateAmendments ?? []).filter((entry) => entry.owner === actor);
   const pendingRates = schedule.filter((entry) => compareGameDates(entry.effectiveDate, asOfDate) > 0);
@@ -76,7 +78,7 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
       ...(c.externalReceiver!==undefined?{externalRecipient:true}:{}),
       ...(c.externalPayer!==undefined?{modeledForeignFunding:true}:{}),
       since:c.since,days:c.days,elapsedDays:c.elapsedDays,shareBps:c.shareBps,arrearsMinor:c.arrearsMinor}));
-  const agreementProgress=treasury.settlement.agreementBoundaries?.length?fiscalAgreementProgress(treasury):null;
+  const agreementProgress=treasury.settlement.agreementBoundaries?.length?replayed.agreementProgress:null;
   const agreementNames=new Map(agreementProgress?.outstanding.size?treasury.accounts.map(a=>[treasuryReparationAccountId(a),a.owner]):[]);
   const ownAgreementId=agreementProgress?.outstanding.size?treasuryReparationAccountId(account):null;
   const agreementObligations=[...(agreementProgress?.outstanding.values()??[])].filter(c=>c.payer===ownAgreementId||c.receiver===ownAgreementId)

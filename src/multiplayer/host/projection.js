@@ -459,8 +459,8 @@ export const FILTERED_WORLD_KEY_NAMES = Object.freeze([...Object.keys(FILTERED_W
 
 // `hiddenEventIds`: the events this viewer is not shown (eventsHiddenFrom), so
 // a turn's record does not count them either.
-export const projectWorld = (world, viewer, { host = "", hiddenEventIds = new Set(), readers = [viewer], actions = [], date = "" } = {}) => {
-  const full = normalizeWorldState(world);
+export const projectWorld = (world, viewer, { host = "", hiddenEventIds = new Set(), readers = [viewer], actions = [], date = "", worldNormalized = false } = {}) => {
+  const full = worldNormalized ? world : normalizeWorldState(world);
   const out = {};
   for (const key of PUBLIC_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
   // Readings remain public; assessment provenance may reference private events.
@@ -680,7 +680,7 @@ const authorFields = (author, line) => ("by" in line || "kind" in line
 export const projectActions = (actions, viewer, { host = "" } = {}) => list(actions).filter((action) => isOwnOrder(action, viewer, host));
 
 // Every document of one player's view, in the single-player shape.
-export const projectForViewer = ({ world, game, events, chat, actions, intercepts, colors, flags, advisor } = {}, viewer) => {
+export const projectForViewer = ({ world, game, events, chat, actions, intercepts, colors, flags, advisor } = {}, viewer, { worldNormalized = false } = {}) => {
   const host = clean(game?.country);
   const seat = clean(viewer);
   if (!seat) throw new TypeError("projectForViewer needs the viewer's polity.");
@@ -694,7 +694,7 @@ export const projectForViewer = ({ world, game, events, chat, actions, intercept
   const shown = new Set(list(seenEvents).map((event) => clean(event?.id)));
   // The world's parts sent as documents of their own (game/messages.js
   // VIEW_PARTS): Rostra's feed, which a post changes and nothing else does.
-  const seenWorld = projectWorld(world ?? {}, seat, { host, readers, hiddenEventIds: eventsHiddenFrom(events, readers), actions, date: clean(game?.gameDate) });
+  const seenWorld = projectWorld(world ?? {}, seat, { host, readers, hiddenEventIds: eventsHiddenFrom(events, readers), actions, date: clean(game?.gameDate), worldNormalized });
   const parts = {};
   for (const [part, { of, key }] of Object.entries(VIEW_PARTS)) {
     if (of !== "world") continue;

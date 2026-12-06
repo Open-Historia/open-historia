@@ -140,10 +140,15 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   useLayoutEffect(()=>{latestMapOpen.current=onOpenMapEditor;},[onOpenMapEditor]);
   const [languagesVisited,setLanguagesVisited]=useState(false),[languageRunning,setLanguageRunning]=useState(false);
   const coverInput=useRef(null);
-  const handleLanguageRun=useCallback(running=>{
-    operationRef.current=running;
-    setLanguageRunning(running);
+  const domainLocksRef=useRef({languages:false,history:false,scripted:false,politics:false});
+  const updateDomainLock=useCallback((domain,locked)=>{
+    domainLocksRef.current[domain]=Boolean(locked);
+    operationRef.current=Object.values(domainLocksRef.current).some(Boolean);
   },[operationRef]);
+  const handleLanguageRun=useCallback(running=>{
+    updateDomainLock("languages",running);
+    setLanguageRunning(running);
+  },[updateDomainLock]);
   const [historyDomain,setHistoryDomain]=useState({busy:false,dirty:false});
   const [scriptedManagerOpen,setScriptedManagerOpen]=useState(false);
   const [baselineScratch,setBaselineScratch]=useState({});
@@ -151,17 +156,17 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   useLayoutEffect(()=>{if(baselineInputRef)baselineInputRef.current=hasBaselineScratch;return()=>{if(baselineInputRef)baselineInputRef.current=false;};},[baselineInputRef,hasBaselineScratch]);
   const discardBaselineScratch=()=>{if(!hasBaselineScratch)return true;if(!window.confirm(uiString("Discard changes")))return false;setBaselineScratch({});return true;};
   const handleHistoryDomain=useCallback(next=>{
-    operationRef.current=next.busy||next.dirty;
+    updateDomainLock("history",next.busy||next.dirty);
     setHistoryDomain(old=>old.busy===next.busy&&old.dirty===next.dirty?old:next);
-  },[operationRef]);
+  },[updateDomainLock]);
   const handleScriptedManager=useCallback(open=>{
-    operationRef.current=open;
+    updateDomainLock("scripted",open);
     setScriptedManagerOpen(open);
-  },[operationRef]);
+  },[updateDomainLock]);
   const handlePoliticsDomain=useCallback(next=>{
-    operationRef.current=next.busy||next.dirty;
+    updateDomainLock("politics",next.busy||next.dirty);
     setPoliticsDomain(old=>old.busy===next.busy&&old.dirty===next.dirty&&old.operation===next.operation?old:next);
-  },[operationRef]);
+  },[updateDomainLock]);
   const operationBusy=busy||languageRunning||historyDomain.busy||historyDomain.dirty||scriptedManagerOpen||politicsDomain.busy||politicsDomain.dirty;
   const pendingHistoryContext=pendingStartingHistoryContext(form,savedForm);
   const canReviewPoliticalDraft=(pageKey==="politics"&&["politicalWorld","institutions","generation"].includes(politicsTab)||pageKey==="military"&&["forces","fronts","deployment"].includes(militaryTab))&&politicsDomain.dirty&&!politicsDomain.busy&&!busy&&!languageRunning&&!historyDomain.busy&&!historyDomain.dirty&&!scriptedManagerOpen;

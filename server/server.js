@@ -224,8 +224,13 @@ const lanAddresses = () =>
 // with an embedded basemap; the hub caps those at 200 MB (HUB_MAX_BUNDLE_BYTES),
 // so 512 MB leaves room for a hand-built import several times that size while
 // still refusing a body that exists only to OOM the server.
-const jsonParser = express.json({ limit: "64mb" });
-const largeJsonParser = express.json({ limit: "512mb" });
+const recordRawBodyLength = (req, _res, buf) => { req.rawBodyLength = buf.length; };
+const jsonParser = express.json({ limit: "64mb", verify: recordRawBodyLength });
+const largeJsonParser = express.json({ limit: "512mb", verify: recordRawBodyLength });
+const localOnly = (req, res, next) => {
+  if (isLoopbackAddress(req.socket?.remoteAddress)) return next();
+  return sendError(res, 403, new Error("This action is only available on the host machine."));
+};
 const uploadParser = express.raw({ type: () => true, limit: "512mb" });
 
 // DNS rebinding: a web page that re-points its own name at 127.0.0.1 reaches
@@ -406,9 +411,20 @@ const streamBinaryFile = (req, res, sourcePath, contentType = "application/octet
   res.setHeader("Content-Type", contentType);
   res.setHeader("Cache-Control", "no-store");
 
+  const pipeStream = (stream) => {
+    stream.once("error", (error) => {
+      if (!res.headersSent) sendError(res, error?.code === "ENOENT" ? 404 : 500, error);
+      else res.destroy(error);
+    });
+    res.once("close", () => {
+      if (!stream.destroyed) stream.destroy();
+    });
+    stream.pipe(res);
+  };
+
   if (!rangeHeader) {
     res.setHeader("Content-Length", totalSize);
-    fs.createReadStream(sourcePath).pipe(res);
+    pipeStream(fs.createReadStream(sourcePath));
     return;
   }
 
@@ -422,7 +438,7 @@ const streamBinaryFile = (req, res, sourcePath, contentType = "application/octet
   res.status(206);
   res.setHeader("Content-Length", clampedEnd - clampedStart + 1);
   res.setHeader("Content-Range", `bytes ${clampedStart}-${clampedEnd}/${totalSize}`);
-  fs.createReadStream(sourcePath, { end: clampedEnd, start: clampedStart }).pipe(res);
+  pipeStream(fs.createReadStream(sourcePath, { end: clampedEnd, start: clampedStart }));
 };
 
 const INSTITUTION_LOGO_DATA_URL = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/i;
@@ -727,7 +743,7 @@ app.get("/api/app-update/status", (req, res) => {
   res.json(updater ? { supported: true, ...updater.status() } : { supported: false });
 });
 
-app.post("/api/app-update/download", (req, res) => {
+app.post("/api/app-update/download", localOnly, (req, res) => {
   const updater = desktopUpdater();
   if (!updater) {
     res.status(404).json({ error: "This build cannot update itself." });
@@ -739,7 +755,7 @@ app.post("/api/app-update/download", (req, res) => {
   res.json({ started: true });
 });
 
-app.post("/api/app-update/restart", (req, res) => {
+app.post("/api/app-update/restart", localOnly, (req, res) => {
   const updater = desktopUpdater();
   if (!updater) {
     res.status(404).json({ error: "This build cannot update itself." });
@@ -820,7 +836,7 @@ app.get("/api/multiplayer/engine", (req, res) => {
   res.json(engine ? { supported: true, ...engine.status() } : { supported: false });
 });
 
-app.post("/api/multiplayer/engine/open", async (req, res) => {
+app.post("/api/multiplayer/engine/open", localOnly, async (req, res) => {
   const engine = sharedGameEngine();
   if (!engine) {
     res.status(404).json({ error: "Only the desktop app can host a shared game." });
@@ -833,7 +849,7 @@ app.post("/api/multiplayer/engine/open", async (req, res) => {
   }
 });
 
-app.post("/api/multiplayer/engine/close", (req, res) => {
+app.post("/api/multiplayer/engine/close", localOnly, (req, res) => {
   const engine = sharedGameEngine();
   if (!engine) {
     res.status(404).json({ error: "Only the desktop app can host a shared game." });
@@ -1294,7 +1310,7 @@ app.get("/api/runtime/snapshots/:snapshotId", (req, res) => {
 
 app.put("/api/runtime/turn-commit", oneWriter(theOpenGame()), jsonParser, (req, res) => {
   try {
-    if (!Number(req.headers["content-length"])) {
+    if (!req.rawBodyLength && !Number(req.headers["content-length"])) {
       return sendError(res, 400, new Error("Refusing to commit turn: the request had no body."));
     }
     const committed = writeRuntimeTurnState(req.body,{controlSession:req.query.controlSession});
@@ -1320,7 +1336,7 @@ app.put("/api/runtime/json/:assetKey", oneWriter((req) => theOpenGame(req.params
     // indistinguishable from a genuine {} — and for an object-shaped asset like
     // world or game, writing that blanks the save. A real PUT always carries a
     // body, so require one rather than letting `?? {}` erase a game.
-    if (!Number(req.headers["content-length"])) {
+    if (!req.rawBodyLength && !Number(req.headers["content-length"])) {
       return sendError(res, 400, new Error(`Refusing to write ${req.params.assetKey}: the request had no body.`));
     }
     // Prefer: return=minimal (RFC 7240): the writer does not want the stored
@@ -2052,7 +2068,7 @@ app.get("/api/hub/cache", (_req, res) => {
   res.json(hubCacheUsage(HUB_CACHE_DIR));
 });
 
-app.delete("/api/hub/cache", (_req, res) => {
+app.delete("/api/hub/cache", localOnly, (_req, res) => {
   res.json(clearHubCache(HUB_CACHE_DIR));
 });
 

@@ -147,7 +147,7 @@ test("translation generation owns a bounded operation and cannot mutate an unmou
   assert.match(lang,/if \(stopRef.current !== controller \|\| controller.signal.aborted\) return;/);
   assert.match(lang,/finally \{\s*if \(stopRef.current === controller\)/);
   assert.match(lang,/<fieldset disabled=\{Boolean\(run\)\}/);
-  assert.match(designer,/operationRef.current=running/);
+  assert.match(designer,/updateDomainLock\("languages",running\)/);
   assert.match(designer,/if\(operationBusy\|\|operationRef.current\)return/);
   assert.match(designer,/latestForm.current=\{\.\.\.latestForm.current,\[key\]:next\}/);
   assert.match(drawer,/isBusy \|\| designerOperationRef.current/);

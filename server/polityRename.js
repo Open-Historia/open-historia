@@ -347,8 +347,28 @@ export const renamePolityInColors = (colors, from, to) => mapKeys(colors, from, 
 // before (an undo or Intervene applying the turn again). It stays.
 export const renamePolityInFlags = (flags, from, to) => (
   isRecord(flags) && !Object.keys(flags).some((key) => samePolityName(key, from)) ? flags : mapKeys(flags, from, to));
-export const renamePolityInGame = (game, from, to) =>
-  (isRecord(game) && samePolityName(game.country, from) ? { ...game, country: to } : game);
+export const renamePolityInGame = (game, from, to) => {
+  if (!isRecord(game)) return game;
+  const countryChanged = samePolityName(game.country, from);
+  const nextCountry = countryChanged ? to : game.country;
+  const control = game.playerControl;
+  let nextControl = control;
+  if (isRecord(control) && Array.isArray(control.formerCountries)) {
+    const mapped = control.formerCountries
+      .map((name) => mapName(name, from, to))
+      .filter((name) => name && !samePolityName(name, nextCountry));
+    const deduped = [];
+    for (const name of mapped) {
+      if (!deduped.some((existing) => samePolityName(existing, name))) deduped.push(name);
+    }
+    if (deduped.length !== control.formerCountries.length
+      || deduped.some((name, index) => name !== control.formerCountries[index])) {
+      nextControl = { ...control, formerCountries: deduped };
+    }
+  }
+  if (!countryChanged && nextControl === control) return game;
+  return { ...game, country: nextCountry, ...(nextControl !== control ? { playerControl: nextControl } : {}) };
+};
 export const renamePolityInChats = (chats, from, to) =>
   mapRows(chats, (chat) => ({
     ...chat,

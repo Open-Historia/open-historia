@@ -65,7 +65,9 @@ export function RecordedLoanPanel({review,displayCurrency,mayEdit,blockedReason,
       const next=bookProjectFinance({world:review.world,game:review.game,events:review.events,command,expected:review.stamp});
       const loan=projectFinanceSnapshot(next.projectFinance,review.game.gameDate).find(f=>f.terms.sourceEventId===source.id);
       const cashBefore=BigInt(nationalTreasuryView(review.world,review.game).liquidCashMinor),cashAfter=BigInt(nationalTreasuryView(next,review.game).liquidCashMinor);
-      setPreview({command,loan,cashDelta:(cashAfter-cashBefore).toString(),debtBefore:review.world.countryStats[review.actor].economy.publicDebt,debtAfter:next.countryStats[review.actor].economy.publicDebt});
+      const rawDebtBefore=review.world?.countryStats?.[review.actor]?.economy?.publicDebt;
+      const rawDebtAfter=next?.countryStats?.[review.actor]?.economy?.publicDebt;
+      setPreview({command,loan,cashDelta:(cashAfter-cashBefore).toString(),debtBefore:Number.isFinite(rawDebtBefore)?rawDebtBefore:null,debtAfter:Number.isFinite(rawDebtAfter)?rawDebtAfter:null});
       setError("");
     }catch(error){setPreview(null);setError(String(error?.message||error));}
   };
@@ -130,7 +132,7 @@ export function RecordedLoanPanel({review,displayCurrency,mayEdit,blockedReason,
         <div><small style={mutedStyle}>{uiString("Change in liquid cash")}</small><strong style={{display:"block"}} data-no-translate>{format(preview.cashDelta)}</strong></div>
         <div><small style={mutedStyle}>{uiString("Restricted project funds")}</small><strong style={{display:"block"}} data-no-translate>{format(preview.loan.remainingMinor)}</strong></div>
         <div><small style={mutedStyle}>{uiString("Accrued interest")}</small><strong style={{display:"block"}} data-no-translate>{format(preview.loan.interestDueMinor)}</strong></div>
-        <div><small style={mutedStyle}>{uiString("Public debt")}</small><strong style={{display:"block"}} data-no-translate>{preview.debtBefore.toFixed(2)}% → {preview.debtAfter.toFixed(2)}%</strong></div>
+        <div><small style={mutedStyle}>{uiString("Public debt")}</small><strong style={{display:"block"}} data-no-translate>{preview.debtBefore!==null&&preview.debtAfter!==null?`${preview.debtBefore.toFixed(2)}% → ${preview.debtAfter.toFixed(2)}%`:uiString("Not assessed")}</strong></div>
         <div><small style={mutedStyle}>{uiString("Maturity")}</small><strong style={{display:"block"}} data-no-translate>{preview.loan.terms.maturity}</strong></div>
       </div>
       {preview.loan.terms.earmark&&<div style={mutedStyle} data-no-translate>{preview.loan.terms.earmark}</div>}

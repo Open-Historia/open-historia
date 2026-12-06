@@ -113,7 +113,9 @@ const placesStructure = (plan, focus) => isRecord(plan)
 // for such a request only (host/gameHost.js "projectOps").
 export const opsPlaceStructures = (ops) => list(ops).some((raw) => {
   if (!isRecord(raw)) return false;
-  const source = isRecord(raw.project) ? raw.project : isRecord(raw.patch) ? raw.patch : raw;
+  const source = clean(raw.op) === "update"
+    ? (isRecord(raw.patch) ? raw.patch : isRecord(raw.project) ? raw.project : raw)
+    : (isRecord(raw.project) ? raw.project : isRecord(raw.patch) ? raw.patch : raw);
   return isRecord(source.plan) && [...list(source.plan.effects), ...list(source.plan.yields)].some((effect) => isRecord(effect) && typeOf(effect) === "structure");
 });
 

@@ -681,13 +681,7 @@ const serializeJsonFile = (targetPath, value) =>
   (INDENTED_JSON_FILES.has(path.basename(targetPath)) ? JSON.stringify(value, null, 2) : JSON.stringify(value));
 
 const writeJsonFile = (targetPath, value) => {
-  ensureDirectory(path.dirname(targetPath));
-  fs.writeFileSync(targetPath, serializeJsonFile(targetPath, value), "utf-8");
-  // Any write can change what the catalogs describe, so drop them. This is the
-  // one choke point every meta and manifest write goes through — including
-  // create and delete, which rewrite the manifest — so hooking it here is what
-  // makes the cache safe without touching 43 call sites individually.
-  invalidateCatalogs(targetPath);
+  writeJsonFileAtomic(targetPath, value);
 };
 
 // Turn commits need crash-safe individual file replacement. A temporary file in
@@ -1144,11 +1138,13 @@ const copyScenarioOptionalJsonAssetsToGame = (gameId, scenarioId) => {
 
 const copyGameOptionalJsonAssets = (targetGameId, sourceGameId) => {
   for (const [assetKey] of Object.entries(OPTIONAL_JSON_ASSET_FILES)) {
-    copyJsonFile(
-      getGameJsonPath(sourceGameId, assetKey),
-      getGameJsonPath(targetGameId, assetKey),
-      {},
-    );
+    const sourcePath = getGameJsonPath(sourceGameId, assetKey);
+    const targetPath = getGameJsonPath(targetGameId, assetKey);
+    if (fs.existsSync(sourcePath)) {
+      copyFileIfPresent(sourcePath, targetPath);
+    } else {
+      removeFileIfPresent(targetPath);
+    }
   }
 };
 

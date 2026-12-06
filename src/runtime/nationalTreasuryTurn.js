@@ -77,7 +77,7 @@ export function prepareAcceptedFiscalRates(base,period,review){
       ||compareGameDates(outcome.effectiveDate,event.date)<0){
       fail("fiscal outcome has no eligible dated Action source");
     }
-    if(action?.source==="reviewed-fiscal"&&!isApprovedFiscalAction(action,game))fail("invalid reviewed fiscal Action approval");
+    if(action?.source==="reviewed-fiscal"&&!isApprovedFiscalAction(action,game,resolve))fail("invalid reviewed fiscal Action approval");
     if(!cash&&action?.fiscalIntent?.metric==="cashDeltaMinor")fail("one-off cash is not a recurring rate");
     const ordinary=ordinaryIds.has(event.id);
     if(ordinary&&authorizeOrdinary(structuredClone({event,action,outcome,policyEvent:event.fiscalEffect?.policyEventId?unique(ordinaryPriorEvents,event.fiscalEffect.policyEventId):null}))!==true)fail("ordinary fiscal source not authorized");
@@ -86,7 +86,7 @@ export function prepareAcceptedFiscalRates(base,period,review){
       if(!ordinary){
       const intent=normalizeFiscalIntent(action.fiscalIntent);
       const result=normalizeFiscalOutcome(event.fiscalOutcome);
-      if(!isApprovedFiscalAction(action,game)||intent.metric!=="cashDeltaMinor"||result.actionId!==action.id
+      if(!isApprovedFiscalAction(action,game,resolve)||intent.metric!=="cashDeltaMinor"||result.actionId!==action.id
         ||result.deltaMinor!==outcome.deltaMinor||result.effectiveDate!==outcome.effectiveDate
         ||outcome.deltaMinor==="0"||!withinFiscalLimit(intent,outcome.deltaMinor)
         ||compareGameDates(outcome.effectiveDate,fromDate)<=0||compareGameDates(outcome.effectiveDate,toDate)>0){

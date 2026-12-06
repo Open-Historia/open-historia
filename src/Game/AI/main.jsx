@@ -500,8 +500,16 @@ function extractAnthropicText(data) {
 }
 
 function extractAnthropicToolInput(data, tool) {
-    const block = (data?.content ?? [])
-    .find((entry) => entry?.type === "tool_use" && entry?.name === tool?.name);
+    const blocks = (data?.content ?? [])
+        .filter((entry) => entry?.type === "tool_use" && entry?.name === tool?.name);
+    if (!blocks.length) return null;
+    if (tool?.name === TIMELINE_CONSEQUENCE_TOOL_NAME || isPoliticalActorTool(tool)) {
+        const adapted = blocks.map((entry) => ({ function: { name: entry.name, arguments: entry.input } }));
+        return tool.name === TIMELINE_CONSEQUENCE_TOOL_NAME
+            ? collectTimelineConsequenceToolCalls(adapted, tool)
+            : collectPoliticalActorToolCalls(adapted, tool);
+    }
+    const block = blocks[0];
     return block?.input && typeof block.input === "object" ? block.input : null;
 }
 
@@ -1184,7 +1192,9 @@ async function callGemini(systemPrompt, history, {
     lookupTools,
     requireOutputTool = false,
     lookupRoundsAnswered = 0,
+    reasoningEnabled,
 } = {}) {
+    const wantsReasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
     const settings = entrySettings;
     const apiKey = settings.apiKey.trim();
 
@@ -1261,7 +1271,7 @@ async function callGemini(systemPrompt, history, {
                     generationConfig: {
                         maxOutputTokens: Math.max(1, Number(maxTokens) || 8192),
                         ...samplingConfig,
-                        ...(getReasoningEnabled() ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
+                        ...(wantsReasoning ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
                     },
                     ...customParams,
                     ...(chatTools.length ? {
@@ -1363,7 +1373,7 @@ async function callGemini(systemPrompt, history, {
             retries,
             generationConfig: {
                 ...samplingConfig,
-                ...(getReasoningEnabled() ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
+                ...(wantsReasoning ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
             },
             customParams,
             signal,
@@ -1449,6 +1459,7 @@ async function callOpenAIStyleChatCompletions({
     // OpenAI's prompt_cache_key: requests that share a prefix go to the same
     // cache with it (callOpenAI passes it; nothing else does).
     promptCacheKey = "",
+    reasoningEnabled,
 }) {
     // A model under KoboldCpp's own prefix is its /v1/models speaking, typed
     // into the entry or found there a moment ago (resolveConfiguredModel).
@@ -1501,7 +1512,7 @@ async function callOpenAIStyleChatCompletions({
     streamingDisabled = streamingRefusals.has(streamingKey);
     const ownTemperature = temperatureBody(taskKey);
     let disableTemperature = temperatureRefusals.refuses(samplingKey);
-    const wantsReasoning = getReasoningEnabled();
+    const wantsReasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
     const politicalFactTask = tool?.name === "submit_political_facts" && taskKey === "politicalWorldGeneration";
     const factReasoningOff = politicalFactReasoningOff({endpoint,enabled:wantsReasoning,taskKey:politicalFactTask?taskKey:""});
 
@@ -2155,9 +2166,11 @@ async function callAnthropic(systemPrompt, history, {
     onRequest,
     onSend,
     onToolStream,
+    onTransport,
     onUnmarkedEnd,
     onUsage,
     rateLimitPolicy = "next",
+    reasoningEnabled,
     retries = 3,
     retryDelay = 15000,
     onModel,
@@ -2203,18 +2216,23 @@ async function callAnthropic(systemPrompt, history, {
     // Reasoning toggle (settings): extended thinking. max_tokens must exceed the
     // thinking budget, so it is raised alongside; thinking blocks are filtered out
     // by extractAnthropicText, which only reads text blocks.
-    const reasoning = getReasoningEnabled();
+    const reasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
     const customParams = parseCustomParams(settings.customParams, "Anthropic");
-    // Uncapped by default -> the model's own maximum (learned from a prior 400).
+    // Uncapped by default -> the model's own maximum (learned from a prior 400),
+    // while honoring an explicit positive customParams.max_tokens override.
     let requestedMaxTokens = Number(maxTokens) > 0
         ? Number(maxTokens)
-        : Math.max(Number(customParams.max_tokens) || 0, anthropicModelMax.get(model) || ANTHROPIC_MAX_OUTPUT);
+        : Number(customParams.max_tokens) > 0
+            ? Number(customParams.max_tokens)
+            : (anthropicModelMax.get(model) || ANTHROPIC_MAX_OUTPUT);
     delete customParams.max_tokens;
     // A temperature goes only to a model that takes one: never beside thinking
     // the custom parameters turn on, and never to one that refused it before.
     let temperatureRefused = customParamsThink(customParams) || temperatureRefusals.refuses(samplingKey);
 
     let chatToolsRefused = false;
+    let concessions = 0;
+    const canConcede = () => concessions < 6;
     for (let attempt = 1; attempt <= retries; attempt++) {
         // EVERY request streams unless the gateway has refused to. The reason is
         // keep-alive, not rendering: a buffered request sends zero bytes for the
@@ -2278,12 +2296,14 @@ async function callAnthropic(systemPrompt, history, {
         // The request goes out now: the skip's progress row starts its count
         // from here, again on every retry (requestActivity.js).
         onSend?.();
+        onTransport?.({ phase: "send", attempt, endpoint: `${ANTHROPIC_API_ENDPOINT}/messages`, transport: "direct" });
         const response = await fetch(`${ANTHROPIC_API_ENDPOINT}/messages`, {
             method: "POST",
             headers,
             body: JSON.stringify(body),
             signal,
         });
+        onTransport?.({ phase: "headers", attempt, status: response.status, transport: "direct" });
         onRequest?.(response.status);
 
         if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
@@ -2304,32 +2324,40 @@ async function callAnthropic(systemPrompt, history, {
             // "max_tokens: <sent> > <max>, ..." — learn <max>, cache it, and retry at it.
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
             if (response.status === 400 && capMatch && Number(capMatch[1]) > 0
-                && Number(capMatch[1]) < requestedMaxTokens && attempt < retries) {
+                && Number(capMatch[1]) < requestedMaxTokens && canConcede()) {
                 anthropicModelMax.set(model, Number(capMatch[1]));
                 requestedMaxTokens = Number(capMatch[1]);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // A model this game did not know refuses forced tool calls: ask with
             // "auto" and the reminder, now and for the rest of the session.
-            if (response.status === 400 && tool && forceTool && isForcedToolChoiceRefusal(message) && attempt < retries) {
+            if (response.status === 400 && tool && forceTool && isForcedToolChoiceRefusal(message) && canConcede()) {
                 forcedToolChoiceRefusals.add(samplingKey);
                 console.warn(`[ai] Anthropic: ${model} refuses a forced tool_choice; asking with "auto" from now on.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // The model takes no thinking budget: it thinks "adaptive". Ask so,
             // now and for the rest of the session (anthropicThinking.js).
-            if (response.status === 400 && body.thinking?.type === "enabled" && isEnabledThinkingRefusal(message) && attempt < retries) {
+            if (response.status === 400 && body.thinking?.type === "enabled" && isEnabledThinkingRefusal(message) && canConcede()) {
                 adaptiveThinkingLearned.add(samplingKey);
                 console.warn(`[ai] Anthropic: ${model} refuses a thinking budget; asking it to think adaptively from now on.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // The model takes no temperature (or none beside thinking): ask at its
             // own, and remember, as the OpenAI-compatible path does.
             if (response.status === 400 && !temperatureRefused && body.temperature !== undefined && customParams.temperature === undefined
-                && isTemperatureRefusal(message, payload) && attempt < retries) {
+                && isTemperatureRefusal(message, payload) && canConcede()) {
                 temperatureRefused = true;
                 temperatureRefusals.learn(samplingKey);
                 console.warn(`[ai] Anthropic: ${model} refused the requested temperature; retrying at the model's own, and remembering.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // The OTHER max_tokens complaint, and the one that used to cost a
@@ -2337,25 +2365,31 @@ async function callAnthropic(systemPrompt, history, {
             // instead of naming a ceiling, so capMatch above never fires and the
             // error fell straight through to the canned fallback. Only reachable
             // if streaming was turned off below.
-            if (response.status === 400 && streamingDisabled && isStreamingRequired(message) && attempt < retries) {
+            if (response.status === 400 && streamingDisabled && isStreamingRequired(message) && canConcede()) {
                 streamingDisabled = false;
                 streamingRefusals.delete(streamingKey);
                 console.warn("[ai] Anthropic requires streaming for a request this long; re-enabling it.");
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // The reverse: an endpoint that will not stream at all. Give up the
             // keep-alive rather than the request.
-            if (response.status === 400 && streamThisRequest && isStreamingRefusal(message, payload) && attempt < retries) {
+            if (response.status === 400 && streamThisRequest && isStreamingRefusal(message, payload) && canConcede()) {
                 streamingDisabled = true;
                 streamingRefusals.add(streamingKey);
                 console.warn("[ai] Anthropic refused a streamed request; retrying buffered — long turns may time out.");
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // The advisor's lookup functions, refused: ask again without them,
             // once, with any earlier lookup rounds as text.
-            if (response.status === 400 && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && attempt < retries) {
+            if (response.status === 400 && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && canConcede()) {
                 chatToolsRefused = true;
                 console.warn("[ai] Anthropic refused the advisor's lookup functions; asking again without them.");
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             throw refusedRequestError("Anthropic", message, failure);
@@ -2453,9 +2487,11 @@ async function callAnthropicCompatible(systemPrompt, history, {
     onRequest,
     onSend,
     onToolStream,
+    onTransport,
     onUnmarkedEnd,
     onUsage,
     rateLimitPolicy = "next",
+    reasoningEnabled,
     retries = 3,
     retryDelay = 15000,
     onModel,
@@ -2502,12 +2538,15 @@ async function callAnthropicCompatible(systemPrompt, history, {
         ...(apiKey ? { "x-api-key": apiKey } : {}),
     };
 
-    const reasoning = getReasoningEnabled();
+    const reasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
     const customParams = parseCustomParams(settings.customParams, "Anthropic Compatible");
-    // Uncapped by default -> the model's own maximum (learned from a prior 400).
+    // Uncapped by default -> the model's own maximum (learned from a prior 400),
+    // while honoring an explicit positive customParams.max_tokens override.
     let requestedMaxTokens = Number(maxTokens) > 0
         ? Number(maxTokens)
-        : Math.max(Number(customParams.max_tokens) || 0, anthropicModelMax.get(model) || ANTHROPIC_MAX_OUTPUT);
+        : Number(customParams.max_tokens) > 0
+            ? Number(customParams.max_tokens)
+            : (anthropicModelMax.get(model) || ANTHROPIC_MAX_OUTPUT);
     delete customParams.max_tokens;
     // A temperature goes only to a model that takes one (see callAnthropic).
     let temperatureRefused = customParamsThink(customParams) || temperatureRefusals.refuses(samplingKey);
@@ -2532,6 +2571,8 @@ async function callAnthropicCompatible(systemPrompt, history, {
     const observerKey = settings.id;
 
     let chatToolsRefused = false;
+    let concessions = 0;
+    const canConcede = () => concessions < 6;
     for (let attempt = 1; attempt <= retries; attempt++) {
         const useToolChannel = Boolean(tool) && structuredMode === "tool";
         // The advisor's lookup functions (chatLookupsFor). Extended thinking is
@@ -2597,7 +2638,7 @@ async function callAnthropicCompatible(systemPrompt, history, {
         // The request goes out now: the skip's progress row starts its count
         // from here, again on every retry (requestActivity.js).
         onSend?.();
-        const response = await providerFetch(`${endpoint}/messages`, { headers, payload: body, signal });
+        const response = await providerFetch(`${endpoint}/messages`, { headers, payload: body, signal, onTransport });
         onRequest?.(response.status);
 
         if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
@@ -2615,30 +2656,38 @@ async function callAnthropicCompatible(systemPrompt, history, {
             // Honor the model's own max_tokens ceiling (the cap was removed on purpose).
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
             if (response.status === 400 && capMatch && Number(capMatch[1]) > 0
-                && Number(capMatch[1]) < requestedMaxTokens && attempt < retries) {
+                && Number(capMatch[1]) < requestedMaxTokens && canConcede()) {
                 anthropicModelMax.set(model, Number(capMatch[1]));
                 requestedMaxTokens = Number(capMatch[1]);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // A model this game did not know refuses forced tool calls: ask with
             // "auto" and the reminder, now and for the rest of the session.
-            if (response.status === 400 && useToolChannel && forceTool && isForcedToolChoiceRefusal(message) && attempt < retries) {
+            if (response.status === 400 && useToolChannel && forceTool && isForcedToolChoiceRefusal(message) && canConcede()) {
                 forcedToolChoiceRefusals.add(samplingKey);
                 console.warn(`[ai] Anthropic-compatible: ${model} refuses a forced tool_choice; asking with "auto" from now on.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // The model takes no thinking budget: it thinks "adaptive". Ask so,
             // now and for the rest of the session (anthropicThinking.js).
-            if (response.status === 400 && body.thinking?.type === "enabled" && isEnabledThinkingRefusal(message) && attempt < retries) {
+            if (response.status === 400 && body.thinking?.type === "enabled" && isEnabledThinkingRefusal(message) && canConcede()) {
                 adaptiveThinkingLearned.add(samplingKey);
                 console.warn(`[ai] Anthropic-compatible: ${model} refuses a thinking budget; asking it to think adaptively from now on.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             if (response.status === 400 && !temperatureRefused && body.temperature !== undefined && customParams.temperature === undefined
-                && isTemperatureRefusal(message, payload) && attempt < retries) {
+                && isTemperatureRefusal(message, payload) && canConcede()) {
                 temperatureRefused = true;
                 temperatureRefusals.learn(samplingKey);
                 console.warn(`[ai] Anthropic-compatible: ${model} refused the requested temperature; retrying at the model's own, and remembering.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // The OTHER max_tokens complaint, and the one that used to cost a
@@ -2646,25 +2695,31 @@ async function callAnthropicCompatible(systemPrompt, history, {
             // instead of naming a ceiling, so capMatch above never fires and the
             // error fell straight through to the canned fallback. Only reachable
             // if streaming was turned off below.
-            if (response.status === 400 && streamingDisabled && isStreamingRequired(message) && attempt < retries) {
+            if (response.status === 400 && streamingDisabled && isStreamingRequired(message) && canConcede()) {
                 streamingDisabled = false;
                 streamingRefusals.delete(streamingKey);
                 console.warn("[ai] Anthropic-compatible requires streaming for a request this long; re-enabling it.");
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // The reverse: an endpoint that will not stream at all. Give up the
             // keep-alive rather than the request.
-            if (response.status === 400 && streamThisRequest && isStreamingRefusal(message, payload) && attempt < retries) {
+            if (response.status === 400 && streamThisRequest && isStreamingRefusal(message, payload) && canConcede()) {
                 streamingDisabled = true;
                 streamingRefusals.add(streamingKey);
                 console.warn("[ai] Anthropic-compatible refused a streamed request; retrying buffered — long turns may time out.");
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             // The advisor's lookup functions, refused: ask again without them,
             // once, with any earlier lookup rounds as text.
-            if (response.status === 400 && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && attempt < retries) {
+            if (response.status === 400 && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && canConcede()) {
                 chatToolsRefused = true;
                 console.warn("[ai] The Anthropic-compatible endpoint refused the advisor's lookup functions; asking again without them.");
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
             throw refusedRequestError("The Anthropic-compatible endpoint", message, failure);

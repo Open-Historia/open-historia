@@ -6,7 +6,7 @@ import { parseFinanceMillions } from "../../runtime/recordedLoanDraft.js";
 import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { uiString } from "../../runtime/translator.js";
 
-export function MarketBorrowingPanel({review,displayCurrency,mayEdit,onAccept,onBack,styles}){
+export function MarketBorrowingPanel({review,displayCurrency,mayEdit,busy=false,onAccept,onBack,styles}){
   const {cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}=styles;
   const [market,setMarket]=useState("domestic"),[amount,setAmount]=useState(""),[years,setYears]=useState("10");
   const [quote,setQuote]=useState(null),[error,setError]=useState("");
@@ -21,7 +21,7 @@ export function MarketBorrowingPanel({review,displayCurrency,mayEdit,onAccept,on
   };
   const offer=quote?.offer,format=value=>formatTreasuryMinor(value,displayCurrency);
   return <section style={{display:"grid",gap:".85rem"}} data-oh-market-borrowing="">
-    <div style={flexStyle}><button type="button" style={buttonStyle} disabled={!mayEdit} onClick={onBack}>{uiString("Back to financing")}</button><strong>{uiString("Borrow money")}</strong></div>
+    <div style={flexStyle}><button type="button" style={buttonStyle} disabled={busy} onClick={onBack}>{uiString("Back to financing")}</button><strong>{uiString("Borrow money")}</strong></div>
     {!offer&&<div style={cardStyle}>
       <strong>{uiString("Borrow from")}</strong>
       {[["domestic","Domestic capital market"],["international","International capital market"]].map(([value,label])=><button type="button" key={value} aria-pressed={market===value} style={{...buttonStyle,textAlign:"left",borderColor:market===value?"var(--oh-ui-accent, #54b9db)":fieldStyle.borderColor,background:market===value?"var(--oh-ui-active, rgba(255,255,255,.12))":fieldStyle.background}} disabled={!mayEdit} onClick={()=>change(setMarket,value)}>{uiString(label)}</button>)}
@@ -52,7 +52,7 @@ export function MarketBorrowingPanel({review,displayCurrency,mayEdit,onAccept,on
         <span style={mutedStyle}>{uiString("Funds are available immediately. Existing arrears are serviced by the next accepted settlement.")}</span>
         <button type="button" style={{...buttonStyle,color:"var(--oh-ui-accent, #54b9db)"}} disabled={!mayEdit} onClick={()=>onAccept(quote)}>{uiString("Accept and receive funds")}</button>
       </>:<span role="status">{uiString(offer.reason==="overdue-loan-service"?"New market credit is unavailable while loan payments are overdue.":"No additional credit is available at current debt and revenue levels.")}</span>}
-      <button type="button" style={buttonStyle} disabled={!mayEdit} onClick={()=>setQuote(null)}>{uiString("Decline")}</button>
+      <button type="button" style={buttonStyle} disabled={busy} onClick={()=>setQuote(null)}>{uiString("Decline")}</button>
     </div>}
     <span style={mutedStyle}>{uiString("Named foreign lenders and previously recorded loans require a separate source review.")}</span>
   </section>;

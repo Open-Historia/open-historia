@@ -920,7 +920,7 @@ export const pricePlanForOwner = (plan, sheet, options = {}) => {
     // In an established programme even low funding pays the same monthly
     // yield when fully funded. Price that yield at the lowest active rate.
     const authorized = dailyCeilingMinor(bounded);
-    const authorizedMonthly = authorized === null ? Infinity : bounded.monthlyCeilingMinor / 100;
+    const authorizedMonthly = authorized === null ? Infinity : authorized === 0 ? 0 : bounded.monthlyCeilingMinor / 100;
     const ceiling = Math.min(Math.floor(Math.min(1e15, budget * COST_SHARE_OF_BUDGET_MOST) * 100) / 100, authorizedMonthly);
     const whole = units * budget * CAPACITY_MOST;
     const recurring = worth.monthly * PLAN_WORTH_BUDGET_MONTHS * budget / FUNDING_RATE.low;

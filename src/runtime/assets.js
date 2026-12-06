@@ -1026,15 +1026,37 @@ export const readJson = async (url, { cache, defaultValue, force = false, signal
   // don't each fire their own network fetch. The shared request carries no
   // default: each caller falls back to its OWN below, so one that asked for
   // none is never handed another caller's empty default for a failed read.
+  if (signal?.aborted) {
+    if (defaultValue !== undefined) return clone ? cloneJsonFor(url, defaultValue) : defaultValue;
+    throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+  }
+
   let request = jsonRequestCache.get(url);
   if (!request) {
-    request = startJsonRequest(url, { signal, store });
+    // Keep the shared network request independent of any single caller's
+    // AbortSignal so one unmounting component never aborts another caller's read.
+    request = startJsonRequest(url, { store });
     jsonRequestCache.set(url, request);
   }
 
   let value;
   try {
-    value = await request;
+    if (signal) {
+      value = await new Promise((resolve, reject) => {
+        const onAbort = () => reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+        if (signal.aborted) { onAbort(); return; }
+        signal.addEventListener("abort", onAbort, { once: true });
+        request.then(
+          (result) => { signal.removeEventListener("abort", onAbort); resolve(result); },
+          (err) => { signal.removeEventListener("abort", onAbort); reject(err); },
+        );
+      });
+    } else {
+      value = await request;
+    }
+    if (store && !jsonValueCache.has(url) && !isNoStoreJsonUrl(url)) {
+      jsonValueCache.set(url, value);
+    }
   } catch (error) {
     if (defaultValue !== undefined) {
       // Serve the fallback but do NOT cache it — a transient failure must not
@@ -1046,14 +1068,13 @@ export const readJson = async (url, { cache, defaultValue, force = false, signal
   return clone ? cloneJsonFor(url, value) : value;
 };
 
-const startJsonRequest = (url, { signal, store }) => {
+const startJsonRequest = (url, { store }) => {
   const runtime=isMutableRuntimeJsonUrl(url);
   let request;
   request=(async () => {
     const fetchStartedAt = perfNow();
     const { response } = await fetchWithPersistence(url, {
       bypassPersistentCache: isMutableRuntimeJsonUrl(url),
-      signal,
     });
     const fetchElapsed = perfNow() - fetchStartedAt;
     if (fetchElapsed >= PERF_WARN_MS) {

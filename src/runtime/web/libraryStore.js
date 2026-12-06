@@ -1233,16 +1233,18 @@ const writeRuntimeScenarioGeojson = async (assetKey, value) => {
   }
   const activeGame = await getActiveGameRecord();
   const scenarioId = activeGame ? readGameMeta(activeGame.id, activeGame.meta ?? {}).scenarioId : DEFAULT_SCENARIO_ID;
-  const record = await getScenario(scenarioId);
-  if (!record) {
-    throw new Error(`Scenario not found: ${scenarioId} — this game's scenario is no longer in the library, so its map cannot be edited.`);
-  }
-  // Stored as text, the form an upload stores (uploadScenarioAsset); the new
-  // value also invalidates coarseRegionsCache, which is keyed on it.
-  record.geojson = { ...record.geojson, [assetKey]: JSON.stringify(value) };
-  writeScenarioMeta(record, {});
-  await putScenario(record);
-  return value;
+  return serializeByKey(`scenario-write:${scenarioId}`, async () => {
+    const record = await getScenario(scenarioId);
+    if (!record) {
+      throw new Error(`Scenario not found: ${scenarioId} — this game's scenario is no longer in the library, so its map cannot be edited.`);
+    }
+    // Stored as text, the form an upload stores (uploadScenarioAsset); the new
+    // value also invalidates coarseRegionsCache, which is keyed on it.
+    record.geojson = { ...record.geojson, [assetKey]: JSON.stringify(value) };
+    writeScenarioMeta(record, {});
+    await putScenario(record);
+    return value;
+  });
 };
 
 // The world a runtime write resolves country references against: the game's
@@ -1887,7 +1889,7 @@ const validateImageContentType = (contentType) => {
 // not download, which landing later would overwrite (server twin).
 const BASEMAP_CHOSEN = { missingBasemap: null };
 
-const uploadScenarioAsset = async (id, key, bytes, contentType) => {
+const uploadScenarioAssetUnlocked = async (id, key, bytes, contentType) => {
   const record = await getScenario(id);
   if (!record) throw new Error(`Scenario not found: ${id}`);
   if (!UPLOADABLE_SCENARIO_ASSET_KEYS.includes(key)) throw new Error(`Unsupported asset key: ${key}`);
@@ -1912,8 +1914,10 @@ const uploadScenarioAsset = async (id, key, bytes, contentType) => {
   await putScenario(record);
   return getScenarioDetails(id);
 };
+const uploadScenarioAsset = (id, key, bytes, contentType) =>
+  serializeByKey(`scenario-write:${id}`, () => uploadScenarioAssetUnlocked(id, key, bytes, contentType));
 
-const removeScenarioAsset = async (id, key) => {
+const removeScenarioAssetUnlocked = async (id, key) => {
   const record = await getScenario(id);
   if (!record) throw new Error(`Scenario not found: ${id}`);
   if (key === COVER_IMAGE_ASSET_KEY) { record.cover = undefined; writeScenarioMeta(record, { coverImageContentType: null }); }
@@ -1923,6 +1927,8 @@ const removeScenarioAsset = async (id, key) => {
   await putScenario(record);
   return getScenarioDetails(id);
 };
+const removeScenarioAsset = (id, key) =>
+  serializeByKey(`scenario-write:${id}`, () => removeScenarioAssetUnlocked(id, key));
 
 const coarseRegionsText = (record) => coarseRegions.text(record.id, record.geojson?.regionsGeojson);
 
@@ -2034,8 +2040,8 @@ const exportScenarioBundle = async (id) => {
 const applyScenarioBundleAsset = async (scenarioId, key, descriptor) => {
   const embedded = descriptor?.mode === "embedded";
   if (key === COVER_IMAGE_ASSET_KEY) {
-    if (embedded && descriptor.data) await uploadScenarioAsset(scenarioId, key, base64ToBytes(descriptor.data), descriptor.contentType);
-    else await removeScenarioAsset(scenarioId, key);
+    if (embedded && descriptor.data) await uploadScenarioAssetUnlocked(scenarioId, key, base64ToBytes(descriptor.data), descriptor.contentType);
+    else await removeScenarioAssetUnlocked(scenarioId, key);
   } else if (OPTIONAL_JSON_ASSET_KEYS.includes(key)) {
     // colors / flags / tags are JSON descriptor assets: `descriptor.data` is the
     // object itself, NOT base64. Store it verbatim on the record. Passing it to
@@ -2050,13 +2056,13 @@ const applyScenarioBundleAsset = async (scenarioId, key, descriptor) => {
   } else if (embedded && typeof descriptor.data === "string") {
     // geojson / pmtiles: base64-encoded binary. The typeof guard keeps any stray
     // non-string payload from reaching atob and crashing the whole import.
-    await uploadScenarioAsset(scenarioId, key, base64ToBytes(descriptor.data), descriptor.contentType);
+    await uploadScenarioAssetUnlocked(scenarioId, key, base64ToBytes(descriptor.data), descriptor.contentType);
   } else if (embedded && descriptor.data !== undefined && descriptor.data !== null) {
     // A JSON asset that travelled as JSON — the shape exports write now. Without
     // this branch a current bundle would arrive with no geometry at all.
-    await uploadScenarioAsset(scenarioId, key, new TextEncoder().encode(serializeJsonValue(descriptor.data)), descriptor.contentType || "application/json");
+    await uploadScenarioAssetUnlocked(scenarioId, key, new TextEncoder().encode(serializeJsonValue(descriptor.data)), descriptor.contentType || "application/json");
   } else {
-    await removeScenarioAsset(scenarioId, key);
+    await removeScenarioAssetUnlocked(scenarioId, key);
   }
 };
 
@@ -2192,7 +2198,7 @@ const basemapPayloadOf = (payload) => {
 // The community basemap an import or Update could not download, downloaded
 // since (server twin: restoreScenarioBasemap). Not an edit: a downloaded copy
 // stays unedited and keeps following its post.
-const restoreScenarioBasemap = async (scenarioId, payload) => {
+const restoreScenarioBasemap = (scenarioId, payload) => serializeByKey(`scenario-write:${scenarioId}`, async () => {
   const record = await getScenario(scenarioId);
   if (!record) throw new Error(`Scenario not found: ${scenarioId}`);
   const { missingBasemap } = readScenarioMeta(scenarioId, record.meta ?? {});
@@ -2205,7 +2211,7 @@ const restoreScenarioBasemap = async (scenarioId, payload) => {
   writeScenarioMeta(record, { missingBasemap: null }, { touch: false });
   await putScenario(record);
   return getScenarioDetails(scenarioId);
-};
+});
 
 // --- pmtiles override (runtime binary) ------------------------------------
 // The lean catalog row of the scenario the running game renders on: the manifest
@@ -2695,7 +2701,7 @@ const readGameSnapshots = async (id) => {
 const writeGameSnapshots = async (id, snapshots, { controlSession } = {}) => {
   await mutateGame(id, async (record) => {
     const current = jsonAsset(record, "game");
-    const existing = await readGameSnapshots(id).catch(() => []);
+    const existing = await readRestorePoints(record).catch(() => []);
     if (controlSession !== undefined || existing.length > 0) {
       assertControlSession(controlSession, id, current);
     }
@@ -2721,7 +2727,7 @@ const readGameParkedTurn = async (id) => {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 };
 
-const writeGameParkedTurn = async (id, parkedTurn, { controlSession } = {}) => {
+const writeGameParkedTurn = (id, parkedTurn, { controlSession } = {}) => serializeWrite(async () => {
   await assertGameExists(id);
   const record = await getGame(id);
   assertControlSession(controlSession, id, record ? jsonAsset(record, "game") : {});
@@ -2733,15 +2739,15 @@ const writeGameParkedTurn = async (id, parkedTurn, { controlSession } = {}) => {
   }
   await kvPut(parkedTurnKey(id), parkedTurn);
   return { ok: true };
-};
+});
 
-const removeGameParkedTurn = async (id, { controlSession } = {}) => {
+const removeGameParkedTurn = (id, { controlSession } = {}) => serializeWrite(async () => {
   await assertGameExists(id);
   const record = await getGame(id);
   assertControlSession(controlSession, id, record ? jsonAsset(record, "game") : {});
   await idbDelete(STORES.kv, parkedTurnKey(id));
   return { ok: true };
-};
+});
 
 const INSTITUTION_LOGO_DATA_URL = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/i;
 const MAX_INSTITUTION_LOGO_BYTES = 512 * 1024;
@@ -2832,9 +2838,10 @@ export const handleGames = async ({ method, segments, body, rawBody, contentType
   }
 };
 
-export const handleRuntimeTurnCommit = async ({ method, body, query }) => {
+export const handleRuntimeTurnCommit = async ({ method, body, query, hasBody }) => {
   if (method !== "PUT") return null;
   try {
+    if (hasBody === false) throw new Error("Refusing to commit turn: the request had no body.");
     const sessions=query?.getAll("controlSession")??[];
     return jsonResponse(await writeRuntimeTurnState(body ?? {},sessions.length===1?sessions[0]:sessions.length?sessions:undefined));
   } catch (error) {
@@ -2842,12 +2849,13 @@ export const handleRuntimeTurnCommit = async ({ method, body, query }) => {
   }
 };
 
-export const handleRuntimeJson = async ({ method, segments, body, prefer, query }) => {
+export const handleRuntimeJson = async ({ method, segments, body, prefer, query, hasBody }) => {
   const key = segments[1] ? decodeURIComponent(segments[1]) : null;
   if (!key) return null;
   try {
     if (method === "GET") return jsonResponse(await readRuntimeJsonAsset(key));
     if (method === "PUT") {
+      if (hasBody === false) throw new Error(`Refusing to write ${key}: the request had no body.`);
       const expected = query?.getAll("expectedGameId") ?? [];
       const expectedGameId = expected.length === 1 ? expected[0] : expected.length ? expected : undefined;
       const sessions=query?.getAll("controlSession")??[];

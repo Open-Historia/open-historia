@@ -39,7 +39,7 @@ test("World routes native domain saves separately and retains shared feature own
  const designer=read("./AdvancedScenarioDesigner.jsx"),parent=read("./libraryBar.jsx"),panel=read("./PrehistoryPanel.jsx"),features=read("./FeaturesSectionEditor.jsx");
  assert.match(parent,/savedForm=\{buildScenarioEditorState\(details\)\}/);
  assert.match(designer,/!pendingHistoryContext.length&&<PrehistoryPanel[^>]*onDetailsChange=\{onDetailsChange\}[^>]*onDomainState=\{handleHistoryDomain\}/);
- assert.match(designer,/operationRef.current=next.busy\|\|next.dirty/);
+ assert.match(designer,/updateDomainLock\("history",next.busy\|\|next.dirty\)/);
  assert.match(designer,/onChange=\{next=>recordField\("features",next\)\}/);
  assert.match(designer,/<ScriptedEventsEditor inline value=\{events\}/);
  assert.match(designer,/patchScenarioFeatureDraft\(form.features,"worldDirection",fields\)/);

@@ -47,7 +47,7 @@ import { validate } from "../protocol/validate.js";
 import { digestText } from "../protocol/digest.js";
 import { withGoalProgress, withPlayerGoal } from "../../runtime/playerGoal.js";
 import { normalizeSocialFeed, withPlayerPost } from "../../runtime/socialFeed.js";
-import { applyProjectOpsToWorld, normalizeProjects } from "../../runtime/gameState.js";
+import { applyProjectOpsToWorld, normalizeProjects, normalizeWorldState } from "../../runtime/gameState.js";
 import { opsPlaceStructures, seatProjectOps } from "./seatProjects.js";
 import { projectOpsContainPlan } from "../../runtime/projectEngine.js";
 import { deployFor, disbandFor, revertOrderFor } from "./forces.js";
@@ -447,7 +447,11 @@ export const createGameHost = ({
     while (ownReadings.size > OWN_READINGS_KEPT) ownReadings.delete(ownReadings.keys().next().value);
     return true;
   };
-  const readingLeftTo = (kind, country, seat) => Boolean(seat.id) && ownReadings.get(readingKey(kind, country))?.seat === seat.id;
+  const readingLeftTo = (kind, country, seat) => {
+    if (!seat.id) return false;
+    const held = ownReadings.get(readingKey(kind, country));
+    return Boolean(held && held.seat === seat.id && held.until > now());
+  };
   // Stats grants are not the generic reading reservation: they bind a single
   // write to a specific host-observed basis and are consumed only by its token.
   const sheetGrants = new Map();
@@ -766,10 +770,11 @@ export const createGameHost = ({
       const seated = [...connections.values()].filter((connection) => viewerOf(connection) && (!only || connection === only));
       if (!seated.length) return;
       const docs = await store.read();
+      const normalizedDocs = docs?.world ? { ...docs, world: normalizeWorldState(docs.world) } : docs;
       for (const connection of seated) {
         const viewer = viewerOf(connection);
         if (!viewer) continue;
-        const view = projectForViewer(docs, viewer);
+        const view = projectForViewer(normalizedDocs, viewer, { worldNormalized: Boolean(docs?.world) });
         const whole = connection.sent.size === 0;
         const changed = {};
         for (const key of VIEW_KEYS) {
@@ -1774,12 +1779,17 @@ export const createGameHost = ({
           if (left.length >= RATINGS_LEFT_MOST) break;
           if (!playedByAnother(name, seat) && !stakeIn(name, seat, world) && leaveReading("military", name, seat)) left.push(name);
         }
-        if (hosts.length) void rateMilitary({ countries: hosts }).catch((failure) => log("warn", "the host could not rate the figures a player has a stake in", { error: String(failure?.message || failure) }));
+        if (hosts.length) {
+          const reading = hostReading(connection, seat, `ratings|${hosts.map(fold).sort().join(",")}`, () => rateMilitary({ countries: hosts }));
+          if (reading) void reading.catch((failure) => log("warn", "the host could not rate the figures a player has a stake in", { error: String(failure?.message || failure) }));
+        }
         return left.length ? { error: "", result: { answer: "own", countries: left } } : "";
       }
       let refused = "";
       try {
-        refused = clean((await rateMilitary({ countries: hosts }))?.refused);
+        const reading = hostReading(connection, seat, `ratings|${hosts.map(fold).sort().join(",")}`, () => rateMilitary({ countries: hosts }));
+        if (!reading) return BOUND_REFUSALS.readings;
+        refused = clean((await reading)?.refused);
       } catch (failure) {
         return failureFor(connection, failure, "The host could not rate those figures.");
       }
@@ -1801,7 +1811,16 @@ export const createGameHost = ({
     // missing and never writes over what stands.
     ownRatings: async (connection, { ratings }, seat, { hold, fence }) => {
       if (replies !== "own") return "The host's AI rates the figures in this game.";
-      const left = list(ratings).filter((entry) => readingLeftTo("military", entry?.country, seat));
+      const world = (await store.read())?.world ?? {};
+      const left = list(ratings).filter((entry) => {
+        const name = countriesNow.find((country) => same(country, entry?.country));
+        if (!name || !readingLeftTo("military", name, seat)) return false;
+        if (playedByAnother(name, seat) || stakeIn(name, seat, world)) {
+          ownReadings.delete(readingKey("military", name));
+          return false;
+        }
+        return true;
+      });
       if (!left.length) return "Those figures were not left to your device.";
       for (const entry of left) ownReadings.delete(readingKey("military", entry.country));
       await hold(takeRatings(left.map((entry) => ({
@@ -1981,7 +2000,13 @@ export const createGameHost = ({
         // its own work (host/seatProjects.js): ids the host's, a plan priced
         // and held to the seat's own country. And the player's, whoever on the
         // page wrote it: `by` is the page's word, and lifted nothing.
-        const door = seatProjectOps(list(ops), { board, world, country: seat.country, mint: () => mintId("project", now), chart, statDefinition });
+        let door;
+        try {
+          door = seatProjectOps(list(ops), { board, world, country: seat.country, mint: () => mintId("project", now), chart, statDefinition });
+        } catch (failure) {
+          refusal = clean(failure?.message || failure).slice(0, 280) || "Project change refused: not authorized or the board is full.";
+          return null;
+        }
         if (!door.ops.length) {
           refusal = door.refusal;
           return null;
@@ -2069,7 +2094,8 @@ export const createGameHost = ({
         const index = all.findIndex((chat) => clean(chat?.id) === id);
         const chat = all[index];
         const owner = chat ? clean(chat.player) || hostCountry : "";
-        if (!chat || !(same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)))) {
+        const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
+        if (!chat || retired || chat.status === "closed" || !(same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)))) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2134,6 +2160,7 @@ export const createGameHost = ({
       if (!name) return "Unknown country.";
       if (!readingLeftTo("parties", name, seat)) return "Those parties were not left to your device.";
       ownReadings.delete(readingKey("parties", name));
+      if (playedByAnother(name, seat)) return "Its parties are filled in when the player of that country opens them.";
       try {
         await hold(takeParties({ country: name, landscape, fence }));
       } catch (failure) {
@@ -2193,8 +2220,9 @@ export const createGameHost = ({
         const index = all.findIndex((chat) => clean(chat?.id) === id);
         const chat = all[index];
         const owner = chat ? clean(chat.player) || hostCountry : "";
-        const inIt = chat && (same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)));
-        if (!inIt) {
+        const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
+        const inIt = chat && !retired && (same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)));
+        if (!inIt || (chat.status === "closed" && op !== "close")) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2311,8 +2339,9 @@ export const createGameHost = ({
         // A thread's owner is chat.player, or the host's seat when blank.
         const owner = chat ? clean(chat.player) || hostCountry : "";
         const members = membersOf(chat);
-        const inIt = chat && (same(owner, seat.country) || members.some((name) => same(name, seat.country)));
-        if (!inIt) {
+        const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
+        const inIt = chat && !retired && (same(owner, seat.country) || members.some((name) => same(name, seat.country)));
+        if (!inIt || chat.status === "closed") {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2411,7 +2440,10 @@ export const createGameHost = ({
       const chat = list(docs?.chat).find((entry) => clean(entry?.id) === clean(thread));
       const owner = chat ? clean(chat.player) || hostCountry : "";
       const members = membersOf(chat);
-      if (!chat || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) return "You are not in that conversation.";
+      const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
+      if (!chat || retired || chat.status === "closed" || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) {
+        return "You are not in that conversation.";
+      }
       const last = list(chat.messages).filter((line) => isRecord(line) && clean(line.text)).at(-1);
       if (!last || !same(clean(last.speaker || last.code) || (clean(last.role) === "user" ? owner : ""), seat.country) || !clean(last.id)) {
         return "Your last message there has been answered already.";
@@ -2447,7 +2479,8 @@ export const createGameHost = ({
         const chat = all[index];
         const owner = chat ? clean(chat.player) || hostCountry : "";
         const members = membersOf(chat);
-        if (!chat || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) {
+        const retired = chat && list(chat.retiredFor).some((name) => same(name, seat.country));
+        if (!chat || retired || chat.status === "closed" || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2778,6 +2811,7 @@ export const createGameHost = ({
       setReplies(mode) {
         if (!REPLY_MODES.includes(mode) || mode === replies) return false;
         sheetGrants.clear();
+        ownReadings.clear();
         replies = mode;
         broadcastLobby();
         sessionChanged();

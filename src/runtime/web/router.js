@@ -28,7 +28,7 @@ const readBody = async (request, forceRaw) => {
     return { body: undefined, rawBody: new Uint8Array(buffer), contentType };
   }
   const text = await request.text();
-  return { body: text ? JSON.parse(text) : {}, rawBody: undefined };
+  return { body: text ? JSON.parse(text) : {}, rawBody: undefined, hasBody: text.length > 0 };
 };
 
 const isAssetUpload = (domain, segments, method) =>

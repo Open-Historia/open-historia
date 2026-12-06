@@ -69,13 +69,13 @@ export function normalizeBudgetComposition(account,settlement,raw){
   return {id,...body};
 }
 export function createReviewedBudgetComposition(account,settlement,date,command){
-  const {rateId}=budgetRateAt(account,settlement,date);
+  const {rateId,monthlyCashFlows}=budgetRateAt(account,settlement,date);
+  if(!monthlyCashFlows)fail("budget composition requires assessed recurring monthly cash flows");
   const body={kind:"reviewed-estimate",asOfDate:date,rateId,
     revenue:command.revenue,expenditure:command.expenditure,basis:command.basis,uncertainty:command.uncertainty,
     evidence:command.evidence};
   // Normalize prior to calculating the content ID so accepted inputs have
   // exactly the same representation at preview, confirmation and reload.
-  const {monthlyCashFlows}=budgetRateAt(account,settlement,date);
   body.revenue=normalizeBudgetCategories(body.revenue,monthlyCashFlows.revenueMinor).categories;
   body.expenditure=normalizeBudgetCategories(body.expenditure,monthlyCashFlows.ordinaryExpenditureMinor).categories;
   body.basis=text(body.basis,2000);body.uncertainty=text(body.uncertainty,1000);

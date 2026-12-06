@@ -259,7 +259,10 @@ const payableInterest = (facility, date) => {
   const elapsed=diffGameDays(facility.terms.contractDate??facility.terms.date,date);
   const dueDays=Math.floor(elapsed/365)*365;
   const scheduled=BigInt(facility.drawnMinor)*BigInt(facility.terms.annualRateBps)*BigInt(dueDays)/RATE_DENOMINATOR;
-  return Math.max(0,Number(scheduled)-facility.interestPaidMinor);
+  const due=scheduled-BigInt(facility.interestPaidMinor);
+  if(due<=0n)return 0;
+  if(due>BigInt(Number.MAX_SAFE_INTEGER))fail("payable interest exceeds safe integer range");
+  return Number(due);
 };
 const applyReceipt = (ledgerState, receipt) => {
   const prior = ledgerState.ids.get(receipt.id);

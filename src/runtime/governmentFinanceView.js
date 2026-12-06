@@ -31,8 +31,9 @@ export function treasuryCashRunway(treasury,commitments){
     let balance=available*30n;
     days=null;
     for(const [index,cost] of projection.dailyGovernmentMinor.entries()){
-      balance+=ordinary-BigInt(cost)*30n;
-      if(balance<=0n){days=BigInt(index);break;}
+      const stepNet=ordinary-BigInt(cost)*30n;
+      balance+=stepNet;
+      if(stepNet<0n&&balance<=0n){days=BigInt(index);break;}
     }
     if(days===null&&BigInt(projection.remainingAllocatedMinor)===0n){
       const gross=Math.round(projection.committed*100);
@@ -67,7 +68,7 @@ export function governmentFinanceSummary(world,game,{target=game?.country,shared
 // transactions. Restricted costs and loan service already represented in cash
 // settlement must not appear a second time as independent payments.
 export function governmentFinanceHistory(world,game,options={}){
-  const summary=governmentFinanceSummary(world,game,options);
+  const summary=options.summary??governmentFinanceSummary(world,game,options);
   if(!summary)return [];
   const {owner,facilities}=summary,rows=[];
   const ids=new Set(facilities.map(f=>f.terms.facilityId));
@@ -206,7 +207,7 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
     recentSettlements:(treasury.receipts??[]).slice(0,3).map(modeledFiscalResult),latestProjectPayments:payments.slice(0,40),
     omittedLatestProjectPayments:Math.max(0,payments.length-40),
     recentFinancingRecords:financeRecords.slice(-12),omittedFinancingRecords:Math.max(0,financeRecords.length-12),
-    recentAgreementPayments:governmentFinanceHistory(world,game,options).filter(r=>r.kind==="agreementIncome"||r.kind==="agreementExpenditure").slice(0,12),
+    recentAgreementPayments:governmentFinanceHistory(world,game,{...options,summary}).filter(r=>r.kind==="agreementIncome"||r.kind==="agreementExpenditure").slice(0,12),
     recentExceptionalTransactions:recentExceptional.slice(0,12),omittedRecentExceptionalTransactions:Math.max(0,recentExceptional.length-12)};
   return ["[Own-government finances - canonical readings]",
     "Exact fields ending in Minor are constant-2026 USD cents; project capacity and commitments are USD major units per 30 days. Displayed values use the player's selected currency. Null means unknown, not zero. Ordinary net excludes Projects and debt service. Project capacity is an estimate, not cash or new income. Government and financed Project commitments split the next 30 days at current planned costs; finite eligible reserves reduce government-funded costs only until exhausted. Coverage is partial: optional budget composition estimates describe assessed recurring rates, not actual category-level payments or appropriations. Unclassified amounts are unknown in composition; stale categories are not current. Only accepted native fiscal outcomes are booked; reports or estimates alone do not move money. Ordinary net excludes one-off transactions; only native accepted receipts are booked. Unpaid obligations are not savings. Do not count restricted funding as Treasury cash.",
