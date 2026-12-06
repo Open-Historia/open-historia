@@ -513,30 +513,66 @@ export const threadAsSeenBy = (events, polity) => {
     if (!wanted) return projectChatThread(log);
     let inside = false;
     const present = [];
+    const visibleMembers = [];
+    const pendingLeaves = [];
+    let pendingTitle = null;
     const visible = [];
     const matchesWanted = (member) => (
         fold(member?.name) === wanted
         || fold(member?.code) === wanted
         || fold(member?.polityKey) === wanted
     );
+    const removeMember = (arr, member, getMember) => {
+        const index = arr.findIndex((entry) => sameMember(getMember(entry), member));
+        if (index >= 0) arr.splice(index, 1);
+    };
     for (const event of log) {
         if (event.kind === "chat_created") { visible.push(event); continue; }
+        if (event.kind === "title_changed") {
+            if (inside) visible.push(event);
+            else pendingTitle = event;
+            continue;
+        }
         if (event.kind === "member_joined") {
             const isWanted = matchesWanted(event.member);
             if (!inside && isWanted) {
                 inside = true;
-                for (const active of present) visible.push(active);
+                if (pendingTitle) {
+                    visible.push(pendingTitle);
+                    pendingTitle = null;
+                }
+                for (const leave of pendingLeaves) {
+                    if (!present.some((entry) => sameMember(entry.member, leave.member))
+                        && visibleMembers.some((member) => sameMember(member, leave.member))) {
+                        visible.push(leave);
+                        removeMember(visibleMembers, leave.member, (member) => member);
+                    }
+                }
+                pendingLeaves.length = 0;
+                for (const active of present) {
+                    if (!visibleMembers.some((member) => sameMember(member, active.member))) {
+                        visible.push(active);
+                        visibleMembers.push(active.member);
+                    }
+                }
             }
             if (!present.some((entry) => sameMember(entry.member, event.member))) present.push(event);
-            if (inside) visible.push(event);
+            if (inside) {
+                visible.push(event);
+                if (!visibleMembers.some((member) => sameMember(member, event.member))) visibleMembers.push(event.member);
+            }
             continue;
         }
         if (event.kind === "member_left") {
             const wasInside = inside;
-            const index = present.findIndex((entry) => sameMember(entry.member, event.member));
-            if (index >= 0) present.splice(index, 1);
+            removeMember(present, event.member, (entry) => entry.member);
             if (matchesWanted(event.member)) inside = false;
-            if (wasInside) visible.push(event);
+            if (wasInside) {
+                visible.push(event);
+                removeMember(visibleMembers, event.member, (member) => member);
+            } else if (visibleMembers.some((member) => sameMember(member, event.member))) {
+                pendingLeaves.push(event);
+            }
             continue;
         }
         if (inside) visible.push(event);

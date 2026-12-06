@@ -287,6 +287,7 @@ const GlobeEffects = ({ active }) => {
     const handleContextLost = () => {
       contextLost = true;
       cancelAnimationFrame(frameId);
+      frameId = 0;
       clearTimeout(lightingTimer);
       lightingTimer = 0;
       if (sunElement) sunElement.style.opacity = "0";
