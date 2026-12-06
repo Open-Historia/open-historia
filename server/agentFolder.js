@@ -17,6 +17,7 @@
 // the skip that is running and stops.
 import fs from "fs";
 import path from "path";
+import { writeFileAtomic } from "./fsAtomic.js";
 
 export const AGENT_MCP_SERVER_NAME = "open-historia";
 export const AGENT_REQUESTS_DIR = "requests";
@@ -229,9 +230,7 @@ const writeIfChanged = (file, text) => {
     /* not written yet */
   }
   // Whole or not at all: two calls of the Agent can arrive together.
-  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(temporary, text, "utf8");
-  fs.renameSync(temporary, file);
+  writeFileAtomic(file, text, "utf8");
 };
 
 const tomlString = (value) => JSON.stringify(String(value));

@@ -959,6 +959,8 @@ const WorldMap = ({ isGlobe = false }) => {
     [regionTypes, customRegionMeta.records],
   );
 
+  const ownerLookupRef = useRef(new Map());
+
   const handleRegionClick = useCallback(async (event) => {
     const unitsAt = () =>
       map.getLayer("units-fill")
@@ -2287,7 +2289,6 @@ const WorldMap = ({ isGlobe = false }) => {
     return lookup;
   }, [customActive, customRegionMeta.records, regionOwnershipOverrides]);
 
-  const ownerLookupRef = useRef(new Map());
   useEffect(() => {
     ownerLookupRef.current = ownerByRegionId;
   }, [ownerByRegionId]);

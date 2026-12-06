@@ -9,7 +9,7 @@
 // wired to the document state hook. Kept isolated from the game (its own React
 // tree, its own map instance) so it can't disturb the game's MapLibre map.
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import "ol/ol.css";
 import OlMap from "./OlMap.jsx";
@@ -275,7 +275,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   // where the suggestion says. Nothing is drawn again, so it happens at once,
   // and taking it back is the same call the other way round.
   const customBgRef = useRef(null);
-  customBgRef.current = customBg;
+  useLayoutEffect(() => {
+    customBgRef.current = customBg;
+  });
   // The war geography's terrain areas, fortified lines and climate zones move
   // with the regions, as the cities and units do (projectionConvert.js).
   const moveWarGeography = (from, to) => {
@@ -387,7 +389,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const pastingClipboardRef = useRef(false);
   const removingAllUnitsRef = useRef(false);
   const liveClipboardContextRef = useRef({ api, d, pasteSimplified });
-  liveClipboardContextRef.current = { api, d, pasteSimplified };
+  useLayoutEffect(() => {
+    liveClipboardContextRef.current = { api, d, pasteSimplified };
+  });
   const pasteClipboard = async () => {
     if (pastingClipboardRef.current) return false;
     const confirmedClipboard = getRegionClipboard() || clipboard;
@@ -442,11 +446,13 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   };
   const clipboardKeysRef = useRef({ copy: copySelectionToClipboard, paste: pasteClipboard, canPaste: () => false });
-  clipboardKeysRef.current = {
-    copy: copySelectionToClipboard,
-    paste: pasteClipboard,
-    canPaste: () => Boolean(api && !pastingClipboardRef.current && (getRegionClipboard()?.regions?.features?.length || clipboardCount) > 0),
-  };
+  useLayoutEffect(() => {
+    clipboardKeysRef.current = {
+      copy: copySelectionToClipboard,
+      paste: pasteClipboard,
+      canPaste: () => Boolean(api && !pastingClipboardRef.current && (getRegionClipboard()?.regions?.features?.length || clipboardCount) > 0),
+    };
+  });
   useEffect(() => {
     // Ctrl/Cmd+C copies the selected regions, Ctrl/Cmd+V pastes — unless the
     // author is typing in a field, a modal dialog is open, or text is selected.
@@ -1176,17 +1182,19 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   };
   const attemptSaveRef = useRef(attemptSave);
-  attemptSaveRef.current = attemptSave;
   const runSaveRef = useRef(null);
-  if (!runSaveRef.current) runSaveRef.current = createSaveRunner(() => attemptSaveRef.current());
   const saveNow = () => runSaveRef.current();
 
   // The unload/visibility listeners below are registered once, so a closure would
   // freeze whatever the document was at that moment and flush THAT on the way out
   // — the same stale-closure bug the autosave effect above documents, except its
-  // victim is the user's last edits. Refs re-point every render instead.
+  // victim is the user's last edits. Refs re-point after every commit instead.
   const dRef = useRef(d);
-  dRef.current = d;
+  useLayoutEffect(() => {
+    attemptSaveRef.current = attemptSave;
+    if (!runSaveRef.current) runSaveRef.current = createSaveRunner(() => attemptSaveRef.current());
+    dRef.current = d;
+  });
 
   // Country creation/rename is a single authoring transaction across the
   // canonical document and the native region source. Every prospective
@@ -1314,7 +1322,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   };
   const saveNowRef = useRef(saveNow);
-  saveNowRef.current = saveNow;
+  useLayoutEffect(() => {
+    saveNowRef.current = saveNow;
+  });
 
   // The two files the Documents menu writes: the document, map and all, and
   // the game's seed. The id is read from the ref because a first autosave can

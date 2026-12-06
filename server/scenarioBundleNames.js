@@ -16,6 +16,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
+import { writeFileAtomic } from "./fsAtomic.js";
+
+export { writeFileAtomic };
 
 export const SCENARIO_BUNDLE_NAME = "open-historia";
 
@@ -64,12 +67,6 @@ export const renameScenarioBundleBytes = async (input) => {
   if (!isJsonObject(bytes) || bytes.indexOf("-scenario-bundle") < 0) return { bytes, changed: false };
   const { text, changed } = renameScenarioBundleText(bytes.toString("utf8"));
   return changed ? { bytes: Buffer.from(text, "utf8"), changed: true } : { bytes, changed: false };
-};
-
-// Writes beside and renames over, so a concurrent read never sees half a file.
-export const writeFileAtomic = (file, bytes) => {
-  fs.writeFileSync(`${file}.tmp`, bytes);
-  fs.renameSync(`${file}.tmp`, file);
 };
 
 // Every cached download under the current name, once: a marker in the cache

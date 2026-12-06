@@ -4529,9 +4529,18 @@ export const normalizeWorldState = (world) => {
     ?normalizeNativeUnallocatedTerritory(nextWorld.nativeStatsUnallocatedComponents):undefined;
   assertUnallocatedTerritoryDisjoint({nativeStatsUnallocatedComponents,countryStats});
   const financeFields = financeWorldFields({ ...nextWorld, countryStats });
+  const normalizationContext = {
+    resolveOwner,
+    identityWorld: diplomaticIdentityWorld,
+    identityIndex: diplomaticIdentityIndexOf(diplomaticIdentityWorld),
+    projectFinanceNormalized: Boolean(financeFields.projectFinance),
+  };
   const reparations=normalizeReparations(nextWorld.reparations);
   const nationalTreasury=Object.hasOwn(nextWorld,"nationalTreasury")?normalizeNationalTreasury(nextWorld.nationalTreasury,{
-    resolveOwner,nonmonetary:projectFundingMode(nextWorld)==="nonmonetary",projectFinance:financeFields.projectFinance,
+    resolveOwner: normalizationContext.resolveOwner,
+    nonmonetary: projectFundingMode(nextWorld)==="nonmonetary",
+    projectFinance: financeFields.projectFinance,
+    projectFinanceNormalized: normalizationContext.projectFinanceNormalized,
   }):undefined;
   assertNativeReparationWorld({polityOverrides,nationalTreasury,reparations});
 
@@ -4551,8 +4560,8 @@ export const normalizeWorldState = (world) => {
       ? foldPoliticsIntoActors(nextWorld.politicalActors, formerPolitics)
       : normalizePoliticalActors(nextWorld.politicalActors),
     politicalSimulation: normalizePoliticalSimulationClock(nextWorld.politicalSimulation),
-    institutions: normalizeInstitutions(nextWorld.institutions, diplomaticIdentityWorld, diplomaticIdentityIndexOf(diplomaticIdentityWorld)),
-    powerStatus: normalizePowerStatus(nextWorld.powerStatus, diplomaticIdentityWorld),
+    institutions: normalizeInstitutions(nextWorld.institutions, normalizationContext.identityWorld, normalizationContext.identityIndex),
+    powerStatus: normalizePowerStatus(nextWorld.powerStatus, normalizationContext.identityWorld),
     actionSuggestions: normalizeActionSuggestions(nextWorld.actionSuggestions),
     activeInteractive: normalizeInteractive(nextWorld.activeInteractive),
     interactiveOffer: normalizeInteractiveOffer(nextWorld.interactiveOffer),

@@ -658,7 +658,7 @@ const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner)
 // Self-consistent altered fiscal receipts cannot misstate how much the N010
 // loan journal actually paid or serviced on each date. Untracked countries and
 // transactions dated before the explicit cash opening are not backfilled.
-const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFinance, resolveOwner) => {
+const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFinance, resolveOwner, { projectFinanceNormalized = false } = {}) => {
   const tracked = new Map();
   for (let index = 0; index < accounts.length; index += 1) {
     if (states[index].asOfDate !== accounts[index].cashAsOfDate) {
@@ -691,7 +691,10 @@ const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFina
   }
   const borrowers = new Map(), actualCosts = new Map(), actualService = new Map();
   const sovereignFacilities=new Map(),deposits=new Map((settlement.marketDraws??[]).map(row=>[row.drawId,row]));
-  for (const receipt of normalizeProjectFinance(projectFinance).receipts) {
+  const financeReceipts = projectFinanceNormalized
+    ? (projectFinance?.receipts ?? [])
+    : normalizeProjectFinance(projectFinance).receipts;
+  for (const receipt of financeReceipts) {
     if (exceptionalEvents.has(receipt.sourceEventId)) fail("exceptional transaction shares an N010 finance source");
     if (receipt.type === "authorize") {
       borrowers.set(receipt.facilityId, resolveOwner(receipt.borrower));
@@ -738,7 +741,7 @@ const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFina
 };
 
 export const normalizeNationalTreasurySettlement = (
-  accounts, settlement, resolveOwner = (owner) => owner, projectFinance,
+  accounts, settlement, resolveOwner = (owner) => owner, projectFinance, { projectFinanceNormalized = false } = {},
 ) => {
   // A legal polity rename changes the canonical owner token but never the
   // immutable source-derived receipt ID or its accepted cash transactions.
@@ -757,7 +760,7 @@ export const normalizeNationalTreasurySettlement = (
     }
     : settlement;
   const result = settlementSnapshot(accounts, rekeyed, resolveOwner);
-  assertFinanceReceiptIntegrity(accounts, result.settlement, result.states, projectFinance, resolveOwner);
+  assertFinanceReceiptIntegrity(accounts, result.settlement, result.states, projectFinance, resolveOwner, { projectFinanceNormalized });
   return result.settlement;
 };
 

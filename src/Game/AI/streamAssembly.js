@@ -68,7 +68,7 @@ const observe = (hook, payload) => {
 //
 // Resolves with whether the stream said it was over, with the `[DONE]` line
 // OpenAI-style servers end on (see streamEndedEarly below).
-async function readSSE(response, onFrame, onActivity, onChunkRead, hasFinishedReply = null) {
+export async function readSSE(response, onFrame, onActivity, onChunkRead, hasFinishedReply = null) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -84,7 +84,8 @@ async function readSSE(response, onFrame, onActivity, onChunkRead, hasFinishedRe
         }
         let chunk;
         try { chunk = JSON.parse(data); } catch { return; }
-        onFrame(chunk);
+        onFrame(chunk, data);
+        if (chunk?.type === "message_stop") done = true;
     };
     try {
         for (;;) {

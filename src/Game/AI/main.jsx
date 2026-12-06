@@ -124,6 +124,7 @@ import {
     finishOpenAIStream,
     readAnthropicStreamedResponse,
     readOpenAIStreamedResponse,
+    readSSE,
 } from "./streamAssembly.js";
 import {
     answerLookupCalls,
@@ -863,9 +864,6 @@ const frameEndsReply = (json) => Boolean(
 );
 
 async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, onUnmarkedEnd = null) {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
     let full = "";
     let reasoning = "";
     // Diagnostics for the failure case only. finish_reason is the single most
@@ -882,60 +880,34 @@ async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, on
     // What the provider said the answer cost (usageStats.js createStreamUsage),
     // handed back as the envelope a buffered answer is read from.
     const streamUsage = createStreamUsage();
-    try {
-        for (;;) {
-            const { done, value } = await reader.read();
-            // The last line is read even when no newline follows it: it can be
-            // the frame with the finish reason, or the [DONE] itself.
-            buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-            const lines = buffer.split(/\r?\n/);
-            buffer = done ? "" : (lines.pop() ?? "");
-            let sawDone = false;
-            for (const line of lines) {
-                if (!line.startsWith("data:")) continue;
-                const payload = line.slice(5).trim();
-                if (payload === "[DONE]") {
-                    finished = true;
-                    sawDone = true;
-                    break;
-                }
-                if (!payload) continue;
-                let json;
-                try { json = JSON.parse(payload); } catch { continue; }
-                frames += 1;
-                if (frameEndsReply(json)) finished = true;
-                if (json?.type === "message_stop") sawDone = true;
-                streamUsage.note(json);
-                // A chat that may call a lookup function (chatLookupsFor) hands
-                // every frame to the reducer assembling those calls as well.
-                if (onFrame) { try { onFrame(json); } catch { /* a collector must not break the stream */ } }
-                // An error object in place of a delta: the provider gave up
-                // mid-stream. Keep the FIRST one — it is the cause; anything
-                // after it is fallout.
-                if (!streamError && json?.error) streamError = json.error;
-                const reportedFinish = json?.choices?.[0]?.finish_reason
-                    || json?.delta?.stop_reason
-                    || json?.candidates?.[0]?.finishReason;
-                if (reportedFinish) finishReason = reportedFinish;
-                // Keep the first few frames and nothing more: enough to show the
-                // shape a gateway is using, small enough to paste into a report.
-                if (sample.length < 3) sample.push(payload.slice(0, 400));
-                // An extractor may return a plain string (content only) or
-                // { content, reasoning } — the providers that separate the two.
-                const delta = extractDelta(json);
-                const contentDelta = typeof delta === "string" ? delta : (delta?.content ?? "");
-                const reasoningDelta = typeof delta === "string" ? "" : (delta?.reasoning ?? "");
-                if (reasoningDelta) reasoning += reasoningDelta;
-                if (contentDelta) { full += contentDelta; try { onChunk(contentDelta, full); } catch { /* UI callback must not break the stream */ } }
-            }
-            if (done || sawDone) {
-                if (!done) reader.cancel().catch(() => {});
-                break;
-            }
-        }
-    } finally {
-        try { reader.releaseLock(); } catch { /* already closed */ }
-    }
+
+    const { done } = await readSSE(response, (json, payload) => {
+        frames += 1;
+        if (frameEndsReply(json)) finished = true;
+        streamUsage.note(json);
+        // A chat that may call a lookup function (chatLookupsFor) hands
+        // every frame to the reducer assembling those calls as well.
+        if (onFrame) { try { onFrame(json); } catch { /* a collector must not break the stream */ } }
+        // An error object in place of a delta: the provider gave up
+        // mid-stream. Keep the FIRST one — it is the cause; anything
+        // after it is fallout.
+        if (!streamError && json?.error) streamError = json.error;
+        const reportedFinish = json?.choices?.[0]?.finish_reason
+            || json?.delta?.stop_reason
+            || json?.candidates?.[0]?.finishReason;
+        if (reportedFinish) finishReason = reportedFinish;
+        // Keep the first few frames and nothing more: enough to show the
+        // shape a gateway is using, small enough to paste into a report.
+        if (sample.length < 3) sample.push(String(payload ?? "").slice(0, 400));
+        // An extractor may return a plain string (content only) or
+        // { content, reasoning } — the providers that separate the two.
+        const delta = extractDelta(json);
+        const contentDelta = typeof delta === "string" ? delta : (delta?.content ?? "");
+        const reasoningDelta = typeof delta === "string" ? "" : (delta?.reasoning ?? "");
+        if (reasoningDelta) reasoning += reasoningDelta;
+        if (contentDelta) { full += contentDelta; try { onChunk(contentDelta, full); } catch { /* UI callback must not break the stream */ } }
+    }, null, null, () => finished);
+    if (done) finished = true;
 
     // Inline <think> blocks arrive as ordinary content, so the streamed preview
     // shows them; strip them from what is RETURNED, which is what gets persisted
@@ -2174,7 +2146,7 @@ const renderConversationTemplate = (template, values) => {
     return rendered.text;
 };
 
-async function callAnthropic(systemPrompt, history, {
+async function callAnthropicTransport(systemPrompt, history, {
     canFallBack = false,
     deadline,
     entrySettings,
@@ -2200,442 +2172,97 @@ async function callAnthropic(systemPrompt, history, {
     taskKey = "",
     lookupTools,
     requireOutputTool = false,
-} = {}) {
+} = {}, { compatible = false } = {}) {
+    const providerId = compatible ? "anthropic-compatible" : "anthropic";
+    const providerName = compatible ? "Anthropic Compatible" : "Anthropic";
+    const logTag = compatible ? "Anthropic-compatible" : "Anthropic";
+    const retryLabel = compatible ? "The Anthropic-compatible endpoint" : "Anthropic";
+
     let retriedAfterOverload = false;
     // Lookup functions (lookupTools.js) declared beside the output function.
     const lookupDeclarations = tool && Array.isArray(lookupTools) ? lookupTools : [];
-    // Anthropic tool calls stream (see the request body below); this flips if the
-    // endpoint refuses to, so the call retries buffered instead of failing.
+    // Tool calls stream; this flips if the endpoint refuses to, so the call retries buffered.
     let streamingDisabled = false;
     const settings = entrySettings;
+    const endpoint = compatible ? normalizeEndpoint(settings.endpoint) : ANTHROPIC_API_ENDPOINT;
     const apiKey = settings.apiKey.trim();
 
-    if (!apiKey) {
+    if (compatible) {
+        if (!endpoint) {
+            throw missingSetupError("Go to **settings** and enter the Anthropic Compatible endpoint (a self-hosted Anthropic Messages API proxy).", "no endpoint set");
+        }
+    } else if (!apiKey) {
         throw missingSetupError("Go to **settings** and paste your Anthropic API key.", "no API key");
     }
 
-    const model = await resolveModel("anthropic", {
+    const model = await resolveModel(providerId, {
         entrySettings,
         fallbackModel: ANTHROPIC_DEFAULT_MODEL,
-        providerLabel: "Anthropic",
+        providerLabel: providerName,
         signal,
     });
     onModel?.(model);
-    const samplingKey = temperatureRefusalKey({ provider: "Anthropic", endpoint: ANTHROPIC_API_ENDPOINT, model });
+    const samplingKey = temperatureRefusalKey({ provider: providerName, endpoint, model });
     const streamingKey = streamingRefusalKey(samplingKey, Boolean(tool) || isLookupChat(tool, onChunk, lookupTools));
     streamingDisabled = streamingRefusals.has(streamingKey);
 
-    const headers = {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        "anthropic-dangerous-direct-browser-access": "true",
-    };
-
-    // Reasoning toggle (settings): extended thinking. max_tokens must exceed the
-    // thinking budget, so it is raised alongside; thinking blocks are filtered out
-    // by extractAnthropicText, which only reads text blocks.
-    const reasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
-    const customParams = parseCustomParams(settings.customParams, "Anthropic");
-    // Uncapped by default -> the model's own maximum (learned from a prior 400),
-    // while honoring an explicit positive customParams.max_tokens override.
-    let requestedMaxTokens = Number(maxTokens) > 0
-        ? Number(maxTokens)
-        : Number(customParams.max_tokens) > 0
-            ? Number(customParams.max_tokens)
-            : (anthropicModelMax.get(model) || ANTHROPIC_MAX_OUTPUT);
-    delete customParams.max_tokens;
-    // A temperature goes only to a model that takes one: never beside thinking
-    // the custom parameters turn on, and never to one that refused it before.
-    let temperatureRefused = customParamsThink(customParams) || temperatureRefusals.refuses(samplingKey);
-
-    let chatToolsRefused = false;
-    let concessions = 0;
-    const canConcede = () => concessions < 6;
-    for (let attempt = 1; attempt <= retries; attempt++) {
-        // EVERY request streams unless the gateway has refused to. The reason is
-        // keep-alive, not rendering: a buffered request sends zero bytes for the
-        // whole generation, which is indistinguishable from a dead one, and a
-        // gateway closes it (the 502 at 301.7s behind streamAssembly.js).
-        //
-        // Diplomatic chat was the last buffered path in the game, being the only
-        // call with neither a tool nor an onChunk. It failed on exactly this: an
-        // NVIDIA endpoint 502ing every leader reply after ~38s of silence, while
-        // the ADVISOR - a BIGGER prompt on the same endpoint - worked fine, because
-        // it renders tokens and therefore streamed. Nothing downstream changes: the
-        // readers reassemble the provider's normal envelope.
-        const streamThisRequest = !streamingDisabled;
-        // The advisor's lookup functions (chatLookupsFor). Extended thinking is
-        // left out while they are declared: an answer that follows a lookup has
-        // to hand its thinking block back with the call, and the history keeps
-        // no thinking blocks.
-        const chatTools = chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
-        const thinks = reasoning && !tool && !chatTools.length;
-        // A model that refuses a forced tool_choice is asked for the call in words.
-        const forceTool = forcesToolChoice(model, samplingKey);
-        const lookupsAllowed = lookupDeclarations.length > 0 && !requireOutputTool;
-        const followUp = lookupsAllowed || chatTools.length > 0 || lookupRoundCount(history) > 0;
-        const messages = withCachedHistory(toAnthropicMessages(chatToolsRefused ? flattenLookupRounds(history) : history), { followUp });
-        const body = {
-            model,
-            system: buildAnthropicSystemContent(systemPrompt, staticPrefixEnd, {
-                followUp,
-                sharedPrefixEnd,
-                ttl: HOUR_CACHED_TASKS.has(taskKey) ? "1h" : "",
-            }),
-            max_tokens: requestedMaxTokens,
-            ...(thinks ? { thinking: thinkingFor({ adaptive: thinksAdaptive(model) || adaptiveThinkingLearned.has(samplingKey) }) } : {}),
-            ...temperatureBody(taskKey, { enabled: !thinks && !temperatureRefused }),
-            // Streamed for BOTH the advisor (onChunk, tokens to the UI) and tool
-            // calls. A tool call must stream because the Messages API refuses a
-            // non-streaming request whose max_tokens implies a long generation —
-            // and max_tokens above is the model's own maximum, uncapped on
-            // purpose — so a timeline jump could be rejected before generating a
-            // single token. readAnthropicStreamedResponse rebuilds the envelope.
-            ...(streamThisRequest ? { stream: true } : {}),
-            messages: tool && !forceTool
-                ? withToolCallReminder(messages, toolCallReminder({ toolName: tool.name, lookupsAllowed }))
-                : messages,
-            ...customParams,
-            ...(chatTools.length ? {
-                tools: chatTools.map((entry) => ({ name: entry.name, description: entry.description, input_schema: entry.schema })),
-                // Free to answer or ask; on the round that must answer, only answer.
-                tool_choice: { type: requireOutputTool ? "none" : "auto" },
-            } : {}),
-            ...(tool ? {
-                tools: [
-                    { name: tool.name, description: tool.description, input_schema: tool.schema },
-                    ...lookupDeclarations.map((entry) => ({ name: entry.name, description: entry.description, input_schema: entry.schema })),
-                ],
-                // "any" while lookups are allowed (the model picks a lookup or
-                // the answer); the answer alone once the round budget is spent.
-                tool_choice: structuredToolChoice({ forced: forceTool, toolName: tool.name, lookupsAllowed }),
-            } : {}),
+    const headers = compatible
+        ? {
+            "Content-Type": "application/json",
+            "anthropic-version": "2023-06-01",
+            ...(apiKey ? { "x-api-key": apiKey } : {}),
+        }
+        : {
+            "Content-Type": "application/json",
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true",
         };
-        // The request goes out now: the skip's progress row starts its count
-        // from here, again on every retry (requestActivity.js).
-        onSend?.();
-        onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
-        const response = await fetch(`${ANTHROPIC_API_ENDPOINT}/messages`, {
-            method: "POST",
-            headers,
-            body: JSON.stringify(body),
-            signal,
-        });
-        onTransport?.({ stage: "headers", attempt, status: response.status, route: "direct" });
-        onRequest?.(response.status);
-
-        if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
-            await retryOrFailByStatus(response, {
-                attempt, retries, retryDelay, deadline, signal, canFallBack, rateLimitPolicy, providerLabel: "Anthropic",
-            });
-            continue;
-        }
-
-        if (!response.ok) {
-            const payload = await readErrorPayload(response);
-            const message = extractErrorMessage(payload, `Anthropic request failed (${response.status})`);
-            // A spent balance ("credit balance is too low") and a bad key both
-            // arrive as errors none of the concessions below can fix.
-            const failure = classifyProviderFailure({ status: response.status, payload });
-            if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
-            // The cap was removed on purpose; honor the MODEL's own ceiling. Anthropic 400s
-            // "max_tokens: <sent> > <max>, ..." — learn <max>, cache it, and retry at it.
-            const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
-            if (response.status === 400 && capMatch && Number(capMatch[1]) > 0
-                && Number(capMatch[1]) < requestedMaxTokens && canConcede()) {
-                anthropicModelMax.set(model, Number(capMatch[1]));
-                requestedMaxTokens = Number(capMatch[1]);
-                concessions += 1;
-                attempt -= 1;
-                continue;
-            }
-            // A model this game did not know refuses forced tool calls: ask with
-            // "auto" and the reminder, now and for the rest of the session.
-            if (response.status === 400 && tool && forceTool && isForcedToolChoiceRefusal(message) && canConcede()) {
-                forcedToolChoiceRefusals.add(samplingKey);
-                console.warn(`[ai] Anthropic: ${model} refuses a forced tool_choice; asking with "auto" from now on.`);
-                concessions += 1;
-                attempt -= 1;
-                continue;
-            }
-            // The model takes no thinking budget: it thinks "adaptive". Ask so,
-            // now and for the rest of the session (anthropicThinking.js).
-            if (response.status === 400 && body.thinking?.type === "enabled" && isEnabledThinkingRefusal(message) && canConcede()) {
-                adaptiveThinkingLearned.add(samplingKey);
-                console.warn(`[ai] Anthropic: ${model} refuses a thinking budget; asking it to think adaptively from now on.`);
-                concessions += 1;
-                attempt -= 1;
-                continue;
-            }
-            // The model takes no temperature (or none beside thinking): ask at its
-            // own, and remember, as the OpenAI-compatible path does.
-            if (response.status === 400 && !temperatureRefused && body.temperature !== undefined && customParams.temperature === undefined
-                && isTemperatureRefusal(message, payload) && canConcede()) {
-                temperatureRefused = true;
-                temperatureRefusals.learn(samplingKey);
-                console.warn(`[ai] Anthropic: ${model} refused the requested temperature; retrying at the model's own, and remembering.`);
-                concessions += 1;
-                attempt -= 1;
-                continue;
-            }
-            // The OTHER max_tokens complaint, and the one that used to cost a
-            // whole turn: the API refuses a non-streaming request this long
-            // instead of naming a ceiling, so capMatch above never fires and the
-            // error fell straight through to the canned fallback. Only reachable
-            // if streaming was turned off below.
-            if (response.status === 400 && streamingDisabled && isStreamingRequired(message) && canConcede()) {
-                streamingDisabled = false;
-                streamingRefusals.delete(streamingKey);
-                console.warn("[ai] Anthropic requires streaming for a request this long; re-enabling it.");
-                concessions += 1;
-                attempt -= 1;
-                continue;
-            }
-            // The reverse: an endpoint that will not stream at all. Give up the
-            // keep-alive rather than the request.
-            if (response.status === 400 && streamThisRequest && isStreamingRefusal(message, payload) && canConcede()) {
-                streamingDisabled = true;
-                streamingRefusals.add(streamingKey);
-                console.warn("[ai] Anthropic refused a streamed request; retrying buffered — long turns may time out.");
-                concessions += 1;
-                attempt -= 1;
-                continue;
-            }
-            // The advisor's lookup functions, refused: ask again without them,
-            // once, with any earlier lookup rounds as text.
-            if (response.status === 400 && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && canConcede()) {
-                chatToolsRefused = true;
-                console.warn("[ai] Anthropic refused the advisor's lookup functions; asking again without them.");
-                concessions += 1;
-                attempt -= 1;
-                continue;
-            }
-            throw refusedRequestError("Anthropic", message, failure);
-        }
-
-        if (onChunk && !tool && String(response.headers.get("content-type") || "").includes("text/event-stream")) {
-            const callState = chatTools.length && !requireOutputTool ? createAnthropicStreamState() : null;
-            const streamResult = await streamTextSSE(response, anthropicStreamDelta, onChunk, callState ? (frame) => applyAnthropicFrame(callState, frame) : null, onUnmarkedEnd);
-            if (streamResult.usage) onUsage?.(streamResult.usage);
-            const chatCalls = callState ? lookupCallsFromAnthropic(finishAnthropicStream(callState), "") : [];
-            if (chatCalls.length) return { chatText: streamResult.text, lookupCalls: chatCalls };
-            if (streamResult.text) return streamResult.text;
-            // overloaded_error arrives as an error EVENT on a 200 stream, so the
-            // status-code retry above never sees it. Wait and ask once more.
-            if (!retriedAfterOverload && isBusyErrorPayload(streamResult.streamError) && attempt < retries
-                && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
-                retriedAfterOverload = true;
-                console.warn(`[ai] Anthropic reported "${errorPayloadText(streamResult.streamError)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
-                await sleep(OVERLOADED_RETRY_DELAY, signal);
-                continue;
-            }
-            throw streamFailureError("Anthropic", streamResult, {
-                retried: retriedAfterOverload,
-                fallbackMessage: "Anthropic response did not contain text.",
-            });
-        }
-
-        // A streamed tool call comes back as SSE; readAnthropicStreamedResponse
-        // rebuilds the Messages envelope the extractors below already read, so
-        // nothing downstream can tell the difference. Branch on what actually
-        // arrived, so an endpoint that ignored stream:true still works.
-        const data = String(response.headers.get("content-type") || "").includes("text/event-stream")
-            ? await readAnthropicStreamedResponse(response, onActivity, onToolStream, onReceived)
-            : await readJsonAnswer(response, "Anthropic");
-        onUsage?.(data);
-        if (tool) {
-            const toolInput = extractAnthropicToolInput(data, tool);
-            if (toolInput) return { rawText: extractAnthropicText(data), toolInput };
-            failIfClosedEarly(data, extractAnthropicText(data));
-            // Not the answer but a question: the model called lookup functions.
-            if (lookupDeclarations.length) {
-                const lookupCalls = lookupCallsFromAnthropic(data, tool.name);
-                if (lookupCalls.length) return { rawText: extractAnthropicText(data), toolInput: null, lookupCalls };
-            }
-
-            // Streaming moved the overload refusal from an HTTP status into an
-            // error EVENT on a 200, which the status-code retry above cannot see.
-            // Without this a provider hiccup costs the player the whole turn.
-            if (isBusyErrorPayload(data?.error) && !retriedAfterOverload && attempt < retries
-                && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
-                retriedAfterOverload = true;
-                console.warn(`[ai] Anthropic reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
-                await sleep(OVERLOADED_RETRY_DELAY, signal);
-                continue;
-            }
-            // A tool call the stream was cut off partway through: the fragment is
-            // logged, never returned as content. Half a turn presented as a whole
-            // one is worse than falling back (see jsonSalvage.js).
-            if (data?.partialToolJson) {
-                logDebugEvent("warn", `[ai] Anthropic tool call was cut off mid-argument.`, {
-                    partialChars: data.partialToolJson.length,
-                }, { verbose: true });
-            }
-            // Still refusing: say so, rather than hand back an empty "answer".
-            const anthropicToolText = extractAnthropicText(data);
-            if (!anthropicToolText && data?.error) throw toolStreamRefusalError("Anthropic", data.error, retriedAfterOverload);
-            return { rawText: anthropicToolText, toolInput: null };
-        }
-        const text = extractAnthropicText(data);
-        keepProseClosedEarly(data?.closedEarly, text, onUnmarkedEnd);
-
-        // The advisor's lookup functions, from an endpoint that answered buffered.
-        if (!tool && chatTools.length && !requireOutputTool) {
-            const chatCalls = lookupCallsFromAnthropic(data, "");
-            if (chatCalls.length) return { chatText: text, lookupCalls: chatCalls };
-        }
-
-        if (!text) {
-            throw new Error("Anthropic response did not contain text.");
-        }
-
-        return text;
-    }
-    throw retriesSpentError("Anthropic", retries);
-}
-
-async function callAnthropicCompatible(systemPrompt, history, {
-    canFallBack = false,
-    deadline,
-    entrySettings,
-    maxTokens,
-    onActivity,
-    onChunk,
-    onReceived,
-    onRequest,
-    onSend,
-    onToolStream,
-    onTransport,
-    onUnmarkedEnd,
-    onUsage,
-    rateLimitPolicy = "next",
-    reasoningEnabled,
-    retries = 3,
-    retryDelay = 15000,
-    onModel,
-    signal,
-    staticPrefixEnd,
-    sharedPrefixEnd = null,
-    tool,
-    taskKey = "",
-    lookupTools,
-    requireOutputTool = false,
-} = {}) {
-    let retriedAfterOverload = false;
-    // Lookup functions (lookupTools.js) declared beside the output function.
-    const lookupDeclarations = tool && Array.isArray(lookupTools) ? lookupTools : [];
-    // Same as the native path: tool calls stream, and this flips if the proxy
-    // refuses to so the call retries buffered.
-    let streamingDisabled = false;
-    const settings = entrySettings;
-    const endpoint = normalizeEndpoint(settings.endpoint);
-
-    if (!endpoint) {
-        throw missingSetupError("Go to **settings** and enter the Anthropic Compatible endpoint (a self-hosted Anthropic Messages API proxy).", "no endpoint set");
-    }
-
-    const apiKey = settings.apiKey.trim();
-    const model = await resolveModel("anthropic-compatible", {
-        entrySettings,
-        fallbackModel: ANTHROPIC_DEFAULT_MODEL,
-        providerLabel: "Anthropic Compatible",
-        signal,
-    });
-    onModel?.(model);
-    const samplingKey = temperatureRefusalKey({ provider: "Anthropic Compatible", endpoint, model });
-    const streamingKey = streamingRefusalKey(samplingKey, Boolean(tool) || isLookupChat(tool, onChunk, lookupTools));
-    streamingDisabled = streamingRefusals.has(streamingKey);
-
-    // Self-hosted proxy: tried directly first, falling back to the local relay
-    // if it refuses the browser call (providerFetch). The browser-access opt-in
-    // the real API needs is dropped — a proxy served over a website must send its
-    // own CORS headers — and the key rides as x-api-key only if provided.
-    const headers = {
-        "Content-Type": "application/json",
-        "anthropic-version": "2023-06-01",
-        ...(apiKey ? { "x-api-key": apiKey } : {}),
-    };
 
     const reasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
-    const customParams = parseCustomParams(settings.customParams, "Anthropic Compatible");
-    // Uncapped by default -> the model's own maximum (learned from a prior 400),
-    // while honoring an explicit positive customParams.max_tokens override.
+    const customParams = parseCustomParams(settings.customParams, providerName);
     let requestedMaxTokens = Number(maxTokens) > 0
         ? Number(maxTokens)
         : Number(customParams.max_tokens) > 0
             ? Number(customParams.max_tokens)
             : (anthropicModelMax.get(model) || ANTHROPIC_MAX_OUTPUT);
     delete customParams.max_tokens;
-    // A temperature goes only to a model that takes one (see callAnthropic).
     let temperatureRefused = customParamsThink(customParams) || temperatureRefusals.refuses(samplingKey);
 
-    // This is a SELF-HOSTED PROXY, not Anthropic — the same risk the
-    // OpenAI-compatible path carries, and the reason both exist as separate
-    // providers from their native siblings. A proxy may accept `tool_choice` and
-    // then not enforce it, leaving the model free to narrate its plan and never
-    // emit the call. Native Anthropic honours its own contract and needs none of
-    // this, which is why it does not have it.
-    //
-    // The Messages API has no `response_format`, so there is no json_schema or
-    // json_object rung here: the ladder is two steps, tool -> text_json, with the
-    // schema moved into the system prompt. A shorter fall, but the FIRST step is
-    // the one that rescued a real endpoint.
-    const anthropicStartMode = startingStructuredMode(settings.structuredMode) === "tool" ? "tool" : "text_json";
+    // Self-hosted proxies may accept tool_choice without enforcing it; native
+    // Anthropic honours its own contract and stays on the tool channel.
+    const anthropicStartMode = compatible
+        ? (startingStructuredMode(settings.structuredMode) === "tool" ? "tool" : "text_json")
+        : "tool";
     let structuredMode = tool ? anthropicStartMode : "text";
     let insistedOnToolCall = false;
-    // Per Fallback entry: the observation is per provider AND model (the same
-    // proxy can front one model that honours tool calling and one that does not),
-    // and an entry is exactly that pair.
     const observerKey = settings.id;
 
     let chatToolsRefused = false;
     let concessions = 0;
     const canConcede = () => concessions < 6;
     for (let attempt = 1; attempt <= retries; attempt++) {
-        const useToolChannel = Boolean(tool) && structuredMode === "tool";
-        // The advisor's lookup functions (chatLookupsFor). Extended thinking is
-        // left out while they are declared: an answer that follows a lookup has
-        // to hand its thinking block back with the call, and the history keeps
-        // no thinking blocks.
+        const useToolChannel = Boolean(tool) && (!compatible || structuredMode === "tool");
+        const streamThisRequest = !streamingDisabled;
         const chatTools = chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
         const thinks = reasoning && !tool && !chatTools.length;
-        // In text_json the schema has to travel in the prompt, since there is no
-        // parameter to carry it. The sentinel gives a rambling model a defined
-        // point to stop planning and start answering (jsonSalvage.js).
-        const requestSystemPrompt = tool && structuredMode === "text_json"
+        const requestSystemPrompt = compatible && tool && structuredMode === "text_json"
             ? `${systemPrompt}\n\nReturn only one JSON object matching this JSON Schema. Do not use markdown or prose outside the object.\n${JSON.stringify(tool.schema)}\n\n${ANSWER_SENTINEL_DIRECTIVE}`
             : systemPrompt;
-        // EVERY request streams unless the gateway has refused to. The reason is
-        // keep-alive, not rendering: a buffered request sends zero bytes for the
-        // whole generation, which is indistinguishable from a dead one, and a
-        // gateway closes it (the 502 at 301.7s behind streamAssembly.js).
-        //
-        // Diplomatic chat was the last buffered path in the game, being the only
-        // call with neither a tool nor an onChunk. It failed on exactly this: an
-        // NVIDIA endpoint 502ing every leader reply after ~38s of silence, while
-        // the ADVISOR - a BIGGER prompt on the same endpoint - worked fine, because
-        // it renders tokens and therefore streamed. Nothing downstream changes: the
-        // readers reassemble the provider's normal envelope.
-        const streamThisRequest = !streamingDisabled;
-        // A model that refuses a forced tool_choice is asked for the call in words.
         const forceTool = forcesToolChoice(model, samplingKey);
         const lookupsAllowed = lookupDeclarations.length > 0 && !requireOutputTool;
         const followUp = lookupsAllowed || chatTools.length > 0 || lookupRoundCount(history) > 0;
         const messages = withCachedHistory(toAnthropicMessages(chatToolsRefused ? flattenLookupRounds(history) : history), { followUp });
         const body = {
             model,
-            // The default TTL only: a proxy may not take the field.
-            system: buildAnthropicSystemContent(requestSystemPrompt, staticPrefixEnd, { followUp, sharedPrefixEnd }),
+            system: buildAnthropicSystemContent(requestSystemPrompt, staticPrefixEnd, {
+                followUp,
+                sharedPrefixEnd,
+                ...(compatible ? {} : { ttl: HOUR_CACHED_TASKS.has(taskKey) ? "1h" : "" }),
+            }),
             max_tokens: requestedMaxTokens,
             ...(thinks ? { thinking: thinkingFor({ adaptive: thinksAdaptive(model) || adaptiveThinkingLearned.has(samplingKey) }) } : {}),
             ...temperatureBody(taskKey, { enabled: !thinks && !temperatureRefused }),
-            // Streamed for BOTH the advisor (onChunk, tokens to the UI) and tool
-            // calls. A tool call must stream because the Messages API refuses a
-            // non-streaming request whose max_tokens implies a long generation —
-            // and max_tokens above is the model's own maximum, uncapped on
-            // purpose — so a timeline jump could be rejected before generating a
-            // single token. readAnthropicStreamedResponse rebuilds the envelope.
             ...(streamThisRequest ? { stream: true } : {}),
             messages: useToolChannel && !forceTool
                 ? withToolCallReminder(messages, toolCallReminder({ toolName: tool.name, lookupsAllowed }))
@@ -2643,7 +2270,6 @@ async function callAnthropicCompatible(systemPrompt, history, {
             ...customParams,
             ...(chatTools.length ? {
                 tools: chatTools.map((entry) => ({ name: entry.name, description: entry.description, input_schema: entry.schema })),
-                // Free to answer or ask; on the round that must answer, only answer.
                 tool_choice: { type: requireOutputTool ? "none" : "auto" },
             } : {}),
             ...(useToolChannel ? {
@@ -2654,25 +2280,37 @@ async function callAnthropicCompatible(systemPrompt, history, {
                 tool_choice: structuredToolChoice({ forced: forceTool, toolName: tool.name, lookupsAllowed }),
             } : {}),
         };
-        // The request goes out now: the skip's progress row starts its count
-        // from here, again on every retry (requestActivity.js).
         onSend?.();
-        const response = await providerFetch(`${endpoint}/messages`, { headers, payload: body, signal, onTransport });
+        let response;
+        if (compatible) {
+            response = await providerFetch(`${endpoint}/messages`, { headers, payload: body, signal, onTransport });
+        } else {
+            onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
+            response = await fetch(`${endpoint}/messages`, {
+                method: "POST",
+                headers,
+                body: JSON.stringify(body),
+                signal,
+            });
+            onTransport?.({ stage: "headers", attempt, status: response.status, route: "direct" });
+        }
         onRequest?.(response.status);
 
         if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
             await retryOrFailByStatus(response, {
-                attempt, retries, retryDelay, deadline, signal, canFallBack, rateLimitPolicy, providerLabel: "The Anthropic-compatible endpoint",
+                attempt, retries, retryDelay, deadline, signal, canFallBack, rateLimitPolicy, providerLabel: retryLabel,
             });
             continue;
         }
 
         if (!response.ok) {
             const payload = await readErrorPayload(response);
-            const message = extractErrorMessage(payload, `Anthropic-compatible request failed (${response.status})`);
+            const message = extractErrorMessage(
+                payload,
+                compatible ? `Anthropic-compatible request failed (${response.status})` : `Anthropic request failed (${response.status})`,
+            );
             const failure = classifyProviderFailure({ status: response.status, payload });
             if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
-            // Honor the model's own max_tokens ceiling (the cap was removed on purpose).
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
             if (response.status === 400 && capMatch && Number(capMatch[1]) > 0
                 && Number(capMatch[1]) < requestedMaxTokens && canConcede()) {
@@ -2682,20 +2320,16 @@ async function callAnthropicCompatible(systemPrompt, history, {
                 attempt -= 1;
                 continue;
             }
-            // A model this game did not know refuses forced tool calls: ask with
-            // "auto" and the reminder, now and for the rest of the session.
             if (response.status === 400 && useToolChannel && forceTool && isForcedToolChoiceRefusal(message) && canConcede()) {
                 forcedToolChoiceRefusals.add(samplingKey);
-                console.warn(`[ai] Anthropic-compatible: ${model} refuses a forced tool_choice; asking with "auto" from now on.`);
+                console.warn(`[ai] ${logTag}: ${model} refuses a forced tool_choice; asking with "auto" from now on.`);
                 concessions += 1;
                 attempt -= 1;
                 continue;
             }
-            // The model takes no thinking budget: it thinks "adaptive". Ask so,
-            // now and for the rest of the session (anthropicThinking.js).
             if (response.status === 400 && body.thinking?.type === "enabled" && isEnabledThinkingRefusal(message) && canConcede()) {
                 adaptiveThinkingLearned.add(samplingKey);
-                console.warn(`[ai] Anthropic-compatible: ${model} refuses a thinking budget; asking it to think adaptively from now on.`);
+                console.warn(`[ai] ${logTag}: ${model} refuses a thinking budget; asking it to think adaptively from now on.`);
                 concessions += 1;
                 attempt -= 1;
                 continue;
@@ -2704,44 +2338,35 @@ async function callAnthropicCompatible(systemPrompt, history, {
                 && isTemperatureRefusal(message, payload) && canConcede()) {
                 temperatureRefused = true;
                 temperatureRefusals.learn(samplingKey);
-                console.warn(`[ai] Anthropic-compatible: ${model} refused the requested temperature; retrying at the model's own, and remembering.`);
+                console.warn(`[ai] ${logTag}: ${model} refused the requested temperature; retrying at the model's own, and remembering.`);
                 concessions += 1;
                 attempt -= 1;
                 continue;
             }
-            // The OTHER max_tokens complaint, and the one that used to cost a
-            // whole turn: the API refuses a non-streaming request this long
-            // instead of naming a ceiling, so capMatch above never fires and the
-            // error fell straight through to the canned fallback. Only reachable
-            // if streaming was turned off below.
             if (response.status === 400 && streamingDisabled && isStreamingRequired(message) && canConcede()) {
                 streamingDisabled = false;
                 streamingRefusals.delete(streamingKey);
-                console.warn("[ai] Anthropic-compatible requires streaming for a request this long; re-enabling it.");
+                console.warn(`[ai] ${logTag} requires streaming for a request this long; re-enabling it.`);
                 concessions += 1;
                 attempt -= 1;
                 continue;
             }
-            // The reverse: an endpoint that will not stream at all. Give up the
-            // keep-alive rather than the request.
             if (response.status === 400 && streamThisRequest && isStreamingRefusal(message, payload) && canConcede()) {
                 streamingDisabled = true;
                 streamingRefusals.add(streamingKey);
-                console.warn("[ai] Anthropic-compatible refused a streamed request; retrying buffered — long turns may time out.");
+                console.warn(`[ai] ${logTag} refused a streamed request; retrying buffered — long turns may time out.`);
                 concessions += 1;
                 attempt -= 1;
                 continue;
             }
-            // The advisor's lookup functions, refused: ask again without them,
-            // once, with any earlier lookup rounds as text.
             if (response.status === 400 && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && canConcede()) {
                 chatToolsRefused = true;
-                console.warn("[ai] The Anthropic-compatible endpoint refused the advisor's lookup functions; asking again without them.");
+                console.warn(`[ai] ${retryLabel} refused the advisor's lookup functions; asking again without them.`);
                 concessions += 1;
                 attempt -= 1;
                 continue;
             }
-            throw refusedRequestError("The Anthropic-compatible endpoint", message, failure);
+            throw refusedRequestError(retryLabel, message, failure);
         }
 
         if (onChunk && !tool && String(response.headers.get("content-type") || "").includes("text/event-stream")) {
@@ -2751,74 +2376,53 @@ async function callAnthropicCompatible(systemPrompt, history, {
             const chatCalls = callState ? lookupCallsFromAnthropic(finishAnthropicStream(callState), "") : [];
             if (chatCalls.length) return { chatText: streamResult.text, lookupCalls: chatCalls };
             if (streamResult.text) return streamResult.text;
-            // overloaded_error arrives as an error EVENT on a 200 stream, so the
-            // status-code retry above never sees it. Wait and ask once more.
             if (!retriedAfterOverload && isBusyErrorPayload(streamResult.streamError) && attempt < retries
                 && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
                 retriedAfterOverload = true;
-                console.warn(`[ai] Anthropic-compatible reported "${errorPayloadText(streamResult.streamError)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
+                console.warn(`[ai] ${logTag} reported "${errorPayloadText(streamResult.streamError)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
                 continue;
             }
-            throw streamFailureError("Anthropic-compatible", streamResult, {
+            throw streamFailureError(logTag, streamResult, {
                 retried: retriedAfterOverload,
-                fallbackMessage: "Anthropic-compatible response did not contain text.",
+                fallbackMessage: compatible ? "Anthropic-compatible response did not contain text." : "Anthropic response did not contain text.",
             });
         }
 
-        // A streamed tool call comes back as SSE; readAnthropicStreamedResponse
-        // rebuilds the Messages envelope the extractors below already read, so
-        // nothing downstream can tell the difference. Branch on what actually
-        // arrived, so an endpoint that ignored stream:true still works.
         const data = String(response.headers.get("content-type") || "").includes("text/event-stream")
             ? await readAnthropicStreamedResponse(response, onActivity, onToolStream, onReceived)
-            : await readJsonAnswer(response, "Anthropic Compatible");
+            : await readJsonAnswer(response, providerName);
         onUsage?.(data);
         if (tool) {
             const toolInput = extractAnthropicToolInput(data, tool);
             if (toolInput) return { rawText: extractAnthropicText(data), toolInput };
             failIfClosedEarly(data, extractAnthropicText(data));
-            // Not the answer but a question: the model called lookup functions.
             if (lookupDeclarations.length) {
                 const lookupCalls = lookupCallsFromAnthropic(data, tool.name);
                 if (lookupCalls.length) return { rawText: extractAnthropicText(data), toolInput: null, lookupCalls };
             }
-
-            // Streaming moved the overload refusal from an HTTP status into an
-            // error EVENT on a 200, which the status-code retry above cannot see.
-            // Without this a provider hiccup costs the player the whole turn.
             if (isBusyErrorPayload(data?.error) && !retriedAfterOverload && attempt < retries
                 && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
                 retriedAfterOverload = true;
-                console.warn(`[ai] Anthropic-compatible reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
+                console.warn(`[ai] ${logTag} reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
                 continue;
             }
-            // A tool call the stream was cut off partway through: the fragment is
-            // logged, never returned as content. Half a turn presented as a whole
-            // one is worse than falling back (see jsonSalvage.js).
             if (data?.partialToolJson) {
-                logDebugEvent("warn", `[ai] Anthropic-compatible tool call was cut off mid-argument.`, {
+                logDebugEvent("warn", `[ai] ${logTag} tool call was cut off mid-argument.`, {
                     partialChars: data.partialToolJson.length,
                 }, { verbose: true });
             }
-
             const anthropicText = extractAnthropicText(data);
-            // Still refusing: say so, rather than hand back an empty "answer".
-            if (!anthropicText && data?.error) throw toolStreamRefusalError("Anthropic Compatible", data.error, retriedAfterOverload);
-            // No tool call, and what came back holds nothing a salvage pass could
-            // parse (isProseWithoutPayload). The proxy accepted
-            // tool_choice without enforcing it, so asking again more firmly
-            // achieves nothing — change the channel instead. There is only one
-            // step down on this API, but it is the step that matters.
-            if (structuredMode === "tool" && !insistedOnToolCall && attempt < retries
+            if (!anthropicText && data?.error) throw toolStreamRefusalError(providerName, data.error, retriedAfterOverload);
+            if (compatible && structuredMode === "tool" && !insistedOnToolCall && attempt < retries
                 && isProseWithoutPayload(anthropicText) && canRetryBeforeDeadline(deadline, 0)) {
                 insistedOnToolCall = true;
                 structuredMode = "text_json";
                 console.warn(`[ai] Anthropic Compatible answered in words instead of calling ${tool.name}; dropping from tool to text_json`);
                 continue;
             }
-            if (anthropicText) {
+            if (compatible && anthropicText) {
                 noteStructuredModeLanding(observerKey, anthropicStartMode, structuredMode, settings.structuredMode);
             }
             return { rawText: anthropicText, toolInput: null };
@@ -2826,19 +2430,26 @@ async function callAnthropicCompatible(systemPrompt, history, {
         const text = extractAnthropicText(data);
         keepProseClosedEarly(data?.closedEarly, text, onUnmarkedEnd);
 
-        // The advisor's lookup functions, from an endpoint that answered buffered.
         if (!tool && chatTools.length && !requireOutputTool) {
             const chatCalls = lookupCallsFromAnthropic(data, "");
             if (chatCalls.length) return { chatText: text, lookupCalls: chatCalls };
         }
 
         if (!text) {
-            throw new Error("Anthropic-compatible response did not contain text.");
+            throw new Error(compatible ? "Anthropic-compatible response did not contain text." : "Anthropic response did not contain text.");
         }
 
         return text;
     }
-    throw retriesSpentError("The Anthropic-compatible endpoint", retries);
+    throw retriesSpentError(retryLabel, retries);
+}
+
+function callAnthropic(systemPrompt, history, options = {}) {
+    return callAnthropicTransport(systemPrompt, history, options, { compatible: false });
+}
+
+function callAnthropicCompatible(systemPrompt, history, options = {}) {
+    return callAnthropicTransport(systemPrompt, history, options, { compatible: true });
 }
 
 function dispatchToProvider(provider, systemPrompt, history, providerOpts) {

@@ -344,7 +344,9 @@ export const createClientSession = ({
     if (attempt !== current) return;
     const offerAgain = () => {
       if (attempt !== current || current.answered) return;
-      channel?.publish({ ...current.offer, ts: now() });
+      const payload = { ...current.offer, ts: now() };
+      const [label, fields] = signed.offer(invite.roomId, payload);
+      channel?.publish({ ...payload, sig: signFields(device, label, fields) });
     };
     offerAgain();
     current.offerTimer = timers.setInterval(offerAgain, offerIntervalMs);

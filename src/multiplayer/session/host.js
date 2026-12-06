@@ -342,6 +342,8 @@ export const createHostSession = ({
 
   const handleOffer = async (offer) => {
     if (!isFresh(offer.ts, now())) return;
+    const [label, fields] = signed.offer(currentInvite.roomId, offer);
+    if (!verifyFields(offer.device, label, fields, offer.sig)) return log("an offer not signed by its claimed device");
     const cached = answered.get(offer.session);
     if (cached && cached.expires > now()) {
       // The joiner may have missed our answer: send the same one again.

@@ -88,7 +88,7 @@ const normalizeAccount = (raw, resolveOwner) => {
 // Canonical state read boundary. Presence is explicit opt-in, not a source of
 // money for a legacy save. Validation is fail-closed: never clip accounts,
 // invent cash, normalize a foreign currency, or erase a malformed balance.
-export const normalizeNationalTreasury = (raw, { resolveOwner = (owner) => owner, nonmonetary = false, projectFinance } = {}) => {
+export const normalizeNationalTreasury = (raw, { resolveOwner = (owner) => owner, nonmonetary = false, projectFinance, projectFinanceNormalized = false } = {}) => {
   if (raw === undefined) return undefined;
   exactKeys(raw, ["version", "accountingUnit", "accounts"], ["settlement"]);
   if (raw.version !== NATIONAL_TREASURY_VERSION) fail("unsupported ledger version");
@@ -105,7 +105,7 @@ export const normalizeNationalTreasury = (raw, { resolveOwner = (owner) => owner
     owners.add(key);
     return normalized;
   });
-  const settlement=raw.settlement===undefined?undefined:normalizeNationalTreasurySettlement(accounts,raw.settlement,resolveOwner,projectFinance);
+  const settlement=raw.settlement===undefined?undefined:normalizeNationalTreasurySettlement(accounts,raw.settlement,resolveOwner,projectFinance,{projectFinanceNormalized});
   const withComposition=accounts.map((account,i)=>own(raw.accounts[i],"budgetComposition")
     ?{...account,budgetComposition:normalizeBudgetComposition(account,settlement,raw.accounts[i].budgetComposition)}:account);
   return {

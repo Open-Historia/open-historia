@@ -1,5 +1,6 @@
 /*! Open Historia — portions (regions.geojson scenario asset + custom-map seeding) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import fs from "fs";
+import { writeFileAtomic } from "./fsAtomic.js";
 import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
@@ -689,27 +690,7 @@ const writeJsonFile = (targetPath, value) => {
 // or wholly new; the transaction journal below makes the six-file generation
 // recoverable as one unit if the process dies between renames.
 const writeJsonFileAtomic = (targetPath, value) => {
-  const directory = path.dirname(targetPath);
-  ensureDirectory(directory);
-  const tempPath = `${targetPath}.turn-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`;
-  let fd = null;
-  try {
-    fd = fs.openSync(tempPath, "w");
-    fs.writeFileSync(fd, serializeJsonFile(targetPath, value), "utf-8");
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
-    fd = null;
-    fs.renameSync(tempPath, targetPath);
-    try {
-      const dirFd = fs.openSync(directory, "r");
-      try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
-    } catch {
-      /* directory fsync unsupported on this platform */
-    }
-  } finally {
-    if (fd !== null) fs.closeSync(fd);
-    if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
-  }
+  writeFileAtomic(targetPath, serializeJsonFile(targetPath, value), { encoding: "utf-8", fsync: true });
   invalidateCatalogs(targetPath);
 };
 

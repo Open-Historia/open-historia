@@ -167,12 +167,37 @@ test("someone else holding the token cannot answer as the host", async () => {
 test("a hello that is not the device's own is refused", async () => {
   const setup = world();
   setup.host.start();
-  // A client that claims one device key in its offer and signs with another.
+  // A client that signs its offer legitimately, then signs its hello with another key.
   const claimed = createIdentity();
   const actual = createIdentity();
-  const liar = setup.join("Mallory", { device: { id: claimed.id, sign: actual.sign, publicKey: claimed.publicKey } });
+  let calls = 0;
+  const liar = setup.join("Mallory", {
+    device: {
+      id: claimed.id,
+      publicKey: claimed.publicKey,
+      sign: (bytes) => {
+        calls += 1;
+        return calls === 1 ? claimed.sign(bytes) : actual.sign(bytes);
+      },
+    },
+  });
   assert.ok(await until(() => liar.client.state === "rejected"));
   assert.equal(liar.log.states.at(-1).reason, "bad-hello");
+  assert.equal(setup.host.players().length, 0);
+  setup.host.stop();
+});
+
+test("an offer not signed by its claimed device is ignored before connecting", async () => {
+  const setup = world();
+  setup.host.start();
+  const claimed = createIdentity();
+  const actual = createIdentity();
+  const liar = setup.join("Mallory", {
+    device: { id: claimed.id, sign: actual.sign, publicKey: claimed.publicKey },
+    findTimeoutMs: 250,
+    offerIntervalMs: 50,
+  });
+  assert.ok(await until(() => liar.client.state === "lost"));
   assert.equal(setup.host.players().length, 0);
   setup.host.stop();
 });
