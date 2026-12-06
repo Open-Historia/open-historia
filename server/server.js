@@ -1924,7 +1924,10 @@ app.post("/api/server/shutdown", (req, res) => {
   }
   res.json({ ok: true });
   console.log("Shutdown requested from the UI — exiting.");
-  setTimeout(() => process.exit(0), 300);
+  setTimeout(() => {
+    if (typeof globalThis.__ohShutdown === "function") globalThis.__ohShutdown();
+    else process.exit(0);
+  }, 300);
 });
 
 // Cache fetched bundles on disk so re-importing the same scenario doesn't keep
@@ -1963,6 +1966,7 @@ const sendHubFile = (res, filePath, contentType, { removeAfter = false } = {}) =
   res.setHeader("Content-Length", size);
   const stream = fs.createReadStream(filePath);
   stream.once("error", (error) => res.destroy(error));
+  res.once("close", () => { if (!stream.destroyed) stream.destroy(); });
   if (removeAfter) stream.once("close", () => fs.rm(filePath, { force: true }, () => {}));
   stream.pipe(res);
 };
@@ -1986,6 +1990,7 @@ const openHubDownload = async (start) => {
     if (upstream.status < 300 || upstream.status >= 400) break;
     const location = upstream.headers.get("location");
     if (!location) break;
+    upstream.body?.cancel?.().catch?.(() => {});
     const next = new URL(location, current);
     if (!isHubDownloadUrl(next)) throw hubRefusal(400, "Scenario file redirected off GitHub.");
     current = next;

@@ -3366,8 +3366,8 @@ export const advanceStandingOrders = (
       ...unit,
       lng: step.lng,
       lat: step.lat,
-      // On arrival the order is pruned below; the unit stops reading as "moving".
-      status: step.arrived ? "idle" : "moving",
+      // On arrival the order is pruned below; assaulting units stay engaged.
+      status: step.arrived ? (unit.posture === "assaulting" ? "engaged" : "idle") : "moving",
       updatedAt: stamp,
     };
   });
@@ -4097,8 +4097,9 @@ const normalizeWorldStorylines = (value) => {
     .sort((a, b) =>
       Number(b.canonicalIdentity === true) - Number(a.canonicalIdentity === true) ||
       (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) ||
-      String(b.lastUpdatedDate || b.accountedThroughDate || "").localeCompare(
-        String(a.lastUpdatedDate || a.accountedThroughDate || ""),
+      compareGameDates(
+        b.lastUpdatedDate || b.accountedThroughDate || "",
+        a.lastUpdatedDate || a.accountedThroughDate || "",
       ) ||
       a.id.localeCompare(b.id),
     )
@@ -6328,12 +6329,22 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
   world.agreements = normalizeArray(world.agreements).map((agreement) => {
     if (!agreement || typeof agreement !== "object") return agreement;
     if (!["active", "suspended"].includes(normalizeOptionalString(agreement.status).toLowerCase())) return agreement;
-    if (!normalizeArray(agreement.parties).some((party) => samePolity(party, code))) return agreement;
+    const parties = normalizeArray(agreement.parties);
+    if (!parties.some((party) => samePolity(party, code))) return agreement;
+    const remaining = parties.filter((party) => !samePolity(party, code));
+    const stampDate = endedDate || canonicalizeDateString(agreement.lastUpdatedDate);
+    if (remaining.length >= 2) {
+      return {
+        ...agreement,
+        parties: remaining,
+        lastUpdatedDate: stampDate,
+      };
+    }
     return {
       ...agreement,
       status: "ended",
-      endedDate: endedDate || canonicalizeDateString(agreement.lastUpdatedDate),
-      lastUpdatedDate: endedDate || canonicalizeDateString(agreement.lastUpdatedDate),
+      endedDate: stampDate,
+      lastUpdatedDate: stampDate,
     };
   });
   world.wars = normalizeArray(world.wars).map((war) => {
@@ -6841,7 +6852,7 @@ export const applyEventImpactsToWorld = ({
         const op = normalizeMarkerOp(raw);
         if (!op || !op.name) continue;
         const matched = before.some((m) =>
-          op.markerId ? m.id === op.markerId : m.name.toLowerCase() === op.name.toLowerCase());
+          op.markerId ? m.id === op.markerId : markerNameMatches(m, op.name));
         if (op.op === "rename" && !matched) {
           const rawName = String(op.name).trim();
           const isRegion = /^region:\s*/i.test(rawName);

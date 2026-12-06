@@ -13,6 +13,7 @@ import path from "path";
 import crypto from "crypto";
 import { DATA_DIR } from "./dataDir.js";
 import { validateFlagDataUrl } from "./flagValidation.js";
+import { writeJsonAtomic } from "./fsAtomic.js";
 import { nameId } from "./nameId.js";
 
 const FLAGS_PATH = path.join(DATA_DIR, "flags-library.json");
@@ -27,8 +28,7 @@ const readAll = () => {
 };
 
 const writeAll = (flags) => {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FLAGS_PATH, JSON.stringify({ version: 1, flags }));
+  writeJsonAtomic(FLAGS_PATH, { version: 1, flags });
 };
 
 // Hash server-side and ignore any client-supplied value — the same reasoning as

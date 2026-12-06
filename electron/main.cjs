@@ -491,44 +491,49 @@ const closeEngineWindow = () => {
 };
 
 const installSharedGameEngine = () => {
+  let openPromise = null;
   globalThis.__ohSharedGameEngine = {
     status: () => ({ open: Boolean(engineWindow && !engineWindow.isDestroyed()) }),
     credential: () => (engineWindow && !engineWindow.isDestroyed() ? engineCredential : ""),
     open: async () => {
+      if (openPromise) return openPromise;
       if (engineWindow && !engineWindow.isDestroyed()) return { open: true };
-      engineCredential = crypto.randomBytes(24).toString("base64url");
-      const port = process.env.PORT || 3000;
-      const origin = `http://localhost:${port}`;
-      engineWindow = new BrowserWindow({
-        show: false,
-        width: 640,
-        height: 480,
-        title: "Open Historia — shared game",
-        webPreferences: { backgroundThrottling: false, spellcheck: false },
-      });
-      // It never goes anywhere, and never opens anything.
-      engineWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-      engineWindow.webContents.on("will-navigate", (event, targetUrl) => {
-        if (!targetUrl.startsWith(`${origin}/engine.html`)) event.preventDefault();
-      });
-      engineWindow.webContents.on("render-process-gone", (_event, details) => {
-        logMain("warn", "engine.gone", String(details?.reason || "unknown"));
-        closeEngineWindow();
-      });
-      const opened = engineWindow;
-      engineWindow.on("closed", () => {
-        // (A window closed late, while its farewell went out, is not the one open now.)
-        if (engineWindow !== opened) return;
-        engineWindow = null;
-        engineCredential = "";
-      });
-      try {
-        await engineWindow.loadURL(`${origin}/engine.html#credential=${engineCredential}`);
-      } catch (error) {
-        closeEngineWindow();
-        throw error;
-      }
-      return { open: true };
+      openPromise = (async () => {
+        engineCredential = crypto.randomBytes(24).toString("base64url");
+        const port = process.env.PORT || 3000;
+        const origin = `http://localhost:${port}`;
+        engineWindow = new BrowserWindow({
+          show: false,
+          width: 640,
+          height: 480,
+          title: "Open Historia — shared game",
+          webPreferences: { backgroundThrottling: false, spellcheck: false },
+        });
+        // It never goes anywhere, and never opens anything.
+        engineWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+        engineWindow.webContents.on("will-navigate", (event, targetUrl) => {
+          if (!targetUrl.startsWith(`${origin}/engine.html`)) event.preventDefault();
+        });
+        engineWindow.webContents.on("render-process-gone", (_event, details) => {
+          logMain("warn", "engine.gone", String(details?.reason || "unknown"));
+          closeEngineWindow();
+        });
+        const opened = engineWindow;
+        engineWindow.on("closed", () => {
+          // (A window closed late, while its farewell went out, is not the one open now.)
+          if (engineWindow !== opened) return;
+          engineWindow = null;
+          engineCredential = "";
+        });
+        try {
+          await engineWindow.loadURL(`${origin}/engine.html#credential=${engineCredential}`);
+        } catch (error) {
+          closeEngineWindow();
+          throw error;
+        }
+        return { open: true };
+      })().finally(() => { openPromise = null; });
+      return openPromise;
     },
     close: () => {
       closeEngineWindow();
@@ -1300,6 +1305,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   registerDiscordLaunch();
+  globalThis.__ohShutdown = () => app.quit();
   app.on("second-instance", bringGameForward);
   app.on("activate", bringGameForward);
   app.whenReady().then(boot).catch(reportFatalBootError);

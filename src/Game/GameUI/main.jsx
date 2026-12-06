@@ -588,13 +588,20 @@ const Main = ({
   // on a campaign the player has not entered.
   useEffect(() => {
     if (hasNoGames || mainMenuOpen || !gameEntered) return undefined;
+    const activity = createPlayerActivity();
+    const listenerOptions = { capture: true, passive: true };
+    for (const type of PLAYER_ACTIVITY_EVENTS) window.addEventListener(type, activity.note, listenerOptions);
     const iv = setInterval(() => {
       if (document.visibilityState !== "visible" || inSharedGame()) return;
+      if (!activity.isPresent()) return;
       import("../AI/gameplay.js")
         .then(({ maybeGatherIntelligence }) => maybeGatherIntelligence())
         .catch(() => {});
     }, 60000);
-    return () => clearInterval(iv);
+    return () => {
+      clearInterval(iv);
+      for (const type of PLAYER_ACTIVITY_EVENTS) window.removeEventListener(type, activity.note, listenerOptions);
+    };
   }, [hasNoGames, mainMenuOpen, gameEntered]);
 
   useEffect(() => {
@@ -1075,7 +1082,7 @@ const Main = ({
             gameName: activeGame?.name || "",
             scenarioName: runtimeScenario?.name || "",
             countryName: activeCountryName || activeGame?.country || "",
-            date: activeGame?.currentDate || "",
+            date: liveGameDate || activeGame?.currentDate || "",
           }}
           initialSection={settingsInitialSection}
           scope={settingsScope}

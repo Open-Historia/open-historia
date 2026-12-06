@@ -165,15 +165,25 @@ export const createNostrChannel = ({
     // checked when it first came. Not counted as a burst, or a full lobby's
     // offers, five relays over, crowd out the answer a joiner is waiting for.
     if (typeof event?.id === "string" && seen.has(event.id)) return;
-    // Bursts from a relay (or from someone who holds the token) are cut here,
-    // before anything costly is done with them.
+    // Bursts from one relay are rate-limited per relay so a single noisy relay
+    // cannot starve legitimate signaling from other relays.
     const second = Math.floor(now() / 1000);
-    if (second !== windowStart) {
-      windowStart = second;
-      windowCount = 0;
+    const relayEntry = sockets.get(url);
+    if (relayEntry) {
+      if (second !== relayEntry.windowStart) {
+        relayEntry.windowStart = second;
+        relayEntry.windowCount = 0;
+      }
+      relayEntry.windowCount += 1;
+      if (relayEntry.windowCount > maxEventsPerSecond) return;
+    } else {
+      if (second !== windowStart) {
+        windowStart = second;
+        windowCount = 0;
+      }
+      windowCount += 1;
+      if (windowCount > maxEventsPerSecond) return;
     }
-    windowCount += 1;
-    if (windowCount > maxEventsPerSecond) return;
 
     const checked = validate(EVENT, event);
     if (!checked.ok) return log(`relay ${url}: a malformed event (${checked.error})`);
@@ -217,12 +227,16 @@ export const createNostrChannel = ({
       if (closed) return socket.close();
       entry.open = true;
       entry.attempts = 0;
-      socket.send(JSON.stringify(["REQ", subscription, {
-        kinds: [SIGNAL_KIND],
-        [`#${TOPIC_TAG}`]: [topic],
-        since: Math.floor(now() / 1000) - reachBackSeconds,
-      }]));
-      for (const frame of entry.queue.splice(0)) socket.send(frame);
+      try {
+        socket.send(JSON.stringify(["REQ", subscription, {
+          kinds: [SIGNAL_KIND],
+          [`#${TOPIC_TAG}`]: [topic],
+          since: Math.floor(now() / 1000) - reachBackSeconds,
+        }]));
+        for (const frame of entry.queue.splice(0)) socket.send(frame);
+      } catch {
+        // Socket closed mid-open; onclose will retry.
+      }
       report();
     };
     socket.onmessage = (message) => {
@@ -283,8 +297,12 @@ export const createNostrChannel = ({
     for (const entry of sockets.values()) {
       if (quiet(entry) && !allQuiet) continue;
       if (entry.open && entry.socket) {
-        entry.socket.send(frame);
-        sent += 1;
+        try {
+          entry.socket.send(frame);
+          sent += 1;
+        } catch {
+          if (entry.queue.length < 20) entry.queue.push(frame);
+        }
       } else if (entry.queue.length < 20) {
         entry.queue.push(frame);
       }

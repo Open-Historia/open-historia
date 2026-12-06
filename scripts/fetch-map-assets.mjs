@@ -162,7 +162,7 @@ export const syncMapAssets = async ({
     const url = `${base}/${asset.asset}`;
     const mb = (asset.bytes / 1e6).toFixed(asset.bytes >= 1e7 ? 0 : 1);
     log(`  downloading ${asset.asset} (${mb} MB)...`);
-    const tmp = `${dst}.download`;
+    const tmp = `${dst}.${process.pid}.${Date.now()}.download`;
     // --progress: the desktop setup window turns these lines into its bar
     // (electron/main.cjs), at most one every progressEveryMs plus the first and
     // the last, so a slow link still moves it and a fast one does not flood it.

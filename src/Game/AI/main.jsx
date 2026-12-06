@@ -289,11 +289,15 @@ function sleep(ms, signal) {
     }
 
     return new Promise((resolve, reject) => {
-        const timeoutId = setTimeout(resolve, ms);
-        signal?.addEventListener("abort", () => {
+        const onAbort = () => {
             clearTimeout(timeoutId);
             reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-        }, { once: true });
+        };
+        const timeoutId = setTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+        }, ms);
+        signal?.addEventListener("abort", onAbort, { once: true });
     });
 }
 
@@ -886,11 +890,13 @@ async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, on
             buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
             const lines = buffer.split(/\r?\n/);
             buffer = done ? "" : (lines.pop() ?? "");
+            let sawDone = false;
             for (const line of lines) {
                 if (!line.startsWith("data:")) continue;
                 const payload = line.slice(5).trim();
                 if (payload === "[DONE]") {
                     finished = true;
+                    sawDone = true;
                     break;
                 }
                 if (!payload) continue;
@@ -898,6 +904,7 @@ async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, on
                 try { json = JSON.parse(payload); } catch { continue; }
                 frames += 1;
                 if (frameEndsReply(json)) finished = true;
+                if (json?.type === "message_stop") sawDone = true;
                 streamUsage.note(json);
                 // A chat that may call a lookup function (chatLookupsFor) hands
                 // every frame to the reducer assembling those calls as well.
@@ -921,7 +928,7 @@ async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, on
                 if (reasoningDelta) reasoning += reasoningDelta;
                 if (contentDelta) { full += contentDelta; try { onChunk(contentDelta, full); } catch { /* UI callback must not break the stream */ } }
             }
-            if (done || finished) {
+            if (done || sawDone) {
                 if (!done) reader.cancel().catch(() => {});
                 break;
             }
@@ -1545,7 +1552,7 @@ async function callOpenAIStyleChatCompletions({
         const baseSystemPrompt = structuredMode === "text_json" || structuredMode === "json_object"
             ? `${systemPrompt}\n\nReturn only one JSON object matching this JSON Schema. Do not use markdown or prose outside the object.\n${JSON.stringify(tool.schema)}\n\n${ANSWER_SENTINEL_DIRECTIVE}`
             : systemPrompt;
-        const requestSystemPrompt = insistedOnToolCall
+        const requestSystemPrompt = insistedOnToolCall && structuredMode === "tool"
             ? `${baseSystemPrompt}${TOOL_CALL_INSISTENCE}`
             : baseSystemPrompt;
         const streamLocalEndpoint = isLocalEndpoint(normalizeEndpoint(endpoint));
@@ -1928,7 +1935,7 @@ async function callOpenAIStyleChatCompletions({
                     console.warn(`[ai] ${providerLabel} answered in words instead of calling ${tool.name}; dropping from ${structuredMode} to ${nextMode}`);
                     structuredMode = nextMode;
                     liftedCapForReasoning = true;
-                    insistedOnToolCall = true;
+                    if (nextMode === "tool") insistedOnToolCall = true;
                     continue;
                 }
                 if (!insistedOnToolCall) {

@@ -100,12 +100,20 @@ export const servingOf = (run, name) => {
   return (strength / 100) * menOf(run, name);
 };
 
+// Men currently committed or already lost during this run: never less than the
+// net men drawn so far, so casualties within a multi-day run do not refill the pool.
+const committedOf = (run, name) => {
+  const entry = run.manpower?.get(fold(name));
+  const netDrawn = entry ? Math.max(0, entry.drawn - entry.returned) : 0;
+  return Math.max(servingOf(run, name), netDrawn);
+};
+
 // How many formations a country can still raise: Infinity where nothing holds it.
 export const formationsLeft = (run, name) => {
   if (!levies(run)) return Infinity;
   const people = peopleOf(run, name);
   if (people === 0) return Infinity;
-  return Math.max(0, Math.floor((shareOf(run, name) * people - servingOf(run, name)) / menOf(run, name)));
+  return Math.max(0, Math.floor((shareOf(run, name) * people - committedOf(run, name)) / menOf(run, name)));
 };
 
 // What is left of a country's men after its whole counters, as a part of one
@@ -117,7 +125,7 @@ export const partLeft = (run, name) => {
   if (!run.mech?.military || !levies(run)) return 0;
   const people = peopleOf(run, name);
   if (people === 0) return 0;
-  const men = shareOf(run, name) * people - servingOf(run, name);
+  const men = shareOf(run, name) * people - committedOf(run, name);
   if (!(men > 0)) return 0;
   const counters = men / menOf(run, name);
   const part = counters - Math.floor(counters);

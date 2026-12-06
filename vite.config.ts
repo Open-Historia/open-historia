@@ -121,8 +121,10 @@ const dropWebAnalytics = (isAndroid: boolean) => ({
 // weights come from the model host. Both run on the CPU build of the runtime
 // (their 8-bit models gain nothing from WebGPU), which is half the size of the
 // WebGPU one Transformers.js imports by default.
-const ortDistOf = (fromFile: string) =>
-  path.dirname(createRequire(new URL(fromFile, import.meta.url)).resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm')).replace(/\\/g, '/')
+const ortDistOf = () => {
+  const transformersEntry = createRequire(import.meta.url).resolve('@huggingface/transformers')
+  return path.dirname(createRequire(transformersEntry).resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm')).replace(/\\/g, '/')
+}
 // The Android app listens through the phone's own recogniser and never runs a
 // model, but a dead `import()` is still loaded, and loading speechOnDevice.js
 // emits its worker and the runtime's WebAssembly (14 MB) into the APK. There
@@ -143,7 +145,7 @@ const dropOnDeviceSpeech = (isAndroid: boolean) => ({
 
 const transformersRuntimeAliases = [
   { find: /^onnxruntime-web(?:\/webgpu)?$/, replacement: 'onnxruntime-web/wasm' },
-  { find: /^oh-ort-transformers\//, replacement: `${ortDistOf('./node_modules/@huggingface/transformers/dist/transformers.web.js')}/` },
+  { find: /^oh-ort-transformers\//, replacement: `${ortDistOf()}/` },
 ]
 
 // https://vite.dev/config/

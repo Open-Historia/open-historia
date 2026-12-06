@@ -103,6 +103,7 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
             getNationFlags().catch(() => ({})),
         ])
             .then(([world, flags]) => {
+                if (cancelled) return;
                 liveWorld.current = world;
                 setWorldState(world || null);
                 setFlagCatalog(flags || {});

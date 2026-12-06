@@ -22,6 +22,7 @@ import { nameId } from "./nameId.js";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 import { DATA_DIR } from "./dataDir.js";
+import { writeJsonAtomic } from "./fsAtomic.js";
 const BASEMAPS_DIR = path.join(DATA_DIR, "basemaps");
 const MANIFEST_PATH = path.join(DATA_DIR, "basemaps-manifest.json");
 
@@ -38,8 +39,7 @@ const readJson = (target, fallback) => {
 };
 
 const writeJson = (target, value) => {
-  ensureDir(path.dirname(target));
-  fs.writeFileSync(target, JSON.stringify(value));
+  writeJsonAtomic(target, value);
 };
 
 // A basemap's id, from its name by the game's one rule for an id made from a
@@ -135,7 +135,7 @@ export const getBasemapPayload = (id) => {
 export const findBasemapIdByHash = (hash) => {
   if (!hash) return null;
   const manifest = getManifest();
-  const id = manifest.byHash[hash];
+  const id = Object.hasOwn(manifest.byHash, hash) ? manifest.byHash[hash] : null;
   return id && fs.existsSync(metaPath(id)) ? id : null;
 };
 
@@ -332,13 +332,15 @@ export const createBasemap = (body = {}) => {
 };
 
 export const deleteBasemap = (id) => {
-  const meta = getBasemapMeta(id);
-  if (fs.existsSync(metaPath(id))) fs.rmSync(metaPath(id));
-  if (fs.existsSync(payloadPath(id))) fs.rmSync(payloadPath(id));
-  if (fs.existsSync(archivePath(id))) fs.rmSync(archivePath(id));
+  getBasemapMeta(id);
   const manifest = getManifest();
   manifest.order = manifest.order.filter((x) => x !== id);
   for (const [hash, holder] of Object.entries(manifest.byHash)) if (holder === id) delete manifest.byHash[hash];
   saveManifest(manifest);
+  if (fs.existsSync(metaPath(id))) fs.rmSync(metaPath(id), { force: true });
+  if (fs.existsSync(payloadPath(id))) fs.rmSync(payloadPath(id), { force: true });
+  if (fs.existsSync(archivePath(id))) {
+    try { fs.rmSync(archivePath(id), { force: true }); } catch { /* Windows EBUSY if still streaming */ }
+  }
   return { id, deleted: true };
 };

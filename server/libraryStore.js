@@ -1976,7 +1976,11 @@ const buildGameCatalog = () => {
     // A process may have died after publishing only part of a journaled turn.
     // The save picker is also a canonical read surface, so recover before it
     // derives date/action/event counts from potentially mixed files.
-    recoverPendingTurnCommit(gameId);
+    try {
+      recoverPendingTurnCommit(gameId);
+    } catch (error) {
+      console.warn(`[library] failed to recover turn-commit journal for ${gameId}:`, error?.message || error);
+    }
 
     const meta = readGameMeta(gameId);
     const assetStatus = getGameAssetStatus(gameId);
@@ -5135,7 +5139,7 @@ const writeGameSnapshots = (gameId, snapshots, { controlSession } = {}) => {
   ensureGameStore();
   getGameSummary(gameId);
   const current = readJsonFile(getGameJsonPath(gameId, "game"), {});
-  if (controlSession !== undefined || readRestorePoints(gameId).length > 0) {
+  if (controlSession !== undefined || readRestorePointEntries(gameId).length > 0) {
     assertControlSession(controlSession, gameId, current);
   }
   storeRestorePoints(gameId, Array.isArray(snapshots) ? snapshots : [], { reuse: false });

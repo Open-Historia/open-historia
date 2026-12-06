@@ -359,9 +359,9 @@ const FILTERED_WORLD_KEYS = Object.freeze({
       || list(report.interceptedBy).some((entry) => readers.some((name) => same(entry, name))))
     .map((report) => {
       const { interceptedBy, receivedFrom, ...rest } = report;
-      const stolen = list(interceptedBy).some((entry) => same(entry, viewer));
+      const stolen = list(interceptedBy).some((entry) => readers.some((name) => same(entry, name)));
       const received = isRecord(receivedFrom)
-        ? Object.fromEntries(Object.entries(receivedFrom).filter(([polity]) => same(polity, viewer)))
+        ? Object.fromEntries(Object.entries(receivedFrom).filter(([polity]) => readers.some((name) => same(polity, name))))
         : null;
       // (A list left empty would read as published, normalizeReports: a stolen
       // copy that names neither keeps the one holder it was taken from.)

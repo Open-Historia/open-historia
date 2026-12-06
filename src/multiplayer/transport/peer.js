@@ -225,8 +225,17 @@ export const createPeer = ({
       for (const frame of frames) {
         while (!closed && channel?.bufferedAmount > highWater) {
           await new Promise((resolve) => {
-            drainWaiters.add(resolve);
-            timers.setTimeout(resolve, 1000);
+            let timerId = null;
+            const done = () => {
+              drainWaiters.delete(done);
+              if (timerId !== null) {
+                timers.clearTimeout(timerId);
+                timerId = null;
+              }
+              resolve();
+            };
+            drainWaiters.add(done);
+            timerId = timers.setTimeout(done, 1000);
           });
         }
         if (!this.send(frame)) return false;

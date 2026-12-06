@@ -483,9 +483,14 @@ const AdvisorDeployPlace = ({ deployment, placed, onPlace }) => {
         if (status !== "idle") return;
         setStatus("placing");
         setError("");
-        const result = await onPlace();
-        setStatus(result?.ok ? "placed" : "idle");
-        if (!result?.ok) setError(result?.error || "The unit could not be placed. Try again.");
+        try {
+            const result = await onPlace();
+            setStatus(result?.ok ? "placed" : "idle");
+            if (!result?.ok) setError(result?.error || "The unit could not be placed. Try again.");
+        } catch (err) {
+            setStatus("idle");
+            setError(err?.message || "The unit could not be placed. Try again.");
+        }
     };
 
     const busy = status !== "idle";
@@ -526,11 +531,16 @@ const AdvisorInstitutionDraftAction = ({ draft, completed, onExecute }) => {
         if (status !== "idle") return;
         setStatus("working");
         setError("");
-        const result = await onExecute();
-        if (result?.ok) setStatus("completed");
-        else {
+        try {
+            const result = await onExecute();
+            if (result?.ok) setStatus("completed");
+            else {
+                setStatus("idle");
+                setError(result?.error || "The institution action could not be completed.");
+            }
+        } catch (err) {
             setStatus("idle");
-            setError(result?.error || "The institution action could not be completed.");
+            setError(err?.message || "The institution action could not be completed.");
         }
     };
 
@@ -571,15 +581,16 @@ const CHART_COLORS = ["#60a5fa","#34d399","#f472b6","#fbbf24","#94a3b8","#f87171
 const AdvisorChart = ({ config }) => {
     const canvasRef = useRef(null);
     const chartRef  = useRef(null);
-    const isCartesian     = config.type !== "pie" && config.type !== "doughnut";
-    const isPieOrDoughnut = config.type === "pie"  || config.type === "doughnut";
-    const isPercent       = config.options?.unit === "percent";
+    const rawDatasets = Array.isArray(config?.data?.datasets) ? config.data.datasets : null;
+    const isCartesian     = config?.type !== "pie" && config?.type !== "doughnut";
+    const isPieOrDoughnut = config?.type === "pie"  || config?.type === "doughnut";
+    const isPercent       = config?.options?.unit === "percent";
 
-    const coloredConfig = {
+    const coloredConfig = rawDatasets ? {
         ...config,
         data: {
             ...config.data,
-            datasets: config.data.datasets.map((ds, i) => {
+            datasets: rawDatasets.map((ds, i) => {
                 const color     = CHART_COLORS[i % CHART_COLORS.length];
                 const pieColors = (config.data.labels || []).map((_, j) => CHART_COLORS[j % CHART_COLORS.length]);
                 return {
@@ -593,7 +604,7 @@ const AdvisorChart = ({ config }) => {
                 };
             }),
         },
-    };
+    } : null;
 
     const legendItems = (() => {
         if (!coloredConfig?.data?.datasets) return [];
@@ -609,8 +620,11 @@ const AdvisorChart = ({ config }) => {
     })();
 
     useEffect(() => {
-        if (!canvasRef.current) return;
-        if (chartRef.current) chartRef.current.destroy();
+        if (!canvasRef.current || !coloredConfig) return;
+        if (chartRef.current) {
+            chartRef.current.destroy();
+            chartRef.current = null;
+        }
         const ctx = canvasRef.current.getContext("2d");
         chartRef.current = new Chart(ctx, {
             ...coloredConfig,
@@ -640,8 +654,15 @@ const AdvisorChart = ({ config }) => {
                 } : undefined,
             },
         });
-        return () => { if (chartRef.current) chartRef.current.destroy(); };
+        return () => {
+            if (chartRef.current) {
+                chartRef.current.destroy();
+                chartRef.current = null;
+            }
+        };
     }, [config]);
+
+    if (!coloredConfig) return null;
 
     return (
         <div style={{ marginTop: "0.75rem", width: "100%", boxSizing: "border-box" }}>

@@ -952,7 +952,7 @@ export function planWork(input,draft){
     if(politicalEntityFieldPresent(e,field)&&field!=="issues"&&!fallback&&!revision&&!generatedEmptyPublicList(input,draft,collection,id,canonicalEntityField(field))){
       blocked.push(collection+"."+e.name+"."+field+" is already established");return;
     }
-    const key=collection+"\\u0000"+id;
+    const key=collection+"\u0000"+id;
     if(!entityTargets.has(key))entityTargets.set(key,{collection,id:e.id,name:e.name,fields:new Set()});
     const entry=entityTargets.get(key);
     if(field==="issues"){

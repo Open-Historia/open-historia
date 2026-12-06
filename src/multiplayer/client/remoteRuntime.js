@@ -124,7 +124,12 @@ const waitForKey = (session, key, timeoutMs) => new Promise((resolve) => {
     session.waiters.delete(check);
     resolve(false);
   }, timeoutMs);
-  const check = () => {
+  const check = (stopped = false) => {
+    if (stopped) {
+      clearTimeout(timer);
+      resolve(false);
+      return true;
+    }
     if (!session.docs.has(key)) return false;
     clearTimeout(timer);
     resolve(true);
@@ -313,7 +318,12 @@ export const startRemoteRuntime = ({ publish, urlFor, onWrite } = {}) => {
 };
 
 export const stopRemoteRuntime = () => {
+  const prev = current;
   current = null;
+  if (prev?.waiters) {
+    for (const waiter of [...prev.waiters]) waiter(true);
+    prev.waiters.clear();
+  }
 };
 
 export const remoteRuntimeActive = () => current !== null;

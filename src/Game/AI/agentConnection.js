@@ -87,7 +87,12 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
     const currentSkip = () => {
         if (!skip) {
             const id = newSkipId();
-            skip = { id, opened: call("POST", "/api/agent/skips", { skipId: id }) };
+            const entry = { id, opened: null };
+            entry.opened = call("POST", "/api/agent/skips", { skipId: id }).catch((error) => {
+                if (skip === entry) skip = null;
+                throw error;
+            });
+            skip = entry;
         }
         return skip;
     };
@@ -194,6 +199,7 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
                     if (stop.aborted) throw stop.reason;
                     const polled = await call("GET", `/api/agent/requests/${encodeURIComponent(id)}?waitMs=${pollMs}`, undefined, stop);
                     if (polled.status === 404) throw new Error(AGENT_GONE_MESSAGE);
+                    if (!polled.ok) throw new Error(polled.json?.error || AGENT_GONE_MESSAGE);
                     const { state, answer, lookups: asked } = polled.json ?? {};
                     for (const question of Array.isArray(asked) ? asked : []) {
                         // As a provider's lookup round answers it (toolTurns.js

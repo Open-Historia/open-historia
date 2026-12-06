@@ -1290,7 +1290,9 @@ export const createGameHost = ({
     const inThread = () => ({ about: "thread", thread: chatId, line: table.lines?.get(who) ?? "" });
     void inSeatTurn(seat.id, () => onTable(chatId, async () => {
       table.waiting.delete(who);
-      const outcome = await replyTo({ chatId, seat: seat.country });
+      const liveSeat = seats.seatById(who);
+      if (stopped || !liveSeat?.country) return null;
+      const outcome = await replyTo({ chatId, seat: liveSeat.country });
       // (Its writing was an entry in the queue: every view follows on its own,
       // and a peace it made is told by the table's turn, onTable.)
       if (outcome?.unreachable) {
@@ -1433,7 +1435,8 @@ export const createGameHost = ({
         // (a lost answer, a second press), and is never another's.
         const held = id ? all.find((action) => clean(action?.id) === id) : null;
         if (held) {
-          if (!same(held.ownerCode, seat.country)) refusal = "That order is someone else's.";
+          const ownedBySeat = same(held.ownerCode, seat.country) || (!clean(held.ownerCode) && isHost(connection));
+          if (!ownedBySeat) refusal = "That order is someone else's.";
           else if (clean(held.status || "planned") !== "planned") refusal = "That order was carried out already.";
           else if (clean(held.text) !== body) refusal = "That order is queued already, in other words.";
           return null;
@@ -1474,7 +1477,8 @@ export const createGameHost = ({
       let refusal = "That is not one of your queued orders.";
       await store.updateActions((actions) => {
         const all = list(actions);
-        const index = all.findIndex((action) => clean(action?.id) === clean(order) && same(action?.ownerCode, seat.country));
+        const index = all.findIndex((action) => clean(action?.id) === clean(order)
+          && (same(action?.ownerCode, seat.country) || (!clean(action?.ownerCode) && isHost(connection))));
         if (index < 0) return null;
         if (clean(all[index]?.status || "planned") !== "planned") {
           refusal = "That order was carried out already.";
@@ -1495,7 +1499,9 @@ export const createGameHost = ({
       // the same write that takes it off the queue (host/forces.js).
       await store.updateForces(({ world, actions }) => {
         const withdrawn = list(actions).find((action) =>
-          clean(action?.id) === clean(order) && same(action?.ownerCode, seat.country) && clean(action?.status || "planned") === "planned");
+          clean(action?.id) === clean(order)
+          && (same(action?.ownerCode, seat.country) || (!clean(action?.ownerCode) && isHost(connection)))
+          && clean(action?.status || "planned") === "planned");
         if (!withdrawn) return null;
         found = true;
         const next = { actions: list(actions).filter((action) => action !== withdrawn) };
@@ -1820,9 +1826,9 @@ export const createGameHost = ({
     // the countries left to it, each taken once, and only where the country
     // had none (gameplay.js takeMilitaryRatings): a device fills what is
     // missing and never writes over what stands.
-    ownRatings: async (connection, { ratings }, seat, { hold, fence }) => {
+    ownRatings: async (connection, { ratings }, seat, { store: entryStore, hold, fence }) => {
       if (replies !== "own") return "The host's AI rates the figures in this game.";
-      const world = (await store.read())?.world ?? {};
+      const world = (await hold(entryStore.read()))?.world ?? {};
       const left = list(ratings).filter((entry) => {
         const name = countriesNow.find((country) => same(country, entry?.country));
         if (!name || !readingLeftTo("military", name, seat)) return false;

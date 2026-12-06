@@ -5381,6 +5381,8 @@ export const retryPendingProjectsJump = async ({ signal } = {}) => {
     // board): the turn moves to the checks, which a Retry there can finish.
     if (error?.heldKind === HELD_TURN.checks && heldProjectsJump.context) {
       holdTurn(HELD_TURN.checks, { context: heldProjectsJump.context, state: heldProjectsJump.state });
+    } else if (error?.heldKind !== HELD_TURN.board && !getHeldTurn(HELD_TURN.board) && !(await heldTurnIsStale(applyArgs.baseGame))) {
+      holdTurn(HELD_TURN.board, { ...heldProjectsJump, message: error?.message || heldProjectsJump.message });
     }
     throw error;
   } finally {

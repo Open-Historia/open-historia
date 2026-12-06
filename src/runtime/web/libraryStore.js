@@ -689,7 +689,10 @@ const fetchBuiltInRegionsBytes = (url) => {
 const builtInRegionsTextPromises = new Map();
 const fetchBuiltInRegionsText = (url) => {
   if (!builtInRegionsTextPromises.has(url)) {
-    builtInRegionsTextPromises.set(url, fetchBuiltInRegionsBytes(url).then((bytes) => (bytes ? new TextDecoder().decode(bytes) : null)));
+    builtInRegionsTextPromises.set(url, fetchBuiltInRegionsBytes(url).then((bytes) => {
+      if (!bytes) { builtInRegionsTextPromises.delete(url); return null; }
+      return new TextDecoder().decode(bytes);
+    }));
   }
   return builtInRegionsTextPromises.get(url);
 };
@@ -700,7 +703,10 @@ const fetchBuiltInRegionsGeojson = async (url) => {
 const builtInCoarseTextPromises = new Map();
 const builtInCoarseRegionsText = (url) => {
   if (!builtInCoarseTextPromises.has(url)) {
-    builtInCoarseTextPromises.set(url, fetchBuiltInRegionsGeojson(url).then((data) => (data ? serializeJsonValue(coarsenFeatureCollection(data)) : null)));
+    builtInCoarseTextPromises.set(url, fetchBuiltInRegionsGeojson(url).then((data) => {
+      if (!data) { builtInCoarseTextPromises.delete(url); return null; }
+      return serializeJsonValue(coarsenFeatureCollection(data));
+    }));
   }
   return builtInCoarseTextPromises.get(url);
 };
@@ -1269,6 +1275,9 @@ const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, e
     if (expectedActor === undefined) assertExpectedRuntimeWorldGame(assetKey, expectedGameId, activeGame?.id);
     else assertRuntimeActorWrite(assetKey,expectedGameId,expectedActor,activeGame?.id,
       activeGame ? jsonAsset(activeGame,"game") : null);
+  }
+  if (assetKey === "snapshotsIndex") {
+    throw new Error(`Unsupported JSON asset key: ${assetKey}`);
   }
   if (SCENARIO_GEOJSON_ASSET_KEYS.includes(assetKey)) return writeRuntimeScenarioGeojson(assetKey, value);
   if (!JSON_ASSET_KEYS.includes(assetKey) && !OPTIONAL_JSON_ASSET_KEYS.includes(assetKey) && !RUNTIME_ONLY_JSON_ASSET_KEYS.includes(assetKey)) {
@@ -2084,26 +2093,31 @@ const importScenarioBundle = async (bundle) => {
   // Its language packs the same way.
   const created = await createScenario({ ...(bundle.scenario ?? {}), music: bundle.scenario?.music ?? null, languages: bundle.scenario?.languages ?? null, setActive: false });
   const newId = created.scenario.id;
-  // Server coerces missing bundle data to empty ({} / []) which then OVERWRITES
-  // the seeded default (updateScenario's `game && typeof===object` guard), so a
-  // partial bundle yields empty assets, not the default-scenario content.
-  const data = bundle.data ?? {};
-  await updateScenario(newId, {
-    game: data.game ?? {}, prompts: data.prompts ?? {}, world: data.world ?? {},
-    ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
-    storage: { actions: data.actions ?? [], advisor: data.advisor ?? [], chat: data.chat ?? [], events: data.events ?? [] },
-  }, { bundleReplacement: true });
-  for (const [key, descriptor] of Object.entries(bundle.assets ?? {})) {
-    if (!UPLOADABLE_SCENARIO_ASSET_KEYS.includes(key)) continue;
-    await applyScenarioBundleAsset(newId, key, descriptor);
-  }
-  // A community basemap the game could not download is kept as its reference,
-  // so opening the scenario later can try again (server twin).
-  const missingBasemap = missingBasemapOfBundle(bundle);
-  if (hubOrigin || missingBasemap) {
-    const record = await getScenario(newId);
-    writeScenarioMeta(record, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
-    await putScenario(record);
+  try {
+    // Server coerces missing bundle data to empty ({} / []) which then OVERWRITES
+    // the seeded default (updateScenario's `game && typeof===object` guard), so a
+    // partial bundle yields empty assets, not the default-scenario content.
+    const data = bundle.data ?? {};
+    await updateScenario(newId, {
+      game: data.game ?? {}, prompts: data.prompts ?? {}, world: data.world ?? {},
+      ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
+      storage: { actions: data.actions ?? [], advisor: data.advisor ?? [], chat: data.chat ?? [], events: data.events ?? [] },
+    }, { bundleReplacement: true });
+    for (const [key, descriptor] of Object.entries(bundle.assets ?? {})) {
+      if (!UPLOADABLE_SCENARIO_ASSET_KEYS.includes(key)) continue;
+      await applyScenarioBundleAsset(newId, key, descriptor);
+    }
+    // A community basemap the game could not download is kept as its reference,
+    // so opening the scenario later can try again (server twin).
+    const missingBasemap = missingBasemapOfBundle(bundle);
+    if (hubOrigin || missingBasemap) {
+      const record = await getScenario(newId);
+      writeScenarioMeta(record, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
+      await putScenario(record);
+    }
+  } catch (error) {
+    try { await deleteScenario(newId); } catch { /* best-effort rollback */ }
+    throw error;
   }
   await setSelectedScenario(newId);
   return getScenarioDetails(newId);
@@ -2702,7 +2716,7 @@ const readGameSnapshots = async (id) => {
 const writeGameSnapshots = async (id, snapshots, { controlSession } = {}) => {
   await mutateGame(id, async (record) => {
     const current = jsonAsset(record, "game");
-    const existing = await readRestorePoints(record).catch(() => []);
+    const existing = await readRestorePointIndex(record).catch(() => []);
     if (controlSession !== undefined || existing.length > 0) {
       assertControlSession(controlSession, id, current);
     }

@@ -22,7 +22,7 @@ import {
   resolveInstitutionRecord,
 } from "./institutions.js";
 import { resolvePolityIdentity } from "./polityIdentity.js";
-import { addGameDays, compareGameDatesNewestFirst, diffGameDays, isGameDate } from "./gameDates.js";
+import { addGameDays, compareGameDates, compareGameDatesNewestFirst, diffGameDays, isGameDate } from "./gameDates.js";
 import { stableAsciiId } from "./stableId.js";
 import { lookedUp } from "./worldLookups.js";
 import { ownedByPerson, sharedGameHostCountry } from "./humanPolities.js";
@@ -161,7 +161,7 @@ const setCase = (institution, entry, world) => {
 
 const mutateInstitution = (worldInput, institutionInput, mutator) => {
   const world = clone(worldInput || {});
-  const institutions = normalizeInstitutions(world.institutions, world);
+  const institutions = lookedUp(world, "normalizedInstitutions", () => normalizeInstitutions(world.institutions, world));
   const resolved = resolveInstitutionRecord({ ...world, institutions }, institutionInput);
   if (!resolved) return { world: { ...world, institutions }, institution: null, error: `Unknown institution ${clean(institutionInput) || "<blank>"}.` };
   const institution = clone(institutions.byId[resolved.id]);
@@ -424,7 +424,7 @@ export const ensureInstitutionLifecycleNegotiationChatCore = ({
     const founder = clean(foundingCases[0]?.initiatedBy);
     const sameFounder = foundingCases.every((entry) => samePolity(entry?.initiatedBy, founder));
     if (founder && sameFounder) {
-      const originalDate = clean(foundingCases.map((entry) => entry?.createdDate).filter(Boolean).sort()[0] || date);
+      const originalDate = clean(foundingCases.map((entry) => entry?.createdDate).filter(Boolean).sort(compareGameDates)[0] || date);
       channel = foundingChat({
         institution,
         invitees: unique(foundingCases.map((entry) => entry?.polity), 24),
@@ -592,7 +592,7 @@ export const institutionPortfolioForPolity = (worldInput = {}, polityInput = "",
   const polity = canonicalPolity(polityInput, world);
   const viewer = canonicalPolity(viewerPolity, world);
   if (!polity) return [];
-  const institutions = normalizeInstitutions(world.institutions, world);
+  const institutions = lookedUp(world, "normalizedInstitutions", () => normalizeInstitutions(world.institutions, world));
   const rows = [];
   const publicHistoryActions = new Set(["founded", "activated", "joined", "observer", "left", "withdrawn", "expelled", "suspended", "reinstated", "dissolved"]);
   for (const institution of Object.values(institutions.byId)) {
@@ -658,7 +658,7 @@ export const applyInstitutionLifecycleCommandCore = ({
     const authority = lifecycleAuthority({ actor: founder, player, people: persons, authority: command.authority });
     if (!authority.allowed) throw new Error(authority.reason);
     if (!name || !id) throw new Error("Institution name is required.");
-    const institutions = normalizeInstitutions(world.institutions, world);
+    const institutions = lookedUp(world, "normalizedInstitutions", () => normalizeInstitutions(world.institutions, world));
     if (institutions.byId[id]) throw new Error(`Institution ${name} already exists.`);
     const invitees = unique(list(command.invitees).map((entry) => canonicalPolity(entry, world)).filter((entry) => entry && !samePolity(entry, founder)), 24);
     const minimumFoundingMembers = Math.max(1, Math.min(64, Number(command.minimumFoundingMembers) || (invitees.length ? 2 : 1)));

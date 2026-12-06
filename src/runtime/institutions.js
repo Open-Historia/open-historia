@@ -2,7 +2,7 @@
 
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "./polityIdentity.js";
 import { normalizeInstitutionLogoUrl } from "./institutionLogos.js";
-import { formatGameDate, gameDateDayNumber, gameDateDaysInMonth, parseGameDate } from "./gameDates.js";
+import { compareGameDates, formatGameDate, gameDateDayNumber, gameDateDaysInMonth, parseGameDate } from "./gameDates.js";
 import { stableAsciiId } from "./stableId.js";
 
 export const INSTITUTIONS_SCHEMA_VERSION = 1;
@@ -1279,7 +1279,7 @@ export const applyInstitutionUpdates = ({
     const id = canonicalInstitutionIdentity({ id: update.id, name: update.name, aliases: update.aliases }).id;
     const op = lower(update.op);
     const sourceEventIds = unique(update.eventIds, 24);
-    const sourceDates = sourceEventIds.map((eventId) => clean(eventById.get(eventId)?.date)).filter(Boolean).sort();
+    const sourceDates = sourceEventIds.map((eventId) => clean(eventById.get(eventId)?.date)).filter(Boolean).sort(compareGameDates);
     const updateDate = sourceDates.at(-1) || clean(stopDate);
     let institution = institutions.byId[id] || normalizeInstitutionRecord({ id, name: clean(update.name) || id, kind: update.kind || "other" }, id, world);
 

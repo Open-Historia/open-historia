@@ -504,6 +504,13 @@ const joinConsolidatedCoverageWithinCharBudget = (rows, { maxChars = 0 } = {}) =
   // Repeatedly take the candidate furthest from anything already selected. This
   // creates even temporal coverage without semantic guessing, language assumptions,
   // or turning compressed summaries into a new source of truth.
+  const minDist = new Int32Array(normalizedRows.length).fill(normalizedRows.length);
+  for (const selectedIndex of selected) {
+    for (let i = 0; i < normalizedRows.length; i += 1) {
+      const d = Math.abs(i - selectedIndex);
+      if (d < minDist[i]) minDist[i] = d;
+    }
+  }
   while (true) {
     const candidates = fitCandidates();
     if (candidates.length === 0) break;
@@ -511,15 +518,17 @@ const joinConsolidatedCoverageWithinCharBudget = (rows, { maxChars = 0 } = {}) =
     let bestIndex = -1;
     let bestDistance = -1;
     for (const index of candidates) {
-      const distance = selected.size === 0
-        ? normalizedRows.length
-        : Math.min(...[...selected].map((selectedIndex) => Math.abs(index - selectedIndex)));
+      const distance = selected.size === 0 ? normalizedRows.length : minDist[index];
       if (distance > bestDistance || (distance === bestDistance && index > bestIndex)) {
         bestIndex = index;
         bestDistance = distance;
       }
     }
     if (bestIndex < 0 || !tryAdd(bestIndex)) break;
+    for (let i = 0; i < normalizedRows.length; i += 1) {
+      const d = Math.abs(i - bestIndex);
+      if (d < minDist[i]) minDist[i] = d;
+    }
   }
 
   // If uneven block sizes leave a little capacity, spend it on the newest remaining

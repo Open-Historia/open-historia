@@ -479,7 +479,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
       // Every fleet of the two sides that is in reach of it joins.
       const sides = [[one], [two]];
       for (const fleet of fleets) {
-        if (fleet === one || fleet === two || !live(fleet) || fleet.ready > day || km(fleet.lng, fleet.lat, lng, lat) > reach) continue;
+        if (fleet === one || fleet === two || !live(fleet) || fleet.ready > day || frozenIn(fleet) || km(fleet.lng, fleet.lat, lng, lat) > reach) continue;
         const withOne = hostile(fleet.key, two.key) && !hostile(fleet.key, one.key);
         const withTwo = hostile(fleet.key, one.key) && !hostile(fleet.key, two.key);
         if (withOne) sides[0].push(fleet);
@@ -532,7 +532,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
         const mine = fleet.strength * navyFactor(weightOf(fleet.owner)) * seaOf(fleet.owner) * (stormy(fleet, day) ? STORM_BLOCKADE : 1) * (fleet.attack ?? 1);
         let tied = 0;
         for (const other of fleets) {
-          if (!live(other) || other.posture === "withdrawing" || !hostile(other.key, fleet.key)) continue;
+          if (!live(other) || other.posture === "withdrawing" || frozenIn(other) || !hostile(other.key, fleet.key)) continue;
           if (km(other.lng, other.lat, fleet.lng, fleet.lat) <= reach) tied += other.strength * navyFactor(weightOf(other.owner)) * seaOf(other.owner) * fightsOf(other.posture) * (other.attack ?? 1);
         }
         blockaders.push({ lng: fleet.lng, lat: fleet.lat, weight: mine > 0 ? (mine * mine) / (mine + tied) : 0, owner: fleet.owner });

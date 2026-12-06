@@ -1021,6 +1021,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     const note = await cleanBorders({ mode });
     let canonicalSaved = false;
     try {
+      const d = dRef.current;
       const authoringOps = polityAuthoringOpsRef.current.slice();
       const startingRelationEdits = d.relationEdits.slice();
       const actorGovernmentEdits = d.actorGovernmentEdits.slice();
@@ -2524,7 +2525,10 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         open={basemapPickerOpen}
         onClose={() => setBasemapPickerOpen(false)}
         onUpload={uploadBasemap}
-        currentVectorGeojson={normalizeBackground(customBg)?.kind === "vector" ? normalizeBackground(customBg).geojson : null}
+        currentVectorGeojson={basemapPickerOpen ? (() => {
+          const normalized = normalizeBackground(customBg);
+          return normalized?.kind === "vector" ? normalized.geojson : null;
+        })() : null}
         maps={scenarioMapList}
         onAddBuiltin={addBuiltinToMaps}
         onAddLibrary={addLibraryToMaps}

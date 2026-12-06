@@ -202,7 +202,10 @@ export const parkFinishedTurn = (value) => {
 export const takeParkedTurn = ({ holdLock = false } = {}) => {
   const parked = heldHere(parkedTurns);
   if (parked) {
-    if (holdLock) activeSimulations += 1;
+    if (holdLock) {
+      if (activeSimulations > 0) return null;
+      activeSimulations += 1;
+    }
     parkedTurns.delete(campaignOfHold(parked));
     if (!holdLock) grantWaiting();
   }
