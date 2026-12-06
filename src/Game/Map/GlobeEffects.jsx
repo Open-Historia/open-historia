@@ -77,8 +77,10 @@ const GlobeEffects = ({ active }) => {
   const warRoomOpen = useWarRoom((state) => state.open);
   const autoRotateDisabled = useMotionSetting(MAP_SETTING_KEYS.disableIdleRotation) || warRoomOpen;
   const autoRotateDisabledRef = useRef(autoRotateDisabled);
+  const resumeRotateRef = useRef(null);
   useEffect(() => {
     autoRotateDisabledRef.current = autoRotateDisabled;
+    if (!autoRotateDisabled) resumeRotateRef.current?.();
   }, [autoRotateDisabled]);
 
   useEffect(() => {
@@ -236,8 +238,14 @@ const GlobeEffects = ({ active }) => {
 
     let lastRotateTick = performance.now();
     const tick = (now) => {
+      frameId = 0;
       if (disposed || contextLost) return;
-      if (!mapInstance.style || autoRotateDisabledRef.current) {
+      if (autoRotateDisabledRef.current) {
+        autoRotationActive = false;
+        lastRotateTick = now;
+        return;
+      }
+      if (!mapInstance.style) {
         autoRotationActive = false;
         lastRotateTick = now;
         frameId = requestAnimationFrame(tick);
@@ -263,6 +271,12 @@ const GlobeEffects = ({ active }) => {
       }
       frameId = requestAnimationFrame(tick);
     };
+    const startRotateLoop = () => {
+      if (disposed || contextLost || autoRotateDisabledRef.current || frameId) return;
+      lastRotateTick = performance.now();
+      frameId = requestAnimationFrame(tick);
+    };
+    resumeRotateRef.current = startRotateLoop;
 
     const handleRender = () => syncVisuals(false);
     const handleMovementEnd = () => {
@@ -288,17 +302,17 @@ const GlobeEffects = ({ active }) => {
       syncVisuals();
       // Reset the rotation clock so the first tick after a WebGL context loss
       // doesn't advance the globe by the whole (possibly long) lost interval.
-      lastRotateTick = performance.now();
-      frameId = requestAnimationFrame(tick);
+      startRotateLoop();
     };
     mapCanvas.addEventListener("webglcontextlost", handleContextLost);
     mapCanvas.addEventListener("webglcontextrestored", handleContextRestored);
     syncVisuals();
-    frameId = requestAnimationFrame(tick);
+    startRotateLoop();
     const liveSunTimer = window.setInterval(() => syncVisuals(true), LIVE_SUN_REFRESH_MS);
 
     return () => {
       disposed = true;
+      resumeRotateRef.current = null;
       cancelAnimationFrame(frameId);
       clearInterval(liveSunTimer);
       clearTimeout(lightingTimer);

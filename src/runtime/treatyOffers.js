@@ -233,7 +233,7 @@ export const answerTreaty = (world, { op = "", ref = "", country = "", date = ""
     startedDate: day,
     lastUpdatedDate: day,
     terms: offer.terms,
-    ...(offer.type === "military_access" ? { reciprocalAccess: true } : {}),
+    ...(!offer.drafted && offer.type === "military_access" ? { reciprocalAccess: true } : {}),
     createdRound: turn,
     updatedRound: turn,
   };

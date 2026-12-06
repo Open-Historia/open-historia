@@ -512,6 +512,7 @@ export const threadAsSeenBy = (events, polity) => {
     const wanted = fold(polity);
     if (!wanted) return projectChatThread(log);
     let inside = false;
+    const present = [];
     const visible = [];
     const matchesWanted = (member) => (
         fold(member?.name) === wanted
@@ -521,12 +522,19 @@ export const threadAsSeenBy = (events, polity) => {
     for (const event of log) {
         if (event.kind === "chat_created") { visible.push(event); continue; }
         if (event.kind === "member_joined") {
-            if (matchesWanted(event.member)) inside = true;
+            const isWanted = matchesWanted(event.member);
+            if (!inside && isWanted) {
+                inside = true;
+                for (const active of present) visible.push(active);
+            }
+            if (!present.some((entry) => sameMember(entry.member, event.member))) present.push(event);
             if (inside) visible.push(event);
             continue;
         }
         if (event.kind === "member_left") {
             const wasInside = inside;
+            const index = present.findIndex((entry) => sameMember(entry.member, event.member));
+            if (index >= 0) present.splice(index, 1);
             if (matchesWanted(event.member)) inside = false;
             if (wasInside) visible.push(event);
             continue;
