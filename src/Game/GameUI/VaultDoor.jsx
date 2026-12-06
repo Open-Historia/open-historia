@@ -385,15 +385,20 @@ export const VaultDoor = ({ onOpening = null, onOpened = null, logo = `${import.
   const still = useMemo(() => reduceMotionEnabled(), []);
   const metal = useMemo(() => vaultMetal(), []);
   const soundsRef = useRef(null);
-  if (!soundsRef.current) soundsRef.current = givenSounds ?? makeVaultSounds();
   const timers = useRef([]);
   const later = useCallback((fn, ms) => { timers.current.push(setTimeout(fn, ms)); }, []);
   const leavesRef = useRef([]);
   const depthRef = useRef(null);
 
-  useEffect(() => () => {
-    timers.current.forEach(clearTimeout);
-    if (!givenSounds) soundsRef.current?.dispose();
+  useEffect(() => {
+    const owned = !givenSounds;
+    soundsRef.current = givenSounds ?? makeVaultSounds();
+    return () => {
+      timers.current.forEach(clearTimeout);
+      timers.current = [];
+      if (owned) soundsRef.current?.dispose();
+      soundsRef.current = null;
+    };
   }, [givenSounds]);
 
   // Shut and left alone, it shudders: that is the invitation. Not at once:

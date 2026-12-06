@@ -3,6 +3,21 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
+const TRANSIENT_RENAME_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
+
+const renameSyncWithRetry = (from, to, maxAttempts = 4) => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      if (attempt >= maxAttempts || !TRANSIENT_RENAME_CODES.has(error?.code)) throw error;
+      Atomics.wait(SLEEP_BUFFER, 0, 0, 50 * attempt);
+    }
+  }
+};
+
 export const writeFileAtomic = (targetPath, data, encodingOrOptions) => {
   const options = typeof encodingOrOptions === "string"
     ? { encoding: encodingOrOptions, fsync: false }
@@ -26,7 +41,7 @@ export const writeFileAtomic = (targetPath, data, encodingOrOptions) => {
     } else {
       fs.writeFileSync(tmp, data);
     }
-    fs.renameSync(tmp, targetPath);
+    renameSyncWithRetry(tmp, targetPath);
     if (options.fsync) {
       try {
         const dirFd = fs.openSync(dir, "r");

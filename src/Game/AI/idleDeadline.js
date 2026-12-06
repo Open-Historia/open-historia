@@ -143,7 +143,7 @@ export async function runWithIdleDeadline(call, { idleMs, firstByteMs = idleMs, 
     const idle = createIdleDeadline({ idleMs, firstByteMs }, () => controller.abort(timeoutError));
     idle.start();
     try {
-        return await call({ signal: controller.signal, deadline: idle.deadline, onActivity: idle.note });
+        return await call({ signal: controller.signal, deadline: () => idle.deadline, onActivity: idle.note });
     } catch (error) {
         // A provider may surface the abort as a generic AbortError; name the stall.
         throw !signal?.aborted && controller.signal.reason === timeoutError ? timeoutError : error;

@@ -216,8 +216,12 @@ export const createPeer = ({
     },
     send(frame) {
       if (closed || channel?.readyState !== "open") return false;
-      channel.send(frame);
-      return true;
+      try {
+        channel.send(frame);
+        return true;
+      } catch {
+        return false;
+      }
     },
     // Many frames (one large message), paced by what the channel has buffered
     // so a multi-megabyte view of the world does not sit in memory twice.

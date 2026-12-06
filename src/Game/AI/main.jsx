@@ -302,8 +302,10 @@ function sleep(ms, signal) {
     });
 }
 
-const canRetryBeforeDeadline = (deadline, retryDelay) =>
-    !Number.isFinite(deadline) || Date.now() + retryDelay < deadline;
+const canRetryBeforeDeadline = (deadline, retryDelay) => {
+    const resolved = typeof deadline === "function" ? deadline() : deadline;
+    return !Number.isFinite(resolved) || Date.now() + retryDelay < resolved;
+};
 
 function normalizeEndpoint(endpoint) {
     return (endpoint ?? "").trim().replace(/\/$/, "");
@@ -863,7 +865,7 @@ const frameEndsReply = (json) => Boolean(
     || json?.error,
 );
 
-async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, onUnmarkedEnd = null) {
+async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, onUnmarkedEnd = null, onActivity = null) {
     let full = "";
     let reasoning = "";
     // Diagnostics for the failure case only. finish_reason is the single most
@@ -906,7 +908,7 @@ async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, on
         const reasoningDelta = typeof delta === "string" ? "" : (delta?.reasoning ?? "");
         if (reasoningDelta) reasoning += reasoningDelta;
         if (contentDelta) { full += contentDelta; try { onChunk(contentDelta, full); } catch { /* UI callback must not break the stream */ } }
-    }, null, null, () => finished);
+    }, onActivity, null, () => finished);
     if (done) finished = true;
 
     // Inline <think> blocks arrive as ordinary content, so the streamed preview
@@ -953,8 +955,17 @@ const isLookupChat = (tool, onChunk, lookupTools) => chatLookupsFor(tool, onChun
 // One incremental text chunk per provider's stream event. NOTE: joinGeminiParts
 // trims, which would swallow the leading space of each chunk and run words
 // together — so join the streamed parts WITHOUT trimming.
-const geminiStreamDelta = (json) =>
-    (json?.candidates?.[0]?.content?.parts ?? []).map((part) => part?.text ?? "").join("");
+const geminiStreamDelta = (json) => {
+    const parts = json?.candidates?.[0]?.content?.parts ?? [];
+    let content = "";
+    let reasoning = "";
+    for (const part of parts) {
+        if (typeof part?.text !== "string" || !part.text) continue;
+        if (part.thought === true) reasoning += part.text;
+        else content += part.text;
+    }
+    return { content, reasoning };
+};
 // Thinking models (Qwen3, DeepSeek-R1, and the gateways in front of them) stream
 // their chain of thought in a field beside content: `reasoning_content` is the
 // DeepSeek/vLLM spelling, `reasoning` the OpenRouter one. Reading only `content`
@@ -1284,7 +1295,7 @@ async function callGemini(systemPrompt, history, {
                 const failure = classifyProviderFailure({ status: response.status, payload });
                 // The advisor's lookup functions, refused: ask again without them,
                 // once, with any earlier lookup rounds as text.
-                if ([400, 422].includes(response.status) && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && !waitingCannotFix(failure)) {
+                if ([400, 422].includes(response.status) && failure?.kind !== "tooBig" && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && !waitingCannotFix(failure)) {
                     chatToolsRefused = true;
                     console.warn("[ai] Gemini refused the advisor's lookup functions; asking again without them.");
                     continue;
@@ -1295,7 +1306,7 @@ async function callGemini(systemPrompt, history, {
                 );
             }
             const callState = chatTools.length && !requireOutputTool ? createGeminiStreamState() : null;
-            const streamResult = await streamTextSSE(response, geminiStreamDelta, onChunk, callState ? (frame) => applyGeminiFrame(callState, frame) : null, onUnmarkedEnd);
+            const streamResult = await streamTextSSE(response, geminiStreamDelta, onChunk, callState ? (frame) => applyGeminiFrame(callState, frame) : null, onUnmarkedEnd, onActivity);
             // The usage goes on the call's record as a buffered answer's does.
             if (streamResult.usage) onUsage?.(streamResult.usage);
             const chatCalls = callState ? lookupCallsFromGemini(finishGeminiStream(callState), "") : [];
@@ -1749,7 +1760,7 @@ async function callOpenAIStyleChatCompletions({
             const streamResult = await streamTextSSE(response, openaiStreamDelta, onChunk, (frame) => {
                 hearKoboldCpp(frame);
                 if (callState) applyOpenAIFrame(callState, frame);
-            }, onUnmarkedEnd);
+            }, onUnmarkedEnd, onActivity);
             if (streamResult.usage) onUsage?.(streamResult.usage);
             const { text: streamed, reasoning: streamedReasoning, streamError } = streamResult;
             const chatCalls = callState ? lookupCallsFromOpenAI(finishOpenAIStream(callState), "") : [];
@@ -1955,7 +1966,7 @@ async function callOpenAIStyleChatCompletions({
                 ? (bufferedBusy ? busyProviderMessage(providerLabel, bufferedDetail, retriedAfterOverload)
                     : providerErrorReplyMessage(providerLabel, bufferedDetail))
                 : emptyReplyMessage(providerLabel);
-            throw aiFailureError(bufferedMessage, {
+            const err = aiFailureError(bufferedMessage, {
                 provider: providerLabel,
                 model,
                 mode: "buffered chat",
@@ -1968,6 +1979,8 @@ async function callOpenAIStyleChatCompletions({
                 messageKeys: Object.keys(data?.choices?.[0]?.message ?? {}),
                 rawResponse: JSON.stringify(data ?? {}).slice(0, 1500),
             });
+            if (bufferedError) err.providerFailure = classifyProviderFailure({ payload: bufferedError });
+            throw err;
         }
 
         return text;
@@ -2311,8 +2324,9 @@ async function callAnthropicTransport(systemPrompt, history, {
             );
             const failure = classifyProviderFailure({ status: response.status, payload });
             if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
+            const concessionStatus = response.status === 400 || (compatible && response.status === 422);
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
-            if (response.status === 400 && capMatch && Number(capMatch[1]) > 0
+            if (concessionStatus && capMatch && Number(capMatch[1]) > 0
                 && Number(capMatch[1]) < requestedMaxTokens && canConcede()) {
                 anthropicModelMax.set(model, Number(capMatch[1]));
                 requestedMaxTokens = Number(capMatch[1]);
@@ -2320,21 +2334,21 @@ async function callAnthropicTransport(systemPrompt, history, {
                 attempt -= 1;
                 continue;
             }
-            if (response.status === 400 && useToolChannel && forceTool && isForcedToolChoiceRefusal(message) && canConcede()) {
+            if (concessionStatus && useToolChannel && forceTool && isForcedToolChoiceRefusal(message) && canConcede()) {
                 forcedToolChoiceRefusals.add(samplingKey);
                 console.warn(`[ai] ${logTag}: ${model} refuses a forced tool_choice; asking with "auto" from now on.`);
                 concessions += 1;
                 attempt -= 1;
                 continue;
             }
-            if (response.status === 400 && body.thinking?.type === "enabled" && isEnabledThinkingRefusal(message) && canConcede()) {
+            if (concessionStatus && body.thinking?.type === "enabled" && customParams.thinking === undefined && isEnabledThinkingRefusal(message) && canConcede()) {
                 adaptiveThinkingLearned.add(samplingKey);
                 console.warn(`[ai] ${logTag}: ${model} refuses a thinking budget; asking it to think adaptively from now on.`);
                 concessions += 1;
                 attempt -= 1;
                 continue;
             }
-            if (response.status === 400 && !temperatureRefused && body.temperature !== undefined && customParams.temperature === undefined
+            if (concessionStatus && !temperatureRefused && body.temperature !== undefined && customParams.temperature === undefined
                 && isTemperatureRefusal(message, payload) && canConcede()) {
                 temperatureRefused = true;
                 temperatureRefusals.learn(samplingKey);
@@ -2343,7 +2357,7 @@ async function callAnthropicTransport(systemPrompt, history, {
                 attempt -= 1;
                 continue;
             }
-            if (response.status === 400 && streamingDisabled && isStreamingRequired(message) && canConcede()) {
+            if (concessionStatus && streamingDisabled && isStreamingRequired(message) && canConcede()) {
                 streamingDisabled = false;
                 streamingRefusals.delete(streamingKey);
                 console.warn(`[ai] ${logTag} requires streaming for a request this long; re-enabling it.`);
@@ -2351,7 +2365,7 @@ async function callAnthropicTransport(systemPrompt, history, {
                 attempt -= 1;
                 continue;
             }
-            if (response.status === 400 && streamThisRequest && isStreamingRefusal(message, payload) && canConcede()) {
+            if (concessionStatus && streamThisRequest && isStreamingRefusal(message, payload) && canConcede()) {
                 streamingDisabled = true;
                 streamingRefusals.add(streamingKey);
                 console.warn(`[ai] ${logTag} refused a streamed request; retrying buffered — long turns may time out.`);
@@ -2359,7 +2373,7 @@ async function callAnthropicTransport(systemPrompt, history, {
                 attempt -= 1;
                 continue;
             }
-            if (response.status === 400 && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && canConcede()) {
+            if (concessionStatus && failure?.kind !== "tooBig" && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && canConcede()) {
                 chatToolsRefused = true;
                 console.warn(`[ai] ${retryLabel} refused the advisor's lookup functions; asking again without them.`);
                 concessions += 1;
@@ -2371,16 +2385,17 @@ async function callAnthropicTransport(systemPrompt, history, {
 
         if (onChunk && !tool && String(response.headers.get("content-type") || "").includes("text/event-stream")) {
             const callState = chatTools.length && !requireOutputTool ? createAnthropicStreamState() : null;
-            const streamResult = await streamTextSSE(response, anthropicStreamDelta, onChunk, callState ? (frame) => applyAnthropicFrame(callState, frame) : null, onUnmarkedEnd);
+            const streamResult = await streamTextSSE(response, anthropicStreamDelta, onChunk, callState ? (frame) => applyAnthropicFrame(callState, frame) : null, onUnmarkedEnd, onActivity);
             if (streamResult.usage) onUsage?.(streamResult.usage);
             const chatCalls = callState ? lookupCallsFromAnthropic(finishAnthropicStream(callState), "") : [];
             if (chatCalls.length) return { chatText: streamResult.text, lookupCalls: chatCalls };
             if (streamResult.text) return streamResult.text;
-            if (!retriedAfterOverload && isBusyErrorPayload(streamResult.streamError) && attempt < retries
+            if (!retriedAfterOverload && isBusyErrorPayload(streamResult.streamError)
                 && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
                 retriedAfterOverload = true;
                 console.warn(`[ai] ${logTag} reported "${errorPayloadText(streamResult.streamError)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
+                attempt -= 1;
                 continue;
             }
             throw streamFailureError(logTag, streamResult, {
@@ -2401,11 +2416,12 @@ async function callAnthropicTransport(systemPrompt, history, {
                 const lookupCalls = lookupCallsFromAnthropic(data, tool.name);
                 if (lookupCalls.length) return { rawText: extractAnthropicText(data), toolInput: null, lookupCalls };
             }
-            if (isBusyErrorPayload(data?.error) && !retriedAfterOverload && attempt < retries
+            if (isBusyErrorPayload(data?.error) && !retriedAfterOverload
                 && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
                 retriedAfterOverload = true;
                 console.warn(`[ai] ${logTag} reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
+                attempt -= 1;
                 continue;
             }
             if (data?.partialToolJson) {
@@ -2415,11 +2431,12 @@ async function callAnthropicTransport(systemPrompt, history, {
             }
             const anthropicText = extractAnthropicText(data);
             if (!anthropicText && data?.error) throw toolStreamRefusalError(providerName, data.error, retriedAfterOverload);
-            if (compatible && structuredMode === "tool" && !insistedOnToolCall && attempt < retries
+            if (compatible && structuredMode === "tool" && !insistedOnToolCall
                 && isProseWithoutPayload(anthropicText) && canRetryBeforeDeadline(deadline, 0)) {
                 insistedOnToolCall = true;
                 structuredMode = "text_json";
                 console.warn(`[ai] Anthropic Compatible answered in words instead of calling ${tool.name}; dropping from tool to text_json`);
+                attempt -= 1;
                 continue;
             }
             if (compatible && anthropicText) {
@@ -2436,6 +2453,17 @@ async function callAnthropicTransport(systemPrompt, history, {
         }
 
         if (!text) {
+            if (data?.error) {
+                if (isBusyErrorPayload(data.error) && !retriedAfterOverload
+                    && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
+                    retriedAfterOverload = true;
+                    console.warn(`[ai] ${logTag} reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
+                    await sleep(OVERLOADED_RETRY_DELAY, signal);
+                    attempt -= 1;
+                    continue;
+                }
+                throw toolStreamRefusalError(providerName, data.error, retriedAfterOverload);
+            }
             throw new Error(compatible ? "Anthropic-compatible response did not contain text." : "Anthropic response did not contain text.");
         }
 

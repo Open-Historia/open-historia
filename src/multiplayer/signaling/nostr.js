@@ -192,6 +192,15 @@ export const createNostrChannel = ({
     if (!value.tags.some((tag) => tag[0] === TOPIC_TAG && tag[1] === topic)) return;
     if (value.pubkey === pubkey || seen.has(value.id)) return;
     if (eventId(value) !== value.id) return log(`relay ${url}: an event whose id does not match it`);
+    // Decrypt before Schnorr-verifying: AEAD open() authenticates the room key
+    // ~100x faster than pure-JS secp256k1 verification, stopping non-holders
+    // from burning CPU on shared topics.
+    let text;
+    try {
+      text = open(key, topic, value.content);
+    } catch {
+      return; // not sealed with this room's key
+    }
     let valid = false;
     try {
       valid = schnorr.verify(fromHex(value.sig), fromHex(value.id), fromHex(value.pubkey));
@@ -200,12 +209,6 @@ export const createNostrChannel = ({
     }
     if (!valid) return log(`relay ${url}: an event with a bad signature`);
     remember(value.id);
-    let text;
-    try {
-      text = open(key, topic, value.content);
-    } catch {
-      return; // not sealed with this room's key
-    }
     const parsed = safeParse(text, { maxLength: PAYLOAD_LIMIT, maxDepth: 8 });
     if (!parsed.ok) return log(`relay ${url}: an unreadable body (${parsed.error})`);
     onPayload(parsed.value, { relay: url, at: value.created_at });

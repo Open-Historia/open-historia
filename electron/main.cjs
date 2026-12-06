@@ -482,6 +482,10 @@ const closeEngineWindow = () => {
       destroy();
       resolve();
     };
+    if (closing.webContents.isCrashed()) {
+      finish();
+      return;
+    }
     const wait = setTimeout(finish, 1500);
     closing.webContents.executeJavaScript("window.__ohSharedGameFarewell ? (window.__ohSharedGameFarewell(), true) : false", true)
       .then((told) => new Promise((done) => setTimeout(done, told ? 300 : 0)))
@@ -531,7 +535,7 @@ const installSharedGameEngine = () => {
           closeEngineWindow();
           throw error;
         }
-        return { open: true };
+        return { open: Boolean(engineWindow && !engineWindow.isDestroyed()) };
       })().finally(() => { openPromise = null; });
       return openPromise;
     },
@@ -583,7 +587,9 @@ const installDesktopDisplayMode = () => {
     set: (mode) => {
       currentDisplayMode = mode;
       try {
-        fs.writeFileSync(DISPLAY_MODE_FILE, JSON.stringify({ mode }));
+        const tmp = `${DISPLAY_MODE_FILE}.${process.pid}.${crypto.randomUUID()}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify({ mode }));
+        fs.renameSync(tmp, DISPLAY_MODE_FILE);
       } catch (error) {
         logMain("warn", "display-mode.save", String(error?.message || error));
       }
@@ -1115,7 +1121,16 @@ const startServer = async () => {
   }
   // Both server.js and the loadURL below read this, so they cannot disagree.
   process.env.PORT = String(port);
-  await import(`file://${path.join(APP_ROOT, "server", "server.js").replace(/\\/g, "/")}`);
+  const mod = await import(`file://${path.join(APP_ROOT, "server", "server.js").replace(/\\/g, "/")}`);
+  const server = mod?.httpServer;
+  if (server && !server.listening) {
+    await new Promise((resolve, reject) => {
+      const onListening = () => { server.off("error", onError); resolve(); };
+      const onError = (err) => { server.off("listening", onListening); reject(err); };
+      server.once("listening", onListening);
+      server.once("error", onError);
+    });
+  }
 };
 
 // An unsigned Mac app opened where it was downloaded, rather than from the

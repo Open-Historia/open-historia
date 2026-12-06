@@ -1789,6 +1789,19 @@ const trashRowStores = (kind) => [...recordRowStores(kind), ...(kind === "game" 
 // `keep: false`: moved and then deleted for good, in place of a trash entry
 // (a shared game's stand-in); what the trash holds is not touched.
 const moveToTrash = async (kind, id, now = Date.now(), { keep = true } = {}) => {
+  if (!keep) {
+    const stores = [...new Set([trashRecordStore(kind), trashIndexStore(kind), ...trashRowStores(kind)])];
+    await idbTransaction(stores, async (tx) => {
+      const record = await tx.get(trashRecordStore(kind), id);
+      if (record) await takeRecordRows(tx, kind, record);
+      if (kind === "game") await tx.delete(STORES.kv, parkedTurnKey(id));
+      await Promise.all([
+        tx.delete(trashRecordStore(kind), id),
+        tx.delete(trashIndexStore(kind), id),
+      ]);
+    });
+    return;
+  }
   const entry = `${kind}-${id}-${now.toString(36)}`;
   const deletedAt = new Date(now).toISOString();
   await idbMovePair(trashRecordStore(kind), trashIndexStore(kind), id, STORES.trash, STORES.trashMeta, async (record, tx) => {
@@ -1802,10 +1815,6 @@ const moveToTrash = async (kind, id, now = Date.now(), { keep = true } = {}) => 
       { id: entry, kind, itemId: id, name, deletedAt, ...(scenarioId ? { scenarioId } : {}) },
     ];
   }, trashRowStores(kind));
-  if (!keep) {
-    await idbDeletePair(STORES.trash, STORES.trashMeta, entry);
-    return;
-  }
   await purgeTrash(now);
 };
 

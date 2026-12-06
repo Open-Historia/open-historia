@@ -89,7 +89,7 @@ import { normalizePlayerGoals } from "./playerGoal.js";
 import { normalizeInteractiveOffer } from "./interactiveOffer.js";
 import { normalizeInteractiveTranscript, assertInteractiveTranscriptsRetained } from "./interactiveTranscript.js";
 import { normalizePublicStatement, assertPublicStatementsRetained, normalizeCancelledPublicDrafts } from "./publicCommunications.js";
-import { normalizeSpyOp, spyTasking, normalizeIntelligenceRating } from "./spycraft.js";
+import { normalizeSpies, normalizeSpyOp, normalizeIntelligenceRating } from "./spycraft.js";
 import { eventsFromLegacyChat, normalizeChatEvents, projectChatThread, withUnloggedMessages } from "./chatThreads.js";
 import { latestTurnEventIds, unseenEvents, withoutUnseenChats, withoutUnseenEvents, withoutUnseenReports } from "./unseenEvents.js";
 import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet } from "./countryStats.js";
@@ -4467,28 +4467,7 @@ export const normalizeWorldState = (world) => {
       .map(([polityCode, value]) => [normalizeOptionalString(polityCode), normalizeIntelligenceRating(value)])
       .filter(([polityCode, value]) => polityCode && value !== null),
   );
-  const SPY_STATUSES = ["active", "discovered", "turned", "exposed", "recalled", "dead"];
-  const spies = normalizeArray(nextWorld.spies)
-    .map((spy, index) => {
-      const target = normalizeOptionalString(spy?.target || spy?.polity);
-      if (!target) return null;
-      return {
-        id: normalizeOptionalString(spy?.id) || `spy-${index + 1}`,
-        // Pre-ownership records were all the player's; the field is filled in
-        // at read time by whoever knows the player's name (spycraft treats an
-        // empty owner as "the player" only when asked to).
-        owner: normalizeOptionalString(spy?.owner),
-        target,
-        deployedAt: normalizeOptionalString(spy?.deployedAt),
-        status: SPY_STATUSES.includes(spy?.status) ? spy.status : "active",
-        turnedAt: normalizeOptionalString(spy?.turnedAt),
-        exposedAt: normalizeOptionalString(spy?.exposedAt),
-        coverStory: normalizeOptionalString(spy?.coverStory),
-        suspected: spy?.suspected === true,
-        ...spyTasking(spy),
-      };
-    })
-    .filter(Boolean);
+  const spies = normalizeSpies(nextWorld.spies);
   const spySeal = /^[0-9a-f]{64}$/i.test(String(nextWorld.spySeal ?? "")) ? String(nextWorld.spySeal) : "";
 
   // Keyed by country NAME, verbatim — same namespace as internationalReputation
@@ -4561,7 +4540,7 @@ export const normalizeWorldState = (world) => {
       : normalizePoliticalActors(nextWorld.politicalActors),
     politicalSimulation: normalizePoliticalSimulationClock(nextWorld.politicalSimulation),
     institutions: normalizeInstitutions(nextWorld.institutions, normalizationContext.identityWorld, normalizationContext.identityIndex),
-    powerStatus: normalizePowerStatus(nextWorld.powerStatus, normalizationContext.identityWorld),
+    powerStatus: normalizePowerStatus(nextWorld.powerStatus, normalizationContext.identityWorld, normalizationContext.identityIndex),
     actionSuggestions: normalizeActionSuggestions(nextWorld.actionSuggestions),
     activeInteractive: normalizeInteractive(nextWorld.activeInteractive),
     interactiveOffer: normalizeInteractiveOffer(nextWorld.interactiveOffer),

@@ -131,16 +131,17 @@ export const replaceActorRecords = (rows,replacement,game,world,field) => {
   const resolve=actorOwnerResolver(world);
   const actor=resolve(game.country);
   if (!actor) fail("active actor required");
-  if (!Array.isArray(rows) || rows.some(row=>!record(row)||!clean(row.id)) || new Set(rows.map(row=>row.id)).size!==rows.length) fail("stored actor record identities are invalid");
-  const mine=new Set(actorRecords(rows,game,world,field).map(row=>row.id));
-  const others=new Set(rows.filter(row=>!mine.has(row.id)).map(row=>row.id));
+  if (!Array.isArray(rows) || rows.some(row=>!record(row)||!clean(row.id)) || new Set(rows.map(row=>clean(row.id))).size!==rows.length) fail("stored actor record identities are invalid");
+  const mine=new Set(actorRecords(rows,game,world,field).map(row=>clean(row.id)));
+  const others=new Set(rows.filter(row=>!mine.has(clean(row.id))).map(row=>clean(row.id)));
   const seen=new Set();
   const next=replacement.map(row=>{
-    if (!record(row)||!clean(row.id)||seen.has(row.id)||others.has(row.id)) fail("invalid, duplicate or foreign record identity");
-    seen.add(row.id);
+    const id=clean(row?.id);
+    if (!record(row)||!id||seen.has(id)||others.has(id)) fail("invalid, duplicate or foreign record identity");
+    seen.add(id);
     if (row[field]!==undefined&&row[field]!==""&&(!clean(row[field])||!same(resolve(row[field]),actor))) fail("cannot reassign another actor's record");
-    return {...row,[field]:actor};
+    return {...row,id,[field]:actor};
   });
   const byId=new Map(next.map(row=>[row.id,row]));
-  return [...rows.flatMap(row=>mine.has(row.id)?(byId.has(row.id)?[byId.get(row.id)]:[]):[row]),...next.filter(row=>!mine.has(row.id))];
+  return [...rows.flatMap(row=>{const id=clean(row.id); return mine.has(id)?(byId.has(id)?[byId.get(id)]:[]):[row];}),...next.filter(row=>!mine.has(row.id))];
 };

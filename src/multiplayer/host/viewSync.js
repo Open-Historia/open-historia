@@ -33,6 +33,7 @@ export const createViewSync = ({
       const docs = await store.read();
       const normalizedDocs = docs?.world ? { ...docs, world: normalizeWorldState(docs.world) } : docs;
       for (const connection of seated) {
+        if (isStopped() || !connections.has(connection.id)) continue;
         const viewer = viewerOf(connection);
         if (!viewer) continue;
         const view = projectForViewer(normalizedDocs, viewer, { worldNormalized: Boolean(docs?.world) });

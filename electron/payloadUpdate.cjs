@@ -411,9 +411,12 @@ const createPayloadUpdater = ({
         let linked = false;
         if (linkable(file.from)) {
           try {
-            fs.mkdirSync(nodePath.dirname(target), { recursive: true });
-            fs.linkSync(file.from, target);
-            linked = true;
+            const expectedSha = bySha.get(file.path);
+            if (!expectedSha || sha256(fs.readFileSync(file.from)) === expectedSha) {
+              fs.mkdirSync(nodePath.dirname(target), { recursive: true });
+              fs.linkSync(file.from, target);
+              linked = true;
+            }
           } catch {
             linked = false; // another volume, or a file system without links
           }

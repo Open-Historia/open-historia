@@ -498,9 +498,9 @@ export const raiseTroops = (battle, run, only = -1) => {
     // each member only what it has itself, its last men as a counter at part strength, and a member with
     // no army nothing: military.js.)
     const military = run.mech?.military === true;
-    const wholes = military ? battle.sides[side].map((member, at) => (battle.gone[side].has(at) || landWorth(run.militaryOf(member)) === 0 ? 0 : formationsLeft(run, member))) : null;
+    const wholes = battle.sides[side].map((member, at) => (battle.gone[side].has(at) || (military && landWorth(run.militaryOf(member)) === 0) ? 0 : formationsLeft(run, member)));
     const parts = military ? battle.sides[side].map((member, at) => (battle.gone[side].has(at) || landWorth(run.militaryOf(member)) === 0 ? 0 : partLeft(run, member))) : null;
-    const caps = military ? wholes.map((whole, at) => whole + (parts[at] > 0 ? 1 : 0)) : null;
+    const caps = military ? wholes.map((whole, at) => whole + (parts[at] > 0 ? 1 : 0)) : wholes;
     const room = Math.max(0, Math.min(counts[side], MAX_TROOPS_PER_SIDE - battle.troops[side].length, military ? caps.reduce((sum, cap) => sum + cap, 0) : sideFormationsLeft(run, battle, side)));
     battle.base[side] = round3(members[side].reduce((sum, weight) => sum + weight, 0));
     battle.pool[side] += room * POOL_PER_TROOP * battle.edge[side].reserves;
@@ -528,7 +528,7 @@ export const raiseTroops = (battle, run, only = -1) => {
     // Each member's share of the counters, the ally whose ground a counter
     // stands on taking it where it still has some to take.
     const shared = shareOut(raised.length, members[side].some((weight) => weight > 0) ? members[side] : members[side].map((weight, index) => (battle.gone[side].has(index) ? 0 : 1)));
-    const quota = military ? capQuota(shared, caps) : shared;
+    const quota = capQuota(shared, caps);
     const waiting = [];
     for (const troop of raised) {
       const cell = Math.max(0, ownCell(battle.field, side, troop.x, troop.y));

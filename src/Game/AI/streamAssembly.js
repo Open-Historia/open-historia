@@ -119,7 +119,10 @@ export async function readSSE(response, onFrame, onActivity, onChunkRead, hasFin
         // [DONE] itself, and without it a whole answer would read as cut off.
         // Half a frame still fails to parse and is skipped, as before.
         buffer += decoder.decode();
-        if (buffer) readLine(buffer);
+        if (buffer) {
+            readLine(buffer);
+            if (onChunkRead) onChunkRead();
+        }
     } finally {
         try { reader.releaseLock(); } catch { /* stream already closed */ }
     }

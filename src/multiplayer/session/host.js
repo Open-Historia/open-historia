@@ -22,7 +22,7 @@ import { PLAYER_MESSAGE_MAX_CHARS, createDecoder, encodeMessage } from "../proto
 import { validate } from "../protocol/validate.js";
 import { createNostrChannel } from "../signaling/nostr.js";
 import { createPeer } from "../transport/peer.js";
-import { PROTOCOL_VERSION, SIGNAL, createMessageSchema, isFresh, signed } from "./messages.js";
+import { CLOCK_SKEW_MS, PROTOCOL_VERSION, SIGNAL, createMessageSchema, isFresh, signed } from "./messages.js";
 
 const DEFAULT_LIMITS = Object.freeze({
   // New connections a minute, from everyone. A lobby that fills at once is a
@@ -105,7 +105,21 @@ export const createHostSession = ({
   const byDevice = new Map();
   const pending = new Map();
   const answered = new Map();
+  const consumedSessions = new Map();
   const banned = new Set();
+  const rememberConsumed = (session) => {
+    const t = now();
+    consumedSessions.set(session, t + CLOCK_SKEW_MS + 60_000);
+    if (consumedSessions.size > 512) {
+      for (const [key, expires] of consumedSessions) {
+        if (expires < t) consumedSessions.delete(key);
+      }
+      while (consumedSessions.size > 512) {
+        const oldest = consumedSessions.keys().next().value;
+        consumedSessions.delete(oldest);
+      }
+    }
+  };
   const offerLog = [];
   // When this minute's offers were told "busy".
   const busyLog = [];
@@ -203,6 +217,7 @@ export const createHostSession = ({
     // An answer kept for a connection that is gone would only be sent again
     // to a joiner who then waits on nothing.
     answered.delete(session);
+    rememberConsumed(session);
     timers.clearTimeout(entry.timer);
     entry.peer?.close();
     report();
@@ -253,7 +268,10 @@ export const createHostSession = ({
   };
 
   const handleHello = (entry, frame) => {
+    if (entry.rejected) return;
     const reject = (reason) => {
+      entry.rejected = true;
+      timers.clearTimeout(entry.timer);
       sendTo(entry.peer, { t: "reject", v: PROTOCOL_VERSION, reason });
       log(`joiner ${entry.name}: refused (${reason})`);
       timers.setTimeout(() => dropPending(entry.session), 50);
@@ -280,6 +298,8 @@ export const createHostSession = ({
 
     timers.clearTimeout(entry.timer);
     pending.delete(entry.session);
+    answered.delete(entry.session);
+    rememberConsumed(entry.session);
     let player = known;
     const resumed = Boolean(known);
     if (known) {
@@ -341,11 +361,17 @@ export const createHostSession = ({
   };
 
   const handleOffer = async (offer) => {
-    if (!isFresh(offer.ts, now())) return;
+    const t = now();
+    if (!isFresh(offer.ts, t)) return;
     const [label, fields] = signed.offer(currentInvite.roomId, offer);
     if (!verifyFields(offer.device, label, fields, offer.sig)) return log("an offer not signed by its claimed device");
+    const consumedUntil = consumedSessions.get(offer.session);
+    if (consumedUntil && consumedUntil >= t) return;
     const cached = answered.get(offer.session);
-    if (cached && cached.expires > now()) {
+    if (cached && cached.expires > t) {
+      if (cached.device !== offer.device) return;
+      if (t - cached.lastSentAt < 2_500) return;
+      cached.lastSentAt = t;
       // The joiner may have missed our answer: send the same one again.
       channel?.publish(cached.payload);
       return;
@@ -411,6 +437,7 @@ export const createHostSession = ({
       },
       onMessage: (frame) => (bound ? handleMessage(bound, frame) : handleHello(entry, frame)),
       onClose: (reason) => {
+        if (!running) return undefined;
         if (pending.get(offer.session) === entry) {
           if (entry.answered && !entry.opened) couldNotReach(entry);
           return dropPending(offer.session);
@@ -429,8 +456,9 @@ export const createHostSession = ({
     try {
       const sdp = await entry.peer.answerOffer(offer.sdp);
       if (pending.get(offer.session) !== entry || !running) return;
-      const payload = signPayload("answer", { t: "answer", v: PROTOCOL_VERSION, session: offer.session, sdp, ts: now() });
-      answered.set(offer.session, { payload, expires: now() + limits.answerCacheMs });
+      const sentAt = now();
+      const payload = signPayload("answer", { t: "answer", v: PROTOCOL_VERSION, session: offer.session, sdp, ts: sentAt });
+      answered.set(offer.session, { payload, device: offer.device, expires: sentAt + limits.answerCacheMs, lastSentAt: sentAt });
       for (const [session, cache] of answered) if (cache.expires < now()) answered.delete(session);
       entry.answered = true;
       channel?.publish(payload);
@@ -509,6 +537,7 @@ export const createHostSession = ({
     // reach the host; everyone already connected stays.
     rotate(nextInvite) {
       if (nextInvite?.hostKey !== host.id) throw new Error("The new token was made for another host key.");
+      for (const session of [...pending.keys()]) dropPending(session);
       currentInvite = nextInvite;
       keys = deriveRoomKeys(nextInvite);
       answered.clear();
@@ -539,6 +568,9 @@ export const createHostSession = ({
         const peer = player.peer;
         timers.setTimeout(() => peer?.close(), 50);
       }
+      players.clear();
+      byDevice.clear();
+      answered.clear();
       for (const session of [...pending.keys()]) dropPending(session);
       channel?.close();
       channel = null;

@@ -4472,7 +4472,8 @@ const OlMap = ({
 
     return () => {
       if (canAdjust) map.un("pointermove", showCursor);
-      map.getTargetElement().style.cursor = "";
+      const targetEl = map.getTargetElement();
+      if (targetEl) targetEl.style.cursor = "";
       if (canAdjust) map.removeInteraction(interaction);
       map.removeLayer(frameLayer);
       refImageFrameSourceRef.current = null;

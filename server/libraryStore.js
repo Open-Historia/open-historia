@@ -3585,6 +3585,7 @@ const ensureScenarioOwnerSchema = (scenarioId) => {
       actions: getScenarioJsonPath(scenarioId, "actions"),
     }, { scenarioId });
   } catch (error) {
+    ownerSchemaChecked.delete(key);
     console.warn(`[common-names] ${key} failed: ${error.message}`);
   }
 };
@@ -3661,6 +3662,7 @@ const ensureGameOwnerSchema = (gameId) => {
       parentPredates: scenarioPredatesCommonNames(parentId, readJsonFile(getScenarioJsonPath(parentId, "world"), null)),
     });
   } catch (error) {
+    ownerSchemaChecked.delete(key);
     console.warn(`[common-names] ${key} failed: ${error.message}`);
   }
 };
@@ -4203,8 +4205,7 @@ const writeRuntimeJsonAsset = (assetKey, value, { readBack = true, expectedGameI
       throw new Error(`Scenario not found: ${scenario.id} — this game's scenario is no longer in the library, so its map cannot be edited.`);
     }
     const targetPath = getScenarioUploadPath(scenario.id, assetKey);
-    ensureDirectory(path.dirname(targetPath));
-    fs.writeFileSync(targetPath, JSON.stringify(value), "utf-8");
+    writeFileAtomic(targetPath, JSON.stringify(value), "utf-8");
     writeScenarioMeta(scenario.id, {});
     return {
       contentType: "application/json; charset=utf-8",

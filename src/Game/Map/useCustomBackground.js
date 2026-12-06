@@ -1,5 +1,5 @@
 /*! Open Historia — custom map background loader © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { JSON_URLS, decodeOwnBasemaps, hasOwnMap, readJson } from "../../runtime/assets.js";
 import { MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
 import {
@@ -37,29 +37,35 @@ export function useCustomBackground() {
   const bgKey = hasOwnMap(bgDescriptor) ? `${JSON.stringify(bgDescriptor)}|${hasNamedTiled ? `tiled:${libraryVersion}` : "painted"}` : "";
   const basemap = worldBasemap || null;
   const bgDescriptorRef = useRef(bgDescriptor);
-  bgDescriptorRef.current = bgDescriptor;
   const terrainSettingRef = useRef(terrainSetting);
-  terrainSettingRef.current = terrainSetting;
+  const basemapRef = useRef(basemap);
+  useLayoutEffect(() => {
+    bgDescriptorRef.current = bgDescriptor;
+    terrainSettingRef.current = terrainSetting;
+    basemapRef.current = basemap;
+  });
 
   useEffect(() => {
-    if (bgKey === keyRef.current) {
-      setState((s) => (s.basemap === basemap ? s : { ...s, basemap }));
-      return;
-    }
+    setState((s) => (s.basemap === basemap ? s : { ...s, basemap }));
+  }, [basemap]);
+
+  useEffect(() => {
+    if (bgKey === keyRef.current) return undefined;
     keyRef.current = bgKey;
     const activeDescriptor = bgDescriptorRef.current;
     const activeTerrainSetting = terrainSettingRef.current;
+    const activeBasemap = basemapRef.current;
     const namedTiledBasemap = wantsScenarioTerrain(activeTerrainSetting) ? scenarioTiledBasemap(activeDescriptor) : null;
 
     if (!bgKey) {
-      setState({ ...EMPTY, basemap });
-      return;
+      setState({ ...EMPTY, basemap: activeBasemap });
+      return undefined;
     }
 
     // A plain sea in place of the built-in tiles (a map that is not Mercator
     // and has no basemap of its own): declared, and nothing to load.
     if (activeDescriptor?.kind === "plain") {
-      setState({ ...EMPTY, declared: true, basemap });
+      setState({ ...EMPTY, declared: true, basemap: activeBasemap });
       return undefined;
     }
 
@@ -69,9 +75,10 @@ export function useCustomBackground() {
     // screen meanwhile; a different background starts from nothing.
     const sameDescriptor = descriptorRef.current === JSON.stringify(activeDescriptor);
     descriptorRef.current = JSON.stringify(activeDescriptor);
-    setState((s) => ({ ...EMPTY, background: sameDescriptor ? s.background : null, declared: true, basemap }));
+    setState((s) => ({ ...EMPTY, background: sameDescriptor ? s.background : null, declared: true, basemap: basemapRef.current }));
 
     let cancelled = false;
+    let settled = false;
     let payloadFailed = false;
     const current = () => !cancelled && keyRef.current === bgKey;
 
@@ -100,22 +107,25 @@ export function useCustomBackground() {
       if (!current()) return;
 
       if (activeDescriptor?.kind === "image" && data?.dataUrl) {
-        setState({ ...EMPTY, background: { kind: "image", imageUrl: data.dataUrl, bounds: normalizeImageBounds(activeDescriptor.bounds) }, declared: true, basemap });
+        settled = true;
+        setState({ ...EMPTY, background: { kind: "image", imageUrl: data.dataUrl, bounds: normalizeImageBounds(activeDescriptor.bounds) }, declared: true, basemap: basemapRef.current });
         return;
       }
       if (!(activeDescriptor?.kind === "vector" && data?.geojson)) {
+        settled = true;
         if (payloadFailed) keyRef.current = "";
-        setState({ ...EMPTY, basemap });
+        setState({ ...EMPTY, basemap: basemapRef.current });
         return;
       }
       // The map draws now. What to offer for an official map waits on the
       // official list, which may be slow or unreachable and must never hold
       // the map up; a map named by checksum alone has nothing to look up.
+      settled = true;
       setState({
         ...EMPTY,
         background: { kind: "vector", geojson: data.geojson, ...(drawn.tiles ? { terrain: drawn.tiles } : {}) },
         declared: true,
-        basemap,
+        basemap: basemapRef.current,
         missingTiled: namedTiledBasemap?.id ? null : drawn.missing,
       });
       const officialId = namedTiledBasemap?.id || meta?.official?.id;
@@ -134,8 +144,9 @@ export function useCustomBackground() {
 
     return () => {
       cancelled = true;
+      if (!settled && keyRef.current === bgKey) keyRef.current = "";
     };
-  }, [bgKey, basemap]);
+  }, [bgKey]);
 
   // Which built-in maps the scenario lets the player switch to (a string; null =
   // any), and its other basemaps of its own (a string; runtime/assets.js).

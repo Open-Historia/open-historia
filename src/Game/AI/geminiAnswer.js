@@ -393,6 +393,17 @@ export async function askGeminiAnswer(io, {
         io.keepProseClosedEarly(data?.closedEarly, replyText);
 
         if (!replyText) {
+            const streamedError = data?.error;
+            if (streamedError) {
+                if (await io.retryStreamQuota?.(streamedError, attempt)) continue;
+                if (isBusyErrorPayload(streamedError) && !retriedAfterOverload && io.canRetryBeforeDeadline(io.overloadedRetryDelay)) {
+                    retriedAfterOverload = true;
+                    console.warn(`[ai] Gemini reported "${errorPayloadText(streamedError)}" mid-stream; retrying once in ${io.overloadedRetryDelay / 1000}s`);
+                    await io.sleep(io.overloadedRetryDelay);
+                    continue;
+                }
+                throw toolStreamRefusalError("Gemini", streamedError, retriedAfterOverload);
+            }
             throw new Error("Gemini response did not contain text.");
         }
 

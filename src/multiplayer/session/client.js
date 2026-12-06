@@ -91,6 +91,7 @@ export const createClientSession = ({
   maxConnectFailures = 3,
   maxJoinFailures = 3,
 } = {}) => {
+  const safeName = String(name ?? "").replace(/[\p{Cc}\r\n]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "Player";
   const schema = createMessageSchema(appMessages);
   let invite = null;
   let keys = null;
@@ -280,7 +281,7 @@ export const createClientSession = ({
     const { local: playerFingerprint, remote: hostFingerprint } = current.peer.fingerprints();
     const [label, fields] = signed.hello(invite.roomId, { session: current.session, hostFingerprint, playerFingerprint });
     sendNow({
-      t: "hello", v: PROTOCOL_VERSION, session: current.session, device: device.id, name, version,
+      t: "hello", v: PROTOCOL_VERSION, session: current.session, device: device.id, name: safeName, version,
       proof: keys.joinProof([current.session, hostFingerprint, playerFingerprint, device.id]),
       sig: signFields(device, label, fields),
     });
@@ -331,7 +332,7 @@ export const createClientSession = ({
     try {
       current.offer = {
         t: "offer", v: PROTOCOL_VERSION, session: current.session, sdp: await current.peer.createOffer(),
-        device: device.id, name, version, ts: now(),
+        device: device.id, name: safeName, version, ts: now(),
       };
     } catch (error) {
       log(`could not make an offer: ${error?.message || error}`);

@@ -195,8 +195,7 @@ const readNetworkSettings = () => {
 // Merged into what is saved, so changing one setting keeps the other.
 const writeNetworkSettings = (changes) => {
   const settings = { ...readNetworkSettings(), ...changes };
-  fs.mkdirSync(path.dirname(NETWORK_SETTINGS_FILE), { recursive: true });
-  fs.writeFileSync(NETWORK_SETTINGS_FILE, `${JSON.stringify(settings, null, 2)}\n`);
+  writeFileAtomic(NETWORK_SETTINGS_FILE, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
 };
 
 // Set = the environment decides and the toggle is read-only.
@@ -546,8 +545,7 @@ app.put("/api/lang/:code", largeJsonParser, (req, res) => {
       }
     }
     if (added > 0) {
-      fs.mkdirSync(savedLangDir, { recursive: true });
-      fs.writeFileSync(path.join(savedLangDir, `${code}.json`), JSON.stringify(saved));
+      writeFileAtomic(path.join(savedLangDir, `${code}.json`), JSON.stringify(saved), "utf8");
     }
     res.json({ saved: added, total: Object.keys(saved).length });
   } catch (error) {
@@ -568,8 +566,7 @@ app.put("/api/ui-settings", jsonParser, (req, res) => {
     // The install's counting key (hubImported.js): set once, never replaced.
     const countKey = keepHubCountKey(next[HUB_COUNT_KEY], req.body?.[HUB_COUNT_KEY]);
     if (countKey) next[HUB_COUNT_KEY] = countKey;
-    fs.mkdirSync(path.dirname(uiSettingsFile), { recursive: true });
-    fs.writeFileSync(uiSettingsFile, JSON.stringify(next, null, 2));
+    writeFileAtomic(uiSettingsFile, JSON.stringify(next, null, 2), "utf8");
     res.json(next);
   } catch (error) {
     sendError(res, 500, error);
@@ -1919,7 +1916,8 @@ const scheduleRebind = () => {
 // desktop app both come from loopback, so the button keeps working where it was
 // most needed.
 app.post("/api/server/shutdown", (req, res) => {
-  if (!LAN_ENABLED && !isLoopbackAddress(req.socket?.remoteAddress)) {
+  const remoteAllowed = Boolean(HOST_FROM_ENV) && LAN_ENABLED && typeof globalThis.__ohShutdown !== "function";
+  if (!remoteAllowed && !isLoopbackAddress(req.socket?.remoteAddress)) {
     return sendError(res, 403, new Error("Only this machine can shut the server down."));
   }
   res.json({ ok: true });
@@ -2052,15 +2050,25 @@ app.get("/api/hub/file", async (req, res) => {
     const download = `${cache.body}.${process.pid}.${crypto.randomUUID()}.tmp`;
     try {
       await saveCappedBody(upstream.body, download, HUB_MAX_BUNDLE_BYTES);
-      // Kept and handed on under the current bundle name, whatever the post says.
-      const renamed = await renameScenarioBundleBytes(fs.readFileSync(download));
-      if (renamed.changed) fs.writeFileSync(download, renamed.bytes);
+      // Sniff first bytes before buffering up to 200 MB: only JSON objects or
+      // ZIP archives can carry a scenario bundle schema.
+      const head = Buffer.alloc(4);
+      let headLen = 0;
+      const fd = fs.openSync(download, "r");
+      try { headLen = fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+      const isZipHead = headLen >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+      const isJsonHead = headLen >= 1 && (head[0] === 0x7b || head[0] === 0x20 || head[0] === 0x09 || head[0] === 0x0a || head[0] === 0x0d || head[0] === 0xef);
+      if (isZipHead || isJsonHead) {
+        // Kept and handed on under the current bundle name, whatever the post says.
+        const renamed = await renameScenarioBundleBytes(fs.readFileSync(download));
+        if (renamed.changed) writeFileAtomic(download, renamed.bytes);
+      }
     } catch (downloadError) {
       fs.rmSync(download, { force: true });
       throw downloadError;
     }
     try {
-      fs.writeFileSync(cache.type, contentType);
+      writeFileAtomic(cache.type, contentType, "utf8");
       fs.renameSync(download, cache.body);
     } catch (cacheError) {
       console.warn("[hub] cache write failed:", cacheError.message);
@@ -2263,7 +2271,7 @@ const readOfficialCatalog = createOfficialCatalogReader({
   fetchHop: (url) => fetchHubHop(url),
   isAllowed: isHubDownloadUrl,
   readSaved: () => JSON.parse(fs.readFileSync(OFFICIAL_LIST_FILE, "utf8")),
-  save: (catalog) => fs.writeFileSync(OFFICIAL_LIST_FILE, JSON.stringify(catalog)),
+  save: (catalog) => writeFileAtomic(OFFICIAL_LIST_FILE, JSON.stringify(catalog), "utf8"),
   cap: TILED_BASEMAP_MAX_BYTES,
 });
 
@@ -2314,10 +2322,10 @@ app.post("/api/basemaps/official/install", jsonParser, async (req, res) => {
     if (!version) return sendError(res, 404, new Error(`Version ${asked} of that map is not on the official list.`));
     // The list was checked as it was read; checked again here, where it is used.
     if (!isOfficialReleaseUrl(version.url)) return sendError(res, 400, new Error("That map's link is not an official release."));
-    const installed = findOfficialBasemapMeta(entry.id);
     const jobId = startInstallJob({
-      key: `${entry.id}@${version.version}`,
+      key: entry.id,
       run: async ({ signal, onProgress }) => {
+        const installed = findOfficialBasemapMeta(entry.id);
         if (installed && installed.official.version >= version.version) return installed;
         const file = incomingArchivePath();
         await downloadToFile({
@@ -2594,6 +2602,10 @@ httpServer.on("error", (error) => {
       return;
     }
     process.exit(1);
+  }
+  if (typeof globalThis.__ohFatal === "function") {
+    globalThis.__ohFatal(error);
+    return;
   }
   throw error;
 });

@@ -171,12 +171,20 @@ function GameApp() {
     doorGone();
   }, [doorGone]);
   const [isGlobeEnabled, setIsGlobeEnabled] = useState(() => {
-    const saved = localStorage.getItem("Globe");
-    return saved !== null ? JSON.parse(saved) : false;
+    try {
+      const saved = localStorage.getItem("Globe");
+      return saved !== null ? Boolean(JSON.parse(saved)) : false;
+    } catch {
+      return false;
+    }
   });
   const [isTerrainEnabled, setIsTerrainEnabled] = useState(() => {
-    const saved = localStorage.getItem("Terrain");
-    if (saved !== null) return JSON.parse(saved);
+    try {
+      const saved = localStorage.getItem("Terrain");
+      if (saved !== null) return Boolean(JSON.parse(saved));
+    } catch {
+      /* ignore corrupt storage */
+    }
     // Terrain is the map's most memory-hungry option: off to start with on the
     // devices the rest of the map treats as short of memory (deviceProfile.js).
     return !isConstrainedDevice();
@@ -205,11 +213,11 @@ function GameApp() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("Globe", JSON.stringify(isGlobeEnabled));
+    try { localStorage.setItem("Globe", JSON.stringify(isGlobeEnabled)); } catch { /* ignore */ }
   }, [isGlobeEnabled]);
 
   useEffect(() => {
-    localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled));
+    try { localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled)); } catch { /* ignore */ }
   }, [isTerrainEnabled]);
 
   // The startup screen ends when the main menu has what it needs, which is the

@@ -1421,7 +1421,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       confirm: (text) => confirmDialog(text, { danger: true, confirmLabel: "Continue" }),
       question,
     });
-    if (ok) await runSaveRef.current.idle();
+    if (ok) await runSaveRef.current?.idle();
     return ok;
   };
 

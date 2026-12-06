@@ -123,7 +123,7 @@ const normalizeOperationRecord = (entry) => {
     round: Number.isFinite(Number(entry.round)) ? Number(entry.round) : 0,
     outcome,
     caught,
-    identified: caught && entry.identified === true,
+    identified: (caught || outcome === "foiled") && entry.identified === true,
   };
 };
 
@@ -845,8 +845,8 @@ export const espionageBrief = (world, intercepts, { playerPolity = "", hiddenTar
   const hidden = new Set((Array.isArray(hiddenTargets) ? hiddenTargets : []).map((name) => String(name ?? "").trim().toLowerCase()).filter(Boolean));
   const persons = new Set((Array.isArray(people) ? people : []).map((name) => String(name ?? "").trim().toLowerCase()).filter(Boolean));
   const isPerson = (name) => persons.has(String(name ?? "").trim().toLowerCase());
-  const mine = spies.filter((spy) => spy.owner === player && isLive(spy) && !hidden.has(spy.target.toLowerCase()));
-  const theirs = spies.filter((spy) => spy.target === player && (isLive(spy) || spy.status === "discovered"));
+  const mine = spies.filter((spy) => samePolityName(spy.owner, player) && isLive(spy) && !hidden.has(spy.target.toLowerCase()));
+  const theirs = spies.filter((spy) => samePolityName(spy.target, player) && (isLive(spy) || spy.status === "discovered"));
 
   if (mine.length) {
     lines.push(`${player} has agents in: ${mine.map((s) => `${s.target}${s.status === "turned" ? " (TURNED by them — feeding false reports; the player does not know)" : ""}`).join("; ")}.`);
@@ -869,7 +869,7 @@ export const espionageBrief = (world, intercepts, { playerPolity = "", hiddenTar
   // why it went dark. Saying so lets it be marked unconfirmed instead.
   const lost = [];
   for (const [target, entry] of Object.entries(intercepts || {})) {
-    if (mine.some((s) => s.target === target) || hidden.has(target.toLowerCase())) continue;
+    if (mine.some((s) => samePolityName(s.target, target)) || hidden.has(target.toLowerCase())) continue;
     lost.push(`${target} (last read ${entry.gatheredAt || "an earlier period"})`);
   }
   if (lost.length) {
@@ -877,7 +877,7 @@ export const espionageBrief = (world, intercepts, { playerPolity = "", hiddenTar
   }
 
   for (const [target, entry] of Object.entries(intercepts || {})) {
-    if (!mine.some((s) => s.target === target)) continue;
+    if (!mine.some((s) => samePolityName(s.target, target))) continue;
     for (const exchange of entry.exchanges.slice(0, 3)) {
       const gist = exchange.messages.map((m) => `${m.speaker}: ${m.text}`).join(" / ");
       lines.push(`${entry.planted ? `PLANTED (false, fed to ${player || "the player"}'s turned agent)` : "Intercepted"} ${target}↔${exchange.counterpart} on ${exchange.subject}: ${gist.slice(0, 400)}`);
@@ -893,7 +893,7 @@ export const espionageBrief = (world, intercepts, { playerPolity = "", hiddenTar
 // i18n-ignore: the model's briefing, never shown.
 export const foreignAgentBrief = (world, polity, { playerPolity = "", material = "" } = {}) => {
   const player = String(playerPolity ?? "").trim();
-  const spy = normalizeSpies(world?.spies).find((s) => s.owner === polity && s.target === player && isLive(s));
+  const spy = normalizeSpies(world?.spies).find((s) => samePolityName(s.owner, polity) && samePolityName(s.target, player) && isLive(s));
   if (!spy) return "";
   if (spy.status === "turned") {
     return spy.coverStory

@@ -2037,7 +2037,12 @@ const regionBordersOnThisThread = async (url) => {
 const regionBordersOfThisMap = () => {
   const url = JSON_URLS.regionsGeojson;
   if (regionBorders.url === url && regionBorders.work) return regionBorders.work;
-  const work = regionBordersInWorker(url).catch(() => regionBordersOnThisThread(url));
+  const work = regionBordersInWorker(url)
+    .catch(() => regionBordersOnThisThread(url))
+    .catch((error) => {
+      if (regionBorders.work === work) regionBorders = { url: "", work: null };
+      throw error;
+    });
   regionBorders = { url, work };
   return work;
 };

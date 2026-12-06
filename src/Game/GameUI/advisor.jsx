@@ -626,34 +626,39 @@ const AdvisorChart = ({ config }) => {
             chartRef.current = null;
         }
         const ctx = canvasRef.current.getContext("2d");
-        chartRef.current = new Chart(ctx, {
-            ...coloredConfig,
-            options: {
-                ...coloredConfig.options,
-                responsive: true,
-                maintainAspectRatio: false,
-                layout: { padding: { top: 4, bottom: 4 } },
-                plugins: {
-                    ...coloredConfig.options?.plugins,
-                    legend: { display: false },
-                    tooltip: {
-                        backgroundColor: "rgba(17,17,19,0.95)",
-                                     borderColor: "rgba(255,255,255,0.12)", borderWidth: 1,
-                                     titleColor: "rgba(255,255,255,0.85)", bodyColor: "rgba(255,255,255,0.6)",
-                                     padding: 10, cornerRadius: 8,
-                                     ...coloredConfig.options?.plugins?.tooltip,
-                                     callbacks: {
-                                         label: (ctx) => ` ${ctx.parsed.y ?? ctx.parsed}${isPercent ? "%" : ""}`,
-                                     ...coloredConfig.options?.plugins?.tooltip?.callbacks,
-                                     },
+        try {
+            chartRef.current = new Chart(ctx, {
+                ...coloredConfig,
+                options: {
+                    ...coloredConfig.options,
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    layout: { padding: { top: 4, bottom: 4 } },
+                    plugins: {
+                        ...coloredConfig.options?.plugins,
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: "rgba(17,17,19,0.95)",
+                                         borderColor: "rgba(255,255,255,0.12)", borderWidth: 1,
+                                         titleColor: "rgba(255,255,255,0.85)", bodyColor: "rgba(255,255,255,0.6)",
+                                         padding: 10, cornerRadius: 8,
+                                         ...coloredConfig.options?.plugins?.tooltip,
+                                         callbacks: {
+                                             label: (ctx) => ` ${ctx.parsed.y ?? ctx.parsed}${isPercent ? "%" : ""}`,
+                                         ...coloredConfig.options?.plugins?.tooltip?.callbacks,
+                                         },
+                        },
                     },
+                    scales: isCartesian ? {
+                        x: { ticks: { color: "rgba(255,255,255,0.45)", font: { size: 10, family: "sans-serif" } }, grid: { color: "rgba(255,255,255,0.06)" }, border: { color: "rgba(255,255,255,0.08)" }, ...coloredConfig.options?.scales?.x },
+                                         y: { ticks: { color: "rgba(255,255,255,0.45)", font: { size: 10, family: "sans-serif" }, callback: val => `${val}${isPercent ? "%" : ""}` }, grid: { color: "rgba(255,255,255,0.06)" }, border: { color: "rgba(255,255,255,0.08)" }, ...coloredConfig.options?.scales?.y },
+                    } : undefined,
                 },
-                scales: isCartesian ? {
-                    x: { ticks: { color: "rgba(255,255,255,0.45)", font: { size: 10, family: "sans-serif" } }, grid: { color: "rgba(255,255,255,0.06)" }, border: { color: "rgba(255,255,255,0.08)" }, ...coloredConfig.options?.scales?.x },
-                                     y: { ticks: { color: "rgba(255,255,255,0.45)", font: { size: 10, family: "sans-serif" }, callback: val => `${val}${isPercent ? "%" : ""}` }, grid: { color: "rgba(255,255,255,0.06)" }, border: { color: "rgba(255,255,255,0.08)" }, ...coloredConfig.options?.scales?.y },
-                } : undefined,
-            },
-        });
+            });
+        } catch (err) {
+            console.warn("[advisor] failed to render chart:", err);
+            chartRef.current = null;
+        }
         return () => {
             if (chartRef.current) {
                 chartRef.current.destroy();

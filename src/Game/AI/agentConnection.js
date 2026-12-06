@@ -117,6 +117,10 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
         // The next skip starts on the Agent again.
         async finishSkip() {
             while (held.size) await Promise.all([...held]);
+            // A new skip may have started while held follow-ups were draining.
+            for (const entry of waiting) {
+                if (entry.kind === "skip") return;
+            }
             const finished = skip;
             skip = null;
             skipPassedOn = false;

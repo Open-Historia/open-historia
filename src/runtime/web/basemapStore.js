@@ -88,17 +88,22 @@ const createBasemap = async (body = {}) => {
     updatedAt: timestamp,
   };
 
-  const currentManifest = await getManifest();
-  const order = Array.isArray(currentManifest.order) ? currentManifest.order.filter((entry) => entry !== id) : [];
-  const nextManifest = {
-    version: 1,
-    order: [id, ...order],
-    byHash: { ...(currentManifest.byHash || {}), [contentHash]: id },
-  };
-  await idbTransaction([STORES.basemapMeta, STORES.basemapPayload, STORES.kv], "readwrite", (tx) => {
-    tx.objectStore(STORES.basemapMeta).put(meta);
-    tx.objectStore(STORES.basemapPayload).put({ id, payload: cloneJson(payload) });
-    tx.objectStore(STORES.kv).put({ key: MANIFEST_KEY, value: nextManifest });
+  await idbTransaction([STORES.basemapMeta, STORES.basemapPayload, STORES.kv], async (tx) => {
+    const manifestRow = await tx.get(STORES.kv, MANIFEST_KEY);
+    const currentManifest = manifestRow?.value && typeof manifestRow.value === "object"
+      ? manifestRow.value
+      : { version: 1, order: [], byHash: {} };
+    const order = Array.isArray(currentManifest.order) ? currentManifest.order.filter((entry) => entry !== id) : [];
+    const nextManifest = {
+      version: 1,
+      order: [id, ...order],
+      byHash: { ...(currentManifest.byHash || {}), [contentHash]: id },
+    };
+    await Promise.all([
+      tx.put(STORES.basemapMeta, meta),
+      tx.put(STORES.basemapPayload, { id, payload: cloneJson(payload) }),
+      tx.put(STORES.kv, { key: MANIFEST_KEY, value: nextManifest }),
+    ]);
   });
 
   return meta;
@@ -111,16 +116,23 @@ const getPayload = async (id) => {
 };
 
 const deleteBasemap = async (id) => {
-  const meta = await idbGet(STORES.basemapMeta, id);
-  const manifest = await getManifest();
-  const order = Array.isArray(manifest.order) ? manifest.order.filter((entry) => entry !== id) : [];
-  const byHash = { ...(manifest.byHash || {}) };
-  if (meta && byHash[meta.contentHash] === id) delete byHash[meta.contentHash];
-  const nextManifest = { version: 1, order, byHash };
-  await idbTransaction([STORES.basemapMeta, STORES.basemapPayload, STORES.kv], "readwrite", (tx) => {
-    tx.objectStore(STORES.basemapMeta).delete(id);
-    tx.objectStore(STORES.basemapPayload).delete(id);
-    tx.objectStore(STORES.kv).put({ key: MANIFEST_KEY, value: nextManifest });
+  await idbTransaction([STORES.basemapMeta, STORES.basemapPayload, STORES.kv], async (tx) => {
+    const [meta, manifestRow] = await Promise.all([
+      tx.get(STORES.basemapMeta, id),
+      tx.get(STORES.kv, MANIFEST_KEY),
+    ]);
+    const manifest = manifestRow?.value && typeof manifestRow.value === "object"
+      ? manifestRow.value
+      : { version: 1, order: [], byHash: {} };
+    const order = Array.isArray(manifest.order) ? manifest.order.filter((entry) => entry !== id) : [];
+    const byHash = { ...(manifest.byHash || {}) };
+    if (meta && byHash[meta.contentHash] === id) delete byHash[meta.contentHash];
+    const nextManifest = { version: 1, order, byHash };
+    await Promise.all([
+      tx.delete(STORES.basemapMeta, id),
+      tx.delete(STORES.basemapPayload, id),
+      tx.put(STORES.kv, { key: MANIFEST_KEY, value: nextManifest }),
+    ]);
   });
   return { id, deleted: true };
 };

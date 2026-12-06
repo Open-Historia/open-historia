@@ -4487,7 +4487,7 @@ const runJsonTask = async (taskKey, {
           // The moment this task gives up if nothing more arrives — null while
           // nothing has come back yet. The providers read it to decide whether a
           // busy-retry wait still fits inside the window.
-          deadline: idle.deadline,
+          deadline: () => idle.deadline,
           // Every network chunk of the answer restarts that window.
           onActivity: idle.note,
           signal: controller.signal,

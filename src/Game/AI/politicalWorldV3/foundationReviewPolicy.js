@@ -142,7 +142,7 @@ export function mergeFoundationCorrection(original,correction,{replace=false}={}
       if(replace)out[k]=clone(v);
       else {
         const byId=new Map(v.map(row=>[row.id,row]));
-        out[k]=out[k].map(row=>byId.has(row.id)?{...row,...clone(byId.get(row.id))}:row);
+        out[k]=(Array.isArray(out[k])?out[k]:[]).map(row=>byId.has(row.id)?{...row,...clone(byId.get(row.id))}:row);
       }
     }else if(k==="government"||k==="politicalSystem")out[k]={...out[k],...clone(v)};
     else out[k]=clone(v);

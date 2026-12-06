@@ -1319,7 +1319,8 @@ export const createGameHost = ({
     // host's Players list; a player whose country is gone takes any free one.
     pick: async (connection, { country }, _seat, cx) => {
       if (isHost(connection)) return seats.watcherOf(connection.device) ? hostTakes(cx, connection, clean(country)) : "The host plays its own game's country.";
-      const wanted = clean(country);
+      const rawWanted = clean(country);
+      const wanted = countriesNow.find((known) => same(known, rawWanted)) ?? rawWanted;
       const mine = seats.seatOf(connection.device);
       if (seats.started && mine && !same(mine.country, wanted)) {
         if (!countriesNow.some((known) => same(known, wanted))) return "not-a-country";

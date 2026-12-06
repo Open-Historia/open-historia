@@ -1397,7 +1397,7 @@ export const removePolityFromInstitutions = (institutionsInput, polityInput, wor
 };
 
 export const institutionsForPolity = (world, polityInput, { includeSuspended = true, includeDissolved = false, identityIndex: givenIdentityIndex = null } = {}) => {
-  const polity = canonicalPolity(polityInput, world);
+  const polity = canonicalPolity(polityInput, world, givenIdentityIndex);
   if (!polity) return [];
   const wanted = lower(polity);
   const source = world?.institutions && typeof world.institutions === "object" ? world.institutions : {};
