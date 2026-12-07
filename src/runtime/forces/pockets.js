@@ -35,6 +35,7 @@ import { attackOf } from "./combat.js";
 import { waitingOrders } from "./deploy.js";
 import { cosine, kmBetween, localKm, offsetBy, sine } from "./globe.js";
 import { nameKey } from "./parties.js";
+import { leftAlone } from "./advised.js";
 
 const TURN = 2 * 3.141592653589793;
 const WAYS = Array.from({ length: 8 }, (_, at) => [sine((at * TURN) / 8), cosine((at * TURN) / 8)]);
@@ -120,7 +121,8 @@ const freeToGo = (troop, orders, waiting) => {
 // answers a spearhead on its own land. Once the morning's pockets are read (markPockets), before the day's tasks.
 export const staffsBetweenLooks = (run) => {
   if (run.fidelity === TRIAL_FIDELITY || typeof run.input?.staff !== "function") return;
-  const played = new Set((Array.isArray(run.input.players) ? run.input.players : []).map(nameKey));
+  // (A played country whose advisor commands its army draws in on pockets as a country's nobody plays: advised.js.)
+  const played = leftAlone(run.input.players, run.input.advised, "land");
   const orders = new Map();
   for (const order of run.orders) if (live(order)) orders.set(order.id, order);
   const waiting = waitingOrders(run);

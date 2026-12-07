@@ -37,6 +37,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
+import { advisedPosture, createAdvice, leftAlone, mayCallBeyond } from "./advised.js";
 import { linkPlace } from "./atlas.js";
 import { reachableTargets } from "./coalition.js";
 import { CLEAR_SHARE, ENGINEER_BEHIND_KM, ENGINEER_OUTMATCHED, FRONT_KM_OF_TAKE, FULL_STRENGTH, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
@@ -278,7 +279,9 @@ export const mobilise = (run, owner) => {
   if (!need) return 0;
   const wanted = Math.ceil(need.share * army);
   let called = run.callUp(owner, Math.min(wanted, run.reserveOf(owner)));
-  if (need.beyond && called < wanted) {
+  // (Past the army it keeps in peace: for an advised country whose player decides the large things, theirs to say:
+  // advised.js mayCallBeyond. Until they have, it calls up no more than that army.)
+  if (need.beyond && called < wanted && mayCallBeyond(run, owner)) {
     const room = Math.floor(STAFF_CALL_UP_CEILING * army) - run.underArmsOf(owner);
     if (room > 0) called += run.callUp(owner, Math.min(wanted - called, room), { beyond: true });
   }
@@ -413,6 +416,8 @@ export const judgedPosture = (run, owner) => {
 
 // The staffs of every country nobody plays, as a run's `staff`: (run, day) => void.
 //   players     the names of the countries (and groups) that players command: those are left alone
+//   advised     of them, those whose player has handed the war to the advisor (advised.js): their armies are led
+//               as a country's nobody plays, and where their player decides the large things, those wait for them
 //   every       how many days between a staff's looks at its war
 //   postureOf   (owner) => "defend" | "attack" | "all-out", what the story has told its staff, or "" where it has
 //               said nothing
@@ -431,8 +436,9 @@ export const judgedPosture = (run, owner) => {
 // command's `pool`: trialPool.js), the war is the same war.
 //   forewarn    (run, owner) => void: what a country does, once it has given its orders, about what its agents have
 //               carried off of its enemies' plans (intel.js forewarnStaff): none where nobody spies
-export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf = null, stanceOf = null, command = plainStaff, forewarn = null } = {}) => {
-  const played = new Set((Array.isArray(players) ? players : []).map(nameKey));
+export const createStaff = ({ players = [], advised = null, every = STAFF_EVERY_DAYS, postureOf = null, stanceOf = null, command = plainStaff, forewarn = null } = {}) => {
+  const played = leftAlone(players, advised, "land");
+  const advice = createAdvice(advised);
   const halves = typeof command.prepare === "function";
   // The day's looks: each country that looks today, in the order of its name, as it looks (a command in one go), or
   // its first half (a command in two). When each staff last looked, whom it fought then and who was making an
@@ -466,7 +472,12 @@ export const createStaff = ({ players = [], every = STAFF_EVERY_DAYS, postureOf 
       memory.set(key, { mobilised: -Infinity, mobilisedDate: "", ...known, owner, looked: day, lookedDate: run.dateOf(day), foes, struck: mark });
       // (What the story told it, which stands until it tells it otherwise; else the scenario's stance; else its own
       // judgement. One source each: what was told is the world's postures, kept by the turn: Game/AI/forcesTurn.js.)
-      const posture = !atWar ? "defend" : postureWord(typeof postureOf === "function" ? postureOf(owner) : "") || postureWord(typeof stanceOf === "function" ? stanceOf(owner) : "") || judgedPosture(run, owner);
+      // (An advised country whose player decides the large things goes over to the attack only on their word:
+      // advised.js advisedPosture. Its staff's proposal is kept with the run, and it holds its lines meanwhile.)
+      const told = postureWord(typeof postureOf === "function" ? postureOf(owner) : "");
+      const posture = !atWar ? "defend"
+        : advice.asks(owner) ? advisedPosture(run, advice, owner, { told, judged: postureWord(typeof stanceOf === "function" ? stanceOf(owner) : "") || judgedPosture(run, owner) })
+        : told || postureWord(typeof stanceOf === "function" ? stanceOf(owner) : "") || judgedPosture(run, owner);
       // (Outmatched, it asks for a fortified line behind its most threatened border.)
       if (atWar) askForLine(run, owner);
       if (!halves) {

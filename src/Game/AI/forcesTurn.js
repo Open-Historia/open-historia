@@ -46,6 +46,7 @@ import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { copier } from "../../runtime/forces/copy.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff } from "../../runtime/forces/staff.js";
+import { advisedOnLand, createAdvice, normalizeAdvised } from "../../runtime/forces/advised.js";
 import { forewarnStaff } from "../../runtime/forces/intel.js";
 import { carryOutOperations } from "../../runtime/forces/operations.js";
 import { FOLLOWED_OPS, followersOf } from "../../runtime/forces/coalition.js";
@@ -128,12 +129,15 @@ export const meantLosers = (wars, outcomes) => {
 // of trying between them (planner.js `purse`), over the run's `span` days; and what each keeps is kept for a
 // checkpoint of the run and put back on the run that goes on from it (`kept`, `resume`: run.js checkpoint).
 const SEARCH_NAMES = new Map([[COMMANDER_PLAINER, "plainer"], [COMMANDER_SEARCH, "search"], [COMMANDER_THOROUGH, "thorough"]]);
-export const commanderByDifficulty = ({ difficulty, facing, losers, pool, span = 1 }) => {
+//   best   the name keys of the played countries whose advisor commands their army (runtime/forces/advised.js): led
+//          by the game's best commander, the thorough one, whatever the difficulty
+export const commanderByDifficulty = ({ difficulty, facing, losers, pool, span = 1, best = null }) => {
   const made = new Map();
   const purse = { spent: 0 };
   const commanderFor = (search) => made.get(search) ?? made.set(search, createCommander({ search: { ...search, span }, pool, purse })).get(search);
   const searchOf = (owner) => {
     const key = nameKey(owner);
+    if (best?.has(key)) return COMMANDER_THOROUGH;
     if (losers.has(key)) return COMMANDER_PLAINER;
     return facing.has(key) ? COMMANDER_OF_DIFFICULTY[fold(difficulty)] ?? COMMANDER_SEARCH : COMMANDER_SEARCH;
   };
@@ -327,7 +331,9 @@ export const wingsOf = (world) => list(world?.units)
 //   navies   whether the game keeps navies: what crosses the sea goes in its country's transports (forces/air.js)
 //   air      whether the game's war has aircraft: the world's air wings, and the air arms of those with none on the map
 //   bombs    the war room's air strikes as they fell ([{ ref, owner, lng, lat, km, hit, day }]: runtime/fronts/airStrike.js)
-export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, fidelity = FULL_FIDELITY, navies = false, air = false, bombs = [] } = {}) => {
+//   advised  the played countries whose advisor commands their war, and what their players have decided of it
+//            ({ land, sea, air, ask, answers }: runtime/forces/advised.js; Game/AI/advisorAutopilot.js advisedForces)
+export const forcesInput = ({ advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, pool = null, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, fidelity = FULL_FIDELITY, navies = false, air = false, bombs = [] } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf, orderOwners });
   const byDay = new Map();
@@ -430,6 +436,9 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     // The men it can still call on: all its people can give, less those under arms already.
     menLeft: (owner) => Math.max(0, menOf(owner) - (underArms.get(fold(owner)) ?? 0)),
     players,
+    // (Of them, those whose advisor commands their war, and how their players' decisions are read as the run goes.)
+    advised: normalizeAdvised(advised),
+    advice: createAdvice(advised),
     script: [...list(script), ...moments.filter((moment) => moment.script).map((moment) => ({ day: moment.day, ...moment.script }))],
     // Every country nobody plays is led by the commander (runtime/forces/planner.js): it reads its war and
     // decides, by what it has learnt, which way of fighting it calls for.
@@ -442,9 +451,10 @@ export const forcesInput = ({ world = {}, atlas, cities = [], readers = {}, from
     // staff's own judgement, by its side's strength and whether its country began the war (staff.js judgedPosture).
     staff: createStaff({
       players,
+      advised,
       postureOf: (owner) => leaning.get(fold(owner)) ?? "",
       stanceOf: scenarioStances(world.scenarioFronts),
-      command: typeof command === "function" ? command : commanderByDifficulty({ difficulty, facing, losers, pool, span: span.days }),
+      command: typeof command === "function" ? command : commanderByDifficulty({ difficulty, facing, losers, pool, span: span.days, best: advisedOnLand(advised) }),
       forewarn: list(spies).length > 0 ? forewarnStaff({ spies, feints: stored.feints, played: players }) : null,
     }),
     // Where the story pulled a country's troops back from: its staff sends none there on any look, the first of a
