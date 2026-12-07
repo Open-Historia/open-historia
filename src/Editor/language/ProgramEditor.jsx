@@ -17,6 +17,7 @@
 import React, { Suspense, lazy, useMemo, useState } from "react";
 import { printProgramText, printableProgram } from "../../runtime/language/text.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
+import { deleteMyBlock, loadMyBlocks, saveMyBlock, withMyBlock } from "../../runtime/language/myBlocks.js";
 
 const AchievementBlockEditor = lazy(() => import("../achievements/AchievementBlockEditor.jsx"));
 const ProgramTextEditor = lazy(() => import("./ProgramTextEditor.jsx"));
@@ -70,6 +71,42 @@ const Spark = () => (
 //   describe     false to leave "Describe it" out
 //   onViewChange ("blocks" | "text"): the view shown (a form beside it may hide what the text holds)
 //   height       the editors' height
+// "My blocks": the blocks of the player's own this program defines (each can be
+// kept on the device), and the ones kept before (each can be put into this program).
+const MyBlocksBar = ({ kind, program, onPut }) => {
+  const [open, setOpen] = useState(false);
+  const [kept, setKept] = useState(() => loadMyBlocks());
+  const own = Array.isArray(program?.blocks) ? program.blocks : [];
+  const small = { ...tab(false), fontSize: "0.72rem", minHeight: "1.8rem", padding: "0 0.6rem" };
+  return (
+    <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "10px", padding: "0.4rem 0.55rem" }}>
+      <button aria-expanded={open} onClick={() => { setKept(loadMyBlocks()); setOpen(!open); }} style={{ background: "none", border: "none", color: "#e4e4e7", cursor: "pointer", fontFamily: "inherit", fontSize: "0.76rem", fontWeight: 700, padding: 0 }} type="button">
+        {open ? "▾" : "▸"} My blocks
+      </button>
+      {open ? (
+        <div style={{ display: "grid", gap: "0.4rem", marginTop: "0.4rem" }}>
+          <div style={hint}>Make a block with the "define the block" hat in the My blocks menu: its steps run wherever you use "run my block". Keep one here to use it in your other programs.</div>
+          {own.map((block) => (
+            <div key={`own-${block.name}`} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+              <code data-no-translate="" style={{ color: "#e6f7fe", fontSize: "0.76rem" }}>{`${block.name}(${(block.params ?? []).join(", ")})`}</code>
+              <span style={hint}>in this program</span>
+              <button onClick={() => setKept(saveMyBlock(block, kind))} style={small} type="button">Save to my blocks</button>
+            </div>
+          ))}
+          {kept.map((block) => (
+            <div key={`kept-${block.name}`} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+              <code data-no-translate="" style={{ color: "#f4f4f5", fontSize: "0.76rem" }}>{`${block.name}(${block.params.join(", ")})`}</code>
+              <button onClick={() => onPut(withMyBlock(program, block))} style={small} type="button">Add to this program</button>
+              <button aria-label={`Delete ${block.name} from my blocks`} onClick={() => setKept(deleteMyBlock(block.name))} style={small} type="button">Delete</button>
+            </div>
+          ))}
+          {!own.length && !kept.length ? <div style={hint}>No blocks of your own yet.</div> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, variables, extraCheck = null, describe = true, onViewChange = null, height = "30rem" }) => {
   const isMobile = useIsMobile();
   const [view, setView] = useState("blocks");
@@ -123,6 +160,7 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
           </button>
         ) : null}
       </div>
+      {kind !== "achievement" ? <MyBlocksBar kind={kind} onPut={accept} program={program} /> : null}
       {view === "blocks" ? (
         <Suspense fallback={loading(height)}>
           <AchievementBlockEditor

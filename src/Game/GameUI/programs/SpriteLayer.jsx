@@ -1,0 +1,416 @@
+/*! Open Historia — the mods' sprites on the game's screen © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The page's side of language/stageEngine.js (the owner, 2026-12-04): a mod's
+// sprites are drawn over the game's own screen, where the mod put them, and
+// the game's own buttons a mod changed are moved, hidden, re-dressed and
+// reprogrammed where they stand (runtime/ui/uiParts.js). There is no window
+// of their own: a menu or a mini-game is sprites a script shows.
+//
+// Each mod with sprites has an engine. Some 30 times a second the engines are
+// handed the keys held, the pointer and the clicks, and what they say is
+// drawn: the sprites as pictures (raster only), their speech, the texts, the
+// question a script asks, the sounds it plays. A click on a sprite's picture
+// is the sprite's; one on a see-through part of it goes on to the game under
+// it. A click on a game button a mod gave scripts goes to the mod's script,
+// whose doNormalJob presses the button for real. Nothing a mod carries runs
+// as code here.
+//
+// With no mod that has sprites or changes a button, this draws nothing,
+// watches nothing and leaves the game's style alone.
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createStageEngine, keyName } from "../../../runtime/language/stageEngine.js";
+import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
+import { PROGRAM_MESSAGE_EVENT, PROGRAM_UI_EVENT, sendStageMessageToGame, stageWorldContext } from "../../../runtime/language/programRuntime.js";
+import { ACHIEVEMENT_UNLOCKED_EVENT } from "../../../runtime/achievements/events.js";
+import { applyParts, partRect, pressPart, rememberLayout, watchPartClicks } from "../../../runtime/ui/uiParts.js";
+
+const STEP = 1 / 30;
+const MOST_DECODED_PIXELS = 4_000_000;
+// How often the sprites read the world afresh.
+const WORLD_READ_MS = 500;
+const LAYER_Z = 66;
+
+// Every picture, decoded once: picture -> { width, height, rgba }.
+export const decodePictures = async (pictures) => {
+  const out = new Map();
+  await Promise.all([...new Set(pictures.filter(Boolean))].map((picture) => new Promise((resolve) => {
+    const image = new globalThis.Image();
+    image.onload = () => {
+      const width = image.naturalWidth || 1;
+      const height = image.naturalHeight || 1;
+      let rgba = null;
+      if (width * height <= MOST_DECODED_PIXELS) {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          context.drawImage(image, 0, 0);
+          rgba = context.getImageData(0, 0, width, height).data;
+        } catch {
+          rgba = null;
+        }
+      }
+      out.set(picture, { width, height, rgba });
+      resolve();
+    };
+    image.onerror = () => resolve();
+    image.src = picture;
+  })));
+  return out;
+};
+
+export const picturesOfStage = (stage) => [...(stage?.sprites ?? []), ...(stage?.parts ?? [])].flatMap((sprite) => (sprite.costumes ?? []).map((costume) => costume.picture));
+
+// The sounds of a stage, ready to play: play(sound, volume), stop(), volume(v), duration(sound).
+export const createSoundBox = (stage) => {
+  const durations = new Map();
+  const playing = new Set();
+  let loudness = 1;
+  for (const sound of [...(stage?.sprites ?? []), ...(stage?.parts ?? [])].flatMap((sprite) => (sprite.sounds ?? []).map((entry) => entry.sound))) {
+    if (durations.has(sound) || typeof Audio === "undefined") continue;
+    durations.set(sound, 0);
+    const probe = new Audio();
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => durations.set(sound, Number.isFinite(probe.duration) ? probe.duration : 0);
+    probe.src = sound;
+  }
+  return {
+    duration: (sound) => durations.get(sound) ?? 0,
+    play(sound, volume) {
+      if (typeof Audio === "undefined" || playing.size >= 16) return;
+      loudness = Math.max(0, Math.min(1, volume / 100));
+      const audio = new Audio(sound);
+      audio.volume = loudness;
+      playing.add(audio);
+      audio.onended = () => playing.delete(audio);
+      void audio.play().catch(() => playing.delete(audio));
+    },
+    volume(volume) {
+      loudness = Math.max(0, Math.min(1, volume / 100));
+      for (const audio of playing) audio.volume = loudness;
+    },
+    stop() {
+      for (const audio of playing) audio.pause();
+      playing.clear();
+    },
+  };
+};
+
+const typing = (target) => Boolean(target?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor"));
+
+// One sprite as the page draws it.
+const SpriteImage = ({ sprite, width, height, layer }) => (
+  <img
+    alt=""
+    data-oh-sprite={sprite.name}
+    draggable={false}
+    src={sprite.picture}
+    style={{
+      filter: sprite.brightness ? `brightness(${Math.max(0, 100 + sprite.brightness)}%)` : undefined,
+      left: width / 2 + sprite.x,
+      opacity: (100 - sprite.ghost) / 100,
+      pointerEvents: "auto",
+      position: "absolute",
+      top: height / 2 - sprite.y,
+      transform: `translate(-50%, -50%) rotate(${sprite.angle}deg) scale(${(sprite.mirrored ? -1 : 1) * (sprite.size / 100)}, ${sprite.size / 100})`,
+      userSelect: "none",
+      zIndex: layer,
+    }}
+  />
+);
+
+const bubble = { background: "#ffffff", border: "1.5px solid #5a5a62", borderRadius: "9px", color: "#111114", fontSize: "0.8rem", fontWeight: 600, maxWidth: "14rem", padding: "0.3rem 0.55rem", pointerEvents: "none", position: "absolute", transform: "translate(-50%, -100%)", zIndex: 9000 };
+
+/**
+ * The sprites of one mod, run and drawn. Props: mod (read by normalizeMod);
+ * `screen` { width, height } (the box they live in: the window in a game, the
+ * board in the editor); `parts` (the game's buttons: { rect, press }, or null);
+ * `live` (reads the world, sends to the game: a game is open); `onLog(lines)`;
+ * `onToGame(text)`, `onMessage(text)`; `keysFrom` ("window" or "self").
+ */
+export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = null, onMessage = null, onParts = null, onLog = null, keysFrom = "window", inbox = null, clickSink = null }) => {
+  const stage = mod?.stage ?? null;
+  const [decoded, setDecoded] = useState(null);
+  const [shot, setShot] = useState(null);
+  const [asking, setAsking] = useState(null);
+  const [typed, setTyped] = useState("");
+  const engineRef = useRef(null);
+  const boxRef = useRef(null);
+  const input = useRef({ keysDown: new Set(), pressed: [], clicks: [], mouse: { x: 0, y: 0, down: false } });
+  const pictures = useMemo(() => picturesOfStage(stage), [stage]);
+  const callbacks = useRef({});
+  callbacks.current = { onToGame, onMessage, onParts, onLog, parts };
+  // Clicks from outside (on one of the game's buttons) are handed in here.
+  useEffect(() => {
+    if (!clickSink) return undefined;
+    clickSink.current = (click) => input.current.clicks.push(click);
+    return () => {
+      clickSink.current = null;
+    };
+  }, [clickSink]);
+
+  useEffect(() => {
+    let alive = true;
+    setDecoded(null);
+    void decodePictures(pictures).then((map) => alive && setDecoded(map));
+    return () => {
+      alive = false;
+    };
+  }, [pictures]);
+
+  // The engine, from the green flag on.
+  useEffect(() => {
+    if (!stage || !decoded) return undefined;
+    const sounds = createSoundBox(stage);
+    let seen = null;
+    let seenAt = 0;
+    const world = () => {
+      if (!live) return null;
+      const now = Date.now();
+      if (!seen || now - seenAt >= WORLD_READ_MS) {
+        seen = stageWorldContext(mod.id);
+        seenAt = now;
+      }
+      return seen;
+    };
+    const engine = createStageEngine({
+      stage,
+      width: screen.width,
+      height: screen.height,
+      pictures: { info: (picture) => decoded.get(picture) ?? null },
+      parts: { rect: (id) => callbacks.current.parts?.rect(id) ?? null, press: (id) => callbacks.current.parts?.press(id) },
+      reader: () => world()?.reader ?? null,
+      context: () => ({ player: world()?.player ?? "", game: world()?.game ?? {} }),
+      sounds,
+      onSound: (event) => (event.action === "play" ? sounds.play(event.sound, event.volume) : event.action === "stop" ? sounds.stop() : sounds.volume(event.volume)),
+      onToGame: (text) => (callbacks.current.onToGame ? callbacks.current.onToGame(text) : live && sendStageMessageToGame(mod.id, text)),
+      onMessage: (text) => (callbacks.current.onMessage ? callbacks.current.onMessage(text) : window.dispatchEvent(new CustomEvent(PROGRAM_MESSAGE_EVENT, { detail: { kind: "toast", title: "", text, source: { kind: "mod", name: mod.name } } }))),
+    });
+    engineRef.current = engine;
+    engine.start();
+    let frame = 0;
+    let last = performance.now();
+    let owed = 0;
+    let before = "";
+    let logged = 0;
+    const loop = (now) => {
+      owed = Math.min(owed + (now - last) / 1000, STEP * 3);
+      last = now;
+      let ticked = false;
+      while (owed >= STEP) {
+        owed -= STEP;
+        ticked = true;
+        const held = input.current;
+        engine.tick({ seconds: STEP, keysDown: [...held.keysDown], pressed: held.pressed.splice(0), clicks: held.clicks.splice(0), mouse: held.mouse });
+      }
+      if (ticked) {
+        const next = engine.snapshot();
+        const text = JSON.stringify([next.sprites, next.texts, next.parts]);
+        if (text !== before) {
+          before = text;
+          setShot(next);
+          callbacks.current.onParts?.(mod.id, next.parts);
+        }
+        const ask = engine.asking();
+        setAsking((current) => (current?.id === ask?.id ? current : ask));
+        const lines = engine.log();
+        if (lines.length !== logged) {
+          logged = lines.length;
+          callbacks.current.onLog?.(lines);
+        }
+      }
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    const stopInbox = inbox?.subscribe?.((text) => engine.receive(text));
+    const onUnlocked = (event) => live && event.detail?.id && engine.hear("achievement_unlocked", { achievement: String(event.detail.id), global: event.detail.scenario !== true });
+    window.addEventListener(ACHIEVEMENT_UNLOCKED_EVENT, onUnlocked);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener(ACHIEVEMENT_UNLOCKED_EVENT, onUnlocked);
+      stopInbox?.();
+      engine.stop();
+      sounds.stop();
+      engineRef.current = null;
+      callbacks.current.onParts?.(mod.id, []);
+    };
+    // The screen's size is followed below, without starting over.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, decoded, live, mod?.id]);
+
+  useEffect(() => {
+    engineRef.current?.resize(screen.width, screen.height);
+  }, [screen.width, screen.height]);
+
+  // The keys, the pointer and the clicks.
+  useEffect(() => {
+    if (!stage) return undefined;
+    const target = keysFrom === "window" ? window : boxRef.current;
+    if (!target) return undefined;
+    const point = (event) => {
+      const box = keysFrom === "window" ? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight } : boxRef.current.getBoundingClientRect();
+      const scale = screen.width / box.width;
+      return { x: (event.clientX - box.left) * scale - screen.width / 2, y: screen.height / 2 - (event.clientY - box.top) * scale };
+    };
+    const onKey = (down) => (event) => {
+      if (typing(event.target)) return;
+      const key = keyName(event.key);
+      if (down) {
+        if (!event.repeat) input.current.pressed.push(key);
+        input.current.keysDown.add(key);
+      } else input.current.keysDown.delete(key);
+    };
+    const keyDown = onKey(true);
+    const keyUp = onKey(false);
+    const move = (event) => { input.current.mouse = { ...point(event), down: input.current.mouse.down }; };
+    const down = (event) => {
+      const at = point(event);
+      input.current.mouse = { ...at, down: true };
+      // A click on one of the game's buttons a mod gave scripts comes through watchPartClicks instead.
+      if (!event.target?.closest?.("[data-oh-part]")) input.current.clicks.push(at);
+    };
+    const up = (event) => { input.current.mouse = { ...point(event), down: false }; };
+    const blur = () => input.current.keysDown.clear();
+    target.addEventListener("keydown", keyDown);
+    target.addEventListener("keyup", keyUp);
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerdown", down, true);
+    target.addEventListener("pointerup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      target.removeEventListener("keydown", keyDown);
+      target.removeEventListener("keyup", keyUp);
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerdown", down, true);
+      target.removeEventListener("pointerup", up);
+      window.removeEventListener("blur", blur);
+    };
+  }, [stage, keysFrom, screen.width, screen.height]);
+
+  // A click on a see-through part of a sprite goes on to what is under it.
+  const through = (event) => {
+    const engine = engineRef.current;
+    const box = boxRef.current?.getBoundingClientRect();
+    if (!engine || !box) return;
+    const scale = screen.width / box.width;
+    if (engine.hitAt((event.clientX - box.left) * scale - screen.width / 2, screen.height / 2 - (event.clientY - box.top) * scale)) return;
+    const under = document.elementsFromPoint(event.clientX, event.clientY).find((element) => !boxRef.current.contains(element));
+    under?.click?.();
+  };
+
+  if (!stage) return null;
+  const sprites = shot?.sprites ?? [];
+  return (
+    <div onClick={through} ref={boxRef} style={{ inset: 0, outline: "none", overflow: "hidden", pointerEvents: "none", position: "absolute" }} tabIndex={keysFrom === "self" ? 0 : undefined}>
+      {sprites.map((sprite, layer) => (sprite.shown && sprite.picture ? <SpriteImage height={screen.height} key={sprite.name} layer={layer + 1} sprite={sprite} width={screen.width} /> : null))}
+      {sprites.filter((sprite) => sprite.shown && sprite.say).map((sprite) => {
+        const info = decoded?.get(sprite.picture);
+        return <div data-no-translate="" key={`say-${sprite.name}`} style={{ ...bubble, left: screen.width / 2 + sprite.x, top: screen.height / 2 - sprite.y - ((info?.height ?? 0) * sprite.size) / 200 - 6 }}>{sprite.say}</div>;
+      })}
+      {(shot?.texts ?? []).map((entry) => (
+        <div data-no-translate="" key={`text-${entry.label}`} style={{ color: "#ffffff", fontSize: "1rem", fontWeight: 750, left: screen.width / 2 + entry.x, pointerEvents: "none", position: "absolute", textShadow: "0 0 3px rgba(0,0,0,0.9), 0 1px 2px rgba(0,0,0,0.9)", top: screen.height / 2 - entry.y, transform: "translate(-50%, -50%)", whiteSpace: "nowrap", zIndex: 9001 }}>{entry.text}</div>
+      ))}
+      {asking ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            engineRef.current?.answer(typed);
+            setTyped("");
+            setAsking(null);
+          }}
+          style={{ background: "rgba(20,20,23,0.96)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "12px", bottom: "12%", display: "grid", gap: "0.4rem", left: "50%", padding: "0.7rem", pointerEvents: "auto", position: "absolute", transform: "translateX(-50%)", width: "min(24rem, 90%)", zIndex: 9002 }}
+        >
+          <label data-no-translate="" htmlFor={`oh-sprite-ask-${mod.id}`} style={{ color: "#f4f4f5", fontSize: "0.85rem", fontWeight: 700 }}>{asking.question}</label>
+          <div style={{ display: "flex", gap: "0.4rem" }}>
+            <input autoFocus id={`oh-sprite-ask-${mod.id}`} maxLength={200} onChange={(event) => setTyped(event.target.value)} style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "8px", color: "#f8fafc", flex: 1, fontFamily: "inherit", fontSize: "0.85rem", minHeight: "2.2rem", padding: "0 0.6rem" }} value={typed} />
+            <button style={{ background: "rgba(43,193,243,0.16)", border: "1px solid rgba(43,193,243,0.5)", borderRadius: "8px", color: "#e6f7fe", cursor: "pointer", fontFamily: "inherit", fontWeight: 700, padding: "0 0.8rem" }} type="submit">OK</button>
+          </div>
+        </form>
+      ) : null}
+    </div>
+  );
+};
+
+// In a game: every mod's sprites over the screen, and the game's buttons as the mods changed them.
+const SpriteLayer = ({ hidden = false }) => {
+  const mods = useActiveGameMods();
+  const withSprites = useMemo(() => mods.filter((mod) => mod.stage && (mod.stage.sprites?.length || mod.stage.parts?.length || mod.stage.programs?.length)), [mods]);
+  const [screen, setScreen] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const changed = useRef(new Map());
+  const inboxes = useRef(new Map());
+  const engines = useRef(new Map());
+
+  useEffect(() => {
+    const resize = () => setScreen({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", resize);
+    // The editor's board learns where this player's game puts its buttons.
+    const noting = setInterval(rememberLayout, 4000);
+    return () => {
+      window.removeEventListener("resize", resize);
+      clearInterval(noting);
+    };
+  }, []);
+
+  // What the mods' game sides tell their sprites.
+  useEffect(() => {
+    const onUi = (event) => {
+      if (event.detail?.action === "sendToStage") inboxes.current.get(event.detail.modId)?.forEach((listener) => listener(event.detail.text));
+    };
+    window.addEventListener(PROGRAM_UI_EVENT, onUi);
+    return () => window.removeEventListener(PROGRAM_UI_EVENT, onUi);
+  }, []);
+
+  // Clicks on the game's buttons the mods gave scripts.
+  const scripted = useMemo(() => withSprites.flatMap((mod) => (mod.stage.parts ?? []).filter((part) => part.program).map((part) => ({ modId: mod.id, part: part.part }))), [withSprites]);
+  useEffect(() => {
+    if (hidden || !scripted.length) return undefined;
+    return watchPartClicks(scripted.map((entry) => entry.part), (id, at) => {
+      for (const entry of scripted) if (entry.part === id) engines.current.get(entry.modId)?.({ part: id, ...at });
+    });
+  }, [scripted, hidden]);
+
+  useEffect(() => () => applyParts([]), []);
+  useEffect(() => {
+    if (!withSprites.length) applyParts([]);
+  }, [withSprites]);
+
+  if (hidden || !withSprites.length) return null;
+  const onParts = (modId, parts) => {
+    changed.current.set(modId, parts);
+    // Later mods in the order have the last word on a button two of them change.
+    const merged = new Map();
+    for (const mod of withSprites) for (const part of changed.current.get(mod.id) ?? []) merged.set(part.part, part);
+    applyParts([...merged.values()]);
+  };
+  return (
+    <div style={{ inset: 0, pointerEvents: "none", position: "fixed", zIndex: LAYER_Z }}>
+      {withSprites.map((mod) => (
+        <GameModSprites engines={engines} inboxes={inboxes} key={mod.id} mod={mod} onParts={onParts} screen={screen} />
+      ))}
+    </div>
+  );
+};
+
+const PAGE_PARTS = { rect: partRect, press: pressPart };
+// One mod's sprites in the game: its inbox from its game side, its clicks on the game's buttons, achievements heard.
+const GameModSprites = ({ mod, screen, onParts, inboxes, engines }) => {
+  const sink = useRef(null);
+  const inbox = useMemo(() => {
+    const listeners = new Set();
+    return { listeners, subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)) };
+  }, []);
+  useEffect(() => {
+    const boxes = inboxes.current;
+    const all = engines.current;
+    boxes.set(mod.id, inbox.listeners);
+    all.set(mod.id, (click) => sink.current?.(click));
+    return () => {
+      boxes.delete(mod.id);
+      all.delete(mod.id);
+    };
+  }, [mod.id, inbox, inboxes, engines]);
+  return <ModSprites inbox={inbox} mod={mod} onParts={onParts} clickSink={sink} parts={PAGE_PARTS} screen={screen} />;
+};
+
+export default SpriteLayer;

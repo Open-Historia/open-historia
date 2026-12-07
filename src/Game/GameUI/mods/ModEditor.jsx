@@ -29,7 +29,6 @@ import { AchievementIcon } from "../achievements/achievementIcons.jsx";
 
 const ProgramEditor = lazy(() => import("../../../Editor/language/ProgramEditor.jsx"));
 const StageSection = lazy(() => import("./StageEditor.jsx").then((module) => ({ default: module.StageSection })));
-const InterfaceSection = lazy(() => import("./StageEditor.jsx").then((module) => ({ default: module.InterfaceSection })));
 
 const ACCENT = "#2bc1f3";
 const SECTIONS = Object.freeze([
@@ -38,8 +37,7 @@ const SECTIONS = Object.freeze([
   { id: "figures", label: "Figures" },
   { id: "rules", label: "AI rules" },
   { id: "panels", label: "Panels" },
-  { id: "stage", label: "Stage" },
-  { id: "interface", label: "Interface" },
+  { id: "stage", label: "Sprites" },
   { id: "test", label: "Test" },
   { id: "share", label: "Share" },
 ]);
@@ -225,8 +223,7 @@ const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose, saveWords = 
     modStats: mod.stats.map((stat) => ({ value: stat.name, label: stat.name })),
     panels: mod.panels.map((panel) => panel.title),
     panelButtons: mod.panels.flatMap((panel) => panel.rows.filter((row) => row.kind === "button").map((row) => row.label)),
-    buttons: (mod.interface?.buttons ?? []).map((button) => button.label),
-  }), [scenario.names, mod.stats, mod.panels, mod.interface]);
+  }), [scenario.names, mod.stats, mod.panels]);
   const ruleChars = mod.aiRules.reduce((sum, rule) => sum + String(rule.text ?? "").length, 0);
 
   const save = async () => {
@@ -415,12 +412,6 @@ const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose, saveWords = 
       {section === "stage" ? (
         <Suspense fallback={<div style={hint}>Opening the stage…</div>}>
           <StageSection mod={mod} scenarioNames={scenario.names} set={set} />
-        </Suspense>
-      ) : null}
-
-      {section === "interface" ? (
-        <Suspense fallback={<div style={hint}>Opening…</div>}>
-          <InterfaceSection mod={mod} set={set} />
         </Suspense>
       ) : null}
 

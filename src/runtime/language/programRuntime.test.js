@@ -18,7 +18,7 @@ page.location = { origin: "http://localhost", href: "http://localhost/" };
 globalThis.window = page;
 
 const { blankMod, modSaveRecord, normalizeMod } = await import("./mods.js");
-const mod = normalizeMod({ ...blankMod({ name: "Faith" }), interface: { buttons: [{ id: "pray", label: "Pray" }] } }).mod;
+const mod = normalizeMod({ ...blankMod({ name: "Faith" }) }).mod;
 
 const json = (value) => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
 globalThis.fetch = async (url) => {

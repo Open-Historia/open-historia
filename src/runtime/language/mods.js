@@ -332,6 +332,8 @@ export const normalizeMod = (raw) => {
   // A sprite's own scripts (kind "stage"), or none.
   const scriptsAt = (value, path) => {
     if (value === undefined || value === null) return null;
+    // Scripts not written yet are no scripts.
+    if (isRecord(value) && !list(value.scripts).length && !list(value.blocks).length) return null;
     const checked = checkProgram(value, { kind: "stage" });
     for (const found of checked.problems) problems.push({ ...found, path: [...path, ...found.path] });
     return checked.ok ? checked.program : null;
