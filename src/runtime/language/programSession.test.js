@@ -239,3 +239,94 @@ test("C1: a reading taken before a rollback is never carried out after it", () =
   assert.equal(plan.world, start);
   assert.deepEqual(plan.messages, []);
 });
+
+// --- Review of 2026-12-07: what one batch may cost, say and write -------------------
+
+const presser = () => normalizeMod({
+  ...blankMod({ name: "News" }),
+  interface: { buttons: [{ id: "tell", label: "Tell" }] },
+  programs: [{ id: "main", name: "Main", program: program('when interface button {\n  addEvent("News", "It happened.")\n}', "mod") }],
+}).mod;
+
+test("I4: two presses in one round write two events with two ids, and a reopened game goes on from them", () => {
+  const mod = presser();
+  const session = createProgramSession({ game: { id: "i4" }, mods: [mod] });
+  let world = baseWorld();
+  session.begin(docsAt("1900-01-01", 3, world), { catalog });
+  const ids = [];
+  for (let press = 0; press < 2; press += 1) {
+    session.pressInterfaceButton(mod.id, "tell");
+    const plan = session.apply(world, session.read(docsAt("1900-01-01", 3, world), { ownWrite: press > 0 }), { date: "1900-01-01", round: 3, regionCatalog: catalog });
+    world = plan.world;
+    ids.push(...plan.history.map((event) => event.id));
+  }
+  assert.equal(ids.length, 2);
+  assert.equal(new Set(ids).size, 2, ids.join(", "));
+  // The serial is the world's: the game reopened in the same round does not start again at one.
+  const reopened = createProgramSession({ game: { id: "i4" }, mods: [mod] });
+  reopened.begin(docsAt("1900-01-01", 3, world), { catalog });
+  reopened.pressInterfaceButton(mod.id, "tell");
+  const third = reopened.apply(world, reopened.read(docsAt("1900-01-01", 3, world)), { date: "1900-01-01", round: 3, regionCatalog: catalog });
+  assert.equal(new Set([...ids, ...third.history.map((event) => event.id)]).size, 3);
+});
+
+test("I4: the rounds of one batch do not start the serial again either", () => {
+  const first = { ...crisis, id: "first", title: "First", program: program('when game start {\n  happen()\n  callEvent("Second")\n}', "event") };
+  const second = { ...crisis, id: "second", title: "Second", program: program("when called {\n  happen()\n}", "event") };
+  const session = createProgramSession({ game: { id: "i4b" }, programEvents: [first, second], scriptedEvents: [first, second] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const plan = session.apply(world, session.read(docsAt("1900-01-01", 1, world)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  assert.deepEqual(plan.history.map((event) => event.title), ["First", "Second"]);
+  assert.equal(new Set(plan.history.map((event) => event.id)).size, 2, plan.history.map((event) => event.id).join(", "));
+});
+
+test("M4: the batch's share of world changes covers every round: a second round that alone would fit is cut where the batch's share ends", () => {
+  const first = { ...crisis, id: "first", title: "First", program: program(`when game start {
+  repeat 29 {
+    changeStat("France", "stability", 0.01)
+  }
+  callEvent("Second")
+}`, "event") };
+  const second = { ...crisis, id: "second", title: "Second", program: program(`when called {
+  repeat 30 {
+    changeStat("Spain", "stability", 1)
+  }
+}`, "event") };
+  const session = createProgramSession({ game: { id: "m4" }, programEvents: [first, second], scriptedEvents: [first, second] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const plan = session.apply(world, session.read(docsAt("1900-01-01", 1, world)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  // 30 in the first round (the call is one), 30 asked for in the second: 48 in all, 12 refused.
+  assert.equal(plan.refused.filter((entry) => entry.reason === "too-many-actions").length, 12);
+  assert.equal(plan.world.countryStats.Spain.stability, 68);
+});
+
+test("I1: the batch's budget of steps covers every round too", () => {
+  const hat = (trigger, body) => `when ${trigger} {\n  repeat 1000 {\n    n += 1\n    n += 1\n  }\n${body}}`;
+  // An event that calls itself: its second round is the same program's.
+  const churn = { ...crisis, id: "churn", title: "Churn", program: program(`var n = 0\n${[
+    hat("game start", '  callEvent("Churn")\n'),
+    ...Array.from({ length: 11 }, () => hat("game start", "")),
+    ...Array.from({ length: 12 }, () => hat("called", "")),
+  ].join("\n")}`, "event") };
+  const session = createProgramSession({ game: { id: "i1" }, programEvents: [churn], scriptedEvents: [churn] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const plan = session.apply(world, session.read(docsAt("1900-01-01", 1, world)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  // Each round alone is inside the program's share; the two together are not.
+  assert.deepEqual(plan.overBudget, ["event:churn"]);
+  assert.ok(plan.world.programState.programs["event:churn"].vars.n < 40000, `counted ${plan.world.programState.programs["event:churn"].vars.n}`);
+});
+
+test("I2: a mod shouting on every figure of a busy turn throws nothing: the turn's other programs still run", () => {
+  const loud = normalizeMod({ ...blankMod({ name: "Loud" }), programs: [{ id: "main", name: "Main", program: program('when stat changed {\n  repeat 1000 { message("hi") }\n}', "mod") }] }).mod;
+  const session = createProgramSession({ game: { id: "i2" }, programEvents: [crisis], mods: [loud], scriptedEvents: [crisis] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const reading = session.read(docsAt("1900-07-01", 2, world));
+  reading.triggers.push(...Array.from({ length: 300 }, (_, index) => ({ type: "stat_changed", payload: { country: `C${index}`, stat: "stability", from: 1, to: 2 } })));
+  const plan = session.apply(world, reading, { date: "1900-07-01", round: 2, regionCatalog: catalog });
+  assert.equal(plan.messages.length, MOST_MESSAGES_PER_BATCH);
+  assert.deepEqual(plan.history.map((event) => event.title), ["The Crisis"], "the scenario's dated event still happened");
+});

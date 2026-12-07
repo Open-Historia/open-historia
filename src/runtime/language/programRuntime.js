@@ -205,6 +205,7 @@ export const startProgramRuntime = (game = {}, { io: ioOverrides = null } = {}) 
       refusals.set(line, (refusals.get(line) ?? 0) + 1);
     }
     for (const [line, times] of refusals) console.info(`[programs] ${line}${times > 1 ? `, ${times} times` : ""}.`);
+    if (plan.refusedMore) console.info(`[programs] and ${plan.refusedMore} more actions were not carried out.`);
     for (const key of plan.overBudget) console.warn(`[programs] ${key} ran past its step budget and was stopped.`);
     say(plan.messages);
     if (plan.asks.length && game.autoAnswer) {

@@ -17,7 +17,11 @@
 // Deterministic: chance and random numbers come from the state's own seeded
 // generator (`rng`, from the game's own seed), so a world and its triggers
 // always lead to the same actions. Bounded: every run of a thread is held to
-// its kind's step budget; a thread over it is stopped, and nothing else.
+// its kind's step budget (a thread over it is stopped, and nothing else), and
+// every batch to a share for each program and a pool for all the mods of the
+// game together (PROGRAM_BATCH_LIMITS; the scenario's scripted events have a
+// pool of their own, so no mod starves them). The batch's loop and its budget
+// are the achievements' (achievements/programBatch.js), the one copy.
 //
 // Targeted triggers: "called" reaches only the event it names, "panel_button"
 // only the mod whose button was pressed, "choice_made" only the thread that
@@ -27,19 +31,8 @@
 
 import { programHash } from "./check.js";
 import { KINDS } from "./vocabulary.js";
-import {
-  StepBudgetError,
-  answerMatches,
-  readThread,
-  releaseWait,
-  reviewWait,
-  runThread,
-  startThread,
-  stepBudget,
-  truthy,
-  waitMatches,
-} from "../achievements/interpreter.js";
-import { gameDateDayNumber } from "../gameDates.js";
+import { StepBudgetError, answerMatches, readThread, runThread, stepBudget, waitMatches } from "../achievements/interpreter.js";
+import { createBatchBudget, createTriggerQueue, datesWatched, reviewWaitingThreads, startScripts } from "../achievements/programBatch.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -47,7 +40,24 @@ const fold = (value) => String(value ?? "").replace(/\s+/g, " ").trim().toLocale
 
 export const PROGRAM_STATE_FIELD = "programState";
 export const PROGRAM_STATE_VERSION = 1;
-const MAX_ADDED_TRIGGERS = 256;
+// What one batch (one reading of the world, with every round of what its own
+// actions set off) may cost, on top of each run's own budget: a program's
+// share, and the pool the game's mods share. A script that ends starts again
+// on every trigger, and a busy turn gives over a thousand, on the page's
+// thread, inside the world's write queue. Past its share, or past its pool, a
+// program hears nothing more in the batch and is named once in `overBudget`;
+// a player's answer is still heard.
+export const PROGRAM_BATCH_LIMITS = Object.freeze({
+  programSteps: 50000,
+  modSteps: 400000,
+  eventSteps: 400000,
+});
+// Words to the player one batch says (a toast, a notice): a loop of a thousand
+// messages is a few, not a thousand toasts. A mod's interface's own requests
+// (a button shown, a message to its stage) have a bound of their own. Held
+// where they are said (here, and language/actions.js), never gathered first.
+export const MOST_MESSAGES_PER_BATCH = 20;
+export const MOST_UI_PER_BATCH = 100;
 const MAX_HAPPENED = 500;
 const MAX_ASKS = 24;
 
@@ -69,12 +79,17 @@ const nextRandom = (state) => {
   return { state: next, value: ((value ^ (value >>> 14)) >>> 0) / 4294967296 };
 };
 
+// A program's key ("event:<id>", "mod:<mod>:<program>") and a question's id,
+// the only keys read from a save ("__proto__" would set the object's prototype).
+const PROGRAM_KEY = /^(event|mod):.{1,296}$/;
+const ASK_ID = /^ask-\d{1,12}$/;
+
 // The state as the world keeps it, read strictly.
 export const normalizeProgramState = (raw, { seed = "" } = {}) => {
   const state = isRecord(raw) ? raw : {};
   const programs = {};
   for (const [key, entry] of Object.entries(isRecord(state.programs) ? state.programs : {})) {
-    if (!isRecord(entry) || key.length > 300) continue;
+    if (!isRecord(entry) || !PROGRAM_KEY.test(key)) continue;
     programs[key] = {
       hash: typeof entry.hash === "string" ? entry.hash : "",
       vars: isRecord(entry.vars) ? entry.vars : {},
@@ -83,7 +98,7 @@ export const normalizeProgramState = (raw, { seed = "" } = {}) => {
   }
   const asks = {};
   for (const [id, ask] of Object.entries(isRecord(state.asks) ? state.asks : {}).slice(-MAX_ASKS)) {
-    if (!isRecord(ask) || typeof ask.key !== "string") continue;
+    if (!isRecord(ask) || typeof ask.key !== "string" || !ASK_ID.test(id)) continue;
     asks[id] = {
       key: ask.key,
       question: String(ask.question ?? "").slice(0, 400),
@@ -112,7 +127,7 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
     if (!entry?.program || !KINDS[entry.kind] || byKey.has(entry.key)) continue;
     byKey.set(entry.key, entry);
     const hash = programHash(entry.program);
-    const saved = current.programs[entry.key];
+    const saved = Object.hasOwn(current.programs, entry.key) ? current.programs[entry.key] : null;
     if (!saved || saved.hash !== hash) {
       // A program the save has not seen, or one changed since (its author edited it, a mod was updated): afresh.
       current.programs[entry.key] = {
@@ -124,7 +139,7 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
     } else {
       const threads = {};
       for (const [script, raw] of Object.entries(saved.threads)) {
-        const thread = readThread(entry.program, raw);
+        const thread = readThread(entry.program, raw, { depth: KINDS[entry.kind].limits.depth });
         if (thread) threads[script] = thread;
       }
       saved.threads = threads;
@@ -144,6 +159,14 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
     current.rng = step.state;
     return step.value;
   };
+
+  // The batch's share of steps, by program and by pool.
+  const budget = createBatchBudget((key) => (key.startsWith("event:")
+    ? { pool: "events", poolSteps: PROGRAM_BATCH_LIMITS.eventSteps, programSteps: PROGRAM_BATCH_LIMITS.programSteps }
+    : { pool: "mods", poolSteps: PROGRAM_BATCH_LIMITS.modSteps, programSteps: PROGRAM_BATCH_LIMITS.programSteps }));
+  const spent = (entry, result) => budget.spent(entry.key, result.overBudget);
+  // What the batch has said so far (the caller's count, through its rounds, or this call's own).
+  let said = { words: 0, ui: 0 };
 
   const effectsFor = (entry, result) => {
     const programState = current.programs[entry.key];
@@ -174,7 +197,11 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
           put(name, items);
         },
         clearSet: (name) => put(name, []),
-        toast: (text) => result.messages.push({ kind: "toast", title: "", text, source: entry.source }),
+        toast: (text) => {
+          if (said.words >= MOST_MESSAGES_PER_BATCH) return;
+          said.words += 1;
+          result.messages.push({ kind: "toast", title: "", text, source: entry.source });
+        },
         act: (op, args) => {
           result.actions.push({ key: entry.key, op, args, source: entry.source });
           result.changed = true;
@@ -204,7 +231,7 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
         vars: own.vars,
         progress: () => 0,
         random,
-        spend: stepBudget(KINDS[entry.kind].limits.steps),
+        spend: budget.spendFor(entry.key, stepBudget(KINDS[entry.kind].limits.steps)),
       },
       effects: own.effects,
     };
@@ -218,7 +245,7 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
       after = runThread(entry.program, thread, env, effects);
     } catch (error) {
       if (!(error instanceof StepBudgetError)) throw error;
-      result.overBudget.push(entry.key);
+      if (!result.overBudget.includes(entry.key)) result.overBudget.push(entry.key);
       after = null;
     }
     result.changed = true;
@@ -236,9 +263,11 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
   };
 
   const fire = (event, context, result) => {
-    // A player's answer: the thread that asked carries on.
+    // A player's answer: the thread that asked carries on (whatever its
+    // program has spent: an answer given is never lost).
     if (event.type === "choice_made") {
-      const ask = current.asks[String(event.payload?.ask ?? "")];
+      const id = String(event.payload?.ask ?? "");
+      const ask = Object.hasOwn(current.asks, id) ? current.asks[id] : null;
       const entry = ask ? byKey.get(ask.key) : null;
       if (!entry) return;
       for (const thread of Object.values(current.programs[entry.key].threads)) {
@@ -256,6 +285,7 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
       if (!hears(entry, event)) continue;
       for (const thread of Object.values(current.programs[entry.key].threads)) {
         if (thread?.wait?.kind !== "event" || thread.wait.trigger !== event.type) continue;
+        if (spent(entry, result)) break;
         const { env } = envFor(entry, context, { payload: event.payload }, result);
         let matched = false;
         try {
@@ -271,82 +301,52 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
       }
     }
     // Scripts it starts.
-    for (const { key, scriptIndex } of hats.get(event.type) ?? []) {
-      const entry = byKey.get(key);
-      if (!entry || !hears(entry, event)) continue;
-      if (current.programs[key].threads[scriptIndex]) continue;
-      const script = entry.program.scripts[scriptIndex];
-      if (event.type === "date_reached" && script.when.date !== event.date) continue;
-      if (script.when.filter) {
-        const { env } = envFor(entry, context, { payload: event.payload }, result);
-        let passes = false;
-        try {
-          passes = truthy(script.when.filter, env);
-        } catch (error) {
-          if (!(error instanceof StepBudgetError)) throw error;
-        }
-        if (!passes) continue;
-      }
-      run(entry, startThread(scriptIndex, event.type, event.payload), context, result);
-    }
+    startScripts(event, hats.get(event.type), {
+      entryOf: (key) => {
+        const entry = byKey.get(key);
+        return entry && hears(entry, event) && !spent(entry, result) ? entry : null;
+      },
+      programOf: (entry) => entry.program,
+      threadsOf: (entry) => current.programs[entry.key].threads,
+      envOf: (entry, payload) => envFor(entry, context, { payload }, result).env,
+      run: (entry, thread) => run(entry, thread, context, result),
+    });
   };
 
-  const watchedDates = () => {
-    const dates = new Set();
-    for (const entry of byKey.values()) {
-      for (const script of entry.program.scripts) if (script.when.trigger === "date_reached") dates.add(script.when.date);
-      for (const thread of Object.values(current.programs[entry.key].threads)) {
-        if (thread.wait?.kind === "event" && thread.wait.trigger === "date_reached") dates.add(thread.wait.date);
-      }
-    }
-    return dates;
-  };
+  const watchedDates = () => datesWatched((function* watched() {
+    for (const entry of byKey.values()) yield { program: entry.program, threads: current.programs[entry.key].threads };
+  })());
 
   return {
     // One batch. `context`: { player, game, reader or readerFor(entry) }.
+    // `tally` (achievements/programBatch.js createBatchTally) and `said`
+    // ({ words, ui }): the batch's counts, carried by a caller whose batch is
+    // several calls (the rounds of what its actions set off); else this call's own.
     // → { actions, messages, asks, overBudget, changed }
-    process(triggers, context) {
+    process(triggers, context, { tally = null, said: carried = null } = {}) {
       const result = { actions: [], messages: [], asks: [], overBudget: [], changed: false };
-      const queue = [...(Array.isArray(triggers) ? triggers : [])];
-      let added = 0;
-      for (let index = 0; index < queue.length; index += 1) {
-        const event = queue[index];
-        fire(event, context, result);
-        if (event.type === "turn") {
-          const fromDay = gameDateDayNumber(event.payload?.fromDate);
-          const toDay = gameDateDayNumber(event.payload?.toDate);
-          for (const date of watchedDates()) {
-            const day = gameDateDayNumber(date);
-            if (day === null || fromDay === null || toDay === null || !(fromDay < day && day <= toDay)) continue;
-            if (added++ < MAX_ADDED_TRIGGERS) queue.push({ type: "date_reached", date, payload: { fromDate: event.payload.fromDate, toDate: event.payload.toDate } });
-          }
-        }
-      }
+      budget.begin(tally);
+      said = isRecord(carried) ? carried : { words: 0, ui: 0 };
+      if (!Number.isFinite(said.words)) said.words = 0;
+      createTriggerQueue(triggers, { fire: (event) => fire(event, context, result), watchedDates }).drain();
       // Every waiting thread, once the world has changed.
-      for (const entry of byKey.values()) {
-        for (const thread of Object.values(current.programs[entry.key].threads)) {
-          if (!thread.wait || thread.wait.kind === "choice") continue;
-          const { env } = envFor(entry, context, thread, result);
-          let outcome = "wait";
-          const sinceBefore = thread.wait.since;
-          try {
-            outcome = reviewWait(entry.program, thread, env);
-          } catch (error) {
-            if (!(error instanceof StepBudgetError)) throw error;
-            outcome = "broken";
-          }
-          if (thread.wait && thread.wait.since !== sinceBefore) result.changed = true;
-          if (outcome === "wait") continue;
-          releaseWait(entry.program, thread, outcome);
-          if (thread.stack.length === 0) {
-            delete current.programs[entry.key].threads[thread.script];
-            result.changed = true;
-            continue;
-          }
-          run(entry, thread, context, result);
-        }
-      }
+      reviewWaitingThreads(byKey.values(), {
+        programOf: (entry) => entry.program,
+        threadsOf: (entry) => current.programs[entry.key].threads,
+        // A question waits for its answer; a program past its share for the next batch.
+        skips: (entry, thread) => thread.wait.kind === "choice" || spent(entry, result),
+        envOf: (entry, thread) => envFor(entry, context, thread, result).env,
+        run: (entry, thread) => run(entry, thread, context, result),
+        result,
+      });
       return result;
+    },
+    // The next number of the state's own serial (a question's id, the id of an
+    // event a program writes): kept in the world with the rest, so it never
+    // repeats, and a turn undone takes it back.
+    nextSeq() {
+      current.seq += 1;
+      return current.seq;
     },
     // A scripted event made to happen (by its program, or by its date and rules).
     noteHappened(name) {

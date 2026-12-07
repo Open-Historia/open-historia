@@ -24,7 +24,7 @@ const isRecord = (value) => Boolean(value) && typeof value === "object" && !Arra
 
 export class StepBudgetError extends RangeError {
   constructor() {
-    super("An achievement's program ran past its step budget.");
+    super("A program ran past its step budget.");
     this.name = "StepBudgetError";
   }
 }
@@ -424,11 +424,16 @@ export const releaseWait = (program, thread, outcome) => {
 
 // A thread read back from a save, or null when it is not one this program
 // could have left (its program changed; a scenario's author edited it).
-export const readThread = (program, raw) => {
+// `depth`: how deep a program of its kind may be (an achievement's by
+// default; a mod's is deeper). A thread deeper than its kind allows is none
+// the program left: it is dropped whole, never cut short, which would carry it
+// on somewhere else.
+export const readThread = (program, raw, { depth = LIMITS.depth } = {}) => {
   if (!isRecord(raw) || !Array.isArray(raw.stack) || !Number.isInteger(raw.script)) return null;
   if (!program.scripts?.[raw.script]) return null;
+  if (raw.stack.length > depth + 2) return null;
   const stack = [];
-  for (const frame of raw.stack.slice(0, LIMITS.depth + 2)) {
+  for (const frame of raw.stack) {
     if (!isRecord(frame) || !Array.isArray(frame.path) || !listAt(program, frame.path)) return null;
     stack.push({ path: [...frame.path], i: Math.max(0, Math.trunc(Number(frame.i) || 0)), ...(frame.left > 1 ? { left: Math.min(LIMITS.repeat, Math.trunc(frame.left)) } : {}) });
   }

@@ -28,9 +28,10 @@
 
 import { createReadingTrail } from "../achievements/readingTrail.js";
 import { checkProgram } from "./check.js";
-import { createProgramEngine, PROGRAM_STATE_FIELD } from "./programEngine.js";
+import { MOST_MESSAGES_PER_BATCH, MOST_UI_PER_BATCH, PROGRAM_STATE_FIELD, createProgramEngine } from "./programEngine.js";
+import { createBatchTally } from "../achievements/programBatch.js";
 import { createProgramReader } from "./programReader.js";
-import { MOST_WRITES_PER_BATCH, applyProgramActions } from "./actions.js";
+import { MOST_REFUSED_PER_BATCH, MOST_WRITES_PER_BATCH, applyProgramActions } from "./actions.js";
 import { modHash, normalizeMod } from "./mods.js";
 import { isScenarioGameMod } from "./scenarioMods.js";
 
@@ -41,11 +42,8 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export const CASCADE_MOST = 6;
 export const CASCADE_ROUNDS = 4;
-// Words to the player one batch says (a toast, a notice): a loop of a thousand
-// messages is a few, not a thousand toasts. A mod's interface's own requests
-// (a button shown, a message to its stage) have a bound of their own.
-export const MOST_MESSAGES_PER_BATCH = 20;
-export const MOST_UI_PER_BATCH = 100;
+// What one batch says (programEngine.js holds the bounds where the words are said).
+export { MOST_MESSAGES_PER_BATCH, MOST_UI_PER_BATCH };
 // What waits for a mod at the next reading (its stage's messages, its buttons
 // pressed): a stage sending every frame fills it, and the rest wait no longer.
 export const MOST_QUEUED_PER_MOD = 32;
@@ -229,31 +227,45 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       return { triggers: heard, stopped: selfWrites > CASCADE_MOST, context: contextFor(docs, facts), epoch, ...(again.length ? { again: true } : {}) };
     },
     // Runs the triggers and carries the actions out on `world`, in memory.
-    // → { world, history, messages, asks, refused, overBudget, changed }
+    // → { world, history, messages, asks, refused, refusedMore, overBudget, changed }
+    // (`refused` lists a bounded few; `refusedMore` counts the rest.)
     apply(world, reading, { date = "", round = 0, regionCatalog = catalog, placeOf = null } = {}) {
       let current = world;
-      const out = { history: [], messages: [], asks: [], refused: [], overBudget: [], changed: false };
+      const out = { history: [], messages: [], asks: [], refused: [], refusedMore: 0, overBudget: [], changed: false };
       // A reading from before a turn was undone: what it heard no longer happened.
       if (!engine || (reading.epoch !== undefined && reading.epoch !== epoch)) return { world: current, ...out };
       let triggers = reading.triggers;
-      // One share of world changes for the whole batch, every round together.
+      // One batch, every round together: one share of world changes, one
+      // budget of steps (programEngine.js PROGRAM_BATCH_LIMITS), one bound on
+      // what is said. And one serial, the engine's own, for the ids of what is written.
       const writes = { left: MOST_WRITES_PER_BATCH };
+      const tally = createBatchTally();
+      const said = { words: 0, ui: 0 };
+      const seq = () => engine.nextSeq();
+      // (Never a spread: a list of a hundred thousand is more arguments than a call takes.)
+      const add = (to, from) => {
+        for (const item of from) to.push(item);
+      };
       for (let round_ = 0; round_ < CASCADE_ROUNDS && triggers.length; round_ += 1) {
-        const result = engine.process(triggers, reading.context);
-        out.messages.push(...result.messages);
-        out.asks.push(...result.asks);
-        out.overBudget.push(...result.overBudget);
+        const result = engine.process(triggers, reading.context, { tally, said });
+        add(out.messages, result.messages);
+        add(out.asks, result.asks);
+        for (const key of result.overBudget) if (!out.overBudget.includes(key)) out.overBudget.push(key);
         if (result.changed) out.changed = true;
         if (!result.actions.length) break;
         const applied = applyProgramActions({
           world: current,
           actions: result.actions,
-          context: { date, round, player: reading.context.player, regionCatalog, placeOf, writes },
+          context: { date, round, player: reading.context.player, regionCatalog, placeOf, writes, said, seq },
         });
         current = applied.world;
-        out.history.push(...applied.history);
-        out.messages.push(...applied.messages);
-        out.refused.push(...applied.refused);
+        add(out.history, applied.history);
+        add(out.messages, applied.messages);
+        for (const entry of applied.refused) {
+          if (out.refused.length < MOST_REFUSED_PER_BATCH) out.refused.push(entry);
+          else out.refusedMore += 1;
+        }
+        out.refusedMore += applied.refusedMore;
         for (const action of applied.applied) {
           if (action.op !== "happen") continue;
           const entry = entries.find((candidate) => candidate.key === action.key);
@@ -263,13 +275,6 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
         triggers = applied.triggers;
       }
       if (out.changed) current = { ...current, [PROGRAM_STATE_FIELD]: clone(engine.state()) };
-      // A bounded few words for the player; the interface's requests by their own bound.
-      const words = out.messages.filter((message) => message.kind !== "ui");
-      const face = out.messages.filter((message) => message.kind === "ui");
-      if (words.length > MOST_MESSAGES_PER_BATCH || face.length > MOST_UI_PER_BATCH) {
-        const kept = new Set([...words.slice(0, MOST_MESSAGES_PER_BATCH), ...face.slice(0, MOST_UI_PER_BATCH)]);
-        out.messages = out.messages.filter((message) => kept.has(message));
-      }
       return { world: current, ...out };
     },
     // The plan of `reading` could not be written (the world's write failed, or
