@@ -47,6 +47,10 @@ export const KIND_FORMATS = Object.freeze({
 
 // An achievement's budget (unchanged since achievements shipped: a scenario's
 // file that breaks one is refused, not trimmed).
+// Blocks of an author's own in one program, and the inputs of one.
+export const MAX_OWN_BLOCKS = 32;
+export const MAX_BLOCK_PARAMS = 4;
+export const BLOCK_ARG_NAMES = Object.freeze(["a", "b", "c", "d"]);
 export const LIMITS = Object.freeze({
   scripts: 16,
   nodes: 600,
@@ -89,7 +93,7 @@ export const PICKS = Object.freeze([
   "scriptedEvent", "modStat", "panel", "panelButton",
   // A mod's stage and interface: its sprites (and "edge", "mouse"), their
   // costumes, its backdrops, the keyboard's keys, colours, its buttons.
-  "sprite", "costume", "key", "rotationStyle", "effect",
+  "sprite", "costume", "key", "rotationStyle", "effect", "sound",
 ]);
 
 const arg = (type, extra = {}) => Object.freeze({ type, ...extra });
@@ -262,6 +266,10 @@ export const EXTRA_VALUE_OPS = Object.freeze({
   // Seconds since the stage started, or since resetTimer().
   timer: { args: {}, returns: "number", kinds: STAGE_ONLY },
   costumeNumber: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  // How loud the sprites' sounds play, from 0 to 100.
+  volume: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  // An input of the block of the author's own that this step is in ("make a block").
+  param: { args: {}, returns: "any", named: "param", kinds: EVENTS_MODS_AND_STAGES },
   // The width and height of the game's screen, in the sprites' own measure.
   screenWidth: { args: {}, returns: "number", kinds: STAGE_ONLY },
   screenHeight: { args: {}, returns: "number", kinds: STAGE_ONLY },
@@ -324,6 +332,8 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   changeModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), by: NUM }, lists: [], kinds: Object.freeze(["mod"]) },
   // A message the mod's sprites hear ("when game message").
   sendToStage: { args: { text: TXT }, lists: [], kinds: MOD_ONLY },
+  // A block of the author's own ("make a block": the program's \`blocks\`), run with up to four inputs.
+  runBlock: { args: { a: arg("any", { optional: true }), b: arg("any", { optional: true }), c: arg("any", { optional: true }), d: arg("any", { optional: true }) }, lists: [], kinds: EVENTS_MODS_AND_STAGES, named: "block" },
   // --- A stage's ---
   goTo: { args: { sprite: SPRITE, x: NUM, y: NUM }, lists: [], kinds: STAGE_ONLY },
   moveBy: { args: { sprite: SPRITE, x: NUM, y: NUM }, lists: [], kinds: STAGE_ONLY },
@@ -377,6 +387,12 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   askAndWait: { args: { question: TXT }, lists: [], kinds: STAGE_ONLY, wait: true },
   stopAll: { args: {}, lists: [], kinds: STAGE_ONLY },
   stopOtherScripts: { args: {}, lists: [], kinds: STAGE_ONLY },
+  // Sounds (a sprite's own, by name): started and left playing, or played to their end.
+  playSound: { args: { sound: arg("text", { pick: "sound" }) }, lists: [], kinds: STAGE_ONLY },
+  playSoundUntilDone: { args: { sound: arg("text", { pick: "sound" }) }, lists: [], kinds: STAGE_ONLY, wait: true },
+  stopAllSounds: { args: {}, lists: [], kinds: STAGE_ONLY },
+  setVolume: { args: { to: NUM }, lists: [], kinds: STAGE_ONLY },
+  changeVolume: { args: { by: NUM }, lists: [], kinds: STAGE_ONLY },
   // One of the game's own buttons does what it always does (its default script is just this).
   doNormalJob: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
   // A message the mod's game side hears ("when stage message"): its programs may change the world.
@@ -393,7 +409,7 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
 export const VALUE_OPS = Object.freeze({ ...BASE_VALUE_OPS, ...EXTRA_VALUE_OPS });
 export const STATEMENT_OPS = Object.freeze({ ...BASE_STATEMENT_OPS, ...EXTRA_STATEMENT_OPS });
 // The statements after which a script is waiting.
-export const WAIT_OPS = Object.freeze(new Set(["waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "ask", "waitSeconds", "forever", "repeatUntil", "glide", "sayFor", "broadcastAndWait", "askAndWait"]));
+export const WAIT_OPS = Object.freeze(new Set(["waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "ask", "waitSeconds", "forever", "repeatUntil", "glide", "sayFor", "broadcastAndWait", "askAndWait", "playSoundUntilDone"]));
 // The statements that change the world.
 export const WRITE_OPS = Object.freeze(new Set(Object.entries(STATEMENT_OPS).filter(([, spec]) => spec.writes).map(([op]) => op)));
 // The statements a scripted event or mod may use to talk to the player, which change nothing.
@@ -476,19 +492,20 @@ export const KINDS = Object.freeze({
   mod: freezeKind({
     kind: "mod",
     format: KIND_FORMATS.mod,
-    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => !ACHIEVEMENT_ONLY_VALUES.has(op)), ...kindOf(EXTRA_VALUE_OPS, "mod")],
+    // A mod reads the device's achievements too ("if the achievement is unlocked, something happens": the owner, 2026-12-07).
+    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => op !== "progress"), ...kindOf(EXTRA_VALUE_OPS, "mod")],
     statements: [...Object.keys(BASE_STATEMENT_OPS).filter((op) => !ACHIEVEMENT_ONLY_STATEMENTS.has(op)), ...kindOf(EXTRA_STATEMENT_OPS, "mod")],
-    triggers: [...WORLD_TRIGGERS_FOR_ACTS, "scripted_event", "panel_button", "stage_message"],
+    triggers: [...WORLD_TRIGGERS_FOR_ACTS, "achievement_unlocked", "scripted_event", "panel_button", "stage_message"],
     variableScopes: ["game"],
     limits: MOD_LIMITS,
   }),
   stage: freezeKind({
     kind: "stage",
     format: KIND_FORMATS.stage,
-    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => !ACHIEVEMENT_ONLY_VALUES.has(op)), ...kindOf(EXTRA_VALUE_OPS, "stage")],
+    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => op !== "progress"), ...kindOf(EXTRA_VALUE_OPS, "stage")],
     // A stage's own flow: its waits are seconds and frames, never game days.
     statements: [...Object.keys(BASE_STATEMENT_OPS).filter((op) => !ACHIEVEMENT_ONLY_STATEMENTS.has(op) && !["waitHeld", "waitDays", "waitFor", "hold"].includes(op)), ...kindOf(EXTRA_STATEMENT_OPS, "stage")],
-    triggers: STAGE_TRIGGERS,
+    triggers: [...STAGE_TRIGGERS, "achievement_unlocked"],
     variableScopes: ["game"],
     limits: STAGE_LIMITS,
   }),

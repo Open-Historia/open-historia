@@ -74,6 +74,9 @@ export const MOD_LIMITS = Object.freeze({
   sprites: 64,
   costumes: 24,
   partName: 60,
+  // A sprite's sounds, and one sound as its data URL (they count with the pictures).
+  sounds: 12,
+  sound: 1_500_000,
   // One picture, as its data URL; and every picture of the mod together.
   picture: 1_200_000,
   pictures: 7_000_000,
@@ -163,6 +166,24 @@ export const modPictureOf = (value) => {
   if (!size || size.width < 1 || size.height < 1) return "";
   if (size.width > MOD_PICTURE_MOST_SIDE || size.height > MOD_PICTURE_MOST_SIDE || size.width * size.height > MOD_PICTURE_MOST_PIXELS) return "";
   return text;
+};
+const SOUND_DATA_URL = /^data:audio\/(mpeg|wav|ogg);base64,([A-Za-z0-9+/]+={0,2})$/;
+// A sound a mod may carry: an MP3, WAV or Ogg data URL whose first bytes say so, or "".
+export const modSoundOf = (value) => {
+  const text = String(value ?? "");
+  if (text.length > MOD_LIMITS.sound) return "";
+  const match = SOUND_DATA_URL.exec(text);
+  if (!match) return "";
+  let head = "";
+  try {
+    head = atob(match[2].slice(0, 16));
+  } catch {
+    return "";
+  }
+  const kind = head.startsWith("ID3") || (head.charCodeAt(0) === 0xff && (head.charCodeAt(1) & 0xe0) === 0xe0) ? "mpeg"
+    : head.startsWith("RIFF") && head.slice(8, 12) === "WAVE" ? "wav"
+      : head.startsWith("OggS") ? "ogg" : "";
+  return kind === match[1] ? text : "";
 };
 const finiteOr = (value, fallback, low, high) => {
   const n = Number(value);
@@ -294,6 +315,20 @@ export const normalizeMod = (raw) => {
     });
     return out;
   };
+  const soundsAt = (rows, path) => {
+    const out = [];
+    const names = new Set();
+    if (list(rows).length > MOD_LIMITS.sounds) problems.push(problem(path, "bad-sound"));
+    list(rows).slice(0, MOD_LIMITS.sounds).forEach((row, index) => {
+      const soundName = clean(row?.name, MOD_LIMITS.partName);
+      const sound = isRecord(row) ? modSoundOf(row.sound) : "";
+      if (!soundName || !sound || names.has(soundName.toLowerCase())) return void problems.push(problem([...path, index], "bad-sound"));
+      names.add(soundName.toLowerCase());
+      pictureChars += sound.length;
+      out.push({ name: soundName, sound });
+    });
+    return out;
+  };
   // A sprite's own scripts (kind "stage"), or none.
   const scriptsAt = (value, path) => {
     if (value === undefined || value === null) return null;
@@ -325,6 +360,7 @@ export const normalizeMod = (raw) => {
           direction: finiteOr(row.direction, 90, -180, 180),
           shown: row.shown !== false,
           costumes,
+          sounds: soundsAt(row.sounds, [...path, "sounds"]),
           ...(program ? { program } : {}),
         });
       });
@@ -345,6 +381,7 @@ export const normalizeMod = (raw) => {
           size: finiteOr(row.size, 100, 1, 1000),
           shown: row.shown !== false,
           costumes: costumesAt(row.costumes, [...path, "costumes"]),
+          sounds: soundsAt(row.sounds, [...path, "sounds"]),
           ...(program ? { program } : {}),
         });
       });

@@ -35,7 +35,7 @@ VALUES:
 RULES:
   Countries, regions, figures and events are written by their NAMES, exactly as listed below, in "quotes". Never invent ids.
   Compare words only with ==, against the exact closed words a trigger or value gives (never by guessing at meaning).
-  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger.
+  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger define.
 
 TRIGGERS (when <words> / wait for <words>), each with its details:
   game start — when the game begins. Details: fresh (yes/no), scenario (text), fromCommunity (yes/no)
@@ -192,7 +192,7 @@ VALUES:
 RULES:
   Countries, regions, figures and events are written by their NAMES, exactly as listed below, in "quotes". Never invent ids.
   Compare words only with ==, against the exact closed words a trigger or value gives (never by guessing at meaning).
-  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger.
+  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger define.
   (profile var is not allowed here: variables are kept for the game only.)
 
 TRIGGERS (when <words> / wait for <words>), each with its details:
@@ -386,7 +386,7 @@ VALUES:
 RULES:
   Countries, regions, figures and events are written by their NAMES, exactly as listed below, in "quotes". Never invent ids.
   Compare words only with ==, against the exact closed words a trigger or value gives (never by guessing at meaning).
-  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger.
+  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger define.
   (profile var is not allowed here: variables are kept for the game only.)
 
 TRIGGERS (when <words> / wait for <words>), each with its details:
@@ -422,6 +422,7 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   group formed — when a group forms. Details: group (group name)
   group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
   message sent — when the player sends a message. Details: to (list), group (yes/no)
+  achievement unlocked — when an achievement is unlocked. Details: achievement (achievement name), global (yes/no)
   scripted event — when a scripted event happens. Details: event (scriptedEvent name), outcome (text), byProgram (yes/no)
   panel button — when a button of this mod is pressed (only this program hears it). Details: panel (panel name), button (panelButton name)
   stage message — when this mod's sprites send a message (only this program hears it). Details: text (text)
@@ -472,6 +473,8 @@ VALUES (read the world; usable in conditions and arguments):
   isGroup(country: country) → bool: country is a group
   groupCount() → number: number of groups
   groupRegions(group: group name) → number: regions controlled by group
+  achievementsUnlocked() → number: achievements unlocked
+  achievementUnlocked(achievement: achievement name) → bool: the achievement achievement is unlocked
   chance(percent: number) → bool: chance of percent percent
   random(min: number, max: number) → number: a random number from min to max
   join(a: any, b: any) → text: a joined with b
@@ -590,10 +593,11 @@ VALUES:
 RULES:
   Countries, regions, figures and events are written by their NAMES, exactly as listed below, in "quotes". Never invent ids.
   Compare words only with ==, against the exact closed words a trigger or value gives (never by guessing at meaning).
-  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger.
+  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger define.
   (profile var is not allowed here: variables are kept for the game only.)
 
 TRIGGERS (when <words> / wait for <words>), each with its details:
+  achievement unlocked — when an achievement is unlocked. Details: achievement (achievement name), global (yes/no)
   green flag — when the game opens. Details: none
   frame — every frame. Details: frame (number), seconds (number)
   key pressed — when a key is pressed. Details: key (key name)
@@ -650,6 +654,8 @@ VALUES (read the world; usable in conditions and arguments):
   isGroup(country: country) → bool: country is a group
   groupCount() → number: number of groups
   groupRegions(group: group name) → number: regions controlled by group
+  achievementsUnlocked() → number: achievements unlocked
+  achievementUnlocked(achievement: achievement name) → bool: the achievement achievement is unlocked
   chance(percent: number) → bool: chance of percent percent
   random(min: number, max: number) → number: a random number from min to max
   join(a: any, b: any) → text: a joined with b
@@ -669,6 +675,7 @@ VALUES (read the world; usable in conditions and arguments):
   mouseDown() → bool: the mouse is down
   timer() → number: timer
   costumeNumber(sprite: sprite name) → number: costume number of sprite
+  volume() → number: the volume
   screenWidth() → number: the screen's width
   screenHeight() → number: the screen's height
   typedAnswer() → text: what the player typed
@@ -727,6 +734,11 @@ ACTIONS (steps written as calls):
   askAndWait(question: text): ask question and wait [the script waits for the answer]
   stopAll(): stop every script
   stopOtherScripts(): stop this sprite's other scripts
+  playSound(sound: sound name): start the sound sound
+  playSoundUntilDone(sound: sound name): play the sound sound until it ends [the script waits for the answer]
+  stopAllSounds(): stop every sound
+  setVolume(to: number): set the volume to to percent
+  changeVolume(by: number): change the volume by by
   doNormalJob(sprite: sprite name): sprite does its normal job
   sendToGame(text: text): tell the game text
 

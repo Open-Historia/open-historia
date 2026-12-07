@@ -94,6 +94,13 @@ export const PROBLEM_TEXT = Object.freeze({
   "bad-costume": "A costume needs a name.",
   "duplicate-costume": "Two costumes of one sprite share one name.",
   "no-costume": "A sprite needs at least one costume.",
+  "too-many-blocks": "A program may have at most 32 blocks of its own.",
+  "bad-block-name": "A block of your own needs a name of one plain word that the language does not already use.",
+  "duplicate-block": "Two blocks of your own share one name.",
+  "bad-block-inputs": "A block of your own takes at most four inputs, each named with one plain word, no two alike.",
+  "unknown-block": "A step runs a block of your own that this program does not have.",
+  "unknown-input": "A value reads an input that its block does not have.",
+  "bad-sound": "A sound is not an MP3, WAV or Ogg sound, or is too large.",
   "bad-part": "The mod changes a button the game does not have, or the same one twice.",
 });
 

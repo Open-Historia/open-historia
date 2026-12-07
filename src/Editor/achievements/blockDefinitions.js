@@ -162,6 +162,8 @@ export const BLOCK_TEXT = Object.freeze({
   mouseDown: { blockLabel: "the mouse is down" },
   timer: { blockLabel: "timer" },
   costumeNumber: { blockLabel: "costume number of {{sprite}}" },
+  volume: { blockLabel: "the volume" },
+  param: { blockLabel: "my block's input {{name}}" },
   screenWidth: { blockLabel: "the screen's width" },
   screenHeight: { blockLabel: "the screen's height" },
   typedAnswer: { blockLabel: "what the player typed" },
@@ -264,6 +266,14 @@ export const BLOCK_TEXT = Object.freeze({
   waitSeconds: { blockLabel: "wait {{seconds}} seconds" },
   forever: { blockLabel: "forever" },
   repeatUntil: { blockLabel: "repeat until {{cond}}" },
+  // Blocks of the author's own.
+  define: { blockLabel: "define the block {{name}} with the inputs {{params}}" },
+  runBlock: { blockLabel: "run my block {{name}} with {{a}} {{b}} {{c}} {{d}}" },
+  playSound: { blockLabel: "start the sound {{sound}}" },
+  playSoundUntilDone: { blockLabel: "play the sound {{sound}} until it ends" },
+  stopAllSounds: { blockLabel: "stop every sound" },
+  setVolume: { blockLabel: "set the volume to {{to}} percent" },
+  changeVolume: { blockLabel: "change the volume by {{by}}" },
   // The second lines.
   onlyIf: { blockLabel: "only if {{filter}}" },
   otherwise: { blockLabel: "otherwise" },
@@ -472,6 +482,8 @@ export const TOOLBOX_TEXT = Object.freeze({
   motion: { categoryLabel: "Motion" },
   looks: { categoryLabel: "Looks" },
   sensing: { categoryLabel: "Sensing" },
+  sound: { categoryLabel: "Sound" },
+  myBlocks: { categoryLabel: "My blocks" },
 });
 
 // --- Which family colours each block --------------------------------------------
@@ -492,7 +504,7 @@ const FAMILY_OF_VALUE = Object.freeze({
   spriteX: "motion", spriteY: "motion", spriteDirection: "motion", distanceTo: "sensing",
   spriteSize: "looks", spriteCostume: "looks", spriteShown: "looks", spriteExists: "looks", backdropName: "looks",
   touching: "sensing", touchingColor: "sensing", keyDown: "sensing", mouseX: "sensing", mouseY: "sensing", mouseDown: "sensing", timer: "sensing",
-  costumeNumber: "looks", screenWidth: "sensing", screenHeight: "sensing", typedAnswer: "sensing",
+  volume: "sound", param: "myBlocks", costumeNumber: "looks", screenWidth: "sensing", screenHeight: "sensing", typedAnswer: "sensing",
   mod: "math", power: "math", sqrt: "math", floor: "math", ceiling: "math", sin: "math", cos: "math", tan: "math", ln: "math",
   letterOf: "values", textLength: "math", textContains: "logic",
 });
@@ -504,7 +516,8 @@ const FAMILY_OF_STATEMENT = Object.freeze({
   happen: "actions", callEvent: "actions", addEvent: "actions", changeStat: "actions", setStat: "actions",
   moveRegion: "actions", dissolveCountry: "actions", startWar: "actions", endWar: "actions", signTreaty: "actions",
   endTreaty: "actions", changeRelation: "actions", addUnits: "actions", setModStat: "figures", changeModStat: "figures",
-  sendToStage: "messages",
+  sendToStage: "messages", runBlock: "myBlocks",
+  playSound: "sound", playSoundUntilDone: "sound", stopAllSounds: "sound", setVolume: "sound", changeVolume: "sound",
   setX: "motion", setY: "motion", changeX: "motion", changeY: "motion", goToSprite: "motion", glide: "motion", bounceOnEdge: "motion", setRotationStyle: "motion",
   sayFor: "looks", setEffect: "looks", changeEffect: "looks", clearEffects: "looks", goToBack: "looks", changeLayer: "looks",
   cloneMyself: "control", broadcastAndWait: "control", askAndWait: "sensing", stopAll: "control", stopOtherScripts: "control", doNormalJob: "actions",
@@ -536,7 +549,7 @@ export const countryPickerNames = (options) => [...new Set((Array.isArray(option
   .map((option) => String(option?.name || option?.code || "").trim())
   .filter(Boolean))];
 
-const EMPTY_PICKER_DATA = Object.freeze({ kind: "achievement", countries: [], regions: [], groups: [], stats: [], unitTypes: [], achievements: [], variables: [], scriptedEvents: [], modStats: [], panels: [], panelButtons: [], sprites: [], costumes: [] });
+const EMPTY_PICKER_DATA = Object.freeze({ kind: "achievement", countries: [], regions: [], groups: [], stats: [], unitTypes: [], achievements: [], variables: [], scriptedEvents: [], modStats: [], panels: [], panelButtons: [], sprites: [], costumes: [], sounds: [] });
 let pickerData = EMPTY_PICKER_DATA;
 export const setPickerData = (data = {}) => {
   const names = (value) => [...new Set((Array.isArray(value) ? value : []).map((entry) => String(entry ?? "").trim()).filter(Boolean))];
@@ -558,6 +571,7 @@ export const setPickerData = (data = {}) => {
     panelButtons: names(data.panelButtons),
     sprites: names(data.sprites),
     costumes: names(data.costumes),
+    sounds: names(data.sounds),
   };
 };
 export const getPickerData = () => pickerData;
@@ -606,6 +620,9 @@ export const pickerOptions = (pick, { optional = false, current = "" } = {}) => 
       break;
     case "costume":
       out = pickerData.costumes.map((name) => [name, name]);
+      break;
+    case "sound":
+      out = pickerData.sounds.map((name) => [name, name]);
       break;
 
     case "difficulty":
@@ -703,6 +720,8 @@ const valueBlockJson = (op) => {
   if (spec.literal === "bool") args.value = { type: "field_oh_choice", name: "VALUE", choice: "literal", value: "TRUE" };
   if (spec.named === "field") args.name = { type: "field_oh_choice", name: "NAME", choice: "field", value: ALL_FIELDS[0] };
   if (spec.named === "variable") args.name = { type: "field_oh_choice", name: "NAME", choice: "variable", value: "" };
+  // An input of a block of the author's own, by its name.
+  if (spec.named === "param") args.name = { type: "field_input", name: "NAME", text: "input" };
   for (const [name, argSpec] of Object.entries(spec.args)) args[name] = valueArg(name, argSpec);
   const { message, args: ordered } = blocklyMessage(textOf(BLOCK_TEXT[op]) || op, args);
   return {
@@ -735,6 +754,8 @@ const statementBlocksJson = () => {
   for (const [op, spec] of Object.entries(STATEMENT_OPS)) {
     const args = {};
     if (spec.named === "variable") args.name = { type: "field_oh_choice", name: "NAME", choice: "variable", value: "" };
+    // A block of the author's own, by its name.
+    if (spec.named === "block") args.name = { type: "field_input", name: "NAME", text: "myBlock" };
     if (spec.message || spec.noteText) args.text = { type: "field_input", name: "TEXT", text: "" };
     for (const [name, argSpec] of Object.entries(spec.args)) args[name] = valueArg(name, argSpec);
     if (op === "if") {
@@ -793,6 +814,17 @@ const hatBlocksJson = () => TRIGGER_IDS.map((trigger) => {
   };
 });
 
+// "Make a block": the hat that defines a block of the author's own, its name
+// and its inputs' names (up to four, with commas between), its steps under it.
+export const DEFINE_BLOCK = "oh_define";
+const defineBlockJson = () => {
+  const { message, args } = blocklyMessage(textOf(BLOCK_TEXT.define), {
+    name: { type: "field_input", name: "NAME", text: "myBlock" },
+    params: { type: "field_input", name: "PARAMS", text: "" },
+  });
+  return { type: DEFINE_BLOCK, message0: message, args0: args, nextStatement: null, inputsInline: true, style: blockStyleName("myBlocks") };
+};
+
 // Every picker kind any argument of the format names, plus the event tags.
 export const PICKER_KINDS = Object.freeze([...new Set([
   ...Object.values(VALUE_OPS).flatMap((spec) => Object.values(spec.args).map((argSpec) => argSpec.pick).filter(Boolean)),
@@ -832,6 +864,7 @@ export const allBlockJson = () => [
   ...Object.keys(VALUE_OPS).map(valueBlockJson),
   ...statementBlocksJson(),
   ...hatBlocksJson(),
+  defineBlockJson(),
   ...pickerBlocksJson(),
 ].map(withRowBreaks);
 

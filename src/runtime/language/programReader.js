@@ -15,8 +15,9 @@ const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 // `modId`, `modStats`: the mod reading its own figures (none for an event).
 // `rules`, `scriptedEventState`: an event's own conditions (its simple form's),
 // judged as the time skip judges a dated event's (scriptedEventResolution.js).
-export const createProgramReader = ({ facts, world = {}, happened = () => false, modId = "", modStats = [], rules = null, scriptedEventState = {} } = {}) => {
-  const base = createReader({ facts, world });
+export const createProgramReader = ({ facts, world = {}, happened = () => false, modId = "", modStats = [], rules = null, scriptedEventState = {}, profile = null, scenarioKey = "" } = {}) => {
+  // `profile`: this device's achievements ({ unlockedCount(), isUnlocked(key) }), for a mod's reads of them.
+  const base = createReader({ facts, world, profile, scenarioKey });
   const extra = {
     happened: ({ event }) => happened(event),
     rulesHold: () => {

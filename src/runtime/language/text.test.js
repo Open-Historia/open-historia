@@ -85,8 +85,9 @@ for (const kind of Object.keys(KINDS)) {
     listSample = kind === "stage" ? { op: "var", name: "seen" } : { op: "field", name: "winners" };
     fieldSample = kind === "stage" ? "text" : "winners";
     const variables = [{ name: "wars won", scope: "game", type: "number", initial: 0 }, { name: "seen", scope: "game", type: "set", initial: [] }];
-    const values = [...vocabulary.values].map((op) => ({ op: "if", cond: { op: "=", a: valueNode(op), b: { op: "text", value: "x" } }, then: [{ op: "note", text: op }], else: [] }));
-    const statements = [...vocabulary.statements].map(statementNode);
+    // (A block of the author's own and its inputs have a test of their own, below.)
+    const values = [...vocabulary.values].filter((op) => op !== "param").map((op) => ({ op: "if", cond: { op: "=", a: valueNode(op), b: { op: "text", value: "x" } }, then: [{ op: "note", text: op }], else: [] }));
+    const statements = [...vocabulary.statements].filter((op) => op !== "runBlock").map(statementNode);
     const raw = { variables, scripts: [{ when: { trigger: first, as: "war" }, do: values }, { when: { trigger: second }, do: statements }] };
     const program = checkProgram(raw, { kind, limits: { ...vocabulary.limits, nodes: 100000 } });
     assert.equal(program.ok, true, JSON.stringify(program.problems.slice(0, 4)));
@@ -267,4 +268,38 @@ test("tokens: numbers with exponents, comments know their line, nothing else is 
   assert.deepEqual(tokens.filter((token) => token.type === "comment").map((token) => token.sameLine), [true, false]);
   assert.ok(printableProgram({ scripts: [{ when: { trigger: "turn" }, do: [{ op: "stop" }] }] }));
   assert.equal(printableProgram({ scripts: [{ when: { trigger: "turn" }, do: [{ op: "launchRockets" }] }] }), false);
+});
+
+test("a block of the author's own: defined, run with its inputs, written out and read back the same", () => {
+  const source = `var total = 0
+
+// Runs the block twice.
+when turn {
+  add(3, 4)
+  add(total, 2)
+}
+
+// Adds two numbers to the total.
+define add(first, second) {
+  total += first + second
+  if first > 5 {
+    add(1, 1)
+  }
+}
+`;
+  for (const kind of ["event", "mod", "stage"]) {
+    const text = kind === "stage" ? source.replace("when turn", "when frame") : source;
+    const parsed = parseProgramText(text, { kind });
+    assert.equal(parsed.ok, true, parsed.error?.message);
+    const checked = checkProgram(parsed.program, { kind });
+    assert.equal(checked.ok, true, JSON.stringify(checked.problems));
+    assert.deepEqual(checked.program.blocks[0].params, ["first", "second"]);
+    assert.equal(printProgramText(checked.program), text);
+  }
+  // An achievement has none; a block that is not there, an input outside its block, a name the language uses.
+  assert.equal(checkProgram(parseProgramText(source, { kind: "achievement" }).program, { kind: "achievement" }).ok, false);
+  const codes = (program) => checkProgram(program, { kind: "mod" }).problems.map((problem) => problem.code);
+  assert.deepEqual(codes({ scripts: [{ when: { trigger: "turn" }, do: [{ op: "runBlock", name: "nothing" }] }] }), ["unknown-block"]);
+  assert.deepEqual(codes({ scripts: [{ when: { trigger: "turn" }, do: [{ op: "message", text: { op: "param", name: "x" } }] }] }), ["unknown-input"]);
+  assert.deepEqual(codes({ blocks: [{ name: "message", params: [], do: [] }], scripts: [{ when: { trigger: "turn" }, do: [{ op: "stop" }] }] }), ["bad-block-name"]);
 });

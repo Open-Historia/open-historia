@@ -28,6 +28,8 @@ import {
   STATEMENT_OPS,
   VALUE_OPS,
   VARIABLE_TYPES,
+  MAX_BLOCK_PARAMS,
+  MAX_OWN_BLOCKS,
   isProgramKind,
   triggerFieldType,
 } from "./vocabulary.js";
@@ -136,6 +138,30 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
   const variableOf = (name) => (typeof name === "string" ? byName.get(name.trim().toLowerCase()) : undefined);
   const variableType = (variable) => (variable.type === "set" ? "list" : variable.type);
 
+  // Blocks of the author's own ("make a block"): their names and inputs first,
+  // so a script, and a block, may run any of them.
+  const ownBlocks = new Map();
+  const rawBlocks = raw.blocks === undefined ? [] : raw.blocks;
+  if (!Array.isArray(rawBlocks)) problems.push(problem(["blocks"], "not-a-list"));
+  else if (rawBlocks.length && !vocabulary.statements.has("runBlock")) problems.push(problem(["blocks"], "not-in-kind", "runBlock"));
+  else {
+    if (rawBlocks.length > MAX_OWN_BLOCKS) problems.push(problem(["blocks"], "too-many-blocks", rawBlocks.length));
+    rawBlocks.slice(0, MAX_OWN_BLOCKS).forEach((entry, index) => {
+      const path = ["blocks", index];
+      const name = typeof entry?.name === "string" ? entry.name.trim() : "";
+      // A plain word that is no step or value of the language's own (the text form calls it by name).
+      if (!isRecord(entry) || !isBindingName(name) || has(STATEMENT_OPS, name) || has(VALUE_OPS, name)) return void problems.push(problem([...path, "name"], "bad-block-name", name));
+      if (ownBlocks.has(name.toLowerCase())) return void problems.push(problem([...path, "name"], "duplicate-block", name));
+      const params = Array.isArray(entry.params) ? entry.params.map((param) => (typeof param === "string" ? param.trim() : "")) : [];
+      if (params.length > MAX_BLOCK_PARAMS || params.some((param) => !isBindingName(param)) || new Set(params.map((param) => param.toLowerCase())).size !== params.length) {
+        return void problems.push(problem([...path, "params"], "bad-block-inputs", name));
+      }
+      ownBlocks.set(name.toLowerCase(), { name, params, raw: entry, index });
+    });
+  }
+  // The inputs of the block whose steps are being checked (none in a script).
+  let inputs = null;
+
   const knownValue = (op) => typeof op === "string" && has(VALUE_OPS, op);
   const knownStatement = (op) => typeof op === "string" && has(STATEMENT_OPS, op);
 
@@ -167,6 +193,12 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
     } else if (spec.literal === "bool") {
       if (typeof node.value !== "boolean") problems.push(problem(path, "bad-bool"));
       out.value = node.value === true;
+    }
+    if (spec.named === "param") {
+      const name = typeof node.name === "string" ? node.name.trim() : "";
+      const known = inputs?.find((param) => param.toLowerCase() === name.toLowerCase());
+      if (!known) problems.push(problem([...path, "name"], "unknown-input", name));
+      out.name = known ?? name;
     }
     if (spec.named === "field") {
       const name = typeof node.name === "string" ? node.name : "";
@@ -267,6 +299,11 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
         if (node.op === "setVar" && variable.type === "set") problems.push(problem([...path, "name"], "set-not-settable", variable.name));
       }
     }
+    if (spec.named === "block") {
+      const block = ownBlocks.get(typeof node.name === "string" ? node.name.trim().toLowerCase() : "");
+      if (!block) problems.push(problem([...path, "name"], "unknown-block", node.name));
+      else out.name = block.name;
+    }
     if (spec.message) {
       const text = typeof node.text === "string" ? node.text.trim() : "";
       if (!text || text.length > budget.toast) problems.push(problem([...path, "text"], "bad-toast"));
@@ -345,6 +382,18 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
       scripts.push(out);
     });
   }
+  // The blocks' own steps: they hear no trigger, and read their inputs.
+  const blocks = [];
+  for (const block of ownBlocks.values()) {
+    inputs = block.params;
+    const out = { name: block.name, params: [...block.params], do: checkList(block.raw.do, ["blocks", block.index, "do"], 1, new Map()) };
+    if (block.raw.note !== undefined && block.raw.note !== null) {
+      const note = noteText(block.raw.note, budget.note);
+      if (note) out.note = note;
+    }
+    blocks.push(out);
+  }
+  inputs = null;
   if (nodes > budget.nodes) problems.push(problem([], "too-many-nodes", nodes));
 
   let programNote = null;
@@ -356,7 +405,7 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
   const ok = problems.length === 0;
   return {
     ok,
-    program: ok ? { format: vocabulary.format, version: 1, variables, scripts, ...(programNote ? { note: programNote } : {}) } : null,
+    program: ok ? { format: vocabulary.format, version: 1, variables, scripts, ...(blocks.length ? { blocks } : {}), ...(programNote ? { note: programNote } : {}) } : null,
     problems,
     nodes,
   };

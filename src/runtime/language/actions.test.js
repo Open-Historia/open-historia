@@ -43,7 +43,7 @@ const run = (actions, world = baseWorld(), source = eventSource) => applyProgram
 
 test("every action the language has is carried out here", () => {
   // (A stage's own statements are carried out by the stage, language/stageEngine.js.)
-  const actions = Object.keys(EXTRA_STATEMENT_OPS).filter((op) => !["note", "ask"].includes(op) && EXTRA_STATEMENT_OPS[op].kinds?.join() !== "stage");
+  const actions = Object.keys(EXTRA_STATEMENT_OPS).filter((op) => !["note", "ask", "runBlock"].includes(op) && EXTRA_STATEMENT_OPS[op].kinds?.join() !== "stage");
   assert.deepEqual([...actions].sort(), [...ACTION_OPS].sort());
 });
 

@@ -94,7 +94,7 @@ export const anchorPoint = (anchor, width, height) => {
 
 // Every value the engine answers (the rest are the world's).
 const STAGE_VALUES = new Set(["spriteX", "spriteY", "spriteSize", "spriteDirection", "spriteCostume", "costumeNumber", "spriteShown", "spriteExists",
-  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "screenWidth", "screenHeight", "typedAnswer"]);
+  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "screenWidth", "screenHeight", "typedAnswer", "volume"]);
 
 // A key as the sprites name it: "space", "left", "right", "up", "down", "enter", or a letter or digit.
 export const keyName = (key) => {
@@ -116,8 +116,10 @@ export const keyName = (key) => {
  * `reader`: the world's reads ({ has, read }), or null; `context`: { player, game }.
  * Each may be a function, asked again every frame, so the sprites read the world as it is now.
  * `onToGame(text)`, `onMessage(text)`: what the sprites send out.
+ * `onSound({ action: "play" | "stop" | "volume", sound?, volume })`: what the page plays;
+ * `sounds.duration(sound)`: how many seconds a sound lasts (for "play until done").
  */
-export const createStageEngine = ({ stage = {}, programs = null, pictures = { info: () => null }, parts = null, reader = null, context = {}, random = Math.random, width: firstWidth = STAGE_WIDTH, height: firstHeight = STAGE_HEIGHT, onToGame = () => {}, onMessage = () => {} } = {}) => {
+export const createStageEngine = ({ stage = {}, programs = null, pictures = { info: () => null }, parts = null, reader = null, context = {}, sounds = null, onSound = () => {}, random = Math.random, width: firstWidth = STAGE_WIDTH, height: firstHeight = STAGE_HEIGHT, onToGame = () => {}, onMessage = () => {} } = {}) => {
   let width = clamp(Math.round(finite(firstWidth, STAGE_WIDTH)), 120, 10000);
   let height = clamp(Math.round(finite(firstHeight, STAGE_HEIGHT)), 90, 10000);
   const originals = (Array.isArray(stage.sprites) ? stage.sprites : []).filter((entry) => isRecord(entry) && clean(entry.name));
@@ -151,6 +153,17 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
   let toGameThisFrame = 0;
   let current = null;
   let cloneCount = 0;
+  let volume = 100;
+  // A sound by its name: the script's own sprite's first, then any sprite's.
+  const soundOf = (name) => {
+    const wanted = fold(name);
+    const mine = current?.owner ? sprites.get(current.owner) : null;
+    for (const sprite of [mine, ...sprites.values()]) {
+      const found = (sprite?.sounds ?? []).find((entry) => fold(entry.name) === wanted);
+      if (found) return found.sound;
+    }
+    return "";
+  };
   let waitCount = 0;
   let glides = [];
   let asks = [];
@@ -220,6 +233,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       part: "",
       clone: false,
       costumes: (Array.isArray(raw.costumes) ? raw.costumes : []).filter(isRecord),
+      sounds: (Array.isArray(raw.sounds) ? raw.sounds : []).filter(isRecord),
       costume: 0,
       x: clamp(at.x + finite(raw.x), -20000, 20000),
       y: clamp(at.y + finite(raw.y), -20000, 20000),
@@ -239,6 +253,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     part: clean(raw.part, 80),
     clone: false,
     costumes: (Array.isArray(raw.costumes) ? raw.costumes : []).filter(isRecord),
+    sounds: (Array.isArray(raw.sounds) ? raw.sounds : []).filter(isRecord),
     costume: 0,
     dx: clamp(finite(raw.x), -20000, 20000),
     dy: clamp(finite(raw.y), -20000, 20000),
@@ -415,6 +430,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         case "screenWidth": return width;
         case "screenHeight": return height;
         case "typedAnswer": return typed;
+        case "volume": return volume;
         default: return null;
       }
     },
@@ -451,6 +467,17 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         onToGame(clean(args.text, 600));
         return undefined;
       case "resetTimer": timerFrom = clock; return undefined;
+      case "playSound": {
+        const sound = soundOf(args.sound);
+        if (sound) onSound({ action: "play", sound, volume });
+        return undefined;
+      }
+      case "stopAllSounds": onSound({ action: "stop", volume }); return undefined;
+      case "setVolume":
+      case "changeVolume":
+        volume = clamp(op === "setVolume" ? finite(args.to, 100) : volume + finite(args.by), 0, 100);
+        onSound({ action: "volume", volume });
+        return undefined;
       case "showText": {
         const label = clean(args.label, 60);
         if (!label || (!texts.has(label) && texts.size >= MAX_STAGE_TEXTS)) return undefined;
@@ -603,6 +630,12 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       case "broadcastAndWait":
         queue("message_received", { message: clean(args.message, 200), token: id });
         return { on: "broadcast", token: id };
+      case "playSoundUntilDone": {
+        const sound = soundOf(args.sound);
+        if (!sound) return null;
+        onSound({ action: "play", sound, volume });
+        return { on: "clock", until: clock + clamp(finite(sounds?.duration?.(sound)), 0, 600) };
+      }
       case "askAndWait":
         if (asks.length >= 8) return null;
         asks.push({ id, question: clean(args.question, 200) });
@@ -783,6 +816,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     dispatched.clear();
     keysDown.clear();
     cloneCount = 0;
+    volume = 100;
   };
 
   // The triggers queued, a few rounds deep. What a full frame could not hear
@@ -934,6 +968,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     // The mod's game side sent the sprites a message (sendToStage).
     receive(text) {
       if (running) queue("game_message", { text: clean(text, 600) });
+    },
+    // Something the page heard for the sprites (an achievement unlocked): its scripts start.
+    hear(type, payload) {
+      if (running && type === "achievement_unlocked") queue(type, payload ?? {});
     },
     // The question the player is asked now ({ id, question }), and their answer to it.
     asking: () => asks[0] ?? null,

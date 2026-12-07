@@ -105,7 +105,8 @@ const newlyFired = (before, after) => {
 
 // `game`: { id, seed? }; `scriptedEvents`: every scripted event of the scenario
 // ({ id, title, outcomes? }), to name the dated ones the time skip tells.
-export const createProgramSession = ({ game = {}, programEvents = [], mods = [], scriptedEvents = [] } = {}) => {
+// `profile`: this device's achievements, which a mod may read ({ unlockedCount(), isUnlocked(key) }).
+export const createProgramSession = ({ game = {}, programEvents = [], mods = [], scriptedEvents = [], profile = null } = {}) => {
   const { entries, rejected } = programEntriesFor({ programEvents, mods });
   const titles = new Map((Array.isArray(scriptedEvents) ? scriptedEvents : []).map((event) => [clean(event?.id, 160), event]));
   let engine = null;
@@ -132,6 +133,8 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       modStats: entry.source?.modStats ?? [],
       rules: entry.source?.rules ?? null,
       scriptedEventState: docs.game?.scriptedEventState ?? {},
+      profile,
+      scenarioKey: clean(docs.game?.scenarioId, 160),
     }),
   });
 
@@ -163,6 +166,8 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       return { running: entries.length > 0 };
     },
     // What the player or a screen did, heard at the next reading.
+    // An achievement was unlocked on this device: a mod's "when an achievement is unlocked" scripts hear it.
+    achievementUnlocked: (achievement, global) => queued.push({ type: "achievement_unlocked", payload: { achievement: String(achievement).slice(0, 160), global: global === true } }),
     answer: (ask, choice) => queued.push({ type: "choice_made", payload: { ask: String(ask), choice: String(choice) } }),
     pressButton: (modId, panel, button) => queueFor(modId, { type: "panel_button", targetMod: String(modId), payload: { panel: String(panel), button: String(button) } }),
     // A message from a mod's sprites (sendToGame).

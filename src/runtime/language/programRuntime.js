@@ -32,6 +32,8 @@ import { filterToRenderedRegions } from "../renderedRegions.js";
 import { getActiveWorldDirection } from "../gameFeatures.js";
 import { isSimulationBusy } from "../../Game/AI/simulationStatus.js";
 import { markAchievementsVoid } from "../achievements/cheatMark.js";
+import { ACHIEVEMENT_UNLOCKED_EVENT } from "../achievements/events.js";
+import { profileAccess } from "../achievements/profileStore.js";
 import { createProgramSession } from "./programSession.js";
 import { modWorldChanges } from "./mods.js";
 import { scenarioModRecords, scenarioModsForGame } from "./scenarioMods.js";
@@ -206,6 +208,8 @@ export const startProgramRuntime = (game = {}) => {
       programEvents,
       mods,
       scriptedEvents: [...(direction?.scriptedEvents ?? []), ...programEvents],
+      // A mod may read this device's achievements ("if the achievement is unlocked, something happens").
+      profile: profileAccess(),
     });
     for (const entry of session.rejected()) console.warn(`[programs] the ${entry.kind} "${entry.name}" cannot run: ${entry.problems.map((problem) => problem.code).join(", ")}.`);
     if (!session.entries().length) {
@@ -228,6 +232,13 @@ export const startProgramRuntime = (game = {}) => {
     }, BATCH_DELAY_MS * 2);
   };
   if (typeof window !== "undefined") window.addEventListener("oh:rolled-back", onRolledBack);
+  // An achievement unlocked on this device is a trigger the mods hear.
+  const onUnlocked = (event) => {
+    if (stopped || !session || !event.detail?.id) return;
+    session.achievementUnlocked(event.detail.id, event.detail.scenario !== true);
+    schedule(0);
+  };
+  if (typeof window !== "undefined") window.addEventListener(ACHIEVEMENT_UNLOCKED_EVENT, onUnlocked);
 
   active = {
     answer: (ask, choice) => {
@@ -263,6 +274,7 @@ export const startProgramRuntime = (game = {}) => {
     if (timer) clearTimeout(timer);
     for (const unsubscribe of unsubscribers) unsubscribe();
     if (typeof window !== "undefined") window.removeEventListener("oh:rolled-back", onRolledBack);
+    if (typeof window !== "undefined") window.removeEventListener(ACHIEVEMENT_UNLOCKED_EVENT, onUnlocked);
     setActiveGameMods([]);
     active = null;
     session = null;
