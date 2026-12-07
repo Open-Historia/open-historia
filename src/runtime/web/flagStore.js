@@ -12,7 +12,7 @@
 // data URL), or the same flag dedupes on the download and duplicates on the website.
 
 import { STORES, idbGetAll, idbPut, idbDelete } from "./idb.js";
-import { serializeByKey } from "./util.js";
+import { serializeByKey } from "./writeQueue.js";
 // The shared SHA-256 (runtime/sha256.js): WebCrypto on the website, pure JS in
 // the Android app, whose http origin has no crypto.subtle — a flag upload
 // there used to throw right here.

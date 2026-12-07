@@ -191,7 +191,7 @@ export const createNostrChannel = ({
     if (!checked.ok) return log(`relay ${url}: a malformed event (${checked.error})`);
     const value = checked.value;
     if (value.kind !== SIGNAL_KIND) return;
-    if (!value.tags.some((tag) => tag[0] === TOPIC_TAG && tag[1] === topic)) return;
+    if (value.tags.length !== 1 || value.tags[0].length !== 2 || value.tags[0][0] !== TOPIC_TAG || value.tags[0][1] !== topic) return;
     if (value.pubkey === pubkey || seen.has(value.id)) return;
     if (eventId(value) !== value.id) return log(`relay ${url}: an event whose id does not match it`);
     // Decrypt before Schnorr-verifying: AEAD open() binds topic, pubkey, and

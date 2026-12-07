@@ -1146,10 +1146,12 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // This ref belongs to the mounted actor epoch. A late reply's closure
     // cannot adopt the next government's identity after a keyed remount.
     const actorContext=useRef({game:actorGame,campaignId:actorCampaignId});
-    if (actorContext.current.campaignId===actorCampaignId &&
-        (!actorContext.current.game?.country || (actorContext.current.game?.playerControl?.revision??0)===(actorGame?.playerControl?.revision??0))) {
-        actorContext.current.game=actorGame;
-    }
+    React.useLayoutEffect(() => {
+        if (actorContext.current.campaignId===actorCampaignId &&
+            (!actorContext.current.game?.country || (actorContext.current.game?.playerControl?.revision??0)===(actorGame?.playerControl?.revision??0))) {
+            actorContext.current.game=actorGame;
+        }
+    }, [actorCampaignId, actorGame]);
     const actorOptions=()=>playerWriteOptions(actorContext.current.game,actorContext.current.campaignId);
     const mutateAdvisorState=fn=>mutatePlayerAdvisorState(fn,actorOptions());
     const mutateActionsState=fn=>mutatePlayerActionsState(fn,actorOptions());

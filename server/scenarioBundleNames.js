@@ -81,6 +81,13 @@ export const renameHubCacheBundles = async (cacheDir) => {
     if (!name.endsWith(".body")) continue;
     const file = path.join(cacheDir, name);
     try {
+      const head = Buffer.alloc(4);
+      let headLen = 0;
+      const fd = fs.openSync(file, "r");
+      try { headLen = fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+      const isZipHead = headLen >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+      const isJsonHead = headLen >= 1 && (head[0] === 0x7b || head[0] === 0x20 || head[0] === 0x09 || head[0] === 0x0a || head[0] === 0x0d || head[0] === 0xef);
+      if (!isZipHead && !isJsonHead) continue;
       const { bytes, changed } = await renameScenarioBundleBytes(fs.readFileSync(file));
       if (!changed) continue;
       writeFileAtomic(file, bytes);

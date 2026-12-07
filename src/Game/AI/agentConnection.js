@@ -90,7 +90,10 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
         if (!skip) {
             const id = newSkipId();
             const entry = { id, opened: null };
-            entry.opened = call("POST", "/api/agent/skips", { skipId: id }).catch((error) => {
+            entry.opened = call("POST", "/api/agent/skips", { skipId: id }).then((res) => {
+                if (!res.ok) throw new Error(res.json?.error || "The Agent queue did not take the request.");
+                return res;
+            }).catch((error) => {
                 if (skip === entry) skip = null;
                 throw error;
             });
@@ -190,6 +193,11 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
             }, signal);
             if (!queued.ok || !queued.json?.id) throw new Error(queued.json?.error || "The Agent queue did not take the request.");
             const id = queued.json.id;
+            const cancel = () => { void call("DELETE", `/api/agent/requests/${encodeURIComponent(id)}`).catch(() => {}); };
+            if (kind === "skip" && skipPassedOn) {
+                cancel();
+                throw passedOnError();
+            }
             onSend?.();
             onAgentWait?.();
             // The player's Cancel arrives on `signal`; their Use API key on this one.
@@ -202,7 +210,6 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
             };
             waiting.add(record);
             tell();
-            const cancel = () => { void call("DELETE", `/api/agent/requests/${encodeURIComponent(id)}`).catch(() => {}); };
             try {
                 for (;;) {
                     if (stop.aborted) throw stop.reason;

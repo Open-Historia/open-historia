@@ -2351,9 +2351,14 @@ const departTransport = (run, index, day) => {
     origins = [{ lng, lat, name: cityNear(run, lng, lat, 150) }];
     load = picked.map((at) => [Math.round(battle.troops[side][at].strength), battle.troops[side][at].kind]);
     boarding = { battle, side, picked };
-  } else if (load.length === 0) {
-    load = kindsFor(Math.min(most, Math.max(1, transport.raise || 1)), run.era, run.mech.military ? mixOf(run.militaryOf(transport.owner)) : null).map((kind) => [100, kind]);
-    draw(run, transport.owner, load.length * menOf(run, transport.owner));
+  }
+  let raisedMen = 0;
+  if (!boarding && load.length === 0) {
+    if (run.mech.military && landWorth(run.militaryOf(transport.owner)) === 0) return refuse("no-troops");
+    const count = Math.min(most, Math.max(1, transport.raise || 1), formationsLeft(run, transport.owner));
+    if (count <= 0) return refuse("no-troops");
+    load = kindsFor(count, run.era, run.mech.military ? mixOf(run.militaryOf(transport.owner)) : null).map((kind) => [100, kind]);
+    raisedMen = load.length * menOf(run, transport.owner);
     if (origins.length === 0) origins = originsOf(run, grid, war, transport);
   }
   if (origins.length === 0) return refuse("no-origin");
@@ -2391,6 +2396,7 @@ const departTransport = (run, index, day) => {
   const holder = holderAtPoint(run, grid, war, out.landing[0], out.landing[1]);
   if (surprise) out = { ...out, attacks: [holder && fold(holder) !== fold(transport.owner) ? holder : surprise] };
   else if (holder && warSide(war, holder) < 0) out = { ...out, attacks: [holder] };
+  if (raisedMen > 0) draw(run, transport.owner, raisedMen);
   if (boarding) {
     for (const at of boarding.picked) {
       boarding.battle.troops[boarding.side][at].strength = 0;

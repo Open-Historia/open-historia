@@ -355,14 +355,20 @@ export const payerCallOf = (call, {
   // each time it begins another (main.jsx runWithLookups calls onRound(n)
   // before the request that follows the n-th round).
   let round = 1;
+  let totalRounds = 0;
   const lookups = tools.length && typeof execute === "function" && ownLookups
     ? {
       tools,
       execute: (name, args) => execute(name, args, round),
       carry,
       onRound: (begun) => {
-        if (Number.isInteger(begun) && begun > 0) round = begun + 1;
-        onRound?.(begun);
+        if (Number.isInteger(begun) && begun > 0) {
+          totalRounds += 1;
+          round = totalRounds + 1;
+          onRound?.(totalRounds);
+        } else {
+          onRound?.(begun);
+        }
       },
       ...(maxRounds !== null ? { maxRounds } : {}),
     }

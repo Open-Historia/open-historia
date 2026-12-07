@@ -139,12 +139,13 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const [approvedPoliticalNavigation,setApprovedPoliticalNavigation]=useState(null);
   const latestMapOpen=useRef(onOpenMapEditor);
   useLayoutEffect(()=>{latestMapOpen.current=onOpenMapEditor;},[onOpenMapEditor]);
-  const [languagesVisited,setLanguagesVisited]=useState(false),[languageRunning,setLanguageRunning]=useState(false);
+  const [languagesVisited,setLanguagesVisited]=useState(() => initialOverviewTab === "languages"),[languageRunning,setLanguageRunning]=useState(false);
   const coverInput=useRef(null);
   const domainLocksRef=useRef({languages:false,history:false,scripted:false,politics:false});
+  useLayoutEffect(()=>()=>{if(operationRef)operationRef.current=false;},[operationRef]);
   const updateDomainLock=useCallback((domain,locked)=>{
     domainLocksRef.current[domain]=Boolean(locked);
-    operationRef.current=Object.values(domainLocksRef.current).some(Boolean);
+    if(operationRef)operationRef.current=Object.values(domainLocksRef.current).some(Boolean);
   },[operationRef]);
   const handleLanguageRun=useCallback(running=>{
     updateDomainLock("languages",running);

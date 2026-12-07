@@ -108,14 +108,15 @@ export const createHostSession = ({
   const consumedSessions = new Map();
   const banned = new Set();
   const offerKeyOf = (device, session) => `${device}\n${session}`;
+  const consumedCap = Math.max(2048, limits.offersPerMinute * Math.ceil((CLOCK_SKEW_MS + 60_000) / 60_000) * 2);
   const rememberConsumed = (key) => {
     const t = now();
     consumedSessions.set(key, t + CLOCK_SKEW_MS + 60_000);
-    if (consumedSessions.size > 512) {
+    if (consumedSessions.size > consumedCap) {
       for (const [k, expires] of consumedSessions) {
         if (expires < t) consumedSessions.delete(k);
       }
-      while (consumedSessions.size > 512) {
+      while (consumedSessions.size > consumedCap) {
         const oldest = consumedSessions.keys().next().value;
         consumedSessions.delete(oldest);
       }
@@ -396,14 +397,27 @@ export const createHostSession = ({
     // of their own: the hello decides who gets a seat (handleHello), so a
     // joiner who cannot be reached costs nobody theirs.
     if (!byDevice.has(offer.device) && !hasRoom(offer.device)) return deny(offer.session, "full");
-    if (pending.size >= roomInfo.seats + limits.pendingBeyondSeats) return deny(offer.session, "busy");
 
     // The connection opening again for a device already being opened is the
-    // same person trying anew: the older try is let go.
+    // same person trying anew: the older try is let go before checking capacity.
     for (const [session, other] of pending) {
       if (other.device !== offer.device || other.opened) continue;
       if (other.answered) couldNotReach(other);
       dropPending(session);
+    }
+
+    const pendingLimit = roomInfo.seats + limits.pendingBeyondSeats;
+    if (pending.size >= pendingLimit) {
+      const returningMember = byDevice.has(offer.device) || knows(offer.device);
+      if (returningMember) {
+        for (const [session, other] of pending) {
+          if (!other.opened && !byDevice.has(other.device) && !knows(other.device)) {
+            dropPending(session);
+            break;
+          }
+        }
+      }
+      if (pending.size >= pendingLimit) return deny(offer.session, "busy");
     }
 
     let bound = null;
@@ -542,9 +556,11 @@ export const createHostSession = ({
     rotate(nextInvite) {
       if (nextInvite?.hostKey !== host.id) throw new Error("The new token was made for another host key.");
       for (const session of [...pending.keys()]) dropPending(session);
+      consumedSessions.clear();
       currentInvite = nextInvite;
       keys = deriveRoomKeys(nextInvite);
       answered.clear();
+      consumedSessions.clear();
       if (running) {
         channel?.close();
         openChannel();
@@ -576,6 +592,7 @@ export const createHostSession = ({
       byDevice.clear();
       answered.clear();
       for (const session of [...pending.keys()]) dropPending(session);
+      consumedSessions.clear();
       channel?.close();
       channel = null;
       report();

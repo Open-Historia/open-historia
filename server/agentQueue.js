@@ -189,7 +189,7 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     // until answered, however long that is: a lookup can be work (the troop
     // orders fight the period again) and answers once per skip, so one cut off
     // and asked again would never reach the Agent.
-    async lookup(id, name, args = {}) {
+    async lookup(id, name, args = {}, { signal } = {}) {
       const request = requests.get(String(id));
       if (!request || request.state !== "waiting") return { ok: false, reason: NOT_WAITING };
       if (!request.lookupTools.some((tool) => tool.name === name)) return { ok: false, reason: `This request offers no lookup called ${name}.` };
@@ -199,9 +199,9 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
       settle(waiters);
       const deadline = Date.now() + waitMs;
       const handedDeadline = Date.now() + Math.max(waitMs * 20, 600_000);
-      while (!call.answered && request.state === "waiting" && (call.handed ? Date.now() < handedDeadline : Date.now() < deadline)) {
+      while (!signal?.aborted && !call.answered && request.state === "waiting" && (call.handed ? Date.now() < handedDeadline : Date.now() < deadline)) {
         const remaining = call.handed ? Math.min(waitMs, handedDeadline - Date.now()) : deadline - Date.now();
-        await sleepUntilWoken(waiters, remaining);
+        await sleepUntilWoken(waiters, remaining, signal);
       }
       request.lookups.delete(call.callId);
       if (call.answered) return { ok: true, result: call.result };
@@ -228,19 +228,24 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     // one up to `waitMs` and then says "still running". With no skip open it
     // waits only for the follow-up to an answer it just gave (`followUpMs`),
     // then answers: it never waits for anything the player has not started.
-    async list() {
+    async list({ signal } = {}) {
       const deadline = Date.now() + waitMs;
       for (;;) {
         const fresh = unread();
         if (fresh.length) return { status: "waiting", requests: fresh.map(({ id, task }) => ({ id, task })) };
+        if (signal?.aborted) {
+          return openSkip
+            ? { status: "running", message: SKIP_STILL_RUNNING }
+            : { status: "idle", message: NOTHING_WAITING };
+        }
         if (!openSkip) {
           const followUpEnds = lastAnsweredAt + followUpMs;
           if (Date.now() >= followUpEnds) return { status: "idle", message: NOTHING_WAITING };
-          await sleepUntilWoken(waiters, Math.min(deadline, followUpEnds) - Date.now());
+          await sleepUntilWoken(waiters, Math.min(deadline, followUpEnds) - Date.now(), signal);
           continue;
         }
         if (Date.now() >= deadline) return { status: "running", message: SKIP_STILL_RUNNING };
-        await sleepUntilWoken(waiters, deadline - Date.now());
+        await sleepUntilWoken(waiters, deadline - Date.now(), signal);
       }
     },
 

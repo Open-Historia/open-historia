@@ -9,6 +9,7 @@ import Polygon from "ol/geom/Polygon.js";
 import VectorSource from "ol/source/Vector.js";
 import { buffer as bufferExtent, containsExtent, getCenter, getHeight, getWidth, intersects } from "ol/extent.js";
 import { douglasPeucker } from "ol/geom/flat/simplify.js";
+import { unByKey } from "ol/Observable.js";
 
 const ZOOM0_RESOLUTION = 156543.03392804097;
 export const FAR_DETAIL = 0;
@@ -78,13 +79,17 @@ export const simplifyRegion = (geometry, tolerance) => {
   const out = [];
   if (type === "Polygon") {
     const ends = geometry.getEnds();
+    if (!ends.length || !ends[0]) return geometry;
     const kept = simplifyRings(flat, 0, ends, squared, out);
     if (kept) return new Polygon(out, "XY", kept);
     return new Polygon(out, "XY", [ringBox(flat, 0, ends[0], out)]);
   }
+  const rawEndss = geometry.getEndss();
+  if (!rawEndss.length) return geometry;
   const endss = [];
   let offset = 0;
-  for (const ends of geometry.getEndss()) {
+  for (const ends of rawEndss) {
+    if (!ends.length) continue;
     const before = out.length;
     const kept = simplifyRings(flat, offset, ends, squared, out);
     if (kept) endss.push(kept);
@@ -92,7 +97,8 @@ export const simplifyRegion = (geometry, tolerance) => {
     offset = ends[ends.length - 1];
   }
   if (endss.length) return new MultiPolygon(out, "XY", endss);
-  const first = geometry.getEndss()[0];
+  const first = rawEndss[0];
+  if (!first?.length || !first[0]) return geometry;
   return new MultiPolygon(out, "XY", [[ringBox(flat, 0, first[0], out)]]);
 };
 
@@ -105,6 +111,7 @@ export const createRegionDisplay = ({ regionSource, pixelRatio = 1, sliceMs = 8,
   let detail = FAR_DETAIL;
   let near = null;
   let pending = [];
+  let disposed = false;
 
   const shapeAt = (original, level) => {
     const geometry = original.getGeometry();
@@ -138,13 +145,17 @@ export const createRegionDisplay = ({ regionSource, pixelRatio = 1, sliceMs = 8,
   };
 
   const flush = () => {
+    if (disposed) {
+      pending = [];
+      return;
+    }
     const list = pending;
     pending = [];
     if (list.length) source.addFeatures(list);
   };
 
   const adopt = (original) => {
-    if (proxies.has(original) || !original.getGeometry()) return;
+    if (disposed || proxies.has(original) || !original.getGeometry()) return;
     const proxy = new Feature();
     proxy.region = original;
     proxies.set(original, proxy);
@@ -162,30 +173,31 @@ export const createRegionDisplay = ({ regionSource, pixelRatio = 1, sliceMs = 8,
     else if (source.hasFeature(proxy)) source.removeFeature(proxy);
   };
 
-  regionSource.on("addfeature", (event) => adopt(event.feature));
-  regionSource.on("removefeature", (event) => drop(event.feature));
-  regionSource.on("changefeature", (event) => {
-    const original = event.feature;
-    if (!proxies.has(original)) {
-      adopt(original);
-      return;
-    }
-    if (!original.getGeometry()) {
-      drop(original);
-      return;
-    }
-    if (!place(original)) proxies.get(original).changed();
-  });
-  regionSource.on("clear", () => {
-    proxies.clear();
-    pending = [];
-    source.clear(true);
-  });
+  const listenerKeys = [
+    regionSource.on("addfeature", (event) => adopt(event.feature)),
+    regionSource.on("removefeature", (event) => drop(event.feature)),
+    regionSource.on("changefeature", (event) => {
+      const original = event.feature;
+      if (!proxies.has(original)) {
+        adopt(original);
+        return;
+      }
+      if (!original.getGeometry()) {
+        drop(original);
+        return;
+      }
+      if (!place(original)) proxies.get(original).changed();
+    }),
+    regionSource.on("clear", () => {
+      proxies.clear();
+      pending = [];
+      source.clear(true);
+    }),
+  ];
   for (const original of regionSource.getFeatures()) adopt(original);
 
   let queue = [];
   let queued = false;
-  let disposed = false;
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const work = () => {
     queued = false;
@@ -205,12 +217,16 @@ export const createRegionDisplay = ({ regionSource, pixelRatio = 1, sliceMs = 8,
     while (queue.length) place(queue.pop());
   };
   const dispose = () => {
+    if (disposed) return;
     disposed = true;
+    unByKey(listenerKeys);
     queue = [];
+    pending = [];
     proxies.clear();
   };
 
   const setView = (resolution, extent) => {
+    if (disposed) return false;
     const level = detailOf(resolution);
     const reach = Math.max(getWidth(extent), getHeight(extent)) / 4;
     const keep = near && level === detail && containsExtent(near, extent);

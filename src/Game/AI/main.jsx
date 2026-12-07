@@ -1297,6 +1297,7 @@ async function callGemini(systemPrompt, history, {
                 // once, with any earlier lookup rounds as text.
                 if ([400, 422].includes(response.status) && failure?.kind !== "tooBig" && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && !waitingCannotFix(failure)) {
                     chatToolsRefused = true;
+                    pass -= 1;
                     console.warn("[ai] Gemini refused the advisor's lookup functions; asking again without them.");
                     continue;
                 }
@@ -1314,6 +1315,7 @@ async function callGemini(systemPrompt, history, {
             if (streamResult.text) return streamResult.text;
             if (!retriedInStream && isBusyErrorPayload(streamResult.streamError) && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
                 retriedInStream = true;
+                pass -= 1;
                 console.warn(`[ai] Gemini reported "${errorPayloadText(streamResult.streamError)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
                 continue;
@@ -2994,6 +2996,8 @@ export async function callAI(systemPrompt, history, opts = {}) {
                     // asks again (it says so with onSend).
                     const live = showsActivity ? requestActivity.open({ label: `${label} - ${entry.label}`, taskKey: providerOpts.taskKey }) : null;
                     endedUnmarked = false;
+                    answerCutAtLimit = false;
+                    roundUsage = null;
                     return dispatchToProvider(entry.provider, systemPrompt, roundHistory, {
                         ...providerOpts,
                         ...roundOpts,
@@ -4679,7 +4683,10 @@ export async function submitAIBatch({ customId, systemPrompt, history, taskKey, 
         }
         const batch = await response.json();
         const batchId = String(batch?.id ?? "").trim();
-        if (!batchId) return null;
+        if (!batchId) {
+            finishAiRecord(record, { ok: false, error: `batch submission refused (${response.status})` });
+            return null;
+        }
         pendingBatchIds.set(customId, { batchId, apiKey });
         logDebugEvent("ai-call", `Batch submission for "${taskKey}" accepted as ${batchId}.`);
         return { customId, batchId, connectionId: entry.connectionId, record };
@@ -4763,6 +4770,6 @@ export async function retrieveAIBatch(customId) {
         return { status: "failed", payload: null, rawText: "" };
     } catch (error) {
         logDebugEvent("ai-call", `Batch results for ${customId} could not be read: ${error?.message || error}`);
-        return { status: "failed", payload: null, rawText: "" };
+        return { status: "pending", payload: null, rawText: "" };
     }
 }

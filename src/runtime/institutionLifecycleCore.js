@@ -904,7 +904,7 @@ export const applyInstitutionLifecycleCommandCore = ({
       if (direct) {
         const membership = applyInstitutionMembershipResolution({
           world: { ...localWorld, institutions: { ...normalizeInstitutions(localWorld.institutions, localWorld), byId: { ...normalizeInstitutions(localWorld.institutions, localWorld).byId, [institution.id]: institution } } },
-          institutionId: institution.id, op: "join", polity: actor, status: requestedStatus, role: current.kind === "founding-invitation" ? "leading-member" : "member",
+          institutionId: institution.id, op: "join", polity: actor, status: requestedStatus, role: current.kind === "founding-invitation" && requestedStatus === "member" ? "leading-member" : "member",
           date, note: lifecycleCase.reason || `Accepted ${current.kind}`,
         });
         if (membership.error) return { error: membership.error };
@@ -1280,6 +1280,15 @@ export const advanceInstitutionLifecycleCore = ({ world: worldInput = {}, date =
     for (const lifecycleCase of due) {
       // Each withdrawal starts from the world the one before it left, so two
       // notices falling due in one skip both take effect.
+      const currentInstitution = world.institutions.byId[institutionId];
+      if (!memberByPolity(currentInstitution, lifecycleCase.polity)) {
+        const cases = { ...(currentInstitution.lifecycleCases || {}) };
+        cases[lifecycleCase.id] = { ...lifecycleCase, status: "withdrawn", resolvedDate: clean(date) || lifecycleCase.effectiveDate, updatedDate: clean(date) || lifecycleCase.effectiveDate };
+        const institutions = { ...world.institutions, byId: { ...world.institutions.byId } };
+        institutions.byId[institutionId] = normalizeInstitutionRecord({ ...currentInstitution, lifecycleCases: cases }, institutionId, world);
+        world = { ...world, institutions };
+        continue;
+      }
       const result = applyInstitutionMembershipResolution({ world, institutionId, op: "leave", polity: lifecycleCase.polity, date: lifecycleCase.effectiveDate, note: lifecycleCase.reason || "Withdrawal notice became effective." });
       if (result.error) continue;
       const refreshed = result.world.institutions.byId[institutionId];

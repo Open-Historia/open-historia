@@ -36,31 +36,35 @@ export const createViewSync = ({
         if (isStopped() || connections.get(connection.id) !== connection) continue;
         const viewer = viewerOf(connection);
         if (!viewer) continue;
-        const view = projectForViewer(normalizedDocs, viewer, { worldNormalized: Boolean(docs?.world) });
-        const whole = connection.sent.size === 0;
-        const changed = {};
-        for (const key of VIEW_KEYS) {
-          const text = JSON.stringify(view[key] ?? null);
-          if (connection.sent.get(key) !== text) {
-            connection.sent.set(key, text);
-            connection.sums.set(key, digestText(text));
-            changed[key] = view[key] ?? null;
+        try {
+          const view = projectForViewer(normalizedDocs, viewer, { worldNormalized: Boolean(docs?.world) });
+          const whole = connection.sent.size === 0;
+          const changed = {};
+          for (const key of VIEW_KEYS) {
+            const text = JSON.stringify(view[key] ?? null);
+            if (connection.sent.get(key) !== text) {
+              connection.sent.set(key, text);
+              connection.sums.set(key, digestText(text));
+              changed[key] = view[key] ?? null;
+            }
           }
+          if (!Object.keys(changed).length) continue;
+          const base = whole ? 0 : connection.rev;
+          connection.rev += 1;
+          // Waiting on the page's word from this view on, unless it had said
+          // nothing since an earlier one.
+          if (connection.acked >= connection.rev - 1) connection.lastAckAt = now();
+          send(connection, {
+            t: "view",
+            epoch: connection.epoch,
+            rev: connection.rev,
+            base,
+            docs: changed,
+            sums: Object.fromEntries(VIEW_KEYS.map((key) => [key, connection.sums.get(key)])),
+          });
+        } catch (error) {
+          log("warn", "view push failed for connection", { connectionId: connection.id, error: String(error?.message || error) });
         }
-        if (!Object.keys(changed).length) continue;
-        const base = whole ? 0 : connection.rev;
-        connection.rev += 1;
-        // Waiting on the page's word from this view on, unless it had said
-        // nothing since an earlier one.
-        if (connection.acked >= connection.rev - 1) connection.lastAckAt = now();
-        send(connection, {
-          t: "view",
-          epoch: connection.epoch,
-          rev: connection.rev,
-          base,
-          docs: changed,
-          sums: Object.fromEntries(VIEW_KEYS.map((key) => [key, connection.sums.get(key)])),
-        });
       }
     }).catch((error) => log("warn", "view push failed", { error: String(error?.message || error) }));
     return pushing;

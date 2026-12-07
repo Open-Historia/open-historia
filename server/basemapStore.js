@@ -22,7 +22,7 @@ import { nameId } from "./nameId.js";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 import { DATA_DIR } from "./dataDir.js";
-import { writeJsonAtomic } from "./fsAtomic.js";
+import { renameSyncWithRetry, writeJsonAtomic } from "./fsAtomic.js";
 const BASEMAPS_DIR = path.join(DATA_DIR, "basemaps");
 const MANIFEST_PATH = path.join(DATA_DIR, "basemaps-manifest.json");
 
@@ -203,27 +203,36 @@ export const createTiledBasemap = async ({ file, name, author, thumbnail, source
   const now = new Date().toISOString();
   const cleanName = String(name || "Tiled basemap").trim().slice(0, 80) || "Tiled basemap";
   const id = uniqueId(normalizeId(official ? `${official.id}-v${official.version}` : cleanName));
-  fs.renameSync(file, archivePath(id));
-  const meta = {
-    id,
-    name: cleanName,
-    kind: "tiled",
-    contentHash,
-    bytes: fs.statSync(archivePath(id)).size,
-    tileType: info.tileType,
-    minzoom: info.minzoom,
-    maxzoom: info.maxzoom,
-    bounds: info.bounds,
-    aspect: null,
-    author: String(author || "").slice(0, 80),
-    thumbnail: typeof thumbnail === "string" ? thumbnail : null,
-    source: source && typeof source === "object" ? source : null,
-    ...(official ? { official: cleanOfficial(official) } : {}),
-    createdAt: now,
-    updatedAt: now,
-  };
-  writeJson(metaPath(id), meta);
-  addToManifest(id, contentHash);
+  const dest = archivePath(id);
+  let moved = false;
+  let meta;
+  try {
+    renameSyncWithRetry(file, dest);
+    moved = true;
+    meta = {
+      id,
+      name: cleanName,
+      kind: "tiled",
+      contentHash,
+      bytes: fs.statSync(dest).size,
+      tileType: info.tileType,
+      minzoom: info.minzoom,
+      maxzoom: info.maxzoom,
+      bounds: info.bounds,
+      aspect: null,
+      author: String(author || "").slice(0, 80),
+      thumbnail: typeof thumbnail === "string" ? thumbnail : null,
+      source: source && typeof source === "object" ? source : null,
+      ...(official ? { official: cleanOfficial(official) } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+    writeJson(metaPath(id), meta);
+    addToManifest(id, contentHash);
+  } catch (error) {
+    try { fs.rmSync(moved ? dest : file, { force: true }); } catch { /* best-effort cleanup */ }
+    throw error;
+  }
   return official ? retireOtherOfficialVersions(id) : meta;
 };
 

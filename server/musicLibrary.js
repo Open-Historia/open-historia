@@ -210,7 +210,7 @@ export const createMusicLibrary = ({
       fs.renameSync(temporary, trackPathOf(dir, sha256, type));
       return { type, bytes };
     } catch (error) {
-      fs.rmSync(temporary, { force: true });
+      try { fs.rmSync(temporary, { force: true }); } catch { /* best-effort cleanup */ }
       throw error;
     }
   };

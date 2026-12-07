@@ -5,7 +5,8 @@
 // server uses (basemapStore.js hashPayload) so local + community dedup agree.
 
 import { STORES, idbGet, idbGetAll, idbTransaction, kvGet } from "./idb.js";
-import { cloneJson, nowIso, normalizeId, ensureUniqueId, sha256Hex, jsonResponse, errorResponse, serializeByKey } from "./util.js";
+import { cloneJson, nowIso, normalizeId, ensureUniqueId, sha256Hex, jsonResponse, errorResponse } from "./util.js";
+import { serializeByKey } from "./writeQueue.js";
 
 const MANIFEST_KEY = "basemaps-manifest";
 const SUPPORTED_KINDS = new Set(["image", "vector"]);

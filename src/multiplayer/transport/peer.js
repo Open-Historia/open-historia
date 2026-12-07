@@ -158,9 +158,13 @@ export const createPeer = ({
   const wire = (dataChannel) => {
     channel = dataChannel;
     channel.bufferedAmountLowThreshold = 256 * 1024;
-    channel.onopen = () => {
-      if (!closed) onOpen();
+    let opened = false;
+    const fireOpen = () => {
+      if (opened || closed || channel !== dataChannel) return;
+      opened = true;
+      onOpen();
     };
+    channel.onopen = fireOpen;
     channel.onmessage = (event) => {
       // Text frames only: binary has no place in this protocol.
       if (!closed && typeof event?.data === "string") onMessage(event.data);
@@ -173,7 +177,7 @@ export const createPeer = ({
     };
     if (channel.readyState === "open" && !closed) {
       queueMicrotask(() => {
-        if (!closed && channel === dataChannel && channel.readyState === "open") onOpen();
+        if (channel?.readyState === "open") fireOpen();
       });
     }
   };
@@ -204,9 +208,9 @@ export const createPeer = ({
     const check = () => {
       if (connection.iceGatheringState === "complete") done();
     };
+    connection.addEventListener?.("icegatheringstatechange", check);
     const timer = timers.setTimeout(done, gatherTimeoutMs);
     gatherWaiters.add(done);
-    connection.addEventListener("icegatheringstatechange", check);
   });
 
   return {
@@ -215,7 +219,8 @@ export const createPeer = ({
       wire(connection.createDataChannel("oh", { ordered: true }));
       await connection.setLocalDescription(await connection.createOffer());
       await gathered();
-      return connection.localDescription.sdp;
+      if (closed) throw new Error("closed");
+      return connection.localDescription?.sdp ?? "";
     },
     async acceptAnswer(sdp) {
       await connection.setRemoteDescription({ type: "answer", sdp });
@@ -229,7 +234,8 @@ export const createPeer = ({
       await connection.setRemoteDescription({ type: "offer", sdp });
       await connection.setLocalDescription(await connection.createAnswer());
       await gathered();
-      return connection.localDescription.sdp;
+      if (closed) throw new Error("closed");
+      return connection.localDescription?.sdp ?? "";
     },
     send(frame) {
       if (closed || channel?.readyState !== "open") return false;

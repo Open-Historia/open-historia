@@ -1802,8 +1802,13 @@ app.post("/api/agent/mcp", agentLocalOnly, jsonParser, async (req, res) => {
   } catch (error) {
     console.warn(`[agent] could not update the sub-agents: ${error.message}`);
   }
+  const ac = new AbortController();
+  res.once("close", () => {
+    if (!res.writableEnded) ac.abort();
+  });
   const messages = Array.isArray(req.body) ? req.body : [req.body];
-  const replies = (await Promise.all(messages.map((message) => handleMcpMessage(agentQueue, message)))).filter(Boolean);
+  const replies = (await Promise.all(messages.map((message) => handleMcpMessage(agentQueue, message, { signal: ac.signal })))).filter(Boolean);
+  if (res.writableEnded || res.destroyed) return;
   if (!replies.length) return res.status(202).end();
   res.json(Array.isArray(req.body) ? replies : replies[0]);
 });
@@ -2023,16 +2028,24 @@ app.get("/api/hub/file", async (req, res) => {
       // A copy cached before the startup rename reached it is renamed now;
       // once that pass has left its marker, every copy carries the name.
       if (!fs.existsSync(path.join(HUB_CACHE_DIR, HUB_CACHE_NAMES_MARKER))) {
-        const cached = await renameScenarioBundleBytes(fs.readFileSync(cache.body));
-        if (cached.changed) {
-          try {
-            writeFileAtomic(cache.body, cached.bytes);
-          } catch {
-            // Served renamed either way.
-            res.setHeader("Cache-Control", "no-store");
-            setHubFileGuards(res);
-            res.setHeader("Content-Type", cachedType);
-            return res.send(cached.bytes);
+        const head = Buffer.alloc(4);
+        let headLen = 0;
+        const fd = fs.openSync(cache.body, "r");
+        try { headLen = fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+        const isZipHead = headLen >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+        const isJsonHead = headLen >= 1 && (head[0] === 0x7b || head[0] === 0x20 || head[0] === 0x09 || head[0] === 0x0a || head[0] === 0x0d || head[0] === 0xef);
+        if (isZipHead || isJsonHead) {
+          const cached = await renameScenarioBundleBytes(fs.readFileSync(cache.body));
+          if (cached.changed) {
+            try {
+              writeFileAtomic(cache.body, cached.bytes);
+            } catch {
+              // Served renamed either way.
+              res.setHeader("Cache-Control", "no-store");
+              setHubFileGuards(res);
+              res.setHeader("Content-Type", cachedType);
+              return res.send(cached.bytes);
+            }
           }
         }
       }
@@ -2072,7 +2085,7 @@ app.get("/api/hub/file", async (req, res) => {
         if (renamed.changed) writeFileAtomic(download, renamed.bytes);
       }
     } catch (downloadError) {
-      fs.rmSync(download, { force: true });
+      try { fs.rmSync(download, { force: true }); } catch { /* best-effort cleanup */ }
       throw downloadError;
     }
     try {

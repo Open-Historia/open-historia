@@ -78,7 +78,7 @@ export const errorParamOf = (payload) => {
 // "service_unavailable"), then against the message text, which is all some
 // gateways send.
 export const isBusyErrorPayload = (error) => {
-    if (!error) return false;
+    if (!error || isQuotaExhaustedPayload(error)) return false;
     if (typeof error === "object") {
         for (const key of ["code", "type", "status"]) {
             const value = String(error[key] ?? "").toLowerCase();
@@ -182,8 +182,8 @@ export const isQuotaExhaustedPayload = (error) => {
 // never a reason to change model: a malformed answer is the task runner's
 // business, not the list's.
 export const classifyProviderFailure = ({ status, payload } = {}) => {
-    const code = Number(status) || 0;
     const error = payload?.error ?? payload;
+    const code = Number(status) || Number(error?.code) || (String(error?.status ?? "").toUpperCase() === "RESOURCE_EXHAUSTED" ? 429 : 0);
     const text = errorPayloadText(error) || String(payload?.rawText ?? "");
     // First: it is not the entry's fault, and the next entry may fit it. The
     // wording is kept — contextWindow.js reads the numbers out of it.

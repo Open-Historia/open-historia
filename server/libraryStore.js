@@ -3318,8 +3318,8 @@ const writeCoarseRegions = (sourcePath, data = null) => {
   const { coarsePath, stampPath } = coarseRegionsPathsFor(sourcePath);
   const stamp = regionsFileStamp(sourcePath);
   const collection = data ?? JSON.parse(fs.readFileSync(sourcePath, "utf-8"));
-  fs.writeFileSync(coarsePath, JSON.stringify(coarsenFeatureCollection(collection)), "utf-8");
-  fs.writeFileSync(stampPath, stamp, "utf-8");
+  writeFileAtomic(coarsePath, JSON.stringify(coarsenFeatureCollection(collection)), "utf-8");
+  writeFileAtomic(stampPath, stamp, "utf-8");
 };
 
 // Best effort at write time: a failure leaves the request-time build to try.
@@ -4695,7 +4695,21 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
     const missingBasemap = missingBasemapOfBundle(bundle);
     writeScenarioMeta(scenarioId, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
   } catch (error) {
-    try { deleteScenario(scenarioId); } catch { /* best-effort rollback */ }
+    try {
+      const scenarioDir = path.resolve(getScenarioDirectory(scenarioId));
+      const resolvedRoot = path.resolve(SCENARIOS_DIR);
+      if (scenarioDir.startsWith(resolvedRoot)) {
+        fs.rmSync(scenarioDir, { recursive: true, force: true });
+      }
+      invalidateOwnerSchemaCache("scenario", scenarioId);
+      const manifest = getScenarioManifest();
+      const nextOrder = resolveOrderedIds(manifest.order, SCENARIOS_DIR, DEFAULT_SCENARIO_ID).filter(
+        (entry) => entry !== scenarioId,
+      );
+      const nextSelectedScenarioId =
+        manifest.selectedScenarioId === scenarioId ? (nextOrder[0] ?? "") : manifest.selectedScenarioId;
+      saveScenarioManifest({ order: nextOrder, selectedScenarioId: nextSelectedScenarioId });
+    } catch { /* best-effort rollback */ }
     throw error;
   }
 

@@ -15,6 +15,7 @@ import path from "path";
 import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
 import { PMTiles } from "pmtiles";
+import { renameSyncWithRetry } from "./fsAtomic.js";
 
 const STALL_MS = 60_000;
 
@@ -34,9 +35,9 @@ const writeToFile = async (streams, dest, signal) => {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   try {
     await pipeline(...streams, fs.createWriteStream(tmp), ...(signal ? [{ signal }] : []));
-    fs.renameSync(tmp, dest);
+    renameSyncWithRetry(tmp, dest);
   } catch (error) {
-    fs.rmSync(tmp, { force: true });
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best-effort cleanup */ }
     throw error;
   }
 };
@@ -73,24 +74,29 @@ export const downloadToFile = async ({ url, dest, cap, isAllowed, fetchHop, onPr
   }
 
   let received = 0;
-  const counted = Readable.fromWeb(response.body);
+  const source = Readable.fromWeb(response.body);
   // A body that stops arriving is abandoned rather than waited on for ever (the
   // request's own timeout only covered the wait for its headers).
   let idle = null;
   const armIdle = () => {
     clearTimeout(idle);
-    idle = setTimeout(() => counted.destroy(new Error("The download stalled.")), STALL_MS);
+    idle = setTimeout(() => source.destroy(new Error("The download stalled.")), STALL_MS);
   };
   armIdle();
-  counted.on("data", (chunk) => {
-    armIdle();
-    received += chunk.length;
-    if (received > cap) counted.destroy(new TooLargeError(cap));
-    else onProgress?.({ received, total });
+  const counter = new Transform({
+    transform(chunk, _encoding, callback) {
+      armIdle();
+      received += chunk.length;
+      if (received > cap) {
+        callback(new TooLargeError(cap));
+        return;
+      }
+      onProgress?.({ received, total });
+      callback(null, chunk);
+    },
   });
-  counted.on("close", () => clearTimeout(idle));
   try {
-    await writeToFile([counted], dest, signal);
+    await writeToFile([source, counter], dest, signal);
   } finally {
     clearTimeout(idle);
   }

@@ -2507,11 +2507,12 @@ export const createGameHost = ({
     const paced = !isHost(connection) && message.t !== "viewed";
     let error = "";
     let result = null;
-    if (needsSeat && (!seat || seat.status !== SEAT_STATUS.HUMAN)) error = "Take a country first.";
-    else if (!needsSeat && message.t === "viewed" && !viewerOf(connection)) error = "Take a country first.";
-    else if (switchedOff) error = switchedOff;
-    else if (bounded && queue.waitingOf(connection.device) >= SEAT_WAITING_MOST) error = BOUND_REFUSALS.waiting;
-    else if (paced && !(AT_ONCE.has(message.t) ? bounds.admitAtOnce(connection.device) : bounds.admit(connection.device))) error = BOUND_REFUSALS.rate;
+    let preQueueRejected = false;
+    if (needsSeat && (!seat || seat.status !== SEAT_STATUS.HUMAN)) { error = "Take a country first."; preQueueRejected = true; }
+    else if (!needsSeat && message.t === "viewed" && !viewerOf(connection)) { error = "Take a country first."; preQueueRejected = true; }
+    else if (switchedOff) { error = switchedOff; preQueueRejected = true; }
+    else if (bounded && queue.waitingOf(connection.device) >= SEAT_WAITING_MOST) { error = BOUND_REFUSALS.waiting; preQueueRejected = true; }
+    else if (paced && !(AT_ONCE.has(message.t) ? bounds.admitAtOnce(connection.device) : bounds.admit(connection.device))) { error = BOUND_REFUSALS.rate; preQueueRejected = true; }
     else {
       try {
         // A refusal's words, or { error, result } from a request that made
@@ -2556,12 +2557,13 @@ export const createGameHost = ({
     if (id) {
       waits.end(connection.device, id);
       const ack = { t: "ack", id, ok: !error, error: error || null, ...(result && !error ? { result } : {}) };
-      mine.set(id, ack);
+      if (preQueueRejected) mine.delete(id);
+      else mine.set(id, ack);
       answerDevice(connection.device, ack);
     }
     // What changed of the session (a line left to a device, one answered; and
     // the answer, for a request that may have changed the game).
-    if ((id && !AT_ONCE.has(message.t)) || (!error && ["say", "reply", "answer"].includes(message.t))) sessionChanged();
+    if ((!preQueueRejected && id && !AT_ONCE.has(message.t)) || (!error && ["say", "reply", "answer"].includes(message.t))) sessionChanged();
     if (!error && !AT_ONCE.has(message.t)) await schedulePush();
   };
 

@@ -115,13 +115,14 @@ function GameApp() {
   // The website's demo has no door (runtime/websiteBuild.js): it opens on the
   // menu, and its music is never held.
   const [door, setDoor] = useState(() => (isWebsiteBuild(import.meta.env) ? "open" : "deciding"));
+  const [parting, setParting] = useState(false);
   useEffect(() => {
-    if (door === "deciding" || door === "closed") {
+    if (door === "deciding" || (door === "shut" && !parting)) {
       holdMusicBehindDoor(true);
       return () => holdMusicBehindDoor(false);
     }
     return undefined;
-  }, [door]);
+  }, [door, parting]);
   // The first-time setup (GameUI/FirstSetup.jsx) comes before the door, once a
   // device: on a new install and the first time a build with it runs. The door
   // shuts behind it whatever the build, so the setup always gives onto it.
@@ -157,7 +158,6 @@ function GameApp() {
     if (asked) return { updates: asked, preview: true };
     return { updates: buildShowsUpdateNotices(import.meta.env) ? pendingUpdates() : [], preview: false };
   });
-  const [parting, setParting] = useState(false);
   const closeNotice = useCallback(() => setNotice((now) => ({ updates: [], preview: now.preview })), []);
   const letMusicIn = useCallback(() => {
     setParting(true);
@@ -352,7 +352,11 @@ function App() {
       ? new URLSearchParams(window.location.search)
       : new URLSearchParams();
   if (params.has("editor")) {
-    return <StandaloneMapEditor />;
+    return (
+      <ErrorBoundary>
+        <StandaloneMapEditor />
+      </ErrorBoundary>
+    );
   }
   // Wrap the game view (not the editor route, which has its own Suspense fallback)
   // so a render/lifecycle throw in the map, UI or panels shows a recoverable Reload

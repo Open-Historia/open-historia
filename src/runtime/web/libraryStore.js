@@ -1283,15 +1283,12 @@ const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, e
   if (!JSON_ASSET_KEYS.includes(assetKey) && !OPTIONAL_JSON_ASSET_KEYS.includes(assetKey) && !RUNTIME_ONLY_JSON_ASSET_KEYS.includes(assetKey)) {
     throw new Error(`Unsupported JSON asset key: ${assetKey}`);
   }
-  const expectedShape = JSON_ASSET_DEFAULTS[assetKey];
-  if (expectedShape !== undefined) {
-    const wantArray = Array.isArray(expectedShape);
-    const shapeOk = wantArray
-      ? Array.isArray(value)
-      : Boolean(value) && typeof value === "object" && !Array.isArray(value);
-    if (!shapeOk) {
-      throw new Error(`Refusing to write ${assetKey}: expected ${wantArray ? "an array" : "an object"}.`);
-    }
+  const wantArray = Array.isArray(JSON_ASSET_DEFAULTS[assetKey]);
+  const shapeOk = wantArray
+    ? Array.isArray(value)
+    : Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  if (!shapeOk) {
+    throw new Error(`Refusing to write ${assetKey}: expected ${wantArray ? "an array" : "an object"}.`);
   }
   activeGame ??= await getActiveGameRecord();
   if (!activeGame) {
@@ -2125,7 +2122,14 @@ const importScenarioBundle = async (bundle) => {
       await putScenario(record);
     }
   } catch (error) {
-    try { await deleteScenario(newId); } catch { /* best-effort rollback */ }
+    try {
+      await moveToTrash("scenario", newId, Date.now(), { keep: false });
+      coarseRegions.forget(newId);
+      const manifest = await getScenarioManifest();
+      const remaining = resolveOrderedIds(manifest.order.filter((e) => e !== newId), await listScenarioIds(), DEFAULT_SCENARIO_ID);
+      const selectedScenarioId = manifest.selectedScenarioId === newId ? (remaining[0] ?? "") : manifest.selectedScenarioId;
+      await saveScenarioManifest({ order: remaining, selectedScenarioId });
+    } catch { /* best-effort rollback */ }
     throw error;
   }
   await setSelectedScenario(newId);

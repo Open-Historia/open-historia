@@ -388,6 +388,9 @@ const installAutoUpdater = () => {
     status: () => updateState,
     download: () => {
       if (downloadPromise) return downloadPromise;
+      if (updateState.state === "downloading" || updateState.state === "ready") {
+        return Promise.resolve();
+      }
       // checkForUpdates has to have run first — downloadUpdate with nothing found
       // rejects. Chaining them here means the page needs one call, not two.
       //
@@ -588,8 +591,13 @@ const installDesktopDisplayMode = () => {
       currentDisplayMode = mode;
       try {
         const tmp = `${DISPLAY_MODE_FILE}.${process.pid}.${crypto.randomUUID()}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify({ mode }));
-        fs.renameSync(tmp, DISPLAY_MODE_FILE);
+        try {
+          fs.writeFileSync(tmp, JSON.stringify({ mode }));
+          fs.renameSync(tmp, DISPLAY_MODE_FILE);
+        } catch (err) {
+          try { fs.rmSync(tmp, { force: true }); } catch { /* best-effort cleanup */ }
+          throw err;
+        }
       } catch (error) {
         logMain("warn", "display-mode.save", String(error?.message || error));
       }
@@ -748,16 +756,25 @@ const logFetcherStderr = (child, event) => {
   });
 };
 
+const activeMapFetchers = new Set();
+const trackMapFetcher = (child) => {
+  activeMapFetchers.add(child);
+  const cleanup = () => activeMapFetchers.delete(child);
+  child.once("close", cleanup);
+  child.once("error", cleanup);
+  return child;
+};
+
 // Runs the existing fetcher as a child process and turns its --progress lines
 // into window progress. ELECTRON_RUN_AS_NODE makes our own binary behave as
 // plain Node, so the player never needs Node installed.
 const downloadMapData = (onProgress) =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, [FETCH_SCRIPT, "--ensure", "--progress"], {
+    const child = trackMapFetcher(spawn(process.execPath, [FETCH_SCRIPT, "--ensure", "--progress"], {
       cwd: USER_ROOT,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
       stdio: ["ignore", "pipe", "pipe"],
-    });
+    }));
     logFetcherStderr(child, "map.download");
     let buffer = "";
     child.stdout.on("data", (chunk) => {
@@ -786,11 +803,11 @@ const downloadMapData = (onProgress) =>
 // waits on it, and a repair looks like the same best-effort download the setup
 // screen does.
 const verifyMapData = () => {
-  const child = spawn(process.execPath, [FETCH_SCRIPT, "--ensure"], {
+  const child = trackMapFetcher(spawn(process.execPath, [FETCH_SCRIPT, "--ensure"], {
     cwd: USER_ROOT,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
     stdio: ["ignore", "pipe", "pipe"],
-  });
+  }));
   logFetcherStderr(child, "map.verify");
   child.on("error", () => {});
 };
@@ -1328,6 +1345,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", () => {
     quitting = true;
     globalThis.__ohSystemSpeech?.stopAll();
+    for (const child of activeMapFetchers) {
+      try { child.kill(); } catch { /* already exited */ }
+    }
+    activeMapFetchers.clear();
   });
   app.on("before-quit", (event) => {
     if (engineWindow && !engineWindow.isDestroyed()) {

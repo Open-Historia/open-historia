@@ -261,6 +261,11 @@ export function applyOpenAIFrame(state, chunk, onToolProgress) {
             entry.arguments += call.function.arguments;
             state.answerChars += call.function.arguments.length;
             observe(onToolProgress, { name: entry.name, json: entry.arguments });
+        } else if (call.function?.arguments && typeof call.function.arguments === "object") {
+            const serialized = JSON.stringify(call.function.arguments);
+            entry.arguments = serialized;
+            state.answerChars += serialized.length;
+            observe(onToolProgress, { name: entry.name, json: entry.arguments });
         }
     }
     if (choice.finish_reason) state.finishReason = choice.finish_reason;
@@ -454,7 +459,7 @@ export function finishAnthropicStream(state) {
 
 export async function readAnthropicStreamedResponse(response, onActivity, onToolProgress, onReceived) {
     const state = createAnthropicStreamState();
-    const { done } = await readSSE(
+    const { done, closedAfterFinish } = await readSSE(
         response,
         (chunk) => applyAnthropicFrame(state, chunk, onToolProgress),
         onActivity,
@@ -462,7 +467,7 @@ export async function readAnthropicStreamedResponse(response, onActivity, onTool
         () => !state.streamError && ["end_turn", "tool_use", "stop_sequence"].includes(state.stopReason),
     );
     state.done = done;
-    return finishAnthropicStream(state);
+    return { ...finishAnthropicStream(state), ...(closedAfterFinish ? { closedAfterFinish: true } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -652,7 +657,7 @@ export function finishGeminiStream(state) {
 
 export async function readGeminiStreamedResponse(response, onActivity, onToolProgress, onReceived) {
     const state = createGeminiStreamState();
-    const { done } = await readSSE(
+    const { done, closedAfterFinish } = await readSSE(
         response,
         (chunk) => applyGeminiFrame(state, chunk, onToolProgress),
         onActivity,
@@ -660,5 +665,5 @@ export async function readGeminiStreamedResponse(response, onActivity, onToolPro
         () => !state.streamError && state.finishReason === "STOP",
     );
     state.done = done;
-    return finishGeminiStream(state);
+    return { ...finishGeminiStream(state), ...(closedAfterFinish ? { closedAfterFinish: true } : {}) };
 }

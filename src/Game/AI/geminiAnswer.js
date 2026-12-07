@@ -370,11 +370,12 @@ export async function askGeminiAnswer(io, {
             // from. (Mirrors the OpenAI-compatible path.)
             const streamedError = data?.error;
             if (!replyText && streamedError && await io.retryStreamQuota?.(streamedError,attempt)) continue;
-            if (!replyText && isBusyErrorPayload(streamedError) && !retriedAfterOverload && attempt < retries
+            if (!replyText && isBusyErrorPayload(streamedError) && !retriedAfterOverload
                 && io.canRetryBeforeDeadline(io.overloadedRetryDelay)) {
                 retriedAfterOverload = true;
                 console.warn(`[ai] Gemini reported "${errorPayloadText(streamedError)}" mid-stream; retrying once in ${io.overloadedRetryDelay / 1000}s`);
                 await io.sleep(io.overloadedRetryDelay);
+                attempt -= 1;
                 continue;
             }
             // Fragments that stopped partway assemble into a valid object missing
