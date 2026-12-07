@@ -132,6 +132,7 @@ import {
     lookupCallsFromGemini,
     lookupCallsFromOpenAI,
     lookupRoundCount,
+    noLookupsLeftNote,
     openAiMessagesFromHistory,
     withCachedHistory,
     withCarriedRounds,
@@ -1388,6 +1389,8 @@ async function callOpenAIStyleChatCompletions({
     lookupTools,
     taskKey = "",
     requireOutputTool = false,
+    // runWithLookups: on the round that must answer, keep the lookups declared on a local server so its prompt cache holds.
+    keepLookupsDeclared = false,
     // callAI's word that this entry is a KoboldCpp server (entryOutputLimit):
     // decided once per attempt, where the request's log line is written.
     koboldCpp = false,
@@ -1403,7 +1406,11 @@ async function callOpenAIStyleChatCompletions({
     // tool declared, tool_choice "required" IS the forcing, on every gateway
     // that honours it at all. (The history still carries the earlier calls;
     // the chat-completions API does not require those tools to be declared.)
-    const lookupDeclarations = tool && Array.isArray(lookupTools) && !requireOutputTool ? lookupTools : [];
+    // llama.cpp templates print the functions before the system prompt, so dropping them re-reads the whole prompt.
+    // Only after a lookup answer, so the note never follows another user turn (some templates refuse two in a row).
+    const endsWithLookupAnswer = Array.isArray(history) && Array.isArray(history.at(-1)?.parts) && history.at(-1).parts.some((part) => part?.functionResponse);
+    const keepDeclared = requireOutputTool && keepLookupsDeclared && endsWithLookupAnswer && isLocalEndpoint(normalizeEndpoint(endpoint));
+    const lookupDeclarations = tool && Array.isArray(lookupTools) && (!requireOutputTool || keepDeclared) ? lookupTools : [];
     // The advisor's lookup functions (chatLookupsFor), until the endpoint refuses them.
     let chatToolsRefused = false;
     // Where to BEGIN on the ladder. "auto" (the default) starts at the strongest
@@ -1492,7 +1499,11 @@ async function callOpenAIStyleChatCompletions({
             payload: {
                 model,
                 ...(streamThisRequest ? { stream: true } : {}),
-                messages: toOpenAIMessages(requestSystemPrompt, chatToolsRefused ? flattenLookupRounds(history) : history),
+                messages: [
+                    ...toOpenAIMessages(requestSystemPrompt, chatToolsRefused ? flattenLookupRounds(history) : history),
+                    // The lookups stay declared for the cache, so the last word says this round must answer.
+                    ...(keepDeclared && structuredMode === "tool" ? [{ role: "user", content: noLookupsLeftNote(tool.name) }] : []),
+                ],
                 // Reasoning toggle (settings) — honored by o-series/gpt-5 models and
                 // most OpenAI-compatible gateways. Sent in EVERY mode, tool calls
                 // included: local backends (textgen/oobabooga, llama.cpp) map it onto
@@ -1766,7 +1777,7 @@ async function callOpenAIStyleChatCompletions({
             // Not the answer but a question: the model called lookup functions.
             if (structuredMode === "tool" && lookupDeclarations.length) {
                 const lookupCalls = lookupCallsFromOpenAI(data, tool.name);
-                if (lookupCalls.length) return { rawText: text, toolInput: null, lookupCalls };
+                if (lookupCalls.length) return { rawText: text, toolInput: null, lookupCalls, ...(keepDeclared ? { askedOnFinalRound: true } : {}) };
             }
 
             // Now that tool calls stream, an overloaded provider can refuse INSIDE
@@ -2804,6 +2815,8 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
     // Every call this task has already had answered, on this attempt or an earlier one.
     const answeredKeys = answeredLookupKeys(carry?.rounds);
     let outputOnly = carry?.outputOnly === true;
+    // A final round that still asked, on a server that kept the lookups declared, is told once that none are left.
+    let toldNoneLeft = false;
     let roundStartedAt = Date.now();
     for (let round = 0; ; round += 1) {
         const requireOutputTool = outputOnly || carried + round >= maxRounds;
@@ -2811,8 +2824,15 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
         // How many rounds are answered already, carried ones too: Gemini asks a
         // watched answer after its one lookup round with no function declared
         // (geminiAnswer.js), so that the answer streams.
-        const result = await dispatch(conversation, { lookupTools: tools, requireOutputTool, lookupRoundsAnswered: carried + round });
+        const result = await dispatch(conversation, { lookupTools: tools, requireOutputTool, lookupRoundsAnswered: carried + round, keepLookupsDeclared: !toldNoneLeft });
         const calls = Array.isArray(result?.lookupCalls) ? result.lookupCalls : [];
+        if (requireOutputTool && calls.length && !result?.toolInput && result?.askedOnFinalRound && !toldNoneLeft) {
+            toldNoneLeft = true;
+            const response = { error: noLookupsLeftNote(outputToolName) };
+            logDebugEvent("ai-call", `${label}: ${provider} asked a lookup on the round that must answer; told none are left, and asked once more without the lookups.`);
+            conversation = appendLookupRound(conversation, calls, calls.map((call) => ({ id: call.id, name: call.name, response })));
+            continue;
+        }
         // The answer, or a request that could not be turned into one (a final
         // round still asking questions falls through to the runner's retry).
         if (!calls.length || result?.toolInput || requireOutputTool) {
