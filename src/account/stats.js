@@ -18,6 +18,7 @@
 // itself stays in the vault like everything else.
 
 import { CloudError, accountsOffered, cloudRequest, getAccountState } from "./session.js";
+import { registerUpdateGuard } from "../runtime/emergencyUpdate.js";
 
 const PENDING_KEY = "oh:stats:pending:v1";
 const SENT_PROFILE_KEY = "oh:stats:profile-hash:v1";
@@ -82,6 +83,9 @@ const newBatchId = () => {
 // One flush at a time across the pages of this origin (the desktop's engine
 // window shares the screen's storage), as session.js renews tokens.
 const withFlushLock = (task) => (globalThis.navigator?.locks?.request ? globalThis.navigator.locks.request("oh-stats-flush", task) : task());
+
+// Sent before an emergency update takes the game away (runtime/emergencyUpdate.js).
+registerUpdateGuard({ save: () => flushStats() });
 
 let flushing = null;
 export const flushStats = async () => {

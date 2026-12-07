@@ -54,6 +54,26 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "add 'emergency updates' where it updates the instant it detects the update without being skipable, and there
+    // is no option to 'open game anyway' when opening the game" (the owner, 2026-12-07): a release marked as one in
+    // its feed (electron/emergencyUpdate.cjs), taken at launch and while the game is open (runtime/emergencyUpdate.js).
+    id: "2026-12-emergency-updates",
+    kind: "minor",
+    date: "2026-12-07",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Emergency updates",
+        items: [
+          "An update that fixes a serious problem, such as a security flaw or a bug that could damage saved games, now installs right away and cannot be skipped or put off.",
+          "If one arrives while you are playing, the turn in progress finishes and your game is saved before the game updates and restarts.",
+          "If it cannot be downloaded, the game says why and keeps trying. With no internet connection the game opens as it always did.",
+          "Ordinary updates are unchanged: you can still open the game now and let them install later.",
+        ],
+      },
+    ],
+  },
+  {
     // "make this a theme preset called darkborn" (the owner, 2026-12-01): black background, a deep brown surface and
     // a burnt orange accent, beside the other presets in Settings (runtime/uiTheme.js).
     id: "2026-12-darkborn-theme",

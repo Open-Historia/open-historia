@@ -6,6 +6,7 @@
 // /api/* (AI providers, GitHub, ESRI tiles, static assets) passes straight
 // through to the real fetch.
 
+import { emergencyField } from "../emergencyUpdate.js";
 import { errorResponse, jsonResponse } from "./util.js";
 import { handleMapEditor } from "./editorStore.js";
 import { handleBasemaps } from "./basemapStore.js";
@@ -73,6 +74,8 @@ const readAppUpdateManifest = async (target) => {
     build: Number(raw && raw.build) || 0,
     apk: str(raw && raw.apk),
     notes: str(raw && raw.notes),
+    // An emergency update's mark, as the server passes it on (emergencyField).
+    ...emergencyField(raw),
   };
 };
 
