@@ -283,6 +283,18 @@ VALUES (read the world; usable in conditions and arguments):
   answer() → text: the player's answer
   happened(event: scriptedEvent name) → bool: the event event has happened
   rulesHold() → bool: this event's conditions hold
+  mod(a: number, b: number) → number: a mod b
+  power(a: number, b: number) → number: a to the power b
+  sqrt(a: number) → number: square root of a
+  floor(a: number) → number: a rounded down
+  ceiling(a: number) → number: a rounded up
+  sin(a: number) → number: sin of a
+  cos(a: number) → number: cos of a
+  tan(a: number) → number: tan of a
+  ln(a: number) → number: ln of a
+  letterOf(index: number, text: text) → text: letter index of text
+  textLength(text: text) → number: length of text
+  textContains(text: text, part: text) → bool: text contains part
 
 ACTIONS (steps written as calls):
   toast("text"): show the message text
@@ -345,7 +357,7 @@ BUDGET: at most 24 scripts, 32 variables, 1200 values and steps in all, nesting 
 
 ```text
 LANGUAGE REFERENCE — MOD PROGRAMS
-A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also open the mod's stage (openStage), send it messages (sendToStage, heard there as 'game message'), hear the stage (when stage message) and the mod's buttons on the game's interface (when interface button), and show, hide or relabel those buttons.
+A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also send the mod's sprites a message (sendToStage, heard there as 'game message') and hear them (when stage message).
 
 TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
   // a comment (kept)
@@ -412,8 +424,7 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   message sent — when the player sends a message. Details: to (list), group (yes/no)
   scripted event — when a scripted event happens. Details: event (scriptedEvent name), outcome (text), byProgram (yes/no)
   panel button — when a button of this mod is pressed (only this program hears it). Details: panel (panel name), button (panelButton name)
-  interface button — when this mod's button on the game's screen is pressed (only this program hears it). Details: button (button name)
-  stage message — when the stage sends a message (only this program hears it). Details: text (text)
+  stage message — when this mod's sprites send a message (only this program hears it). Details: text (text)
 
 VALUES (read the world; usable in conditions and arguments):
   date() → text: the date
@@ -467,6 +478,18 @@ VALUES (read the world; usable in conditions and arguments):
   answer() → text: the player's answer
   happened(event: scriptedEvent name) → bool: the event event has happened
   modStat(country: country, stat: modStat name) → number: stat of country (this mod's)
+  mod(a: number, b: number) → number: a mod b
+  power(a: number, b: number) → number: a to the power b
+  sqrt(a: number) → number: square root of a
+  floor(a: number) → number: a rounded down
+  ceiling(a: number) → number: a rounded up
+  sin(a: number) → number: sin of a
+  cos(a: number) → number: cos of a
+  tan(a: number) → number: tan of a
+  ln(a: number) → number: ln of a
+  letterOf(index: number, text: text) → text: letter index of text
+  textLength(text: text) → number: length of text
+  textContains(text: text, part: text) → bool: text contains part
 
 ACTIONS (steps written as calls):
   toast("text"): show the message text
@@ -488,12 +511,7 @@ ACTIONS (steps written as calls):
   addUnits(country: country, unitType: unitType name, count: number, region: region?): raise count unitType units for country in region [changes the world]
   setModStat(country: country, stat: modStat name, to: number): set this mod's stat of country to to
   changeModStat(country: country, stat: modStat name, by: number): change this mod's stat of country by by
-  openStage(): open this mod's stage
-  closeStage(): close this mod's stage
-  sendToStage(text: text): send the stage text
-  showButton(button: button name): show the button button
-  hideButton(button: button name): hide the button button
-  setButtonLabel(button: button name, text: text): label the button button text
+  sendToStage(text: text): tell this mod's sprites text
 
 CLOSED WORDS (compare details and pass arguments with exactly these):
   warResult: won, lost, draw, none
@@ -543,7 +561,7 @@ BUDGET: at most 64 scripts, 64 variables, 4000 values and steps in all, nesting 
 
 ```text
 LANGUAGE REFERENCE — STAGE PROGRAMS
-A STAGE program runs the mod's stage: a window of sprites, frame by frame, like Scratch. x goes right and y up, 0 0 is the middle; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes, makes clones (cloneSprite, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on the stage's clock. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may.
+A SPRITE program runs a mod's sprites on the game's own screen, frame by frame, like Scratch. Each sprite has its own program; in it "myself" is that sprite. x goes right and y up, 0 0 is the middle of the screen, one unit a pixel; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes and effects, makes copies (cloneMyself, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on its own clock. A button or a menu is a sprite: when this sprite clicked { show("Menu") }. The game's own buttons are sprites too, by their names ("Diplomacy button"): they can be moved, hidden, sized, re-dressed, and given scripts; doNormalJob("myself") makes one do what it always does. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may.
 
 TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
   // a comment (kept)
@@ -576,11 +594,12 @@ RULES:
   (profile var is not allowed here: variables are kept for the game only.)
 
 TRIGGERS (when <words> / wait for <words>), each with its details:
-  green flag — when the stage starts. Details: none
+  green flag — when the game opens. Details: none
   frame — every frame. Details: frame (number), seconds (number)
   key pressed — when a key is pressed. Details: key (key name)
   sprite clicked — when a sprite is clicked. Details: sprite (sprite name), x (number), y (number)
-  stage clicked — when the stage is clicked. Details: x (number), y (number)
+  this sprite clicked — when this sprite is clicked. Details: x (number), y (number)
+  stage clicked — when the screen is clicked. Details: x (number), y (number)
   message received — when a broadcast is heard. Details: message (text)
   clone started — when a copy starts. Details: sprite (sprite name), original (sprite name)
   game message — when the game sends a message. Details: text (text)
@@ -649,7 +668,22 @@ VALUES (read the world; usable in conditions and arguments):
   mouseY() → number: mouse y
   mouseDown() → bool: the mouse is down
   timer() → number: timer
-  backdropName() → text: the backdrop
+  costumeNumber(sprite: sprite name) → number: costume number of sprite
+  screenWidth() → number: the screen's width
+  screenHeight() → number: the screen's height
+  typedAnswer() → text: what the player typed
+  mod(a: number, b: number) → number: a mod b
+  power(a: number, b: number) → number: a to the power b
+  sqrt(a: number) → number: square root of a
+  floor(a: number) → number: a rounded down
+  ceiling(a: number) → number: a rounded up
+  sin(a: number) → number: sin of a
+  cos(a: number) → number: cos of a
+  tan(a: number) → number: tan of a
+  ln(a: number) → number: ln of a
+  letterOf(index: number, text: text) → text: letter index of text
+  textLength(text: text) → number: length of text
+  textContains(text: text, part: text) → bool: text contains part
 
 ACTIONS (steps written as calls):
   toast("text"): show the message text
@@ -670,11 +704,30 @@ ACTIONS (steps written as calls):
   say(sprite: sprite name, text: text): sprite says text
   showText(label: text, text: text, x: number, y: number): write text as label at x x y y
   hideText(label: text): rub out label
-  setBackdrop(backdrop: backdrop name): switch the backdrop to backdrop
   broadcast(message: text): broadcast message
   cloneSprite(sprite: sprite name, name: text): copy sprite as name
   deleteSprite(sprite: sprite name): take away the copy sprite
   resetTimer(): reset the timer
+  setX(sprite: sprite name, x: number): set x of sprite to x
+  setY(sprite: sprite name, y: number): set y of sprite to y
+  changeX(sprite: sprite name, by: number): change x of sprite by by
+  changeY(sprite: sprite name, by: number): change y of sprite by by
+  goToSprite(sprite: sprite name, other: sprite name): move sprite to other
+  glide(sprite: sprite name, seconds: number, x: number, y: number): glide sprite for seconds seconds to x x y y [the script waits for the answer]
+  bounceOnEdge(sprite: sprite name): if sprite is on the edge, bounce
+  setRotationStyle(sprite: sprite name, style: rotationStyle name): set how sprite turns to style
+  sayFor(sprite: sprite name, text: text, seconds: number): sprite says text for seconds seconds [the script waits for the answer]
+  setEffect(sprite: sprite name, effect: effect name, to: number): set the effect effect of sprite to to
+  changeEffect(sprite: sprite name, effect: effect name, by: number): change the effect effect of sprite by by
+  clearEffects(sprite: sprite name): clear the effects of sprite
+  goToBack(sprite: sprite name): send sprite to the back
+  changeLayer(sprite: sprite name, by: number): move sprite forward by layers
+  cloneMyself(): make a copy of myself
+  broadcastAndWait(message: text): broadcast message and wait [the script waits for the answer]
+  askAndWait(question: text): ask question and wait [the script waits for the answer]
+  stopAll(): stop every script
+  stopOtherScripts(): stop this sprite's other scripts
+  doNormalJob(sprite: sprite name): sprite does its normal job
   sendToGame(text: text): tell the game text
 
 CLOSED WORDS (compare details and pass arguments with exactly these):
@@ -697,32 +750,21 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>
 
 EXAMPLE:
-// A square that runs and jumps on the ground; reaching the flag tells the game.
-var vy = 0
+// A button of the mod's own: clicked, it opens or closes a menu (another sprite).
+var open = false
 
 when green flag {
-  goTo("Player", -200, 0)
-  forever {
-    vy -= 1
-    moveBy("Player", 0, vy)
-    if touching("Player", "Ground") {
-      moveBy("Player", 0, 0 - vy)
-      vy = 0
-      if keyDown("up") {
-        vy = 14
-      }
-    }
-    if keyDown("right") {
-      moveBy("Player", 5, 0)
-    }
-    if keyDown("left") {
-      moveBy("Player", -5, 0)
-    }
-    if touching("Player", "Flag") {
-      say("Player", "Made it!")
-      sendToGame("level done")
-      stop
-    }
+  hide("Menu")
+}
+
+when this sprite clicked {
+  if open {
+    hide("Menu")
+    open = false
+  } else {
+    show("Menu")
+    goToFront("Menu")
+    open = true
   }
 }
 

@@ -165,8 +165,7 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     // What the player or a screen did, heard at the next reading.
     answer: (ask, choice) => queued.push({ type: "choice_made", payload: { ask: String(ask), choice: String(choice) } }),
     pressButton: (modId, panel, button) => queueFor(modId, { type: "panel_button", targetMod: String(modId), payload: { panel: String(panel), button: String(button) } }),
-    // One of a mod's buttons on the game's interface pressed; a message from its stage.
-    pressInterfaceButton: (modId, button) => queueFor(modId, { type: "interface_button", targetMod: String(modId), payload: { button: String(button) } }),
+    // A message from a mod's sprites (sendToGame).
     stageMessage: (modId, text) => queueFor(modId, { type: "stage_message", targetMod: String(modId), payload: { text: String(text).slice(0, 600) } }),
     // What a mod's stage reads of the world now: { player, game, reader }.
     stageContext(docs, modId) {

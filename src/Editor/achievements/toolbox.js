@@ -21,10 +21,10 @@ const TOOLBOX_VALUES = Object.freeze({
 const HIDDEN_VALUES = new Set(["sharedGame"]);
 // The pickers a kind has no use for.
 const KIND_PICKERS = Object.freeze({
-  achievement: (pick) => !["scriptedEvent", "modStat", "panel", "panelButton"].includes(pick),
-  event: (pick) => !["achievement", "modStat", "panel", "panelButton"].includes(pick),
-  mod: (pick) => !["achievement", "sprite", "costume", "backdrop", "key"].includes(pick),
-  stage: (pick) => ["sprite", "costume", "backdrop", "key", "country", "region", "stat"].includes(pick),
+  achievement: (pick) => !["scriptedEvent", "modStat", "panel", "panelButton", "sprite", "costume", "key", "rotationStyle", "effect"].includes(pick),
+  event: (pick) => !["achievement", "modStat", "panel", "panelButton", "sprite", "costume", "key", "rotationStyle", "effect"].includes(pick),
+  mod: (pick) => !["achievement", "sprite", "costume", "key", "rotationStyle", "effect"].includes(pick),
+  stage: (pick) => ["sprite", "costume", "key", "rotationStyle", "effect", "country", "region", "stat"].includes(pick),
 });
 
 const toolboxBlock = (json) => ({ kind: "block", ...json });

@@ -370,7 +370,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   const bottom = `calc(${phoneBar ? `${DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.5}rem` : isMobile ? `${DOCK_BOTTOM_REM + (DOCK_HEIGHT_REM - 3.2) / 2}rem` : DOCK_BUTTON_BOTTOM} + ${SAFE_BOTTOM})`;
 
   return (
-    <div
+    <div data-oh-part="hud.search"
       style={{
         position: "fixed",
         // Desktop: sits right of the launcher dock, level with the bottoms of

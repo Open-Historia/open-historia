@@ -229,7 +229,7 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
   // Whether an entry hears a targeted trigger.
   const hears = (entry, event) => {
     if (event.type === "called") return entry.kind === "event" && fold(entry.source?.name) === fold(event.targetEvent);
-    if (event.type === "panel_button" || event.type === "interface_button" || event.type === "stage_message") {
+    if (event.type === "panel_button" || event.type === "stage_message") {
       return entry.kind === "mod" && String(entry.source?.modId ?? "") === String(event.targetMod ?? "");
     }
     return true;

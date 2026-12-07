@@ -175,6 +175,35 @@ export const evaluate = (node, env) => {
     }
     case "join": return `${toText(evaluate(node.a, env))}${toText(evaluate(node.b, env))}`.slice(0, LIMITS.text * 2);
     case "answer": return typeof env.answer === "string" ? env.answer : "";
+    // More arithmetic and text (angles in degrees, as Scratch has them).
+    case "mod": {
+      const b = toNumber(evaluate(node.b, env)) ?? 0;
+      const a = toNumber(evaluate(node.a, env)) ?? 0;
+      return b === 0 ? 0 : ((a % b) + b) % b;
+    }
+    case "power": {
+      const value = (toNumber(evaluate(node.a, env)) ?? 0) ** (toNumber(evaluate(node.b, env)) ?? 0);
+      return Number.isFinite(value) ? value : 0;
+    }
+    case "sqrt": return Math.sqrt(Math.max(0, toNumber(evaluate(node.a, env)) ?? 0));
+    case "floor": return Math.floor(toNumber(evaluate(node.a, env)) ?? 0);
+    case "ceiling": return Math.ceil(toNumber(evaluate(node.a, env)) ?? 0);
+    case "sin": return Math.sin(((toNumber(evaluate(node.a, env)) ?? 0) * Math.PI) / 180);
+    case "cos": return Math.cos(((toNumber(evaluate(node.a, env)) ?? 0) * Math.PI) / 180);
+    case "tan": {
+      const value = Math.tan(((toNumber(evaluate(node.a, env)) ?? 0) * Math.PI) / 180);
+      return Number.isFinite(value) ? Math.max(-1e9, Math.min(1e9, value)) : 0;
+    }
+    case "ln": {
+      const a = toNumber(evaluate(node.a, env)) ?? 0;
+      return a > 0 ? Math.log(a) : 0;
+    }
+    case "letterOf": return [...toText(evaluate(node.text, env))][Math.round(toNumber(evaluate(node.index, env)) ?? 0) - 1] ?? "";
+    case "textLength": return [...toText(evaluate(node.text, env))].length;
+    case "textContains": {
+      const part = toText(evaluate(node.part, env)).toLocaleLowerCase();
+      return part !== "" && toText(evaluate(node.text, env)).toLocaleLowerCase().includes(part);
+    }
     default: {
       if (!env.reader?.has(node.op)) return null;
       // A world read: its arguments, read first, in the order the format lists them.
@@ -344,7 +373,20 @@ export const runThread = (program, thread, env, effects) => {
           const value = evaluate(statement[name], env);
           args[name] = value === null || value === undefined ? "" : value;
         }
-        effects.act(statement.op, args);
+        // A step that waits in a way of its host's own (a stage's glide, say for, ask...).
+        if (spec.wait && typeof effects.wait === "function") {
+          const wait = effects.wait(statement.op, args);
+          if (wait) {
+            thread.wait = { ...wait, kind: "host", at };
+            return thread;
+          }
+          break;
+        }
+        // "stop": the host ended this script (a stage's stop all).
+        if (effects.act(statement.op, args) === "stop") {
+          thread.stack = [];
+          return null;
+        }
         break;
       }
     }
@@ -404,6 +446,8 @@ export const reviewWait = (program, thread, env) => {
       return (Number(env.clock) || 0) >= wait.until ? "resume" : "wait";
     case "frame":
       return (Number(env.frame) || 0) > wait.frame ? "resume" : "wait";
+    case "host":
+      return typeof env.waitOver === "function" && !env.waitOver(wait) ? "wait" : "resume";
     default:
       return "broken";
   }

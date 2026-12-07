@@ -42,8 +42,8 @@ import { setActiveGameMods } from "../mods/activeGameMods.js";
 export const PROGRAM_MESSAGE_EVENT = "oh:program-message";
 // A program's questions changed (asked, answered): the questions are in the world.
 export const PROGRAM_ASKS_EVENT = "oh:program-asks";
-// What a mod's game side asks of its stage and interface: { modId, action, button?, text? }
-// (programs/ModInterface.jsx carries it out).
+// A message from a mod's game side to its sprites: { modId, action: "sendToStage", text }
+// (programs/SpriteLayer.jsx hands it on).
 export const PROGRAM_UI_EVENT = "oh:program-ui";
 
 const BATCH_DELAY_MS = 400;
@@ -242,12 +242,6 @@ export const startProgramRuntime = (game = {}) => {
       schedule(0);
       return true;
     },
-    pressInterface: (modId, button) => {
-      if (!session) return false;
-      session.pressInterfaceButton(modId, button);
-      schedule(0);
-      return true;
-    },
     // A stage may send every frame: its messages are heard with the next
     // batch, a moment later, not each in a batch (and a write) of its own.
     fromStage: (modId, text) => {
@@ -279,8 +273,6 @@ export const startProgramRuntime = (game = {}) => {
 export const answerProgramQuestion = (ask, choice) => Boolean(active?.answer(ask, choice));
 // A button of a mod's panel pressed (mods/ModPanels.jsx).
 export const pressModPanelButton = (modId, panel, button) => Boolean(active?.press(modId, panel, button));
-// One of a mod's buttons on the game's interface pressed (programs/ModInterface.jsx).
-export const pressModInterfaceButton = (modId, button) => Boolean(active?.pressInterface(modId, button));
 // A mod's stage sent its game side a message (sendToGame).
 export const sendStageMessageToGame = (modId, text) => Boolean(active?.fromStage(modId, text));
 // What a mod's stage reads of the world: { player, game, reader }, or null with no game running.

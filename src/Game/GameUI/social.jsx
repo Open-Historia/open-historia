@@ -693,7 +693,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
   const headerButtons = (
     <>
     {/* The pen: write a post (and put the box away again). */}
-    <button
+    <button data-oh-part="rostra.compose"
       type="button"
       className="oh-tap rostra-btn"
       onClick={composing ? closeComposer : openComposer}
@@ -705,7 +705,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
     >
       <PenIcon />
     </button>
-    <button
+    <button data-oh-part="rostra.close"
       type="button"
       className="oh-tap rostra-btn"
       onClick={onClose}
@@ -856,7 +856,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                 <span data-no-translate style={{ color: tooLong ? WARN : INK_FAINT, fontSize: "0.7rem" }}>
                   {length}/{SOCIAL_POST_MAX_CHARS}
                 </span>
-                <button
+                <button data-oh-part="rostra.post"
                   type="button"
                   className="oh-tap-row"
                   onClick={() => void submit()}
@@ -1044,7 +1044,7 @@ const Social = ({ hovered, isOpen, onToggle, setHovered }) => {
   return (
     <>
       {hasOpened && <SocialPanel isOpen={isOpen} onClose={onToggle} onSeen={markSeen} />}
-      <button
+      <button data-oh-part="hud.rostra"
         type="button"
         title="Rostra"
         aria-label={unseen > 0 ? `Rostra, ${unseen} new post${unseen === 1 ? "" : "s"}` : "Rostra"}

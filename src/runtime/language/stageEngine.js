@@ -1,24 +1,32 @@
-/*! Open Historia — a mod's stage, frame by frame © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// "Make sure that modding has a lot of freedom ... you should be able to add
-// sprites ... it should even be theoretically possible to create Appel on top
-// of an Open Historia game" (the owner, 2026-12-03).
+/*! Open Historia — a mod's sprites on the game's screen, frame by frame © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// "Make sure that modding has a lot of freedom ... it should even be
+// theoretically possible to create Appel on top of an Open Historia game"
+// (the owner, 2026-12-03). And, 2026-12-04: no window of its own. A mod's
+// sprites live on the game's own screen; each sprite has its own scripts
+// ("when this sprite is clicked, show that one" is how a menu or a game
+// appears); buttons are sprites; and the game's own buttons are sprites too
+// (PARTS), which a mod may move, hide, re-dress and reprogram. A part's
+// default script is "when this sprite clicked { doNormalJob("myself") }", so
+// what a mod does not change works as it always did.
 //
-// A mod's stage is a window of sprites, run by the mod's stage programs (kind
-// "stage", language/vocabulary.js) through the same interpreter as every
-// other program: the same safe language, never code. What is the stage's own:
+// The scripts are programs of kind "stage" (language/vocabulary.js), run by
+// the same interpreter as every other program: the same safe language, never
+// code. What is the engine's own:
 //
-//   - time: it runs frame by frame (tick), some 30 a second; "forever" and
-//     "repeat until" take one round a frame, "wait 2 seconds" waits on the
-//     stage's own clock;
-//   - sprites: pictures (raster only: never an SVG) at x, y (0 0 the middle,
-//     y up), turned to a direction (90 is right), sized in percent, shown or
-//     hidden, in layers, with a costume each and a speech bubble; clones made
-//     and taken away by name;
-//   - senses: keys held and pressed, the mouse, clicks on sprites, whether
-//     two sprites' opaque pixels touch, whether a sprite lies on a colour;
-//   - messages within the stage (broadcast), and to and from the mod's game
-//     side (sendToGame / "when game message"), whose programs may change the
-//     world. The stage itself only reads it.
+//   - time: frame by frame (tick), some 30 a second; "forever" and "repeat
+//     until" take one round a frame, waits pass on the engine's own clock;
+//   - sprites: raster pictures (never an SVG) at x, y on the screen (0 0 its
+//     middle, y up, one unit a CSS pixel), placed at first from a corner, an
+//     edge or the middle (anchor), turned to a direction (90 is right), sized
+//     in percent, shown or hidden, in layers, with costumes, effects and a
+//     speech bubble; clones;
+//   - parts: the game's buttons, each where the game puts it (asked of the
+//     page: `parts.rect(id)`), moved by an offset from there;
+//   - senses: keys, the mouse, clicks, whether two sprites' opaque pixels
+//     touch, whether a sprite lies on a colour of the sprites under it;
+//   - messages among sprites (broadcast), and to and from the mod's game side
+//     (sendToGame / "when game message"), whose programs may change the
+//     world. Sprites only read it.
 //
 // Bounded: each run of a script has its budget of steps, a frame has its own,
 // and sprites, clones, threads and texts are counted. A collision or a colour
@@ -26,28 +34,34 @@
 // free work. A script starts or carries on only while its frame has the room
 // for a whole run of it (RESERVE): a busy frame leaves the rest for the next
 // one, in turn, and never stops a script for another's work. Pure, and loads in plain
-// Node: what a picture holds is handed in (`pictures.info`), so tests run the
-// stage without a browser, and the window (Game/GameUI/programs/StageView.jsx)
+// Node: what a picture holds and where a part sits are handed in, so tests run
+// it without a browser, and the page (Game/GameUI/programs/SpriteLayer.jsx)
 // draws what snapshot() says.
 
-import { StepBudgetError, evaluate, releaseWait, reviewWait, runThread, startThread, stepBudget, truthy } from "../achievements/interpreter.js";
+import { StepBudgetError, releaseWait, reviewWait, runThread, startThread, stepBudget, truthy } from "../achievements/interpreter.js";
 import { KINDS, STAGE_LIMITS } from "./vocabulary.js";
 
-export const STAGE_WIDTH = 480;
-export const STAGE_HEIGHT = 360;
+// The screen a mod is laid out on in the editor (the sprites' own measure is the real screen's).
+export const STAGE_WIDTH = 1280;
+export const STAGE_HEIGHT = 720;
 export const MAX_STAGE_SPRITES = 300;
 export const MAX_STAGE_THREADS = 600;
 export const MAX_STAGE_TEXTS = 64;
 // Statements and values in one frame, every script together.
 export const FRAME_STEPS = 120000;
-// Pixels a collision or colour test looks at for one step of its script's budget.
-export const PIXELS_PER_STEP = 16;
-// The lines a stage's log keeps (its latest).
-export const LOG_KEPT = 50;
 // Rounds of messages answered within one frame (a broadcast heard, which broadcasts...).
 const MESSAGE_ROUNDS = 8;
 const MAX_TO_GAME_PER_FRAME = 8;
+// Pixels a collision or colour test looks at for one step of its script's budget.
+export const PIXELS_PER_STEP = 16;
+// The lines the log keeps (its latest).
+export const LOG_KEPT = 50;
 const SAMPLES = 2500;
+// The sprite a script is its own: what its sprite slots hold by default.
+export const MYSELF = "myself";
+export const ANCHORS = Object.freeze(["center", "top-left", "top", "top-right", "left", "right", "bottom-left", "bottom", "bottom-right"]);
+export const ROTATION_STYLES = Object.freeze(["all around", "left-right", "don't rotate"]);
+export const EFFECTS = Object.freeze(["ghost", "brightness"]);
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most);
@@ -69,11 +83,20 @@ const hexColor = (text) => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
 
-// Every stage value the reader answers (the rest are the world's).
-const STAGE_VALUES = new Set(["spriteX", "spriteY", "spriteSize", "spriteDirection", "spriteCostume", "spriteShown", "spriteExists",
-  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "backdropName"]);
+// Where an anchor is on a screen of this size (0 0 the middle, y up).
+export const anchorPoint = (anchor, width, height) => {
+  const name = ANCHORS.includes(anchor) ? anchor : "center";
+  return {
+    x: name.includes("left") ? -width / 2 : name.includes("right") ? width / 2 : 0,
+    y: name.includes("top") ? height / 2 : name.includes("bottom") ? -height / 2 : 0,
+  };
+};
 
-// A key as the stage names it: "space", "left", "right", "up", "down", "enter", or a letter or digit.
+// Every value the engine answers (the rest are the world's).
+const STAGE_VALUES = new Set(["spriteX", "spriteY", "spriteSize", "spriteDirection", "spriteCostume", "costumeNumber", "spriteShown", "spriteExists",
+  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "screenWidth", "screenHeight", "typedAnswer"]);
+
+// A key as the sprites name it: "space", "left", "right", "up", "down", "enter", or a letter or digit.
 export const keyName = (key) => {
   const raw = String(key ?? "");
   const named = { " ": "space", spacebar: "space", arrowleft: "left", arrowright: "right", arrowup: "up", arrowdown: "down", escape: "escape", enter: "enter", return: "enter" };
@@ -83,44 +106,60 @@ export const keyName = (key) => {
 };
 
 /**
- * `stage`: the mod's stage as normalizeMod reads it ({ width, height,
- * backdrops: [{ name, picture }], sprites: [{ name, costumes: [{ name,
- * picture }], x, y, size, direction, shown }] }).
- * `programs`: [{ key, program }] (checked, kind "stage").
- * `pictures.info(picture)`: { width, height, rgba? } of a costume or backdrop.
+ * `stage`: a mod's sprites as normalizeMod reads them ({ sprites: [{ name,
+ * anchor, x, y, size, direction, shown, costumes: [{ name, picture }],
+ * program? }], parts: [{ part, name, x, y, size, shown, costumes, program? }],
+ * programs: [{ id, program }] }).
+ * `pictures.info(picture)`: { width, height, rgba? } of a costume.
+ * `parts`: { rect(id) => { x, y, width, height } | null (its middle, in the
+ * sprites' measure), press(id) } for the game's own buttons.
  * `reader`: the world's reads ({ has, read }), or null; `context`: { player, game }.
- * `onToGame(text)`, `onMessage(text)`: what the stage sends out.
+ * Each may be a function, asked again every frame, so the sprites read the world as it is now.
+ * `onToGame(text)`, `onMessage(text)`: what the sprites send out.
  */
-// `reader` and `context` may each be a function, asked again every frame, so
-// the stage reads the world as it is now.
-export const createStageEngine = ({ stage = {}, programs = [], pictures = { info: () => null }, reader = null, context = {}, random = Math.random, onToGame = () => {}, onMessage = () => {} } = {}) => {
-  const width = clamp(Math.round(finite(stage.width, STAGE_WIDTH)), 120, 1280);
-  const height = clamp(Math.round(finite(stage.height, STAGE_HEIGHT)), 90, 960);
-  const backdrops = (Array.isArray(stage.backdrops) ? stage.backdrops : []).filter((entry) => isRecord(entry));
+export const createStageEngine = ({ stage = {}, programs = null, pictures = { info: () => null }, parts = null, reader = null, context = {}, random = Math.random, width: firstWidth = STAGE_WIDTH, height: firstHeight = STAGE_HEIGHT, onToGame = () => {}, onMessage = () => {} } = {}) => {
+  let width = clamp(Math.round(finite(firstWidth, STAGE_WIDTH)), 120, 10000);
+  let height = clamp(Math.round(finite(firstHeight, STAGE_HEIGHT)), 90, 10000);
   const originals = (Array.isArray(stage.sprites) ? stage.sprites : []).filter((entry) => isRecord(entry) && clean(entry.name));
-  const entries = programs.filter((entry) => entry?.program && Array.isArray(entry.program.scripts));
+  const partRows = (Array.isArray(stage.parts) ? stage.parts : []).filter((entry) => isRecord(entry) && clean(entry.part) && clean(entry.name));
   const limits = KINDS.stage.limits ?? STAGE_LIMITS;
-  // What a frame must have left for a script to run in it: a run of it, and
-  // the look at its wait or its trigger's condition before.
-  const RESERVE = 2 * limits.steps;
+
+  // Whose scripts: the mod's own (no owner), each sprite's, each part's.
+  const entries = [];
+  for (const entry of programs ?? stage.programs ?? []) {
+    if (entry?.program && Array.isArray(entry.program.scripts)) entries.push({ key: clean(entry.key ?? entry.id, 80), program: entry.program, owner: "" });
+  }
+  for (const row of [...originals, ...partRows]) {
+    if (row.program && Array.isArray(row.program.scripts)) entries.push({ key: `sprite:${clean(row.name, 60)}`, program: row.program, owner: clean(row.name, 60) });
+  }
 
   let sprites = new Map();
   let order = [];
   let texts = new Map();
-  let backdrop = 0;
   let threads = [];
   let vars = new Map();
   let clock = 0;
   let frame = 0;
   let timerFrom = 0;
   let running = false;
+  // What a frame must have left for a script to run in it: a run of it, and
+  // the look at its wait or its trigger's condition before.
+  const RESERVE = 2 * limits.steps;
   let frameUsed = 0;
+  // Triggers a busy frame left for the next one.
+  let carried = [];
   let toGameThisFrame = 0;
+  let current = null;
+  let cloneCount = 0;
+  let waitCount = 0;
+  let glides = [];
+  let asks = [];
+  let typed = "";
+  const answeredAsks = new Set();
+  const dispatched = new Set();
   const keysDown = new Set();
   const mouse = { x: 0, y: 0, down: false };
   let queued = [];
-  // Triggers a busy frame left for the next one.
-  let carried = [];
   const log = [];
   const note = (line) => {
     log.push(line);
@@ -135,12 +174,11 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
       return fallback;
     }
   };
-  let outside = { reader: null, context: {} };
+  let seen = { reader: null, context: {} };
   const readWorld = () => {
-    const seen = resolve(reader, null);
-    outside = { reader: seen && typeof seen.has === "function" && typeof seen.read === "function" ? seen : null, context: resolve(context, {}) };
+    const read = resolve(reader, null);
+    seen = { reader: read && typeof read.has === "function" && typeof read.read === "function" ? read : null, context: resolve(context, {}) };
   };
-
   // The frame's budget: every step of every script, and a check that it holds.
   const frameSpend = () => {
     frameUsed += 1;
@@ -168,43 +206,94 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
 
   const spriteOf = (name) => {
     const wanted = clean(name);
+    if (fold(wanted) === MYSELF) return current?.owner ? sprites.get(current.owner) ?? null : null;
     if (sprites.has(wanted)) return sprites.get(wanted);
     const folded = fold(wanted);
     for (const sprite of sprites.values()) if (fold(sprite.name) === folded) return sprite;
     return null;
   };
-  const freshSprite = (raw, layer) => ({
+  const freshSprite = (raw) => {
+    const at = anchorPoint(raw.anchor, width, height);
+    return {
+      name: clean(raw.name, 60),
+      original: clean(raw.name, 60),
+      part: "",
+      clone: false,
+      costumes: (Array.isArray(raw.costumes) ? raw.costumes : []).filter(isRecord),
+      costume: 0,
+      x: clamp(at.x + finite(raw.x), -20000, 20000),
+      y: clamp(at.y + finite(raw.y), -20000, 20000),
+      size: clamp(finite(raw.size, 100), 1, 1000),
+      direction: normalDirection(raw.direction ?? 90),
+      rotation: "all around",
+      shown: raw.shown !== false,
+      ghost: 0,
+      brightness: 0,
+      say: "",
+    };
+  };
+  // One of the game's own buttons: where the game puts it, moved by (x, y) from there.
+  const freshPart = (raw) => ({
     name: clean(raw.name, 60),
     original: clean(raw.name, 60),
+    part: clean(raw.part, 80),
     clone: false,
     costumes: (Array.isArray(raw.costumes) ? raw.costumes : []).filter(isRecord),
     costume: 0,
-    x: clamp(finite(raw.x), -10000, 10000),
-    y: clamp(finite(raw.y), -10000, 10000),
+    dx: clamp(finite(raw.x), -20000, 20000),
+    dy: clamp(finite(raw.y), -20000, 20000),
     size: clamp(finite(raw.size, 100), 1, 1000),
-    direction: normalDirection(raw.direction ?? 90),
+    direction: 90,
+    rotation: "all around",
     shown: raw.shown !== false,
+    ghost: 0,
+    brightness: 0,
     say: "",
-    layer,
   });
 
   // --- geometry -------------------------------------------------------------------
 
+  const homeOf = (sprite) => (sprite.part ? parts?.rect?.(sprite.part) ?? null : null);
+  const xOf = (sprite) => (sprite.part ? (homeOf(sprite)?.x ?? 0) + sprite.dx : sprite.x);
+  const yOf = (sprite) => (sprite.part ? (homeOf(sprite)?.y ?? 0) + sprite.dy : sprite.y);
+  const present = (sprite) => Boolean(sprite) && (!sprite.part || Boolean(homeOf(sprite)));
+  const place = (sprite, x, y) => {
+    const nx = clamp(finite(x), -20000, 20000);
+    const ny = clamp(finite(y), -20000, 20000);
+    if (sprite.part) {
+      const home = homeOf(sprite);
+      sprite.dx = nx - (home?.x ?? 0);
+      sprite.dy = ny - (home?.y ?? 0);
+    } else {
+      sprite.x = nx;
+      sprite.y = ny;
+    }
+  };
   const costumeOf = (sprite) => sprite.costumes[sprite.costume] ?? null;
+  // What the sprite's picture holds. A part is its own box, solid, whatever it wears.
   const infoOf = (sprite) => {
+    if (sprite.part) {
+      const home = homeOf(sprite);
+      return { width: Math.max(1, home?.width ?? 1), height: Math.max(1, home?.height ?? 1), rgba: null };
+    }
     const costume = costumeOf(sprite);
     const info = costume ? pictures.info(costume.picture) : null;
     return info && info.width > 0 && info.height > 0 ? info : { width: 1, height: 1, rgba: null };
   };
-  // The stage point's pixel in the sprite's costume, or null outside it.
+  // The angle a sprite's picture is drawn at, and whether it is mirrored.
+  const drawnAngle = (sprite) => (sprite.rotation === "all around" ? sprite.direction - 90 : 0);
+  const mirrored = (sprite) => sprite.rotation === "left-right" && sprite.direction < 0;
+  // The screen point's pixel in the sprite's picture, or null outside it.
   const pixelAt = (sprite, info, px, py) => {
     const scale = sprite.size / 100;
-    const angle = radians(sprite.direction - 90);
-    const sx = px - sprite.x;
-    const sy = -(py - sprite.y);
+    const angle = radians(drawnAngle(sprite));
+    const sx = px - xOf(sprite);
+    const sy = -(py - yOf(sprite));
     const cos = Math.cos(-angle);
     const sin = Math.sin(-angle);
-    const u = (sx * cos - sy * sin) / scale + info.width / 2;
+    let u = (sx * cos - sy * sin) / scale;
+    if (mirrored(sprite)) u = -u;
+    u += info.width / 2;
     const v = (sx * sin + sy * cos) / scale + info.height / 2;
     if (u < 0 || v < 0 || u >= info.width || v >= info.height) return null;
     return [Math.floor(u), Math.floor(v)];
@@ -219,21 +308,22 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   const colorAt = (sprite, info, px, py) => {
     look();
     const at = pixelAt(sprite, info, px, py);
-    if (!at) return null;
-    if (!info.rgba) return [255, 255, 255];
+    if (!at || !info.rgba) return null;
     const i = (at[1] * info.width + at[0]) * 4;
     return info.rgba[i + 3] > 16 ? [info.rgba[i], info.rgba[i + 1], info.rgba[i + 2]] : null;
   };
   const boxOf = (sprite, info = infoOf(sprite)) => {
     const scale = sprite.size / 100;
-    const angle = radians(sprite.direction - 90);
+    const angle = radians(drawnAngle(sprite));
     const hw = (info.width * scale) / 2;
     const hh = (info.height * scale) / 2;
     const cos = Math.abs(Math.cos(angle));
     const sin = Math.abs(Math.sin(angle));
     const rx = hw * cos + hh * sin;
     const ry = hw * sin + hh * cos;
-    return { left: sprite.x - rx, right: sprite.x + rx, bottom: sprite.y - ry, top: sprite.y + ry };
+    const x = xOf(sprite);
+    const y = yOf(sprite);
+    return { left: x - rx, right: x + rx, bottom: y - ry, top: y + ry };
   };
   // Points over a box, at most SAMPLES of them.
   const samplesOver = (box, visit) => {
@@ -246,29 +336,20 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     }
     return false;
   };
-  const backdropColorAt = (px, py) => {
-    const picture = backdrops[backdrop]?.picture;
-    const info = picture ? pictures.info(picture) : null;
-    if (!info?.rgba) return [255, 255, 255];
-    const u = Math.floor(((px + width / 2) / width) * info.width);
-    const v = Math.floor(((height / 2 - py) / height) * info.height);
-    if (u < 0 || v < 0 || u >= info.width || v >= info.height) return [255, 255, 255];
-    const i = (v * info.width + u) * 4;
-    return [info.rgba[i], info.rgba[i + 1], info.rgba[i + 2]];
-  };
+  // The colour of the sprites under a point (the game's own screen is not read).
   const underneath = (px, py, except) => {
     for (let at = order.length - 1; at >= 0; at -= 1) {
       const sprite = sprites.get(order[at]);
-      if (!sprite || sprite === except || !sprite.shown) continue;
+      if (!sprite || sprite === except || !sprite.shown || sprite.part) continue;
       const color = colorAt(sprite, infoOf(sprite), px, py);
       if (color) return color;
     }
-    return backdropColorAt(px, py);
+    return null;
   };
 
   const touching = (name, otherName) => {
     const sprite = spriteOf(name);
-    if (!sprite || !sprite.shown) return false;
+    if (!present(sprite) || !sprite.shown) return false;
     const info = infoOf(sprite);
     const other = fold(otherName);
     if (other === "edge") {
@@ -277,7 +358,7 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     }
     if (other === "mouse") return opaqueAt(sprite, info, mouse.x, mouse.y);
     const target = spriteOf(otherName);
-    if (!target || target === sprite || !target.shown) return false;
+    if (!present(target) || target === sprite || !target.shown) return false;
     const targetInfo = infoOf(target);
     const a = boxOf(sprite, info);
     const b = boxOf(target, targetInfo);
@@ -287,35 +368,38 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   const touchingColor = (name, colorText) => {
     const sprite = spriteOf(name);
     const wanted = hexColor(colorText);
-    if (!sprite || !sprite.shown || !wanted) return false;
+    if (!present(sprite) || !sprite.shown || !wanted) return false;
     const info = infoOf(sprite);
     return samplesOver(boxOf(sprite, info), (x, y) => {
       if (!opaqueAt(sprite, info, x, y)) return false;
       const color = underneath(x, y, sprite);
-      return Math.abs(color[0] - wanted[0]) <= 8 && Math.abs(color[1] - wanted[1]) <= 8 && Math.abs(color[2] - wanted[2]) <= 8;
+      return Boolean(color) && Math.abs(color[0] - wanted[0]) <= 8 && Math.abs(color[1] - wanted[1]) <= 8 && Math.abs(color[2] - wanted[2]) <= 8;
     });
   };
   const pointOf = (name) => {
-    if (fold(name) === "mouse") return { x: mouse.x, y: mouse.y };
+    const folded = fold(name);
+    if (folded === "mouse") return { x: mouse.x, y: mouse.y };
+    if (folded === "random") return { x: (random() - 0.5) * width, y: (random() - 0.5) * height };
     const sprite = spriteOf(name);
-    return sprite ? { x: sprite.x, y: sprite.y } : null;
+    return present(sprite) ? { x: xOf(sprite), y: yOf(sprite) } : null;
   };
 
   // --- reads ---------------------------------------------------------------------
 
   const stageReader = {
-    has: (op) => STAGE_VALUES.has(op) || Boolean(outside.reader?.has(op)),
+    has: (op) => STAGE_VALUES.has(op) || Boolean(seen.reader?.has(op)),
     read: (op, args) => {
-      if (!STAGE_VALUES.has(op)) return outside.reader ? outside.reader.read(op, args) : null;
+      if (!STAGE_VALUES.has(op)) return seen.reader ? seen.reader.read(op, args) : null;
       const sprite = args.sprite !== undefined ? spriteOf(args.sprite) : null;
       switch (op) {
-        case "spriteX": return sprite ? sprite.x : 0;
-        case "spriteY": return sprite ? sprite.y : 0;
+        case "spriteX": return sprite ? xOf(sprite) : 0;
+        case "spriteY": return sprite ? yOf(sprite) : 0;
         case "spriteSize": return sprite ? sprite.size : 0;
         case "spriteDirection": return sprite ? sprite.direction : 0;
         case "spriteCostume": return sprite ? clean(costumeOf(sprite)?.name, 60) : "";
-        case "spriteShown": return Boolean(sprite?.shown);
-        case "spriteExists": return Boolean(sprite);
+        case "costumeNumber": return sprite && sprite.costumes.length ? sprite.costume + 1 : 0;
+        case "spriteShown": return Boolean(sprite?.shown) && present(sprite);
+        case "spriteExists": return present(sprite);
         case "touching": return touching(args.sprite, args.other);
         case "touchingColor": return touchingColor(args.sprite, args.color);
         case "distanceTo": {
@@ -328,7 +412,9 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
         case "mouseY": return mouse.y;
         case "mouseDown": return mouse.down;
         case "timer": return Math.max(0, clock - timerFrom);
-        case "backdropName": return clean(backdrops[backdrop]?.name, 60);
+        case "screenWidth": return width;
+        case "screenHeight": return height;
+        case "typedAnswer": return typed;
         default: return null;
       }
     },
@@ -336,65 +422,102 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
 
   // --- what the scripts do -------------------------------------------------------------
 
-  const queue = (type, payload) => {
-    if (queued.length < 400) queued.push({ type, payload });
+  const queue = (type, payload, only = "") => {
+    if (queued.length < 400) queued.push({ type, payload, only });
   };
-  const toFront = (sprite) => {
-    order = [...order.filter((name) => name !== sprite.name), sprite.name];
+  const cloneOf = (sprite, wantedName) => {
+    if (sprite.part || sprites.size >= MAX_STAGE_SPRITES) return;
+    let name = clean(wantedName, 60);
+    if (!name) {
+      do {
+        cloneCount += 1;
+        name = `${sprite.original} copy ${cloneCount}`.slice(0, 60);
+      } while (spriteOf(name));
+    }
+    if (spriteOf(name)) return;
+    sprites.set(name, { ...sprite, name, clone: true, original: sprite.original, say: "" });
+    // Just under the sprite it was copied from, as Scratch puts a clone.
+    const at = order.indexOf(sprite.name);
+    order = [...order.slice(0, at), name, ...order.slice(at)];
+    queue("clone_started", { sprite: name, original: sprite.name }, name);
   };
   const act = (op, args) => {
-    if (op === "message") {
-      onMessage(clean(args.text, 600));
-      return;
-    }
-    if (op === "broadcast") return queue("message_received", { message: clean(args.message, 200) });
-    if (op === "sendToGame") {
-      if (toGameThisFrame >= MAX_TO_GAME_PER_FRAME) return;
-      toGameThisFrame += 1;
-      onToGame(clean(args.text, 600));
-      return;
-    }
-    if (op === "resetTimer") {
-      timerFrom = clock;
-      return;
-    }
-    if (op === "setBackdrop") {
-      const at = backdrops.findIndex((entry) => fold(entry.name) === fold(args.backdrop));
-      if (at >= 0) backdrop = at;
-      return;
-    }
-    if (op === "showText") {
-      const label = clean(args.label, 60);
-      if (!label || (!texts.has(label) && texts.size >= MAX_STAGE_TEXTS)) return;
-      texts.set(label, { label, text: clean(args.text, 200), x: clamp(finite(args.x), -width, width), y: clamp(finite(args.y), -height, height) });
-      return;
-    }
-    if (op === "hideText") {
-      texts.delete(clean(args.label, 60));
-      return;
+    switch (op) {
+      case "message": onMessage(clean(args.text, 600)); return undefined;
+      case "broadcast": queue("message_received", { message: clean(args.message, 200) }); return undefined;
+      case "sendToGame":
+        if (toGameThisFrame >= MAX_TO_GAME_PER_FRAME) return undefined;
+        toGameThisFrame += 1;
+        onToGame(clean(args.text, 600));
+        return undefined;
+      case "resetTimer": timerFrom = clock; return undefined;
+      case "showText": {
+        const label = clean(args.label, 60);
+        if (!label || (!texts.has(label) && texts.size >= MAX_STAGE_TEXTS)) return undefined;
+        texts.set(label, { label, text: clean(args.text, 200), x: clamp(finite(args.x), -20000, 20000), y: clamp(finite(args.y), -20000, 20000) });
+        return undefined;
+      }
+      case "hideText": texts.delete(clean(args.label, 60)); return undefined;
+      case "stopAll":
+        threads = [];
+        glides = [];
+        queued = [];
+        return "stop";
+      case "stopOtherScripts":
+        threads = threads.filter((record) => record === current || record.owner !== (current?.owner ?? ""));
+        return undefined;
+      case "cloneMyself": {
+        const me = spriteOf(MYSELF);
+        if (me) cloneOf(me, "");
+        return undefined;
+      }
+      default: break;
     }
     const sprite = spriteOf(args.sprite);
-    if (!sprite) return;
+    if (!sprite) return undefined;
     switch (op) {
-      case "goTo":
-        sprite.x = clamp(finite(args.x), -10000, 10000);
-        sprite.y = clamp(finite(args.y), -10000, 10000);
+      case "goTo": place(sprite, args.x, args.y); break;
+      case "moveBy": place(sprite, xOf(sprite) + finite(args.x), yOf(sprite) + finite(args.y)); break;
+      case "setX": place(sprite, args.x, yOf(sprite)); break;
+      case "setY": place(sprite, xOf(sprite), args.y); break;
+      case "changeX": place(sprite, xOf(sprite) + finite(args.by), yOf(sprite)); break;
+      case "changeY": place(sprite, xOf(sprite), yOf(sprite) + finite(args.by)); break;
+      case "goToSprite": {
+        const target = pointOf(args.other);
+        if (target) place(sprite, target.x, target.y);
         break;
-      case "moveBy":
-        sprite.x = clamp(sprite.x + finite(args.x), -10000, 10000);
-        sprite.y = clamp(sprite.y + finite(args.y), -10000, 10000);
-        break;
+      }
       case "moveSteps": {
         const steps = finite(args.steps);
-        sprite.x = clamp(sprite.x + steps * Math.sin(radians(sprite.direction)), -10000, 10000);
-        sprite.y = clamp(sprite.y + steps * Math.cos(radians(sprite.direction)), -10000, 10000);
+        place(sprite, xOf(sprite) + steps * Math.sin(radians(sprite.direction)), yOf(sprite) + steps * Math.cos(radians(sprite.direction)));
+        break;
+      }
+      case "bounceOnEdge": {
+        const box = boxOf(sprite);
+        let dx = Math.sin(radians(sprite.direction));
+        let dy = Math.cos(radians(sprite.direction));
+        let x = xOf(sprite);
+        let y = yOf(sprite);
+        if (box.left < -width / 2) { dx = Math.abs(dx); x += -width / 2 - box.left; }
+        if (box.right > width / 2) { dx = -Math.abs(dx); x -= box.right - width / 2; }
+        if (box.bottom < -height / 2) { dy = Math.abs(dy); y += -height / 2 - box.bottom; }
+        if (box.top > height / 2) { dy = -Math.abs(dy); y -= box.top - height / 2; }
+        sprite.direction = normalDirection((Math.atan2(dx, dy) * 180) / Math.PI);
+        place(sprite, x, y);
         break;
       }
       case "pointIn": sprite.direction = normalDirection(args.direction); break;
       case "turn": sprite.direction = normalDirection(sprite.direction + finite(args.degrees)); break;
       case "pointTowards": {
         const target = pointOf(args.other);
-        if (target && (target.x !== sprite.x || target.y !== sprite.y)) sprite.direction = normalDirection((Math.atan2(target.x - sprite.x, target.y - sprite.y) * 180) / Math.PI);
+        const x = xOf(sprite);
+        const y = yOf(sprite);
+        if (target && (target.x !== x || target.y !== y)) sprite.direction = normalDirection((Math.atan2(target.x - x, target.y - y) * 180) / Math.PI);
+        break;
+      }
+      case "setRotationStyle": {
+        const style = ROTATION_STYLES.find((entry) => fold(entry) === fold(args.style));
+        if (style) sprite.rotation = style;
         break;
       }
       case "setCostume": {
@@ -409,28 +532,97 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
         break;
       case "setSpriteSize": sprite.size = clamp(finite(args.size, 100), 1, 1000); break;
       case "changeSpriteSize": sprite.size = clamp(sprite.size + finite(args.by), 1, 1000); break;
-      case "show": sprite.shown = true; break;
-      case "hide": sprite.shown = false; break;
-      case "goToFront": toFront(sprite); break;
-      case "say": sprite.say = clean(args.text, 200); break;
-      case "cloneSprite": {
-        const name = clean(args.name, 60);
-        if (!name || spriteOf(name) || sprites.size >= MAX_STAGE_SPRITES) break;
-        const copy = { ...sprite, name, clone: true, original: sprite.original, say: "" };
-        sprites.set(name, copy);
-        // Just under the sprite it was copied from, as Scratch puts a clone.
-        const at = order.indexOf(sprite.name);
-        order = [...order.slice(0, at), name, ...order.slice(at)];
-        queue("clone_started", { sprite: name, original: sprite.name });
+      case "setEffect":
+      case "changeEffect": {
+        const effect = EFFECTS.find((entry) => entry === fold(args.effect));
+        if (!effect) break;
+        const next = op === "setEffect" ? finite(args.to) : sprite[effect] + finite(args.by);
+        sprite[effect] = clamp(next, effect === "ghost" ? 0 : -100, 100);
         break;
       }
+      case "clearEffects":
+        sprite.ghost = 0;
+        sprite.brightness = 0;
+        break;
+      case "show": sprite.shown = true; break;
+      case "hide": sprite.shown = false; break;
+      case "goToFront":
+        if (!sprite.part) order = [...order.filter((name) => name !== sprite.name), sprite.name];
+        break;
+      case "goToBack":
+        if (!sprite.part) order = [sprite.name, ...order.filter((name) => name !== sprite.name)];
+        break;
+      case "changeLayer": {
+        if (sprite.part) break;
+        const rest = order.filter((name) => name !== sprite.name);
+        const to = clamp(order.indexOf(sprite.name) + Math.round(finite(args.by)), 0, rest.length);
+        order = [...rest.slice(0, to), sprite.name, ...rest.slice(to)];
+        break;
+      }
+      case "say": sprite.say = clean(args.text, 200); break;
+      case "cloneSprite": cloneOf(sprite, clean(args.name, 60) || ""); break;
       case "deleteSprite":
         if (!sprite.clone) break;
         sprites.delete(sprite.name);
         order = order.filter((name) => name !== sprite.name);
+        threads = threads.filter((record) => record === current || record.owner !== sprite.name);
+        if (current?.owner === sprite.name) return "stop";
+        break;
+      // One of the game's own buttons does what it always does.
+      case "doNormalJob":
+        if (sprite.part) parts?.press?.(sprite.part);
         break;
       default:
         break;
+    }
+    return undefined;
+  };
+
+  // A step that waits in the engine's own way: what the thread waits on.
+  const wait = (op, args) => {
+    waitCount += 1;
+    const id = waitCount;
+    switch (op) {
+      case "glide": {
+        const sprite = spriteOf(args.sprite);
+        if (!sprite) return null;
+        const seconds = clamp(finite(args.seconds), 0, 3600);
+        if (seconds <= 0) {
+          place(sprite, args.x, args.y);
+          return null;
+        }
+        glides.push({ id, name: sprite.name, from: { x: xOf(sprite), y: yOf(sprite) }, to: { x: finite(args.x), y: finite(args.y) }, start: clock, until: clock + seconds });
+        return { on: "clock", until: clock + seconds };
+      }
+      case "sayFor": {
+        const sprite = spriteOf(args.sprite);
+        if (!sprite) return null;
+        sprite.say = clean(args.text, 200);
+        return { on: "say", until: clock + clamp(finite(args.seconds), 0, 3600), name: sprite.name, text: sprite.say };
+      }
+      case "broadcastAndWait":
+        queue("message_received", { message: clean(args.message, 200), token: id });
+        return { on: "broadcast", token: id };
+      case "askAndWait":
+        if (asks.length >= 8) return null;
+        asks.push({ id, question: clean(args.question, 200) });
+        return { on: "ask", ask: id };
+      default:
+        return null;
+    }
+  };
+  const waitOver = (record) => {
+    switch (record.on) {
+      case "clock": return clock >= record.until;
+      case "say": {
+        if (clock < record.until) return false;
+        const sprite = sprites.get(record.name);
+        if (sprite && sprite.say === record.text) sprite.say = "";
+        return true;
+      }
+      case "broadcast": return dispatched.has(record.token) && !threads.some((thread) => thread.thread?.payload?.token === record.token);
+      case "ask": return answeredAsks.has(record.ask);
+      default: return true;
     }
   };
 
@@ -458,6 +650,7 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
       clearSet: (name) => own.set(name, []),
       toast: (text) => onMessage(clean(text, 600)),
       act,
+      wait,
       unlock: () => {},
       setProgress: () => {},
       addProgress: () => {},
@@ -468,14 +661,15 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     const perRun = stepBudget(limits.steps);
     return {
       payload: payload ?? {},
-      game: outside.context.game ?? {},
-      player: outside.context.player ?? "",
+      game: seen.context.game ?? {},
+      player: seen.context.player ?? "",
       reader: stageReader,
       vars: { get: (name) => own.get(name) },
       progress: () => 0,
       random,
       clock,
       frame,
+      waitOver,
       spend: () => {
         perRun();
         frameSpend();
@@ -484,51 +678,78 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   };
 
   const run = (record) => {
-    const entry = record.entry;
+    const before = current;
+    current = record;
     let after = null;
-    const env = envFor(entry, record.thread.payload);
+    const env = envFor(record.entry, record.thread.payload);
     try {
-      after = paidBy(env.spend, () => runThread(entry.program, record.thread, env, effectsFor(entry)));
+      after = paidBy(env.spend, () => runThread(record.entry.program, record.thread, env, effectsFor(record.entry)));
     } catch (error) {
-      if (!(error instanceof StepBudgetError)) throw error;
-      note(`${entry.key}: a script ran past its budget and was stopped.`);
+      if (!(error instanceof StepBudgetError)) {
+        current = before;
+        throw error;
+      }
+      note(`${record.entry.key}: a script ran past its budget and was stopped.`);
       after = null;
     }
     record.thread = after;
+    current = before;
   };
 
-  const hats = (type) => {
+  // Who runs an entry's script for this event: the sprite whose it is, and its copies.
+  const ownersFor = (entry, event) => {
+    // Scripts of no sprite hear everything but a click on "this sprite".
+    if (!entry.owner) return event.type === "this_sprite_clicked" ? [] : [""];
+    const clones = [...sprites.values()].filter((sprite) => sprite.clone && sprite.original === entry.owner).map((sprite) => sprite.name);
+    if (event.type === "clone_started") return clones.filter((name) => name === event.only);
+    const all = [...(sprites.has(entry.owner) ? [entry.owner] : []), ...(event.type === "green_flag" ? [] : clones)];
+    return event.only ? all.filter((name) => name === event.only) : all;
+  };
+  // Every script a trigger could start: [{ entry, index, script, owner }].
+  const hats = (event) => {
     const out = [];
-    for (const entry of entries) entry.program.scripts.forEach((script, index) => { if (script.when.trigger === type) out.push({ entry, index, script }); });
+    for (const entry of entries) {
+      entry.program.scripts.forEach((script, index) => {
+        if (script.when.trigger !== event.type) return;
+        for (const owner of ownersFor(entry, event)) out.push({ entry, index, script, owner });
+      });
+    }
     return out;
   };
   // A trigger heard: its scripts start, from hat `from` on. → the hat it
   // stopped at when the frame had no more room (the rest wait for the next
   // frame), or -1 when every one was heard.
   const fire = (event, from = 0) => {
-    const all = hats(event.type);
+    const all = hats(event);
     for (let at = from; at < all.length; at += 1) {
-      const { entry, index, script } = all[at];
+      const { entry, index, script, owner } = all[at];
       if (!roomToRun()) return at;
       if (script.when.filter) {
         let passes = false;
+        const before = current;
+        current = { entry, owner };
         const env = envFor(entry, event.payload);
         try {
           passes = paidBy(env.spend, () => truthy(script.when.filter, env));
         } catch (error) {
-          if (!(error instanceof StepBudgetError)) throw error;
+          if (!(error instanceof StepBudgetError)) {
+            current = before;
+            throw error;
+          }
         }
+        current = before;
         if (!passes) continue;
       }
-      const same = threads.filter((record) => record.entry === entry && record.script === index);
-      // A message starts its scripts again; a clone starts one of its own; anything else waits for the one running.
+      const same = threads.filter((record) => record.entry === entry && record.script === index && record.owner === owner);
+      // A message starts its scripts again; anything else waits for the one running.
       if (event.type === "message_received") threads = threads.filter((record) => !same.includes(record));
-      else if (event.type !== "clone_started" && same.length) continue;
+      else if (same.length) continue;
       if (threads.length >= MAX_STAGE_THREADS) continue;
-      const record = { entry, script: index, thread: startThread(index, event.type, event.payload) };
+      const record = { entry, script: index, owner, thread: startThread(index, event.type, event.payload) };
       threads.push(record);
       run(record);
     }
+    if (event.payload?.token) dispatched.add(event.payload.token);
     threads = threads.filter((record) => record.thread);
     return -1;
   };
@@ -536,15 +757,18 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   const reset = () => {
     sprites = new Map();
     order = [];
-    originals.slice(0, MAX_STAGE_SPRITES).forEach((raw, layer) => {
-      const sprite = freshSprite(raw, layer);
+    for (const raw of originals.slice(0, MAX_STAGE_SPRITES)) {
+      const sprite = freshSprite(raw);
       if (!sprites.has(sprite.name)) {
         sprites.set(sprite.name, sprite);
         order.push(sprite.name);
       }
-    });
+    }
+    for (const raw of partRows.slice(0, MAX_STAGE_SPRITES)) {
+      const sprite = freshPart(raw);
+      if (!sprites.has(sprite.name)) sprites.set(sprite.name, sprite);
+    }
     texts = new Map();
-    backdrop = 0;
     threads = [];
     vars = new Map();
     clock = 0;
@@ -552,7 +776,13 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     timerFrom = 0;
     queued = [];
     carried = [];
+    glides = [];
+    asks = [];
+    typed = "";
+    answeredAsks.clear();
+    dispatched.clear();
     keysDown.clear();
+    cloneCount = 0;
   };
 
   // The triggers queued, a few rounds deep. What a full frame could not hear
@@ -571,10 +801,35 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     }
     queued = [];
   };
+  const within = (work, what) => {
+    try {
+      work();
+    } catch (error) {
+      if (!(error instanceof StepBudgetError)) throw error;
+      note(what);
+    }
+  };
+  const partsOut = () => [...sprites.values()].filter((sprite) => sprite.part).map((sprite) => ({
+    part: sprite.part,
+    name: sprite.name,
+    x: sprite.dx,
+    y: sprite.dy,
+    size: sprite.size,
+    direction: sprite.direction,
+    shown: sprite.shown,
+    ghost: sprite.ghost,
+    brightness: sprite.brightness,
+    picture: costumeOf(sprite)?.picture ?? "",
+  }));
 
   return {
-    width,
-    height,
+    get width() { return width; },
+    get height() { return height; },
+    // The screen changed size: where the edges are from now on.
+    resize(nextWidth, nextHeight) {
+      width = clamp(Math.round(finite(nextWidth, width)), 120, 10000);
+      height = clamp(Math.round(finite(nextHeight, height)), 90, 10000);
+    },
     // The green flag: everything as the mod made it, and its "when green flag" scripts.
     start() {
       reset();
@@ -582,19 +837,18 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
       frameUsed = 0;
       toGameThisFrame = 0;
       readWorld();
-      try {
-        queued = [{ type: "green_flag", payload: {} }];
+      within(() => {
+        queued = [{ type: "green_flag", payload: {}, only: "" }];
         drain();
-      } catch (error) {
-        if (!(error instanceof StepBudgetError)) throw error;
-        note("The stage's first frame ran past its budget.");
-      }
+      }, "The first frame ran past its budget.");
     },
     stop() {
       running = false;
       threads = [];
       queued = [];
       carried = [];
+      glides = [];
+      asks = [];
     },
     running: () => running,
     // One frame. `input`: { seconds, keysDown: [key], pressed: [key], clicks: [{ x, y }], mouse: { x, y, down } }.
@@ -608,11 +862,19 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
       keysDown.clear();
       for (const key of input.keysDown ?? []) keysDown.add(keyName(key));
       if (isRecord(input.mouse)) {
-        mouse.x = clamp(finite(input.mouse.x), -width, width);
-        mouse.y = clamp(finite(input.mouse.y), -height, height);
+        mouse.x = clamp(finite(input.mouse.x), -20000, 20000);
+        mouse.y = clamp(finite(input.mouse.y), -20000, 20000);
         mouse.down = input.mouse.down === true;
       }
-      try {
+      // Glides move a little.
+      glides = glides.filter((glide) => {
+        const sprite = sprites.get(glide.name);
+        if (!sprite) return false;
+        const share = clamp((clock - glide.start) / (glide.until - glide.start), 0, 1);
+        place(sprite, glide.from.x + (glide.to.x - glide.from.x) * share, glide.from.y + (glide.to.y - glide.from.y) * share);
+        return share < 1;
+      });
+      within(() => {
         // What the last frame had no room for comes first: it is the oldest.
         if (carried.length) {
           queued = [...carried, ...queued];
@@ -623,22 +885,26 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
         // left waiting first, then the rest, while the frame has room.
         const turn = [...threads.filter((record) => record.deferred), ...threads.filter((record) => !record.deferred)];
         for (const record of turn) {
-          if (!record.thread?.wait) continue;
+          if (!record.thread?.wait || !threads.includes(record)) continue;
           if (!roomToRun()) {
             record.deferred = true;
             continue;
           }
           record.deferred = false;
+          const before = current;
+          current = record;
           const env = envFor(record.entry, record.thread.payload);
           let outcome = "wait";
           try {
             outcome = paidBy(env.spend, () => reviewWait(record.entry.program, record.thread, env));
           } catch (error) {
+            current = before;
             if (!(error instanceof StepBudgetError)) throw error;
             note(`${record.entry.key}: a script's wait ran past its budget and the script was stopped.`);
             record.thread = null;
             continue;
           }
+          current = before;
           if (outcome === "wait") continue;
           releaseWait(record.entry.program, record.thread, outcome);
           run(record);
@@ -648,8 +914,13 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
         for (const click of input.clicks ?? []) {
           const x = finite(click.x);
           const y = finite(click.y);
-          const hit = [...order].reverse().map((name) => sprites.get(name)).find((sprite) => sprite?.shown && opaqueAt(sprite, infoOf(sprite), x, y));
-          queue(hit ? "sprite_clicked" : "stage_clicked", hit ? { sprite: hit.name, x, y } : { x, y });
+          const hit = click.part
+            ? [...sprites.values()].find((sprite) => sprite.part === click.part)
+            : [...order].reverse().map((name) => sprites.get(name)).find((sprite) => sprite?.shown && opaqueAt(sprite, infoOf(sprite), x, y));
+          if (hit) {
+            queue("sprite_clicked", { sprite: hit.name, x, y });
+            queue("this_sprite_clicked", { x, y }, hit.name);
+          } else if (!click.part) queue("stage_clicked", { x, y });
         }
         drain();
         if (!carried.length) {
@@ -658,22 +929,31 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
           // A frame's own trigger comes again next frame: it is never carried.
           carried = carried.filter((entry) => (entry.event ?? entry).type !== "frame");
         }
-      } catch (error) {
-        if (!(error instanceof StepBudgetError)) throw error;
-        note(`Frame ${frame} ran past its budget: the rest of it was skipped.`);
-      }
+      }, `Frame ${frame} ran past its budget: the rest of it was skipped.`);
     },
-    // The mod's game side sent the stage a message (sendToStage).
+    // The mod's game side sent the sprites a message (sendToStage).
     receive(text) {
       if (running) queue("game_message", { text: clean(text, 600) });
     },
-    // What the window draws, bottom to top.
+    // The question the player is asked now ({ id, question }), and their answer to it.
+    asking: () => asks[0] ?? null,
+    answer(text) {
+      const ask = asks.shift();
+      if (!ask) return;
+      typed = clean(text, 200);
+      answeredAsks.add(ask.id);
+    },
+    // Whether a sprite (of the mod's own) is under this point: the page lets the click through otherwise.
+    hitAt(x, y) {
+      const hit = [...order].reverse().map((name) => sprites.get(name)).find((sprite) => sprite?.shown && opaqueAt(sprite, infoOf(sprite), x, y));
+      return hit ? hit.name : "";
+    },
+    // What the page draws: the mod's sprites bottom to top, the parts as they now stand, the texts.
     snapshot() {
       return {
         width,
         height,
         frame,
-        backdrop: backdrops[backdrop] ? { name: clean(backdrops[backdrop].name, 60), picture: backdrops[backdrop].picture } : null,
         sprites: order.map((name) => sprites.get(name)).filter(Boolean).map((sprite) => ({
           name: sprite.name,
           picture: costumeOf(sprite)?.picture ?? "",
@@ -682,10 +962,15 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
           y: sprite.y,
           size: sprite.size,
           direction: sprite.direction,
+          angle: drawnAngle(sprite),
+          mirrored: mirrored(sprite),
           shown: sprite.shown,
+          ghost: sprite.ghost,
+          brightness: sprite.brightness,
           say: sprite.say,
           clone: sprite.clone,
         })),
+        parts: partsOut(),
         texts: [...texts.values()],
       };
     },
@@ -695,8 +980,14 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   };
 };
 
-// What a picture holds, for a stage that has no browser to look (tests): every
+// What a picture holds, for an engine with no browser to look (tests): every
 // pixel opaque, of the size given.
 export const solidPictures = (sizes) => ({ info: (picture) => sizes[picture] ?? null });
 
-export { evaluate as evaluateStageValue };
+// A part's default script: clicked, it does what it always does.
+export const DEFAULT_PART_PROGRAM = Object.freeze({
+  format: "oh-stage-program",
+  version: 1,
+  variables: [],
+  scripts: [{ when: { trigger: "this_sprite_clicked" }, do: [{ op: "doNormalJob", sprite: { op: "text", value: MYSELF } }] }],
+});

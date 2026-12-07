@@ -1978,7 +1978,7 @@ const SocialLinks = ({ discordUrl, redditUrl, githubUrl }) => {
 const SettingsButton = ({ onToggle, topOffset = "0.5rem", hidden = false, expanded }) => {
     const isMobile = useIsMobile();
     return (
-        <button
+        <button data-oh-part="hud.gameMenu"
         type="button"
         aria-label="Open game menu"
         title="Game menu"

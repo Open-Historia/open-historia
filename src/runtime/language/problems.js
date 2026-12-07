@@ -89,21 +89,12 @@ export const PROBLEM_TEXT = Object.freeze({
   "pictures-too-large": "The mod's pictures together are too large.",
   "too-many-sprite": "A stage may have at most 64 sprites.",
   "bad-sprite": "A sprite needs a name.",
-  "duplicate-sprite": "Two sprites share one name.",
+  "duplicate-sprite": "Two sprites share one name, or a sprite has the name of one of the game's own buttons.",
   "too-many-costume": "A sprite may have at most 24 costumes.",
   "bad-costume": "A costume needs a name.",
   "duplicate-costume": "Two costumes of one sprite share one name.",
   "no-costume": "A sprite needs at least one costume.",
-  "too-many-backdrop": "A stage may have at most 16 backdrops.",
-  "bad-backdrop": "A backdrop needs a name.",
-  "duplicate-backdrop": "Two backdrops share one name.",
-  "bad-interface": "The mod's buttons and menus could not be read.",
-  "too-many-buttons": "A mod may have at most 12 buttons.",
-  "bad-button": "A button needs a label and a short id of small letters, digits and dashes, not used twice.",
-  "too-many-menus": "A mod may have at most 4 menus.",
-  "bad-menu": "A menu needs a label and a short id of small letters, digits and dashes, not used twice.",
-  "unknown-menu": "A button is in a menu the mod does not have.",
-  "no-stage": "A button opens the stage, but the mod has no stage.",
+  "bad-part": "The mod changes a button the game does not have, or the same one twice.",
 });
 
 // The same problems for a scripted event or a mod: only the words that name

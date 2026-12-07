@@ -2213,7 +2213,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         <span className="oh-advisor-header-mark" aria-hidden="true">◇</span>
         <span className="oh-advisor-header-title">Advisor</span>
         <div style={{ flex: 1 }} />
-        <button
+        <button data-oh-part="advisor.clear"
         className="oh-tap"
         onClick={async () => {
             if (!hasBootstrapped || loadFailed || saveFailed || contactMutationRef.current || turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current) return;
@@ -2239,7 +2239,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         {/* The way out. On a phone the advisor is the whole screen and this ✕
             (or Back) is all that closes it, so it is finger-sized there. */}
         {onClose && (
-            <button
+            <button data-oh-part="advisor.close"
             className="oh-tap"
             onClick={onClose}
             title="Close advisor"
@@ -2340,7 +2340,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         threadKey={activeThreadId}
         />
         </div>
-        <button
+        <button data-oh-part="advisor.send"
         type="button"
         className="oh-advisor-send"
         aria-label="Send message"

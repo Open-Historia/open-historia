@@ -77,7 +77,7 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
         </div>
       )}
       {isDiplo && <DiplomaticTooltip />}
-      <div
+      <div data-oh-part="hud.mapModes"
         style={{
           ...dockStyle,
           position: "fixed",

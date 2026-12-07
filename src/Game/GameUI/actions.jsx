@@ -1508,7 +1508,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             );
         })}
         </div>
-        <button
+        <button data-oh-part="actions.close"
         type="button"
         className="oh-tap"
         onClick={onClose}
@@ -1588,7 +1588,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         Brainstorm
         </button>
 
-        <button
+        <button data-oh-part="actions.refresh"
         type="button"
         className="oh-tap-row"
         onClick={refreshSuggestions}
@@ -1776,7 +1776,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             event.target.style.borderColor = "var(--oh-ui-line, rgba(255,255,255,0.12))";
         }}
         />
-        <button
+        <button data-oh-part="actions.improve"
         type="button"
         className="oh-tap"
         onClick={isImproving ? handleStopImprove : handleImprove}
@@ -1810,7 +1810,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         ) : null}
         </div>
 
-        <button
+        <button data-oh-part="actions.submit"
         type="button"
         className="oh-tap"
         onClick={handleSubmit}
@@ -1871,7 +1871,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
             requestedTab={requestedTab}
             />
         )}
-        <button
+        <button data-oh-part="hud.actions"
         type="button"
         title="Actions and Projects"
         style={{

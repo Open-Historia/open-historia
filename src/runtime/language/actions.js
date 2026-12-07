@@ -342,13 +342,8 @@ const ACTIONS = {
 
   message: (world, { text }, context) => say(world, context, { kind: "toast", text }),
   notice: (world, { title, text }, context) => say(world, context, { kind: "notice", title, text }),
-  // A mod's stage and interface (the page carries them out: programRuntime.js PROGRAM_UI_EVENT).
-  openStage: (world, args, context) => face(world, context, { action: "openStage" }),
-  closeStage: (world, args, context) => face(world, context, { action: "closeStage" }),
+  // A message to the mod's sprites (the page hands it on: programRuntime.js PROGRAM_UI_EVENT).
   sendToStage: (world, { text }, context) => face(world, context, { action: "sendToStage", text: clean(text, 600) }),
-  showButton: (world, { button }, context) => face(world, context, { action: "showButton", button: clean(button, 60) }),
-  hideButton: (world, { button }, context) => face(world, context, { action: "hideButton", button: clean(button, 60) }),
-  setButtonLabel: (world, { button, text }, context) => face(world, context, { action: "setButtonLabel", button: clean(button, 60), text: clean(text, 40) }),
 };
 
 const face = (world, context, detail) => {

@@ -1055,7 +1055,7 @@ const PanelChrome = ({
             )}
             </div>
         )}
-        <button
+        <button data-oh-part="panel.close"
         type="button"
         className="oh-tap"
         onClick={onClose}
@@ -1153,7 +1153,7 @@ const JumpNode = ({ isLoading, opt, onJump }) => {
     const [hovered, setHovered] = useState(false);
 
     return (
-        <button
+        <button data-oh-part="timeSkip.jump"
         type="button"
         className="oh-tap-row"
         onMouseEnter={() => setHovered(true)}
@@ -1608,7 +1608,7 @@ const TimelineSkipPanel = ({
         )}
         {canUndo && (
             <>
-            <button
+            <button data-oh-part="timeSkip.undo"
             type="button"
             className="oh-tap-row"
             disabled={busy}
@@ -1674,7 +1674,7 @@ const TimelineSkipPanel = ({
         ))}
 
         <div style={{ background: "rgba(255,255,255,0.1)", height: "1.25rem", width: "2px" }} />
-        <button
+        <button data-oh-part="timeSkip.auto"
         type="button"
         className="oh-tap-row"
         onClick={() => {
@@ -1758,7 +1758,7 @@ const TimelineSkipPanel = ({
         <option value="months" style={{ color: "black" }}>months</option>
         <option value="years" style={{ color: "black" }}>years</option>
         </select>
-        <button
+        <button data-oh-part="timeSkip.custom"
         type="button"
         className="oh-tap-row"
         onClick={runCustomJump}
@@ -1985,7 +1985,7 @@ const TurnPicker = ({ index, count, onOlder, onNewer, round, rangeLabel }) => {
     const canNewer = index > 0;
     return (
         <span style={{ alignItems: "center", display: "inline-flex", flexWrap: "wrap", gap: "0.2rem", maxWidth: "100%" }}>
-        <button
+        <button data-oh-part="events.older"
         type="button"
         className="oh-tap"
         onClick={canOlder ? onOlder : undefined}
@@ -1999,7 +1999,7 @@ const TurnPicker = ({ index, count, onOlder, onNewer, round, rangeLabel }) => {
         {round > 0 && <span>{`Round ${round}`}</span>}
         {round > 0 && rangeLabel && <span aria-hidden="true">{"·"}</span>}
         {rangeLabel && <span>{rangeLabel}</span>}
-        <button
+        <button data-oh-part="events.newer"
         type="button"
         className="oh-tap"
         onClick={canNewer ? onNewer : undefined}
@@ -2247,7 +2247,7 @@ const TimelineHistoryPanel = ({
                 moment the undo starts loading, which would otherwise unmount the
                 button mid-click and take its progress label with it. */}
             {typeof onRollbackTurn === "function" && (canRollbackTurn || rollbackState === "working") && (
-                <button
+                <button data-oh-part="events.rollback"
                 type="button"
                 className="oh-tap-row"
                 onClick={handleRollbackClick}
@@ -2341,7 +2341,7 @@ const TimelineHistoryPanel = ({
             })}
             {hasMoreEvents && (
                 <>
-                <button
+                <button data-oh-part="events.next"
                 type="button"
                 className="oh-tap-row"
                 onClick={() => onRevealNextEvent()}
@@ -2356,7 +2356,7 @@ const TimelineHistoryPanel = ({
                 </button>
                 {/* The interrupt: fast-forwards the reveal (and the staged map)
                     to the final state. Nothing is truncated — every event stays. */}
-                <button
+                <button data-oh-part="events.skipToEnd"
                 type="button"
                 className="oh-tap-row"
                 onClick={() => onRevealAll?.()}
@@ -2416,7 +2416,7 @@ const TimelineHistoryPanel = ({
                         </div>
                         </div>
                     ) : (
-                        <button
+                        <button data-oh-part="events.intervene"
                         type="button"
                         className="oh-tap-row"
                         onClick={handleInterveneClick}
@@ -3968,7 +3968,7 @@ const DateWidget = ({
         restorePointMissing={restorePointMissing && !olderTurnRecord}
         />
 
-        <div
+        <div data-oh-part="hud.date"
         style={{
             ...widgetSurface,
             ...dockStyle,
@@ -3984,7 +3984,7 @@ const DateWidget = ({
                 : null),
         }}
         >
-        <button
+        <button data-oh-part="hud.events"
         type="button"
         className="oh-tap"
         aria-label="Events"
@@ -4049,7 +4049,7 @@ const DateWidget = ({
         )}
         </div>
 
-        <button
+        <button data-oh-part="hud.timeSkip"
         type="button"
         className="oh-tap"
         aria-label="Timeline"
