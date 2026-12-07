@@ -4999,7 +4999,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 ))}
                 </div>
                 <div className="oh-diplomacy-sidebar-footer">
-                    <button type="button" className="oh-diplomacy-new-chat" onClick={() => setShowSelector(true)}>+ New diplomatic channel</button>
+                    <button data-oh-part="diplomacy.newChannel" type="button" className="oh-diplomacy-new-chat" onClick={() => setShowSelector(true)}>+ New diplomatic channel</button>
                 </div>
                 </>
                 )}
