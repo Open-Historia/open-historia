@@ -30,7 +30,8 @@ import { GENERATION_COMPLETE_EVENT, adoptStoredAiRecord } from "../../Game/AI/te
 import { UNROUTED_NOTICE, planGameWrite, planWorldWrite, revealedTurnOf, suggestionsOutlived, unroutedChanges, unroutedRefusal } from "./seatWrites.js";
 import { createGameClient } from "./gameClient.js";
 import { remoteRuntimeActive, startRemoteRuntime, stopRemoteRuntime } from "./remoteRuntime.js";
-import { setSharedAdvisorRefusal, setSharedGamePeople, setSharedGameRole, setSharedGameSeats, setSharedGameSettings, setSharedNotices, setSharedReportRoom, setSharedRequester, setSharedRequestsHeld, setSharedRoundBase, setSharedRoundDays, setSharedRoundPhase, SHARED_ROUND_LANDED } from "./sharedGameBridge.js";
+import { setSharedAdvisorRefusal, setSharedGamePeople, setSharedGameRole, setSharedGameSeats, setSharedGameSettings, setSharedNotices, setSharedReportRoom, setSharedRequester, setSharedRequestsHeld, setSharedRoundBase, setSharedRoundDays, setSharedRoundPhase, sharedGameRole, sharedRoundPhase, SHARED_ROUND_LANDED } from "./sharedGameBridge.js";
+import { registerUpdateGuard } from "../../runtime/emergencyUpdate.js";
 import { reportRoomOf } from "./reportTargets.js";
 import { roundBaseOf } from "./roundBase.js";
 import { createRoundPayer } from "./roundPayer.js";
@@ -865,6 +866,22 @@ const endForThisPage = async (words, { wasIn = true, ban = null } = {}) => {
 // while endForThisPage is already cleaning up a stand-in) waits for cleanup
 // instead of reloading prematurely.
 let leavingPromise = null;
+
+// An emergency update in a shared game (runtime/emergencyUpdate.js). The host
+// lets the round being resolved land first: its engine window is where that
+// turn is written, and closing it mid-round would lose it for every player.
+// Then the app restarts, which closes the engine window with its farewell
+// (electron/main.cjs closeEngineWindow), so the guests are told the game is
+// closed, as when the host quits; the host can resume it afterwards. A guest
+// leaves its table as the Leave button does, so the host sees it go at once
+// rather than waiting on a silent connection.
+registerUpdateGuard({
+  busy: () => sharedGameRole() === "host" && sharedRoundPhase() === "resolving",
+  save: async () => {
+    if (sharedGameRole() === "guest") await leaveSharedGame();
+  },
+});
+
 export const leaveSharedGame = async ({ stopHosting = true, endedWith = "", reloading = false, ban = null } = {}) => {
   if (leavingPromise) return leavingPromise;
   const leaving = current;

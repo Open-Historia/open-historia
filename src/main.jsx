@@ -5,6 +5,7 @@ import { installScrollHoverFreeze } from "./runtime/scrollHoverFreeze.js";
 import { installNativeBackgroundPause } from "./runtime/native/backgroundPause.js";
 import { reportRendererRestart } from "./runtime/native/rendererRestart.js";
 import { isGenerating } from "./Game/AI/simulationStatus.js";
+import { registerUpdateGuard } from "./runtime/emergencyUpdate.js";
 import { startTranslator, translateNow } from "./runtime/translator.js";
 import { installNativeDialogTranslation } from "./runtime/nativeDialogs.js";
 import {
@@ -78,6 +79,10 @@ const mount = () => {
     }
     // The Android app rests in the background once nothing is being generated
     // (runtime/native/backgroundPause.js).
+    // An emergency update (runtime/emergencyUpdate.js) lets the turn or the reply
+    // being written finish before it takes the game away. A turn only held for
+    // the player to answer is not waited for: nothing runs until they do.
+    registerUpdateGuard({ busy: isGenerating });
     if (import.meta.env.VITE_OH_NATIVE) installNativeBackgroundPause(isGenerating);
     // After Android stopped the page's renderer and the app built the page again,
     // the diagnostics log says so (runtime/native/rendererRestart.js).

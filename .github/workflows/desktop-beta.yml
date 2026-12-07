@@ -38,6 +38,10 @@ on:
         required: false
         type: boolean
         default: true
+      emergency:
+        description: "Emergency update: every older install must update at once, with no way to skip (docs/emergency-updates.md)"
+        type: boolean
+        default: false
   push:
     tags:
       - "desktop-beta-v*"
@@ -458,6 +462,17 @@ jobs:
             B="https://github.com/${{ github.repository }}/releases/download/$TAG"
             printf '{\n  "build": "%s",\n  "notes": "%s",\n  "windows": "%s/Open-Historia-Beta-Setup.exe",\n  "mac": "%s/Open-Historia-Beta-mac-arm64.zip",\n  "linux": "%s/Open-Historia-Beta-x86_64.AppImage"\n}\n' \
               "${{ github.run_id }}" "A newer Open Historia beta build is available." "$B" "$B" "$B" > latest.json
+            # An emergency update (docs/emergency-updates.md). With the input ticked
+            # this build becomes the oldest safe one, and every older install must
+            # take it. Otherwise the mark the published feed carries is kept, so an
+            # install older than an earlier emergency is still made to update.
+            # No pipe into grep: under pipefail a grep that stops early fails the
+            # pipe, and the mark would be dropped without a word.
+            published="$(gh release view "$TAG" --json assets --jq '.assets[].name' | tr -d '\r')"
+            if grep -qx latest.json <<<"$published"; then
+              gh release download "$TAG" -p latest.json -O previous-feed.json --clobber
+            fi
+            node scripts/emergency-update.mjs feed --file latest.json --previous previous-feed.json ${{ inputs.emergency == true && '--mark' || '' }}
             cat latest.json
             feeds+=(latest.json)
           fi

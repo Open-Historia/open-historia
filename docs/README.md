@@ -52,4 +52,5 @@ New to the codebase? Read **[Architecture Overview](architecture.md)** first —
 
 ### Delivery
 - [The Player Wiki](wiki.md) — Maintaining openhistoria.com/wiki/: the markdown-to-HTML generator, `npm run wiki:check` for spotting when it has gone stale, the screenshot harness, and the main-vs-beta rules.
+- [Emergency Updates](emergency-updates.md) — A release every older install must take at once, with no skip and no "open the game now": how to publish one and how to lift it, the mark in the feed, what the desktop, the website, Android and shared games do, and the rules for when it cannot be downloaded.
 - [Delivery, Deploy & Releases](delivery-and-deploy.md) — Full CI/release/deploy topology: build scripts, main/beta/alpha channels + PR-triplet, releasing beta to main without multiplayer, the release assets, the desktop, Android, site and test workflows, `build:site`, the admin-panel deploy engine, and the Workers.

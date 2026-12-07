@@ -82,6 +82,21 @@ if (IS_BETA || IS_MULTIPLAYER) app.setName(APP_NAME);
 const BETA_UPDATE_MANIFEST =
   "https://github.com/Open-Historia/open-historia/releases/download/desktop-beta/latest.json";
 
+// The stable app's feed, as server.js names it (server/emergencyUpdate.test.js
+// holds the two to one address). It is the file that says a newer build is
+// published, and so where a release is marked as an emergency update
+// (electron/emergencyUpdate.cjs): the launch update reads the mark from it.
+const STABLE_UPDATE_MANIFEST =
+  "https://github.com/Open-Historia/open-historia/releases/download/desktop-stable/latest.json";
+const releaseFeedUrl = () => String(process.env.OH_DESKTOP_UPDATE_URL || STABLE_UPDATE_MANIFEST);
+// The feed as an object. Throws when it cannot be had: no mark is then read,
+// and the update is an ordinary one (electron/launchUpdate.cjs).
+const readReleaseFeed = async () => {
+  const response = await fetch(releaseFeedUrl(), { cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(6000) });
+  if (!response.ok) throw new Error(`the release's feed answered ${response.status}`);
+  return response.json();
+};
+
 // Where the stable app's update screen sends a player who wants the beta: the
 // Windows installer itself, and elsewhere the release page, which lists the
 // builds for each system. The beta installs beside the stable app, as its own
@@ -426,6 +441,10 @@ const installAutoUpdater = () => {
     // Deferred: the HTTP response for this request still has to be written, and
     // quitAndInstall tears the process down immediately.
     restart: () => { setTimeout(() => autoUpdater.quitAndInstall(true, true), 400); },
+    // Quit on the screen of an emergency update that could not be installed
+    // (src/runtime/EmergencyUpdateCover.jsx): the only other thing it offers
+    // besides trying again.
+    quit: () => { setTimeout(() => app.quit(), 200); },
   };
   return autoUpdater;
 };
@@ -820,6 +839,15 @@ const waitForUpdateLater = () =>
     ipcMain.handleOnce("setup:update-later", () => resolve());
   });
 
+// Retry on the screen of an emergency update that failed at launch. Asked for
+// once per failure; a wait the automatic retry ended leaves its handler behind,
+// which the next wait replaces.
+const waitForUpdateRetry = () =>
+  new Promise((resolve) => {
+    ipcMain.removeHandler("setup:update-retry");
+    ipcMain.handleOnce("setup:update-retry", () => resolve());
+  });
+
 // Electron builds NO context menu on its own — a right-click just does
 // nothing, in an editable field or not. Chrome's spellchecker (spellcheck:
 // true, the default, made explicit below) still runs and underlines
@@ -1149,13 +1177,21 @@ const boot = async () => {
     send: (payload) => sendToSetup("setup:update", { ...payload, betaOffer: !IS_BETA }),
     waitForLater: waitForUpdateLater,
     canRestart: () => !runsTranslocated(),
+    // An emergency update (electron/emergencyUpdate.cjs) has no "Open the game
+    // now": it installs, or says why not and offers Retry and Quit.
+    readFeed: readReleaseFeed,
+    currentBuild: String(process.env.OH_DESKTOP_BUILD || ""),
+    waitForRetry: waitForUpdateRetry,
     log: logMain,
   }).catch((error) => {
     logMain("warn", "updater.launchFailed", String(error?.message || error));
     return { installing: false };
   });
   ipcMain.removeHandler("setup:update-later");
+  ipcMain.removeHandler("setup:update-retry");
   // Quitting into the installer, which reopens the game on the new version.
+  // (Or an emergency update that is in place and waits for the player to close
+  // the game and open it again: its window stays, and nothing else starts.)
   if (launchUpdate.installing) return;
   // This app's own file, downloaded once per install or update and never
   // again (electron/appFile.cjs): how installs are counted. In the background;
