@@ -12,21 +12,28 @@
 //   /v1/reports, /v1/mod/*, /mod                   reports and moderation
 //   /v1/lobby/*                                    public multiplayer lobbies (the LobbyDO)
 //
-// Authorization is a bearer access token checked here, without a database
-// read (tokens.js). Each route that changes something about an account reads
-// what it needs; moderators' roles are read again from the database.
+// Authorization is a bearer access token (tokens.js) whose session is read
+// from the database at every signed-in request (requireAuth below): signing
+// out, revoking a device, a password change and a deletion count at once.
+// Only the lobby checks its tokens without that read. Moderators' roles are
+// read again from the database, and an administrator's from the settings.
+//
+// What a signed-in player can make the Worker spend is counted per day
+// (budget.js): the sync store counts its own R2 and D1 operations, and every
+// other signed-in write is one of the account's changes of the day.
 
 import { changePassword, createVault, googleSignIn, login, logout, prelogin, publicConfig, readVault, recoverFinish, recoverStart, refresh, replaceRecoveryCode, setPassphrase, signup, vaultByRecovery } from "./auth.js";
 import { clearWarning, deleteAccount, getAccount, listDevices, patchAccount, revokeDevice } from "./accountRoutes.js";
 import { sessionStands } from "./accounts.js";
+import { pruneSpend, spendChange, utcDay } from "./budget.js";
 import { accountsEnabled, readConfig } from "./config.js";
 import { googleCallback } from "./google.js";
 import { corsHeaders, errorResponse, fail, html, json } from "./http.js";
 import { handleLobby } from "./lobbyRoutes.js";
 import { MOD_PAGE } from "./modPage.js";
 import { closeReport, fileReport, getModAccount, listReports, moderate, modLog, pruneModeration, searchAccounts } from "./moderation.js";
-import { claimScenario, countImports, getLeaderboard, getProfile, materializeLeaderboard, reportAchievements, reportStats } from "./stats.js";
-import { collectGarbage, commitItems, downloadChunks, purgeDeleted, syncIndex, uploadChunks } from "./sync.js";
+import { claimScenario, countImports, getLeaderboard, getProfile, materializeLeaderboard, reportAchievements, reportStats, writeStaleProfiles } from "./stats.js";
+import { collectGarbage, commitItems, downloadChunks, pruneTombstones, purgeDeleted, syncIndex, uploadChunks } from "./sync.js";
 import { bearerOf, verifyJwt } from "./tokens.js";
 import { turnstilePage } from "./turnstile.js";
 
@@ -44,10 +51,11 @@ const requireAuth = async (request, env, config) => {
   return claims;
 };
 
-// Signed-in writes, each limited per account (WRITE_LIMITER): without it any
-// account could make them as fast as the Worker answers, up to the plan's
-// daily requests, and R2 bills the writes some of them make. A limiter that
-// cannot be asked lets the request through, as the sign-in limiter does.
+// Signed-in writes, each limited per account and minute (WRITE_LIMITER), and
+// per day by the budget: the sync store's routes ("sync") spend what they
+// cost themselves (sync.js), every other one ("change") is one of the
+// account's changes of the day. A limiter that cannot be asked lets the
+// request through, as the sign-in limiter does; the day's count still stands.
 const limitWrites = async (env, auth) => {
   if (!env.WRITE_LIMITER?.limit) return;
   let success = true;
@@ -59,7 +67,7 @@ const limitWrites = async (env, auth) => {
   if (!success) fail(429, "slow-down", "Too many changes at once. Wait a minute and try again.");
 };
 
-// [method, pattern, handler(request, env, config, ctx, url, match), needs auth, a limited write]
+// [method, pattern, handler(request, env, config, ctx, url, match), needs auth, a limited write: "sync" | "change"]
 const ROUTES = [
   ["POST", /^\/v1\/auth\/prelogin$/, (r, e, c) => prelogin(r, e, c)],
   ["POST", /^\/v1\/auth\/signup$/, (r, e, c) => signup(r, e, c)],
@@ -70,25 +78,25 @@ const ROUTES = [
   ["POST", /^\/v1\/auth\/recover\/finish$/, (r, e, c) => recoverFinish(r, e, c)],
   ["POST", /^\/v1\/auth\/google$/, (r, e, c) => googleSignIn(r, e, c)],
   ["POST", /^\/v1\/auth\/password$/, (r, e, c, x, u, m, a) => changePassword(r, e, c, a), true],
-  ["POST", /^\/v1\/vault$/, (r, e, c, x, u, m, a) => createVault(r, e, c, a), true],
+  ["POST", /^\/v1\/vault$/, (r, e, c, x, u, m, a) => createVault(r, e, c, a), true, "change"],
   ["GET", /^\/v1\/vault$/, (r, e, c, x, u, m, a) => readVault(r, e, c, a), true],
   ["POST", /^\/v1\/vault\/recovery$/, (r, e, c, x, u, m, a) => vaultByRecovery(r, e, c, a), true],
-  ["POST", /^\/v1\/vault\/passphrase$/, (r, e, c, x, u, m, a) => setPassphrase(r, e, c, a), true],
-  ["POST", /^\/v1\/vault\/recovery-code$/, (r, e, c, x, u, m, a) => replaceRecoveryCode(r, e, c, a), true],
+  ["POST", /^\/v1\/vault\/passphrase$/, (r, e, c, x, u, m, a) => setPassphrase(r, e, c, a), true, "change"],
+  ["POST", /^\/v1\/vault\/recovery-code$/, (r, e, c, x, u, m, a) => replaceRecoveryCode(r, e, c, a), true, "change"],
   ["GET", /^\/v1\/account$/, (r, e, c, x, u, m, a) => getAccount(r, e, c, a), true],
-  ["PATCH", /^\/v1\/account$/, (r, e, c, x, u, m, a) => patchAccount(r, e, c, a, x), true],
+  ["PATCH", /^\/v1\/account$/, (r, e, c, x, u, m, a) => patchAccount(r, e, c, a, x), true, "change"],
   ["DELETE", /^\/v1\/account$/, (r, e, c, x, u, m, a) => deleteAccount(r, e, c, a), true],
-  ["DELETE", /^\/v1\/account\/warning$/, (r, e, c, x, u, m, a) => clearWarning(r, e, c, a), true],
+  ["DELETE", /^\/v1\/account\/warning$/, (r, e, c, x, u, m, a) => clearWarning(r, e, c, a), true, "change"],
   ["GET", /^\/v1\/account\/devices$/, (r, e, c, x, u, m, a) => listDevices(r, e, c, a), true],
-  ["DELETE", /^\/v1\/account\/devices\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => revokeDevice(r, e, c, a, m[1]), true],
+  ["DELETE", /^\/v1\/account\/devices\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => revokeDevice(r, e, c, a, m[1]), true, "change"],
   ["GET", /^\/v1\/sync\/index$/, (r, e, c, x, u, m, a) => syncIndex(r, e, c, a, u), true],
-  ["POST", /^\/v1\/sync\/chunks$/, (r, e, c, x, u, m, a) => uploadChunks(r, e, c, a), true, true],
-  ["POST", /^\/v1\/sync\/chunks\/get$/, (r, e, c, x, u, m, a) => downloadChunks(r, e, c, a), true],
-  ["POST", /^\/v1\/sync\/commit$/, (r, e, c, x, u, m, a) => commitItems(r, e, c, a), true, true],
-  ["POST", /^\/v1\/stats$/, (r, e, c, x, u, m, a) => reportStats(r, e, c, a, x), true, true],
-  ["POST", /^\/v1\/profile\/achievements$/, (r, e, c, x, u, m, a) => reportAchievements(r, e, c, a, x), true, true],
-  ["POST", /^\/v1\/hub\/claim$/, (r, e, c, x, u, m, a) => claimScenario(r, e, c, a), true, true],
-  ["POST", /^\/v1\/reports$/, (r, e, c, x, u, m, a) => fileReport(r, e, c, a), true, true],
+  ["POST", /^\/v1\/sync\/chunks$/, (r, e, c, x, u, m, a) => uploadChunks(r, e, c, a), true, "sync"],
+  ["POST", /^\/v1\/sync\/chunks\/get$/, (r, e, c, x, u, m, a) => downloadChunks(r, e, c, a), true, "sync"],
+  ["POST", /^\/v1\/sync\/commit$/, (r, e, c, x, u, m, a) => commitItems(r, e, c, a), true, "sync"],
+  ["POST", /^\/v1\/stats$/, (r, e, c, x, u, m, a) => reportStats(r, e, c, a, x), true, "change"],
+  ["POST", /^\/v1\/profile\/achievements$/, (r, e, c, x, u, m, a) => reportAchievements(r, e, c, a, x), true, "change"],
+  ["POST", /^\/v1\/hub\/claim$/, (r, e, c, x, u, m, a) => claimScenario(r, e, c, a), true, "change"],
+  ["POST", /^\/v1\/reports$/, (r, e, c, x, u, m, a) => fileReport(r, e, c, a), true, "change"],
   ["GET", /^\/v1\/mod\/reports$/, (r, e, c, x, u, m, a) => listReports(r, e, c, a, u), true],
   ["POST", /^\/v1\/mod\/reports\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => closeReport(r, e, c, a, m[1]), true],
   ["GET", /^\/v1\/mod\/accounts$/, (r, e, c, x, u, m, a) => searchAccounts(r, e, c, a, u), true],
@@ -131,6 +139,7 @@ export const handleRequest = async (request, env, ctx) => {
       if (!match) continue;
       const auth = needsAuth ? await requireAuth(request, env, config) : null;
       if (limited) await limitWrites(env, auth);
+      if (limited === "change") await spendChange(env, config, request, auth.sub);
       return withCors(await handler(request, env, config, ctx, url, match, auth), cors);
     }
     fail(404, "not-found", "There is nothing here.");
@@ -139,8 +148,9 @@ export const handleRequest = async (request, env, ctx) => {
   }
 };
 
-// The hourly cron: the leaderboard, imports, sync garbage, old sessions, and
-// once a day the old reports and log lines.
+// The hourly cron: the leaderboard, imports, sync garbage, profiles that
+// waited, old sessions and the counts of days gone by, and once a day the old
+// reports and log lines and the rows of items deleted long ago.
 export const runScheduled = async (env, { at = Date.now() } = {}) => {
   const now = Math.floor(at / 1000);
   const steps = {
@@ -150,8 +160,10 @@ export const runScheduled = async (env, { at = Date.now() } = {}) => {
     purge: () => purgeDeleted(env),
     sessions: () => env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now).run(),
     resets: () => env.DB.prepare("DELETE FROM resets WHERE expires_at < ?").bind(now).run(),
-    daily: () => env.DB.prepare("DELETE FROM stats_daily WHERE day < ?").bind(new Date((now - 3 * 86_400) * 1000).toISOString().slice(0, 10)).run(),
-    ...(new Date(at).getUTCHours() === 3 ? { moderation: () => pruneModeration(env, now) } : {}),
+    profiles: () => writeStaleProfiles(env),
+    daily: () => env.DB.prepare("DELETE FROM stats_daily WHERE day < ?").bind(utcDay(now - 3 * 86_400)).run(),
+    spend: () => pruneSpend(env.DB, now),
+    ...(new Date(at).getUTCHours() === 3 ? { moderation: () => pruneModeration(env, now), tombstones: () => pruneTombstones(env, { now }) } : {}),
   };
   const outcome = {};
   // Imports first: the leaderboard then shows what they just became.

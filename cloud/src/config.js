@@ -45,10 +45,27 @@ export const readConfig = (env = {}) => {
     syncMaxItemBytes: number(env.OH_SYNC_MAX_ITEM_MB, 64, { min: 1, max: 10_000 }) * MB,
     maxTurnsPerDay: number(env.OH_MAX_TURNS_PER_DAY, 600, { min: 1 }),
     maxTokensPerDay: number(env.OH_MAX_TOKENS_PER_DAY, 30_000_000, { min: 1 }),
-    // R2 writes bill past the free allowance (1 million a month): chunk
-    // uploads are bounded per account and for everyone together, per UTC day.
-    syncPutsPerDay: number(env.OH_SYNC_PUTS_PER_DAY, 4_000, { min: 64 }),
-    syncPutsPerDayTotal: number(env.OH_SYNC_PUTS_PER_DAY_TOTAL, 30_000, { min: 64 }),
+    // What an account may hold besides its bytes: chunks in R2 (a listing of
+    // them is at most this many thousand pages) and what its rows take in D1.
+    syncMaxChunks: number(env.OH_SYNC_MAX_CHUNKS, 12_000, { min: 1_000, max: 100_000 }),
+    syncMaxIndexBytes: number(env.OH_SYNC_MAX_INDEX_KB, 1_024, { min: 64, max: 65_536 }) * 1024,
+    // The day's budget (budget.js; SETUP.md has what each number is made of):
+    // R2 class A operations, R2 class B operations and D1 rows written by the
+    // sync store, per account and for everyone together, per UTC day; and an
+    // account's other signed-in writes.
+    budget: Object.freeze({
+      account: Object.freeze({
+        puts: number(env.OH_SYNC_PUTS_PER_DAY, 1_500, { min: 64 }),
+        reads: number(env.OH_SYNC_READS_PER_DAY, 10_000, { min: 64 }),
+        rows: number(env.OH_SYNC_ROWS_PER_DAY, 3_000, { min: 100 }),
+      }),
+      total: Object.freeze({
+        puts: number(env.OH_SYNC_PUTS_PER_DAY_TOTAL, 25_000, { min: 64 }),
+        reads: number(env.OH_SYNC_READS_PER_DAY_TOTAL, 250_000, { min: 64 }),
+        rows: number(env.OH_SYNC_ROWS_PER_DAY_TOTAL, 50_000, { min: 100 }),
+      }),
+      changes: number(env.OH_CHANGES_PER_DAY, 300, { min: 10 }),
+    }),
     // Public lobbies only for accounts whose identity is verified (Google, or
     // a verified email once a sender exists): "on" or "off" (default).
     lobbyVerifiedOnly: env.OH_LOBBY_VERIFIED_ONLY === "on",

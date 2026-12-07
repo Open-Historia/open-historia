@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runScheduled } from "../src/index.js";
-import { __clearPublicMemory, countImports } from "../src/stats.js";
+import { __clearPublicMemory, countImports, writeStaleProfiles } from "../src/stats.js";
 import { fakeEnv } from "./fakeCloud.js";
 import { call, makeAccount } from "./helpers.js";
 
@@ -62,6 +62,9 @@ test("a public profile shows stats and every unlocked achievement; hidden and un
     },
   });
   assert.equal(sent.data.unlocked, 2);
+  // A profile's file is written at once the first time; a later change waits for the cron.
+  assert.equal(await writeStaleProfiles(env), 1);
+  __clearPublicMemory();
   const profile = await call(env, "GET", `/v1/profiles/${ada.id}?v=2`);
   assert.equal(profile.status, 200);
   assert.equal(profile.data.name, "Ada");
@@ -136,6 +139,7 @@ test("M12: a profile is cached under its id; ?v= reads R2 again only past the ca
   assert.equal(env.BLOBS.ops.b, reads, "no R2 read for a version the cached copy has");
   // A newer profile (its links carry the new version) is read once, then cached.
   await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 1 } });
+  await writeStaleProfiles(env);
   const newer = await call(env, "GET", `/v1/profiles/${ada.id}?v=${version + 1}`);
   assert.equal(newer.data.stats.turns, 4);
   const after = env.BLOBS.ops.b;

@@ -3,7 +3,7 @@
 // both check with OH_SESSION_SECRET, without a database read:
 //
 //   { sub: account id, name: display name, role: "user" | "mod" | "admin",
-//     tv: token version, iat, exp,
+//     sid: its session (read at every signed-in request), iat, exp,
 //     mb?: multiplayer ban until (unix seconds; PERMANENT for good), mbr?: its reason,
 //     mm?: multiplayer mute until (unix seconds; PERMANENT for good) }
 //

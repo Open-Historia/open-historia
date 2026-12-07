@@ -44,7 +44,7 @@ const worker = (options = {}) => {
 
 const token = (claims = {}) => {
   const now = Math.floor(Date.now() / 1000);
-  return signJwt(SECRET, { sub: newAccount(), name: "Arkniem", role: "user", tv: 1, iat: now, exp: now + 1800, ...claims });
+  return signJwt(SECRET, { sub: newAccount(), name: "Arkniem", role: "user", iat: now, exp: now + 1800, ...claims });
 };
 
 const socketRequest = (bearer, headers = {}) => new Request(`${BASE}/v1/lobby/ws`, {
