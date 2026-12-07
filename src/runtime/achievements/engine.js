@@ -110,6 +110,8 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
   }
   current.owner = ownerId || current.owner || localOwner();
   const byKey = new Map();
+  // The achievements unlocked in the batch being run.
+  const justUnlocked = new Set();
   const hatIndex = new Map();
   // The programs this state had not seen, or had seen as another program: they
   // start afresh, and hear game_start when the game is next watched (session.js).
@@ -187,6 +189,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     const unlock = () => {
       if (profile.isUnlocked(key) || programState.done) return;
       profile.unlock(key);
+      justUnlocked.add(key);
       programState.done = true;
       programState.threads = {};
       result.unlocked.push({ key, def });
@@ -338,7 +341,15 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     } else delete programState.threads[thread.script];
   };
 
-  const live = (entry) => !profile.isUnlocked(entry.key) && !current.programs[entry.key]?.done;
+  // A tier is closed until the achievement before it (of the same list) is unlocked.
+  const opened = (entry) => {
+    const after = entry.def?.after;
+    if (!after) return true;
+    const before = `${entry.key.slice(0, entry.key.length - String(entry.def.id).length)}${after}`;
+    // (Open from the batch after the one that earned it: the same trigger does not earn two tiers.)
+    return !byKey.has(before) || (profile.isUnlocked(before) && !justUnlocked.has(before));
+  };
+  const live = (entry) => !profile.isUnlocked(entry.key) && !current.programs[entry.key]?.done && opened(entry);
 
   // One trigger: first the threads already waiting for it, then the scripts it starts.
   // The threads waiting for each trigger: { key, script } by trigger, kept as threads start and stop waiting.
@@ -425,6 +436,7 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     // thread looked at again. `context`: { player, game, reader, dayNumber }.
     // → { unlocked: [{ key, def }], toasts, overBudget, changed }
     process(triggers, context) {
+      justUnlocked.clear();
       const result = { unlocked: [], toasts: [], overBudget: [], changed: false };
       elsewhere = new Map();
       batch = { pool: 0, used: new Map(), stopped: new Set() };

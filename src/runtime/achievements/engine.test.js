@@ -646,3 +646,21 @@ test("M2: a meta achievement counts the unlocks made earlier in the same batch",
   const result = engine.process([turn("1900-01-01", "1900-02-01")], contextOf(profile, "1900-02-01"));
   assert.deepEqual(keys(result), ["global:first", "global:chain", "global:collector"]);
 });
+
+// "Tiers to achievements: once you complete the achievement it opens a new
+// achievement that is the same thing but harder" (the owner, 2026-12-07).
+test("a tier is closed until the achievement before it is unlocked, then runs", async () => {
+  const { normalizeAchievement } = await import("./definitions.js");
+  const turnAt = (count) => ({ variables: [{ name: "turns", type: "number", initial: 0 }], scripts: [{ when: { trigger: "turn" }, do: [{ op: "changeVar", name: "turns", by: { op: "num", value: 1 } }, { op: "if", cond: { op: ">=", a: { op: "var", name: "turns" }, b: { op: "num", value: count } }, then: [{ op: "unlock" }], else: [] }] }] });
+  const first = normalizeAchievement({ id: "patient", title: "Patient", program: turnAt(1) }).def;
+  const second = normalizeAchievement({ id: "very-patient", title: "Very patient", after: "patient", program: turnAt(1) }).def;
+  assert.equal(second.after, "patient");
+  const profile = makeProfile();
+  const engine = createAchievementEngine({ entries: [{ key: "scenario:s:patient", def: first }, { key: "scenario:s:very-patient", def: second }], profile, owner: "g" });
+  const context = contextOf(profile);
+  engine.process([{ type: "turn", payload: {} }], context);
+  assert.equal(profile.isUnlocked("scenario:s:patient"), true);
+  assert.equal(profile.isUnlocked("scenario:s:very-patient"), false, "the second tier was closed while the first was earned");
+  engine.process([{ type: "turn", payload: {} }], context);
+  assert.equal(profile.isUnlocked("scenario:s:very-patient"), true, "and open after it");
+});

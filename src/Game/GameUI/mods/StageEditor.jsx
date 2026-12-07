@@ -253,10 +253,11 @@ const Board = ({ mod, stage, layout, selected, onSelect, onMoveSprite, onMovePar
   return (
     <div
       aria-label="The game's screen, scaled down"
+      onPointerDown={() => { if (trying) boxRef.current?.querySelector("[tabindex]")?.focus(); }}
       onPointerMove={onDrag}
       onPointerUp={endDrag}
       ref={measure}
-      style={{ aspectRatio: `${layout.width} / ${layout.height}`, background: "#101014", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "10px", maxHeight: isMobile ? "50vh" : "30rem", overflow: "hidden", position: "relative", touchAction: "none", width: "100%" }}
+      style={{ aspectRatio: `${layout.width} / ${layout.height}`, background: "#101014", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "10px", margin: "0 auto", overflow: "hidden", position: "relative", touchAction: "none", width: `min(100%, calc(${isMobile ? "50vh" : "32rem"} * ${layout.width / layout.height}))` }}
     >
       <div style={{ height: layout.height, left: 0, position: "absolute", top: 0, transform: `scale(${scale})`, transformOrigin: "0 0", width: layout.width }}>
         {/* The game's own buttons, where the game puts them. */}

@@ -87,3 +87,9 @@ discard. The same language writes [mods](/wiki/modding/) and scripted events.
 
 Use **Test** to try a rule against your scenario before you share it. A rule that breaks the format
 or is too large is refused, with the reason, and never runs; players' games load the rest as usual.
+
+## Tiers
+
+A scenario's achievement can be a **tier** of another: it stays closed until the earlier one is
+unlocked, then opens as the next, harder one, marked **Tier 2**, **Tier 3** and so on. In the
+Workshop, an achievement's **Opens after** chooses the one before it.

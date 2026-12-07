@@ -125,6 +125,7 @@ export const rememberScenarioAchievements = (scenarioKey, name, list) => {
     description: def.description,
     icon: def.icon,
     hidden: def.hidden === true,
+    ...(def.after ? { after: def.after } : {}),
     ...(def.progress?.target ? { target: def.progress.target } : {}),
   }));
   const current = profile.scenarios[scenarioKey];

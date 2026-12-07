@@ -274,16 +274,18 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     const blur = () => input.current.keysDown.clear();
     target.addEventListener("keydown", keyDown);
     target.addEventListener("keyup", keyUp);
-    target.addEventListener("pointermove", move);
-    target.addEventListener("pointerdown", down, true);
-    target.addEventListener("pointerup", up);
+    // The pointer is followed over the whole box the sprites live in (their own layer takes no clicks).
+    const area = keysFrom === "window" ? window : boxRef.current.parentElement ?? target;
+    area.addEventListener("pointermove", move);
+    area.addEventListener("pointerdown", down, true);
+    area.addEventListener("pointerup", up);
     window.addEventListener("blur", blur);
     return () => {
       target.removeEventListener("keydown", keyDown);
       target.removeEventListener("keyup", keyUp);
-      target.removeEventListener("pointermove", move);
-      target.removeEventListener("pointerdown", down, true);
-      target.removeEventListener("pointerup", up);
+      area.removeEventListener("pointermove", move);
+      area.removeEventListener("pointerdown", down, true);
+      area.removeEventListener("pointerup", up);
       window.removeEventListener("blur", blur);
     };
   }, [stage, keysFrom, screen.width, screen.height]);

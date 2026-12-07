@@ -190,44 +190,64 @@ rule, makes the mod a world-changer. When a game using one opens, `programRuntim
 the achievements file) ends the game's own achievements and keeps its scenario's
 (`eligibility.js globalVoidMarkOf`, `session.js`). The cheats' mark still ends everything.
 
-## Stages and interfaces
+## Sprites on the game's screen
 
-A stage is a fourth kind of program, `stage` (format `oh-stage-program`, budget `STAGE_LIMITS`: 128
-scripts, 8000 nodes, 20,000 steps a run), and a mod's optional `stage` and `interface`
-(`language/mods.js`):
+The owner's model (2026-12-04, replacing the stage window of the day before): a mod's sprites live on
+the game's own screen; each has its own scripts; a button or a menu is a sprite; and the game's own
+buttons are sprites a mod may move, hide, re-dress and reprogram. Nothing opens "a stage".
 
 ```text
-stage:     { width, height, backdrops: [{ name, picture }],
-             sprites: [{ name, x, y, size, direction, shown, costumes: [{ name, picture }] }],
-             programs: [{ id, name, program }] }          at most 64 sprites, 24 costumes each, 16 backdrops
-interface: { buttons: [{ id, label, icon, menu, opens: "stage" | "", shown }], menus: [{ id, label, icon }] }
+stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
+                      costumes: [{ name, picture }], sounds: [{ name, sound }], program? }],
+         parts:    [{ part, x, y, size, shown, costumes, sounds, program? }],   the game's buttons, changed
+         programs: [{ id, name, program }] }                                    scripts of no sprite
 ```
 
-A picture is a PNG, JPEG, GIF or WebP data URL whose bytes say so (`modPictureOf`); the editor redraws
-every picture a player adds through a canvas into a PNG. Never an SVG. A mod file may be 8 MB with its
-pictures (the hub checks every picture in it).
+- **The language**: kind `stage` (`oh-stage-program`). In a sprite's own program `"myself"` is that
+  sprite. Triggers: green flag (the game opened), frame, key pressed, sprite clicked, **this sprite
+  clicked**, stage clicked, message received, clone started, game message, achievement unlocked.
+  Scratch's steps: go to, set/change x and y, glide, go to a sprite / the mouse / a random place, move
+  steps, point, turn, bounce on edge, rotation style; costumes, size, show, hide, say (for seconds),
+  ghost and brightness, layers; broadcast (and wait), copy of myself, delete this copy, ask and wait,
+  stop all / other scripts; sounds (start, play until done, stop all, volume); keys, mouse, touching,
+  touching a colour (of the sprites under it), timer; `mod`, `power`, `sqrt`, `floor`, `ceiling`,
+  `sin`, `cos`, `tan`, `ln`, `letterOf`, `textLength`, `textContains`.
+- **Make a block** (events, mods, sprites): a program's `blocks: [{ name, params, do }]`, written
+  `define hop(times, height) { ... }`, run as `hop(3, 20)` (`runBlock`), its inputs read by name
+  (`param`). At most 32, four inputs each, 48 deep. `runtime/language/myBlocks.js` keeps blocks on the
+  device ("My blocks", the program editor's bar) and puts one into another program.
+- **Coordinates**: the real screen, 0 0 its middle, y up, one unit a CSS pixel. A sprite starts at its
+  `anchor` (a corner, an edge or the middle) plus `x`, `y`, so it sits right on every screen.
+- **The game's buttons** (`runtime/ui/uiParts.js`): each carries `data-oh-part` where the game draws
+  it (35 of them: the HUD's, and the main ones of Diplomacy, Actions, Rostra, the Advisor, the time
+  skip and the events panel). A mod's `parts` entry moves one from where the game puts it (`x`, `y`),
+  sizes, hides or re-dresses it (one style sheet, `applyParts`; empty with no mod), and may give it
+  scripts: a click then goes to the script (`watchPartClicks`), whose `doNormalJob("myself")` presses
+  the button for real. The default script is exactly that, so an untouched button is untouched code.
+- **The engine** (`language/stageEngine.js`, plain Node): `start`, `tick({ seconds, keysDown, pressed,
+  clicks, mouse })`, `receive`, `hear`, `asking`/`answer`, `hitAt`, `snapshot` (`sprites`, `parts`,
+  `texts`). Budgets as before (a script's run, 120,000 steps a frame, paid collisions, deferred busy
+  frames). It reads the world and never writes it: `sendToGame` reaches the mod's game side.
+- **The page** (`programs/SpriteLayer.jsx`): sprites as pictures over the game, a click on a
+  see-through pixel passed on to the game, sounds through `Audio`, the ask box, `rememberLayout`
+  (where this device's game puts its buttons, for the editor's board).
+- **The editor** (`mods/StageEditor.jsx`, the Sprites tab): the board (the game's screen scaled down,
+  its buttons as boxes, sprites and buttons dragged into place), Try it on the board, each sprite's
+  costumes, sounds and scripts, each game button's offset, size, look and scripts.
+- Pictures are PNG, JPEG, GIF or WebP by their bytes; sounds MP3, WAV or Ogg by theirs. Never SVG.
+- A mod may read the device's achievements (`achievementUnlocked`, `achievementsUnlocked`) and hear
+  `achievement unlocked`.
 
-`language/stageEngine.js` runs a stage in plain Node: `start()` (the green flag), `tick({ seconds,
-keysDown, pressed, clicks, mouse })` once a frame, `receive(text)`, `snapshot()` for the window to
-draw. Coordinates are Scratch's (0 0 the middle, y up, direction 90 is right). The interpreter gained
-`forever`, `repeat until` (one round a frame: a wait of kind `frame`) and `wait N seconds` (kind
-`seconds`, on the stage's clock). Triggers: green flag, frame, key pressed, sprite clicked, stage
-clicked, message received, clone started, game message. Senses: `touching` (opaque pixels sampled
-over the overlap; `"edge"`, `"mouse"`), `touchingColor` (what is drawn under the sprite, within 8 a
-channel), `keyDown`, the mouse, `timer`. Clones are named copies (`cloneSprite`, `deleteSprite`).
-Budgets: per run of a script, 120,000 steps a frame, 300 sprites, 600 threads, 64 texts; a script past
-its budget is stopped and the stage goes on. `stageEngine.test.js` plays a platformer start to flag.
+Not done yet: pen drawing, video sensing, text-to-speech and music/instrument blocks of Scratch;
+removing one item from a list variable; the War Room button and the panels' lesser buttons as parts;
+a phone's country button (it is the date bar's name there).
 
-A stage reads the world (`programRuntime.js stageWorldContext`) and never writes it: it has no writing
-action, and `sendToGame(text)` is heard by the mod's game side as `when stage message`, whose programs
-may act. The game side has `openStage`, `closeStage`, `sendToStage` (heard as `when game message`),
-`showButton`, `hideButton`, `setButtonLabel`: display actions, which do not touch the achievements
-ruling. They reach the page as `PROGRAM_UI_EVENT`; `programs/ModInterface.jsx` puts the buttons and
-menus beside the Mods button (`when interface button`) and opens the stage in a window
-(`programs/StageView.jsx`: a canvas at 30 frames a second, keys, mouse, touch keys on a phone). In a
-shared game a mod runs on the host, so its buttons and stage are the host's. The mod editor's Stage tab
-(`mods/StageEditor.jsx`) has Try it, sprites, costumes, backdrops and the stage's programs; its
-Interface tab the buttons and menus.
+## Achievement tiers
+
+A scenario achievement may name another of the same list as `after`: it is closed (its program does
+not run, the Achievements screen does not list it) until that one is unlocked, and opens from the
+next batch (`achievements/engine.js opened`). The Workshop's editor has "Opens after"; the screen
+shows "Tier N".
 
 ## Scenario mods
 

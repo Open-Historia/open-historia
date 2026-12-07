@@ -1,0 +1,31 @@
+/*! Open Historia — "My blocks": tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Run: node --test src/runtime/language/myBlocks.test.js
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { deleteMyBlock, loadMyBlocks, saveMyBlock, withMyBlock } from "./myBlocks.js";
+import { checkProgram } from "./check.js";
+import { parseProgramText } from "./text.js";
+
+const storageOf = () => {
+  const kept = new Map();
+  return { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+};
+
+test("a block kept on the device is put into another program, under a free name, and the program still checks", () => {
+  const storage = storageOf();
+  const made = checkProgram(parseProgramText("var n = 0\nwhen turn {\n  bump(2)\n}\ndefine bump(by) {\n  n += by\n  if n < 10 {\n    bump(1)\n  }\n}", { kind: "mod" }).program, { kind: "mod" }).program;
+  assert.deepEqual(saveMyBlock(made.blocks[0], "mod", storage).map((block) => block.name), ["bump"]);
+  assert.deepEqual(loadMyBlocks(storage)[0].params, ["by"]);
+  // Into a program that already has a block of that name: it comes in as bump2, and runs itself as bump2.
+  const other = checkProgram(parseProgramText("var n = 0\nwhen turn {\n  bump()\n}\ndefine bump() {\n  n += 1\n}", { kind: "mod" }).program, { kind: "mod" }).program;
+  const put = withMyBlock(other, loadMyBlocks(storage)[0]);
+  assert.deepEqual(put.blocks.map((block) => block.name), ["bump", "bump2"]);
+  assert.equal(put.blocks[1].do[1].then[0].name, "bump2");
+  assert.equal(checkProgram(put, { kind: "mod" }).ok, true);
+  assert.deepEqual(deleteMyBlock("bump", storage), []);
+  // What is not a block is not offered; a browser that keeps nothing offers none.
+  storage.setItem("oh:my-blocks", JSON.stringify([{ name: "<x>", do: [] }, 7]));
+  assert.deepEqual(loadMyBlocks(storage), []);
+  assert.deepEqual(loadMyBlocks({ getItem: () => { throw new Error("blocked"); } }), []);
+});

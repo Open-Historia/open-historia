@@ -17,24 +17,32 @@ world** or only shows and counts (see below).
 file someone sent you. **Find mods in the Community tab** opens the **Mods** of the
 [Community tab](/wiki/community-hub/), where mods other players shared are installed and updated.
 
-## A stage, and buttons of its own
+## Sprites, buttons and menus of its own
 
-A mod can have a **stage**: a window of sprites it plays frame by frame, with the keys and the mouse,
-like a Scratch project. In the mod editor, **Stage** gives the mod one: add sprites with costumes
-(your own PNG, JPEG, GIF or WebP pictures, or quick squares and circles), backdrops, and the stage's
-programs, in blocks or text. **Try it** plays the stage right there: press ▶, click the stage and use
-the keys.
+A mod can put **sprites** on the game's own screen: pictures with their own scripts, like a Scratch
+project. In the mod editor, **Sprites** shows the game's screen scaled down, with the game's own
+buttons where the game puts them. **Add a sprite**, give it **costumes** (your own PNG, JPEG, GIF or
+WebP pictures, or quick shapes) and **sounds** (MP3, WAV or Ogg), drag it to where it starts, and
+write its scripts in blocks or text. **Try it** runs the sprites right on the board.
 
-A stage's programs move, turn, size, show and hide sprites, change their costumes, copy them, write
-on the stage, and check what touches what, which colour a sprite stands on, the keys, the mouse and
-a timer. `forever` and `repeat until` take one round a frame; `wait 2 seconds` waits on the stage's
-own clock. A stage can read the game, but changes nothing itself: **tell the game** sends the mod a
-message, and the mod's programs may change the world from it.
+A button is a sprite: "when this sprite is clicked" can show another sprite, which is how a menu or a
+mini-game appears. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
+play sounds, ask a question, and check keys, the mouse, what they touch and a timer. A sprite can
+read the game, but changes nothing itself: **tell the game** sends the mod a message, and the mod's
+programs may change the world from it.
 
-**Interface** gives the mod buttons and menus on the game's screen. Pressing one runs the mod's
-"when this mod's button on the game's screen is pressed" scripts, or opens the stage. The mod's
-programs can open the stage, send it messages, and show, hide or relabel the buttons. On a phone the
-stage shows arrow and space keys to hold.
+**The game's own buttons are sprites too.** Choose one (Diplomacy, Actions, Rostra, the Advisor, the
+date bar, the country button, and the main buttons inside their menus, the time skip and the events
+panel), then move it, size it, hide it, give it a picture of your own, or change its scripts. Its
+script starts as "when this sprite is clicked, it does its normal job", so a button you leave alone
+works as it always has.
+
+**Make a block**: in any program of an event, a mod or a sprite, the **My blocks** menu has a "define
+the block" hat. Give the block a name and inputs, put steps under it, and use "run my block" wherever
+you need them. **Save to my blocks** keeps it on this device for your other programs.
+
+Mods can also react to achievements: "when an achievement is unlocked", and "the achievement … is
+unlocked".
 
 ## Mods in scenarios
 

@@ -515,3 +515,53 @@ when green flag {
   engine.start();
   assert.equal(engine.variables("m").out, "2 1 7 l 5 yes");
 });
+
+test("sounds: started, played until done, stopped, and the volume", () => {
+  const heard = [];
+  const engine = createStageEngine({
+    stage: { sprites: [{ name: "Bell", costumes: costume("a"), sounds: [{ name: "ding", sound: "DING" }], program: spriteProgram(`var after = false
+when green flag {
+  setVolume(40)
+  playSound("ding")
+  changeVolume(10)
+  playSoundUntilDone("ding")
+  after = true
+  stopAllSounds()
+  playSound("nothing")
+}`) }] },
+    pictures: solidPictures({ a: { width: 4, height: 4 } }),
+    sounds: { duration: () => 0.5 },
+    onSound: (event) => heard.push(`${event.action}:${event.sound ?? ""}:${event.volume}`),
+  });
+  engine.start();
+  assert.deepEqual(heard, ["volume::40", "play:DING:40", "volume::50", "play:DING:50"]);
+  assert.equal(engine.variables("sprite:Bell").after, false, "waits for the sound to end");
+  for (let i = 0; i < 16; i += 1) engine.tick({ seconds: 1 / 30 });
+  assert.equal(engine.variables("sprite:Bell").after, true);
+  assert.equal(heard.at(-1), "stop::50");
+});
+
+test("a sprite's own block, and an achievement heard and read", () => {
+  const engine = createStageEngine({
+    stage: { sprites: [{ name: "Star", x: 0, y: 0, costumes: costume("a"), program: spriteProgram(`var seen = ""
+when achievement unlocked (a) {
+  seen = a.achievement
+  if achievementUnlocked("first-war") {
+    hop(3, 20)
+  }
+}
+
+define hop(times, height) {
+  repeat times {
+    changeY("myself", height)
+  }
+}`) }] },
+    pictures: solidPictures({ a: { width: 4, height: 4 } }),
+    reader: { has: (op) => op === "achievementUnlocked", read: (op, args) => args.achievement === "first-war" },
+  });
+  engine.start();
+  engine.hear("achievement_unlocked", { achievement: "first-war", global: true });
+  engine.tick({});
+  assert.equal(engine.variables("sprite:Star").seen, "first-war");
+  assert.equal(engine.snapshot().sprites[0].y, 60);
+});

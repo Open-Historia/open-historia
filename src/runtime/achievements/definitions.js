@@ -96,7 +96,8 @@ export const normalizeAchievement = (raw, { source = "scenario" } = {}) => {
   const ok = problems.length === 0;
   return {
     ok,
-    def: ok ? { id, title, description, category, icon, hidden: raw.hidden === true, progress, program: checked.program } : null,
+    // A tier: it opens once the achievement it names (one of the same list) is unlocked.
+    def: ok ? { id, title, description, category, icon, hidden: raw.hidden === true, progress, program: checked.program, ...(isAchievementId(raw.after) && raw.after !== id ? { after: raw.after } : {}) } : null,
     problems,
   };
 };
