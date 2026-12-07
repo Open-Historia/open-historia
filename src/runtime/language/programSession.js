@@ -7,7 +7,10 @@
 //     programs of the mods its save recorded (game.mods), each read strictly
 //     through the language: one that fails is reported and never run;
 //   - what triggers them: the world's changes, read once for every program
-//     (achievements/worldFacts.js diffFacts, the achievements' one source), a
+//     (achievements/readingTrail.js, the one place a game's readings are
+//     compared, the achievements' too: a reading that moves the clock back is
+//     a turn undone, never compared, and the programs are put back as the
+//     restored world keeps them), a
 //     dated scripted event the time skip told ("scripted_event"), and what the
 //     player and the programs themselves do (an answer, a mod's button, an
 //     event called);
@@ -18,17 +21,18 @@
 //
 // Bounded: a program's own changes are triggers too (it may answer a region it
 // moved), but a run of changes nobody else made stops after CASCADE_MOST
-// writes until time passes again, and each batch carries at most
+// readings until time passes again, and each batch carries at most
 // CASCADE_ROUNDS rounds of the triggers its own actions raise.
 //
 // Pure, and loads in plain Node.
 
-import { buildFacts, diffFacts } from "../achievements/worldFacts.js";
+import { createReadingTrail } from "../achievements/readingTrail.js";
 import { checkProgram } from "./check.js";
 import { createProgramEngine, PROGRAM_STATE_FIELD } from "./programEngine.js";
 import { createProgramReader } from "./programReader.js";
 import { MOST_WRITES_PER_BATCH, applyProgramActions } from "./actions.js";
 import { modHash, normalizeMod } from "./mods.js";
+import { isScenarioGameMod } from "./scenarioMods.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
@@ -75,7 +79,8 @@ export const programEntriesFor = ({ programEvents = [], mods = [] } = {}) => {
     });
   }
   for (const raw of Array.isArray(mods) ? mods : []) {
-    const checked = normalizeMod(raw);
+    // A scenario's mod was read strictly when it was given its game id (scenarioMods.js).
+    const checked = isScenarioGameMod(raw) ? { ok: true, mod: raw, problems: [] } : normalizeMod(raw);
     if (!checked.ok) {
       rejected.push({ kind: "mod", name: clean(raw?.name), problems: checked.problems });
       continue;
@@ -109,11 +114,19 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
   const { entries, rejected } = programEntriesFor({ programEvents, mods });
   const titles = new Map((Array.isArray(scriptedEvents) ? scriptedEvents : []).map((event) => [clean(event?.id, 160), event]));
   let engine = null;
-  let baseline = null;
+  // The game's readings, in order: what changed, and never an undo in reverse.
+  const trail = createReadingTrail();
   let baselineGame = null;
   let catalog = [];
   let selfWrites = 0;
+  // How many times the programs were put back (a turn undone): a reading taken
+  // before one is never carried out after it.
+  let epoch = 0;
+  // A reading already took the programs back to where the page then says they went.
+  let backByReading = false;
   const queued = [];
+  // What a reading heard whose plan could not be written: heard again, first, once.
+  let unheard = [];
 
   const happened = (name) => {
     if (engine?.happened(name)) return true;
@@ -143,7 +156,13 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     return true;
   };
 
-  const factsOf = (docs) => buildFacts({ world: docs.world, game: docs.game, events: docs.events ?? [], chats: docs.chats ?? [], catalog });
+  // The engine again over the state the world keeps (a turn undone restored it with the world).
+  const putBack = (docs) => {
+    engine = createProgramEngine({ entries, state: docs.world?.[PROGRAM_STATE_FIELD] ?? null, seed: clean(game.seed || game.id) });
+    baselineGame = docs.game ?? {};
+    selfWrites = 0;
+    epoch += 1;
+  };
 
   return {
     entries: () => entries,
@@ -153,7 +172,7 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       catalog = Array.isArray(regions) ? regions : [];
       const saved = docs.world?.[PROGRAM_STATE_FIELD] ?? null;
       engine = createProgramEngine({ entries, state: saved, seed: clean(game.seed || game.id) });
-      baseline = factsOf(docs);
+      trail.start(docs, { catalog });
       baselineGame = docs.game ?? {};
       // The first time a game's programs are watched: a new game, or one made before them.
       if (!saved && entries.length) {
@@ -170,18 +189,26 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     stageMessage: (modId, text) => queueFor(modId, { type: "stage_message", targetMod: String(modId), payload: { text: String(text).slice(0, 600) } }),
     // What a mod's stage reads of the world now: { player, game, reader }.
     stageContext(docs, modId) {
-      const facts = factsOf(docs);
+      const facts = trail.factsOf(docs);
       const context = contextFor(docs, facts);
       const entry = entries.find((candidate) => candidate.kind === "mod" && candidate.source?.modId === modId) ?? { source: { modId } };
       return { player: context.player, game: context.game, reader: context.readerFor(entry) };
     },
-    hasQueued: () => queued.length > 0,
+    hasQueued: () => queued.length > 0 || unheard.length > 0,
     // A later reading. `ownWrite`: the world changed by this session's own last plan.
-    // → { triggers, process(world) => plan }  (plan: see apply below), or null when nothing is to run
+    // → { triggers, stopped, context } for apply below, or null when nothing is
+    // to run: no engine, or a reading that moved the clock back (a turn undone,
+    // read before the page said so: the programs are put back, nothing is heard).
     read(docs, { ownWrite = false } = {}) {
       if (!engine) return null;
-      const facts = factsOf(docs);
-      const triggers = diffFacts(baseline, facts);
+      const step = trail.next(docs);
+      if (step.back) {
+        putBack(docs);
+        backByReading = true;
+        return null;
+      }
+      backByReading = false;
+      const { facts, triggers } = step;
       for (const fired of newlyFired(baselineGame?.scriptedEventState, docs.game?.scriptedEventState)) {
         const event = titles.get(fired.id);
         if (!event) continue;
@@ -189,20 +216,25 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
         engine.noteHappened(event.title);
         triggers.push({ type: "scripted_event", payload: { event: clean(event.title, 140), outcome: clean(outcome?.title, 140), byProgram: false } });
       }
-      baseline = facts;
       baselineGame = docs.game ?? {};
       if (triggers.some((trigger) => trigger.type === "turn")) selfWrites = 0;
       else if (ownWrite) selfWrites += 1;
       const extra = queued.splice(0);
+      const again = unheard;
+      unheard = [];
+      // The dated events of a reading heard again happened, as when it was first heard.
+      for (const trigger of again) if (trigger.type === "scripted_event" && trigger.payload?.byProgram === false) engine.noteHappened(trigger.payload.event);
       // A run of its own changes past its bound: the world is read, but nobody answers it.
-      const heard = selfWrites > CASCADE_MOST ? extra : [...triggers, ...extra];
-      return { triggers: heard, stopped: selfWrites > CASCADE_MOST, context: contextFor(docs, facts) };
+      const heard = selfWrites > CASCADE_MOST ? [...again, ...extra] : [...again, ...triggers, ...extra];
+      return { triggers: heard, stopped: selfWrites > CASCADE_MOST, context: contextFor(docs, facts), epoch, ...(again.length ? { again: true } : {}) };
     },
     // Runs the triggers and carries the actions out on `world`, in memory.
     // → { world, history, messages, asks, refused, overBudget, changed }
     apply(world, reading, { date = "", round = 0, regionCatalog = catalog, placeOf = null } = {}) {
       let current = world;
       const out = { history: [], messages: [], asks: [], refused: [], overBudget: [], changed: false };
+      // A reading from before a turn was undone: what it heard no longer happened.
+      if (!engine || (reading.epoch !== undefined && reading.epoch !== epoch)) return { world: current, ...out };
       let triggers = reading.triggers;
       // One share of world changes for the whole batch, every round together.
       const writes = { left: MOST_WRITES_PER_BATCH };
@@ -240,15 +272,29 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       }
       return { world: current, ...out };
     },
+    // The plan of `reading` could not be written (the world's write failed, or
+    // carrying it out threw): the programs ran in memory and the world has none
+    // of it. The engine is again over the state the world keeps (`docs`: the
+    // documents as they are), and what the reading heard is heard again with
+    // the next, once. → whether anything waits to be heard again.
+    notWritten(reading, docs) {
+      if (!engine || (reading?.epoch !== undefined && reading.epoch !== epoch)) return false;
+      putBack(docs);
+      if (reading?.again || !Array.isArray(reading?.triggers)) return false;
+      unheard = reading.triggers;
+      return unheard.length > 0;
+    },
     asks: () => engine?.asks() ?? [],
     state: () => engine?.state() ?? null,
-    // A turn undone: the engine again over the state the restored world keeps.
+    // A turn undone (oh:rolled-back): the restored documents are the starting
+    // point, and the engine is again over the state the restored world keeps.
     rolledBack(docs) {
       if (!engine) return;
-      engine = createProgramEngine({ entries, state: docs.world?.[PROGRAM_STATE_FIELD] ?? null, seed: clean(game.seed || game.id) });
-      baseline = factsOf(docs);
-      baselineGame = docs.game ?? {};
-      selfWrites = 0;
+      const { moved } = trail.restored(docs);
+      // Nothing left to do when a reading already did it (a batch may have run since).
+      if (!moved && backByReading) return;
+      backByReading = false;
+      putBack(docs);
     },
   };
 };

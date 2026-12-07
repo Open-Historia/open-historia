@@ -184,3 +184,58 @@ test("a stage's messages to its game side are bounded while they wait to be hear
   const reading = session.read(docsAt("1900-01-01", 1, world));
   assert.ok(reading.triggers.filter((trigger) => trigger.type === "stage_message").length <= MOST_QUEUED_PER_MOD);
 });
+
+// --- Review of 2026-12-07, C1: an undone turn is never heard in reverse -------------
+
+const stabiliser = () => normalizeMod({
+  ...blankMod({ name: "Stabiliser" }),
+  programs: [{ id: "main", name: "Main", program: program('var heard = 0\nwhen region gained (r) {\n  heard += 1\n  changeStat(player, "stability", 10)\n  message("gained")\n}\nwhen region lost (r) {\n  heard += 100\n}', "mod") }],
+}).mod;
+
+test("C1: the restored world read before oh:rolled-back is the rollback itself: nothing runs, the engine is the restored world's", () => {
+  const session = createProgramSession({ game: { id: "c1" }, mods: [stabiliser()] });
+  const start = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, start), { catalog });
+  // The first batch (game_start reaches nobody here) writes the state the restore point keeps.
+  const opened = session.apply(start, session.read(docsAt("1900-01-01", 1, start)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  const restorePoint = opened.changed ? opened.world : start;
+  // The turn: France loses Alsace.
+  const lost = { ...restorePoint, regionOwnershipOverrides: { a: "Spain", b: "Spain" } };
+  const turn = session.read(docsAt("1900-02-01", 2, lost));
+  assert.ok(turn.triggers.some((trigger) => trigger.type === "region_lost"));
+  const after = session.apply(lost, turn, { date: "1900-02-01", round: 2, regionCatalog: catalog });
+  assert.equal(after.world.programState.programs["mod:stabiliser:main"].vars.heard, 100);
+  // Undo: the restored documents are read by a batch before the page says "rolled back".
+  const reading = session.read(docsAt("1900-01-01", 1, restorePoint), { ownWrite: true });
+  assert.equal(reading, null, "a backwards reading runs nothing");
+  assert.equal(session.state().programs["mod:stabiliser:main"].vars.heard, 0, "the engine is the restored world's again");
+  // The event arrives afterwards: nothing left to do.
+  session.rolledBack(docsAt("1900-01-01", 1, restorePoint));
+  assert.equal(session.state().programs["mod:stabiliser:main"].vars.heard, 0);
+  // The turn played again is heard once, forwards.
+  const again = session.read(docsAt("1900-02-01", 2, lost));
+  assert.deepEqual(again.triggers.map((trigger) => trigger.type).filter((type) => type.startsWith("region_")), ["region_changed", "region_lost"]);
+});
+
+test("C1: an Intervene's shorter turn in place of the undone one (the same round, an earlier day) is no turn in reverse either", () => {
+  const session = createProgramSession({ game: { id: "c1b" }, mods: [stabiliser()] });
+  const start = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, start), { catalog });
+  const lost = { ...start, regionOwnershipOverrides: { a: "Spain", b: "Spain" } };
+  session.apply(lost, session.read(docsAt("1900-02-01", 2, lost)), { date: "1900-02-01", round: 2, regionCatalog: catalog });
+  assert.equal(session.read(docsAt("1900-01-15", 2, start)), null);
+});
+
+test("C1: a reading taken before a rollback is never carried out after it", () => {
+  const session = createProgramSession({ game: { id: "c1c" }, mods: [stabiliser()] });
+  const start = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, start), { catalog });
+  const gained = { ...start, regionOwnershipOverrides: { a: "France", b: "France" } };
+  const reading = session.read(docsAt("1900-02-01", 2, gained));
+  // The undo lands while the batch waits for the world's write queue.
+  session.rolledBack(docsAt("1900-01-01", 1, start));
+  const plan = session.apply(start, reading, { date: "1900-02-01", round: 2, regionCatalog: catalog });
+  assert.equal(plan.changed, false);
+  assert.equal(plan.world, start);
+  assert.deepEqual(plan.messages, []);
+});

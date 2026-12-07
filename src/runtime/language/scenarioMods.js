@@ -87,9 +87,27 @@ export const scenarioModGameId = (id) => {
   return `${`${SCENARIO_MOD_PREFIX}${id}`.slice(0, 48 - mark.length - 1).replace(/-+$/, "")}-${mark}`;
 };
 
+// The scenario mods a game runs, as this module made them (each already read
+// strictly, under its game id): language/programSession.js runs them as they
+// are, and reads every other mod through normalizeMod, which refuses a general
+// mod that takes a scenario mod's id.
+const gameCopies = new WeakSet();
+export const isScenarioGameMod = (mod) => gameCopies.has(mod);
+const forGame = (list) => list.map((mod) => {
+  const copy = { ...mod, id: scenarioModGameId(mod.id), fromScenario: true };
+  gameCopies.add(copy);
+  return copy;
+});
+
+// A scenario's mods read once, both ways a game needs them (each reading
+// checks every picture the mods carry): { forGame, records }.
+export const scenarioModsOf = (raw) => {
+  const { list } = normalizeScenarioMods(raw);
+  return { forGame: forGame(list), records: list.map(modSaveRecord) };
+};
+
 // A scenario's mods as a game runs them: each under an id of its own.
-export const scenarioModsForGame = (raw) => normalizeScenarioMods(raw).list
-  .map((mod) => ({ ...mod, id: scenarioModGameId(mod.id), fromScenario: true }));
+export const scenarioModsForGame = (raw) => forGame(normalizeScenarioMods(raw).list);
 
 // What a game records of its scenario's mods (game.json `scenarioMods`).
 export const scenarioModRecords = (raw) => normalizeScenarioMods(raw).list.map(modSaveRecord);

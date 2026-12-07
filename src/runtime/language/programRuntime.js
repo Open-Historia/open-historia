@@ -24,9 +24,20 @@
 //      (world.programState.asks: language/ProgramQuestions.jsx asks them).
 // It makes no AI request: the next time skip is told what happened
 // (Game/AI/programHappenings.js).
+//
+// A turn undone (oh:rolled-back) puts the programs back as the restored world
+// keeps them: at once, as the event arrives (undo has written the restored
+// documents, and the store holds them, before it says so), and the batch that
+// waits is dropped, so none reads the undone turn in reverse. A batch that
+// reads the restored documents first is the rollback too (programSession.js,
+// through achievements/readingTrail.js, as the achievements).
+// It belongs to one game: once the page's addresses point at another, it reads
+// and writes nothing more (the next game's documents are never this game's
+// next turn). A game left while a batch waits runs it first, so a turn that
+// landed a moment before is still heard.
 
 import { getRuntimeValue, refreshRuntimeState, subscribeRuntime } from "../runtimeStore.js";
-import { loadRegionCatalog } from "../assets.js";
+import { JSON_URLS, loadRegionCatalog } from "../assets.js";
 import { mutateEventsState, mutateGameData, mutateWorldState, normalizeEventEntry } from "../gameState.js";
 import { filterToRenderedRegions } from "../renderedRegions.js";
 import { getActiveWorldDirection } from "../gameFeatures.js";
@@ -34,7 +45,7 @@ import { isSimulationBusy } from "../../Game/AI/simulationStatus.js";
 import { markAchievementsVoid } from "../achievements/cheatMark.js";
 import { createProgramSession } from "./programSession.js";
 import { modWorldChanges } from "./mods.js";
-import { scenarioModRecords, scenarioModsForGame } from "./scenarioMods.js";
+import { scenarioModsOf } from "./scenarioMods.js";
 import { installedMod, loadModLibrary } from "../mods/modStore.js";
 import { setActiveGameMods } from "../mods/activeGameMods.js";
 
@@ -46,8 +57,8 @@ export const PROGRAM_ASKS_EVENT = "oh:program-asks";
 // (programs/ModInterface.jsx carries it out).
 export const PROGRAM_UI_EVENT = "oh:program-ui";
 
-const BATCH_DELAY_MS = 400;
-const BUSY_RETRY_MS = 1500;
+export const BATCH_DELAY_MS = 400;
+export const BUSY_RETRY_MS = 1500;
 
 let active = null;
 
@@ -68,10 +79,34 @@ export const gameModsFrom = (records, lookup = installedMod) => (Array.isArray(r
   .map((record) => (record?.id ? lookup(record.id) : null))
   .filter(Boolean);
 
+// What the runtime reads and writes, and where it listens: the page's own by
+// default (a test hands in its own).
+const pageIo = () => ({
+  gameUrl: () => String(JSON_URLS.game || ""),
+  value: (key) => getRuntimeValue(key),
+  subscribe: (key, listener) => subscribeRuntime(key, listener),
+  refresh: () => refreshRuntimeState(["world", "game", "events", "chat"], { force: false }),
+  loadMods: () => loadModLibrary(),
+  installed: (id) => installedMod(id),
+  setActiveMods: (mods) => setActiveGameMods(mods),
+  writeWorld: (mutator) => mutateWorldState(mutator),
+  writeEvents: (mutator) => mutateEventsState(mutator),
+  writeGame: (mutator) => mutateGameData(mutator),
+  busy: () => isSimulationBusy(),
+  regions: async (world) => filterToRenderedRegions(await loadRegionCatalog().catch(() => []), world),
+  direction: () => getActiveWorldDirection(),
+  markVoid: (by, detail) => markAchievementsVoid(by, detail),
+  events: typeof window !== "undefined" ? window : null,
+});
+
 // Starts the open game's programs. `game`: { id, shared?, autoAnswer? } (a shared
 // game's host engine: no mark, as shared games earn no achievements; every
 // question takes its first answer). Returns stop().
-export const startProgramRuntime = (game = {}) => {
+export const startProgramRuntime = (game = {}, { io: ioOverrides = null } = {}) => {
+  const io = { ...pageIo(), ...(ioOverrides ?? {}) };
+  // The game this runtime belongs to, by its address.
+  const ownGameUrl = io.gameUrl();
+  const isOwnGame = () => io.gameUrl() === ownGameUrl;
   let stopped = false;
   let session = null;
   let timer = null;
@@ -84,10 +119,10 @@ export const startProgramRuntime = (game = {}) => {
   const unsubscribers = [];
 
   const readings = () => ({
-    world: getRuntimeValue("world"),
-    game: getRuntimeValue("game"),
-    events: getRuntimeValue("events") ?? [],
-    chats: getRuntimeValue("chat") ?? [],
+    world: io.value("world"),
+    game: io.value("game"),
+    events: io.value("events") ?? [],
+    chats: io.value("chat") ?? [],
   });
 
   const placeOf = (region, owner) => {
@@ -96,31 +131,31 @@ export const startProgramRuntime = (game = {}) => {
       const row = catalog.find((entry) => clean(entry?.name).toLocaleLowerCase() === wanted);
       return row ? middleOf(row) : null;
     }
-    const overrides = getRuntimeValue("world")?.regionOwnershipOverrides ?? {};
+    const overrides = io.value("world")?.regionOwnershipOverrides ?? {};
     const own = catalog.find((entry) => clean(overrides[entry.id] || entry.country).toLocaleLowerCase() === clean(owner).toLocaleLowerCase());
     return own ? middleOf(own) : null;
   };
 
   const say = (messages) => {
-    if (typeof window === "undefined") return;
-    for (const message of messages) window.dispatchEvent(new CustomEvent(message.kind === "ui" ? PROGRAM_UI_EVENT : PROGRAM_MESSAGE_EVENT, { detail: message }));
+    if (!io.events) return;
+    for (const message of messages) io.events.dispatchEvent(new CustomEvent(message.kind === "ui" ? PROGRAM_UI_EVENT : PROGRAM_MESSAGE_EVENT, { detail: message }));
   };
 
   const runBatch = async () => {
     timer = null;
-    if (stopped || !session) return;
+    if (stopped || !session || !isOwnGame()) return;
     if (running) {
       again = true;
       return;
     }
     // Never while a turn is being resolved: try again once it has landed.
-    if (isSimulationBusy()) {
+    if (io.busy()) {
       timer = setTimeout(() => void runBatch(), BUSY_RETRY_MS);
       return;
     }
     running = true;
     try {
-      await batch();
+      await batch(session);
     } finally {
       running = false;
       if (again && !stopped) {
@@ -130,27 +165,38 @@ export const startProgramRuntime = (game = {}) => {
     }
   };
 
-  const batch = async () => {
+  // One batch of `own` (the session, held by the caller: the last batch of a
+  // game being left runs after the runtime has let go of it).
+  const batch = async (own) => {
     const docs = readings();
     if (!docs.world || !docs.game) return;
-    const reading = session.read(docs, { ownWrite });
+    const reading = own.read(docs, { ownWrite });
     ownWrite = false;
-    if (!reading || !reading.triggers.length) return;
+    if (!reading) {
+      // A turn undone, read here first: what the player did meanwhile is heard next.
+      if (own.hasQueued()) schedule();
+      return;
+    }
+    if (!reading.triggers.length) return;
     let plan = null;
     try {
-      await mutateWorldState((world) => {
-        plan = session.apply(world, reading, { date: clean(docs.game.gameDate, 40), round: Number(docs.game.round) || 1, regionCatalog: catalog, placeOf });
+      await io.writeWorld((world) => {
+        plan = own.apply(world, reading, { date: clean(docs.game.gameDate, 40), round: Number(docs.game.round) || 1, regionCatalog: catalog, placeOf });
         return plan.changed ? plan.world : null;
       });
     } catch (error) {
       console.warn("[programs] what the programs did could not be written:", error?.message || error);
+      // The programs ran in memory and the world has none of it: they are put
+      // back as the world keeps them, and what they were to hear is heard again
+      // (once: a reading that fails twice is given up).
+      if (own.notWritten(reading, readings())) schedule(BUSY_RETRY_MS);
       return;
     }
     if (!plan) return;
     if (plan.changed) ownWrite = true;
     if (plan.history.length) {
       const history = plan.history.map((event, index) => normalizeEventEntry(event, index)).filter(Boolean);
-      await mutateEventsState((events) => [...(Array.isArray(events) ? events : []), ...history]).catch((error) => console.warn("[programs] the history could not be written:", error?.message || error));
+      await io.writeEvents((events) => [...(Array.isArray(events) ? events : []), ...history]).catch((error) => console.warn("[programs] the history could not be written:", error?.message || error));
     }
     // What was refused, once per kind of refusal (a loop refused a thousand times is one line).
     const refusals = new Map();
@@ -163,13 +209,13 @@ export const startProgramRuntime = (game = {}) => {
     say(plan.messages);
     if (plan.asks.length && game.autoAnswer) {
       // Nobody here can be asked (a shared game's host engine): each question takes its first answer.
-      for (const ask of plan.asks) session.answer(ask.id, ask.options[0]);
+      for (const ask of plan.asks) own.answer(ask.id, ask.options[0]);
       schedule(0);
-    } else if (plan.asks.length && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(PROGRAM_ASKS_EVENT));
+    } else if (plan.asks.length) io.events?.dispatchEvent(new CustomEvent(PROGRAM_ASKS_EVENT));
   };
 
   const schedule = (delay = BATCH_DELAY_MS) => {
-    if (stopped || timer) return;
+    if (stopped || timer || !isOwnGame()) return;
     timer = setTimeout(() => void runBatch(), delay);
   };
 
@@ -178,28 +224,30 @@ export const startProgramRuntime = (game = {}) => {
     // game's own here, or a game opened before any screen had read them would
     // start with no mods and none of its scenario's programs.
     await Promise.all([
-      loadModLibrary(),
-      refreshRuntimeState(["world", "game", "events", "chat"], { force: false }).catch(() => {}),
+      io.loadMods(),
+      Promise.resolve().then(() => io.refresh()).catch(() => {}),
     ]);
-    if (stopped) return;
+    if (stopped || !isOwnGame()) return;
     const docs = readings();
     if (!docs.world || !docs.game) {
       console.warn("[programs] the game's documents could not be read; its mods and programs do not run this time.");
       return;
     }
     // The scenario's own mods first, then the general ones in their order.
-    const mods = [...scenarioModsForGame(docs.world?.scenarioMods), ...gameModsFrom(docs.game?.mods)];
-    setActiveGameMods(mods);
+    // (The scenario's are read once: each reading checks every picture they carry.)
+    const scenario = scenarioModsOf(docs.world?.scenarioMods);
+    const mods = [...scenario.forGame, ...gameModsFrom(docs.game?.mods, io.installed)];
+    io.setActiveMods(mods);
     // Which of its scenario's mods the game runs, kept in its save beside its general ones.
-    const records = scenarioModRecords(docs.world?.scenarioMods);
+    const { records } = scenario;
     if (JSON.stringify(records) !== JSON.stringify(docs.game?.scenarioMods ?? [])) {
-      void mutateGameData((current) => (current && typeof current === "object" ? { ...current, scenarioMods: records } : null))
+      void io.writeGame((current) => (current && typeof current === "object" ? { ...current, scenarioMods: records } : null))
         .catch((error) => console.warn("[programs] the game's scenario mods could not be recorded:", error?.message || error));
     }
     // A mod that changes the world: the game's own achievements end (never in a shared game, which has none).
     const changers = mods.filter((mod) => modWorldChanges(mod).blocksGlobal);
-    if (changers.length && !game.shared) void markAchievementsVoid("mod", { mod: changers.map((mod) => mod.name).join(", ").slice(0, 120) });
-    const direction = getActiveWorldDirection();
+    if (changers.length && !game.shared) void io.markVoid("mod", { mod: changers.map((mod) => mod.name).join(", ").slice(0, 120) });
+    const direction = io.direction();
     const programEvents = Array.isArray(direction?.programEvents) ? direction.programEvents : [];
     session = createProgramSession({
       game: { id: clean(game.id), seed: clean(game.id) },
@@ -212,22 +260,32 @@ export const startProgramRuntime = (game = {}) => {
       session = null;
       return;
     }
-    catalog = filterToRenderedRegions(await loadRegionCatalog().catch(() => []), docs.world);
-    if (stopped) return;
+    catalog = await io.regions(docs.world);
+    if (stopped || !isOwnGame()) {
+      session = null;
+      return;
+    }
     session.begin(readings(), { catalog });
-    for (const key of ["world", "game", "events", "chat"]) unsubscribers.push(subscribeRuntime(key, () => schedule()));
+    for (const key of ["world", "game", "events", "chat"]) unsubscribers.push(io.subscribe(key, () => schedule()));
     schedule();
   };
 
+  // At once: the restored documents are in the store (see the top of this file).
   const onRolledBack = () => {
     if (stopped || !session) return;
-    setTimeout(() => {
-      if (stopped || !session) return;
-      session.rolledBack(readings());
-      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(PROGRAM_ASKS_EVENT));
-    }, BATCH_DELAY_MS * 2);
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (!isOwnGame()) return;
+    session.rolledBack(readings());
+    ownWrite = false;
+    // The questions are the restored world's again.
+    io.events?.dispatchEvent(new CustomEvent(PROGRAM_ASKS_EVENT));
+    // What the player did meanwhile (a button pressed) is still to be heard.
+    if (session.hasQueued()) schedule();
   };
-  if (typeof window !== "undefined") window.addEventListener("oh:rolled-back", onRolledBack);
+  io.events?.addEventListener("oh:rolled-back", onRolledBack);
 
   active = {
     answer: (ask, choice) => {
@@ -264,13 +322,20 @@ export const startProgramRuntime = (game = {}) => {
   };
   void begin().catch((error) => console.warn("[programs] could not start:", error?.message || error));
 
+  const mine = active;
   return () => {
+    // A batch that waits (a turn landed a moment ago, the player leaves the
+    // game at once) runs now, while the game is still this one: its write is
+    // made for this game (gameState.js mutateRuntimeDocument) or not at all.
+    const last = timer && session && !running && isOwnGame() && !io.busy() ? session : null;
     stopped = true;
     if (timer) clearTimeout(timer);
+    timer = null;
     for (const unsubscribe of unsubscribers) unsubscribe();
-    if (typeof window !== "undefined") window.removeEventListener("oh:rolled-back", onRolledBack);
-    setActiveGameMods([]);
-    active = null;
+    io.events?.removeEventListener("oh:rolled-back", onRolledBack);
+    if (last) void batch(last).catch((error) => console.warn("[programs] the last batch could not run:", error?.message || error));
+    io.setActiveMods([]);
+    if (active === mine) active = null;
     session = null;
   };
 };
