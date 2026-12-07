@@ -13,6 +13,7 @@ import { holdSeatsLeftBehind } from "../../runtime/seatsLeftBehind.js";
 import { useActiveFeatures, activeWars } from "../../runtime/gameFeatures.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { advisorAutopilotOn } from "../AI/advisorAutopilot.js";
+import { AdvisorQuestionNotice } from "./advisorQuestions.jsx";
 import { brushedMetalUrl } from "./brushedMetal.js";
 import { fightingIn, playerFrontsKey } from "./warRoomData.js";
 import { forcesAllowed } from "../AI/frontsGate.js";
@@ -1007,6 +1008,11 @@ const Main = ({
         )}
       </Suspense>
       <Suspense fallback={null}>
+        {/* A question the advisor has put to the player (advisorQuestions.jsx),
+            said here while its window is shut, so it is not missed. */}
+        {!isAdvisorOpen && gameEntered && !mainMenuOpen && !hasNoGames && (
+          <AdvisorQuestionNotice onOpen={() => setIsAdvisorOpen(true)} bottom={isMobile ? "4.75rem" : "5.5rem"} />
+        )}
         {shouldLoadAdvisor && (
           <LazyAdvisorPanel
             isAdvisorOpen={isAdvisorOpen}

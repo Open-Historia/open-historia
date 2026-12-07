@@ -298,7 +298,7 @@ import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } fro
 import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
 import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
-import { advisorAutopilotOn, advisorReplyDirective, advisorReplyMessage, withAdvisorReply, withAdvisorReplyField, withPlayerSettingsKept } from "./advisorAutopilot.js";
+import { advisorAsksFirst, advisorHandles, advisorNoteQuestion, advisorQuestionDirective, advisorReplyDirective, advisorReplyMessage, withAdvisorNoteFields, withAdvisorQuestions, withAdvisorReply, withPlayerSettingsKept, withWarAsks } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders } from "./nativeFrontLedger.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
@@ -459,6 +459,7 @@ import {
   readChatsState,
   readEventsState,
   readGameData,
+  mutateGameData,
   readGameStateBundle,
   readCountryStatsBundle,
   readWorldStateView,
@@ -8979,7 +8980,8 @@ export const proposeAdvisorDeal = async ({ name = "", text = "" } = {}) => {
 // reaction, the next time skip), so a letter to nine powers costs no request.
 // Names, as the game knows them; one it cannot place is refused with its name.
 // Resolves { chatId, to } with the names as the thread has them.
-export const postAdvisorLetter = async ({ countryNames = [], text = "" } = {}) => {
+//   byAdvisor  false for a line the player wrote themselves (their own answer to a question: GameUI/advisorQuestions)
+export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdvisor = true } = {}) => {
   const trimmedText = normalizeString(text);
   if (!trimmedText) throw new Error("There's no message text to send.");
   if (isSimulationBusy()) throw new Error(TURN_RUNNING_NOTE);
@@ -9007,7 +9009,7 @@ export const postAdvisorLetter = async ({ countryNames = [], text = "" } = {}) =
       speaker: playerName,
       text: trimmedText,
       time: normalizeString(bundle.game?.gameDate),
-      byAdvisor: true,
+      ...(byAdvisor === false ? {} : { byAdvisor: true }),
     }],
     source: "advisor",
     status: "open",
@@ -10901,6 +10903,9 @@ const applySimulationResult = async ({
   // now rather than put back as it was when the skip began (advisorAutopilot.js withPlayerSettingsKept).
   const gameNow = await readGameData({ force: true }).catch(() => null);
   const nextGameKept = withPlayerSettingsKept(nextGame, baseGame, gameNow);
+  // The large things the war's commander proposed for a country whose player decides them (runtime/forces/advised.js):
+  // put to that player as questions, with the turn. No request: they came of the engine's own run.
+  const nextGameAsked = withWarAsks(nextGameKept, turnForces?.asks, { asked: normalizeString(nextGame?.gameDate), round: nextGame?.round });
 
   // Publish the complete canonical turn as ONE generation. Desktop persists the
   // six domains behind a recovery journal; web mode updates its single game
@@ -10910,7 +10915,7 @@ const applySimulationResult = async ({
     actions: actionsToWrite,
     chats: chatsToWrite,
     events: nextEvents,
-    game: nextGameKept,
+    game: nextGameAsked,
     colors: nextColors,
     world: nextWorld,
   }, {
@@ -21775,16 +21780,19 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
 
     // The player's advisor answers the reaction in this same request while
     // "Advisor runs my country" is on (advisorAutopilot.js).
-    const advisorAnswers = advisorAutopilotOn(bundle.game) && humanCountriesOf(bundle.game).length <= 1;
+    const advisorAnswers = advisorHandles(bundle.game, "diplomacy") && humanCountriesOf(bundle.game).length <= 1;
+    // (And where the large decisions are the player's, a large one the note asks is put to them, in this request too.)
+    const advisorAsks = advisorAnswers && advisorAsksFirst(bundle.game);
     let payload;
     try {
       ({ payload } = await runJsonTask("idleDiplomacy", {
         lookups: reactionLookups,
-        toolTransform: (tool) => withAdvisorReplyField(tool, advisorAnswers),
+        toolTransform: (tool) => withAdvisorNoteFields(tool, { on: advisorAnswers, ask: advisorAsks }),
         userMessage:
           "Evaluate the supplied canonical event once. Decide whether one AI-controlled polity or a genuinely joint small group would naturally send the player a diplomatic note about it right now, or whether silence is the natural outcome. Return unitOps as an empty array and no sighting."
           + `\n\n${noteVoiceText(normalizeString(bundle.game?.country))}`
           + (advisorAnswers ? `\n\n${advisorReplyDirective(normalizeString(bundle.game?.country))}` : "")
+          + (advisorAsks ? `\n\n${advisorQuestionDirective(normalizeString(bundle.game?.country))}` : "")
           + conversationContext
           + (politicalDecisionContext ? `\n\n${politicalDecisionContext}` : "")
           + "\n\nReturn JSON only.",
@@ -21871,17 +21879,30 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
       return debug ? { processed: 0, reason: "simulation-started-during-generation", retryAfterMs: 5000 } : null;
     }
 
-    const built = withAdvisorReply(await buildGeneratedChat(
+    const reaction = await buildGeneratedChat(
       { ...payload.chat, source: "event-reaction" },
       event.id,
       latestWorld,
       { fallbackTitle: event.title, playerName: bundle.game?.country },
-    ), advisorReplyMessage({
+    );
+    const gameAsAnswered = await readGameData({ force: true }).catch(() => null);
+    const reactionQuestion = reaction ? advisorNoteQuestion({
+      payload,
+      on: advisorAnswers && advisorHandles(gameAsAnswered, "diplomacy"),
+      ask: advisorAsks && advisorAsksFirst(gameAsAnswered),
+      id: mintDemandId("ask"),
+      to: normalizeArray(reaction.countries).map((entry) => normalizeString(entry?.name)).filter(Boolean),
+      asked: normalizeString(bundle.game?.gameDate),
+      round: bundle.game?.round,
+    }) : null;
+    // (A large decision put to the player is theirs: the advisor's reply is not sent beside it.)
+    const built = withAdvisorReply(reaction, reactionQuestion ? null : advisorReplyMessage({
       payload,
       player: normalizeString(bundle.game?.country),
-      on: advisorAnswers && advisorAutopilotOn(await readGameData({ force: true }).catch(() => null)),
+      on: advisorAnswers && advisorHandles(gameAsAnswered, "diplomacy"),
       id: mintDemandId("msg"),
     }));
+    if (built && reactionQuestion) await mutateGameData((game) => withAdvisorQuestions(game, [reactionQuestion])).catch(() => null);
 
     if (!built) {
       await removeQueueEntry({ reactionResult: "silent" });
@@ -22930,14 +22951,17 @@ export const maybeSendIdleDiplomacy = async () => {
     // While "Advisor runs my country" is on, the player's advisor answers the
     // note in this same request (advisorAutopilot.js): no request of its own.
     // A shared game's seats each speak for themselves.
-    const advisorAnswers = advisorAutopilotOn(bundle.game) && humanCountriesOf(bundle.game).length <= 1;
+    const advisorAnswers = advisorHandles(bundle.game, "diplomacy") && humanCountriesOf(bundle.game).length <= 1;
+    // (And where the large decisions are the player's, a large one the note asks is put to them, in this request too.)
+    const advisorAsks = advisorAnswers && advisorAsksFirst(bundle.game);
     const { payload } = await runJsonTask("idleDiplomacy", {
       lookups: pulseLookups,
       requestKind: BACKGROUND_REQUEST,
-      toolTransform: (tool) => withAdvisorReplyField(tool, advisorAnswers),
+      toolTransform: (tool) => withAdvisorNoteFields(tool, { on: advisorAnswers, ask: advisorAsks }),
       userMessage: "A quiet moment between rounds. Decide whether any single polity would send the player a short diplomatic note right now, and whether any forces would visibly move."
         + `\n\n${noteVoiceText(bundle.game.country)}`
         + (advisorAnswers ? `\n\n${advisorReplyDirective(bundle.game.country)}` : "")
+        + (advisorAsks ? `\n\n${advisorQuestionDirective(bundle.game.country)}` : "")
         + conversationContext
         + (institutionRoutingContext ? `\n\n${institutionRoutingContext}` : "")
         + (politicalDecisionContext ? `\n\n${politicalDecisionContext}` : "")
@@ -23027,12 +23051,24 @@ export const maybeSendIdleDiplomacy = async () => {
     });
     if (!note) return null;
     // The advisor's answer follows the note, while the switch is still on.
-    const built = withAdvisorReply(note, advisorReplyMessage({
+    const gameAsAnswered = await readGameData({ force: true }).catch(() => null);
+    const noteQuestion = advisorNoteQuestion({
+      payload,
+      on: advisorAnswers && advisorHandles(gameAsAnswered, "diplomacy"),
+      ask: advisorAsks && advisorAsksFirst(gameAsAnswered),
+      id: mintDemandId("ask"),
+      to: normalizeArray(note.countries).map((entry) => normalizeString(entry?.name)).filter(Boolean),
+      asked: normalizeString(bundle.game?.gameDate),
+      round: bundle.game?.round,
+    });
+    // (A large decision put to the player is theirs: the advisor's reply is not sent beside it.)
+    const built = withAdvisorReply(note, noteQuestion ? null : advisorReplyMessage({
       payload,
       player: bundle.game.country,
-      on: advisorAnswers && advisorAutopilotOn(await readGameData({ force: true }).catch(() => null)),
+      on: advisorAnswers && advisorHandles(gameAsAnswered, "diplomacy"),
       id: mintDemandId("msg"),
     }));
+    if (noteQuestion) await mutateGameData((game) => withAdvisorQuestions(game, [noteQuestion])).catch(() => null);
     const requestedInstitutionId = normalizeString(payload.chatInstitutionId);
     const opening = built.messages?.[0] || null;
     const institutionRoute = requestedInstitutionId

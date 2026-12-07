@@ -238,6 +238,10 @@ export const PLAYER_REQUESTS = Object.freeze({
   // `chatStarter`: a conversation the order opens, its new opening line.
   reword: obj({ t: literal("reword"), id: REQUEST_ID, order: str(ORDER_ID_MAX, { min: 1 }), title: str(ORDER_TITLE_MAX), text: str(ORDER_MAX_CHARS), chatStarter: str(ORDER_MAX_CHARS) }, ["title", "text", "chatStarter"]),
   goal: obj({ t: literal("goal"), id: REQUEST_ID, text: str(600) }),
+  // One change to the player's own autopilot menu (Game/AI/advisorAutopilot.js applyAutopilotOp): the switch, a
+  // kind's switch, the mode, or their answer to a question of their war. Each player's menu is their own; the host
+  // keeps it and fights their war by it.
+  autopilot: obj({ t: literal("autopilot"), id: REQUEST_ID, op: json(3) }),
   // A post on Rostra, the social network (runtime/socialFeed.js), as the leader
   // of the seat's own country, never one the message names; `quote` the id of
   // the post it quotes ("p12"), or empty. The host checks that it is still there.

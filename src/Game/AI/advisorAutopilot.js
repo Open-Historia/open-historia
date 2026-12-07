@@ -195,15 +195,8 @@ export const ADVISOR_REPLY_SCHEMA = Object.freeze({
 
 // The note's tool with the reply field at its end (on), or without it (off).
 // Any tool without an object schema comes back as it was.
-export const withAdvisorReplyField = (tool, on) => {
-  const properties = tool?.schema?.properties;
-  if (!properties || typeof properties !== "object") return tool;
-  const { [ADVISOR_REPLY_FIELD]: _present, ...rest } = properties;
-  return {
-    ...tool,
-    schema: { ...tool.schema, properties: on ? { ...rest, [ADVISOR_REPLY_FIELD]: ADVISOR_REPLY_SCHEMA } : rest },
-  };
-};
+// (With no question field: withAdvisorNoteFields adds that one, while the large decisions are the player's.)
+export const withAdvisorReplyField = (tool, on) => withAdvisorNoteFields(tool, { on: on === true });
 
 // The block the note's request is told when the switch is on, after the
 // [Whose voice] rules it already has: the one place, and the one field, where
@@ -276,7 +269,7 @@ const cut = (value, most) => clean(value).replace(/\s+/g, " ").slice(0, most);
 // A war's (source "war") is kept by what it is, never by words (the panel words it, in the player's language):
 //   kind      "offensive" | "callUpBeyond"; owner: the country; key: the war it is decided for; foes: its enemies
 //   proposes  what the commander would do
-// A note's carries `chatId`, the thread its reply goes in, and `from`, who wrote.
+// A note's carries `to`, the governments its thread is with (its reply goes to them: gameplay.js postAdvisorLetter).
 const optionOf = (raw) => {
   const label = cut(raw?.label, LABEL_MAX_CHARS);
   if (!label) return null;
@@ -305,13 +298,14 @@ const questionOf = (raw) => {
   const question = cut(raw.question, QUESTION_MAX_CHARS);
   const options = list(raw.options).map(optionOf).filter(Boolean).slice(0, ADVISOR_QUESTION_OPTIONS_MOST);
   if (!question || options.length < ADVISOR_QUESTION_OPTIONS_LEAST) return null;
+  if (source === "note" && !list(raw.to).some((name) => cut(name, 120))) return null;
   return {
     ...base,
     header: cut(raw.header, HEADER_MAX_CHARS),
     question,
     options,
     recommended: raw.recommended === true,
-    ...(source === "note" ? { chatId: clean(raw.chatId), from: cut(raw.from, 200) } : {}),
+    ...(source === "note" ? { to: list(raw.to).map((name) => cut(name, 120)).filter(Boolean).slice(0, 12) } : {}),
   };
 };
 const questionsOf = (value) => {
@@ -548,6 +542,9 @@ export const askOfPeace = (deed, { id = "", asked = "", round = 0, words = {} } 
 // way of answering it. After every other field, optional, and with no bounds a provider refuses.
 export const ADVISOR_QUESTION_FIELD = "advisorQuestion";
 export const ADVISOR_QUESTION_SCHEMA = Object.freeze({
+  // (No bounds on its lists, no closed objects and nothing required: providers refuse some of those, and an answer
+  // refused for its question's shape would be asked for again, a request. The game reads its shape itself: a
+  // question it cannot use is none, and the note stands.)
   type: "object",
   description: "Only when a note is written and [The player's advisor answers] says large decisions are the player's own: the decision this note puts to the player's country, where it is a large one. Then advisorReply stays empty.",
   properties: {
@@ -563,16 +560,14 @@ export const ADVISOR_QUESTION_SCHEMA = Object.freeze({
           description: { type: "string", description: "One line: what answering this way means for the player's country." },
           reply: { type: "string", description: "The reply the player's government sends if this is chosen, in its own voice." },
         },
-        required: ["label", "reply"],
       },
     },
     recommended: { type: "integer", description: "The place of the option the advisor would choose, counted from 1." },
   },
-  required: ["question", "options"],
 });
 
 // The note's tool with the advisor's fields at its end: its reply (on), and the question (on and ask), or neither.
-export const withAdvisorNoteFields = (tool, { on = false, ask = false } = {}) => {
+export function withAdvisorNoteFields(tool, { on = false, ask = false } = {}) {
   const properties = tool?.schema?.properties;
   if (!properties || typeof properties !== "object") return tool;
   const { [ADVISOR_REPLY_FIELD]: _reply, [ADVISOR_QUESTION_FIELD]: _question, ...rest } = properties;
@@ -587,7 +582,7 @@ export const withAdvisorNoteFields = (tool, { on = false, ask = false } = {}) =>
       },
     },
   };
-};
+}
 
 // What the note's request is told after advisorReplyDirective, while the large decisions are the player's.
 export const advisorQuestionDirective = (player) => {
@@ -597,17 +592,17 @@ export const advisorQuestionDirective = (player) => {
 
 // The question a note's answer holds, as the game keeps it: null where it holds none, the switch was turned off
 // while the request ran, or the large decisions are no longer the player's.
-//   chatId   the thread the note is in; from: who wrote it
-export const advisorNoteQuestion = ({ payload = null, on = false, ask = false, id = "", chatId = "", from = "", asked = "", round = 0 } = {}) => {
+//   to   the governments the note's thread is with, by name
+export const advisorNoteQuestion = ({ payload = null, on = false, ask = false, id = "", to = [], asked = "", round = 0 } = {}) => {
   const raw = payload?.[ADVISOR_QUESTION_FIELD];
-  if (!on || !ask || !payload?.chat || !isRecord(raw) || !clean(chatId)) return null;
+  if (!on || !ask || !payload?.chat || !isRecord(raw)) return null;
   const options = list(raw.options).filter(isRecord).slice(0, ADVISOR_QUESTION_OPTIONS_MOST)
     .filter((option) => clean(option.reply))
     .map((option) => ({ label: option.label, description: option.description, does: { reply: option.reply } }));
   const place = Number(raw.recommended);
   const recommended = Number.isSafeInteger(place) && place >= 1 && place <= options.length;
   if (recommended && place > 1) options.unshift(...options.splice(place - 1, 1));
-  return questionOf({ id: clean(id), source: "note", header: raw.header, question: raw.question, options, recommended, asked, round, chatId, from });
+  return questionOf({ id: clean(id), source: "note", header: raw.header, question: raw.question, options, recommended, asked, round, to });
 };
 
 // ---------------------------------------------------------------------------
