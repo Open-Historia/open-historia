@@ -63,6 +63,7 @@ import {
   writeRuntimeTurnState,
   MAP_ASSETS_DIR,
 } from "./libraryStore.js";
+import { emergencyField } from "./emergencyUpdateRule.js";
 import {
   createMapEditorDocument,
   deleteMapEditorDocument,
@@ -795,6 +796,10 @@ app.get("/api/app-update", async (req, res) => {
       // Android tracks use, so they are kept as text and compared for INEQUALITY.
       buildId: String((raw && raw.build) ?? ""),
       download: desktopDownloadFor(raw),
+      // An emergency update's mark (server/emergencyUpdateRule.js), passed on
+      // as the one field it is, or left out when the feed has none or it
+      // cannot be read. The page decides with it and the running build.
+      ...emergencyField(raw),
     };
     appUpdateCache.set(track, { at: Date.now(), data });
     appUpdateReply(res, data);
@@ -832,6 +837,20 @@ app.post("/api/app-update/restart", (req, res) => {
   }
   res.json({ restarting: true });
   updater.restart();
+});
+
+// Quit, on the screen of an emergency update that could not be installed
+// (src/runtime/EmergencyUpdateCover.jsx): that screen offers trying again and
+// this, and never the game. This computer's player only: a phone playing on
+// this server over the LAN must not be able to close the app.
+app.post("/api/app-update/quit", (req, res) => {
+  const updater = desktopUpdater();
+  if (!updater?.quit || !isLoopbackAddress(req.socket?.remoteAddress)) {
+    res.status(404).json({ error: "This build cannot be closed from the page." });
+    return;
+  }
+  res.json({ quitting: true });
+  updater.quit();
 });
 
 // A shared game's hidden engine window (electron/main.cjs), desktop only: the
