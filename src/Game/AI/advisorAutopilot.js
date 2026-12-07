@@ -343,6 +343,14 @@ export const advisorQuestionWords = (question) => {
     : `Whether ${question.owner} calls up men beyond the army it keeps in peace, against ${foes}.`;
 };
 
+// What the player answered in their own words, as the order of theirs the next time skip reads: where the advisor's
+// own turn is not still to come this round (GameUI/advisor.jsx answerQuestion).
+// i18n-ignore: the order as the model reads it.
+export const advisorOwnAnswerOrder = (question, answer) => `${clean(answer)} (My decision on: ${advisorQuestionWords(question)})`;
+// A decision as the advisor's conversation keeps it for the model to read: what was asked, and what was decided.
+// i18n-ignore: what the model reads of the decision in the conversation's history.
+export const advisorDecisionLine = (question, answer, note = "") => `[Decision] ${advisorQuestionWords(question)} The player decided: ${clean(answer)}${clean(note) ? ` (${clean(note)})` : ""}`;
+
 // One player's menu, changed by one thing they did (`op`), as plain data: the page's own in single player, and what a
 // shared game's host is asked to do for the player who sent it (so the two cannot differ):
 //   { on }                 the switch

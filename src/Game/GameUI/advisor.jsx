@@ -48,7 +48,7 @@ import { getLibraryState } from "../../runtime/library.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { TURN_RUNNING_NOTE, assertNoTurnRunning, isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame, isSharedMultiplayerSession, requestFromHost, sharedAdvisorRefusal, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
-import { advisorAsksFirst, advisorAutopilotDue, advisorAutopilotKinds, advisorAutopilotMode, advisorAutopilotNotes, advisorAutopilotOn, advisorAutopilotRound, advisorAutopilotTurnText, advisorKindsOfReply, advisorQuestionWords, askOfPeace, claimAdvisorAutopilotRound, readAdvisorAskBlock, withAdvisorQuestions, withAutopilotOp } from "../AI/advisorAutopilot.js";
+import { advisorAsksFirst, advisorAutopilotDue, advisorAutopilotKinds, advisorAutopilotMode, advisorAutopilotNotes, advisorAutopilotOn, advisorAutopilotRound, advisorAutopilotTurnText, advisorDecisionLine, advisorKindsOfReply, advisorOwnAnswerOrder, askOfPeace, claimAdvisorAutopilotRound, readAdvisorAskBlock, withAdvisorQuestions, withAutopilotOp } from "../AI/advisorAutopilot.js";
 import { AdvisorDecidedCard, AdvisorQuestionCard, AutopilotMenu, autopilotKindsShown, peaceQuestionWords, questionWords, usePendingAdvisorQuestions } from "./advisorQuestions.jsx";
 import { airOn, forcesAllowed, naviesOn } from "../AI/frontsGate.js";
 import { carryOutAdvisorDeeds, readCarryOutBlock } from "../AI/advisorCarryOut.js";
@@ -2185,8 +2185,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     // to come this round, and else in the skip, as the player's own order.
                     if (question.source === "note") deeds = [{ kind: "letter", to: question.to, text: other, terms: "", own: true }];
                     else if (!inSharedGame() && advisorAutopilotDue(game)) answer.note = true;
-                    // i18n-ignore: the order as the model reads it.
-                    else ownOrder = `${other} (My decision on: ${advisorQuestionWords(question)})`;
+                    else ownOrder = advisorOwnAnswerOrder(question, other);
                 } else if (question.source === "war") {
                     answer.choice = picked.choice;
                 } else {
@@ -2228,8 +2227,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 const record = {
                     id: replyId,
                     role: "advisor",
-                    // i18n-ignore: what the model reads of the decision in the conversation's history.
-                    text: `[Decision] ${advisorQuestionWords(question)} The player decided: ${other || picked.label}${picked?.description ? ` (${picked.description})` : ""}`,
+                    // (What the model reads of it in the conversation's history; the card shows `decided`.)
+                    text: advisorDecisionLine(question, other || picked.label, picked?.description),
                     decided,
                     time: gameDate,
                     at: new Date().toISOString(),

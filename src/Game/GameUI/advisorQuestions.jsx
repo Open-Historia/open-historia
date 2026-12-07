@@ -208,17 +208,19 @@ const Chip = ({ children, own }) => (
 //   problem    why the last answer could not be carried out, in words
 export const AdvisorQuestionCard = ({ questions, busy = false, problem = "", onAnswer, compact = false }) => {
   const [at, setAt] = useState(0);
-  const [other, setOther] = useState("");
-  const [focused, setFocused] = useState(0);
-  const optionRefs = useRef([]);
   const count = questions.length;
   const index = Math.min(at, Math.max(0, count - 1));
   const question = questions[index];
-  const words = useMemo(() => (question ? questionWords(question) : null), [question]);
-  // A new question starts from its first option, with an empty box.
-  const questionId = question?.id || "";
-  useEffect(() => { setOther(""); setFocused(0); }, [questionId]);
-  if (!question || !words) return null;
+  if (!question) return null;
+  // (Keyed by the question: a new one starts from its first option, with an empty box.)
+  return <QuestionPage key={question.id} question={question} index={index} count={count} setAt={setAt} busy={busy} problem={problem} onAnswer={onAnswer} compact={compact} />;
+};
+
+const QuestionPage = ({ question, index, count, setAt, busy, problem, onAnswer, compact }) => {
+  const [other, setOther] = useState("");
+  const [focused, setFocused] = useState(0);
+  const optionRefs = useRef([]);
+  const words = useMemo(() => questionWords(question), [question]);
   const mark = words.own ? {} : { "data-no-translate": true };
   const answer = (given) => { if (!busy) onAnswer(question, given); };
   const move = (step) => {
