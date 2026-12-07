@@ -2530,6 +2530,8 @@ export const handleScenarios = async ({ method, segments, body, rawBody, content
     // A read that failed for any other reason than the thing not being there
     // (a record too big to serialise on a phone) is a 500, never a 404: a
     // client takes a 404 asset as "none", and saved the default over it.
+    const explicit = httpStatusOf(error, 0);
+    if (explicit) return errorResponse(error.message, explicit);
     if (method === "GET" && !/not found|unsupported asset key/i.test(String(error?.message ?? ""))) {
       return errorResponse(error.message, 500);
     }
@@ -2725,8 +2727,8 @@ const readGameSnapshots = async (id) => {
 const writeGameSnapshots = async (id, snapshots, { controlSession } = {}) => {
   await mutateGame(id, async (record) => {
     const current = jsonAsset(record, "game");
-    const existing = await readRestorePointIndex(record).catch(() => []);
-    if (controlSession !== undefined || existing.length > 0) {
+    const existing = await readRestorePointIndex(record).catch(() => null);
+    if (controlSession !== undefined || (existing?.entries?.length ?? 0) > 0) {
       assertControlSession(controlSession, id, current);
     }
     return setGameSnapshots(record, Array.isArray(snapshots) ? snapshots : []);
@@ -2857,7 +2859,7 @@ export const handleGames = async ({ method, segments, body, rawBody, contentType
     }
     return null;
   } catch (error) {
-    const status = method === "GET" ? 404 : 400;
+    const status = httpStatusOf(error, method === "GET" ? 404 : 400);
     return errorResponse(error.message, status);
   }
 };

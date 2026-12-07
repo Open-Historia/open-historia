@@ -78,10 +78,14 @@ const repairJumpEventArrayText = (text,allowEnvelopeTail=false) => {
     else if (char === "}" || char === "]") {
       // A closer after a complete nested object followed by a quoted key
       // cannot end an array element. Remove only that premature delimiter.
-      if (char === "}" && stack.length === 2 && stack[0] === "[" && stack[1] === "{" && previous === "}" && /^\s*,\s*"(?:[^"\\]|\\.)+"\s*:/.test(text.slice(at+1))) {
-        deletions.push(at);
-        if (deletions.length > 32) return null;
-        continue;
+      if (char === "}" && stack.length === 2 && stack[0] === "[" && stack[1] === "{" && previous === "}") {
+        const keyAfter = /\s*,\s*"(?:[^"\\]|\\.)+"\s*:/y;
+        keyAfter.lastIndex = at + 1;
+        if (keyAfter.test(text)) {
+          deletions.push(at);
+          if (deletions.length > 32) return null;
+          continue;
+        }
       }
       if (stack.pop() !== (char === "}" ? "{" : "[")) return null;
       if (allowEnvelopeTail && stack.length === 0) break;
@@ -398,7 +402,9 @@ const escapeInnerQuotes = (text) => {
     } else if (ch === "\\") {
       escaped = true;
     } else if (ch === '"') {
-      const next = text.slice(i + 1).match(/^\s*(.?)/)[1];
+      let k = i + 1;
+      while (k < text.length && /\s/.test(text[k])) k += 1;
+      const next = k < text.length ? text[k] : "";
       // A quote followed by a colon can close an outer object key. Inside a
       // value, however, an escaped opening quote of a nested JSON property
       // followed by a bare closing quote is a missing backslash (e.g. \"onSign":).

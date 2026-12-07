@@ -5,7 +5,7 @@
 // server uses (basemapStore.js hashPayload) so local + community dedup agree.
 
 import { STORES, idbGet, idbGetAll, idbTransaction, kvGet } from "./idb.js";
-import { cloneJson, nowIso, normalizeId, ensureUniqueId, sha256Hex, jsonResponse, errorResponse } from "./util.js";
+import { cloneJson, nowIso, normalizeId, ensureUniqueId, sha256Hex, jsonResponse, errorResponse, serializeByKey } from "./util.js";
 
 const MANIFEST_KEY = "basemaps-manifest";
 const SUPPORTED_KINDS = new Set(["image", "vector"]);
@@ -56,7 +56,7 @@ const listBasemaps = async () => {
   return ordered;
 };
 
-const createBasemap = async (body = {}) => {
+const createBasemap = (body = {}) => serializeByKey("basemaps", async () => {
   const kind = SUPPORTED_KINDS.has(body.kind) ? body.kind : "image";
   const payload = body.payload;
   validatePayload(kind, payload);
@@ -107,7 +107,7 @@ const createBasemap = async (body = {}) => {
   });
 
   return meta;
-};
+});
 
 const getPayload = async (id) => {
   const record = await idbGet(STORES.basemapPayload, id);
@@ -115,7 +115,7 @@ const getPayload = async (id) => {
   return record.payload;
 };
 
-const deleteBasemap = async (id) => {
+const deleteBasemap = (id) => serializeByKey("basemaps", async () => {
   await idbTransaction([STORES.basemapMeta, STORES.basemapPayload, STORES.kv], async (tx) => {
     const [meta, manifestRow] = await Promise.all([
       tx.get(STORES.basemapMeta, id),
@@ -135,7 +135,7 @@ const deleteBasemap = async (id) => {
     ]);
   });
   return { id, deleted: true };
-};
+});
 
 // segments are path parts after "/api/basemaps". Returns a Response or null.
 export const handleBasemaps = async ({ method, segments, body }) => {

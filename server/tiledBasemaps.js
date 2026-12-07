@@ -46,6 +46,9 @@ const writeToFile = async (streams, dest, signal) => {
 // request with redirects off. On any failure the partial file is removed.
 export const downloadToFile = async ({ url, dest, cap, isAllowed, fetchHop, onProgress, signal }) => {
   let current = new URL(url);
+  if (typeof isAllowed === "function" && !isAllowed(current)) {
+    throw Object.assign(new Error("The file redirected off GitHub."), { status: 400 });
+  }
   let response;
   for (let hop = 0; ; hop += 1) {
     if (hop > 5) throw new Error("Too many redirects fetching the file.");
@@ -86,7 +89,11 @@ export const downloadToFile = async ({ url, dest, cap, isAllowed, fetchHop, onPr
     else onProgress?.({ received, total });
   });
   counted.on("close", () => clearTimeout(idle));
-  await writeToFile([counted], dest, signal);
+  try {
+    await writeToFile([counted], dest, signal);
+  } finally {
+    clearTimeout(idle);
+  }
   return { bytes: received, total, contentType: response.headers.get("content-type") || "application/octet-stream" };
 };
 
@@ -169,7 +176,8 @@ export const inspectTiledArchive = async (file) => {
   if (!(header.minZoom <= header.maxZoom)) throw new Error("This PMTiles archive has no valid zoom range.");
 
   // Probe: the tile covering the archive's centre at its lowest zoom must exist.
-  const lon = (header.minLon + header.maxLon) / 2, lat = (header.minLat + header.maxLat) / 2;
+  const lon = (header.minLon + header.maxLon) / 2;
+  const lat = Math.max(-85.051129, Math.min(85.051129, (header.minLat + header.maxLat) / 2));
   const z = header.minZoom;
   const n = 2 ** z;
   const x = Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360) * n)));

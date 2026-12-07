@@ -114,11 +114,14 @@ function GameApp() {
   //
   // The website's demo has no door (runtime/websiteBuild.js): it opens on the
   // menu, and its music is never held.
-  const [door, setDoor] = useState(() => {
-    if (isWebsiteBuild(import.meta.env)) return "open";
-    holdMusicBehindDoor(true);
-    return "deciding";
-  });
+  const [door, setDoor] = useState(() => (isWebsiteBuild(import.meta.env) ? "open" : "deciding"));
+  useEffect(() => {
+    if (door === "deciding" || door === "closed") {
+      holdMusicBehindDoor(true);
+      return () => holdMusicBehindDoor(false);
+    }
+    return undefined;
+  }, [door]);
   // The first-time setup (GameUI/FirstSetup.jsx) comes before the door, once a
   // device: on a new install and the first time a build with it runs. The door
   // shuts behind it whatever the build, so the setup always gives onto it.

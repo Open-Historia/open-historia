@@ -27,19 +27,29 @@ const settle = (waiters) => {
   for (const wake of waiters.splice(0)) wake();
 };
 
-// Resolves when `wake` is called or `ms` has passed, whichever is first.
-const sleepUntilWoken = (waiters, ms) =>
+// Resolves when `wake` is called, `signal` aborts, or `ms` has passed, whichever is first.
+const sleepUntilWoken = (waiters, ms, signal = null) =>
   new Promise((resolve) => {
+    if (signal?.aborted) { resolve(); return; }
     const wake = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    };
+    const onAbort = () => {
+      const at = waiters.indexOf(wake);
+      if (at >= 0) waiters.splice(at, 1);
       clearTimeout(timer);
       resolve();
     };
     const timer = setTimeout(() => {
       const at = waiters.indexOf(wake);
       if (at >= 0) waiters.splice(at, 1);
+      signal?.removeEventListener("abort", onAbort);
       resolve();
     }, Math.max(0, ms));
     waiters.push(wake);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 
 // `folder`: the Agent folder's requests directory. `waitMs`: how long one
@@ -155,14 +165,15 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     // The game's wait for one request: what it is now, or once it changes,
     // within `ms`. While it waits, the lookups the Agent has asked come with it,
     // each handed to the game once. Null for a request this run never held.
-    async poll(id, ms = 0) {
+    async poll(id, ms = 0, { signal = null } = {}) {
       const request = requests.get(String(id));
       if (!request) return null;
       const asked = () => [...request.lookups.values()].filter((call) => !call.handed);
       const deadline = Date.now() + Math.max(0, Number(ms) || 0);
-      while (request.state === "waiting" && !asked().length && Date.now() < deadline) {
-        await sleepUntilWoken(waiters, deadline - Date.now());
+      while (!signal?.aborted && request.state === "waiting" && !asked().length && Date.now() < deadline) {
+        await sleepUntilWoken(waiters, deadline - Date.now(), signal);
       }
+      if (signal?.aborted) return null;
       if (request.state === "answered") return { state: "answered", answer: request.answer };
       if (request.state !== "waiting") return { state: request.state };
       const lookups = asked().map((call) => {

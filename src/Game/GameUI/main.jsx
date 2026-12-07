@@ -148,11 +148,12 @@ const LazyCampaignLorePanel = lazy(() => import("./campaignLore.jsx"));
 
 const checkWebGL = () => {
   try {
+    if (!window.WebGLRenderingContext) return false;
     const canvas = document.createElement("canvas");
-    return !!(
-      window.WebGLRenderingContext &&
-      (canvas.getContext("webgl") || canvas.getContext("experimental-webgl"))
-    );
+    const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
   } catch {
     return false;
   }

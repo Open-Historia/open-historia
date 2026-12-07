@@ -1850,12 +1850,12 @@ async function callOpenAIStyleChatCompletions({
                 if (isPoliticalActorTool(tool) && data?.closedEarly && toolInput._pwTransportErrors?.length && !toolInput.proposals?.length) throw connectionClosedError();
                 return { rawText: text, toolInput };
             }
-            failIfClosedEarly(data, (structuredMode === "tool" && extractOpenAIToolRaw(data, tool)) || text);
             // Not the answer but a question: the model called lookup functions.
             if (structuredMode === "tool" && lookupDeclarations.length) {
                 const lookupCalls = lookupCallsFromOpenAI(data, tool.name);
                 if (lookupCalls.length) return { rawText: text, toolInput: null, lookupCalls };
             }
+            failIfClosedEarly(data, (structuredMode === "tool" && extractOpenAIToolRaw(data, tool)) || text);
 
             // Now that tool calls stream, an overloaded provider can refuse INSIDE
             // the stream — HTTP 200, an error frame, no tool call — where the same
@@ -2293,6 +2293,8 @@ async function callAnthropicTransport(systemPrompt, history, {
                 tool_choice: structuredToolChoice({ forced: forceTool, toolName: tool.name, lookupsAllowed }),
             } : {}),
         };
+        const serializedBody = JSON.stringify(body);
+        const requestChars = serializedBody.length;
         onSend?.();
         let response;
         if (compatible) {
@@ -2302,7 +2304,7 @@ async function callAnthropicTransport(systemPrompt, history, {
             response = await fetch(`${endpoint}/messages`, {
                 method: "POST",
                 headers,
-                body: JSON.stringify(body),
+                body: serializedBody,
                 signal,
             });
             onTransport?.({ stage: "headers", attempt, status: response.status, route: "direct" });
@@ -2324,6 +2326,7 @@ async function callAnthropicTransport(systemPrompt, history, {
             );
             const failure = classifyProviderFailure({ status: response.status, payload });
             if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
+            if (failure?.kind === "tooBig") throw refusedRequestError(retryLabel, message, failure, requestChars);
             const concessionStatus = response.status === 400 || (compatible && response.status === 422);
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
             if (concessionStatus && capMatch && Number(capMatch[1]) > 0
@@ -2380,7 +2383,14 @@ async function callAnthropicTransport(systemPrompt, history, {
                 attempt -= 1;
                 continue;
             }
-            throw refusedRequestError(retryLabel, message, failure);
+            if (concessionStatus && compatible && useToolChannel && canConcede()) {
+                structuredMode = "text_json";
+                console.warn(`[ai] Anthropic Compatible rejected tool request (${response.status}); falling back from tool to text_json.`);
+                concessions += 1;
+                attempt -= 1;
+                continue;
+            }
+            throw refusedRequestError(retryLabel, message, failure, requestChars);
         }
 
         if (onChunk && !tool && String(response.headers.get("content-type") || "").includes("text/event-stream")) {
@@ -2411,12 +2421,13 @@ async function callAnthropicTransport(systemPrompt, history, {
         if (tool) {
             const toolInput = extractAnthropicToolInput(data, tool);
             if (toolInput) return { rawText: extractAnthropicText(data), toolInput };
-            failIfClosedEarly(data, extractAnthropicText(data));
             if (lookupDeclarations.length) {
                 const lookupCalls = lookupCallsFromAnthropic(data, tool.name);
                 if (lookupCalls.length) return { rawText: extractAnthropicText(data), toolInput: null, lookupCalls };
             }
-            if (isBusyErrorPayload(data?.error) && !retriedAfterOverload
+            const anthropicText = extractAnthropicText(data);
+            failIfClosedEarly(data, anthropicText);
+            if (!anthropicText && isBusyErrorPayload(data?.error) && !retriedAfterOverload
                 && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
                 retriedAfterOverload = true;
                 console.warn(`[ai] ${logTag} reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
@@ -2429,7 +2440,6 @@ async function callAnthropicTransport(systemPrompt, history, {
                     partialChars: data.partialToolJson.length,
                 }, { verbose: true });
             }
-            const anthropicText = extractAnthropicText(data);
             if (!anthropicText && data?.error) throw toolStreamRefusalError(providerName, data.error, retriedAfterOverload);
             if (compatible && structuredMode === "tool" && !insistedOnToolCall
                 && isProseWithoutPayload(anthropicText) && canRetryBeforeDeadline(deadline, 0)) {

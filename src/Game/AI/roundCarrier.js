@@ -165,7 +165,8 @@ export const carriedRequestOf = ({ systemPrompt = "", history = [], opts = {}, l
   const maxRounds = Number.isInteger(lookups?.maxRounds) && lookups.maxRounds >= 0 ? Math.min(MAX_ROUNDS, lookups.maxRounds) : null;
   const maxTokens = Number(opts?.maxTokens) > 0 ? Math.min(1_000_000, Math.trunc(Number(opts.maxTokens))) : null;
   const carried = tools.length ? carriedRoundsText(lookups?.carry) : "";
-  const deadline = Number(opts?.deadline);
+  const rawDeadline = typeof opts?.deadline === "function" ? opts.deadline() : opts?.deadline;
+  const deadline = Number(rawDeadline);
   return {
     systemPrompt: String(systemPrompt ?? ""),
     history: plain(list(history)),

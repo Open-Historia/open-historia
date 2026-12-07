@@ -303,9 +303,15 @@ export async function runWithFallback({
             }
             const mark = markFor(candidate, failure, now(), rateLimitPolicy);
             if (mark) {
+                const at = now();
                 const before = store.get(candidate.id);
-                // Another call of the same turn may have got there first.
-                const alreadyMarked = !isAvailable(before, now()) || isSkipped(before, now());
+                // Another call of the same turn may have got there first, but an
+                // escalation from temporary busy/rateLimited to spent/unusable must still report.
+                const alreadyMarked = mark.unusable
+                    ? Boolean(before?.unusable)
+                    : mark.spentUntil
+                        ? Number(before?.spentUntil) > at
+                        : (!isAvailable(before, at) || isSkipped(before, at));
                 store.set(candidate.id, { ...before, ...mark });
                 if (!alreadyMarked) {
                     skipped.push({ entry: candidate, failure });

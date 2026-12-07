@@ -100,12 +100,27 @@ export const servingOf = (run, name) => {
   return (strength / 100) * menOf(run, name);
 };
 
+const mendedOf = (run, name) => {
+  const wanted = fold(name);
+  let strength = 0;
+  for (const battle of run.battles) {
+    if (!battle.mendedBy) continue;
+    for (const side of [HOLDER_SIDE_A, HOLDER_SIDE_B]) {
+      const owner = battle.sides[side].findIndex((member) => fold(member) === wanted);
+      if (owner < 0) continue;
+      const pts = Number(battle.mendedBy[side]?.[owner]);
+      if (pts > 0) strength += pts;
+    }
+  }
+  return (strength / 100) * menOf(run, name);
+};
+
 // Men currently committed or already lost during this run: never less than the
-// net men drawn so far, so casualties within a multi-day run do not refill the pool.
+// net men drawn plus reserves spent mending so far.
 const committedOf = (run, name) => {
   const entry = run.manpower?.get(fold(name));
   const netDrawn = entry ? Math.max(0, entry.drawn - entry.returned) : 0;
-  return Math.max(servingOf(run, name), netDrawn);
+  return Math.max(servingOf(run, name), netDrawn + mendedOf(run, name));
 };
 
 // How many formations a country can still raise: Infinity where nothing holds it.

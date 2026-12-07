@@ -394,12 +394,15 @@ export const VaultDoor = ({ onOpening = null, onOpened = null, logo = `${import.
     const owned = !givenSounds;
     soundsRef.current = givenSounds ?? makeVaultSounds();
     return () => {
-      timers.current.forEach(clearTimeout);
-      timers.current = [];
       if (owned) soundsRef.current?.dispose();
       soundsRef.current = null;
     };
   }, [givenSounds]);
+
+  useEffect(() => () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+  }, []);
 
   // Shut and left alone, it shudders: that is the invitation. Not at once:
   // after VAULT_TIMING.firstShake without a touch, and then every

@@ -107,12 +107,13 @@ export const createHostSession = ({
   const answered = new Map();
   const consumedSessions = new Map();
   const banned = new Set();
-  const rememberConsumed = (session) => {
+  const offerKeyOf = (device, session) => `${device}\n${session}`;
+  const rememberConsumed = (key) => {
     const t = now();
-    consumedSessions.set(session, t + CLOCK_SKEW_MS + 60_000);
+    consumedSessions.set(key, t + CLOCK_SKEW_MS + 60_000);
     if (consumedSessions.size > 512) {
-      for (const [key, expires] of consumedSessions) {
-        if (expires < t) consumedSessions.delete(key);
+      for (const [k, expires] of consumedSessions) {
+        if (expires < t) consumedSessions.delete(k);
       }
       while (consumedSessions.size > 512) {
         const oldest = consumedSessions.keys().next().value;
@@ -274,7 +275,7 @@ export const createHostSession = ({
       timers.clearTimeout(entry.timer);
       sendTo(entry.peer, { t: "reject", v: PROTOCOL_VERSION, reason });
       log(`joiner ${entry.name}: refused (${reason})`);
-      timers.setTimeout(() => dropPending(entry.session), 50);
+      timers.setTimeout(() => dropPending(entry.key), 50);
     };
     const decoded = entry.decoder.feed(frame);
     if (decoded.pending) return;
@@ -297,9 +298,9 @@ export const createHostSession = ({
     if (!known && !hasRoom(hello.device)) return reject("full");
 
     timers.clearTimeout(entry.timer);
-    pending.delete(entry.session);
-    answered.delete(entry.session);
-    rememberConsumed(entry.session);
+    pending.delete(entry.key);
+    answered.delete(entry.key);
+    rememberConsumed(entry.key);
     let player = known;
     const resumed = Boolean(known);
     if (known) {
@@ -365,9 +366,10 @@ export const createHostSession = ({
     if (!isFresh(offer.ts, t)) return;
     const [label, fields] = signed.offer(currentInvite.roomId, offer);
     if (!verifyFields(offer.device, label, fields, offer.sig)) return log("an offer not signed by its claimed device");
-    const consumedUntil = consumedSessions.get(offer.session);
+    const offerKey = offerKeyOf(offer.device, offer.session);
+    const consumedUntil = consumedSessions.get(offerKey);
     if (consumedUntil && consumedUntil >= t) return;
-    const cached = answered.get(offer.session);
+    const cached = answered.get(offerKey);
     if (cached && cached.expires > t) {
       if (cached.device !== offer.device) return;
       if (t - cached.lastSentAt < 2_500) return;
@@ -376,7 +378,7 @@ export const createHostSession = ({
       channel?.publish(cached.payload);
       return;
     }
-    if (pending.has(offer.session)) return;
+    if (pending.has(offerKey)) return;
     const rate = withinRate(offer.device);
     if (rate === "busy" && busyLog.length < limits.offersPerMinute) {
       // As many denials a minute as offers, at most: a flood is not answered in kind.
@@ -406,6 +408,7 @@ export const createHostSession = ({
 
     let bound = null;
     const entry = {
+      key: offerKey,
       session: offer.session,
       device: offer.device,
       name: offer.name,
@@ -413,10 +416,10 @@ export const createHostSession = ({
       decoder: createDecoder({ maxMessageLength: limits.maxMessageChars }),
       bind: (player) => { bound = player; },
       timer: timers.setTimeout(() => {
-        if (pending.get(offer.session) === entry) {
+        if (pending.get(offerKey) === entry) {
           if (entry.answered) couldNotReach(entry);
           else log(`${offer.name} asked to join, and no answer could be made in time`);
-          dropPending(offer.session);
+          dropPending(offerKey);
         }
       }, limits.pendingTimeoutMs),
     };
@@ -429,18 +432,18 @@ export const createHostSession = ({
         log(`connected to ${offer.name}'s computer; waiting for their hello`);
         timers.clearTimeout(entry.timer);
         entry.timer = timers.setTimeout(() => {
-          if (pending.get(offer.session) === entry) {
+          if (pending.get(offerKey) === entry) {
             sendTo(entry.peer, { t: "reject", v: PROTOCOL_VERSION, reason: "timeout" });
-            dropPending(offer.session);
+            dropPending(offerKey);
           }
         }, limits.helloTimeoutMs);
       },
-      onMessage: (frame) => (bound ? handleMessage(bound, frame) : handleHello(entry, frame)),
+      onMessage: (frame) => (bound ? (bound.peer === entry.peer ? handleMessage(bound, frame) : undefined) : handleHello(entry, frame)),
       onClose: (reason) => {
         if (!running) return undefined;
-        if (pending.get(offer.session) === entry) {
+        if (pending.get(offerKey) === entry) {
           if (entry.answered && !entry.opened) couldNotReach(entry);
-          return dropPending(offer.session);
+          return dropPending(offerKey);
         }
         if (bound && bound.peer === entry.peer && players.get(bound.id) === bound && bound.status === "connected") {
           bound.status = "away";
@@ -451,20 +454,21 @@ export const createHostSession = ({
         return undefined;
       },
     });
-    pending.set(offer.session, entry);
+    pending.set(offerKey, entry);
     report();
     try {
       const sdp = await entry.peer.answerOffer(offer.sdp);
-      if (pending.get(offer.session) !== entry || !running) return;
+      if (pending.get(offerKey) !== entry || !running) return;
       const sentAt = now();
       const payload = signPayload("answer", { t: "answer", v: PROTOCOL_VERSION, session: offer.session, sdp, ts: sentAt });
-      answered.set(offer.session, { payload, device: offer.device, expires: sentAt + limits.answerCacheMs, lastSentAt: sentAt });
-      for (const [session, cache] of answered) if (cache.expires < now()) answered.delete(session);
+      answered.set(offerKey, { payload, device: offer.device, expires: sentAt + limits.answerCacheMs, lastSentAt: sentAt });
+      for (const [k, cache] of answered) if (cache.expires < now()) answered.delete(k);
       entry.answered = true;
       channel?.publish(payload);
     } catch (error) {
+      if (pending.get(offerKey) !== entry || !running) return;
       log(`could not answer ${offer.name}: ${error?.message || error}`);
-      dropPending(offer.session);
+      dropPending(offerKey);
       deny(offer.session, "busy");
     }
   };

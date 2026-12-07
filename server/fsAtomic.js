@@ -6,7 +6,7 @@ import path from "path";
 const TRANSIENT_RENAME_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
 const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 
-const renameSyncWithRetry = (from, to, maxAttempts = 4) => {
+export const renameSyncWithRetry = (from, to, maxAttempts = 4) => {
   for (let attempt = 1; ; attempt += 1) {
     try {
       fs.renameSync(from, to);

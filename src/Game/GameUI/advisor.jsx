@@ -382,13 +382,21 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
         {proposal.text && proposal.text !== name && (
             <div data-no-translate style={{ fontSize: "0.73rem", opacity: 0.77, marginTop: "0.3rem" }}>{proposal.text}</div>
         )}
-        {proposal.fiscalIntent&&<div style={{fontSize:"0.73rem",marginTop:"0.4rem"}}>
-            {proposal.fiscalIntent.metric==="cashDeltaMinor" ? <>
-              {BigInt(proposal.fiscalIntent.maxDeltaMinor)<0n?uiString("One-off expenditure"):uiString("One-off income")} · {uiString("Maximum")}: <span data-no-translate>{formatEconomicDisplayMinor(proposal.fiscalIntent.maxDeltaMinor.replace(/^-/,""),currency)}</span>
-            </> : <>
-              {BigInt(proposal.fiscalIntent.maxDeltaMinor)<0n?"Reduce":"Increase"} {proposal.fiscalIntent.metric==="revenueMinor"?"revenue":"ordinary expenditure"} by up to {formatEconomicDisplayMinor(proposal.fiscalIntent.maxDeltaMinor.replace(/^-/,""),currency)} / 30 days
-            </>}
-        </div>}
+        {proposal.fiscalIntent && (() => {
+            const rawDelta = String(proposal.fiscalIntent.maxDeltaMinor ?? "").trim();
+            if (!/^-?\d+$/.test(rawDelta)) return null;
+            const isNegative = BigInt(rawDelta) < 0n;
+            const absDelta = rawDelta.replace(/^-/, "");
+            return (
+                <div style={{fontSize:"0.73rem",marginTop:"0.4rem"}}>
+                    {proposal.fiscalIntent.metric==="cashDeltaMinor" ? <>
+                      {isNegative?uiString("One-off expenditure"):uiString("One-off income")} · {uiString("Maximum")}: <span data-no-translate>{formatEconomicDisplayMinor(absDelta,currency)}</span>
+                    </> : <>
+                      {isNegative?"Reduce":"Increase"} {proposal.fiscalIntent.metric==="revenueMinor"?"revenue":"ordinary expenditure"} by up to {formatEconomicDisplayMinor(absDelta,currency)} / 30 days
+                    </>}
+                </div>
+            );
+        })()}
         {proposal.operation === "edit" && targetAction?.status === "planned" && (
             <div style={{ marginTop: "0.4rem", fontSize: "0.7rem", color: "#fde68a" }}>
                 This updates the existing queued Action <strong data-no-translate>{targetAction.title}</strong>. It will not create a separate Action.
@@ -1044,7 +1052,8 @@ const ADVISOR_RENDER_WINDOW_STEP = 20;
 // Only the last `visibleLimit` messages are drawn. `i` stays the index into
 // the WHOLE transcript: placedDeployments and completedInstitutionDrafts are
 // written back through it.
-const AdvisorMessageList = React.memo(({ messages, groupMemberIds = [], visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onCancelAction, onExecuteInstitutionDraft, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
+const EMPTY_MEMBER_IDS = Object.freeze([]);
+const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onCancelAction, onExecuteInstitutionDraft, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
     // Silent group-participation markers are persisted for resume/idempotence,
     // but never consume visible history slots or display empty bubbles.
     const silentTurnEnds = new Set(completedSilentGroupTurnIndices(messages, groupMemberIds));
@@ -1242,29 +1251,41 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // composer (handleDraftMessage), as it does for Actions and Projects
     // (main.jsx).
     const stepAsideRef = useRef(null);
-    stepAsideRef.current = isMobile ? onClose : null;
+    const resizeCleanupRef = useRef(null);
+    useEffect(() => {
+        stepAsideRef.current = isMobile ? onClose : null;
+    }, [isMobile, onClose]);
+    useEffect(() => () => { resizeCleanupRef.current?.(); }, []);
 
     // Drag the drawer's left edge to resize it. The panel is docked right, so the
     // new width is simply (viewport width − pointer x); the parent (main.jsx) clamps
-    // it, and persists it when told the drag is over. Pointer capture keeps the drag
-    // alive if the cursor leaves the 10px handle. Works for mouse, touch and pen.
+    // it, and persists it when told the drag is over. Listeners live on window so
+    // releasing outside the 10px handle always completes even if capture fails.
     const handleResizeStart = React.useCallback((e) => {
         if (typeof onResize !== "function") return;
         e.preventDefault();
+        resizeCleanupRef.current?.();
         const target = e.currentTarget;
         try { target.setPointerCapture(e.pointerId); } catch { /* not fatal */ }
         setIsResizing(true);
         const onMove = (ev) => onResize(window.innerWidth - ev.clientX);
+        const cleanup = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
+            target.removeEventListener("lostpointercapture", onUp);
+            if (resizeCleanupRef.current === cleanup) resizeCleanupRef.current = null;
+        };
         const onUp = () => {
+            cleanup();
             setIsResizing(false);
             onResizeEnd?.();
-            target.removeEventListener("pointermove", onMove);
-            target.removeEventListener("pointerup", onUp);
-            target.removeEventListener("pointercancel", onUp);
         };
-        target.addEventListener("pointermove", onMove);
-        target.addEventListener("pointerup", onUp);
-        target.addEventListener("pointercancel", onUp);
+        resizeCleanupRef.current = cleanup;
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+        target.addEventListener("lostpointercapture", onUp);
     }, [onResize, onResizeEnd]);
     // A reply already in the chat language must skip the UI translator, which
     // would render it back into the interface language.
@@ -1965,6 +1986,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const said = messagesRef.current.filter((message) => !(message?.id && storedIds.has(message.id)));
             const merged = [...savedThread, ...said];
             setContacts(advisorContacts(saved));
+            setGroups(advisorGroups(saved));
             setChiefProfile(chiefAdvisorProfile(saved));
             updateMessages(merged);
             loadHistory(merged, threadId, { character: advisorContacts(saved).some((contact) =>
@@ -2437,7 +2459,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             keystroke. See AdvisorMessageRow's comment for why that mattered. */}
         <AdvisorMessageList
         messages={messages}
-        groupMemberIds={selectedGroup?.memberIds || []}
+        groupMemberIds={selectedGroup?.memberIds || EMPTY_MEMBER_IDS}
         speakerName={selectedGroup?.name || selectedContact?.name || chiefProfile?.name || "Advisor"}
         speakerNameFor={speakerNameFor}
         emptyMessage={selectedGroup ? "No group conversation yet. Ask the participants a question to start." : selectedContact && advisorRecipientType(selectedContact) !== ADVISOR_RECIPIENT_TYPES.MINISTER ? "No messages yet. Start your conversation." : "No messages yet. Ask your advisor something!"}

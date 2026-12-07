@@ -25,20 +25,16 @@ const clone = (value) => {
 };
 
 const hasExactPolityKey = (world, token) => Boolean(
-  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.politicalActors?.byPolity || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.countryStats || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.powerStatus?.byPolity || {}, token)
+  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token),
 );
 
 const canonicalPolity = (value, world, identityIndex = null) => {
   const token = clean(value);
   if (!token) return "";
-  // Persisted geopolitical state is already keyed by canonical polity identity.
-  // Avoid rebuilding the save-wide identity index for the overwhelmingly common
-  // exact-key read path (Country badges / prompt summaries can do this hundreds
-  // of times in one render).
-  if (hasExactPolityKey(world || {}, token)) return token;
+  // When no prebuilt identity index is supplied, avoid rebuilding the save-wide
+  // index for authoritative exact polityOverrides keys. When an index is supplied,
+  // resolvePolityIdentity is already an O(1) map lookup and canonicalizes aliases.
+  if (!identityIndex && hasExactPolityKey(world || {}, token)) return token;
   const identity = resolvePolityIdentity(token, world || {}, {
     allowUnknown: true,
     requireActive: false,
@@ -384,13 +380,13 @@ export const seedPowerBaselineScore = (worldLike, polityInput, scoreInput, { bas
 
 export const refreshPowerStatus = (worldLike, { date = "", round = 0, immediate = false } = {}) => {
   const world = clone(worldLike || {});
-  const powerStatus = normalizePowerStatus(world.powerStatus, world);
-  const polities = activePowerPolities(world);
-  const reference = buildPowerReference(world);
   // Every polity is scored against this one copy of the world, whose polities and
   // map this loop does not change: one identity index serves them all, where
   // each built its own (221 in one time skip of a big scenario, 2026-10-24).
   const identityIndex = buildPolityIdentityIndex(world);
+  const powerStatus = normalizePowerStatus(world.powerStatus, world, identityIndex);
+  const polities = activePowerPolities(world);
+  const reference = buildPowerReference(world);
 
   for (const rawPolity of polities) {
     const polity = canonicalPolity(rawPolity, world, identityIndex);

@@ -1195,7 +1195,7 @@ app.put("/api/games/:gameId/assets/:assetKey", oneWriter((req) => ({ gameId: req
   }
 });
 
-app.delete("/api/games/:gameId", (req, res) => {
+app.delete("/api/games/:gameId", oneWriter((req) => ({ gameId: req.params.gameId })), (req, res) => {
   try {
     res.json(deleteGame(req.params.gameId));
   } catch (error) {
@@ -1763,9 +1763,17 @@ app.post("/api/agent/requests", agentLocalOnly, largeJsonParser, (req, res) => {
 // most AGENT_WAIT_MS) with it still waiting, and the game asks again.
 app.get("/api/agent/requests/:id", agentLocalOnly, async (req, res) => {
   const waitMs = Math.min(AGENT_WAIT_MS, Math.max(0, Number(req.query.waitMs) || 0));
-  const polled = await agentQueue.poll(req.params.id, waitMs);
-  if (!polled) return res.status(404).json({ error: "This request is not in the Agent queue." });
-  res.json(polled);
+  const abortController = new AbortController();
+  const onClose = () => { if (!res.writableEnded) abortController.abort(); };
+  req.once("close", onClose);
+  try {
+    const polled = await agentQueue.poll(req.params.id, waitMs, { signal: abortController.signal });
+    if (abortController.signal.aborted || res.writableEnded) return;
+    if (!polled) return res.status(404).json({ error: "This request is not in the Agent queue." });
+    res.json(polled);
+  } finally {
+    req.off("close", onClose);
+  }
 });
 
 // The game's answer to a lookup the Agent asked (GET above hands them over).
@@ -2574,7 +2582,9 @@ const rebindListener = (nextHost) => {
   // The new bind does not wait for close()'s callback, which only comes once
   // the last of those requests has finished; one event-loop turn is enough for
   // the old listening socket to let go of the port.
-  httpServer.close();
+  if (httpServer.listening) {
+    try { httpServer.close(); } catch { /* not running */ }
+  }
   setImmediate(() => {
     httpServer.once("error", onError);
     httpServer.once("listening", onListening);

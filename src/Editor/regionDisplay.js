@@ -185,21 +185,29 @@ export const createRegionDisplay = ({ regionSource, pixelRatio = 1, sliceMs = 8,
 
   let queue = [];
   let queued = false;
+  let disposed = false;
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const work = () => {
     queued = false;
+    if (disposed) return;
     const until = now() + sliceMs;
-    while (queue.length) {
+    while (queue.length && !disposed) {
       place(queue.pop());
       if (now() >= until) break;
     }
-    if (queue.length) {
+    if (queue.length && !disposed) {
       queued = true;
       schedule(work);
     }
   };
   const drain = () => {
+    if (disposed) return;
     while (queue.length) place(queue.pop());
+  };
+  const dispose = () => {
+    disposed = true;
+    queue = [];
+    proxies.clear();
   };
 
   const setView = (resolution, extent) => {
@@ -230,6 +238,7 @@ export const createRegionDisplay = ({ regionSource, pixelRatio = 1, sliceMs = 8,
     setView,
     drain,
     flush,
+    dispose,
     originalOf: (feature) => feature?.region ?? feature,
     copyOf: (original) => proxies.get(original) ?? null,
     levelOf: (original) => levelFor(original),

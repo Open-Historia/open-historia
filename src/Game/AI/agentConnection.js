@@ -84,6 +84,8 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
         return { status: response.status, ok: response.ok, json };
     };
 
+    let activeSkipCalls = 0;
+
     const currentSkip = () => {
         if (!skip) {
             const id = newSkipId();
@@ -118,6 +120,7 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
         async finishSkip() {
             while (held.size) await Promise.all([...held]);
             // A new skip may have started while held follow-ups were draining.
+            if (activeSkipCalls > 0) return;
             for (const entry of waiting) {
                 if (entry.kind === "skip") return;
             }
@@ -172,6 +175,8 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
                 : [];
             if (signal?.aborted) throw abortReason(signal);
             const { system, prompt } = buildAgentPrompt(systemPrompt, history, { tool });
+            if (kind === "skip") activeSkipCalls += 1;
+            try {
             let skipId;
             if (kind === "skip") {
                 const open = currentSkip();
@@ -243,6 +248,9 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
             } finally {
                 waiting.delete(record);
                 tell();
+            }
+            } finally {
+                if (kind === "skip") activeSkipCalls = Math.max(0, activeSkipCalls - 1);
             }
         },
     };

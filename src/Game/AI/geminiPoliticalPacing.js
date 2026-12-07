@@ -52,15 +52,17 @@ export function createGeminiPoliticalPacer({now=Date.now,setTimer=setTimeout,cle
     if(b.timer!==null){clearTimer(b.timer);b.timer=null;}
     prune(b);
     for(const row of [...b.queue]){
+      const dl=typeof row.deadline==="function"?row.deadline():row.deadline;
       if(row.signal?.aborted)fail(b,row,abortReason(row.signal));
       else if(b.stopped)fail(b,row,pacingError(b.stopped.failure,b.stopped.message));
-      else if(Number.isFinite(row.deadline)&&now()>=row.deadline)fail(b,row,deadlineError());
+      else if(Number.isFinite(dl)&&now()>=dl)fail(b,row,deadlineError());
     }
     while(b.queue.length){
       const at=now(),eligible=nextAt(b);
       if(eligible>at){
         for(const row of [...b.queue]){
-          if(Number.isFinite(row.deadline)&&eligible>=row.deadline){fail(b,row,deadlineError());continue;}
+          const dl=typeof row.deadline==="function"?row.deadline():row.deadline;
+          if(Number.isFinite(dl)&&eligible>=dl){fail(b,row,deadlineError());continue;}
           if(row.notedAt!==eligible){
             row.notedAt=eligible;
             try{row.onWait?.({retryAt:eligible,rpmLimit:b.limit,rpmUsed:b.sent.length});}catch{/* optional diagnostic */}

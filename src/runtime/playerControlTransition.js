@@ -93,10 +93,18 @@ export const planPlayerControlTransition = (docs,{target,eligibleCountries,expec
   // seats. They cannot be blindly flattened into the solo world project board.
   if (Object.keys(world.seatBoards??{}).some(name=>same(resolve(name),to))) fail("target has an unreconciled seat project board");
   if (before.revision>0) {
-    if (!Array.isArray(docs.actions) || !Array.isArray(docs.chats)) fail("unattributed records require repair before changing country again");
+    if (!Array.isArray(docs.actions) || !Array.isArray(docs.chats)
+        || (world.projects !== undefined && !Array.isArray(world.projects))
+        || (world.spies !== undefined && !Array.isArray(world.spies))
+        || (world.projectRecoveryArchive !== undefined && !Array.isArray(world.projectRecoveryArchive))) {
+      fail("unattributed records require repair before changing country again");
+    }
     if (docs.actions.some(row=>!clean(row?.ownerCode))||docs.chats.some(row=>!clean(row?.player))
         || (world.projects??[]).some(row=>!clean(row?.ownerCode)&&!clean(row?.owner)&&!clean(row?.code))
-        || (world.spies??[]).some(row=>!clean(row?.owner))) fail("unattributed records require repair before changing country again");
+        || (world.spies??[]).some(row=>!clean(row?.owner))
+        || (world.projectRecoveryArchive??[]).some(entry=>(!clean(entry?.board)||clean(entry?.board)==="world")&&!clean(entry?.project?.ownerCode)&&!clean(entry?.project?.owner)&&!clean(entry?.project?.code))) {
+      fail("unattributed records require repair before changing country again");
+    }
   }
   const pinned=pinLegacyActorOwnership({...docs,legacyOwner:before.revision===0?legacyOwner:from});
   // An immediate deploy/disband already changed the canonical map. Resolve or

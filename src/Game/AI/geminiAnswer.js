@@ -353,7 +353,6 @@ export async function askGeminiAnswer(io, {
             if (jsonInput) return { rawText: replyText, toolInput: jsonInput, answeredAsText: true };
             const toolInput = form === "call" ? extractGeminiToolInput(data, tool) : null;
             if (toolInput) return { rawText: replyText, toolInput };
-            io.failIfClosedEarly(data, replyText);
             // Not the answer but a question: the model called lookup functions.
             // Handed back to callAI, which answers them and asks again.
             if (roundCalls.length) return { rawText: replyText, toolInput: null, lookupCalls: roundCalls };
@@ -361,6 +360,7 @@ export async function askGeminiAnswer(io, {
                 const lookupCalls = lookupCallsFromGemini(data, tool.name);
                 if (lookupCalls.length) return { rawText: replyText, toolInput: null, lookupCalls };
             }
+            io.failIfClosedEarly(data, replyText);
 
             // Now that tool calls stream, an overloaded model can refuse INSIDE
             // the stream — HTTP 200, an error frame, no function call — where the
@@ -400,6 +400,7 @@ export async function askGeminiAnswer(io, {
                     retriedAfterOverload = true;
                     console.warn(`[ai] Gemini reported "${errorPayloadText(streamedError)}" mid-stream; retrying once in ${io.overloadedRetryDelay / 1000}s`);
                     await io.sleep(io.overloadedRetryDelay);
+                    attempt -= 1;
                     continue;
                 }
                 throw toolStreamRefusalError("Gemini", streamedError, retriedAfterOverload);

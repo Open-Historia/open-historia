@@ -88,17 +88,19 @@ const EVENT = obj({
 const eventId = ({ pubkey, created_at: createdAt, kind, tags, content }) =>
   toHex(sha256(utf8(JSON.stringify([0, pubkey, createdAt, kind, tags, content]))));
 
-const seal = (key, topic, payload) => {
+const seal = (key, aad, payload) => {
   const nonce = randomBytes(24);
-  const sealed = xchacha20poly1305(key, nonce, utf8(topic)).encrypt(utf8(JSON.stringify(payload)));
+  const sealed = xchacha20poly1305(key, nonce, utf8(aad)).encrypt(utf8(JSON.stringify(payload)));
   return toBase64Url(concatBytes(nonce, sealed));
 };
 
-const open = (key, topic, content) => {
+const open = (key, aad, content) => {
   const bytes = fromBase64Url(content);
   if (bytes.length < 24 + 16) throw new Error("too short");
-  return fromUtf8(xchacha20poly1305(key, bytes.subarray(0, 24), utf8(topic)).decrypt(bytes.subarray(24)));
+  return fromUtf8(xchacha20poly1305(key, bytes.subarray(0, 24), utf8(aad)).decrypt(bytes.subarray(24)));
 };
+
+const envelopeAad = (topic, pubkey, createdAt) => `${topic}\n${pubkey}\n${createdAt}`;
 
 // A relay pool listening on one room's topic.
 //   onPayload(payload, { relay, at })   a sealed body that opened, parsed but
@@ -192,12 +194,12 @@ export const createNostrChannel = ({
     if (!value.tags.some((tag) => tag[0] === TOPIC_TAG && tag[1] === topic)) return;
     if (value.pubkey === pubkey || seen.has(value.id)) return;
     if (eventId(value) !== value.id) return log(`relay ${url}: an event whose id does not match it`);
-    // Decrypt before Schnorr-verifying: AEAD open() authenticates the room key
-    // ~100x faster than pure-JS secp256k1 verification, stopping non-holders
-    // from burning CPU on shared topics.
+    // Decrypt before Schnorr-verifying: AEAD open() binds topic, pubkey, and
+    // created_at and authenticates the room key ~100x faster than pure-JS
+    // secp256k1 verification, stopping non-holders from re-wrapping ciphertexts.
     let text;
     try {
-      text = open(key, topic, value.content);
+      text = open(key, envelopeAad(topic, value.pubkey, value.created_at), value.content);
     } catch {
       return; // not sealed with this room's key
     }
@@ -281,12 +283,13 @@ export const createNostrChannel = ({
   // Returns how many relays it went to directly.
   const publish = (payload) => {
     if (closed) return 0;
+    const createdAt = Math.floor(now() / 1000);
     const event = {
       pubkey,
-      created_at: Math.floor(now() / 1000),
+      created_at: createdAt,
       kind: SIGNAL_KIND,
       tags: [[TOPIC_TAG, topic]],
-      content: seal(key, topic, payload),
+      content: seal(key, envelopeAad(topic, pubkey, createdAt), payload),
     };
     event.id = eventId(event);
     event.sig = toHex(schnorr.sign(fromHex(event.id), secret));

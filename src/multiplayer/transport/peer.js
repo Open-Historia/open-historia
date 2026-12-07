@@ -80,11 +80,12 @@ export const probeNetwork = async ({
 } = {}) => {
   if (typeof RTCPeerConnectionImpl !== "function") return "unknown";
   let connection = null;
+  let timer = null;
   try {
     connection = new RTCPeerConnectionImpl({ iceServers });
     const lines = [];
     const gathered = new Promise((resolve) => {
-      const timer = timers.setTimeout(resolve, timeoutMs);
+      timer = timers.setTimeout(resolve, timeoutMs);
       connection.onicecandidate = (event) => {
         if (event?.candidate?.candidate) return lines.push(event.candidate.candidate);
         // No candidate: that was the last of them.
@@ -102,6 +103,7 @@ export const probeNetwork = async ({
   } catch {
     return "unknown";
   } finally {
+    timers.clearTimeout(timer);
     try {
       connection?.close();
     } catch {
@@ -130,6 +132,7 @@ export const createPeer = ({
   let closed = false;
   let graceTimer = null;
   const drainWaiters = new Set();
+  const gatherWaiters = new Set();
 
   const finish = (reason) => {
     if (closed) return;
@@ -137,6 +140,8 @@ export const createPeer = ({
     timers.clearTimeout(graceTimer);
     for (const wake of drainWaiters) wake();
     drainWaiters.clear();
+    for (const wake of gatherWaiters) wake();
+    gatherWaiters.clear();
     try {
       channel?.close();
     } catch {
@@ -166,6 +171,11 @@ export const createPeer = ({
       for (const wake of drainWaiters) wake();
       drainWaiters.clear();
     };
+    if (channel.readyState === "open" && !closed) {
+      queueMicrotask(() => {
+        if (!closed && channel === dataChannel && channel.readyState === "open") onOpen();
+      });
+    }
   };
 
   connection.onconnectionstatechange = () => {
@@ -181,14 +191,21 @@ export const createPeer = ({
   };
 
   const gathered = () => new Promise((resolve) => {
-    if (connection.iceGatheringState === "complete") return resolve();
-    const timer = timers.setTimeout(resolve, gatherTimeoutMs);
-    const check = () => {
-      if (connection.iceGatheringState !== "complete") return;
+    if (closed || connection.iceGatheringState === "complete") return resolve();
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
       timers.clearTimeout(timer);
+      gatherWaiters.delete(done);
       connection.removeEventListener?.("icegatheringstatechange", check);
       resolve();
     };
+    const check = () => {
+      if (connection.iceGatheringState === "complete") done();
+    };
+    const timer = timers.setTimeout(done, gatherTimeoutMs);
+    gatherWaiters.add(done);
     connection.addEventListener("icegatheringstatechange", check);
   });
 

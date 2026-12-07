@@ -63,7 +63,7 @@ export const crossOriginWriteAllowed = ({ method, origin, host, remoteAddress, a
   } catch {
     return { allowed: false, reason: "invalid-origin" };
   }
-  return originHost === host
+  return originHost === String(host || "").trim().toLowerCase()
     ? { allowed: true, reason: "same-origin" }
     : { allowed: false, reason: "cross-origin" };
 };
@@ -216,7 +216,7 @@ export const relayTargetAllowed = (candidate) => {
 // proxy that reads them.
 const FORBIDDEN_RELAY_HEADERS = new Set([
   "host", "connection", "keep-alive", "proxy-authorization", "proxy-connection",
-  "te", "trailer", "transfer-encoding", "upgrade", "content-length", "expect",
+  "te", "trailer", "transfer-encoding", "upgrade", "content-length", "expect", "accept-encoding",
 ]);
 
 export const sanitizeRelayHeaders = (headers) => {
@@ -292,7 +292,7 @@ export const allowedCorsOrigin = (origin, host, { allowAll = false } = {}) => {
   if (!origin) return null;
   if (APP_SHELL_ORIGINS.has(String(origin).toLowerCase())) return origin;
   try {
-    return new URL(origin).host === host ? origin : null;
+    return new URL(origin).host === String(host || "").trim().toLowerCase() ? origin : null;
   } catch {
     return null;
   }

@@ -113,11 +113,20 @@ export const setTiledBasemapFallback = async (id, geojson) => {
 // Runs an install to the end, reporting progress; resolves to the new library
 // entry. `signal` cancels the download on the server too.
 export const installOfficialBasemap = async ({ id, version, onProgress, signal, pollMs = 500 } = {}) => {
+  if (signal?.aborted) throw Object.assign(new Error("Cancelled."), { name: "AbortError" });
   const jobId = await startOfficialBasemapInstall({ id, version });
   const cancel = () => cancelTiledBasemapInstall(jobId);
+  if (signal?.aborted) {
+    void cancel();
+    throw Object.assign(new Error("Cancelled."), { name: "AbortError" });
+  }
   signal?.addEventListener("abort", cancel, { once: true });
   try {
     for (;;) {
+      if (signal?.aborted) {
+        void cancel();
+        throw Object.assign(new Error("Cancelled."), { name: "AbortError" });
+      }
       const job = await getTiledBasemapInstall(jobId);
       onProgress?.({ received: job.received || 0, total: job.total || null });
       if (job.status === "done") {

@@ -4669,30 +4669,35 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
 
   const scenarioId = created.scenario.id;
 
-  updateScenario(scenarioId, {
-    game: data.game ?? {},
-    prompts: data.prompts ?? {},
-    storage: {
-      actions: data.actions ?? [],
-      advisor: data.advisor ?? [],
-      chat: data.chat ?? [],
-      events: data.events ?? [],
-    },
-    world: data.world ?? {},
-    ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
-  }, { bundleReplacement: true });
+  try {
+    updateScenario(scenarioId, {
+      game: data.game ?? {},
+      prompts: data.prompts ?? {},
+      storage: {
+        actions: data.actions ?? [],
+        advisor: data.advisor ?? [],
+        chat: data.chat ?? [],
+        events: data.events ?? [],
+      },
+      world: data.world ?? {},
+      ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
+    }, { bundleReplacement: true });
 
-  for (const [assetKey, assetValue] of Object.entries(assets)) {
-    if (!(Object.hasOwn(UPLOADABLE_SCENARIO_ASSET_FILES, assetKey))) {
-      continue;
+    for (const [assetKey, assetValue] of Object.entries(assets)) {
+      if (!(Object.hasOwn(UPLOADABLE_SCENARIO_ASSET_FILES, assetKey))) {
+        continue;
+      }
+      applyScenarioBundleAsset(scenarioId, assetKey, assetValue);
     }
-    applyScenarioBundleAsset(scenarioId, assetKey, assetValue);
-  }
 
-  // A community basemap the game could not download is kept as its reference,
-  // so opening the scenario later can try again (src/runtime/missingBasemap.js).
-  const missingBasemap = missingBasemapOfBundle(bundle);
-  writeScenarioMeta(scenarioId, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
+    // A community basemap the game could not download is kept as its reference,
+    // so opening the scenario later can try again (src/runtime/missingBasemap.js).
+    const missingBasemap = missingBasemapOfBundle(bundle);
+    writeScenarioMeta(scenarioId, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
+  } catch (error) {
+    try { deleteScenario(scenarioId); } catch { /* best-effort rollback */ }
+    throw error;
+  }
 
   if (setSelected) {
     setSelectedScenario(scenarioId);

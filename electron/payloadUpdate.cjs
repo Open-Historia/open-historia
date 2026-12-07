@@ -321,7 +321,13 @@ const createPayloadUpdater = ({
   // next start at them.
   //   onProgress({ phase, percent, fetchBytes, fetchedBytes })
   //   -> { root, build, fetchedBytes, reusedBytes, totalBytes }
+  let activeApply = null;
   const apply = async (manifest, { signal = null, onProgress = () => {} } = {}) => {
+    if (activeApply) return activeApply;
+    activeApply = runApply(manifest, { signal, onProgress }).finally(() => { activeApply = null; });
+    return activeApply;
+  };
+  const runApply = async (manifest, { signal = null, onProgress = () => {} } = {}) => {
     const build = String(manifest.build);
     const target = nodePath.join(payloadDir, build);
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -431,7 +437,7 @@ const createPayloadUpdater = ({
           ? readSlice(fs, part.local.file, part.local.offset, part.local.size)
           : chunkData(part.chunk).subarray(part.at, part.at + part.size)));
         put(file.path, Buffer.concat(parts, file.size), file.sha256);
-        if (file.parts.length > 1) for (const part of file.parts) loaded.delete(part.chunk);
+        for (const part of file.parts) if (part.chunk && !part.local) loaded.delete(part.chunk);
         step();
       }
       fs.writeFileSync(nodePath.join(stagingDir, MANIFEST_FILE), JSON.stringify(manifest));

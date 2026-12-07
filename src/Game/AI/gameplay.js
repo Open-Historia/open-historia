@@ -1945,14 +1945,18 @@ const BUSY_PROVIDER_TASK_PAUSE_MS = 15000;
 
 const abortableWait = (ms, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) {
-    reject(signal.reason);
+    reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
     return;
   }
-  const timer = setTimeout(resolve, ms);
-  signal?.addEventListener("abort", () => {
+  const onAbort = () => {
     clearTimeout(timer);
-    reject(signal.reason);
-  }, { once: true });
+    reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+  };
+  const timer = setTimeout(() => {
+    signal?.removeEventListener("abort", onAbort);
+    resolve();
+  }, ms);
+  signal?.addEventListener("abort", onAbort, { once: true });
 });
 
 // The campaign behind function calls (lookupTools.js). A task that produces

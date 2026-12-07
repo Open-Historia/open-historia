@@ -133,6 +133,8 @@ export function createIdleDeadline({ idleMs, firstByteMs = idleMs }, onExpire) {
 // the caller's `signal`, so the caller's Cancel still cancels and a stall
 // rejects with `timeoutError` — an ordinary failure — rather than looking like a
 // cancel. Windows of 0 (the setting off) wait as long as the call takes.
+export const resolveDeadline = (deadline) => (typeof deadline === "function" ? deadline() : deadline);
+
 export async function runWithIdleDeadline(call, { idleMs, firstByteMs = idleMs, signal = null, timeoutError = new Error("The model stopped answering.") } = {}) {
     const controller = new AbortController();
     const onAbort = () => controller.abort(signal.reason);

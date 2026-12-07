@@ -12,6 +12,7 @@
 // data URL), or the same flag dedupes on the download and duplicates on the website.
 
 import { STORES, idbGetAll, idbPut, idbDelete } from "./idb.js";
+import { serializeByKey } from "./util.js";
 // The shared SHA-256 (runtime/sha256.js): WebCrypto on the website, pure JS in
 // the Android app, whose http origin has no crypto.subtle — a flag upload
 // there used to throw right here.
@@ -38,7 +39,7 @@ const listFlags = async () => {
   return all.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 };
 
-const createFlag = async (body = {}) => {
+const createFlag = (body = {}) => serializeByKey("flags", async () => {
   const dataUrl = String(body.dataUrl || "");
   validateFlagDataUrl(dataUrl);
   const flags = await listFlags();
@@ -65,12 +66,12 @@ const createFlag = async (body = {}) => {
   };
   await idbPut(STORES.flags, flag);
   return flag;
-};
+});
 
-const deleteFlag = async (id) => {
+const deleteFlag = (id) => serializeByKey("flags", async () => {
   await idbDelete(STORES.flags, String(id ?? ""));
   return { id, deleted: true };
-};
+});
 
 // Router entry: /api/flags  and  /api/flags/:id
 export const handleFlags = async ({ method, segments, body }) => {

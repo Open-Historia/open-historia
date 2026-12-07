@@ -495,16 +495,13 @@ export const normalizeInstitutionProposalConsequence = (value = {}, index = 0, w
 };
 
 const hasExactPolityKey = (world, token) => Boolean(
-  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.politicalActors?.byPolity || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.countryStats || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.powerStatus?.byPolity || {}, token)
+  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token),
 );
 
 const canonicalPolity = (value, world, identityIndex = null) => {
   const token = clean(value);
   if (!token) return "";
-  if (hasExactPolityKey(world || {}, token)) return token;
+  if (!identityIndex && hasExactPolityKey(world || {}, token)) return token;
   const identity = resolvePolityIdentity(token, world || {}, {
     allowUnknown: true,
     requireActive: false,

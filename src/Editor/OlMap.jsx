@@ -3292,6 +3292,7 @@ const OlMap = ({
       map.getView().un("change:resolution", updateZoomReadout);
       zoomControl.dispose();
       map.setTarget(null);
+      regionDisplay?.dispose?.();
       regionLayer.dispose();
       regionOverlayLayerRef.current = null;
       restyleRegionsRef.current = null;
