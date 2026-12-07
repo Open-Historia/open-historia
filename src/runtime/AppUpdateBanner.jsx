@@ -17,7 +17,7 @@ import {
 } from "./appUpdate.js";
 import { logDebugEvent, setDebugLogContext } from "./debugLog.js";
 import { createEmergencyUpdate, emergencyApplies } from "./emergencyUpdate.js";
-import { createAppInstall, createDesktopInstall, createWebInstall } from "./emergencyInstall.js";
+import { createAppInstall, createDesktopInstall, createWebInstall, desktopUpdaterSeesUpdate } from "./emergencyInstall.js";
 import EmergencyUpdateCover from "./EmergencyUpdateCover.jsx";
 import { desktopBuildLabel } from "./buildLabel.js";
 import { canInstallUpdates, cancelUpdateDownload, installUpdate } from "./native/appInstaller.js";
@@ -221,6 +221,9 @@ export default function AppUpdateBanner() {
       return found;
     });
   };
+  // The latest value, for a check that has to know what is already under way.
+  const emergencyRef = useRef(null);
+  emergencyRef.current = emergency;
   const emergencyKind = emergency?.kind || "";
   const emergencyBuild = String(emergency?.build ?? "");
   useEffect(() => {
@@ -339,7 +342,20 @@ export default function AppUpdateBanner() {
         }
         // The feed was read, so it is known whether this build must update.
         const mustUpdate = emergencyApplies({ build: data.buildId, emergency: data.emergency }, data.current);
-        noteEmergency(mustUpdate ? { kind: "desktop", build: data.buildId, auto: Boolean(data.autoUpdate), url: data.download } : null);
+        if (!mustUpdate) {
+          noteEmergency(null);
+        } else {
+          const found = { kind: "desktop", build: data.buildId, auto: Boolean(data.autoUpdate), url: data.download };
+          const underWay = emergencyRef.current;
+          const sameAsUnderWay = Boolean(underWay) && underWay.kind === "desktop" && String(underWay.build) === String(found.build);
+          // The feed is one file for every system; this system's build may not
+          // be published yet. The game is covered only once the app's own
+          // updater sees the update too (emergencyInstall.js).
+          const seen = sameAsUnderWay || !found.auto || await desktopUpdaterSeesUpdate();
+          if (dropped) return;
+          if (seen) noteEmergency(found);
+          else logDebugEvent("update", "The feed marks an emergency update, but this system's build of it is not published yet.", { build: found.build });
+        }
         if (!desktopBuildIsNewer(data.buildId, data.current)) {
           setDesktop(null);
           if (manual) publishAppUpdateCheckResult({ status: "current", build: data.current });

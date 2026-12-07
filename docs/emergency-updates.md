@@ -119,6 +119,8 @@ The rule, chosen so that an emergency cannot lock a player out of their game for
 4. **The owner can always lift it.** Each retry starts from the check. If the release is gone, or its mark was cleared, the screen lets go: the game opens, and the update, if still published, is an ordinary one.
 5. **A turn that never ends does not hold it for ever.** After 20 minutes of waiting for a turn, the update goes ahead. A turn writes the world once, at its end, so the saved game is whole, as it was before that turn began; only the unfinished turn is lost, as when the game is closed during one. A turn merely held for the player to answer (a Retry notice) is not waited for.
 
+6. **This system's build has to be published.** The desktop feed is one file for Windows, macOS and Linux, written by the Windows job, while each system's build is uploaded by its own job, minutes apart, and one can fail. At launch and in the game, an emergency is detected only once the app's own updater has found the update too. Until then that system plays on, with the ordinary banner, and is asked again at the next check. (The updater failing to look is not a "no": the screen comes up and says what failed.)
+
 There is no hidden bypass: no key, flag, setting or environment variable opens the game past a detected emergency update. (`OH_UPDATE_CHECKS=0`, the installer's privacy choice, turns all update checks off, as it always has.)
 
 ## Files

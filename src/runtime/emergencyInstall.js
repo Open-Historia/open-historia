@@ -26,6 +26,45 @@ const defaultWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // download again would start a second update beside the first.
 const DESKTOP_AT_WORK = ["checking", "available", "downloading"];
 
+// Whether the desktop app's own updater can see the update the feed speaks of.
+//
+// The release's feed (latest.json) is one file for Windows, macOS and Linux,
+// written by the Windows build; each system's own build is published by its
+// own job, minutes apart, and one of them can fail. Until this system's build
+// is there the app has nothing to install, and covering the game would lock
+// the player out for something they cannot do. So, as at launch
+// (electron/launchUpdate.cjs), an emergency is only detected once the app's
+// updater has found the update too: it is asked to look (and to start
+// downloading, which touches nothing that is running), and only its plain
+// "nothing newer" says no. A failure to look is not a "no": the update was
+// seen in the feed, and the screen says what failed.
+//
+// Throws when the app's update service cannot be asked at all; the caller then
+// has learned nothing, and changes nothing.
+export const desktopUpdaterSeesUpdate = async ({ fetchImpl = (...args) => fetch(...args), wait = defaultWait, pollMs = 1000, polls = 30 } = {}) => {
+  const readStatus = async () => {
+    const response = await fetchImpl("/api/app-update/status", { cache: "no-store" });
+    if (!response.ok) throw new Error("the app's update service did not answer");
+    return response.json();
+  };
+  let status = await readStatus();
+  // No updater in this build: there is the installer's download and nothing else.
+  if (!status?.supported) return true;
+  if (status.state === "ready" || status.state === "available" || status.state === "downloading") return true;
+  if (status.state !== "checking") {
+    const started = await fetchImpl("/api/app-update/download", { method: "POST" });
+    if (!started.ok) throw new Error("the app's update service did not answer");
+  }
+  for (let poll = 0; poll < polls; poll += 1) {
+    await wait(pollMs);
+    status = await readStatus();
+    if (status.state === "none") return false;
+    if (status.state !== "checking") return true;
+  }
+  // Still looking after half a minute: not known yet. The next check asks again.
+  return false;
+};
+
 export const createDesktopInstall = ({ auto, fetchImpl = (...args) => fetch(...args), wait = defaultWait, pollMs = 1000 } = {}) =>
   async ({ onProgress = () => {} } = {}) => {
     if (!auto) return "manual";

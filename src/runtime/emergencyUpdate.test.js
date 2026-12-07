@@ -18,7 +18,7 @@ import {
   recordEmergencyReload,
   registerUpdateGuard,
 } from "./emergencyUpdate.js";
-import { createAppInstall, createDesktopInstall, createWebInstall } from "./emergencyInstall.js";
+import { createAppInstall, createDesktopInstall, createWebInstall, desktopUpdaterSeesUpdate } from "./emergencyInstall.js";
 import { parseUpdateManifest } from "./appUpdate.js";
 import { rewriteFeed, webEmergencyField } from "../../scripts/emergency-update.mjs";
 
@@ -263,6 +263,44 @@ test("desktop: an updater that fails or finds nothing is a failure to retry, nev
   await assert.rejects(createDesktopInstall({ auto: true, fetchImpl: nothing.fetchImpl, wait: async () => {} })(), /No newer version/);
   const offline = async () => { throw new TypeError("Failed to fetch"); };
   await assert.rejects(createDesktopInstall({ auto: true, fetchImpl: offline, wait: async () => {} })(), /Failed to fetch/);
+});
+
+// The feed is one file for Windows, macOS and Linux; each system's build is
+// published by its own job. A system whose build is not there yet (or whose
+// job failed) has nothing to install, and must not be locked out.
+test("desktop: the game is covered only once the app's own updater sees the update too", async () => {
+  const quiet = { wait: async () => {} };
+  const notYet = desktopServer([{ state: "idle" }, { state: "checking" }, { state: "none" }]);
+  assert.equal(await desktopUpdaterSeesUpdate({ fetchImpl: notYet.fetchImpl, ...quiet }), false, "this system's build is not published: not an emergency here yet");
+  assert.ok(notYet.calls.includes("POST /api/app-update/download"), "the updater was asked to look");
+
+  const found = desktopServer([{ state: "none" }, { state: "checking" }, { state: "downloading", percent: 3 }]);
+  assert.equal(await desktopUpdaterSeesUpdate({ fetchImpl: found.fetchImpl, ...quiet }), true);
+
+  for (const state of ["ready", "available", "downloading"]) {
+    const already = desktopServer([{ state }]);
+    assert.equal(await desktopUpdaterSeesUpdate({ fetchImpl: already.fetchImpl, ...quiet }), true);
+    assert.deepEqual(already.calls, ["GET /api/app-update/status"], `${state}: nothing more is asked`);
+  }
+
+  // A failure to look is not a "no": the feed named the update, and the screen says what failed.
+  const failing = desktopServer([{ state: "idle" }, { state: "error", error: "net::ERR_CONNECTION_RESET" }]);
+  assert.equal(await desktopUpdaterSeesUpdate({ fetchImpl: failing.fetchImpl, ...quiet }), true);
+
+  // Still looking after the limit: not known, so not covered; the next check asks again.
+  const slow = desktopServer([{ state: "idle" }, { state: "checking" }]);
+  assert.equal(await desktopUpdaterSeesUpdate({ fetchImpl: slow.fetchImpl, polls: 3, ...quiet }), false);
+
+  // A build with no updater has only the installer's download: the screen offers that.
+  const none = async () => ({ ok: true, json: async () => ({ supported: false }) });
+  assert.equal(await desktopUpdaterSeesUpdate({ fetchImpl: none, ...quiet }), true);
+
+  // The update service cannot be asked at all: nothing is learned, and nothing changes.
+  await assert.rejects(desktopUpdaterSeesUpdate({ fetchImpl: async () => { throw new TypeError("Failed to fetch"); }, ...quiet }), /Failed to fetch/);
+  await assert.rejects(desktopUpdaterSeesUpdate({ fetchImpl: async () => ({ ok: false }), ...quiet }), /did not answer/);
+
+  const banner = read("./AppUpdateBanner.jsx");
+  assert.match(banner, /const seen = sameAsUnderWay \|\| !found\.auto \|\| await desktopUpdaterSeesUpdate\(\);/);
 });
 
 test("desktop: a build that cannot install by itself asks the player to run the installer", async () => {
