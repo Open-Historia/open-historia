@@ -143,6 +143,52 @@ test("with no map every answer is nowhere; a map handed in is asked, hears its m
   assert.equal(handlers.size, 0, "it listens to nothing once let go");
 });
 
+test("a mod moves the camera at most once every half second, and never while the player has the map in hand", () => {
+  let now = 1000;
+  const bridge = createMapBridge({ clock: () => now });
+  const handlers = new Map();
+  const moves = [];
+  const map = {
+    on: (type, handler) => handlers.set(type, handler),
+    off: (type, handler) => handlers.get(type) === handler && handlers.delete(type),
+    getCenter: () => ({ lat: 0, lng: 0 }),
+    getZoom: () => 3,
+    getProjection: () => ({ type: "mercator" }),
+    jumpTo: (to) => moves.push(["jump", to.center]),
+    flyTo: (to) => moves.push(["fly", to.center]),
+  };
+  const letGo = registerModMap(map);
+  // A script that looks somewhere every frame moves the camera twice a second at most.
+  for (let frame = 0; frame < 30; frame += 1) {
+    bridge.lookAt(10, 20, "orbit");
+    now += 33;
+  }
+  assert.equal(moves.length, 2, JSON.stringify(moves));
+  // Each mod is spaced on its own.
+  bridge.lookAt(1, 2, "other");
+  assert.equal(moves.length, 3);
+  // The player takes the map: nothing moves it until it stands still again.
+  now += 1000;
+  handlers.get("dragstart")({ type: "dragstart", originalEvent: {} });
+  bridge.lookAt(5, 5, "orbit");
+  assert.equal(bridge.flyTo(5, 5, 4, "other"), 0);
+  assert.equal(moves.length, 3);
+  handlers.get("moveend")({ type: "moveend" });
+  assert.ok(bridge.flyTo(40, 40, 4, "other") > 0);
+  assert.equal(moves.at(-1)[0], "fly");
+  // A wheel or a pinch is the player's too; a flight with no event of the page (a mod's own, the game's) is not.
+  now += 1000;
+  handlers.get("zoomstart")({ type: "zoomstart" });
+  bridge.lookAt(7, 7, "orbit");
+  assert.equal(moves.length, 5);
+  handlers.get("zoomstart")({ type: "zoomstart", originalEvent: {} });
+  now += 1000;
+  bridge.lookAt(8, 8, "orbit");
+  assert.equal(moves.length, 5);
+  handlers.get("moveend")({ type: "moveend" });
+  letGo();
+});
+
 test("a mod's drawings are kept by mod, told of when they change, and taken away", () => {
   let told = 0;
   const stop = subscribeModDrawings(() => { told += 1; });

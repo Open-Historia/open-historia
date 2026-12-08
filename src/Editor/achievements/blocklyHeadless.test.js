@@ -261,6 +261,19 @@ test("a paste is refused whole when a block is not the program's kind's, or not 
     // What is common to every kind goes anywhere.
     const plain = { format: "oh-blocks", version: 1, kind: "stage", blocks: [{ type: "oh_s_if", inputs: {} }] };
     for (const kind of Object.keys(KINDS)) assert.equal(checkPaste(Blockly, plain, { kind }).ok, true, kind);
+    // A copy of more blocks than are looked at is refused, never let through on the blocks that were:
+    // here a stage block hides after 7000 plain ones, in one stack and spread over two.
+    const stack = (count, last) => {
+      let state = { type: last };
+      for (let at = 0; at < count; at += 1) state = { type: "oh_s_if", inputs: {}, next: { block: state } };
+      return state;
+    };
+    const long = { format: "oh-blocks", version: 1, kind: "stage", blocks: [stack(7000, "oh_s_show")] };
+    assert.deepEqual(checkPaste(Blockly, long, { kind: "achievement" }), { ok: false, reason: "too-large", types: [] });
+    const spread = { format: "oh-blocks", version: 1, kind: "stage", blocks: [stack(3500, "oh_s_if"), stack(3500, "oh_s_show")] };
+    assert.equal(checkPaste(Blockly, spread, { kind: "achievement" }).reason, "too-large", "the budget is the whole copy's, not each stack's");
+    assert.equal(pasteBlocks(Blockly, achievement, long, { kind: "achievement" }).reason, "too-large");
+    assert.equal(achievement.getAllBlocks(false).length, 0);
   } finally {
     stage.dispose();
     achievement.dispose();

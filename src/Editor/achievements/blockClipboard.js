@@ -48,17 +48,23 @@ export const allowedBlockTypes = (kind) => {
   return types;
 };
 
-// Every block type in a saved block: itself, what is inside it, what is under it.
+// Every block type in a saved block: itself, what is inside it, what is under it (walked
+// without recursion, so a stack of any depth is read). A block met once the budget is spent is
+// not looked at, and the budget says so (`over`).
 export const blockTypesIn = (state, into = [], budget = { left: MOST_BLOCKS }) => {
-  if (!isRecord(state) || budget.left <= 0) return into;
-  budget.left -= 1;
-  into.push(String(state.type ?? ""));
-  for (const input of Object.values(isRecord(state.inputs) ? state.inputs : {})) {
-    blockTypesIn(input?.block, into, budget);
-    blockTypesIn(input?.shadow, into, budget);
+  const waiting = [state];
+  while (waiting.length) {
+    const at = waiting.pop();
+    if (!isRecord(at)) continue;
+    if (budget.left <= 0) {
+      budget.over = true;
+      break;
+    }
+    budget.left -= 1;
+    into.push(String(at.type ?? ""));
+    waiting.push(at.next?.shadow, at.next?.block);
+    for (const input of Object.values(isRecord(at.inputs) ? at.inputs : {}).reverse()) waiting.push(input?.shadow, input?.block);
   }
-  blockTypesIn(state.next?.block, into, budget);
-  blockTypesIn(state.next?.shadow, into, budget);
   return into;
 };
 
@@ -121,12 +127,16 @@ export const readClipboard = (storage = deviceStorage()) => {
   }
 };
 
-// Whether a copy may be pasted into a program of this kind.
-// → { ok: true } or { ok: false, reason: "empty" | "wrong-kind" | "unknown-block", types: [type] }
+// Whether a copy may be pasted into a program of this kind. Every block of it is looked at, or
+// none is pasted: a copy of more blocks than are looked at is refused as too large.
+// → { ok: true } or { ok: false, reason: "empty" | "too-large" | "wrong-kind" | "unknown-block", types: [type] }
 export const checkPaste = (Blockly, copy, { kind = "achievement" } = {}) => {
   if (!copy || !Array.isArray(copy.blocks) || !copy.blocks.length) return { ok: false, reason: "empty", types: [] };
   const allowed = allowedBlockTypes(kind);
-  const types = [...new Set(copy.blocks.flatMap((state) => blockTypesIn(state)))];
+  // One budget for the whole copy, every stack of it together.
+  const budget = { left: MOST_BLOCKS, over: false };
+  const types = [...new Set(copy.blocks.flatMap((state) => blockTypesIn(state, [], budget)))];
+  if (budget.over) return { ok: false, reason: "too-large", types: [] };
   const unknown = types.filter((type) => !Blockly.Blocks[type]);
   if (unknown.length) return { ok: false, reason: "unknown-block", types: unknown };
   const foreign = types.filter((type) => !allowed.has(type));

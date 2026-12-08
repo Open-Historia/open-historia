@@ -20,14 +20,23 @@
 //   rememberLooks(...)     kept on this device, a few parts at a time.
 //   storedLooks()          what this device has noted.
 //
+// What the player typed is never noted: a text box is noted with the hint the
+// game wrote in it (its placeholder) or with nothing, never with its value, and
+// a password box with nothing at all (the settings hold the player's AI key).
+// Notes kept before that rule (LOOKS_KEY's first version) are wiped unread.
+//
 // The game ships a note of its usual look (defaultPartLooks.json: the same note, kept by a
 // game opened on the default theme at 1280 by 720 with each menu opened in turn),
 // so the editor shows the real
 // thing before a game was ever opened here; what this device notes replaces it.
 
+import BUNDLED_FLAG_CODES from "../generated/bundledFlagCodes.js";
+
 const ATTRIBUTE = "data-oh-part";
-const LOOKS_KEY = "oh:ui-part-looks";
-export const LOOK_LIMITS = Object.freeze({ nodes: 140, text: 240, picture: 60_000, shape: 6000, stored: 3_000_000, perPass: 40 });
+const LOOKS_KEY = "oh:ui-part-looks:2";
+// Kept before typed words were left out: it may hold what the player typed, so it is removed unread.
+const OLD_LOOKS_KEY = "oh:ui-part-looks";
+export const LOOK_LIMITS = Object.freeze({ nodes: 140, text: 240, picture: 60_000, shape: 6000, stored: 300_000, perPass: 40 });
 
 // What is read of every box. Lettering is noted only where it differs from the box it is in.
 const BOX = ["backgroundColor", "backgroundImage", "backgroundSize", "backgroundPosition", "backgroundRepeat", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "borderTopStyle", "borderRightStyle", "borderBottomStyle", "borderLeftStyle", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor", "borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius", "boxShadow", "opacity", "filter", "backdropFilter", "overflowX", "overflowY", "objectFit", "outlineStyle", "outlineWidth", "outlineColor", "outlineOffset"];
@@ -43,13 +52,30 @@ const SHAPE_TAGS = new Set(["g", "path", "circle", "ellipse", "rect", "line", "p
 const SHAPE_ATTRS = ["d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "width", "height", "points", "transform"];
 const RASTER = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
 const SAME_SITE = /^\/(?!\/)[A-Za-z0-9._~\-/%]+(\?[A-Za-z0-9._~\-=&%]*)?$/;
-const GRADIENT = /^(repeating-)?(linear|radial|conic)-gradient\([^;{}<>]*\)$/;
+// A raster file of this site: its path ends in a raster picture's extension.
+const SAME_SITE_RASTER = /\.(png|jpe?g|gif|webp|avif)$/i;
+// The one kind of SVG drawn: a flag the game itself ships (public/flags/<code>.svg, from
+// scripts/fetch-flags.mjs), which the game draws as an <img> wherever it shows that country. No
+// other SVG, and nothing a mod or a record carries, is ever drawn from a look.
+const OWN_FLAG_SVG = /^(?:\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*\/flags\/([a-z]{2}(?:-[a-z]{2,3})?)\.svg$/;
+const OWN_FLAGS = new Set(BUNDLED_FLAG_CODES);
+// The start of the one gradient a background may be; and what it may never hold (a picture, a fetch).
+const GRADIENT_START = /^(repeating-)?(linear|radial|conic)-gradient\(/;
+const REACHES_OUT = /url\(|image-set|image\(|cross-fade|element\(|expression\(|@import|\\/i;
 const VALUE = /^[^;{}<>\\]{0,400}$/;
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const round = (value) => Math.round(value * 10) / 10;
 
-// A picture the editor may draw: a raster picture as its bytes, or a file of this same site.
+// A file of this site as a look may draw it: a raster picture, or one of the game's own flags.
+const sameSitePicture = (path) => {
+  if (typeof path !== "string" || !SAME_SITE.test(path)) return false;
+  const file = path.split("?")[0];
+  if (SAME_SITE_RASTER.test(file)) return true;
+  const flag = OWN_FLAG_SVG.exec(file);
+  return Boolean(flag) && OWN_FLAGS.has(flag[1]) && file === path;
+};
+// A picture the editor may draw: a raster picture as its bytes, or a picture file of this same site.
 const pictureAt = (source) => {
   const text = String(source ?? "");
   if (RASTER.test(text)) return text.length <= LOOK_LIMITS.picture ? text : "";
@@ -57,15 +83,30 @@ const pictureAt = (source) => {
     const url = new URL(text, globalThis.location?.href);
     if (url.origin !== globalThis.location?.origin || !/^https?:$/.test(url.protocol)) return "";
     const path = `${url.pathname}${url.search}`;
-    return SAME_SITE.test(path) ? path : "";
+    return sameSitePicture(path) ? path : "";
   } catch {
     return "";
   }
 };
+// One gradient function and nothing else: no picture inside it, nothing after it.
+export const singleGradient = (value) => {
+  const text = String(value ?? "").trim();
+  if (text.length > 2000 || !GRADIENT_START.test(text) || REACHES_OUT.test(text) || /[;{}<>]/.test(text)) return "";
+  let depth = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    if (text[at] === "(") depth += 1;
+    else if (text[at] === ")") {
+      depth -= 1;
+      // The gradient's own bracket closes only at the very end.
+      if (depth < 0 || (depth === 0 && at !== text.length - 1)) return "";
+    }
+  }
+  return depth === 0 ? text : "";
+};
 // A background as it may be drawn: none, the game's own gradient, or one picture.
 const backgroundAt = (value) => {
   const text = String(value ?? "").trim();
-  if (GRADIENT.test(text)) return text;
+  if (GRADIENT_START.test(text)) return singleGradient(text);
   const match = /^url\("?([^")]+)"?\)$/.exec(text);
   const picture = match ? pictureAt(match[1]) : "";
   return picture ? `url("${picture}")` : "";
@@ -146,12 +187,16 @@ const noteOf = (element, from, lettering, budget, root = false) => {
   }
   if (tag === "canvas" || tag === "video" || tag === "iframe") return root ? node : null;
   if (tag === "input" || tag === "textarea" || tag === "select") {
-    const shown = tag === "select" ? element.selectedOptions?.[0]?.textContent ?? "" : element.value || element.placeholder || "";
+    // Never what the player typed (a key in the settings, a draft): a box shows the hint the game wrote
+    // in it, in the paler ink of a hint, and a password box nothing at all. A list shows the game's own
+    // choice in it.
+    const type = String(element.type ?? "").toLowerCase();
+    const shown = tag === "select" ? element.selectedOptions?.[0]?.textContent ?? "" : type === "password" ? "" : element.placeholder || "";
     const words = String(shown).slice(0, LOOK_LIMITS.text);
     const pad = [parseFloat(computed.paddingLeft) || 0, parseFloat(computed.paddingTop) || 0];
-    if (words && element.type !== "checkbox" && element.type !== "radio" && element.type !== "range" && element.type !== "color") {
-      // Words in a box of its own: where the box's padding puts them, in the paler ink of a hint when nothing was typed.
-      node.c = [{ x: words, r: [round(pad[0]), tag === "textarea" ? round(pad[1]) : 0, round(rect.width - pad[0] * 2), tag === "textarea" ? round(rect.height - pad[1] * 2) : round(rect.height)], m: tag === "textarea" ? 0 : 1, ...(tag !== "select" && !element.value ? { o: 0.55 } : {}) }];
+    if (words && type !== "checkbox" && type !== "radio" && type !== "range" && type !== "color") {
+      // Words in a box of its own: where the box's padding puts them.
+      node.c = [{ x: words, r: [round(pad[0]), tag === "textarea" ? round(pad[1]) : 0, round(rect.width - pad[0] * 2), tag === "textarea" ? round(rect.height - pad[1] * 2) : round(rect.height)], m: tag === "textarea" ? 0 : 1, ...(tag !== "select" ? { o: 0.55 } : {}) }];
     }
     return node;
   }
@@ -215,7 +260,7 @@ const stylesAt = (raw, names) => {
     if (name === "backgroundImage") {
       const background = backgroundAt(value);
       if (background) out[name] = background;
-    } else if (VALUE.test(value) && !/url\(|expression\(|@import/i.test(value)) out[name] = value;
+    } else if (VALUE.test(value) && !REACHES_OUT.test(value)) out[name] = value;
   }
   return out;
 };
@@ -234,7 +279,7 @@ const nodeAt = (raw, budget) => {
   const s = stylesAt(raw.s, [...BOX, ...LETTERS, ...(raw.t === "svg" ? SHAPE : [])]);
   if (raw.t === "svg") return { t: "svg", r, s, v: typeof raw.v === "string" && /^[\d\s.\-]{1,60}$/.test(raw.v) ? raw.v : `0 0 ${r[2]} ${r[3]}`, c: shapesAt(raw.c, budget) };
   if (raw.t === "img") {
-    const picture = typeof raw.p === "string" && (RASTER.test(raw.p) || SAME_SITE.test(raw.p)) && raw.p.length <= LOOK_LIMITS.picture ? raw.p : "";
+    const picture = typeof raw.p === "string" && (RASTER.test(raw.p) || sameSitePicture(raw.p)) && raw.p.length <= LOOK_LIMITS.picture ? raw.p : "";
     return picture ? { t: "img", r, s, p: picture } : { r, s };
   }
   const children = (Array.isArray(raw.c) ? raw.c : []).map((child) => nodeAt(child, budget)).filter(Boolean);
@@ -264,7 +309,19 @@ const themeMark = () => {
     return "";
   }
 };
+// The notes of the first version go, once a page: they may hold what the player typed.
+let oldWiped = false;
+export const wipeOldLooks = (storage = globalThis.localStorage) => {
+  if (oldWiped) return;
+  oldWiped = true;
+  try {
+    storage?.removeItem(OLD_LOOKS_KEY);
+  } catch {
+    // Nothing kept, nothing to wipe.
+  }
+};
 const readStored = () => {
+  wipeOldLooks();
   try {
     const kept = JSON.parse(globalThis.localStorage?.getItem(LOOKS_KEY) || "null");
     return isRecord(kept) && isRecord(kept.looks) ? kept : null;
@@ -307,13 +364,14 @@ export const rememberLooks = ({ known = () => true, skip = () => false } = {}) =
     const same = before && before.width === width && before.height === height && (before.theme ?? "") === theme;
     const looks = { ...(same ? before.looks : {}), ...fresh };
     let text = JSON.stringify({ width, height, theme, looks });
-    // Too much for this device to keep: the largest notes go first.
+    // Too much to keep (LOOK_LIMITS.stored): the largest notes go first, and the board draws the look the game ships for those.
     for (const id of Object.keys(looks).sort((a, b) => JSON.stringify(looks[b]).length - JSON.stringify(looks[a]).length)) {
       if (text.length <= LOOK_LIMITS.stored) break;
       delete looks[id];
       text = JSON.stringify({ width, height, theme, looks });
     }
-    localStorage.setItem(LOOKS_KEY, text);
+    // Written only when it changed.
+    if (globalThis.localStorage.getItem(LOOKS_KEY) !== text) globalThis.localStorage.setItem(LOOKS_KEY, text);
   } catch {
     // The editor shows the look the game ships with instead.
   }

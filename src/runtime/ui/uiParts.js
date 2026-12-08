@@ -20,6 +20,9 @@
 //   watchPartClicks()  a click on a part a mod has given scripts goes to the
 //                   mod's script instead of the button; the script's
 //                   doNormalJob then presses it for real.
+//   guardReservedParts()  the player's way out (RESERVED_PART_IDS: the game
+//                   menu and the leave-the-game button) is never covered;
+//                   no mod changes, reprograms or presses it.
 //
 // A game with no mod that names a part never reaches any of this: every
 // button works exactly as it did.
@@ -606,15 +609,33 @@ const BY_NAME = new Map(UI_PARTS.map((part) => [part.name.toLowerCase(), part]))
 export const uiPart = (id) => BY_ID.get(String(id ?? "")) ?? null;
 export const uiPartByName = (name) => BY_NAME.get(String(name ?? "").trim().toLowerCase()) ?? null;
 
+// The player's way out of a game, whatever its mods do: the game menu (its button, its drop-down,
+// its window and its settings) and the leave-the-game button with the bar it sits in. A mod may
+// read where they are and attach to them, but it never hides, moves, sizes, turns, fades,
+// re-dresses or reprograms them (what its sprites say of them is ignored), never presses them,
+// and never covers them: a click on one goes to the game even where a mod's sprite or a part a
+// mod moved lies over it.
+export const RESERVED_PART_IDS = Object.freeze(UI_PARTS.filter((part) => part.group === "Game menu" || ["hud.gameMenu", "hud.exit", "hud.topBar"].includes(part.id)).map((part) => part.id));
+const RESERVED = new Set(RESERVED_PART_IDS);
+export const isReservedPart = (id) => RESERVED.has(String(id ?? ""));
+
 // --- the page's side -----------------------------------------------------------------
 
 const ATTRIBUTE = "data-oh-part";
 const STYLE_ID = "oh-part-overrides";
 const LAYOUT_KEY = "oh:ui-part-layout";
-const escapeAttr = (value) => String(value).replace(/["\\]/g, "\\$&");
-const elementOf = (id) => (typeof document === "undefined" ? null : document.querySelector(`[${ATTRIBUTE}="${escapeAttr(id)}"]`));
+// Set once the player has opened the mod editor's sprites board on this device: only then are the
+// game's parts noted for it (rememberLayout).
+const BOARD_OPENED_KEY = "oh:ui-part-board-opened";
+// What a mod's own things on the page are marked with (its sprites' layer, the box on the map).
+export const MOD_LAYER_ATTRIBUTE = "data-oh-mod-layer";
+const RESERVED_SELECTOR = RESERVED_PART_IDS.map((id) => `[${ATTRIBUTE}="${id}"]`).join(", ");
+// Only a part of the list is ever looked up, so no text of a mod's reaches a selector.
+const elementOf = (id) => (typeof document === "undefined" || !BY_ID.has(String(id ?? "")) ? null : document.querySelector(`[${ATTRIBUTE}="${id}"]`));
 
 let applied = new Map();
+// The parts a mod's sprites changed now (whose rules are not empty).
+let changed = new Set();
 
 // Where the game put a part, before anything a mod did to it: its box's middle, in the sprites' measure.
 export const partRect = (id) => {
@@ -638,8 +659,11 @@ export const partRect = (id) => {
 };
 
 let pressing = false;
-// The part does what it always does.
+// A click handed on by the page itself (pressAt): never taken for the player's own.
+let handing = false;
+// The part does what it always does. Never one of the player's way out (RESERVED_PART_IDS).
 export const pressPart = (id) => {
+  if (isReservedPart(id)) return false;
   const element = elementOf(id);
   if (!element) return false;
   pressing = true;
@@ -651,9 +675,36 @@ export const pressPart = (id) => {
   return true;
 };
 
+// A click handed to what lies at a point of the page, as the pointer would make it: pressed and let
+// go, then the click, each with the point, so a map's canvas or an icon's shape hears it as its own.
+export const pressAt = (element, x, y) => {
+  if (!element || typeof element.dispatchEvent !== "function" || typeof MouseEvent === "undefined") return false;
+  const base = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, view: globalThis.window ?? null };
+  const pointer = (type, buttons) => (typeof PointerEvent === "function"
+    ? new PointerEvent(type, { ...base, buttons, pointerId: 1, pointerType: "mouse", isPrimary: true })
+    : new MouseEvent(type, { ...base, buttons }));
+  handing = true;
+  try {
+    element.dispatchEvent(pointer("pointerdown", 1));
+    element.dispatchEvent(new MouseEvent("mousedown", { ...base, buttons: 1 }));
+    element.dispatchEvent(pointer("pointerup", 0));
+    element.dispatchEvent(new MouseEvent("mouseup", { ...base, buttons: 0 }));
+    element.dispatchEvent(new MouseEvent("click", { ...base, buttons: 0, detail: 1 }));
+  } finally {
+    handing = false;
+  }
+  return true;
+};
+// Whether an event is one the page is handing on now (pressAt), not the player's own.
+export const handedOn = () => handing;
+
+// Whether a mod's sprites may change how a part stands and what a click on it does: a part of the
+// list, and not one of the player's way out, nor one holding one (`holds(id)`: the page looks).
+export const modMayChange = (id, holds = () => false) => Boolean(uiPart(id)) && !isReservedPart(id) && !holds(String(id));
+
 // The rules for one part as its sprite now stands, or "" when it stands as the game made it.
 const ruleFor = (part) => {
-  const selector = `[${ATTRIBUTE}="${escapeAttr(part.part)}"]`;
+  const selector = `[${ATTRIBUTE}="${part.part}"]`;
   const own = [];
   if (part.shown === false) own.push("display: none !important");
   if (part.x || part.y) own.push(`translate: ${Math.round(part.x)}px ${Math.round(-part.y)}px`);
@@ -675,11 +726,19 @@ const ruleFor = (part) => {
   return own.length ? `${selector} { ${own.join("; ")}; }\n${rules}` : rules;
 };
 
+// The style sheet for what the mods' sprites say of the parts: only parts of the list a mod may change.
+export const partRules = (parts = [], holds = () => false) => (Array.isArray(parts) ? parts : []).filter((part) => modMayChange(part?.part, holds)).map(ruleFor).join("");
+// Whether a part (as the page has it now) holds one of the player's way out: hiding or moving it would take that too.
+const holdsReserved = (id) => Boolean(elementOf(id)?.querySelector?.(RESERVED_SELECTOR));
+
 // What the mods' sprites say of the parts now: [{ part, x, y, size, direction, shown, ghost, brightness, picture }].
 export const applyParts = (parts = []) => {
   if (typeof document === "undefined") return;
-  applied = new Map(parts.map((part) => [part.part, part]));
-  const css = parts.map(ruleFor).join("");
+  // (The page is asked whether a part holds the way out only for a part a sprite would change.)
+  const allowed = (Array.isArray(parts) ? parts : []).filter((part) => modMayChange(part?.part) && !(ruleFor(part) && holdsReserved(part.part)));
+  applied = new Map(allowed.map((part) => [part.part, part]));
+  changed = new Set(allowed.filter((part) => ruleFor(part)).map((part) => part.part));
+  const css = partRules(allowed);
   let style = document.getElementById(STYLE_ID);
   if (!css) {
     style?.remove();
@@ -693,14 +752,14 @@ export const applyParts = (parts = []) => {
   if (style.textContent !== css) style.textContent = css;
 };
 
-// Clicks on the parts in `ids` go to `onClick(id, { x, y })` instead of the button.
-// Returns the function that stops it.
+// Clicks on the parts in `ids` go to `onClick(id, { x, y })` instead of the button; never a click
+// on one of the player's way out, nor one inside it. Returns the function that stops it.
 export const watchPartClicks = (ids, onClick) => {
   if (typeof document === "undefined") return () => {};
-  const watched = new Set(ids);
+  const watched = new Set((Array.isArray(ids) ? ids : []).filter((id) => modMayChange(id)));
   if (!watched.size) return () => {};
   const listener = (event) => {
-    if (pressing) return;
+    if (pressing || event.target?.closest?.(RESERVED_SELECTOR)) return;
     const element = event.target?.closest?.(`[${ATTRIBUTE}]`);
     const id = element?.getAttribute(ATTRIBUTE);
     if (!id || !watched.has(id)) return;
@@ -712,8 +771,72 @@ export const watchPartClicks = (ids, onClick) => {
   return () => document.removeEventListener("click", listener, true);
 };
 
+// What a mod put on the page at this element: inside its sprites' layer, or a part one of its
+// sprites changed (moved, sized, re-dressed...).
+const byMod = (element) => {
+  if (element.closest?.(`[${MOD_LAYER_ATTRIBUTE}]`)) return true;
+  for (let at = element.closest?.(`[${ATTRIBUTE}]`); at; at = at.parentElement?.closest?.(`[${ATTRIBUTE}]`)) {
+    if (changed.has(at.getAttribute(ATTRIBUTE))) return true;
+  }
+  return false;
+};
+// What of the player's way out lies at a point of the page and takes clicks there (the topmost), or null.
+export const reservedAt = (x, y) => {
+  if (typeof document === "undefined" || typeof document.elementsFromPoint !== "function") return null;
+  return document.elementsFromPoint(x, y).find((element) => element.closest?.(RESERVED_SELECTOR)) ?? null;
+};
+// The player's way out is never covered by a mod: a press on a mod's sprite, or on a part a mod
+// moved, where one of those parts lies under it goes to that part instead. Returns the function that stops it.
+export const guardReservedParts = () => {
+  if (typeof document === "undefined") return () => {};
+  const guard = (event) => {
+    if (handedOn(event)) return;
+    const target = event.target;
+    if (!target?.closest || target.closest(RESERVED_SELECTOR) || !byMod(target)) return;
+    const under = reservedAt(event.clientX, event.clientY);
+    if (!under) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.type === "click") pressAt(under, event.clientX, event.clientY);
+  };
+  const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+  for (const type of types) document.addEventListener(type, guard, true);
+  return () => {
+    for (const type of types) document.removeEventListener(type, guard, true);
+  };
+};
+
+// The player has opened the mod editor's sprites board on this device: from now on, while a game
+// is open, the page notes where its parts stand and how they look (rememberLayout).
+export const noteBoardOpened = (storage = globalThis.localStorage) => {
+  try {
+    if (storage?.getItem(BOARD_OPENED_KEY) !== "1") storage?.setItem(BOARD_OPENED_KEY, "1");
+  } catch {
+    // The board shows the look the game ships with.
+  }
+};
+export const boardWasOpened = (storage = globalThis.localStorage) => {
+  try {
+    return storage?.getItem(BOARD_OPENED_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+// Work for when the page is idle (requestIdleCallback, or a moment later where there is none).
+// Returns the function that calls it off.
+export const whenIdle = (work, most = 2000) => {
+  if (typeof globalThis.requestIdleCallback === "function") {
+    const handle = globalThis.requestIdleCallback(() => work(), { timeout: most });
+    return () => globalThis.cancelIdleCallback?.(handle);
+  }
+  const handle = setTimeout(work, 50);
+  return () => clearTimeout(handle);
+};
+
 // The parts on the screen now, as the editor's board shows them: kept on this
-// device while a game is open, so the board is the player's own game.
+// device while a game is open, so the board is the player's own game. Called
+// only on a device whose player has opened the board (boardWasOpened), while
+// the page is idle; written only when something changed.
 export const rememberLayout = () => {
   if (typeof document === "undefined") return;
   const width = window.innerWidth;
@@ -730,9 +853,11 @@ export const rememberLayout = () => {
   // And how each looks, a few at a time: the editor draws the game's parts as the game does.
   rememberLooks({ known: (id) => BY_ID.has(id), skip: (id) => applied.has(id) });
   try {
-    const before = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
+    const kept = localStorage.getItem(LAYOUT_KEY);
+    const before = JSON.parse(kept || "null");
     const same = before && before.width === width && before.height === height;
-    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ width, height, boxes: { ...(same ? before.boxes : {}), ...boxes } }));
+    const text = JSON.stringify({ width, height, boxes: { ...(same ? before.boxes : {}), ...boxes } });
+    if (text !== kept) localStorage.setItem(LAYOUT_KEY, text);
   } catch {
     // The board shows the game's usual layout instead.
   }

@@ -230,6 +230,20 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   a re-dressed window keeps the parts inside it), and may give it
   scripts: a click then goes to the script (`watchPartClicks`), whose `doNormalJob("myself")` presses
   the button for real. The default script is exactly that, so an untouched button is untouched code.
+  Only parts of the list (`UI_PARTS`) are ever written into the style sheet or looked up on the page.
+- **The player's way out is reserved** (`RESERVED_PART_IDS`: the game menu button, its drop-down,
+  window and settings, every part of the "Game menu" group, the leave-the-game button and the bar it
+  sits in). A mod stays valid when it names one, and its sprites may read where it is and attach to
+  it, but what they say of it is ignored: it is never hidden, moved, sized, turned, faded,
+  re-dressed or given scripts (`modMayChange`, used by `applyParts` and `watchPartClicks`; a part
+  that holds one on the page is left alone too), and `doNormalJob` never presses it. It is never
+  covered: those parts are drawn above the sprites' layer (z 9996 and up against 66), and a press on
+  a mod's sprite (`data-oh-mod-layer`) or on a part a mod moved, where one of them lies, goes to it
+  (`guardReservedParts`). The editor says so in one line when such a part is chosen. The map's
+  camera: one mod moves it (`lookAt`, `flyTo`) at most once every `CAMERA_GAP_MS` (500 ms), and no
+  mod moves it while the player has the map in hand (a drag, a wheel, a pinch or a turn, until the
+  map stands still: `mapBridge.js`); a move refused is nothing, and `flyTo` then waits no time. So a
+  script that looks somewhere every frame cannot hold the map.
 - **The engine** (`language/stageEngine.js`, plain Node): `start`, `tick({ seconds, keysDown, pressed,
   clicks, mouse })`, `receive`, `hear`, `asking`/`answer`, `hitAt`, `snapshot` (`sprites`, `parts`,
   `texts`). Budgets: a script's run; 60,000 steps a frame (`FRAME_STEPS`; 120,000 took 44 to 60 ms of
@@ -243,8 +257,12 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   nothing of the world (`stageReadsWorld`) are never handed it, and the world they are handed is read
   again only once a document has changed (`programRuntime.js` `stageContext`).
 - **The page** (`programs/SpriteLayer.jsx`): sprites as pictures over the game, a click on a
-  see-through pixel passed on to the game, sounds through `Audio`, the ask box, `rememberLayout`
-  (where this device's game puts its buttons, for the editor's board).
+  see-through pixel passed on to what is under it as the pointer's own (`pressAt`: pointer and
+  mouse down and up, then the click, at the point, so the map's canvas and an icon's shape hear it),
+  sounds through `Audio`, the ask box, `rememberLayout` (where this device's game puts its buttons,
+  for the editor's board: only on a device whose player has opened the Sprites tab, `noteBoardOpened`,
+  only while the page is idle, `requestIdleCallback`, every four seconds, and written only when it
+  changed; on any other device a game with no mod pays nothing for it).
 - **The editor** (`mods/StageEditor.jsx`, the Sprites tab), laid out as a sprite-and-blocks project is
   (the owner, 2026-12-07): Code, Costumes and Sounds as tabs on the left for the chosen sprite; the
   stage top right (the game's screen scaled down, one screen or menu of the game at a time, everything
@@ -257,8 +275,13 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   screen is noted as what the browser computed for it (every box inside it with its place, colours,
   borders, corners, shadow, opacity and lettering; its words, pictures and icon shapes; a part inside
   it left out), a few each four seconds, only on the screen and once it has stopped moving or fading,
-  kept on the device per theme. `readLook` lets through only boxes, words, raster or same-site
-  pictures and plain icon shapes. The stage, the tiles and a part's `original` costume draw that
+  kept on the device per theme (`oh:ui-part-looks:2`, 300 KB at most, the largest notes dropped first;
+  the first version's key is wiped unread, since it could hold typed words). What the player typed is
+  never noted: a text box is noted with its placeholder or nothing, a password box with nothing.
+  `readLook` lets through only boxes, words, raster pictures (by their bytes, or a raster file of
+  this site), the game's own bundled flags (`/flags/<code>.svg`, the one SVG it draws, as the game
+  itself does everywhere; no other SVG), plain icon shapes, and as a background one gradient and
+  nothing else (no `url(`, `image-set`, `image(`, `cross-fade`, `element(` or backslash anywhere). The stage, the tiles and a part's `original` costume draw that
   note. `runtime/ui/defaultPartLooks.json` is the same note made from a real game (default theme,
   1280 by 720) and shipped, for what this device has not shown yet; a part in neither is a plate
   with its name. Blurred glass is noted too, but in the editor it has the stage behind it, not the map.

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { LOOK_LIMITS, onScreen, readLook, readShippedLooks } from "./partLooks.js";
+import { LOOK_LIMITS, onScreen, readLook, readShippedLooks, singleGradient } from "./partLooks.js";
 import { UI_PART_IDS, boardLayout } from "./uiParts.js";
 
 const shipped = JSON.parse(fs.readFileSync(new URL("./defaultPartLooks.json", import.meta.url), "utf8"));
@@ -42,6 +42,39 @@ test("nothing but those gets through: no script, no page of another site, no sty
   assert.deepEqual(look.c[3].c, [{ t: "path", a: {}, s: {} }]);
   assert.equal(readLook({ r: "nowhere" }), null);
   assert.equal(readLook({ r: [0, 0, 10, 10], c: Array.from({ length: 5000 }, () => ({ r: [0, 0, 1, 1], s: {} })) }).c.length < LOOK_LIMITS.nodes * 2, true, "a look has an end");
+});
+
+test("a background is one gradient and nothing else: no picture, no fetch hidden in or after it", () => {
+  const plain = "linear-gradient(rgba(255, 255, 255, 0.04), rgb(20, 20, 23))";
+  assert.equal(singleGradient(plain), plain);
+  assert.equal(readLook({ r: [0, 0, 10, 10], s: { backgroundImage: plain } }).s.backgroundImage, plain);
+  for (const sneaky of [
+    "linear-gradient(red, red), url(https://elsewhere.example/x.png)",
+    "linear-gradient(red, red), image-set(\"https://elsewhere.example/x.png\" 1x)",
+    "radial-gradient(red, blue), linear-gradient(red, red)",
+    "linear-gradient(red, red) , cross-fade(url(x.png), url(y.png), 50%)",
+    "linear-gradient(red, image(https://elsewhere.example/x.png))",
+    "conic-gradient(red, element(#secret))",
+    "linear-gradient(red, \\75rl(x))",
+    "linear-gradient(red, red))",
+    "linear-gradient(red, red",
+  ]) {
+    assert.equal(singleGradient(sneaky), "", sneaky);
+    assert.equal(readLook({ r: [0, 0, 10, 10], s: { backgroundImage: sneaky } }).s.backgroundImage, undefined, sneaky);
+  }
+  // Nor in any other value.
+  assert.deepEqual(readLook({ r: [0, 0, 10, 10], s: { filter: "drop-shadow(0 0 1px red) image-set(x 1x)", boxShadow: "0 0 2px cross-fade(red)" } }).s, {});
+});
+
+test("a picture of this site is a raster file or one of the game's own flags: no other SVG", () => {
+  const picture = (p) => readLook({ r: [0, 0, 10, 10], c: [{ t: "img", r: [0, 0, 10, 10], s: {}, p }] }).c[0].p;
+  assert.equal(picture("/logo.png"), "/logo.png");
+  assert.equal(picture("/flags/w160/at.png"), "/flags/w160/at.png");
+  assert.equal(picture("/flags/at.svg"), "/flags/at.svg", "the game's own flag of Austria, as the game itself draws it");
+  assert.equal(picture("/play/flags/gb-eng.svg"), "/play/flags/gb-eng.svg", "a site built under a folder");
+  for (const refused of ["/flags/zz.svg", "/flags/at.svg?x=1", "/brands/discord.svg", "/uploads/flag.svg", "/flags/../x.svg", "/../flags/at.svg", "/api/secret", "/x.svg"]) {
+    assert.equal(picture(refused), undefined, refused);
+  }
 });
 
 test("a menu closed and slid off the screen is not where the player sees it", () => {

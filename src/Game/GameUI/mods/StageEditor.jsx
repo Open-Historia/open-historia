@@ -27,7 +27,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "rea
 import { checkProgram } from "../../../runtime/language/check.js";
 import { MOD_LIMITS, modPictureOf, modSoundOf } from "../../../runtime/language/mods.js";
 import { ANCHORS, DEFAULT_PART_PROGRAM, GAME_LOOK, MAX_ALTITUDE_KM, anchorPoint, boardMap, mapPlace, partCostumes, startCostume } from "../../../runtime/language/stageEngine.js";
-import { UI_PARTS, boardLayout, uiPart } from "../../../runtime/ui/uiParts.js";
+import { UI_PARTS, boardLayout, isReservedPart, noteBoardOpened, uiPart } from "../../../runtime/ui/uiParts.js";
 import { readShippedLooks } from "../../../runtime/ui/partLooks.js";
 import PartLook from "../programs/PartLook.jsx";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
@@ -535,6 +535,8 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
   // The look the game ships with, for what this device's own game has not shown yet.
   const [shipped, setShipped] = useState(null);
   useEffect(() => {
+    // From now on this device's games note where their buttons stand and how they look, for this board.
+    noteBoardOpened();
     let alive = true;
     void import("../../../runtime/ui/defaultPartLooks.json").then((module) => alive && setShipped(readShippedLooks(module.default)), () => {});
     return () => {
@@ -734,6 +736,7 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
             </label>
           ) : null}
           {onMap ? <div style={{ ...hint, flex: "1 1 100%" }}>On the map: it goes with the game's map, flat or globe. Here the world is laid flat over the stage, and what scripts draw on the map shows only in a game.</div> : null}
+          {entry?.kind === "part" && isReservedPart(entry.key) ? <div style={{ ...hint, flex: "1 1 100%" }}>This is the player's way out of the game: a mod cannot hide, move, re-dress or reprogram it, and no sprite covers it.</div> : null}
         </div>
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem", padding: "0.5rem 0.6rem 0" }}>
           <input aria-label="Find a sprite" onChange={(event) => setFind(event.target.value)} placeholder="Find a sprite" style={{ ...input, flex: "1 1 8rem", width: "auto" }} value={find} />

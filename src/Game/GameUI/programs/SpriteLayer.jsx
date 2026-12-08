@@ -31,8 +31,19 @@
 // The editor's stage has no map: the world is laid flat over its board
 // (stageEngine.js boardMap), so a mod's scripts run there all the same.
 //
-// With no mod that has sprites or changes a button, this draws nothing,
-// watches nothing and leaves the game's style alone.
+// The player's way out of the game (the game menu and the leave-the-game
+// button: uiParts.js RESERVED_PART_IDS) is never changed, pressed or covered by
+// a mod: those parts are drawn above this layer, and a press on a mod's sprite
+// or on a part a mod moved, where one of them lies, goes to it
+// (guardReservedParts). One mod moves the map's camera at most twice a second,
+// and never while the player has the map in hand (mapBridge.js).
+//
+// With no mod that has sprites or changes a button, this draws nothing and
+// leaves the game's style alone. One thing runs in every game: on a device
+// whose player has opened the mod editor's sprites board, while the page is
+// idle, every few seconds, where the game's buttons stand and how they look is
+// noted for that board (uiParts.js rememberLayout), and written only when it
+// changed. On any other device nothing is noted.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -40,7 +51,8 @@ import { alongGreatCircle, createStageEngine, greatCircleKm, keyName, stageReads
 import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
 import { PROGRAM_MESSAGE_EVENT, PROGRAM_UI_EVENT, sendStageMessageToGame, sendStageMessageToMods, stagePlaceOf, stageWorldContext } from "../../../runtime/language/programRuntime.js";
 import { ACHIEVEMENT_UNLOCKED_EVENT } from "../../../runtime/achievements/events.js";
-import { applyParts, partRect, pressPart, rememberLayout, watchPartClicks } from "../../../runtime/ui/uiParts.js";
+import { MOD_LAYER_ATTRIBUTE, applyParts, boardWasOpened, guardReservedParts, handedOn, partRect, pressAt, pressPart, rememberLayout, reservedAt, watchPartClicks, whenIdle } from "../../../runtime/ui/uiParts.js";
+import { wipeOldLooks } from "../../../runtime/ui/partLooks.js";
 import { createMapBridge, mapSpriteHost, setModDrawings, subscribeMapClicks, subscribeMapMoves, subscribeModMap } from "../../../runtime/ui/mapBridge.js";
 import { motionReduced } from "../../../runtime/motion.js";
 import { subscribeUiTheme, uiThemeForMods } from "../../../runtime/uiTheme.js";
@@ -314,8 +326,9 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
         unproject: (x, y) => callbacks.current.map?.unproject(x, y) ?? null,
         camera: () => callbacks.current.map?.camera() ?? null,
         placeOf: (kind, name) => callbacks.current.map?.placeOf(kind, name) ?? null,
-        flyTo: (lat, lon, zoom) => callbacks.current.map?.flyTo(lat, lon, zoom) ?? 0,
-        lookAt: (lat, lon) => callbacks.current.map?.lookAt(lat, lon),
+        // (Who asks: one mod's moves of the camera are spaced, whatever the others do.)
+        flyTo: (lat, lon, zoom) => callbacks.current.map?.flyTo(lat, lon, zoom, mod.id) ?? 0,
+        lookAt: (lat, lon) => callbacks.current.map?.lookAt(lat, lon, mod.id),
       },
       onSound: (event) => (event.action === "play" ? sounds.play(event.sound, event.volume) : event.action === "stop" ? sounds.stop() : sounds.volume(event.volume)),
       onToGame: (text) => (callbacks.current.onToGame ? callbacks.current.onToGame(text) : live && sendStageMessageToGame(mod.id, text)),
@@ -420,8 +433,12 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     const keyUp = onKey(false);
     const move = (event) => { input.current.mouse = { ...point(event), down: input.current.mouse.down }; };
     const down = (event) => {
+      // A click the page handed on (to what lies under a see-through sprite) was counted when it was made.
+      if (handedOn(event)) return;
       const at = point(event);
       input.current.mouse = { ...at, down: true };
+      // A press where the player's way out of the game lies is the game's, never a sprite's.
+      if (live && reservedAt(event.clientX, event.clientY)) return;
       // A click on one of the game's buttons a mod gave scripts comes through watchPartClicks instead.
       if (!event.target?.closest?.("[data-oh-part]")) input.current.clicks.push(at);
     };
@@ -443,18 +460,26 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
       area.removeEventListener("pointerup", up);
       window.removeEventListener("blur", blur);
     };
-  }, [stage, keysFrom, screen.width, screen.height]);
+  }, [stage, keysFrom, screen.width, screen.height, live]);
 
-  // A click on a see-through part of a sprite goes on to what is under it.
+  // A click on a see-through part of a sprite goes on to what is under it, as the pointer's own: pressed,
+  // let go and clicked at that point, so the map's canvas and an icon's shape hear it too. Where the
+  // player's way out of the game lies, the click is always its, sprite or not.
   const through = (event) => {
+    if (handedOn(event)) return;
     const engine = engineRef.current;
     const box = boxRef.current?.getBoundingClientRect();
     if (!engine || !box) return;
+    const reserved = live ? reservedAt(event.clientX, event.clientY) : null;
+    if (reserved) {
+      pressAt(reserved, event.clientX, event.clientY);
+      return;
+    }
     const scale = screen.width / box.width;
     if (engine.hitAt((event.clientX - box.left) * scale - screen.width / 2, screen.height / 2 - (event.clientY - box.top) * scale)) return;
     const host = mapHost?.() ?? null;
     const under = document.elementsFromPoint(event.clientX, event.clientY).find((element) => !boxRef.current.contains(element) && !host?.contains(element));
-    under?.click?.();
+    if (under) pressAt(under, event.clientX, event.clientY);
   };
 
   if (!stage) return null;
@@ -479,7 +504,7 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     </>
   );
   return (
-    <div onClick={through} ref={boxRef} style={{ inset: 0, outline: "none", overflow: "hidden", pointerEvents: "none", position: "absolute" }} tabIndex={keysFrom === "self" ? 0 : undefined}>
+    <div {...{ [MOD_LAYER_ATTRIBUTE]: "" }} onClick={through} ref={boxRef} style={{ inset: 0, outline: "none", overflow: "hidden", pointerEvents: "none", position: "absolute" }} tabIndex={keysFrom === "self" ? 0 : undefined}>
       {host ? createPortal(mapLayer, host) : marks.map((mark) => <StrikeMark height={screen.height} key={mark.key} mark={mark} shift={NO_SHIFT} width={screen.width} />)}
       {sprites.map((sprite, layer) => (!onTheMap(sprite) && sprite.shown && sprite.picture ? (
         <Clipped clip={sprite.clip} height={screen.height} key={sprite.name} layer={layer + 1} width={screen.width}>
@@ -533,11 +558,22 @@ const SpriteLayer = ({ hidden = false }) => {
   useEffect(() => {
     const resize = () => setScreen({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener("resize", resize);
-    // The editor's board learns where this player's game puts its buttons.
-    const noting = setInterval(rememberLayout, 4000);
+    // Looks noted before typed words were left out go, unread.
+    wipeOldLooks();
+    // The editor's board learns where this player's game puts its buttons: only on a device whose
+    // player has opened that board, and only while the page is idle.
+    let callOff = null;
+    const noting = setInterval(() => {
+      if (callOff || !boardWasOpened()) return;
+      callOff = whenIdle(() => {
+        callOff = null;
+        rememberLayout();
+      });
+    }, 4000);
     return () => {
       window.removeEventListener("resize", resize);
       clearInterval(noting);
+      callOff?.();
     };
   }, []);
 
@@ -564,6 +600,8 @@ const SpriteLayer = ({ hidden = false }) => {
   }, [scripted, hidden]);
 
   useEffect(() => () => applyParts([]), []);
+  // The player's way out is never covered by what a mod put on the page.
+  useEffect(() => (hidden || !withSprites.length ? undefined : guardReservedParts()), [hidden, withSprites]);
   useEffect(() => {
     if (!withSprites.length) applyParts([]);
   }, [withSprites]);

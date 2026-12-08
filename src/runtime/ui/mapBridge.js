@@ -178,6 +178,12 @@ export const paintedRegions = (byMod, idsOf) => {
 
 let live = null;
 let host = null;
+// Whether the player has the map in hand now (dragging, zooming, turning it): no mod moves the camera then.
+let playerMoving = false;
+const GRAB_EVENTS = ["dragstart", "zoomstart", "rotatestart", "pitchstart"];
+export const playerMovingMap = () => playerMoving;
+// The least time between two moves of the camera by one mod (lookAt, flyTo), in milliseconds.
+export const CAMERA_GAP_MS = 500;
 const mapListeners = new Set();
 const moveListeners = new Set();
 const clickListeners = new Set();
@@ -221,6 +227,14 @@ export const setModDrawings = (modId, drawings) => {
 export const registerModMap = (map, { whatIsAt = null } = {}) => {
   const entry = { map, whatIsAt };
   const moved = () => tell(moveListeners);
+  // The player's own hand on the map (a drag, a wheel or a pinch: what comes from an event of the
+  // page), until the map stands still again. No mod moves the camera meanwhile.
+  const grabbed = (event) => {
+    if (event?.originalEvent || event?.type === "dragstart") playerMoving = true;
+  };
+  const stood = () => {
+    playerMoving = false;
+  };
   const clicked = (event) => {
     if (!clickListeners.size || !event?.lngLat) return;
     let names = null;
@@ -230,17 +244,23 @@ export const registerModMap = (map, { whatIsAt = null } = {}) => {
     tell(clickListeners, { lat: normalLatitude(event.lngLat.lat), lon: normalLongitude(event.lngLat.lng), country: String(names?.country ?? ""), region: String(names?.region ?? "") });
   };
   live = entry;
+  playerMoving = false;
   map.on("move", moved);
   map.on("resize", moved);
   // Beside the game's own answer to the click, never in its place.
   map.on("click", clicked);
+  for (const type of GRAB_EVENTS) map.on(type, grabbed);
+  map.on("moveend", stood);
   tell(mapListeners);
   return () => {
     map.off("move", moved);
     map.off("resize", moved);
     map.off("click", clicked);
+    for (const type of GRAB_EVENTS) map.off(type, grabbed);
+    map.off("moveend", stood);
     if (live !== entry) return;
     live = null;
+    playerMoving = false;
     host?.remove();
     host = null;
     tell(mapListeners);
@@ -256,6 +276,8 @@ export const mapSpriteHost = () => {
     host?.remove();
     host = document.createElement("div");
     host.setAttribute("data-oh-map-sprites", "");
+    // A mod's own box (uiParts.js MOD_LAYER_ATTRIBUTE): what is drawn in it never covers the player's way out of the game.
+    host.setAttribute("data-oh-mod-layer", "");
     Object.assign(host.style, { inset: "0", overflow: "hidden", pointerEvents: "none", position: "absolute", zIndex: "3" });
     container.appendChild(host);
   }
@@ -281,9 +303,22 @@ const TRUSTED_PX = 24;
 
 /**
  * The `map` a stage engine takes, over the live map. `placeOf(kind, name)`: where a country or a region
- * is ({ lat, lon } | null); `reduceMotion()`: the player wants no flying.
+ * is ({ lat, lon } | null); `reduceMotion()`: the player wants no flying; `clock()`: milliseconds.
+ * flyTo and lookAt take who asks (a mod's id) last: one mod moves the camera at most once every
+ * CAMERA_GAP_MS, and no mod moves it while the player has the map in hand; a move refused is
+ * nothing (flyTo takes 0 seconds), so a script that looks somewhere forever never holds the map.
  */
-export const createMapBridge = ({ placeOf = () => null, reduceMotion = () => false } = {}) => {
+export const createMapBridge = ({ placeOf = () => null, reduceMotion = () => false, clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now()) } = {}) => {
+  // When each mod last moved the camera.
+  const movedAt = new Map();
+  const cameraFree = (who) => {
+    if (playerMoving) return false;
+    const at = clock();
+    const key = String(who ?? "");
+    if (movedAt.has(key) && at - movedAt.get(key) < CAMERA_GAP_MS) return false;
+    movedAt.set(key, at);
+    return true;
+  };
   // What is asked of the map once and used for every sprite of a frame.
   let seen = null;
   const look = () => {
@@ -362,9 +397,9 @@ export const createMapBridge = ({ placeOf = () => null, reduceMotion = () => fal
     },
     placeOf,
     // → the seconds it takes (0 when it is there at once).
-    flyTo(lat, lon, zoom) {
+    flyTo(lat, lon, zoom, who = "") {
       const map = liveModMap();
-      if (!map) return 0;
+      if (!map || !cameraFree(who)) return 0;
       try {
         const centre = map.getCenter();
         const km = greatCircleKm({ lat: centre.lat, lon: centre.lng }, { lat, lon });
@@ -379,9 +414,11 @@ export const createMapBridge = ({ placeOf = () => null, reduceMotion = () => fal
         return 0;
       }
     },
-    lookAt(lat, lon) {
+    lookAt(lat, lon, who = "") {
+      const map = liveModMap();
+      if (!map || !cameraFree(who)) return;
       try {
-        liveModMap()?.jumpTo({ center: [lon, lat] }, MOD_CAMERA);
+        map.jumpTo({ center: [lon, lat] }, MOD_CAMERA);
       } catch { /* the map is gone */ }
     },
   };
