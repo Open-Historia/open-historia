@@ -104,6 +104,8 @@ export const normalizeFortifications = (value) => (Array.isArray(value) ? value 
   return {
     id: idOf(wall.id, `wall-${at + 1}`),
     name: clean(wall.name),
+    // (The place a line a staff asked for stands before, by name: what the game names it by. forces/engineer.js)
+    ...(clean(wall.before) ? { before: clean(wall.before) } : {}),
     owner: clean(wall.owner),
     level: Math.round(numberIn(wall.level, WALL_LEVEL_LEAST, WALL_LEVEL_MOST, 5)),
     points,

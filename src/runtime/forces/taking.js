@@ -2031,7 +2031,7 @@ export const settleGround = (run) => {
       if (!holder || !relations.hostile(holder, line.owner)) continue;
       line.open[stretch] = 1;
       line.worn[stretch] = 1;
-      run.say({ k: "line-lost", line: line.id, name: line.name, owner: line.owner, stretch, to: holder });
+      run.say({ k: "line-lost", line: line.id, name: line.name, ...(line.before ? { before: line.before } : {}), owner: line.owner, stretch, to: holder });
     }
   }
 };

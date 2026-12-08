@@ -359,7 +359,9 @@ const askForLine = (run, owner) => {
     const far = kmBetween(point[0], point[1], inside[0], inside[1], atlas.measure);
     return far > 0 ? pointBetween(point[0], point[1], inside[0], inside[1], Math.min(0.8, back / far), atlas.measure) : point;
   });
-  asked.push({ owner, points, name: `${owner} line before ${atlas.regions[entry.region].name}` });
+  // (Its facts, not words: whose it is and the place it stands before. The game names it in the player's language:
+  // Game/Map/warRoomMarks.js lineNameOf.)
+  asked.push({ owner, points, before: run.regionName(entry.region) });
 };
 
 // ---- the stance a staff fights in ----------------------------------------------------------------

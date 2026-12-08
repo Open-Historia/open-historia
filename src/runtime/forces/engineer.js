@@ -1,6 +1,6 @@
 /*! Open Historia — forces: the lines a staff asked for, built © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // A staff outmatched in its war asks for a fortified line behind its most threatened border (staff.js askForLine): the
-// run hands the asking out with its result (`fortify`: [{ owner, points, name }]). Here the turn has each built, as the
+// run hands the asking out with its result (`fortify`: [{ owner, points, before }]: the place it stands before, by name). Here the turn has each built, as the
 // old engine's lab engineer did (fronts/engineer.js), by the very op a person's war room sends (fronts/fortifyOps.js
 // applyFortifyOp): on the country's own ground, every kilometre of it, or not at all; at the highest level up to
 // ENGINEER_LEVEL_MOST whose building its treasury and men see through within ENGINEER_DAYS_MOST (fortifyCost.js), and
@@ -18,7 +18,7 @@ import { nameKey } from "./parties.js";
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
-// The world with the lines asked for begun: { world, built: [{ owner, name, level, km, days }] }.
+// The world with the lines asked for begun: { world, built: [{ owner, before, level, km, days }] }.
 //   asked    the run's `fortify`
 //   players  the countries people play: a line of theirs is theirs to draw
 //   date     the game's date: the day building begins
@@ -47,10 +47,10 @@ export const buildStaffLines = (world, asked, { players = [], date = "", chart =
         points = points.slice(1, -1);
         continue;
       }
-      const done = applyFortifyOp(next, { op: "fortify", points, level, name: clean(entry?.name) }, { player: owner, date, chart });
+      const done = applyFortifyOp(next, { op: "fortify", points, level, before: clean(entry?.before) }, { player: owner, date, chart });
       if (!done.error) {
         next = done.world;
-        built.push({ owner, name: clean(entry?.name), level, km: Math.round(costOf(points, level).km), days: done.days });
+        built.push({ owner, before: clean(entry?.before), level, km: Math.round(costOf(points, level).km), days: done.days });
       }
       break;
     }
