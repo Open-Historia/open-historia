@@ -546,3 +546,28 @@ test("on a world of two wars, a run gone on with from a checkpoint of any mornin
     assert.equal(JSON.stringify(resumed.result()), end, `gone on with from day ${day}`);
   }
 });
+
+test("a broken formation's place to fall back to is kept while its refuge is the same place, gone on with from a checkpoint sent as bytes as in the run fought whole", () => {
+  // (A refuge is a region's own middle, the map's: a checkpoint copies it, and a run gone on with, told the map's own
+  // middle again, took it for another refuge and chose its place to fall back to anew. tasks.js samePlace)
+  const world = worldOf({ layout: ["AABB", "AABB"], legend, step: 1, wars: atWar });
+  const broken = world.stand("Aland", 0, 1, { east: 0.3 });
+  for (const north of [-0.2, 0.2]) world.stand("Borduria", 0, 2, { east: -0.2, north });
+  const home = world.region(1, 0);
+  const tell = (run) => {
+    const troop = run.troops.find((one) => one.id === broken.id);
+    troop.out = true;
+    troop.refuge = run.atlas.regions[home].at;
+  };
+  const whole = world.begin({ armySizeOf: () => 0 });
+  tell(whole);
+  whole.step();
+  const resumed = createForcesRun(world.input({ armySizeOf: () => 0 }), v8.deserialize(v8.serialize(whole.checkpoint())));
+  for (const run of [whole, resumed]) {
+    tell(run);
+    run.step();
+  }
+  const placeOf = (run) => run.troops.find((one) => one.id === broken.id).backTo.place;
+  assert.deepEqual(placeOf(resumed), placeOf(whole));
+  assert.equal(JSON.stringify(resumed.result()), JSON.stringify(whole.result()));
+});

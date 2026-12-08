@@ -1014,6 +1014,9 @@ export const standApart = (run) => {
   }
 };
 
+// Whether two places ([lng, lat], or null) are the same place.
+const samePlace = (one, other) => one === other || (Array.isArray(one) && Array.isArray(other) && one[0] === other[0] && one[1] === other[1]);
+
 // The morning's reading of every order into tasks. Orders with nobody left under them are closed.
 export const assignTasks = (run) => {
   const { atlas, relations } = run;
@@ -1072,10 +1075,13 @@ export const assignTasks = (run) => {
   // Those conquering keep their rank and their room, and are pressed aside by strong defenders ahead (front.js).
   keepTheFront(run);
   // A broken formation falls back, whatever it was told: to one place, straight back where it can (front.js
-  // fallBackPlace), chosen once each time it breaks.
+  // fallBackPlace), chosen once each time it breaks. (Each time its refuge is another place: told by the place, not
+  // by the list it is kept in. A refuge is a region's own middle, the map's: a checkpoint copies it, and a run gone
+  // on with from one, told by the list, found its refuge another each time it was told the map's again, and chose
+  // its place anew where the run fought whole went on to the old one.)
   for (const troop of run.troops) {
     if (troop.gone || !troop.out) continue;
-    if (!troop.backTo || troop.backTo.refuge !== troop.refuge) troop.backTo = { refuge: troop.refuge, place: fallBackPlace(run, troop) };
+    if (!troop.backTo || !samePlace(troop.backTo.refuge, troop.refuge)) troop.backTo = { refuge: troop.refuge, place: fallBackPlace(run, troop) };
     troop.task = { kind: "back", goal: troop.backTo.place ?? null, region: -1, regions: null, prey: null, forced: false, trespass: true };
   }
   formUp(run);
