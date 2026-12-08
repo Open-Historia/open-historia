@@ -12,7 +12,9 @@ import { mutateFlagsState } from "./gameState.js";
 import { flagImageUrlFromGid } from "./countryFlags.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity, resolveStockCountryCode } from "./polityIdentity.js";
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
-import { flagValueForDisplay, flagValueForStorage } from "../../server/flagSvg.js";
+import { flagValueForStorage } from "../../server/flagSvg.js";
+import { drawableFlag } from "./flagDoor.js";
+import { flagForPlayers } from "./flagPicture.js";
 
 const str = (value) => String(value ?? "").trim();
 const norm = (value) => str(value).toLowerCase();
@@ -124,9 +126,11 @@ const customFlagForCandidates = (flags, candidates) => {
 // `identityIndex`: the world's (polityIdentity.js buildPolityIdentityIndex), for a caller resolving many flags at once.
 //
 // A chosen flag (flags.json, or the flag on the polity's record) is handed out
-// as flagValueForDisplay makes it: an SVG one cleaned again, so a save from
-// before the cleaner or a flag a modified host or guest wrote is never drawn as
-// it came; null when the cleaner refuses it.
+// only as the flag door makes it (runtime/flagDoor.js drawableFlag): an SVG one
+// cleaned again, so a save from before the cleaner or a file from elsewhere is
+// never drawn as it came; null when it must not be drawn (the cleaner refuses
+// it, or it is an address other than a built-in flag's). A chosen flag that is
+// refused is still the answer: nothing falls back to the value as written.
 export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = null } = {}) => {
   const input = typeof polity === "string" ? { name: polity } : (polity || {});
   const polityKey = uniqueResolvedIdentity(input, world, identityIndex);
@@ -141,7 +145,7 @@ export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = n
   ]);
   if (custom) {
     return {
-      imageUrl: flagValueForDisplay(custom.imageUrl),
+      imageUrl: drawableFlag(custom.imageUrl),
       polityKey: polityKey || custom.key,
       source: "custom",
     };
@@ -149,7 +153,7 @@ export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = n
 
   if (str(record?.flag)) {
     return {
-      imageUrl: flagValueForDisplay(str(record.flag)),
+      imageUrl: drawableFlag(str(record.flag)),
       polityKey,
       source: "legacy-polity",
     };
@@ -252,13 +256,15 @@ export const resolveWritablePolityKey = (polity, world) => {
 
 // `fence`: the entry of a shared game's host queue it is set in (the "flag"
 // request, multiplayer/host/gameHost.js), which its write carries.
+// `draw`: how an SVG flag is drawn as a PNG for a shared game (the browser's
+// drawing, runtime/flagPicture.js, unless a test gives its own).
 //
 // Every flag set here passes flagValueForStorage first (server/flagSvg.js): an
 // SVG flag is cleaned to the flag SVG policy and stored as base64, anything
 // else is kept as it is. This is the one door for a country's flag, so the
 // flag creator, an upload, a community flag, and a shared game's guest (whose
 // request the host applies through this same function) all arrive cleaned.
-export const setPolityFlag = async ({ polity, world, dataUrl: rawDataUrl, fence = null }) => {
+export const setPolityFlag = async ({ polity, world, dataUrl: rawDataUrl, fence = null, draw = undefined }) => {
   const key = resolveWritablePolityKey(polity, world);
   if (!key) throw new Error("Cannot change a flag without a resolvable polity identity.");
   const dataUrl = flagValueForStorage(str(rawDataUrl));
@@ -268,8 +274,13 @@ export const setPolityFlag = async ({ polity, world, dataUrl: rawDataUrl, fence 
   // country, or for a country the AI plays when the asker is the host (the
   // owner, 2026-11-16), and the next view brings it. A page's own write was
   // answered "saved" and dropped. Resolves with the flags as they will stand.
+  //
+  // What goes to the host is a picture, never SVG: a flag made on this device
+  // (the flag creator's, or an SVG file) is drawn here as a PNG first, so no
+  // player's SVG is ever drawn on another player's device.
   if (inSharedGame()) {
-    const image = str(dataUrl);
+    const image = str(dataUrl) ? await flagForPlayers(str(dataUrl), draw ? { draw } : undefined) : "";
+    if (str(dataUrl) && !image) throw new Error("That flag could not be made into a picture for the other players.");
     const answer = await requestFromHost("flag", { country: key, image });
     if (!answer.ok) throw new Error(answer.error || "The host did not take that flag.");
     const held = canonicalizeFlagMap(await readJson(JSON_URLS.flags, { defaultValue: {} }).catch(() => ({})), world);

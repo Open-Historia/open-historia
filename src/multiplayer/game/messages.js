@@ -122,10 +122,15 @@ export const VIEW_PARTS = Object.freeze({ feed: Object.freeze({ of: "world", key
 const EPOCH = str(24, { min: 1, pattern: /^[0-9a-z]+$/ });
 const REV = int(0, 2 ** 40);
 
-// A flag as the "flag" request carries it: an image as a data URL, scaled as
-// the flag picker scales an upload, or nothing.
+// A flag as the "flag" request carries it: a picture as a data URL, scaled as
+// the flag picker scales an upload, or nothing. Never SVG: no player's SVG is
+// drawn on another player's device (the owner, 2026-12-03 and 2026-12-07). A
+// page draws its own SVG flag as a PNG before it asks
+// (runtime/polityFlags.js setPolityFlag), a host does the same for the flags
+// of a view (host/engineMain.js), and a page keeps only pictures from a view
+// (client/remoteRuntime.js). An older build that still sends SVG is refused here.
 export const FLAG_IMAGE_MAX = 400_000;
-const FLAG_IMAGE = /^(data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/]+=*)?$/;
+const FLAG_IMAGE = /^(data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*)?$/;
 
 // The longest a conversation's name may be (the "thread" request's `title`).
 export const THREAD_TITLE_MAX = 120;

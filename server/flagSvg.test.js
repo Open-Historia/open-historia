@@ -8,11 +8,15 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  FLAG_FOR_PLAYERS_MAX_CHARS,
   FLAG_SVG_MAX_BYTES,
   FLAG_SVG_MAX_IMPORT_BYTES,
   dataUrlParts,
   flagValueForDisplay,
   flagValueForStorage,
+  flagsFromPlayers,
+  isBuiltInFlagAddress,
+  isFlagForPlayers,
   isFlagSvgId,
   isSvgFlagValue,
   sanitizeFlagSvg,
@@ -200,9 +204,50 @@ test("a data: URL that is not a picture is refused at the door; pictures and add
   for (const bad of ["data:text/html;base64,PHNjcmlwdD4=", "data:text/html,<script>alert(1)</script>", "data:application/xml,<svg/>", "data:,<svg/>", "data:image/svg+xml"]) {
     assert.throws(() => flagValueForStorage(bad), /not a picture|could not be read|cannot be used/, bad);
   }
-  for (const good of ["data:image/png;base64,iVBORw0KGgo=", "data:image/jpeg;base64,/9j/", "data:image/webp;base64,UklG", "https://flagcdn.com/fr.svg", "/flags/fr.svg", ""]) {
+  for (const good of ["data:image/png;base64,iVBORw0KGgo=", "data:image/jpeg;base64,/9j/", "data:image/webp;base64,UklG", "https://flagcdn.com/fr.svg", ""]) {
     assert.equal(flagValueForStorage(good), good);
   }
+});
+
+// Round two I2: a flag that is a web address. The only address a flag may be is a built-in
+// flag's (stored as its flagcdn.com address, drawn from the game's own copy).
+test("a flag that is an address: only a built-in flag's is stored or drawn", () => {
+  const builtIn = ["https://flagcdn.com/fr.svg", "http://flagcdn.com/gb-eng.svg", "https://flagcdn.com/w160/de.png", "https://flagcdn.com/256x192/pl.webp", "HTTPS://FLAGCDN.COM/FR.SVG"];
+  for (const value of builtIn) {
+    assert.equal(isBuiltInFlagAddress(value), true, value);
+    assert.equal(flagValueForStorage(value), value);
+    assert.equal(flagValueForStorage(` ${value} `), value, "kept without the spaces around it");
+    assert.equal(flagValueForDisplay(value), value);
+    assert.equal(isFlagForPlayers(value), true);
+  }
+  const refused = [
+    "https://e.example/x.svg", "http://127.0.0.1:8080/x.png", "//e.example/x.svg", "file:///c:/x.svg", "blob:https://e.example/1", "javascript:alert(1)",
+    "/flags/fr.svg", "flags/fr.svg", "x.svg", "https://flagcdn.com.e.example/fr.svg", "https://e.example/flagcdn.com/fr.svg", "https://flagcdn.com/fr.svg?x=https://e.example",
+    "https://flagcdn.com/fr.svg#x", "https://flagcdn.com/../fr.svg", "https://user@flagcdn.com/fr.svg", "https://flagcdn.com/fr.html", "ftp://flagcdn.com/fr.svg",
+  ];
+  for (const value of refused) {
+    assert.equal(isBuiltInFlagAddress(value), false, value);
+    assert.throws(() => flagValueForStorage(value), /web address/, value);
+    assert.equal(flagValueForDisplay(value), null, value);
+    assert.equal(isFlagForPlayers(value), false, value);
+  }
+  for (const nothing of ["", null, undefined, 7, {}]) assert.equal(flagValueForDisplay(nothing), null);
+  // A data: URL that is not a picture is not drawn either.
+  for (const value of ["data:text/html,<p>x</p>", "data:application/xml,<svg/>", "data:,x"]) assert.equal(flagValueForDisplay(value), null, value);
+  assert.equal(flagValueForDisplay("data:image/png;base64,iVBORw0KGgo="), "data:image/png;base64,iVBORw0KGgo=");
+});
+
+// Nothing another player sent is drawn as SVG: what crosses between players is a picture.
+test("a flag crossing between players is a picture or a built-in flag, never SVG", () => {
+  const svg = svgFlagDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><rect width="3" height="2"/></svg>`);
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  for (const value of [png, "data:image/jpeg;base64,/9j/", "data:image/webp;base64,UklG", "data:image/gif;base64,R0lG", "https://flagcdn.com/fr.svg"]) assert.equal(isFlagForPlayers(value), true, value);
+  for (const value of [svg, "data:image/svg+xml,%3Csvg/%3E", "data:IMAGE/SVG+XML;base64,PHN2Zy8+", "data:image/png,abc", " data:image/png;base64,AAAA", "data:image/png;base64,AA AA", "data:image/avif;base64,AAAA", "data:text/html;base64,AAAA", "https://e.example/x.png", "", null]) {
+    assert.equal(isFlagForPlayers(value), false, String(value).slice(0, 40));
+  }
+  assert.deepEqual(flagsFromPlayers({ Estonia: png, Latvia: svg, Lithuania: "https://flagcdn.com/lt.svg", Poland: "https://e.example/pl.svg", Finland: 7 }), { Estonia: png, Lithuania: "https://flagcdn.com/lt.svg" });
+  assert.deepEqual(flagsFromPlayers(null), {});
+  assert.equal(FLAG_FOR_PLAYERS_MAX_CHARS, 400_000);
 });
 
 test("a flag is cleaned again before it is drawn; one the cleaner refuses is not drawn", () => {

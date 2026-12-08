@@ -647,14 +647,55 @@ export const svgFromFlagValue = (value) => {
   }
 };
 
+// The one address a flag may be: a built-in flag, which saves and scenarios
+// store as its flagcdn.com address (runtime/countryFlags.js) and the game
+// draws from the copy it ships (bundledFlagUrl), fetching nothing.
+const BUILT_IN_FLAG_ADDRESS = /^https?:\/\/flagcdn\.com\/(?:(?:[wh][0-9]+|[0-9]+x[0-9]+)\/)?[a-z]{2}(?:-[a-z]{2,3})?\.(?:svg|png|webp|jpe?g)$/i;
+
+/**
+ * The value is the address of a built-in flag: the only address a flag may
+ * be. Any other address (https://…, //…, file:, blob:, javascript:, a path)
+ * is refused where a flag is stored and where one is drawn: the game never
+ * loads a flag from anywhere but itself, whoever wrote the address.
+ */
+export const isBuiltInFlagAddress = (value) => typeof value === "string" && BUILT_IN_FLAG_ADDRESS.test(value);
+
+// A flag as it may cross between players: a base64 PNG, JPEG, WebP or GIF,
+// never SVG (the shared game's "flag" request and the flags of a view,
+// multiplayer/game/messages.js; an imported roster).
+const SHARED_FLAG_PICTURE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+
+/** The most characters a flag crossing between players may be (the shared game's "flag" request, multiplayer/game/messages.js FLAG_IMAGE_MAX). */
+export const FLAG_FOR_PLAYERS_MAX_CHARS = 400_000;
+
+/**
+ * The value may cross between players as it is: a picture (never SVG), or a
+ * built-in flag's address. Nothing another player sent is drawn as SVG.
+ */
+export const isFlagForPlayers = (value) => typeof value === "string" && (SHARED_FLAG_PICTURE.test(value) || isBuiltInFlagAddress(value));
+
+/** A map of flags with only those that may cross between players (isFlagForPlayers). */
+export const flagsFromPlayers = (flags) => {
+  const out = {};
+  if (!flags || typeof flags !== "object" || Array.isArray(flags)) return out;
+  for (const [key, value] of Object.entries(flags)) if (isFlagForPlayers(value)) out[key] = value;
+  return out;
+};
+
 /**
  * A flag value made safe to store: an SVG one cleaned (and re-encoded as
- * base64), a picture or an address returned as it is. Throws when an SVG
- * cannot be used, or a data: URL is not a picture.
+ * base64), a picture or a built-in flag's address returned as it is, "" for
+ * none. Throws when an SVG cannot be used, a data: URL is not a picture, or
+ * the value is any other address.
  */
 export const flagValueForStorage = (value) => {
   const parts = dataUrlParts(value);
-  if (!parts) return value;
+  if (!parts) {
+    const address = String(value ?? "").trim();
+    if (!address) return "";
+    if (!isBuiltInFlagAddress(address)) throw new Error("That flag is a web address, and the game only uses flags it holds itself. Save the picture and choose the file.");
+    return address;
+  }
   if (!FLAG_DATA_TYPES.has(parts.mime)) throw new Error("That flag is not a picture the game can use.");
   if (parts.mime !== "image/svg+xml") return value;
   const svg = svgFromFlagValue(value);
@@ -668,13 +709,20 @@ const displayed = new Map();
 const DISPLAYED_MAX = 200;
 
 /**
- * A flag value as it may be drawn: an SVG one cleaned again (a save from
- * before the cleaner, or a flag a modified client sent), anything else as it
- * is; null when it must not be drawn. Remembered for the last few hundred
+ * A flag value as it may be drawn, or null when it must not be: an SVG one
+ * cleaned again (a save from before the cleaner, or a file from elsewhere), a
+ * picture as it is, a built-in flag's address as it is (drawn from the game's
+ * own copy). Any other address, and a data: URL that is not a picture, is
+ * null: nothing is fetched for a flag. Remembered for the last few hundred
  * SVG flags, so drawing a map of them stays cheap.
  */
 export const flagValueForDisplay = (value) => {
-  if (!isSvgFlagValue(value)) return value;
+  const parts = dataUrlParts(value);
+  if (!parts) {
+    const address = String(value ?? "").trim();
+    return isBuiltInFlagAddress(address) ? address : null;
+  }
+  if (parts.mime !== "image/svg+xml") return FLAG_DATA_TYPES.has(parts.mime) ? value : null;
   if (displayed.has(value)) {
     const hit = displayed.get(value);
     displayed.delete(value);

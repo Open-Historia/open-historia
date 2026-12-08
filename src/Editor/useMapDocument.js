@@ -14,6 +14,7 @@ import { migrateDocumentOwners, OWNER_SCHEMA } from "./documentMigration.js";
 import { normalizeTagList } from "../runtime/countryTags.js";
 import { findPolityKey, renamePolityInDocument } from "../../server/polityRename.js";
 import { flagValueForStorage } from "../../server/flagSvg.js";
+import { drawableFlags, storableFlags } from "../runtime/flagDoor.js";
 import { mergeCityMarkers } from "./cityMarkers.js";
 import { mergePolityRoster } from "./polityRoster.js";
 import { withoutPolities } from "./scenarioPuppets.js";
@@ -152,7 +153,10 @@ export const openStoredDocument = (stored) => {
       // existed has neither key, and setColorOverride/setFlag spread the current
       // value.
       colorOverrides: doc.colorOverrides || {},
-      flags: doc.flags || {},
+      // A document opened from a file keeps its flags only as the flag door
+      // keeps one (runtime/flagDoor.js): an SVG cleaned, no address but a
+      // built-in flag's.
+      flags: storableFlags(doc.flags),
       tags: doc.tags || {},
       polities: doc.polities || {},
       units: Array.isArray(doc.units) ? doc.units : [],
@@ -455,7 +459,8 @@ export const useMapDocument = (initial) => {
     basePalette: colors,
     colorOverrides: doc.colorOverrides || {},
     setColorOverride,
-    flags: doc.flags || {},
+    // As they may be drawn: every panel of the Workshop draws from this map.
+    flags: drawableFlags(doc.flags),
     setFlag,
     tags: doc.tags || {},
     setTags,

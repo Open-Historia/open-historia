@@ -24,7 +24,8 @@ import { APP_HEIGHT, useCanHover, useTouchPrimary } from "../../runtime/mobileUi
 import { getNationFlags } from "../../runtime/assets.js";
 import { economicDisplayUnitLabel, formatEconomicDisplayValue, getActiveEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
-import { bundledFlagUrl, flagImageUrlFromGid } from "../../runtime/countryFlags.js";
+import { bundledFlagUrl } from "../../runtime/countryFlags.js";
+import { resolveChosenPolityFlag, resolvePolityFlag } from "../../runtime/polityFlags.js";
 import {
   PROJECT_BOARD_LIMIT,
   applyProjectOpsToWorld,
@@ -334,9 +335,17 @@ const describeEffectForPlayer = (effect, owner) => {
 
 // ---- the owner's flag -------------------------------------------------------------
 
-const resolveOwnerFlagUrl = (owner, customFlags, polities) => {
+// Through the resolver, as every other panel asks (runtime/polityFlags.js): it
+// hands out a chosen flag only as it may be drawn. `chosenOnly`: a landless
+// player's own badge shows the flag they picked, never one derived from a code.
+export const resolveOwnerFlagUrl = (owner, ownerFlags, chosenOnly = false) => {
   if (!owner) return "";
-  return customFlags?.[owner] || polities?.[owner]?.flag || flagImageUrlFromGid(owner) || "";
+  const args = {
+    polity: { name: owner, code: owner },
+    world: { polityOverrides: ownerFlags?.polities ?? {} },
+    flags: ownerFlags?.custom ?? {},
+  };
+  return (chosenOnly ? resolveChosenPolityFlag(args) : resolvePolityFlag(args)).imageUrl || "";
 };
 
 const OwnerBadge = ({ flagUrl, mine, name }) => {
@@ -600,9 +609,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
         <OwnerBadge
           mine={mine}
           name={ownerLabel}
-          flagUrl={mine && playerLandless
-            ? (ownerFlags?.custom?.[ownerKey] || ownerFlags?.polities?.[ownerKey]?.flag || "")
-            : resolveOwnerFlagUrl(ownerKey, ownerFlags?.custom, ownerFlags?.polities)}
+          flagUrl={resolveOwnerFlagUrl(ownerKey, ownerFlags, mine && playerLandless)}
         />
       )}
 
