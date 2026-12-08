@@ -30,7 +30,8 @@
 //
 // Places are found by name on the engine's own map (its regions and towns), by a region's own key, or by the key a
 // scripted event's map pick carries ("region: Pomorskie #PL-22"); and a sea by the name the map knows it by ("sea: North
-// Sea": the run's `seas`): placeOf.
+// Sea": the run's `seas`): placeOf. A sea is a place for fleets, wings, call-ups and losses, never for troops sent,
+// pulled back, landed or flown in: those orders are refused at sea, with the reason (GROUND_OPS).
 //
 // Pure, the same on every machine, and runs in bare node.
 
@@ -53,6 +54,14 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const KINDS = new Set(["city", "region", "country", "sea"]);
 const LIVE = new Set(["standing", "under-way"]);
+// The orders that move troops over the ground, and why each is refused a place at sea (placeOf: a sea has no region).
+// A place a fleet, a wing, a call-up or a loss is told of may be at sea; these may not.
+const GROUND_OPS = Object.freeze({
+  send: "troops are sent over ground, not to sea",
+  withdraw: "troops fall back from ground, not from the sea",
+  land: "a landing is made on a coast, not at sea",
+  airlift: "troops are flown to ground, not to sea",
+});
 
 // The map's names, kept with the run: region names and town names, folded, to where they are.
 const namesOf = (run) => {
@@ -338,17 +347,18 @@ export const carryOutStoryOrder = (run, input, { played = new Set(), commander =
   if (order.op === "posture") return { done: true, posture: order.posture };
   const place = order.place ? placeOf(run, order.place, owner) : null;
   if (order.place && !place) return { done: false, reason: `no place on the map called ${placeKeyOf(order.place).name}` };
+  // (An order that moves troops over the ground needs a place on it: a sea is none. Decided here, once, for each.)
+  if (GROUND_OPS[order.op] && !place) return { done: false, reason: "no place said for its troops" };
+  if (GROUND_OPS[order.op] && place.region < 0) return { done: false, reason: GROUND_OPS[order.op] };
   if (order.op === "fleet") return fleetOrder(run, owner, order, place);
   if (order.op === "air") return airOrder(run, owner, order, place);
   if (order.op === "airlift") {
-    if (place.region < 0) return { done: false, reason: "troops are flown to ground, not to sea" };
     const mine = nearest(run, owner, place.at).filter((troop) => !troop.out && troop.kind !== "garrison" && troop.region >= 0 && troop.region !== place.region);
     const sent = order.count === 0 ? mine : mine.slice(0, order.count);
     if (sent.length === 0) return { done: false, reason: "none of its formations to fly" };
     return run.flyTo(owner, { troops: sent, place, by: "story" });
   }
   if (order.op === "land") {
-    if (place.region < 0) return { done: false, reason: "a landing is made on a coast, not at sea" };
     const mine = nearest(run, owner, place.at).filter((troop) => !troop.out && troop.kind !== "garrison" && troop.region !== place.region);
     const sent = order.count === 0 ? mine : mine.slice(0, order.count);
     if (sent.length === 0) return { done: false, reason: "none of its formations to send" };

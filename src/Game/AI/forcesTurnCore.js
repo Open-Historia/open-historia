@@ -45,6 +45,7 @@ import { describeUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js
 import { armsOf } from "../../runtime/unitTypeSets.js";
 import { warWeatherOf } from "../../runtime/forces/warWeather.js";
 import { beginForces } from "../../runtime/forces/begin.js";
+import { regionNamer } from "../../runtime/forces/atlas.js";
 import { LEAD_MEMBER_RULE } from "../../runtime/forces/coalition.js";
 import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -441,11 +442,13 @@ export const theatresAllowed = (pool) => Boolean(pool) && Number(pool.size) >= T
 // How a turn's theatres are fought (forcesTurn.js runTurnForces `theatres`): on the turn worker's cores (`pool`,
 // theatrePool.js, sent { kind: "theatre", what, key, args, job, token, from } and fought there by theatreTurn), else in
 // this thread. `from`: Map(theatre's name => where its forecast's checkpoint is: { at, day, token } on a core, or what
-// runTurnTheatre goes on from, here).
-const theatresOf = ({ pool = null, what, args, key = "", token = 0, from = null, links = [] }) => {
-  if (!pool || !args) return { links, from: from ? (name) => from.get(name) ?? null : null };
+// runTurnTheatre goes on from, here). `begin`: the forecast's theatres as it ended, the applied run's to begin with.
+const theatresOf = ({ pool = null, what, args, key = "", token = 0, from = null, begin = null }) => {
+  if (!pool || !args) return { begin, from: from ? (name) => from.get(name) ?? null : null };
   return {
-    links,
+    begin,
+    // (What the cores kept of the theatres let go: a war that came to be one theatre is fought as the one run.)
+    forget: () => pool.post({ kind: "forget" }),
     execute: (job, { onDay }) => {
       const resume = from?.get(theatreName(job)) ?? null;
       const started = pool.start({ kind: "theatre", what, key, args, job, token, from: resume ? { token: resume.token, day: resume.day } : null }, { at: resume?.at ?? null, onDay: (data) => onDay(data.record) });
@@ -491,7 +494,7 @@ export const theatreTurn = async (what, args, job, { onDay = null, pause = null,
 // The period a turn is ABOUT to cover, fought under the orders that stand, and kept for the applied run.
 // { fromDate, toDate, days, result, news, block, reading } or null where there is no whole day to run.
 //   front, atlas, players, groups    as settingFrom
-//   mapKey    the map's own key (frontApply.js readFrontMap)
+//   mapKey    the map's key as the engine reads it: the map's own and its waters' (forcesApply.js forcesMapKeyOf)
 //   player    the game's country; posts: whether Rostra's posts are written (the [Forces] block)
 //   espionage, operations             as extrasOf
 //   navies, air                       as settingFrom
@@ -531,8 +534,9 @@ export const forecastTurn = async ({ pool = null, data = null, key = "", pause =
     allowed,
     ...(theatres ? {
       theatres: theatres.map((entry) => ({ ...entry, plan: theatrePlanOf("forecast", args, made, entry.theatre) })),
-      // (The countries fought together, as the forecast found them: the applied run begins with them together.)
-      links: theatres.filter((entry) => !entry.theatre.rest).map((entry) => entry.theatre.keys),
+      // (The theatres as the forecast ended, whole (their countries and their ids): the applied run begins with them,
+      // so that each finds its forecast's checkpoints by its name, and its ids are the forecast's.)
+      begin: theatres.map((entry) => entry.theatre),
     } : {}),
   };
   await drawn(fought, atlas);
@@ -592,9 +596,13 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
     from: from?.checkpoint ?? null,
     // (As the forecast was fought, where it is gone on with: in theatres or as one run, whatever cores there are now. A
     // theatre with no core now is fought on this thread: the same war.)
-    theatres: (same ? kept.allowed === true : theatresAllowed(pool)) ? theatresOf({ pool: theatresAllowed(pool) ? pool : null, what: "apply", args: data, key, from: fromTheatres, links: same ? list(kept.links) : [] }) : null,
+    theatres: (same ? kept.allowed === true : theatresAllowed(pool)) ? theatresOf({ pool: theatresAllowed(pool) ? pool : null, what: "apply", args: data, key, from: fromTheatres, begin: same ? kept.begin ?? null : null }) : null,
   });
   const { theatres = null, joined: _joined, ...fought } = result;
+  // (The forecast's checkpoints have served: let go, here and on the cores, rather than held through the turn's reading
+  // until the next forecast.)
+  kept = null;
+  pool?.post({ kind: "forget" });
   await drawn(fought, atlas);
   const resumed = theatres ? theatres.map((entry) => entry.resumed) : [from ? from.day : null];
   const earliest = resumed.some((day) => day === null) ? null : Math.min(...resumed);
@@ -682,9 +690,17 @@ export const readingOf = (result, { world = {}, atlas = null, cities = [], reade
   if (!result || !atlas) return null;
   const forces = result.forces ?? {};
   const names = {};
+  // (What each region is called, never its id: atlas.js regionNamer, by the largest town in it and whose land it is.)
+  const largest = new Map();
+  for (const city of list(cities)) {
+    const region = atlas.regionAt(Number(city?.lng), Number(city?.lat));
+    const weight = (Number(city?.population) || 0) + (city?.capital ? 1e12 : 0);
+    if (region >= 0 && clean(city?.name) && !(largest.get(region)?.weight >= weight)) largest.set(region, { name: clean(city.name), weight });
+  }
+  const regionName = regionNamer(atlas, { townIn: (region) => largest.get(region)?.name ?? "", landOf: (region) => (typeof readers?.sovereignOf === "function" ? clean(readers.sovereignOf(atlas.regions[region].id)) : "") });
   const nameOf = (id) => {
     const at = atlas.indexOf?.get(clean(id));
-    return at === undefined ? "" : clean(atlas.regions[at]?.name);
+    return at === undefined ? "" : regionName(at);
   };
   for (const order of list(forces.orders)) for (const id of list(order?.regions)) if (!(clean(id) in names)) names[clean(id)] = nameOf(id);
   for (const entry of list(forces.holdOff)) if (!(clean(entry?.regionId) in names)) names[clean(entry.regionId)] = nameOf(entry.regionId);
@@ -693,7 +709,7 @@ export const readingOf = (result, { world = {}, atlas = null, cities = [], reade
     const key = pointKey(lng, lat);
     if (key in at) return;
     const index = atlas.regionAt(Number(lng), Number(lat));
-    at[key] = index >= 0 ? clean(atlas.regions[index]?.name) : "";
+    at[key] = regionName(index);
   };
   for (const formation of list(forces.formations)) if (formation.state === "cut-off" && formation.dry > 0) placeAt(formation.lng, formation.lat);
   for (const order of list(forces.orders)) if (Array.isArray(order?.to)) placeAt(order.to[0], order.to[1]);

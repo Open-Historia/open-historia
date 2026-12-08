@@ -5,6 +5,7 @@ import { DETAIL_NAMES, FEATURE_NAMES, HABITS, PLANS, WEIGHT_NAMES, choosePlan, c
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createStaff } from "./staff.js";
+import { normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -223,6 +224,30 @@ test("the commander reads its war in detail too: so many numbers, each of them i
   assert.equal(named("homeMoved"), 0, "at its first look nothing has moved since");
   // The same reading the same way twice.
   assert.deepEqual(detailOf(run, "Aland"), detailOf(run, "Aland"));
+});
+
+test("how the war stood at a commander's last look is kept with the world, so the next turn's first look reads how it moved, as training does", () => {
+  const { kit, begin } = theatre({ deep: false });
+  const first = begin({ staff: createStaff({ command: createCommander() }) });
+  steps(first, 12);
+  const kept = first.result().forces;
+  const saved = kept.staffs.find((entry) => entry.owner === "Aland");
+  assert.deepEqual(Object.keys(saved.last ?? {}), ["home", "taken", "strength"], "kept with its staff");
+  // The world as the turn writes it, read back: the next turn's run.
+  kit.forces = normalizeForces(JSON.parse(JSON.stringify(kept)));
+  assert.deepEqual(kit.forces.staffs.find((entry) => entry.owner === "Aland").last, saved.last);
+  const told = [];
+  let next = null;
+  const learnt = createCommander({ tell: (entry) => told.push({ ...entry, standing: standingOf(next, entry.owner) }) });
+  next = begin({ staff: createStaff({ command: learnt, every: 1 }) });
+  next.step();
+  const look = told.find((entry) => entry.owner === "Aland");
+  assert.ok(look, "Aland looked on the next turn's first day");
+  const clamp = (value) => Math.max(-1, Math.min(1, value));
+  for (const name of ["home", "taken", "strength"]) {
+    assert.equal(look.detail[DETAIL_NAMES.indexOf(`${name}Moved`)], clamp(look.standing[name] - saved.last[name]), `${name}Moved read against the last turn's look`);
+  }
+  assert.ok(["home", "taken", "strength"].some((name) => look.standing[name] !== saved.last[name]), "the war had moved since: the reading is not a first look's zero");
 });
 
 test("a commander that has learnt a network decides by it, and its worth is the sums the trainer makes", async () => {

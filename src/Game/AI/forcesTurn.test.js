@@ -66,7 +66,7 @@ test("the run made before the story and the run that applies it are the same run
   assert.deepEqual(applied.flips, forecast.flips);
   assert.equal(forecast.days, 30);
   assert.equal(forecast.flips.length, 1);
-  assert.equal(forecast.flips[0].date, forecast.dateOf(forecast.flips[0].day));
+  assert.equal(forecast.flips[0].date, forecast.dates[forecast.flips[0].day]);
 });
 
 test("a war the ledger begins part way through the turn is fought from its own day", async () => {
@@ -145,7 +145,9 @@ test("a change of hands rides on the event that tells that place, and the engine
   assert.equal(report.warId, atWar[0].id);
   assert.deepEqual(report.combatants, ["Aland", "Borduria"]);
   assert.equal(report.impacts.regionControlOps[0].regionId, kit.id(1, 1));
-  assert.match(report.description, /^Aland's troops took the region of .+ from Borduria on 1941-0[67]-\d\d\.$/);
+  // Its date as the game shows an in-game date, never the stored ISO day (runtime/forcesNewsWords.js).
+  assert.match(report.description, /^Aland's troops took the region of .+ from Borduria on \d{1,2} (June|July) 1941\.$/);
+  assert.doesNotMatch(JSON.stringify(reports.map((entry) => [entry.title, entry.description])), /\d{4}-\d\d-\d\d/);
   // Applied a second time, the turn takes out what the engine added and what it wrote.
   const stripped = stripForcesOps(events);
   assert.deepEqual(stripped.map((event) => event.id), ["e2", "e1"]);
@@ -219,6 +221,28 @@ test("an event's troop orders are carried out on its day: one line each, by the 
   assert.equal(played.storyOrders[1].reason, "a player commands it");
 });
 
+test("one story line the engine fails at fails by itself: it is told not done, and the rest of the period's war goes on", async () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  kit.stand("Aland", 0, 0, { north: 0.2 });
+  kit.stand("Aland", 0, 0, { north: -0.2 });
+  kit.stand("Borduria", 0, 2);
+  // A sea the map names whose record the engine cannot read: any line whose place is looked for among the seas fails.
+  const broken = { name: "Mare Nostrum", point: [0, 0] };
+  Object.defineProperty(broken, "aliases", { enumerable: true, get: () => { throw new Error("unreadable"); } });
+  const events = [{ id: "e1", date: "1941-07-02", title: "Orders", impacts: { forces: ["send~Aland~1~Mare Nostrum~hold", `send~Aland~all~${kit.id(0, 1)}~take`, "raise~Borduria~2"] } }];
+  const warned = console.warn;
+  console.warn = () => {};
+  try {
+    const result = await runTurnForces(turnOf(kit, { events, warsAfter: atWar, seas: [broken] }));
+    assert.deepEqual(result.storyOrders.map((entry) => entry.done), [false, true, true]);
+    assert.equal(result.storyOrders[0].reason, "the order could not be carried out");
+    assert.ok(result.forces.orders.some((order) => order.by === "story" && order.kind === "take" && order.owner === "Aland"), "the next line was carried out");
+    assert.equal(result.days, 30, "the whole period was fought");
+  } finally {
+    console.warn = warned;
+  }
+});
+
 
 test("an old save's air units are carried over once as wings, at their country's airfield nearest where they stood, names and strength kept", () => {
   const kit = worldOf({ layout: ["AAAABBBB"], legend: { A: "Aland", B: "Borduria" }, step: 1 });
@@ -246,4 +270,37 @@ test("the air over a turn: the story's bombing runs are flown by the country's w
   const struck = ran.forces.formations.find((formation) => formation.id === target.id);
   assert.ok(!struck || struck.strength < 100, "the bombing run hit Borduria's formation");
   assert.ok(ran.forces.paths.some((path) => path.k === "strike" && path.o === "Aland"), "and its path is kept for the map");
+});
+
+// Theatres fought on this thread are called off as a core's are: one let go where it is joined to another stops at the
+// end of its day. (They had no abort: the two let go on the first day fought on to the last beside those fought.)
+test("a theatre fought on this thread that is let go at a join stops, and is not fought on to its last day", async () => {
+  const two = { A: "Aland", B: "Borduria", C: "Carpathia", D: "Dalmatia" };
+  const wars = [war("Aland", "Borduria", { startedDate: "1941-06-22" }), war("Carpathia", "Dalmatia", { startedDate: "1941-06-22" })];
+  const kit = worldOf({ layout: ["AAABBBCCCDDD", "AAABBBCCCDDD", "AAABBBCCCDDD"], legend: two, wars });
+  for (const [owner, col] of [["Aland", 2], ["Borduria", 5], ["Carpathia", 7], ["Dalmatia", 9]]) {
+    for (const row of [0, 1, 2]) for (const north of [-0.35, -0.2, -0.05, 0.1, 0.25, 0.4]) kit.stand(owner, row, col, { north });
+  }
+  // (A Borduria formation taking ground of Carpathia's: the two wars' theatres reach into each other on the first day.)
+  kit.stand("Borduria", 1, 6, { mode: "conquer" });
+  let theatreDays = 0;
+  const pause = async () => {
+    if (/fightTurnRun/.test(new Error().stack)) theatreDays += 1;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const out = await runTurnForces({ ...turnOf(kit, { wars, toDate: "1941-07-12" }), pause, theatres: {} });
+  assert.deepEqual(out.theatres.map((entry) => (entry.theatre.rest ? "rest" : entry.theatre.keys.join("+"))), ["aland+borduria+carpathia+dalmatia", "rest"]);
+  // (The two theatres fought to the end, every day; the two let go, a day or two each before they hear it.)
+  assert.ok(theatreDays <= 2 * out.days + 2 * 2, `${theatreDays} days fought for ${out.days} days of two theatres`);
+});
+
+// A war that is, or comes to be, one theatre is fought as the one run: what the theatres' cores kept of their runs is
+// let go first, not held beside the one run's checkpoints.
+test("a war fought as the one run where it might have been fought in theatres has the cores let go of what they kept first", async () => {
+  const kit = invasion();
+  const told = [];
+  const out = await runTurnForces({ ...turnOf(kit), checkpointEvery: 5, pause: async () => told.push("day"), theatres: { forget: () => told.push("forget"), execute: () => assert.fail("one theatre is never sent to a core") } });
+  assert.equal(out.theatres, undefined, "fought as the one run");
+  assert.equal(told[0], "forget", "the cores let go before its first day");
+  assert.ok(out.checkpoints.length > 0);
 });

@@ -39,6 +39,7 @@
 //
 // Pure, and runs in bare node.
 
+import { regionNamer } from "./atlas.js";
 import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
 import { PLAIN_SHIPPING, normalizeShipping } from "../unitTypeSets.js";
@@ -72,6 +73,7 @@ import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "./works.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -336,6 +338,9 @@ export const createForcesRun = (input = {}, from = null) => {
   });
   run.townsOf = (region) => (towns.get(region) ?? []).slice(0, 3).map((town) => town.name);
   run.capitalIn = (region) => (towns.get(region) ?? []).some((town) => town.capital);
+  // What a region is called wherever anybody is told of it (atlas.js regionNamer): never its id. Its lands are those of
+  // the world's records as the period begins, the same for a run gone on with from a checkpoint.
+  run.regionName = regionNamer(atlas, { townIn: (region) => towns.get(region)?.[0]?.name ?? "", landOf: (region) => run.holders.land(region) || run.holders.holder(region) });
 
   // The ground: who holds each region in the records, with what has been taken inside them (ground.js).
   if (was) run.holders.resume(was.holders);
@@ -516,6 +521,7 @@ export const createForcesRun = (input = {}, from = null) => {
     struck: entry.struck,
     mobilised: dayOfDate(entry.mobilised),
     mobilisedDate: entry.mobilised ?? "",
+    ...(entry.last ? { last: { ...entry.last } } : {}),
   }]));
   // (A copy of the war trying a plan is told how many of its days off each is, `after`: planner.js.)
   run.formationParts = stored.parts.map(({ due, after, ...part }) => {
@@ -551,7 +557,7 @@ export const createForcesRun = (input = {}, from = null) => {
       other.troops = other.troops.filter((troop) => troop.orderId === other.id);
       if (other.troops.length > 0) continue;
       other.state = "stopped";
-      other.reason = "superseded by a later order";
+      other.reason = ORDER_REASON_TEXTS.superseded;
       other.closed = dateOf(run.day);
     }
     const order = { ...record, troops };
@@ -650,7 +656,7 @@ export const createForcesRun = (input = {}, from = null) => {
       order.troops = order.troops.filter((troop) => troop.orderId === order.id);
       if (order.troops.length > 0) continue;
       order.state = "stopped";
-      order.reason = "the war it was given for is over";
+      order.reason = ORDER_REASON_TEXTS.warOver;
       order.closed = dateOf(run.day);
       run.say({ k: "order", order: order.id, owner: order.owner, state: "stopped", reason: order.reason, what: order.kind });
     }
@@ -678,7 +684,7 @@ export const createForcesRun = (input = {}, from = null) => {
       const entry = found.get(key) ?? found.set(key, { owner, name, regions: new Set() }).get(key);
       for (const region of regions) entry.regions.add(region);
     };
-    const reading = (owner) => ({ owner, relations: run.warRelations, atlas, holders: run.holders, holderAt });
+    const reading = (owner) => ({ owner, relations: run.warRelations, atlas, holders: run.holders, holderAt, nameOf: run.regionName });
     const pressingUnder = new Set();
     for (const troop of run.troops) {
       if (troop.gone || troop.out || !pressingModes([troop.mode])) continue;
@@ -1021,7 +1027,7 @@ export const createForcesRun = (input = {}, from = null) => {
     const region = pair.aWants && !pair.bWants ? pair.b.region : pair.bWants && !pair.aWants ? pair.a.region : pair.b.region;
     let battle = run.openBattles.get(region);
     if (!battle || battle.to < run.day - 1) {
-      battle = { region, regionId: atlas.regions[region]?.id ?? "", name: atlas.regions[region]?.name ?? "", towns: region >= 0 ? run.townsOf(region) : [], from: run.day, to: run.day, fromDate: dateOf(run.day), toDate: dateOf(run.day), sides: new Map() };
+      battle = { region, regionId: atlas.regions[region]?.id ?? "", name: run.regionName(region), towns: region >= 0 ? run.townsOf(region) : [], from: run.day, to: run.day, fromDate: dateOf(run.day), toDate: dateOf(run.day), sides: new Map() };
       run.openBattles.set(region, battle);
       run.battles.push(battle);
     }
@@ -1138,8 +1144,7 @@ export const createForcesRun = (input = {}, from = null) => {
 
   const direct = createDirector({ script: input.script, players: input.players, settled: input.settled });
 
-  // A day is its morning, the staffs' looks, and the rest of it. `step` works the day out at once; `stepAsync` the
-  // same day, with the staffs' copies of the war tried on other cores while this one waits (staff.js `async`).
+  // A day is its morning, the staffs' looks, and the rest of it (`step`).
   const morning = () => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);
     index();
@@ -1153,12 +1158,6 @@ export const createForcesRun = (input = {}, from = null) => {
   run.step = () => {
     morning();
     if (typeof input.staff === "function") input.staff(run, run.day);
-    rest();
-  };
-  run.stepAsync = async () => {
-    morning();
-    if (typeof input.staff?.async === "function") await input.staff.async(run, run.day);
-    else if (typeof input.staff === "function") input.staff(run, run.day);
     rest();
   };
   // (The fleets and the wings of a played country whose advisor commands them are ordered as a country's nobody
@@ -1284,7 +1283,7 @@ export const createForcesRun = (input = {}, from = null) => {
       // (The parts still waiting to step off, each with the date it does: deploy.js.)
       parts: (run.formationParts ?? []).map(({ day, ...part }) => ({ ...part, due: dateOf(day) })),
       // (What each staff last did, its dates as written: staff.js.)
-      staffs: [...run.staffs.values()].map((entry) => ({ owner: entry.owner, looked: entry.lookedDate, foes: entry.foes, struck: entry.struck, ...(entry.mobilisedDate ? { mobilised: entry.mobilisedDate } : {}) })),
+      staffs: [...run.staffs.values()].map((entry) => ({ owner: entry.owner, looked: entry.lookedDate, foes: entry.foes, struck: entry.struck, ...(entry.mobilisedDate ? { mobilised: entry.mobilisedDate } : {}), ...(entry.last ? { last: { ...entry.last } } : {}) })),
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
       guessed: stored.guessed,
@@ -1376,9 +1375,19 @@ export const createForcesRun = (input = {}, from = null) => {
   run.checkpoint = () => {
     const copy = pages(mapParts(atlas));
     const ground = run.ground.checkpoint(copy);
-    // (What only grows, a day at a time, is pointed at with how far it had come: the log, each entry made once, and
-    // the ways kept, a point a day. A run gone on with takes as much of each as there was.)
-    const shared = [...ground.shared, run.log];
+    // (What only grows, a day at a time, is pointed at with how far it had come: the run's histories (GROWING), each
+    // entry made once and as it was made by the evening it was made, and the ways kept, a point a day. A run gone on
+    // with takes as much of each as there was. A battle that is over (none fought in it yesterday: it is never fought
+    // in again, run.noteFight) is pointed at as it is; one still open is copied. Copied, a checkpoint on day k held k
+    // days of history: the checkpoints of a skip, days² of it.)
+    const shared = [...ground.shared];
+    const grown = {};
+    for (const key of GROWING) {
+      if (!Array.isArray(run[key])) continue;
+      grown[key] = [run[key], run[key].length];
+      shared.push(run[key]);
+    }
+    for (const battle of run.battles) if (battle.to < run.day - 1) shared.push(battle);
     const ways = [];
     if (run.tracker) {
       for (const [id, way] of run.tracker.ways) {
@@ -1388,7 +1397,7 @@ export const createForcesRun = (input = {}, from = null) => {
     }
     const data = {};
     for (const key of Object.keys(run)) {
-      if (typeof run[key] === "function" || UNKEPT.has(key)) continue;
+      if (typeof run[key] === "function" || UNKEPT.has(key) || key in grown) continue;
       data[key] = run[key];
     }
     const townHolders = [];
@@ -1399,7 +1408,7 @@ export const createForcesRun = (input = {}, from = null) => {
       shared,
       ground: ground.state,
       run: copy(data),
-      log: run.log.length,
+      grown,
       holders: copy(run.holders.kept()),
       nearby: run.nearby ? copy(run.nearby.kept()) : null,
       tracker: run.tracker ? ways : null,
@@ -1422,7 +1431,7 @@ export const createForcesRun = (input = {}, from = null) => {
       } else if (key === "next") putId(value);
       else run[key] = value;
     }
-    run.log = run.log.slice(0, was.log);
+    for (const [key, [entries, length]] of Object.entries(was.grown)) run[key] = entries.slice(0, length);
     incursionsRead = was.own.incursionsRead;
     foesKept = null;
     awake.clear();
@@ -1465,6 +1474,12 @@ export const createForcesRun = (input = {}, from = null) => {
 // alone and made again with it, the day's weather worked out again from the date: conditions.js. Nor the readers of
 // the run's unit types, made again from its input: naval.js enlistFleets.)
 const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "seen", "found", "skyOver", "portRegions", "fleetSheet", "landingsDue", "arms", "ice", "groundPace", "groundDefence", "barred"]);
+
+// What a run's histories are that only grow, each entry as it was once the day it was made is done (a log entry, a flip
+// of a region, a town taken, an incident, the sea's log, a path flown or fired, of the day it was flown): a checkpoint
+// points at each, with how long it was (run.checkpoint). A history whose entries change later (the incursions, whose
+// regions grow) is copied with the rest.
+const GROWING = Object.freeze(["log", "flips", "captures", "incidents", "seaLog", "airPaths"]);
 
 // A checkpoint copied for a run that goes on from it: the copy points where the checkpoint pointed, at its own copies.
 const resumedFrom = (from, atlas) => {

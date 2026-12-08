@@ -1396,7 +1396,7 @@ export const createGameHost = ({
       round.revealedBy(seat.country, message.round);
       return "";
     },
-    order: async (connection, { text, ref, title, source, kind, invitees, chatStarter }, seat, { store }) => {
+    order: async (connection, { text, ref, title, source, kind, invitees, chatStarter, byAdvisor }, seat, { store }) => {
       if (!started()) return "Orders are taken while a round is being planned.";
       const body = clean(text).slice(0, ORDER_MAX_CHARS);
       if (!body) return "An order needs words.";
@@ -1432,6 +1432,9 @@ export const createGameHost = ({
           text: body,
           rawInput: body,
           ...(chat ? { invitees: invited, chatStarter: clean(chatStarter).slice(0, ORDER_MAX_CHARS) } : {}),
+          // (Queued by the seat's advisor by itself: it commands the seat's troops only where its player handed it the
+          // army, Game/AI/advisorAutopilot.js orderCommandsTroops.)
+          ...(byAdvisor === true ? { byAdvisor: true } : {}),
           ownerCode: seat.country,
           createdAt: new Date(now()).toISOString(),
         }];

@@ -14,8 +14,8 @@ import { samplesOf } from "../atlas.js";
 import { homeLng } from "../globe.js";
 import { readOldGround } from "../oldGround.js";
 import { nameKey } from "../parties.js";
-import { CELLS, CELL_KM2 } from "./bintree.js";
-import { cellAt, codeOfPlace, readCells } from "./painted.js";
+import { mapOf, partOfCode, regionCellsOf } from "./bintree.js";
+import { cellAt, codeOfPlace, handedOver, readCells, rowsInForce } from "./painted.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -36,10 +36,13 @@ export const savedGround = (atlas, holders, forces = null) => {
   const bases = isRecord(forces?.bases) ? forces.bases : {};
   const saved = isRecord(forces?.shares) ? forces.shares : {};
   const names = Array.isArray(tree?.names) ? tree.names.map(clean) : [];
-  // (A region handed over whole in the records since its ground was laid is all its new holder's.)
-  const stale = (region) => {
-    const id = atlas.regions[region].id;
-    return typeof bases[id] === "string" && nameKey(bases[id]) !== nameKey(holders.holder(region));
+  // (A region handed over whole in the records since its ground was laid is all its new holder's: its rows are not in
+  // force, as the engine reads them too, tree/painted.js rowsInForce.)
+  const stale = (region) => handedOver(bases, atlas.regions[region].id, holders.holder(region));
+  let inForce = null;
+  const rowsOf = () => {
+    inForce ??= new Map(rowsInForce(atlas, holders, given ?? tree?.regions, bases));
+    return inForce;
   };
   const read = new Map();
   // A region's painted leaves: { own, side } (tree/painted.js readCells), or null for none.
@@ -47,9 +50,8 @@ export const savedGround = (atlas, holders, forces = null) => {
   const cellsOf = (region) => {
     if ((!tree && !given) || region < 0) return null;
     if (read.has(region)) return read.get(region);
-    const id = atlas.regions[region].id;
-    const row = given ? given[id] : tree.regions[id];
-    const made = !row || stale(region) ? null : given ? { own: row, side: none } : { own: readCells(row, names), side: readCells(row.s, names) };
+    const row = rowsOf().get(region);
+    const made = !row ? null : given ? { own: row, side: none } : { own: readCells(row, names), side: readCells(row.s, names) };
     read.set(region, made);
     return made;
   };
@@ -87,13 +89,18 @@ export const savedGround = (atlas, holders, forces = null) => {
       const places = samplesOf(atlas, region);
       for (let at = 0; at < places.length; at += 2) add(old.holderAt(places[at], places[at + 1], region), 2 / places.length);
     } else if (cells) {
+      // (Kept without its shares: measured as the engine measures it, each leaf's ground of the region, its own and its
+      // side across the border alike, against all of it, both on the tree's flat world: bintree.js partOfCode.)
+      const map = mapOf(atlas);
       let painted = 0;
-      for (let at = 0; at < cells.own.codes.length; at += 1) {
-        const km2 = CELLS[cells.own.depths[at]] * CELL_KM2;
-        painted += km2;
-        add(cells.own.names[at], km2);
+      for (const each of [cells.own, cells.side]) {
+        for (let at = 0; at < each.codes.length; at += 1) {
+          const part = partOfCode(map, each.codes[at], each.depths[at], region);
+          painted += part;
+          add(each.names[at], part);
+        }
       }
-      const whole = Math.max(atlas.regions[region].areaKm2, painted);
+      const whole = Math.max(regionCellsOf(map, region), painted);
       for (const entry of shares.values()) entry.share /= whole || 1;
       if (whole > painted) add(holder, (whole - painted) / whole);
     }
@@ -112,7 +119,7 @@ export const savedGround = (atlas, holders, forces = null) => {
     return false;
   };
   const regions = () => {
-    const ids = old ? old.regions() : Object.keys(given ?? tree?.regions ?? {}).map((id) => atlas.indexOf.get(id)).filter((region) => region !== undefined && !stale(region));
+    const ids = old ? old.regions() : [...rowsOf().keys()];
     return [...new Set(ids)].sort((one, other) => one - other);
   };
   // Who holds each of the places a region is measured at (atlas.js samplesOf), in their order.

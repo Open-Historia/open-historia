@@ -14,7 +14,7 @@
 
 import { baseTree, cloneTree, codeOf, cutRegion, ensure, forEachLeafOf } from "../../runtime/forces/tree/bintree.js";
 import { cellAt } from "../../runtime/forces/tree/painted.js";
-import { treeRegionShapes } from "./forcesTreeShapes.js";
+import { plainRegionShapes, treeRegionShapes } from "./forcesTreeShapes.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 // (Copied afresh once it has grown past this many nodes.)
@@ -48,6 +48,7 @@ export const regionLeaves = (atlas, region, painted, base) => {
   return cells;
 };
 
-// A region's ground drawn (forcesTreeShapes.js treeRegionShapes), from its job (forcesGroundJobs.js groundJobs).
+// A region's ground drawn (forcesTreeShapes.js treeRegionShapes), from its job (forcesGroundJobs.js groundJobs); one
+// with nothing painted in it, whole (plainRegionShapes).
 //   clip   polygon-clipping
-export const drawRegion = (clip, atlas, job) => treeRegionShapes(clip, { ...job, cells: regionLeaves(atlas, job.region, job.painted, job.base) });
+export const drawRegion = (clip, atlas, job) => plainRegionShapes(job) ?? treeRegionShapes(clip, { ...job, cells: regionLeaves(atlas, job.region, job.painted, job.base) });

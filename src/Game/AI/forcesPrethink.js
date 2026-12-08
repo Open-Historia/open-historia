@@ -7,11 +7,10 @@
 // (gameplay.js prethinkForces, forcesApply.js forecastTurnForces), and kept:
 // a skip of that length with nothing changed since finds its period fought
 // (forecastTurnForces keeps the last few by what they were fought from), and
-// what the commanders' copies of the war came to at each look is kept with
-// the commander (runtime/forces/planner.js `tryouts`), so the run that applies
-// the story asks again only what the story changed. That keeping is the
-// decision memory: the applied run's commanders find each look's plans
-// weighed already wherever the war is still the war the forecast fought.
+// the run that applies the story goes on from the forecast's last checkpoint
+// before the first day the story changed anything (see THE SEAM below). The
+// commanders try nothing out (Game/AI/forcesTurn.js gameCommander): a look is
+// one reading and a few sums, the same in the forecast and the applied run.
 //
 // Not on a phone, a tablet or the Android app (their batteries), not where the
 // browser has no workers, not while the window is hidden, and called off as

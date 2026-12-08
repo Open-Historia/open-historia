@@ -56,6 +56,7 @@ import { EMBARK_FULL, embarkRefusal } from "./air.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween } from "./works.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 // A goal that has moved less than this keeps the way already found to it.
 const SAME_GOAL_KM = 4;
@@ -446,7 +447,7 @@ const marchOne = (run, troop, wall) => {
   let route = troop.route;
   if (!route || !troop.routeGoal || kmBetween(troop.routeGoal[0], troop.routeGoal[1], goal[0], goal[1], measure) > SAME_GOAL_KM || !stillOpen(run, troop, route)) route = planRoute(run, troop, goal);
   if (!route) {
-    troop.stuck = "there is no way to where it was sent, overland or by sea";
+    troop.stuck = ORDER_REASON_TEXTS.noWay;
     return;
   }
   const bars = (line) => run.standing(line) && run.relations.hostile(troop.owner, line.owner);
@@ -460,7 +461,7 @@ const marchOne = (run, troop, wall) => {
       passOn();
       route = planRoute(run, troop, goal);
       if (!route) {
-        troop.stuck = "there is no way to where it was sent, overland or by sea";
+        troop.stuck = ORDER_REASON_TEXTS.noWay;
         break;
       }
       continue;
@@ -480,7 +481,7 @@ const marchOne = (run, troop, wall) => {
     if (!(pace > 0)) {
       // (With what it carries spent it goes no further onto the enemy's ground. Where supply still reaches it,
       // it waits for that to come up and goes on; where nothing does, it is stuck, and its order is given up.)
-      if (region >= 0 && troop.stock <= 0 && !(troop.feed > 0)) troop.stuck = "it has no supply left to go forward on";
+      if (region >= 0 && troop.stock <= 0 && !(troop.feed > 0)) troop.stuck = ORDER_REASON_TEXTS.noSupply;
       break;
     }
     const reach = Math.min(left, pace * share, own > 1 ? own : Infinity, marked && !about ? WARY_KM[run.era] - CONTACT_KM[run.era] : Infinity);

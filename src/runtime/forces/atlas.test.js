@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { STRAIT_KM, acrossLink, buildAtlas, findRoute, inRegion, neighboursOf, regionsAround, staysInside } from "./atlas.js";
+import { STRAIT_KM, acrossLink, buildAtlas, findRoute, inRegion, neighboursOf, regionNamer, regionsAround, staysInside } from "./atlas.js";
 import { arcTan2, bearingOf, cosine, kmBetween, placeAlong, pointBetween, seededDraw, sine, wayKm } from "./globe.js";
 import { squareMap } from "./testMap.js";
 
@@ -15,6 +15,23 @@ const atlasOf = (layout, options = {}) => {
   return { map, atlas, at };
 };
 const names = (atlas, region) => neighboursOf(atlas, region).map((entry) => atlas.regions[entry.region].id).sort();
+
+test("a region the map gives no name is told by names, never by its id: the largest town in it, else its land's name and its place", () => {
+  const map = squareMap({ layout: ["AABBB"], legend });
+  for (const region of map.regions) delete region.name;
+  const atlas = buildAtlas(map.regions);
+  const at = (row, col) => atlas.indexOf.get(map.idAt(row, col));
+  assert.ok(atlas.regions.every((region) => region.name === ""), "no id stands in for a name");
+  const towns = new Map([[at(0, 3), "Brod"]]);
+  const landOf = (region) => (atlas.regions[region].id.startsWith("A") ? "Aland" : "Borduria");
+  const nameOf = regionNamer(atlas, { townIn: (region) => towns.get(region) ?? "", landOf });
+  assert.deepEqual([0, 1, 2, 3, 4].map((col) => nameOf(at(0, col))), ["Aland 1", "Aland 2", "Borduria 1", "Brod", "Borduria 2"]);
+  assert.ok([0, 1, 2, 3, 4].every((col) => !nameOf(at(0, col)).includes(map.idAt(0, col))));
+  // A region the map names keeps its name.
+  const named = buildAtlas(squareMap({ layout: ["AB"], legend }).regions);
+  assert.equal(regionNamer(named)(0), named.regions[0].name);
+  assert.equal(nameOf(-1), "");
+});
 
 test("the globe's arithmetic agrees with the machine's own to the last digits", () => {
   for (const angle of [0, 0.1, 0.7, 1.5, 3, -2.2, 6.1, 12.5]) {

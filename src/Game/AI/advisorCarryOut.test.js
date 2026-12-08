@@ -199,7 +199,8 @@ test("the panel sends each kind through the door the player would have used", ()
   assert.match(doors, /\.\.\.\(inSharedGame\(\) \? \{\} : \{ deal: \(\{ to, text \}\) => proposeAdvisorDeal\(\{ name: to\[0\], text \}\) \}\)/);
   // Orders: the Proceed button's own approval, marked as the advisor's.
   const reply = advisorSource.slice(advisorSource.indexOf("const carryOutReply = async"), advisorSource.indexOf("const askAdvisor = async"));
-  assert.match(reply, /await approveAdvisorAction\(\{[\s\S]*?byAdvisor: true,/);
+  assert.match(reply, /const carryOutReply = async \(\{ threadId, replyId, proposals, deeds, round, leftCampaign, byAdvisor = true \}\)/);
+  assert.match(reply, /await approveAdvisorAction\(\{[\s\S]*?byAdvisor,/);
   assert.match(reply, /carryOutAdvisorDeeds\(deeds, carryOutDoors, \{ threadId, replyId \}\)/);
   // The orders join the proposals after the actions block's own, marked.
   assert.match(advisorSource, /const reviewedOps = actionsProposal === null && !handed\.orders\.length \? null : \[\.\.\.proposedOps, \.\.\.handed\.orders\];/);

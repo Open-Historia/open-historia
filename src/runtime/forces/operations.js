@@ -40,6 +40,7 @@ import { deployAttack, deployDefence } from "./deploy.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { borderLine, lineWants, readWar } from "./staff.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -133,7 +134,7 @@ export const carryOutOperations = (run, operations, { sent = [], played = new Se
   for (const order of run.orders) {
     if (!order.operation || under.has(order.operation) || !LIVE.has(order.state)) continue;
     order.state = "stopped";
-    order.reason = "the operation was called off";
+    order.reason = ORDER_REASON_TEXTS.operationCalledOff;
     order.closed = run.dateOf(run.day);
     for (const troop of order.troops) if (troop.orderId === order.id) troop.orderId = "";
   }

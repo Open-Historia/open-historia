@@ -71,12 +71,18 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
 
-// A map as the engine reads it is the map and the designer's word on its waters (runtime/warSettings.js seaMarksOf): a
-// scenario that marks a lake no water is another map to the engine.
-const mapKeyOf = (front, world) => {
+// A map as the engine reads it is the map and the designer's word on its waters (runtime/warSettings.js seaMarksOf, and
+// the region types that are water): a scenario that marks a lake no water is another map to the engine. The one key of
+// it everywhere: the page's atlases, the maps the worker has been sent and the worker's own (and so its theatres'
+// cores), and what a forecast is matched to its applied run by (forcesTurnCore.js nonWorldOf `mapKey`). The worker's
+// were the map's own key alone: the water changed in a sitting (the Workshop), the page made its map again, but the
+// worker "had" it, was never sent it, and fought the war on the old water, the forecast matched to it all the same.
+export const forcesMapKeyOf = (front, world) => {
   const marks = seaMarksOf(world);
-  return `${clean(front.map?.key)}${marks.length > 0 ? `|sea:${hashOf(JSON.stringify(marks))}` : ""}`;
+  const water = [...waterTypeIds(list(world?.regionTypes))].sort();
+  return `${clean(front?.map?.key)}${marks.length > 0 || water.length > 0 ? `|sea:${hashOf(JSON.stringify([marks, water]))}` : ""}`;
 };
+const mapKeyOf = forcesMapKeyOf;
 
 // The atlases of the maps played this session, by the map's own key.
 const ATLASES_KEPT = 3;
@@ -294,7 +300,7 @@ const mapMadeOf = async (front, world, loadRegions) => {
 const fightAway = async (kind, args, { front, world, loadRegions, signal = null, onDay = null }) => {
   const target = workerOf();
   if (!target) return null;
-  const key = clean(front.map?.key);
+  const key = mapKeyOf(front, world);
   const send = async () => {
     if (!mapsInWorker.has(key)) {
       const made = await mapMadeOf(front, world, loadRegions);
@@ -360,7 +366,7 @@ const pageReadingsOf = (world, game) => ({
 const NOT_FOUGHT = Symbol("not fought");
 const fightSomewhere = async (kind, doing, args, { world, game, campaignId, loadRegions, signal, onDay, pageToo = true }) => {
   const front = await readFrontMap(world, game, campaignId);
-  const shared = { ...pageReadingsOf(world, game), ...args, front: frontOf(front), mapKey: clean(front.map?.key), players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups") };
+  const shared = { ...pageReadingsOf(world, game), ...args, front: frontOf(front), mapKey: mapKeyOf(front, world), players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups") };
   if (!workerBroken && typeof Worker !== "undefined") {
     try {
       const away = await fightAway(kind, shared, { front, world, loadRegions, signal, onDay });

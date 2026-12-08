@@ -95,7 +95,7 @@ import { isTransport } from "../../runtime/forces/fleets.js";
 import { mayFieldUnitType } from "../../runtime/unitTypes.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
-import { ALARM, BONE, BONE_FAINT, BONE_SOFT, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
+import { ALARM, AMBER, BONE, BONE_FAINT, BONE_SOFT, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 import { useTurnRunning } from "./useTurnRunning.js";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 
@@ -1380,7 +1380,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
         {/* The head: what this is, and the way out. */}
         <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.1)", display: "flex", gap: "0.55rem", padding: "0.65rem 0.8rem" }}>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--oh-ui-accent, #8ecbe8)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={`var(--oh-ui-accent, ${AMBER})`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" /><path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
           </svg>
           <div style={{ minWidth: 0 }}>
@@ -1408,7 +1408,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         )}
         {!foldedNow && !talkArmy && (
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
-            {isMobile && notice && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
+            {isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
 
             {/* A game begun on the old engine: its armies are moved over only when its player says so. */}
             {onBattlefields && (
@@ -1429,7 +1429,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                     </>
                   )}
                 </div>}
-                {!isMobile && notice && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.74rem", marginTop: "0.4rem" }}>{notice}</div>}
+                {!isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.74rem", marginTop: "0.4rem" }}>{notice}</div>}
               </div>
             )}
 
@@ -1606,15 +1606,17 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         {home && <button type="button" className="oh-tap" disabled={locked} onClick={() => sendBack(order)} data-oh-war-room-send-back="" style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Send back</button>}
                         <button type="button" className="oh-tap" disabled={locked} onClick={() => act({ op: "cancel", order: order.id })} style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Call off</button>
                       </div>
-                      {/* What its formations last turned aside for on the way (runtime/forces/intent.js), in the engine's words. */}
-                      {Array.isArray(order.notes) && order.notes.length > 0 && <div data-oh-war-room-order-aside="" style={{ ...softText, marginTop: "0.2rem" }}><Name>{order.notes[order.notes.length - 1].text}</Name></div>}
+                      {/* What its formations last turned aside for on the way (runtime/forces/intent.js): a sentence of the
+                          engine's tables (runtime/forces/orderWords.js), read in the player's language by its pattern. */}
+                      {Array.isArray(order.notes) && order.notes.length > 0 && <div data-oh-war-room-order-aside="" style={{ ...softText, marginTop: "0.2rem" }}><span>{order.notes[order.notes.length - 1].text}</span></div>}
                     </div>
                     );
                   })}
                   {orders.ended.map((order) => (
                     <div key={order.id} data-oh-war-room-order-ended={order.id} style={{ ...row, opacity: 0.75 }}>
                       <div style={{ fontSize: "0.78rem", fontWeight: 650 }}><OrderWords order={order} names={names} /></div>
-                      <div style={softText}><OrderState state={order.state} />{order.reason && <>: <Name>{order.reason}</Name></>}</div>
+                      {/* (Why it ended: a sentence of runtime/forces/orderWords.js, read in the player's language by its pattern.) */}
+                      <div style={softText}><OrderState state={order.state} />{order.reason && <>: <span>{order.reason}</span></>}</div>
                     </div>
                   ))}
                 </div>

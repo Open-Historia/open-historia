@@ -25,7 +25,7 @@ import { pathToFileURL } from "node:url";
 import { HABITS, PLANS, REPO, createCommander, duel, standingOf, theatreOf } from "./arena.mjs";
 
 const load = (file) => import(pathToFileURL(path.join(REPO, file)).href);
-const mind = await load("src/runtime/forces/mind.js");
+const mind = await load("tools/forces-arena/mind.js");
 const { LOOK_DAYS, copyOf, valueOf } = await load("src/runtime/forces/planner.js");
 const { PLANNER_WEIGHTS } = await load("src/runtime/forces/plannerWeights.js");
 const { createStaff, plainStaff, readWar } = await load("src/runtime/forces/staff.js");

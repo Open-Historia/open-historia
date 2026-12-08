@@ -46,6 +46,23 @@ test("the war room is always there: its button does not wait for a battlefield, 
   assert.match(button, /data-oh-war-room-button=""/);
 });
 
+test("what the room tells the player goes through the translation: an order refused, a problem, never kept from it", () => {
+  // The translation leaves alone all that lies under [data-no-translate] (runtime/translator.js): names, not the
+  // game's own sentences. The room's refusals ("There is no land there.") were under it, in English in every language.
+  for (const file of ["forcesRoom.jsx", "forcesRail.jsx", "forcesGeneral.jsx"]) {
+    const alerts = read(file).match(/<[A-Za-z]+\b[^>]*role="alert"[^>]*>/g) ?? [];
+    assert.ok(alerts.length > 0, `${file} says something`);
+    for (const tag of alerts) assert.doesNotMatch(tag, /data-no-translate/, `${file}: ${tag}`);
+  }
+});
+
+test("the room's accent, where the theme does not give one, is the game's: #2bc1f3", () => {
+  assert.equal(look.AMBER, "#2bc1f3");
+  for (const file of ["forcesRoom.jsx", "forcesRail.jsx", "forcesGeneral.jsx", "forcesPlates.jsx"]) {
+    for (const [, fallback] of read(file).matchAll(/--oh-ui-accent,\s*([^)]+)\)/g)) assert.ok(["#2bc1f3", "${AMBER}"].includes(fallback.trim()), `${file}: ${fallback}`);
+  }
+});
+
 test("the room is in the game's own style: glass and flat grey, nothing of steel, and no gradient anywhere", () => {
   for (const file of ["forcesRoom.jsx", "forcesRail.jsx", "forcesPlates.jsx", "warRoomLook.js"]) {
     const text = read(file);

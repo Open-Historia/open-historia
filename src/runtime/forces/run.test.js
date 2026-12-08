@@ -7,6 +7,7 @@ import { normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
 import { createStaff } from "./staff.js";
 import { createForcesRun } from "./run.js";
+import { sizeOf } from "./copy.js";
 import v8 from "node:v8";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland", N: "Neutralia" };
@@ -545,6 +546,44 @@ test("on a world of two wars, a run gone on with from a checkpoint of any mornin
     while (resumed.day < DAYS) resumed.step();
     assert.equal(JSON.stringify(resumed.result()), end, `gone on with from day ${day}`);
   }
+});
+
+// A checkpoint points at the run's histories, which only grow (the ground's days, the log, the flips, the battles that
+// are over), with how far each had come: copied, one on day k held k days of them, and a skip's checkpoints days² of
+// them. And a run gone on with from one, kept in memory while the run it was taken of went on growing them, takes only
+// as much as there was.
+test("a checkpoint copies none of the run's history, and a run gone on with from one in memory is the run fought whole", () => {
+  const two = { A: "Aland", B: "Borduria" };
+  const world = worldOf({ layout: ["AAAABBBB", "AAAABBBB", "AAAABBBB", "AAAABBBB"], legend: two, step: 0.5, wars: [war("Aland", "Borduria")], seed: "g" });
+  const sent = [];
+  for (let row = 0; row < 4; row += 1) for (const col of [2, 3]) for (const north of [-0.2, 0.2]) sent.push(world.stand("Aland", row, col, { north }).id);
+  for (let row = 0; row < 4; row += 1) for (const north of [-0.2, 0.2]) world.stand("Borduria", row, 4, { north });
+  world.order({ owner: "Aland", kind: "take", units: sent, regions: [0, 1, 2, 3].flatMap((row) => [4, 5, 6, 7].map((col) => world.id(row, col))) });
+  const DAYS = 30;
+  const inputOf = () => world.input({ staff: createStaff(), armySizeOf: () => 0, recordTracks: true, drawFills: true });
+  const whole = createForcesRun(inputOf());
+  const mornings = [];
+  // (What a checkpoint holds of the histories itself, past what it points at.)
+  const history = (checkpoint) => sizeOf([checkpoint.ground.days, checkpoint.grown], checkpoint.shared);
+  for (let day = 0; day < DAYS; day += 1) {
+    mornings.push(whole.checkpoint());
+    whole.step();
+  }
+  assert.ok(whole.ground.daysRaw().each.length === DAYS && whole.log.length > 0, "the run made history: days and a log");
+  assert.equal(history(mornings.at(-1)), history(mornings[1]), "the last morning's checkpoint holds no more of the history than the first's");
+  // (A battle over is pointed at as it is: it is never fought in again.)
+  const over = whole.battles.filter((battle) => battle.to < DAYS - 2);
+  assert.ok(over.length > 0 && over.every((battle) => mornings.at(-1).shared.includes(battle)), "battles over, pointed at");
+  const end = JSON.stringify(whole.result());
+  for (const day of [1, 12, 25]) {
+    const resumed = createForcesRun(inputOf(), mornings[day]);
+    while (resumed.day < DAYS) resumed.step();
+    assert.equal(JSON.stringify(resumed.result()), end, `gone on with from day ${day}`);
+  }
+// (And again from one already gone on from: a checkpoint is never changed by the runs made from it.)
+  const again = createForcesRun(inputOf(), mornings[3]);
+  while (again.day < DAYS) again.step();
+  assert.equal(JSON.stringify(again.result()), end);
 });
 
 test("a broken formation's place to fall back to is kept while its refuge is the same place, gone on with from a checkpoint sent as bytes as in the run fought whole", () => {

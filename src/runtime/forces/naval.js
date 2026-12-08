@@ -61,7 +61,7 @@ const COMMAND_LEAST = 30;
 const NAMED_SEA_KM = 900;
 const NAMED_TOWN_KM = 400;
 // The most battles a run keeps for the telling.
-const SEA_BATTLES_MOST = 40;
+export const SEA_BATTLES_MOST = 40;
 
 // ---- where a fleet goes ---------------------------------------------------------------------
 
@@ -694,7 +694,7 @@ export const landCargo = (run) => {
       if (region === undefined) continue;
       const ashore = putAshore(run, ship, region, order.to);
       if (ashore.length > 0) run.give({ owner: ship.owner, by: order.by === "staff" ? "staff" : order.by, kind: "take", units: ashore, regions: [order.landing] });
-      run.seaLog.push({ k: "landing", day: run.day, date: run.dateOf(run.day), owner: ship.owner, on: run.holders.holder(region), regionId: order.landing, name: run.atlas.regions[region].name, formations: ashore.length });
+      run.seaLog.push({ k: "landing", day: run.day, date: run.dateOf(run.day), owner: ship.owner, on: run.holders.holder(region), regionId: order.landing, name: run.regionName(region), formations: ashore.length });
       ship.order = { kind: "port", by: order.by, issued: run.dateOf(run.day), state: "standing" };
       ship.course = null;
       continue;
@@ -704,7 +704,7 @@ export const landCargo = (run) => {
       const harbour = nearestHarbour(run.atlas, ship.port[0], ship.port[1]);
       if (!harbour || !run.relations.together(ship.owner, run.holders.holder(harbour.region))) continue;
       putAshore(run, ship, harbour.region, ship.port);
-      run.seaLog.push({ k: "turned-back", day: run.day, date: run.dateOf(run.day), owner: ship.owner, name: run.atlas.regions[harbour.region].name });
+      run.seaLog.push({ k: "turned-back", day: run.day, date: run.dateOf(run.day), owner: ship.owner, name: run.regionName(harbour.region) });
     }
   }
 };
@@ -929,7 +929,9 @@ export const fightAtSea = (run) => {
     });
     if (run.seaBattles.length < SEA_BATTLES_MOST) {
       run.seaBattles.push({
-        id: `sea:${run.dateOf(run.day)}:${run.seaBattles.length}`,
+        // (By the two fleets that met: a fleet fights once a day, and its id is the war's alone. Counted by the run's own
+        // battles, two theatres' runs fighting at sea the same day gave the same id: theatres.js lays them together.)
+        id: `sea:${run.dateOf(run.day)}:${one.id}:${two.id}`,
         day: run.day,
         date: run.dateOf(run.day),
         place: seaPlaceName(run, lng, lat),
