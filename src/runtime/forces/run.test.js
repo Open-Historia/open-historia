@@ -558,6 +558,9 @@ test("a checkpoint copies none of the run's history, and a run gone on with from
   const sent = [];
   for (let row = 0; row < 4; row += 1) for (const col of [2, 3]) for (const north of [-0.2, 0.2]) sent.push(world.stand("Aland", row, col, { north }).id);
   for (let row = 0; row < 4; row += 1) for (const north of [-0.2, 0.2]) world.stand("Borduria", row, 4, { north });
+  // (And one weak formation of Borduria's caught among them, worn to nothing in its first days: a battle over, whatever
+  // the war's own battles come to.)
+  world.stand("Borduria", 0, 2, { strength: 12 });
   world.order({ owner: "Aland", kind: "take", units: sent, regions: [0, 1, 2, 3].flatMap((row) => [4, 5, 6, 7].map((col) => world.id(row, col))) });
   const DAYS = 30;
   const inputOf = () => world.input({ staff: createStaff(), armySizeOf: () => 0, recordTracks: true, drawFills: true });
