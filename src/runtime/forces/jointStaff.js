@@ -25,6 +25,11 @@
 // bases (strike his airfields and harbours), shipping (strike his fleets), conserve (stand down but for its fighters
 // over its own ground).
 //
+// THE THEATRE: a fleet is sent nowhere farther than THEATRE_KM from its country's own war, coasts and lanes: its
+// harbours, its formations at sea or fighting, its laden transports. The enemy's fleets, convoys and submarines, his
+// coast to sweep or blockade and his troops to shell are gone after only within it; a navy is never sent to roam an
+// ocean where it has no enemy to meet, no lane to keep and no coast to cover.
+//
 // A fleet's or a wing's order the story or a player gave is theirs while it stands: the staff leaves it alone. The
 // same order is not given again.
 //
@@ -35,6 +40,7 @@ import { inRange } from "./airWar.js";
 import { STAFF_EVERY_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { harboursHeldBy, homePortOf, offshoreOf, orderFleets } from "./naval.js";
+import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { harboursOf } from "./sealanes.js";
 import { wingMissionOf } from "./wings.js";
@@ -43,6 +49,9 @@ import { wingMissionOf } from "./wings.js";
 export const ATTACK_ODDS = 0.9;
 export const BLOCKADE_ODDS = 1.3;
 export const HARBOUR_SHARE = 0.3;
+// How far from its own war, coasts and lanes its staff sends a fleet (THE THEATRE).
+export const THEATRE_KM = 1500;
+const THEATRE_SQUARE = 10;
 // The share of the sky its fighters want before its bombers go for his bases, and below which it conserves.
 export const BASES_SHARE = 0.6;
 export const CONSERVE_SHARE = 0.25;
@@ -187,7 +196,8 @@ const seaOrders = (run, owner, mine, reading, posture) => {
     if (fresh.length === 0) return;
     given += orderFleets(run, owner, fresh.map((ship) => ship.id), { ...order, by: "staff" }).length;
   };
-  const enemyFleets = run.fleets.filter((ship) => !ship.gone && foeKeys.has(ship.key));
+  const near = theatreOf(run, owner);
+  const enemyFleets = run.fleets.filter((ship) => !ship.gone && foeKeys.has(ship.key) && near([ship.lng, ship.lat]));
   const home = homePortOf(run, owner, null);
   const from = home ?? [mine[0].lng, mine[0].lat];
   const cover = [];
@@ -204,11 +214,11 @@ const seaOrders = (run, owner, mine, reading, posture) => {
   }
   const spare = (ships) => ships.filter((ship) => !screen.includes(ship));
   // (Whom it blockades: asked only where it blockades, or has raiders to send against his shipping.)
-  const target = posture === "blockade" || (subs.length > 0 && posture !== "harbour") ? blockadeTarget(run, owner, foes, home) : "";
+  const target = posture === "blockade" || (subs.length > 0 && posture !== "harbour") ? blockadeTarget(run, owner, foes, home, near) : "";
   // (Only what its side has found can be gone after.)
   const prey = nearestOf(run, enemyFleets.filter((ship) => (ship.fig.armed || ship.state !== "in-port") && run.found?.(owner, ship)), from);
-  const shelled = posture === "keep" || posture === "blockade" ? shoreTarget(run, owner, line, from) : null;
-  const sweep = posture === "battle" && !prey ? enemyCoast(run, foes, from) : null;
+  const shelled = posture === "keep" || posture === "blockade" ? shoreTarget(run, owner, line, from, near) : null;
+  const sweep = posture === "battle" && !prey ? enemyCoast(run, foes, from, near) : null;
   if (posture === "battle" && (prey || sweep)) give(spare(line), { kind: "attack", to: prey ? [prey.lng, prey.lat] : sweep });
   else if (posture === "blockade" && target) give(spare(line), { kind: "blockade", against: target });
   else if (posture === "harbour") give(spare(line), { kind: "port" });
@@ -217,7 +227,7 @@ const seaOrders = (run, owner, mine, reading, posture) => {
   if (target && posture !== "harbour") give(subs, { kind: "blockade", against: target });
   const rest = spare(escorts);
   const convoys = [
-    ...run.troops.filter((troop) => !troop.gone && foeKeys.has(troop.key) && troop.region < 0 && !troop.aboard && !troop.flight),
+    ...run.troops.filter((troop) => !troop.gone && foeKeys.has(troop.key) && troop.region < 0 && !troop.aboard && !troop.flight && near([troop.lng, troop.lat])),
     ...enemyFleets.filter((ship) => ship.cargo.length > 0),
   ];
   const convoy = nearestOf(run, convoys, from);
@@ -233,13 +243,13 @@ const seaOrders = (run, owner, mine, reading, posture) => {
 
 // The place on an enemy's coast its battle line can shell: the region of the enemy's troops nearest its own waters, on
 // a coast, within what its guns for troops reach of the water off it. null for none.
-const shoreTarget = (run, owner, line, from) => {
+const shoreTarget = (run, owner, line, from, near) => {
   const reach = line.reduce((most, ship) => Math.max(most, weaponOn(ship.fig, "troops")?.reach ?? 0), 0);
   if (!(reach > 0)) return null;
   let best = null;
   let least = Infinity;
   for (const troop of run.troops) {
-    if (troop.gone || troop.region < 0 || !run.relations.hostile(owner, troop.owner)) continue;
+    if (troop.gone || troop.region < 0 || !run.relations.hostile(owner, troop.owner) || !near([troop.lng, troop.lat])) continue;
     const harbours = harbourOf(run, troop.region, troop);
     if (!harbours || km(run, harbours, [troop.lng, troop.lat]) > reach) continue;
     const far = km(run, from, [troop.lng, troop.lat]);
@@ -354,6 +364,20 @@ const airOrders = (run, owner, mine, reading, posture) => {
 
 // ---- helpers ----------------------------------------------------------------------------
 
+// Whether a place lies in a country's theatre (THE THEATRE): within THEATRE_KM of one of its harbours, of its
+// formations at sea or in danger, or of its laden transports.
+const theatreOf = (run, owner) => {
+  const key = nameKey(owner);
+  // (Filed in squares of THEATRE_SQUARE degrees, about the theatre's own breadth: a place is looked for in a few.)
+  const sheet = sheetOf(run.atlas.measure, null, THEATRE_SQUARE);
+  for (const harbour of harboursHeldBy(run, owner)) sheet.add({ lng: harbour.lng, lat: harbour.lat });
+  for (const troop of run.troops) {
+    if (!troop.gone && troop.key === key && (troop.region < 0 || run.danger?.get(key)?.[troop.region] === 1)) sheet.add({ lng: troop.lng, lat: troop.lat });
+  }
+  for (const ship of run.fleets ?? []) if (!ship.gone && ship.key === key && ship.cargo.length > 0) sheet.add({ lng: ship.lng, lat: ship.lat });
+  return (at) => sheet.near(at[0], at[1], THEATRE_KM).some((anchor) => km(run, [anchor.lng, anchor.lat], at) <= THEATRE_KM);
+};
+
 const namesOf = (run, keys) => {
   const found = new Map();
   for (const war of Array.isArray(run.wars) ? run.wars : []) {
@@ -383,9 +407,9 @@ const nearestOf = (run, things, at) => {
 // (The nearest of them first, and no more than COAST_TRIES asked whether the sea leads there: past those, its fleets
 // look for his nearer to home another day.)
 const COAST_TRIES = 4;
-const enemyCoast = (run, foes, from) => {
+const enemyCoast = (run, foes, from, inTheatre) => {
   const near = [];
-  for (const foe of foes) for (const harbour of harboursHeldBy(run, foe)) near.push({ harbour, far: km(run, [harbour.lng, harbour.lat], from) });
+  for (const foe of foes) for (const harbour of harboursHeldBy(run, foe)) if (inTheatre([harbour.lng, harbour.lat])) near.push({ harbour, far: km(run, [harbour.lng, harbour.lat], from) });
   near.sort((one, other) => one.far - other.far || one.harbour.node - other.harbour.node);
   for (const { harbour } of near.slice(0, COAST_TRIES)) {
     const off = offshoreOf(run.atlas, harbour);
@@ -394,11 +418,12 @@ const enemyCoast = (run, foes, from) => {
   return null;
 };
 
-const blockadeTarget = (run, owner, foes, home) => {
+const blockadeTarget = (run, owner, foes, home, inTheatre) => {
   let best = "";
   let most = 0;
   for (const foe of [...foes].sort()) {
-    const held = harboursHeldBy(run, foe);
+    // (His coast within its theatre: a blockade keeps its station off the coast nearest it, naval.js goalOf.)
+    const held = harboursHeldBy(run, foe).filter((harbour) => inTheatre([harbour.lng, harbour.lat]));
     if (held.length <= most) continue;
     if (home) {
       let near = held[0];

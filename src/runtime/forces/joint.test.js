@@ -6,6 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyForcesOp } from "./ops.js";
 import { createForcesRun } from "./run.js";
+import { THEATRE_KM } from "./jointStaff.js";
+import { kmBetween } from "./globe.js";
 import { setTypes } from "../unitTypeSets.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -98,4 +100,24 @@ test("with fleets, wings and armies in play the war is the same every time, and 
   const resumed = createForcesRun(input(), checkpoint);
   for (let day = 6; day < 16; day += 1) resumed.step();
   assert.equal(JSON.stringify(resumed.result().forces), JSON.stringify(result.forces), "gone on with from day 6");
+});
+
+test("a staff keeps its fleets within reach of its own war, coasts and lanes: an enemy an ocean away is not gone looking for", () => {
+  // Aland, whose staff commands its navy, at war with Isla, whose fleet and convoy lie off its own coast: a narrow sea
+  // away, and an ocean away.
+  const sail = (width) => {
+    const row = `AA${"~".repeat(width)}II`;
+    const world = worldOf({ layout: [row, row, row], legend, step: 1, wars: [war("Aland", "Isla")] });
+    const port = world.place(1, 2);
+    const line = [0, 1, 2].map((at) => world.fleet("Aland", at, 2, { unitType: of("Battleship").id, kind: "capital", port }));
+    const theirs = world.place(1, width + 1);
+    world.fleet("Isla", 1, width + 1, { unitType: of("Destroyers").id, kind: "escort", port: theirs });
+    world.fleet("Isla", 0, width + 1, { unitType: of("Landing ships").id, kind: "transport", port: theirs });
+    const result = world.run(12, { arms: false, unitTypes: carrierAge, players: ["Isla"] });
+    return line.map((ship) => kmBetween(port[0], port[1], result.fleet(ship.id).lng, result.fleet(ship.id).lat, world.input().atlas.measure));
+  };
+  const narrow = sail(8);
+  assert.ok(Math.max(...narrow) > 300, `across a narrow sea it goes after him: ${narrow.map(Math.round)} km out`);
+  const ocean = sail(30);
+  assert.ok(ocean.every((far) => far <= THEATRE_KM), `an ocean away it keeps within its theatre: ${ocean.map(Math.round)} km out`);
 });
