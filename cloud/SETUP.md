@@ -129,6 +129,7 @@ Counted on the tests' stand-ins (D1 as SQLite, R2 in memory; `node cloud/dev/mea
 | The leaderboard's counts, one batch (at start, then at most every four hours; sooner on Sync or on opening the leaderboard) | 1 | about 6 | – | – |
 | …and the public profile the cron then writes | – | about 4 | 1 | – |
 | Opens the leaderboard, a profile, the lobby list | 1 each | 0 | 0 | 0 (cached five minutes; the lobby list five seconds) |
+| Opens the Account page (the server's settings, the account, its devices) | 3 | 0 | 0 | 0 |
 
 What still runs by itself, per signed-in player and day of play: one token renewal and one batch of counts (the profile follows). Everything else waits for a press or a page being opened. Signed-out players, and builds with no cloud, send nothing at all.
 

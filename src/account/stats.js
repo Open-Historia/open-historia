@@ -220,6 +220,17 @@ export const fitPublicAchievements = (summary, limit = PUBLIC_ACHIEVEMENTS_BYTES
   return out;
 };
 
+// Whether a summary is worth a request: one that differs from what this
+// device last sent, and, for a device that never sent one, only once there is
+// something in it (a new account's empty list would be a request and four
+// rows for nothing, on every device it signs in on).
+export const worthPublishing = (summary, stamp, sentStamp) => {
+  if (sentStamp === stamp) return false;
+  // (What another account sent from this device is not this account's.)
+  const sentBefore = Boolean(sentStamp) && sentStamp.split(":")[0] === stamp.split(":")[0];
+  return sentBefore || summary.unlocked.length > 0 || summary.progress.length > 0;
+};
+
 let publishing = null;
 export const publishAchievements = async () => {
   if (publishing || !signedIn()) return publishing;
@@ -233,7 +244,7 @@ export const publishAchievements = async () => {
       const summary = fitPublicAchievements(publicAchievementsOf(getAchievementProfile(), GLOBAL_ACHIEVEMENTS));
       const text = JSON.stringify(summary);
       const stamp = `${getAccountState().account?.id}:${text.length}:${simpleHash(text)}`;
-      if (storage()?.getItem(SENT_PROFILE_KEY) === stamp) return false;
+      if (!worthPublishing(summary, stamp, storage()?.getItem(SENT_PROFILE_KEY) || "")) return false;
       await cloudRequest("/v1/profile/achievements", { method: "POST", body: summary });
       storage()?.setItem(SENT_PROFILE_KEY, stamp);
       return true;

@@ -107,6 +107,16 @@ test("counts wait on the device and go up as one batch at most every four hours;
   stats.__setStatsTestHooks();
 });
 
+test("achievements are reported when they changed, and a new account's empty list is not", () => {
+  const none = { unlocked: [], progress: [], globalTotal: 40 };
+  const one = { unlocked: [{ key: "global:first-skip", title: "Time Marches On", at: "2026-12-07T10:00:00.000Z" }], progress: [], globalTotal: 40 };
+  assert.equal(stats.worthPublishing(none, "a1:10:x", ""), false, "nothing unlocked, nothing ever sent: no request");
+  assert.equal(stats.worthPublishing(one, "a1:90:y", ""), true, "the first unlock is sent");
+  assert.equal(stats.worthPublishing(one, "a1:90:y", "a1:90:y"), false, "the same again is not");
+  assert.equal(stats.worthPublishing({ ...one, progress: [{ key: "global:skips", value: 3, target: 10 }] }, "a1:140:z", "a1:90:y"), true);
+  assert.equal(stats.worthPublishing(none, "a2:10:x", "a1:90:y"), false, "another account on this device: what was sent was not its own");
+});
+
 test("M4: a profile with more achievements than one report may carry sends its newest", async () => {
   const { fitPublicAchievements, PUBLIC_ACHIEVEMENTS_BYTES } = await import("./stats.js");
   const row = (index) => ({ key: `scenario:great-war:a${index}`, title: `Achievement ${index}`, description: "x".repeat(200), icon: "crown", at: `2026-12-01T10:00:${String(index % 60).padStart(2, "0")}.000Z`, scenario: "The Great War" });
