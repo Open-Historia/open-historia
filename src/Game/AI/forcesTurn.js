@@ -58,6 +58,7 @@ import { createTheatreRecorder, memberTest, restrictInput, runTheatres, theatreN
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { forceOrderWords, readForceOrder } from "../../runtime/forceOrders.js";
 import { eventPartyNames } from "./eventParties.js";
+import { newsDate, newsList, newsWords } from "../../runtime/forcesNewsWords.js";
 
 // Who leads a country nobody plays: the commander (runtime/forces/planner.js createCommander), by what it has learnt
 // (plannerPolicy.js) and nothing else. It reads its war and gives the plan its network puts first; it tries nothing
@@ -965,9 +966,13 @@ export const resumeDayOf = (before, applied) => {
   return Math.max(0, day);
 };
 
-const listed = (names) => (names.length <= REPORT_NAMES_MOST
-  ? names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? ""
-  : `${names.slice(0, REPORT_NAMES_MOST).join(", ")} and ${names.length - REPORT_NAMES_MOST} more`);
+// (The engine's news is written in the player's language, its dates as the game shows them: runtime/forcesNewsWords.js.)
+const listed = (names) => newsList(names, REPORT_NAMES_MOST);
+// "took X from Y on D" / "between D1 and D2", by what is known: one whole sentence of the table each.
+const tookWords = ({ taker, what, loser, dates }) => {
+  const [first, last] = [dates[0], dates.at(-1)].map(newsDate);
+  return newsWords(`took${loser ? "From" : ""}${dates.length > 1 ? "Between" : dates.length ? "On" : ""}`, { taker, what, loser, date: first, first, last });
+};
 const slugOf = (value) => fold(value).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "x";
 
 // A change of hands as an operation on an event.
@@ -1066,18 +1071,17 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
       const taken = towns.filter((capture) => capture.regionId === flip.regionId && fold(capture.to) === fold(flip.to) && Math.floor(capture.day / REPORT_DAYS) === window)
         .sort((one, other) => (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || one.day - other.day);
       for (const capture of taken) used.add(capture);
-      return taken.length > 0 ? clean(taken[0].town) : clean(flip.name) ? `the region of ${clean(flip.name)}` : "";
+      return taken.length > 0 ? clean(taken[0].town) : clean(flip.name) ? newsWords("regionOf", { name: clean(flip.name) }) : "";
     }).filter(Boolean))];
     const capital = group.some(isCapital);
-    const when = dates.length > 1 ? `between ${dates[0]} and ${dates.at(-1)}` : dates.length ? `on ${dates[0]}` : "";
     const grouped = group.filter((flip) => flip.kind !== "control");
     const control = group.filter((flip) => flip.kind === "control");
     const warId = typeof warOf === "function" ? clean(warOf(loser, taker)) : "";
     reports.push({
       id: `front-${slugOf(taker)}-${slugOf(loser)}-${clean(last.date) || "end"}`,
       date: clean(last.date),
-      title: `${taker} takes ${listed(headline)}`,
-      description: `${taker}'s troops took ${regions.length === 1 ? "the region of" : "the regions of"} ${listed(regions)}${loser ? ` from ${loser}` : ""}${when ? ` ${when}` : ""}.`,
+      title: newsWords("takesTitle", { taker, places: listed(headline) }),
+      description: tookWords({ taker, what: newsWords(regions.length === 1 ? "regionOf" : "regionsOf", { name: listed(regions), names: listed(regions) }), loser, dates }),
       kind: "military",
       importance: capital ? "major" : "minor",
       notable: capital,
@@ -1107,13 +1111,12 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
     const dates = [...new Set(group.map((capture) => clean(capture.date)).filter(Boolean))];
     const names = [...new Set(ordered.map((capture) => clean(capture.town)))];
     const capital = group.some((capture) => capture.capital === true);
-    const when = dates.length > 1 ? `between ${dates[0]} and ${dates.at(-1)}` : dates.length ? `on ${dates[0]}` : "";
     const warId = typeof warOf === "function" ? clean(warOf(loser, taker)) : "";
     reports.push({
       id: `front-town-${slugOf(taker)}-${slugOf(names[0])}-${clean(last.date) || "end"}`,
       date: clean(last.date),
-      title: `${taker} takes ${listed(names)}`,
-      description: `${taker}'s troops took ${listed(names)}${loser ? ` from ${loser}` : ""}${when ? ` ${when}` : ""}.`,
+      title: newsWords("takesTitle", { taker, places: listed(names) }),
+      description: tookWords({ taker, what: listed(names), loser, dates }),
       kind: "military",
       importance: capital ? "major" : "minor",
       notable: capital,
@@ -1144,8 +1147,13 @@ export const forcesOnEvents = (events, flips, { dayOf = () => 0, players = [], w
     reports.push({
       id: `front-incursion-${slugOf(by)}-${slugOf(on)}-${date || "start"}`,
       date,
-      title: `${by}'s troops cross into ${on}`,
-      description: `${by}'s troops went into ${on}, a country at peace with ${by},${date ? ` on ${date}` : ""}${regions.length > 0 ? ` and pushed into ${listed(regions)}` : ""}${taken.length > 0 ? `, taking ${listed(taken)} whole` : ""}. No war has been declared.`,
+      title: newsWords("incursionTitle", { by, on }),
+      description: [
+        date ? newsWords("incursionWentOn", { by, on, date: newsDate(date) }) : newsWords("incursionWent", { by, on }),
+        ...(regions.length > 0 ? [newsWords("incursionPushed", { regions: listed(regions) })] : []),
+        ...(taken.length > 0 ? [newsWords("incursionTookWhole", { regions: listed(taken) })] : []),
+        newsWords("incursionNoWar"),
+      ].join(" "),
       kind: "military",
       importance: "major",
       notable: true,
@@ -1218,8 +1226,8 @@ export const foretoldNotDone = (foretold, result, events, { date = "", players =
     const holder = clean(fell.at(-1)?.to) || capture.from;
     report({
       id: `front-held-${slugOf(capture.town)}-${clean(date) || "end"}`,
-      title: holder ? `${capture.town} stays in ${holder}'s hands` : `${capture.town} is not taken`,
-      description: `${capture.to}'s troops did not take ${capture.town} in this period${holder ? `: ${holder} holds it as the period ends` : ""}.`,
+      title: holder ? newsWords("townHeldTitle", { town: capture.town, holder }) : newsWords("townNotTakenTitle", { town: capture.town }),
+      description: newsWords(holder ? "townHeld" : "townNotTaken", { taker: capture.to, town: capture.town, holder }),
       place: { kind: "city", name: capture.town },
       taker: capture.to,
       holder,
@@ -1232,11 +1240,13 @@ export const foretoldNotDone = (foretold, result, events, { date = "", players =
     const went = list(result?.flips).filter((entry) => clean(entry?.regionId) === flip.regionId && entry?.kind === "control");
     if (went.some((entry) => fold(entry.to) === fold(flip.to)) || !tellsRegion(flip)) continue;
     const holder = clean(went.at(-1)?.to) || flip.from;
-    const name = flip.name || "the region";
+    // (Its name, as the run told it: never its id. runtime/forces/run.js regionName)
+    const name = clean(flip.name);
+    if (!name) continue;
     report({
-      id: `front-held-${slugOf(flip.name || flip.regionId)}-${clean(date) || "end"}`,
-      title: holder ? `${name} stays ${holder}'s` : `${name} is not taken`,
-      description: `${flip.to}'s troops did not take all of ${flip.name ? `the region of ${flip.name}` : "the region"} in this period${holder ? `: it is ${holder}'s as the period ends` : ""}.`,
+      id: `front-held-${slugOf(name)}-${clean(date) || "end"}`,
+      title: holder ? newsWords("regionHeldTitle", { region: name, holder }) : newsWords("regionNotTakenTitle", { region: name }),
+      description: newsWords(holder ? "regionHeld" : "regionNotTaken", { taker: flip.to, region: name, holder }),
       place: { kind: "region", name, ...(flip.regionId ? { regionId: flip.regionId } : {}) },
       taker: flip.to,
       holder,

@@ -66,6 +66,7 @@ import { nameKey } from "./parties.js";
 import { troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
 import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing", "airborne"]);
 // What a player may tell a fleet himself (a transport is sent by a landing).
@@ -268,7 +269,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
       : formation));
     const followed = new Set(formations.map((formation) => formation.order).filter(Boolean));
     const orders = all.orders.map((order) => ((order.state === "standing" || order.state === "under-way") && !followed.has(order.id)
-      ? { ...order, state: "stopped", reason: "called off", closed: date }
+      ? { ...order, state: "stopped", reason: ORDER_REASON_TEXTS.calledOff, closed: date }
       : order));
     return { forces: normalizeForces({ ...all, formations, orders }), changed: formations.filter((formation, at) => modeOf(formation) !== modeOf(all.formations[at])).length };
   }
@@ -279,7 +280,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     const formations = all.formations.map((formation) => (freed.has(formation.id) && formation.order ? { ...formation, order: "" } : formation));
     const followed = new Set(formations.map((formation) => formation.order).filter(Boolean));
     const orders = all.orders.map((order) => ((order.state === "standing" || order.state === "under-way") && !followed.has(order.id)
-      ? { ...order, state: "stopped", reason: "called off", closed: date }
+      ? { ...order, state: "stopped", reason: ORDER_REASON_TEXTS.calledOff, closed: date }
       : order));
     return { forces: normalizeForces({ ...all, formations, orders }) };
   }
@@ -288,7 +289,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     const order = all.orders.find((entry) => entry.id === sent.order && nameKey(entry.owner) === key);
     if (!order || order.state === "done" || order.state === "stopped") return { error: "That order is not standing." };
     const formations = all.formations.map((formation) => (formation.order === order.id ? { ...formation, order: "" } : formation));
-    const orders = all.orders.map((entry) => (entry.id === order.id ? orderRecord({ ...entry, state: "stopped", reason: "called off", closed: date }) : entry));
+    const orders = all.orders.map((entry) => (entry.id === order.id ? orderRecord({ ...entry, state: "stopped", reason: ORDER_REASON_TEXTS.calledOff, closed: date }) : entry));
     return { forces: normalizeForces({ ...all, formations, orders }) };
   }
 
@@ -435,7 +436,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     const returned = home > 0 ? [...all.returned, { owner: spelled, strength: home }] : all.returned;
     const followed = new Set(formations.map((formation) => formation.order).filter(Boolean));
     const orders = all.orders.map((order) => ((order.state === "standing" || order.state === "under-way") && !followed.has(order.id)
-      ? { ...order, state: "stopped", reason: "its formations were stood down", closed: date }
+      ? { ...order, state: "stopped", reason: ORDER_REASON_TEXTS.stoodDown, closed: date }
       : order));
     return { forces: normalizeForces({ ...all, formations, orders, returned }) };
   }

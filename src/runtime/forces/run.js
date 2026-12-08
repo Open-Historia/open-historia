@@ -73,6 +73,7 @@ import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "./works.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -540,7 +541,7 @@ export const createForcesRun = (input = {}, from = null) => {
       other.troops = other.troops.filter((troop) => troop.orderId === other.id);
       if (other.troops.length > 0) continue;
       other.state = "stopped";
-      other.reason = "superseded by a later order";
+      other.reason = ORDER_REASON_TEXTS.superseded;
       other.closed = dateOf(run.day);
     }
     const order = { ...record, troops };
@@ -639,7 +640,7 @@ export const createForcesRun = (input = {}, from = null) => {
       order.troops = order.troops.filter((troop) => troop.orderId === order.id);
       if (order.troops.length > 0) continue;
       order.state = "stopped";
-      order.reason = "the war it was given for is over";
+      order.reason = ORDER_REASON_TEXTS.warOver;
       order.closed = dateOf(run.day);
       run.say({ k: "order", order: order.id, owner: order.owner, state: "stopped", reason: order.reason, what: order.kind });
     }

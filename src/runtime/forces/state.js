@@ -159,6 +159,7 @@ import { readCells, writeCells } from "./tree/painted.js";
 import { fleetRecord, fleetsOf } from "./fleets.js";
 import { FULL_READY, wingRecord, wingsOf } from "./wings.js";
 import { emptyTracks, tracksOf } from "./tracks.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 export const FORCES_VERSION = 1;
 export const MODES = Object.freeze(["ease", "station", "defend", "attack", "conquer"]);
@@ -1127,7 +1128,7 @@ export const withOrder = (forces, given, { date = "" } = {}) => {
   const followed = new Set(next.formations.map((formation) => formation.order).filter(Boolean));
   next.orders = [
     ...forces.orders.map((other) => ((other.state === "standing" || other.state === "under-way") && !followed.has(other.id)
-      ? { ...other, state: "stopped", reason: "superseded by a later order", closed: date }
+      ? { ...other, state: "stopped", reason: ORDER_REASON_TEXTS.superseded, closed: date }
       : other)),
     order,
   ];

@@ -143,7 +143,9 @@ test("a change of hands rides on the event that tells that place, and the engine
   assert.equal(report.warId, atWar[0].id);
   assert.deepEqual(report.combatants, ["Aland", "Borduria"]);
   assert.equal(report.impacts.regionControlOps[0].regionId, kit.id(1, 1));
-  assert.match(report.description, /^Aland's troops took the region of .+ from Borduria on 1941-0[67]-\d\d\.$/);
+  // Its date as the game shows an in-game date, never the stored ISO day (runtime/forcesNewsWords.js).
+  assert.match(report.description, /^Aland's troops took the region of .+ from Borduria on \d{1,2} (June|July) 1941\.$/);
+  assert.doesNotMatch(JSON.stringify(reports.map((entry) => [entry.title, entry.description])), /\d{4}-\d\d-\d\d/);
   // Applied a second time, the turn takes out what the engine added and what it wrote.
   const stripped = stripForcesOps(events);
   assert.deepEqual(stripped.map((event) => event.id), ["e2", "e1"]);

@@ -1604,15 +1604,17 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         {home && <button type="button" className="oh-tap" disabled={locked} onClick={() => sendBack(order)} data-oh-war-room-send-back="" style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Send back</button>}
                         <button type="button" className="oh-tap" disabled={locked} onClick={() => act({ op: "cancel", order: order.id })} style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Call off</button>
                       </div>
-                      {/* What its formations last turned aside for on the way (runtime/forces/intent.js), in the engine's words. */}
-                      {Array.isArray(order.notes) && order.notes.length > 0 && <div data-oh-war-room-order-aside="" style={{ ...softText, marginTop: "0.2rem" }}><Name>{order.notes[order.notes.length - 1].text}</Name></div>}
+                      {/* What its formations last turned aside for on the way (runtime/forces/intent.js): a sentence of the
+                          engine's tables (runtime/forces/orderWords.js), read in the player's language by its pattern. */}
+                      {Array.isArray(order.notes) && order.notes.length > 0 && <div data-oh-war-room-order-aside="" style={{ ...softText, marginTop: "0.2rem" }}><span>{order.notes[order.notes.length - 1].text}</span></div>}
                     </div>
                     );
                   })}
                   {orders.ended.map((order) => (
                     <div key={order.id} data-oh-war-room-order-ended={order.id} style={{ ...row, opacity: 0.75 }}>
                       <div style={{ fontSize: "0.78rem", fontWeight: 650 }}><OrderWords order={order} names={names} /></div>
-                      <div style={softText}><OrderState state={order.state} />{order.reason && <>: <Name>{order.reason}</Name></>}</div>
+                      {/* (Why it ended: a sentence of runtime/forces/orderWords.js, read in the player's language by its pattern.) */}
+                      <div style={softText}><OrderState state={order.state} />{order.reason && <>: <span>{order.reason}</span></>}</div>
                     </div>
                   ))}
                 </div>

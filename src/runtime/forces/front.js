@@ -40,6 +40,7 @@ import { kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
 import { inContactAt } from "./march.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
+import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 
 // The shapes of a staff's that are a line along a border: their formations slide along it and come up behind it.
 // (A reserve, a belt behind another, a ring round a town stand where they were laid out.)
@@ -398,7 +399,7 @@ export const watchStalls = (run) => {
     if (troops.length === 0) continue;
     const age = typeof run.dayOfDate === "function" ? run.day - run.dayOfDate(order.issued) : -Infinity;
     if (order.by !== "story" && age >= ATTACK_LAPSE_DAYS) {
-      give(order, `nobody gave it again in ${ATTACK_LAPSE_DAYS} days`);
+      give(order, orderWords(ORDER_REASON_TEXTS.lapsed, { days: ATTACK_LAPSE_DAYS }));
       continue;
     }
     if (order.by !== "staff" && order.by !== "general") continue;
@@ -420,6 +421,6 @@ export const watchStalls = (run) => {
       counted += 1;
     }
     const taken = kept[kept.length - 1].held - kept[0].held;
-    if (counted > 0 && gone / counted < STALL_KM * scale && taken < counted * 2 * TAKE_KM[run.era] * STALL_KM * scale) give(order, `its formations gained no ground in ${STALL_DAYS} days`);
+    if (counted > 0 && gone / counted < STALL_KM * scale && taken < counted * 2 * TAKE_KM[run.era] * STALL_KM * scale) give(order, orderWords(ORDER_REASON_TEXTS.stalled, { days: STALL_DAYS }));
   }
 };

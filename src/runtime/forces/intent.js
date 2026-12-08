@@ -76,6 +76,7 @@ import { ashore } from "./ashore.js";
 import { mayStand } from "./march.js";
 import { fileNearby, foesNear } from "./nearby.js";
 import { takeable } from "./taking.js";
+import { ORDER_NOTE_TEXTS, orderWords } from "./orderWords.js";
 
 const RAD = 3.141592653589793 / 180;
 // The givers whose orders are an intent: the player, his generals for him, and the staff of a country nobody plays,
@@ -198,7 +199,6 @@ const placeName = (run, lng, lat) => {
   const region = atlas.regionAt(lng, lat);
   return run.regionName(region);
 };
-const near = (name) => (name ? ` near ${name}` : " beside its way");
 
 // A reason written on an order, once: the same said the same day is not said again.
 const note = (run, order, text) => {
@@ -236,7 +236,9 @@ export const intentMorning = (run) => {
       || (run.day - errand.day >= DETOUR_DAYS_MOST && !atGrips) || errand.km >= budget - 1e-9 || (!strays(troop) && offWay(measure, errand.way, [troop.lng, troop.lat]) > corridor);
     if (prey?.gone) {
       if (order && (troop.fought || kmBetween(troop.lng, troop.lat, prey.lng, prey.lat, measure) <= 2 * CONTACT_KM[era])) {
-        note(run, order, `${prey.fate === "surrendered" ? "Took the surrender of" : "Destroyed"} ${prey.owner}'s formation${near(placeName(run, prey.lng, prey.lat))}`);
+        const place = placeName(run, prey.lng, prey.lat);
+        const said = prey.fate === "surrendered" ? (place ? "surrenderNear" : "surrenderOnWay") : place ? "destroyedNear" : "destroyedOnWay";
+        note(run, order, orderWords(ORDER_NOTE_TEXTS[said], { owner: prey.owner, place }));
       }
       over = true;
     } else if (!over && prey && (prey.region < 0 || offWay(measure, errand.way, [prey.lng, prey.lat]) > corridor - CONTACT_KM[era])) over = true;
@@ -408,7 +410,8 @@ const groupDay = (run, order, named) => {
       const ours = helpers.reduce((sum, other) => sum + attackOf(other), presses(troop) ? attackOf(troop) : 0);
       if (ours < SUPPORT_ODDS * resistanceAt(run, owner, foe)) continue;
       for (const helper of helpers) send(helper, { kind: "aid", prey: foe });
-      note(run, order, `Went to the aid of ${troop.name || "one of its formations"} under attack${near(placeName(run, troop.lng, troop.lat))}`);
+      const place = placeName(run, troop.lng, troop.lat);
+      note(run, order, orderWords(ORDER_NOTE_TEXTS[troop.name ? (place ? "aidNear" : "aidOnWay") : place ? "aidOwnNear" : "aidOwnOnWay"], { formation: troop.name, place }));
     }
   }
 
@@ -463,7 +466,7 @@ const groupDay = (run, order, named) => {
         }
         if (chosen.length === 0) continue;
         for (const [troop, way] of chosen) send(troop, { kind: "ring", places: way, end: way[way.length - 1], middle, crossing });
-        note(run, order, `Closing the ring round ${spot.name || "the enemy beside its way"}`);
+        note(run, order, orderWords(ORDER_NOTE_TEXTS[spot.name ? "ringRound" : "ringOnWay"], { place: spot.name }));
       }
     }
   }
@@ -483,7 +486,8 @@ const groupDay = (run, order, named) => {
       let needed = helpers.length;
       while (needed > 1 && helpers.slice(0, needed - 1).reduce((sum, troop) => sum + attackOf(troop), 0) >= STAFF_ATTACK_ODDS * theirs) needed -= 1;
       for (const troop of helpers.slice(0, needed)) send(troop, { kind: "strike", prey: foe });
-      note(run, order, `Pressed ${foe.owner}'s formation${near(placeName(run, foe.lng, foe.lat))}`);
+      const near = placeName(run, foe.lng, foe.lat);
+      note(run, order, orderWords(ORDER_NOTE_TEXTS[near ? "pressedNear" : "pressedOnWay"], { owner: foe.owner, place: near }));
     }
   }
 
@@ -511,7 +515,7 @@ const groupDay = (run, order, named) => {
       const guard = { lng: town.lng, lat: town.lat };
       if (attackOf(taker) < STAFF_ATTACK_ODDS * resistanceAt(run, owner, guard)) continue;
       send(taker, { kind: "town", town, places: [place], end: place });
-      note(run, order, `Went for ${town.name}, beside its way`);
+      note(run, order, orderWords(ORDER_NOTE_TEXTS.wentForTown, { town: town.name }));
     }
   }
 
