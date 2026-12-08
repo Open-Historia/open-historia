@@ -1,8 +1,8 @@
 // Run: node --test src/Game/AI/forcesTheatres.test.js
-// A world at war in two places at once fights each war in a theatre of its own (runtime/forces/theatres.js): on this
-// thread one after another, or on cores of their own (forcesTheatreWorkerNode.js, as the turn's worker makes them in
-// the browser), and the war is the same to the byte however it is fought; the applied run goes on from each theatre's
-// own checkpoint, and is the war fought whole.
+// A world at war in two places at once fights each war in a theatre of its own (runtime/forces/theatres.js), on
+// cores of their own (forcesTheatreWorkerNode.js, as the turn's worker makes them in the browser), where two at least
+// can be fought at once; else it is the one run, as before. The war is the same to the byte on any number of cores;
+// the applied run is fought as its forecast was, goes on from each theatre's own checkpoint, and is the war fought whole.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
@@ -51,61 +51,88 @@ const dataOf = (args) => {
 };
 const poolOf = (setup, size) => createNodeTheatrePool({ size, url: new URL("./forcesTheatreWorkerNode.js", import.meta.url), map: { key: "kit", regions: setup.regions, options: {} }, idleMs: 0 });
 
-test("two wars a sea apart are fought each in a theatre of its own, and the war is the same on this thread as on two cores or three", async () => {
+// Fought on so many cores (0: none, the land war's worker alone).
+const fightOn = async (kit, size, doing) => {
+  const pool = size > 0 ? poolOf(kit, size) : null;
+  try {
+    return await doing((args) => (pool ? { ...args, pool, data: dataOf(args), key: "kit" } : args));
+  } finally {
+    pool?.close();
+  }
+};
+
+test("two wars a sea apart are fought each in a theatre of its own where two theatres can be fought at once, and the war is the same on two cores or three", async () => {
   const kit = setup();
-  forgetForecast();
-  const here = await forecastTurn(turn(kit));
-  assert.ok(here && here.days === DAYS);
+  const forecast = (size) => fightOn(kit, size, async (away) => {
+    forgetForecast();
+    const days = [];
+    const value = await forecastTurn({ ...away(turn(kit)), onDay: (day) => days.push(day) });
+    assert.ok(days.length > 0 && days.at(-1) === DAYS && days.every((day, at) => at === 0 || day > days[at - 1]), "the days told go forward to the last");
+    return value;
+  });
+  const two = await forecast(2);
+  assert.ok(two && two.days === DAYS);
   // Both wars were fought: each side's troops took ground of the other's.
-  const flipped = new Set(here.result.flips.map((flip) => flip.to));
-  const painted = JSON.stringify(here.result.forces.tree);
+  const flipped = new Set(two.result.flips.map((flip) => flip.to));
+  const painted = JSON.stringify(two.result.forces.tree);
   assert.ok(flipped.has("Aland") || painted.includes("Aland"), "Aland took ground");
   assert.ok(flipped.has("Carpathia") || painted.includes("Carpathia"), "Carpathia took ground");
-  for (const size of [2, 3]) {
-    const pool = poolOf(kit, size);
-    try {
-      forgetForecast();
-      const days = [];
-      const away = await forecastTurn({ ...turn(kit), pool, data: dataOf(turn(kit)), key: "kit", onDay: (day) => days.push(day) });
-      assert.equal(same(away.result), same(here.result), `on ${size} cores`);
-      assert.equal(away.block, here.block);
-      assert.ok(days.length > 0 && days.at(-1) === DAYS && days.every((day, at) => at === 0 || day > days[at - 1]), "the days told go forward to the last");
-    } finally {
-      pool.close();
-    }
-  }
-  const rehearsed = await rehearseTurn({ ...turn(kit), days: DAYS });
-  const pool = poolOf(kit, 2);
-  try {
-    const rehearsedAway = await rehearseTurn({ ...turn(kit), days: DAYS, pool, data: dataOf({ ...turn(kit), days: DAYS }), key: "kit" });
-    assert.equal(same(rehearsedAway.result), same(rehearsed.result));
-  } finally {
-    pool.close();
-  }
+  const three = await forecast(3);
+  assert.equal(same(three.result), same(two.result));
+  assert.equal(three.block, two.block);
+  const rehearse = (size) => fightOn(kit, size, (away) => rehearseTurn(away({ ...turn(kit), days: DAYS })));
+  assert.equal(same((await rehearse(3)).result), same((await rehearse(2)).result));
+});
+
+test("with fewer than two theatres to be fought at once (no cores, or one) the war is the one run, as before; the applied run is fought as its forecast was, whatever cores it has", async () => {
+  const kit = setup();
+  const events = [{ id: "e1", date: "1941-06-28", impacts: { forces: ["raise~Dalmatia~3"] } }];
+  const applyAfter = (forecastSize, applySize) => fightOn(kit, forecastSize, async (first) => {
+    forgetForecast();
+    await forecastTurn(first(turn(kit)));
+    return fightOn(kit, applySize, (then) => applyTurn(then(applied(kit, { events }))));
+  });
+  const fresh = (size) => fightOn(kit, size, (away) => {
+    forgetForecast();
+    return applyTurn(away(applied(kit, { events })));
+  });
+  // (No cores, or one: the one run. Two: in theatres.)
+  const none = await fresh(0);
+  const one = await fresh(1);
+  const two = await fresh(2);
+  assert.equal(none.theatres, undefined);
+  assert.equal(one.theatres, undefined);
+  assert.equal(same(one.result), same(none.result));
+  assert.equal(two.theatres.length, 3);
+  // (Fought in theatres, the ids are the theatres' own: another war than the one run's.)
+  assert.notEqual(same(two.result), same(none.result));
+  // A forecast fought in theatres is applied in theatres with no cores left, gone on with exactly; one fought as one run
+  // is applied as one run on two cores.
+  const keptTheatres = await applyAfter(2, 0);
+  assert.equal(keptTheatres.theatres.length, 3);
+  assert.equal(same(keptTheatres.result), same(two.result));
+  const keptOne = await applyAfter(0, 2);
+  assert.equal(keptOne.theatres, undefined);
+  assert.ok(keptOne.resumedFrom > 0);
+  assert.equal(same(keptOne.result), same(none.result));
 });
 
 test("the applied run goes on from each theatre's own checkpoint: a war the story changes on day 6 is fought again from then, the other not at all, and both come to the war fought whole", async () => {
   const kit = setup();
   const events = [{ id: "e1", date: "1941-06-28", impacts: { forces: ["raise~Dalmatia~3"] } }];
-  for (const size of [0, 2]) {
-    const pool = size > 0 ? poolOf(kit, size) : null;
-    const away = (args) => (pool ? { ...args, pool, data: dataOf(args), key: "kit" } : args);
-    try {
-      forgetForecast();
-      await forecastTurn(away(turn(kit)));
-      const resumed = await applyTurn(away(applied(kit, { events })));
-      forgetForecast();
-      const whole = await applyTurn(away(applied(kit, { events })));
-      assert.equal(whole.resumedFrom, null);
-      assert.equal(same(resumed.result), same(whole.result), size > 0 ? `on ${size} cores` : "on this thread");
-      // (Aland and Borduria's theatre went on from its last morning: nothing of it was fought again. Carpathia and
-      // Dalmatia's from a morning no later than the story's day.)
-      const of = (key) => resumed.theatres.find((entry) => (entry.keys ?? []).includes(key));
-      assert.equal(of("aland").resumedFrom, DAYS);
-      assert.ok(of("carpathia").resumedFrom !== null && of("carpathia").resumedFrom <= 6, `went on from ${of("carpathia").resumedFrom}`);
-      assert.equal(resumed.resumedFrom, of("carpathia").resumedFrom);
-    } finally {
-      pool?.close();
-    }
-  }
+  await fightOn(kit, 2, async (away) => {
+    forgetForecast();
+    await forecastTurn(away(turn(kit)));
+    const resumed = await applyTurn(away(applied(kit, { events })));
+    forgetForecast();
+    const whole = await applyTurn(away(applied(kit, { events })));
+    assert.equal(whole.resumedFrom, null);
+    assert.equal(same(resumed.result), same(whole.result));
+    // (Aland and Borduria's theatre went on from its last morning: nothing of it was fought again. Carpathia and
+    // Dalmatia's from a morning no later than the story's day.)
+    const of = (key) => resumed.theatres.find((entry) => (entry.keys ?? []).includes(key));
+    assert.equal(of("aland").resumedFrom, DAYS);
+    assert.ok(of("carpathia").resumedFrom !== null && of("carpathia").resumedFrom <= 6, `went on from ${of("carpathia").resumedFrom}`);
+    assert.equal(resumed.resumedFrom, of("carpathia").resumedFrom);
+  });
 });

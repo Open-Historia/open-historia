@@ -428,6 +428,16 @@ const theatrePlanOf = (what, args, made, theatre) => forcesPlanOf({
   regionHolders: regionHoldersOf(made.setting.readers),
 });
 
+// Whether a turn's war may be fought in theatres at all: only where at least two of them can be fought at once, on the
+// turn worker's cores (`pool`, theatrePool.js: at least THEATRES_AT_ONCE of them). One after another on one thread
+// they cost more than the one run (each theatre made and stepped by itself, and one joined on a later day fought
+// again from the first: the world's five wars, 30 days, 91 s against 81 s), so a device with fewer cores, or the
+// memory for fewer (theatrePool.js theatreThreadsOf: a phone of 4 GB), fights the one run, as before. (A war of one
+// theatre is fought as one run wherever it is: forcesTurn.js runTurnForces.) The forecast's choice is kept for the
+// applied run of the same turn (forecastTurn), so that both are the same war, and the one goes on from the other.
+export const THEATRES_AT_ONCE = 2;
+export const theatresAllowed = (pool) => Boolean(pool) && Number(pool.size) >= THEATRES_AT_ONCE;
+
 // How a turn's theatres are fought (forcesTurn.js runTurnForces `theatres`): on the turn worker's cores (`pool`,
 // theatrePool.js, sent { kind: "theatre", what, key, args, job, token, from } and fought there by theatreTurn), else in
 // this thread. `from`: Map(theatre's name => where its forecast's checkpoint is: { at, day, token } on a core, or what
@@ -498,13 +508,14 @@ export const forecastTurn = async ({ pool = null, data = null, key = "", pause =
   pool?.post({ kind: "forget" });
   const made = turnOf("forecast", args);
   const { setting, plan, watched, fromDate, target, round } = made;
+  const allowed = theatresAllowed(pool);
   const result = await runTurnForces({
     ...made.runArgs,
     pause,
     onDay,
     checkpointEvery: made.checkpointEvery,
     checkpointBytes: made.checkpointBytes,
-    theatres: theatresOf({ pool, what: "forecast", args: data, key, token }),
+    theatres: allowed ? theatresOf({ pool, what: "forecast", args: data, key, token }) : null,
   });
   const { checkpoints = [], peak: _peak, theatres = null, joined: _joined, ...fought } = result;
   // (What the theatres' cores read of the world too: the applied run's world must be the same in it.)
@@ -516,6 +527,8 @@ export const forecastTurn = async ({ pool = null, data = null, key = "", pause =
     print: worldPrintOf(world, fields),
     plan,
     checkpoints,
+    // (Whether it was fought where theatres may be: theatresAllowed. The applied run of the same turn is fought the same way.)
+    allowed,
     ...(theatres ? {
       theatres: theatres.map((entry) => ({ ...entry, plan: theatrePlanOf("forecast", args, made, entry.theatre) })),
       // (The countries fought together, as the forecast found them: the applied run begins with them together.)
@@ -577,7 +590,9 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
     pause,
     onDay,
     from: from?.checkpoint ?? null,
-    theatres: theatresOf({ pool, what: "apply", args: data, key, from: fromTheatres, links: same ? list(kept.links) : [] }),
+    // (As the forecast was fought, where it is gone on with: in theatres or as one run, whatever cores there are now. A
+    // theatre with no core now is fought on this thread: the same war.)
+    theatres: (same ? kept.allowed === true : theatresAllowed(pool)) ? theatresOf({ pool: theatresAllowed(pool) ? pool : null, what: "apply", args: data, key, from: fromTheatres, links: same ? list(kept.links) : [] }) : null,
   });
   const { theatres = null, joined: _joined, ...fought } = result;
   await drawn(fought, atlas);
@@ -590,7 +605,7 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
 //   pool, data, key   as forecastTurn
 export const rehearseTurn = async ({ pool = null, data = null, key = "", pause = null, ...args }) => {
   const made = turnOf("rehearse", args);
-  const { theatres: _theatres, joined: _joined, ...result } = await runTurnForces({ ...made.runArgs, pause, theatres: theatresOf({ pool, what: "rehearse", args: data, key }) });
+  const { theatres: _theatres, joined: _joined, ...result } = await runTurnForces({ ...made.runArgs, pause, theatres: theatresAllowed(pool) ? theatresOf({ pool, what: "rehearse", args: data, key }) : null });
   await drawn(result, args.atlas);
   return { fromDate: made.fromDate, days: result.days, result };
 };

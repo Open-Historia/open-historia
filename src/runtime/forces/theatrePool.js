@@ -4,8 +4,8 @@
 // war on one core or on sixteen (theatres.js runTheatres), and what a worker could not fight (it failed, or none could
 // be had) the caller fights itself.
 //
-//   theatreThreadsOf({ cores, memoryGb, theatres, most })   how many cores fight a war's theatres: none (the caller's
-//                    own thread, theatre after theatre) on a machine of fewer than three, or where the memory has no
+//   theatreThreadsOf({ cores, memoryGb, theatres, most })   how many cores fight a war's theatres: none (a turn's
+//                    war is then the one run: forcesTurnCore.js theatresAllowed) on a machine of fewer than three, or where the memory has no
 //                    room for two theatres' runs at once; never more than there are theatres
 //   createTheatrePool({ size, spawn, map, idleMs })
 //     size     how many workers (theatreThreadsOf)
