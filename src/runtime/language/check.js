@@ -30,6 +30,7 @@ import {
   VARIABLE_TYPES,
   MAX_BLOCK_PARAMS,
   MAX_OWN_BLOCKS,
+  RESERVED_WORDS,
   isProgramKind,
   triggerFieldType,
 } from "./vocabulary.js";
@@ -44,6 +45,12 @@ export const isVariableName = (value) => typeof value === "string" && VARIABLE_N
 // The name the text form gives a trigger's details: a plain word.
 const BINDING_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 export const isBindingName = (value) => typeof value === "string" && BINDING_NAME.test(value);
+
+// What a block of the author's own, or one of its inputs, is never called: a word the text form
+// reads as its own (it could not be written and read back), or a name every object already has.
+const TEXT_WORDS = new Set(RESERVED_WORDS);
+const OBJECT_WORDS = new Set(["__proto__", "constructor", "prototype"]);
+export const isOwnBlockName = (name) => isBindingName(name) && !TEXT_WORDS.has(name) && !OBJECT_WORDS.has(name.toLowerCase());
 
 // A game date as the game writes them: YYYY-MM-DD, a minus sign before a year BC.
 const DATE = /^-?\d{4,6}-\d{2}-\d{2}$/;
@@ -150,10 +157,10 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
       const path = ["blocks", index];
       const name = typeof entry?.name === "string" ? entry.name.trim() : "";
       // A plain word that is no step or value of the language's own (the text form calls it by name).
-      if (!isRecord(entry) || !isBindingName(name) || has(STATEMENT_OPS, name) || has(VALUE_OPS, name)) return void problems.push(problem([...path, "name"], "bad-block-name", name));
+      if (!isRecord(entry) || !isOwnBlockName(name) || has(STATEMENT_OPS, name) || has(VALUE_OPS, name)) return void problems.push(problem([...path, "name"], "bad-block-name", name));
       if (ownBlocks.has(name.toLowerCase())) return void problems.push(problem([...path, "name"], "duplicate-block", name));
       const params = Array.isArray(entry.params) ? entry.params.map((param) => (typeof param === "string" ? param.trim() : "")) : [];
-      if (params.length > MAX_BLOCK_PARAMS || params.some((param) => !isBindingName(param)) || new Set(params.map((param) => param.toLowerCase())).size !== params.length) {
+      if (params.length > MAX_BLOCK_PARAMS || params.some((param) => !isOwnBlockName(param)) || new Set(params.map((param) => param.toLowerCase())).size !== params.length) {
         return void problems.push(problem([...path, "params"], "bad-block-inputs", name));
       }
       ownBlocks.set(name.toLowerCase(), { name, params, raw: entry, index });
@@ -447,12 +454,16 @@ export const programHash = (program) => {
   return hash.toString(36);
 };
 
-// Every trigger a checked program listens for: its scripts' and the ones it waits for.
+// Every trigger a checked program listens for: its scripts' and the ones it waits for, in a script
+// or in a block of its own (a script may run it).
 export const programTriggers = (program) => {
   const out = new Set();
   for (const script of program?.scripts ?? []) {
     if (script?.when?.trigger) out.add(script.when.trigger);
     for (const trigger of collectWaitTriggers(script?.do)) out.add(trigger);
+  }
+  for (const block of Array.isArray(program?.blocks) ? program.blocks : []) {
+    for (const trigger of collectWaitTriggers(block?.do)) out.add(trigger);
   }
   return out;
 };

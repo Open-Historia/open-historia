@@ -702,3 +702,35 @@ test("a tier is closed until the achievement before it is unlocked, then runs", 
   engine.process([{ type: "turn", payload: {} }], context);
   assert.equal(profile.isUnlocked("scenario:s:very-patient"), true, "and open after it");
 });
+
+test("a tier that opens during the game hears the game start then, once: its scripts that start on it begin as it opens", async () => {
+  const { normalizeAchievement } = await import("./definitions.js");
+  const onStart = { variables: [{ name: "turns", type: "number", initial: 0 }], scripts: [
+    { when: { trigger: "game_start" }, do: [{ op: "setVar", name: "turns", value: { op: "num", value: 0 } }] },
+    { when: { trigger: "turn" }, do: [{ op: "changeVar", name: "turns", by: { op: "num", value: 1 } }, { op: "if", cond: { op: ">=", a: { op: "var", name: "turns" }, b: { op: "num", value: 1 } }, then: [{ op: "unlock" }], else: [] }] },
+  ] };
+  const startOnly = { scripts: [{ when: { trigger: "game_start", filter: { op: "=", a: { op: "field", name: "scenario" }, b: { op: "text", value: "Test" } } }, do: [{ op: "unlock" }] }] };
+  const first = normalizeAchievement({ id: "patient", title: "Patient", program: onStart }).def;
+  const second = normalizeAchievement({ id: "started-again", title: "Started again", after: "patient", program: startOnly }).def;
+  const profile = makeProfile();
+  const entries = [{ key: "scenario:s:patient", def: first }, { key: "scenario:s:started-again", def: second }];
+  const engine = createAchievementEngine({ entries, profile, owner: "g" });
+  const context = contextOf(profile);
+  engine.process([{ type: "game_start", payload: { fresh: true, scenario: "Test", fromCommunity: false } }], context);
+  engine.process([{ type: "turn", payload: {} }], context);
+  assert.equal(profile.isUnlocked("scenario:s:patient"), true);
+  assert.equal(profile.isUnlocked("scenario:s:started-again"), false, "closed in the batch that earned the one before it");
+  // The next batch: it opens, hears the game start it missed (with the scenario's name), and unlocks.
+  const saved = JSON.parse(JSON.stringify(engine.state()));
+  const reopened = createAchievementEngine({ entries, state: saved, profile, owner: "g" });
+  const opened = reopened.process([{ type: "turn", payload: {} }], context);
+  assert.equal(profile.isUnlocked("scenario:s:started-again"), true);
+  assert.ok(opened.unlocked.some((row) => row.key === "scenario:s:started-again"));
+  // In a later game it is open from the start: it hears that game's own start, once.
+  const later = makeProfile();
+  later.unlock("scenario:s:patient");
+  const next = createAchievementEngine({ entries, profile: later, owner: "g2" });
+  const result = next.process([{ type: "game_start", payload: { fresh: true, scenario: "Test", fromCommunity: false } }], contextOf(later));
+  assert.equal(result.unlocked.filter((row) => row.key === "scenario:s:started-again").length, 1);
+  assert.equal(next.state().programs["scenario:s:started-again"].started, true);
+});

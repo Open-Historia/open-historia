@@ -339,7 +339,8 @@ export const runThread = (program, thread, env, effects) => {
         const at0 = (program.blocks ?? []).findIndex((block) => block.name === statement.name);
         if (at0 < 0 || thread.stack.length >= MAX_CALL_DEPTH) break;
         const block = program.blocks[at0];
-        const args = {};
+        // No prototype: an input reads only what the call gave it.
+        const args = Object.create(null);
         block.params.forEach((name, place) => {
           const node = statement[BLOCK_ARG_NAMES[place]];
           const value = node ? evaluate(node, env) : "";
@@ -503,15 +504,18 @@ export const releaseWait = (program, thread, outcome) => {
 // `depth`: how deep a program of its kind may be (an achievement's by
 // default; a mod's is deeper). A thread deeper than its kind allows is none
 // the program left: it is dropped whole, never cut short, which would carry it
-// on somewhere else.
+// on somewhere else. Blocks of the author's own run one another up to
+// MAX_CALL_DEPTH deep (runBlock), with the nesting of the innermost inside it,
+// so a thread waiting inside them may stand that much deeper still.
 export const readThread = (program, raw, { depth = LIMITS.depth } = {}) => {
   if (!isRecord(raw) || !Array.isArray(raw.stack) || !Number.isInteger(raw.script)) return null;
   if (!program.scripts?.[raw.script]) return null;
-  if (raw.stack.length > depth + 2) return null;
+  const inOwnBlocks = raw.stack.some((frame) => Array.isArray(frame?.path) && frame.path[0] === "blocks");
+  if (raw.stack.length > depth + 2 + (inOwnBlocks ? MAX_CALL_DEPTH : 0)) return null;
   const stack = [];
   for (const frame of raw.stack) {
     if (!isRecord(frame) || !Array.isArray(frame.path) || !listAt(program, frame.path)) return null;
-    stack.push({ path: [...frame.path], i: Math.max(0, Math.trunc(Number(frame.i) || 0)), ...(frame.left > 1 ? { left: Math.min(LIMITS.repeat, Math.trunc(frame.left)) } : {}), ...(isRecord(frame.args) ? { args: { ...frame.args } } : {}) });
+    stack.push({ path: [...frame.path], i: Math.max(0, Math.trunc(Number(frame.i) || 0)), ...(frame.left > 1 ? { left: Math.min(LIMITS.repeat, Math.trunc(frame.left)) } : {}), ...(isRecord(frame.args) ? { args: Object.assign(Object.create(null), frame.args) } : {}) });
   }
   let wait = null;
   if (raw.wait !== null && raw.wait !== undefined) {

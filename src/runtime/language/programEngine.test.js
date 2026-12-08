@@ -223,3 +223,41 @@ test("M2: a saved thread deeper than its kind allows is dropped, never resumed s
   const reopened = createProgramEngine({ entries: [entry], state: saved });
   assert.deepEqual(reopened.programState("mod:deep:main").threads, {});
 });
+
+// Review of 2026-12-08: a thread waiting inside blocks of the mod's own, run one inside another, stands
+// deeper than the script's own nesting; it was dropped when the game was reopened.
+test("a script waiting inside blocks of its own, twenty deep, carries on after the game is reopened", () => {
+  const text = `when game start {
+  down(20)
+  message("back")
+}
+define down(n) {
+  if n > 0 {
+    down(n - 1)
+  } else {
+    wait 5 days
+    message("deep")
+  }
+}`;
+  const entry = modEntry("blocks", text);
+  const engine = createProgramEngine({ entries: [entry] });
+  engine.process([{ type: "game_start", payload: {} }], context("1900-01-01"));
+  const saved = JSON.parse(JSON.stringify(engine.state()));
+  const depth = saved.programs["mod:blocks:main"].threads[0].stack.length;
+  assert.ok(depth > 30, `${depth} levels: deeper than a script alone may be`);
+  const reopened = createProgramEngine({ entries: [entry], state: saved });
+  assert.equal(reopened.programState("mod:blocks:main").threads[0].stack.length, depth, "every level of where it was");
+  const result = reopened.process([{ type: "turn", payload: { days: 9, fromDate: "1900-01-01", toDate: "1900-01-10", round: 3 } }], context("1900-01-10"));
+  assert.deepEqual(result.actions.map((action) => action.args.text), ["deep", "back"]);
+});
+
+test("a block's input reads only what the call gave it: never a name every object has", async () => {
+  const { createStageEngine } = await import("./stageEngine.js");
+  // Checked programs cannot name an input so; a program handed to the interpreter as it is still reads nothing more.
+  const program = { format: "oh-stage-program", version: 1, variables: [{ name: "z", scope: "game", type: "text", initial: "" }, { name: "w", scope: "game", type: "text", initial: "" }],
+    blocks: [{ name: "f", params: ["__proto__"], do: [{ op: "setVar", name: "z", value: { op: "param", name: "__proto__" } }, { op: "setVar", name: "w", value: { op: "param", name: "constructor" } }] }],
+    scripts: [{ when: { trigger: "green_flag" }, do: [{ op: "runBlock", name: "f", a: { op: "text", value: "hello" } }] }] };
+  const engine = createStageEngine({ programs: [{ key: "p", program }] });
+  engine.start();
+  assert.deepEqual(engine.variables("p"), { z: "hello", w: "" });
+});

@@ -50,6 +50,8 @@ export const PROBLEM_TEXT = Object.freeze({
   "bad-target": "Its progress bar needs a goal between 1 and 100000.",
   "too-many-achievements": "A scenario may have at most 100 achievements; this one is past them.",
   "duplicate-id": "Two achievements share one id.",
+  "tier-unknown": "It opens after an achievement this scenario does not have (or one with problems of its own).",
+  "tier-ring": "Its tiers lead back to it, so none of them could ever open: one of them must open after none.",
   // The language beyond achievements.
   "not-in-kind": "A block is used where it is not allowed: an achievement only watches and unlocks, and only a scripted event or a mod may change the world.",
   "trigger-not-in-kind": "A script's trigger is not one this kind of program can listen for.",
@@ -99,7 +101,7 @@ export const PROBLEM_TEXT = Object.freeze({
   "too-many-blocks": "A program may have at most 32 blocks of its own.",
   "bad-block-name": "A block of your own needs a name of one plain word that the language does not already use.",
   "duplicate-block": "Two blocks of your own share one name.",
-  "bad-block-inputs": "A block of your own takes at most four inputs, each named with one plain word, no two alike.",
+  "bad-block-inputs": "A block of your own takes at most four inputs, each named with one plain word that the language does not already use, no two alike.",
   "unknown-block": "A step runs a block of your own that this program does not have.",
   "unknown-input": "A value reads an input that its block does not have.",
   "bad-sound": "A sound is not an MP3, WAV or Ogg sound, or is too large.",

@@ -248,9 +248,17 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   clicks, mouse })`, `receive`, `hear`, `asking`/`answer`, `hitAt`, `snapshot` (`sprites`, `parts`,
   `texts`). Budgets: a script's run; 60,000 steps a frame (`FRAME_STEPS`; 120,000 took 44 to 60 ms of
   a frame's 33), and a frame that has run past `FRAME_MS` (12 ms by the page's clock, `now`) lets the
-  rest wait for the next, stopping none; collisions paid for by their pixels and a change of the
-  sprites' order by the sprites it passes (nothing when a sprite is in front already); deferred busy
-  frames. A sprite, a game part's sprite, a sprite's copies and a sound are each found by name through
+  rest wait for the next, stopping none; collisions paid for by their pixels (every point sampled,
+  whether or not it lies inside the box an attached sprite is cut to, and every sprite looked under
+  for a colour) and a change of the sprites' order by the sprites it passes (nothing when a sprite
+  is in front already); deferred busy frames. Within one look (a touching or colour test, the
+  clicks, a hit test, a snapshot, who is on the screen) nothing moves, so each sprite's place, the
+  box it is cut to and whether it is on the screen are worked out once (`steady`); outside a look a
+  chain of attached sprites is walked once a level, never once a coordinate. `stopAll` ends the
+  frame's round: the rest of its trigger's scripts and what was queued do not start. A game
+  button's `doNormalJob` presses it only in a frame in which the player clicked or pressed a key
+  (a player gesture, as a browser asks for one), and each button once a frame at most; a press
+  refused is one line of the log a frame, so a loop never presses the time skip on its own. A sprite, a game part's sprite, a sprite's copies and a sound are each found by name through
   a map kept as sprites come and go (two map reads, hit or miss), never by a pass over the sprites. A
   sprite cannot be named `edge`, `mouse`, `myself` or `random` (`reserved-sprite-name`). It reads the
   world and never writes it: `sendToGame` reaches the mod's game side; sprites whose scripts read
@@ -400,7 +408,12 @@ a phone's country button (it is the date bar's name there).
 A scenario achievement may name another of the same list as `after`: it is closed (its program does
 not run, the Achievements screen does not list it) until that one is unlocked, and opens from the
 next batch (`achievements/engine.js opened`). The Workshop's editor has "Opens after"; the screen
-shows "Tier N".
+shows "Tier N". A tier must name an achievement kept in the list, and no chain of tiers may lead back
+to itself (`normalizeScenarioAchievements`: `tier-unknown`, `tier-ring`, shown in the editor); a
+tier after a refused one is refused too. A tier hears `game start` once, when it opens: open from the
+start of a game (the one before it unlocked in an earlier game) it hears that game's own; opened
+during the game, the engine hands it one as it opens (marked `started` in its state), so a tier's
+script that starts on the game start begins when the tier does.
 
 ## Scenario mods
 

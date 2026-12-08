@@ -29,3 +29,19 @@ test("a block kept on the device is put into another program, under a free name,
   assert.deepEqual(loadMyBlocks(storage), []);
   assert.deepEqual(loadMyBlocks({ getItem: () => { throw new Error("blocked"); } }), []);
 });
+
+// Review of 2026-12-08: a kept block with one bad input name lost that input, and every call's values moved to the wrong inputs.
+test("a kept block with an input the checker would not take is refused whole, never offered with its inputs shifted", async () => {
+  const { readMyBlock } = await import("./myBlocks.js");
+  assert.equal(readMyBlock({ name: "move", params: ["dx", "<bad>", "dy"], do: [] }), null);
+  assert.equal(readMyBlock({ name: "move", params: ["dx", "trigger"], do: [] }), null, "a word of the text form's own");
+  assert.equal(readMyBlock({ name: "move", params: ["dx", "DX"], do: [] }), null, "two alike");
+  assert.equal(readMyBlock({ name: "move", params: ["a", "b", "c", "d", "e"], do: [] }), null, "more than a block takes");
+  assert.equal(readMyBlock({ name: "move", params: "dx", do: [] }), null);
+  assert.equal(readMyBlock({ name: "if", params: [], do: [] }), null);
+  assert.deepEqual(readMyBlock({ name: "move", params: ["dx", "dy"], do: [] }).params, ["dx", "dy"]);
+  assert.deepEqual(readMyBlock({ name: "move", do: [] }).params, []);
+  const storage = storageOf();
+  storage.setItem("oh:my-blocks", JSON.stringify([{ name: "move", params: ["dx", "<bad>", "dy"], do: [] }, { name: "hop", params: [], do: [] }]));
+  assert.deepEqual(loadMyBlocks(storage).map((block) => block.name), ["hop"]);
+});

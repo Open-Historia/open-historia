@@ -104,7 +104,10 @@ export const normalizeAchievement = (raw, { source = "scenario" } = {}) => {
 
 // A scenario's achievements as its world keeps them (world.achievements).
 // Never throws. → { list: [def], rejected: [{ index, id, title, problems }] }
-// An achievement's id is its own: a second with the same id is rejected.
+// An achievement's id is its own: a second with the same id is rejected. A
+// tier (`after`) must name an achievement kept in the same list, and no tier
+// may lead back to itself (a after b, b after a would keep both closed
+// forever): such a tier is rejected, and so is one after a rejected one.
 export const normalizeScenarioAchievements = (raw) => {
   const list = [];
   const rejected = [];
@@ -119,6 +122,7 @@ export const normalizeScenarioAchievements = (raw) => {
   }
   const rows = Array.isArray(source.list) ? source.list : [];
   const seen = new Set();
+  const indexOf = new Map();
   rows.forEach((row, index) => {
     if (index >= MAX_SCENARIO_ACHIEVEMENTS) {
       rejected.push({ index, id: clean(row?.id), title: clean(row?.title), problems: [{ path: [], code: "too-many-achievements" }] });
@@ -135,7 +139,25 @@ export const normalizeScenarioAchievements = (raw) => {
     }
     seen.add(checked.def.id);
     list.push(checked.def);
+    indexOf.set(checked.def, index);
   });
+  // The tiers, until nothing more is taken out: one after an achievement not kept, or in a ring.
+  for (let changed = true; changed;) {
+    changed = false;
+    const kept = new Map(list.map((def) => [def.id, def]));
+    for (const def of [...list]) {
+      if (!def.after) continue;
+      let code = kept.has(def.after) ? "" : "tier-unknown";
+      for (let at = kept.get(def.after), steps = 0; !code && at?.after && steps <= list.length; at = kept.get(at.after), steps += 1) {
+        if (at.after === def.id) code = "tier-ring";
+      }
+      if (!code) continue;
+      list.splice(list.indexOf(def), 1);
+      rejected.push({ index: indexOf.get(def), id: def.id, title: def.title, problems: [{ path: ["after"], code, detail: def.after }] });
+      changed = true;
+    }
+  }
+  rejected.sort((a, b) => a.index - b.index);
   return { list, rejected };
 };
 

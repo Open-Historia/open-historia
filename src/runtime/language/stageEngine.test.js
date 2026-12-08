@@ -835,3 +835,97 @@ test("M7: whether a stage reads the world at all is told from its programs, once
   assert.equal(stageReadsWorld({ programs: [] }), false);
   assert.equal(stageReadsWorld(null), false);
 });
+
+// Review of 2026-12-08: an eight-deep chain of attached sprites made a sprite's place cost some 2^8
+// calls, and samples cut away by the box it is attached to cost no steps, so one script froze the
+// page for seconds with nothing in the log.
+const chainStage = (lines, { clones = 0 } = {}) => {
+  const text = ["var hits = 0", "when green flag {"];
+  for (let at = 1; at < 8; at += 1) text.push(`  attachTo("S${at}", "S${at - 1}")`);
+  text.push('  attachTo("Big", "S7")');
+  if (clones) text.push(`  repeat ${clones} {`, '    cloneSprite("Big", "")', "  }");
+  text.push(...lines, "}");
+  const sprites = [
+    ...Array.from({ length: 8 }, (_, at) => ({ name: `S${at}`, x: 3000, y: 3000, costumes: costume("tiny") })),
+    { name: "Big", x: 0, y: 0, size: 1000, costumes: costume("big") },
+    { name: "Other", x: 0, y: 0, size: 1000, costumes: costume("big") },
+    { name: "Probe", x: 0, y: 0, size: 100, costumes: costume("big") },
+  ];
+  return createStageEngine({
+    stage: { sprites },
+    programs: [{ key: "p", program: stageProgram(text.join("\n")) }],
+    pictures: solidPictures({ tiny: { width: 1, height: 1 }, big: { width: 1000, height: 1000 } }),
+    now: () => performance.now(),
+  });
+};
+const timed = (work) => {
+  const began = performance.now();
+  work();
+  return performance.now() - began;
+};
+
+test("a chain of attached sprites is walked once a look, and every pixel looked at is paid for, cut away or not", () => {
+  // Twenty touching tests of a 10,000-pixel-wide sprite cut to a one-pixel box at the end of an 8-deep chain.
+  const touch = chainStage(["  repeat 20 {", '    if touching("Big", "Other") {', "      hits += 1", "    }", "  }"]);
+  const touchMs = timed(() => touch.start());
+  assert.ok(touchMs < 400, `${Math.round(touchMs)} ms for the frame`);
+  assert.equal(touch.variables("p").hits, 0, "cut to its box, it touches nothing");
+  // Fifty copies of it, cut away all the same, under one colour test.
+  const color = chainStage(['  if touchingColor("Probe", "#FF0000") {', "    hits += 1", "  }"], { clones: 50 });
+  const colorMs = timed(() => color.start());
+  assert.ok(colorMs < 400, `${Math.round(colorMs)} ms for the frame`);
+  // More of that work than a script may do: the script is stopped by its budget, quickly, and the log says so.
+  const heavy = chainStage(["  repeat 200 {", '    if touchingColor("Probe", "#FF0000") {', "      hits += 1", "    }", "  }"], { clones: 50 });
+  const heavyMs = timed(() => heavy.start());
+  assert.ok(heavyMs < 400, `${Math.round(heavyMs)} ms for the frame`);
+  assert.match(heavy.log().join(" "), /ran past its budget/);
+  // And positions read the chain right: every link one step further on from its own place.
+  const placed = chainStage(['  goTo("S0", 10, 20)']);
+  placed.start();
+  const at = Object.fromEntries(placed.snapshot().sprites.map((sprite) => [sprite.name, [sprite.x, sprite.y]]));
+  assert.deepEqual(at.S7, [10, 20], "attached where it stood, it follows its chain to the new place");
+  assert.deepEqual(at.Big, [-2990, -2980]);
+});
+
+test("a game button is pressed by a script only in a frame the player clicked or pressed a key in, once a frame", () => {
+  const pressed = [];
+  const engine = createStageEngine({
+    stage: { parts: [{ part: "hud.timeSkip", name: "Time skip button", program: stageProgram('when green flag {\n  forever {\n    doNormalJob("myself")\n    doNormalJob("myself")\n  }\n}') }] },
+    parts: { rect: () => ({ x: 600, y: 330, width: 36, height: 36 }), press: (id) => pressed.push(id) },
+  });
+  engine.start();
+  for (let frame = 0; frame < 30; frame += 1) engine.tick({ seconds: 1 / 30 });
+  assert.deepEqual(pressed, [], "a loop never presses it on its own");
+  const refusals = engine.log().filter((line) => line.includes("only in a frame the player clicked or pressed a key in"));
+  assert.equal(refusals.length, 31, "one line a frame (the first and thirty more), not one a press");
+  // A key held is no gesture; a key pressed is, and a click: once each, though the loop asks twice.
+  engine.tick({ seconds: 1 / 30, keysDown: ["space"] });
+  assert.deepEqual(pressed, []);
+  engine.tick({ seconds: 1 / 30, pressed: ["space"] });
+  assert.deepEqual(pressed, ["hud.timeSkip"]);
+  engine.tick({ seconds: 1 / 30, clicks: [{ x: 0, y: 0 }] });
+  assert.deepEqual(pressed, ["hud.timeSkip", "hud.timeSkip"]);
+  engine.tick({ seconds: 1 / 30 });
+  assert.equal(pressed.length, 2);
+});
+
+test("stop all stops what its trigger was still to start, and the rest of the round", () => {
+  const engine = createStageEngine({
+    stage: {},
+    programs: [{ key: "p", program: stageProgram(`var later = 0
+var heard = 0
+when green flag {
+  broadcast("go")
+  stopAll()
+}
+when green flag {
+  later += 1
+}
+when message received (m) {
+  heard += 1
+}`) }],
+  });
+  engine.start();
+  assert.deepEqual(engine.variables("p"), { later: 0, heard: 0 }, "nothing of the green flag after the stop, and not its broadcast");
+  assert.equal(engine.threadCount(), 0);
+});

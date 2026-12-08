@@ -53,6 +53,14 @@ export const KIND_FORMATS = Object.freeze({
 export const MAX_OWN_BLOCKS = 32;
 export const MAX_BLOCK_PARAMS = 4;
 export const BLOCK_ARG_NAMES = Object.freeze(["a", "b", "c", "d"]);
+// The words the text form (language/text.js) gives a meaning of its own: a variable or a name with
+// one of these is written in `back quotes`, and a block of the author's own, or one of its inputs,
+// is never named one (check.js), so every checked program prints and reads back. Kept here, where
+// the checker and the text form both read them.
+export const RESERVED_WORDS = Object.freeze([
+  "when", "if", "else", "repeat", "wait", "until", "for", "days", "within", "otherwise", "hold", "stop",
+  "var", "profile", "and", "or", "not", "in", "is", "true", "false", "player", "progress", "none", "trigger", "define",
+]);
 export const LIMITS = Object.freeze({
   scripts: 16,
   nodes: 600,

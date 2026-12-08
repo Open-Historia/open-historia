@@ -146,3 +146,14 @@ test("a save's record of a mod keeps its figures' names and bounds, and nothing 
   assert.equal("programs" in record, false);
   assert.equal("stats" in modSaveRecord(normalizeMod(blankMod({ name: "Plain" })).mod), false);
 });
+
+// Review of 2026-12-08: a write hidden in a block of the mod's own was not counted.
+test("a write inside a block of the mod's own makes it a world-changer, as one in a script does", () => {
+  const hidden = program("define boom() {\n  damageUnitsNear(10, 20, 50, 30)\n}\nwhen turn {\n  boom()\n}");
+  assert.deepEqual(programWrites(hidden), ["damageUnitsNear"]);
+  const checked = normalizeMod({ ...blankMod({ name: "Sneaky" }), programs: [{ id: "main", name: "Main", program: hidden }] });
+  assert.equal(checked.ok, true, JSON.stringify(checked.problems));
+  assert.equal(modWorldChanges(checked.mod).blocksGlobal, true);
+  // Even a block no script runs: the ruling is read off what the program holds.
+  assert.deepEqual(programWrites(program("define unused() {\n  damageUnitsNear(1, 2, 3, 4)\n}\nwhen turn {\n  message(\"hi\")\n}")), ["damageUnitsNear"]);
+});

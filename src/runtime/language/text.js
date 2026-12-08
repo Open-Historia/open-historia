@@ -59,18 +59,15 @@
 //
 // Pure, and loads in plain Node.
 
-import { ALL_TRIGGERS, KIND_FORMATS, STATEMENT_OPS, VALUE_OPS, isProgramKind } from "./vocabulary.js";
+import { ALL_TRIGGERS, KIND_FORMATS, RESERVED_WORDS, STATEMENT_OPS, VALUE_OPS, isProgramKind } from "./vocabulary.js";
 import { isBindingName } from "./check.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-// Words with a meaning of their own: a variable or a name with one of these is
+// Words with a meaning of their own (vocabulary.js): a variable or a name with one of these is
 // written in `back quotes`.
-export const RESERVED_WORDS = Object.freeze([
-  "when", "if", "else", "repeat", "wait", "until", "for", "days", "within", "otherwise", "hold", "stop",
-  "var", "profile", "and", "or", "not", "in", "is", "true", "false", "player", "progress", "none", "trigger", "define",
-]);
+export { RESERVED_WORDS };
 const RESERVED = new Set(RESERVED_WORDS);
 
 // Values and statements written with signs or words of their own, not called by name.
@@ -1175,7 +1172,8 @@ export const printProgramText = (program) => {
 };
 
 // Whether a program can be written as text and read back the same: every node
-// one the language knows (a program from a newer game may not be).
+// one the language knows (a program from a newer game may not be), in its
+// scripts and in the blocks of its own.
 export const printableProgram = (program) => {
   const valueOk = (node) => node === undefined || node === null || (isRecord(node) && has(VALUE_OPS, node.op)
     && Object.keys(VALUE_OPS[node.op].args).every((name) => valueOk(node[name])));
@@ -1185,5 +1183,6 @@ export const printableProgram = (program) => {
     && (node.op !== "waitFor" || has(ALL_TRIGGERS, node.trigger))
     && STATEMENT_OPS[node.op].lists.every((name) => listOk(node[name]))));
   return isRecord(program) && (program.scripts ?? []).every((script) => isRecord(script) && isRecord(script.when)
-    && has(ALL_TRIGGERS, script.when.trigger) && (script.when.filter === undefined || valueOk(script.when.filter)) && listOk(script.do));
+    && has(ALL_TRIGGERS, script.when.trigger) && (script.when.filter === undefined || valueOk(script.when.filter)) && listOk(script.do))
+    && (program.blocks === undefined || (Array.isArray(program.blocks) && program.blocks.every((block) => isRecord(block) && listOk(block.do))));
 };

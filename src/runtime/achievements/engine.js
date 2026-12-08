@@ -47,11 +47,12 @@ export const BATCH_LIMITS = Object.freeze({
 });
 
 // A game's achievement state as the save keeps it, read strictly.
-//   { version, owner?, programs: { [key]: { hash, vars, progress, threads: { [script]: thread }, done, shares? } },
+//   { version, owner?, programs: { [key]: { hash, vars, progress, threads: { [script]: thread }, done, shares?, started? } },
 //     void?: { at, round, date, by }, globalVoid?: { …, by: "mod", mod }, startedAt?, checkpoints?: [{ round, programs }] }
 // `owner`: the game whose shares these are (a copy of another game's state
 // brings none of them); `shares`: { progress?, vars?: { [name]: value } }, this
-// game's part of the program's profile-scope progress and variables.
+// game's part of the program's profile-scope progress and variables; `started`:
+// a tier has heard the game start (process).
 const PROGRAM_KEY = /^(global|scenario):[^\s]{1,300}$/;
 export const normalizeEngineState = (raw) => {
   const state = isRecord(raw) ? raw : {};
@@ -70,6 +71,7 @@ export const normalizeEngineState = (raw) => {
       threads: isRecord(entry.threads) ? entry.threads : {},
       ...(entry.done === true ? { done: true } : {}),
       ...(shares && Object.keys(shares).length ? { shares } : {}),
+      ...(entry.started === true ? { started: true } : {}),
     };
   }
   return {
@@ -408,8 +410,23 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
       const result = { unlocked: [], toasts: [], overBudget: [], changed: false };
       elsewhere = new Map();
       budget.begin();
+      // A tier hears the game start once, when it opens: open from the start (its achievement before
+      // was unlocked in an earlier game) it hears the game's own; opened during this game (the
+      // achievement before it was unlocked in an earlier batch) it hears one now, so its scripts that
+      // start on game start begin as it opens.
+      const missed = [];
+      for (const entry of byKey.values()) {
+        const programState = current.programs[entry.key];
+        if (!entry.def.after || !programState || programState.started || !live(entry)) continue;
+        programState.started = true;
+        result.changed = true;
+        if (!triggers.some((trigger) => trigger?.type === "game_start" && (!Array.isArray(trigger.keys) || trigger.keys.includes(entry.key)))) missed.push(entry.key);
+      }
+      const heard = missed.length
+        ? [{ type: "game_start", keys: missed, payload: { fresh: false, scenario: String(context?.game?.scenarioName ?? ""), fromCommunity: context?.game?.fromCommunity === true } }, ...triggers]
+        : triggers;
       indexWaiting();
-      const queue = createTriggerQueue(triggers, { fire: (event) => fire(event, context, result), watchedDates });
+      const queue = createTriggerQueue(heard, { fire: (event) => fire(event, context, result), watchedDates });
       // An unlock is itself a trigger, for the achievements about achievements.
       let announced = 0;
       const announce = () => {

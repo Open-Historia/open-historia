@@ -303,3 +303,37 @@ define add(first, second) {
   assert.deepEqual(codes({ scripts: [{ when: { trigger: "turn" }, do: [{ op: "message", text: { op: "param", name: "x" } }] }] }), ["unknown-input"]);
   assert.deepEqual(codes({ blocks: [{ name: "message", params: [], do: [] }], scripts: [{ when: { trigger: "turn" }, do: [{ op: "stop" }] }] }), ["bad-block-name"]);
 });
+
+// Review of 2026-12-08: a block or an input named with a word the text form reads as its own passed
+// the check, printed, and did not read back.
+test("a block of one's own, and its inputs, are never named with the text form's words: every checked program prints and reads back", async () => {
+  const { RESERVED_WORDS } = await import("./vocabulary.js");
+  const withInput = (name) => ({ variables: [{ name: "z", type: "text", initial: "" }], blocks: [{ name: "f", params: [name], do: [{ op: "setVar", name: "z", value: { op: "param", name } }] }], scripts: [{ when: { trigger: "turn" }, do: [{ op: "runBlock", name: "f", a: { op: "text", value: "a" } }] }] });
+  const named = (name) => ({ variables: [], blocks: [{ name, params: [], do: [] }], scripts: [{ when: { trigger: "turn" }, do: [{ op: "runBlock", name }] }] });
+  const roundTrip = (raw, kind = "mod") => {
+    const checked = checkProgram(raw, { kind });
+    if (!checked.ok) return { refused: checked.problems.map((problem) => problem.code) };
+    const back = parseProgramText(printProgramText(checked.program), { kind });
+    assert.equal(back.ok, true, `${JSON.stringify(raw.blocks)}: ${back.error?.message}`);
+    assert.deepEqual(checkProgram(back.program, { kind }).program, checked.program);
+    return { refused: null };
+  };
+  for (const word of [...RESERVED_WORDS, "__proto__", "constructor", "prototype", "Constructor"]) {
+    assert.ok(roundTrip(withInput(word)).refused?.includes("bad-block-inputs"), `input ${word}`);
+  }
+  for (const word of [...RESERVED_WORDS, "__proto__", "constructor"]) {
+    assert.ok(roundTrip(named(word)).refused?.includes("bad-block-name"), `block ${word}`);
+  }
+  // Names that are fine read back as they were: an input named as a variable, a block named as one.
+  for (const raw of [withInput("x"), withInput("amount"), named("hop"), { ...withInput("z") }]) assert.equal(roundTrip(raw).refused, null);
+  // And a block that is not written in the language's words is not printable.
+  assert.equal(printableProgram({ scripts: [], blocks: [{ name: "f", params: [], do: [{ op: "launchRocket" }] }] }), false);
+  assert.equal(printableProgram({ scripts: [], blocks: [{ name: "f", params: [], do: [{ op: "message", text: { op: "text", value: "hi" } }] }] }), true);
+});
+
+test("a wait inside a block of one's own is a trigger its program listens for", async () => {
+  const { programTriggers } = await import("./check.js");
+  const parsed = parseProgramText("define later() {\n  wait for war started\n  message(\"war\")\n}\nwhen turn {\n  later()\n}", { kind: "mod" });
+  assert.equal(parsed.ok, true, parsed.error?.message);
+  assert.deepEqual([...programTriggers(checkProgram(parsed.program, { kind: "mod" }).program)].sort(), ["turn", "war_started"]);
+});

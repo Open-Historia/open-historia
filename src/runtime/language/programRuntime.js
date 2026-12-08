@@ -134,14 +134,42 @@ export const startProgramRuntime = (game = {}, { io: ioOverrides = null } = {}) 
     chats: io.value("chat") ?? NONE,
   });
 
+  // Places by their names in small letters: each region by its name, each holder's first region, and
+  // where the map writes each country's name (by the country and by the name it was renamed to). Made
+  // once and kept while what they are read from is the same (the region catalog, the world's
+  // overrides, the map's index of names), so a sprite that goes to a place every frame is a map read.
+  let places = null;
+  const placesNow = () => {
+    const world = io.value("world");
+    const polities = getWorldPlaceIndex()?.polities ?? [];
+    const key = [catalog, polities, world?.regionOwnershipOverrides, world?.polityOverrides];
+    if (places && places.key.every((part, at) => part === key[at])) return places;
+    const owners = world?.regionOwnershipOverrides ?? {};
+    const renamed = world?.polityOverrides ?? {};
+    const regions = new Map();
+    const holders = new Map();
+    const countries = new Map();
+    const first = (map, name, row) => {
+      if (name && !map.has(name)) map.set(name, row);
+    };
+    for (const entry of catalog) {
+      first(regions, clean(entry?.name).toLocaleLowerCase(), entry);
+      first(holders, clean(owners[entry?.id] || entry?.country).toLocaleLowerCase(), entry);
+    }
+    for (const entry of polities) {
+      first(countries, clean(entry?.owner).toLocaleLowerCase(), entry);
+      first(countries, clean(renamed[entry?.owner]?.name).toLocaleLowerCase(), entry);
+    }
+    places = { key, regions, holders, countries };
+    return places;
+  };
   const placeOf = (region, owner) => {
     const wanted = clean(region).toLocaleLowerCase();
     if (wanted) {
-      const row = catalog.find((entry) => clean(entry?.name).toLocaleLowerCase() === wanted);
+      const row = placesNow().regions.get(wanted);
       return row ? middleOf(row) : null;
     }
-    const overrides = io.value("world")?.regionOwnershipOverrides ?? {};
-    const own = catalog.find((entry) => clean(overrides[entry.id] || entry.country).toLocaleLowerCase() === clean(owner).toLocaleLowerCase());
+    const own = placesNow().holders.get(clean(owner).toLocaleLowerCase());
     return own ? middleOf(own) : null;
   };
 
@@ -345,8 +373,7 @@ export const startProgramRuntime = (game = {}, { io: ioOverrides = null } = {}) 
       if (kind === "region") at = placeOf(name, "");
       else {
         // Where the map writes the country's name; for one it writes nowhere, a region of its own.
-        const overrides = io.value("world")?.polityOverrides ?? {};
-        const row = (getWorldPlaceIndex().polities ?? []).find((entry) => clean(entry.owner).toLocaleLowerCase() === wanted || clean(overrides[entry.owner]?.name).toLocaleLowerCase() === wanted);
+        const row = placesNow().countries.get(wanted);
         at = row ? { lng: row.lng, lat: row.lat } : placeOf("", name);
       }
       return at && Number.isFinite(at.lng) && Number.isFinite(at.lat) ? { lat: at.lat, lon: at.lng } : null;

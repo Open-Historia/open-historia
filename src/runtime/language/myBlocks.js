@@ -12,17 +12,25 @@
 // Kept in the browser's storage for this device: a convenience, and the game
 // carries on without it when the browser keeps nothing. Pure but for that.
 
+import { isOwnBlockName } from "./check.js";
+import { MAX_BLOCK_PARAMS } from "./vocabulary.js";
+
 const KEY = "oh:my-blocks";
 export const MAX_MY_BLOCKS = 200;
-const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-// A kept block as it must be to be offered: { name, params, do, kind, note? }, or null.
+// A kept block as it must be to be offered: { name, params, do, kind, note? }, or null. Its name and
+// every input's name are as the checker takes them (isOwnBlockName), its inputs no more than a block
+// may have and no two alike: a block with one input that is not is refused whole (dropping that
+// input would hand each call's values to the wrong inputs).
 export const readMyBlock = (raw) => {
-  if (!isRecord(raw) || typeof raw.name !== "string" || !NAME.test(raw.name) || !Array.isArray(raw.do)) return null;
-  const params = Array.isArray(raw.params) ? raw.params.filter((param) => typeof param === "string" && NAME.test(param)).slice(0, 4) : [];
-  return { name: raw.name, params, do: raw.do, kind: ["event", "mod", "stage"].includes(raw.kind) ? raw.kind : "mod", ...(typeof raw.note === "string" && raw.note ? { note: raw.note.slice(0, 2000) } : {}) };
+  if (!isRecord(raw) || typeof raw.name !== "string" || !isOwnBlockName(raw.name) || !Array.isArray(raw.do)) return null;
+  if (raw.params !== undefined && !Array.isArray(raw.params)) return null;
+  const params = raw.params ?? [];
+  if (params.length > MAX_BLOCK_PARAMS || params.some((param) => typeof param !== "string" || !isOwnBlockName(param))) return null;
+  if (new Set(params.map((param) => param.toLowerCase())).size !== params.length) return null;
+  return { name: raw.name, params: [...params], do: raw.do, kind: ["event", "mod", "stage"].includes(raw.kind) ? raw.kind : "mod", ...(typeof raw.note === "string" && raw.note ? { note: raw.note.slice(0, 2000) } : {}) };
 };
 
 export const loadMyBlocks = (storage = globalThis.localStorage) => {
