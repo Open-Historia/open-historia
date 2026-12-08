@@ -727,7 +727,8 @@ func _load_logo(url: String, picture: TextureRect, mark: Label) -> void:
 				image = converted
 				status = OK
 		elif lowered.ends_with(".svg"):
-			status = image.load_svg_from_buffer(body, 2.0)
+			var svg := ImageLoader.clean_svg_bytes(body)
+			status = ERR_INVALID_DATA if svg.is_empty() else image.load_svg_from_buffer(svg, 2.0)
 		elif lowered.ends_with(".png"):
 			status = image.load_png_from_buffer(body)
 		elif lowered.ends_with(".jpg") or lowered.ends_with(".jpeg"):
@@ -737,7 +738,8 @@ func _load_logo(url: String, picture: TextureRect, mark: Label) -> void:
 		else:
 			status = image.load_png_from_buffer(body)
 			if status != OK:
-				status = image.load_svg_from_buffer(body, 2.0)
+				var vector := ImageLoader.clean_svg_bytes(body)
+				status = ERR_INVALID_DATA if vector.is_empty() else image.load_svg_from_buffer(vector, 2.0)
 		if status == OK and not image.is_empty():
 			texture = ImageTexture.create_from_image(image)
 	_logo_cache[url] = texture if texture else false

@@ -489,10 +489,11 @@ static func decode_image(body: PackedByteArray, url_hint := "") -> Texture2D:
 	elif body[0] == 0x52 and body[1] == 0x49:
 		status = image.load_webp_from_buffer(body)
 	elif head.contains("<svg") or url_hint.to_lower().contains(".svg"):
-		status = image.load_svg_from_buffer(body, 1.0)
+		var svg := ImageLoader.clean_svg_bytes(body)
+		status = ERR_INVALID_DATA if svg.is_empty() else image.load_svg_from_buffer(svg, 1.0)
 		if status == OK and image.get_height() > 0 and image.get_height() < 256:
 			var scaled := Image.new()
-			if scaled.load_svg_from_buffer(body, 256.0 / float(image.get_height())) == OK:
+			if scaled.load_svg_from_buffer(svg, 256.0 / float(image.get_height())) == OK:
 				image = scaled
 	if status != OK:
 		return null

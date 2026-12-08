@@ -237,6 +237,16 @@ func _check_cleaning() -> void:
 	began = Time.get_ticks_msec()
 	FlagCreator.trace_of_svg(percent)
 	_check("and drawing that flag takes no time", Time.get_ticks_msec() - began < 2000, "%d ms" % (Time.get_ticks_msec() - began))
+	# The one door every other panel draws an SVG through (ImageLoader.clean_svg): the Workshop's
+	# flag textures, the political kit, the advisor's pictures, an institution's emblem, the war
+	# map's flags.
+	_check("the door hands out a cleaned SVG", ImageLoader.clean_svg(plain) == cleaned and not ImageLoader.clean_svg_bytes(plain.to_utf8_buffer()).is_empty())
+	_check("the door hands out nothing for either chain", ImageLoader.clean_svg(bomb).is_empty() and ImageLoader.clean_svg_bytes(hidden.to_utf8_buffer()).is_empty())
+	began = Time.get_ticks_msec()
+	var kit: GDScript = load("res://scripts/editor/political_kit.gd")
+	_check("the political kit draws an ordinary SVG and neither chain", kit != null and kit.call("decode_image", plain.to_utf8_buffer(), "flag.svg") != null and kit.call("decode_image", bomb.to_utf8_buffer(), "flag.svg") == null and kit.call("decode_image", hidden.to_utf8_buffer(), "flag.svg") == null and Time.get_ticks_msec() - began < 2000, "%d ms" % (Time.get_ticks_msec() - began))
+	for script in ["res://scripts/editor/workshop_ui.gd", "res://scripts/ui/advisor_panel.gd", "res://scripts/ui/institutions_view.gd", "res://scripts/war/war_kit.gd"]:
+		_check("%s still compiles" % script.get_file(), load(script) != null)
 	var deep := "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 2'>" + "<g>".repeat(5000) + "<rect width='3' height='2'/>" + "</g>".repeat(5000) + "</svg>"
 	_check("a file nested 5,000 deep is refused, not a crash", FlagCreator.trace_of_svg(deep).is_empty())
 	var fc: Object = ClassDB.instantiate("FlagCraft")

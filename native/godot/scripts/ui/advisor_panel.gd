@@ -3961,7 +3961,8 @@ static func _decode_picture(body: PackedByteArray) -> Texture2D:
 	else:
 		var head := body.slice(0, mini(body.size(), 512)).get_string_from_utf8().strip_edges().to_lower()
 		if head.begins_with("<svg") or (head.begins_with("<?xml") and head.contains("<svg")):
-			status = image.load_svg_from_buffer(body, 1.0)
+			var svg := ImageLoader.clean_svg_bytes(body)
+			status = ERR_INVALID_DATA if svg.is_empty() else image.load_svg_from_buffer(svg, 1.0)
 	if status != OK or image.is_empty():
 		return null
 	return ImageTexture.create_from_image(image)

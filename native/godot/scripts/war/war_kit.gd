@@ -181,9 +181,9 @@ static func flag(path: String) -> Texture2D:
 	if path.to_lower().ends_with(".svg"):
 		var file := FileAccess.open(path, FileAccess.READ)
 		if file:
-			var svg := file.get_as_text()
+			var svg := ImageLoader.clean_svg(file.get_as_text())
 			var probe := Image.new()
-			if probe.load_svg_from_string(svg, 1.0) == OK and probe.get_width() > 0 and probe.get_height() > 0:
+			if not svg.is_empty() and probe.load_svg_from_string(svg, 1.0) == OK and probe.get_width() > 0 and probe.get_height() > 0:
 				var fit := float(px) / minf(probe.get_width(), probe.get_height())
 				loaded = image.load_svg_from_string(svg, maxf(fit, 0.05)) == OK
 	else:

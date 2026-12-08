@@ -4,6 +4,24 @@ extends Node
 const GIF_PIXEL_BUDGET := 24000000
 
 static var link: EngineLink
+
+
+# The one door an SVG is drawn through. ThorVG draws what it is given, so an SVG that came from
+# outside the app (a flag in a save, a scenario or a map document, a picture in a post) is first
+# cleaned by the flag creator's core, FlagCraft (the same policy and rules as server/flagSvg.js
+# and crates/flagcraft/src/sanitize.rs): one that names its own parts in a doubling chain, or
+# nests thousands deep, is refused there and draws nothing. The text of the cleaned file, or ""
+# when the core refuses it or is not in this build. native/sidecar/test/svg-door.test.mjs fails
+# for a script that hands ThorVG an SVG any other way.
+static func clean_svg(svg: String) -> String:
+	if svg.is_empty() or not ClassDB.class_exists(&"FlagCraft"):
+		return ""
+	return str(ClassDB.class_call_static(&"FlagCraft", &"sanitize_svg", svg))
+
+
+# The same, for the bytes of a file. Empty when it must not be drawn.
+static func clean_svg_bytes(body: PackedByteArray) -> PackedByteArray:
+	return clean_svg(body.get_string_from_utf8()).to_utf8_buffer()
 static var avif_dir := ""
 static var avif_missing := false
 

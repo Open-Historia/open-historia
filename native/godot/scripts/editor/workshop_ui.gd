@@ -133,7 +133,8 @@ static func flag_texture(value: String, file := "", height := 40) -> Texture2D:
 			elif raw.size() > 4 and raw[0] == 0x52 and raw[1] == 0x49:
 				status = image.load_webp_from_buffer(raw)
 			elif value.begins_with("data:image/svg"):
-				status = image.load_svg_from_buffer(raw, 1.0)
+				var svg := ImageLoader.clean_svg_bytes(raw)
+				status = ERR_INVALID_DATA if svg.is_empty() else image.load_svg_from_buffer(svg, 1.0)
 			if status == OK and image.get_height() > 0:
 				texture = ImageTexture.create_from_image(image)
 	_flag_cache[key] = texture
