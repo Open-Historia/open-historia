@@ -522,10 +522,10 @@ export const SUPPORT_ODDS = 1;
 // or a country outside the war), and at least RING_OURS_LEAST of them its enemy's.
 export const RING_CLOSED_LEAST = 0.6;
 export const RING_OURS_LEAST = 0.3;
-// A formation that has come this much farther than the slower part of its group's line (in kilometres, as a share
-// of LINK_KM; the slower part: where the line stands but for the COHERE_BEHIND of it farthest back) begins to wait
-// for it, and over this much more it all but stands; it never waits more than COHERE_WAIT_MOST of a day.
+// A formation that would come this much farther than the slower part of its group's line by the evening (in
+// kilometres, as a share of LINK_KM; the slower part: where the line stands but for the COHERE_BEHIND of it farthest
+// back) waits for it as much of the day as keeps it no farther ahead (intent.js holdTogether); it never waits more
+// than COHERE_WAIT_MOST of a day.
 export const COHERE_BEHIND = 1 / 3;
 export const COHERE_SLACK = 3 / 4;
-export const COHERE_BAND = 1 / 2;
 export const COHERE_WAIT_MOST = 0.85;
