@@ -787,11 +787,35 @@ export const fightAtSea = (run) => {
     travelled = Math.max(travelled, ship.sailedKm);
   }
   const near = (lng, lat, km) => sheet.near(lng, lat, km).filter((ship) => !ship.gone && kmBetween(lng, lat, ship.lng, ship.lat, measure) <= km);
-  // Every pair that came within contact, nearest first, each looked at once.
+  // Every pair that came within contact, nearest first, each looked at once. (Each is filed at places along its day's
+  // way, no farther apart than SAMPLE_KM: two that came within a reach of each other at any time of the day have
+  // places within that reach and SAMPLE_KM of each other, and only those are looked at closer.)
+  const SAMPLE_KM = Math.max(40, reach / 2);
+  const along = sheetOf(measure);
+  const samples = [];
+  for (const ship of live) {
+    const steps = Math.max(1, Math.ceil(ship.sailedKm / SAMPLE_KM));
+    for (let step = 0; step <= steps; step += 1) {
+      const at = step === steps ? [ship.lng, ship.lat] : step === 0 ? [ship.fromLng, ship.fromLat] : pointBetween(ship.fromLng, ship.fromLat, ship.lng, ship.lat, step / steps, measure);
+      const place = { lng: at[0], lat: at[1], ship };
+      along.add(place);
+      samples.push(place);
+      if (ship.sailedKm === 0) break;
+    }
+  }
+  const candidates = new Map();
+  for (const place of samples) {
+    for (const other of along.near(place.lng, place.lat, reach + SAMPLE_KM)) {
+      const [one, two] = place.ship.id < other.ship.id ? [place.ship, other.ship] : [other.ship, place.ship];
+      if (one === two) continue;
+      const key = `${one.id}|${two.id}`;
+      if (!candidates.has(key)) candidates.set(key, [one, two]);
+    }
+  }
   const pairs = [];
-  for (const one of live) {
-    for (const two of near(one.lng, one.lat, reach + 2 * travelled)) {
-      if (two === one || two.id < one.id || !run.relations.hostile(one.owner, two.owner)) continue;
+  for (const [one, two] of candidates.values()) {
+    {
+      if (!run.relations.hostile(one.owner, two.owner)) continue;
       // (Two with nothing to fight each other with do not meet: each within reach of a weapon the other has for it.)
       // (And one must have found the other: what is not found cannot be aimed at, sight.js.)
       const within = Math.max(found(run, one, two) ? contactKm(one, two) : 0, found(run, two, one) ? contactKm(two, one) : 0);
