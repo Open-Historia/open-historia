@@ -86,7 +86,7 @@ These are the sea and air steps, in their place among the land steps of `run.js`
 10. **Sea and shore fire** (`fires.js seaFires`). Fleets ordered to bombard shell enemy troops and bases within their gun reach, at a place an enemy holds: a bombardment of a place nobody it is at war with holds (at peace, after its war ended, a third country's) fires nothing, draws nothing, and is over. Enemy shore batteries, and the harbour defences of any country that can field a battery, fire on ships their side has found. Sea battles (`naval.js fightAtSea`) happen only between fleets that have found each other. The side whose weapons reach farther fires first and gets the `STANDOFF` bonus. A side that nobody found takes no losses.
 11. Land combat, which feels the air support and the shelling of that day.
 11a. **Mines** (`mines.js mineDay`). A minelayer that has reached the place it was sent to lays a field 40 km long
-    along the last of its way. An enemy ship whose day's way passes within 10 km of a field strikes it and loses up to
+    along the last of its way. An enemy ship whose day's way (the course it sailed that day, leg by leg, measured exactly against the field, however fast it went) passes within 10 km of a field strikes it and loses up to
     12 strength (less for a tough ship); an enemy escort within 30 km sweeps it instead. A field struck or swept to
     nothing is gone. Only its layer sees a field.
 12. Landings and airborne drops come ashore. A transport lands on the beach of the landing region nearest it that the

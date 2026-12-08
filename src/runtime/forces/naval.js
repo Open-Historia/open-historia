@@ -666,6 +666,8 @@ export const sailFleets = (run) => {
     if (ship.gone) continue;
     ship.fromLng = ship.lng;
     ship.fromLat = ship.lat;
+    // (The places of its course it passes today, from where it began: its day's way, as mines.js follows it.)
+    ship.track = [[ship.lng, ship.lat]];
     ship.fought = false;
     // (A new home harbour: its side's harbour nearest the place asked for, if the sea leads there; then it makes for it.)
     if (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "home") rehome(run, ship);
@@ -702,6 +704,7 @@ export const sailFleets = (run) => {
       if (far <= left) {
         ship.lng = end[0];
         ship.lat = end[1];
+        ship.track.push([end[0], end[1]]);
         left -= far;
         ship.leg += 1;
         continue;
