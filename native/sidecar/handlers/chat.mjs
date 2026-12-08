@@ -1,4 +1,4 @@
-import { flagFileOf } from "./flagFiles.mjs";
+import { flagFileOf } from "./lib/flagFiles.mjs";
 
 const SEEN_KEY = "oh:chat-seen";
 const CURSOR_KEY = "oh:chat-notification-cursors-v2";

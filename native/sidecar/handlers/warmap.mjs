@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { diplomaticViewOf } from "./diplomap.mjs";
-import { flagFileOf as flagDoor } from "./flagFiles.mjs";
+import { flagFileOf as flagDoor } from "./lib/flagFiles.mjs";
 
 const WORLD = 4096;
 const RAD = Math.PI / 180;

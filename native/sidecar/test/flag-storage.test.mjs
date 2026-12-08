@@ -74,7 +74,7 @@ test("a flag file the app draws holds the cleaned SVG, and none is written for o
 test("every sidecar handler that shows a flag takes its file from the one door", () => {
   for (const name of ["country.mjs", "chat.mjs", "warmap.mjs", "projects.mjs"]) {
     const source = fs.readFileSync(path.join(here, "..", "handlers", name), "utf8");
-    assert.match(source, /import \{ flagFileOf(?: as flagDoor)? \} from "\.\/flagFiles\.mjs";/, name);
+    assert.match(source, /import \{ flagFileOf(?: as flagDoor)? \} from "\.\/lib\/flagFiles\.mjs";/, name);
     assert.doesNotMatch(source, /flagFileBytes\(|data:image\\\/|flagcdn/, `${name} reads a flag value itself`);
   }
   const projects = fs.readFileSync(path.join(here, "..", "handlers", "projects.mjs"), "utf8");
@@ -82,7 +82,7 @@ test("every sidecar handler that shows a flag takes its file from the one door",
 });
 
 test("the door draws a built-in flag from the file that shipped, and no other address at all", async () => {
-  const { flagFileOf } = await import(pathToFileURL(path.join(here, "..", "handlers", "flagFiles.mjs")).href);
+  const { flagFileOf } = await import(pathToFileURL(path.join(here, "..", "handlers", "lib", "flagFiles.mjs")).href);
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "oh-flag-door-"));
   const door = { ...ctx, repo, cacheDir };
   const fetched = [];
@@ -112,7 +112,7 @@ test("the door draws a built-in flag from the file that shipped, and no other ad
 });
 
 test("round two: neither spelling of the bomb is ever written for ThorVG to draw", async () => {
-  const { flagFileOf } = await import(pathToFileURL(path.join(here, "..", "handlers", "flagFiles.mjs")).href);
+  const { flagFileOf } = await import(pathToFileURL(path.join(here, "..", "handlers", "lib", "flagFiles.mjs")).href);
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "oh-flag-bombs-"));
   const door = { ...ctx, repo, cacheDir };
   const chain = (id, ref) => {

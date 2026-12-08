@@ -1,4 +1,4 @@
-import { flagFileOf } from "./flagFiles.mjs";
+import { flagFileOf } from "./lib/flagFiles.mjs";
 
 const EXTRA_MODULES = Object.freeze({
   politicalKnowledge: "ctPoliticalKnowledge",

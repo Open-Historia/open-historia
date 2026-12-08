@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { flagFileOf } from "./flagFiles.mjs";
+import { flagFileOf } from "./lib/flagFiles.mjs";
 
 const TAG_SEARCH_FROM = 12;
 const STAT_LABELS = {
