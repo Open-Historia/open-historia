@@ -89,3 +89,31 @@ test("a harbour the enemy takes is no home: a fleet lying in it goes to its side
   const two = lost.run(1, { arms: false, unitTypes: types });
   assert.equal(two.fleet(lying.id), undefined, "with no harbour of its side's left, the fleet lying in the taken one is lost");
 });
+
+test("the run says which submarines each side found, and who found what fired each path, for a shared game's views", () => {
+  const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+  const hunter = fleetOf(world, "Aland", 1, 5, "Hunter");
+  const boat = fleetOf(world, "Isla", 1, 6, "Boat", { port: world.place(1, 9) });
+  const far = fleetOf(world, "Isla", 0, 9, "Boat", { port: world.place(0, 9) });
+  assert.ok(hunter);
+  const result = world.run(2, { arms: false, unitTypes: types, players: ["Aland", "Isla"] });
+  assert.equal(result.fleet(boat.id)?.hidden, true);
+  assert.ok((result.forces.sightings.Aland ?? []).includes(boat.id), "Aland's hunter found the boat beside it");
+  assert.ok(!(result.forces.sightings.Aland ?? []).includes(far.id), "and not the one far off");
+  assert.equal(result.forces.sightings.Isla, undefined, "Isla's boats found no submarine of Aland's: it has none");
+});
+
+test("a path of fire is seen by the side that found what fired it: a battleship shelling a coast, found by a third country's ships", () => {
+  const layout = ["AA~~~~~~~~II", "AA~~~~~~~~II", "AA~~~~~~~~II"];
+  const shore = normalizeUnitTypes([...types, { name: "Shore line", base: "naval", role: "capital", pace: 300, weapons: [hit("ships", 1, 100), hit("troops", 1, 200)], sees: { ships: 300 } }]);
+  const world = worldOf({ layout, legend: { A: "Aland", I: "Isla" }, step: 1, wars: [war("Aland", ["Isla", "Carpania"])] });
+  world.stand("Isla", 1, 10, { east: -0.4 });
+  const line = world.fleet("Aland", 1, 9, { unitType: shore.find((type) => type.name === "Shore line").id, kind: "capital", port: world.place(1, 1) });
+  world.forces.fleets.find((entry) => entry.id === line.id).order = { kind: "bombard", to: world.place(1, 10), by: "player", state: "standing" };
+  world.fleet("Carpania", 2, 7, { unitType: shore.find((type) => type.name === "Line").id, kind: "capital", port: world.place(2, 10), state: "at-sea" });
+  const result = world.run(2, { arms: false, unitTypes: shore, players: ["Aland", "Isla", "Carpania"] });
+  const shelling = result.forces.paths.filter((path) => path.k === "bombard");
+  assert.ok(shelling.length > 0, "the battleship shelled the coast");
+  assert.ok(shelling.every((path) => path.o === "Aland" && path.v === "Isla"));
+  assert.ok(shelling.some((path) => (path.w ?? []).includes("Carpania")), "Carpania's ships, which found it, see its fire");
+});

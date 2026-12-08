@@ -106,7 +106,7 @@ const bombard = (run) => {
     if (!fired) continue;
     ship.shelled = true;
     const shelled = run.atlas.regionAt(at[0], at[1]);
-    addPath(run, { kind: "bombard", owner: ship.owner, victim: shelled >= 0 ? run.holders.holder(shelled) : "", place: shelled >= 0 ? run.atlas.regions[shelled].name : "", from: [ship.lng, ship.lat], to: aim, result: hit ? "hit" : "missed", by: ship.id });
+    addPath(run, { kind: "bombard", owner: ship.owner, victim: shelled >= 0 ? run.holders.holder(shelled) : "", place: shelled >= 0 ? run.atlas.regions[shelled].name : "", from: [ship.lng, ship.lat], to: aim, result: hit ? "hit" : "missed", by: ship.id, thing: ship });
   }
 };
 

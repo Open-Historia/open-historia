@@ -126,6 +126,9 @@ export const fleetRecord = (value) => {
     ...(cargo.length > 0 ? { cargo } : {}),
     order,
     state: FLEET_STATES.includes(value.state) ? value.state : "at-sea",
+    // (Of a type hidden until hunted: a submarine. Another country sees it only where its side found it: state.js
+    // forcesForViewer.)
+    ...(value.hidden === true ? { hidden: true } : {}),
   };
 };
 

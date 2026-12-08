@@ -61,7 +61,7 @@ import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, makeupOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
 import { keepRunApart } from "./separation.js";
-import { seeDay } from "./sight.js";
+import { hiddenSeen, seeDay } from "./sight.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { copier, mapParts } from "./copy.js";
@@ -1206,6 +1206,7 @@ export const createForcesRun = (input = {}, from = null) => {
       hangars: run.hangars.map(({ began: _began, ...entry }) => entry),
       drops: run.drops,
       paths: run.fidelity === TRIAL_FIDELITY ? [] : run.airPaths,
+      sightings: hiddenSeen(run),
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
     return {

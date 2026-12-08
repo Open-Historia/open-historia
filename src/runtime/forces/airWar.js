@@ -37,6 +37,7 @@ import { drawFrom, kmBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { landingDue } from "./naval.js";
+import { foundBy } from "./sight.js";
 import { FULL_READY, wingMissionOf, wingRecord } from "./wings.js";
 
 export const AIR_SUPPORT = 0.25;
@@ -330,7 +331,7 @@ export const airMissions = (run) => {
     const mission = wing.mission.kind;
     if (mission === "patrol" || mission === "scout") {
       wing.flew = true;
-      addPath(run, { kind: mission, owner: wing.owner, from: [wing.baseLng, wing.baseLat], to: [wing.lng, wing.lat], result: "", by: wing.id });
+      addPath(run, { kind: mission, owner: wing.owner, from: [wing.baseLng, wing.baseLat], to: [wing.lng, wing.lat], result: "", by: wing.id, thing: wing });
       continue;
     }
     // Its target: troops, a base or a fleet.
@@ -355,7 +356,7 @@ export const airMissions = (run) => {
     else if (fleet) result = hitFleet(run, wing, fleet, through);
     else result = mission === "strike" ? bombPlace(run, wing, at, through) : hitTroops(run, wing, wing.region, through * (mission === "interdict" ? 0.5 : mission === "support" ? 0.6 : 1));
     const region = run.atlas.regionAt(at[0], at[1]);
-    addPath(run, { kind: mission, owner: wing.owner, victim: fleet ? fleet.owner : region >= 0 ? run.holders.holder(region) : "", from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id, place: fleet ? "" : region >= 0 ? run.atlas.regions[region].name : "" });
+    addPath(run, { kind: mission, owner: wing.owner, victim: fleet ? fleet.owner : region >= 0 ? run.holders.holder(region) : "", from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id, place: fleet ? "" : region >= 0 ? run.atlas.regions[region].name : "", thing: wing });
   }
 };
 
@@ -428,7 +429,9 @@ const hitFleet = (run, wing, fleet, through) => {
 
 // A path of the day's: from a base or a ship to its target, with what came of it. Two of one base to one target in a
 // day are one, and a run keeps AIR_PATHS_MOST.
-export const addPath = (run, { kind, owner, victim = "", from, to, result, by = "", place = "" }) => {
+//   thing   what fired (a wing, a ship): the countries whose side found it see its path too (sight.js foundBy)
+export const addPath = (run, { kind, owner, victim = "", from, to, result, by = "", place = "", thing = null }) => {
+  const seenBy = thing ? foundBy(run, thing).filter((name) => name !== owner && name !== victim) : [];
   const paths = run.airPaths ?? (run.airPaths = []);
   const f = [round4(from[0]), round4(from[1])];
   const t = [round4(to[0]), round4(to[1])];
@@ -436,10 +439,11 @@ export const addPath = (run, { kind, owner, victim = "", from, to, result, by = 
   if (same) {
     same.n += 1;
     if (result === "hit") same.r = "hit";
+    for (const name of seenBy) if (!same.w?.includes(name)) same.w = [...(same.w ?? []), name].sort();
     return same;
   }
   if (paths.length >= AIR_PATHS_MOST) return null;
-  const path = { d: run.day, k: kind, o: owner, ...(victim ? { v: victim } : {}), f, t, r: result, n: 1, ...(by ? { by } : {}), ...(place ? { p: place } : {}) };
+  const path = { d: run.day, k: kind, o: owner, ...(victim ? { v: victim } : {}), f, t, r: result, n: 1, ...(by ? { by } : {}), ...(place ? { p: place } : {}), ...(seenBy.length > 0 ? { w: seenBy } : {}) };
   paths.push(path);
   return path;
 };

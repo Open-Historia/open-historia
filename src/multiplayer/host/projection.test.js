@@ -561,6 +561,34 @@ test("another country's fleets and air wings are seen as its formations are: nev
   assert.equal(ru.forces.fleets.find((fleet) => fleet.id === "f2").order?.landing, "CANARY-LANDING");
 });
 
+// Submarines and the paths of fire: an enemy's submarine is seen only where the viewer's side found it; a path of fire
+// by the side that fired it, the side it fell on, and a side that found what fired it; and what each found is its own.
+test("an undetected enemy submarine is hidden from the other player, and a path is seen only by those who fired, were hit, or found it", () => {
+  const docs = state();
+  docs.world.forces = {
+    formations: [],
+    fleets: [
+      { id: "sub-ru", owner: RUSSIA, kind: "submarine", lng: 20, lat: 58, strength: 100, hidden: true },
+      { id: "sub-ru-2", owner: RUSSIA, kind: "submarine", lng: 21, lat: 58, strength: 100, hidden: true },
+      { id: "line-ru", owner: RUSSIA, kind: "capital", lng: 22, lat: 58, strength: 100 },
+    ],
+    sightings: { [LATVIA]: ["sub-ru-2"], [RUSSIA]: ["CANARY-SEEN"] },
+    paths: [
+      { d: 1, k: "strike", o: RUSSIA, v: ESTONIA, f: [30, 57], t: [25, 58], r: "hit", n: 1 },
+      { d: 2, k: "bombard", o: RUSSIA, v: ESTONIA, f: [22, 58], t: [24, 59], r: "hit", n: 1, w: [LATVIA] },
+    ],
+  };
+  const lv = projectForViewer(docs, LATVIA).world.forces;
+  assert.deepEqual(lv.fleets.map((fleet) => fleet.id).sort(), ["line-ru", "sub-ru-2"], "only the submarine its side found");
+  assert.deepEqual(lv.paths.map((path) => path.k), ["bombard"], "only the path of what its side found");
+  assert.deepEqual(Object.keys(lv.sightings), [LATVIA]);
+  const ru = projectForViewer(docs, RUSSIA).world.forces;
+  assert.equal(ru.fleets.length, 3, "its own submarines it sees");
+  assert.equal(ru.paths.length, 2);
+  assert.equal(JSON.stringify(projectForViewer(docs, ESTONIA).world.forces).includes("CANARY-SEEN"), false);
+  assert.equal(projectForViewer(docs, ESTONIA).world.forces.paths.length, 2, "both fell on Estonia");
+});
+
 // The same of a world as the store keeps it (normalizeWorldState): the mission a player gave its air unit is kept, for
 // the engine to fly it on, and is still its owner's alone.
 test("an air unit's mission survives the world being normalised, and is still seen by its owner only", () => {

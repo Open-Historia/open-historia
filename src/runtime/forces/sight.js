@@ -61,6 +61,10 @@ export const seeDay = (run) => {
     return false;
   };
   const warring = (owner) => run.relations.fights(owner);
+  // (The names of those at war with fleets, wings or troops: who may have found what.)
+  const names = new Set();
+  for (const thing of [...(run.fleets ?? []), ...(run.wings ?? [])]) if (!thing.gone && warring(thing.owner)) names.add(thing.owner);
+  run.warringNames = [...names].sort();
   // What may be found: the fleets and the wings aloft of every country at war.
   const targets = [];
   for (const ship of run.fleets ?? []) if (!ship.gone && warring(ship.owner)) targets.push({ thing: ship, lng: ship.lng, lat: ship.lat, fig: ship.fig });
@@ -118,6 +122,31 @@ export const seeDay = (run) => {
       if (kmBetween(node.lng, node.lat, target.lng, target.lat, measure) <= reach) note(holder, target.thing);
     }
   }
+};
+
+// Who found a thing today, by name: the countries at war whose side found it (for whom a path of its fire is seen:
+// state.js forcesForViewer).
+export const foundBy = (run, thing) => {
+  if (!thing || typeof run.found !== "function") return [];
+  const names = [];
+  for (const ids of run.seen?.values() ?? []) {
+    if (!ids.has(thing.id)) continue;
+    for (const name of run.warringNames ?? []) if (!names.includes(name) && run.relations.together(name, ids.owner)) names.push(name);
+  }
+  return names.sort();
+};
+
+// The hidden fleets each country at war may see as the run leaves them: those its side found on the last day and those
+// of its own side. { [name]: [fleet ids] }, the names of those that may see any.
+export const hiddenSeen = (run) => {
+  const out = {};
+  const hidden = (run.fleets ?? []).filter((ship) => !ship.gone && ship.fig.hidden);
+  if (hidden.length === 0) return out;
+  for (const name of run.warringNames ?? []) {
+    const ids = hidden.filter((ship) => ship.owner !== name && (run.relations.together(name, ship.owner) || run.found?.(name, ship))).map((ship) => ship.id);
+    if (ids.length > 0) out[name] = ids.sort();
+  }
+  return out;
 };
 
 // How many of a country's enemies' fleets its side has found today (for the staff's readings).

@@ -1099,6 +1099,7 @@ export const fleetsResult = (run) => run.fleets.filter((ship) => !ship.gone).map
   cargo: ship.cargo,
   order: ship.order && (LIVE.has(ship.order.state) || ship.order.reason) ? ship.order : null,
   state: ship.state,
+  hidden: ship.fig.hidden,
 })).filter(Boolean);
 
 // What the run did at sea, for the turn to keep and tell and the map to draw: its battles; the blockades it pressed,
