@@ -54,6 +54,21 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    "id": "2026-12-native-installer",
+    "kind": "minor",
+    "date": "2026-12-07",
+    "banners": [
+      {
+        "title": "A Windows installer that antivirus leaves alone",
+        "items": [
+          "The Windows installer is now made with a standard installer tool, so Windows Security should no longer mistake it for a threat.",
+          "The download is about a fifth smaller.",
+          "Installing, updating and removing the game work as before, and your games are untouched.",
+        ],
+      },
+    ],
+  },
+  {
     "id": "2026-11-interactive-event-history",
     "kind": "major",
     "date": "2026-11-21",

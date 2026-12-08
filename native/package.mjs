@@ -173,20 +173,17 @@ const imageCodecTarget = path.join(stage, "native", "sidecar", "imagecodec", ima
 fs.mkdirSync(path.dirname(imageCodecTarget), { recursive: true });
 run(path.join(framework, "csc.exe"), imageCodec.imageCodecCompileArgs(imageCodecTarget));
 fs.writeFileSync(path.join(stage, ".oh-native-install"), `${new Date().toISOString()}\n`);
-const compileSetup = (target, resource = "") => run(path.join(framework, "csc.exe"), [
+const compileUpdater = (target) => run(path.join(framework, "csc.exe"), [
   "/nologo",
   "/target:winexe",
   "/optimize+",
   `/out:${target}`,
   `/win32icon:${path.join(stage, "runtime", "open-historia.ico")}`,
-  ...(resource ? [`/resource:${resource},app.zip`] : []),
-  "/reference:System.IO.Compression.dll",
-  "/reference:System.IO.Compression.FileSystem.dll",
   "/reference:System.Windows.Forms.dll",
   "/reference:System.Drawing.dll",
   path.join(here, "installer", "Setup.cs"),
 ]);
-compileSetup(path.join(stage, ...chunkKit.UPDATER_EXE.split("/")));
+compileUpdater(path.join(stage, ...chunkKit.UPDATER_EXE.split("/")));
 
 const launcher = [
   "@echo off",
@@ -224,12 +221,19 @@ const chunkRelease = chunkKit.writeRelease({ stage, out: chunkOut, details: { bu
 const megabytes = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
 console.log(`chunks: ${chunkRelease.manifest.files.length} files, ${megabytes(chunkRelease.manifest.bytes)}, in ${chunkRelease.chunkCount} chunks (${megabytes(chunkRelease.assetBytes)} as published); file list ${chunkRelease.manifestName} ${megabytes(chunkRelease.manifestSize)}`);
 
-const zip = path.join(out, "app.zip");
-run(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"), ["-a", "-c", "-f", zip, "-C", stage, "."]);
-console.log(`app.zip ${(fs.statSync(zip).size / 1048576).toFixed(1)} MB`);
-
+const makensis = [process.env.OH_MAKENSIS, path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "NSIS", "makensis.exe"), path.join(process.env.ProgramFiles || "C:\\Program Files", "NSIS", "makensis.exe")].find((candidate) => candidate && fs.existsSync(candidate));
+if (!makensis) throw new Error("NSIS was not found. Install NSIS 3 or set OH_MAKENSIS to makensis.exe.");
 const target = path.join(out, nativeUpdate.NATIVE_SETUP_NAME);
-compileSetup(target, zip);
+run(makensis, [
+  "/V2",
+  "/NOCD",
+  `/DSTAGE=${stage}`,
+  `/DOUTFILE=${target}`,
+  `/DICON=${path.join(stage, "runtime", "open-historia.ico")}`,
+  `/DVERSION=${version}`,
+  `/DAPP_NAME=${appName}`,
+  path.join(here, "installer", "setup.nsi"),
+]);
 console.log(`installer ${target} ${(fs.statSync(target).size / 1048576).toFixed(1)} MB`);
 const manifest = {
   ...stamp,
