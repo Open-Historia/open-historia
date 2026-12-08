@@ -77,3 +77,33 @@ for (const code of SHIPPED_PACK_LANGUAGES) {
     assert.ok(covered / PROMPT_CATALOG.length >= MIN_COVERAGE, `${covered} of ${PROMPT_CATALOG.length} passages`);
   });
 }
+
+test("Russian scenario Designer interface does not contain lossy Unicode substitutions", () => {
+  const pack = read("ru.json");
+  const damaged = Object.entries(pack).filter(([english, translated]) =>
+    /\?{3,}|\uFFFD/u.test(translated) && !/\?{3,}|\uFFFD/u.test(english)
+  ).map(([english]) => english);
+  assert.deepEqual(damaged, []);
+});
+
+test("Russian scenario Designer has localized workspace, military, politics and statistics controls", () => {
+  const pack = read("ru.json");
+  const keys = [
+    "World building", "Scenario workspace", "Scenario Designer", "Starting history",
+    "Starting diplomatic relations", "Political actor review and benchmark",
+    "Full-depth review only. The saved scenario and campaign are not changed by generation. Uses the configured AI provider and saved history authority.",
+    "Saved political profiles to review ({{count}})", "{{count}} generation needs",
+    "Vacant seats", "Independent seats not represented by parties",
+    "{{unlistedSeats}} unaccounted · {{rowsCount}} political entities",
+    "Set structured election schedule", "Earliest date", "Latest date", "Reason",
+    "Military generation", "Starting fronts", "Deployment", "Custom unit types",
+    "Apply to scenario", "Generation diagnostics", "Writing assistant",
+    "Open Statistics", "Add widget", "Default GDP display currency",
+    "Ideology family", "Political position", "No unsaved changes",
+  ];
+  for (const key of keys) {
+    assert.ok(CATALOG.includes(key), "Missing catalog key: " + key);
+    assert.match(pack[key] ?? "", /\p{Script=Cyrillic}/u, key);
+    assert.equal(tokens(pack[key]), tokens(key), key);
+  }
+});

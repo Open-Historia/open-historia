@@ -8,7 +8,7 @@ const completeActor = (polityKey) => ({
   polityKey,
   politicalSystem: { type: "parliamentary_republic", representation: "electoral" },
   government: { form: "Parliamentary republic", ideology: "Pragmatic constitutional government", rulingPartyIds: ["gov"] },
-  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
   traits: { pragmatism: 60 },
   goals: ["Maintain national security"],
   fears: ["Strategic isolation"],
@@ -129,8 +129,8 @@ test("Canonical quality rejects an otherwise behaviorally complete generated act
   checkpoint.stagedWorld.politicalActors.byPolity.B = {
     ...completeActor("B"),
     parties: [
-      { id: "gov", name: "Government Party", support: { percent: 50, basis: "generated-estimate" }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] },
-      { id: "opp", name: "Opposition Party", support: { percent: 15, basis: "generated-estimate" }, ideology: "Conservative", publicPriorities: ["Oppose government"] },
+      { id: "gov", name: "Government Party", support: { percent: 50, basis: "generated-estimate" }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } },
+      { id: "opp", name: "Opposition Party", support: { percent: 15, basis: "generated-estimate" }, ideology: "Conservative", publicPriorities: ["Oppose government"], politicalResponse: { issues: { reform: { position: 45, sensitivity: 60, strainResponse: 10 } } } },
     ],
   };
   const quality = evaluatePoliticalWorldV2Quality({ checkpoint, polities: ["A", "B"], historicalVerificationRequired: true });
@@ -151,4 +151,19 @@ test("Canonical quality rejects coverage-only Political Actor shells", () => {
   assert.equal(quality.canonicalReady, false);
   assert.equal(quality.counts.politicalActors, 1);
   assert.deepEqual(quality.unresolved.filter((item) => item.kind === "political-actor"), [{ kind: "political-actor", polityKey: "B" }]);
+});
+
+test("PW-G3 legislative diagnostics remain visible and opt-in review cannot be accepted as reconciled",()=>{
+  const checkpoint=readyCheckpoint();
+  const a=checkpoint.stagedWorld.politicalActors.byPolity.A;
+  a.government.legislatureSeats=100;a.parties[0].seats=73;
+  let quality=evaluatePoliticalWorldV2Quality({checkpoint,polities:["A","B"]});
+  assert.equal(quality.canonicalReady,true);
+  assert.deepEqual(quality.legislativeReview,[{polityKey:"A",status:"unaccounted",capacity:100,recorded:73,unaccounted:27,unknownPartyIds:[]}]);
+  checkpoint.quality=quality;
+  assert.deepEqual(normalizePoliticalWorldV2Checkpoint(checkpoint).quality.legislativeReview,quality.legislativeReview);
+  checkpoint.allowEntityExpansion=true;
+  quality=evaluatePoliticalWorldV2Quality({checkpoint,polities:["A","B"]});
+  assert.equal(quality.canonicalReady,false);
+  assert.ok(quality.unresolved.some(row=>row.kind==="political-actor"&&row.polityKey==="A"));
 });

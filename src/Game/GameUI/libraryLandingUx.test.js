@@ -140,7 +140,7 @@ test("a copy downloaded the old way asks for its Update in the open, and an edit
   assert.match(source, /useBackToClose\(Boolean\(replaceEditsTarget\), \(\) => setReplaceEditsTarget\(null\)\);/);
   // A drawer open on the scenario is loaded again, so its Save cannot write
   // the form it held over the hub's file.
-  assert.match(update, /await updateScenarioFromBundle\(scenario\.id, bundle\);\s+(?:\/\/[^\n]*\s+)*if \(editorScenarioIdRef\.current === scenario\.id\) await openScenarioEditor\(scenario\.id\);/);
+  assert.match(update, /await updateScenarioFromBundle\(scenario\.id, bundle\);[\s\S]*?if \(editorScenarioIdRef\.current === scenario\.id && !await openScenarioEditor\(scenario\.id,\{initialTab:"sharing"\}\)\) \{/);
 
   // Every link the game makes is stamped where the file is downloaded
   // (hubPosts.js downloadHubScenario), with the checked copy it came from:
@@ -240,6 +240,9 @@ test("on a wide screen the main menu's pages are rounded squares on a rail down 
   assert.ok(rail.indexOf("Open Historia") < rail.indexOf("MENU_TABS.map"));
   assert.ok(rail.indexOf("<AccountEntry layout=\"rail\"") < rail.indexOf("<span>Settings</span>"));
   assert.ok(rail.indexOf("<div style={{ flex: 1, minHeight: \"0.6rem\" }} />") < rail.indexOf("<span>Settings</span>"));
+  // The AI debug console left the rail for the account's half-height button (2026-12-07).
+  assert.doesNotMatch(rail, /<span>AI debug console<\/span>/);
+  assert.match(source, /const railAccountStyle = \(active\) => \(\{[\s\S]{0,200}height: "2\.55rem",/);
   // Grey, as every control on these screens.
   assert.doesNotMatch(rail, /#2bc1f3|rgba\(43, ?193, ?243/i);
 });
@@ -253,7 +256,7 @@ test("each page has a header of its own on a wide screen: its name and its actio
   // A phone: the pages across the top, the actions heading the page by name.
   // A phone's header stands on a solid backdrop, so its row of pages reads over the library scrolling under it.
   assert.match(menu, /\{isMobile \? \(\s+<div style=\{\{ alignItems: "center", background: "var\(--oh-ui-overlay-strong, rgba\(15,15,17,0\.92\)\)", backdropFilter: "blur\(14px\)", borderBottom: "1px solid rgba\(255,255,255,0\.08\)", display: "flex", flexShrink: 0 \}\}>/);
-  assert.match(menu, /\{isMobile && \(typeof onOpenSettings === "function" \|\| tabActions\.length > 0\) && \(/);
+  assert.match(menu, /\{isMobile && \(typeof onOpenSettings === "function" \|\| typeof onOpenDebugConsole === "function" \|\| tabActions\.length > 0\) && \(/);
   // The Lobbies page reads from the left edge like the others; the Community
   // page's controls stay together on the right of its help.
   const lobbies = fs.readFileSync(new URL("../../multiplayer/ui/LobbiesTab.jsx", import.meta.url), "utf8");

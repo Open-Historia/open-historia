@@ -160,6 +160,7 @@ test("a power is shown by the name it has now, and a code resolves to it", () =>
   const renamed = makeContext({ polityOverrides: { UKR: { code: "UKR", name: "Ukrainian People's Republic", aliases: ["Ukraine"] } } });
   const links = deriveEventLinks({ title: "Kyiv changes its name", impacts: { polityChanges: [{ code: "UKR", name: "" }] } }, renamed);
   assert.deepEqual(summary(links), ["polity:Ukrainian People's Republic"]);
+  assert.equal(links[0].polityRef,"UKR");
 });
 
 test("a unit moved by id is named through the resolver handed in", () => {

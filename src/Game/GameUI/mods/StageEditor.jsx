@@ -19,6 +19,7 @@ import { checkProgram } from "../../../runtime/language/check.js";
 import { MOD_LIMITS, modPictureOf } from "../../../runtime/language/mods.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { acceptFor } from "../../../runtime/fileAccept.js";
+import ColorPicker from "../../../runtime/ColorPicker.jsx";
 import { AchievementIcon } from "../achievements/achievementIcons.jsx";
 
 const ProgramEditor = lazy(() => import("../../../Editor/language/ProgramEditor.jsx"));
@@ -115,7 +116,7 @@ const Pictures = ({ list, onChange, most, noun, onProblem }) => {
         <button disabled={list.length >= most} onClick={() => fileRef.current?.click()} style={button} type="button">Add a picture…</button>
         <button disabled={list.length >= most} onClick={() => add(shapePicture("square", colour), "square")} style={button} type="button">Add a square</button>
         <button disabled={list.length >= most} onClick={() => add(shapePicture("circle", colour), "circle")} style={button} type="button">Add a circle</button>
-        <input aria-label="The shapes' colour" onChange={(event) => setColour(event.target.value)} style={{ background: "transparent", border: "none", height: "2rem", width: "2.4rem" }} type="color" value={colour} />
+        <ColorPicker aria-label="The shapes' colour" onChange={(next) => setColour(next)} style={{ background: "transparent", border: "none", height: "2rem", width: "2.4rem" }} value={colour} />
       </div>
       <input
         accept={acceptFor("image/png,image/jpeg,image/gif,image/webp")}

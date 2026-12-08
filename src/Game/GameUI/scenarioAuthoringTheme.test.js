@@ -31,3 +31,15 @@ test("every supported preset supplies all shared modal and form chrome colors",(
   assert.notEqual(tokens["--oh-grey-bg"],tokens["--oh-grey-raised"]);
  }
 });
+
+test("enabled Designer simulation and warfare switches retain visible thumbs in Default theme",()=>{
+ for(const [file,selector] of [["designerSimulation.css",".oh-sim-switch"],["designerMilitaryConfiguration.css",".oh-war-switch"]]){
+  const css=read(file);
+  const track=css.split(selector+"[aria-checked=true]{")[1]?.split("}")[0]||"";
+  const thumb=css.split(selector+"[aria-checked=true] i{")[1]?.split("}")[0]||"";
+  assert.ok(track.includes("justify-content:flex-end"),file);
+  assert.ok(track.includes("background:var(--oh-ui-active,var(--oh-grey-selected))"),file);
+  assert.ok(track.includes("border-color:var(--oh-ui-accent,var(--oh-grey-text))"),file);
+  assert.ok(thumb.includes("background:var(--oh-ui-accent,var(--oh-grey-text))"),file);
+ }
+});

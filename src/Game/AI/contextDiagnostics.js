@@ -215,9 +215,10 @@ const measureHistoryChars = (history) => array(history).reduce((total, entry) =>
 // and its JSON never reaches the model, so it is left out rather than measured
 // as a JSON nobody sends (player logs of 2026-11 read frontsForecast as one of
 // the largest parts of a skip for that reason).
+const nonRenderedVariable = (value) => value != null && ["object", "symbol", "function"].includes(typeof value);
 const renderedVariableChars = (value) => {
   if (value == null) return 0;
-  if (typeof value === "object") return null;
+  if (nonRenderedVariable(value)) return null;
   return stringifyForMeasurement(value).length;
 };
 
@@ -351,7 +352,7 @@ export const buildPromptFingerprint = ({
   sections: Object.keys(variables && typeof variables === "object" ? variables : {})
     .filter((key) => !key.startsWith("__"))
     .sort()
-    .map((key) => (variables[key] && typeof variables[key] === "object"
+    .map((key) => (nonRenderedVariable(variables[key])
       ? { key, record: true }
       : { key, ...measurePart(variables[key]) })),
 });

@@ -88,9 +88,8 @@ export const worldShareShortfall = (events, floorPercent, { playerNames = [] } =
 // The date is the first thing on the line (a year before AD 1 written with a
 // leading minus, as everywhere in the game); what follows, after any dash or
 // colon, is the beat. A beat is HISTORY in its world: the period that covers
-// its date is asked to write it, and when the answer does not, the engine
-// writes it — an author's beat does not depend on the model's mood, and asking
-// again would be a whole second request.
+// its date must bind its generated event. A deterministic canned turn writes
+// the beat itself; an ambiguous generated timeline is not a canned turn.
 const DATE_AT_START = /^\s*(-?\d{1,4}-\d{2}-\d{2})\s*(?:[—–\-:|]+\s*)?(.*)$/;
 
 // A date as one number that sorts, negative years included, and a count of
@@ -188,10 +187,76 @@ export const scriptedBeatsInSpan = (beats, { originDate, targetDate, includeOrig
 // language, was taken for missing and the engine wrote the author's copy beside
 // it; a different event that shared a name or two was taken for the beat, had
 // the author's impacts put on it, and in exact wording had its text replaced.
-const beatKey = (value) => asText(value).replace(/^\[(.*)\]$/, "$1").toLowerCase().replace(/\s+/g, "");
+export const beatKey = (value) => asText(value).replace(/^\[(.*)\]$/, "$1").toLowerCase().replace(/\s+/g, "");
 export const beatIsWritten = (beat, events) => {
     const id = beatKey(beat?.id);
     return Boolean(id) && asArray(events).some((event) => beatKey(event?.scriptedBeat) === id);
+};
+
+// An AI answer must explicitly account for every eligible beat before any
+// authored fallback or native impacts are added. Absence of an identity is not
+// evidence of absence from the story. This check is intentionally independent
+// of language, wording, date proximity and presentation.
+export const validateScriptedEventBindings = (events, due) => {
+    const expected = new Map();
+    for (const beat of asArray(due)) {
+        const key = beatKey(beat?.id);
+        if (!key || expected.has(key)) return "Invalid or duplicate eligible scripted event ID.";
+        expected.set(key, beat);
+    }
+    const bound = new Set();
+    for (const [index, event] of asArray(events).entries()) {
+        const id = asText(event?.scriptedBeat);
+        if (!id) continue;
+        const key = beatKey(id);
+        if (!expected.has(key)) return "Event " + (index + 1) + " names a scriptedBeat that is not eligible in this period: " + id + ".";
+        if (bound.has(key)) return "More than one event names scriptedBeat " + expected.get(key).id + ". Bind it exactly once.";
+        bound.add(key);
+    }
+    const missing = [...expected].filter(([key]) => !bound.has(key)).map(([, beat]) => beat.id);
+    return missing.length ? "Missing scriptedBeat bindings: " + missing.join(", ") + ". Bind each eligible ID to its one generated event; preserve distinct follow-up events and their impacts. Do not repeat a telling." : "";
+};
+
+// A provider's tag is a reference, not the authority to fire a beat. Prefer
+// an exact ID, then a uniquely truncated ID; keep one source per eligible beat.
+// Missing beats are materialized by ensureScriptedEvents, as in the old native
+// fallback. Distinct generated events keep their own IDs and impacts.
+export const reconcileScriptedEventBindings = (events,due) => {
+    const expected=new Map(asArray(due).map(beat=>[beatKey(beat.id),beat]));
+    const tagged=new Map(),notes=[];
+    for(const event of asArray(events)){
+        const key=beatKey(event?.scriptedBeat);
+        if(!key)continue;
+        let matched=expected.get(key);
+        if(!matched){
+            const matches=[...expected.entries()].filter(([id])=>key.length>9&&id.startsWith(key+"-"));
+            if(matches.length===1)matched=matches[0][1];
+        }
+        if(!matched){
+            notes.push({event:event.title,reason:"Unrecognized or ineligible scripted event reference was left out."});
+            delete event.scriptedBeat;
+            continue;
+        }
+        const id=beatKey(matched.id),entries=tagged.get(id)||[];
+        entries.push({event,exact:key===id});
+        tagged.set(id,entries);
+        if(event.scriptedBeat!==matched.id){
+            event.scriptedBeat=matched.id;
+            notes.push({event:event.title,reason:"Restored the unique eligible scripted event ID."});
+        }
+    }
+    for(const [id,entries] of tagged){
+        if(entries.length<2)continue;
+        const beat=expected.get(id);
+        const chosen=entries.find(row=>row.exact&&row.event.date===beat.date)||
+            entries.find(row=>row.exact)||entries.find(row=>row.event.date===beat.date)||entries[0];
+        for(const row of entries){
+            if(row===chosen)continue;
+            delete row.event.scriptedBeat;
+            notes.push({event:row.event.title,reason:"Repeated scripted reference removed; only one source receives authored effects."});
+        }
+    }
+    return notes;
 };
 
 // The event the engine writes for a beat the answer left out: the author's own
@@ -291,8 +356,8 @@ export const buildScriptedEventsInstruction = (beats, { language = "" } = {}) =>
         ].join("\n");
     });
     return "[Scripted events this period — set by this scenario's author, checked by the engine]\n"
-        + "These happen in this period. Write each as its own event, dated as given, with the impacts it implies, and let the rest of the period feel its consequences. "
-        + "Set that event's scriptedBeat to the id in square brackets at the start of the entry's line: that id, and nothing in the event's wording, is how the engine knows the entry was written. "
+        + "Each eligible ID is one engine-owned event slot. Write its single telling, dated as given, with implied impacts; let other events show only distinct setup or downstream consequences. "
+        + "Set that event's scriptedBeat to the id in square brackets at the start of the entry's line exactly once. Use an empty string for other events; never repeat an authored outcome or its effects in them. "
         + "Ordinary entries are instructions: write their final event in your own words. For a branched event, the selected outcome refines the parent event rather than replacing its context. "
         + (hasExact
             ? (inLanguage
@@ -302,7 +367,7 @@ export const buildScriptedEventsInstruction = (beats, { language = "" } = {}) =>
         + (inLanguage
             ? `Write each of them in ${language}, on the date given, keeping the names of its people and places as the entry gives them. `
             : "")
-        + "They are history in this world: nothing you write may contradict or pre-empt them. One that no event of the answer names in scriptedBeat is written by the engine in the author's words, with only the impacts its author attached.\n"
+        + "They are history in this world: nothing you write may contradict or pre-empt them. Use exact eligible IDs; the engine restores missing authored beats and applies each beat only once.\n"
         + rows.join("\n");
 };
 

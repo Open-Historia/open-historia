@@ -262,7 +262,7 @@ const SDP = sdpWith();
 
 export const offerPayload = (session = randomHex(16), extra = {}) => ({
   t: "offer", v: 1, session, sdp: SDP, device: randomBytes(32).toString("base64url"),
-  name: "Arkniem", version: VERSION, ts: Date.now(), ...extra,
+  name: "Arkniem", version: VERSION, ts: Date.now(), sig: randomBytes(64).toString("base64url"), ...extra,
 });
 
 // The lobby does not check an answer's or a deny's signature (the joiner

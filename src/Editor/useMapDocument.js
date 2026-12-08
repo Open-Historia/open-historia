@@ -337,6 +337,7 @@ export const useMapDocument = (initial) => {
       try {
         const renamed = renamePolityInDocument(d, from, to);
         const fromKey = findPolityKey(d.polities, from) || from;
+        queueMicrotask(() => setSaveStatus("dirty"));
         return {
           ...renamed,
           relations: rekeyStartingRelations(d.relations, fromKey, to),
@@ -349,7 +350,6 @@ export const useMapDocument = (initial) => {
         return d;
       }
     });
-    setSaveStatus("dirty");
   }, [setSaveStatus]);
 
   // Drops the first `count` logged renames once a scenario save has applied

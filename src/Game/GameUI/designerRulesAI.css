@@ -1,0 +1,55 @@
+/* Shared theme tokens; no fixed palette. */
+/* The guidance directory, document and inspector follow the World workbenches. */
+.oh-ad-main[data-rules-workspace]{display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden}
+.oh-rules-layout{display:grid;grid-template-columns:minmax(175px,17%) minmax(0,1fr) minmax(260px,25%);flex:1;min-width:0;min-height:0;overflow:hidden}
+.oh-rules-directory,.oh-rules-inspector{min-width:0;min-height:0}
+.oh-rules-directory header{flex-shrink:0}
+/* The outline shares the directory's remaining space; never the document's height. */
+.oh-rules-outline-host:empty{display:none}
+.oh-rules-directory:has(.oh-rules-outline-host:not(:empty)) .oh-start-roster-list{flex:0 1 auto;min-height:3rem}
+.oh-rules-outline-host{display:flex;flex-direction:column;flex:1 1 6rem;min-height:0;min-width:0;padding-top:.65rem;border-top:1px solid var(--oh-grey-border)}
+.oh-rules-outline-host .oh-document-outline{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;border:0;border-radius:0;background:transparent}
+.oh-rules-outline-host .oh-document-outline-toggle{flex-shrink:0;padding:.3rem 0;font-weight:600}
+.oh-rules-outline-host .oh-document-outline nav{display:grid;align-content:start;min-height:0;max-height:none;padding:.25rem 0 0;overflow:auto}
+.oh-rules-outline-host .oh-document-heading-link{font-size:.76rem}
+.oh-rules .oh-context-writer{max-width:none;padding:1.4rem clamp(.85rem,1.8vw,1.8rem) 1rem;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--oh-grey-border-strong) transparent}
+.oh-rules .oh-context-writer>header{flex-shrink:0}
+.oh-rules .oh-context-paper{min-height:15rem;flex-shrink:0}
+.oh-rules-actions{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}
+.oh-rules-passages{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.7rem}
+.oh-rules-passages button,.oh-rules-modes button,.oh-rules-reset button{min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;font-size:.73rem;padding:.4rem .55rem}
+.oh-rules-passages button[aria-pressed=true],.oh-rules-modes button[aria-pressed=true]{border-color:var(--oh-ui-accent);background:var(--oh-ui-active)}
+.oh-rules-passage-heading{display:grid;gap:.22rem;margin-top:.7rem}
+.oh-rules-passage-heading small,.oh-rules-contract small,.oh-rules-assistant p{color:var(--oh-grey-muted);font-size:.73rem;line-height:1.45}
+.oh-rules-count{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}
+.oh-rules-reset{flex-basis:100%}
+.oh-rules-assistant{display:grid;gap:.6rem;min-width:0;font-size:.8rem}
+.oh-rules-assistant h2{font-size:.85rem;margin:0}
+.oh-rules-assistant p{margin:0}
+.oh-rules-assistant header p{margin-top:.35rem}
+.oh-rules-assistant textarea{width:100%;min-width:0;border:1px solid var(--oh-grey-border);border-radius:5px;background:var(--oh-grey-bg);color:var(--oh-grey-text);font:inherit;padding:.55rem;resize:vertical}
+.oh-rules .oh-context-paper:has(textarea[aria-invalid=true]){border-color:#f87171}
+.oh-rules-over{color:#fca5a5}.oh-rules-directory .oh-start-roster-list button>.oh-rules-over{flex:0 0 auto}
+.oh-rules-contract label{display:flex;gap:.5rem;align-items:flex-start;margin-top:.7rem}.oh-rules-contract label span{display:grid;gap:.25rem}
+.oh-rules-contract input{accent-color:var(--oh-ui-accent);margin-top:.18rem}
+.oh-rules-budget{display:flex;justify-content:space-between;gap:.5rem;font-size:.73rem;color:var(--oh-grey-muted)}
+.oh-rules-assistant header{margin:0}.oh-rules-spark{color:var(--oh-ui-accent);font-size:1.15rem}
+.oh-rules-modes{display:grid;gap:.35rem}.oh-rules-assistant>.oh-ad-primary{justify-content:center}
+.oh-rules-review{display:grid;gap:.6rem;border-top:1px solid var(--oh-grey-border);padding-top:.75rem;min-width:0}
+.oh-rules-review h3{margin:0}
+.oh-rules-comparison{display:grid;gap:.55rem;min-width:0}
+.oh-rules-comparison>div{min-width:0;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:8px;padding:.65rem}
+.oh-rules-comparison .oh-rules-preview-text{min-height:12rem;max-height:70vh;line-height:1.55;resize:vertical}
+.oh-rules-comparison summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+.oh-rules-budget strong{min-width:0;text-align:right;overflow-wrap:anywhere}
+.oh-rules-comparison pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.75rem;line-height:1.5;max-height:14rem;overflow:auto;margin:.45rem 0}
+.oh-rules-review ul{padding-left:1.2rem;margin:.15rem 0;font-size:.74rem;overflow-wrap:anywhere}
+/* Focus mode hides both side panes without unmounting pending authoring work. */
+.oh-ad-shell[data-context-focus] .oh-rules-layout{grid-template-columns:minmax(0,1fr)}
+.oh-ad-shell[data-context-focus] .oh-rules-directory{display:none}
+.oh-ad-shell[data-context-focus] .oh-rules .oh-context-writer{max-width:900px}
+@media(max-width:1250px){.oh-rules-layout{grid-template-columns:minmax(170px,23%) minmax(0,1fr);grid-template-rows:minmax(640px,1fr) auto;overflow:auto}.oh-rules-inspector{grid-column:2;overflow:visible;border-left:0;border-top:1px solid var(--oh-grey-border)}.oh-rules-directory{grid-row:1/3}}
+@media(max-width:850px){.oh-rules-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(640px,1fr) auto;align-content:start}.oh-rules-directory{grid-row:auto;border-right:0;border-bottom:1px solid var(--oh-grey-border)}.oh-rules-directory .oh-start-roster-list{display:flex;flex-wrap:wrap;overflow:visible}.oh-rules-inspector{grid-column:auto}.oh-rules .oh-context-writer{padding:.8rem}}
+@media(max-width:1250px){.oh-ad-shell[data-context-focus] .oh-rules-layout{grid-template-rows:minmax(420px,1fr)}}
+@media(max-width:850px){.oh-rules-directory{height:auto;max-height:none;min-height:0}.oh-rules-outline-host{flex:0 1 auto}.oh-rules-outline-host .oh-document-outline nav{max-height:9rem}}
+@media(max-width:650px){.oh-rules .oh-context-writer{padding:.8rem}.oh-rules-reset button{font-size:.7rem}}

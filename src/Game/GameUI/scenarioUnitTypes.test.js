@@ -80,8 +80,8 @@ test("the editor writes them with the scenario, offers them under Wars, and hand
   const bar = read("libraryBar.jsx");
   assert.match(bar, /unitTypes: formUnitTypes\(world\),/, "the form opens with the world's");
   assert.match(bar, /\{ unitTypes: savedUnitTypes\(editorState\.unitTypes\) \}/, "Save writes them");
-  assert.match(bar, /<ScenarioUnitTypes\n\s*value=\{formState\.unitTypes \?\? \[\]\}/, "under Wars, after how its wars are fought");
-  assert.ok(bar.indexOf("<ScenarioUnitTypes") > bar.indexOf("<ScenarioWarSettings") && bar.indexOf("<ScenarioUnitTypes") < bar.indexOf("<ScenarioMilitaryPanel"));
+  assert.match(read("AdvancedScenarioDesigner.jsx"), /<DesignerUnitTypes[^>]*value=\{form.unitTypes\?\?\[\]\}[^>]*allowedUnitTypes=\{form.allowedUnitTypes\}/);
+  assert.doesNotMatch(bar,/<ScenarioUnitTypes/);
   assert.match(bar, /unitTypes: savedUnitTypes\(unitTypes === undefined \? world\.unitTypes : unitTypes\),/, "the Workshop is seeded with them");
   assert.match(bar, /unitTypes: editorState\?\.unitTypes,/, "as the form holds them, saved or not");
   const editor = fs.readFileSync(path.join(here, "..", "..", "Editor", "MapEditor.jsx"), "utf8");

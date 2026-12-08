@@ -216,3 +216,15 @@ test("a request to a coding agent is a request like any other: waiting, then sti
   assert.equal(shown.stillWorking, true);
   assert.equal("agentWaiting" in live, false, "nothing waits on the player any more");
 });
+
+test("task-scoped activity excludes unrelated requests and tracks time since actual data",()=>{
+ let now=100;
+ const a=createRequestActivity({now:()=>now});
+ const p=a.open({label:"PW",taskKey:"politicalWorldGeneration"});
+ a.open({label:"Unrelated",taskKey:"other"});
+ const scope={taskKeys:["politicalWorldGeneration"]};
+ assert.equal(a.current(scope).lastDataMs,null);
+ now=200;p.received({reasoningChars:2});
+ now=350;assert.equal(a.current(scope).lastDataMs,150);
+ p.close();assert.equal(a.current(scope),null);
+});

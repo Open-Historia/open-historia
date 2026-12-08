@@ -56,26 +56,18 @@
 //
 // Pure and import-light: the world normalizer keeps these on every agreement.
 
-import { STAT_BOUNDS, normalizeProjectEffect, statMeasure } from "./projectEngine.js";
+import { READINESS_PROJECT_STAT, STAT_BOUNDS, normalizeProjectEffect, statMeasure } from "./projectEngine.js";
 import { STAT_PATH_GRAMMAR } from "./statPaths.js";
+import { MONTHS_A_YEAR, EFFECTS_MOST, PAYMENT_MOST, EFFECT_CAPS } from "./agreementEffectLimits.js";
+export { MONTHS_A_YEAR, EFFECTS_MOST, PAYMENT_MOST, EFFECT_CAPS } from "./agreementEffectLimits.js";
 
 export const AGREEMENT_EFFECT_TYPES = Object.freeze(["stat", "relation", "reputation", "payment", "strength", "area", "war"]);
 export const AGREEMENT_EFFECT_LISTS = Object.freeze(["onSign", "perYear", "onEnd", "onBreak"]);
-export const MONTHS_A_YEAR = 12;
 export const GROUP_STRENGTH_FIGURES = Object.freeze(["spending", "technology", "quality", "land", "sea", "air"]);
 // The one word a breach's effect may name its party by.
 export const BREAKER = "breaker";
-export const EFFECTS_MOST = 8;
 export const AREA_MOST = 6;
 export const MONTHS_MOST = 600;
-export const PAYMENT_MOST = 1e13;
-export const EFFECT_CAPS = Object.freeze({
-  relation: { once: 25, year: 24 },
-  reputation: { once: 10, year: 6 },
-  // A share of the payer's GDP.
-  payment: { once: 0.05, year: 0.06 },
-  strength: { once: 15, year: 12 },
-});
 
 const asArray = (value) => (Array.isArray(value) ? value : []);
 const asText = (value, most = 160) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
@@ -105,13 +97,13 @@ export const normalizeAgreementEffect = (value, { scale = "once" } = {}) => {
     if (!party || !Number.isFinite(change)) return null;
     if (year) {
       const probe = normalizeProjectEffect({ type: "stat", stat: value.stat, change: 1 }, { scale: "once" });
-      if (!probe) return null;
+      if (!probe || probe.stat === READINESS_PROJECT_STAT) return null;
       const cap = statCapOf(probe.stat, "year");
       const held = round2(within(change, -cap, cap));
       return held ? { type, party, stat: probe.stat, change: held } : null;
     }
     const held = normalizeProjectEffect({ type: "stat", stat: value.stat, change }, { scale });
-    if (!held) return null;
+    if (!held || held.stat === READINESS_PROJECT_STAT) return null;
     return { type, party, stat: held.stat, change: held.change };
   }
   if (type === "relation" || type === "reputation" || type === "strength") {
@@ -301,4 +293,4 @@ export const AGREEMENT_EFFECTS_SCHEMA = Object.freeze({
 
 // How an agreement's effects are written, in every request that makes one (the time skip,
 // a chat's TREATY line, a group chat's treaties): one shared text, compact.
-export const AGREEMENT_EFFECTS_FORMAT = `Effects are a JSON object {"months":N,"onSign":[],"perYear":[],"onEnd":[],"onBreak":[]}: months is the term (0 for none); onSign once when made, perYear what it does each year in force, written as a year's amounts (the game applies a twelfth each month), onEnd once at its end, onBreak once if a party breaks it (that party may be written "breaker"). Each item is one of {"type":"stat","party":P,"stat":"<path>","change":N} where the path is ANY figure of that party's sheet (${STAT_PATH_GRAMMAR}; the same paths as a project's effects) (gdp and population.total in %, the rest in points), {"type":"relation","party":P,"with":Q,"change":N}, {"type":"reputation","party":P,"change":N}, {"type":"payment","from":P,"to":Q,"amount":USD}, {"type":"strength","party":GROUP,"figure":"spending|technology|quality|land|sea|air","change":N}, {"type":"area","group":GROUP,"op":"take|release","region":"exact region name"} (once only), {"type":"war","op":"ceasefire|end"} (once only, between just the parties). onSign is only what changes hands at signing; a relation item moves the pair's one relation, so write it once a pair. Write them from the parties' real means and the terms: what each side actually gives and gets. The game applies exactly these, within its caps, and nothing else.`;
+export const AGREEMENT_EFFECTS_FORMAT = `Effects are a JSON object {"months":N,"onSign":[],"perYear":[],"onEnd":[],"onBreak":[]}: months is the term (0 for none); onSign once when made, perYear what it does each year in force, written as a year's amounts (the game applies a twelfth each month), onEnd once at its end, onBreak once if a party breaks it (that party may be written "breaker"). Each item is one of {"type":"stat","party":P,"stat":"<path>","change":N} where the path is ANY figure of that party's sheet (${STAT_PATH_GRAMMAR}; the same paths as a project's effects) (gdp and population.total in %, the rest in points), {"type":"relation","party":P,"with":Q,"change":N}, {"type":"reputation","party":P,"change":N}, {"type":"payment","from":P,"to":Q,"amount":USD}, {"type":"strength","party":GROUP,"figure":"spending|technology|quality|land|sea|air","change":N}, {"type":"area","group":GROUP,"op":"take|release","region":"exact region name"} (once only), {"type":"war","op":"ceasefire|end"} (once only, between just the parties). onSign is only what changes hands at signing; a relation item moves the pair's one relation, so write it once a pair. Write them from the parties' real means and the terms: what each side actually gives and gets. The game applies these within its caps. A payment effect already represents the monetary obligation; do not duplicate it with a debt/stat effect or fiscal Action.`;

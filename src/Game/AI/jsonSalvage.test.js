@@ -506,3 +506,30 @@ test("a think block is taken off before anything is read", () => {
   assert.deepEqual(byContract(`${PLANNING}</think>\n${JSON.stringify(ANSWER)}`), ANSWER);
   assert.equal(byContract(`<think>${PLANNING} ${JSON.stringify(ANSWER)}</think>`), null);
 });
+
+test("Haze fallback: recover the missing closing-quote escape in a JSON-encoded agreement without changing its contents", () => {
+  const effects = { months: 12, onSign: [], perYear: [{ type: "stat", party: "New Republica", stat: "indices.internationalReputation", change: 2 }], onEnd: [], onBreak: [] };
+  const row = "neon-silk-accord-2017~start~trade_economic~New Republica, United Europe, Celestial Republic~8~The Neon Silk Trade Accord~Exclusive luxury textile exports for art and antiques~" + JSON.stringify(effects);
+  const expected = { summary: "A week.", stopDate: "2017-10-16", events: [{ date: "2017-10-16", title: "Accord", description: "The pact was signed.", impacts: { agreementUpdates: [row] } }] };
+  const good = JSON.stringify(expected);
+  const bad = good.replace('\\"onSign\\":', '\\"onSign":');
+  assert.notEqual(bad, good);
+  assert.throws(() => JSON.parse(bad), SyntaxError);
+  assert.deepEqual(parseLooseJson(bad), expected);
+  assert.deepEqual(byContract(String.fromCharCode(96).repeat(3) + "json\n" + bad + "\n" + String.fromCharCode(96).repeat(3)), expected);
+  assert.deepEqual(byContract(bad), expected);
+  assert.deepEqual(JSON.parse(parseLooseJson(bad).events[0].impacts.agreementUpdates[0].split("~").at(-1)), effects);
+  assert.equal(parseLooseJson(bad.slice(0, -5)), null);
+  assert.equal(byContract(bad.slice(0, -5), { minFit: REQUIRED.length }), null);
+});
+
+test("nested JSON property escaping is recovered in another value, not confused with an outer key", () => {
+  const outerKey = 'meta {"onSign';
+  const expected = { [outerKey]: 3, argsJson: JSON.stringify({ patch: { goals: ["A", "B"] } }), note: 'a "b" c' };
+  const good = JSON.stringify(expected);
+  const bad = good.replace('\\"goals\\":', '\\"goals":').replace('\\"b\\"', '"b"');
+  assert.throws(() => JSON.parse(bad), SyntaxError);
+  assert.deepEqual(parseLooseJson(bad), expected);
+  assert.deepEqual(parseLooseJson(good), expected);
+  assert.equal(parseLooseJson('{"value":"{\\"patch":'), null);
+});

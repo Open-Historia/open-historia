@@ -77,6 +77,7 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "canonContext",
   // Mirror the desktop scenario-to-campaign funding basis.
   "projectFundingMode",
+  "nationalTreasury",
   "customCities",
   "customGeometry",
   "customRegions",
@@ -88,6 +89,7 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "politicalActors",
   "institutions",
   "powerStatus",
+  "relations",
   "agreements",
   "units",
   // What the Workshop authors besides the map: structures (markers), puppet
@@ -105,6 +107,7 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "seas",
   "simulationRules",
   "startingTimelineText",
+  "startingStatBaselines",
   // The scenario's pre-history (src/runtime/scenarioPrehistory.js): applied by
   // the game the first time it is opened, then dropped from its world.
   "prehistory",

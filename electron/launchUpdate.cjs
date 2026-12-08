@@ -82,10 +82,16 @@ const runLaunchUpdate = async ({
 }) => {
   if (!updater) return { installing: false, reason: "unsupported" };
 
-  const within = (work) => Promise.race([
-    Promise.resolve().then(work),
-    new Promise((resolve) => setTimer(() => resolve("timeout"), checkTimeoutMs)),
-  ]);
+  // The work is held so that failing after the timer has already answered is
+  // not an unhandled rejection.
+  const within = (work) => {
+    const working = Promise.resolve().then(work);
+    working.catch(() => {});
+    return Promise.race([
+      working,
+      new Promise((resolve) => setTimer(() => resolve("timeout"), checkTimeoutMs)),
+    ]);
+  };
 
   // Whether the update just found is one this install must take. Anything
   // short of a feed that says so plainly is "no".
@@ -114,9 +120,13 @@ const runLaunchUpdate = async ({
     const onProgress = (progress) => send({ version, percent: percentOf(progress) });
     updater.on("download-progress", onProgress);
     try {
+      const downloadPromise = Promise.resolve(updater.downloadUpdate()).then(() => "downloaded");
+      downloadPromise.catch(() => {});
+      const laterPromise = Promise.resolve(waitForLater()).then(() => "later");
+      laterPromise.catch(() => {});
       const outcome = await Promise.race([
-        Promise.resolve(updater.downloadUpdate()).then(() => "downloaded"),
-        Promise.resolve(waitForLater()).then(() => "later"),
+        downloadPromise,
+        laterPromise,
       ]);
       if (outcome === "later") {
         log("info", "updater.launchLater", version);

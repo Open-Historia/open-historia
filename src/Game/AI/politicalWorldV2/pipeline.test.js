@@ -187,7 +187,7 @@ const standardActor = (polityKey) => ({
   polityKey,
   politicalSystem: { type: "parliamentary_republic", representation: "electoral" },
   government: { form: "Parliamentary republic", ideology: "Pragmatic constitutional government", rulingPartyIds: ["gov"] },
-  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
   traits: { pragmatism: 60 },
   goals: ["Maintain national security"],
   fears: ["Strategic isolation"],
@@ -262,4 +262,59 @@ test("uniform-depth checkpoint remembers the requested depth and refuses silent 
 
   const resumed = await generateOrResumePoliticalWorldV2(options);
   assert.deepEqual(resumed.generationSelection, { mode: "uniform", uniformDepth: "full" });
+});
+
+test("author edits cannot silently replace an existing paid checkpoint; same-date new copies remain independent",async()=>{
+  clearPoliticalWorldV2CheckpointMemoryForTests();
+  const options=runOptions("pw-g6-source",async()=>{throw new Error("provider unavailable");});
+  const checkpoint=await generateOrResumePoliticalWorldV2(options);
+  let calls=0;
+  const changed=structuredClone(options.inputs);
+  changed.world.politicalActors={byPolity:{Avalon:{polityKey:"Avalon",government:{form:"Authored change"}}}};
+  await assert.rejects(generateOrResumePoliticalWorldV2({...options,inputs:changed,callModel:async()=>{calls++;throw new Error("unexpected");}}),/earlier scenario canon/);
+  assert.equal(calls,0);
+  const {loadPoliticalWorldV2Checkpoint}=await import("./storage.js");
+  assert.deepEqual((await loadPoliticalWorldV2Checkpoint("pw-g6-source")).stagedWorld,checkpoint.stagedWorld);
+  const independent=await generateOrResumePoliticalWorldV2({...options,scenarioId:"pw-g6-copy",callModel:async()=>{throw new Error("provider unavailable");}});
+  assert.equal(independent.modelCalls,1);
+  assert.equal((await loadPoliticalWorldV2Checkpoint("pw-g6-source")).modelCalls,checkpoint.modelCalls);
+});
+
+test("active elapsed time survives durable pause, reopen, grant and resume without counting idle time",async t=>{
+  const {loadPoliticalWorldV2Checkpoint,savePoliticalWorldV2Checkpoint}=await import("./storage.js");
+  const {grantPoliticalWorldV2Calls}=await import("./pipeline.js");
+  clearPoliticalWorldV2CheckpointMemoryForTests();
+  let tick=1000,calls=0;
+  t.mock.method(performance,"now",()=>tick);
+  const scenarioId="timing-two-runs";
+  const first=await generateOrResumePoliticalWorldV2(runOptions(scenarioId,async()=>{
+    calls++;tick+=6500;throw new Error("provider unavailable");
+  }));
+  assert.equal(first.status,"paused");
+  assert.equal(calls,1);
+  assert.deepEqual(first.generationTiming,{totalElapsedMs:6500,lastRunElapsedMs:6500,priorTimeUnknown:false});
+  clearPoliticalWorldV2CheckpointMemoryForTests();
+  const saved=await loadPoliticalWorldV2Checkpoint(scenarioId);
+  assert.deepEqual(saved.generationTiming,first.generationTiming);
+  const granted=await grantPoliticalWorldV2Calls(saved,{amount:250});
+  assert.equal(granted.totalModelCallCeiling,saved.totalModelCallCeiling+250);
+  assert.equal(granted.persistence.durable,true);
+  assert.deepEqual(granted.generationTiming,first.generationTiming);
+  tick+=60000;
+  const second=await generateOrResumePoliticalWorldV2(runOptions(scenarioId,async()=>{
+    calls++;tick+=4000;throw new Error("provider unavailable");
+  }));
+  assert.equal(calls,2);
+  assert.deepEqual(second.generationTiming,{totalElapsedMs:10500,lastRunElapsedMs:4000,priorTimeUnknown:false});
+  clearPoliticalWorldV2CheckpointMemoryForTests();
+  assert.deepEqual((await loadPoliticalWorldV2Checkpoint(scenarioId)).generationTiming,second.generationTiming);
+  const legacy={...second,scenarioId:"timing-legacy",inputFingerprint:buildPoliticalWorldInputFingerprint({scenarioId:"timing-legacy",scenarioDate:runOptions(scenarioId).inputs.scenarioDate,world:runOptions(scenarioId).inputs.world})};
+  delete legacy.generationTiming;
+  await savePoliticalWorldV2Checkpoint(legacy);
+  tick+=100000;
+  const resumedLegacy=await generateOrResumePoliticalWorldV2(runOptions("timing-legacy",async()=>{
+    calls++;tick+=2000;throw new Error("provider unavailable");
+  }));
+  assert.equal(calls,3);
+  assert.deepEqual(resumedLegacy.generationTiming,{totalElapsedMs:2000,lastRunElapsedMs:2000,priorTimeUnknown:true});
 });

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { institutionLogoUrl } from "../../runtime/institutionLogos.js";
 import { INSTITUTION_KINDS } from "../../runtime/institutions.js";
 import { commitInstitutionLifecycleCommand, ensureInstitutionLifecycleNegotiationChat, institutionLifecycleCasesForPolity } from "../../runtime/institutionLifecycle.js";
@@ -25,7 +25,8 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { institutionMembershipDisplayLabel } from "./institutionMembershipPresentation.js";
-import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { compareGameDatesNewestFirst, formatGameDateReadable } from "../../runtime/gameDates.js";
+import { confirmDialog } from "../../runtime/uiDialog.js";
 import { sharedRequestsHeld, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -57,12 +58,13 @@ export const SmallPill = ({ children, tone = "neutral" }) => {
 };
 
 export const Emblem = ({ institution, size = 42 }) => {
-  const [failed, setFailed] = useState(false);
   const url = institutionLogoUrl(institution);
+  const [failedUrl, setFailedUrl] = useState("");
+  const failed = Boolean(url) && failedUrl === url;
   const raw = clean(institution?.shortName || institution?.name || institution?.id || "IN");
   const mark = raw.length <= 6 ? raw.toUpperCase() : raw.split(/\s+/).filter(Boolean).map((word) => word[0]).join("").slice(0, 5).toUpperCase();
   return <div style={{ width: size, height: size, flex: "0 0 auto", borderRadius: 11, display: "grid", placeItems: "center", overflow: "hidden", padding: url && !failed ? 4 : 0, background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)" }} title={institution?.name || institution?.id || "Institution"}>
-    {url && !failed ? <img src={url} alt="" aria-hidden="true" onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 7 }} /> : <span style={{ fontSize: ".64rem", fontWeight: 850, color: "var(--oh-grey-text)" }}>{mark || "IN"}</span>}
+    {url && !failed ? <img key={url} src={url} alt="" aria-hidden="true" onError={() => setFailedUrl(url)} style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 7 }} /> : <span style={{ fontSize: ".64rem", fontWeight: 850, color: "var(--oh-grey-text)" }}>{mark || "IN"}</span>}
   </div>;
 };
 
@@ -298,6 +300,8 @@ export const PolityMultiPicker = ({ value = "", onChange, polities = [], label =
     setQuery("");
     setOpen(multiple);
   };
+  const blurTimerRef = useRef(0);
+  useEffect(() => () => clearTimeout(blurTimerRef.current), []);
   const remove = (polity) => commitSelected(selected.filter((entry) => lower(entry) !== lower(polity)));
   const chooseFirst = () => {
     const exact = polities.find((polity) => lower(polity) === normalizedQuery);
@@ -314,8 +318,11 @@ export const PolityMultiPicker = ({ value = "", onChange, polities = [], label =
       <input
         value={query}
         onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+        onFocus={() => { clearTimeout(blurTimerRef.current); setOpen(true); }}
+        onBlur={() => {
+          clearTimeout(blurTimerRef.current);
+          blurTimerRef.current = window.setTimeout(() => setOpen(false), 120);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") { event.preventDefault(); chooseFirst(); }
           if (event.key === "Escape") setOpen(false);
@@ -520,7 +527,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
       tone: ["joined", "accepted", "reinstated"].includes(lower(entry.action)) ? "good" : ["expelled", "withdrew", "rejected"].includes(lower(entry.action)) ? "bad" : "neutral",
     }));
     return [...formal, ...membership]
-      .sort((a, b) => b.date.localeCompare(a.date))
+      .sort((a, b) => compareGameDatesNewestFirst(a.date, b.date))
       .slice(0, 5);
   }, [selectedView?.decisionHistory, selectedHistory]);
 
@@ -703,14 +710,14 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
   // Withdrawing can end a membership at once, so it asks first, saying what the
   // charter makes of it; dissolution and expulsion only open a vote, and ask
   // more lightly.
-  const confirmed = (type, polity = "") => {
+  const confirmed = async (type, polity = "") => {
     const question = institutionLifecycleConfirmText(selectedView.institution, type, polity);
-    return !question || window.confirm(question);
+    return !question || await confirmDialog(question);
   };
-  const withdraw = () => (confirmed("withdraw")
+  const withdraw = async () => (await confirmed("withdraw")
     ? lifecycleCommand("withdraw", { type: "withdraw", polity: playerCountry, reason: clean(lifecycleReason), authority: "player" })
     : null);
-  const proposeLifecycle = (type, polity = "") => (confirmed(type, polity)
+  const proposeLifecycle = async (type, polity = "") => (await confirmed(type, polity)
     ? lifecycleCommand(`${type}:${polity}`, { type, polity, initiatedBy: playerCountry, reason: clean(lifecycleReason) })
     : null);
 

@@ -19,7 +19,7 @@ test("theme initializes before the first React render and Settings General owns 
   assert.match(selector, /UI_THEME_PRESETS\.map\(/);
   assert.match(selector, /selectUiTheme\("custom"\)/);
   assert.match(selector, /FIELDS\.map\(/);
-  assert.match(selector, /type="color"/);
+  assert.match(selector, /<ColorPicker\b/);
   assert.match(selector, /type="text"/);
   assert.match(selector, /resetUiTheme/);
   assert.match(selector, /aria-pressed=\{theme\.preset === item\.id\}/);

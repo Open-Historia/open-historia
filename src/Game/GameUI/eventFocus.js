@@ -521,24 +521,24 @@ export const deriveEventLinks = (event, context, { max = EVENT_LINKS_MAX, unitNa
   const impacts = event?.impacts ?? {};
   const links = [];
   const seen = new Set();
-  const add = (kind, label, bounds) => {
+  const add = (kind, label, bounds, polityRef) => {
     const name = String(label ?? "").trim();
     if (!name || !isBounds(bounds)) return;
     const key = `${kind}:${focusNameKey(name)}`;
     if (seen.has(key)) return;
     seen.add(key);
-    links.push({ bounds, kind, label: name });
+    links.push({ bounds, kind, label: name, ...(kind === "polity" && polityRef ? { polityRef } : {}) });
   };
-  const addPolity = (value) => {
+  const addPolity = (value, polityRef = value) => {
     const raw = String(value ?? "").trim();
-    if (raw) add("polity", polityLabel(raw, context), resolvePolityBounds(raw, context));
+    if (raw) add("polity", polityLabel(raw, context), resolvePolityBounds(raw, context), String(polityRef ?? "").trim() || raw);
   };
   const addRegion = (entry) => add("region", regionLabel(entry, context), transferBounds(entry, context));
 
   // What the event says it is about, first: a country is a power like any other.
   for (const place of eventPlaces(event)) {
     if (place.kind === "country") {
-      add("polity", polityLabel(place.name, context), placeBounds(place, context));
+      add("polity", polityLabel(place.name, context), placeBounds(place, context), place.name);
     } else {
       add(place.kind, place.name, placeBounds(place, context));
     }
@@ -558,7 +558,7 @@ export const deriveEventLinks = (event, context, { max = EVENT_LINKS_MAX, unitNa
     addPolity(claim?.claimantCode);
   }
   for (const entry of groupOpRegions(impacts)) addRegion(entry);
-  for (const change of impacts.polityChanges ?? []) addPolity(change?.name || change?.code);
+  for (const change of impacts.polityChanges ?? []) addPolity(change?.name || change?.code, change?.code || change?.name);
   for (const op of impacts.unitOps ?? []) {
     if (op?.op === "spawn") add("unit", op?.unit?.name, pointBounds(Number(op?.unit?.lng), Number(op?.unit?.lat)));
     else if (op?.op === "move") add("unit", op?.unit?.name || unitName(op?.unitId), pointBounds(Number(op?.toLng), Number(op?.toLat)));

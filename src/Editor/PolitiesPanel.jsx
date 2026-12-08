@@ -866,7 +866,7 @@ const PolitiesPanel = ({
             setPuppets={setPuppets}
           />
 
-          {current.record && (
+          {upsertPolity && (
             <div>
               <div style={{ fontSize: 10.5, color: "rgba(255,255,255,0.48)", marginBottom: 4 }}>Scenario note</div>
               <textarea

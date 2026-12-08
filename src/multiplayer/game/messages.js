@@ -309,10 +309,10 @@ export const PLAYER_REQUESTS = Object.freeze({
     target: str(80), spy: str(160), story: str(300),
   }),
   // A country's stat sheet, when the player's Stats pane has none to show: the
-  // host writes it on its own AI key, or answers `{ answer: "own" }` when its
-  // setting leaves it to each player's own (settings.replies). A sheet that is
-  // there stands: there is nothing to ask for to have it written again.
-  sheet: obj({ t: literal("sheet"), id: REQUEST_ID, country: COUNTRY }),
+  // host writes it on its own AI key, or grants an eligible first reading to
+  // a grantVersion 1 device when settings.replies permits it. A whole sheet
+  // stands; a partial canonical record is repaired by the host.
+  sheet: obj({ t: literal("sheet"), id: REQUEST_ID, country: COUNTRY, grantVersion: literal(1) }, ["grantVersion"]),
   // With settings.replies "own": that sheet, written on the asker's own device
   // and AI key (Game/AI/gameplayLazy.js), with the continuity it was assessed
   // under and the rating of the country's intelligence service that came in
@@ -320,8 +320,8 @@ export const PLAYER_REQUESTS = Object.freeze({
   // that still has none, as the game merges its own reading.
   ownSheet: obj({
     t: literal("ownSheet"), id: REQUEST_ID, country: COUNTRY, sheet: json(8),
-    continuity: json(5), rating: int(0, 100, { nullable: true }),
-  }, ["continuity", "rating"]),
+    grant: HEX_ID(16), continuity: json(5), rating: int(0, 100, { nullable: true }),
+  }, ["grant", "continuity", "rating"]),
   // Countries' military figures, where the player's Stats pane has none to
   // rank or show (Game/AI/militaryRating.js): rated by the host's AI, twenty
   // to a request, or left to the asker's own device and key by the same

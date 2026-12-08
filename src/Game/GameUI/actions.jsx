@@ -1,18 +1,18 @@
 /*! Open Historia — portions (panel sizing on small screens) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React from "react";
-import { APP_HEIGHT, APP_HEIGHT_VAR, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
+import { APP_HEIGHT, APP_HEIGHT_VAR, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
-import { useIsMobile } from "../../runtime/useIsMobile.js";
+import "./governmentPortfolio.css";
 import dayjs from "dayjs";
 import advancedFormat from "dayjs/plugin/advancedFormat";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { assessGoalProgress, generateActionSuggestions, refinePlayerAction } from "../AI/gameplayLazy.js";
-import { revertUnitOrder } from "../Map/unitsController.js";
+import { withdrawUnitOrder } from "../Map/unitsController.js";
 import {
     buildActionDisplayText,
     normalizeActionEntry,
-    mutateActionsState,
+    mutatePlayerActionsState,
     readWorldState,
     writeWorldState,
 } from "../../runtime/gameState.js";
@@ -26,7 +26,12 @@ import { orderRequestFor, rewordRequestFor } from "../../multiplayer/client/shar
 import { ORDER_MAX_CHARS, ORDER_TITLE_MAX } from "../../multiplayer/game/messages.js";
 import { ORDER_GONE_NOTE, hasOwnTitle, orderEditBlock, queueOrderIn, removeOrderFrom, rewordOrderIn } from "../../runtime/actionEdit.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { playerActionsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { uiString } from "../../runtime/translator.js";
+import { APPROVE_FISCAL_DRAFT } from "../../runtime/fiscalAction.js";
+import { queueManualFiscalAction } from "../../runtime/manualFiscalActionApproval.js";
+import { formatEconomicDisplayMinor } from "../../runtime/economicDisplayCurrency.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFellBack } from "./actionSuggestions.js";
 import { refusedOrdersKey } from "./overdueOrders.js";
@@ -54,6 +59,9 @@ const selectGameHeader = (game) => ({
     country: game?.country || "",
     gameDate: game?.gameDate || "",
     round: Number(game?.round) || 0,
+    playerControl: game?.playerControl,
+    humanCountries: game?.humanCountries,
+    economicDisplayCurrency:game?.economicDisplayCurrency,
 });
 
 const ACTIONS_STYLE_ID = "actions-style";
@@ -125,12 +133,13 @@ const SpinnerRing = ({ size = 14, tone = "rgba(255,255,255,0.88)" }) => {
 // when it is written, in the game's one write order (runtime/actionEdit.js:
 // never a whole list saved from what the panel last drew). `change(stored)`
 // returns { next, outcome, ... }; resolves to that once written.
-const commitActions = async (change) => {
+const commitActions = async (change, options) => {
     let result = { next: null, outcome: "" };
-    await mutateActionsState((stored) => {
+    const saved=await mutatePlayerActionsState((stored) => {
         result = change(Array.isArray(stored) ? stored : []);
         return result.next;
-    });
+    },options);
+    if (saved) result={...result,next:saved};
     return result;
 };
 
@@ -373,19 +382,17 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
 // place (`onEdit(fields)`, which answers "" or why it was not kept).
 // `refusal`: { fate, note } when the last time skip wrote an event for this
 // order and the engine kept it off the timeline (overdueOrders.js).
-const ActionItem = ({ action, onDelete, onEdit, editBlock = "", sharedGame = false, locked = false, refusal = null }) => {
-    const [hovered, setHovered] = React.useState(false);
+const fiscalTermsLabel=(intent,currency)=>{
+    const negative=BigInt(intent.maxDeltaMinor)<0n;
+    const label=intent.metric==="cashDeltaMinor"?uiString(negative?"One-off expenditure":"One-off income"):uiString(intent.metric==="revenueMinor"?"Government revenue":"Ordinary expenditure");
+    const amount=formatEconomicDisplayMinor(intent.maxDeltaMinor.replace(/^-/,""),currency);
+    return `${label} · ${uiString("Maximum")}: ${intent.metric==="cashDeltaMinor"?"":negative?"−":"+"}${amount}${intent.metric==="cashDeltaMinor"?"":" · "+uiString("Monthly")}`;
+};
+const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "", sharedGame = false, locked = false, refusal = null }) => {
     const [editing, setEditing] = React.useState(false);
-    // The ✎ and ✕ appear with the pointer over the row. Nothing hovers on a
-    // touch screen, so there they are always shown, or an order could never
-    // be edited or deleted.
-    const canHover = useCanHover();
-    const showControls = hovered || !canHover;
+    const [expanded, setExpanded] = React.useState(false);
     const normalized = normalizeActionEntry(action);
-
-    if (!normalized) {
-        return null;
-    }
+    if (!normalized) return null;
 
     if (editing) {
         return (
@@ -403,105 +410,69 @@ const ActionItem = ({ action, onDelete, onEdit, editBlock = "", sharedGame = fal
     const showTitle = normalized.title && normalized.title !== label;
     const controlStyle = {
         alignItems: "center",
-        border: "none",
-        borderRadius: "6px",
+        background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))",
+        border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",
+        borderRadius: "8px",
         display: "flex",
         flexShrink: 0,
-        lineHeight: 1,
-        opacity: showControls ? 1 : 0,
-        pointerEvents: showControls ? "auto" : "none",
-        transition: "opacity 0.15s, color 0.15s, background 0.15s",
+        justifyContent: "center",
+        minWidth: "1.9rem",
+        minHeight: "1.9rem",
+        padding: "0.3rem",
     };
 
     return (
-        <div
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        style={{
-            alignItems: "center",
-            backgroundColor: hovered ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.05)",
-            border: "1px solid rgba(255,255,255,0.07)",
-            borderRadius: "10px",
-            color: "rgba(255,255,255,0.85)",
-            display: "flex",
-            gap: "0.5rem",
-            justifyContent: "space-between",
-            lineHeight: "1.75",
-            padding: "0.55rem 0.85rem",
-            transition: "background 0.15s",
-        }}
-        >
-        <div style={{ flex: 1, minWidth: 0 }}>
-        {/* The player's own order, as typed: never the interface's to translate. */}
+        <article className="oh-order-card" style={{
+            backgroundColor: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))",
+            border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",
+            borderRadius: "12px",
+            color: "var(--oh-ui-text, rgba(255,255,255,0.9))",
+            display: "flex", flexDirection: "column", gap: "0.55rem",
+            padding: "0.85rem", minWidth: 0,
+        }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+            <span style={{ flex: 1, fontSize: "0.66rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))" }}>
+                {normalized.kind} • {normalized.status}
+            </span>
+            <button
+            type="button" className="oh-tap" data-action-edit="true"
+            onClick={() => { if (!editBlock) setEditing(true); }}
+            disabled={Boolean(editBlock)}
+            title={editBlock || "Edit action"} aria-label="Edit action"
+            style={{ ...controlStyle, color: editBlock ? "rgba(255,255,255,0.3)" : "var(--oh-ui-accent, #2bc1f3)", cursor: editBlock ? "not-allowed" : "pointer" }}
+            >
+            <PencilIcon />
+            </button>
+            <button
+            type="button" className="oh-tap" onClick={onDelete} disabled={locked}
+            title={locked ? TURN_RUNNING_NOTE : "Delete action"} aria-label="Delete action"
+            style={{ ...controlStyle, color: locked ? "rgba(255,255,255,0.3)" : "#fca5a5", cursor: locked ? "not-allowed" : "pointer", fontSize: "1rem" }}
+            >
+            {"✕"}
+            </button>
+        </div>
+        {normalized.fiscalIntent&&<span style={{fontSize:"0.72rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.65))"}}>{fiscalTermsLabel(normalized.fiscalIntent,displayCurrency)}</span>}
         {showTitle && (
-            <div data-no-translate style={{ color: "rgba(255,255,255,0.95)", fontSize: "0.78rem", fontWeight: 700, marginBottom: "0.15rem" }}>
+            <div data-no-translate style={{ fontSize: "0.92rem", fontWeight: 750, lineHeight: 1.4, overflowWrap: "anywhere" }}>
             {normalized.title}
             </div>
         )}
-        <div data-no-translate style={{ color: "rgba(255,255,255,0.82)", fontSize: "0.82rem", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-        {label}
+        <div data-no-translate className="oh-order-body" data-expanded={expanded}>
+            {label}
         </div>
-        <div
-        style={{
-            color: "rgba(255,255,255,0.38)",
-            fontSize: "0.68rem",
-            letterSpacing: "0.06em",
-            marginTop: "0.25rem",
-            textTransform: "uppercase",
-        }}
-        >
-        {normalized.kind} • {normalized.status}
-        </div>
-        {/* Carried over unanswered (AI/playerFocus.js settleOrders): said, with
-            why its event was refused when it was, and the ✕ withdraws it. */}
+        <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}>
+            {expanded ? uiString("Collapse") : uiString("Read full action")} <SectionCaret open={expanded} />
+        </button>
+        {/* Carried over unanswered: keep the refusal and priority visible even
+            when the full text is collapsed. */}
         {normalized.overdue && (
-            <div style={{ color: "rgba(253,186,116,0.9)", fontSize: "0.7rem", lineHeight: "1.45", marginTop: "0.25rem" }}>
+            <div role="status" style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", paddingTop: "0.5rem", color: "rgba(253,186,116,0.95)", fontSize: "0.73rem", lineHeight: "1.45" }}>
             <div>Overdue: the last time skip gave this order no outcome. The next one answers it first.</div>
             {refusal?.note && <div>{`${filedFateLabel(refusal.fate)}: ${refusal.note}`}</div>}
             </div>
         )}
-        </div>
-        <div style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.15rem" }}>
-        <button
-        type="button"
-        className="oh-tap"
-        data-action-edit="true"
-        onClick={() => {
-            if (!editBlock) setEditing(true);
-        }}
-        disabled={Boolean(editBlock)}
-        title={editBlock || "Edit action"}
-        aria-label="Edit action"
-        style={{
-            ...controlStyle,
-            background: hovered && !editBlock ? "var(--oh-ui-hover, rgba(255,255,255,0.08))" : "none",
-            color: editBlock ? "rgba(255,255,255,0.18)" : hovered ? "var(--oh-ui-accent, #2bc1f3)" : "rgba(255,255,255,0.6)",
-            cursor: editBlock ? "not-allowed" : "pointer",
-            padding: "0.22rem 0.3rem",
-        }}
-        >
-        <PencilIcon />
-        </button>
-        <button
-        type="button"
-        className="oh-tap"
-        onClick={onDelete}
-        disabled={locked}
-        title={locked ? TURN_RUNNING_NOTE : "Delete action"}
-        aria-label="Delete action"
-        style={{
-            ...controlStyle,
-            background: hovered && !locked ? "rgba(239,68,68,0.1)" : "none",
-            color: locked ? "rgba(255,255,255,0.18)" : hovered ? "rgba(239,68,68,0.95)" : "rgba(239,68,68,0.8)",
-            cursor: locked ? "not-allowed" : "pointer",
-            fontSize: "1rem",
-            padding: "0.18rem 0.3rem",
-        }}
-        >
-        {"✕"}
-        </button>
-        </div>
-        </div>
+        </article>
     );
 };
 
@@ -674,7 +645,7 @@ const GoalProgress = ({ country, round, turnRunning }) => {
         <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
         <div role="progressbar" aria-label="Goal progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.progress}
         style={{ background: "rgba(255,255,255,0.1)", borderRadius: "999px", flex: 1, height: "6px", overflow: "hidden" }}>
-        <div style={{ background: "#7dd3fc", height: "100%", width: `${progress.progress}%` }} />
+        <div style={{ background: "var(--oh-ui-accent, #7dd3fc)", height: "100%", width: `${progress.progress}%` }} />
         </div>
         <span style={{ color: "rgba(255,255,255,0.9)", fontSize: "0.76rem", fontWeight: 700 }}>{progress.progress}%</span>
         {change !== 0 && <span style={{ color: change > 0 ? "#86efac" : "#fca5a5", fontSize: "0.72rem" }}>{change > 0 ? `+${change}` : change}</span>}
@@ -685,9 +656,9 @@ const GoalProgress = ({ country, round, turnRunning }) => {
         </button>
         </div>
         <div data-goal-scroll="summary" style={{ ...GOAL_SCROLL_STYLE, display: "flex", flexDirection: "column", gap: "0.35rem", maxHeight: open ? "min(16em, 40vh)" : GOAL_SCROLL_STYLE.maxHeight }}>
-        <button type="button" className="oh-tap" onClick={() => setOpen((value) => !value)} aria-expanded={open}
-        style={{ background: "none", border: "none", color: "rgba(255,255,255,0.78)", cursor: "pointer", flexShrink: 0, fontSize: "0.74rem", lineHeight: "1.45", padding: 0, textAlign: "left", whiteSpace: "pre-wrap" }}>
-        {progress.summary}
+        <div className="oh-goal-summary" data-expanded={open}>{progress.summary}</div>
+        <button type="button" className="oh-tap-row oh-order-disclosure" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+            {open ? uiString("Collapse") : uiString("View assessment")} <SectionCaret open={open} />
         </button>
         {open && (
             <>
@@ -698,7 +669,7 @@ const GoalProgress = ({ country, round, turnRunning }) => {
         )}
         </div>
         <span style={muted}>
-        {error || `As of ${progress.asOf || "an earlier turn"}${stale ? " — a turn has passed since; ↻ to update" : ""}. ${open ? "" : "Click the summary for details."}`}
+        {error || `As of ${progress.asOf || "an earlier turn"}${stale ? " — a turn has passed since; ↻ to update" : ""}. `}
         </span>
         </div>
     );
@@ -913,7 +884,7 @@ const StandingGoal = ({ country, round, gameDate, isOpen, open = true, onToggle 
         </div>
         {open && (
             <>
-            <span data-goal-scroll="goal" style={{ ...GOAL_SCROLL_STYLE, color: "rgba(255,255,255,0.82)", display: "block", fontSize: "0.8rem", lineHeight: "1.45" }}>
+            <span data-no-translate data-goal-scroll="goal" style={{ ...GOAL_SCROLL_STYLE, color: "var(--oh-ui-text, rgba(255,255,255,0.9))", display: "block", fontWeight: 700, fontSize: "0.92rem", lineHeight: "1.45" }}>
             {"\u{1F3AF} "}{goal}
             </span>
             <GoalProgress country={country} round={round} turnRunning={turnRunning} />
@@ -1077,7 +1048,11 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     }, [tab]);
     const [actions, setActions] = React.useState([]);
     const [inputValue, setInputValue] = React.useState("");
+    const [fiscalDraft,setFiscalDraft]=React.useState(null);
     const game = useRuntimeState("game", selectGameHeader);
+    const actorAliases = useRuntimeState("world", world=>world?.polityOverrides ?? {});
+    const campaignId=getLibraryState()?.activeGameId;
+    const writeOptions=()=>playerWriteOptions(game,campaignId);
     const country = game.country || "your nation";
     const projectCount = React.useMemo(
         () => boardProjects.filter((project) => isProjectOpen(project) && isKnownToPlayer(project, game.country)).length,
@@ -1138,12 +1113,9 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     }, []);
     const inputRef = React.useRef(null);
     const lastRoundRef = React.useRef(null);
-    const isMobile = useIsMobile();
     const isTouch = useTouchPrimary();
-    // On a phone, either way up, the body scrolls as one. With only the orders
-    // list scrolling, everything above it kept its full height and the list got
-    // what was left: on a short screen, with suggestions showing, nothing.
-    const scrollAsOne = isMobile || isTouch;
+    // One scroll body at every width: a long assessment must not squeeze the
+    // submitted list to zero on a short desktop or on a phone.
 
     React.useEffect(() => {
         if (!isOpen) {
@@ -1166,14 +1138,15 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         const actionsSignature = (list) => list.map((a) => `${a.id}:${a.title}:${a.text}:${a.chatStarter || ""}:${a.status}:${a.overdue === true ? "overdue" : ""}`).join("|");
         const unsubscribe = subscribeRuntime("actions", (saved) => {
             if (cancelled || !Array.isArray(saved)) return;
-            setActions((prev) => (actionsSignature(saved) === actionsSignature(prev) ? prev : saved));
+            const visible=playerActionsFor(saved,game,{polityOverrides:actorAliases});
+            setActions((prev) => (actionsSignature(visible) === actionsSignature(prev) ? prev : visible));
         });
 
         return () => {
             cancelled = true;
             unsubscribe();
         };
-    }, [isOpen]);
+    }, [isOpen, game.country, game.playerControl?.revision, actorAliases]);
 
     // After a jump, applySimulationResult re-marks last round's actions
     // "resolved" (submittedActions filters those out). The first value only
@@ -1197,7 +1170,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     const persistChange = async (change, failureNote = ORDER_NOT_SAVED) => {
         let result;
         try {
-            result = await commitActions(change);
+            result = await commitActions(change,writeOptions());
         } catch (error) {
             console.error("Failed to save actions:", error);
             setSaveError(failureNote);
@@ -1243,6 +1216,14 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
 
         setIsSubmitting(true);
         try {
+            if(fiscalDraft){
+                try{
+                    const saved=await queueManualFiscalAction({action:nextAction,draft:fiscalDraft,game,campaignId,approval:APPROVE_FISCAL_DRAFT});
+                    if(!saved)throw Error(ORDER_NOT_SAVED);
+                    setActions(saved);setSaveError("");setInputValue("");setFiscalDraft(null);setImproveFailure(null);
+                }catch(error){setSaveError(error?.message||ORDER_NOT_SAVED);}
+                return;
+            }
             // In a shared game an order is the host's to queue; its answer comes
             // back in the next view.
             if (inSharedGame()) {
@@ -1294,6 +1275,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             }
             const improvedText = refined?.action?.text || buildActionDisplayText(refined?.action) || trimmed;
             setInputValue(improvedText);
+            setFiscalDraft(refined.fiscalDraft??null);
             inputRef.current?.focus();
         } catch (error) {
             // Stopping on purpose is not a failure, and it must leave the text the
@@ -1312,6 +1294,10 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         improveAbortRef.current?.abort(new DOMException("Improve cancelled.", "AbortError"));
     };
 
+    React.useEffect(() => () => {
+        improveAbortRef.current?.abort(new DOMException("Improve cancelled.", "AbortError"));
+    }, []);
+
     const handleDelete = async (index) => {
         let removed = actions[index];
         if (inSharedGame()) {
@@ -1319,30 +1305,27 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             setSaveError(answer.ok ? "" : answer.error || ORDER_NOT_REMOVED);
             return;
         }
-        if (movesUnit(removed) && isSimulationBusy()) return;
-        // Removed from the queue first: undoing the unit's move while the order
-        // stays in actions.json would leave the skip acting on a move the map no
-        // longer shows. By its id, and decided on the order as stored: whether
-        // its move is undone follows what it is now (a skip may have carried it
-        // out since the panel drew it).
+        if ((movesUnit(removed)||removed?.fiscalIntent) && isSimulationBusy()) return;
+        if (movesUnit(removed)) {
+            let saved;
+            try { saved=await withdrawUnitOrder(removed.id,writeOptions()); }
+            catch(error) { console.error("Failed to withdraw unit order:",error); }
+            if (!saved) {setSaveError(ORDER_NOT_REMOVED);return;}
+            setActions(saved.actions);
+            setSaveError("");
+            logDebugEvent("action","Unit order withdrawn together with its map effect.");
+            return;
+        }
+        // The stored row, not the panel's snapshot, determines whether removal
+        // is safe. If it became a physical order, use the atomic path on retry.
         const done = await persistChange((stored) => {
             const taken = removeOrderFrom(stored, removed?.id);
-            if (taken.removed && movesUnit(taken.removed) && isSimulationBusy()) return { next: null, outcome: TURN_RUNNING_NOTE };
+            if (movesUnit(taken.removed)) return {next:null,outcome:ORDER_NOT_REMOVED};
+            if (taken.removed?.fiscalIntent && isSimulationBusy()) return {next:null,outcome:TURN_RUNNING_NOTE};
             return taken;
         }, ORDER_NOT_REMOVED);
         if (!done) return;
         removed = done.removed;
-        // Deleting a queued troop order also undoes what it did to the map —
-        // otherwise a manual move/deploy stays in place while the AI is never
-        // told about it (#368). Only planned orders carry a revert; anything
-        // already resolved by a jump keeps its outcome.
-        if (removed?.unitRevert && (removed.status ?? "planned") === "planned") {
-            try {
-                await revertUnitOrder(removed.unitRevert);
-            } catch (error) {
-                console.warn("[actions] could not revert the unit order:", error);
-            }
-        }
         logDebugEvent("action", `Order removed: ${removed?.title || removed?.text || "(untitled)"}`, {
             reverted: Boolean(removed?.unitRevert && (removed.status ?? "planned") === "planned"),
         });
@@ -1372,7 +1355,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         // may still be changed then (a skip may have begun, or carried it out).
         let result;
         try {
-            result = await commitActions((stored) => rewordOrderIn(stored, id, fields, { turnRunning: isSimulationBusy() }));
+            result = await commitActions((stored) => rewordOrderIn(stored, id, fields, { turnRunning: isSimulationBusy() }),writeOptions());
         } catch (error) {
             console.error("Failed to save the edited order:", error);
             return ORDER_NOT_CHANGED;
@@ -1444,6 +1427,8 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     return (
         <div
         ref={panelRef}
+        className="oh-government-portfolio"
+        inert={!isOpen || undefined}
         style={{
             backdropFilter: "blur(8px)",
             backgroundColor: "var(--oh-ui-bg, rgba(24, 24, 27, 0.95))",
@@ -1466,12 +1451,13 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             minHeight: "10rem",
             left: "0rem",
             maxWidth: "calc(100vw - 1rem)",
+            boxSizing: "border-box",
             opacity: isOpen ? 1 : 0,
             overflow: "hidden",
             pointerEvents: isOpen ? "auto" : "none",
             position: "fixed",
             transition: "bottom 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease",
-            width: "26.25rem",
+            width: "min(35rem, calc(100vw - 1rem))",
             zIndex: 9998,
         }}
         >
@@ -1540,13 +1526,13 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         {/* The Projects & Operations board, under the same header (projects.jsx). */}
         {boardOpened && (
             <div style={{ display: tab === "projects" ? "flex" : "none", flex: 1, flexDirection: "column", minHeight: 0 }}>
-            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} />
+            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} financeRequest={requestedTab?.finance===true?requestedTab:null} />
             </div>
         )}
 
         {tab === "actions" && (
         <>
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.875rem", padding: "0.875rem 1.25rem", flex: 1, minHeight: 0, ...(scrollAsOne ? { overflowY: "auto", scrollbarWidth: "none" } : { overflow: "hidden" }) }}>
+        <div className="oh-government-scroll" style={{ display: "flex", flexDirection: "column", gap: "0.875rem", padding: "0.875rem clamp(0.7rem, 2vw, 1.25rem)", flex: 1, minHeight: 0, overflowY: "auto" }}>
 
         <StandingGoal country={game.country} round={game.round} gameDate={game.gameDate} isOpen={isOpen} open={layout.goalOpen} onToggle={() => dispatchLayout({ type: "goal" })} />
 
@@ -1625,17 +1611,12 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         {(() => {
             const suggestedOpen = openSectionOf(layout.section, showSuggested) === "suggested";
             const submittedOpen = !suggestedOpen;
-            const sectionStyle = (open) => ({
-                display: "flex",
-                flexDirection: "column",
-                minHeight: 0,
-                ...(scrollAsOne ? { flexShrink: 0 } : open ? { flex: 1, overflow: "hidden" } : { flexShrink: 0 }),
-            });
+            const sectionStyle = () => ({ display: "flex", flexDirection: "column", minHeight: 0, flexShrink: 0 });
             const listStyle = {
                 display: "flex",
                 flexDirection: "column",
                 gap: "0.4rem",
-                ...(scrollAsOne ? null : { flex: 1, minHeight: 0, overflowY: "auto", scrollbarWidth: "none" }),
+                minWidth: 0,
             };
             return (
                 <>
@@ -1695,8 +1676,9 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                         <ActionItem
                         key={normalized.id || originalIndex}
                         action={normalized}
+                        displayCurrency={game.economicDisplayCurrency}
                         refusal={refusedOrders[normalized.id] ?? null}
-                        locked={turnRunning && movesUnit(normalized)}
+                        locked={turnRunning && (movesUnit(normalized) || Boolean(normalized.fiscalIntent))}
                         editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
                         sharedGame={sharedGame}
                         onEdit={(fields) => handleEdit(normalized.id, fields)}
@@ -1721,6 +1703,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             </div>
         )}
 
+        {fiscalDraft&&<div role="status" style={{padding:"0 1.25rem 0.4rem",fontSize:"0.72rem",color:"var(--oh-ui-text)"}}>{fiscalTermsLabel(fiscalDraft.intent,game.economicDisplayCurrency)}</div>}
         {saveError && (
             <div role="alert" style={{ color: "rgba(253,186,116,0.9)", fontSize: "0.72rem", lineHeight: "1.45", padding: "0 1.25rem 0.5rem" }}>
             {saveError}
@@ -1730,11 +1713,11 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         <div
         style={{
             alignItems: "center",
-            backgroundColor: "rgba(0,0,0,0.2)",
-            borderTop: "1px solid rgba(255,255,255,0.07)",
-            display: "flex",
+            backgroundColor: "var(--oh-ui-header, rgba(0,0,0,0.2))",
+            borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))",
+            display: "flex", flexShrink: 0,
             gap: "0.5rem",
-            padding: "0.75rem 1rem",
+            padding: "0.75rem clamp(0.65rem, 2vw, 1rem)",
         }}
         >
         <div style={{ alignItems: "stretch", display: "flex", flex: 1, position: "relative" }}>
@@ -1749,7 +1732,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         maxLength={sharedGame ? ORDER_MAX_CHARS : undefined}
         value={inputValue}
         enterKeyHint="enter"
-        onChange={(event) => setInputValue(event.target.value)}
+        onChange={(event) => {setInputValue(event.target.value);setFiscalDraft(null);}}
         onKeyDown={handleKeyDown}
         style={{
             background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.2))",
@@ -1852,6 +1835,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
 };
 
 const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHovered, isOpen, onToggle }) => {
+    const actorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
     const [hasOpened, setHasOpened] = React.useState(false);
 
     React.useEffect(() => {
@@ -1864,6 +1848,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         <>
         {hasOpened && (
             <ActionsPanel
+            key={actorEpoch}
             isOpen={isOpen}
             onClose={onToggle}
             onOpenAdvisor={onOpenAdvisor}

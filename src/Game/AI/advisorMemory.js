@@ -40,6 +40,11 @@ export const splitAdvisorMemory = (raw) => {
   const source = String(raw ?? "");
   let memory = "";
   const reply = source
+    // A provider can fuse the hidden memory marker onto the closing fence.
+    // Separate that exact boundary before stripping markdown decoration
+    // from the memory line, preserving the existing closing backticks.
+    // Also cover a partial marker while streaming. Never add a missing fence.
+    .replace(/^([ \t]{0,3}```)[ \t]*(?=[*_]*ADVISOR_(?:MEMORY[*_`]*[ \t]*:|(?:M(?:E(?:M(?:O(?:R(?:Y)?)?)?)?)?)?[*_`]*[ \t]*$))/gim, "$1\n")
     .replace(MEMORY_LINE, (_line, before, value) => {
       memory = clip(value.replace(/[*_`\s]+$/, "")) || memory;
       const kept = before.replace(/[ \t>#*_`-]+$/, "");

@@ -77,8 +77,14 @@ const openDB = () => {
       };
       resolve(db);
     };
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("IndexedDB upgrade blocked by another tab"));
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error);
+    };
+    request.onblocked = () => {
+      dbPromise = null;
+      reject(new Error("IndexedDB upgrade blocked by another tab"));
+    };
   });
 
   return dbPromise;

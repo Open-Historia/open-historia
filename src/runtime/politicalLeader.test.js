@@ -126,3 +126,14 @@ test("a reading compiled since gives each head's name and title apart, in any la
     assert.deepEqual(actor.leader, { name, title, office: "headOfGovernment" }, "the record's leader is the office's new holder, by their own title");
   }
 });
+
+test("explicit vacancy cannot leave the former officeholder as the operative leader", () => {
+  const world = worldOf({ polityKey: AU,
+    government: { headOfState: { name: "Former President" }, headOfGovernment: { name: "Other PM" } },
+    leader: { name: "Former President", office: "headOfState" }, parties: [] });
+  const result = applyPoliticalActorOperation(world, { op: "set-government", polityKey: AU, patch: { headOfState: null } });
+  assert.equal(result.applied, true);
+  assert.equal(result.actor.government.headOfState, undefined);
+  assert.notEqual(nameOf(result.actor.leader), "Former President");
+  assert.notEqual(playerAccount(world, AU).author, "Former President");
+});

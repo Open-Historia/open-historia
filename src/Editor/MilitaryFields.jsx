@@ -112,6 +112,7 @@ const MilitaryFields = ({ recordKey = "", value, defaults = null, onChange, onRa
 
         <div style={groupLabelStyle}>Its soldiers</div>
         <div style={{ display: "grid", gap: "5px 12px", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))" }}>
+          {figure("readiness", "Military readiness", "Preparedness of existing forces for deployment, 0 to 100. Empty is unassessed.", "")}
           {figure("quality", "Troop quality", "How well its soldiers fight, 0 to 100: a levy low, elites high. Empty is 50.", "50")}
           {figure("technology", "Technology", "What its soldiers fight with, 0 to 100. Empty is 50.", "50")}
           {figure("spending", "Spending", "What its forces have to spend, against the other countries', 0 to 100. Empty is 50.", "50")}

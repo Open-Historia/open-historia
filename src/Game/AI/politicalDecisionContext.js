@@ -13,6 +13,7 @@ import {
   normalizePoliticalPressureState,
   POLITICAL_PRESSURE_AXES,
 } from "../../runtime/politicalPressure.js";
+import { politicalIssueEntries } from "../../runtime/politicalIssueRegistry.js";
 import { institutionsForPolity } from "../../runtime/institutions.js";
 import { institutionLifecycleCasesForPolity } from "../../runtime/institutionLifecycleCore.js";
 import { powerDecisionProfileForPolity } from "../../runtime/powerStatus.js";
@@ -97,8 +98,9 @@ const projectPoliticalSystem = (value) => {
 
 const projectGovernment = (value) => {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  const approval = Number(source.approval);
-  const stability = Number(source.stability);
+  const numeric = value => typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+  const approval = numeric(source.approval);
+  const stability = numeric(source.stability);
   return {
     ...(clippedText(source.form, 220) ? { form: clippedText(source.form, 220) } : {}),
     ...(clippedText(source.ideology, 320) ? { ideology: clippedText(source.ideology, 320) } : {}),
@@ -284,7 +286,7 @@ const selectEntityRows = (actor, limits) => {
 
 const selectPressureIssues = (actor, limit) => {
   const state = normalizePoliticalPressureState(actor?.politicalPressures);
-  return Object.entries(state.issues || {})
+  return politicalIssueEntries(state.issues)
     .map(([issue, value]) => ({
       issue,
       salience: Number(value?.salience) || 0,

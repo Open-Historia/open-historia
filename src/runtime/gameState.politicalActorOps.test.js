@@ -100,3 +100,23 @@ test("one event may rename a polity and then mutate that same canonical Politica
   assert.ok(nextDecisionContext?.text.includes("transitional parliamentary republic"), "the next bounded PWv2 context sees the new government");
   assert.ok(!nextDecisionContext?.text.includes("Old President"), "the stale leader does not survive into decision context");
 });
+
+test("vacating the final office removes the obsolete legacy leader but preserves other Stats", () => {
+  const { world } = applyEventImpactsToWorld({
+    colors: {},
+    world: {
+      polityOverrides: { "Old Republic": { code: "Old Republic", name: "Old Republic" } },
+      politicalActors: { byPolity: { "Old Republic": {
+        polityKey: "Old Republic", government: { form: "Republic", headOfState: "Old President" },
+        leader: { name: "Old President", office: "headOfState" }
+      } } },
+      countryStats: { "Old Republic": { leader: "Old President", population: { total: 1000000 } } }
+    },
+    events: [event({ politicalActorOps: [{ op: "set-government", polityKey: "Old Republic",
+      argsJson: JSON.stringify({ patch: { headOfState: null } }) }] })]
+  });
+  assert.equal(getPoliticalProfile(world, "Old Republic").government.headOfState, undefined);
+  assert.equal(getPoliticalProfile(world, "Old Republic").leader, undefined);
+  assert.equal(world.countryStats["Old Republic"].leader, undefined);
+  assert.deepEqual(world.countryStats["Old Republic"].population, { total: 1000000 });
+});

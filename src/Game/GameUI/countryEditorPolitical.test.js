@@ -299,3 +299,109 @@ test("freeform ideology and political position save without erasing legacy taxon
   assert.equal(cleared.parties[0].politicalPosition, undefined);
   assert.equal(cleared.parties[0].subideology, "Kleptocracy");
 });
+
+test("clearing an influence percentage or label does not restore stale saved values", () => {
+  const actor = structuredClone(baseActor);
+  actor.parties[0].influence = { percent: 45, label: "established", basis: "estimate" };
+  actor.powerBlocs[0].influence.basis = "estimate";
+  const world = { politicalActors: { byPolity: { "Test Empire": actor } } };
+  const editor = politicalActorToEditorState(actor);
+  editor.parties[0].influencePercent = "";
+  editor.powerBlocs[0].influencePercent = "";
+  const saved = applyPoliticalEditorStateToWorld(world, "Test Empire", editor);
+  assert.deepEqual(saved.parties[0].influence, { label: "established", basis: "estimate" });
+  assert.deepEqual(saved.powerBlocs[0].influence, { label: "strong", basis: "estimate" });
+  const next = politicalActorToEditorState(saved);
+  next.parties[0].influencePercent = "0";
+  next.parties[0].influenceLabel = "";
+  next.powerBlocs[0].influencePercent = "0";
+  next.powerBlocs[0].influenceLabel = "";
+  const cleared = applyPoliticalEditorStateToWorld(world, "Test Empire", next);
+  assert.deepEqual(cleared.parties[0].influence, { percent: 0, basis: "estimate" });
+  assert.deepEqual(cleared.powerBlocs[0].influence, { percent: 0, basis: "estimate" });
+});
+
+test("explicit vacant and independent seats round-trip and count toward chamber capacity",()=>{
+  const actor=structuredClone(baseActor);
+  Object.assign(actor.government,{legislatureSeats:100,legislatureVacancies:0,legislatureIndependentSeats:7});
+  actor.parties[0].seats=73; actor.parties[1].seats=20;
+  const editor=politicalActorToEditorState(actor);
+  assert.equal(editor.legislatureVacancies,"0");
+  assert.equal(editor.legislatureIndependentSeats,"7");
+  assert.equal(politicalEditorComposition(editor).unlistedSeats,0);
+  const world={politicalActors:{byPolity:{"Test Empire":actor}}};
+  const saved=applyPoliticalEditorStateToWorld(world,"Test Empire",editor);
+  assert.equal(saved.government.legislatureVacancies,0);
+  assert.equal(saved.government.legislatureIndependentSeats,7);
+  editor.parties[0].seats="74";
+  assert.throws(()=>applyPoliticalEditorStateToWorld(world,"Test Empire",editor),/seat|legislature/i);
+});
+
+test("author correction preserves separate goals, custom responses and untouched provenance; changed AI shares become authored",()=>{
+  const actor=structuredClone(baseActor);
+  actor.parties[0].goals=["Private operational objective"];
+  actor.parties[0].politicalResponse={issues:{custom_axis:{position:25,sensitivity:50,strainResponse:10}}};
+  actor.parties[0].support.basis="generated-estimate";
+  actor.powerBlocs[0].influence.basis="native-fallback-estimate";
+  const stamp={source:"generated",scenarioDate:"1912-01-01"};
+  actor.generationProvenance={byPath:{parties:stamp,"parties[conservatives].support":stamp,"parties[conservatives].goals":stamp,"parties[conservatives].politicalResponse":stamp,"parties[liberals]":stamp,"powerBlocs[army].influence":stamp,"parties[deleted]":stamp}};
+  const world={politicalActors:{byPolity:{"Test Empire":actor}}};
+  const editor=politicalActorToEditorState(actor);
+  editor.parties[0].supportPercent="47";
+  editor.powerBlocs[0].influencePercent="75";
+  const saved=applyPoliticalEditorStateToWorld(world,"Test Empire",editor);
+  assert.deepEqual(saved.parties[0].goals,actor.parties[0].goals);
+  assert.deepEqual(saved.parties[0].politicalResponse,actor.parties[0].politicalResponse);
+  assert.equal(saved.parties[0].support.basis,"authored");
+  assert.equal(saved.powerBlocs[0].influence.basis,"authored");
+  assert.deepEqual(Object.keys(saved.generationProvenance.byPath).sort(),["parties[conservatives].goals","parties[conservatives].politicalResponse","parties[liberals]"].sort());
+});
+test("typed election authoring preserves legacy canon until an explicit valid correction",()=>{
+  const actor=structuredClone(baseActor);
+  actor.government.nextElection="3rd October 2026";
+  const world={politicalActors:{byPolity:{"Test Empire":actor}}};
+  const editor=politicalActorToEditorState(actor);
+  editor.nextElectionSchedule={status:"scheduled",kind:"legislative",earliestDate:"2026-10-03",latestDate:"2026-10-03"};
+  const saved=applyPoliticalEditorStateToWorld(world,"Test Empire",editor);
+  assert.deepEqual(saved.government.nextElection,editor.nextElectionSchedule);
+  const reopened=politicalActorToEditorState(saved);
+  reopened.governmentIdeology="Edited";
+  assert.deepEqual(applyPoliticalEditorStateToWorld(world,"Test Empire",reopened).government.nextElection,editor.nextElectionSchedule);
+  reopened.nextElectionSchedule={status:"scheduled",kind:"legislative",earliestDate:"2026-10-04",latestDate:"2026-10-03"};
+  const snapshot=structuredClone(world);
+  assert.throws(()=>applyPoliticalEditorStateToWorld(world,"Test Empire",reopened),/Election schedule/);
+  assert.deepEqual(world,snapshot);
+  reopened.nextElectionSchedule={status:"suspended",kind:"legislative",reason:"Parliament dissolved by emergency decree"};
+  assert.deepEqual(applyPoliticalEditorStateToWorld(world,"Test Empire",reopened).government.nextElection,reopened.nextElectionSchedule);
+});
+
+test("N055: authored governing ideology family survives the native editor and colours the actual map view",async()=>{
+ const {politicalActorsForMap}=await import("../../runtime/diplomaticWorldSlices.js");
+ const {buildDiplomaticView}=await import("../../runtime/diplomaticViews.js");
+ const {IDEOLOGIES}=await import("../../runtime/politics.js");
+ const {IDEOLOGY_COLORS}=await import("../../runtime/diplomaticPalette.js");
+ const actor=structuredClone(baseActor);
+ actor.polityKey="France";
+ actor.parties[0].ideology="Industrial Republicanism";
+ actor.parties[0].subideology="Authored custom detail";
+ actor.parties[1].ideologyFamily="socialDemocracy";
+ const world={politicalActors:{byPolity:{France:actor}}};
+ const editor=politicalActorToEditorState(actor);
+ const map=()=>buildDiplomaticView({playerCountry:"France",landedOwners:["France"],view:"government",governmentAxis:"ideology",world:{politicalActors:politicalActorsForMap(world.politicalActors)}});
+ assert.equal(map().infoOf("France").category,"unknown");
+ for(const family of IDEOLOGIES){
+   editor.parties[0].ideologyFamily=family.id;
+   const saved=applyPoliticalEditorStateToWorld(world,"France",editor);
+   assert.equal(saved.parties[0].ideologyFamily,family.id);
+   assert.equal(saved.parties[0].ideology,"Industrial Republicanism");
+   assert.equal(saved.parties[0].subideology,"Authored custom detail");
+   assert.equal(politicalActorToEditorState(saved).parties[0].ideologyFamily,family.id);
+   assert.equal(map().infoOf("France").category,family.id);
+   assert.equal(map().colorOf("France"),IDEOLOGY_COLORS[family.id]);
+ }
+ editor.parties[0].ideologyFamily="";
+ const cleared=applyPoliticalEditorStateToWorld(world,"France",editor);
+ assert.equal(cleared.parties[0].ideologyFamily,undefined);
+ assert.equal(cleared.parties[1].ideologyFamily,"socialDemocracy");
+ assert.equal(map().infoOf("France").category,"unknown");
+});

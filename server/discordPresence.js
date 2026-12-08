@@ -101,8 +101,11 @@ export const normalizeParty = (value) => {
   return { token, players, seats };
 };
 
+const EDITOR_DETAILS = { "scenario-editor": "In Scenario Editor", "map-editor": "In Map Editor" };
 export const normalizePresence = (body) => {
   if (!body || typeof body !== "object") return null;
+  // Editor presence is a bare scene: no draft names, save IDs or invitations.
+  if (typeof body.scene === "string" && Object.hasOwn(EDITOR_DETAILS, body.scene)) return { scene: body.scene };
   const party = normalizeParty(body.party);
   if (body.scene === "game") {
     // A local session discriminator only: never include it in activityFor(),
@@ -138,7 +141,10 @@ export const activityFor = (presence, { startedAt } = {}) => {
   // now() is Date.now() in milliseconds; the raw Discord SET_ACTIVITY RPC
   // examples use Unix seconds (time(nullptr)), unlike the Social SDK types.
   if (Number.isFinite(startedAt)) activity.timestamps = { start: Math.floor(startedAt / 1000) };
-  if (presence.scene === "game") {
+  const editing = typeof presence.scene === "string" && Object.hasOwn(EDITOR_DETAILS, presence.scene);
+  if (editing) {
+    activity.details = EDITOR_DETAILS[presence.scene];
+  } else if (presence.scene === "game") {
     const details = presence.player ? clip(`Playing as ${presence.player}`) : clip(presence.scenario);
     const state = clip([presence.player ? presence.scenario : "", presence.date].filter(Boolean).join(" · "));
     if (details) activity.details = details;
@@ -148,7 +154,7 @@ export const activityFor = (presence, { startedAt } = {}) => {
   }
   // A shared game: Discord offers "Invite to join" and "Ask to join". It
   // refuses an activity with both a join secret and buttons, so the button goes.
-  if (presence.party) {
+  if (!editing && presence.party) {
     activity.party = { id: partyIdOf(presence.party.token), size: [presence.party.players, presence.party.seats] };
     activity.secrets = { join: presence.party.token };
     delete activity.buttons;

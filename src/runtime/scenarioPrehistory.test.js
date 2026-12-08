@@ -71,6 +71,12 @@ test("an empty record is a record; anything else is none", () => {
   assert.equal(prehistoryHasContent({}), false);
   assert.equal(prehistoryHasContent({ updates: { relationUpdates: [{ a: "A", b: "B", score: 10 }] } }), true, "Day-one facts alone");
   assert.equal(prehistoryHasContent(RECORD), true);
+  for(const materializedDiplomacy of ["legacy","semantic"]){
+    const record=normalizeScenarioPrehistory({materializedDiplomacy});
+    assert.equal(prehistoryHasContent(record),true);
+    assert.equal(prehistoryPayload(record,{startDate:"1914-06-01"}).materializedDiplomacy,materializedDiplomacy);
+    assert.deepEqual(prehistoryPayload(record,{startDate:"1914-06-01"}).events,[]);
+  }
 });
 
 test("the editor keeps a blank title; a saved record does not, and the problems say why", () => {

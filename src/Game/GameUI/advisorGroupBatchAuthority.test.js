@@ -36,7 +36,7 @@ const harness = () => {
     get world() { return world; },
     get commits() { return commits; },
     mutateWorldState: async (mutator) => {
-      const next = mutator(world);
+      const next = await mutator(world);
       if (next) { world = next; commits += 1; }
     },
     applyProjectOpsToWorld: ({ world: current, ops }) => {

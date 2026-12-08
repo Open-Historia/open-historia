@@ -54,6 +54,57 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Statistics V1.5, the national Treasury with borrowing and project financing, the Scenario Designer, and the
+    // Political World and Advisor changes, as they reached alpha with the rest of its work. One short page in the
+    // decorated default for now: its own theme, and a page for each headline, are still to be made (the words are
+    // kept few until the language packs are regenerated: languagePacks.test.js holds them to nine tenths of the catalog).
+    id: "2026-12-statistics-treasury-designer",
+    kind: "major",
+    date: "2026-12-07",
+    channel: "alpha",
+    banners: [
+      {
+        palette: { accent: "#d9b25f", ground: "#14120d" },
+        title: "Statistics, the Treasury and the Scenario Designer",
+        lead: "A country's figures now follow its land and its story, a government can keep real cash and borrow, and scenarios are built in one designer.",
+        sections: [
+          {
+            heading: "Statistics",
+            icon: "book",
+            items: [
+              "GDP and population grow through every time skip, and land that changes hands takes its people and economy with it.",
+              "Scenario makers can lay out the Statistics screen themselves, and a figure nobody has assessed is never shown as zero.",
+            ],
+          },
+          {
+            heading: "The national Treasury",
+            icon: "lock",
+            items: [
+              "Open a Treasury for your country to follow its revenue, spending and reserves, and to borrow at home or abroad.",
+              "With a Treasury, projects are paid from the cash the government actually has. Without one, they run as before.",
+            ],
+          },
+          {
+            heading: "The Scenario Designer",
+            icon: "map",
+            items: [
+              "The scenario editor is now one designer, with a workspace each for the world, politics, the military, statistics, simulation and rules.",
+              "A scenario's Achievements and Mods are tabs of its Overview. The Map Editor is still its own tool.",
+            ],
+          },
+          {
+            heading: "Politics and advisors",
+            icon: "people",
+            items: [
+              "Elections, successions, party mergers and splits now follow events, the economy and wars.",
+              "Ask your advisor for an Action, a Project, a public statement or a diplomatic draft. Nothing takes effect until you approve it.",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     // Two rounds of review of the achievements, accounts, flag creator and modding work before it reached players
     // (2026-12-03 and 2026-12-07): what a player would notice of the fixes.
     id: "2026-12-review-fixes",

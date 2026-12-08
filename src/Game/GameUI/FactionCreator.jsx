@@ -10,6 +10,7 @@
 // group's description (what the AI is told it is), and the regions are the area
 // it controls, not land it owns (runtime/groups.js).
 
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import { lazy, Suspense, useState } from "react";
 import { createPortal } from "react-dom";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
@@ -111,11 +112,10 @@ const FactionCreator = ({ regionsGeojson, ownerOverrides = null, customBackgroun
       <div style={{ display: "flex", gap: "0.8rem", alignItems: "flex-end" }}>
         <div>
           <div style={label}>Colour</div>
-          <input
-            type="color"
+          <ColorPicker
             className="oh-tap"
             value={color}
-            onChange={(e) => setColor(e.target.value)}
+            onChange={nextColor => setColor(nextColor)}
             style={{ width: 48, height: 34, background: "none", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 8, cursor: "pointer" }}
           />
         </div>

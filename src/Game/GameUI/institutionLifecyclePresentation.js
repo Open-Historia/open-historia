@@ -25,3 +25,12 @@ export const buildLifecycleReplyRevealPlan = ({ messages = [], newMessageIds = [
     return { message, gapMs, revealAtMs: elapsedMs };
   });
 };
+
+// A native lifecycle decision need not produce a spoken line. Once committed,
+// adopt its canonical channel even for an ordinary typed negotiation message;
+// the generic staged speech renderer assumes at least one reveal step.
+export const shouldPresentCommittedLifecycleTurn = ({ outcome, isLifecycleConversation = false, lifecycleResponseRequested = false } = {}) =>
+  outcome?.committed === true && (
+    (isLifecycleConversation && lifecycleResponseRequested) ||
+    (Array.isArray(outcome.lifecycle) && outcome.lifecycle.length > 0)
+  );

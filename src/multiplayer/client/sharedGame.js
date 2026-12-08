@@ -315,7 +315,7 @@ const applyToRuntime = (view) => {
     }
     owner.turnKey = turn?.key ?? owner.turnKey ?? "";
   }
-  const outcome = owner.runtime.apply(view);
+  const outcome = owner.runtime.apply(view, verdict);
   reportView(owner, view, outcome);
   const applied = outcome.ok;
   if (applied && owner.gameId && game && typeof game === "object") {
@@ -390,6 +390,7 @@ const startViews = () => {
 // that is not banned from them: refused here first, before anything opens.
 export const hostSharedGame = async ({ settings, name, resuming = false } = {}) => {
   if (sharedGameActive()) throw new Error("A shared game is already open.");
+  if (getLibraryState().activeGame?.controlRevision>0) throw new Error("Campaigns with a country-control history cannot be hosted as shared games.");
   if (settings?.visibility === "public") {
     const refused = publicLobbyRefusal();
     if (refused) throw new Error(refused);

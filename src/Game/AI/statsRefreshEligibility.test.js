@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mayReuseCountryStatsAssessment } from "./statsRefreshEligibility.js";
+import { mayReuseCountryStatsAssessment, mayScopeStandardStatsAssessment } from "./statsRefreshEligibility.js";
 
 const known = {
   previousComplete: true,
@@ -27,4 +27,21 @@ test("deliberate hard rebuild and legacy baselines with uncertain provenance sta
   assert.equal(mayReuseCountryStatsAssessment({ ...known, rebuildNumericBaseline: true }), false);
   assert.equal(mayReuseCountryStatsAssessment({ ...known, previousStateFingerprint: "" }), false);
   assert.equal(mayReuseCountryStatsAssessment({ ...known, previousComplete: false }), false);
+});
+
+test("G5C: a progression hold cannot be mistaken for a reusable same-map sheet", () => {
+  assert.equal(mayReuseCountryStatsAssessment({...known, progressionBlocked: true}), false);
+  assert.equal(mayReuseCountryStatsAssessment({...known, indexContractMatches: false}), false);
+  assert.equal(mayReuseCountryStatsAssessment({...known, territorialFingerprint: ""}), false);
+});
+test("G5C: only established unchanged-map baselines with actual evidence get scoped reassessment authority", () => {
+  const ready = {...known, unaccountedEconomicEvents: 1, indexContractMatches: true};
+  assert.equal(mayScopeStandardStatsAssessment(ready), true);
+  for (const change of [
+    {forceReassess:true},{rebuildNumericBaseline:true},{previousComplete:false},
+    {territorialCoverageMatches:false},{previousStateFingerprint:""},
+    {previousTerritorialFingerprint:"old"},{territorialFingerprint:"new"},
+    {progressionBlocked:true},{indexContractMatches:false},{needsComponentSplit:true},
+    {unaccountedEconomicEvents:0},{sharedGuestCommit:true}
+  ]) assert.equal(mayScopeStandardStatsAssessment({...ready,...change}), false, JSON.stringify(change));
 });

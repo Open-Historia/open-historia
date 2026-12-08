@@ -1,5 +1,6 @@
 /*! Open Historia — the flag creator's layers and properties © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React from "react";
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import { C, button, chosen, field, iconButton, section, sectionTitle } from "./flagCreatorStyle.js";
 import { layerLabel } from "./flagCreatorText.js";
 import { Icon } from "./flagCreatorIcons.jsx";
@@ -113,7 +114,7 @@ export const Properties = ({ state, run, catalog }) => {
                     </div>
                     <Row>
                         <label style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.74rem", color: C.muted }}>
-                            <input type="color" aria-label="Custom colour" value={firstColor(l.fill)} onChange={(e) => setFill(e.target.value)} style={{ width: 34, height: 26, border: "none", padding: 0, background: "transparent" }} />
+                            <ColorPicker aria-label="Custom colour" value={firstColor(l.fill)} onChange={(color) => setFill(color)} style={{ width: 34, height: 26, border: "none", padding: 0, background: "transparent" }} />
                             Custom colour
                         </label>
                         <div style={{ flex: 1 }} />
@@ -123,8 +124,8 @@ export const Properties = ({ state, run, catalog }) => {
                     {gradient && (
                         <div style={{ display: "grid", gap: "0.4rem", marginTop: "0.5rem" }}>
                             <Row>
-                                <input type="color" aria-label="First colour" value={firstColor(l.fill)} onChange={(e) => setFill(e.target.value)} style={{ width: 34, height: 26, border: "none", padding: 0, background: "transparent" }} />
-                                <input type="color" aria-label="Second colour" value={secondColor(l.fill)} onChange={(e) => set({ fill: { ...l.fill, stops: [l.fill.stops[0], { at: 1, color: e.target.value }] } })} style={{ width: 34, height: 26, border: "none", padding: 0, background: "transparent" }} />
+                                <ColorPicker aria-label="First colour" value={firstColor(l.fill)} onChange={(color) => setFill(color)} style={{ width: 34, height: 26, border: "none", padding: 0, background: "transparent" }} />
+                                <ColorPicker aria-label="Second colour" value={secondColor(l.fill)} onChange={(color) => set({ fill: { ...l.fill, stops: [l.fill.stops[0], { at: 1, color }] } })} style={{ width: 34, height: 26, border: "none", padding: 0, background: "transparent" }} />
                             </Row>
                             <Slider label="Angle" min={0} max={360} value={l.fill.angle || 0} onChange={(angle) => set({ fill: { ...l.fill, angle } }, "angle")} onDone={done} suffix="°" />
                         </div>
@@ -136,7 +137,7 @@ export const Properties = ({ state, run, catalog }) => {
                     <h3 style={sectionTitle}>Outline</h3>
                     <Row>
                         <button type="button" className="oh-tap-row" aria-pressed={!l.stroke} onClick={() => set({ stroke: "" })} style={{ ...button, padding: "0.3rem 0.5rem", ...(l.stroke ? null : chosen) }}>None</button>
-                        <input type="color" aria-label="Outline colour" value={l.stroke || "#000000"} onChange={(e) => set({ stroke: e.target.value }, "stroke")} onBlur={done} style={{ width: 34, height: 26, border: "none", padding: 0, background: "transparent" }} />
+                        <ColorPicker aria-label="Outline colour" value={l.stroke || "#000000"} onChange={(color) => set({ stroke: color })} style={{ width: 34, height: 26, border: "none", padding: 0, background: "transparent" }} />
                     </Row>
                     {l.stroke && <div style={{ marginTop: "0.45rem" }}><Slider label="Width" min={1} max={60} value={l.strokeWidth || 6} onChange={(strokeWidth) => set({ strokeWidth }, "width")} onDone={done} /></div>}
                 </div>

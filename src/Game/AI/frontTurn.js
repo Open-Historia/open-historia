@@ -30,6 +30,7 @@ import { resolveAirStrikes, withTroopHits } from "../../runtime/fronts/airStrike
 import { airArmsForOrders } from "../../runtime/fronts/airStrikeOps.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import { DEFAULT_MUSTER, musterTable } from "../../runtime/mustering.js";
+import { readinessMusterDuration, MUSTER_DURATION_NEUTRAL } from "../../runtime/fronts/muster.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { normalizeUnitTypes } from "../../runtime/unitTypes.js";
 import { normalizeClimateZones, normalizeFortifications, normalizeFreezingRegions, normalizeTerrainAreas, zoneWeightAt } from "../../runtime/warGeography.js";
@@ -358,11 +359,13 @@ export const frontWorldReaders = (world, { baseOwners = null, groups = true } = 
     return people.get(fold(name));
   };
   const military = militaryLookup(world);
-  const scenarioMuster = warSettingsOf(world).muster;
+  const settings = warSettingsOf(world);
+  const scenarioMuster = settings.muster;
+  const readinessMuster = settings.readinessMuster === true && settings.mechanics.muster && settings.mechanics.military;
   const curves = new Map();
   // What a country's forces have to spend, as its weight takes it (runtime/militaryFunding.js forcesFunding): what
   // it was rated at against the others where the scenario counts countries' figures, else what its economy pays for.
-  const counted = warSettingsOf(world).mechanics.military;
+  const counted = settings.mechanics.military;
   let middleFunding = null;
   const sheetOf = (name) => {
     const key = fold(name);
@@ -406,7 +409,9 @@ export const frontWorldReaders = (world, { baseOwners = null, groups = true } = 
       const points = military(name)?.muster ?? scenarioMuster ?? DEFAULT_MUSTER;
       const key = JSON.stringify(points);
       if (!curves.has(key)) curves.set(key, { table: musterTable(points), head: points[0][1] });
-      return curves.get(key);
+      const curve = curves.get(key);
+      const duration = readinessMuster ? readinessMusterDuration(military(name)?.readiness) : MUSTER_DURATION_NEUTRAL;
+      return duration === MUSTER_DURATION_NEUTRAL ? curve : { ...curve, readinessDuration: duration };
     },
     // A country's people, where its sheet says: what its troops are raised from (runtime/fronts/manpower.js).
     peopleOf: (name) => {
@@ -733,7 +738,8 @@ const advanceIn = async (run, days, pause) => {
     if (typeof step.value?.wait === "function") {
       try {
         reply = await step.value.wait();
-      } catch {
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
         reply = undefined;
       }
       continue;

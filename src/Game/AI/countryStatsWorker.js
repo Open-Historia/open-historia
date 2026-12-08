@@ -1,3 +1,5 @@
+import { isDissolvedPolity } from "../../runtime/ownerNames.js";
+import { nativeUnallocatedWriteOptions } from "../../runtime/nativeStatsUnallocatedTerritory.js";
 import {
   prepareCountryStatsKernel,
   projectCountryStatsScenarioCatalog,
@@ -5,8 +7,10 @@ import {
 import {
   appendCountryStatHistorySample,
   mergeCountryStatPatch,
+  normalizeCountryStatSheet,
 } from "../../runtime/countryStats.js";
 import { IO_CONFIG, createWorkerIoClient } from "./runtimeIoBridge.js";
+import { appendStatAssessmentReceipt } from "../../runtime/statAssessmentReceipts.js";
 
 let cachedRegionUrl = "";
 let cachedScenarioCatalog = null;
@@ -85,29 +89,36 @@ const persistCountryStats = async (payload = {}) => {
   if (!world || typeof world !== "object") {
     throw new Error("Stats worker persistence could not load canonical world state.");
   }
+  if (isDissolvedPolity(world, country)) return { staleAssessment: true };
   if (!world.countryStats || typeof world.countryStats !== "object") {
     world.countryStats = {};
   }
 
+  // A scoped assessment was based on one specific canonical sheet.
+  if (payload.expectedPrevious !== undefined && JSON.stringify(normalizeCountryStatSheet(world.countryStats[country]) ?? null) !== JSON.stringify(payload.expectedPrevious)) {
+    return { staleAssessment: true };
+  }
   // The worker's cache echo carries one sheet, not finance debt state.
   // Delegate finance-owned sheets before any PUT, to the normal canonical
   // main-thread fallback which can publish the whole reconciled World.
   if (world.projectFinanceDebt?.some(row=>row.owner===country)) return { delegatedToCanonical:true };
-  const nextSheet = mergeCountryStatPatch(
-    world.countryStats[country],
+  const prior = world.countryStats[country];
+  const mergedSheet = mergeCountryStatPatch(
+    prior,
     payload?.sheet || {},
-    {
-      replaceComponents: true,
+    nativeUnallocatedWriteOptions(world,country,payload?.sheet,{
+      replaceComponents: payload.replaceComponents !== false,
       continuity:
         payload?.continuity && typeof payload.continuity === "object"
           ? payload.continuity
           : null,
-    },
+    }),
   );
-  if (!nextSheet || typeof nextSheet !== "object") {
+  if (!mergedSheet || typeof mergedSheet !== "object") {
     throw new Error(`Stats worker could not merge the canonical sheet for ${country}.`);
   }
 
+  const nextSheet = appendStatAssessmentReceipt(payload.assessmentContext ? normalizeCountryStatSheet(prior) : null, mergedSheet, payload.assessmentContext, { date: payload.date, round: payload.round });
   world.countryStats[country] = nextSheet;
   world.countryStatsHistory = appendCountryStatHistorySample(
     world.countryStatsHistory,

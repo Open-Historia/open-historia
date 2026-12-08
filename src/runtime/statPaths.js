@@ -20,21 +20,40 @@
 // One definition for projects and agreements alike (agreementEffects.js reads
 // the same grammar). Pure, and loads in plain Node.
 
-import { DEFAULT_STAT_INDEX_KEYS, flattenStatSheetRows, normalizeStatSheetDefinition } from "./statIndexDefinitions.js";
+import { DEFAULT_STAT_INDEX_KEYS, NATIONAL_NATIVE_METRICS, flattenStatSheetRows, normalizeStatSheetDefinition } from "./statIndexDefinitions.js";
 
-export const MILITARY_STAT_FIGURES = Object.freeze(["quality", "technology", "land", "sea", "air", "spending"]);
+// Readiness is listed only where the sheet handed in carries it: the project
+// planner hands in the sheet with the country's assessed readiness on it
+// (projectEngine.js projectStatSheetOf), and nothing else does.
+export const MILITARY_STAT_FIGURES = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "readiness"]);
 export const ECONOMY_RATE_FIGURES = Object.freeze(["gdpGrowth", "inflation", "unemployment", "budgetBalance"]);
 // The standard sheet's economy, as an effect may move it.
 export const ECONOMY_STAT_FIGURES = Object.freeze(["gdp", ...ECONOMY_RATE_FIGURES, "publicDebt"]);
 const KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const asArray = (value) => (Array.isArray(value) ? value : []);
 const finite = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
 
 // The grammar, for a request that is not given one country's own list (a time
 // skip writing for many, a treaty line): every path an effect may name.
-export const STAT_PATH_GRAMMAR = "stability, indices.<key>, military.<quality|technology|land|sea|air|spending>, "
+const grammarOf = (military) => `stability, indices.<key>, military.<${military.join("|")}>, `
   + "economy.<gdp|gdpGrowth|inflation|unemployment|budgetBalance|publicDebt>, population.total, customStats.<key> "
   + "(the keys are the sheet's own: a scenario with a sheet of its own keeps every figure it shows under customStats)";
+// An agreement moves no readiness (agreementEffects.js); a project may.
+export const STAT_PATH_GRAMMAR = grammarOf(MILITARY_STAT_FIGURES.filter((figure) => figure !== "readiness"));
+export const PROJECT_STAT_PATH_GRAMMAR = grammarOf(MILITARY_STAT_FIGURES);
+
+// The path of one of the game's own figures as an effect names it, or "" for
+// one no effect moves (the same paths as projectEngine.js canonicalStatPath).
+const nativePathOf = (metric) => {
+  const path = metric === "militaryReadiness" ? "military.readiness" : asArray(NATIONAL_NATIVE_METRICS[metric]?.path).join(".");
+  const [head, key] = path.split(".");
+  if (path === "stability" || path === "population.total") return path;
+  if (head === "indices" && KEY.test(key ?? "")) return path;
+  if (head === "military" && MILITARY_STAT_FIGURES.includes(key)) return path;
+  if (head === "economy" && ECONOMY_STAT_FIGURES.includes(key)) return path;
+  return "";
+};
 
 // Every stat path a sheet of this scenario can carry, in the sheet's order:
 //   definition   the scenario's stat sheet (statIndexDefinitions.js; null for the standard one)
@@ -57,8 +76,24 @@ export const statPathsOf = ({ definition = null, sheet = null } = {}) => {
     if (head === "stability") return finite(sheet.stability);
     return isRecord(sheet[head]) && finite(sheet[head][key]);
   };
+  // A card of the scenario's sheet that only SHOWS one of the game's own
+  // figures (row.nativeMetric) is not a figure of its own: an effect names the
+  // figure it shows, once, by its own path, where an effect can move it. A
+  // composition (a distribution) is no single number an effect could add to.
+  const shown = new Set();
   if (read.custom) {
-    for (const row of flattenStatSheetRows(read)) if (KEY.test(row.key) && has("customStats", row.key)) add(`customStats.${row.key}`, row.label);
+    for (const row of flattenStatSheetRows(read)) {
+      if (!KEY.test(row.key)) continue;
+      if (row.kind === "composition") { shown.add(row.key); continue; }
+      if (row.nativeMetric) {
+        shown.add(row.key);
+        const path = nativePathOf(row.nativeMetric);
+        const [head, key] = path.split(".");
+        if (path && has(head, key)) add(path, row.label);
+        continue;
+      }
+      if (has("customStats", row.key)) add(`customStats.${row.key}`, row.label);
+    }
   } else {
     if (has("stability")) add("stability", "Stability");
     const indexRows = flattenStatSheetRows(read).filter((row) => DEFAULT_STAT_INDEX_KEYS.includes(row.key));
@@ -69,7 +104,7 @@ export const statPathsOf = ({ definition = null, sheet = null } = {}) => {
   if (isRecord(sheet)) {
     // Whatever the sheet itself carries that the definition does not list.
     if (!read.custom) for (const key of Object.keys(isRecord(sheet.indices) ? sheet.indices : {})) if (KEY.test(key) && finite(sheet.indices[key])) add(`indices.${key}`);
-    for (const key of Object.keys(isRecord(sheet.customStats) ? sheet.customStats : {})) if (KEY.test(key) && finite(sheet.customStats[key])) add(`customStats.${key}`);
+    for (const key of Object.keys(isRecord(sheet.customStats) ? sheet.customStats : {})) if (KEY.test(key) && !shown.has(key) && finite(sheet.customStats[key])) add(`customStats.${key}`);
     for (const key of MILITARY_STAT_FIGURES) if (isRecord(sheet.military) && finite(sheet.military[key])) add(`military.${key}`);
   }
   return out;

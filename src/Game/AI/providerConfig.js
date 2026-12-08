@@ -238,6 +238,7 @@ export const AI_TASK_ROUTING = [
     // The Workshop's Languages tab (runtime/scenarioLanguagePacks.js): asked by
     // a scenario's author, never during play.
     { key: "scenarioTranslation", label: "Scenario language packs", hint: "Strong model: translates a scenario's own text in the Workshop", group: "Simulation" },
+    { key: "scenarioPromptWriting", label: "Scenario prompt writing", hint: "Strong model: drafts or reviews scenario guidance on request", group: "Simulation" },
     { key: "gameMaster", label: "Game Master", hint: "High-tier model (direct world edits)", group: "Player" },
     { key: "actions", label: "Action suggestions", hint: "Small/mid-tier: short suggestions", group: "Player" },
     { key: "descriptionToAction", label: "Action parsing", hint: "Small model: text to a structured command", group: "Player" },

@@ -211,3 +211,13 @@ test("a page's update sets who may know of its own work, and nothing else rides 
   const { world: next } = applyProjectOpsToWorld({ actor: "player", date: "1900-01-01", ops, playerCountry: guest, world: { projects: board } });
   assert.deepEqual([next.projects[0].secrecy, next.projects[0].progress], ["covert", 0]);
 });
+
+test("host rejects oversized Project replacement before shaping or minting any operation", () => {
+  const base = world(), board = [{id:"existing",name:"Old programme",ownerCode:guest,status:"active"}];
+  const before = structuredClone({base,board});
+  let minted=0;
+  const ops = [{op:"cancel",name:"Old programme"},{op:"create",name:"New programme",plan:{durationDays:540,monthlyCost:930000000,effects:Array.from({length:10},(_,i)=>({type:"relation",country:"Partner "+i,change:1}))}}];
+  assert.throws(() => seatProjectOps(ops,{world:base,board,country:guest,mint:()=>{minted++;return "new"}}), /completion effects.*8/i);
+  assert.equal(minted,0);
+  assert.deepEqual({base,board},before);
+});

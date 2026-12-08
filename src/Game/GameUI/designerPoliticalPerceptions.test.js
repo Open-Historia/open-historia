@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parsePerceptionDraft,canAddPerception,perceptionMetric,changePerceptionMetric,removePerception,perceptionTargetMatch,existingPerceptionTarget} from "./designerPoliticalPerceptions.js";
+import {normalizePoliticalActorRecord} from "../../runtime/politicalActors.js";
+test("friendly perceptions keep raw legacy target names and aliases, preserve extension fields, zero and unset",()=>{
+  const base={nato:{hostilityEstimate:65,cohesion:45,extra:{reason:"Recorded belief"}},custom:{threat:12}};
+  const changed=changePerceptionMetric(base,"nato","threat","0");
+  assert.deepEqual(changed,{nato:{hostilityEstimate:0,cohesion:45,extra:{reason:"Recorded belief"}},custom:{threat:12}});
+  const cleared=changePerceptionMetric(changed,"nato","threat","");
+  assert.equal(Object.hasOwn(cleared.nato,"hostilityEstimate"),false);
+  assert.deepEqual(cleared.nato.extra,base.nato.extra);
+  assert.equal(base.nato.hostilityEstimate,65);
+  assert.deepEqual(removePerception(cleared,"custom"),{nato:cleared.nato});
+  assert.deepEqual(changePerceptionMetric({},"New idea","threat",""),{});
+  assert.deepEqual(normalizePoliticalActorRecord({perceptions:changePerceptionMetric({},"New idea","threat","0")},"X").perceptions,{"New idea":{threat:0}});
+  assert.deepEqual(changePerceptionMetric({"New idea":{threat:0}},"New idea","threat",""),{});
+});
+test("friendly editing refuses malformed, ambiguous and over-limit data without dropping anything",()=>{
+  assert.equal(parsePerceptionDraft("{"),null);
+  assert.equal(parsePerceptionDraft("[]"),null);
+  assert.deepEqual(parsePerceptionDraft(""),{});
+  assert.equal(canAddPerception({},"__proto__"),false);
+  assert.equal(canAddPerception({NATO:{}}," nato "),false);
+  assert.equal(changePerceptionMetric({x:{threat:10,hostility:20}},"x","threat","5"),null);
+  assert.equal(changePerceptionMetric({x:42},"x","threat","5"),null);
+  assert.equal(changePerceptionMetric({x:{threat:150}},"x","threat","5"),null);
+  assert.equal(changePerceptionMetric({},"x","threat","101"),null);
+  const full=Object.fromEntries(Array.from({length:32},(_,i)=>["target"+i,{threat:1}]));
+  assert.equal(canAddPerception(full,"overflow"),false);
+  assert.equal(changePerceptionMetric(full,"overflow","threat","20"),null);
+  assert.equal(changePerceptionMetric(full,"target0","threat","0").target0.threat,0);
+  assert.equal(perceptionMetric({threat:{custom:1}},"threat").editable,false);
+});
+test("target convenience picker resolves declared aliases without changing stored names or merging ambiguous identities",()=>{
+  const nato={key:"nato-v1",aliases:["NATO"]},polity={key:"Republic A",aliases:["A"]},options=[nato,polity];
+  assert.equal(perceptionTargetMatch("NATO",options),nato);
+  assert.equal(existingPerceptionTarget({NATO:{threat:10}},nato,options),"NATO");
+  assert.equal(perceptionTargetMatch("Something custom",options),null);
+  const united={key:"United States of America",aliases:["United States"]};
+  assert.equal(perceptionTargetMatch("united_states",[...options,united]),united);
+  const us={key:"United States of America",kind:"polity",stockCode:"USA",aliases:["USA"]};
+  assert.equal(perceptionTargetMatch("united_states",[...options,us]),us);
+  assert.equal(perceptionTargetMatch("united_states",[us,{key:"Other America",kind:"polity",stockCode:"USA"}]),null);
+  assert.equal(perceptionTargetMatch("A",[...options,{key:"Alliance",aliases:["A"]}]),null);
+});

@@ -417,3 +417,37 @@ test("N008: switching saves with identical visible text refreshes once and resta
     await discord.close();
   }
 });
+
+test("editor activities show only the requested scene, without private draft details or join secrets",()=>{
+  assert.equal(normalizePresence({scene:["map-editor"]}),null);
+  assert.equal(normalizePresence({scene:"__proto__"}),null);
+  const party={token:"oh1-"+"A".repeat(100),players:2,seats:4};
+  for(const [scene,details] of [["scenario-editor","In Scenario Editor"],["map-editor","In Map Editor"]]){
+    const sent={scene,gameId:"private-save",scenario:"private draft",player:"France",date:"1 January 2016",party};
+    assert.deepEqual(normalizePresence(sent),{scene});
+    const activity=activityFor(sent,{startedAt:1234000});
+    assert.equal(activity.details,details);
+    assert.equal(activity.state,undefined);
+    assert.equal(activity.party,undefined);
+    assert.equal(activity.secrets,undefined);
+    assert.deepEqual(activity.buttons,[PRESENCE_BUTTON]);
+    assert.deepEqual(activity.timestamps,{start:1234});
+  }
+});
+test("menu, scenario, nested map, scenario and game transitions restart elapsed through the existing RPC lifecycle",async()=>{
+  const discord=await fakeDiscord(),clock=manualClock();
+  const presence=createDiscordPresence({applicationId:"123",enabled:true,paths:()=>[discord.path],...clock});
+  const steps=[[{scene:"menu"},"In the main menu"],[{scene:"scenario-editor"},"In Scenario Editor"],
+    [{scene:"map-editor"},"In Map Editor"],[{scene:"scenario-editor"},"In Scenario Editor"],
+    [game,"Playing as France"]];
+  try{
+    for(const [i,[scene,details]] of steps.entries()){
+      if(i)clock.advance(MIN_UPDATE_MS+1000);
+      presence.update(normalizePresence(scene));
+      await discord.until(()=>discord.activities.length===i+1,details);
+      const activity=discord.activities[i].activity;
+      assert.equal(activity.details,details);
+      assert.equal(activity.timestamps.start,Math.floor(clock.now()/1000));
+    }
+  }finally{presence.stop();await discord.close();}
+});
