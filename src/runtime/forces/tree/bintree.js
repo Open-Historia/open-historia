@@ -300,16 +300,43 @@ const mixOf = (map, v, from = null, keepList = false) => {
 };
 const regionOfCorners = (map, v) => map.regionOf((v[0] + v[2] + v[4]) / 3, (v[1] + v[3] + v[5]) / 3);
 
-// The regions a leaf reaches into: its own and those either side of each border through it (a coast's sea left out).
+// The regions a leaf reaches into: its own and those either side of each border through it (a coast's sea left out), in
+// their order. Kept by the map, as what never changes is: the same list for every leaf of the same triangle, asked
+// again and again of the leaves along the borders (painting, specks, rooms), and never to be changed by who asks.
+const NO_REGIONS = Object.freeze([]);
+const REGIONS_KEPT_MOST = 1 << 19;
 export const regionsIn = (t, map, n) => {
   const own = t.reg[n];
-  if (!(t.flag[n] & MIXED)) return own === SEA ? [] : [own];
+  if (!(t.flag[n] & MIXED)) {
+    if (own === SEA) return NO_REGIONS;
+    map.alone ??= [];
+    return map.alone[own] ??= Object.freeze([own]);
+  }
+  map.reach ??= new Map();
+  const slot = t.dir[n] * 32 + t.depth[n];
+  let kept = map.reach.get(slot);
+  if (!kept) {
+    kept = new Map();
+    map.reach.set(slot, kept);
+  }
+  const key = t.ax[n] * 67108864 + t.ay[n];
+  let found = kept.get(key);
+  if (found) return found;
   const { list } = mixOf(map, cornersOf(t, n, scratchRegions), null, true);
-  const found = own === SEA ? [] : [own];
+  found = own === SEA ? [] : [own];
   for (const edge of list) {
     for (const region of [map.edges.a[edge], map.edges.b[edge]]) if (region !== SEA && !found.includes(region)) found.push(region);
   }
-  return found.sort((one, other) => one - other);
+  found.sort((one, other) => one - other);
+  Object.freeze(found);
+  if ((map.reachKept = (map.reachKept ?? 0) + 1) > REGIONS_KEPT_MOST) {
+    map.reach.clear();
+    map.reachKept = 1;
+    kept = new Map();
+    map.reach.set(slot, kept);
+  }
+  kept.set(key, found);
+  return found;
 };
 const scratchRegions = new Float64Array(6);
 // The map's borders and coasts that run through a leaf: their edges' numbers (map.edges).

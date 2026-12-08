@@ -255,7 +255,8 @@ export const createGround = (atlas, holders, stored = {}) => {
   // The hold a leaf's ground of a region is given for a holder: 0 where that is the region's holder in the records.
   const holdFor = (region, code) => (code && nameKey(s.names[code]) === nameKey(baseName(region)) ? 0 : code);
   // Of a leaf the regions it holds ground of: its own, and where a border runs through it, those across the border.
-  const regionsOf = (n) => (s.t.flag[n] & MIXED ? regionsIn(s.t, map, n) : s.t.reg[n] === SEA ? [] : [s.t.reg[n]]);
+  // (Kept by the map: the list is not to be changed.)
+  const regionsOf = (n) => regionsIn(s.t, map, n);
   // Whether a leaf holds ground of a region.
   // (A leaf coarser than the borders through it meets no region the tree is cut for: bintree.js uncut.)
   const reachesInto = (n, region) => s.t.reg[n] === region || ((s.t.flag[n] & MIXED) !== 0 && !(uncut(s.t, n) && s.t.cut.has(region)) && regionsIn(s.t, map, n).includes(region));
