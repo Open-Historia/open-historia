@@ -791,32 +791,14 @@ const bridgeGaps = (run, mayPaint, { lay, contact }) => {
   const step = base * NARROW_OF_TAKE;
   const most = Math.ceil((bridge + base) / step);
   const looks = [];
-  // (Quiet ground, ground.js: a band with none of its enemy's ground within reach of its looks out, the farthest a
-  // look goes from its edge, bridges nothing: a look opens only on ground of the enemy's. Asked as its first look is
-  // made, of the ground as the necks laid before it left it; the looks of a band follow one another, and a neck of
-  // its own between them gives its enemy nothing.)
-  ground.quietLook();
-  const foesOf = foesOfIn(run);
-  const reachOut = (most + 1) * step;
-  const quietBands = new Map();
-  const quietBand = (band) => {
-    let quiet = quietBands.get(band);
-    if (quiet === undefined) {
-      const box = boxRound(band.from, band.to, band.km + reachOut, measure);
-      quiet = Boolean(box) && ground.noneHeld(box[0], box[1], box[2], box[3], foesOf(band.troop.owner));
-      quietBands.set(band, quiet);
-    }
-    return quiet;
-  };
   // (Looks along one edge, in turn: two beside each other that both bridge are webbed, below.)
   let edge = 0;
-  for (const band of run.laidToday ?? []) {
-    const { troop, from, to, km, side, kind } = band;
+  for (const { troop, from, to, km, side, kind } of run.laidToday ?? []) {
     // (A line's places lie between two formations of it: its edges are theirs. A neck is not looked out from.)
     if (kind) continue;
     if (!side) {
       edge += 1;
-      for (const [dx, dy] of AROUND) looks.push({ troop, edge, band, far: km, dx, dy });
+      for (const [dx, dy] of AROUND) looks.push({ troop, edge, at: offsetBy(from[0], from[1], dx * km, dy * km, measure), dx, dy });
       continue;
     }
     const [ex, ey] = localKm(to[0], to[1], from[0], from[1], measure);
@@ -825,22 +807,20 @@ const bridgeGaps = (run, mayPaint, { lay, contact }) => {
     const ay = (-side * ex) / length;
     const pieces = Math.ceil(length / (2 * step));
     edge += 1;
-    // (Where each look begins is worked out as it is made: `share` of the way along the band, `far` out from it.)
-    for (let piece = 0; piece <= pieces; piece += 1) looks.push({ troop, edge, band, share: piece / pieces, far: km, dx: ax, dy: ay });
+    for (let piece = 0; piece <= pieces; piece += 1) {
+      const along = pointBetween(from[0], from[1], to[0], to[1], piece / pieces, measure);
+      looks.push({ troop, edge, at: offsetBy(along[0], along[1], ax * km, ay * km, measure), dx: ax, dy: ay });
+    }
     for (const [ahead, aside] of [[1, 0], [0.71, 0.71]]) {
       const dx = (ahead * ex) / length + aside * ax;
       const dy = (ahead * ey) / length + aside * ay;
-      looks.push({ troop, edge, band, share: 1, end: true, far: km, dx, dy });
+      looks.push({ troop, edge, at: offsetBy(to[0], to[1], dx * km, dy * km, measure), dx, dy });
     }
   }
   let before = null;
-  for (const { troop, edge: along, band, share, end, far, dx, dy } of looks) {
+  for (const { troop, edge: along, at, dx, dy } of looks) {
     const last = before;
     before = null;
-    if (quietBand(band)) continue;
-    const { from, to } = band;
-    const begin = share === undefined ? from : end ? to : pointBetween(from[0], from[1], to[0], to[1], share, measure);
-    const at = offsetBy(begin[0], begin[1], dx * far, dy * far, measure);
     const ours = (name) => Boolean(name) && relations.together(troop.owner, name);
     // Out from the edge a step at a time: over its side's ground, then across the enemy's, to its side's beyond.
     let opened = -1;

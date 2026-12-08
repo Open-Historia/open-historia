@@ -299,9 +299,10 @@ export const createGround = (atlas, holders, stored = {}) => {
   // often it is asked of, and what is asked of it is answered without going down the tree:
   //   a band that would paint nothing   every pair under it is its painter's already, or not his to take: the tree is
   //                                     not gone down for it (claim: nothingWanted)
-  //   a place nobody hostile holds near the looks out from a band for a gap to bridge, and for narrow ground shut in,
-  //                                     find none of the enemy's ground to begin at, and are not made (noneHeld:
-  //                                     taking.js bridgeGaps, closeNarrow)
+  //   a place nobody hostile holds near the looks out from a band for narrow ground shut in find none of the enemy's
+  //                                     ground to begin at, and are not made (noneHeld: taking.js closeNarrow). (The
+  //                                     looks out for a gap to bridge reach so far that hardly a band of twenty has
+  //                                     none of his within reach: asking cost more than it spared, and they are made.)
   // What it answers is what going down the tree would: a square is a set of leaves, and it says no more than that
   // every one of them is so. It is kept out of what a checkpoint keeps: made again from the tree, as it is asked.
   // (A square that changes after it was read is not read again in the same look, `quietLook`, a step of the day that
