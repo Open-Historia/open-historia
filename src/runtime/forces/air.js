@@ -16,9 +16,11 @@
 // enemy's ground conquering as a landing does.
 //
 // INTERCEPTION. Each day, a formation afloat (sailing by itself or aboard a transport) or flying may be caught: by the
-// enemy's wings with a weapon for ships or troops that are within their range and find it (the more for those sent
-// against shipping or submarines, HUNT), by his warships with a weapon for aircraft for a formation flying low over
-// them (naval.js cuts up those afloat itself), and less so where its own side's wings or warships are about (COVER).
+// enemy's wings with a weapon for ships or troops that are aloft against shipping, hunting or holding the sky, or ready
+// and idle at their base, that find it (by what they find ships, or aircraft, from) within their range in weather they
+// fly in (the more for those sent against shipping or submarines, HUNT; an idle one that goes after it flies a
+// sortie), by his warships with a weapon for aircraft for a formation flying low over them (naval.js cuts up those
+// afloat itself), and less so where its own side's wings or warships are about (COVER).
 // The chance grows with what is against it and never reaches INTERCEPT_MOST; a hit costs HIT_SHARE of what it has,
 // drawn from the run's seed.
 //
@@ -237,8 +239,21 @@ export const flyTroops = (run) => {
 // ---- interception -----------------------------------------------------------------------
 
 // Whether a formation afloat or flying is caught today, and by whom; a hit costs it a share of what it has.
+// The wings that may catch troops afloat or flying today: those aloft against shipping, hunting or holding the sky,
+// and those ready and idle at their base (with no mission standing and not flown today). Those on any other errand
+// today (a strike, support) are busy with it, and one stood down or too worn to fly a sortie catches nothing.
+const CATCHING = new Set(["ships", "hunt", "patrol"]);
+const catchers = (run) => (run.wings ?? []).filter((wing) => {
+  if (wing.gone || !(wing.strength > 0) || !(weaponOn(wing.fig, "ships") || weaponOn(wing.fig, "troops"))) return false;
+  if (wing.aloft) return CATCHING.has(wing.mission?.kind);
+  const idle = !wing.mission || wing.mission.state !== "standing";
+  return idle && !wing.flew && wing.ready >= READY_LEAST;
+});
+
 export const interceptCarried = (run) => {
-  const wings = (run.wings ?? []).filter((wing) => !wing.gone && wing.strength > 0 && wing.mission?.kind !== "grounded" && (weaponOn(wing.fig, "ships") || weaponOn(wing.fig, "troops")));
+  const wings = catchers(run);
+  const friends = (run.wings ?? []).filter((wing) => !wing.gone && wing.strength > 0 && wing.mission?.kind !== "grounded" && (weaponOn(wing.fig, "ships") || weaponOn(wing.fig, "troops")));
+  const sortied = new Set();
   for (const troop of run.troops) {
     if (troop.gone || troop.region >= 0) continue;
     const medium = troop.flight ? "air" : "sea";
@@ -246,24 +261,34 @@ export const interceptCarried = (run) => {
     let by = "";
     let most = 0;
     let cover = 0;
+    const sent = [];
+    for (const wing of friends) {
+      if (!(wing.key === troop.key || run.relations.together(troop.owner, wing.owner))) continue;
+      const at = wing.aloft ? [wing.lng, wing.lat] : [wing.baseLng, wing.baseLat];
+      if (kmBetween(at[0], at[1], troop.lng, troop.lat, run.atlas.measure) <= COVER_KM) cover += wing.strength / FULL_STRENGTH;
+    }
     for (const wing of wings) {
+      if (!run.relations.hostile(troop.owner, wing.owner)) continue;
       const at = wing.aloft ? [wing.lng, wing.lat] : [wing.baseLng, wing.baseLat];
       const far = kmBetween(at[0], at[1], troop.lng, troop.lat, run.atlas.measure);
-      if (wing.key === troop.key || run.relations.together(troop.owner, wing.owner)) {
-        if (far <= COVER_KM) cover += wing.strength / FULL_STRENGTH;
-        continue;
-      }
-      // (It catches what it finds, within its range of its base.)
-      const reach = Math.max(wing.fig.seesShips, wing.fig.seesAircraft);
-      if (!run.relations.hostile(troop.owner, wing.owner) || !(reach > 0) || far >= reach || !inRange(run, wing, [troop.lng, troop.lat])) continue;
+      // (It catches only what it finds, by the sight table's rule for what the troops are carried in (sight.js): ships
+      // afloat by what it finds ships from, aircraft by what it finds aircraft from; within its range of its base, in
+      // weather it flies in where it is.)
+      const reach = medium === "air" ? wing.fig.seesAircraft : wing.fig.seesShips;
+      if (!(reach > 0) || far >= reach || !inRange(run, wing, [troop.lng, troop.lat])) continue;
+      const weather = fliesAt(run, run.atlas.regionAt(at[0], at[1]));
+      if (!(weather > 0)) continue;
       const hunting = wing.mission?.kind === "ships" || wing.mission?.kind === "hunt";
-      const weight = WING_CATCH[medium] * (wing.strength / FULL_STRENGTH) * (1 - far / reach) * (hunting ? HUNT : 1) * fliesAt(run, -1);
+      const weight = WING_CATCH[medium] * (wing.strength / FULL_STRENGTH) * (1 - far / reach) * (hunting ? HUNT : 1) * weather;
       against += weight;
+      if (!wing.aloft) sent.push(wing);
       if (weight > most) {
         most = weight;
         by = wing.owner;
       }
     }
+    // (A wing that went out from its base after them flew a sortie for it.)
+    for (const wing of sent) sortied.add(wing);
     for (const ship of run.fleets) {
       if (ship.gone || !ship.fig.armed) continue;
       const far = kmBetween(ship.lng, ship.lat, troop.lng, troop.lat, run.atlas.measure);
@@ -291,4 +316,5 @@ export const interceptCarried = (run) => {
     run.lose(troop, lost);
     run.say({ k: "intercepted", id: troop.id, owner: troop.owner, by, medium, lost: Math.round(lost) });
   }
+  for (const wing of sortied) wing.flew = true;
 };

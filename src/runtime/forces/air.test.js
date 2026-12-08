@@ -384,3 +384,28 @@ test("a hidden aircraft type is found and fought only by what finds the hidden: 
   assert.equal(hidden, 100, "the hidden one is not found, nor fired on");
   assert.ok(hunted < 100, `by fighters that find the hidden it is: ${hunted}`);
 });
+
+test("troops at sea are caught only by wings free to go after them that find them: one busy striking elsewhere does not, and one sent from its base flies a sortie", () => {
+  const crossing = (kind) => {
+    const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+    const troops = [world.stand("Aland", 0, 1), world.stand("Aland", 1, 1), world.stand("Aland", 2, 1)];
+    world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(1, 10)] });
+    world.stand("Aland", 2, 0);
+    const wings = [0, 1, 2].map(() => world.wing("Isla", 1, 11, { unitType: id("Torpedo bomber"), kind: "strike", ...(kind ? { mission: mission(kind, kind === "strike" ? world.place(2, 0) : world.place(1, 6)) } : {}) }));
+    const run = world.begin(input({ players: ["Aland", "Isla"] }));
+    let ready = 100;
+    for (let day = 0; day < 12; day += 1) {
+      run.step();
+      for (const wing of wings) ready = Math.min(ready, run.wings.find((entry) => entry.id === wing.id)?.ready ?? 100);
+    }
+    return { caught: run.result().log.filter((entry) => entry.k === "intercepted").length, ready };
+  };
+  const hunting = crossing("ships");
+  const idle = crossing(null);
+  const busy = crossing("strike");
+  const grounded = crossing("grounded");
+  assert.ok(hunting.caught > 0, "sent against shipping it catches them");
+  assert.ok(idle.ready < 100, `idle at its base it goes after them, and flies a sortie for it: ready ${idle.ready}`);
+  assert.equal(grounded.caught, 0, "stood down it catches nothing");
+  assert.ok(busy.caught < hunting.caught, `busy striking elsewhere it catches less: ${busy.caught} against ${hunting.caught}`);
+});
