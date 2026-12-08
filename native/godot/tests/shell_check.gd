@@ -7,7 +7,7 @@ var failures: PackedStringArray = []
 var played: PackedStringArray = []
 var only := ""
 
-const NEWEST_UPDATES := ["2026-12-native-flag-creator", "2026-11-interactive-event-history", "2026-11-map-editor-v2", "2026-11-project-currency-clarity", "2026-11-gm-one-change", "2026-11-back-channels", "2026-11-edit-orders", "2026-11-shared-games-fixes"]
+const NEWEST_UPDATES := ["2026-12-native-installer", "2026-12-native-flag-creator", "2026-11-interactive-event-history", "2026-11-map-editor-v2", "2026-11-project-currency-clarity", "2026-11-gm-one-change", "2026-11-back-channels", "2026-11-edit-orders", "2026-11-shared-games-fixes", "2026-11-shared-game-replies"]
 const NEWEST_TITLES := ["Design your own flag", "Your decisions, remembered", "Back Channels", "Edit your orders"]
 const RELEASE := "2026-11-version-2-5"
 

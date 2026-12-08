@@ -177,6 +177,16 @@ jobs:
           ls -la native/engine/target/release/oh_gdext.dll native/engine/target/release/ohfronts-host.exe native/godot/bin
           echo '{"t":"ping","id":1}' | native/engine/target/release/ohfronts-host.exe | grep -q '"t":"pong"'
 
+      # The installer is made with NSIS (native/installer/setup.nsi). Windows
+      # Defender's cloud model kept calling the earlier hand-made installer, a
+      # small unsigned program carrying the app as an embedded archive, a trojan.
+      - name: Find NSIS
+        run: |
+          nsis="/c/Program Files (x86)/NSIS/makensis.exe"
+          if [ ! -f "$nsis" ]; then choco install nsis -y --no-progress; fi
+          "$nsis" -VERSION
+          echo "OH_MAKENSIS=$(cygpath -w "$nsis")" >> "$GITHUB_ENV"
+
       - name: Build and package the app
         run: node native/package.mjs "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/package.log"; test "${PIPESTATUS[0]}" = 0
 
