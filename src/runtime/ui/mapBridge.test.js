@@ -119,7 +119,7 @@ test("with no map every answer is nowhere; a map handed in is asked, hears its m
     getCenter: () => ({ lat: 10, lng: 380 }),
     getZoom: () => 3,
     getProjection: () => ({ type: "mercator" }),
-    jumpTo: (to) => jumps.push(to),
+    jumpTo: (to, data) => jumps.push([to, data]),
   };
   const heard = [];
   let moves = 0;
@@ -134,7 +134,8 @@ test("with no map every answer is nowhere; a map handed in is asked, hears its m
   assert.equal(heard.length, 1);
   assert.deepEqual([heard[0].lat, Math.round(heard[0].lon * 10) / 10, heard[0].country, heard[0].region], [47.2, 11.4, "Austria", "Tyrol"]);
   bridge.lookAt(48, 16);
-  assert.deepEqual(jumps, [{ center: [16, 48] }]);
+  // Marked as a mod's move, so the globe's idle spin waits after it (GlobeEffects.jsx).
+  assert.deepEqual(jumps, [[{ center: [16, 48] }, { ohModCamera: true }]]);
   letGo();
   stopClicks();
   stopMoves();
@@ -153,4 +154,18 @@ test("a mod's drawings are kept by mod, told of when they change, and taken away
   assert.equal(told, 2);
   assert.equal(modDrawings().size, 0);
   stop();
+});
+
+test("a height is drawn eased: low orbits near their own height, every orbit in order and under the ceiling", async () => {
+  const { drawnAltitudeKm, DRAWN_CEILING_KM } = await import("./mapBridge.js");
+  assert.equal(drawnAltitudeKm(0), 0);
+  assert.equal(drawnAltitudeKm(-50), 0);
+  assert.ok(drawnAltitudeKm(400) > 300 && drawnAltitudeKm(400) < 400, "a low orbit keeps about its height");
+  const orbits = [400, 2000, 20200, 35786, 384400];
+  for (let at = 1; at < orbits.length; at += 1) assert.ok(drawnAltitudeKm(orbits[at]) > drawnAltitudeKm(orbits[at - 1]), "higher is drawn higher");
+  for (const km of orbits) assert.ok(drawnAltitudeKm(km) < DRAWN_CEILING_KM);
+  // Seen at zoom 3.5 (the camera ~1.17 radii over the ground), a geostationary satellite is drawn in front of the camera, over the ground.
+  const view = globeView({ lat: 0, lon: 0, height: 720, worldSize: 512 * 2 ** 3.5, focal: 1080 });
+  const geo = projectOnGlobe(view, 20, 0, drawnAltitudeKm(35786));
+  assert.ok(geo.visible && Math.abs(geo.y) < 720, `drawn ${geo.y} px from the middle`);
 });

@@ -10,7 +10,7 @@
 // FLAT MAP. The place is the map's own projection of it (map.project), of the
 // copy of the world nearest the middle of the view. Altitude shows nothing.
 //
-// GLOBE. The ground's place is again the map's own. Altitude is worked out
+// GLOBE. The ground's place is again the map's own. Altitude is drawn eased (drawnAltitudeKm). Altitude is worked out
 // from a model of the map's camera, because MapLibre has no call for a point
 // above the ground:
 //
@@ -97,6 +97,18 @@ export const projectOnGlobe = (view, lat, lon, altitudeKm = 0) => {
   const disc = b * b - 4 * a * c;
   const hidden = disc > 0 && (-b - Math.sqrt(disc)) / (2 * a) > 0 && (-b - Math.sqrt(disc)) / (2 * a) < 1 - 1e-6;
   return { x, y, visible: !hidden };
+};
+
+// How high a place at an altitude is DRAWN over the globe, in km. MapLibre's camera is close: at
+// zoom 3.5 it is about 7,500 km over the ground, so a true height would put a satellite of 9,000 km
+// behind the camera, and one of 2,000 km half a screen off its place. Drawn height is the true one
+// eased towards a ceiling of a quarter of the Earth's radius (about 1,600 km): low orbits keep about
+// their true height, every higher one is drawn a little higher than the one below it (their order
+// is kept), and none is ever drawn past the ceiling. Scripts still read the true altitude.
+export const DRAWN_CEILING_KM = EARTH_KM / 4;
+export const drawnAltitudeKm = (km) => {
+  const real = Math.max(0, finite(km));
+  return (DRAWN_CEILING_KM * real) / (real + DRAWN_CEILING_KM);
 };
 
 // --- drawings as the map draws them ---------------------------------------------------
@@ -261,6 +273,9 @@ const globeShare = (map) => {
     return 0;
   }
 };
+// What a mod's move of the camera carries in its events: the globe's idle spin (Game/Map/GlobeEffects.jsx)
+// waits after it as after the player's own, so the view a mod chose is not turned away at once.
+export const MOD_CAMERA = Object.freeze({ ohModCamera: true });
 // How far the map's own point for a place on the ground may lie from the model's before the model is used alone (pixels).
 const TRUSTED_PX = 24;
 
@@ -309,7 +324,7 @@ export const createMapBridge = ({ placeOf = () => null, reduceMotion = () => fal
           return { ...toScreen(now, at.x, at.y), visible: true };
         }
         const ground = projectOnGlobe(now.view, lat, lon, 0);
-        const high = altitudeKm > 0 ? projectOnGlobe(now.view, lat, lon, altitudeKm) : ground;
+        const high = altitudeKm > 0 ? projectOnGlobe(now.view, lat, lon, drawnAltitudeKm(altitudeKm)) : ground;
         const model = (point) => ({ x: now.middle.x + point.x, y: now.middle.y - point.y });
         const own = now.map.project([lon, lat]);
         const modelled = model(ground);
@@ -355,10 +370,10 @@ export const createMapBridge = ({ placeOf = () => null, reduceMotion = () => fal
         const km = greatCircleKm({ lat: centre.lat, lon: centre.lng }, { lat, lon });
         const seconds = Math.min(5, 0.8 + km / 2500 + Math.abs(map.getZoom() - zoom) * 0.25);
         if (reduceMotion() || (km < 1 && Math.abs(map.getZoom() - zoom) < 0.01)) {
-          map.jumpTo({ center: [lon, lat], zoom });
+          map.jumpTo({ center: [lon, lat], zoom }, MOD_CAMERA);
           return 0;
         }
-        map.flyTo({ center: [lon, lat], zoom, duration: seconds * 1000, essential: true });
+        map.flyTo({ center: [lon, lat], zoom, duration: seconds * 1000, essential: true }, MOD_CAMERA);
         return seconds;
       } catch {
         return 0;
@@ -366,7 +381,7 @@ export const createMapBridge = ({ placeOf = () => null, reduceMotion = () => fal
     },
     lookAt(lat, lon) {
       try {
-        liveModMap()?.jumpTo({ center: [lon, lat] });
+        liveModMap()?.jumpTo({ center: [lon, lat] }, MOD_CAMERA);
       } catch { /* the map is gone */ }
     },
   };

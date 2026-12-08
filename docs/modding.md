@@ -321,13 +321,17 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   MapLibre's own, the altitude is a model of its camera, a place is hidden when the line from the
   camera to it passes through the Earth; a sphere, no roll) and `Game/Map/ModMapLayers.jsx`, which
   hands the map in. Map sprites are drawn in a box inside the map's own, so they lie under the
-  game's panels, and are placed again whenever the map moves. On the flat map altitude shows
-  nothing, and a sprite keeps its size at every zoom.
+  game's panels, and are placed again whenever the map moves. Altitude is DRAWN eased
+  (`drawnAltitudeKm`: true height eased towards a ceiling of a quarter of the Earth's radius, order
+  kept), because MapLibre's camera is close (about 7,500 km up at zoom 3.5): drawn true, any orbit
+  above that would be behind the camera. Scripts read the true altitude. On the flat map altitude
+  shows nothing, and a sprite keeps its size at every zoom.
 - **The map clicked, and the camera**: the trigger `map clicked` (`lat`, `lon`, `country`, `region`:
   names, "" over the sea) is a second listener on the map's click beside the game's own, which goes
   on as ever. `flyTo(lat, lon, zoom)` flies the player's view and is a host wait (the page says
   how long, `MAX_FLY_SECONDS` at most; none with Reduce motion); `lookAt` puts it there at once.
-  Both move this player's view only.
+  Both move this player's view only, and the globe's idle spin waits after them as after the
+  player's own move (`MOD_CAMERA` in the move's events, `Game/Map/GlobeEffects.jsx`).
 - **Drawings on the map**: `drawLine`, `drawCircle`, `paintRegion`, `paintCountry`, `eraseDrawing`,
   `eraseAllDrawings`. The engine keeps them by name (`snapshot().drawings`; `MAX_DRAWN_SHAPES` 200
   lines and circles, `MAX_PAINTED` 400 regions and countries, the log noting the rest once) and they
