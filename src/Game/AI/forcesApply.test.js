@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
-import { applyTurnForces, forcesLiveBlock, forcesOn, forecastTurnForces, rehearseForces, withTurnForces } from "./forcesApply.js";
+import { applyTurnForces, forcesLiveBlock, forcesMapKeyOf, forcesOn, forecastTurnForces, rehearseForces, withTurnForces } from "./forcesApply.js";
 import { runTurnForces } from "./forcesTurn.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -79,4 +79,20 @@ test("a time skip calls the forces engine where it calls the old one: before its
   // Fought before the story is asked for, and told in its prompt.
   assert.ok(at("const foughtBefore = await forecastTurnFronts({") < at("const forcesForecast = await forecastTurnForces({"));
   at("if (variables.forcesForecast?.block) blocks.push(variables.forcesForecast.block);");
+});
+
+// One key of a map as the engine reads it, its waters with it, everywhere it is kept: the worker's maps were kept by the
+// map's own key alone, so water changed in a sitting reached the page's map and never the worker's.
+test("the engine's map is told apart by its waters too, and that one key is the one every map of it is kept by", () => {
+  const front = { map: { key: "europe" } };
+  const plain = forcesMapKeyOf(front, {});
+  assert.equal(plain, "europe");
+  const marked = forcesMapKeyOf(front, { warSettings: { seaMarks: [{ lng: 10, lat: 50, km: 20, water: true }] } });
+  const moved = forcesMapKeyOf(front, { warSettings: { seaMarks: [{ lng: 11, lat: 50, km: 20, water: true }] } });
+  const lake = forcesMapKeyOf(front, { regionTypes: [{ id: "lake", name: "Lake", water: true }] });
+  assert.equal(new Set([plain, marked, moved, lake]).size, 4, "a water marked, moved, or a type made water: another map");
+  assert.equal(forcesMapKeyOf(front, { warSettings: { seaMarks: [{ lng: 10, lat: 50, km: 20, water: true }] } }), marked, "the same water, the same map");
+  // (The page's maps, the worker's, and what the forecast is matched by, all by it: no map kept by the map's own key.)
+  const source = readFileSync(fileURLToPath(new URL("./forcesApply.js", import.meta.url)), "utf8");
+  assert.deepEqual(source.match(/clean\(front\??\.map\?\.key\)/g), ["clean(front?.map?.key)"], "the map's own key is read in forcesMapKeyOf alone");
 });

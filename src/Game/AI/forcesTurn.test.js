@@ -65,7 +65,7 @@ test("the run made before the story and the run that applies it are the same run
   assert.deepEqual(applied.flips, forecast.flips);
   assert.equal(forecast.days, 30);
   assert.equal(forecast.flips.length, 1);
-  assert.equal(forecast.flips[0].date, forecast.dateOf(forecast.flips[0].day));
+  assert.equal(forecast.flips[0].date, forecast.dates[forecast.flips[0].day]);
 });
 
 test("a war the ledger begins part way through the turn is fought from its own day", async () => {
@@ -267,4 +267,37 @@ test("the air over a turn: the story's bombing runs are flown by the country's w
   const struck = ran.forces.formations.find((formation) => formation.id === target.id);
   assert.ok(!struck || struck.strength < 100, "the bombing run hit Borduria's formation");
   assert.ok(ran.forces.paths.some((path) => path.k === "strike" && path.o === "Aland"), "and its path is kept for the map");
+});
+
+// Theatres fought on this thread are called off as a core's are: one let go where it is joined to another stops at the
+// end of its day. (They had no abort: the two let go on the first day fought on to the last beside those fought.)
+test("a theatre fought on this thread that is let go at a join stops, and is not fought on to its last day", async () => {
+  const two = { A: "Aland", B: "Borduria", C: "Carpathia", D: "Dalmatia" };
+  const wars = [war("Aland", "Borduria", { startedDate: "1941-06-22" }), war("Carpathia", "Dalmatia", { startedDate: "1941-06-22" })];
+  const kit = worldOf({ layout: ["AAABBBCCCDDD", "AAABBBCCCDDD", "AAABBBCCCDDD"], legend: two, wars });
+  for (const [owner, col] of [["Aland", 2], ["Borduria", 5], ["Carpathia", 7], ["Dalmatia", 9]]) {
+    for (const row of [0, 1, 2]) for (const north of [-0.35, -0.2, -0.05, 0.1, 0.25, 0.4]) kit.stand(owner, row, col, { north });
+  }
+  // (A Borduria formation taking ground of Carpathia's: the two wars' theatres reach into each other on the first day.)
+  kit.stand("Borduria", 1, 6, { mode: "conquer" });
+  let theatreDays = 0;
+  const pause = async () => {
+    if (/fightTurnRun/.test(new Error().stack)) theatreDays += 1;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const out = await runTurnForces({ ...turnOf(kit, { wars, toDate: "1941-07-12" }), pause, theatres: {} });
+  assert.deepEqual(out.theatres.map((entry) => (entry.theatre.rest ? "rest" : entry.theatre.keys.join("+"))), ["aland+borduria+carpathia+dalmatia", "rest"]);
+  // (The two theatres fought to the end, every day; the two let go, a day or two each before they hear it.)
+  assert.ok(theatreDays <= 2 * out.days + 2 * 2, `${theatreDays} days fought for ${out.days} days of two theatres`);
+});
+
+// A war that is, or comes to be, one theatre is fought as the one run: what the theatres' cores kept of their runs is
+// let go first, not held beside the one run's checkpoints.
+test("a war fought as the one run where it might have been fought in theatres has the cores let go of what they kept first", async () => {
+  const kit = invasion();
+  const told = [];
+  const out = await runTurnForces({ ...turnOf(kit), checkpointEvery: 5, pause: async () => told.push("day"), theatres: { forget: () => told.push("forget"), execute: () => assert.fail("one theatre is never sent to a core") } });
+  assert.equal(out.theatres, undefined, "fought as the one run");
+  assert.equal(told[0], "forget", "the cores let go before its first day");
+  assert.ok(out.checkpoints.length > 0);
 });

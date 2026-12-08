@@ -654,8 +654,9 @@ export const demobilise = (forces, { foughtIn = new Set(), fights = () => false,
 //   theatres         where a world's wars may be fought each in a theatre of its own, at once (runtime/forces/
 //                    theatres.js), how: { execute(job, { onDay }) => { done, abort } } (forcesTurnCore.js: on the turn
 //                    worker's cores), or {} (this thread, theatre after theatre: localTurnTheatres, each going on from
-//                    `from(theatre's name)` where that gives a checkpoint of it); `links`, what more ties countries
-//                    together (an earlier run of the same turn's theatres). The war is the same however its theatres
+//                    `from(theatre's name)` where that gives a checkpoint of it); `begin`, the theatres an earlier run
+//                    of the same turn ended with, begun with as they are (theatres.js runTheatres `begin`: the same
+//                    theatres, the same ids, so each finds its checkpoint by name). The war is the same however its theatres
 //                    are fought. Fought in theatres, it has `theatres` beside the result, [{ name, theatre, kept }] (each
 //                    theatre's checkpoints, as runTurnTheatre keeps them), in place of `checkpoints`; where the war is
 //                    one theatre it is fought as one run, as it is with none given
@@ -663,6 +664,9 @@ export const runTurnForces = async ({ theatres = null, ...given } = {}) => {
   if (theatres) {
     const fought = await runTurnTheatres(given, theatres);
     if (fought) return fought;
+    // (Come to be one theatre: what its theatres' cores kept of them is let go before the one run keeps its own, never
+    // two wars' worth held at once.)
+    theatres.forget?.();
   }
   return runTurnWhole(given);
 };
@@ -717,8 +721,15 @@ const fightTurnRun = async (input, { pause = null, pauseEvery = 10, onDay = null
   let stepping = 0;
   let stepped = 0;
   const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  // (A theatre's checkpoint keeps what its watch had read, and its days' records: pointed at, not copied.)
-  const checkpoint = () => ({ engine: run.checkpoint(), turn: copier()({ count: count.kept(), foughtIn, ...(recorder ? { watch: recorder.kept() } : {}) }), ...(recorder ? { records: records.slice() } : {}) });
+  // (A theatre's checkpoint keeps what its watch had read, and its days' records: pointed at, not copied. `bytes`: what
+  // it made new, the engine's run's and what is counted here (each formation's last day, each region's holders, for a
+  // theatre's watch) alike: counted by the engine's alone, the checkpoints held more than they were let.)
+  const checkpoint = () => {
+    let bytes = 0;
+    const engine = run.checkpoint();
+    const turn = copier([], { counted: (made) => { bytes += made; } })({ count: count.kept(), foughtIn, ...(recorder ? { watch: recorder.kept() } : {}) });
+    return { engine, turn, ...(recorder ? { records: records.slice() } : {}), bytes: engine.bytes + bytes + (recorder ? 16 + 8 * records.length : 0) };
+  };
   // (What the checkpoints kept hold in all, each thing they share counted once, less what they point at uncopied.)
   const holding = () => sizeOf(checkpoints.map((entry) => entry.checkpoint), checkpoints.flatMap((entry) => [...entry.checkpoint.engine.shared, ...(entry.checkpoint.records ?? [])]));
   const due = (day) => {
@@ -734,7 +745,7 @@ const fightTurnRun = async (input, { pause = null, pauseEvery = 10, onDay = null
       checks += 1;
       last = day;
       checkpoints.push({ day, checkpoint: made });
-      held += made.engine.bytes;
+      held += made.bytes;
       peak = Math.max(peak, held);
       while (held > most && checkpoints.length > 1) {
         stride *= 2;
@@ -762,7 +773,7 @@ const fightTurnRun = async (input, { pause = null, pauseEvery = 10, onDay = null
   if (every > 0) {
     const made = checkpoint();
     checkpoints.push({ day: run.day, checkpoint: made });
-    peak = Math.max(peak, held + made.engine.bytes);
+    peak = Math.max(peak, held + made.bytes);
   }
   // (A posture, a scenario's front's or the story's, stands no longer once its country is at war no more.)
   input.standing?.endPeace?.((owner) => run.relations.atWar(owner));
@@ -791,7 +802,10 @@ const finishTurn = (given, input, result, { count, foughtIn, fights, kept = null
   // engine's), and what the war did to each besides the ground (createWarCount): the turn's weariness and war resources.
   const manpower = result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: returned.get(nameKey(entry.owner))?.men ?? 0 }));
   for (const [key, entry] of returned) if (!result.drawn.some((drawn) => nameKey(drawn.owner) === key)) manpower.push({ name: entry.name, drawn: 0, returned: entry.men });
-  return { ...result, forces: after.forces, manpower, ...count, fromDate: given.fromDate, dateOf: input.dateOf, ...(kept ?? {}) };
+  // (`dates`: the date of each of its days, 0 its first morning, as data: the result is sent between threads, where a
+  // way of asking goes nowhere. What it tells by a day's number alone, a path flown or fired, is dated by it: warLog.js.)
+  const dates = Array.from({ length: Math.max(0, Number(result.days) || 0) + 1 }, (_, day) => input.dateOf(day));
+  return { ...result, forces: after.forces, manpower, ...count, fromDate: given.fromDate, dates, ...(kept ?? {}) };
 };
 
 // One theatre of a turn's war (runtime/forces/theatres.js), fought out: its input (forcesInput `within` the theatre,
@@ -833,11 +847,26 @@ export const runTurnTheatre = async (given, job, { onDay = null, pause = null, p
 
 // A turn's theatres fought in this thread, one after another (runTurnForces `theatres` with no `execute`).
 //   from   (name) => what runTurnTheatre goes on from for the theatre of that name (theatres.js theatreName), or null
-const localTurnTheatres = (given, { pause = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null } = {}) => (job, { onDay = null } = {}) => ({
-  // (Each theatre's checkpoints held to its share of what they may hold: as many shares as there are theatres.)
-  done: runTurnTheatre(given, job, { onDay, pause, pauseEvery: 1, checkpointEvery, checkpointBytes: checkpointBytes / Math.max(1, Number(job.step) || 1), from: typeof from === "function" ? from(theatreName(job)) : null }),
-  abort: () => {},
-});
+// Each can be called off as a core's can (abort): it stops at the end of its day. A theatre let go where it is joined
+// to another, or as the war is called off, fought on to its last day beside those that are fought.
+const localTurnTheatres = (given, { pause = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null } = {}) => (job, { onDay = null } = {}) => {
+  let called = false;
+  const heard = () => {
+    if (called) throw Object.assign(new Error("The theatre's run was called off."), { aborted: true });
+  };
+  const between = async () => {
+    heard();
+    if (typeof pause === "function") await pause();
+    heard();
+  };
+  return {
+    // (Each theatre's checkpoints held to its share of what they may hold: as many shares as there are theatres.)
+    done: runTurnTheatre(given, job, { onDay, pause: between, pauseEvery: 1, checkpointEvery, checkpointBytes: checkpointBytes / Math.max(1, Number(job.step) || 1), from: typeof from === "function" ? from(theatreName(job)) : null }),
+    abort: () => {
+      called = true;
+    },
+  };
+};
 
 // A turn's war fought in theatres (runTurnForces `theatres`); null where it is one theatre, or came to be one.
 const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null, ...given }, how = {}) => {
@@ -848,6 +877,7 @@ const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, ch
   // only past those its core told.)
   const execute = typeof how.execute !== "function" ? local : (job, { onDay: record }) => {
     let told = 0;
+    let called = false;
     let current = how.execute(job, {
       onDay: (entry) => {
         told = Math.max(told, entry.day);
@@ -855,7 +885,8 @@ const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, ch
       },
     });
     const done = Promise.resolve(current.done).catch((error) => {
-      if (error?.aborted) throw error;
+      // (A theatre called off is not fought again here, whatever its core ended with.)
+      if (error?.aborted || called) throw error;
       current = local(job, {
         onDay: (entry) => {
           if (entry.day > told) record(entry);
@@ -863,7 +894,13 @@ const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, ch
       });
       return current.done;
     });
-    return { done, abort: () => current.abort() };
+    return {
+      done,
+      abort: () => {
+        called = true;
+        current.abort();
+      },
+    };
   };
   // (How far the war has got, for the player: the theatres' days on the whole, never going back.)
   const reached = new Map();
@@ -881,7 +918,8 @@ const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, ch
   };
   const out = await runTheatres({
     input,
-    links: [...links, ...list(how.links)],
+    links,
+    begin: how.begin ?? null,
     busy,
     pause,
     execute: (job, { onDay: record }) => execute(job, {

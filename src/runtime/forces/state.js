@@ -329,8 +329,11 @@ const READ_FROM = new WeakMap();
 // names of the fields; a world's forces passed seven megabytes at the start of a game, and a shared game sends every
 // player its world. As a row, with the fields at the end that say nothing (no name, at ease, ready) left off, one is
 // about a third of that. formationRecord reads a row as it reads a record, and every reader goes through it.
-export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket"]);
-const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0 });
+// The row is every field formationRecord reads and keeps, and nothing else: state.test.js holds the two together, so
+// a field kept in memory cannot be dropped on disk (a beachhead's `beach` once was, and the formation starved after
+// every save). Saves are rows in this order, so a new field only ever goes on the end.
+export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach"]);
+const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "" });
 export const formationRow = (formation) => {
   const row = FORMATION_ROW.map((field) => (field === "mode" ? modeOf(formation) : formation[field]));
   while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && (row[row.length - 1] === undefined || row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]])) row.pop();

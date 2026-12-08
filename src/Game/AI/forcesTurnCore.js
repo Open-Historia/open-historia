@@ -442,11 +442,13 @@ export const theatresAllowed = (pool) => Boolean(pool) && Number(pool.size) >= T
 // How a turn's theatres are fought (forcesTurn.js runTurnForces `theatres`): on the turn worker's cores (`pool`,
 // theatrePool.js, sent { kind: "theatre", what, key, args, job, token, from } and fought there by theatreTurn), else in
 // this thread. `from`: Map(theatre's name => where its forecast's checkpoint is: { at, day, token } on a core, or what
-// runTurnTheatre goes on from, here).
-const theatresOf = ({ pool = null, what, args, key = "", token = 0, from = null, links = [] }) => {
-  if (!pool || !args) return { links, from: from ? (name) => from.get(name) ?? null : null };
+// runTurnTheatre goes on from, here). `begin`: the forecast's theatres as it ended, the applied run's to begin with.
+const theatresOf = ({ pool = null, what, args, key = "", token = 0, from = null, begin = null }) => {
+  if (!pool || !args) return { begin, from: from ? (name) => from.get(name) ?? null : null };
   return {
-    links,
+    begin,
+    // (What the cores kept of the theatres let go: a war that came to be one theatre is fought as the one run.)
+    forget: () => pool.post({ kind: "forget" }),
     execute: (job, { onDay }) => {
       const resume = from?.get(theatreName(job)) ?? null;
       const started = pool.start({ kind: "theatre", what, key, args, job, token, from: resume ? { token: resume.token, day: resume.day } : null }, { at: resume?.at ?? null, onDay: (data) => onDay(data.record) });
@@ -492,7 +494,7 @@ export const theatreTurn = async (what, args, job, { onDay = null, pause = null,
 // The period a turn is ABOUT to cover, fought under the orders that stand, and kept for the applied run.
 // { fromDate, toDate, days, result, news, block, reading } or null where there is no whole day to run.
 //   front, atlas, players, groups    as settingFrom
-//   mapKey    the map's own key (frontApply.js readFrontMap)
+//   mapKey    the map's key as the engine reads it: the map's own and its waters' (forcesApply.js forcesMapKeyOf)
 //   player    the game's country; posts: whether Rostra's posts are written (the [Forces] block)
 //   espionage, operations             as extrasOf
 //   navies, air                       as settingFrom
@@ -532,8 +534,9 @@ export const forecastTurn = async ({ pool = null, data = null, key = "", pause =
     allowed,
     ...(theatres ? {
       theatres: theatres.map((entry) => ({ ...entry, plan: theatrePlanOf("forecast", args, made, entry.theatre) })),
-      // (The countries fought together, as the forecast found them: the applied run begins with them together.)
-      links: theatres.filter((entry) => !entry.theatre.rest).map((entry) => entry.theatre.keys),
+      // (The theatres as the forecast ended, whole (their countries and their ids): the applied run begins with them,
+      // so that each finds its forecast's checkpoints by its name, and its ids are the forecast's.)
+      begin: theatres.map((entry) => entry.theatre),
     } : {}),
   };
   await drawn(fought, atlas);
@@ -593,9 +596,13 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
     from: from?.checkpoint ?? null,
     // (As the forecast was fought, where it is gone on with: in theatres or as one run, whatever cores there are now. A
     // theatre with no core now is fought on this thread: the same war.)
-    theatres: (same ? kept.allowed === true : theatresAllowed(pool)) ? theatresOf({ pool: theatresAllowed(pool) ? pool : null, what: "apply", args: data, key, from: fromTheatres, links: same ? list(kept.links) : [] }) : null,
+    theatres: (same ? kept.allowed === true : theatresAllowed(pool)) ? theatresOf({ pool: theatresAllowed(pool) ? pool : null, what: "apply", args: data, key, from: fromTheatres, begin: same ? kept.begin ?? null : null }) : null,
   });
   const { theatres = null, joined: _joined, ...fought } = result;
+  // (The forecast's checkpoints have served: let go, here and on the cores, rather than held through the turn's reading
+  // until the next forecast.)
+  kept = null;
+  pool?.post({ kind: "forget" });
   await drawn(fought, atlas);
   const resumed = theatres ? theatres.map((entry) => entry.resumed) : [from ? from.day : null];
   const earliest = resumed.some((day) => day === null) ? null : Math.min(...resumed);

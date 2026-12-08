@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeWorldState } from "../gameState.js";
-import { emptyForces, forcesForViewer, normalizeForces, renameInForces, viaOf, withArmy, withFormation, withFormations, withOrder, withoutPolityInForces } from "./state.js";
+import { emptyForces, FORMATION_ROW, formationRecord, formationRow, forcesForViewer, normalizeForces, renameInForces, viaOf, withArmy, withFormation, withFormations, withOrder, withoutPolityInForces } from "./state.js";
 import { readCells } from "./tree/painted.js";
 
 const build = () => {
@@ -130,6 +130,23 @@ test("written down, each formation is a row, and a world read back has every for
   assert.ok(JSON.parse(JSON.stringify(forcesForViewer(forces, "Aland"))).formations.every(Array.isArray));
   // A record handed in is read once: the map reads the world at every change of it.
   assert.equal(normalizeForces(written), normalizeForces(written));
+});
+
+// The row and the record cannot drift apart: every field formationRecord reads is in the row (or the row would drop it
+// at every save, as it once dropped a beachhead's `beach`), and every field it keeps comes back from a row.
+test("every field a formation keeps is written in its row and read back from it", () => {
+  const full = { id: "f9", owner: "Aland", kind: "armor", lng: 20.5, lat: 51.5, strength: 61.5, stock: 8, tired: 0.25, works: 3, mode: "station", army: "a1", order: "o1", state: "fighting", dry: 2, unitType: "Guards", name: "First Guards", pocket: 3, beach: "r-3" };
+  const read = new Set();
+  const watched = new Proxy(full, { get: (target, key) => { if (typeof key === "string") read.add(key); return target[key]; } });
+  const record = formationRecord(watched);
+  for (const field of read) assert.ok(FORMATION_ROW.includes(field), `formationRecord reads "${field}", which no row writes`);
+  for (const field of Object.keys(record)) assert.ok(FORMATION_ROW.includes(field), `a formation keeps "${field}", which no row writes`);
+  assert.deepEqual(Object.keys(record).sort(), Object.keys(full).sort(), "the test's formation sets every field a formation keeps");
+  assert.deepEqual(formationRecord(formationRow(record)), record);
+  // (In the forces, an army or an order that is not there is let go: these have none.)
+  const [forces] = withFormations(emptyForces(), [{ ...full, army: "", order: "" }]);
+  assert.deepEqual(normalizeForces(JSON.parse(JSON.stringify(forces))).formations, forces.formations);
+  assert.equal(normalizeForces(JSON.parse(JSON.stringify(forces))).formations[0].beach, "r-3", "a beachhead is still fed over its beach after a save");
 });
 
 // A world's ground is read whole: cut at a count of rows, the newest rows of a long war's ground were let go, and
