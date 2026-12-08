@@ -42,9 +42,9 @@ const fontBytes = (file) => {
 /**
  * The flag a design draws, as the creator would save it: its SVG, written by
  * the core from the design alone. `designSvg` is what designSvgForEditor
- * makes of a checked design (server/flagFile.js). A shared flag is used as
- * this, so what goes on a country is what its design draws, and the picture
- * that came with it is only a preview.
+ * makes of a checked design (server/flagFile.js). A shared flag is used as a
+ * PNG drawn from this (runtime/flagPicture.js), so what goes on a country is
+ * what its design draws, and the picture that came with it is only a preview.
  */
 export const flagSvgOfDesign = async (designSvg) => {
     const core = await loadFlagcraft();

@@ -295,19 +295,19 @@ test("using a flag file's flag takes its PNG; editing a copy takes its design, r
 test("Use puts on a country what the flag file's design draws; its picture is only the card's preview", async () => {
   const fs = await import("node:fs");
   const page = fs.readFileSync(new URL("../Game/GameUI/community/CommunityFlags.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  assert.match(page, /const flagOfPost = async \(post\) => \{\n {4}if \(!post\.designed\) return loadCommunityFlagDataUrl\(post\);\n {4}const file = await loadCommunityFlagFile\(post\);[\s\S]{0,160}return flagValueForStorage\(svgFlagDataUrl\(await flagSvgOfDesign\(designSvgForEditor\(file\.design\)\)\)\);/);
+  assert.match(page, /const flagOfPost = async \(post\) => \{\n {4}if \(!post\.designed\) return loadCommunityFlagDataUrl\(post\);\n {4}const file = await loadCommunityFlagFile\(post\);[\s\S]{0,160}return flagPictureFromSvg\(await flagSvgOfDesign\(designSvgForEditor\(file\.design\)\)\);/);
   assert.match(page, /await putOnCountry\(await flagOfPost\(post\), post\.title,/);
   // The creator's core draws the design, whatever picture came with it.
   const wasm = await import("../Editor/FlagCreator/wasm/flagcraft.js");
   wasm.initSync({ module: fs.readFileSync(new URL("../Editor/FlagCreator/wasm/flagcraft_bg.wasm", import.meta.url)) });
   const { designSvgForEditor } = await import("../../server/flagFile.js");
-  const { flagValueForStorage, svgFlagDataUrl, svgFromFlagValue } = await import("../../server/flagSvg.js");
+  const { sanitizeFlagSvg } = await import("../../server/flagSvg.js");
   const file = await loadCommunityFlagFile({ flagFileUrl: FLAG_FILE });
   const drawn = wasm.FlagEditor.open(designSvgForEditor(file.design)).exportSvg();
-  const used = flagValueForStorage(svgFlagDataUrl(drawn));
-  assert.equal(svgFromFlagValue(used), drawn, "what the core writes is already what the cleaner writes");
+  assert.equal(sanitizeFlagSvg(drawn).svg, drawn, "what the core writes is already what the cleaner writes");
   assert.ok(drawn.includes("#1f6b45"), "the design's own colour");
-  assert.notEqual(used, file.picture);
+  // And it goes on the country as a PNG of that drawing: the page never makes an SVG flag value.
+  assert.doesNotMatch(page, /svgFlagDataUrl|image\/svg\+xml/);
 });
 
 test("anything the hub serves that is not a raster picture is refused, never labelled one", async () => {

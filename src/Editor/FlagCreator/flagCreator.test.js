@@ -166,7 +166,12 @@ test("the creator and its WebAssembly load only when it is opened", () => {
   const importers = (pattern) => sources.filter(({ text }) => pattern.test(text)).map(({ file }) => file).sort();
   // The core is imported by the loader alone, and the loader by the creator alone.
   assert.deepEqual(importers(/from\s+["'][^"']*wasm\/flagcraft\.js["']/), ["src/Editor/FlagCreator/flagcraft.js"]);
-  assert.deepEqual(importers(/["'][^"']*FlagCreator\/flagcraft\.js["']|["']\.\/flagcraft\.js["']/), ["src/Editor/FlagCreator/FlagCreator.jsx"]);
+  // (And by the Community tab's Flags when a shared flag is used: its design is drawn by the
+  // core. Never a static import there: the core loads when Use is pressed.)
+  assert.deepEqual(importers(/["'][^"']*FlagCreator\/flagcraft\.js["']|["']\.\/flagcraft\.js["']/), ["src/Editor/FlagCreator/FlagCreator.jsx", "src/Game/GameUI/community/CommunityFlags.jsx"]);
+  const community = sources.find(({ file }) => file === "src/Game/GameUI/community/CommunityFlags.jsx").text;
+  assert.match(community, /await import\(["'][^"']*FlagCreator\/flagcraft\.js["']\)/);
+  assert.doesNotMatch(community, /^import [^;]*FlagCreator\/flagcraft\.js/m);
   // The creator is reached only through React.lazy: never a static import.
   for (const { file, text } of sources) {
     if (file.startsWith("src/Editor/FlagCreator/")) continue;

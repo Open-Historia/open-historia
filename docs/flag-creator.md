@@ -219,8 +219,9 @@ The picture is a PNG by all of its bytes (`pngSizeOf` in `server/flagFile.js`), 
 or its first few: every chunk in its place with its checksum right, nothing after the end, and the
 image data inflating to exactly the pixels the header gives, at most 4,000 a side (16 million
 pixels, the most the hub decodes). The picture is what a card shows. **Use** on a shared flag draws
-the design with the creator's own core (`flagSvgOfDesign`), so what goes on a country is what the
-design draws and the two cannot be different flags.
+the design with the creator's own core (`flagSvgOfDesign`) and puts a PNG of that drawing on the
+country, so what goes on a country is what the design draws, the two cannot be different flags,
+and no SVG made from another player's design is stored.
 
 The hub reads a flag file (and a mod file) with the game's own reader: it keeps copies of
 `server/flagFile.js` and `src/runtime/mods/modFile.js` and of what they import, pinned by
