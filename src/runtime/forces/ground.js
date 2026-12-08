@@ -776,14 +776,33 @@ export const createGround = (atlas, holders, stored = {}) => {
     }
     const found = [];
     const tried = new Set();
+    // (Who is hostile to whom, asked of the same few names over and over: each pair once.)
+    const foes = new Map();
+    const foe = (one, other) => {
+      let each = foes.get(one);
+      if (!each) {
+        each = new Map();
+        foes.set(one, each);
+      }
+      let known = each.get(other);
+      if (known === undefined) {
+        known = Boolean(hostile(one, other));
+        each.set(other, known);
+      }
+      return known;
+    };
+    const tree = s.t;
     for (const region of [...near].sort((one, other) => one - other)) {
       if (!has(region)) continue;
-      // (Its leaves, and the leaves of others its border runs through: a leaf's ground of a region is the part of it
-      // that lies in the region, whichever region its middle lies in.)
+      // (Its leaves as small as a speck's, and those of others its border runs through: a leaf's ground of a region is
+      // the part of it that lies in the region, whichever region its middle lies in. As forEachLeafOf finds them, the
+      // depth asked first.)
       const leaves = [];
-      forEachLeafOf(s.t, map, region, (n, own) => {
-        if (s.t.kid[n] < 0 && s.t.depth[n] >= least) leaves.push(n);
-      }, true);
+      const [west, south, east, north] = regionBoxOf(map, region);
+      forEachLeafIn(tree, west, south, east, north, (n) => {
+        if (tree.depth[n] < least) return;
+        if (tree.reg[n] === region || (tree.flag[n] & MIXED && !(uncut(tree, n) && tree.cut.has(region)) && regionsIn(tree, map, n).includes(region))) leaves.push(n);
+      });
       for (const n of leaves) {
         if (tried.has(n * SEEN_REGIONS + region)) continue;
         const side = nameIn(n, region);
@@ -795,7 +814,7 @@ export const createGround = (atlas, holders, stored = {}) => {
           if (next < 0) continue;
           for (const other of regionsOf(next)) {
             const name = nameIn(next, other);
-            if (name && hostile(side, name)) {
+            if (name && foe(side, name)) {
               by = name;
               break;
             }
@@ -805,7 +824,7 @@ export const createGround = (atlas, holders, stored = {}) => {
         const key = nameKey(by);
         const may = (leaf, at) => {
           const name = nameIn(leaf, at);
-          return Boolean(name) && nameKey(name) !== key && hostile(by, name);
+          return Boolean(name) && nameKey(name) !== key && foe(by, name);
         };
         const mine = (leaf, at) => at !== SEA && nameKey(nameIn(leaf, at)) === key;
         const { shut, speck } = speckFrom(n, region, may, mine, null);
