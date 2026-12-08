@@ -43,7 +43,7 @@ import { createCommander } from "../../runtime/forces/planner.js";
 import { forcesEdgeOf } from "../../runtime/forces/edge.js";
 import { FAIR_EDGE } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
-import { copier } from "../../runtime/forces/copy.js";
+import { copier, sizeOf } from "../../runtime/forces/copy.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { createStaff, plainStaff } from "../../runtime/forces/staff.js";
 import { createAdvice, normalizeAdvised } from "../../runtime/forces/advised.js";
@@ -560,11 +560,15 @@ export const demobilise = (forces, { foughtIn = new Set(), fights = () => false,
 // A turn's land war: the run, stepped (yielding to the page every few days
 // where `pause` is given), and its result.
 //   onDay            (day, days) => void, as each day is done: for the player to see the war going on
-//   checkpointEvery  so many days apart, and on the last morning, the run is checkpointed (runtime/forces/run.js
-//                    checkpoint): `checkpoints`, [{ day, checkpoint }], beside the result. 0 for none
+//   checkpointEvery  so many days apart (1: every morning), and on the last morning, the run is checkpointed
+//                    (runtime/forces/run.js checkpoint): `checkpoints`, [{ day, checkpoint }], beside the result. 0 for none
+//   checkpointBytes  the most its checkpoints may hold, as runtime/forces/copy.js guesses it (each shares with the one
+//                    before: what has not changed since is not copied again). Past it every other one is let go, and
+//                    from then on only every other of the mornings checkpointed till then is (and so on). `peak`, beside
+//                    them: the most they held
 //   from             a checkpoint of this very run (the same world, seed and script, and the same days until its
 //                    morning: resumeDayOf), gone on with from its morning with this input
-export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, from = null, ...given } = {}) => {
+export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null, ...given } = {}) => {
   const input = forcesInput(given);
   const run = createForcesRun(input, from?.turn ? from.engine : from);
   const count = createWarCount(run, run.era);
@@ -578,10 +582,26 @@ export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = nul
   }
   const checkpoints = [];
   const every = Math.max(0, Math.round(Number(checkpointEvery) || 0));
+  const most = Number(checkpointBytes) > 0 ? Number(checkpointBytes) : Infinity;
+  let stride = every;
+  let held = 0;
+  let peak = 0;
   const checkpoint = () => ({ engine: run.checkpoint(), turn: copier()({ count: count.kept(), foughtIn }) });
+  // (What the checkpoints kept hold in all, each thing they share counted once, less what they point at uncopied.)
+  const holding = () => sizeOf(checkpoints.map((entry) => entry.checkpoint), checkpoints.flatMap((entry) => entry.checkpoint.engine.shared));
   for (let day = run.day; day < input.days; day += 1) {
     // (Not on the first morning: going on from there is fighting the run whole.)
-    if (every > 0 && day > 0 && day % every === 0) checkpoints.push({ day, checkpoint: checkpoint() });
+    if (every > 0 && day > 0 && day % stride === 0) {
+      const made = checkpoint();
+      checkpoints.push({ day, checkpoint: made });
+      held += made.engine.bytes;
+      peak = Math.max(peak, held);
+      while (held > most && checkpoints.length > 1) {
+        stride *= 2;
+        for (let at = checkpoints.length - 1; at >= 0; at -= 1) if (checkpoints[at].day % stride !== 0) checkpoints.splice(at, 1);
+        held = holding();
+      }
+    }
     count.morning();
     run.step();
     count.evening();
@@ -589,7 +609,11 @@ export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = nul
     if (typeof onDay === "function") onDay(day + 1, input.days);
     if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
   }
-  if (every > 0) checkpoints.push({ day: run.day, checkpoint: checkpoint() });
+  if (every > 0) {
+    const made = checkpoint();
+    checkpoints.push({ day: run.day, checkpoint: made });
+    peak = Math.max(peak, held + made.engine.bytes);
+  }
   // (A posture, a scenario's front's or the story's, stands no longer once its country is at war no more.)
   input.standing?.endPeace?.((owner) => run.relations.atWar(owner));
   const result = run.result();
@@ -609,7 +633,7 @@ export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = nul
   // engine's), and what the war did to each besides the ground (createWarCount): the turn's weariness and war resources.
   const manpower = result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: returned.get(nameKey(entry.owner))?.men ?? 0 }));
   for (const [key, entry] of returned) if (!result.drawn.some((drawn) => nameKey(drawn.owner) === key)) manpower.push({ name: entry.name, drawn: 0, returned: entry.men });
-  return { ...result, forces: after.forces, manpower, ...count.write(run.day), fromDate: given.fromDate, dateOf: input.dateOf, ...(every > 0 ? { checkpoints } : {}) };
+  return { ...result, forces: after.forces, manpower, ...count.write(run.day), fromDate: given.fromDate, dateOf: input.dateOf, ...(every > 0 ? { checkpoints, peak } : {}) };
 };
 
 // What a turn's run is told happens on which of its days, as resumeDayOf compares two of them: how many days it has,

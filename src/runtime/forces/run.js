@@ -60,7 +60,7 @@ import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relat
 import { keepRunApart } from "./separation.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
-import { copier, mapParts } from "./copy.js";
+import { copier, mapParts, sharer } from "./copy.js";
 import { bystanderTo, claimGround, settleGround } from "./taking.js";
 import { readEdge } from "./tilt.js";
 import { assignTasks } from "./tasks.js";
@@ -1223,10 +1223,11 @@ export const createForcesRun = (input = {}, from = null) => {
   // A checkpoint of the run as this morning finds it (the evening before, once a day is done): everything it holds
   // that changes as it goes, copied (copy.js), for a run made from it (createForcesRun's `from`) to go on from here
   // as this one would. What the map is, and what the ground reads once and never changes, is pointed at, not copied.
-  // Its input is not kept: the run gone on with is given its own.
+  // Its input is not kept: the run gone on with is given its own. Each checkpoint SHARES with the one taken before it
+  // (copy.js sharer): what has not changed since is the very copy made then, and the ground tree is kept in pages, so
+  // that a run may be checkpointed every morning. `bytes`: what this one made new, as copy.js guesses it.
   run.checkpoint = () => {
-    const copy = copier(mapParts(atlas));
-    const ground = run.ground.checkpoint(copy);
+    const ground = run.ground.checkpoint((value) => value);
     // (What only grows, a day at a time, is pointed at with how far it had come: the log, each entry made once, and
     // the ways kept, a point a day. A run gone on with takes as much of each as there was.)
     const shared = [...ground.shared, run.log];
@@ -1237,7 +1238,6 @@ export const createForcesRun = (input = {}, from = null) => {
         shared.push(way, way.days, way.lngs, way.lats, way.back);
       }
     }
-    for (const thing of shared) copy.keep(thing);
     const data = {};
     for (const key of Object.keys(run)) {
       if (typeof run[key] === "function" || UNKEPT.has(key)) continue;
@@ -1245,21 +1245,19 @@ export const createForcesRun = (input = {}, from = null) => {
     }
     const townHolders = [];
     for (const found of towns.values()) for (const town of found) townHolders.push(town.holder);
-    return {
-      day: run.day,
-      shared,
+    const made = share({
       ground: ground.state,
-      run: copy(data),
-      log: run.log.length,
-      holders: copy(run.holders.kept()),
-      nearby: run.nearby ? copy(run.nearby.kept()) : null,
-      tracker: run.tracker ? ways : null,
-      director: copy(direct.kept()),
-      staff: typeof input.staff?.kept === "function" ? copy(input.staff.kept(run)) : null,
-      onDay: typeof input.onDay?.kept === "function" ? copy(input.onDay.kept()) : null,
-      own: copy({ incursionsRead, awake, raisedToday, townHolders, ready: run.lines.map((line) => readyOn.get(line)), admiralty: run.admiraltyRead === undefined ? "" : run.admiraltyRead === run.relations ? "current" : "stale" }),
-    };
+      run: data,
+      holders: run.holders.kept(),
+      nearby: run.nearby ? run.nearby.kept() : null,
+      director: direct.kept(),
+      staff: typeof input.staff?.kept === "function" ? input.staff.kept(run) : null,
+      onDay: typeof input.onDay?.kept === "function" ? input.onDay.kept() : null,
+      own: { incursionsRead, awake, raisedToday, townHolders, ready: run.lines.map((line) => readyOn.get(line)), admiralty: run.admiraltyRead === undefined ? "" : run.admiraltyRead === run.relations ? "current" : "stale" },
+    }, shared);
+    return { day: run.day, shared, log: run.log.length, tracker: run.tracker ? ways : null, bytes: share.size().made, ...made };
   };
+  const share = sharer(mapParts(atlas));
 
   if (was) {
     // Going on from a checkpoint: what the run held then, in place of what it was made with.
