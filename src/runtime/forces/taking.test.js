@@ -374,7 +374,7 @@ test("a part of a region owned by a country outside its war stays its own as the
   assert.ok(Math.abs(cleared.run.ground.shareOf(cleared.region, (name) => name === "Cisland") - cleared.cisland) < 0.01);
   // Taken: Aland holds all but the last of it beside Cisland's small part, and nobody of Borduria's stands in it.
   const taken = setUp(0.05, 4);
-  taken.run.ground.claim("Aland", [taken.bx - 0.5, taken.by], [taken.bx + 0.6, taken.by], 50, [taken.region], null, (name) => name === "Borduria");
+  taken.run.ground.claim("Aland", [taken.bx - 0.5, taken.by], [taken.bx + 0.6, taken.by], 50, [taken.region], (name) => name === "Borduria");
   assert.ok(taken.run.ground.shareOf(taken.region, (name) => name === "Borduria") > 0);
   taken.run.step();
   assert.deepEqual(taken.run.flips.map((flip) => flip.how), ["taken"]);
