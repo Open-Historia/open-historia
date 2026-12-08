@@ -38,7 +38,7 @@ import { drawFrom, kmBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { landingDue } from "./naval.js";
-import { foundBy } from "./sight.js";
+import { findsFrom, foundBy } from "./sight.js";
 import { FULL_READY, wingMissionOf, wingRecord } from "./wings.js";
 
 export const AIR_SUPPORT = 0.25;
@@ -305,6 +305,7 @@ export const airMissions = (run) => {
   for (const wing of aloft) {
     sheet.add(wing);
     if (wing.fig.seesAircraft > seesMost) seesMost = wing.fig.seesAircraft;
+    if (wing.fig.seesSubmarines > seesMost) seesMost = wing.fig.seesSubmarines;
   }
   // 1 fighters against fighters: what each wing aloft has against it, and with it, in the sky about it.
   const sky = new Map();
@@ -313,12 +314,16 @@ export const airMissions = (run) => {
     let theirs = 0;
     for (const other of sheet.near(wing.lng, wing.lat, seesMost)) {
       const far = kmBetween(wing.lng, wing.lat, other.lng, other.lat, measure);
-      const meets = Math.max(AIR_MEET_KM, other.fig.seesAircraft * (wing.fig.low ? 0.5 : 1));
-      if (far > meets) continue;
       const weight = airPower(other) * fliesOver(run, other.region);
-      if (other.key === wing.key || run.relations.together(wing.owner, other.owner)) mine += weight;
-      // (A hidden or hard-to-find wing is set on only by those that found it.)
-      else if (run.relations.hostile(wing.owner, other.owner) && (!wing.fig.low || far <= meets)) theirs += weight;
+      if (other.key === wing.key || run.relations.together(wing.owner, other.owner)) {
+        if (far <= Math.max(AIR_MEET_KM, other.fig.seesAircraft * (wing.fig.low ? 0.5 : 1))) mine += weight;
+        continue;
+      }
+      // (The enemy sets on it only where he finds it, as the sight table does (sight.js findsFrom): a low wing from half
+      // as far, though always over one place; a hidden one only by what finds the hidden, from no nearer than that.)
+      const finds = findsFrom(other.fig, wing.fig);
+      const meets = wing.fig.hidden ? finds : Math.max(AIR_MEET_KM, finds);
+      if (meets > 0 && far <= meets && run.relations.hostile(wing.owner, other.owner)) theirs += weight;
     }
     sky.set(wing.id, { mine, theirs });
   }
@@ -377,9 +382,10 @@ const flakAt = (run, wing, at) => {
     const gun = weaponOn(ship.fig, "aircraft");
     if (!gun) continue;
     const far = km(run, [ship.lng, ship.lat], at);
-    if (far <= Math.max(gun.reach, 5)) fire += gun.power * (ship.strength / FULL_STRENGTH) * ship.quality;
+    // (A hidden wing is fired on only by a ship that finds it.)
+    if (far <= Math.max(gun.reach, 5) && (!wing.fig.hidden || (findsFrom(ship.fig, wing.fig) > 0 && far <= findsFrom(ship.fig, wing.fig)))) fire += gun.power * (ship.strength / FULL_STRENGTH) * ship.quality;
   }
-  if (run.arms.shore.size > 0) {
+  if (run.arms.shore.size > 0 && !wing.fig.hidden) {
     for (const troop of run.troops) {
       if (troop.gone || troop.region < 0 || !run.arms.shore.has(troop.unitType) || !run.relations.hostile(troop.owner, wing.owner)) continue;
       const gun = weaponOn(run.arms.shore.get(troop.unitType), "aircraft");

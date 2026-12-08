@@ -7,7 +7,8 @@
 //
 //   ships        a fleet plain to see, by `sees.ships`; one hard to find ("low") from half as far (arms.js LOW_SEEN)
 //   submarines   a fleet hidden until hunted, by `sees.submarines` only: nothing else finds it at all
-//   aircraft     a wing aloft, by `sees.aircraft`; a low one from half as far
+//   aircraft     a wing aloft, by `sees.aircraft`; a low one from half as far; one hidden until hunted (a stealth
+//                type), as a submarine is, by `sees.submarines` only
 //
 // What finds: a side's fleets where they lie, its wings where they flew today (wings.js) and from their base, its shore
 // batteries as far as their guns reach, and its coast: a harbour a country holds watches the water off it
@@ -42,9 +43,10 @@ const harbourSheetOf = (atlas) => {
 
 // From how far a finder's figures find a thing of these figures: 0 for never.
 //   fig      the finder's (arms.js figures, or { seesShips, seesSubmarines, seesAircraft })
-//   target   the found thing's: { target: "ships" | "submarines" | "aircraft", low }
+//   target   the found thing's: { target: "ships" | "submarines" | "aircraft", low, hidden }: a hidden thing, a
+//            submarine or a hidden aircraft, by what finds submarines only
 export const findsFrom = (fig, target) => {
-  const km = target.target === "submarines" ? fig.seesSubmarines : target.target === "aircraft" ? fig.seesAircraft : fig.seesShips;
+  const km = target.target === "submarines" || target.hidden ? fig.seesSubmarines : target.target === "aircraft" ? fig.seesAircraft : fig.seesShips;
   return (Number(km) || 0) * (target.low ? LOW_SEEN : 1);
 };
 

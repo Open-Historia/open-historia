@@ -18,7 +18,7 @@ one. A scenario can have galleys and F-22s together if its designer wants them. 
 | `range` | sea, air | For air: how far from its base a wing acts in a day. For sea: how far from a harbour its side holds the fleet may go: no course that takes it farther is sailed (going home always is), and its staff sends it nowhere farther. 0 means anywhere. |
 | `weapons` | all | Up to 3, one per target kind: `{ hits, power, reach }`. `hits` is one of `ships`, `submarines`, `aircraft`, `troops`, `bases`. `power` is how hard it hits (1 is an ordinary warship's guns). `reach` is in km; an aircraft's weapon acts wherever it flies. |
 | `sees` | all | `{ ships, submarines, aircraft }`: the distance in km at which it finds each kind. |
-| `seen` | sea, air | `low` means it is found from half as far. `hidden` means only something that sees submarines can find it. |
+| `seen` | sea, air | `low` means it is found from half as far. `hidden` means only something that sees submarines can find it: a hidden ship or aircraft is fought, and fired on, only by what finds it so (no shore battery fires on a hidden aircraft). |
 | `basing` | sea, air | `harbour` (sea default), `airfield` (air default), `deck` (aboard a carrier of its side), or `anywhere` on its own ground: an aircraft type based anywhere needs no airfield, is moved to the very place it is sent on its side's ground, and when its ground is taken goes to its side's nearest. |
 | `carries` | sea, air | `{ what: "troops" | "aircraft", count }`. |
 | `days` | sea, air | Days to build one. |

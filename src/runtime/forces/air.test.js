@@ -358,3 +358,29 @@ test("an aircraft type based anywhere lies where it is sent on its side's own gr
   assert.equal(run.rebaseWing(run.wings.find((wing) => wing.id === drone.id), { to: world.place(0, 6) }), true);
   assert.ok(run.wings.find((wing) => wing.id === drone.id).baseLng < world.place(0, 4)[0], "never on the enemy's ground");
 });
+
+test("a hidden aircraft type is found and fought only by what finds the hidden: the fighters and flak that set on a plain bomber let it through", () => {
+  const stealthy = normalizeUnitTypes([
+    { name: "Fighter", base: "air", role: "fighter", range: 600, weapons: [hit("aircraft", 1.2)], sees: { aircraft: 150 } },
+    { name: "Bomber", base: "air", role: "bomber", range: 900, weapons: [hit("troops", 1)] },
+    { name: "Stealth bomber", base: "air", role: "bomber", range: 900, seen: "hidden", weapons: [hit("troops", 1)] },
+    { name: "Hunter", base: "air", role: "fighter", range: 600, weapons: [hit("aircraft", 1.2)], sees: { aircraft: 150, submarines: 150 } },
+    { name: "Flak", base: "garrison", weapons: [hit("aircraft", 2, 20)], ground: 0 },
+  ]);
+  const of = (name) => stealthy.find((type) => type.name === name).id;
+  const raid = (kind, defender) => {
+    const world = worldOf({ layout: land(), legend, step: 1, wars: [war("Aland", "Borduria")] });
+    world.stand("Borduria", 1, 6);
+    world.stand("Borduria", 1, 6, { unitType: of("Flak"), kind: "garrison" });
+    const bomber = world.wing("Aland", 1, 0, { unitType: of(kind), kind: "bomber", mission: mission("strike", world.place(1, 6)) });
+    for (let at = 0; at < 2; at += 1) world.wing("Borduria", 1, 7, { unitType: of(defender), mission: mission("patrol", world.place(1, 6)) });
+    const result = world.run(3, { arms: false, unitTypes: stealthy, players: ["Aland", "Borduria"] });
+    return result.forces.wings.find((wing) => wing.id === bomber.id)?.strength ?? 0;
+  };
+  const plain = raid("Bomber", "Fighter");
+  const hidden = raid("Stealth bomber", "Fighter");
+  const hunted = raid("Stealth bomber", "Hunter");
+  assert.ok(plain < 100, `the plain bomber is hurt: ${plain}`);
+  assert.equal(hidden, 100, "the hidden one is not found, nor fired on");
+  assert.ok(hunted < 100, `by fighters that find the hidden it is: ${hunted}`);
+});
