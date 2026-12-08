@@ -226,3 +226,57 @@ test("three on one: the one pressed loses more than one alone would make it, and
   assert.ok(paid(three) < paid(one), `the three pay ${paid(three).toFixed(2)} between them, one alone ${paid(one).toFixed(2)}`);
   assert.ok(lost(three) < FIGHT_LOSS * Math.sqrt(3) * (1 + LUCK) + 1e-9, "and no more than the square root of three to one comes to");
 });
+
+test("a blow of no weight is no blow: a sky that stops the fighting makes no fight and no NaN, and the formation's other losses stand", () => {
+  const world = worldOf({ layout: ["AAB"], legend, step: 1, wars: atWar });
+  const [lng, lat] = world.place(0, 2);
+  const defender = world.stand("Borduria", 0, 2, { mode: "defend" });
+  world.order({ owner: "Borduria", kind: "hold", units: [defender.id], stand: true });
+  // One attacker in a region whose sky stops all fighting, and one in the defender's own region, where it does not.
+  const [wx, wy] = offsetBy(lng, lat, -8, 0, world.atlas.measure);
+  const stopped = world.stand("Aland", 0, 2, { lng: wx, lat: wy, mode: "attack" });
+  const [ex, ey] = offsetBy(lng, lat, 0, 8, world.atlas.measure);
+  const fighting = world.stand("Aland", 0, 2, { lng: ex, lat: ey, mode: "attack" });
+  const run = world.begin({ menLeft: () => 0 });
+  const truce = world.region(0, 1);
+  const sky = run.sky;
+  // (Its region moved into the truce's: it stands just over the border, where the sky says attack 0.)
+  run.sky = (region) => ({ ...sky(region), attack: region === truce ? 0 : sky(region).attack });
+  of(run, stopped).region = truce;
+  run.step();
+  const held = of(run, defender);
+  assert.ok(Number.isFinite(held.strength) && held.strength < 100, `the defender lost what the other attacker struck: ${held.strength}`);
+  for (const battle of run.result().battles ?? []) for (const side of battle.sides) assert.ok(Number.isFinite(side.lost), `a battle's loss is a number: ${JSON.stringify(side)}`);
+  // Where nobody may strike at all, nobody fought.
+  const calm = worldOf({ layout: ["AAB"], legend, step: 1, wars: atWar });
+  const still = calm.stand("Borduria", 0, 2, { mode: "defend" });
+  const [cx, cy] = offsetBy(lng, lat, -8, 0, calm.atlas.measure);
+  calm.stand("Aland", 0, 2, { lng: cx, lat: cy, mode: "attack" });
+  const quiet = calm.begin({ menLeft: () => 0 });
+  const calmSky = quiet.sky;
+  quiet.sky = (region) => ({ ...calmSky(region), attack: 0 });
+  quiet.step();
+  assert.equal(of(quiet, still).fought, false);
+  assert.equal(of(quiet, still).strength, 100);
+  assert.deepEqual(quiet.result().battles ?? [], []);
+});
+
+test("a battle's loss is what was really lost: a formation in several fights in one day loses in them what it had, no more and no less", () => {
+  const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
+  const [lng, lat] = world.place(0, 1);
+  // (Just above where one worn down is gone: GONE_AT. What is left of it then is lost with it.)
+  const defender = world.stand("Borduria", 0, 1, { mode: "defend", strength: 9 });
+  world.order({ owner: "Borduria", kind: "hold", units: [defender.id], stand: true });
+  const attackers = [[-1, 0], [0, 1], [0, -1], [1, 0]].map(([east, north]) => {
+    const [x, y] = offsetBy(lng, lat, east * 8, north * 8, world.atlas.measure);
+    return world.stand("Aland", 0, 1, { lng: x, lat: y, mode: "attack" });
+  });
+  world.order({ owner: "Aland", kind: "attack", units: attackers.map((troop) => troop.id), regions: [world.id(0, 1)] });
+  const run = world.begin({ menLeft: () => 0 });
+  run.step();
+  const result = run.result();
+  const inBattles = (result.battles ?? []).flatMap((battle) => battle.sides).filter((side) => side.owner === "Borduria").reduce((sum, side) => sum + side.lost, 0);
+  const lost = run.losses.get("borduria")?.strength ?? 0;
+  assert.ok(lost > 0 && lost <= 9 + 1e-9, `it lost ${lost} of the 9 it had`);
+  assert.ok(Math.abs(inBattles - lost) < 0.01 + 1e-9, `the battles count ${inBattles}, the run ${lost}`);
+});

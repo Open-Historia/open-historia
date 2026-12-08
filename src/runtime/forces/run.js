@@ -972,7 +972,7 @@ export const createForcesRun = (input = {}, from = null) => {
         side = { owner: troop.owner, lost: 0, formations: new Set(), attacked: false };
         battle.sides.set(troop.key, side);
       }
-      side.lost += Math.min(troop.strength, lost);
+      side.lost += lost;
       side.formations.add(troop.id);
       if (pressed) side.attacked = true;
     }

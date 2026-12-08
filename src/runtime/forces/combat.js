@@ -325,6 +325,8 @@ export const fightDay = (run) => {
   // one pressing brings (its share of itself, where it presses more than one) against what the one pressed stands
   // against it with. (One falling back presses nobody, and gives nothing.)
   const blows = new Map();
+  // (And the pairs a blow was struck between: a pair with none fought no fight.)
+  const struck = new Set();
   for (const pair of live) {
     for (const [from, upon, wants, back] of [[pair.a, pair.b, pair.aWants, pair.bWants], [pair.b, pair.a, pair.bWants, pair.aWants]]) {
       if (!wants || from.out) continue;
@@ -335,9 +337,12 @@ export const fightDay = (run) => {
       if (from.region !== upon.region && from.region >= 0 && upon.region >= 0 && atlas.linkOf(from.region, upon.region)?.kind === "strait") weight *= STRAIT_ATTACK;
       // (Where the line was struck between two of its formations, the one that answers for that stretch is spread along it.)
       if (pair.thin && pair.thin.of === from) weight *= pair.thin.share;
+      // (A blow of no weight is no blow: a sky or a dated event that stops all fighting where it would be struck from.)
+      if (!(weight > 0)) continue;
       const stands = (upon.strength / 100) * defenceOf(run, upon, !back && !upon.out, from) * (pair.thin && pair.thin.of === upon ? pair.thin.share : 1) * (upon.rested ? 1 + STILL_EDGE : 1);
       const list = blows.get(upon) ?? blows.set(upon, []).get(upon);
       list.push({ from, pair, odds: weight / Math.max(1e-6, stands), back });
+      struck.add(pair);
     }
   }
   // What a blow does is a day's loss at even odds, by the square root of the odds: the one pressed loses by the odds
@@ -367,11 +372,9 @@ export const fightDay = (run) => {
       if (!blow.back && !upon.out) take(blow.from, blow.pair, cost * (blow.odds / odds) * fortune(upon, blow.from) * tilt(upon, blow.from));
     }
   }
-  for (const pair of live) {
+  for (const pair of struck) {
     pair.a.fought = true;
     pair.b.fought = true;
-    const [onA, onB] = noted.get(pair);
-    run.noteFight(pair, onA, onB);
   }
   // An assault on a line costs each formation in it, by the line's level (constants.js assaultLossPerDay).
   for (const line of run.lines) {
@@ -388,8 +391,11 @@ export const fightDay = (run) => {
     pressed: (line, stretch) => line.assault[stretch].length > 0,
     tell: (kind, line, stretch) => run.say({ k: kind, line: line.id, name: line.name, owner: line.owner, stretch, by: kind === "breach" ? [...new Set(line.assault[stretch].map((troop) => troop.owner))] : [] }),
   });
+  // (What each had before the day's losses: what it lost in each fight is its share of what it really lost.)
+  const had = new Map();
   for (const [troop, lost] of toll) {
     if (troop.gone) continue;
+    had.set(troop, troop.strength);
     run.lose(troop, lost);
     if (troop.gone || troop.out || troop.strength >= BREAK_AT || troop.stand) continue;
     troop.refuge = refugeOf(run, troop);
@@ -399,6 +405,17 @@ export const fightDay = (run) => {
     troop.works = 0;
     troop.route = null;
     run.say({ k: "broke", id: troop.id, owner: troop.owner, at: troop.region });
+  }
+  // Each fight noted for the telling, with what each side lost in it: its share of the day's toll of what the formation
+  // really lost that day (run.lose: never more than it had, however many fights it was in, and all it had where it was
+  // worn to nothing), so that the battles tell the losses the run counts.
+  const really = (troop, lost) => {
+    const all = toll.get(troop) ?? 0;
+    return all > 0 && had.has(troop) ? (lost * (had.get(troop) - troop.strength)) / all : 0;
+  };
+  for (const pair of struck) {
+    const [onA, onB] = noted.get(pair);
+    run.noteFight(pair, really(pair.a, onA), really(pair.b, onB));
   }
   giveGround(run, blows);
   // Who did not advance today, for tomorrow's fight: it made no attack and went nowhere (STILL_EDGE).
