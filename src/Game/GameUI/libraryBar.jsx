@@ -1,5 +1,7 @@
 /*! Open Historia — portions (map-editor embed, apply-to-scenario, country picker) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import NewScenarioArms from "./NewScenarioArms.jsx";
+import { withArmsChosen } from "../../runtime/unitTypeSets.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SCREEN_HEIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { Presence } from "./presence.jsx";
@@ -3738,14 +3740,18 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   };
 
 
-  // Blank scenario from the menu's + tile: create (seeded server-side from the
-  // default scenario) and drop straight into its editor, above the menu.
-  const handleCreateScenario = async () => {
+  // Blank scenario from the menu's + tile: its ships and aircraft chosen first
+  // (NewScenarioArms.jsx), then create (seeded server-side from the default
+  // scenario) and drop straight into its editor, above the menu, with the set
+  // chosen in place of the sea and air types it was copied with.
+  const [choosingArms, setChoosingArms] = useState(false);
+  const handleCreateScenario = async (armsId = "none") => {
     setEditorError(null);
     setIsBusy(true);
     try {
       const details = await createScenario({ name: "New Scenario", setActive: true });
       await openScenarioEditor(details.scenario.id);
+      setEditorState((current) => (current ? { ...current, ...withArmsChosen(current.unitTypes, current.warSettings, armsId) } : current));
     } catch (nextError) {
       setEditorError(nextError.message);
     } finally {
@@ -5752,7 +5758,8 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                     </div>
                   )}
                 >
-                  {(scenarioView === "all" || scenarioView === "yours") && !scenarioSearch.trim() ? <CreateScenarioTile busy={isBusy} onCreate={handleCreateScenario} /> : null}
+                  {(scenarioView === "all" || scenarioView === "yours") && !scenarioSearch.trim() ? <CreateScenarioTile busy={isBusy} onCreate={() => setChoosingArms(true)} /> : null}
+                  {choosingArms ? <NewScenarioArms busy={isBusy} onCancel={() => setChoosingArms(false)} onPick={(id) => { setChoosingArms(false); handleCreateScenario(id); }} /> : null}
                   {/* Until the library has come, its cards' outlines, after the + that is already there. */}
                   {loaded
                     ? browsedScenarios.map((scenario) => (

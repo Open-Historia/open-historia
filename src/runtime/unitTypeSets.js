@@ -129,6 +129,20 @@ export const withTypes = (types, added) => {
 };
 export const withSet = (types, id) => withTypes(types, unitTypeSet(id)?.types ?? []);
 
+// A new scenario's ships and aircraft as its designer chose them when it was made: the sea and air types it was copied
+// with (and the shore types of any set) let go, and the chosen set's put in their place, or none at all ("none": no
+// navy and no air force). { unitTypes, warSettings }.
+const SET_NAMES = new Set(UNIT_TYPE_SETS.flatMap((set) => set.types.map((type) => fold(type.name))));
+export const withArmsChosen = (types, warSettings, id) => {
+  const kept = list(types).filter((type) => type?.base !== "naval" && type?.base !== "air" && !SET_NAMES.has(fold(type?.name)));
+  const set = unitTypeSet(id);
+  const { shipping: _shipping, arms: _arms, ...rest } = warSettings && typeof warSettings === "object" ? warSettings : {};
+  return {
+    unitTypes: set ? withTypes(kept, set.types) : normalizeUnitTypes(kept),
+    warSettings: { ...rest, arms: set ? set.id : "none", ...(set ? { shipping: { ...set.shipping } } : {}) },
+  };
+};
+
 // ---- an old save -------------------------------------------------------------------------------------------
 //
 // A game played before ships and aircraft were unit types fought with figures read off its date: four ages of

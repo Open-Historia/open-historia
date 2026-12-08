@@ -8724,5 +8724,422 @@
   "customCities": true,
   "background": null,
   "basemap": "ocean",
-  "builtInMap": "modern-day-world-2026-10-v1"
+  "builtInMap": "modern-day-world-2026-10-v1",
+  "unitTypes": [
+    {
+      "id": "carrier-group",
+      "name": "Carrier group",
+      "base": "naval",
+      "attack": 1,
+      "toughness": 1.3,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "share": 0.1,
+      "role": "carrier",
+      "pace": 750,
+      "weapons": [
+        {
+          "hits": "aircraft",
+          "power": 1,
+          "reach": 60
+        },
+        {
+          "hits": "ships",
+          "power": 0.6,
+          "reach": 150
+        }
+      ],
+      "sees": {
+        "ships": 500,
+        "submarines": 60,
+        "aircraft": 450
+      },
+      "carries": {
+        "what": "aircraft",
+        "count": 4
+      },
+      "days": 400
+    },
+    {
+      "id": "missile-cruisers-and-destroyers",
+      "name": "Missile cruisers and destroyers",
+      "base": "naval",
+      "attack": 1,
+      "toughness": 1,
+      "speed": 1,
+      "icon": "",
+      "note": "Its cruise missiles reach far inland.",
+      "owners": [],
+      "share": 0.25,
+      "role": "capital",
+      "pace": 820,
+      "weapons": [
+        {
+          "hits": "ships",
+          "power": 1.8,
+          "reach": 400
+        },
+        {
+          "hits": "aircraft",
+          "power": 1.4,
+          "reach": 150
+        },
+        {
+          "hits": "troops",
+          "power": 1,
+          "reach": 1500
+        }
+      ],
+      "sees": {
+        "ships": 450,
+        "submarines": 50,
+        "aircraft": 400
+      },
+      "days": 300
+    },
+    {
+      "id": "frigates",
+      "name": "Frigates",
+      "base": "naval",
+      "attack": 1,
+      "toughness": 0.8,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "share": 0.25,
+      "role": "escort",
+      "pace": 780,
+      "weapons": [
+        {
+          "hits": "ships",
+          "power": 0.8,
+          "reach": 200
+        },
+        {
+          "hits": "submarines",
+          "power": 2,
+          "reach": 120
+        },
+        {
+          "hits": "aircraft",
+          "power": 0.8,
+          "reach": 50
+        }
+      ],
+      "sees": {
+        "ships": 350,
+        "submarines": 120,
+        "aircraft": 250
+      },
+      "days": 240
+    },
+    {
+      "id": "attack-submarine",
+      "name": "Attack submarine",
+      "base": "naval",
+      "attack": 1,
+      "toughness": 0.7,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "share": 0.2,
+      "role": "submarine",
+      "pace": 700,
+      "weapons": [
+        {
+          "hits": "ships",
+          "power": 1.6,
+          "reach": 300
+        },
+        {
+          "hits": "submarines",
+          "power": 1,
+          "reach": 60
+        },
+        {
+          "hits": "troops",
+          "power": 0.6,
+          "reach": 1500
+        }
+      ],
+      "sees": {
+        "ships": 300,
+        "submarines": 80
+      },
+      "seen": "hidden",
+      "days": 300
+    },
+    {
+      "id": "amphibious-ships",
+      "name": "Amphibious ships",
+      "base": "naval",
+      "attack": 1,
+      "toughness": 0.5,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "share": 0.15,
+      "role": "transport",
+      "pace": 640,
+      "weapons": [
+        {
+          "hits": "aircraft",
+          "power": 0.2,
+          "reach": 15
+        }
+      ],
+      "carries": {
+        "what": "troops",
+        "count": 12
+      },
+      "days": 240
+    },
+    {
+      "id": "minelayer",
+      "name": "Minelayer",
+      "base": "naval",
+      "attack": 1,
+      "toughness": 0.5,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "share": 0.05,
+      "role": "minelayer",
+      "pace": 560,
+      "weapons": [
+        {
+          "hits": "ships",
+          "power": 0.3,
+          "reach": 30
+        }
+      ],
+      "sees": {
+        "ships": 250
+      },
+      "days": 160
+    },
+    {
+      "id": "multirole-fighter-wing",
+      "name": "Multirole fighter wing",
+      "base": "air",
+      "attack": 1,
+      "toughness": 1,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "role": "fighter",
+      "range": 900,
+      "weapons": [
+        {
+          "hits": "aircraft",
+          "power": 1.4,
+          "reach": 0
+        },
+        {
+          "hits": "troops",
+          "power": 0.8,
+          "reach": 0
+        },
+        {
+          "hits": "ships",
+          "power": 0.9,
+          "reach": 0
+        }
+      ],
+      "sees": {
+        "ships": 250,
+        "aircraft": 300
+      },
+      "days": 240
+    },
+    {
+      "id": "carrier-air-wing",
+      "name": "Carrier air wing",
+      "base": "air",
+      "attack": 1,
+      "toughness": 1,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "role": "strike",
+      "range": 800,
+      "weapons": [
+        {
+          "hits": "ships",
+          "power": 1.6,
+          "reach": 0
+        },
+        {
+          "hits": "aircraft",
+          "power": 1.2,
+          "reach": 0
+        },
+        {
+          "hits": "troops",
+          "power": 0.8,
+          "reach": 0
+        }
+      ],
+      "sees": {
+        "ships": 400,
+        "aircraft": 300
+      },
+      "basing": "deck",
+      "days": 240
+    },
+    {
+      "id": "strategic-bombers",
+      "name": "Strategic bombers",
+      "base": "air",
+      "attack": 1,
+      "toughness": 0.9,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "role": "bomber",
+      "range": 5000,
+      "weapons": [
+        {
+          "hits": "bases",
+          "power": 1.8,
+          "reach": 0
+        },
+        {
+          "hits": "troops",
+          "power": 1,
+          "reach": 0
+        },
+        {
+          "hits": "ships",
+          "power": 0.8,
+          "reach": 0
+        }
+      ],
+      "sees": {
+        "ships": 300
+      },
+      "days": 360
+    },
+    {
+      "id": "maritime-patrol-aircraft",
+      "name": "Maritime patrol aircraft",
+      "base": "air",
+      "attack": 1,
+      "toughness": 0.6,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "role": "patrol",
+      "range": 2500,
+      "weapons": [
+        {
+          "hits": "submarines",
+          "power": 1.6,
+          "reach": 0
+        },
+        {
+          "hits": "ships",
+          "power": 0.8,
+          "reach": 0
+        }
+      ],
+      "sees": {
+        "ships": 500,
+        "submarines": 200
+      },
+      "days": 200
+    },
+    {
+      "id": "airlift-wing",
+      "name": "Airlift wing",
+      "base": "air",
+      "attack": 1,
+      "toughness": 0.5,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "role": "transport",
+      "range": 5500,
+      "carries": {
+        "what": "troops",
+        "count": 6
+      },
+      "days": 200
+    },
+    {
+      "id": "early-warning-aircraft",
+      "name": "Early-warning aircraft",
+      "base": "air",
+      "attack": 1,
+      "toughness": 0.5,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "role": "scout",
+      "range": 1500,
+      "sees": {
+        "ships": 500,
+        "aircraft": 600
+      },
+      "days": 240
+    },
+    {
+      "id": "shore-missile-battery",
+      "name": "Shore missile battery",
+      "base": "garrison",
+      "attack": 1,
+      "toughness": 1,
+      "speed": 1,
+      "icon": "",
+      "note": "Anti-ship missiles on lorries: a fleet within their reach that is found is fired on.",
+      "owners": [],
+      "ground": 0,
+      "weapons": [
+        {
+          "hits": "ships",
+          "power": 1.6,
+          "reach": 300
+        }
+      ]
+    },
+    {
+      "id": "surface-to-air-missiles",
+      "name": "Surface-to-air missiles",
+      "base": "garrison",
+      "attack": 1,
+      "toughness": 1,
+      "speed": 1,
+      "icon": "",
+      "note": "",
+      "owners": [],
+      "ground": 0,
+      "weapons": [
+        {
+          "hits": "aircraft",
+          "power": 1.4,
+          "reach": 150
+        }
+      ]
+    }
+  ],
+  "warSettings": {
+    "arms": "missile-age",
+    "shipping": {
+      "km": 650,
+      "lift": 30,
+      "feeds": 160
+    }
+  }
 }

@@ -149,3 +149,22 @@ test("a scenario with no sea type has no navy: none is raised, and none can be l
   assert.deepEqual(navyOf(run.arms, "Aland", 5), []);
   assert.equal(run.arms.hasSea, false);
 });
+
+test("a new scenario's ships and aircraft are the set its designer chose as it was made, and the built-in scenario has its own", async () => {
+  const { withArmsChosen } = await import("../unitTypeSets.js");
+  // Copied from the built-in scenario: its missile-age types and a type of the designer's own.
+  const seed = JSON.parse(fs.readFileSync(new URL("../../../server/seed/default/world.json", import.meta.url), "utf8"));
+  assert.equal(seed.warSettings.arms, "missile-age", "Modern Day is fought with the missile age's ships and aircraft");
+  assert.ok(seed.unitTypes.some((type) => type.base === "naval") && seed.unitTypes.some((type) => type.base === "air"));
+  const copied = [...seed.unitTypes, { name: "Militia", base: "infantry" }];
+  const sail = withArmsChosen(copied, seed.warSettings, "sail-and-shot");
+  assert.ok(sail.unitTypes.some((type) => type.name === "Ship of the line"));
+  assert.ok(!sail.unitTypes.some((type) => type.base === "air"), "the copied aircraft are let go");
+  assert.ok(sail.unitTypes.some((type) => type.name === "Militia"), "the designer's own types are kept");
+  assert.deepEqual(sail.warSettings, { arms: "sail-and-shot", shipping: { km: 170, lift: 12, feeds: 40 } });
+  const none = withArmsChosen(copied, seed.warSettings, "none");
+  assert.ok(!none.unitTypes.some((type) => type.base === "naval" || type.base === "air"));
+  assert.equal(none.warSettings.arms, "none");
+  // (Said "none", the scenario has no navy: nothing is carried over into it.)
+  assert.equal(armsOf({ unitTypes: none.unitTypes, warSettings: none.warSettings }).carried, false);
+});
