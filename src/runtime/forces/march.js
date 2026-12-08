@@ -380,6 +380,17 @@ const byIce = (run, troop, goal, land) => {
   return best;
 };
 
+// Whether the way a formation kept from an earlier day is still open to it: every region ahead of it on the way one it
+// may go onto today (mayStand). A war ended, leave withdrawn, a region handed over or settled by the story since it was
+// found closes it, and the way is found again, as overland finds its kept routes again where an answer has changed.
+const stillOpen = (run, troop, route) => {
+  for (let leg = troop.leg; leg < route.regions.length; leg += 1) {
+    const region = route.regions[leg];
+    if (region >= 0 && region !== troop.region && !mayStand(run, troop, region)) return false;
+  }
+  return true;
+};
+
 const planRoute = (run, troop, goal) => {
   const afloat = troop.region < 0;
   const land = afloat ? null : overland(run, troop, { lng: troop.lng, lat: troop.lat, region: troop.region }, { lng: goal[0], lat: goal[1] });
@@ -433,7 +444,7 @@ const marchOne = (run, troop, wall) => {
     return;
   }
   let route = troop.route;
-  if (!route || !troop.routeGoal || kmBetween(troop.routeGoal[0], troop.routeGoal[1], goal[0], goal[1], measure) > SAME_GOAL_KM) route = planRoute(run, troop, goal);
+  if (!route || !troop.routeGoal || kmBetween(troop.routeGoal[0], troop.routeGoal[1], goal[0], goal[1], measure) > SAME_GOAL_KM || !stillOpen(run, troop, route)) route = planRoute(run, troop, goal);
   if (!route) {
     troop.stuck = "there is no way to where it was sent, overland or by sea";
     return;

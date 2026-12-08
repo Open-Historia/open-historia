@@ -40,3 +40,20 @@ test("the chances a formation takes in its order (its own place, when it sets of
   assert.deepEqual(set("one"), set("one"), "the same war, the same chances");
   assert.notDeepEqual(set("one"), set("two"), "another war's seed, other chances");
 });
+
+test("a way kept from an earlier day is found again where it has closed: peace made mid-march, it walks no further through the other's land", () => {
+  const world = worldOf({ layout: ["ABBBBBA"], legend: { A: "Aland", B: "Borduria" }, wars: [war("Aland", "Borduria")] });
+  const stood = world.stand("Aland", 0, 0, { east: 0.3, mode: "defend" });
+  world.order({ owner: "Aland", kind: "move", units: [stood.id], to: world.place(0, 6) });
+  const run = world.begin();
+  const troop = run.troops.find((entry) => entry.id === stood.id);
+  for (let day = 0; day < 3; day += 1) run.step();
+  assert.ok(troop.route && troop.region === world.region(0, 2), "it is on its way through Borduria");
+  run.setWars([]);
+  const ahead = new Set([world.region(0, 3), world.region(0, 4), world.region(0, 5)]);
+  for (let day = 0; day < 12; day += 1) {
+    run.step();
+    assert.ok(!ahead.has(troop.region), `day ${run.day}: it went on into ${run.atlas.regions[troop.region]?.name}`);
+  }
+  assert.deepEqual(run.incidents, [], "it trespassed on nobody");
+});
