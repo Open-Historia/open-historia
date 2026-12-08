@@ -9,7 +9,7 @@ import { readOldGround } from "../oldGround.js";
 import { holdersOf } from "../parties.js";
 import { createForcesRun } from "../run.js";
 import { war, worldOf } from "../testKit.js";
-import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, forEachLeafOf, mapOf, mergeAll, regionBox, split, stampOf } from "./bintree.js";
+import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, forEachLeafOf, mapOf, mergeAll, regionBox, regionCellsOf, split, stampOf } from "./bintree.js";
 import { COS_TRUE, X_MOST, kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
@@ -312,8 +312,9 @@ test("a war fought on the tree: deterministic, and gone on with from a checkpoin
 });
 
 test("whenever what is painted of a region is counted otherwise, by a stroke of paint or a leaf its border runs through halved or joined, the region's count of changes moves", () => {
-  // (What is asked of a region's ground is kept by it, ground.js versionOf: a split leaf on a border counts its halves'
-  // ground to the regions their middles lie in, and a region beside the fighting had its share kept from before.)
+  // (What is asked of a region's ground is kept by it, ground.js versionOf: a split leaf on a border rounds its halves'
+  // ground of each region to whole cells, the region's ground in all with it, and a region beside the fighting had its
+  // share kept from before.)
   const kit = worldOf({ layout: ["AB", "NB"], legend, step: 1.37, west: 20.29, north: 51.83 });
   const holders = holdersOf(kit.atlas, kit.input());
   const ground = createGround(kit.atlas, holders);
@@ -324,7 +325,7 @@ test("whenever what is painted of a region is counted otherwise, by a stroke of 
     const t = ground.tree();
     const side = [];
     for (const [n, each] of t.side) if (each.has(region)) side.push([n, each.get(region)]);
-    return JSON.stringify([[...(t.held.get(region) ?? [])], side]);
+    return JSON.stringify([[...(t.held.get(region) ?? [])], side, t.regionCells[region]]);
   };
   const look = () => regions.map((region) => [painted(region), stampOf(ground.tree(), region)]);
   let moved = 0;
@@ -382,4 +383,36 @@ test("a region a file cuts in two at the 180th meridian has one box across it, n
   assert.equal(ground.holderAt(179.5, 65), "Esland");
   assert.equal(ground.holderAt(-179.5, 65), "Esland");
   assert.equal(ground.holderAt(177, 65.9), "Rusland");
+});
+
+// "Region shares compare the wrong areas: ground held in neighbouring leaves is never counted, border leaves count whole
+// to the region their middle lies in, and the total comes from the atlas" (review, 2026-12-08): each leaf's ground of
+// each region it reaches is the region's outline clipped by it, so a region's ground in the tree, cut only as its
+// borders ask (not to the front's depth), is its area.
+test("a region's ground in the tree, leaf by leaf through its border, is its area on the map, small regions too", () => {
+  const atlas = realAtlas(-104, 17, -96, 23);
+  const { t: base, map } = baseTree(atlas);
+  const t = cloneTree(base);
+  for (let region = 0; region < atlas.regions.length; region += 1) cutRegion(t, map, region);
+  assert.ok(atlas.regions.length > 5);
+  for (let region = 0; region < atlas.regions.length; region += 1) {
+    const { areaKm2 } = atlas.regions[region];
+    const off = Math.abs(t.regionCells[region] * CELL_KM2 - areaKm2) / areaKm2;
+    assert.ok(off < 1e-4, `${atlas.regions[region].name}: ${(off * 100).toFixed(4)}% off its ${areaKm2.toFixed(0)} km2`);
+    assert.ok(Math.abs(regionCellsOf(map, region) * CELL_KM2 - areaKm2) / areaKm2 < 1e-6);
+  }
+  // Halved down to the front's depth and joined again, the totals come back to the cell.
+  const before = t.regionCells.slice();
+  const pending = new Set();
+  const [west, south, east, north] = regionBox(map, 0);
+  for (let pass = 0; pass < 6; pass += 1) {
+    const coarse = [];
+    forEachLeafIn(t, west, south, east, north, (n) => {
+      if (t.flag[n] & MIXED && t.depth[n] < 24) coarse.push(n);
+    });
+    for (const n of coarse) if (t.kid[n] < 0) split(t, map, n, (m) => pending.add(m));
+  }
+  for (let region = 0; region < atlas.regions.length; region += 1) assert.ok(Math.abs(t.regionCells[region] - before[region]) / before[region] < 1e-4);
+  mergeAll(t, map, pending);
+  assert.deepEqual([...t.regionCells], [...before]);
 });

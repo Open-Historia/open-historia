@@ -564,3 +564,80 @@ test("a room closed round a border falls whole: of its leaves a border runs thro
   assert.equal(some.ground.holderAt(...some.own), "Aland");
   assert.equal(some.ground.holderAt(...some.across), "Borduria");
 });
+
+// "A 76-79 km² region with every place painted, or filled as a pocket, reports Borduria 100% ... That evening
+// settleGround sees present.every(holder) and drops it all"; "With factor 0.6, a band over 18% of the region reads 50%
+// ... On a flat sheet at 111 km/deg (lat 59-62), a region painted whole reads 29%" (review, 2026-12-08). A region's
+// shares are what each holds of it against all of it, both as the tree measures them.
+test("a region painted whole is its painter's whole, however small, and its shares are the tree's own measure on any map", async () => {
+  const { buildAtlas, inRegion } = await import("./atlas.js");
+  const { squareMap } = await import("./testMap.js");
+  const own = (ground, region) => ground.sharesOf(region).get("aland")?.share ?? 0;
+  for (const step of [0.1, 0.2, 0.5, 1]) {
+    // Covered by a band far broader than it, and filled as a pocket from all its places.
+    const kit = worldOf({ layout: ["BBB", "BBB", "BBB"], legend, step, west: 20.013, north: 50.37 });
+    const holders = holdersOf(kit.atlas, kit.input());
+    const region = kit.region(1, 1);
+    const covered = createGround(kit.atlas, holders);
+    covered.claim("Aland", kit.place(1, 1), kit.place(1, 1), step * 111 * 3, [region]);
+    assert.equal(own(covered, region), 1, `a region ${step} degrees across, covered`);
+    const filled = createGround(kit.atlas, holders);
+    filled.fill("Aland", region, Array.from({ length: samplesOf(kit.atlas, region).length / 2 }, (_, at) => at), ["Borduria"]);
+    assert.equal(own(filled, region), 1, `a region ${step} degrees across, filled`);
+  }
+  // Taken whole in a war's run, the evening keeps it so.
+  const small = worldOf({ layout: ["BBB", "BBB", "BBB"], legend, step: 0.1, wars: atWar });
+  const run = small.begin();
+  run.ground.claim("Aland", small.place(1, 1), small.place(1, 1), 30, [small.region(1, 1)]);
+  run.step();
+  assert.deepEqual([...new Set(run.ground.namesOf(small.region(1, 1)))], ["Aland"]);
+  // On a world projection's scale line and on flat sheets: painted whole is whole, and a band's share is the share of
+  // the region's places under it.
+  for (const measure of [null, { factor: 0.6 }, { flat: true, scale: 111.32 }, { flat: true, scale: 20 }]) {
+    const made = squareMap({ layout: ["AAA", "ABA", "AAA"], legend, step: 3, west: 20, north: 62 });
+    const atlas = buildAtlas(made.regions, { map: measure });
+    const holders = holdersOf(atlas, { controllerOf: (id) => made.owners.get(id) });
+    const region = atlas.indexOf.get(made.idAt(1, 1));
+    const [lng, lat] = made.centreOf(1, 1);
+    const whole = createGround(atlas, holders);
+    whole.claim("Aland", [lng, lat], [lng, lat], 5000, [region]);
+    assert.equal(own(whole, region), 1, JSON.stringify(measure));
+    const band = createGround(atlas, holders);
+    band.claim("Aland", [lng - 1.5, lat], [lng + 1.5, lat], 30, [region]);
+    let under = 0;
+    let all = 0;
+    for (let x = 0.5; x < 60; x += 1) {
+      for (let y = 0.5; y < 60; y += 1) {
+        const [px, py] = [lng - 1.5 + (3 * x) / 60, lat - 1.5 + (3 * y) / 60];
+        if (!inRegion(atlas, region, px, py)) continue;
+        all += 1;
+        if (band.holderAt(px, py, region) === "Aland") under += 1;
+      }
+    }
+    assert.ok(Math.abs(own(band, region) - under / all) < 0.02, `${JSON.stringify(measure)}: shares ${own(band, region).toFixed(3)}, places ${(under / all).toFixed(3)}`);
+  }
+});
+
+// (A world's ground kept without its shares is measured the engine's way too: each leaf's ground of the region, its own
+// and its side across the border, against all of it on the tree's flat world, never against the atlas's area.)
+test("ground kept without its shares is measured as the engine measures it", async () => {
+  const { buildAtlas } = await import("./atlas.js");
+  const { squareMap } = await import("./testMap.js");
+  const { savedGround } = await import("./tree/saved.js");
+  for (const measure of [null, { factor: 0.6 }, { flat: true, scale: 111.32 }]) {
+    const made = squareMap({ layout: ["AAA", "ABA", "AAA"], legend, step: 0.2, west: 20, north: 62 });
+    const atlas = buildAtlas(made.regions, { map: measure });
+    const holders = holdersOf(atlas, { controllerOf: (id) => made.owners.get(id) });
+    const region = atlas.indexOf.get(made.idAt(1, 1));
+    const [lng, lat] = made.centreOf(1, 1);
+    for (const km of [3, 200]) {
+      const ground = createGround(atlas, holders);
+      ground.claim("Aland", [lng - 0.1, lat], [lng + 0.1, lat], km, [region]);
+      const { tree } = ground.write();
+      const read = savedGround(atlas, holders, { tree }).shareOf(region, (name) => name === "Aland");
+      const engine = ground.shareOf(region, (name) => name === "Aland");
+      assert.ok(Math.abs(read - engine) < 1e-3, `${JSON.stringify(measure)} ${km} km: kept ${read}, engine ${engine}`);
+      if (km === 200) assert.ok(read > 0.9999, `${JSON.stringify(measure)}: painted whole, kept ${read}`);
+    }
+  }
+});

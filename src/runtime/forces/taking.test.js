@@ -342,7 +342,9 @@ test("a formation takes only its enemies' ground: its ally's and a part a countr
   const cisland = run.ground.shareOf(region, (name) => name === "Cisland");
   steps(run, 3);
   assert.equal(run.ground.holderAt(bx + 0.2, by), "Cisland", "the neutral's part under the formation is the neutral's");
-  assert.equal(run.ground.shareOf(region, (name) => name === "Cisland"), cisland);
+  // (All of it: its share as the tree measures it, the region's ground in all counted leaf by leaf, each leaf along its
+  // border rounded to whole cells as the leaves there are halved and joined by the fighting round it.)
+  assert.ok(Math.abs(run.ground.shareOf(region, (name) => name === "Cisland") - cisland) < 1e-4, "none of it was taken");
   assert.equal(run.ground.holderAt(bx - 0.3, by), "Aland", "and the enemy's ground under the other is taken");
 });
 

@@ -30,7 +30,11 @@
 //               further (nor nearer another place of the old holder's the ring
 //               left out), its border the region's own exactly
 //   shares      of each region, the area each holder holds, kept as leaves
-//               change (bintree.js held): exact, not counted at sample places
+//               change (bintree.js held), against the region's own ground in
+//               the tree (bintree.js regionCells): a leaf a border runs through
+//               counted to each region by what of it lies in that region, both
+//               sides of the sum in the tree's own measure. Exact, not counted
+//               at sample places, and the same on any map's projection
 //   owned       a region no longer fought over is settled (taking.js
 //               settleRegion): its ground stays as the war left it, owned,
 //               however long the game goes on
@@ -53,7 +57,7 @@ import { DAYS_NUMBERS_MOST } from "./constants.js";
 import { homeLng } from "./globe.js";
 import { readOldGround } from "./oldGround.js";
 import { nameKey } from "./parties.js";
-import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, SEA, anyPainted, baseTree, bordersIn, cloneTree, mapOf, codeOf, cornersOf, countOf, cutRegion, ensure, forEachLeafIn, forEachLeafOf, forEachSideOf, holdIn, locate, mergeAll, nodeHolding, regionBox as regionBoxOf, regionsIn, setHoldIn, split, stampOf, uncut } from "./tree/bintree.js";
+import { CELLS, FRONT_DEPTH, MIXED, ROOTS, SEA, anyPainted, baseTree, bordersIn, cloneTree, mapOf, codeOf, cornersOf, countOf, cutRegion, ensure, forEachLeafIn, forEachLeafOf, forEachSideOf, holdIn, locate, mergeAll, nodeHolding, regionBox as regionBoxOf, regionsIn, setHoldIn, split, stampOf, uncut } from "./tree/bintree.js";
 import { laidOver, outlineOfCells, readCells, rowsInForce, writeCells, writeFlags } from "./tree/painted.js";
 import { SIDE, UNIT_KM, X_TURN, kmPerUnitOn, toLat, toLng, toX, toY } from "./tree/project.js";
 
@@ -250,7 +254,7 @@ export const createGround = (atlas, holders, stored = {}) => {
 
   // What is asked of a region's ground is kept while its version is what it was: changed whenever its ground is touched
   // (touch), and whenever the tree counts its painted ground otherwise (bintree.js stampOf: a leaf its border runs
-  // through halved or joined counts the halves' ground to the regions their middles lie in, a stroke of paint in the
+  // through halved or joined, its halves' ground of the region each rounded to whole cells, a stroke of paint in the
   // region beside it reaches over the border). Kept by touch alone, a share or a holder asked of a region beside the
   // fighting was the one first asked, where a run gone on with from a checkpoint (which keeps none of it) asked again.
   const versionOf = (region) => (s.versions.get(region) ?? 0) + stampOf(s.t, region);
@@ -263,7 +267,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // A leaf's ground of a region given a hold, and the evening told.
   const give = (n, region, hold) => {
     if (holdIn(s.t, n, region) === hold) return false;
-    setHoldIn(s.t, n, region, hold);
+    setHoldIn(s.t, map, n, region, hold);
     copied = null;
     s.pending.add(s.t.up[n]);
     markMoved(n);
@@ -468,8 +472,10 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
 
   // How much of a region each holder has: Map of a holder's name as it is compared -> { owner, share }, the shares
-  // adding up to 1: the area of its leaves, against the region's own area (atlas.js: its outline's, which the tree's
-  // leaves come to within what a leaf its border runs through is counted to the region its middle lies in).
+  // adding up to 1: the ground each holds of it, against the region's ground in all, both as the tree measures them
+  // (bintree.js held and regionCells: each leaf's ground of the region, its own and its side across the border alike,
+  // clipped by the region's outline). Never against the atlas's area, which a world projection's scale line or a flat
+  // sheet measures otherwise.
   const measured = new Map();
   const sharesOf = (region) => {
     const version = versionOf(region);
@@ -478,7 +484,8 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (kept && kept.version === version && kept.base === holder) return kept.shares;
     const shares = new Map();
     const each = s.t.held.get(region);
-    const whole = atlas.regions[region].areaKm2 / CELL_KM2;
+    // (Ground is painted only in a region cut as the map's borders ask: its ground in the tree is all told.)
+    const whole = anyPainted(s.t, region) ? s.t.regionCells[region] : 0;
     let painted = 0;
     const entries = [];
     for (const [code, cells] of each ?? []) {
@@ -1793,7 +1800,7 @@ export const readTree = (t, map, kept, bases, codeFor, holders, onSplit = null) 
           if (t.kid[k] >= 0) {
             mark(t.kid[k]);
             mark(t.kid[k] + 1);
-          } else if (t.reg[k] === region || (t.flag[k] & MIXED)) setHoldIn(t, k, region, hold);
+          } else if (t.reg[k] === region || (t.flag[k] & MIXED)) setHoldIn(t, map, k, region, hold);
         };
         mark(n);
       }
@@ -1846,7 +1853,7 @@ export const convertRecords = (t, map, old, codeFor, holders, onSplit = null) =>
           name = answer;
         }
       }
-      setHoldIn(t, n, region, nameKey(name) === base ? 0 : codeFor(name));
+      setHoldIn(t, map, n, region, nameKey(name) === base ? 0 : codeFor(name));
     };
     const [west, south, east, north] = regionBoxOf(map, region);
     const roots = [];

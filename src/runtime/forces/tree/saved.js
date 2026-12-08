@@ -14,7 +14,7 @@ import { samplesOf } from "../atlas.js";
 import { homeLng } from "../globe.js";
 import { readOldGround } from "../oldGround.js";
 import { nameKey } from "../parties.js";
-import { CELLS, CELL_KM2 } from "./bintree.js";
+import { mapOf, partOfCode, regionCellsOf } from "./bintree.js";
 import { cellAt, codeOfPlace, handedOver, readCells, rowsInForce } from "./painted.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -89,13 +89,18 @@ export const savedGround = (atlas, holders, forces = null) => {
       const places = samplesOf(atlas, region);
       for (let at = 0; at < places.length; at += 2) add(old.holderAt(places[at], places[at + 1], region), 2 / places.length);
     } else if (cells) {
+      // (Kept without its shares: measured as the engine measures it, each leaf's ground of the region, its own and its
+      // side across the border alike, against all of it, both on the tree's flat world: bintree.js partOfCode.)
+      const map = mapOf(atlas);
       let painted = 0;
-      for (let at = 0; at < cells.own.codes.length; at += 1) {
-        const km2 = CELLS[cells.own.depths[at]] * CELL_KM2;
-        painted += km2;
-        add(cells.own.names[at], km2);
+      for (const each of [cells.own, cells.side]) {
+        for (let at = 0; at < each.codes.length; at += 1) {
+          const part = partOfCode(map, each.codes[at], each.depths[at], region);
+          painted += part;
+          add(each.names[at], part);
+        }
       }
-      const whole = Math.max(atlas.regions[region].areaKm2, painted);
+      const whole = Math.max(regionCellsOf(map, region), painted);
       for (const entry of shares.values()) entry.share /= whole || 1;
       if (whole > painted) add(holder, (whole - painted) / whole);
     }
