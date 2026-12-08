@@ -214,9 +214,11 @@ const seaOrders = (run, owner, mine, reading, posture) => {
     for (const { thing } of sorted.slice(0, COAST_TRIES)) if (reachable([thing.lng, thing.lat])) return thing;
     return null;
   };
+  // (Its troops at sea and laden transports its fleets can reach: a convoy on another sea is not escorted round a
+  // continent.)
   const cover = [];
-  for (const troop of run.troops) if (!troop.gone && troop.key === key && troop.region < 0 && !troop.aboard) cover.push(troop.id);
-  for (const ship of mine) if (ship.cargo.length > 0) cover.push(ship.id);
+  for (const troop of run.troops) if (!troop.gone && troop.key === key && troop.region < 0 && !troop.aboard && reachable([troop.lng, troop.lat])) cover.push(troop.id);
+  for (const ship of mine) if (ship.cargo.length > 0 && reachable([ship.lng, ship.lat])) cover.push(ship.id);
   cover.sort();
   const subs = free.filter((ship) => ship.fig.armed && ship.fig.hidden);
   const escorts = free.filter((ship) => ship.fig.armed && !ship.fig.hidden && ship.fig.role === "escort");

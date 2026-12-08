@@ -131,11 +131,17 @@ test("nor round a continent: an enemy's coast across a strip of land, by sea onl
   const port = world.place(1, W - 3);
   const line = [0, 1, 2].map((n) => world.fleet("Aland", 1, W - 3 - n, { unitType: of("Battleship").id, kind: "capital", port }));
   world.fleet("Isla", 4, W - 4, { unitType: of("Destroyers").id, kind: "escort", port: world.place(4, W - 4) });
+  // (And its own troops at sea on the other sea, which it cannot reach but the long way: not escorted.)
+  const escort = world.fleet("Aland", 1, W - 6, { unitType: of("Destroyers").id, kind: "escort", port });
+  world.stand("Aland", 4, W - 8);
+  const first = world.begin({ arms: false, unitTypes: carrierAge, players: ["Isla"] });
+  first.step();
+  assert.notEqual(first.fleets.find((ship) => ship.id === escort.id).order?.kind, "escort", "its troops on the other sea are not escorted the long way round");
   const result = world.run(6, { arms: false, unitTypes: carrierAge, players: ["Isla"] });
   const measure = world.input().atlas.measure;
   for (const ship of line) {
     const now = result.fleet(ship.id);
-    assert.notEqual(now.order?.kind, "attack", "not sent the long way round after him");
+    assert.ok(!["attack", "escort", "hunt"].includes(now.order?.kind), `not sent the long way round: ${now.order?.kind}`);
     assert.ok(kmBetween(port[0], port[1], now.lng, now.lat, measure) < 300, `it keeps to its own sea: ${now.lng}, ${now.lat}`);
   }
 });
