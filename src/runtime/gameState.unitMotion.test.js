@@ -24,12 +24,14 @@ import {
   pruneSatisfiedUnitOrders,
   standingOrdersAskWater,
 } from "./gameState.js";
-import { haversineKm } from "./unitMotion.js";
+import { DEFAULT_PATROL_RADIUS_KM, haversineKm, maxTravelKm } from "./unitMotion.js";
 
+// (The world's units are air wings, and a story's ship: armies and fleets are the forces engine's. A unit of another
+// kind here is one the motion rules still know how to move, handed to them directly.)
 const unit = (over = {}) => ({
   id: "unit-1",
-  name: "1st Fleet",
-  type: "naval",
+  name: "1st Wing",
+  type: "air",
   ownerCode: "France",
   strength: 100,
   // Not 0,0: normalizeUnitEntry rejects the null island as the output
@@ -39,9 +41,10 @@ const unit = (over = {}) => ({
   ...over,
 });
 
+// (A spawn raises an air wing: armies and fleets are the forces engine's, and a unit operation raises neither.)
 const spawnOp = (over = {}) => ({
   op: "spawn",
-  unit: { name: "Task Force", type: "naval", ownerCode: "Russia", strength: 100, lng: 0, lat: 1, ...over },
+  unit: { name: "Task Force", type: "air", ownerCode: "Russia", strength: 100, lng: 0, lat: 1, ...over },
 });
 
 // ---- strength is now a percentage -----------------------------------------
@@ -217,50 +220,10 @@ test("a spawn is never dropped for being far from its owner's forces", () => {
   const result = applyUnitOpBatch(
     world.units,
     [],
-    [spawnOp({ id: "sub-1", type: "naval", lng: -40, lat: 45 })],
+    [spawnOp({ id: "sub-1", type: "air", lng: -40, lat: 45 })],
     { gameDate: "1400-01-01", markers: [] },
   );
   assert.equal(result.units.length, 2, "the detected unit must still appear");
-});
-
-test("a far spawn is flagged unconfirmed but keeps its full strength", () => {
-  // A submarine that has been shadowing a fleet for months: the spawn is the
-  // moment it was DETECTED, not the moment it arrived.
-  const result = applyUnitOpBatch(
-    [unit({ id: "ru-1", ownerCode: "Russia", lng: 37, lat: 55 })],
-    [],
-    [spawnOp({ id: "sub-1", type: "naval", lng: -50, lat: -30, strength: 95 })],
-    { gameDate: "1400-01-01" },
-  );
-  const spawned = result.units.find((u) => u.id === "sub-1");
-  assert.equal(spawned.covert, true);
-  assert.equal(spawned.strength, 95, "a detected force is whatever size it actually is");
-});
-
-test("era and type decide what counts as supported", () => {
-  const home = [unit({ id: "ru-1", ownerCode: "Russia", lng: 37, lat: 55 })];
-  const far = spawnOp({ id: "x", type: "naval", lng: -50, lat: -30 }); // ~12,500 km
-
-  const modern = applyUnitOpBatch(home, [], [far], { gameDate: "2024-01-01" });
-  assert.equal(modern.units.find((u) => u.id === "x").covert, false,
-    "a modern navy is globally supported");
-
-  const medieval = applyUnitOpBatch(home, [], [far], { gameDate: "1400-01-01" });
-  assert.equal(medieval.units.find((u) => u.id === "x").covert, true,
-    "an age-of-sail fleet that far from home is not");
-});
-
-test("a far garrison becomes infantry but still appears", () => {
-  const result = applyUnitOpBatch(
-    [unit({ id: "ru-1", ownerCode: "Russia", lng: 37, lat: 55 })],
-    [],
-    [spawnOp({ id: "base-1", type: "garrison", lng: 45, lat: 25 })],
-    { gameDate: "1400-01-01" },
-  );
-  const spawned = result.units.find((u) => u.id === "base-1");
-  assert.ok(spawned, "the troops must land even though the base is refused");
-  assert.equal(spawned.type, "infantry", "a fixed installation cannot be conjured");
-  assert.equal(spawned.covert, true);
 });
 
 test("an owner with no known footprint spawns normally", () => {
@@ -272,7 +235,7 @@ test("a spawn near the owner's own structures is supported", () => {
   const result = applyUnitOpBatch(
     [],
     [],
-    [spawnOp({ id: "x", type: "infantry", lng: 44.4, lat: 33.3 })],
+    [spawnOp({ id: "x", type: "air", lng: 44.4, lat: 33.3 })],
     {
       gameDate: "1400-01-01",
       markers: [{ id: "m1", name: "Basra Depot", kind: "port", ownerCode: "Russia", lng: 44.3, lat: 33.2 }],
@@ -291,12 +254,12 @@ test("a patrol spawn mints its own standing order at the type's default radius",
   const result = applyUnitOpBatch(
     [],
     [],
-    [spawnOp({ id: "fleet", type: "naval", posture: "patrol", lng: -30, lat: 50 })],
+    [spawnOp({ id: "fleet", type: "air", posture: "patrol", lng: -30, lat: 50 })],
     { gameDate: "2024-01-01", round: 4 },
   );
   assert.equal(result.orders.length, 1);
   assert.equal(result.orders[0].kind, "patrol");
-  assert.equal(result.orders[0].radiusKm, 250);
+  assert.equal(result.orders[0].radiusKm, DEFAULT_PATROL_RADIUS_KM.air);
   assert.equal(result.orders[0].untilRound, 16); // round 4 + 12
 });
 
@@ -304,7 +267,7 @@ test("removing a unit takes its standing order with it", () => {
   const spawned = applyUnitOpBatch(
     [],
     [],
-    [spawnOp({ id: "fleet", type: "naval", posture: "patrol", lng: -30, lat: 50 })],
+    [spawnOp({ id: "fleet", type: "air", posture: "patrol", lng: -30, lat: 50 })],
     { round: 1 },
   );
   const removed = applyUnitOpBatch(spawned.units, spawned.orders, [
@@ -561,22 +524,22 @@ test("buildOwnerFootprint gathers that owner's units and structures only", () =>
 // ---- the jump path ---------------------------------------------------------
 
 test("each event gets a budget measured from the previous event, not the jump start", () => {
-  const world = normalizeWorldState({ units: [unit({ id: "u1", type: "infantry", lng: 0, lat: 1 })] });
+  const world = normalizeWorldState({ units: [unit({ id: "u1", lng: 0, lat: 1 })] });
   const events = [
-    { date: "2024-01-04", title: "March begins", description: "x", impacts: {
-      unitOps: [{ op: "move", unitId: "u1", toLng: 40, toLat: 0 }] } },
+    { date: "2024-01-02", title: "Redeployment begins", description: "x", impacts: {
+      unitOps: [{ op: "move", unitId: "u1", toLng: 170, toLat: 0 }] } },
   ];
   const { world: next } = applyEventImpactsToWorld({
     world, events, motion: { originDate: "2024-01-01", round: 2 },
   });
-  // 3 days of a redeployment = 1,500 km at most (less where its way is taken
-  // to be partly by sea), not the whole 4,400 km.
+  // One day of a wing's redeployment, not the whole of the way.
   const covered = haversineKm(1, 0, next.units[0].lat, next.units[0].lng);
-  assert.ok(covered > 1400 && covered < 1800, `expected about 1,500 to 1,700 km, got ${covered}`);
+  const day = maxTravelKm("air", "2024-01-02", 1);
+  assert.ok(covered > day * 0.9 && covered < day * 1.1, `expected about ${day} km, got ${covered}`);
 });
 
 test("motion null leaves the impacts path exactly as it was", () => {
-  const world = normalizeWorldState({ units: [unit({ id: "u1", type: "infantry", lng: 0, lat: 1 })] });
+  const world = normalizeWorldState({ units: [unit({ id: "u1", lng: 0, lat: 1 })] });
   const events = [
     { date: "2024-01-04", title: "March", description: "x", impacts: {
       unitOps: [{ op: "move", unitId: "u1", toLng: 40, toLat: 0 }] } },
@@ -586,7 +549,7 @@ test("motion null leaves the impacts path exactly as it was", () => {
 });
 
 test("a unit records the event that moved it", () => {
-  const world = normalizeWorldState({ units: [unit({ id: "u1", type: "infantry", lng: 0, lat: 1 })] });
+  const world = normalizeWorldState({ units: [unit({ id: "u1", lng: 0, lat: 1 })] });
   const events = [
     { id: "ev-7", date: "2024-01-02", title: "Advance", description: "x", impacts: {
       unitOps: [{ op: "move", unitId: "u1", toLng: 1, toLat: 0 }] } },
@@ -783,7 +746,7 @@ test("a story ship is spawned as a covert naval counter that lasts ten rounds", 
   const result = applyUnitOpBatch(
     [],
     [],
-    [spawnOp({ name: "Lantern Grace", type: "infantry", ownerCode: "House Stark", composition: "1 hired cog", storyVessel: true })],
+    [spawnOp({ name: "Lantern Grace", type: "air", ownerCode: "House Stark", composition: "1 hired cog", storyVessel: true })],
     { gameDate: "0298-09-15", round: 33 },
   );
   const [ship] = result.units;

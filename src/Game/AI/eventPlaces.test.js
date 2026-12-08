@@ -5,7 +5,7 @@ import { MAX_EVENT_PLACES, normalizeEventPlaces } from "../../runtime/eventPlace
 import { readNameRef, stripKindTags } from "./nameRefs.js";
 
 test("\"building:\" is a structure, wherever a kind is read", () => {
-    assert.deepEqual(readNameRef("building: Camp Humphreys"), { kind: "structure", name: "Camp Humphreys", bracket: "", written: "building: Camp Humphreys" });
+    assert.deepEqual(readNameRef("building: Camp Humphreys"), { kind: "structure", name: "Camp Humphreys", bracket: "", country: "", written: "building: Camp Humphreys" });
     assert.equal(readNameRef("Building: Camp Humphreys").kind, "structure");
     const phrase = stripKindTags("near building: Camp Humphreys, country: South Korea");
     assert.equal(phrase.text, "near Camp Humphreys, South Korea");
@@ -173,4 +173,19 @@ test("places written as objects of their parts are read as the words they stand 
     const found = [{ kind: "region", name: "Crimea", regionId: "4441" }, { kind: "city", name: "Kharkiv", lng: 36.23, lat: 49.99 }];
     assert.deepEqual(findEventPlaces(found, gazetteer), found, "a place already found is kept as it is");
     assert.deepEqual(findEventPlaces([{ kind: "city", name: "Kharkiv", country: "Ukraine" }], gazetteer), [{ kind: "city", name: "Kharkiv", lng: 36.23, lat: 49.99 }]);
+});
+
+// One holder's part of a region held in parts (runtime/dividedRegions.js): the event's place is the region, and
+// where in it, the first place the forces engine marked deep inside that part.
+test("an event in one holder's part of a region held in parts is placed in that part", () => {
+    const divided = {
+        ...gazetteer,
+        find: (name, options = {}) => {
+            // Crimea is Russia's in the records; Ukraine holds a part of it.
+            if (options.kind === "region" && name === "Crimea" && options.country === "Ukraine") return { ...gazetteer.find(name, { kind: "region" }), part: "Ukraine", points: [[33.9, 45.1], [34.2, 44.8]] };
+            return gazetteer.find(name, options);
+        },
+    };
+    assert.deepEqual(findEventPlace(readEventPlace("region: Crimea, country: Ukraine"), divided), { kind: "region", name: "Crimea", regionId: "4441", lng: 33.9, lat: 45.1 });
+    assert.deepEqual(normalizeEventPlaces([findEventPlace(readEventPlace("region: Crimea, country: Ukraine"), divided)]), [{ kind: "region", name: "Crimea", regionId: "4441", lng: 33.9, lat: 45.1 }]);
 });

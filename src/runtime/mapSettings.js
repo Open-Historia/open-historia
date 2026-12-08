@@ -290,10 +290,8 @@ export function useMapSettingDefaultOn(key) {
     return useSyncExternalStore(subscribeMapSettings, () => getMapSettingDefaultOn(key), () => true);
 }
 
-// The operating system's own reduced-motion setting. While it is on, the game
-// behaves as if its Reduce motion switch (Settings → General, both motion
-// switches below it) were on — no idle globe spin, no event camera, no
-// ownership sweep — and the switch shows as on, following it.
+// The operating system's own reduced-motion setting. Reduce motion, by category,
+// is runtime/motion.js; this is only the system's half of it.
 export const SYSTEM_REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 export function systemPrefersReducedMotion() {
@@ -302,40 +300,6 @@ export function systemPrefersReducedMotion() {
     } catch {
         return false;
     }
-}
-
-// The Reduce motion switch in force, read when an animation is about to start:
-// the player's (both motion switches on) or the system's.
-export function reduceMotionEnabled() {
-    return systemPrefersReducedMotion()
-        || (getMapSetting(MAP_SETTING_KEYS.disableIdleRotation) && getMapSetting(MAP_SETTING_KEYS.disableEventCamera));
-}
-
-export function useSystemReducedMotion() {
-    const [value, setValue] = useState(systemPrefersReducedMotion);
-
-    useEffect(() => {
-        const query = globalThis.window?.matchMedia?.(SYSTEM_REDUCED_MOTION_QUERY);
-        const onChange = () => setValue(systemPrefersReducedMotion());
-        onChange();
-        if (!query) return undefined;
-        if (query.addEventListener) query.addEventListener("change", onChange);
-        else query.addListener?.(onChange);
-        return () => {
-            if (query.removeEventListener) query.removeEventListener("change", onChange);
-            else query.removeListener?.(onChange);
-        };
-    }, []);
-
-    return value;
-}
-
-// One motion switch (disableIdleRotation, disableEventCamera) in force: the
-// player turned it on, or the system asks for reduced motion.
-export function useMotionSetting(key) {
-    const own = useMapSetting(key);
-    const system = useSystemReducedMotion();
-    return own || system;
 }
 
 export function useMapSettingValue(key, fallback = "") {

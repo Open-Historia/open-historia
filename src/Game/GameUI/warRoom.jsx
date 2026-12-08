@@ -20,9 +20,9 @@
 //   - the TROOP TOOLS, which are not in the drawer: they are on a rail that
 //     comes out of the left edge of the screen, beside the map they are used
 //     on (warRoomRail.jsx). At its foot, Fortify draws a fortified line to be
-//     built (warRoomFortify.jsx) and Fleets commands the player's fleets
-//     (warRoomFleets.jsx), each on a plate beside the rail; the drawer lists
-//     the player's lines and fleets as they stand. Beside Deploy, Aircraft
+//     built (warRoomFortify.jsx), on a plate beside the rail; the drawer lists
+//     the player's lines as they stand. (Fleets are the forces engine's, and
+//     its room's: forcesRoom.jsx. A game still fought on battlefields has none.) Beside Deploy, Aircraft
 //     sends an air unit to strike troops, a structure or a city
 //     (warRoomAircraft.jsx), and the drawer lists the strikes.
 //   - the TALK with the generals: one request a message (AI/gameplay.js
@@ -61,19 +61,17 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { kmOnMap, yearInEra } from "../../runtime/unitMotion.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
-import { convoysOf, enemiesOf, fleetsOf } from "../../runtime/naval/fleetOps.js";
-import { sendAirStrikeOp, sendFleetOp, sendFortifyOp, sendWarRoomOp } from "../../runtime/warRoomWrites.js";
+import { sendAirStrikeOp, sendFortifyOp, sendWarRoomOp } from "../../runtime/warRoomWrites.js";
 import { eraSettingOf, warSettingsOf, warfareOf } from "../../runtime/warSettings.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { placeName, playerFronts } from "./warRoomData.js";
-import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
 import { WarRoomRail } from "./warRoomRail.jsx";
 import { WeatherAhead } from "./warRoomWeather.jsx";
 import { RehearsalTray } from "./warRoomRehearsal.jsx";
 import { supplyShading } from "../Map/warRoomCells.js";
-import { airOn, naviesOn, strategyNetOn, transportMediaOn } from "../AI/frontsGate.js";
+import { airOn, strategyNetOn, transportMediaOn } from "../AI/frontsGate.js";
 import { scheduleFrontsPrethink } from "../AI/frontPrethink.js";
 import { commanderOf } from "../../runtime/fronts/mind/commanders.js";
 import {
@@ -227,14 +225,11 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const selected = useWarRoom((state) => state.selected);
   const highlight = useWarRoom((state) => state.highlight);
   const pointed = useWarRoom((state) => state.pointed);
-  // The fortified line drawn and waiting for its level, and the fleets' plate.
+  // The fortified line drawn and waiting for its level.
   const draft = useWarRoom((state) => state.draft);
   const level = useWarRoom((state) => state.level);
-  const fleetsOut = useWarRoom((state) => state.fleets);
   // The supply map, shaded while the rail's Supply key is down.
   const supplyOn = useWarRoom((state) => state.supply);
-  const pickedFleet = useWarRoom((state) => state.fleet);
-  const station = useWarRoom((state) => state.station);
   // What the troops picked out are to be carried by, while the transport tool is in hand.
   const carrying = useWarRoom((state) => state.medium);
   const deployForm = useWarRoom((state) => state.deployForm);
@@ -410,8 +405,7 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const sameName = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
   const ownTransports = transports.filter((entry) => sameName(entry.owner, game.country));
   const theirTransports = record ? transports.filter((entry) => entry.status === "moving" && (record.sides[1 - side] ?? []).some((member) => sameName(member, entry.owner))) : [];
-  // What carries troops this year. (Nothing by sea in a scenario without navies, nor by air in one without air units: the Wars feature.)
-  const navies = naviesOn();
+  // What carries troops this year. (Nothing by air in a scenario without air units: the Wars feature.)
   const aircraft = airOn();
   // ... nor by a transport the Wars feature switched off. One the player's country has no navy or air force for is
   // shown, and cannot be chosen (`bar`); an airlift carries `most` of the troops picked out (runtime/fronts/transports.js).
@@ -446,13 +440,22 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     if (open) setWarRoom({ transportWays });
   }, [open, transportWays]);
 
-  // ---- fortified lines and fleets ------------------------------------------------------------
+  // ---- fortified lines ------------------------------------------------------------------------
   // A line can be drawn where the scenario's wars have them (runtime/warSettings.js "walls").
   const canFortify = useMemo(() => warSettingsOf({ warSettings: world?.warSettings }).mechanics.walls === true, [world?.warSettings]);
-  // The player's fleets, the countries they may blockade, and the convoys they may cover (runtime/naval/fleetOps.js).
-  // None in a scenario without navies.
-  const fleets = useMemo(() => (navies ? fleetsOf({ units: world?.units, pendingUnitOrders: world?.pendingUnitOrders }, game.country) : []), [navies, world?.units, world?.pendingUnitOrders, game.country]);
-  const enemies = useMemo(() => enemiesOf({ wars: world?.wars }, game.country), [world?.wars, game.country]);
+  // The countries the player is at war with, for a strike on one of their cities.
+  const enemies = useMemo(() => {
+    const found = new Set();
+    const fold = (name) => String(name ?? "").trim().toLowerCase();
+    for (const war of Array.isArray(world?.wars) ? world.wars : []) {
+      if (String(war?.status ?? "").trim() === "ended") continue;
+      const sides = [war?.sideA, war?.sideB].map((side) => (Array.isArray(side) ? side.map((name) => String(name ?? "").trim()) : []));
+      sides.forEach((side, index) => {
+        if (side.some((name) => fold(name) === fold(game.country))) for (const name of sides[1 - index]) if (name) found.add(name);
+      });
+    }
+    return [...found].sort();
+  }, [world?.wars, game.country]);
   // The player's air units, how far they reach and their bombs fall, and their strikes: waiting, and the last turn's
   // (runtime/fronts/airStrikeOps.js, airStrike.js). None in a scenario without air units. The whole world: a
   // front's air arm (airArmsOf) is found from the battlefields, the war settings and the military figures, and
@@ -482,7 +485,6 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   useEffect(() => {
     if (pickedOrderRadius > 0) setWarRoom({ strikeRadius: pickedOrderRadius });
   }, [pickedWing, pickedOrderRadius]);
-  const convoys = useMemo(() => convoysOf({ transports: world?.transports }, game.country), [world?.transports, game.country]);
   // What the nearest town to a place on the map is called, if one is near: a
   // transporter is told where it is bound in words as well.
   const placeNear = (lng, lat) => {
@@ -517,8 +519,8 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       setBusy(false);
     }
   }, []);
-  // The fortified lines and the fleets have seams of their own (runtime/
-  // warRoomWrites.js sendFortifyOp, sendFleetOp): they are held to the map,
+  // The fortified lines have a seam of their own (runtime/warRoomWrites.js
+  // sendFortifyOp): they are held to the map,
   // which is read for them (AI/gameplay.js warRoomChart) only where this page
   // writes the world itself.
   const orderWith = useCallback(async (send, op) => {
@@ -581,9 +583,6 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       } else if (drawn === "aircraft" && extra?.wing && way[0]) {
         // What was clicked: the air unit picked out is to strike it when time next passes.
         await orderWith(sendAirStrikeOp, { ...(await strikeAtRef.current(extra.wing, extra.kind, way[0])), radius: strikeRadiusOf(extra.radius) });
-      } else if (drawn === "fleet" && extra?.fleet && way[0]) {
-        // The place clicked at sea: the fleet picked out sails there, or patrols it.
-        await orderWith(sendFleetOp, { op: "station", unit: extra.fleet, to: way[0], order: extra.station === "patrol" ? "patrol" : "move" });
       }
     });
   }, [open, name, act, orderWith]);
@@ -736,13 +735,7 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       window.removeEventListener("resize", measure);
     };
   }, [open, foldedNow]);
-  // A fleet picked out, in the drawer or on its plate: the plate comes out beside
-  // the rail, and on a phone the drawer folds down to the map it is beside.
-  const pickFleet = useCallback((id) => {
-    setWarRoom({ fleet: id, fleets: true, aircraft: false });
-    if (isMobile) setFolded(true);
-  }, [isMobile]);
-  // And an air unit, on the aircraft's plate.
+  // An air unit picked out, on the aircraft's plate: on a phone the drawer folds down to the map it is beside.
   const pickWing = useCallback((id) => {
     setWarRoom({ wing: id, aircraft: true, fleets: false });
     if (isMobile) setFolded(true);
@@ -868,11 +861,6 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         carrying={carrying}
         canFortify={canFortify}
         drafted={Boolean(draft)}
-        navies={navies}
-        fleets={fleets.length}
-        fleetsOut={fleetsOut}
-        onFleets={() => setWarRoom({ fleets: !getWarRoom().fleets, aircraft: false })}
-        station={station}
         deployForm={deployForm}
         onDeployForm={(form) => setWarRoom({ deployForm: form === "swarm" ? "swarm" : "front" })}
         aircraft={aircraft}
@@ -887,7 +875,7 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         foot={open && foldedNow ? foot : 0}
       />
 
-      {/* A fortified line drawn, waiting for its level and the word to build it; or else the fleets' plate. Both beside the rail. */}
+      {/* A fortified line drawn, waiting for its level and the word to build it, beside the rail. */}
       {railShown && draft && (
         <FortifyPlate
           isMobile={isMobile}
@@ -903,23 +891,7 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           onCancel={() => setWarRoom({ draft: null })}
         />
       )}
-      {railShown && !draft && fleetsOut && (
-        <FleetsPlate
-          isMobile={isMobile}
-          fleets={fleets}
-          picked={pickedFleet}
-          enemies={enemies}
-          convoys={convoys}
-          locked={locked}
-          tool={tool}
-          station={station}
-          onPick={pickFleet}
-          onOrder={(op) => orderWith(sendFleetOp, op)}
-          onPlace={(kind) => takeTool("fleet", { station: kind })}
-          onClose={() => setWarRoom({ fleets: false })}
-        />
-      )}
-      {railShown && !draft && !fleetsOut && aircraftOut && (
+      {railShown && !draft && aircraftOut && (
         <AircraftPlate
           isMobile={isMobile}
           wings={wings}
@@ -1277,8 +1249,7 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                     </>
                   )}
 
-                  {/* The player's fleets, commanded from the plate beside the rail, and its fortified lines (warRoomFleets.jsx, warRoomFortify.jsx). */}
-                  <FleetsList fleets={fleets} picked={pickedFleet} onPick={pickFleet} />
+                  {/* The player's fortified lines (warRoomFortify.jsx). */}
                   <AircraftList orders={strikesWaiting} flown={strikesFlown} names={wingName} onPick={pickWing} />
                   <LinesList world={world} country={game.country} gameDate={game.gameDate} locked={locked} onStop={(id) => orderWith(sendFortifyOp, { op: "unfortify", id })} />
 

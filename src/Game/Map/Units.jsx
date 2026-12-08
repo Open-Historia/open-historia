@@ -23,6 +23,7 @@ import { resolveUnitFlagUrl, syncUnitFlagIcons, unitFlagIdentityIndex } from "./
 import { useWorldState } from "./useWorldState.js";
 import { mapRing } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
 
 export { shortUnitLabel };
@@ -385,8 +386,9 @@ const Units = () => {
 
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       rafRef.current = 0;
-      // Nothing to animate to, or nobody watching: paint the final state once.
-      if (!moved || typeof document === "undefined" || document.visibilityState !== "visible") {
+      // Nothing to animate to, nobody watching, or Reduce motion's Troops marching (runtime/motion.js): paint the
+      // final state once.
+      if (!moved || typeof document === "undefined" || document.visibilityState !== "visible" || motionReduced("troops")) {
         fromRef.current = new Map(nextTo);
         paint(1);
         return;

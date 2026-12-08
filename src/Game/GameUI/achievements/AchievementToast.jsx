@@ -13,7 +13,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ACHIEVEMENT_UNLOCKED_EVENT, OPEN_ACHIEVEMENTS_EVENT } from "../../../runtime/achievements/events.js";
 import { SAFE_TOP } from "../../../runtime/mobileUi.js";
-import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
+import { motionReduced } from "../../../runtime/motion.js";
 import { AchievementIcon } from "./achievementIcons.jsx";
 
 const ACCENT = "#2bc1f3";
@@ -30,7 +30,7 @@ const ensureStyle = () => {
   @keyframes ohAchShine { 0% { opacity: 0; transform: scale(0.6); } 40% { opacity: 0.9; } 100% { opacity: 0; transform: scale(1.7); } }
   .oh-ach-toast { animation: ohAchIn 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   .oh-ach-ring { animation: ohAchShine 900ms cubic-bezier(0.2, 0.7, 0.2, 1) 120ms both; }
-  @media (prefers-reduced-motion: reduce) { .oh-ach-toast, .oh-ach-ring { animation: none !important; } }
+  html[data-oh-still-interface] .oh-ach-toast, html[data-oh-still-interface] .oh-ach-ring { animation: none !important; }
   `;
   document.head.appendChild(style);
 };
@@ -38,7 +38,7 @@ const ensureStyle = () => {
 export const AchievementToast = ({ hidden = false, top = "0.5rem" }) => {
   const [queue, setQueue] = useState([]);
   const timer = useRef(null);
-  const still = reduceMotionEnabled();
+  const still = motionReduced("interface");
 
   useEffect(() => {
     ensureStyle();

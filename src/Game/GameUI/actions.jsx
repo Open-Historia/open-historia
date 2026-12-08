@@ -37,6 +37,7 @@ import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFell
 import { refusedOrdersKey } from "./overdueOrders.js";
 import { filedFateLabel } from "../../runtime/filedEvents.js";
 import { ProjectsBoard, ProjectsTabIcon } from "./projects.jsx";
+import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 import { isKnownToPlayer, isProjectOpen } from "../../runtime/projects.js";
 import {
     PANEL_HEIGHT_VAR,
@@ -422,9 +423,13 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
     };
 
     return (
-        <article className="oh-order-card" style={{
-            backgroundColor: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))",
-            border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",
+        <article className="oh-order-card"
+        // Submitted by the advisor on its own (AI/advisorCarryOut.js): the
+        // advisor's colour, and a line saying so; it is deleted like any other.
+        data-by-advisor={normalized.byAdvisor ? "" : undefined}
+        style={{
+            backgroundColor: normalized.byAdvisor ? ADVISOR_DONE_TINT : "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))",
+            border: `1px solid ${normalized.byAdvisor ? ADVISOR_DONE_EDGE : "var(--oh-ui-line, rgba(255,255,255,0.1))"}`,
             borderRadius: "12px",
             color: "var(--oh-ui-text, rgba(255,255,255,0.9))",
             display: "flex", flexDirection: "column", gap: "0.55rem",
@@ -466,6 +471,9 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
         </button>
         {/* Carried over unanswered: keep the refusal and priority visible even
             when the full text is collapsed. */}
+        {normalized.byAdvisor && (
+            <div style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.68rem", fontWeight: 600, marginTop: "0.15rem" }}>Submitted by your advisor</div>
+        )}
         {normalized.overdue && (
             <div role="status" style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", paddingTop: "0.5rem", color: "rgba(253,186,116,0.95)", fontSize: "0.73rem", lineHeight: "1.45" }}>
             <div>Overdue: the last time skip gave this order no outcome. The next one answers it first.</div>

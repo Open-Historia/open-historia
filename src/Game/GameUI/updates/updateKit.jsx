@@ -33,7 +33,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 import { getStoredLanguage } from "../../../runtime/i18n.js";
-import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
+import { motionReduced } from "../../../runtime/motion.js";
 
 // Over the main menu and everything it opens, and under the vault door (VaultDoor.jsx, 2147482000).
 export const NOTICE_Z = 2147481000;
@@ -62,21 +62,14 @@ if (typeof document !== "undefined" && !document.getElementById(STYLE_ID)) {
   @keyframes ohUpdStrike { 0% { transform: scale(1); } 35% { transform: scale(1.3) translateY(-8px); } 100% { transform: scale(1); } }
   .oh-upd-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.3) transparent; }
   .oh-upd-svg * { transform-box: fill-box; transform-origin: center; }
-  @media (prefers-reduced-motion: reduce) { .oh-upd-anim, .oh-upd-anim * { animation: none !important; } }
+  html[data-oh-still-notices] .oh-upd-anim, html[data-oh-still-notices] .oh-upd-anim * { animation: none !important; }
   `;
   document.head.appendChild(style);
 }
 
-// Whether motion is to be left out: the game's Reduce motion, or the system's.
-export const useStill = () => useMemo(() => {
-  let system = false;
-  try {
-    system = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
-  } catch {
-    system = false;
-  }
-  return reduceMotionEnabled() || system;
-}, []);
+// Whether motion is to be left out: Reduce motion's Vault door and update notices (runtime/motion.js), which the
+// system's reduced-motion setting turns on unless the player has set it.
+export const useStill = () => useMemo(() => motionReduced("notices"), []);
 
 const MS = "ms";
 // Whether the screen is narrower than `below` px (a phone), kept up as it turns.

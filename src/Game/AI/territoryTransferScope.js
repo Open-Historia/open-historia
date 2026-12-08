@@ -12,6 +12,7 @@ export const expandWholeCountryTransfer = (transfer, {
   resolveOwnerName = (value) => clean(value),
   canonicalOwnerKey = (value) => clean(value).toLowerCase(),
   ownerKeyOf = () => "",
+  partsOf = null,
 } = {}) => {
   const sourceToken = wholeCountrySourceToken(transfer);
   if (!sourceToken) return [];
@@ -21,7 +22,7 @@ export const expandWholeCountryTransfer = (transfer, {
   const toKey = clean(canonicalOwnerKey(transfer?.toCode));
   if (!sourceKey) return [];
 
-  return (Array.isArray(catalog) ? catalog : [])
+  const whole = (Array.isArray(catalog) ? catalog : [])
     .filter((region) => {
       const ownerKey = clean(ownerKeyOf(region?.id));
       return ownerKey === sourceKey && ownerKey !== toKey;
@@ -34,4 +35,20 @@ export const expandWholeCountryTransfer = (transfer, {
       wholeCountry: undefined,
     }))
     .filter((entry) => entry.regionId);
+  if (sourceKey === toKey) return whole;
+  // And its part of every region it holds a part of while another holds it in the records (runtime/dividedRegions.js):
+  // that part alone, named by the holder the engine writes (`__partHolder`, read by markHandedParts), never the
+  // region, whose holder in the records keeps the rest of it.
+  //   partsOf   (source name) => [{ region, holder }]
+  const parts = (typeof partsOf === "function" ? partsOf(sourceName) : [])
+    .filter((entry) => clean(entry?.region?.id) && clean(entry?.holder))
+    .map(({ region, holder }) => ({
+      ...transfer,
+      fromCode: sourceName,
+      regionId: clean(region.id),
+      regionName: clean(region.name) || clean(region.id),
+      wholeCountry: undefined,
+      __partHolder: clean(holder),
+    }));
+  return [...whole, ...parts];
 };

@@ -15,7 +15,7 @@
 
 import React, { Suspense, lazy, useLayoutEffect, useRef, useState } from "react";
 import { COMMUNITY_VIEWS, setCommunityView, useCommunityView } from "../../../runtime/communityView.js";
-import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
+import { motionReduced } from "../../../runtime/motion.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { CommunitySkeleton } from "../menuSkeleton.jsx";
 
@@ -163,7 +163,7 @@ const CommunitySwitcher = ({ value, onChange, isMobile, still }) => {
 const CommunityScreen = ({ onPlay, onOpenModding }) => {
   const isMobile = useIsMobile();
   const view = useCommunityView();
-  const still = reduceMotionEnabled();
+  const still = motionReduced("interface");
   // Which side the open view came from: a view to the right of the last slides in from the right.
   const [shown, setShown] = useState({ view, from: "right" });
   let from = shown.from;

@@ -107,7 +107,7 @@ test("the mark is nearly the whole of the wheel", () => {
 });
 
 test("with Reduce motion on nothing shakes, turns or slides: a click fades the door", () => {
-  assert.match(door, /const still = useMemo\(\(\) => reduceMotionEnabled\(\), \[\]\);/);
+  assert.match(door, /const still = useMemo\(\(\) => motionReduced\("notices"\), \[\]\);/);
   assert.match(door, /if \(stage !== "closed" \|\| still\) return undefined;/);
   assert.match(door, /if \(still\) \{[\s\S]+?voice\?\.unlock\(\);[\s\S]+?VAULT_TIMING\.fade\);\s+return;\s+\}/);
   // The leaves are moved, and their sides drawn, only when they may move.
@@ -290,7 +290,7 @@ test("a switch shows the door every time the game opens: off by default", () => 
   assert.match(mapSettings, /vaultDoorAlways: "vault_door_every_time",/);
   assert.match(mapSettings, /export const vaultDoorAlways = \(\) => \{\s+try \{\s+return getMapSetting\(MAP_SETTING_KEYS\.vaultDoorAlways\);\s+\} catch \{\s+return false;/);
   assert.match(mapSettings, /\[MAP_SETTING_KEYS\.vaultDoorAlways\]: "Vault door every time the game opens",/);
-  const display = settings.slice(settings.indexOf('<SettingsSection title="Display"'), settings.indexOf('<SettingsSection title="Accessibility"'));
+  const display = settings.slice(settings.indexOf('<SettingsSection title="Display"'), settings.indexOf("<MotionSection />"));
   assert.match(display, /<Toggle\s+label="Show the vault door every time"\s+enabled=\{mapSettings\.vaultDoorAlways\}\s+onToggle=\{\(\) => updateMapSetting\("vaultDoorAlways", MAP_SETTING_KEYS\.vaultDoorAlways, !mapSettings\.vaultDoorAlways\)\}/);
   assert.match(display, /\{"On: the vault door appears every time you start the game\. Off: only the first time you start it after an update\."\}/);
   assert.match(settings, /vaultDoorAlways: getMapSetting\(MAP_SETTING_KEYS\.vaultDoorAlways\),/);

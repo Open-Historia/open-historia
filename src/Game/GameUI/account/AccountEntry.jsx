@@ -11,7 +11,7 @@
 import React, { useInsertionEffect } from "react";
 import { useAccount } from "../../../account/session.js";
 import { useSyncStatus } from "../../../account/sync/status.js";
-import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
+import { motionReduced } from "../../../runtime/motion.js";
 import { ACCENT, AMBER } from "./accountStyles.js";
 import { initialOf, syncDot } from "./accountWords.js";
 
@@ -23,7 +23,7 @@ const ensureStyle = () => {
   style.textContent = `
   @keyframes ohSyncPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
   .oh-sync-pulse { animation: ohSyncPulse 1.2s ease-in-out infinite; }
-  @media (prefers-reduced-motion: reduce) { .oh-sync-pulse { animation: none !important; } }
+  html[data-oh-still-interface] .oh-sync-pulse { animation: none !important; }
   `;
   document.head.appendChild(style);
 };
@@ -39,7 +39,7 @@ const PersonIcon = ({ size }) => (
 
 // The round mark: the initial, or a figure when signed out, and the sync dot.
 const AccountMark = ({ size, signedIn, initial, dot }) => {
-  const still = reduceMotionEnabled();
+  const still = motionReduced("interface");
   const pulsing = dot === "busy" && !still;
   // The pulse's keyframes go into the page once, before the mark is drawn,
   // never while it renders.

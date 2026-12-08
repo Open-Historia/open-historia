@@ -249,6 +249,10 @@ export const PLAYER_REQUESTS = Object.freeze({
   // `chatStarter`: a conversation the order opens, its new opening line.
   reword: obj({ t: literal("reword"), id: REQUEST_ID, order: str(ORDER_ID_MAX, { min: 1 }), title: str(ORDER_TITLE_MAX), text: str(ORDER_MAX_CHARS), chatStarter: str(ORDER_MAX_CHARS) }, ["title", "text", "chatStarter"]),
   goal: obj({ t: literal("goal"), id: REQUEST_ID, text: str(600) }),
+  // One change to the player's own autopilot menu (Game/AI/advisorAutopilot.js applyAutopilotOp): the switch, a
+  // kind's switch, the mode, or their answer to a question of their war. Each player's menu is their own; the host
+  // keeps it and fights their war by it.
+  autopilot: obj({ t: literal("autopilot"), id: REQUEST_ID, op: json(3) }),
   // A post on Rostra, the social network (runtime/socialFeed.js), as the leader
   // of the seat's own country, never one the message names; `quote` the id of
   // the post it quotes ("p12"), or empty. The host checks that it is still there.
@@ -293,15 +297,16 @@ export const PLAYER_REQUESTS = Object.freeze({
   // own fields (cleanFortifyOp), builds it for the seat's country only, and on
   // ground its own map says that country holds.
   fortify: obj({ t: literal("fortify"), id: REQUEST_ID, op: json(4) }),
-  // And its fleets (runtime/naval/fleetOps.js): a posture, a place at sea to
-  // sail to or patrol, a blockade, an escort, or a standing order called off,
-  // for one of the seat's own fleets (cleanFleetOp), sent only where the
-  // host's own map says there is sea.
-  fleet: obj({ t: literal("fleet"), id: REQUEST_ID, op: json(3) }),
   // And its air units (runtime/fronts/airStrikeOps.js): an air strike on troops
   // on a battlefield, an enemy's structure or a city, or one called off, for
   // one of the seat's own air units (cleanAirStrikeOp).
   airstrike: obj({ t: literal("airstrike"), id: REQUEST_ID, op: json(3) }),
+  // And the player's army on the forces engine (runtime/forces/ops.js): an order for formations picked out, an
+  // order called off, an army made or broken up, men called up, formations stood down. Plain JSON as the war
+  // room's ops are: the host cuts it to an op's own fields (cleanForcesOp), and whose the formations are is the
+  // seat's country and nothing the op says. `general` marks an order one of the player's generals gave for him
+  // (Game/AI/armyGeneral.js): true or left out, and nothing else can be said by it.
+  forces: obj({ t: literal("forces"), id: REQUEST_ID, op: json(4), general: bool() }, ["general"]),
   // The player's agents: place one in `target`, call `spy` home, send a
   // caught one home or turn it, and say what a turned one reports.
   agent: obj({

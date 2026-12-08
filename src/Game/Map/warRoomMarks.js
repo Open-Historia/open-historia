@@ -7,9 +7,9 @@
 //            built, its colour and weight by its level; and the line the
 //            player has drawn and not yet ordered built, dotted, in the colour
 //            of the level picked for it
-//   fleets   the player's fleets: a ring round each, brighter round the one
-//            picked out; the ring of the station each is told to patrol; and
-//            an arrow to where each is told to sail
+//   fleets   the player's fleets (runtime/forces/fleets.js): a ring round
+//            each, brighter round the one picked out; the ring of the water
+//            each is told to patrol; and an arrow to where each is sent
 //
 // The colours are flat, one a level: brass for a palisade, deepening through
 // amber and rust to red, and bone for a line nobody passes.
@@ -125,9 +125,11 @@ export const airFeatures = ({ wing = null, reach = 0, orders = [], flown = [], b
 };
 
 // The player's fleets, their stations and their courses, as one GeoJSON collection.
-//   fleets   as runtime/naval/fleetOps.js fleetsOf lists them
-//   picked   the id of the fleet picked out
-export const fleetFeatures = ({ fleets = [], picked = "" } = {}) => {
+//   fleets     the player's fleets as the forces keep them (runtime/forces/fleets.js)
+//   picked     the id of the fleet picked out
+//   patrolKm   how far about its place a fleet patrolling holds the water (runtime/forces/constants.js SEA_CONTACT_KM)
+const LIVE = new Set(["standing", "under-way"]);
+export const fleetFeatures = ({ fleets = [], picked = "", patrolKm = 0 } = {}) => {
   const features = [];
   for (const fleet of list(fleets)) {
     const at = placeOf([fleet?.lng, fleet?.lat]);
@@ -135,15 +137,15 @@ export const fleetFeatures = ({ fleets = [], picked = "" } = {}) => {
     const lit = Boolean(picked) && fleet.id === picked;
     const colour = lit ? FLEET_COLOURS.picked : FLEET_COLOURS.fleet;
     features.push({ type: "Feature", geometry: { type: "Point", coordinates: at }, properties: { what: "fleet", fleet: fleet.id, lit, colour } });
-    const order = fleet.order;
-    if (!order || !Number.isFinite(order.toLng) || !Number.isFinite(order.toLat)) continue;
-    if (order.kind === "patrol" && order.radiusKm > 0) {
-      features.push({ type: "Feature", geometry: { type: "LineString", coordinates: ringAround(order.toLng, order.toLat, order.radiusKm) }, properties: { what: "station", fleet: fleet.id, lit, colour } });
+    const order = fleet.order && LIVE.has(fleet.order.state) ? fleet.order : null;
+    const [toLng, toLat] = Array.isArray(order?.to) ? order.to.map(Number) : [NaN, NaN];
+    if (!Number.isFinite(toLng) || !Number.isFinite(toLat)) continue;
+    if (order.kind === "patrol" && patrolKm > 0) {
+      features.push({ type: "Feature", geometry: { type: "LineString", coordinates: ringAround(toLng, toLat, patrolKm) }, properties: { what: "station", fleet: fleet.id, lit, colour } });
       continue;
     }
-    if (order.kind !== "move") continue;
     // (The short way round: a destination across the date line is taken from the fleet's side of it.)
-    const to = [order.toLng + 360 * Math.round((at[0] - order.toLng) / 360), order.toLat];
+    const to = [toLng + 360 * Math.round((at[0] - toLng) / 360), toLat];
     const way = [at, to];
     features.push({ type: "Feature", geometry: { type: "LineString", coordinates: way }, properties: { what: "course", fleet: fleet.id, lit, colour: FLEET_COLOURS.course } });
     const head = arrowHead(way);

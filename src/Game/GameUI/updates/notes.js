@@ -54,6 +54,124 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The forces engine, home on public alpha: every army on the world map as formations, the ground painted where
+    // they march and kept after peace, the war room's tools and generals, the war at sea and in the air fought by
+    // the same engine, countries that command their own wars, the advisor's Autopilot, and the report after a skip.
+    // It replaces the battlefields (a game played on them is moved over by its player, in the war room, once). Its
+    // own look: themes/CommandMap.jsx.
+    id: "2026-12-war-engine",
+    kind: "major",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "commandMap",
+        scene: "advance",
+        title: "The New War Engine",
+        subtitle: "Every army on the map itself",
+        lead: "War is no longer fought on separate battlefields. Every country's army now stands on the world map as formations, and the border moves wherever they march.",
+        sections: [
+          {
+            heading: "Formations",
+            icon: "swords",
+            items: [
+              "An army is made of formations you can pick out, name and gather into armies, each marching at its own pace.",
+              "Give a formation its mode: at ease, stationed, defending, attacking or conquering. Only conquering troops take ground.",
+              "Order them to move, take, attack, hold, dig in or withdraw, and call up more when you need them.",
+            ],
+          },
+          {
+            heading: "Ground",
+            icon: "map",
+            items: [
+              "Land is taken where troops actually walk, so a front can run through the middle of a region.",
+              "Surround the enemy and the ring closes: the ground inside falls, and the troops in it are cut off.",
+              "After a peace, each side keeps the ground the terms leave it, and a divided region shows what share each holds.",
+            ],
+          },
+          {
+            heading: "Conditions",
+            icon: "rain",
+            items: [
+              "Weather, terrain and supply decide how fast troops move and how hard they fight.",
+              "Supply follows the ground you hold. Troops that run short wait for it, and troops cut off from it are stuck.",
+              "A war already being fought on the old battlefields goes on there until you move its armies over in the war room.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "commandMap",
+        scene: "command",
+        title: "The War Room",
+        subtitle: "Draw the plan, then watch it march",
+        lead: "The war room is where you command: draw on the map, speak to your generals, and send the fleet and the air force with the army.",
+        sections: [
+          {
+            heading: "Tools",
+            icon: "chess",
+            items: [
+              "Drag an arrow to send the formations you picked out advancing that way, or draw a line for them to form up along.",
+              "Rehearse the days ahead before you commit, and see what you would take and what you would lose.",
+              "Draw a diversion for an enemy spy to carry home in place of your real plan.",
+            ],
+          },
+          {
+            heading: "Generals",
+            icon: "people",
+            items: [
+              "Form armies and give each a general. Speak to one general, or to all of them at once, in your own words.",
+              "A general carries out what you ask and tells you when he objects.",
+            ],
+          },
+          {
+            heading: "Sea and air",
+            icon: "ship",
+            items: [
+              "Fleets patrol, blockade, hunt convoys and escort your transports, and new ships are laid down in your shipyards.",
+              "Land troops across the sea: your transports carry them, and your fleets see them over.",
+              "Air wings fly over the fighting, and a storm, a blizzard or fog keeps them on the ground.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "commandMap",
+        scene: "staff",
+        title: "Judgement and Aftermath",
+        subtitle: "A world that fights its own wars",
+        lead: "Countries nobody plays now command their wars with judgement, your advisor can run yours for you, and every time skip ends with an account of what happened.",
+        sections: [
+          {
+            heading: "Commanders",
+            icon: "eye",
+            items: [
+              "Other countries plan their wars: they mass where the enemy is weak, defend what matters and deploy to suit the ground.",
+              "Taking ground from a country at peace no longer starts a war by itself: that country decides how to answer.",
+            ],
+          },
+          {
+            heading: "Autopilot",
+            icon: "gear",
+            items: [
+              "The advisor's Autopilot menu lets you choose what it handles for you, from the war on land, at sea and in the air to diplomacy and projects.",
+              "Choose Full auto, or have your advisor ask you about big decisions with a question card you answer when you are ready.",
+            ],
+          },
+          {
+            heading: "Reports and saves",
+            icon: "book",
+            items: [
+              "After a time skip, a report tells what each side took and lost, and the map plays back the troops' march.",
+              "Wars take less time to work out, and saved games are smaller.",
+            ],
+          },
+        ],
+        button: "To the war room",
+      },
+    ],
+  },
+  {
     // Statistics V1.5, the national Treasury with borrowing and project financing, the Scenario Designer, and the
     // Political World and Advisor changes, as they reached alpha with the rest of its work. One short page in the
     // decorated default for now: its own theme, and a page for each headline, are still to be made (the words are

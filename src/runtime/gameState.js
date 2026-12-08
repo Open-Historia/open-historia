@@ -11,7 +11,7 @@ import { controlSessionUrl } from "./playerControlSession.js";
 import { transitionBaseHashes } from "../../server/runtimeActorTransition.js";
 import { advisorOfSeat, SEAT_ADVISORS_ROLE } from "./seatAdvisors.js";
 import { populationFigureOf } from "./populationFigure.js";
-import { normalizeNaviesRaised, normalizeSeaBattles } from "./naval/record.js";
+import { normalizeSeaBattles } from "./naval/record.js";
 import { normalizeBlockades } from "./naval/blockade.js";
 import { normalizeCallsToArms } from "./alliances.js";
 import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } from "./peaceTerms.js";
@@ -147,6 +147,11 @@ import { noteMapMeasure } from "./mapMeasure.js";
 import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.js";
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
+import { normalizeForces, renameInForces, withPartHandedOver, withoutPolityInForces } from "./forces/state.js";
+import { normalizeForcesWarLog } from "./forces/warLog.js";
+import { AIR_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/air.js";
+import { sharesHeld } from "./dividedRegions.js";
+import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
@@ -353,6 +358,10 @@ export const WORLD_DEFAULTS = {
   // front line between what each holds (runtime/fronts/record.js). Written by
   // the front engine and by nothing else.
   battlefields: [],
+  // Every country's army: its formations as points on the world map, their
+  // armies and orders, the supply lines laid and the regions being occupied
+  // (runtime/forces/state.js). Written by the forces engine and the war room.
+  forces: null,
   // The transporters carrying troops to where their side holds no land
   // (fronts/transports.js): ordered, under way, and those that ended last turn.
   transports: [],
@@ -366,9 +375,6 @@ export const WORLD_DEFAULTS = {
   // The battles the last turns' fleets fought (naval/record.js), for the map to
   // mark. What a battle did to the fleets is on the fleets.
   seaBattles: [],
-  // When each country was last given a navy by the game, or lost the last of
-  // one (naval/record.js): a navy sunk is not handed back the turn after.
-  naviesRaised: [],
   // The blockades that stand (naval/blockade.js): how hard each presses on its
   // country and how many days it has stood. Written by the war at sea; the
   // land war and the economy read them.
@@ -396,6 +402,8 @@ export const WORLD_DEFAULTS = {
   frozenRegions: [],
   // Each climate zone's weather as the last turn left it (runtime/zoneWeather.js): the map's patches of weather.
   zoneWeather: null,
+  // What each war fought on the forces engine came to, turn by turn, for its after-action report (forces/warLog.js).
+  forcesWarLog: null,
   // Peace (peaceTerms.js): the offers that wait for an answer or were given
   // one, the reparations being paid, and the last peaces made on terms.
   peaceOffers: [],
@@ -427,6 +435,15 @@ export const WORLD_DEFAULTS = {
 // Military units that ride along inside world state (world.units[]). Stored here
 // so they share every existing read/write/poll/normalize path with no server change.
 // (The kinds of unit are unitTypes.js's, beside the unit types a scenario names of its own.)
+//
+// "get rid of the old units system that existed in parallel to warfronts" (the
+// owner, 2026-11-29): armies and fleets are the forces engine's (world.forces:
+// runtime/forces/), raised, moved and fought there. What stays a unit of the
+// world's is an air wing, and a ship the story turns on (`storyVessel`), which
+// guards nothing. The land units and fleets of a save or a scenario written
+// before are kept apart as it is read (world.formerUnits, worldUnitsOf), and the
+// forces engine carries them over once as formations and fleets
+// (runtime/forces/begin.js), the turn that does it letting them go.
 export { UNIT_TYPES };
 const UNIT_TYPE_SET = new Set(UNIT_TYPES);
 // "pending" = a player deployment awaiting AI resolution (rendered translucent).
@@ -673,6 +690,10 @@ export const normalizeActionEntry = (entry, index = 0) => {
     // The polity whose order this is, in a shared game (runtime/humanPolities.js).
     // Single player's orders name none: they are the player's.
     ...(normalizeOptionalString(entry.ownerCode) ? { ownerCode: normalizeOptionalString(entry.ownerCode) } : {}),
+    // Submitted by the player's advisor on its own (AI/advisorCarryOut.js), not
+    // approved by the player: shown in the advisor's colour wherever orders are
+    // listed. The player may still edit or remove it.
+    ...(entry.byAdvisor === true ? { byAdvisor: true } : {}),
   };
 };
 
@@ -860,6 +881,9 @@ const normalizeChatMessage = (message, index = 0) => {
     ...(eventId ? { eventId } : {}),
     ...(catchUp ? { catchUp, ...(catchUpLabel ? { catchUpLabel } : {}) } : {}),
     ...(fromDraft ? { fromDraft } : {}),
+    // The player's line their advisor wrote for them (AI/advisorAutopilot.js,
+    // AI/advisorCarryOut.js): shown in the advisor's colour.
+    ...(message.byAdvisor === true ? { byAdvisor: true } : {}),
     ...(writtenBy ? { writtenBy } : {}),
   };
 };
@@ -1226,10 +1250,15 @@ const normalizeRegionTransfer = (entry) => {
   // has one, so a transfer written before the field existed round-trips
   // byte-for-byte and reads as it always did.
   const basis = normalizeTerritoryBasis(entry.basis);
+  // Of a region held in parts (runtime/dividedRegions.js), the holder whose part this is: that part moves, not the
+  // region (the forces engine moves it: forces/director.js), and the records move only where it is the part of the
+  // region's holder in them.
+  const heldBy = toCountryName(normalizeOptionalString(entry.heldBy));
 
   return {
     ...(basis ? { basis } : {}),
     fromCode,
+    ...(heldBy ? { heldBy } : {}),
     note: normalizeOptionalString(entry.note || entry.reason),
     regionId,
     regionName: normalizeOptionalString(entry.regionName || entry.name),
@@ -1321,6 +1350,8 @@ const normalizeRegionControlOp = (entry) => {
     const toCode = toCountryName(normalizeOptionalString(entry.toCode || entry.controllerCode || entry.ownerCode));
     if (!fromCode || !toCode || fromCode.toLowerCase() === toCode.toLowerCase()) return null;
     const basis = normalizeTerritoryBasis(entry.basis);
+    // (One holder's part of a region held in parts: normalizeRegionTransfer.)
+    const heldBy = toCountryName(normalizeOptionalString(entry.heldBy));
     return {
       op: "control",
       regionId,
@@ -1329,6 +1360,7 @@ const normalizeRegionControlOp = (entry) => {
       toCode,
       note,
       ...(basis ? { basis } : {}),
+      ...(heldBy ? { heldBy } : {}),
       ...(entry.wholeCountry === true ? { wholeCountry: true } : {}),
       // A change the front engine worked out from where the line stands, not
       // one the model wrote: a turn applied a second time takes these out and
@@ -1430,6 +1462,7 @@ export const normalizeUnitEntry = (entry, index = 0) => {
   const status = normalizeOptionalString(entry.status).toLowerCase();
   const source = normalizeOptionalString(entry.source).toLowerCase();
   const posture = normalizeOptionalString(entry.posture).toLowerCase();
+  const mission = normalizeOptionalString(entry.mission).toLowerCase();
   const unitType = unitTypeRef(entry.unitType);
   const timestamp = new Date().toISOString();
 
@@ -1463,10 +1496,6 @@ export const normalizeUnitEntry = (entry, index = 0) => {
     // The event that created or last moved this unit, so the popup can say what
     // put it there and click through to it.
     eventId: normalizeOptionalString(entry.eventId),
-    // The war the engine raised this formation for, when it was raised only so a
-    // war would have a counter (AI/nativeUnitDirector.js): it is disbanded when
-    // that war ends. Absent on every other unit.
-    ...(normalizeOptionalString(entry.raisedForWar) ? { raisedForWar: normalizeOptionalString(entry.raisedForWar) } : {}),
     // The battlefield this formation is fighting on (runtime/fronts/). There it
     // is one of its side's troops and the front engine moves it; the record
     // here keeps its name and what it is, and takes its place and strength back
@@ -1481,6 +1510,10 @@ export const normalizeUnitEntry = (entry, index = 0) => {
     // the scenario said (runtime/fronts/airStrike.js fightersShareOf). Absent on
     // every other unit, and on an air unit that said none.
     ...(UNIT_AIR_ROLES.includes(normalizeOptionalString(entry.airRole).toLowerCase()) ? { airRole: normalizeOptionalString(entry.airRole).toLowerCase() } : {}),
+    // What a player sent an air unit to do (runtime/forces/air.js AIR_MISSIONS), for the forces engine to fly it so
+    // (AI/forcesTurn.js wingsOf). Its owner's alone in a shared game (multiplayer/host/projection.js). Absent on an
+    // air unit given none, and where it names no mission there is.
+    ...(UNIT_AIR_MISSIONS.includes(mission) ? { mission } : {}),
     source: UNIT_SOURCE_SET.has(source) ? source : "scenario",
     orderId: normalizeOptionalString(entry.orderId),
     createdAt: normalizeOptionalString(entry.createdAt) || timestamp,
@@ -1492,6 +1525,40 @@ export const normalizeUnits = (units) =>
   normalizeArray(units)
     .map((entry, index) => normalizeUnitEntry(entry, index))
     .filter(Boolean);
+
+// Whether a unit is still the world's own: an air wing, or a story's ship.
+export const isWorldUnit = (unit) => unit?.type === "air" || unit?.storyVessel === true;
+// A land unit or fleet of an older list as the forces engine carries it over (runtime/forces/begin.js): what it was,
+// whose, where and how strong, and what it was doing at sea.
+const formerUnitOf = (unit) => ({
+  id: unit.id,
+  name: unit.name,
+  type: unit.type,
+  ...(unit.unitType ? { unitType: unit.unitType } : {}),
+  ownerCode: unit.ownerCode,
+  strength: unit.strength,
+  lng: unit.lng,
+  lat: unit.lat,
+  ...(unit.composition ? { composition: unit.composition } : {}),
+  ...(unit.posture ? { posture: unit.posture } : {}),
+});
+const FORMER_UNITS_MOST = 4000;
+// The world's units and the former ones, from a world as it was written: [units, formerUnits]. A unit of a land kind
+// or a fleet (of the scenario's own type, by its base) is a former one; those kept already stay, each id once.
+export const worldUnitsOf = (units, former) => {
+  const kept = [];
+  const gone = [];
+  for (const unit of normalizeArray(units)) (isWorldUnit(unit) ? kept : gone).push(unit);
+  const seen = new Set();
+  const formerUnits = [];
+  for (const entry of [...normalizeArray(former), ...gone]) {
+    const unit = normalizeUnitEntry(entry);
+    if (!unit || isWorldUnit(unit) || seen.has(unit.id) || formerUnits.length >= FORMER_UNITS_MOST) continue;
+    seen.add(unit.id);
+    formerUnits.push(formerUnitOf({ ...unit, type: normalizeOptionalString(entry?.type).toLowerCase() || unit.type }));
+  }
+  return [kept, formerUnits];
+};
 
 // Great-circle distance in km. The implementation now lives in unitMotion.js —
 // which is import-free, so its tests run without a full install — and is
@@ -3102,11 +3169,11 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
           unit.type = unitType.base;
         }
       }
-      // Nor of a kind the scenario fights without (the Wars feature): no air unit with air units off, no fleet
-      // with navies off. (A story ship is no fleet: it is drawn, and guards nothing.)
-      const wars = activeWars();
+      // An army or a fleet is no unit of the world's: they are the forces engine's, raised and moved by the story's
+      // force lines (runtime/forceOrders.js). An air wing is, and a story's ship. Nor is a wing raised in a scenario
+      // fought without air units (the Wars feature). (A story ship is no fleet: it is drawn, and guards nothing.)
       const spawnType = String(unit.type ?? "").toLowerCase();
-      if ((!wars.air && spawnType === "air") || (!wars.navies && spawnType === "naval" && !unit.storyVessel)) continue;
+      if (!unit.storyVessel && (spawnType !== "air" || !activeWars().air)) continue;
 
       // A story ship is a ship whatever the model called it, unlisted because
       // nothing guards it, and kept for STORY_VESSEL_ROUNDS at most.
@@ -3119,16 +3186,6 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
       // Reach/supply feasibility: a spawn its owner could not support where the
       // model put it is downgraded rather than dropped.
       if (isUnsupportedSpawn(unit, anchors, unit.type, gameDate, era)) {
-        // A fixed installation is the one thing that cannot simply be detected
-        // into existence — it has to be built. Downgrade it to the troops it
-        // would take rather than dropping the op, because a silently dropped op
-        // leaves the event narrating a deployment the map never shows, which is
-        // the failure describeUnitOpRejection exists to make visible.
-        // (And a garrison of a type of the scenario's is no longer of that type.)
-        if (unit.type === "garrison") {
-          unit.type = "infantry";
-          delete unit.unitType;
-        }
         unit.covert = true;
         if (!unit.posture) unit.posture = "transit";
       }
@@ -3693,6 +3750,7 @@ const normalizeEventImpacts = (value, event = null) => {
       reports: [],
       spyOps: [],
       strikes: [],
+      forces: [],
       unitOps: [],
     };
   }
@@ -3724,6 +3782,9 @@ const normalizeEventImpacts = (value, event = null) => {
       .map((line) => (typeof line === "string" ? line.replace(/\s+/g, " ").trim().slice(0, 300) : ""))
       .filter((line) => line.includes("~"))
       .slice(0, 8),
+    // What the story tells the armies on the forces engine, one line an order (runtime/forceOrders.js: raise, send,
+    // posture, withdraw, lose), carried out on the event's day (runtime/forces/storyOrders.js).
+    forces: normalizeForceOrders(value.forces),
     // Say WHY a unit op was thrown away. A dropped op is the difference between an
     // event that narrates a deployment and troops that actually appear on the map,
     // and it used to vanish into .filter(Boolean) without a word — leaving no way
@@ -4506,7 +4567,9 @@ export const normalizeWorldState = (world) => {
   // other owner; a unit of one is of that type's base kind, and one naming a type
   // the scenario does not have is an ordinary unit of its own kind.
   const unitTypes = normalizeUnitTypes(nextWorld.unitTypes, { resolveOwner });
-  const units = withUnitTypesApplied(withoutTwinsOfPlayerUnits(normalizeUnits(nextWorld.units)), unitTypes);
+  // (Only air wings and story ships stay the world's units: the land units and fleets of an older save are kept
+  // apart for the forces engine to carry over, once. worldUnitsOf)
+  const [units, formerUnits] = worldUnitsOf(withUnitTypesApplied(withoutTwinsOfPlayerUnits(normalizeUnits(nextWorld.units)), unitTypes), nextWorld.formerUnits);
 
   // The ledgers resolve their polity names against the overrides computed above,
   // not the raw input, so a renamed polity folds onto one identity.
@@ -4698,23 +4761,6 @@ export const normalizeWorldState = (world) => {
           .slice(0, 64),
       ),
     } : {}),
-    // And what a shared game's other players still see of each fleet a player
-    // ordered since the last skip (multiplayer/host/onlyOrdered.js
-    // withFleetOrdered): as it stood before, on the date it was ordered, and
-    // what the order made of it. What is only ordered stays private. Only a
-    // world that has the key keeps it.
-    ...(Object.prototype.hasOwnProperty.call(nextWorld, "seenFleetPostures") && nextWorld.seenFleetPostures && typeof nextWorld.seenFleetPostures === "object" && !Array.isArray(nextWorld.seenFleetPostures) ? {
-      seenFleetPostures: Object.fromEntries(Object.entries(nextWorld.seenFleetPostures)
-        .filter(([id, seen]) => normalizeOptionalString(id) && seen && typeof seen === "object")
-        .slice(0, 2000)
-        .map(([id, seen]) => [normalizeOptionalString(id), {
-          posture: normalizeOptionalString(seen.posture),
-          status: normalizeOptionalString(seen.status),
-          updatedAt: normalizeOptionalString(seen.updatedAt),
-          since: normalizeOptionalString(seen.since),
-          ordered: { posture: normalizeOptionalString(seen.ordered?.posture), status: normalizeOptionalString(seen.ordered?.status) },
-        }])),
-    } : {}),
     // And what those players left waiting while nobody shares the game
     // (multiplayer/host/heldSeats.js): their orders, threads and secret
     // events, kept as they were, read by nothing until the session is taken
@@ -4762,12 +4808,13 @@ export const normalizeWorldState = (world) => {
     // Shape and length only: the engine wrote every record, and this runs on
     // every read of the world.
     battlefields: normalizeBattlefields(nextWorld.battlefields),
+    // (Read through its bounds once: a record already read is handed back as it is.)
+    forces: normalizeForces(nextWorld.forces),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
     airStrikeOrders: normalizeAirStrikeOrders(nextWorld.airStrikeOrders),
     airStrikes: normalizeAirStrikes(nextWorld.airStrikes),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),
-    naviesRaised: normalizeNaviesRaised(nextWorld.naviesRaised),
     blockades: normalizeBlockades(nextWorld.blockades),
     warWeariness: normalizeWarWeariness(nextWorld.warWeariness),
     warResources: normalizeWarResources(nextWorld.warResources),
@@ -4783,6 +4830,7 @@ export const normalizeWorldState = (world) => {
     freezingRegions: normalizeFreezingRegions(nextWorld.freezingRegions),
     frozenRegions: normalizeFreezingRegions(nextWorld.frozenRegions),
     zoneWeather: normalizeZoneWeather(nextWorld.zoneWeather),
+    forcesWarLog: normalizeForcesWarLog(nextWorld.forcesWarLog),
     peaceOffers: normalizePeaceOffers(nextWorld.peaceOffers),
     reparations,
     peaceTreaties: normalizePeaceTreaties(nextWorld.peaceTreaties),
@@ -4794,6 +4842,9 @@ export const normalizeWorldState = (world) => {
     simulationRules: normalizeOptionalString(nextWorld.simulationRules),
     startingTimelineText: normalizeOptionalString(nextWorld.startingTimelineText),
     units,
+    // The land units and fleets of an older list, waiting for the forces engine to carry them over (worldUnitsOf).
+    // Only a world that has some keeps the key.
+    ...(formerUnits.length > 0 ? { formerUnits } : {}),
     // Pruned against the units computed just above, on every read AND write, so
     // an order clears itself the moment its unit actually arrives — see
     // pruneSatisfiedUnitOrders.
@@ -4849,6 +4900,12 @@ export const isPolityLandless = (world, code) => {
     ([, ownerCode]) => isPolity(ownerCode),
   );
   if (owns) return false;
+  // So does a part of a region held in parts (runtime/dividedRegions.js): ground it owns.
+  for (const regionId of Object.keys(source.forces?.shares && typeof source.forces.shares === "object" ? source.forces.shares : {})) {
+    const holderNow = normalizeOptionalString(source.groupAreas?.[regionId]) || normalizeOptionalString(source.regionOwnershipOverrides?.[regionId]);
+    const split = sharesHeld(source, regionId, holderNow);
+    if (split && Object.entries(split).some(([name, share]) => share > 0 && isPolity(name))) return false;
+  }
   const isKnownPolity = Boolean(polityOverrides[polityCode]);
   // No override list AND not a declared polity = stock map, owns via base tiles.
   if (entries.length === 0 && !isKnownPolity) return false;
@@ -5975,6 +6032,18 @@ export const applyDissolvedPolityLand = (world, code, { control = [], title = []
   }
 };
 
+// One holder's part of a region held in parts handed over (an entry's `heldBy`: runtime/dividedRegions.js): its
+// ground is the receiver's (forces/state.js withPartHandedOver), whoever made the entry: the story, a peace, a
+// treaty. Where the forces engine already moved it in its run, nothing is left to move. `recordsMove`: the part is
+// the region's holder's in the records, which move to the receiver with it.
+const handPartOver = (world, regionId, heldBy, toCode, recordsMove) => {
+  if (!world.forces || typeof world.forces !== "object") return;
+  const group = normalizeOptionalString(world.groupAreas?.[regionId]);
+  const holderNow = group || normalizeOptionalString(world.regionOwnershipOverrides[regionId]);
+  if (!sharesHeld(world, regionId, holderNow)) return;
+  world.forces = withPartHandedOver(world.forces, regionId, heldBy, toCode, { holder: recordsMove && !group ? toCode : holderNow });
+};
+
 const applyPolityAndTerritoryImpacts = ({
   colors, eventDate = "", eventId = "", polityChanges = [], regionClaims = [], regionControlOps = [], regionTransfers = [], resolveOwner, world,
   datedStatsContext, datedStatsRound,
@@ -6063,6 +6132,13 @@ const applyPolityAndTerritoryImpacts = ({
     const regionId = transfer.regionId;
     const toCode = resolveOwner(transfer.toCode) || normalizeOptionalString(transfer.toCode);
     if (!toCode) continue;
+    // A part of a region held in parts: its ground is the receiver's (handPartOver); the records move only where it
+    // is the part of the region's holder in them.
+    if (transfer.heldBy) {
+      const recordsMove = samePolity(transfer.heldBy, normalizeOptionalString(world.regionOwnershipOverrides[regionId]) || transfer.fromCode);
+      handPartOver(world, regionId, transfer.heldBy, toCode, recordsMove);
+      if (!recordsMove) continue;
+    }
     // A receiver the world does not know is founded on the spot (polityFounding.js):
     // territory given to a polity that does not exist yet brings it into being.
     foundPolityIfUnknown(world, colors, toCode);
@@ -6122,6 +6198,13 @@ const applyPolityAndTerritoryImpacts = ({
     if (op.op === "control") {
       const toCode = resolveOwner(op.toCode) || normalizeOptionalString(op.toCode);
       if (!toCode) continue;
+      // A part of a region held in parts: its ground is the receiver's (handPartOver); the records move only where
+      // it is the part of the region's holder in them.
+      if (op.heldBy) {
+        const recordsMove = samePolity(op.heldBy, currentController);
+        handPartOver(world, regionId, op.heldBy, toCode, recordsMove);
+        if (!recordsMove) continue;
+      }
       foundPolityIfUnknown(world, colors, toCode);
       world.regionOwnershipOverrides[regionId] = toCode;
       writeRegionSovereign(world, regionId, legalSovereign);
@@ -6329,6 +6412,15 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
     return false;
   }
   applyDissolvedPolityLand(world, code, settlement);
+  // Its armies on the forces engine leave with it, and its ground goes as its land went: to the heir of each region,
+  // else back to the region's holder (forces/state.js withoutPolityInForces).
+  if (world.forces && typeof world.forces === "object") {
+    const heirs = new Map(settlement.control.map(({ regionId, to }) => [regionId, to]));
+    world.forces = withoutPolityInForces(world.forces, code, {
+      heirOf: (regionId) => heirs.get(regionId) || (typeof heirOf === "function" ? normalizeOptionalString(heirOf(regionId)) : "") || heir,
+      holderOf: (regionId) => normalizeOptionalString(world.groupAreas?.[regionId]) || normalizeOptionalString(world.regionOwnershipOverrides?.[regionId]),
+    });
+  }
   world.polityOverrides[code] = {
     ...(world.polityOverrides[code] ?? { aliases: [], code, color: "", name: "", note: "" }),
     status: "dissolved",
@@ -6508,6 +6600,21 @@ export const dissolveGroup = (world, name, { heir = "", date = "", eventId = "" 
     : normalizeArray(world.units).filter((unit) => !isIt(unit?.ownerCode));
   const unitIds = new Set(world.units.map((unit) => unit?.id));
   world.pendingUnitOrders = normalizeArray(world.pendingUnitOrders).filter((order) => unitIds.has(order?.unitId));
+  // Its armies and fleets are the forces engine's (world.forces), and leave by the same rule: all of it its heir's
+  // (renameInForces), else gone, its ground going back to each region's holder (withoutPolityInForces, as a polity's).
+  // And those of an older save's list not carried over yet (formerUnits).
+  if (world.forces && typeof world.forces === "object") {
+    world.forces = successor
+      ? renameInForces(world.forces, key, successor)
+      : withoutPolityInForces(world.forces, key, {
+        holderOf: (regionId) => normalizeOptionalString(world.groupAreas?.[regionId]) || normalizeOptionalString(world.regionOwnershipOverrides?.[regionId]),
+      });
+  }
+  if (Array.isArray(world.formerUnits)) {
+    world.formerUnits = successor
+      ? world.formerUnits.map((unit) => (isIt(unit?.ownerCode) ? { ...unit, ownerCode: successor } : unit))
+      : world.formerUnits.filter((unit) => !isIt(unit?.ownerCode));
+  }
   world.markers = normalizeArray(world.markers).map((marker) => (isIt(marker?.ownerCode) ? { ...marker, ownerCode: successor } : marker));
   world.transports = normalizeArray(world.transports).filter((row) => !isIt(row?.owner));
   world.spies = normalizeArray(world.spies).map((spy) => (spy && typeof spy === "object" && ["active", "turned", "discovered"].includes(spy.status || "active") && (isIt(spy.owner) || isIt(spy.target))
@@ -6921,6 +7028,7 @@ export const applyEventImpactsToWorld = ({
         if (change.op === "rename") {
           nextWorld.battlefields = renameInBattlefields(nextWorld.battlefields, change.from, change.name);
           nextWorld.transports = renameInTransports(nextWorld.transports, change.from, change.name);
+          nextWorld.forces = renameInForces(nextWorld.forces, change.from, change.name);
         }
         if (change.op === "refused" && change.reason === "dissolved") console.info(`[groups] "${change.name}" has ended; event "${event.title}" did not bring it back (only a create does).`);
         if (change.op === "refused" && change.reason !== "dissolved") console.warn(`[groups] "${change.name}" was not created on event "${event.title}": the ${MAX_GROUPS}-group limit is reached.`);

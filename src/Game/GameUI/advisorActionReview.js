@@ -126,7 +126,10 @@ const validateProposal = (proposal) => {
 
 // Pure planning against the LATEST canonical queue. The caller must perform
 // this inside mutateActionsState to prevent stale read/append lost updates.
-export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { repeatOf } = {}) => {
+// `byAdvisor`: the advisor submitted it on its own, carrying out the player's
+// task (AI/advisorCarryOut.js), not the player clicking Proceed. The order it
+// creates or changes is marked so, and shown in the advisor's colour.
+export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { repeatOf, byAdvisor = false } = {}) => {
   const item = validateProposal(proposal);
   const current = Array.isArray(actions) ? actions : [];
   if (item.operation === "create") {
@@ -161,6 +164,7 @@ export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { 
     ...created,
     id: item.actionId,
     ...(item.fiscalIntent ? {fiscalIntent:normalizeFiscalIntent(item.fiscalIntent)} : {}),
+    ...(byAdvisor ? { byAdvisor: true } : {}),
   }), { repeatOf });
   if (plan.problems.length || plan.items.length !== 1) {
     throw new Error(plan.problems.join(" ") || "The requested Action could not be queued.");
@@ -171,7 +175,9 @@ export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { 
     throw new Error("This Action also controls a placed unit. Remove it through the Actions panel.");
   }
   return {
-    next: plan.next,
+    next: byAdvisor && item.operation === "edit"
+      ? plan.next.map((order) => (order?.id === item.targetId ? { ...order, byAdvisor: true } : order))
+      : plan.next,
     changed: true,
     receipt: {
       status: item.operation === "create" ? "queued" : item.operation === "edit" ? "updated" : "removed",

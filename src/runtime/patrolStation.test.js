@@ -25,7 +25,7 @@ import { haversineKm } from "./unitMotion.js";
 import { getPendingUnitOrders, getUnitOrder, getUnits, setUnitsOverride } from "../Game/Map/unitsController.js";
 
 const fleet = (over = {}) => ({
-  id: "fleet-1", name: "1st Fleet", type: "naval", ownerCode: "France", strength: 100, lng: 0, lat: 1, ...over,
+  id: "fleet-1", name: "1st Fleet", type: "air", ownerCode: "France", strength: 100, lng: 0, lat: 1, ...over,
 });
 const patrolOrder = (over = {}) => ({ id: "order-1", unitId: "fleet-1", kind: "patrol", toLng: 0, toLat: 1, radiusKm: 150, untilRound: 20, ...over });
 
@@ -105,17 +105,17 @@ test("a formation that marches in under posture patrol starts a station where it
   let { units, orders } = applyUnitOpBatch(
     [fleet({ posture: "patrol" })],
     [patrolOrder()],
-    [{ op: "move", unitId: "fleet-1", toLng: 30, toLat: 0 }],
+    [{ op: "move", unitId: "fleet-1", toLng: 120, toLat: 0 }],
     { gameDate: "2024-01-01", elapsedDays: 1, round: 2 },
   );
   assert.equal(orders[0].kind, "move");
   let world = { units, pendingUnitOrders: orders };
-  for (let round = 3; round < 15 && world.pendingUnitOrders[0]?.kind === "move"; round += 1) {
+  for (let round = 3; round < 40 && world.pendingUnitOrders[0]?.kind === "move"; round += 1) {
     world = advanceStandingOrders(world, { fromDate: "2024-01-01", toDate: "2024-01-05", round });
   }
   const [order] = world.pendingUnitOrders;
   assert.equal(order?.kind, "patrol", "the unit patrols where it arrived instead of standing there with no station");
-  assert.ok(haversineKm(0, 30, order.toLat, order.toLng) < 60, "the station is at the destination");
+  assert.ok(haversineKm(0, 120, order.toLat, order.toLng) < 60, "the station is at the destination");
   assert.ok(order.radiusKm > 0 && order.untilRound > 0);
   ({ units, orders } = { units: world.units, orders: world.pendingUnitOrders });
   assert.equal(units[0].posture, "patrol");
@@ -129,7 +129,7 @@ test("a formation that marches in under any other posture just stops", () => {
     { gameDate: "2024-01-01", elapsedDays: 1, round: 2 },
   );
   let world = { units, pendingUnitOrders: orders };
-  for (let round = 3; round < 15 && world.pendingUnitOrders.length; round += 1) {
+  for (let round = 3; round < 40 && world.pendingUnitOrders.length; round += 1) {
     world = advanceStandingOrders(world, { fromDate: "2024-01-01", toDate: "2024-01-05", round });
   }
   assert.equal(world.pendingUnitOrders.length, 0);

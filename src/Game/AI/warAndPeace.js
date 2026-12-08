@@ -46,6 +46,7 @@
 
 import { TREATY_BROKEN_REPUTATION, agreementsWithout, agreementForCallReference, callsForTurn, defendersOf, honoursCall, normalizeCallsToArms, reputationAfterBreaking } from "../../runtime/alliances.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
+import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { applyCountryStatPatchToWorld, applyEventImpactsToWorld } from "../../runtime/gameState.js";
 import {
   TERRITORY_AS_HELD,
@@ -98,11 +99,27 @@ const settleable = (war) => ["active", "ceasefire"].includes(fold(war?.status ||
 // in lower case to the count. Right for a map whose every region the world
 // lists (a hand-drawn one); the turn counts them from the map itself
 // (frontApply.js regionHoldingsOf).
+// A region held in parts (world.forces.shares, the forces engine's: runtime/dividedRegions.js), as long as it stands:
+// { holder: share }, or {} for one held whole.
+const splitOf = (world, regionId) => record(sharesHeld(world, regionId, clean(world?.groupAreas?.[regionId]) || clean(world?.regionOwnershipOverrides?.[regionId])));
+
 export const regionHoldingsFromWorld = (world) => {
   const held = new Map();
-  for (const holder of Object.values(record(world?.regionOwnershipOverrides))) {
-    const key = fold(holder);
-    if (key) held.set(key, (held.get(key) ?? 0) + 1);
+  // A region held in parts counts for each of its holders as much of it as each holds: a country holding parts of
+  // regions holds land.
+  const add = (name, amount) => {
+    const key = fold(name);
+    if (key && amount > 0) held.set(key, (held.get(key) ?? 0) + amount);
+  };
+  const ownership = record(world?.regionOwnershipOverrides);
+  for (const [regionId, holder] of Object.entries(ownership)) {
+    const split = splitOf(world, regionId);
+    if (Object.keys(split).length > 0) for (const [name, share] of Object.entries(split)) add(name, Number(share));
+    else add(holder, 1);
+  }
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
+    if (regionId in ownership) continue;
+    for (const [name, share] of Object.entries(splitOf(world, regionId))) add(name, Number(share));
   }
   // (`complete` where the world lists every region: a country it gives none holds no land at all.)
   return world?.customRegions === true ? Object.assign(held, { complete: true }) : held;
@@ -116,7 +133,24 @@ export const regionHoldingsFromWorld = (world) => {
 export const groundReader = (world, held = null) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
   const ownership = record(world?.regionOwnershipOverrides);
-  const occupied = Object.entries(record(world?.regionSovereigntyOverrides)).map(([regionId, sovereign]) => [fold(sovereign), fold(ownership[regionId])]).filter(([sovereign, holder]) => sovereign && holder && sovereign !== holder);
+  const sovereignty = record(world?.regionSovereigntyOverrides);
+  // [lawful owner, holder, how much]: a region held whole by another than its lawful owner, or of one held in parts
+  // what each but its lawful owner holds of it.
+  const occupied = [];
+  for (const [regionId, sovereign] of Object.entries(sovereignty)) {
+    if (Object.keys(splitOf(world, regionId)).length > 0) continue;
+    const lawful = fold(sovereign);
+    const holder = fold(ownership[regionId]);
+    if (lawful && holder && lawful !== holder) occupied.push([lawful, holder, 1]);
+  }
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
+    const lawful = fold(sovereignty[regionId] ?? ownership[regionId]);
+    if (!lawful) continue;
+    for (const [name, share] of Object.entries(splitOf(world, regionId))) {
+      const holder = fold(name);
+      if (holder && holder !== lawful && Number(share) > 0) occupied.push([lawful, holder, Number(share)]);
+    }
+  }
   const cache = new Map();
   const read = (warId) => {
     if (cache.has(warId)) return cache.get(warId);
@@ -125,12 +159,12 @@ export const groundReader = (world, held = null) => {
     const sideOf = (name) => (sides[0].has(name) ? 0 : sides[1].has(name) ? 1 : -1);
     const lost = new Map();
     const taken = new Map();
-    for (const [sovereign, holder] of occupied) {
+    for (const [sovereign, holder, amount] of occupied) {
       const from = sideOf(sovereign);
       const to = sideOf(holder);
       if (from < 0 || to < 0 || from === to) continue;
-      lost.set(sovereign, (lost.get(sovereign) ?? 0) + 1);
-      taken.set(holder, (taken.get(holder) ?? 0) + 1);
+      lost.set(sovereign, (lost.get(sovereign) ?? 0) + amount);
+      taken.set(holder, (taken.get(holder) ?? 0) + amount);
     }
     // A country's own regions: those it holds, less what it holds of others', and what others hold of its own.
     const own = (name) => Math.max(1, (holdings.get(name) ?? 0) - (taken.get(name) ?? 0) + (lost.get(name) ?? 0));
@@ -235,6 +269,9 @@ export const withTreatyBroken = (world, { ally, via }, { date = "", round = 0, r
 // What a peace does to the ground: for every region one side of the war holds
 // and that is lawfully the other's, a cession to whoever holds it ("as held")
 // or its return to whose it is ("restored"). As an event's impacts.
+// Of a region held in parts (runtime/dividedRegions.js), each part the other side holds: restored, each such part
+// goes back (a control entry with `heldBy`: that part moves, gameState.js); as held, its ground is already its
+// holder's and stays so, and the title follows the part of the region's holder in the records where that is one.
 //   leaving   a separate peace's countries (leavingByPeace): only the ground
 //             between them and the side they fought is settled, and what the
 //             others hold of each other's is theirs to fight over still
@@ -243,10 +280,32 @@ export const peaceImpacts = (world, war, territory, { leaving = null } = {}) => 
   const sideOf = (name) => (sides[0].has(fold(name)) ? 0 : sides[1].has(fold(name)) ? 1 : -1);
   const leavers = leaving ? new Set(list(leaving).map(fold)) : null;
   const ownership = record(world?.regionOwnershipOverrides);
+  const sovereignty = record(world?.regionSovereigntyOverrides);
   const note = `Peace: ${clean(war?.title) || clean(war?.id)}`;
   const regionTransfers = [];
   const regionControlOps = [];
-  for (const [regionId, sovereign] of Object.entries(record(world?.regionSovereigntyOverrides))) {
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
+    const split = splitOf(world, regionId);
+    if (Object.keys(split).length === 0) continue;
+    const holder = clean(ownership[regionId]);
+    const lawful = clean(sovereignty[regionId]) || holder;
+    const from = sideOf(lawful);
+    if (!lawful || from < 0) continue;
+    for (const [name, share] of Object.entries(split)) {
+      const to = sideOf(name);
+      if (!(Number(share) > 0) || to < 0 || to === from) continue;
+      if (leavers && !leavers.has(fold(lawful)) && !leavers.has(fold(name))) continue;
+      if (territory === TERRITORY_AS_HELD) {
+        if (fold(name) === fold(holder)) regionTransfers.push({ regionId, fromCode: lawful, toCode: clean(name), heldBy: clean(name), basis: "treaty", note });
+      } else {
+        regionControlOps.push({ op: "control", regionId, fromCode: clean(name), toCode: lawful, heldBy: clean(name), basis: "treaty", note });
+        if (fold(name) === fold(holder)) regionControlOps.push({ op: "clear_contest", regionId, fromCode: lawful, claimantCode: holder, clearAll: false, note });
+      }
+    }
+  }
+  for (const [regionId, sovereign] of Object.entries(sovereignty)) {
+    // (A region held in parts is settled part by part, above.)
+    if (Object.keys(splitOf(world, regionId)).length > 0) continue;
     const holder = clean(ownership[regionId]);
     const from = sideOf(sovereign);
     const to = sideOf(holder);
@@ -290,27 +349,50 @@ export const termsImpacts = (world, terms, { from = "", to = "", regions = [], n
     if (!id || fold(holder) === fold(receiver)) return;
     moves.set(id, { id, name: clean(region?.name) || id, from: holder, to: receiver });
   };
+  // Of a region held in parts (runtime/dividedRegions.js), a giver's part moves, not the region: { id: { ... } }.
+  const parts = new Map();
+  const partOfIn = (region, name) => Number(splitOf(world, clean(region?.id))[Object.keys(splitOf(world, clean(region?.id))).find((key) => fold(key) === fold(name)) ?? ""] ?? 0);
+  const divided = (region) => Object.keys(splitOf(world, clean(region?.id))).length > 0;
+  const movePart = (region, giver, receiver) => {
+    const id = clean(region?.id);
+    const key = `${id}|${fold(giver)}`;
+    if (!id || fold(giver) === fold(receiver) || parts.has(key)) return;
+    parts.set(key, { regionId: id, regionName: clean(region?.name) || id, fromCode: clean(giver), toCode: clean(receiver), heldBy: clean(giver), basis: "treaty", ...(note ? { note } : {}) });
+  };
   for (const entry of list(read.cessions)) {
     const giver = otherOf(entry.to);
-    const gives = (region) => fold(regionOwnerNow(region, overrides)) === fold(giver) || fold(sovereignty[clean(region?.id)]) === fold(giver);
+    const gives = (region) => (divided(region)
+      ? partOfIn(region, giver) > 0
+      : fold(regionOwnerNow(region, overrides)) === fold(giver) || fold(sovereignty[clean(region?.id)]) === fold(giver));
     const region = catalog.find((candidate) => gives(candidate) && (fold(candidate?.name) === fold(entry.region) || clean(candidate?.id) === clean(entry.region)));
     if (!region) {
       missed.push(entry);
       continue;
     }
-    move(region, entry.to);
+    if (divided(region)) movePart(region, giver, entry.to);
+    else move(region, entry.to);
     ceded.push({ region: clean(region.name) || clean(region.id), to: entry.to });
   }
   if (read.annexed?.country && read.annexed.by) {
     const annexed = clean(read.annexed.country);
     for (const region of catalog) {
       const id = clean(region?.id);
+      // Its part of a region held in parts is the annexer's; the others keep theirs.
+      if (divided(region)) {
+        if (partOfIn(region, annexed) > 0) movePart(region, annexed, read.annexed.by);
+        continue;
+      }
       if (fold(regionOwnerNow(region, overrides)) === fold(annexed) || (id && fold(sovereignty[id]) === fold(annexed))) move(region, read.annexed.by);
     }
     // (A region only the world lists, handed to it by an override.)
-    for (const region of regionsHeldBy([], overrides, annexed)) if (!moves.has(region.id)) move(region, read.annexed.by);
+    for (const region of regionsHeldBy([], overrides, annexed)) if (!moves.has(region.id) && !divided(region)) move(region, read.annexed.by);
+    // (And its part of every region held in parts, whether or not the catalog lists it.)
+    for (const id of Object.keys(record(world?.forces?.shares))) {
+      const region = catalog.find((candidate) => clean(candidate?.id) === id) ?? { id, name: id };
+      if (partOfIn(region, annexed) > 0) movePart(region, annexed, read.annexed.by);
+    }
   }
-  const impacts = { regionTransfers: [], regionControlOps: [] };
+  const impacts = { regionTransfers: [...parts.values()], regionControlOps: [] };
   for (const receiver of new Set([...moves.values()].map((entry) => entry.to))) {
     const part = annexationImpacts(world, [...moves.values()].filter((entry) => entry.to === receiver), receiver, note);
     impacts.regionTransfers.push(...part.regionTransfers);

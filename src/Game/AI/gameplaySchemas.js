@@ -33,6 +33,8 @@ import { CANON_KINDS } from "../../runtime/historyTiers.js";
 import { SOCIAL_POST_REACH } from "../../runtime/socialFeed.js";
 import { MARKER_FAMILIES, SAID_MARKER_FAMILIES } from "../../runtime/markerFamily.js";
 import { markerOpKind } from "../../runtime/markerOps.js";
+import { GENERAL_GIVES, GENERAL_MODES, GENERAL_STANCES, GENERAL_WHATS } from "./armyGeneral.js";
+import { ADVISOR_QUESTION_FIELD, ADVISOR_QUESTION_SCHEMA, ADVISOR_REPLY_FIELD, ADVISOR_REPLY_SCHEMA, withAdvisorReplyField } from "./advisorAutopilot.js";
 import { AGREEMENT_EFFECTS_SCHEMA } from "../../runtime/agreementEffects.js";
 import { GROUP_DEAL_TYPES } from "../../runtime/groupParties.js";
 const textSchema = (description) => ({
@@ -357,16 +359,17 @@ const polityChangeSchema = {
 // Each name is said with its kind (AI/nameRefs.js): Georgia is a country and a state.
 const atSchema = { type: "string", description: "Where, in words, each name with its kind: \"region: Montana, country: United States\". Preferred to lng/lat." };
 
+// An air wing (armies and fleets are the forces engine's, directed by force lines: runtime/forceOrders.js).
 const unitSchema = {
   type: "object",
-  description: "A military unit to create on the map.",
+  description: "An air wing to create on the map.",
   properties: {
     id: textSchema("Stable unit identifier."),
     name: nonEmptyTextSchema("Display name for the unit."),
     type: {
       type: "string",
       description: "Unit type.",
-      enum: ["infantry", "armor", "air", "naval", "artillery", "garrison"],
+      enum: ["air"],
     },
     // One of the scenario's own unit types (runtime/unitTypes.js), by its name. Read in every answer; shown to the
     // model only where the scenario has some, as an enum of their names (withUnitTypeNames below).
@@ -378,7 +381,7 @@ const unitSchema = {
       minimum: 1,
       maximum: 100,
     },
-    composition: nonEmptyTextSchema("What it is made of, in a few words: \"1 carrier, 2 frigates\", \"3 tank regiments\"."),
+    composition: nonEmptyTextSchema("What it is made of, in a few words: \"2 fighter squadrons\"."),
     at: atSchema,
     lng: { type: "number", description: "Only with no `at`.", minimum: -180, maximum: 180 },
     lat: { type: "number", description: "Only with no `at`.", minimum: -90, maximum: 90 },
@@ -391,7 +394,7 @@ const unitSchema = {
     posture: {
       type: "string",
       description: "What it is DOING; the engine keeps a patrolling unit on station, so say it once.",
-      enum: ["holding", "massing", "patrol", "transit", "exercise", "blockade", "withdrawing", "assaulting"],
+      enum: ["holding", "massing", "patrol", "transit", "exercise", "withdrawing", "assaulting"],
     },
     note: textSchema("One present-tense sentence on what it is doing and where; shown to the player."),
     // kw5-units: what an air unit flies, which decides its share of fighters in an
@@ -436,7 +439,7 @@ const unitOpSchema = {
         posture: {
           type: "string",
           description: "Only when the move changes what it is doing.",
-          enum: ["holding", "massing", "patrol", "transit", "exercise", "blockade", "withdrawing", "assaulting"],
+          enum: ["holding", "massing", "patrol", "transit", "exercise", "withdrawing", "assaulting"],
         },
         note: textSchema("Brief explanation."),
       },
@@ -987,6 +990,12 @@ const impactsSchema = {
     strikes: {
       type: "array",
       description: "Missiles and bombing runs this event tells of, one line each: side~weapon~from~target~count~shot down.",
+      items: { type: "string" },
+    },
+    // The land armies' orders, one line each: [Directing the War] teaches them, so the field says nothing more and the
+    // skip's function stays under its ceiling (foldedSkip.js FOLDED_SKIP_SCHEMA_BUDGET).
+    forces: {
+      type: "array",
       items: { type: "string" },
     },
     groupOps: {
@@ -2069,6 +2078,14 @@ export const IDLE_DIPLOMACY_SCHEMA = {
         },
       ],
     },
+    // The player's government's answer to the note, written by its advisor in
+    // the same request when "Advisor runs my country" is on (advisorAutopilot.js).
+    // Accepted here; sent only then (IDLE_DIPLOMACY_TOOL leaves it out).
+    [ADVISOR_REPLY_FIELD]: ADVISOR_REPLY_SCHEMA,
+    // The decision the note puts to the player's country, where their advisor judges it large and the large
+    // decisions are the player's own: put to them as a question, a reply written for each answer. Accepted here;
+    // sent only then.
+    [ADVISOR_QUESTION_FIELD]: ADVISOR_QUESTION_SCHEMA,
   },
   // Only chat is required, so an answer in the old shape still validates.
   required: ["chat"],
@@ -3849,6 +3866,86 @@ const ROSTRA_FEED_SCHEMA = {
   additionalProperties: false,
 };
 
+// The comments under one Rostra post (runtime/rostraComments.js), written the
+// first time it is opened. Only the author and the text are required, and the
+// list carries no count (Gemini refuses a bound on a list of objects): one
+// comment is still an answer, and readCommentsAnswer keeps what a post keeps.
+const ROSTRA_COMMENTS_SCHEMA = {
+  type: "object",
+  description: "The comments under one post on Rostra, the most liked first.",
+  properties: {
+    comments: {
+      type: "array",
+      description: "The comments, the most liked first.",
+      items: {
+        type: "object",
+        properties: {
+          author: nonEmptyTextSchema("The commenter's full name or the name they go by: a person, never a country, a government or a people."),
+          role: textSchema("Their office or what they do, in a few words."),
+          country: textSchema("The exact map name of the polity they belong to, or empty."),
+          text: nonEmptyTextSchema("The comment, in the commenter's own voice."),
+          likes: { type: "number", minimum: 0, description: "Whole number: how many liked it." },
+        },
+        required: ["author", "text"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["comments"],
+  additionalProperties: false,
+};
+
+// An army's general (GameUI/forcesGeneral.jsx, armyGeneral.js): what he says to
+// the player, whether he is giving orders now, and the orders. Every name in an
+// order is one the briefing gave him (runtime/forces/briefing.js) and is looked
+// up exactly; an order is flat, and its list carries no count (Gemini refuses a
+// bound on a list of objects). The contract that is SENT asks for every field
+// and holds `what`, `mode` and `gives` to their closed sets; the one an answer
+// is READ by takes any text there, so that a word outside a set costs that one
+// order, said under his answer, and never the answer (armyGeneral.js
+// readGeneralAnswer).
+const armyGeneralSchema = (sent) => ({
+  type: "object",
+  description: "What the general says to the commander, whether he gives orders now, and the orders.",
+  properties: {
+    say: textSchema("What the general says to the commander, in his own voice and in the first person."),
+    stance: sent
+      ? { type: "string", enum: [...GENERAL_STANCES], description: "Whether he carries out what he was told, or objects to it as unsound. Objecting, he gives no order now." }
+      : textSchema("Whether he carries out what he was told, or objects to it."),
+    objection: textSchema("Where he objects, why, and what he would do instead. Blank otherwise."),
+    gives: sent
+      ? { type: "string", enum: [...GENERAL_GIVES], description: "Whether he is giving orders to his formations now, or only answering, reporting or asking. With no orders, the list of orders is empty." }
+      : textSchema("Whether he is giving orders now."),
+    orders: {
+      type: "array",
+      description: "The orders he gives now, one entry for each thing his formations are to do. Empty when he gives none.",
+      items: {
+        type: "object",
+        properties: {
+          what: sent
+            ? { type: "string", enum: [...GENERAL_WHATS], description: "The order, or a change of mode and nothing else." }
+            : textSchema("The order."),
+          who: stringArraySchema("The formations it is for, each by its label exactly as the briefing lists it, or the one word ALL for the whole army."),
+          place: textSchema("A town or a region, exactly as the briefing lists it: where to move, to hold or to fall back to, or the place to attack round. Blank where the order has none."),
+          placeTo: textSchema("The other end of a line, written the same way, for formations that are to form up or to hold along the line from the place to it. Blank otherwise."),
+          regions: stringArraySchema("The regions to take, or to attack the enemy in, each exactly as the briefing lists it. Empty otherwise."),
+          target: textSchema("The enemy country whose formations to attack, exactly as the briefing lists it. Blank otherwise."),
+          mode: sent
+            ? { type: "string", enum: [...GENERAL_MODES], description: "The mode to put them in with the order, or that their mode stays as it is." }
+            : textSchema("The mode to put them in with the order."),
+          withoutLeave: { type: "boolean", description: "true only when the commander has said in so many words to go onto the ground of a country that has not let his troops in." },
+        },
+        required: sent ? ["what", "who", "place", "placeTo", "regions", "target", "mode", "withoutLeave"] : ["what"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: sent ? ["say", "stance", "objection", "gives", "orders"] : ["say"],
+  additionalProperties: false,
+});
+const ARMY_GENERAL_SCHEMA = armyGeneralSchema(false);
+const ARMY_GENERAL_SENT_SCHEMA = armyGeneralSchema(true);
+
 // The war room (GameUI/warRoom.jsx): what the player's generals answer when he
 // speaks to them over a battlefield, the orders they took and, the first time,
 // what they are called. A general is named by his army ("1st Army"), never by
@@ -4040,6 +4137,21 @@ const dropGroupOps = (schema) => {
   ]));
 };
 export const withoutGroupOps = (tool) => (tool?.schema ? { ...tool, schema: dropGroupOps(tool.schema) } : tool);
+// The same with the events' `forces` lines taken out (the orders the story gives the forces engine's armies,
+// runtime/forceOrders.js): for a game whose land war is not that engine's, where nothing would read them.
+export const withoutForceOrders = (tool) => (tool?.schema ? { ...tool, schema: dropForceOrders(tool.schema) } : tool);
+const dropForceOrders = (schema, owner = "") => {
+  if (Array.isArray(schema)) return schema.map((entry) => dropForceOrders(entry, owner));
+  if (!schema || typeof schema !== "object") return schema;
+  return Object.fromEntries(Object.entries(schema).map(([key, value]) => [
+    key,
+    key === "properties" && value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value)
+        .filter(([field]) => !(field === "forces" && owner === "impacts"))
+        .map(([field, entry]) => [field, dropForceOrders(entry, field)]))
+      : key === "required" && Array.isArray(value) && owner === "impacts" ? value.filter((field) => field !== "forces") : dropForceOrders(value, owner),
+  ]));
+};
 
 // "features disabled in scenarios and stuff should not have the stuff about them in the system prompts" (the owner,
 // 2026-11-11). The same tool with what only a switched-off feature uses taken out, the way withoutGroupOps does for
@@ -4076,14 +4188,10 @@ export const withoutEspionage = (tool) => pruneTool(tool, {
   drop: (field, owner) => ESPIONAGE_FIELDS.has(field) || (field === "intelligence" && owner === "polityChanges"),
 });
 
-// Air units or navies off (the Wars feature): a unit is never raised as one, and with no navy nothing blockades.
-export const withWarParts = (tool, { air = true, navies = true } = {}) => (air && navies ? tool : pruneTool(tool, {
-  keep: (field, value, values) => {
-    // A unit's type and posture: the enums that list "infantry", and "blockade".
-    if (field === "type" && values.includes("infantry")) return !((!air && value === "air") || (!navies && value === "naval"));
-    if (field === "posture" && values.includes("blockade")) return navies || value !== "blockade";
-    return true;
-  },
+// Air units off (the Wars feature): the world's units are air wings, so nothing is raised or moved by unit
+// operations; only the unit director keeps them, for a story's ship (its eventOrders).
+export const withWarParts = (tool, { air = true } = {}) => (air ? tool : pruneTool(tool, {
+  drop: (field, owner) => field === "unitOps" && owner !== "eventOrders",
 }));
 
 // The scenario's own unit types (runtime/unitTypes.js): a spawned unit's unitType offered as their names, one of
@@ -4289,6 +4397,8 @@ export const GAMEPLAY_SCHEMAS = Object.freeze({
   goalProgress: GOAL_PROGRESS_SCHEMA,
   placeFeed: PLACE_FEED_SCHEMA,
   rostraFeed: ROSTRA_FEED_SCHEMA,
+  rostraComments: ROSTRA_COMMENTS_SCHEMA,
+  armyGeneral: ARMY_GENERAL_SCHEMA,
   projectPlan: PROJECT_PLAN_SCHEMA,
   warRoom: WAR_ROOM_SCHEMA,
   actions: ACTIONS_SCHEMA,
@@ -4546,7 +4656,9 @@ export const IDLE_DIPLOMACY_TOOL = makeTool(
   "Submit the quiet-moment world pulse: at most one short unprompted diplomatic note, "
   + "at most two small unit movements, and at most one intelligence sighting. Every part "
   + "is optional and silence is a normal answer.",
-  IDLE_DIPLOMACY_SCHEMA,
+  // Without the advisor's reply: the note's request adds it only while the
+  // player has handed their diplomacy to the advisor (withAdvisorReplyField).
+  withAdvisorReplyField({ schema: IDLE_DIPLOMACY_SCHEMA }, false).schema,
 );
 
 export const PREGAME_HISTORY_TOOL = makeTool(
@@ -4597,6 +4709,18 @@ export const ROSTRA_FEED_TOOL = makeTool(
   ROSTRA_FEED_SCHEMA,
 );
 
+export const ROSTRA_COMMENTS_TOOL = makeTool(
+  "submit_rostra_comments",
+  "Submit the comments under the post on Rostra.",
+  ROSTRA_COMMENTS_SCHEMA,
+);
+
+export const ARMY_GENERAL_TOOL = makeTool(
+  "submit_general_reply",
+  "Submit what the general says to the commander, and the orders he gives his formations.",
+  ARMY_GENERAL_SENT_SCHEMA,
+);
+
 export const WAR_ROOM_TOOL = makeTool(
   "submit_war_room_reply",
   "Submit what the generals say to the commander, and the orders they have accepted.",
@@ -4610,6 +4734,8 @@ export const GAMEPLAY_TOOLS = Object.freeze({
   goalProgress: GOAL_PROGRESS_TOOL,
   placeFeed: PLACE_FEED_TOOL,
   rostraFeed: ROSTRA_FEED_TOOL,
+  rostraComments: ROSTRA_COMMENTS_TOOL,
+  armyGeneral: ARMY_GENERAL_TOOL,
   projectPlan: PROJECT_PLAN_TOOL,
   warRoom: WAR_ROOM_TOOL,
   actions: ACTIONS_TOOL,
@@ -5407,6 +5533,7 @@ const PAYLOAD_IMPACT_ARRAYS = [
   "regionControlOps",
   "regionClaims",
   "strikes",
+  "forces",
   "groupOps",
   "unitOps",
   "markerOps",
@@ -5460,6 +5587,7 @@ const normalizeEventShape = (entry) => {
       regionControlOps: ["controlOps", "controlChanges"],
       regionClaims: ["claims"],
       strikes: ["strikeOps", "missileStrikes"],
+      forces: ["forceOrders", "forceOps", "armyOrders"],
       groupOps: ["groups", "groupOperations"],
       polityChanges: ["polities", "countryChanges"],
       unitOps: ["units", "unitOperations"],
@@ -5730,6 +5858,43 @@ export const prepareScopedCountryAssessment = (value, { targets = [], allowIntel
   return { payload, unwrapped, intelligenceOmitted, ...(customFlattened ? { customFlattened: true } : {}) };
 };
 
+// A general's answer (armyGeneral.js) as its schema reads it: under a wrapper, with a list written as one
+// name, a field left out or one the contract does not have, it is still his answer. Nothing here decides
+// what a word means: a field is put in its shape, and what it says is read where the names are (readGeneralAnswer).
+const normalizeArmyGeneralShape = (value) => {
+  let source = value;
+  if (isPlainRecord(value) && typeof value.say !== "string") {
+    for (const wrapper of ["result", "output", "payload", "data", "reply", "answer"]) {
+      if (isPlainRecord(value[wrapper]) && typeof value[wrapper].say === "string") {
+        source = value[wrapper];
+        break;
+      }
+    }
+  }
+  if (!isPlainRecord(source)) return value;
+  const words = (entry) => String(entry ?? "").trim();
+  const names = (entry) => (Array.isArray(entry) ? entry : typeof entry === "string" ? [entry] : []).map(words).filter(Boolean);
+  const orders = (Array.isArray(source.orders) ? source.orders : []).filter(isPlainRecord).map((order) => ({
+    what: words(order.what),
+    who: names(order.who),
+    place: words(order.place),
+    placeTo: words(order.placeTo),
+    regions: names(order.regions),
+    target: words(order.target),
+    mode: words(order.mode),
+    withoutLeave: order.withoutLeave === true,
+  }));
+  // (An answer that lists orders and does not say whether it gives them gives them: nothing in it says otherwise.)
+  // (Where he says nothing of his stance, he carries it out: nothing in the answer says otherwise.)
+  return {
+    say: typeof source.say === "string" ? source.say : "",
+    stance: words(source.stance) || "obeys",
+    objection: typeof source.objection === "string" ? source.objection : "",
+    gives: words(source.gives) || (orders.length > 0 ? "orders" : "no orders"),
+    orders,
+  };
+};
+
 const normalizeCountryStatSheetShape = (value) => {
   if (!isPlainRecord(value)) return value;
   const version = Number(value.statsSchemaVersion);
@@ -5799,6 +5964,7 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   if (taskKey === "idleDiplomacy") return normalizeIdleDiplomacyShape(value);
   if (taskKey === "projects") return normalizeProjectsShape(value);
   if (taskKey === "placeFeed") return normalizePlaceFeedShape(value);
+  if (taskKey === "armyGeneral") return normalizeArmyGeneralShape(value);
   // The posts bare, or under the skip's own name, are still the posts.
   if (taskKey === "rostraFeed") {
     if (Array.isArray(value)) return { posts: value };

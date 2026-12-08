@@ -12,11 +12,9 @@ import { decodeTroops } from "./codec.js";
 import { runFronts } from "./engine.js";
 import { enlarge, frontInput, syntheticMap } from "./syntheticMap.js";
 import { resolveAirStrikes } from "./airStrike.js";
-import { runNaval } from "../naval/engine.js";
 
 const DRAGON = { id: "dragon", name: "Dragon", base: "air", attack: 5, toughness: 4, speed: 2, icon: "🐉", note: "", owners: [] };
 const ELEPHANTS = { id: "war-elephants", name: "War Elephants", base: "armor", attack: 5, toughness: 3, speed: 2, icon: "🐘", note: "", owners: [] };
-const KRAKEN = { id: "kraken", name: "Kraken", base: "naval", attack: 3, toughness: 3, speed: 1, icon: "🐙", note: "", owners: [] };
 
 // ---- the sky over a battlefield (air.js) ----------------------------------------------------------------
 
@@ -155,20 +153,3 @@ test("a dragon's raid bombs harder and loses less to the fighters that rise agai
   assert.ok(typed.intercepted[0].lost > ordinary.intercepted[0].lost, "the fighters that rose against it lost more");
 });
 
-// ---- at sea (naval/engine.js) --------------------------------------------------------------------------------
-
-test("a fleet of the scenario's own naval type fights harder and takes less", () => {
-  const fleet = (id, ownerCode, lng, lat, extra = {}) => ({ id, name: id, type: "naval", ownerCode, strength: 80, lng, lat, posture: "assaulting", ...extra });
-  const sea = (units, extra = {}) => runNaval({ fromDate: "1914-08-01", days: 30, seed: "a seed", wars: [{ id: "war-1", status: "active", sideA: ["Albion"], sideB: ["Teutonia"] }], units, strengthOf: () => 13, ...extra });
-  const plain = sea([fleet("albion", "Albion", 2, 56), fleet("teutonia", "Teutonia", 6, 55)]);
-  const kraken = sea([fleet("albion", "Albion", 2, 56, { unitType: "kraken" }), fleet("teutonia", "Teutonia", 6, 55)], { unitTypes: [KRAKEN] });
-  const [ordinary] = plain.battles;
-  const [typed] = kraken.battles;
-  assert.ok(ordinary && typed, "they met both times");
-  const loss = (battle, side) => battle.fleets[side][0].before - battle.fleets[side][0].after;
-  assert.equal(typed.winner, 0, "the kraken's side won");
-  assert.ok(loss(typed, 0) < loss(ordinary, 0) / 2, `it lost less: ${loss(typed, 0)} against ${loss(ordinary, 0)}`);
-  assert.ok(loss(typed, 1) > loss(ordinary, 1), `and the other fleet more: ${loss(typed, 1)} against ${loss(ordinary, 1)}`);
-  // Without the scenario's types the same fleets fight as they always did.
-  assert.deepEqual(sea([fleet("albion", "Albion", 2, 56, { unitType: "kraken" }), fleet("teutonia", "Teutonia", 6, 55)]), plain);
-});

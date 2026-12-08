@@ -5,7 +5,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { frozenFor } from "../../Game/AI/frontTurn.js";
-import { runNaval } from "../naval/engine.js";
 import { zoneWeightAt } from "../warGeography.js";
 import { describeBattlefield } from "./brief.js";
 import { decodeTroops } from "./codec.js";
@@ -180,14 +179,6 @@ test("frozen water is crossed, slowly; thawed, it is wall again and those on it 
   const regions = lake.regions.map((region) => ({ ...region, bbox: region.bbox }));
   assert.deepEqual(frozenFor({ world, regions, fromDate: "0300-01-05", days: 20 }).map((entry) => entry.id).sort(), ids.slice().sort());
   assert.deepEqual(frozenFor({ world, regions, fromDate: "0300-07-05", days: 20 }), []);
-});
-
-test("a fleet frozen in neither sails nor fights", () => {
-  const fleet = (id, ownerCode, lng, lat) => ({ id, name: id, type: "naval", ownerCode, strength: 100, lng, lat, posture: "assaulting" });
-  const sea = (seed, iced) => runNaval({ fromDate: "1914-08-02", days: 20, seed, wars: [{ id: "war-1", status: "active", sideA: ["Albion"], sideB: ["Teutonia"] }], units: [fleet("u1", "Albion", 2, 56), fleet("u2", "Teutonia", 6, 55)], strengthOf: () => 13, iced });
-  const met = Array.from({ length: 40 }, (_, at) => `run ${at}`).find((seed) => sea(seed, []).battles.length > 0);
-  assert.ok(met);
-  assert.deepEqual(sea(met, [[5, 54, 7, 56]]).battles, [], "the one frozen in is not brought to battle");
 });
 
 // A zone's year is worked out once and read a day at a time: every day of every copy of a battle a staff rehearses

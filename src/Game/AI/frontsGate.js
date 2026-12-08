@@ -19,6 +19,33 @@ export const FRONTS_FEATURE = "fronts";
 // The Wars feature (key "fronts") has a switch for each part: battlefields,
 // air units and navies (server/gameFeatures.js warsOf).
 export const frontsOn = () => FEATURE_KEYS.includes(FRONTS_FEATURE) && activeWars().battlefields;
+// The land war fought by the forces engine (runtime/forces/: formations on the
+// world map, no battlefields) in place of the battlefields.
+//
+//   forcesAllowed   this build may fight a land war on it: the Wars feature's
+//                   land war is on, and nobody has switched the engine off in
+//                   this browser (localStorage "oh:forces-engine" = "off").
+//                   Outside a page (a test, a tool) it is off unless switched
+//                   on there ("on")
+//   onOldBattlefields  a game begun on the old engine that has not been moved
+//                   over: its armies still stand on battlefields and it has no
+//                   forces. Such a game goes on being fought on battlefields
+//                   until its player moves it in the war room, which is asked
+//                   for and never done behind his back
+//   forcesOn        this game's land war IS the forces engine's
+const forcesSwitch = () => {
+  try {
+    const stored = globalThis.localStorage?.getItem("oh:forces-engine");
+    if (stored === "on") return true;
+    if (stored === "off") return false;
+    return typeof globalThis.window !== "undefined" && Boolean(globalThis.localStorage);
+  } catch {
+    return false;
+  }
+};
+export const forcesAllowed = () => frontsOn() && forcesSwitch();
+export const onOldBattlefields = (world) => Array.isArray(world?.battlefields) && world.battlefields.length > 0 && !(Array.isArray(world?.forces?.formations) && world.forces.formations.length > 0);
+export const forcesOn = (world = null) => forcesAllowed() && !onOldBattlefields(world);
 // Air units: raised, flown over battlefields and sent to strike. Off, none is.
 export const airOn = () => !FEATURE_KEYS.includes(FRONTS_FEATURE) || activeWars().air;
 // Navies: fleets raised, fighting, blockading and carrying troops by sea. Off, none is.
@@ -29,12 +56,13 @@ export const transportMediaOn = () => (FEATURE_KEYS.includes(FRONTS_FEATURE) ? a
 
 // What a time skip is told of the parts of war the scenario has switched off:
 // "" when it has all of them, so the prompt is then what it always was. The game
-// leaves out what it writes of them all the same (gameState.js applyUnitOpBatch).
+// leaves out what it writes of them all the same (gameState.js applyUnitOpBatch for aircraft; runtime/forces/storyOrders.js
+// and forcesApply.js for fleets).
 export const warPartsOffBlock = () => {
   const off = [airOn() ? "" : "air units", naviesOn() ? "" : "navies"].filter(Boolean);
   if (off.length === 0) return "";
-  const raise = [airOn() ? "" : "aircraft", naviesOn() ? "" : "fleets"].filter(Boolean).join(" or ");
-  return `[Wars]\nThis scenario's wars are fought without ${off.join(" and ")}. Raise, move or fight no ${raise} in unitOps or front orders: the game has none and leaves out any you write. Tell its wars on land${naviesOn() ? " and at sea" : ""}.`;
+  const raise = [airOn() ? "" : "aircraft in unitOps", naviesOn() ? "" : "fleets in force lines"].filter(Boolean).join(" or ");
+  return `[Wars]\nThis scenario's wars are fought without ${off.join(" and ")}. Raise, move or fight no ${raise}: the game has none and leaves out any you write. Tell its wars on land${naviesOn() ? " and at sea" : ""}.`;
 };
 
 // The pace the engine is told for its advances, as a factor of the game's own

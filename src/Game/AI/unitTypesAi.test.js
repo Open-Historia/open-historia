@@ -29,7 +29,7 @@ test("a spawned unit's unitType is offered as the scenario's unit types by name,
   const named = withUnitTypeNames(jump, ["Dragon", " Dragon ", "War Elephants", ""]);
   assert.deepEqual(spawnUnitOf(named).properties.unitType.enum, ["Dragon", "War Elephants"]);
   assert.deepEqual(Object.keys(spawnUnitOf(named).properties), [...Object.keys(spawnUnitOf(jump).properties), "unitType"]);
-  assert.equal(spawnUnitOf(named).properties.type.enum.length, 6, "the kinds are left as they are");
+  assert.deepEqual(spawnUnitOf(named).properties.type.enum, ["air"], "the kinds are left as they are");
   // The tools that carry the field of themselves (the unit director's, idle diplomacy's) are sent none without names.
   for (const key of ["unitDirector", "idleDiplomacy"]) {
     assert.ok(JSON.stringify(GAMEPLAY_TOOLS[key].schema).includes("\"unitType\""), key);
@@ -75,7 +75,7 @@ test("the time skip offers the scenario's unit types, and refuses one its owner 
   assert.match(source, /variables\.unitTypeNames = unitTypeNamesOf\(bundle\.world\);/, "the names ride with the task's variables");
   assert.match(source, /const featureTool = withUnitTypeNames\(forActiveFeatures\(/, "and shape every task's output function");
   assert.match(source, /const batchTool = withUnitTypeNames\(forActiveFeatures\(/, "a batched task's too");
-  assert.match(source, /tool: withUnitTypeNames\(forActiveFeatures\(getGameplayTool\("jumpForward"\)\), unitTypeNamesOf\(bundle\?\.world\)\)/, "and the breadth repair's");
+  assert.match(source, /tool: withUnitTypeNames\(forActiveFeatures\(getGameplayTool\("jumpForward"\), warEngineOf\(bundle\?\.world\)\), unitTypeNamesOf\(bundle\?\.world\)\)/, "and the breadth repair's");
   assert.match(source, /schema: withUnitTypeNames\(withoutFeaturesOff\(getGameplayTool\(job\.taskKey\)\), unitTypeNamesOf\(bundle\.world\)\)\?\.schema/, "and the review's");
   // The check in validateGeneratedWorldChanges: by name, against the world's types, the owner folded like any owner.
   const at = source.indexOf("const typeRef = normalizeString(operation.unit?.unitType);");

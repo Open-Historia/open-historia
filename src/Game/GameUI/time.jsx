@@ -17,7 +17,7 @@ import {
     loadRollbackSnapshotIndex,
 } from "../../runtime/assets.js";
 import { undoableTurns } from "../../runtime/turnCommit.js";
-import { applyParkedTurn, canInterveneInLastTurn, declineInteractiveOffer, discardKeptTurn, heldSkipToRerun, interveneAfterEvent, loadParkedTurn, maybeGeneratePregameHistory, maybeOpenScenarioFronts, retryHeldPlayerEvents, retryPendingJumpSegment, retryPendingProjectsJump, retryPendingChecksJump, rollBackToSnapshot, simulateAutoJump, simulateTimelineJump } from "../AI/gameplayLazy.js";
+import { applyParkedTurn, canInterveneInLastTurn, declineInteractiveOffer, discardKeptTurn, heldSkipToRerun, interveneAfterEvent, loadParkedTurn, maybeBeginForces, maybeGeneratePregameHistory, maybeOpenScenarioFronts, retryHeldPlayerEvents, retryPendingJumpSegment, retryPendingProjectsJump, retryPendingChecksJump, rollBackToSnapshot, simulateAutoJump, simulateTimelineJump } from "../AI/gameplayLazy.js";
 import { HELD_TURN, PARKED_TURN_STALE_NOTE, discardHeldTurn, discardParkedTurn, getHeldTurn, getParkedTurn, isResponseBodyNote } from "../AI/simulationStatus.js";
 import { checksHeldError } from "../AI/turnChecks.js";
 import { describePlayerTurnFailures } from "../AI/playerTurnFailures.js";
@@ -29,6 +29,7 @@ import { describeUnavailable, fallbackAvailability } from "../AI/fallbackRunner.
 import { describeJumpCost, requestDay, savingRequests, unlimitedRequests } from "../AI/requestBudget.js";
 import { describeRequestActivity, formatElapsedClock, requestActivity } from "../AI/requestActivity.js";
 import { getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { SEATED } from "../../runtime/forces/state.js";
 import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { EVENT_TAG_ENUM } from "../../runtime/eventTags.js";
@@ -63,6 +64,7 @@ import {
 import { setWorldStateOverride } from "../Map/useWorldState.js";
 import { getUnitById, setUnitsOverride } from "../Map/unitsController.js";
 import { getBattlefields, setFrontsOverride } from "../Map/frontsController.js";
+import { setForcesReveal } from "../Map/forcesReveal.js";
 import { battlefieldsAsSeen } from "../../runtime/fronts/record.js";
 import { foreseenFronts, onForeseenFronts } from "../AI/foreseenFronts.js";
 import { strikeBounds, strikesOfEvent } from "../../runtime/strikes.js";
@@ -70,7 +72,8 @@ import { replayStrikes, showStrikesOfEvent } from "../Map/strikeStore.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { primeRuntimeValue } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { MAP_SETTING_KEYS, getMapSettingDefaultOn, useMapSetting, useMapSettingValue, useMotionSetting } from "../../runtime/mapSettings.js";
+import { MAP_SETTING_KEYS, getMapSettingDefaultOn, useMapSetting, useMapSettingValue } from "../../runtime/mapSettings.js";
+import { useMotionSetting } from "../../runtime/motion.js";
 import { formatGameDateReadable, isGameDate, normalizeGameDate } from "../../runtime/gameDates.js";
 import { jumpDayStep, jumpTargetDate } from "../../runtime/jumpDates.js";
 import {
@@ -2765,7 +2768,7 @@ const DateWidget = ({
     const stackCountry = isMobile || touch;
     const countryButton = isMobile && typeof onToggleCountry === "function";
     const CountryStack = countryButton ? "button" : "div";
-    // The player's switch, or the system's reduced-motion setting.
+    // The player's switch, or Reduce motion's Map camera (runtime/motion.js).
     const disableEventCamera = useMotionSetting(MAP_SETTING_KEYS.disableEventCamera);
 
     useEffect(() => {
@@ -2897,6 +2900,38 @@ const DateWidget = ({
             })
             .catch(() => {});
     }, [gameData, worldState, events, mainMenuOpen]);
+
+    // The armies a game is fought with on the forces engine (runtime/forces/begin.js)
+    // are made when it is entered: every country's army at home, in its own
+    // towns. No request is made. After the scenario's fronts, which a game that
+    // has not been played yet carries over; a game that HAS been played on the
+    // old engine's battlefields is left as it is until its player moves it in
+    // the war room (AI/gameplay.js maybeBeginForces). A game begun before no two
+    // formations stood on one place has them re-seated there, once. When
+    // something else is at work on the game it is tried again with the next
+    // change of the world.
+    const forcesBegunRef = React.useRef("");
+    useEffect(() => {
+        if (!gameData || !worldState || isMainMenuOpen()) {
+            return;
+        }
+        if ((worldState.forces?.formations?.length ?? 0) > 0 && Number(worldState.forces?.seated) >= SEATED) {
+            return;
+        }
+        if (Array.isArray(worldState.scenarioFronts) && worldState.scenarioFronts.length > 0) {
+            return;
+        }
+        const key = String(gameData.id ?? "") + "|" + String(gameData.round ?? "");
+        if (forcesBegunRef.current === key) {
+            return;
+        }
+        forcesBegunRef.current = key;
+        maybeBeginForces()
+            .then((outcome) => {
+                if (outcome === "later") forcesBegunRef.current = "";
+            })
+            .catch(() => {});
+    }, [gameData, worldState, mainMenuOpen]);
 
     function setPanel(panelName) {
         // Where the player was looking, in detailed mode. On its own a panel
@@ -3899,12 +3934,38 @@ const DateWidget = ({
     // Skip the remaining reveals: the map snaps to the final post-jump state.
     // This is also the interrupt — non-destructive, every event stays in
     // history; it only fast-forwards the presentation.
+    // The turn whose reveal the player skipped (below): its land war is played out to the end.
+    const [revealSkippedFor, setRevealSkippedFor] = useState("");
     const revealAllEvents = () => {
         if (totalVisibleEvents) {
             setVisibleEventCount(totalVisibleEvents);
             unseenEvents.markSeenThrough(turnEventIdsInOrder(), totalVisibleEvents);
+            // (The player is no longer going through it: the land war plays out to the end, below.)
+            if (!liveTurnRecord && latestTurnRecord?.id) setRevealSkippedFor(latestTurnRecord.id);
         }
     };
+
+    // The land war on the map goes with the reveal (Map/forcesReveal.js): it stands as it stood on the day of the
+    // event being read, and moves on to the next one's as the player does. Only for the newest written turn, read
+    // in the Events panel a step at a time: mid-skip the world still holds the turn before's war, an older turn is
+    // not staged, and where the panel is shut or the reveal was skipped the war is played out to the end.
+    const forcesRevealRecord = !skipInFlight
+        && openPanel === "history"
+        && !olderTurnRecord
+        && !archiveMode
+        && latestTurnRecord
+        && !latestTurnRecord.sceneAppendCount
+        && revealSkippedFor !== latestTurnRecord.id
+        && (latestTurnRecord.events?.length || 0) > 0
+        ? latestTurnRecord
+        : null;
+    useEffect(() => {
+        const record = forcesRevealRecord;
+        setForcesReveal(record
+            ? { fromDate: record.fromDate, toDate: record.toDate, events: record.events, shown: Math.min(Math.max(visibleEventCount, 1), record.events.length) - 1 }
+            : null);
+    }, [forcesRevealRecord, visibleEventCount]);
+    useEffect(() => () => setForcesReveal(null), []);
 
     // ---- Staged event reveal (#368) -----------------------------------------
     // world.json already holds the FINAL post-jump state when the panel opens

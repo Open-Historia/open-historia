@@ -60,6 +60,7 @@ import RostraSearch from "./rostraSearch.jsx";
 import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
 import { onRostraPlace, takeRostraPlace } from "./rostraOpen.js";
 import EmptyFeedRefresh from "./rostraRefresh.jsx";
+import { CommentsButton, PostComments, useRostraComments } from "./rostraComments.jsx";
 import { RS, rostraFrame, rostraLookVars } from "./rostraLooks.js";
 import { LookMark, LookMaterial, LookRule, NewspaperMasthead, ScrollRoll, ensureLookStyles } from "./rostraDress.jsx";
 import { useRostraLook } from "../../runtime/gameFeatures.js";
@@ -83,7 +84,7 @@ const ensureStyles = () => {
   .rostra-scroll { scrollbar-width: thin; scrollbar-color: ${EDGE} transparent; }
   .rostra-action:hover { color: ${ACCENT}; }
   .rostra-composer::placeholder { color: ${INK_FAINT}; }
-  @media (prefers-reduced-motion: reduce) { .rostra-post { animation: none; } }
+  html[data-oh-still-interface] .rostra-post { animation: none; }
   `;
   document.head.appendChild(style);
 };
@@ -393,6 +394,8 @@ const Count = ({ icon, value, label }) => (
 
 const PostCard = memo(({ post, feed, round, flags, mine, onQuote, canPost }) => {
   const engagement = postEngagement(post, feed, round);
+  // Its comments (rostraComments.jsx): written the first time they are opened.
+  const comments = useRostraComments(post);
   const waiting = post.kind === "player" && Number(round) <= Number(post.round);
   return (
     <article className="rostra-post" style={{ borderBottom: `1px solid ${LINE}`, display: "flex", gap: "0.65rem", padding: "0.8rem 1rem" }}>
@@ -438,6 +441,7 @@ const PostCard = memo(({ post, feed, round, flags, mine, onQuote, canPost }) => 
             <QuoteIcon />
             <span data-no-translate>{compactCount(engagement.quotes)}</span>
           </button>
+          <CommentsButton state={comments} />
           {waiting ? (
             <span style={{ color: INK_FAINT, fontSize: "0.7rem", fontStyle: "italic" }}>The world answers with the next time skip.</span>
           ) : (
@@ -447,6 +451,7 @@ const PostCard = memo(({ post, feed, round, flags, mine, onQuote, canPost }) => 
             </>
           )}
         </div>
+        <PostComments post={post} state={comments} />
       </div>
     </article>
   );

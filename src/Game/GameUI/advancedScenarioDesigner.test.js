@@ -101,7 +101,7 @@ test("creative workspace separates connections, disables misleading built-in moc
  assert.match(designer,/replayDesignerEdit\(history,undo/);
  assert.match(canvas,/zoom:scale/);
  assert.match(canvas,/r.width\/grid.offsetWidth/);
- assert.match(canvas,/prefers-reduced-motion/);
+ assert.match(canvas,/motionReduced\("interface"\)/);
 });
 
 test("composition mode choices belong to the designer session and survive workspace navigation",()=>{

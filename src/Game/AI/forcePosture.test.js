@@ -7,6 +7,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildForcePostureText, createTerritoryIndex, outlinesFromGeojson, selectTerritoryOutlines } from "./forcePosture.js";
+import { createGround } from "../../runtime/forces/ground.js";
+import { holdersOf } from "../../runtime/forces/parties.js";
+import { worldOf } from "../../runtime/forces/testKit.js";
 
 const unit = (over = {}) => ({
   id: "u1",
@@ -322,4 +325,38 @@ test("a stock world keeps the stock outlines", async () => {
   const stock = stockLoader();
   const chosen = await selectTerritoryOutlines({ world: { regionOwnershipOverrides: { "EST.1_1": "Westland" } }, scenarioOutlines: new Map(), loadStockOutlines: stock.load });
   assert.equal(chosen, stockOutlines);
+});
+
+// A region held in parts (runtime/dividedRegions.js): Westland's troops hold the western 40% of Eastland's B.1, kept
+// as the ground tree's leaves (runtime/forces/ground.js), as the forces engine paints them.
+const westernPart = (() => {
+  const map = { regions: [{ id: "A.1", name: "A.1", geometry: { type: "Polygon", coordinates: [square(-10, 0, 0, 10)] } }, { id: "B.1", name: "B.1", geometry: { type: "Polygon", coordinates: [square(0, 0, 10, 10)] } }], owners: new Map([["A.1", "Westland"], ["B.1", "Eastland"]]) };
+  const kit = worldOf({ map });
+  const ground = createGround(kit.atlas, holdersOf(kit.atlas, kit.input()));
+  ground.claim("Westland", [1.8, -1], [1.8, 11], 2.2 * 111.32 * Math.cos((5 * Math.PI) / 180), [kit.atlas.indexOf.get("B.1")]);
+  return ground.write().tree;
+})();
+const dividedWorld = (tree) => ({ forces: { ...(tree ? { tree } : {}), bases: { "B.1": "Eastland" }, shares: { "B.1": { Eastland: 0.6, Westland: 0.4 } } } });
+
+test("in a region held in parts, a point is the holder's whose ground holds it", () => {
+  const settled = createTerritoryIndex(outlines, dividedWorld(westernPart), { owners: ["Westland", "Eastland"] });
+  assert.equal(settled.locate({ lng: 2, lat: 5 }).inside, "Westland");
+  const east = settled.locate({ lng: 7, lat: 5 });
+  assert.equal(east.inside, "Eastland");
+  // Westland's border runs through the region now: 3 degrees west, ~333 km.
+  assert.equal(east.nearest, "Westland");
+  assert.ok(east.nearestKm > 300 && east.nearestKm < 370, `got ${east.nearestKm} km`);
+});
+
+test("in a region held in parts whose ground is not kept, nobody's part is guessed", () => {
+  // Its shares alone, no leaves: only the forces engine can say whose a point is.
+  const fighting = createTerritoryIndex(outlines, dividedWorld(null), { owners: ["Westland", "Eastland"] });
+  const placed = fighting.locate({ lng: 7, lat: 5 });
+  assert.deepEqual(placed.parts, [{ name: "Eastland", percent: 60 }, { name: "Westland", percent: 40 }]);
+  assert.equal(placed.nearest, "", "both of its holders are inside it");
+  const text = buildForcePostureText([unit({ lng: 7, lat: 5 })], [], fighting, "Westland");
+  assert.match(text, /inside ground held in parts by Eastland \(60%\), Westland \(40%\)/);
+  // Handed over whole in the records since: whole again.
+  const whole = createTerritoryIndex(outlines, { ...dividedWorld(westernPart), regionOwnershipOverrides: { "B.1": "Westland" } }, { owners: ["Westland", "Eastland"] });
+  assert.equal(whole.locate({ lng: 7, lat: 5 }).inside, "Westland");
 });

@@ -110,9 +110,12 @@ test("diplomacy: a treaty signed and ended through the agreements' doors; relati
 
 test("forces: units raised through the event door, beside the country's own", () => {
   const result = run([{ op: "addUnits", args: { country: "France", unitType: "artillery", count: 2 } }, { op: "addUnits", args: { country: "Spain", unitType: "infantry", count: 1 } }]);
-  const raised = result.world.units.filter((unit) => unit.id.startsWith("program-"));
+  // (An army is the forces engine's: its formations, stationed where they were raised.)
+  const raised = result.world.forces.formations;
   assert.equal(raised.length, 2);
-  assert.ok(raised.every((unit) => unit.ownerCode === "France" && unit.type === "artillery"));
+  assert.ok(raised.every((formation) => formation.owner === "France" && formation.kind === "artillery" && formation.mode === "station"));
+  assert.deepEqual(raised.map((formation) => formation.name), ["Artillery 1", "Artillery 2"]);
+  assert.equal(result.world.units.some((unit) => unit.type === "artillery"), false, "no unit of the world's beside them");
   // Spain has no place on the map to raise them yet.
   assert.deepEqual(result.refused.map((entry) => entry.reason), ["no-place"]);
 });
@@ -163,13 +166,28 @@ test("the world handed in is never changed", () => {
 test("forces: units raised again are raised again, in this batch and in a later one, each under a name of its own", () => {
   const raise = { op: "addUnits", args: { country: "France", unitType: "infantry", count: 2 } };
   const first = run([raise, raise]);
-  const raised = first.world.units.filter((unit) => unit.id.startsWith("program-"));
+  const raised = first.world.forces.formations;
   assert.equal(raised.length, 4, "two raisings of two");
-  assert.equal(new Set(raised.map((unit) => unit.name)).size, 4, raised.map((unit) => unit.name).join(", "));
+  assert.equal(new Set(raised.map((formation) => formation.name)).size, 4, raised.map((formation) => formation.name).join(", "));
   // A later turn's raising.
   const later = applyProgramActions({ world: first.world, context: { ...context, round: 5 }, actions: [{ key: "k", source: eventSource, ...raise }] });
-  assert.equal(later.world.units.filter((unit) => unit.id.startsWith("program-")).length, 6);
+  assert.equal(later.world.forces.formations.length, 6);
+  assert.equal(new Set(later.world.forces.formations.map((formation) => formation.name)).size, 6);
   assert.deepEqual(later.refused, []);
+});
+
+test("forces: an air wing is a unit of the world's, a fleet is laid down in the yards, and an old save's list takes what is raised before its armies are carried over", () => {
+  const wing = run([{ op: "addUnits", args: { country: "France", unitType: "air", count: 1 } }]);
+  assert.deepEqual(wing.world.units.filter((unit) => unit.id.startsWith("program-")).map((unit) => unit.type), ["air"]);
+  assert.equal((wing.world.forces?.formations ?? []).length, 0);
+  const fleet = run([{ op: "addUnits", args: { country: "France", unitType: "naval", count: 2 } }]);
+  assert.deepEqual(fleet.world.forces.yards.map((yard) => [yard.owner, yard.kind, yard.days]), [["France", "battleline", 0], ["France", "battleline", 0]]);
+  assert.deepEqual(fleet.refused, []);
+  // Still on battlefields, with no formation yet: the old list, which the engine carries over once.
+  const old = run([{ op: "addUnits", args: { country: "France", unitType: "infantry", count: 2 } }], { ...baseWorld(), battlefields: [{ id: "b1", warId: "w1", name: "Old front", sides: [["France"], ["Spain"]] }] });
+  assert.deepEqual(old.refused, []);
+  assert.equal(old.world.formerUnits.filter((unit) => unit.ownerCode === "France" && unit.type === "infantry").length, 2);
+  assert.equal((old.world.forces?.formations ?? []).length, 0);
 });
 
 test("forces: a raising that raises nothing says so, never that it was done", () => {
@@ -177,6 +195,7 @@ test("forces: a raising that raises nothing says so, never that it was done", ()
   const world = { ...baseWorld(), unitTypes: [{ id: "hussars", name: "Hussars", base: "infantry", owners: ["Spain"] }] };
   const result = run([{ op: "addUnits", args: { country: "France", unitType: "Hussars", count: 2 } }], world);
   assert.equal(result.world.units.filter((unit) => unit.id.startsWith("program-")).length, 0);
+  assert.equal((result.world.forces?.formations ?? []).length, 0);
   assert.deepEqual(result.applied, []);
   assert.deepEqual(result.refused.map((entry) => entry.reason), ["not-raised"]);
 });

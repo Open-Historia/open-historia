@@ -3674,7 +3674,19 @@
       "color": "#365b4b",
       "formerNames": [
         "Russian Federation"
-      ]
+      ],
+      "population": 144000000,
+      "military": {
+        "quality": 60,
+        "technology": 75,
+        "land": 85,
+        "sea": 60,
+        "air": 75,
+        "spending": 80,
+        "manpowerShare": 8,
+        "cavalryShare": 0.4,
+        "siegeShare": 0.3
+      }
     },
     "Japan": {
       "name": "Japan",
@@ -3683,7 +3695,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#d0cbc0"
+      "color": "#d0cbc0",
+      "population": 123000000,
+      "military": {
+        "quality": 75,
+        "technology": 85,
+        "land": 52,
+        "sea": 70,
+        "air": 65,
+        "spending": 80,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "China": {
       "name": "China",
@@ -3695,7 +3719,19 @@
       "color": "#b95f73",
       "formerNames": [
         "People's Republic of China"
-      ]
+      ],
+      "population": 1410000000,
+      "military": {
+        "quality": 65,
+        "technology": 90,
+        "land": 90,
+        "sea": 85,
+        "air": 85,
+        "spending": 80,
+        "manpowerShare": 3,
+        "cavalryShare": 0.3,
+        "siegeShare": 0.2
+      }
     },
     "South Korea": {
       "name": "South Korea",
@@ -3707,7 +3743,19 @@
       "color": "#e0dccf",
       "formerNames": [
         "Republic of Korea"
-      ]
+      ],
+      "population": 51000000,
+      "military": {
+        "quality": 75,
+        "technology": 85,
+        "land": 80,
+        "sea": 60,
+        "air": 80,
+        "spending": 80,
+        "manpowerShare": 6,
+        "cavalryShare": 0.3,
+        "siegeShare": 0.2
+      }
     },
     "United States": {
       "name": "United States",
@@ -3722,7 +3770,19 @@
       "color": "#557b98",
       "formerNames": [
         "United States of America"
-      ]
+      ],
+      "population": 340000000,
+      "military": {
+        "quality": 82,
+        "technology": 97,
+        "land": 98,
+        "sea": 95,
+        "air": 95,
+        "spending": 95,
+        "manpowerShare": 2,
+        "cavalryShare": 0.3,
+        "siegeShare": 0.2
+      }
     },
     "Papua New Guinea": {
       "name": "Papua New Guinea",
@@ -3731,7 +3791,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#7c6a5e"
+      "color": "#7c6a5e",
+      "population": 10000000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0.05
+      }
     },
     "Nauru": {
       "name": "Nauru",
@@ -3743,7 +3815,19 @@
       "color": "#8c8a68",
       "formerNames": [
         "Republic of Nauru"
-      ]
+      ],
+      "population": 12000,
+      "military": {
+        "quality": 10,
+        "technology": 10,
+        "land": 0,
+        "sea": 0,
+        "air": 0,
+        "spending": 10,
+        "manpowerShare": 0.1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Marshall Islands": {
       "name": "Marshall Islands",
@@ -3755,7 +3839,19 @@
       "color": "#9a6b6b",
       "formerNames": [
         "Republic of the Marshall Islands"
-      ]
+      ],
+      "population": 42000,
+      "military": {
+        "quality": 20,
+        "technology": 20,
+        "land": 0,
+        "sea": 0,
+        "air": 0,
+        "spending": 10,
+        "manpowerShare": 0.1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Indonesia": {
       "name": "Indonesia",
@@ -3767,7 +3863,19 @@
       "color": "#7d6978",
       "formerNames": [
         "Republic of Indonesia"
-      ]
+      ],
+      "population": 278000000,
+      "military": {
+        "quality": 55,
+        "technology": 60,
+        "land": 60,
+        "sea": 60,
+        "air": 55,
+        "spending": 45,
+        "manpowerShare": 1.5,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.15
+      }
     },
     "Micronesia": {
       "name": "Micronesia",
@@ -3779,7 +3887,19 @@
       "color": "#6a8b89",
       "formerNames": [
         "Federated States of Micronesia"
-      ]
+      ],
+      "population": 115000,
+      "military": {
+        "quality": 20,
+        "technology": 20,
+        "land": 0,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Palau": {
       "name": "Palau",
@@ -3791,7 +3911,19 @@
       "color": "#6a8b89",
       "formerNames": [
         "Republic of Palau"
-      ]
+      ],
+      "population": 18000,
+      "military": {
+        "quality": 20,
+        "technology": 30,
+        "land": 0,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 0.1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "New Zealand": {
       "name": "New Zealand",
@@ -3800,7 +3932,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#786a83"
+      "color": "#786a83",
+      "population": 5200000,
+      "military": {
+        "quality": 65,
+        "technology": 75,
+        "land": 30,
+        "sea": 40,
+        "air": 20,
+        "spending": 60,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Fiji": {
       "name": "Fiji",
@@ -3812,7 +3956,19 @@
       "color": "#7a8a66",
       "formerNames": [
         "Republic of Fiji"
-      ]
+      ],
+      "population": 930000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 15,
+        "sea": 10,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0,
+        "siegeShare": 0.05
+      }
     },
     "Solomon Islands": {
       "name": "Solomon Islands",
@@ -3821,7 +3977,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#96745f"
+      "color": "#96745f",
+      "population": 700000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 15,
+        "sea": 10,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Australia": {
       "name": "Australia",
@@ -3830,7 +3998,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#567a6a"
+      "color": "#567a6a",
+      "population": 26000000,
+      "military": {
+        "quality": 70,
+        "technology": 80,
+        "land": 50,
+        "sea": 60,
+        "air": 60,
+        "spending": 70,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "France": {
       "name": "France",
@@ -3842,7 +4022,19 @@
       "color": "#4d7893",
       "formerNames": [
         "French Republic"
-      ]
+      ],
+      "population": 68000000,
+      "military": {
+        "quality": 75,
+        "technology": 90,
+        "land": 65,
+        "sea": 80,
+        "air": 85,
+        "spending": 80,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Vanuatu": {
       "name": "Vanuatu",
@@ -3854,7 +4046,19 @@
       "color": "#a18d70",
       "formerNames": [
         "Republic of Vanuatu"
-      ]
+      ],
+      "population": 330000,
+      "military": {
+        "quality": 25,
+        "technology": 25,
+        "land": 10,
+        "sea": 5,
+        "air": 0,
+        "spending": 15,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "North Korea": {
       "name": "North Korea",
@@ -3866,7 +4070,19 @@
       "color": "#8a6269",
       "formerNames": [
         "Democratic People's Republic of Korea"
-      ]
+      ],
+      "population": 26000000,
+      "military": {
+        "quality": 60,
+        "technology": 60,
+        "land": 80,
+        "sea": 30,
+        "air": 40,
+        "spending": 30,
+        "manpowerShare": 20,
+        "cavalryShare": 0.3,
+        "siegeShare": 0.4
+      }
     },
     "Philippines": {
       "name": "Philippines",
@@ -3878,7 +4094,19 @@
       "color": "#768ea5",
       "formerNames": [
         "Republic of the Philippines"
-      ]
+      ],
+      "population": 115000000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 60,
+        "sea": 45,
+        "air": 40,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.08
+      }
     },
     "East Timor": {
       "name": "East Timor",
@@ -3890,7 +4118,19 @@
       "color": "#9a876a",
       "formerNames": [
         "Timor-Leste"
-      ]
+      ],
+      "population": 1300000,
+      "military": {
+        "quality": 40,
+        "technology": 35,
+        "land": 30,
+        "sea": 5,
+        "air": 0,
+        "spending": 25,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Taiwan": {
       "name": "Taiwan",
@@ -3902,7 +4142,19 @@
       "color": "#a25769",
       "formerNames": [
         "Republic of China"
-      ]
+      ],
+      "population": 23500000,
+      "military": {
+        "quality": 75,
+        "technology": 85,
+        "land": 70,
+        "sea": 60,
+        "air": 70,
+        "spending": 75,
+        "manpowerShare": 2,
+        "cavalryShare": 0.25,
+        "siegeShare": 0.2
+      }
     },
     "Malaysia": {
       "name": "Malaysia",
@@ -3911,7 +4163,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#6c878a"
+      "color": "#6c878a",
+      "population": 34000000,
+      "military": {
+        "quality": 55,
+        "technology": 60,
+        "land": 50,
+        "sea": 45,
+        "air": 45,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Vietnam": {
       "name": "Vietnam",
@@ -3923,7 +4187,19 @@
       "color": "#a96262",
       "formerNames": [
         "Socialist Republic of Viet Nam"
-      ]
+      ],
+      "population": 100000000,
+      "military": {
+        "quality": 65,
+        "technology": 60,
+        "land": 75,
+        "sea": 40,
+        "air": 40,
+        "spending": 45,
+        "manpowerShare": 4,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Brunei": {
       "name": "Brunei",
@@ -3935,7 +4211,19 @@
       "color": "#a07a63",
       "formerNames": [
         "Brunei Darussalam"
-      ]
+      ],
+      "population": 450000,
+      "military": {
+        "quality": 50,
+        "technology": 65,
+        "land": 30,
+        "sea": 30,
+        "air": 30,
+        "spending": 70,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Kazakhstan": {
       "name": "Kazakhstan",
@@ -3947,7 +4235,19 @@
       "color": "#a8b7b6",
       "formerNames": [
         "Republic of Kazakhstan"
-      ]
+      ],
+      "population": 19000000,
+      "military": {
+        "quality": 55,
+        "technology": 60,
+        "land": 60,
+        "sea": 0,
+        "air": 50,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Ukraine": {
       "name": "Ukraine",
@@ -3956,7 +4256,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#718fae"
+      "color": "#718fae",
+      "population": 37000000,
+      "military": {
+        "quality": 80,
+        "technology": 75,
+        "land": 85,
+        "sea": 30,
+        "air": 60,
+        "spending": 50,
+        "manpowerShare": 12,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.3
+      }
     },
     "Mongolia": {
       "name": "Mongolia",
@@ -3965,7 +4277,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#766d62"
+      "color": "#766d62",
+      "population": 3400000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 40,
+        "sea": 0,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0.3,
+        "siegeShare": 0.1
+      }
     },
     "Belarus": {
       "name": "Belarus",
@@ -3977,7 +4301,19 @@
       "color": "#8b83a0",
       "formerNames": [
         "Republic of Belarus"
-      ]
+      ],
+      "population": 9300000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 70,
+        "sea": 0,
+        "air": 50,
+        "spending": 50,
+        "manpowerShare": 4,
+        "cavalryShare": 0.3,
+        "siegeShare": 0.2
+      }
     },
     "Finland": {
       "name": "Finland",
@@ -3989,7 +4325,19 @@
       "color": "#c4c8c2",
       "formerNames": [
         "Republic of Finland"
-      ]
+      ],
+      "population": 5500000,
+      "military": {
+        "quality": 75,
+        "technology": 80,
+        "land": 75,
+        "sea": 40,
+        "air": 50,
+        "spending": 65,
+        "manpowerShare": 8,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Estonia": {
       "name": "Estonia",
@@ -4001,7 +4349,19 @@
       "color": "#4e7388",
       "formerNames": [
         "Republic of Estonia"
-      ]
+      ],
+      "population": 1300000,
+      "military": {
+        "quality": 65,
+        "technology": 75,
+        "land": 30,
+        "sea": 15,
+        "air": 10,
+        "spending": 60,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Latvia": {
       "name": "Latvia",
@@ -4013,7 +4373,19 @@
       "color": "#8e1b34",
       "formerNames": [
         "Republic of Latvia"
-      ]
+      ],
+      "population": 1800000,
+      "military": {
+        "quality": 60,
+        "technology": 70,
+        "land": 35,
+        "sea": 15,
+        "air": 5,
+        "spending": 70,
+        "manpowerShare": 1.5,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Transnistria": {
       "name": "Transnistria",
@@ -4025,7 +4397,19 @@
       "color": "#716a74",
       "formerNames": [
         "Pridnestrovian Moldavian Republic"
-      ]
+      ],
+      "population": 470000,
+      "military": {
+        "quality": 50,
+        "technology": 40,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 5,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Moldova": {
       "name": "Moldova",
@@ -4037,7 +4421,19 @@
       "color": "#867d9d",
       "formerNames": [
         "Republic of Moldova"
-      ]
+      ],
+      "population": 2500000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Romania": {
       "name": "Romania",
@@ -4046,7 +4442,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#9c8b5f"
+      "color": "#9c8b5f",
+      "population": 19000000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 55,
+        "sea": 20,
+        "air": 40,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Norway": {
       "name": "Norway",
@@ -4058,7 +4466,19 @@
       "color": "#596b82",
       "formerNames": [
         "Kingdom of Norway"
-      ]
+      ],
+      "population": 5500000,
+      "military": {
+        "quality": 65,
+        "technology": 80,
+        "land": 45,
+        "sea": 60,
+        "air": 55,
+        "spending": 70,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Lithuania": {
       "name": "Lithuania",
@@ -4070,7 +4490,19 @@
       "color": "#a39051",
       "formerNames": [
         "Republic of Lithuania"
-      ]
+      ],
+      "population": 2800000,
+      "military": {
+        "quality": 65,
+        "technology": 70,
+        "land": 40,
+        "sea": 10,
+        "air": 0,
+        "spending": 60,
+        "manpowerShare": 1.5,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Sweden": {
       "name": "Sweden",
@@ -4082,7 +4514,19 @@
       "color": "#577ea0",
       "formerNames": [
         "Kingdom of Sweden"
-      ]
+      ],
+      "population": 10500000,
+      "military": {
+        "quality": 65,
+        "technology": 80,
+        "land": 50,
+        "sea": 60,
+        "air": 60,
+        "spending": 70,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Poland": {
       "name": "Poland",
@@ -4094,7 +4538,19 @@
       "color": "#b97b8d",
       "formerNames": [
         "Republic of Poland"
-      ]
+      ],
+      "population": 38000000,
+      "military": {
+        "quality": 70,
+        "technology": 75,
+        "land": 75,
+        "sea": 30,
+        "air": 55,
+        "spending": 70,
+        "manpowerShare": 2,
+        "cavalryShare": 0.3,
+        "siegeShare": 0.2
+      }
     },
     "Slovakia": {
       "name": "Slovakia",
@@ -4106,7 +4562,19 @@
       "color": "#87996d",
       "formerNames": [
         "Slovak Republic"
-      ]
+      ],
+      "population": 5400000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 45,
+        "sea": 0,
+        "air": 30,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Hungary": {
       "name": "Hungary",
@@ -4115,7 +4583,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#9b765d"
+      "color": "#9b765d",
+      "population": 9700000,
+      "military": {
+        "quality": 60,
+        "technology": 70,
+        "land": 50,
+        "sea": 0,
+        "air": 40,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Serbia": {
       "name": "Serbia",
@@ -4127,7 +4607,19 @@
       "color": "#7a7e98",
       "formerNames": [
         "Republic of Serbia"
-      ]
+      ],
+      "population": 6600000,
+      "military": {
+        "quality": 60,
+        "technology": 60,
+        "land": 60,
+        "sea": 0,
+        "air": 40,
+        "spending": 50,
+        "manpowerShare": 2,
+        "cavalryShare": 0.25,
+        "siegeShare": 0.15
+      }
     },
     "Kyrgyzstan": {
       "name": "Kyrgyzstan",
@@ -4139,7 +4631,19 @@
       "color": "#8f8173",
       "formerNames": [
         "Kyrgyz Republic"
-      ]
+      ],
+      "population": 6700000,
+      "military": {
+        "quality": 45,
+        "technology": 45,
+        "land": 40,
+        "sea": 0,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Uzbekistan": {
       "name": "Uzbekistan",
@@ -4151,7 +4655,19 @@
       "color": "#799b8c",
       "formerNames": [
         "Republic of Uzbekistan"
-      ]
+      ],
+      "population": 36000000,
+      "military": {
+        "quality": 60,
+        "technology": 55,
+        "land": 60,
+        "sea": 0,
+        "air": 40,
+        "spending": 45,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Azerbaijan": {
       "name": "Azerbaijan",
@@ -4163,7 +4679,19 @@
       "color": "#6d887b",
       "formerNames": [
         "Republic of Azerbaijan"
-      ]
+      ],
+      "population": 10000000,
+      "military": {
+        "quality": 60,
+        "technology": 70,
+        "land": 65,
+        "sea": 20,
+        "air": 55,
+        "spending": 65,
+        "manpowerShare": 3,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Georgia": {
       "name": "Georgia",
@@ -4172,7 +4700,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#9a8479"
+      "color": "#9a8479",
+      "population": 3700000,
+      "military": {
+        "quality": 65,
+        "technology": 55,
+        "land": 55,
+        "sea": 10,
+        "air": 20,
+        "spending": 40,
+        "manpowerShare": 5,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.15
+      }
     },
     "South Ossetia": {
       "name": "South Ossetia",
@@ -4184,7 +4724,19 @@
       "color": "#8b7b65",
       "formerNames": [
         "Republic of South Ossetia"
-      ]
+      ],
+      "population": 40000,
+      "military": {
+        "quality": 50,
+        "technology": 40,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 15,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.15
+      }
     },
     "Armenia": {
       "name": "Armenia",
@@ -4196,7 +4748,19 @@
       "color": "#9c6e66",
       "formerNames": [
         "Republic of Armenia"
-      ]
+      ],
+      "population": 3000000,
+      "military": {
+        "quality": 65,
+        "technology": 55,
+        "land": 50,
+        "sea": 0,
+        "air": 30,
+        "spending": 40,
+        "manpowerShare": 5,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Turkey": {
       "name": "Turkey",
@@ -4208,7 +4772,19 @@
       "color": "#a28d68",
       "formerNames": [
         "Republic of Turkey"
-      ]
+      ],
+      "population": 85000000,
+      "military": {
+        "quality": 65,
+        "technology": 75,
+        "land": 75,
+        "sea": 60,
+        "air": 70,
+        "spending": 60,
+        "manpowerShare": 3,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Tajikistan": {
       "name": "Tajikistan",
@@ -4220,7 +4796,19 @@
       "color": "#8a7386",
       "formerNames": [
         "Republic of Tajikistan"
-      ]
+      ],
+      "population": 10000000,
+      "military": {
+        "quality": 50,
+        "technology": 45,
+        "land": 40,
+        "sea": 0,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.08
+      }
     },
     "Nagorno-Karabakh": {
       "name": "Nagorno-Karabakh",
@@ -4241,7 +4829,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#7a8d6f"
+      "color": "#7a8d6f",
+      "population": 6500000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 50,
+        "sea": 0,
+        "air": 30,
+        "spending": 45,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Iran": {
       "name": "Iran",
@@ -4253,7 +4853,19 @@
       "color": "#786b57",
       "formerNames": [
         "Islamic Republic of Iran"
-      ]
+      ],
+      "population": 89000000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 70,
+        "sea": 30,
+        "air": 60,
+        "spending": 50,
+        "manpowerShare": 5,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Iraq": {
       "name": "Iraq",
@@ -4265,7 +4877,19 @@
       "color": "#806a52",
       "formerNames": [
         "Republic of Iraq"
-      ]
+      ],
+      "population": 45000000,
+      "military": {
+        "quality": 55,
+        "technology": 60,
+        "land": 65,
+        "sea": 10,
+        "air": 55,
+        "spending": 50,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Afghanistan": {
       "name": "Afghanistan",
@@ -4277,7 +4901,19 @@
       "color": "#88705c",
       "formerNames": [
         "Islamic Republic of Afghanistan"
-      ]
+      ],
+      "population": 40000000,
+      "military": {
+        "quality": 65,
+        "technology": 35,
+        "land": 60,
+        "sea": 0,
+        "air": 10,
+        "spending": 25,
+        "manpowerShare": 15,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.1
+      }
     },
     "Pakistan": {
       "name": "Pakistan",
@@ -4289,7 +4925,19 @@
       "color": "#526653",
       "formerNames": [
         "Islamic Republic of Pakistan"
-      ]
+      ],
+      "population": 240000000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 75,
+        "sea": 40,
+        "air": 65,
+        "spending": 50,
+        "manpowerShare": 5,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "India": {
       "name": "India",
@@ -4301,7 +4949,19 @@
       "color": "#9a785e",
       "formerNames": [
         "Republic of India"
-      ]
+      ],
+      "population": 1430000000,
+      "military": {
+        "quality": 60,
+        "technology": 70,
+        "land": 80,
+        "sea": 65,
+        "air": 70,
+        "spending": 60,
+        "manpowerShare": 4,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Abkhazia": {
       "name": "Abkhazia",
@@ -4313,7 +4973,19 @@
       "color": "#6b7265",
       "formerNames": [
         "Republic of Abkhazia"
-      ]
+      ],
+      "population": 240000,
+      "military": {
+        "quality": 50,
+        "technology": 40,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 25,
+        "manpowerShare": 5,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Bulgaria": {
       "name": "Bulgaria",
@@ -4325,7 +4997,19 @@
       "color": "#758d68",
       "formerNames": [
         "Republic of Bulgaria"
-      ]
+      ],
+      "population": 6500000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 45,
+        "sea": 30,
+        "air": 35,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Syria": {
       "name": "Syria",
@@ -4337,7 +5021,19 @@
       "color": "#8a6655",
       "formerNames": [
         "Syrian Arab Republic"
-      ]
+      ],
+      "population": 23000000,
+      "military": {
+        "quality": 45,
+        "technology": 55,
+        "land": 50,
+        "sea": 20,
+        "air": 30,
+        "spending": 40,
+        "manpowerShare": 3,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.15
+      }
     },
     "Cyprus": {
       "name": "Cyprus",
@@ -4349,7 +5045,19 @@
       "color": "#77809a",
       "formerNames": [
         "Republic of Cyprus"
-      ]
+      ],
+      "population": 1200000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 30,
+        "sea": 10,
+        "air": 10,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "United Kingdom": {
       "name": "United Kingdom",
@@ -4358,7 +5066,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#665773"
+      "color": "#665773",
+      "population": 68000000,
+      "military": {
+        "quality": 75,
+        "technology": 90,
+        "land": 65,
+        "sea": 85,
+        "air": 80,
+        "spending": 80,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Northern Cyprus": {
       "name": "Northern Cyprus",
@@ -4370,7 +5090,19 @@
       "color": "#8b765f",
       "formerNames": [
         "Turkish Republic of Northern Cyprus"
-      ]
+      ],
+      "population": 380000,
+      "military": {
+        "quality": 55,
+        "technology": 60,
+        "land": 40,
+        "sea": 10,
+        "air": 10,
+        "spending": 50,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Greece": {
       "name": "Greece",
@@ -4382,7 +5114,19 @@
       "color": "#6887a3",
       "formerNames": [
         "Hellenic Republic"
-      ]
+      ],
+      "population": 10000000,
+      "military": {
+        "quality": 70,
+        "technology": 75,
+        "land": 60,
+        "sea": 70,
+        "air": 65,
+        "spending": 60,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Lebanon": {
       "name": "Lebanon",
@@ -4394,7 +5138,19 @@
       "color": "#a07c62",
       "formerNames": [
         "Lebanese Republic"
-      ]
+      ],
+      "population": 5500000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 25,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Israel": {
       "name": "Israel",
@@ -4406,7 +5162,19 @@
       "color": "#7391a9",
       "formerNames": [
         "State of Israel"
-      ]
+      ],
+      "population": 9000000,
+      "military": {
+        "quality": 85,
+        "technology": 90,
+        "land": 80,
+        "sea": 40,
+        "air": 85,
+        "spending": 85,
+        "manpowerShare": 15,
+        "cavalryShare": 0.3,
+        "siegeShare": 0.2
+      }
     },
     "Jordan": {
       "name": "Jordan",
@@ -4418,7 +5186,19 @@
       "color": "#a1846b",
       "formerNames": [
         "Hashemite Kingdom of Jordan"
-      ]
+      ],
+      "population": 11000000,
+      "military": {
+        "quality": 70,
+        "technology": 70,
+        "land": 60,
+        "sea": 0,
+        "air": 50,
+        "spending": 65,
+        "manpowerShare": 2,
+        "cavalryShare": 0.25,
+        "siegeShare": 0.1
+      }
     },
     "Palestine": {
       "name": "Palestine",
@@ -4430,7 +5210,19 @@
       "color": "#7d7866",
       "formerNames": [
         "State of Palestine"
-      ]
+      ],
+      "population": 5000000,
+      "military": {
+        "quality": 50,
+        "technology": 35,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 10,
+        "cavalryShare": 0,
+        "siegeShare": 0.02
+      }
     },
     "Bosnia and Herzegovina": {
       "name": "Bosnia and Herzegovina",
@@ -4439,7 +5231,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#8e806b"
+      "color": "#8e806b",
+      "population": 3200000,
+      "military": {
+        "quality": 55,
+        "technology": 55,
+        "land": 40,
+        "sea": 0,
+        "air": 0,
+        "spending": 35,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Croatia": {
       "name": "Croatia",
@@ -4451,7 +5255,19 @@
       "color": "#a46e76",
       "formerNames": [
         "Republic of Croatia"
-      ]
+      ],
+      "population": 3800000,
+      "military": {
+        "quality": 65,
+        "technology": 70,
+        "land": 45,
+        "sea": 35,
+        "air": 30,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Macedonia": {
       "name": "Macedonia",
@@ -4463,7 +5279,19 @@
       "color": "#a38468",
       "formerNames": [
         "Republic of Macedonia"
-      ]
+      ],
+      "population": 2000000,
+      "military": {
+        "quality": 55,
+        "technology": 55,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "Kosovo": {
       "name": "Kosovo",
@@ -4475,7 +5303,19 @@
       "color": "#8f9a75",
       "formerNames": [
         "Republic of Kosovo"
-      ]
+      ],
+      "population": 1800000,
+      "military": {
+        "quality": 60,
+        "technology": 55,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 45,
+        "manpowerShare": 2,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Montenegro": {
       "name": "Montenegro",
@@ -4484,7 +5324,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#8e6860"
+      "color": "#8e6860",
+      "population": 620000,
+      "military": {
+        "quality": 50,
+        "technology": 55,
+        "land": 30,
+        "sea": 30,
+        "air": 0,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Albania": {
       "name": "Albania",
@@ -4496,7 +5348,19 @@
       "color": "#856370",
       "formerNames": [
         "Republic of Albania"
-      ]
+      ],
+      "population": 2800000,
+      "military": {
+        "quality": 60,
+        "technology": 60,
+        "land": 30,
+        "sea": 20,
+        "air": 10,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "Italy": {
       "name": "Italy",
@@ -4508,7 +5372,19 @@
       "color": "#6b9364",
       "formerNames": [
         "Italian Republic"
-      ]
+      ],
+      "population": 59000000,
+      "military": {
+        "quality": 70,
+        "technology": 80,
+        "land": 60,
+        "sea": 75,
+        "air": 70,
+        "spending": 65,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Thailand": {
       "name": "Thailand",
@@ -4520,7 +5396,19 @@
       "color": "#81769c",
       "formerNames": [
         "Kingdom of Thailand"
-      ]
+      ],
+      "population": 71000000,
+      "military": {
+        "quality": 55,
+        "technology": 60,
+        "land": 60,
+        "sea": 45,
+        "air": 50,
+        "spending": 50,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Laos": {
       "name": "Laos",
@@ -4532,7 +5420,19 @@
       "color": "#7c705e",
       "formerNames": [
         "Lao People's Democratic Republic"
-      ]
+      ],
+      "population": 7600000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 40,
+        "sea": 0,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Myanmar": {
       "name": "Myanmar",
@@ -4544,7 +5444,19 @@
       "color": "#667c6d",
       "formerNames": [
         "Republic of the Union of Myanmar"
-      ]
+      ],
+      "population": 54000000,
+      "military": {
+        "quality": 55,
+        "technology": 55,
+        "land": 70,
+        "sea": 30,
+        "air": 40,
+        "spending": 45,
+        "manpowerShare": 4,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Cambodia": {
       "name": "Cambodia",
@@ -4556,7 +5468,19 @@
       "color": "#8d6b87",
       "formerNames": [
         "Kingdom of Cambodia"
-      ]
+      ],
+      "population": 16800000,
+      "military": {
+        "quality": 45,
+        "technology": 45,
+        "land": 45,
+        "sea": 20,
+        "air": 20,
+        "spending": 35,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Singapore": {
       "name": "Singapore",
@@ -4568,7 +5492,19 @@
       "color": "#a66e6e",
       "formerNames": [
         "Republic of Singapore"
-      ]
+      ],
+      "population": 6000000,
+      "military": {
+        "quality": 75,
+        "technology": 85,
+        "land": 40,
+        "sea": 50,
+        "air": 60,
+        "spending": 90,
+        "manpowerShare": 5,
+        "cavalryShare": 0.3,
+        "siegeShare": 0.2
+      }
     },
     "Nepal": {
       "name": "Nepal",
@@ -4577,7 +5513,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#806a7e"
+      "color": "#806a7e",
+      "population": 30000000,
+      "military": {
+        "quality": 60,
+        "technology": 40,
+        "land": 50,
+        "sea": 0,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0,
+        "siegeShare": 0.05
+      }
     },
     "Bhutan": {
       "name": "Bhutan",
@@ -4589,7 +5537,19 @@
       "color": "#77809a",
       "formerNames": [
         "Kingdom of Bhutan"
-      ]
+      ],
+      "population": 780000,
+      "military": {
+        "quality": 40,
+        "technology": 35,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0,
+        "siegeShare": 0.05
+      }
     },
     "Bangladesh": {
       "name": "Bangladesh",
@@ -4601,7 +5561,19 @@
       "color": "#648566",
       "formerNames": [
         "People's Republic of Bangladesh"
-      ]
+      ],
+      "population": 170000000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 60,
+        "sea": 35,
+        "air": 30,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "Oman": {
       "name": "Oman",
@@ -4613,7 +5585,19 @@
       "color": "#a07165",
       "formerNames": [
         "Sultanate of Oman"
-      ]
+      ],
+      "population": 5000000,
+      "military": {
+        "quality": 55,
+        "technology": 65,
+        "land": 40,
+        "sea": 35,
+        "air": 40,
+        "spending": 70,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "United Arab Emirates": {
       "name": "United Arab Emirates",
@@ -4622,7 +5606,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#7d8c70"
+      "color": "#7d8c70",
+      "population": 10000000,
+      "military": {
+        "quality": 60,
+        "technology": 80,
+        "land": 40,
+        "sea": 45,
+        "air": 70,
+        "spending": 90,
+        "manpowerShare": 2,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "Kuwait": {
       "name": "Kuwait",
@@ -4634,7 +5630,19 @@
       "color": "#968668",
       "formerNames": [
         "State of Kuwait"
-      ]
+      ],
+      "population": 4300000,
+      "military": {
+        "quality": 45,
+        "technology": 75,
+        "land": 40,
+        "sea": 30,
+        "air": 40,
+        "spending": 80,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Qatar": {
       "name": "Qatar",
@@ -4646,7 +5654,19 @@
       "color": "#8c5d68",
       "formerNames": [
         "State of Qatar"
-      ]
+      ],
+      "population": 2700000,
+      "military": {
+        "quality": 45,
+        "technology": 80,
+        "land": 30,
+        "sea": 30,
+        "air": 60,
+        "spending": 90,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.05
+      }
     },
     "Bahrain": {
       "name": "Bahrain",
@@ -4658,7 +5678,19 @@
       "color": "#9d7474",
       "formerNames": [
         "Kingdom of Bahrain"
-      ]
+      ],
+      "population": 1500000,
+      "military": {
+        "quality": 50,
+        "technology": 65,
+        "land": 30,
+        "sea": 40,
+        "air": 30,
+        "spending": 75,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Saudi Arabia": {
       "name": "Saudi Arabia",
@@ -4670,7 +5702,19 @@
       "color": "#baa17b",
       "formerNames": [
         "Kingdom of Saudi Arabia"
-      ]
+      ],
+      "population": 36000000,
+      "military": {
+        "quality": 50,
+        "technology": 75,
+        "land": 50,
+        "sea": 50,
+        "air": 75,
+        "spending": 90,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Yemen": {
       "name": "Yemen",
@@ -4682,7 +5726,19 @@
       "color": "#8e735c",
       "formerNames": [
         "Republic of Yemen"
-      ]
+      ],
+      "population": 34000000,
+      "military": {
+        "quality": 50,
+        "technology": 35,
+        "land": 50,
+        "sea": 10,
+        "air": 10,
+        "spending": 25,
+        "manpowerShare": 8,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.08
+      }
     },
     "Sri Lanka": {
       "name": "Sri Lanka",
@@ -4691,7 +5747,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#9e725f"
+      "color": "#9e725f",
+      "population": 22000000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 40,
+        "sea": 30,
+        "air": 20,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.08
+      }
     },
     "Somalia": {
       "name": "Somalia",
@@ -4703,7 +5771,19 @@
       "color": "#aa8669",
       "formerNames": [
         "Federal Republic of Somalia"
-      ]
+      ],
+      "population": 18000000,
+      "military": {
+        "quality": 40,
+        "technology": 35,
+        "land": 40,
+        "sea": 20,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 3,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Somaliland": {
       "name": "Somaliland",
@@ -4715,7 +5795,19 @@
       "color": "#627b74",
       "formerNames": [
         "Republic of Somaliland"
-      ]
+      ],
+      "population": 5700000,
+      "military": {
+        "quality": 45,
+        "technology": 30,
+        "land": 35,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 10,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Madagascar": {
       "name": "Madagascar",
@@ -4727,7 +5819,19 @@
       "color": "#c3bb8d",
       "formerNames": [
         "Republic of Madagascar"
-      ]
+      ],
+      "population": 30000000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 40,
+        "sea": 20,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Seychelles": {
       "name": "Seychelles",
@@ -4739,7 +5843,19 @@
       "color": "#8a765c",
       "formerNames": [
         "Republic of Seychelles"
-      ]
+      ],
+      "population": 100000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 5,
+        "sea": 15,
+        "air": 0,
+        "spending": 25,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Maldives": {
       "name": "Maldives",
@@ -4751,7 +5867,19 @@
       "color": "#8d6e7d",
       "formerNames": [
         "Republic of Maldives"
-      ]
+      ],
+      "population": 540000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 5,
+        "sea": 5,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Mauritius": {
       "name": "Mauritius",
@@ -4763,7 +5891,19 @@
       "color": "#a07a63",
       "formerNames": [
         "Republic of Mauritius"
-      ]
+      ],
+      "population": 1300000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 10,
+        "sea": 10,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 0.2,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Djibouti": {
       "name": "Djibouti",
@@ -4775,7 +5915,19 @@
       "color": "#aa8669",
       "formerNames": [
         "Republic of Djibouti"
-      ]
+      ],
+      "population": 1100000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 40,
+        "manpowerShare": 3,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Eritrea": {
       "name": "Eritrea",
@@ -4787,7 +5939,19 @@
       "color": "#7b927a",
       "formerNames": [
         "State of Eritrea"
-      ]
+      ],
+      "population": 3600000,
+      "military": {
+        "quality": 55,
+        "technology": 40,
+        "land": 50,
+        "sea": 10,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 15,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.05
+      }
     },
     "Comoros": {
       "name": "Comoros",
@@ -4799,7 +5963,19 @@
       "color": "#6b8c78",
       "formerNames": [
         "Union of the Comoros"
-      ]
+      ],
+      "population": 850000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 10,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.02
+      }
     },
     "Kenya": {
       "name": "Kenya",
@@ -4811,7 +5987,19 @@
       "color": "#82745f",
       "formerNames": [
         "Republic of Kenya"
-      ]
+      ],
+      "population": 55000000,
+      "military": {
+        "quality": 55,
+        "technology": 50,
+        "land": 55,
+        "sea": 30,
+        "air": 30,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Ethiopia": {
       "name": "Ethiopia",
@@ -4820,7 +6008,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#756c86"
+      "color": "#756c86",
+      "population": 120000000,
+      "military": {
+        "quality": 55,
+        "technology": 50,
+        "land": 65,
+        "sea": 0,
+        "air": 40,
+        "spending": 40,
+        "manpowerShare": 4,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.15
+      }
     },
     "Egypt": {
       "name": "Egypt",
@@ -4832,7 +6032,19 @@
       "color": "#a88766",
       "formerNames": [
         "Arab Republic of Egypt"
-      ]
+      ],
+      "population": 112000000,
+      "military": {
+        "quality": 55,
+        "technology": 65,
+        "land": 70,
+        "sea": 60,
+        "air": 60,
+        "spending": 55,
+        "manpowerShare": 4,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.2
+      }
     },
     "Sudan": {
       "name": "Sudan",
@@ -4844,7 +6056,19 @@
       "color": "#9d755a",
       "formerNames": [
         "Republic of the Sudan"
-      ]
+      ],
+      "population": 48000000,
+      "military": {
+        "quality": 50,
+        "technology": 45,
+        "land": 60,
+        "sea": 10,
+        "air": 30,
+        "spending": 35,
+        "manpowerShare": 3,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Libya": {
       "name": "Libya",
@@ -4853,7 +6077,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#ac9a6f"
+      "color": "#ac9a6f",
+      "population": 6800000,
+      "military": {
+        "quality": 40,
+        "technology": 45,
+        "land": 40,
+        "sea": 20,
+        "air": 20,
+        "spending": 35,
+        "manpowerShare": 3,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.05
+      }
     },
     "Chad": {
       "name": "Chad",
@@ -4865,7 +6101,19 @@
       "color": "#667a69",
       "formerNames": [
         "Republic of Chad"
-      ]
+      ],
+      "population": 18000000,
+      "military": {
+        "quality": 50,
+        "technology": 35,
+        "land": 50,
+        "sea": 0,
+        "air": 15,
+        "spending": 25,
+        "manpowerShare": 5,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.05
+      }
     },
     "Tanzania": {
       "name": "Tanzania",
@@ -4877,7 +6125,19 @@
       "color": "#657d6c",
       "formerNames": [
         "United Republic of Tanzania"
-      ]
+      ],
+      "population": 67000000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 45,
+        "sea": 20,
+        "air": 15,
+        "spending": 35,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "South Sudan": {
       "name": "South Sudan",
@@ -4889,7 +6149,19 @@
       "color": "#756858",
       "formerNames": [
         "Republic of South Sudan"
-      ]
+      ],
+      "population": 12000000,
+      "military": {
+        "quality": 40,
+        "technology": 30,
+        "land": 40,
+        "sea": 0,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 12,
+        "cavalryShare": 0.02,
+        "siegeShare": 0.05
+      }
     },
     "DR Congo": {
       "name": "DR Congo",
@@ -4901,7 +6173,19 @@
       "color": "#756d88",
       "formerNames": [
         "Democratic Republic of the Congo"
-      ]
+      ],
+      "population": 100000000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 50,
+        "sea": 0,
+        "air": 20,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Uganda": {
       "name": "Uganda",
@@ -4913,7 +6197,19 @@
       "color": "#a18d70",
       "formerNames": [
         "Republic of Uganda"
-      ]
+      ],
+      "population": 48000000,
+      "military": {
+        "quality": 55,
+        "technology": 45,
+        "land": 55,
+        "sea": 0,
+        "air": 10,
+        "spending": 35,
+        "manpowerShare": 2,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.08
+      }
     },
     "Rwanda": {
       "name": "Rwanda",
@@ -4925,7 +6221,19 @@
       "color": "#9a6b6b",
       "formerNames": [
         "Republic of Rwanda"
-      ]
+      ],
+      "population": 14000000,
+      "military": {
+        "quality": 60,
+        "technology": 45,
+        "land": 50,
+        "sea": 0,
+        "air": 10,
+        "spending": 40,
+        "manpowerShare": 3,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Burundi": {
       "name": "Burundi",
@@ -4937,7 +6245,19 @@
       "color": "#a18d70",
       "formerNames": [
         "Republic of Burundi"
-      ]
+      ],
+      "population": 13000000,
+      "military": {
+        "quality": 35,
+        "technology": 30,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 2,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Central African Republic": {
       "name": "Central African Republic",
@@ -4946,7 +6266,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#7b927a"
+      "color": "#7b927a",
+      "population": 5500000,
+      "military": {
+        "quality": 40,
+        "technology": 35,
+        "land": 40,
+        "sea": 0,
+        "air": 0,
+        "spending": 25,
+        "manpowerShare": 5,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.03
+      }
     },
     "Malawi": {
       "name": "Malawi",
@@ -4958,7 +6290,19 @@
       "color": "#6a8b89",
       "formerNames": [
         "Republic of Malawi"
-      ]
+      ],
+      "population": 21000000,
+      "military": {
+        "quality": 40,
+        "technology": 35,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 25,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Mozambique": {
       "name": "Mozambique",
@@ -4970,7 +6314,19 @@
       "color": "#96745f",
       "formerNames": [
         "Republic of Mozambique"
-      ]
+      ],
+      "population": 33000000,
+      "military": {
+        "quality": 40,
+        "technology": 35,
+        "land": 45,
+        "sea": 15,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.1
+      }
     },
     "Zambia": {
       "name": "Zambia",
@@ -4982,7 +6338,19 @@
       "color": "#7a6f8d",
       "formerNames": [
         "Republic of Zambia"
-      ]
+      ],
+      "population": 20000000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 35,
+        "sea": 0,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Zimbabwe": {
       "name": "Zimbabwe",
@@ -4994,7 +6362,19 @@
       "color": "#74656f",
       "formerNames": [
         "Republic of Zimbabwe"
-      ]
+      ],
+      "population": 16000000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 40,
+        "sea": 0,
+        "air": 20,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.05
+      }
     },
     "South Africa": {
       "name": "South Africa",
@@ -5006,7 +6386,19 @@
       "color": "#a47b86",
       "formerNames": [
         "Republic of South Africa"
-      ]
+      ],
+      "population": 60000000,
+      "military": {
+        "quality": 65,
+        "technology": 70,
+        "land": 65,
+        "sea": 45,
+        "air": 55,
+        "spending": 60,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Lesotho": {
       "name": "Lesotho",
@@ -5018,7 +6410,19 @@
       "color": "#6b8c78",
       "formerNames": [
         "Kingdom of Lesotho"
-      ]
+      ],
+      "population": 2300000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 20,
+        "sea": 0,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Botswana": {
       "name": "Botswana",
@@ -5030,7 +6434,19 @@
       "color": "#5e8390",
       "formerNames": [
         "Republic of Botswana"
-      ]
+      ],
+      "population": 2600000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "Swaziland": {
       "name": "Swaziland",
@@ -5042,7 +6458,19 @@
       "color": "#5e8390",
       "formerNames": [
         "Kingdom of Swaziland"
-      ]
+      ],
+      "population": 1200000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 20,
+        "sea": 0,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Angola": {
       "name": "Angola",
@@ -5054,7 +6482,19 @@
       "color": "#6a7866",
       "formerNames": [
         "Republic of Angola"
-      ]
+      ],
+      "population": 36000000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 60,
+        "sea": 20,
+        "air": 30,
+        "spending": 40,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Namibia": {
       "name": "Namibia",
@@ -5066,7 +6506,19 @@
       "color": "#9b8a90",
       "formerNames": [
         "Republic of Namibia"
-      ]
+      ],
+      "population": 2600000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 30,
+        "sea": 0,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Germany": {
       "name": "Germany",
@@ -5078,7 +6530,19 @@
       "color": "#657472",
       "formerNames": [
         "Federal Republic of Germany"
-      ]
+      ],
+      "population": 83000000,
+      "military": {
+        "quality": 75,
+        "technology": 85,
+        "land": 75,
+        "sea": 50,
+        "air": 70,
+        "spending": 75,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.25
+      }
     },
     "Denmark": {
       "name": "Denmark",
@@ -5090,7 +6554,19 @@
       "color": "#986c72",
       "formerNames": [
         "Kingdom of Denmark"
-      ]
+      ],
+      "population": 5900000,
+      "military": {
+        "quality": 65,
+        "technology": 75,
+        "land": 40,
+        "sea": 50,
+        "air": 40,
+        "spending": 60,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Czech Republic": {
       "name": "Czech Republic",
@@ -5099,7 +6575,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#8d7e9b"
+      "color": "#8d7e9b",
+      "population": 10500000,
+      "military": {
+        "quality": 70,
+        "technology": 75,
+        "land": 60,
+        "sea": 0,
+        "air": 50,
+        "spending": 60,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.12
+      }
     },
     "Austria": {
       "name": "Austria",
@@ -5111,7 +6599,19 @@
       "color": "#a5b55f",
       "formerNames": [
         "Republic of Austria"
-      ]
+      ],
+      "population": 9000000,
+      "military": {
+        "quality": 65,
+        "technology": 75,
+        "land": 50,
+        "sea": 0,
+        "air": 40,
+        "spending": 60,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Netherlands": {
       "name": "Netherlands",
@@ -5123,7 +6623,19 @@
       "color": "#a87332",
       "formerNames": [
         "Kingdom of the Netherlands"
-      ]
+      ],
+      "population": 17800000,
+      "military": {
+        "quality": 65,
+        "technology": 80,
+        "land": 40,
+        "sea": 65,
+        "air": 50,
+        "spending": 70,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Belgium": {
       "name": "Belgium",
@@ -5135,7 +6647,19 @@
       "color": "#b89a49",
       "formerNames": [
         "Kingdom of Belgium"
-      ]
+      ],
+      "population": 11700000,
+      "military": {
+        "quality": 65,
+        "technology": 75,
+        "land": 45,
+        "sea": 30,
+        "air": 40,
+        "spending": 55,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Luxembourg": {
       "name": "Luxembourg",
@@ -5147,7 +6671,19 @@
       "color": "#a17387",
       "formerNames": [
         "Grand Duchy of Luxembourg"
-      ]
+      ],
+      "population": 650000,
+      "military": {
+        "quality": 60,
+        "technology": 70,
+        "land": 20,
+        "sea": 0,
+        "air": 0,
+        "spending": 80,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.05
+      }
     },
     "Canada": {
       "name": "Canada",
@@ -5156,7 +6692,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#a86e7d"
+      "color": "#a86e7d",
+      "population": 40000000,
+      "military": {
+        "quality": 70,
+        "technology": 80,
+        "land": 55,
+        "sea": 50,
+        "air": 60,
+        "spending": 70,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Iceland": {
       "name": "Iceland",
@@ -5168,7 +6716,19 @@
       "color": "#879aa5",
       "formerNames": [
         "Republic of Iceland"
-      ]
+      ],
+      "population": 375000,
+      "military": {
+        "quality": 40,
+        "technology": 50,
+        "land": 5,
+        "sea": 20,
+        "air": 0,
+        "spending": 45,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Ireland": {
       "name": "Ireland",
@@ -5177,7 +6737,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#5b8562"
+      "color": "#5b8562",
+      "population": 5000000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 45,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Slovenia": {
       "name": "Slovenia",
@@ -5189,7 +6761,19 @@
       "color": "#7e967d",
       "formerNames": [
         "Republic of Slovenia"
-      ]
+      ],
+      "population": 2100000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "Liechtenstein": {
       "name": "Liechtenstein",
@@ -5201,7 +6785,19 @@
       "color": "#6f7d96",
       "formerNames": [
         "Principality of Liechtenstein"
-      ]
+      ],
+      "population": 39000,
+      "military": {
+        "quality": 0,
+        "technology": 0,
+        "land": 0,
+        "sea": 0,
+        "air": 0,
+        "spending": 0,
+        "manpowerShare": 0.1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Switzerland": {
       "name": "Switzerland",
@@ -5213,7 +6809,19 @@
       "color": "#b7736a",
       "formerNames": [
         "Swiss Confederation"
-      ]
+      ],
+      "population": 8800000,
+      "military": {
+        "quality": 70,
+        "technology": 80,
+        "land": 50,
+        "sea": 0,
+        "air": 40,
+        "spending": 70,
+        "manpowerShare": 5,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "San Marino": {
       "name": "San Marino",
@@ -5225,7 +6833,19 @@
       "color": "#a17387",
       "formerNames": [
         "Republic of San Marino"
-      ]
+      ],
+      "population": 34000,
+      "military": {
+        "quality": 20,
+        "technology": 20,
+        "land": 0,
+        "sea": 0,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 0.1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Malta": {
       "name": "Malta",
@@ -5237,7 +6857,19 @@
       "color": "#718a6d",
       "formerNames": [
         "Republic of Malta"
-      ]
+      ],
+      "population": 520000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 20,
+        "sea": 20,
+        "air": 0,
+        "spending": 40,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Tunisia": {
       "name": "Tunisia",
@@ -5249,7 +6881,19 @@
       "color": "#9e755e",
       "formerNames": [
         "Republic of Tunisia"
-      ]
+      ],
+      "population": 12000000,
+      "military": {
+        "quality": 55,
+        "technology": 50,
+        "land": 40,
+        "sea": 20,
+        "air": 20,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.08
+      }
     },
     "Andorra": {
       "name": "Andorra",
@@ -5261,7 +6905,19 @@
       "color": "#8a765c",
       "formerNames": [
         "Principality of Andorra"
-      ]
+      ],
+      "population": 85000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 5,
+        "sea": 0,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Spain": {
       "name": "Spain",
@@ -5273,7 +6929,19 @@
       "color": "#c1a66e",
       "formerNames": [
         "Kingdom of Spain"
-      ]
+      ],
+      "population": 48000000,
+      "military": {
+        "quality": 65,
+        "technology": 75,
+        "land": 60,
+        "sea": 60,
+        "air": 60,
+        "spending": 60,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Portugal": {
       "name": "Portugal",
@@ -5285,7 +6953,19 @@
       "color": "#77906e",
       "formerNames": [
         "Portuguese Republic"
-      ]
+      ],
+      "population": 10000000,
+      "military": {
+        "quality": 65,
+        "technology": 75,
+        "land": 45,
+        "sea": 55,
+        "air": 50,
+        "spending": 60,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Algeria": {
       "name": "Algeria",
@@ -5294,7 +6974,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#b79a75"
+      "color": "#b79a75",
+      "population": 45000000,
+      "military": {
+        "quality": 55,
+        "technology": 60,
+        "land": 65,
+        "sea": 45,
+        "air": 50,
+        "spending": 55,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Morocco": {
       "name": "Morocco",
@@ -5306,7 +6998,19 @@
       "color": "#956d62",
       "formerNames": [
         "Kingdom of Morocco"
-      ]
+      ],
+      "population": 37000000,
+      "military": {
+        "quality": 55,
+        "technology": 60,
+        "land": 60,
+        "sea": 40,
+        "air": 45,
+        "spending": 50,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Niger": {
       "name": "Niger",
@@ -5318,7 +7022,19 @@
       "color": "#927e9b",
       "formerNames": [
         "Republic of Niger"
-      ]
+      ],
+      "population": 27000000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 45,
+        "sea": 0,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 4,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Mauritania": {
       "name": "Mauritania",
@@ -5330,7 +7046,19 @@
       "color": "#8a6a84",
       "formerNames": [
         "Islamic Republic of Mauritania"
-      ]
+      ],
+      "population": 4800000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 40,
+        "sea": 10,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Mali": {
       "name": "Mali",
@@ -5342,7 +7070,19 @@
       "color": "#5e8390",
       "formerNames": [
         "Republic of Mali"
-      ]
+      ],
+      "population": 23000000,
+      "military": {
+        "quality": 50,
+        "technology": 40,
+        "land": 50,
+        "sea": 0,
+        "air": 20,
+        "spending": 30,
+        "manpowerShare": 4,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.1
+      }
     },
     "Burkina Faso": {
       "name": "Burkina Faso",
@@ -5351,7 +7091,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#9a6b6b"
+      "color": "#9a6b6b",
+      "population": 22000000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 50,
+        "sea": 0,
+        "air": 20,
+        "spending": 30,
+        "manpowerShare": 5,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Senegal": {
       "name": "Senegal",
@@ -5363,7 +7115,19 @@
       "color": "#7a8a66",
       "formerNames": [
         "Republic of Senegal"
-      ]
+      ],
+      "population": 18000000,
+      "military": {
+        "quality": 50,
+        "technology": 45,
+        "land": 50,
+        "sea": 20,
+        "air": 20,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Guinea-Bissau": {
       "name": "Guinea-Bissau",
@@ -5375,7 +7139,19 @@
       "color": "#7d7592",
       "formerNames": [
         "Republic of Guinea-Bissau"
-      ]
+      ],
+      "population": 2100000,
+      "military": {
+        "quality": 35,
+        "technology": 30,
+        "land": 25,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 2,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Gambia": {
       "name": "Gambia",
@@ -5388,7 +7164,19 @@
       "color": "#7d7592",
       "formerNames": [
         "Republic of The Gambia"
-      ]
+      ],
+      "population": 2700000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 10,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0.01,
+        "siegeShare": 0.01
+      }
     },
     "Nigeria": {
       "name": "Nigeria",
@@ -5400,7 +7188,19 @@
       "color": "#8a6e63",
       "formerNames": [
         "Federal Republic of Nigeria"
-      ]
+      ],
+      "population": 220000000,
+      "military": {
+        "quality": 50,
+        "technology": 55,
+        "land": 60,
+        "sea": 40,
+        "air": 40,
+        "spending": 50,
+        "manpowerShare": 2,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "Cameroon": {
       "name": "Cameroon",
@@ -5412,7 +7212,19 @@
       "color": "#706b88",
       "formerNames": [
         "Republic of Cameroon"
-      ]
+      ],
+      "population": 28000000,
+      "military": {
+        "quality": 45,
+        "technology": 45,
+        "land": 45,
+        "sea": 20,
+        "air": 20,
+        "spending": 35,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Togo": {
       "name": "Togo",
@@ -5424,7 +7236,19 @@
       "color": "#927e9b",
       "formerNames": [
         "Togolese Republic"
-      ]
+      ],
+      "population": 9000000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 30,
+        "sea": 10,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Ghana": {
       "name": "Ghana",
@@ -5436,7 +7260,19 @@
       "color": "#8c8e60",
       "formerNames": [
         "Republic of Ghana"
-      ]
+      ],
+      "population": 34000000,
+      "military": {
+        "quality": 50,
+        "technology": 45,
+        "land": 45,
+        "sea": 20,
+        "air": 20,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Benin": {
       "name": "Benin",
@@ -5448,7 +7284,19 @@
       "color": "#6b8c78",
       "formerNames": [
         "Republic of Benin"
-      ]
+      ],
+      "population": 13000000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.05
+      }
     },
     "Ivory Coast": {
       "name": "Ivory Coast",
@@ -5461,7 +7309,19 @@
       "color": "#927e9b",
       "formerNames": [
         "Republic of Côte d'Ivoire"
-      ]
+      ],
+      "population": 29000000,
+      "military": {
+        "quality": 45,
+        "technology": 45,
+        "land": 40,
+        "sea": 20,
+        "air": 20,
+        "spending": 35,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.08
+      }
     },
     "Guinea": {
       "name": "Guinea",
@@ -5473,7 +7333,19 @@
       "color": "#b18173",
       "formerNames": [
         "Republic of Guinea"
-      ]
+      ],
+      "population": 14000000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 40,
+        "sea": 15,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Sierra Leone": {
       "name": "Sierra Leone",
@@ -5485,7 +7357,19 @@
       "color": "#77809a",
       "formerNames": [
         "Republic of Sierra Leone"
-      ]
+      ],
+      "population": 8800000,
+      "military": {
+        "quality": 35,
+        "technology": 30,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Liberia": {
       "name": "Liberia",
@@ -5497,7 +7381,19 @@
       "color": "#667a69",
       "formerNames": [
         "Republic of Liberia"
-      ]
+      ],
+      "population": 5400000,
+      "military": {
+        "quality": 40,
+        "technology": 35,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 25,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Republic of the Congo": {
       "name": "Republic of the Congo",
@@ -5506,7 +7402,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#b18173"
+      "color": "#b18173",
+      "population": 6000000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 35,
+        "sea": 10,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Gabon": {
       "name": "Gabon",
@@ -5518,7 +7426,19 @@
       "color": "#718a6d",
       "formerNames": [
         "Gabonese Republic"
-      ]
+      ],
+      "population": 2300000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 30,
+        "sea": 20,
+        "air": 10,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Equatorial Guinea": {
       "name": "Equatorial Guinea",
@@ -5530,7 +7450,19 @@
       "color": "#b18173",
       "formerNames": [
         "Republic of Equatorial Guinea"
-      ]
+      ],
+      "population": 1600000,
+      "military": {
+        "quality": 35,
+        "technology": 40,
+        "land": 25,
+        "sea": 15,
+        "air": 0,
+        "spending": 60,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.05
+      }
     },
     "São Tomé and Príncipe": {
       "name": "São Tomé and Príncipe",
@@ -5539,7 +7471,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#6f7d96"
+      "color": "#6f7d96",
+      "population": 220000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 10,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Western Sahara": {
       "name": "Western Sahara",
@@ -5551,7 +7495,19 @@
       "color": "#9e8b6d",
       "formerNames": [
         "Sahrawi Arab Democratic Republic"
-      ]
+      ],
+      "population": 400000,
+      "military": {
+        "quality": 50,
+        "technology": 35,
+        "land": 35,
+        "sea": 0,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 12,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.02
+      }
     },
     "Guyana": {
       "name": "Guyana",
@@ -5563,7 +7519,19 @@
       "color": "#6b8793",
       "formerNames": [
         "Co-operative Republic of Guyana"
-      ]
+      ],
+      "population": 800000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.02
+      }
     },
     "Venezuela": {
       "name": "Venezuela",
@@ -5575,7 +7543,19 @@
       "color": "#8c6d67",
       "formerNames": [
         "Bolivarian Republic of Venezuela"
-      ]
+      ],
+      "population": 28000000,
+      "military": {
+        "quality": 50,
+        "technology": 60,
+        "land": 60,
+        "sea": 50,
+        "air": 50,
+        "spending": 40,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Barbados": {
       "name": "Barbados",
@@ -5584,7 +7564,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#9b7378"
+      "color": "#9b7378",
+      "population": 282000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 10,
+        "sea": 10,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Saint Lucia": {
       "name": "Saint Lucia",
@@ -5593,7 +7585,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#8d8468"
+      "color": "#8d8468",
+      "population": 180000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 5,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Cape Verde": {
       "name": "Cape Verde",
@@ -5606,7 +7610,19 @@
       "color": "#9b7378",
       "formerNames": [
         "Republic of Cabo Verde"
-      ]
+      ],
+      "population": 590000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 10,
+        "sea": 10,
+        "air": 0,
+        "spending": 25,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Suriname": {
       "name": "Suriname",
@@ -5618,7 +7634,19 @@
       "color": "#a07a63",
       "formerNames": [
         "Republic of Suriname"
-      ]
+      ],
+      "population": 620000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 10,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0.01,
+        "siegeShare": 0.01
+      }
     },
     "Dominica": {
       "name": "Dominica",
@@ -5630,7 +7658,19 @@
       "color": "#8d6e7d",
       "formerNames": [
         "Commonwealth of Dominica"
-      ]
+      ],
+      "population": 73000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 10,
+        "sea": 10,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Antigua and Barbuda": {
       "name": "Antigua and Barbuda",
@@ -5639,7 +7679,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#8d8468"
+      "color": "#8d8468",
+      "population": 94000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 10,
+        "sea": 10,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Saint Kitts and Nevis": {
       "name": "Saint Kitts and Nevis",
@@ -5648,7 +7700,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#706b88"
+      "color": "#706b88",
+      "population": 50000,
+      "military": {
+        "quality": 20,
+        "technology": 20,
+        "land": 5,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Trinidad and Tobago": {
       "name": "Trinidad and Tobago",
@@ -5660,7 +7724,19 @@
       "color": "#7b927a",
       "formerNames": [
         "Republic of Trinidad and Tobago"
-      ]
+      ],
+      "population": 1500000,
+      "military": {
+        "quality": 35,
+        "technology": 35,
+        "land": 10,
+        "sea": 15,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.01,
+        "siegeShare": 0.01
+      }
     },
     "Grenada": {
       "name": "Grenada",
@@ -5669,7 +7745,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#8a765c"
+      "color": "#8a765c",
+      "population": 120000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 10,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Saint Vincent and the Grenadines": {
       "name": "Saint Vincent and the Grenadines",
@@ -5678,7 +7766,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#829069"
+      "color": "#829069",
+      "population": 110000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 5,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Bahamas": {
       "name": "Bahamas",
@@ -5691,7 +7791,19 @@
       "color": "#718a6d",
       "formerNames": [
         "Commonwealth of the Bahamas"
-      ]
+      ],
+      "population": 410000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 10,
+        "sea": 20,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Colombia": {
       "name": "Colombia",
@@ -5703,7 +7815,19 @@
       "color": "#b78377",
       "formerNames": [
         "Republic of Colombia"
-      ]
+      ],
+      "population": 52000000,
+      "military": {
+        "quality": 60,
+        "technology": 55,
+        "land": 60,
+        "sea": 30,
+        "air": 40,
+        "spending": 45,
+        "manpowerShare": 2,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.15
+      }
     },
     "Haiti": {
       "name": "Haiti",
@@ -5715,7 +7839,19 @@
       "color": "#6c8197",
       "formerNames": [
         "Republic of Haiti"
-      ]
+      ],
+      "population": 11500000,
+      "military": {
+        "quality": 30,
+        "technology": 30,
+        "land": 20,
+        "sea": 5,
+        "air": 0,
+        "spending": 15,
+        "manpowerShare": 2,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Dominican Republic": {
       "name": "Dominican Republic",
@@ -5724,7 +7860,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#8c8a68"
+      "color": "#8c8a68",
+      "population": 11000000,
+      "military": {
+        "quality": 45,
+        "technology": 45,
+        "land": 30,
+        "sea": 20,
+        "air": 10,
+        "spending": 35,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Brazil": {
       "name": "Brazil",
@@ -5736,7 +7884,19 @@
       "color": "#315d45",
       "formerNames": [
         "Federative Republic of Brazil"
-      ]
+      ],
+      "population": 216000000,
+      "military": {
+        "quality": 55,
+        "technology": 60,
+        "land": 65,
+        "sea": 50,
+        "air": 50,
+        "spending": 50,
+        "manpowerShare": 2,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.1
+      }
     },
     "Paraguay": {
       "name": "Paraguay",
@@ -5748,7 +7908,19 @@
       "color": "#706b88",
       "formerNames": [
         "Republic of Paraguay"
-      ]
+      ],
+      "population": 6800000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 40,
+        "sea": 0,
+        "air": 10,
+        "spending": 35,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Argentina": {
       "name": "Argentina",
@@ -5760,7 +7932,19 @@
       "color": "#9189a5",
       "formerNames": [
         "Argentine Republic"
-      ]
+      ],
+      "population": 46000000,
+      "military": {
+        "quality": 60,
+        "technology": 60,
+        "land": 60,
+        "sea": 40,
+        "air": 50,
+        "spending": 45,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.12
+      }
     },
     "Bolivia": {
       "name": "Bolivia",
@@ -5772,7 +7956,19 @@
       "color": "#8e8269",
       "formerNames": [
         "Plurinational State of Bolivia"
-      ]
+      ],
+      "population": 12000000,
+      "military": {
+        "quality": 45,
+        "technology": 45,
+        "land": 40,
+        "sea": 0,
+        "air": 20,
+        "spending": 35,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "Peru": {
       "name": "Peru",
@@ -5784,7 +7980,19 @@
       "color": "#b79077",
       "formerNames": [
         "Republic of Peru"
-      ]
+      ],
+      "population": 34000000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 50,
+        "sea": 30,
+        "air": 30,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Chile": {
       "name": "Chile",
@@ -5796,7 +8004,19 @@
       "color": "#a66e5f",
       "formerNames": [
         "Republic of Chile"
-      ]
+      ],
+      "population": 19000000,
+      "military": {
+        "quality": 60,
+        "technology": 65,
+        "land": 50,
+        "sea": 40,
+        "air": 40,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.2,
+        "siegeShare": 0.15
+      }
     },
     "Uruguay": {
       "name": "Uruguay",
@@ -5808,7 +8028,19 @@
       "color": "#88705e",
       "formerNames": [
         "Oriental Republic of Uruguay"
-      ]
+      ],
+      "population": 3400000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 30,
+        "sea": 20,
+        "air": 0,
+        "spending": 40,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Cuba": {
       "name": "Cuba",
@@ -5820,7 +8052,19 @@
       "color": "#b06a8a",
       "formerNames": [
         "Republic of Cuba"
-      ]
+      ],
+      "population": 11000000,
+      "military": {
+        "quality": 55,
+        "technology": 45,
+        "land": 45,
+        "sea": 30,
+        "air": 20,
+        "spending": 30,
+        "manpowerShare": 5,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.15
+      }
     },
     "Mexico": {
       "name": "Mexico",
@@ -5829,7 +8073,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#63785c"
+      "color": "#63785c",
+      "population": 129000000,
+      "military": {
+        "quality": 50,
+        "technology": 60,
+        "land": 60,
+        "sea": 30,
+        "air": 40,
+        "spending": 50,
+        "manpowerShare": 1,
+        "cavalryShare": 0.1,
+        "siegeShare": 0.1
+      }
     },
     "Costa Rica": {
       "name": "Costa Rica",
@@ -5841,7 +8097,19 @@
       "color": "#8d6e7d",
       "formerNames": [
         "Republic of Costa Rica"
-      ]
+      ],
+      "population": 5000000,
+      "military": {
+        "quality": 30,
+        "technology": 40,
+        "land": 5,
+        "sea": 5,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 0.1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Nicaragua": {
       "name": "Nicaragua",
@@ -5853,7 +8121,19 @@
       "color": "#6b8793",
       "formerNames": [
         "Republic of Nicaragua"
-      ]
+      ],
+      "population": 7000000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 40,
+        "sea": 10,
+        "air": 10,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.1
+      }
     },
     "Honduras": {
       "name": "Honduras",
@@ -5865,7 +8145,19 @@
       "color": "#667a69",
       "formerNames": [
         "Republic of Honduras"
-      ]
+      ],
+      "population": 10500000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 35,
+        "sea": 10,
+        "air": 0,
+        "spending": 35,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Jamaica": {
       "name": "Jamaica",
@@ -5874,7 +8166,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#829069"
+      "color": "#829069",
+      "population": 2800000,
+      "military": {
+        "quality": 30,
+        "technology": 35,
+        "land": 10,
+        "sea": 15,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0.02
+      }
     },
     "Panama": {
       "name": "Panama",
@@ -5886,7 +8190,19 @@
       "color": "#829069",
       "formerNames": [
         "Republic of Panama"
-      ]
+      ],
+      "population": 4400000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 20,
+        "sea": 10,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 0.5,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Guatemala": {
       "name": "Guatemala",
@@ -5898,7 +8214,19 @@
       "color": "#a17387",
       "formerNames": [
         "Republic of Guatemala"
-      ]
+      ],
+      "population": 18000000,
+      "military": {
+        "quality": 45,
+        "technology": 40,
+        "land": 35,
+        "sea": 10,
+        "air": 0,
+        "spending": 35,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Belize": {
       "name": "Belize",
@@ -5907,7 +8235,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#6c8197"
+      "color": "#6c8197",
+      "population": 400000,
+      "military": {
+        "quality": 40,
+        "technology": 40,
+        "land": 20,
+        "sea": 10,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.02
+      }
     },
     "El Salvador": {
       "name": "El Salvador",
@@ -5919,7 +8259,19 @@
       "color": "#6f7d96",
       "formerNames": [
         "Republic of El Salvador"
-      ]
+      ],
+      "population": 6300000,
+      "military": {
+        "quality": 45,
+        "technology": 45,
+        "land": 30,
+        "sea": 10,
+        "air": 0,
+        "spending": 30,
+        "manpowerShare": 1,
+        "cavalryShare": 0.05,
+        "siegeShare": 0.05
+      }
     },
     "Ecuador": {
       "name": "Ecuador",
@@ -5931,7 +8283,19 @@
       "color": "#6c8197",
       "formerNames": [
         "Republic of Ecuador"
-      ]
+      ],
+      "population": 18000000,
+      "military": {
+        "quality": 50,
+        "technology": 50,
+        "land": 40,
+        "sea": 20,
+        "air": 20,
+        "spending": 35,
+        "manpowerShare": 1,
+        "cavalryShare": 0.15,
+        "siegeShare": 0.1
+      }
     },
     "Kiribati": {
       "name": "Kiribati",
@@ -5943,7 +8307,19 @@
       "color": "#88705e",
       "formerNames": [
         "Republic of Kiribati"
-      ]
+      ],
+      "population": 130000,
+      "military": {
+        "quality": 20,
+        "technology": 20,
+        "land": 0,
+        "sea": 0,
+        "air": 0,
+        "spending": 10,
+        "manpowerShare": 0.1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Samoa": {
       "name": "Samoa",
@@ -5955,7 +8331,19 @@
       "color": "#8d8468",
       "formerNames": [
         "Independent State of Samoa"
-      ]
+      ],
+      "population": 200000,
+      "military": {
+        "quality": 20,
+        "technology": 20,
+        "land": 5,
+        "sea": 5,
+        "air": 0,
+        "spending": 20,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Tonga": {
       "name": "Tonga",
@@ -5967,7 +8355,19 @@
       "color": "#96745f",
       "formerNames": [
         "Kingdom of Tonga"
-      ]
+      ],
+      "population": 106000,
+      "military": {
+        "quality": 20,
+        "technology": 20,
+        "land": 10,
+        "sea": 10,
+        "air": 0,
+        "spending": 15,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     },
     "Cook Islands": {
       "name": "Cook Islands",
@@ -5976,7 +8376,19 @@
       ],
       "status": "active",
       "note": "",
-      "color": "#8c8a68"
+      "color": "#8c8a68",
+      "population": 17000,
+      "military": {
+        "quality": 20,
+        "technology": 20,
+        "land": 0,
+        "sea": 0,
+        "air": 0,
+        "spending": 10,
+        "manpowerShare": 1,
+        "cavalryShare": 0,
+        "siegeShare": 0
+      }
     }
   },
   "customRegions": true,

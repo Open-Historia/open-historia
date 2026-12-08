@@ -9,6 +9,7 @@ import { createMemoryStorage, requestSettings } from "../Game/AI/requestBudget.j
 import { buildSettingsReport } from "./debugLog.js";
 import { getDeviceProfileOverride, setDeviceProfileOverride } from "./deviceProfile.js";
 import { MAP_SETTING_KEYS } from "./mapSettings.js";
+import { MOTION_CATEGORIES, setMotionReduced } from "./motion.js";
 import "./settingsLog.js";
 
 globalThis.localStorage = createMemoryStorage();
@@ -101,4 +102,24 @@ test("Seasons and weather: on unless the player turned it off", async () => {
     localStorage.setItem(MAP_SETTING_KEYS.seasonsWeather, "0");
     assert.equal(await line("Seasons and weather"), "Seasons and weather: off");
     localStorage.removeItem(MAP_SETTING_KEYS.seasonsWeather);
+});
+
+test("Reduce motion: the master switch and each category, with what they follow while the player has set none", async () => {
+    const keys = [MAP_SETTING_KEYS.disableIdleRotation, MAP_SETTING_KEYS.disableEventCamera, ...MOTION_CATEGORIES.map((category) => category.key)];
+    try {
+        assert.equal(await line("Reduce motion"), "Reduce motion: off");
+        assert.equal(await line("Reduce motion: Troops marching"), "Reduce motion: Troops marching: off");
+        // What an older build saved: both camera switches on.
+        localStorage.setItem(MAP_SETTING_KEYS.disableIdleRotation, "1");
+        localStorage.setItem(MAP_SETTING_KEYS.disableEventCamera, "1");
+        assert.equal(await line("Reduce motion"), "Reduce motion: on (following the old Reduce motion switch)");
+        assert.equal(await line("Reduce motion: Map camera"), "Reduce motion: Map camera: on (following the old Reduce motion switch)");
+        setMotionReduced("troops", false);
+        assert.equal(await line("Reduce motion"), `Reduce motion: off (${MOTION_CATEGORIES.length - 1} of ${MOTION_CATEGORIES.length} on)`);
+        assert.equal(await line("Reduce motion: Troops marching"), "Reduce motion: Troops marching: off");
+        assert.equal(await line("Reduce motion: Vault door and update notices"), "Reduce motion: Vault door and update notices: on");
+        assert.equal(await line("System reduced motion"), "System reduced motion: off");
+    } finally {
+        for (const key of keys) localStorage.removeItem(key);
+    }
 });

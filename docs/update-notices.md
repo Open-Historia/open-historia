@@ -131,7 +131,7 @@ A major update with no `theme` is shown in the decorated default, coloured by it
 - **Motion** goes through the kit:
   - `motion(still, name, ms, delay)` for something that happens once;
   - `forever(still, name, ms, delay)` for something that keeps going;
-  - `const still = useStill()` respects the game's Reduce motion and the system's setting: when still, everything is drawn where it ends.
+  - `const still = useStill()` respects Reduce motion's **Vault door and update notices** (`runtime/motion.js`, which the system's setting turns on unless the player has set it): when still, everything is drawn where it ends.
 - Each animation's timing string carries a `cubic-bezier(…)` or `linear`. A string that reads like a sentence is taken for interface text.
 - **Phones:** check the page at 375 px wide. `useNarrow()` tells the theme to shrink its header and take away what would overlap.
 - **Sound** plays only when `soundEffectsEnabled()` is true (`runtime/vaultSounds.js`).

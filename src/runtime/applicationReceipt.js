@@ -65,6 +65,7 @@ const APPLIED_LABELS = Object.freeze({
   politicalPressureSignals: ["political pressure evidence row", "political pressure evidence rows"],
   institutionLifecycleOps: ["institution operation", "institution operations"],
   unitOps: ["unit operation", "unit operations"],
+  forces: ["troop order", "troop orders"],
   markerOps: ["structure operation", "structure operations"],
   spyOps: ["espionage order", "espionage orders"],
   projectOps: ["project operation", "project operations"],

@@ -27,6 +27,9 @@ export const MAP_LAYER_ORDER = [
   // as the hand-over flood is, under the regions' hairlines and the stripes of
   // a dispute.
   "fronts-ground",
+  // Where the land war is the forces engine's, a region with ground taken inside it is drawn part by part in
+  // place of its fill (ForcesLayers.jsx): with the fills too, under the hairlines and the stripes of a dispute.
+  "forces-ground-fill",
   "custom-regions-local-outline",
   "custom-regions-repair-local-outline",
   "custom-regions-disputed-vnext",
@@ -40,6 +43,13 @@ export const MAP_LAYER_ORDER = [
   "fronts-basemap-put",
   // A group's area tints the land it controls, over every fill and stripe.
   "group-areas-tint",
+  // ...and the same tint over the ground a group's troops have taken inside a region (ForcesLayers.jsx).
+  "forces-ground-tint",
+  // ...and, while a skip's war is played, the ground taken that day as far as the troops have got, over those
+  // regions' own (useGroundTaking.js).
+  "forces-taking",
+  // Ground that fell for being surrounded, in the colour it had for a moment over its new one (forcesFilling.js)...
+  "forces-filling",
   // The ground a battlefield's troops have taken, painted in their colour
   // over the bare map put back under it: one picture a battlefield. (The
   // "under" layers clear the ground to a pale grey instead, and are drawn only
@@ -85,14 +95,25 @@ export const MAP_LAYER_ORDER = [
   // What the war room shades of a battlefield's ground (WarRoomLayers.jsx: its
   // supply, and a rehearsal's gains and losses): over its paint, under the borders.
   "warroom-shade-fill",
+  // And, on the forces engine, the player's ground where its supply line is not laid in full (ForcesLayers.jsx).
+  "forces-supply-fill",
 
   // Sovereign frontiers are presentation, but must remain above every
   // political fill and below every semantic object/label layer.
   "polity-boundaries-shadow",
   "polity-boundaries",
+  // The same border where troops have pushed it, inside a region and round one (ForcesLayers.jsx): the map's
+  // own borders leave those stretches out, so the two are one line.
+  "forces-border-shadow",
+  "forces-border",
+  // ...with the border round it moving in, drawn as the map draws a border.
+  "forces-filling-front-shadow",
+  "forces-filling-front",
   // ...and its outline sits above the sovereign borders it may run along.
   "group-areas-outline-casing",
   "group-areas-outline",
+  "forces-outline-casing",
+  "forces-outline",
   // The diplomatic map over the sovereign borders: the fronts where
   // belligerents meet, the focus country's border, an institution's outline.
   "diplomatic-fronts-casing",
@@ -100,6 +121,10 @@ export const MAP_LAYER_ORDER = [
   "diplomatic-focus-outline",
   "diplomatic-bloc-outline-casing",
   "diplomatic-bloc-outline",
+  // ...and the same, lit along the borders the forces engine draws where troops have pushed them (ForcesLayers.jsx).
+  "forces-diplomatic-fronts-casing",
+  "forces-diplomatic-fronts",
+  "forces-diplomatic-focus-outline",
   // A scenario's fortified lines (WarGeographyLayers.jsx), over the borders
   // they so often follow: the rubble of a breach, a line still being built,
   // and a standing line with its core and its teeth.
@@ -122,6 +147,11 @@ export const MAP_LAYER_ORDER = [
   "fronts-arrows-shadow",
   "fronts-arrows-edge",
   "fronts-arrows",
+  // The ways the forces engine's formations came in the last skip, drawn as those arrows (ForcesArrows.jsx).
+  "forces-arrows-past",
+  "forces-arrows-shadow",
+  "forces-arrows-edge",
+  "forces-arrows",
   // The lines from the focus country's capital, over everything drawn on the
   // land and under every name.
   "diplomatic-lines-casing",
@@ -183,6 +213,44 @@ export const MAP_LAYER_ORDER = [
   "fronts-troops-picked",
   "fronts-troops-kind",
   "fronts-troops-name",
+  // The forces engine's formations, drawn as a battlefield's troops were, with what the player has ordered
+  // of them under them (ForcesLayers.jsx).
+  "forces-orders-casing",
+  "forces-orders",
+  "forces-orders-line",
+  "forces-orders-target",
+  // An advance being dragged in the war room, an arrow a formation (AdvanceLayers.jsx).
+  "forces-advance-casing",
+  "forces-advance",
+  "forces-advance-head",
+  // Wings circling over the areas they flew over, and their aircraft on each orbit, under the counters.
+  "forces-sky-orbits",
+  "forces-sky-planes",
+  "forces-bases",
+  "forces-bases-count",
+  "forces-armies-lit",
+  "forces-armies",
+  "forces-armies-count",
+  "forces-troops-lit",
+  "forces-troops-dug",
+  // (The hull round one carried by sea or air, under its counter; a fleet's own counter over the formations'.)
+  "forces-carriers",
+  "forces-troops",
+  "forces-fleets",
+  "forces-troops-mode",
+  "forces-troops-picked",
+  "forces-troops-kind",
+  "forces-troops-name",
+  // ...and those going somewhere in a run being played, over those standing still (useMarchReplay.js).
+  "forces-troops-lit-moving",
+  "forces-troops-dug-moving",
+  "forces-carriers-moving",
+  "forces-troops-moving",
+  "forces-fleets-moving",
+  "forces-troops-mode-moving",
+  "forces-troops-picked-moving",
+  "forces-troops-kind-moving",
+  "forces-troops-name-moving",
 
   // Transporters cross the map over the fronts they sail to (TransportLayers.jsx).
   "transports-way-casing",

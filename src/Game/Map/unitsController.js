@@ -24,7 +24,6 @@ import {
   clearStaleUnitMotion,
   normalizeUnitEntry,
   recenterPatrolOrders,
-  UNIT_TYPES,
 } from "../../runtime/gameState.js";
 import { activeWars } from "../../runtime/gameFeatures.js";
 import { wrapLng } from "../../runtime/unitMotion.js";
@@ -111,13 +110,10 @@ export const getUnitOrder = (unitId) =>
   (ordersOverride ?? pendingOrders).find((order) => order.unitId === unitId) ?? null;
 export const getPlayerCode = () => playerCode;
 // The scenario's allowed deployable troop types, or null when unrestricted.
-// The scenario's allowed types, less what its wars are fought without (the Wars feature: no air units, no navies).
-// null when every type is allowed.
-const effectiveAllowedUnitTypes = () => {
-  const wars = activeWars();
-  if (wars.air && wars.navies) return allowedUnitTypes;
-  return (allowedUnitTypes ?? UNIT_TYPES).filter((type) => (wars.air || type !== "air") && (wars.navies || type !== "naval"));
-};
+// The world's units are air wings (armies and fleets are the forces engine's: raised, organised and ordered in the war
+// room), so the one type deployed here is air, where the scenario allows it and its wars have air units (the Wars
+// feature).
+const effectiveAllowedUnitTypes = () => (activeWars().air && (!allowedUnitTypes || allowedUnitTypes.includes("air")) ? ["air"] : []);
 export const getAllowedUnitTypes = () => effectiveAllowedUnitTypes();
 // The scenario's own unit types, and the one a unit is of (null for an ordinary unit).
 export const getUnitTypes = () => unitTypes;

@@ -212,6 +212,29 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
   facts.units = new Map(list(w.units).filter((row) => clean(row?.id)).map((row) => [clean(row.id), {
     owner: ownerOf(row), type: lower(row.unitType || row.type), status: lower(row.status),
   }]));
+  // Armies and fleets are the forces engine's (world.forces: runtime/forces/state.js): a formation and a fleet are
+  // units too, of their troop type or their kind (a fleet's kind is told as "naval", as a unit's was), there while
+  // they stand; and so are those of an older save's list the engine has not carried over yet (world.formerUnits).
+  // Ids of the lists never meet: each is kept under its own list's mark (`of`).
+  for (const row of list(w.formerUnits)) {
+    const id = clean(row?.id);
+    if (!id || !(Number(row?.strength ?? 100) > 0)) continue;
+    facts.units.set(`former:${id}`, { owner: ownerOf(row), type: lower(row.unitType || row.type), status: "idle", of: "former" });
+  }
+  for (const [mark, rows] of [["formation", list(w.forces?.formations)], ["fleet", list(w.forces?.fleets)]]) {
+    for (const row of rows) {
+      // (A formation is kept as a record, or as a row of its fields in order: forces/state.js FORMATION_ROW.)
+      const record = Array.isArray(row) ? { id: row[0], owner: row[1], kind: row[2], strength: row[5], unitType: row[14] } : row;
+      const id = clean(record?.id);
+      if (!id || !(Number(record.strength ?? 100) > 0)) continue;
+      facts.units.set(`${mark}:${id}`, {
+        owner: clean(toCountryName(clean(record.owner)) || record.owner),
+        type: lower(record.unitType || (mark === "fleet" ? "naval" : record.kind) || "infantry"),
+        status: "idle",
+        of: mark,
+      });
+    }
+  }
   facts.spies = new Map(list(w.spies).filter((row) => clean(row?.id)).map((row) => [clean(row.id), {
     owner: clean(row.owner), target: clean(row.target), status: lower(row.status) || "active",
   }]));
@@ -498,7 +521,14 @@ export const diffFacts = (before, after) => {
   // Forces: a unit raised (not one still pending the player's deployment), a unit gone.
   if (after.units && before.units) {
     const alive = (row) => row && row.status !== "defeated" && row.status !== "pending";
+    // When the forces engine takes a game's armies over (as it is first entered, or an older save's moved over
+    // once: forces/begin.js) nobody is raised and nobody destroyed: the armies there before are the formations there after,
+    // and each country is given the army it keeps in peace. Only the world's own units are told of then.
+    const engines = (facts) => [...facts.units.values()].some((row) => row.of === "formation" || row.of === "fleet");
+    const begun = !engines(before) && engines(after);
+    const told = (row) => !begun || !row?.of;
     for (const [id, row] of after.units) {
+      if (!told(row)) continue;
       const was = before.units.get(id);
       if (alive(row) && !alive(was) && !(was && was.status === "defeated")) push("unit_created", { owner: row.owner, unitType: row.type, isPlayer: isPlayer(row.owner) });
       if (was && alive(was) && row.status === "defeated") {
@@ -506,6 +536,7 @@ export const diffFacts = (before, after) => {
       }
     }
     for (const [id, was] of before.units) {
+      if (!told(was)) continue;
       if (!after.units.has(id) && alive(was)) {
         push("unit_destroyed", { owner: was.owner, unitType: was.type, isPlayer: isPlayer(was.owner), enemyOfPlayer: Boolean(player) && atWarIn(before, player, was.owner) });
       }

@@ -17,7 +17,7 @@ import { seatReportTarget } from "../../multiplayer/client/reportTargets.js";
 import { sharedReportRoom, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { useAccount } from "../../account/session.js";
 import { SAFE_LEFT } from "../../runtime/mobileUi.js";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { useMotionReduced } from "../../runtime/motion.js";
 
 const panel = {
   background: "rgba(24,24,27,0.95)",
@@ -119,7 +119,7 @@ const OpenMenu = ({ items, seats, top, onOpenGameMenu, onClose, onReport }) => {
     };
   }, [onClose]);
 
-  const still = reduceMotionEnabled();
+  const still = useMotionReduced("interface");
   return (
     <div
       ref={ref}

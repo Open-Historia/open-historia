@@ -70,7 +70,8 @@ import {
     getStoredLanguage,
     setStoredChatLanguage,
 } from "../../runtime/i18n.js";
-import { LABEL_FONT_SUGGESTIONS, MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn, setMapSetting, setMapSettingValue, useMapSetting, useMapSettingDefaultOn, useMapSettingValue, useSystemReducedMotion, usePolityLabelMaxZoom, setPolityLabelMaxZoom } from "../../runtime/mapSettings.js";
+import { LABEL_FONT_SUGGESTIONS, MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn, setMapSetting, setMapSettingValue, useMapSetting, useMapSettingDefaultOn, useMapSettingValue, usePolityLabelMaxZoom, setPolityLabelMaxZoom } from "../../runtime/mapSettings.js";
+import { MOTION_CATEGORIES, setAllMotionReduced, setMotionReduced, useAllMotionReduced, useMotionFollows, useMotionReduced } from "../../runtime/motion.js";
 import { POLITY_LABEL_MIN_ZOOM, POLITY_LABEL_MAX_ZOOM, POLITY_LABEL_DEFAULT_MAX_ZOOM, POLITY_LABEL_ZOOM_STEP } from "../../runtime/polityLabelVisibility.js";
 import { SCENARIO_TERRAIN_PAINTED } from "../Map/scenarioTerrain.js";
 // The Map Editor's basemap window, opened here to browse, download and manage
@@ -580,11 +581,13 @@ const GlobeToggle = ({ enabled, onToggle }) => {
 // (the system's reduced-motion setting), so it does not respond.
 // `inactive`: the switch keeps its stored choice and can still be flipped, but
 // something else stops it working for now, which the line under the label says.
-const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "" }) => {
+// `title`: what the switch covers, as a hover tooltip.
+const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "", title = undefined }) => {
     const touch = useTouchPrimary();
     return (
     <div
     className="oh-tap-row"
+    title={title}
     onClick={touch && !disabled ? onToggle : undefined}
     style={{
         display: "flex",
@@ -2884,6 +2887,43 @@ const ExperimentalPill = ({ children = "Experimental" }) => (
 
 const settingsHelper = { ...helperStyle, marginTop: "-0.45rem", marginBottom: "0.75rem" };
 
+// --- Accessibility -------------------------------------------------------------
+// Reduce motion, by category (runtime/motion.js): the master switch over every
+// category, and a switch for each under it. On reduces that motion.
+const MotionCategorySwitch = ({ category }) => {
+    const reduced = useMotionReduced(category.id);
+    return <Toggle label={category.label} title={category.hint} enabled={reduced} onToggle={() => setMotionReduced(category.id, !reduced)} />;
+};
+
+const MotionSection = () => {
+    const all = useAllMotionReduced();
+    const follows = useMotionFollows();
+    return (
+        <SettingsSection title="Accessibility" description="Reduce automatic camera motion and map animations without changing simulation behavior.">
+            <Toggle label="Reduce motion" enabled={all} onToggle={() => setAllMotionReduced(!all)} />
+            {follows === "system" && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
+            <div role="group" aria-label="Reduce motion" style={{ borderLeft: "2px solid var(--oh-ui-line, rgba(255,255,255,0.1))", marginLeft: "0.2rem", paddingLeft: "0.85rem" }}>
+                {MOTION_CATEGORIES.map((category) => <MotionCategorySwitch key={category.id} category={category} />)}
+            </div>
+        </SettingsSection>
+    );
+};
+
+// Map → Camera behavior: the two camera switches, held on while Reduce motion's
+// Map camera is.
+const CameraBehaviorSwitches = () => {
+    const camera = useMotionReduced("camera");
+    const idle = useMapSetting(MAP_SETTING_KEYS.disableIdleRotation);
+    const events = useMapSetting(MAP_SETTING_KEYS.disableEventCamera);
+    return (
+        <>
+            <Toggle label="Disable idle globe rotation" enabled={camera || idle} disabled={camera} onToggle={() => setMapSetting(MAP_SETTING_KEYS.disableIdleRotation, !idle)} />
+            <Toggle label="Disable camera movement during events" enabled={camera || events} disabled={camera} onToggle={() => setMapSetting(MAP_SETTING_KEYS.disableEventCamera, !events)} />
+            {camera && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following Reduce motion&apos;s Map camera in Accessibility.</div>}
+        </>
+    );
+};
+
 // --- Sound ---------------------------------------------------------------------
 // The music a scenario played is downloaded once and kept on this device, so
 // the same song is not fetched again for another scenario (runtime/keptMusic.js;
@@ -3240,9 +3280,6 @@ const SettingsWorkspace = ({
     const [basemapsOpen, setBasemapsOpen] = useState(false);
     const mapMode = useMapSettingValue(MAP_SETTING_KEYS.mapMode, "political");
     const updateMapMode = (value) => setMapSettingValue(MAP_SETTING_KEYS.mapMode, value);
-    // The system asks for reduced motion: the motion switches are on whatever
-    // is stored, so they show on and stay put (mapSettings.js).
-    const systemReducedMotion = useSystemReducedMotion();
     useWorkspaceMorph(cardRef, fromRect, closing);
 
     useEffect(() => {
@@ -3344,19 +3381,7 @@ const SettingsWorkspace = ({
                     <UiThemeSettings />
                 </SettingsSection>
                 )}
-                <SettingsSection title="Accessibility" description="Reduce automatic camera motion and map animations without changing simulation behavior.">
-                    <Toggle
-                    label="Reduce motion"
-                    enabled={systemReducedMotion || (mapSettings.disableIdleRotation && mapSettings.disableEventCamera)}
-                    disabled={systemReducedMotion}
-                    onToggle={() => {
-                        const next = !(mapSettings.disableIdleRotation && mapSettings.disableEventCamera);
-                        updateMapSetting("disableIdleRotation", MAP_SETTING_KEYS.disableIdleRotation, next);
-                        updateMapSetting("disableEventCamera", MAP_SETTING_KEYS.disableEventCamera, next);
-                    }}
-                    />
-                    {systemReducedMotion && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
-                </SettingsSection>
+                <MotionSection />
                 <PrivacySection
                 discordPresenceOn={mapSettings.discordPresence}
                 onToggleDiscordPresence={() => updateMapSetting("discordPresence", MAP_SETTING_KEYS.discordPresence, !mapSettings.discordPresence)}
@@ -3465,9 +3490,7 @@ const SettingsWorkspace = ({
                     <Toggle label="3D Terrain" enabled={isTerrainEnabled} onToggle={onToggleTerrain} />
                 </SettingsSection>
                 <SettingsSection title="Camera behavior" description="Fine-grained controls for automatic map movement.">
-                    <Toggle label="Disable idle globe rotation" enabled={systemReducedMotion || mapSettings.disableIdleRotation} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableIdleRotation", MAP_SETTING_KEYS.disableIdleRotation, !mapSettings.disableIdleRotation)} />
-                    <Toggle label="Disable camera movement during events" enabled={systemReducedMotion || mapSettings.disableEventCamera} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableEventCamera", MAP_SETTING_KEYS.disableEventCamera, !mapSettings.disableEventCamera)} />
-                    {systemReducedMotion && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
+                    <CameraBehaviorSwitches />
                 </SettingsSection>
                 </>
             )}
@@ -3722,8 +3745,6 @@ const SettingsMenu = ({
 
     const [mapSettings, setMapSettingsState] = useState(() => ({
         hideCountryLabels: getMapSetting(MAP_SETTING_KEYS.hideCountryLabels),
-        disableIdleRotation: getMapSetting(MAP_SETTING_KEYS.disableIdleRotation),
-        disableEventCamera: getMapSetting(MAP_SETTING_KEYS.disableEventCamera),
         // Off by default, so getMapSetting: an absent key reads as off.
         limitAiGeneration: getMapSetting(MAP_SETTING_KEYS.limitAiGeneration),
         // Off by default too.

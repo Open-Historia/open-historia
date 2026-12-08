@@ -73,10 +73,8 @@ const css = `
 }
 /* A player who has asked for less motion still needs to see that it is working,
    so the bar becomes a steady half-width rule rather than disappearing. */
-@media (prefers-reduced-motion:reduce){
-  #${BOOT_ID} .oh-boot-track i{animation:none;width:100%}
-  #${BOOT_ID}{transition:none}
-}
+html[data-oh-still-interface] #${BOOT_ID} .oh-boot-track i{animation:none;width:100%}
+html[data-oh-still-interface] #${BOOT_ID}{transition:none}
 `;
 
 // Paints the boot screen immediately and returns a handle. Synchronous on purpose:

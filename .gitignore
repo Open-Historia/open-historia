@@ -89,3 +89,5 @@ cloud/.wrangler/
 /crates/target/
 # Temporary desktop-packaging bundle (scripts/package-desktop.mjs)
 server/scenarioDiplomacyReview.generated.mjs
+# What the forces arena writes while it trains (tools/forces-arena): logs, and each round's weights.
+/tools/forces-arena/runs/

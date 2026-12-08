@@ -147,6 +147,8 @@ export const normalizeChatEvent = (entry, index = 0) => {
             ...(asText(entry.catchUp) ? { catchUp: asText(entry.catchUp), ...(asText(entry.catchUpLabel) ? { catchUpLabel: asText(entry.catchUpLabel) } : {}) } : {}),
             // The advisor's drafted letter a player's line was sent from (GameUI/advisorDrafts.js).
             ...(asText(entry.fromDraft) ? { fromDraft: asText(entry.fromDraft) } : {}),
+            // The player's line their advisor wrote (AI/advisorCarryOut.js).
+            ...(entry.byAdvisor === true ? { byAdvisor: true } : {}),
             // In a shared game, the country whose player's own device wrote this
             // government's words (multiplayer/host/gameHost.js "reply"): its
             // account, which binds the government to nothing.
@@ -299,6 +301,7 @@ export const eventsFromLegacyChat = (chat) => {
             catchUp: asText(message?.catchUp),
             catchUpLabel: asText(message?.catchUpLabel),
             fromDraft: asText(message?.fromDraft),
+            byAdvisor: message?.byAdvisor === true,
             writtenBy: asText(message?.writtenBy),
         });
         // Reactions were a map on the message; each becomes its own event.
@@ -371,6 +374,7 @@ export const projectChatThread = (events) => {
                 ...(event.eventId ? { eventId: event.eventId } : {}),
                 ...(event.catchUp ? { catchUp: event.catchUp, ...(event.catchUpLabel ? { catchUpLabel: event.catchUpLabel } : {}) } : {}),
                 ...(event.fromDraft ? { fromDraft: event.fromDraft } : {}),
+                ...(event.byAdvisor ? { byAdvisor: true } : {}),
                 ...(event.writtenBy ? { writtenBy: event.writtenBy } : {}),
             };
             messages.push(message);
@@ -645,6 +649,7 @@ export const withUnloggedMessages = (events, messages, { threadId = "" } = {}) =
             catchUp: asText(message?.catchUp),
             catchUpLabel: asText(message?.catchUpLabel),
             fromDraft: asText(message?.fromDraft),
+            byAdvisor: message?.byAdvisor === true,
             writtenBy: asText(message?.writtenBy),
         });
     }

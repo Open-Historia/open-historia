@@ -9,7 +9,9 @@
 // the ground, sized so counters read as separate at the zoom a theatre is played
 // at). The search walks outward on a golden-angle spiral — each step a little
 // further out and turned by ~137.5 degrees, so the ring is filled evenly rather
-// than in a line — and takes the first spot that touches nothing. A spot that
+// than in a line (runtime/forces/globe.js spiralStep: the one spiral the forces
+// engine's formations and the map's counters are spread on too) — and takes the
+// first spot that touches nothing. A spot that
 // would leave the thing's own region (`inside`) is pulled back along the line to
 // where it started until it is inside again, so an army spaced off its neighbour
 // never ends up across a border or in the sea. If nowhere is clear, the least
@@ -17,9 +19,11 @@
 //
 // DELIBERATELY IMPORT-FREE, like unitMotion.js, but for the map's measure
 // (runtime/mapMeasure.js): on a map that is not plain Mercator a footprint is
-// measured as the map measures. Deterministic: the same inputs give the same point.
+// measured as the map measures; and for the spiral, which is the forces
+// engine's pure arithmetic. Deterministic: the same inputs give the same point.
 
 import { kmPerDegreeAt, mapKm } from "../../server/mapDistance.js";
+import { spiralStep } from "./forces/globe.js";
 import { currentMapMeasure } from "./mapMeasure.js";
 
 // Radius on the ground, km. A unit counter is ~11 px at zoom 6, which at the
@@ -29,7 +33,6 @@ export const FOOTPRINT_KM = Object.freeze({ unit: 16, marker: 10 });
 export const SPACING_PADDING = 1.12;
 export const SPACING_MAX_STEPS = 72;
 
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const KM_PER_DEG_LAT = 110.574;
 const kmPerDegLng = (lat) => 111.32 * Math.max(0.05, Math.cos((lat * Math.PI) / 180));
 
@@ -71,11 +74,11 @@ export const spaceOut = ({ lng, lat, radiusKm = FOOTPRINT_KM.unit, obstacles = [
     const measure = currentMapMeasure();
     const per = measure.plain ? { x: kmPerDegLng(origin.lat), y: KM_PER_DEG_LAT } : kmPerDegreeAt(measure, origin.lng, origin.lat);
     for (let step = 1; step <= SPACING_MAX_STEPS; step += 1) {
-        const reach = Math.sqrt(step) * radiusKm * SPACING_PADDING;
-        const angle = step * GOLDEN_ANGLE;
+        const [east, north] = spiralStep(step);
+        const reach = radiusKm * SPACING_PADDING;
         let candidate = {
-            lng: origin.lng + (Math.cos(angle) * reach) / per.x,
-            lat: Math.max(-89.9, Math.min(89.9, origin.lat + (Math.sin(angle) * reach) / per.y)),
+            lng: origin.lng + (east * reach) / per.x,
+            lat: Math.max(-89.9, Math.min(89.9, origin.lat + (north * reach) / per.y)),
         };
         if (bounded && !stays(candidate)) {
             // Walk back toward where it started until it is inside again.

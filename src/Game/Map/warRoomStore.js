@@ -23,7 +23,22 @@ import { useSyncExternalStore } from "react";
 //   deploy     draw the line the player's new troops on the battlefield are to come in on (runtime/fronts/deploy.js),
 //              or, with `deployForm` "swarm", click the place they are to gather at as a swarm (runtime/fronts/swarms.js)
 //   aircraft   click what the air unit picked out (`wing`) is to strike: troops, a structure or a city (`strikeKind`)
-export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "aircraft"]);
+// And where the land war is the forces engine's (`forces`: formations on the world map, no battlefields), the
+// tools that give the formations picked out (`picked`) their orders (ForcesTools.jsx): each names a place with a
+// click. (What they do there is their mode, which is no tool: runtime/forces/state.js MODES.)
+//   move       the way they are to go, drawn: by hand, or point by point. They go along it, in turn, to its end
+//   advance    an arrow dragged: which way they are to push, and how far. Each goes along its own arrow, the same way
+//              and as long, from where it stands (runtime/forces/advance.js); while it is dragged it is `advance`
+//   take       the region they are to go through and take the whole of
+//   fallback   where they are to break off to
+//   formation  the shapes the troops are to stand in, drawn: each a line, by hand or corner by corner, or a ring drawn
+//              round to where it began, and as many as the player draws. They name no formations: those picked out
+//              stand in them, else those whose marches come shortest in all (runtime/forces/formationShape.js), and
+//              they wait as `formations` until they are confirmed
+//   callup     new formations raised from the country's men (its plate says how many): a click names the town of
+//              its own they are to form up nearest (`callup`). It names no formations and moves none
+export const FORCES_TOOLS = Object.freeze(["move", "advance", "take", "fallback", "formation", "callup"]);
+export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "aircraft", ...FORCES_TOOLS]);
 
 const CLOSED = Object.freeze({
   open: false,
@@ -33,6 +48,13 @@ const CLOSED = Object.freeze({
   tool: "pan",
   // The player's troops picked out, by their places in the record's list.
   selected: Object.freeze([]),
+  // The room is the forces engine's: no battlefield is shown, and what is picked out are formations of the
+  // world's own list, by their ids (`picked`).
+  forces: false,
+  picked: Object.freeze([]),
+  // The order of the player's the panel points at, by its id, and the army (the map lights their formations).
+  pointedOrder: "",
+  pointedArmy: "",
   // The general whose troops are lit (his command), or -1.
   highlight: -1,
   // The Board operation whose arrow is being redrawn, by its id.
@@ -49,6 +71,18 @@ const CLOSED = Object.freeze({
   // null; and the level it is to be built to (GameUI/warRoomFortify.jsx).
   draft: null,
   level: 5,
+  // The formations drawn with the Formation tool and not yet ordered (GameUI/forcesFormation.jsx), as the map shows
+  // them: [{ number, way: [[lng, lat]...], closed, places: [{ unit, from, at, facing }], again }], each with where each
+  // formation that would stand in it is and the place it would go to, facing that way (degrees from north); `number`
+  // the one its name on the plate has, and `again` whether it is being drawn again.
+  formations: Object.freeze([]),
+  // The arrow an advance is being dragged along with the Advance tool, from where it was begun to where the pointer
+  // is: { from: [lng, lat], to: [lng, lat] }, or null. The map draws each picked formation's own arrow from it
+  // (AdvanceLayers.jsx).
+  advance: null,
+  // The town of the player's a call-up is to form up nearest, while Call up is in hand: { at: [lng, lat], name }, or
+  // null for the country's own towns as they come.
+  callup: null,
   // Whether the fleets' plate is out beside the rail, the fleet picked out on
   // it (its id), and what a click on the map orders for that fleet while the
   // fleet tool is in hand ("move" or "patrol"): GameUI/warRoomFleets.jsx.
@@ -79,6 +113,8 @@ const CLOSED = Object.freeze({
   // of the other side's (runtime/fronts/plans.js plansOf / knownPlans).
   plans: Object.freeze([]),
   known: Object.freeze([]),
+  // On the forces engine: whether the way the Move key draws next is a diversion (GameUI/forcesIntel.jsx).
+  feinting: false,
   // How far the drawer covers the map from the right, in px, so that a
   // battlefield is fitted into what is left of it.
   cover: 0,
@@ -86,6 +122,9 @@ const CLOSED = Object.freeze({
   rail: 0,
   // Raised whenever the panel wants the battlefield fitted on the map again.
   fit: 0,
+  // On the forces engine, where the panel wants the camera to go (an army, an order, the whole war): { bounds:
+  // [west, south, east, north], n }, `n` raised each time it is asked (Map/ForcesTools.jsx), or null.
+  goTo: null,
   // The ground shaded on the map (warRoomCells.js): whether its supply is shown (the rail's Supply key) and what of
   // it is shaded, and what a rehearsal of the days ahead would gain and lose (GameUI/warRoomRehearsal.jsx).
   // GeoJSON, or null.
@@ -124,7 +163,9 @@ export const setWarRoom = (patch) => {
   emit();
 };
 
-export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
+export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, forces: false, picked: [], battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
+// The room opened on the forces engine: the whole map is its ground, and nothing is fitted or picked for it.
+export const openForcesRoom = () => setWarRoom({ open: true, forces: true, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "", formations: [], advance: null, callup: null, feinting: false });
 export const closeWarRoom = () => {
   if (state === CLOSED) return;
   state = CLOSED;

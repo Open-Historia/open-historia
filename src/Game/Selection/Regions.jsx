@@ -27,6 +27,7 @@ import { clampAnchoredCardTop, isSameRegionSelection, regionControlStatus, useCa
 import { regionInfoFor } from "./regionInfo.js";
 import { getWorldPlaceIndex } from "../../runtime/placeSearch.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
+import { divisionOf } from "../../runtime/dividedRegions.js";
 import { sharedGameSeats, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { playerSeatFor } from "../../multiplayer/client/seatRoster.js";
 
@@ -684,6 +685,12 @@ const RegionPopup = () => {
         claimants,
         displayName: displayPolity,
     });
+    // A region held in parts: who holds how much of it, in the whole percentages the model is told too
+    // (runtime/dividedRegions.js, from the forces engine's own count), as long as it is held over the holder its
+    // ground was laid over. The ground is owned, not only drawn.
+    const divided = regionId
+        ? divisionOf(worldState, regionId, String(territoryState.groupAreas?.[regionId] || controllerCode || ""))?.parts ?? []
+        : [];
     // header stays on the current administrator/controller. legal title goes below.
     const displayCountry = isUnclaimed ? "Unclaimed Territory" : displayPolity(controllerCode);
     // The same summary the country panel shows (runtime/puppets.js), and for an
@@ -952,11 +959,19 @@ const RegionPopup = () => {
             </>
         )}
 
-        {controlStatus && (
+        {(controlStatus || divided.length > 1) && (
             <>
             <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", margin: "7px 0 5px" }} />
             <div style={{ display: "grid", gridTemplateColumns: "76px minmax(0, 1fr)", gap: "3px 7px", fontSize: "11px", lineHeight: 1.35 }}>
-            {!isUnclaimed && (
+            {divided.length > 1 && (
+                <>
+                <span style={{ color: "rgba(255,255,255,0.42)" }}>Divided</span>
+                <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>
+                {divided.map((part) => `${displayPolity(part.name)} ${part.percent}%`).join(", ")}
+                </span>
+                </>
+            )}
+            {controlStatus && !isUnclaimed && (
                 <>
                 <span style={{ color: "rgba(255,255,255,0.42)" }}>Sovereign</span>
                 <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{displayPolity(sovereignCode)}</span>
@@ -964,8 +979,12 @@ const RegionPopup = () => {
                 <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{displayPolity(controllerCode)}</span>
                 </>
             )}
-            <span style={{ color: "rgba(255,255,255,0.42)" }}>Status</span>
-            <span style={{ color: isOccupied ? "#fbbf24" : "rgba(255,255,255,0.84)", fontWeight: 700 }}>{controlStatus}</span>
+            {controlStatus && (
+                <>
+                <span style={{ color: "rgba(255,255,255,0.42)" }}>Status</span>
+                <span style={{ color: isOccupied ? "#fbbf24" : "rgba(255,255,255,0.84)", fontWeight: 700 }}>{controlStatus}</span>
+                </>
+            )}
             {claimants.length > 0 && (
                 <>
                 <span style={{ color: "rgba(255,255,255,0.42)" }}>Claimants</span>

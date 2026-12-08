@@ -176,3 +176,36 @@ test("geographic country and explicit political seed owner remain distinct; empt
  assert.notEqual(acquired.fingerprint,ruritania.fingerprint);
  assert.match(bucketLine(acquired.context),/only 2 of its 3 regions/);
 });
+
+// The forces engine's ground (runtime/dividedRegions.js): a part of a region is controlled land, as an occupation is,
+// by its share; the lawful title stays where it was.
+test("a part of a region held in parts is counted by its share and kept out of legal accounting", async () => {
+  const catalog = [...regionsOf("Ruritania", 5, "r"), ...regionsOf("Borduria", 10, "b")];
+  const { context } = await buildTargetStatsTerritorialBasisKernel({
+    bundle: { world: { regionOwnershipOverrides: {}, forces: { shares: { b1: { Borduria: 0.7, Ruritania: 0.3 } }, bases: { b1: "Borduria" } } }, events: [], game: {} },
+    code: "Ruritania",
+    scenarioCatalog: catalog,
+  });
+  assert.match(context, /Legally sovereign mapped regions: 5\./);
+  assert.match(context, /Temporary occupations held by Ruritania but legally sovereign to others: 0\.3 region\(s\)/);
+  const borduria = await buildTargetStatsTerritorialBasisKernel({
+    bundle: { world: { regionOwnershipOverrides: {}, forces: { shares: { b1: { Borduria: 0.7, Ruritania: 0.3 } }, bases: { b1: "Borduria" } } }, events: [], game: {} },
+    code: "Borduria",
+    scenarioCatalog: catalog,
+  });
+  assert.match(borduria.context, /Legally sovereign Borduria regions under temporary foreign control: 0\.3 region\(s\)/);
+});
+
+test("a de-facto state that holds only parts of regions is territorial, by its parts", async () => {
+  const catalog = regionsOf("Borduria", 10, "b");
+  const world = {
+    regionOwnershipOverrides: {},
+    polityOverrides: { "Free Borduria": { code: "Free Borduria", name: "Free Borduria", status: "active" } },
+    forces: { shares: { b1: { Borduria: 0.7, "Free Borduria": 0.3 } }, bases: { b1: "Borduria" } },
+  };
+  const events = [{ impacts: { polityChanges: [{ operation: "create", code: "Free Borduria" }], regionControlOps: [{ op: "control", regionId: "b1", toCode: "Free Borduria" }] } }];
+  const { context, mode } = await buildTargetStatsTerritorialBasisKernel({ bundle: { world, events, game: {} }, code: "Free Borduria", scenarioCatalog: catalog });
+  assert.equal(mode, "de_facto_state");
+  assert.match(context, /De-facto administered mapped regions: 0\.3\./);
+  assert.match(context, /Borduria b1 \(30% of it\)/);
+});

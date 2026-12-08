@@ -156,28 +156,31 @@ export const findStrikePlace = (value, { places = [], cities = [], markers = [],
 
 // Where a strike nobody gave a launching place sets off from, among what its
 // owner has, by what each thing IS and never by the words in its name: a
-// formation by its type (naval, air), a structure by its family and its
-// strategic weight (runtime/markerFamily.js). A missile from a silo sets off
-// from a military site of strategic weight, else any military site; one fired
-// from a battery from a military site; a submarine's from a formation at sea
-// (with none, the battlefield turn puts it to sea: seaLaunchPlace); aircraft
-// from an air formation, else a military site. Of those, the nearer the
-// target the better. null when it has nothing on the map.
-export const pickStrikeOrigin = ({ weapon, owner, to = null, markers = [], units = [] } = {}) => {
-  const mine = (entry) => fold(entry?.ownerCode) === fold(owner) && Number.isFinite(numberOf(entry?.lng)) && Number.isFinite(numberOf(entry?.lat));
+// fleet by its kind (runtime/forces/fleets.js), an air wing by its type, a
+// structure by its family and its strategic weight (runtime/markerFamily.js).
+// A missile from a silo sets off from a military site of strategic weight,
+// else any military site; one fired from a battery from a military site; a
+// submarine's from its submarines at sea, else any of its warships (with none,
+// the battlefield turn puts it to sea: seaLaunchPlace); aircraft from an air
+// wing, else a military site. Of those, the nearer the target the better. null
+// when it has nothing on the map.
+//   fleets   the forces' fleets (world.forces.fleets)
+export const pickStrikeOrigin = ({ weapon, owner, to = null, markers = [], units = [], fleets: afloat = [] } = {}) => {
+  const mine = (entry) => fold(entry?.ownerCode ?? entry?.owner) === fold(owner) && Number.isFinite(numberOf(entry?.lng)) && Number.isFinite(numberOf(entry?.lat));
   const far = (entry) => {
     if (!to || !Number.isFinite(to.lng)) return 0;
     const dx = Number(entry.lng) - to.lng;
     const dy = Number(entry.lat) - to.lat;
     return dx * dx + dy * dy;
   };
-  const fleets = list(units).filter((entry) => mine(entry) && entry.type === "naval");
+  const fleets = list(afloat).filter((entry) => mine(entry) && entry.kind !== "transports");
+  const submarines = fleets.filter((entry) => entry.kind === "submarines");
   const wings = list(units).filter((entry) => mine(entry) && entry.type === "air");
   const military = list(markers).filter((entry) => mine(entry)
     && !["destroyed", "abandoned"].includes(clean(entry?.status))
     && markerFamilyOf(entry) === "military");
   const pools = weapon === "submarine missile"
-    ? [fleets]
+    ? [submarines, fleets]
     : fliesAsAircraft(weapon)
       ? [wings, military]
       : weapon === "silo missile"

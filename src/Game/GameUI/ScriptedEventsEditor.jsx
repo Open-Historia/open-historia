@@ -7,6 +7,7 @@ import { eventToProgram, programTriggerOf, simpleTriggerOf } from "../../runtime
 import { loadScenarioRegionNames } from "./scenarioNames.js";
 import { INSTITUTION_MEMBER_STATUSES } from "../../runtime/institutions.js";
 import { PUPPET_KINDS, puppetKindLabel } from "../../runtime/puppets.js";
+import { troopTypesOf } from "../../runtime/forces/troopTypes.js";
 import {
   insertAtCursor,
   regionNameList,
@@ -228,6 +229,8 @@ const ScriptedEventsEditor = ({
 }) => {
   const events = array(value);
   const polityOptions = useMemo(() => scriptedEventPolityOptions(world), [world]);
+  // The scenario's own troop types, by name: what a raise may be of (runtime/forces/troopTypes.js).
+  const unitTypeOptions = useMemo(() => troopTypesOf(world?.unitTypes).map((type) => type.name), [world]);
   const institutionOptions = useMemo(() => scriptedEventInstitutionOptions(world), [world]);
   const [managerOpen, setManagerOpen] = useState(false);
   useEffect(()=>()=>onManagerOpenChange?.(false),[onManagerOpenChange]);
@@ -492,6 +495,7 @@ const ScriptedEventsEditor = ({
             rows={event?.impactRows}
             polityOptions={polityOptions}
             world={world}
+            unitTypeOptions={unitTypeOptions}
             citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
             styles={styles}
             onChange={(rows) => patchEvent(index, impactPatch(rows))}
@@ -759,6 +763,7 @@ const ScriptedEventsEditor = ({
                       rows={outcome?.impactRows}
                       polityOptions={polityOptions}
                       world={world}
+                      unitTypeOptions={unitTypeOptions}
                       citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
                       styles={styles}
                       onChange={(rows) => patchOutcome(index, outcomeIndex, impactPatch(rows))}

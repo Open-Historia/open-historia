@@ -22,7 +22,7 @@ const battlefield = (overrides = {}) => ({
   frame: createFrame({ west: 30, south: 46, east: 40, north: 52 }),
   ...overrides,
 });
-const unit = (overrides = {}) => ({ id: "u1", name: "1st Army", type: "infantry", ownerCode: "Russia", strength: 80, lng: 36, lat: 50, ...overrides });
+const unit = (overrides = {}) => ({ id: "u1", name: "1st Army", type: "air", ownerCode: "Russia", strength: 80, lng: 36, lat: 50, ...overrides });
 
 test("a world with no battlefields has an empty list, and a saved one survives a read", () => {
   assert.deepEqual(normalizeWorldState({}).battlefields, []);

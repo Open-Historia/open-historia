@@ -67,7 +67,7 @@ test("the new visual density does not override custom Stats author control", () 
   assert.match(stats, /className="oh-country-index-datum"/);
   assert.match(stats, /className="oh-country-economic-datum"/);
   assert.match(css, /@media \(max-width: 375px\)/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /html\[data-oh-still-interface\] \.oh-country-ranking-row/);
 });
 
 test("scenario-authored National categories have deliberate separation without reordering or dropping fields", () => {

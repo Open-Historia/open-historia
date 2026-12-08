@@ -6,7 +6,7 @@
 //
 // No React here, so node can test it.
 
-import { UNIT_TYPES_MOST, normalizeUnitTypes, unitTypeFigure, unitTypeSlug } from "../../runtime/unitTypes.js";
+import { UNIT_TYPES_MOST, normalizeUnitTypes, unitTypeFigure, unitTypeGround, unitTypeShare, unitTypeSlug } from "../../runtime/unitTypes.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
@@ -50,6 +50,38 @@ export const typedUnitTypeFigure = (text, most) => {
   if (!Number.isFinite(number) || number <= 0) return { value: 1, ok: false };
   return { value: unitTypeFigure(number, most), ok: true };
 };
+
+// The ground a land type takes as the author types it (unitTypes.js unitTypeGround): { value, ok }, 0 (none) to
+// GROUND_MOST times an ordinary formation's breadth; an empty field is an ordinary formation's (1), and text that is
+// no figure, or below 0, is not ok.
+export const typedUnitTypeGround = (text) => {
+  const raw = clean(text).replace(/^[x×]\s*/i, "");
+  if (raw === "") return { value: 1, ok: true };
+  const number = Number(raw.replace(",", "."));
+  if (!Number.isFinite(number) || number < 0) return { value: 1, ok: false };
+  return { value: unitTypeGround(number), ok: true };
+};
+
+// The plain words the editor offers for the ground a type takes, each a breadth against an ordinary formation's.
+export const GROUND_CHOICES = Object.freeze([
+  Object.freeze({ value: 0, word: "none" }),
+  Object.freeze({ value: 0.5, word: "narrow" }),
+  Object.freeze({ value: 1, word: "normal" }),
+  Object.freeze({ value: 1.5, word: "wide" }),
+  Object.freeze({ value: 2, word: "very wide" }),
+]);
+
+// The share of its fielders' armies a type is raised as, typed as a percentage (unitTypes.js unitTypeShare):
+// { value, ok }, value 0 to 1; an empty field is none.
+export const typedUnitTypeShare = (text) => {
+  const raw = clean(text).replace(/\s*%$/, "");
+  if (raw === "") return { value: 0, ok: true };
+  const number = Number(raw.replace(",", "."));
+  if (!Number.isFinite(number) || number < 0) return { value: 0, ok: false };
+  return { value: unitTypeShare(number / 100), ok: true };
+};
+// A share as the field shows it: a percentage, to the whole.
+export const shareShown = (share) => String(Math.round(unitTypeShare(share) * 100));
 
 // The countries that may field a type: one added (not twice), or one taken off.
 export const withUnitTypeOwner = (types, id, owner) => {

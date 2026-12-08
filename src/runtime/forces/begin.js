@@ -1,0 +1,412 @@
+/*! Open Historia — forces: a world's armies as a game on the new engine first finds them © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// A world comes to the forces engine in one of two ways, and leaves here with
+// its forces made:
+//
+//   a new game    every country (and every group that holds an area) is given
+//                 the army it keeps in peace, standing in its own towns
+//                 (muster.js). Nothing is put on a border
+//   an old save   one played on the old engine has its wars' troops inside
+//                 battlefield records, each a list packed against that
+//                 battlefield's own sheet of cells. They are read out once,
+//                 each troop placed where it stood on the world map, and
+//                 become formations of the countries that had them. The land
+//                 units of the world's own list (a named field army) come with
+//                 them. Whoever had no troops on a battlefield is given its
+//                 peacetime army like anyone in a new game
+//   its fleets    "get rid of the old units system that existed in parallel
+//                 to warfronts" (the owner, 2026-11-29): the fleets of the
+//                 world's own old list of units become fleets of the forces,
+//                 once, where they lay (fleets.js); and every country with a
+//                 coast that has never had one is given the navy it keeps in
+//                 peace, in its harbours nearest its capital
+//
+// The battlefields themselves, their cells, sides and private supply, are read
+// for nothing else and are not kept by the new engine.
+//
+// Pure, and runs in bare node.
+
+import { TROOP_KINDS } from "../fronts/constants.js";
+import { decodeTroops } from "../fronts/codec.js";
+import { projectorOf } from "../fronts/frame.js";
+import { FIELD_WORKS_MOST, FLEETS_PER_POINT, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, NAVY_MOST, SPREAD_KM, STOCK_DAYS } from "./constants.js";
+import { fleetKindNamed } from "./fleetNames.js";
+import { navyKinds, offshoreOf, opensOnSea } from "./naval.js";
+import { harboursOf, nearestHarbour } from "./sealanes.js";
+import { homeLng, kmBetween } from "./globe.js";
+import { FORMATIONS_PER_POINT, armyAtHome, armySizeOf, basesFor, standingSizeOf, stationsOf } from "./muster.js";
+import { nameKey, relationsOf } from "./parties.js";
+import { seatForces } from "./separation.js";
+import { mixTypesOf, troopTypesOf } from "./troopTypes.js";
+import { modeOf, normalizeForces, withFleets, withFormations } from "./state.js";
+
+// A troop of an old battlefield that stood in the sea of the map as the atlas
+// reads it (its sheet was coarser than the coast) comes ashore at the nearest
+// region within this far, or is left out.
+const ASHORE_KM = 60;
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+
+const onLand = (atlas, lng, lat) => {
+  if (atlas.regionAt(lng, lat) >= 0) return [lng, lat];
+  let best = null;
+  let least = Infinity;
+  for (const region of atlas.regionsNear(lng, lat, ASHORE_KM)) {
+    const place = atlas.regions[region].at;
+    const km = kmBetween(lng, lat, place[0], place[1], atlas.measure);
+    if (km < least) {
+      least = km;
+      best = place;
+    }
+  }
+  return best;
+};
+
+// The forces with the troops of the old engine's battlefields, and the world's
+// own land units, added as formations: [forces, { taken, left }] (`left` those
+// that stood where the map has no land near).
+//   battlefields   world.battlefields (runtime/fronts/record.js)
+//   units          the land units of the world's old list (gameState.js formerUnits): they come too
+export const forcesFromBattlefields = (forces, { atlas, battlefields = [], units = [], era = 2 } = {}) => {
+  const seeds = [];
+  let left = 0;
+  const add = (seed, lng, lat) => {
+    const place = onLand(atlas, atlas.measure.flat ? lng : homeLng(lng), lat);
+    if (!place) {
+      left += 1;
+      return;
+    }
+    seeds.push({ ...seed, lng: place[0], lat: place[1], stock: STOCK_DAYS[era] });
+  };
+  for (const record of list(battlefields)) {
+    if (!record?.frame || !Array.isArray(record.troops) || clean(record.status) === "closed") continue;
+    let place = null;
+    try {
+      place = projectorOf(record.frame);
+    } catch {
+      continue;
+    }
+    record.troops.forEach((text, side) => {
+      const members = list(record.sides?.[side]).map(clean);
+      for (const troop of decodeTroops(text)) {
+        const owner = members[troop.owner] ?? members[0];
+        // (A named troop is a formation of the world's own list standing on the battlefield: it comes with the units, below.
+        // One that stood on a front comes over holding it: defending, not at ease.)
+        if (!owner || troop.named || !(troop.strength > 0)) continue;
+        const [lng, lat] = place.toLngLat(troop.x, troop.y);
+        add({ owner, kind: TROOP_KINDS[troop.kind] ?? "infantry", strength: troop.strength, works: Math.min(FIELD_WORKS_MOST, troop.dig * FIELD_WORKS_MOST), mode: "defend" }, lng, lat);
+      }
+    });
+  }
+  for (const unit of list(units)) {
+    const owner = clean(unit?.ownerCode ?? unit?.owner);
+    if (!owner || !LAND_KINDS.includes(unit?.type) || !(Number(unit.strength) > 0)) continue;
+    add({ owner, kind: unit.type, unitType: clean(unit.unitType), name: clean(unit.name), strength: Number(unit.strength) }, Number(unit.lng), Number(unit.lat));
+  }
+  const [next, added] = withFormations(normalizeForces(forces), seeds);
+  return [next, { taken: added.length, left }];
+};
+
+// The forces with a peacetime army, at home, for every holder of ground that has never had one. Who has been
+// given one is kept (state.js `mustered`): a country whose army has been destroyed, or stood down, is not given
+// another for nothing the next time this is asked. One that has formations already (carried over from an old
+// save, raised by a call-up) has its army, and is given none. Its army is as large as its weight says, and no
+// larger than its people can give (`menOf`), but never nothing.
+//
+// Armies raised when a point of weight stood for fewer formations (state.js `perPoint`: a save from before they
+// were made four times as large) are made up once to what they would be now: each country that still holds ground
+// and has an army calls up the difference, as far as its people can give it, through the door every call-up comes
+// by (run.js callUp: it comes in over the weeks of its mustering curve, forming up in its towns). One whose army
+// is gone is given nothing, as above.
+//
+// A country whose people nobody knows yet weighs the middle of the others' (runtime/countryWeight.js middleWeight),
+// and a world whose scenario gives nobody's people gave every country the same army: the built-in Modern Day did,
+// a game's armies being raised on its first skip, before any country's figures had come. Such an army is kept as
+// raised on a guess (state.js `guessed`), and put right once its country's figures come (putRight).
+//   holderOf   (region index) => who holds it (the group in whose area it lies, else its country)
+//   weightOf   (name) => its weight in a land war (runtime/countryWeight.js)
+//   weighed    (name) => whether that weight is its own, its people known (Game/AI/frontTurn.js); none: all are
+//   mixOf      (name) => its own shares of armour and artillery, or null
+//   menOf      (name) => all the men its people can give under arms (Infinity, or no reader, where nobody counts)
+//   unitTypes  the scenario's own unit types (world.unitTypes): each army is partly of those its country may field that
+//              the scenario gives a share of its fielders' armies (muster.js makeupOf)
+//   players    the countries people play: their armies are never brought down here
+//   wars       the world's wars: a country at war in them keeps its whole army
+export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weightOf, weighed = null, mixOf = null, menOf = null, era = 2, unitTypes = [], players = [], wars = [] } = {}) => {
+  const all = normalizeForces(forces);
+  const played = new Set(list(players).map(nameKey));
+  const fighting = relationsOf({ wars: list(wars) });
+  const atWar = (owner) => fighting.atWar(owner);
+  const types = troopTypesOf(unitTypes);
+  const weight = (owner) => (typeof weightOf === "function" ? weightOf(owner) : 1);
+  const ownWeight = (owner) => typeof weighed !== "function" || weighed(owner) === true;
+  const men = MEN_PER_FORMATION[era];
+  const underArms = new Map();
+  for (const formation of all.formations) underArms.set(nameKey(formation.owner), (underArms.get(nameKey(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * men);
+  // The formations its people can still give: all they can, less the men under arms.
+  const peopleGive = (owner) => {
+    const most = typeof menOf === "function" ? Number(menOf(owner)) : Infinity;
+    return Number.isFinite(most) ? Math.max(0, Math.floor((most - (underArms.get(nameKey(owner)) ?? 0)) / men)) : Infinity;
+  };
+  const holders = new Map();
+  for (const region of atlas.regions) {
+    const holder = clean(holderOf(region.index));
+    if (holder && !holders.has(nameKey(holder))) holders.set(nameKey(holder), holder);
+  }
+  const known = new Set(all.mustered.map((name) => nameKey(name)));
+  const armed = new Set(all.formations.map((formation) => nameKey(formation.owner)));
+  const seeds = [];
+  const mustered = [...all.mustered];
+  const guessed = [...all.guessed];
+  for (const key of [...holders.keys()].sort()) {
+    if (known.has(key)) continue;
+    const owner = holders.get(key);
+    known.add(key);
+    mustered.push(owner);
+    if (armed.has(key)) continue;
+    const stations = stationsOf(atlas, owner, { cities, holderOf });
+    const count = Math.max(1, Math.min(standingSizeOf(weight(owner)), peopleGive(owner)));
+    const army = armyAtHome(atlas, owner, count, { stations, era, mix: typeof mixOf === "function" ? mixOf(owner) : null, types: mixTypesOf(types, owner), holderOf });
+    for (const seed of army) seeds.push({ ...seed, strength: 100, stock: STOCK_DAYS[era] });
+    if (army.length > 0 && !ownWeight(owner)) guessed.push(owner);
+  }
+  // Those raised on a guess whose figures have come since: put right now, at the size they would be given now.
+  const righted = new Set(all.guessed.filter((owner) => holders.has(nameKey(owner)) && ownWeight(owner)).map(nameKey));
+  const scaled = all.perPoint < FORMATIONS_PER_POINT ? madeUp(all, { holders, weight, peopleGive, except: righted }) : all.callups;
+  let next = withFormations(all, seeds)[0];
+  let callups = scaled;
+  const home = { atlas, cities, holderOf, era, atWar };
+  if (righted.size > 0) [next, callups] = putRight(next, callups, { owners: righted, weight, menOf, men, home });
+  // Armies raised when a point stood for more formations than it does now (the day it stood for 96, sixteen times the
+  // first: "Back to 4x", the owner, 2026-11-26) are brought down once to what they would be given now: their call-ups
+  // still to come cut first, then those idle at home, never one in the field. A country at war is brought down to
+  // its whole army, not its army in peace; a country somebody plays is left as it is (its formations are his).
+  if (all.perPoint > FORMATIONS_PER_POINT) {
+    const larger = new Set(next.formations.map((formation) => nameKey(formation.owner)).filter((key) => holders.has(key) && !righted.has(key) && !played.has(key)));
+    if (larger.size > 0) [next, callups] = putRight(next, callups, { owners: larger, weight, menOf, men, trimOnly: true, home });
+  }
+  const left = guessed.filter((owner) => !righted.has(nameKey(owner)));
+  if (seeds.length === 0 && mustered.length === all.mustered.length && left.length === all.guessed.length && callups === all.callups && all.perPoint === FORMATIONS_PER_POINT) return all;
+  return normalizeForces({ ...next, mustered, guessed: left, callups, perPoint: FORMATIONS_PER_POINT });
+};
+
+// Armies raised on a guess put right, now that their countries' figures have come: [forces, callups]. Each is
+// made what it would be given now (its peacetime army by its weight, no larger than its people can give, never
+// nothing), against the formations it has and those it is calling up:
+//   too few    it calls up the difference, through the door every call-up comes by (as madeUp below)
+//   too many   what it is still calling up is called off first, then formations standing at home stand down,
+//              the newest first, as the war room's own stand-down stands them down (ops.js `standdown`: under
+//              no order, they are simply no more): those it has sent somewhere, and those holding a line,
+//              attacking or conquering, are never stood down here, so a country at war keeps every formation
+//              in the field
+// A country at war that has lost formations since has them made up too, once: its army was never the one it should
+// have had, and nothing tells the ones it lost from the ones it was given too few.
+//   owners   the name keys of those to put right
+//   trimOnly   only bring down those with more than they would be given now; give none more
+//   home     { atlas, cities, holderOf, era, atWar }: where its bases are, and whether it is at war. A formation is at
+//            home where it stands among its bases, as a call-up forms them up (muster.js): within as far of a base's
+//            town as the spiral its share of the army stands on reaches. Under no order and stationed or at ease is not
+//            enough: one the player marched to a border and left there, or that a staff's order brought to the front and
+//            that order then ended, is in the field all the same. A country at war is made its whole army, not the one
+//            it keeps in peace.
+const putRight = (forces, callupsIn, { owners, weight, menOf, men, trimOnly = false, home = null }) => {
+  const callups = callupsIn.map((callup) => ({ ...callup }));
+  const byOwner = new Map([...owners].map((key) => [key, []]));
+  for (const formation of forces.formations) byOwner.get(nameKey(formation.owner))?.push(formation);
+  const gone = new Set();
+  for (const key of [...owners].sort()) {
+    const mine = byOwner.get(key);
+    const owner = mine[0]?.owner ?? forces.guessed.find((name) => nameKey(name) === key) ?? key;
+    const most = typeof menOf === "function" ? Number(menOf(owner)) : Infinity;
+    const size = home?.atWar?.(owner) ? armySizeOf(weight(owner)) : standingSizeOf(weight(owner));
+    const want = Math.max(1, Math.min(size, Number.isFinite(most) ? Math.floor(most / men) : Infinity));
+    // (Its call-up of no type named: one of a troop type the story or the player asked for is theirs.)
+    const known = callups.find((callup) => nameKey(callup.owner) === key && !callup.unitType);
+    const coming = known ? Math.max(0, known.want - known.raised) : 0;
+    const have = mine.length + coming;
+    if (want > have) {
+      if (trimOnly) continue;
+      if (known) known.want += want - have;
+      else callups.push({ owner, since: "", want: want - have, raised: 0 });
+      continue;
+    }
+    let over = have - want;
+    if (known && coming > 0) {
+      const cut = Math.min(over, coming);
+      known.want -= cut;
+      over -= cut;
+    }
+    const atHome = homeOf(owner, mine, home);
+    const idle = mine
+      .filter((formation) => !formation.order && (modeOf(formation) === "station" || modeOf(formation) === "ease") && atHome(formation))
+      .sort((one, other) => idNumber(other.id) - idNumber(one.id))
+      .slice(0, Math.min(over, mine.length - 1));
+    for (const formation of idle) gone.add(formation.id);
+  }
+  const next = gone.size > 0 ? normalizeForces({ ...forces, formations: forces.formations.filter((formation) => !gone.has(formation.id)) }) : forces;
+  return [next, callups.filter((callup) => callup.want > callup.raised)];
+};
+const idNumber = (id) => Number(/(\d+)$/.exec(String(id))?.[1]) || 0;
+// Whether a formation of a country stands at home, among its bases (putRight `home`). Where the map is not given, as
+// it always was: anywhere.
+const homeOf = (owner, mine, home) => {
+  if (!home?.atlas || typeof home.holderOf !== "function") return () => true;
+  const bases = basesFor(stationsOf(home.atlas, owner, { cities: home.cities, holderOf: home.holderOf }), mine.length);
+  if (bases.length === 0) return () => false;
+  const era = Math.max(0, Math.min(3, Math.round(Number(home.era) || 0)));
+  const reach = SPREAD_KM[era] * (Math.sqrt(Math.ceil(mine.length / bases.length)) + 1);
+  return (formation) => bases.some((base) => kmBetween(formation.lng, formation.lat, base.lng, base.lat, home.atlas.measure) <= reach);
+};
+
+// The call-ups that make an older save's armies up to the size they are now (raiseStandingArmies): for each country
+// with an army that still holds ground, the peacetime army it would be given now less the one it was given then,
+// added to what it is calling up already. Undated: the run that first reads them dates them its first day.
+//   except   the name keys of those put right another way (putRight)
+const madeUp = (all, { holders, weight, peopleGive, except = new Set() }) => {
+  const callups = all.callups.map((callup) => ({ ...callup }));
+  const owners = new Map();
+  for (const formation of all.formations) if (!owners.has(nameKey(formation.owner))) owners.set(nameKey(formation.owner), formation.owner);
+  for (const [key, owner] of [...owners].sort((one, other) => (one[0] < other[0] ? -1 : one[0] > other[0] ? 1 : 0))) {
+    if (!holders.has(key) || except.has(key)) continue;
+    const known = callups.find((callup) => nameKey(callup.owner) === key && !callup.unitType);
+    const coming = known ? known.want - known.raised : 0;
+    const more = Math.min(standingSizeOf(weight(owner)) - standingSizeOf(weight(owner), all.perPoint), peopleGive(owner) - coming);
+    if (!(more > 0)) continue;
+    if (known) known.want += more;
+    else callups.push({ owner, since: "", want: more, raised: 0 });
+  }
+  return callups;
+};
+
+// The forces with the fleets of the world's old list of units carried over (gameState.js formerUnits, the naval ones),
+// each where it lay (at the nearest open water, where that was ashore as the atlas reads the coast), of the kind its
+// ships were called by where that says one, its port its country's harbour nearest it. A fleet that was patrolling
+// patrols there still; any other's orders are its country's to give again. [forces, carried]
+export const fleetsFromUnits = (forces, { atlas, units = [], holderOf = null } = {}) => {
+  const seeds = [];
+  for (const unit of list(units)) {
+    const owner = clean(unit?.ownerCode ?? unit?.owner);
+    const lng = Number(unit?.lng);
+    const lat = Number(unit?.lat);
+    if (!owner || unit?.type !== "naval" || !(Number(unit.strength) > 0) || !Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+    const kind = fleetKindNamed(unit.composition) || "battleline";
+    let at = [atlas.measure.flat ? lng : homeLng(lng), lat];
+    if (atlas.regionAt(at[0], at[1]) >= 0) {
+      const harbour = nearestHarbour(atlas, at[0], at[1]);
+      if (!harbour) continue;
+      at = offshoreOf(atlas, harbour);
+    }
+    const port = portOf(atlas, owner, holderOf, at);
+    seeds.push({ owner, kind, unitType: clean(unit.unitType), name: clean(unit.name), lng: at[0], lat: at[1], strength: Number(unit.strength), ...(port ? { port } : {}), state: "at-sea",
+      ...(clean(unit.posture) === "patrol" ? { order: { kind: "patrol", to: at, by: "player", state: "standing" } } : {}) });
+  }
+  const [next, added] = withFleets(normalizeForces(forces), seeds);
+  return [next, added.length];
+};
+
+// A country's harbour nearest a place, as the place off it a fleet puts into: null where it holds no coast.
+const portOf = (atlas, owner, holderOf, near) => {
+  if (typeof holderOf !== "function") return null;
+  const sea = harboursOf(atlas);
+  const key = nameKey(owner);
+  let best = null;
+  let least = Infinity;
+  for (const [region, nodes] of sea.byRegion) {
+    if (nameKey(holderOf(region)) !== key) continue;
+    for (const at of nodes) {
+      if (!opensOnSea(atlas, at)) continue;
+      const node = sea.nodes[at];
+      const km = kmBetween(node.lng, node.lat, near[0], near[1], atlas.measure);
+      if (km < least || (km === least && best && at < best.at)) {
+        least = km;
+        best = { ...node, at };
+      }
+    }
+  }
+  return best ? offshoreOf(atlas, best) : null;
+};
+
+// The forces with a peacetime navy for every holder of a coast that has never had one (state.js `navies`, as
+// `mustered` is for armies: a navy sunk is not given back for nothing). Its size goes by its weight and by what its
+// country's ships are worth (`seaWorthOf`: 0 for one with no navy at all), FLEETS_PER_POINT a point, never more than
+// NAVY_MOST; its kinds by its era's shares (naval.js navyKinds). They lie in its harbours nearest its capital, a few
+// harbours shared out, each a little further out to sea than the one before it there.
+//   holderOf    (region index) => who holds it
+//   weightOf    (name) => its weight
+//   seaWorthOf  (name) => what its ships are worth (1 an ordinary country's)
+export const raiseStandingNavies = (forces, { atlas, cities = [], holderOf, weightOf, seaWorthOf = null, era = 2 } = {}) => {
+  const all = normalizeForces(forces);
+  const sea = harboursOf(atlas);
+  const holders = new Map();
+  for (const [region, nodes] of sea.byRegion) {
+    // (Only a coast on the sea a fleet sails: harbours that open on it.)
+    if (!nodes.some((at) => opensOnSea(atlas, at))) continue;
+    const holder = clean(holderOf(region));
+    if (holder && !holders.has(nameKey(holder))) holders.set(nameKey(holder), holder);
+  }
+  const known = new Set(all.navies.map((name) => nameKey(name)));
+  const afloat = new Set(all.fleets.map((fleet) => nameKey(fleet.owner)));
+  const navies = [...all.navies];
+  const seeds = [];
+  for (const key of [...holders.keys()].sort()) {
+    if (known.has(key)) continue;
+    const owner = holders.get(key);
+    navies.push(owner);
+    if (afloat.has(key)) continue;
+    const worth = typeof seaWorthOf === "function" ? Number(seaWorthOf(owner)) : 1;
+    if (!(worth > 0)) continue;
+    const weight = typeof weightOf === "function" ? Number(weightOf(owner)) || 0 : 1;
+    const count = Math.max(1, Math.min(NAVY_MOST, Math.round(weight * FLEETS_PER_POINT * worth)));
+    // (Its harbours, those nearest its capital first: a few of them, a navy's bases.)
+    const seat = stationsOf(atlas, owner, { cities, holderOf })[0];
+    const ports = [];
+    for (const [region, nodes] of sea.byRegion) {
+      if (nameKey(holderOf(region)) !== key) continue;
+      for (const at of nodes) if (opensOnSea(atlas, at)) ports.push({ ...sea.nodes[at], at, km: seat ? kmBetween(sea.nodes[at].lng, sea.nodes[at].lat, seat.lng, seat.lat, atlas.measure) : at });
+    }
+    ports.sort((one, other) => one.km - other.km || one.at - other.at);
+    const bases = ports.slice(0, Math.max(1, Math.min(3, Math.ceil(count / 4))));
+    navyKinds(count, era).forEach((kind, index) => {
+      const base = bases[index % bases.length];
+      const port = offshoreOf(atlas, base);
+      const [lng, lat] = offshoreOf(atlas, base, 12 + 6 * Math.floor(index / bases.length));
+      seeds.push({ owner, kind, lng, lat, strength: FULL_STRENGTH, port, state: "in-port" });
+    });
+  }
+  if (seeds.length === 0 && navies.length === all.navies.length) return all;
+  const [next] = withFleets(all, seeds);
+  return normalizeForces({ ...next, navies });
+};
+
+// A world's forces as the engine first finds them: what it already keeps, else
+// read out of its old battlefields, and an army at home for everybody left without one.
+//   world     its forces, battlefields and units
+//   readers   controllerOf, groupAreas, strengthOf, weighed, militaryMix (frontTurn.js frontWorldReaders, and mixOf of its figures)
+//   menOf     (name) => all the men its people can give under arms (Game/AI/forcesTurn.js menOfPeople)
+//   navies    whether the war at sea is fought (the Wars feature's navies): with it, the old list's fleets are carried
+//             over and every country with a coast is given its peacetime navy (raiseStandingNavies)
+//   seaWorthOf   (name) => what its ships are worth
+//   players   the countries people play (raiseStandingArmies)
+export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf, weighed = null, mixOf = null, menOf = null, era = 2, navies = false, seaWorthOf = null, players = [] } = {}) => {
+  let forces = normalizeForces(world.forces);
+  let carried = { taken: 0, left: 0 };
+  // (The old list of units, as the world was last read: gameState.js keeps what it had of land and sea for this door.)
+  const former = list(world.formerUnits);
+  if (forces.formations.length === 0 && (list(world.battlefields).length > 0 || former.some((unit) => LAND_KINDS.includes(unit?.type)))) {
+    [forces, carried] = forcesFromBattlefields(forces, { atlas, battlefields: world.battlefields, units: former, era });
+  }
+  if (navies) {
+    if (forces.fleets.length === 0 && former.some((unit) => unit?.type === "naval")) {
+      let fleets = 0;
+      [forces, fleets] = fleetsFromUnits(forces, { atlas, units: former, holderOf });
+      carried = { ...carried, fleets };
+    }
+    forces = raiseStandingNavies(forces, { atlas, cities, holderOf, weightOf, seaWorthOf, era });
+  }
+  const before = forces.formations.length;
+  forces = raiseStandingArmies(forces, { atlas, cities, holderOf, weightOf, weighed, mixOf, menOf, era, unitTypes: world.unitTypes, players, wars: world.wars });
+  // (Nobody on another's place: the bases raised, the troops carried over, and a save from before they were kept
+  // apart, re-seated once round where they stood, each with its works. separation.js)
+  forces = seatForces(forces, { atlas, holderOf, era });
+  return { forces, carried, raised: forces.formations.length - before };
+};

@@ -89,7 +89,7 @@
 .oh-asc-tile[data-selected] .oh-asc-tile-body { outline-offset:1px; }
 .oh-asc-group-label { margin-bottom:.4rem; }
 .oh-asc:not([data-can-drag]) .oh-asc-tile-body { cursor:pointer!important; }
-@media(prefers-reduced-motion:reduce){.oh-asc-layer,.oh-asc-tile-body{transition:none}}
+html[data-oh-still-interface] .oh-asc-layer,html[data-oh-still-interface] .oh-asc-tile-body{transition:none}
 
 .oh-asc-layer-group[aria-pressed=true] { background:var(--oh-ui-active); color:var(--oh-grey-text)!important; }
 

@@ -100,7 +100,7 @@ test("a scenario's Update shows that it is working, and takes no second press", 
   assert.match(styles, /@keyframes oh-logo-spin \{/);
   assert.match(
     styles,
-    /@media \(prefers-reduced-motion: reduce\) \{\s+\*,\s+\*::before,\s+\*::after \{\s+animation-duration: 0\.01ms !important;\s+animation-iteration-count: 1 !important;/,
+    /html\[data-oh-still-interface\] \*:not\(\[data-oh-motion\], \[data-oh-motion\] \*\),\s+html\[data-oh-still-interface\] \*:not\(\[data-oh-motion\], \[data-oh-motion\] \*\)::before,\s+html\[data-oh-still-interface\] \*:not\(\[data-oh-motion\], \[data-oh-motion\] \*\)::after \{\s+animation-duration: 0\.01ms !important;\s+animation-iteration-count: 1 !important;/,
   );
 });
 

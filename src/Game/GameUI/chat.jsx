@@ -15,6 +15,7 @@ import { groupBannerDataUrl, pickableGroupsOf } from "./groupBanner.js";
 import { dealsBetween, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 import { chatWithEndedGroupsOnly, findGroupKey } from "../../runtime/groups.js";
 import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
+import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT } from "./advisorDoneLook.js";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
 import { describeTerms, warBetween } from "../../runtime/peaceTerms.js";
 import { peaceOffersForThread, placePeaceOffers } from "./peacePlacement.js";
@@ -860,6 +861,9 @@ const DemandCard = ({ demand, playerCountry, busy = false, onAnswer, onAcceptAlt
 const MessageBubble = ({ msg, onRetry, compact = false, showTime = true }) => {
     const isPlayer = msg.role === "user";
     const isError  = msg.role === "error";
+    // The player's line their advisor wrote (AI/advisorAutopilot.js,
+    // AI/advisorCarryOut.js): the advisor's colour, and a line saying so.
+    const byAdvisor = isPlayer && msg.byAdvisor === true;
     const [hovered, setHovered] = useState(false);
     const [copied, setCopied] = useState(false);
     const flagUrl  = useCountryFlagUrl(isPlayer || isError ? {} : { code: msg.code, name: msg.speaker });
@@ -897,6 +901,12 @@ const MessageBubble = ({ msg, onRetry, compact = false, showTime = true }) => {
             </span>
         )}
 
+        {byAdvisor && (
+            <div style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.66rem", fontWeight: 600, marginBottom: "0.25rem", textAlign: "right" }}>
+                Written by your advisor
+            </div>
+        )}
+
         {isPlayer && msg.catchUpLabel && (
             <div title={msg.catchUp || ""} style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.66rem", marginBottom: "0.25rem", textAlign: "right" }}>
                 ⏳ {msg.catchUpLabel}
@@ -913,10 +923,10 @@ const MessageBubble = ({ msg, onRetry, compact = false, showTime = true }) => {
             <div data-no-translate={isError ? undefined : ""} dir={isPlayer || isError ? undefined : chatTextDirection()} style={{
                 padding: ".62rem .82rem",
                 borderRadius: isPlayer ? "13px 13px 3px 13px" : "13px 13px 13px 3px",
-                backgroundColor: isPlayer ? "color-mix(in srgb, var(--oh-ui-accent, #91c9e7) 13%, var(--oh-ui-surface, #22252b))" : isError ? "rgba(239,68,68,0.16)" : `color-mix(in srgb, ${accentColor} 4%, var(--oh-ui-surface, rgba(35,35,39,0.96)))`,
+                backgroundColor: byAdvisor ? "color-mix(in srgb, #2bc1f3 14%, var(--oh-ui-surface, #22252b))" : isPlayer ? "color-mix(in srgb, var(--oh-ui-accent, #91c9e7) 13%, var(--oh-ui-surface, #22252b))" : isError ? "rgba(239,68,68,0.16)" : `color-mix(in srgb, ${accentColor} 4%, var(--oh-ui-surface, rgba(35,35,39,0.96)))`,
                 fontSize: ".85rem", lineHeight: "1.5", whiteSpace: "pre-wrap", wordBreak: "break-word",
-                border: isPlayer ? "1px solid color-mix(in srgb, var(--oh-ui-accent, #91c9e7) 29%, transparent)" : isError ? "1px solid rgba(239,68,68,0.3)" : "1px solid var(--oh-ui-line, rgba(255,255,255,.09))",
-                borderLeft: (!isPlayer && !isError) ? `2px solid color-mix(in srgb, ${accentColor} 72%, white 8%)` : isPlayer ? "2px solid var(--oh-ui-accent, #91c9e7)" : undefined,
+                border: byAdvisor ? `1px solid ${ADVISOR_DONE_EDGE}` : isPlayer ? "1px solid color-mix(in srgb, var(--oh-ui-accent, #91c9e7) 29%, transparent)" : isError ? "1px solid rgba(239,68,68,0.3)" : "1px solid var(--oh-ui-line, rgba(255,255,255,.09))",
+                borderLeft: (!isPlayer && !isError) ? `2px solid color-mix(in srgb, ${accentColor} 72%, white 8%)` : byAdvisor ? `2px solid ${ADVISOR_DONE_EDGE}` : isPlayer ? "2px solid var(--oh-ui-accent, #91c9e7)" : undefined,
                 boxSizing: "border-box", boxShadow: "0 2px 10px rgba(0,0,0,.12)",
             }}>
             {isPlayer ? msg.text : <Markdown className="chat-markdown">{msg.text}</Markdown>}

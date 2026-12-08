@@ -49,11 +49,10 @@ import { foldBattlefieldName, normalizeBattlefields } from "../../runtime/fronts
 import { TRANSPORT_LOAD_USUAL, TRANSPORT_ORDERS, isUnderWay, normalizeTransports, orderTransport } from "../../runtime/fronts/transports.js";
 import { buildWorldGrid, distanceTo, measureOptions, seasOf, worldSheetKey } from "../../runtime/fronts/worldGrid.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
-import { chooseFleetPostures } from "../../runtime/naval/admiral.js";
-import { runNaval } from "../../runtime/naval/engine.js";
 import { normalizeBlockades, shortageOfBlockade } from "../../runtime/naval/blockade.js";
 import { shortagesTogether, wearinessGoingIn, wearyShortage } from "../../runtime/warWeariness.js";
 import { normalizeWarResources, resourceShortage } from "../../runtime/warResources.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import { STRIKES_PER_TURN_MOST, findStrikePlace, fliesAsAircraft, pickStrikeOrigin, seaLaunchPlace } from "../../runtime/strikes.js";
 
 export const FRONT_MARK = "front";
@@ -400,6 +399,9 @@ export const frontWorldReaders = (world, { baseOwners = null, groups = true } = 
     // The country whose force a group is, where it is one (runtime/groups.js `owner`).
     groupOwnerOf: (name) => (groups ? groupOwnerOf(world?.groups, name) : ""),
     strengthOf,
+    // Whether a country's weight is its own (its people are known), and not the middle of the others' it is counted
+    // at until its figures come: an army raised on that stand-in is put right once they do (forces/begin.js).
+    weighed: (name) => weightOf(name) !== null,
     // A country's own military figures, where its author or its sheet gives them (runtime/militaryStats.js;
     // what they do: runtime/fronts/military.js).
     militaryOf: military,
@@ -520,12 +522,12 @@ export const placeStrikes = async (struck, { events = [], cities = [], world = n
   for (const [at, order] of asArray(struck).entries()) {
     const event = asArray(order.eventIds).map((id) => told.get(id)).find(Boolean) ?? null;
     const owner = clean(withoutKind(order.side));
-    const known = { places: asArray(event?.places), cities: asArray(cities), markers: asArray(world?.markers), units: asArray(world?.units) };
+    const known = { places: asArray(event?.places), cities: asArray(cities), markers: asArray(world?.markers), units: asArray(world?.units), fleets: normalizeForces(world?.forces).fleets };
     const target = await found(order.objective, known);
     const launch = clean(order.from) ? await found(order.from, known) : null;
     const picked = launch
       ? null
-      : pickStrikeOrigin({ weapon: order.weapon, owner, to: target, markers: known.markers, units: known.units })
+      : pickStrikeOrigin({ weapon: order.weapon, owner, to: target, markers: known.markers, units: known.units, fleets: known.fleets })
         // (A submarine with no fleet to stand for it: the battlefield turn puts it to sea; elsewhere the map draws it from its owner's country.)
         ?? (order.weapon !== "submarine missile" && typeof strikePlaces?.origin === "function" ? await lookedFor(() => strikePlaces.origin({ owner, weapon: order.weapon, to: target })) : null);
     placed.push({
@@ -1071,7 +1073,7 @@ export const applyFrontUnitChanges = (units, changes) => {
       ...rest,
       ...(placed ? { lng, lat } : {}),
       ...(Number.isFinite(strength) ? { strength: Math.max(1, Math.min(100, Math.round(strength))) } : {}),
-      // (A fleet that broke off a battle at sea is withdrawing: runtime/naval/engine.js.)
+      // (And the posture the change gives it.)
       ...(clean(change.posture) ? { posture: clean(change.posture) } : {}),
       ...(clean(change.committedTo) ? { committedTo: clean(change.committedTo) } : {}),
     });
@@ -1249,14 +1251,16 @@ export const runTurnFronts = async ({
   troops = 1,
   // false charges no country's people for the troops raised (runtime/fronts/manpower.js).
   manpower = true,
-  // false leaves the fleets alone: the war at sea is not fought (runtime/naval/engine.js).
+  // false: the scenario has no navies (the Wars feature): nothing is carried by sea, and no blockade weighs on a side.
+  // (The war at sea itself is the forces engine's: runtime/forces/naval.js.)
   naval = true,
+  // false: the land war is fought by the forces engine (runtime/forces/; Game/AI/forcesApply.js), not here. No
+  // battlefield is opened or fought, and the rest of the turn's war (the sea, air strikes, strikes) goes on as it does.
+  land = true,
   // false: the scenario has no air units (the Wars feature): nothing is airlifted, and no aircraft is drawn striking.
   air = true,
   // What may carry troops ("sea", "land", "air": frontsGate.js transportMediaOn), or null for all: the Wars feature's switches.
   transportMedia = null,
-  // The most formations a country and the world may have, for a fleet the war at sea commissions.
-  unitCaps = null,
   // The era the scenario set, 0 to 3, or null to read it off the date (runtime/warSettings.js).
   era = null,
   // Which of the engine's newer mechanics the scenario has on (runtime/warSettings.js; runtime/fronts/mechanics.js).
@@ -1304,7 +1308,9 @@ export const runTurnFronts = async ({
   const struck = written.filter((order) => order.order === "strike" && (air !== false || !fliesAsAircraft(order.weapon))).slice(0, STRIKES_PER_TURN_MOST);
   const orders = written.filter((order) => order.order !== "strike" && !Object.hasOwn(TRANSPORT_ORDERS, order.order));
   const carriedBy = (order) => TRANSPORT_ORDERS[order.order];
-  const dispatches = written.filter((order) => Object.hasOwn(TRANSPORT_ORDERS, order.order)
+  // (None where the land war is the forces engine's (land false): its formations go by sea through its own sea lanes,
+  // and a transporter set up here would be sailed by nothing and fill the world's list of them.)
+  const dispatches = land === false ? [] : written.filter((order) => Object.hasOwn(TRANSPORT_ORDERS, order.order)
     && !(naval === false && carriedBy(order) === "sea") && !(air === false && carriedBy(order) === "air")
     && !(Array.isArray(transportMedia) && !transportMedia.includes(carriedBy(order))));
   const atWar = stages.some((wars) => wars.some((war) => clean(war?.status) !== "ended"));
@@ -1500,7 +1506,9 @@ export const runTurnFronts = async ({
     : [];
   // (The rough ground and the ice the arenas are drawn with: the same again when an arena is looked up after the run.)
   const ground = { ...(mechanics?.terrain === true && terrainOf(world) ? { terrain: terrainOf(world) } : {}), ...(frozen.length > 0 ? { frozen: frozen.map((entry) => entry.id) } : {}) };
-  const result = await runFrontTurn({
+  const result = land === false ? {
+    battlefields: [], unitChanges: [], notes: [], voyages: [], flips: [], transports: world?.transports, stats: { days }, starts: [], staffCalls: [], news: [], manpower: [], joins: [], fortifications: [], effort: [], attrition: [],
+  } : await runFrontTurn({
     createFrontRun,
     input: {
       battlefields: saved,
@@ -1570,66 +1578,6 @@ export const runTurnFronts = async ({
   });
   // The map could not be read: the turn goes on without the engine.
   if (!result) return nothing(null);
-
-  // The war at sea (runtime/naval/engine.js): the fleets of the countries at
-  // war, over the same days. They are the world's own formations, so what it
-  // comes to is changes to those (a fleet worn down, moved, broken off, gone)
-  // and, for a country at war with a coast and no fleet, one commissioned. It
-  // is given the sheet of the whole map when one has been drawn or can be:
-  // without it nobody is commissioned and nobody closes, and fleets in reach
-  // of each other still fight.
-  let sea = null;
-  if (naval !== false && atWar && days > 0) {
-    try {
-      const water = waterTypeIds(regionTypes);
-      const key = worldSheetKey(clean(map?.key), water);
-      let sheet = clean(map?.key) && arenas ? arenas.get(key) ?? null : null;
-      if (!sheet) {
-        const shapes = await readRegions();
-        sheet = shapes ? buildWorldGrid(shapes, { ...measureOptions(map), water }) : null;
-        if (sheet && clean(map?.key) && arenas) arenas.set(key, sheet);
-      }
-      const seaInput = {
-        fromDate,
-        days,
-        seed: `${seed}|sea`,
-        wars: stages[0],
-        units: asArray(world?.units),
-        strengthOf: readers.strengthOf,
-        controllerOf: readers.controllerOf,
-        grid: sheet,
-        cities: asArray(map?.cities),
-        seas: asArray(world?.seas).map((entry) => ({ name: clean(entry?.name), lng: Number(entry?.point?.[0] ?? entry?.lng), lat: Number(entry?.point?.[1] ?? entry?.lat) })),
-        ...measureOptions(map),
-        caps: unitCaps ?? {},
-        raised: asArray(world?.naviesRaised),
-        ...(unitTypes.length > 0 ? { unitTypes } : {}),
-        era: Number.isInteger(era) ? era : null,
-        ...(mechanics?.military === true ? { militaryOf: readers.militaryOf } : {}),
-        ...(mechanics?.weather === true && clean(climateSeed) ? { weatherSeed: clean(climateSeed) } : {}),
-        ...(frozen.length > 0 ? { iced: frozen.map((entry) => entry.box) } : {}),
-      };
-      // EXPERIMENT, in the lab: where the lab's own staff leads the land war (runtime/fronts/mind/trained.js), the
-      // countries nobody plays have an admiral too (runtime/naval/admiral.js), who chooses their fleets' postures
-      // by fighting the period out with each. A fleet the turn's story moved or ordered keeps what it was told.
-      const ordered = new Set(list.flatMap((event) => asArray(event?.impacts?.unitOps).map((op) => clean(op?.unit?.id ?? op?.unitId ?? op?.id)).filter(Boolean)));
-      const admiral = typeof staffPolicy === "function" ? chooseFleetPostures(seaInput, { players, kept: ordered }) : null;
-      sea = runNaval(admiral ? { ...seaInput, units: admiral.units } : seaInput);
-      // What the admiral chose is what the world keeps (unless the war at sea sank the fleet or broke it off).
-      if (admiral) {
-        for (const [unitId, posture] of admiral.chosen) {
-          const change = sea.unitChanges.find((entry) => entry.unitId === unitId);
-          if (!change) sea.unitChanges.push({ unitId, posture });
-          else if (!change.remove && !change.posture) change.posture = posture;
-        }
-      }
-      // (How long the period was, for what its blockades cost: frontApply.js withBlockadeEconomy.)
-      sea.days = days;
-    } catch (error) {
-      console.warn("[naval] the war at sea could not be fought this turn; the fleets stand as they were.", error);
-      sea = null;
-    }
-  }
 
   // A battlefield an order names "border: A / B" is a border fortified in
   // peace, which the engine opens itself; one it does not know is not the
@@ -1813,17 +1761,13 @@ export const runTurnFronts = async ({
     battlefields: asArray(result.battlefields).map((record) => (settled?.has(foldBattlefieldName(record?.name)) && isRecord(record.brief)
       ? { ...record, brief: { ...record.brief, told: true } }
       : record)),
-    // (A formation the land war took up this period is the land war's: the sea says nothing more of it.)
-    // (And an air unit worn by an air strike, where the land war did not wear it further: its own change says all.)
+    // (An air unit worn by an air strike, where the land war did not wear it further: its own change says all.)
     unitChanges: [
       ...asArray(result.unitChanges),
       ...sorties.unitChanges.filter((change) => !asArray(result.unitChanges).some((entry) => clean(entry?.unitId) === clean(change?.unitId))),
-      ...asArray(sea?.unitChanges).filter((change) => ![...asArray(result.unitChanges), ...sorties.unitChanges].some((entry) => clean(entry?.unitId) === clean(change?.unitId))),
     ],
     // The war room's air strikes as they were flown, with what their bombs did to the troops on the battlefields.
     airStrikes: withTroopHits(sorties.strikes, result.notes),
-    // What the period came to at sea: its battles, the fleets as it leaves them, and any commissioned (runtime/naval/engine.js).
-    sea: sea ? { battles: asArray(sea.battles), fleets: asArray(sea.fleets), commissioned: asArray(sea.commissioned), raised: asArray(sea.raised), blockades: asArray(sea.blockades), fromDate, days: sea.days } : null,
     notes,
     flips: asArray(result.flips),
     stats: result.stats ?? null,

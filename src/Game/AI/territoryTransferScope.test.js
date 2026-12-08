@@ -73,3 +73,17 @@ test("an unknown losing polity does not fall back to one coincidentally named pr
 
   assert.deepEqual(expanded, []);
 });
+
+// A region held in parts (runtime/dividedRegions.js): the French Republic also holds 40% of the German Empire's
+// "ger-mainland". All of France is its own regions and that part alone, never the German region.
+test("whole-country scope takes the country's parts of others' regions as parts", () => {
+  const partsOf = (name) => (name === "French Republic" ? [{ region: catalog[2], holder: "French Republic" }] : []);
+  const transfer = { fromCode: "French Republic", toCode: "German Empire", wholeCountry: true };
+  const expanded = expandWholeCountryTransfer(transfer, { ...options, partsOf });
+  assert.deepEqual(expanded.map((entry) => [entry.regionId, entry.__partHolder ?? ""]), [["fra-mainland", ""], ["fra-overseas", ""], ["ger-mainland", "French Republic"]]);
+  assert.equal(expanded[2].fromCode, "French Republic");
+  assert.equal(expanded[2].wholeCountry, undefined);
+  // Without parts, as before; and nothing of a country to itself.
+  assert.deepEqual(expandWholeCountryTransfer(transfer, options).map((entry) => entry.regionId), ["fra-mainland", "fra-overseas"]);
+  assert.deepEqual(expandWholeCountryTransfer({ fromCode: "French Republic", toCode: "French Republic", wholeCountry: true }, { ...options, partsOf }), []);
+});

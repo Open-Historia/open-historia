@@ -68,4 +68,4 @@
   .oh-theme-color-controls input[type="text"] { max-width: 12rem; }
   .oh-theme-footer { align-items: flex-start; flex-direction: column; }
 }
-@media (prefers-reduced-motion: reduce) { .oh-theme-settings * { transition: none !important; } }
+html[data-oh-still-interface] .oh-theme-settings * { transition: none !important; }

@@ -5,14 +5,17 @@
 // The scenario's own unit types (runtime/unitTypes.js, world.unitTypes), in the Features tab under Wars, after how its
 // wars are fought: each a name, the kind of unit it is, how hard it hits, how little it loses and how fast it moves
 // against an ordinary unit of that kind, a mark of its own, a line on what it is, and the countries that may field it.
+// A type of a land kind (a troop type of the war engine: runtime/forces/troopTypes.js) says too how broad the ground it
+// takes is ("make it so they have customizable area of land they can take", the owner, 2026-11-29), in plain words or
+// as a figure, and how much of the armies of the countries that may field it are raised as it.
 // Part of the editor's form, as the war settings are: the drawer's Save writes them (libraryBar.jsx handleSave), and
 // the Workshop is handed them as they stand, saved or not, so a unit placed there can be of one (Editor/UnitPopup.jsx).
 
 import React, { useEffect, useRef, useState } from "react";
 
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
-import { FIGURE_MOST, ICON_MOST, NAME_MOST, NOTE_MOST, SPEED_MOST, UNIT_TYPES, UNIT_TYPES_MOST } from "../../runtime/unitTypes.js";
-import { typedUnitTypeFigure, withNewUnitType, withUnitType, withUnitTypeOwner, withoutUnitType, withoutUnitTypeOwner } from "./scenarioUnitTypes.js";
+import { FIGURE_MOST, ICON_MOST, LAND_UNIT_TYPES, NAME_MOST, NOTE_MOST, SPEED_MOST, UNIT_TYPES, UNIT_TYPES_MOST, unitTypeGround, unitTypeShare } from "../../runtime/unitTypes.js";
+import { GROUND_CHOICES, shareShown, typedUnitTypeFigure, typedUnitTypeGround, typedUnitTypeShare, withNewUnitType, withUnitType, withUnitTypeOwner, withoutUnitType, withoutUnitTypeOwner } from "./scenarioUnitTypes.js";
 
 export const BASE_LABELS = Object.freeze({
   infantry: "Infantry",
@@ -27,7 +30,11 @@ const FIGURE_HINTS = Object.freeze({
   attack: "How hard it hits against an ordinary unit of its kind: 2 is twice as hard.",
   toughness: "How little it loses against an ordinary unit of its kind: 2 loses half as much.",
   speed: "How fast it moves on the map against an ordinary unit of its kind: 2 is twice as fast.",
+  ground: "How broad a strip of ground it takes as it advances, against an ordinary unit of its kind: 2 is twice as broad, 0.5 half as broad, 0 takes no ground at all.",
+  share: "How much of the army of each country that may field it is raised as this type, when an army is raised or called up without naming a type. 0 raises it only when it is asked for by name.",
 });
+// The ground a type takes, in plain words (scenarioUnitTypes.js GROUND_CHOICES).
+const GROUND_LABELS = Object.freeze({ none: "None", narrow: "Narrow", normal: "Normal", wide: "Wide", "very wide": "Very wide" });
 
 const inputStyle = {
   background: "rgba(255,255,255,0.04)",
@@ -69,16 +76,18 @@ const pillStyle = (on) => ({
 const touchFit = (style, touch) => (touch ? { ...style, minHeight: undefined } : style);
 
 // A figure's field: kept a keystroke at a time while it reads as a figure, and shown what was kept when it is left.
-const FigureField = ({ value, most, label, hint, onValue }) => {
+//   read   (text) => { value, ok }: what the text is as a figure (a multiplier, held to `most`, where none is given)
+//   show   (value) => the text the field shows for a figure
+const FigureField = ({ value, most, label, hint, onValue, read = (text) => typedUnitTypeFigure(text, most), show = (figure) => String(figure ?? 1) }) => {
   const ref = useRef(null);
-  const shown = String(value ?? 1);
+  const shown = show(value);
   useEffect(() => {
     if (ref.current && document.activeElement !== ref.current) ref.current.value = shown;
   }, [shown]);
   const typed = (input, leaving) => {
-    const { value: next, ok } = typedUnitTypeFigure(input.value, most);
+    const { value: next, ok } = read(input.value);
     if (ok && next !== value) onValue(next);
-    if (leaving) input.value = String(ok ? next : value ?? 1);
+    if (leaving) input.value = ok ? show(next) : shown;
   };
   return (
     <div title={hint}>
@@ -230,6 +239,29 @@ const ScenarioUnitTypes = ({ value, countries = [], onChange }) => {
                     <FigureField hint={FIGURE_HINTS.toughness} label="Toughness" most={FIGURE_MOST} onValue={(next) => change(type.id, { toughness: next })} value={type.toughness} />
                     <FigureField hint={FIGURE_HINTS.speed} label="Speed" most={SPEED_MOST} onValue={(next) => change(type.id, { speed: next })} value={type.speed} />
                   </div>
+                  {LAND_UNIT_TYPES.includes(base) ? (
+                    <div data-oh-unit-type-ground="" style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "repeat(auto-fit, minmax(10rem, 1fr))" }}>
+                      <div title={FIGURE_HINTS.ground}>
+                        <label style={labelStyle}>Ground it takes</label>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginBottom: "0.4rem" }}>
+                          {GROUND_CHOICES.map((choice) => (
+                            <button
+                              aria-pressed={unitTypeGround(type.ground) === choice.value}
+                              className="oh-tap"
+                              key={choice.word}
+                              onClick={() => change(type.id, { ground: choice.value })}
+                              style={touchFit(pillStyle(unitTypeGround(type.ground) === choice.value), touch)}
+                              type="button"
+                            >
+                              {GROUND_LABELS[choice.word]}
+                            </button>
+                          ))}
+                        </div>
+                        <FigureField hint={FIGURE_HINTS.ground} label="Breadth against an ordinary unit" onValue={(next) => change(type.id, { ground: next })} read={typedUnitTypeGround} show={(figure) => String(unitTypeGround(figure))} value={unitTypeGround(type.ground)} />
+                      </div>
+                      <FigureField hint={FIGURE_HINTS.share} label="Share of its armies (%)" onValue={(next) => change(type.id, { share: next })} read={typedUnitTypeShare} show={shareShown} value={unitTypeShare(type.share)} />
+                    </div>
+                  ) : null}
                   <div>
                     <label style={labelStyle}>Note</label>
                     <input aria-label="Note" maxLength={NOTE_MOST} onChange={(event) => change(type.id, { note: event.target.value })} style={inputStyle} value={type.note ?? ""} />

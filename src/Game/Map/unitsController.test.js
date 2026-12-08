@@ -58,8 +58,9 @@ globalThis.fetch = async (url, init = {}) => {
   return new Response(store.get(key), { status: 200, headers: { "Content-Type": "application/json" } });
 };
 
+// (The world's units are air wings: armies and fleets are the forces engine's.)
 const fleet = {
-  id: "fleet-1", name: "Home Fleet", type: "naval", ownerCode: "United Kingdom", strength: 90, lng: -3, lat: 56, status: "idle",
+  id: "fleet-1", name: "Home Fleet", type: "air", ownerCode: "United Kingdom", strength: 90, lng: -3, lat: 56, status: "idle",
 };
 const read = (key) => JSON.parse(store.get(key) ?? "null");
 const savedUnits = () => read("world")?.units ?? [];
@@ -70,8 +71,7 @@ let stopSync = () => {};
 const reset = async () => {
   failing.clear();
   store.set("game", JSON.stringify({ country: "United Kingdom", round: 3, gameDate: "1940-06-01" }));
-  // A scenario with no air power: the list is read when the map starts.
-  store.set("world", JSON.stringify({ units: [fleet], allowedUnitTypes: ["infantry", "armor", "naval", "artillery", "garrison"] }));
+  store.set("world", JSON.stringify({ units: [fleet] }));
   store.set("actions", JSON.stringify([]));
   if (!started) {
     await refreshLibraryCatalog({force:true});
@@ -84,10 +84,10 @@ const reset = async () => {
   }
   // The controller's list follows each save; one round trip puts the fleet back.
   if (!getUnitById("fleet-1")) await revertUnitOrder({ unitId: "fleet-1", restore: fleet });
-  store.set("world", JSON.stringify({ units: [fleet], allowedUnitTypes: ["infantry", "armor", "naval", "artillery", "garrison"] }));
+  store.set("world", JSON.stringify({ units: [fleet] }));
 };
 
-const deployment = { type: "infantry", strength: 80, name: "1st Division", composition: "", lng: 1, lat: 50 };
+const deployment = { type: "air", strength: 80, name: "1st Division", composition: "", lng: 1, lat: 50 };
 
 test("a deploy puts a pending unit on the map and its request in the queue", async () => {
   await reset();
@@ -192,11 +192,13 @@ test("in a shared game a request for orders is asked of the host, and comes back
   }
 });
 
-test("a deploy of a type the scenario does not allow is refused, whoever asks", async () => {
+test("a deploy of an army or a fleet is refused, whoever asks: they are the war room's to raise", async () => {
   await reset();
-  assert.deepEqual(await deployUnit({ ...deployment, type: "air", name: "1st Air Wing" }), { ok: false, error: UNIT_TYPE_NOT_ALLOWED });
+  for (const type of ["infantry", "naval"]) {
+    assert.deepEqual(await deployUnit({ ...deployment, type, name: "1st Army" }), { ok: false, error: UNIT_TYPE_NOT_ALLOWED });
+  }
   assert.deepEqual(savedActions(), []);
-  assert.equal(savedUnits().some((entry) => entry.name === "1st Air Wing"), false);
+  assert.equal(savedUnits().some((entry) => entry.name === "1st Army"), false);
 });
 
 test("the Force Manager's edits and hand placements say whether they were saved", async () => {

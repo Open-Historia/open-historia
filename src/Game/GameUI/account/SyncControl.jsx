@@ -18,7 +18,7 @@
 import React, { useEffect, useInsertionEffect, useRef, useState } from "react";
 import { accountsOffered, useAccount } from "../../../account/session.js";
 import { checkLocal, syncNow, useSyncStatus } from "../../../account/sync/status.js";
-import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
+import { motionReduced } from "../../../runtime/motion.js";
 import { ACCENT, AMBER } from "./accountStyles.js";
 import { localMoment, megabytes, syncButtonShown, syncDot, syncPress, toSendRows } from "./accountWords.js";
 
@@ -30,7 +30,7 @@ const ensureStyle = () => {
   style.textContent = `
   @keyframes ohSyncTurn { to { transform: rotate(360deg); } }
   .oh-sync-turn { animation: ohSyncTurn 1.1s linear infinite; transform-origin: 50% 50%; }
-  @media (prefers-reduced-motion: reduce) { .oh-sync-turn { animation: none !important; } }
+  html[data-oh-still-interface] .oh-sync-turn { animation: none !important; }
   `;
   document.head.appendChild(style);
 };
@@ -146,7 +146,7 @@ export const SyncControl = ({ layout = "rail", onOpenAccount, style: outer }) =>
   const shown = syncButtonShown({ offered: accountsOffered(), signedIn });
   const [card, setCard] = useState(null);
   const buttonRef = useRef(null);
-  const still = reduceMotionEnabled();
+  const still = motionReduced("interface");
   const turning = sync.state === "syncing" && !still;
   useInsertionEffect(() => {
     if (turning) ensureStyle();

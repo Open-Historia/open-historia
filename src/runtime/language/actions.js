@@ -8,7 +8,12 @@
 //                           (the projects' and the treaties' door); its standing:
 //                           agreementEngine.js withReputation
 //   moveRegion              an event's region transfers: gameState.js applyEventImpactsToWorld
-//   addUnits                an event's unit spawns: the same door
+//   addUnits                an air wing: an event's unit spawns, the same door. An army
+//                           or a fleet is the forces engine's (world.forces): formations
+//                           raised at the place (forces/state.js withFormations), ships
+//                           laid down in its owner's yards nearest it; in a game still on
+//                           an older save's battlefields, the list the engine carries
+//                           over once (world.formerUnits)
 //   dissolveCountry         gameState.js dissolvePolity (the one door a country falls by)
 //   startWar, endWar        the war ledger: nativeWarLedger.js applyWarUpdates, and the
 //                           war's outcome: warEndings.js recordWarEndings
@@ -49,6 +54,9 @@ import { contentWarId, warSideOf } from "../warRecord.js";
 import { recordWarEndings } from "../warEndings.js";
 import { statMeasure, statValueOf } from "../projectEngine.js";
 import { appendProgramLog, readModStat, writeModStat } from "./ledgers.js";
+import { LAND_KINDS } from "../forces/constants.js";
+import { normalizeForces, withFormations } from "../forces/state.js";
+import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../unitTypes.js";
 import { WRITE_OPS } from "./vocabulary.js";
 import { MOST_MESSAGES_PER_BATCH, MOST_UI_PER_BATCH } from "./programEngine.js";
 
@@ -159,7 +167,19 @@ const ACTIONS = {
     // unit of an id, nor of a name its owner already has on the map ("Infantry
     // 1" raised again would be that unit, said again), so the numbers go on
     // from the owner's highest.
-    const before = list(world.units);
+    // An army or a fleet is the forces engine's, an air wing a unit of the world's (gameState.js isWorldUnit).
+    const ofForces = kind !== "air";
+    const forces = ofForces ? normalizeForces(world.forces) : null;
+    // A game still standing on an older save's battlefields: its armies are carried over once, when its player
+    // moves them in the war room (forces/begin.js), from the old list (world.formerUnits) with the battlefields;
+    // what is raised until then joins that list.
+    const onOldList = ofForces && list(world.battlefields).length > 0 && forces.formations.length === 0;
+    // (One of the scenario's own types only for a country that may field it, as every door holds it.)
+    const ownType = own ? findUnitType(normalizeUnitTypes(world.unitTypes), own.id ?? own.name) : null;
+    if (ofForces && ownType && !mayFieldUnitType(ownType, owner)) return refuse("not-raised");
+    const before = !ofForces ? list(world.units)
+      : onOldList ? list(world.formerUnits)
+      : [...forces.formations, ...forces.fleets].map((row) => ({ id: row.id, name: row.name, ownerCode: row.owner }));
     const ids = new Set(before.map((unit) => String(unit?.id ?? "")));
     const label = clean(own?.name) || `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
     const prefix = `${fold(label)} `;
@@ -175,23 +195,39 @@ const ACTIONS = {
       ids.add(`${stem}-${serial}`);
       return `${stem}-${serial}`;
     };
-    const unitOps = Array.from({ length: many }, (_, at) => ({
-      op: "spawn",
-      unit: {
-        id: freshId(),
-        name: `${label} ${(number += 1)}`,
-        type: kind,
-        ...(own ? { unitType: own.id } : {}),
-        ownerCode: owner,
-        lng: place.lng + (at % 3) * 0.08,
-        lat: place.lat + Math.floor(at / 3) * 0.08,
-        strength: 100,
-      },
+    const raised = Array.from({ length: many }, (_, at) => ({
+      id: freshId(),
+      name: `${label} ${(number += 1)}`,
+      type: kind,
+      ...(own ? { unitType: own.id } : {}),
+      ownerCode: owner,
+      lng: place.lng + (at % 3) * 0.08,
+      lat: place.lat + Math.floor(at / 3) * 0.08,
+      strength: 100,
     }));
+    if (onOldList) return { world: { ...world, formerUnits: [...before, ...raised] } };
+    if (ofForces && LAND_KINDS.includes(kind)) {
+      // Stationed where they are raised, as a country's army in peace is (forces/muster.js): they take nothing
+      // and start no fight until they are ordered.
+      const [withThem, added] = withFormations(forces, raised.map((unit) => ({
+        owner, kind, ...(unit.unitType ? { unitType: unit.unitType } : {}), name: unit.name, lng: unit.lng, lat: unit.lat, strength: unit.strength, mode: "station",
+      })));
+      return added.length > 0 ? { world: { ...world, forces: normalizeForces(withThem) } } : refuse("not-raised");
+    }
+    if (ofForces) {
+      // Ships are built: laid down in its yards nearest the place, launched when time next passes (forces/ops.js `build`).
+      const yards = [...list(forces.yards), ...raised.map(() => ({ owner, kind: "battleline", since: clean(context.date, 40), days: 0, near: [place.lng, place.lat] }))];
+      const withYards = normalizeForces({ ...forces, yards });
+      return list(withYards.yards).length > list(forces.yards).length ? { world: { ...world, forces: withYards } } : refuse("not-raised");
+    }
+    const unitOps = raised.map((unit) => ({ op: "spawn", unit }));
     const next = throughEventDoor(world, { unitOps }, context);
     // A door that raised none of them (a type its owner may not field, a kind
-    // the scenario fights without) did nothing: it is no "done".
-    return list(next.units).length > before.length ? { world: next } : refuse("not-raised");
+    // the scenario fights without) did nothing: it is no "done". (By their ids: the
+    // door reads the whole world again, and an older save's armies leave its list
+    // of units as it does.)
+    const made = new Set(raised.map((unit) => unit.id));
+    return list(next.units).some((unit) => made.has(unit?.id)) ? { world: next } : refuse("not-raised");
   },
 
   dissolveCountry: (world, { country, heir }, context) => {
