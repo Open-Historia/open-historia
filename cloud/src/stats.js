@@ -97,6 +97,9 @@ export const reportStats = async (request, env, config, auth, ctx) => {
 
 // --- Public achievements ------------------------------------------------------------------
 
+// Accounts whose import count the cron writes in one run.
+const IMPORTS_A_RUN = 5;
+
 const KEY = /^(global|scenario):\S{1,300}$/;
 const text = (value, max) => String(value ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().slice(0, max);
 const MAX_UNLOCKED = 2000;
@@ -152,7 +155,7 @@ export const reportAchievements = async (request, env, config, auth, ctx) => {
 //     more R2 writes than the cron's bounded few.
 // writeProfileLogged for work that runs after the answer (ctx.waitUntil): a
 // failure there would otherwise vanish without a trace.
-export const PROFILES_A_RUN = 200;
+export const PROFILES_A_RUN = 100;
 
 export const writeProfileLogged = (env, accountId, options) => writeProfile(env, accountId, options).catch((error) => {
   console.error(`cloud: the public profile of ${accountId} was not written`, error?.message || error);
@@ -176,35 +179,64 @@ export const writeProfile = async (env, accountId, { now: atOnce = false } = {})
     await db.prepare("UPDATE profiles SET stale = 1 WHERE account_id = ? AND stale = 0").bind(accountId).run();
     return null;
   }
+  const profile = profileOf(account, stats, bumped.achievements, bumped.version);
+  await env.BLOBS.put(profileKey(accountId), JSON.stringify(profile), { httpMetadata: { contentType: "application/json" } });
+  return profile;
+};
+
+// What a public profile's file says.
+const profileOf = (account, stats, achievementsText, version) => {
   let achievements = { unlocked: [], progress: [], globalTotal: 0 };
   try {
-    achievements = { ...achievements, ...JSON.parse(bumped?.achievements || "{}") };
+    achievements = { ...achievements, ...JSON.parse(achievementsText || "{}") };
   } catch {
     // a damaged row shows no achievements rather than failing the profile
   }
-  const profile = {
+  return {
     id: account.id,
     name: account.display_name,
-    version: Number(bumped?.version || 1),
+    version: Number(version || 1),
     joined: utcDay(account.created_at).slice(0, 7),
     stats: { turns: Number(stats?.turns || 0), outputTokens: Number(stats?.output_tokens || 0), imports: Number(stats?.imports || 0) },
     achievements,
     updatedAt: new Date().toISOString(),
   };
-  await env.BLOBS.put(profileKey(accountId), JSON.stringify(profile), { httpMetadata: { contentType: "application/json" } });
-  return profile;
 };
 
-// The cron: the profiles that changed since they were last written.
+// The cron: the profiles that changed since they were last written. Two
+// queries however many profiles (the free plan allows a run 50), and one R2
+// write each.
 export const writeStaleProfiles = async (env, { profiles = PROFILES_A_RUN } = {}) => {
-  const { results } = await env.DB.prepare("SELECT account_id FROM profiles WHERE stale = 1 LIMIT ?").bind(profiles).all();
-  let written = 0;
-  for (const { account_id: account } of results || []) {
-    if (await writeProfileLogged(env, account, { now: true })) written += 1;
-    // Unlisted, hidden or gone meanwhile: nothing to write, and no longer stale.
-    else await env.DB.prepare("UPDATE profiles SET stale = 0 WHERE account_id = ? AND stale = 1").bind(account).run();
+  const db = env.DB;
+  const { results } = await db.prepare(
+    `SELECT p.account_id, p.version, p.achievements, a.id, a.display_name, a.listed, a.hidden, a.created_at, s.turns, s.output_tokens, s.imports
+     FROM profiles p LEFT JOIN accounts a ON a.id = p.account_id LEFT JOIN stats s ON s.account_id = p.account_id
+     WHERE p.stale = 1 LIMIT ?`,
+  ).bind(profiles).all();
+  if (!results?.length) return 0;
+  const written = [];
+  const settled = [];
+  for (const row of results) {
+    try {
+      // Unlisted, hidden or gone meanwhile: no file, and no longer stale.
+      if (!row.id || !row.listed || row.hidden) await env.BLOBS.delete(profileKey(row.account_id));
+      else {
+        await env.BLOBS.put(profileKey(row.account_id), JSON.stringify(profileOf(row, row, row.achievements, Number(row.version) + 1)), { httpMetadata: { contentType: "application/json" } });
+        written.push(row.account_id);
+      }
+      settled.push(row.account_id);
+    } catch (error) {
+      console.error(`cloud: the public profile of ${row.account_id} was not written`, error?.message || error);
+    }
   }
-  return written;
+  if (settled.length) {
+    await db.prepare(
+      `UPDATE profiles SET stale = 0, written_at = ?1,
+         version = version + (CASE WHEN account_id IN (SELECT value FROM json_each(?2)) THEN 1 ELSE 0 END)
+       WHERE account_id IN (SELECT value FROM json_each(?3))`,
+    ).bind(nowSeconds(), JSON.stringify(written), JSON.stringify(settled)).run();
+  }
+  return written.length;
 };
 
 // --- Serving the public JSON -----------------------------------------------------------------
@@ -346,16 +378,25 @@ export const countImports = async (env, { fetchImpl = fetch } = {}) => {
     const count = whole(counts?.[String(post.number)]?.count);
     totals.set(claim.account_id, (totals.get(claim.account_id) || 0) + count);
   }
-  let changed = 0;
-  for (const [account, imports] of totals) {
-    const current = await env.DB.prepare("SELECT imports FROM stats WHERE account_id = ?").bind(account).first();
-    if (Number(current?.imports || 0) === imports) continue;
-    await env.DB.prepare(
+  // What each of those accounts has now, in one read; then the few that
+  // changed (IMPORTS_A_RUN a run: the rest follow at the next), each one
+  // statement, and their profiles marked for the cron's writing.
+  const { results: stored } = await env.DB.prepare("SELECT account_id, imports FROM stats WHERE account_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify([...totals.keys()])).all();
+  const now = new Map((stored || []).map((row) => [row.account_id, Number(row.imports || 0)]));
+  const changed = [...totals].filter(([account, imports]) => (now.get(account) ?? 0) !== imports).slice(0, IMPORTS_A_RUN);
+  if (!changed.length) return 0;
+  const at = nowSeconds();
+  await env.DB.batch([
+    ...changed.map(([account, imports]) => env.DB.prepare(
       `INSERT INTO stats (account_id, imports, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(account_id) DO UPDATE SET imports = excluded.imports, updated_at = excluded.updated_at`,
-    ).bind(account, imports, nowSeconds()).run();
-    await writeProfile(env, account, { now: true });
-    changed += 1;
-  }
-  return changed;
+    ).bind(account, imports, at)),
+    env.DB.prepare(
+      `INSERT INTO profiles (account_id, version, achievements, updated_at, stale)
+       SELECT value, 1, '{}', ?1, 1 FROM json_each(?2) WHERE true
+       ON CONFLICT(account_id) DO UPDATE SET stale = 1`,
+    ).bind(at, JSON.stringify(changed.map(([account]) => account))),
+  ]);
+  return changed.length;
 };

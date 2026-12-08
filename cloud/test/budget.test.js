@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { ADDRESS_SHARE, RESERVE_SHARE } from "../src/budget.js";
 import { runScheduled } from "../src/index.js";
-import { MAX_COMMIT_CHUNKS, encodeFrames } from "../src/sync.js";
+import { MAX_COMMIT_CHUNKS, MAX_COMMIT_ITEMS, encodeFrames } from "../src/sync.js";
 import { fakeEnv } from "./fakeCloud.js";
 import { call, makeAccount } from "./helpers.js";
 
@@ -34,7 +34,7 @@ const usage = (env, account) => env.DB.sqlite.prepare("SELECT * FROM sync_users 
 test("I1: an item that is not deleted and has no chunks is refused: no upload, no row", async () => {
   const env = fakeEnv();
   const [ada] = await people(env, 1);
-  const items = Array.from({ length: 50 }, () => ({ id: hex(16), baseRev: 0, size: 0, chunks: [], meta: "A".repeat(1000) }));
+  const items = Array.from({ length: 20 }, () => ({ id: hex(16), baseRev: 0, size: 0, chunks: [], meta: "A".repeat(1000) }));
   const answer = await commit(env, ada, items);
   assert.equal(answer.status, 400);
   assert.equal(answer.data.error, "bad-item");
@@ -74,9 +74,8 @@ test("I1: the rows one account writes in a day are bounded, and a refused commit
   const [ada, bo] = await people(env, 2);
   const chunk = cid();
   await upload(env, ada, [chunk]);
-  const batch = () => Array.from({ length: 40 }, () => ({ id: hex(16), baseRev: 0, size: 10, chunks: [chunk], meta: "AAAA" }));
-  assert.equal((await commit(env, ada, batch())).status, 200);
-  assert.equal((await commit(env, ada, batch())).status, 200);
+  const batch = () => Array.from({ length: 20 }, () => ({ id: hex(16), baseRev: 0, size: 10, chunks: [chunk], meta: "AAAA" }));
+  for (let round = 0; round < 4; round += 1) assert.equal((await commit(env, ada, batch())).status, 200);
   const writes = env.DB.writes;
   const over = await commit(env, ada, batch());
   assert.equal(over.status, 429);
@@ -263,6 +262,63 @@ test("N5: the cron forgets the counts of days gone by", async () => {
   const [ada] = await people(env, 1);
   await upload(env, ada, [cid()]);
   assert.ok(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM cloud_spend").get().n >= 2);
+  const today = new Date().toISOString().slice(0, 10);
   await runScheduled(env, { at: Date.now() + 4 * 86_400_000 });
-  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM cloud_spend").get().n, 0);
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM cloud_spend WHERE day = ?").get(today).n, 0);
+});
+
+// --- The free plan's 50 database queries a request, and a run of the cron ----------------------
+
+test("no request of the sync store, at its largest, makes more than 50 database queries", async () => {
+  const env = fakeEnv({ OH_SYNC_QUOTA_MB: "50" });
+  const [ada] = await people(env, 1);
+  const ids = Array.from({ length: 64 }, cid);
+  let mark = env.DB.queries;
+  assert.equal((await upload(env, ada, ids)).status, 200);
+  assert.ok(env.DB.queries - mark <= 50, `an upload: ${env.DB.queries - mark}`);
+  mark = env.DB.queries;
+  assert.equal((await upload(env, ada, ids)).status, 200);
+  assert.ok(env.DB.queries - mark <= 50, `an upload of chunks already held: ${env.DB.queries - mark}`);
+  mark = env.DB.queries;
+  const most = await commit(env, ada, Array.from({ length: MAX_COMMIT_ITEMS }, (_, index) => ({ id: hex(16), baseRev: 0, size: 10, chunks: index % 2 ? [ids[index]] : [ids[index], cid()], meta: "AAAA" })));
+  assert.equal(most.status, 200);
+  assert.ok(most.data.results.some((result) => result.ok) && most.data.results.some((result) => result.missing));
+  assert.ok(env.DB.queries - mark <= 40, `a commit of ${MAX_COMMIT_ITEMS} items, some refused: ${env.DB.queries - mark} (room is left for a spend that has to look again)`);
+  mark = env.DB.queries;
+  assert.equal((await call(env, "POST", "/v1/sync/chunks/get", { token: ada.token, body: { ids } })).status, 200);
+  assert.ok(env.DB.queries - mark <= 50);
+  // One item more than a commit may carry is refused before anything is read.
+  assert.equal((await commit(env, ada, Array.from({ length: MAX_COMMIT_ITEMS + 1 }, () => ({ id: hex(16), baseRev: 0, size: 10, chunks: [ids[0]], meta: "" })))).status, 400);
+});
+
+test("a run of the cron, with far more to do than one run takes, makes at most 50 database queries, and gets through it over the runs", async () => {
+  const env = fakeEnv();
+  const accounts = [];
+  for (let index = 0; index < 40; index += 1) accounts.push(await makeAccount(env, { email: `c${index}@example.test`, name: `Crowd ${index.toString(36).toUpperCase()}x${index}`, fill: index + 1 }));
+  for (const [index, account] of accounts.entries()) {
+    // Each has uploaded (a look of the cron is due), has a profile, and changes it.
+    assert.equal((await upload(env, account, [cid()], { address: `198.51.100.${index + 1}` })).status, 200);
+    await call(env, "POST", "/v1/stats", { token: account.token, body: { turns: 1 } });
+    await call(env, "POST", "/v1/stats", { token: account.token, body: { turns: 1 } });
+  }
+  // Twenty of them delete their accounts.
+  for (const account of accounts.slice(20)) assert.equal((await call(env, "DELETE", "/v1/account", { token: account.token, body: { confirm: "delete", authKey: account.authKey } })).status, 200);
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM profiles WHERE stale = 1").get().n, 20);
+  const three = new Date().setUTCHours(3, 7, 0, 0) + 86_400_000;
+  let mark = env.DB.queries;
+  const hourly = await runScheduled(env, { at: three });
+  assert.ok(env.DB.queries - mark <= 50, `the hourly run at 03:00: ${env.DB.queries - mark}`);
+  assert.ok(Object.values(hourly).every((value) => !String(value).startsWith("failed")), JSON.stringify(hourly));
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM profiles WHERE stale = 1").get().n, 0, "every profile that waited is written");
+  mark = env.DB.queries;
+  await runScheduled(env, { at: three + 20 * 60_000, light: true });
+  assert.ok(env.DB.queries - mark <= 50, `a light run: ${env.DB.queries - mark}`);
+  // Deleted accounts' chunks: fifteen an hourly run, the rest the next.
+  await runScheduled(env, { at: three + 3_600_000 });
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM purge_queue").get().n, 0);
+  assert.equal([...env.BLOBS.objects.keys()].filter((key) => key.includes("/c/")).length, 20, "only the remaining accounts' chunks are left");
+  // Every remaining account has been looked at by now: four in each hourly run, sixteen in the light one.
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM sync_users WHERE gc_at > 0").get().n, 20);
+  // The cron's listings are counted, under their own name.
+  assert.ok(env.DB.sqlite.prepare("SELECT SUM(puts) AS n FROM cloud_spend WHERE scope = 'cron'").get().n >= 40);
 });

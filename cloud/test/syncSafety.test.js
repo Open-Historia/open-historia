@@ -41,11 +41,11 @@ test("I2: a chunk the account already holds is neither written again nor counted
   assert.equal(again.status, 200);
   assert.equal(env.BLOBS.ops.a - writes, 1, "only the new chunk was written");
   assert.equal(again.data.used, 300);
-  // Three rows for the day's count, three to give back what the held chunks were charged, one for the space.
-  assert.ok(env.DB.writes - d1Writes <= 7, `an upload costs a fixed few D1 rows, not one per chunk (${env.DB.writes - d1Writes})`);
+  // Three rows for the day's count, three to give back what the held chunks were charged.
+  assert.ok(env.DB.writes - d1Writes <= 6, `an upload costs a fixed few D1 rows, not one per chunk (${env.DB.writes - d1Writes})`);
   const fresh = env.DB.writes;
   await upload(env, ada.token, [4, 5, 6, 7, 8]);
-  assert.equal(env.DB.writes - fresh, 4, "four when every chunk is new");
+  assert.equal(env.DB.writes - fresh, 3, "three when every chunk is new");
 });
 
 test("I2: R2 writes are bounded per account and for everyone, per day", async () => {

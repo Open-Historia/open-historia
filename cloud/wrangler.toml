@@ -62,10 +62,14 @@ simple = { limit = 120, period = 60 }
 # binding = "IMPORT_COUNTER"
 # service = "oh-import-counter"
 
-# Once an hour: the leaderboard is made into one JSON file, imports of posted
-# scenarios are counted, sync garbage is collected, old sessions are dropped.
+# Once an hour (minute 7): the leaderboard is made into one JSON file, imports
+# of posted scenarios are counted, sync garbage is collected, the profiles that
+# changed are written, old sessions are dropped. At minutes 27 and 47: sync
+# garbage only. Three runs because the free plan allows a run 50 database
+# queries (src/index.js runScheduled). Keep the first one's text as it is: the
+# Worker tells the hourly run by it.
 [triggers]
-crons = ["7 * * * *"]
+crons = ["7 * * * *", "27,47 * * * *"]
 
 [vars]
 # Where the API is reached from the outside (used for the Google redirect and

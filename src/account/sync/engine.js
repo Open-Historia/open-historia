@@ -72,11 +72,11 @@ const STATE_VERSION = 1;
 const UPLOAD_BATCH_BYTES = 8 * 1024 * 1024;
 const UPLOAD_BATCH_CHUNKS = 64;
 const DOWNLOAD_BATCH = 64;
-// One commit: well inside what the server takes (cloud/src/sync.js: 100
-// items, 2,048 new chunks, 1 MB) and what its free plan's processor time
-// allows. An item larger than this goes in a commit of its own.
+// One commit: inside what the server takes (cloud/src/sync.js: 24 items,
+// 2,048 new chunks, 1 MB) and what its free plan's processor time and
+// database queries allow. An item larger than this goes in a commit of its own.
 const COMMIT_BATCH_BYTES = 512 * 1024;
-const COMMIT_BATCH_ITEMS = 40;
+const COMMIT_BATCH_ITEMS = 20;
 const COMMIT_BATCH_CHUNKS = 500;
 // (Its storage key is session.js's, which forgets the copies on signing out.)
 const BACKUPS_KEY = SYNC_BACKUPS_KEY;

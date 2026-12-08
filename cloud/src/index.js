@@ -25,7 +25,7 @@
 import { changePassword, createVault, googleSignIn, login, logout, prelogin, publicConfig, readVault, recoverFinish, recoverStart, refresh, replaceRecoveryCode, setPassphrase, signup, vaultByRecovery } from "./auth.js";
 import { clearWarning, deleteAccount, getAccount, listDevices, patchAccount, revokeDevice } from "./accountRoutes.js";
 import { sessionStands } from "./accounts.js";
-import { pruneSpend, spendChange, utcDay } from "./budget.js";
+import { cronPages, noteCronPages, pruneSpend, spendChange, utcDay } from "./budget.js";
 import { accountsEnabled, readConfig } from "./config.js";
 import { googleCallback } from "./google.js";
 import { corsHeaders, errorResponse, fail, html, json } from "./http.js";
@@ -148,26 +148,41 @@ export const handleRequest = async (request, env, ctx) => {
   }
 };
 
-// The hourly cron: the leaderboard, imports, sync garbage, profiles that
-// waited, old sessions and the counts of days gone by, and once a day the old
-// reports and log lines and the rows of items deleted long ago.
-export const runScheduled = async (env, { at = Date.now() } = {}) => {
+// The cron. Cloudflare's free plan allows a run 50 database queries, so every
+// step is a fixed few queries or a capped number of accounts (the numbers in
+// the margin are each step's most), and the work is spread over three runs an
+// hour (wrangler.toml):
+//   - the hourly run (minute 7): imports, the leaderboard, a little sync
+//     garbage, deleted accounts, old sessions, the profiles that waited, the
+//     counts of days gone by, and at 03:00 UTC the old reports and log lines
+//     and the rows of items deleted long ago;
+//   - the two light runs (minutes 27 and 47): sync garbage only, more
+//     accounts of it.
+// R2 listings the cron makes are bounded per day (budget.js cronPages).
+export const HOURLY_CRON = "7 * * * *";
+
+export const runScheduled = async (env, { at = Date.now(), light = false } = {}) => {
   const now = Math.floor(at / 1000);
-  const steps = {
-    leaderboard: () => materializeLeaderboard(env),
-    imports: () => countImports(env),
-    garbage: () => collectGarbage(env, { now }),
-    purge: () => purgeDeleted(env),
-    sessions: () => env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now).run(),
-    resets: () => env.DB.prepare("DELETE FROM resets WHERE expires_at < ?").bind(now).run(),
-    profiles: () => writeStaleProfiles(env),
-    daily: () => env.DB.prepare("DELETE FROM stats_daily WHERE day < ?").bind(utcDay(now - 3 * 86_400)).run(),
-    spend: () => pruneSpend(env.DB, now),
-    ...(new Date(at).getUTCHours() === 3 ? { moderation: () => pruneModeration(env, now), tombstones: () => pruneTombstones(env, { now }) } : {}),
-  };
+  const db = env.DB;
+  const pages = await cronPages(db, now).catch(() => ({ left: 0 })); // 1
+  const before = pages.left;
+  const steps = light
+    ? { garbage: () => collectGarbage(env, { now, accounts: 16, pages }) } // 33
+    : {
+      imports: () => countImports(env), // 8
+      leaderboard: () => materializeLeaderboard(env), // 3
+      garbage: () => collectGarbage(env, { now, accounts: 4, pages }), // 9
+      purge: () => purgeDeleted(env, { pages }), // 2
+      sessions: () => db.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now).run(), // 1
+      resets: () => db.prepare("DELETE FROM resets WHERE expires_at < ?").bind(now).run(), // 1
+      profiles: () => writeStaleProfiles(env), // 2
+      daily: () => db.prepare("DELETE FROM stats_daily WHERE day < ?").bind(utcDay(now - 3 * 86_400)).run(), // 1
+      spend: () => pruneSpend(db, now), // 1
+      ...(new Date(at).getUTCHours() === 3 ? { moderation: () => pruneModeration(env, now), tombstones: () => pruneTombstones(env, { now }) } : {}), // 3 + 2
+    };
   const outcome = {};
-  // Imports first: the leaderboard then shows what they just became.
-  for (const name of ["imports", ...Object.keys(steps).filter((key) => key !== "imports")]) {
+  // Imports first: the leaderboard and the profiles then show what they just became.
+  for (const name of Object.keys(steps)) {
     try {
       outcome[name] = await steps[name]();
     } catch (error) {
@@ -175,10 +190,11 @@ export const runScheduled = async (env, { at = Date.now() } = {}) => {
       console.error(`cloud cron: ${name} failed`, error);
     }
   }
+  if (Number.isFinite(before) && pages.left < before) await noteCronPages(db, now, before - pages.left).catch(() => {}); // 1
   return outcome;
 };
 
 export default {
   fetch: handleRequest,
-  scheduled: (event, env, ctx) => ctx.waitUntil(runScheduled(env, { at: event.scheduledTime })),
+  scheduled: (event, env, ctx) => ctx.waitUntil(runScheduled(env, { at: event.scheduledTime, light: event.cron !== HOURLY_CRON })),
 };

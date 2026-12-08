@@ -38,7 +38,7 @@
 
 import { FrameError, decodeFrames as decodeWire, encodeFrames } from "../../src/account/wire.js";
 import { SPEND_ROWS, refund, spend } from "./budget.js";
-import { bytes as bytesAnswer, fail, json, readJson } from "./http.js";
+import { HttpError, bytes as bytesAnswer, fail, json, readJson } from "./http.js";
 import { cleanDevice, nowSeconds } from "./accounts.js";
 
 export const CHUNK_ID = /^[A-Za-z0-9_-]{24}$/;
@@ -46,8 +46,10 @@ const ITEM_ID = /^[0-9a-f]{32}$/;
 const MAX_CHUNK_BYTES = 6 * 1024 * 1024;
 const MAX_BATCH_CHUNKS = 64;
 const MAX_BATCH_BYTES = 24 * 1024 * 1024;
-// A commit: the device sends far less (src/account/sync/engine.js).
-export const MAX_COMMIT_ITEMS = 100;
+// A commit: each item is a statement, and Cloudflare's free plan allows a
+// Worker 50 database queries a request (D1's limits page). With the session
+// check, the day's count and the commit's own, 24 items stay inside it.
+export const MAX_COMMIT_ITEMS = 24;
 export const MAX_COMMIT_BYTES = 1024 * 1024;
 // The new chunks one commit may name, and so the chunks one item may have:
 // an item must fit in a commit of its own.
@@ -175,10 +177,11 @@ const idsIn = (text) => {
 //     (everyone's). Nothing has been asked of R2 by then.
 //   - A chunk R2 already holds for the account is skipped: neither written
 //     again nor counted again (what was spent for it is given back).
-//   - The space is RESERVED in one conditional update before anything is
+//   - The space is RESERVED in a conditional update before anything is
 //     written, so uploads sent together cannot pass the quota between them;
 //     413 "quota" says the numbers.
-// Four D1 rows written per upload, however many chunks it carries.
+// Three D1 rows written per upload, however many chunks it carries (three
+// more when the account already held some of them).
 export const uploadChunks = async (request, env, config, auth) => {
   const length = Number(request.headers.get("Content-Length") || 0);
   if (length > MAX_BATCH_BYTES) fail(413, "too-large", "Upload in smaller batches.");
@@ -187,35 +190,54 @@ export const uploadChunks = async (request, env, config, auth) => {
   const entries = [...new Map(decodeFrames(body).map((entry) => [entry.id, entry])).values()];
   const db = env.DB;
   const ids = entries.map((entry) => entry.id);
+  const sizes = new Map(entries.map((entry) => [entry.id, entry.bytes.byteLength]));
+  const sum = (list) => list.reduce((total, id) => total + sizes.get(id), 0);
   // A chunk the cron's last look deleted, uploaded again, is a chunk again.
-  const receipt = await spend(env, config, request, auth.sub, {
-    puts: entries.length, reads: entries.length, rows: SPEND_ROWS + 1, gcDue: true, undoom: JSON.stringify(ids),
-  });
+  const cost = { puts: entries.length, reads: entries.length, rows: SPEND_ROWS, gcDue: true, undoom: JSON.stringify(ids) };
+  // The space is taken with the day's count, as if every chunk were new. An
+  // account too full for that may still hold some of these chunks already (an
+  // upload sent again): then the space is taken after R2 has said which.
+  let receipt;
+  let spaceTaken = true;
+  try {
+    receipt = await spend(env, config, request, auth.sub, { ...cost, bytes: sum(ids), chunks: entries.length });
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 413) throw error;
+    spaceTaken = false;
+    receipt = await spend(env, config, request, auth.sub, { ...cost, rows: SPEND_ROWS + 1 });
+  }
   const held = await heldByHead(env, auth.sub, ids);
   const fresh = entries.filter((entry) => !held.has(entry.id));
-  if (held.size) await refund(env, receipt, { puts: held.size });
-  if (!fresh.length) return json({ stored: 0, used: receipt.used, quota: config.syncQuotaBytes });
-  const incoming = fresh.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
-  const reserved = await db.prepare(
-    `UPDATE sync_users SET used_bytes = used_bytes + ?1, chunks = chunks + ?2
-     WHERE account_id = ?3 AND used_bytes + ?1 <= ?4 AND chunks + ?2 <= ?5 RETURNING used_bytes`,
-  ).bind(incoming, fresh.length, auth.sub, config.syncQuotaBytes, config.syncMaxChunks).first();
-  if (!reserved) {
-    await refund(env, receipt, { puts: fresh.length });
-    const now = await db.prepare("SELECT used_bytes FROM sync_users WHERE account_id = ?").bind(auth.sub).first();
-    const used = Number(now?.used_bytes || 0);
-    if (used + incoming > config.syncQuotaBytes) {
-      fail(413, "quota", "Your synced things have reached the space your account has.", { used, quota: config.syncQuotaBytes });
+  const incoming = sum(fresh.map((entry) => entry.id));
+  let used = receipt.used;
+  if (spaceTaken) {
+    if (held.size) await refund(env, receipt, { puts: held.size, bytes: sum([...held]), chunks: held.size });
+    used -= sum([...held]);
+  } else {
+    if (held.size) await refund(env, receipt, { puts: held.size });
+    const reserved = fresh.length ? await db.prepare(
+      `UPDATE sync_users SET used_bytes = used_bytes + ?1, chunks = chunks + ?2
+       WHERE account_id = ?3 AND used_bytes + ?1 <= ?4 AND chunks + ?2 <= ?5 RETURNING used_bytes`,
+    ).bind(incoming, fresh.length, auth.sub, config.syncQuotaBytes, config.syncMaxChunks).first() : { used_bytes: used };
+    if (!reserved) {
+      await refund(env, receipt, { puts: fresh.length });
+      const now = await db.prepare("SELECT used_bytes FROM sync_users WHERE account_id = ?").bind(auth.sub).first();
+      const full = Number(now?.used_bytes || 0);
+      if (full + incoming > config.syncQuotaBytes) {
+        fail(413, "quota", "Your synced things have reached the space your account has.", { used: full, quota: config.syncQuotaBytes });
+      }
+      fail(413, "too-many-items", "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.");
     }
-    fail(413, "too-many-items", "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.");
+    used = Number(reserved.used_bytes);
   }
+  if (!fresh.length) return json({ stored: 0, used, quota: config.syncQuotaBytes });
   try {
     await Promise.all(fresh.map((entry) => env.BLOBS.put(chunkKey(auth.sub, entry.id), entry.bytes)));
   } catch (error) {
     await refund(env, receipt, { puts: fresh.length, bytes: incoming, chunks: fresh.length }).catch(() => {});
     throw error;
   }
-  return json({ stored: fresh.length, used: Number(reserved.used_bytes), quota: config.syncQuotaBytes });
+  return json({ stored: fresh.length, used, quota: config.syncQuotaBytes });
 };
 
 // POST /v1/sync/chunks/get { ids } → the chunks found, framed; a missing one is left out.
@@ -392,14 +414,23 @@ export const commitItems = async (request, env, config, auth) => {
 
 // --- The cron's housekeeping ------------------------------------------------------------
 
+// Every page of a listing, to `onPage`; how many pages it took.
 const listAll = async (bucket, prefix, onPage) => {
   let cursor;
+  let pages = 0;
   do {
-    const page = await bucket.list({ prefix, cursor, limit: 1000 });
+    const page = await bucket.list({ prefix, cursor, limit: LIST_PAGE });
+    pages += 1;
     await onPage(page.objects || []);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
+  return pages;
 };
+
+// The cron works inside two bounds of the free plan (index.js runScheduled):
+// 50 database queries a run, so each step here is a fixed few queries or a
+// capped number of accounts; and R2's listings (class A operations), of which
+// the cron may use `pages.left` more today.
 
 // What an account's rows take in the database, counted again from the rows
 // (a commit keeps the count as it goes: commitItems).
@@ -407,21 +438,16 @@ const INDEX_BYTES_OF = `(SELECT COALESCE(SUM(${ROW_BYTES} + LENGTH(chunks) + LEN
 
 // Rows of items deleted long ago: every device that was going to hear of the
 // deletion has, and the rows would otherwise be kept (and counted) for ever.
-// A bounded number each run, and the accounts' index space counted again.
+// A bounded number each run, and the accounts' index space counted again:
+// two queries, however many rows and accounts.
 export const pruneTombstones = async (env, { now = nowSeconds(), rows = TOMBSTONES_A_RUN } = {}) => {
   const db = env.DB;
-  const { results } = await db.prepare("SELECT account_id, item_id FROM sync_items WHERE deleted = 1 AND updated_at < ? LIMIT ?")
-    .bind(now - TOMBSTONE_SECONDS, rows).all();
+  const { results } = await db.prepare(
+    `DELETE FROM sync_items WHERE rowid IN (SELECT rowid FROM sync_items WHERE deleted = 1 AND updated_at < ? LIMIT ?) RETURNING account_id`,
+  ).bind(now - TOMBSTONE_SECONDS, rows).all();
   if (!results?.length) return 0;
-  const byAccount = new Map();
-  for (const row of results) byAccount.set(row.account_id, [...(byAccount.get(row.account_id) ?? []), row.item_id]);
-  const statements = [];
-  for (const [account, ids] of byAccount) {
-    statements.push(db.prepare("DELETE FROM sync_items WHERE account_id = ?1 AND deleted = 1 AND updated_at < ?2 AND item_id IN (SELECT value FROM json_each(?3))")
-      .bind(account, now - TOMBSTONE_SECONDS, JSON.stringify(ids)));
-    statements.push(db.prepare(`UPDATE sync_users SET index_bytes = ${INDEX_BYTES_OF} WHERE account_id = ?`).bind(account));
-  }
-  await db.batch(statements);
+  const accounts = [...new Set(results.map((row) => row.account_id))];
+  await db.prepare(`UPDATE sync_users SET index_bytes = ${INDEX_BYTES_OF} WHERE account_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(accounts)).run();
   return results.length;
 };
 
@@ -437,12 +463,15 @@ export const pruneTombstones = async (env, { now = nowSeconds(), rows = TOMBSTON
 // deleted are kept (gc_doomed) until the next look, so a commit that checked
 // one just before is refused (missing) rather than pointing at it. One row
 // written per account looked at.
-export const collectGarbage = async (env, { accounts = 10, now = nowSeconds() } = {}) => {
+// Two queries an account looked at, and the account looked at longest ago first.
+export const collectGarbage = async (env, { accounts = 4, now = nowSeconds(), pages = { left: Infinity } } = {}) => {
   const db = env.DB;
-  const { results } = await db.prepare("SELECT account_id, rev, gc_candidates FROM sync_users WHERE gc_due = 1 AND gc_at <= ? LIMIT ?")
+  const { results } = await db.prepare("SELECT account_id, rev, gc_candidates, chunks FROM sync_users WHERE gc_due = 1 AND gc_at <= ? ORDER BY gc_at LIMIT ?")
     .bind(now - GC_EVERY_SECONDS, accounts).all();
   let deleted = 0;
-  for (const { account_id: account, rev, gc_candidates: saved } of results || []) {
+  for (const { account_id: account, rev, gc_candidates: saved, chunks } of results || []) {
+    // The day's listings are spent: the rest wait for tomorrow's.
+    if (pages.left < pagesFor(chunks)) break;
     const { results: live } = await db.prepare("SELECT DISTINCT j.value AS id FROM sync_items i, json_each(i.chunks) j WHERE i.account_id = ? AND i.deleted = 0")
       .bind(account).all();
     const referenced = new Set((live || []).map((row) => row.id));
@@ -457,7 +486,7 @@ export const collectGarbage = async (env, { accounts = 10, now = nowSeconds() } 
     const sizes = new Map();
     let used = 0;
     let held = 0;
-    await listAll(env.BLOBS, `u/${account}/c/`, async (objects) => {
+    pages.left -= await listAll(env.BLOBS, `u/${account}/c/`, async (objects) => {
       for (const object of objects) {
         const id = object.key.slice(object.key.lastIndexOf("/") + 1);
         used += object.size;
@@ -489,18 +518,22 @@ export const collectGarbage = async (env, { accounts = 10, now = nowSeconds() } 
 };
 
 // A deleted account's chunks, emptied out of R2.
-// Fifty accounts an hour: what the privacy policy's "within the hour" needs
-// for all but a wave of deletions, which then takes the hours after.
-export const purgeDeleted = async (env, { accounts = 50 } = {}) => {
-  const { results } = await env.DB.prepare("SELECT account_id FROM purge_queue LIMIT ?").bind(accounts).all();
+// Fifteen accounts an hour: what the privacy policy's "within the hour" needs
+// for all but a wave of deletions, which then takes the hours after. Two
+// queries, however many accounts.
+export const purgeDeleted = async (env, { accounts = 15, pages = { left: Infinity } } = {}) => {
+  const { results } = await env.DB.prepare("SELECT account_id FROM purge_queue ORDER BY queued_at LIMIT ?").bind(accounts).all();
   let deleted = 0;
+  const done = [];
   for (const { account_id: account } of results || []) {
-    await listAll(env.BLOBS, `u/${account}/`, async (objects) => {
+    if (pages.left < 1) break;
+    pages.left -= await listAll(env.BLOBS, `u/${account}/`, async (objects) => {
       if (!objects.length) return;
       await env.BLOBS.delete(objects.map((object) => object.key));
       deleted += objects.length;
     });
-    await env.DB.prepare("DELETE FROM purge_queue WHERE account_id = ?").bind(account).run();
+    done.push(account);
   }
+  if (done.length) await env.DB.prepare("DELETE FROM purge_queue WHERE account_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(done)).run();
   return deleted;
 };

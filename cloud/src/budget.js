@@ -46,7 +46,8 @@ const RESOURCES = Object.freeze(["puts", "reads", "rows"]);
 const COLUMN = Object.freeze({ puts: "puts", reads: "reads", rows: "row_writes" });
 // Rows a spend itself writes: the account's, the address's, the total's.
 export const SPEND_ROWS = 3;
-const ATTEMPTS = 4;
+// Each attempt is six queries; a request may make 50 (the free plan).
+const ATTEMPTS = 3;
 
 export const utcDay = (seconds = Math.floor(Date.now() / 1000)) => new Date(seconds * 1000).toISOString().slice(0, 10);
 
@@ -190,6 +191,19 @@ export const refund = async (env, receipt, back) => {
 // that is not the sync store's): counted, and refused past the day's bound
 // before it writes anything else.
 export const spendChange = (env, config, request, account) => spend(env, config, request, account, { changes: 1 });
+
+// The cron's own listings of R2 (looking for chunks nothing points at,
+// emptying deleted accounts) are class A operations too. They are not the
+// players', so they have a day's bound of their own, counted under "cron".
+export const CRON_PAGES_PER_DAY = 3000;
+export const cronPages = async (db, now) => {
+  const row = await db.prepare("SELECT puts FROM cloud_spend WHERE day = ? AND scope = 'cron'").bind(utcDay(now)).first();
+  return { left: Math.max(0, CRON_PAGES_PER_DAY - Number(row?.puts || 0)) };
+};
+export const noteCronPages = (db, now, used) => db.prepare(
+  `INSERT INTO cloud_spend (day, scope, puts) VALUES (?1, 'cron', ?2)
+   ON CONFLICT(day, scope) DO UPDATE SET puts = puts + excluded.puts`,
+).bind(utcDay(now), used).run();
 
 // The cron: counts of days gone by.
 export const pruneSpend = (db, now) => db.prepare("DELETE FROM cloud_spend WHERE day < ?").bind(utcDay(now - 2 * 86_400)).run();

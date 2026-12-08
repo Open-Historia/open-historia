@@ -27,6 +27,7 @@ class FakeStatement {
   }
   async first(column) {
     await this.db.pause();
+    this.db.queries += 1;
     this.db.reads += 1;
     const row = this.statement().get(...this.params) ?? null;
     if (row && /^\s*(insert|update|delete)/i.test(this.sql)) this.db.writes += 1;
@@ -34,12 +35,14 @@ class FakeStatement {
   }
   async all() {
     await this.db.pause();
+    this.db.queries += 1;
     this.db.reads += 1;
     const results = this.statement().all(...this.params).map((row) => ({ ...row }));
     return { results, success: true, meta: {} };
   }
   async run() {
     await this.db.pause();
+    this.db.queries += 1;
     const outcome = this.statement().run(...this.params);
     if (outcome.changes) this.db.writes += 1;
     return { success: true, meta: { changes: Number(outcome.changes), last_row_id: Number(outcome.lastInsertRowid) } };
@@ -47,6 +50,7 @@ class FakeStatement {
   // One statement of a batch, answered the way D1 answers it: rows for a
   // statement that returns any (SELECT, RETURNING), and the changes made.
   runSync() {
+    this.db.queries += 1;
     if (/^\s*select\b|\breturning\b/i.test(this.sql)) {
       const before = this.db.sqlite.prepare("SELECT total_changes() AS n").get().n;
       const results = this.statement().all(...this.params).map((row) => ({ ...row }));
@@ -65,6 +69,9 @@ export class FakeD1 {
     this.sqlite = new DatabaseSync(":memory:");
     this.reads = 0;
     this.writes = 0;
+    // Every statement run, a batch's each: what Cloudflare's free plan allows
+    // 50 of in one request or one run of the cron.
+    this.queries = 0;
     for (const file of fs.readdirSync(MIGRATIONS).filter((name) => name.endsWith(".sql")).sort()) {
       this.sqlite.exec(fs.readFileSync(path.join(MIGRATIONS, file), "utf8"));
     }

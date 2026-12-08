@@ -61,8 +61,8 @@ export const readConfig = (env = {}) => {
       }),
       total: Object.freeze({
         puts: number(env.OH_SYNC_PUTS_PER_DAY_TOTAL, 25_000, { min: 64 }),
-        reads: number(env.OH_SYNC_READS_PER_DAY_TOTAL, 250_000, { min: 64 }),
-        rows: number(env.OH_SYNC_ROWS_PER_DAY_TOTAL, 50_000, { min: 100 }),
+        reads: number(env.OH_SYNC_READS_PER_DAY_TOTAL, 200_000, { min: 64 }),
+        rows: number(env.OH_SYNC_ROWS_PER_DAY_TOTAL, 60_000, { min: 100 }),
       }),
       changes: number(env.OH_CHANGES_PER_DAY, 300, { min: 10 }),
     }),
