@@ -146,6 +146,11 @@ const ALLOWED = {
   "Game/Map/Units.jsx": ['polity?.flag || "",'],
   // Counting a roster's rows, and building them: mergePolityRoster takes only pictures.
   "Editor/PolitiesPanel.jsx": ["const incomingFlags = rows.filter((row) => clean(row.flag || row.flagUrl || row.flag_url || row.flagDataUrl)).length;"],
+  // The Workshop's new-country form (beta's Map Editor V2): whether a flag is chosen, the chosen
+  // value handed on to be stored, and one <img> given bundledFlagUrl of it, which is the door.
+  "Editor/CountryCreationForm.jsx": ["draft.note.trim() || draft.population.trim() || draft.military || draft.color || draft.flag ||", "{draft.flag ? <img src={bundledFlagUrl(draft.flag)} alt=\"Selected polity flag\"", "<span style={hint}>{draft.flag ? \"Flag chosen\" : \"No custom flag selected\"}</span>", "name: draft.name.trim(), flag: draft.flag,", "{draft.flag && <button type=\"button\" style={pillButton(false)} onClick={() => patch(\"flag\", null)}>Clear</button>}", "<SummaryRow title=\"Starting flag\" value={draft.flag ? \"Chosen\" : \"Not set\"} />"],
+  // The flag picker is told the draft's current flag, which it shows through the door.
+  "Editor/MapEditor.jsx": ["currentFlag={flagPickerFor?.kind === \"country-draft\" ? flagPickerFor.flag : flagPickerFor ? d.flags?.[flagPickerFor] : null}"],
   "Editor/ProvinceImportPanel.jsx": ["record.flag ??", "flag: row.flag || null,", "flags: rows.filter((row) => row.flag).length,"],
 };
 const RAW_READ = /\bJSON_URLS\.flags\b|(?:\?\.|\]\.|\b[A-Za-z_$][\w$]*\.)flag\b(?![\w$(:])|\bdoc\.flags\b/;
