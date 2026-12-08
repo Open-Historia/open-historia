@@ -33,7 +33,7 @@ import { isSeal, newSeal, openExchange, openPoliticalAssessment } from "../../ru
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { Actions } from "./actions";
 import { Social } from "./social.jsx";
-import { DOCK_BOTTOM_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, useDockGeometry } from "./hudDock.js";
+import { DOCK_BOTTOM_REM, DOCK_GAP_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, useDockGeometry } from "./hudDock.js";
 import { documentsReadableBy, isDocumentExchange } from "../../runtime/reportDelivery.js";
 import { Presence } from "./presence.jsx";
 import StorageProblemNotice from "./storageProblemNotice.jsx";
@@ -81,8 +81,6 @@ import { askHostForInstitution } from "../../runtime/sharedInstitutions.js";
 import { setOpenConversation } from "../../runtime/openConversation.js";
 import { chatInboxSignature, holdChatsInListOrder, nextChatActivityOrdinal, promoteChatActivity, sortChatsForInbox } from "../../runtime/chatInboxOrder.js";
 import "./diplomacyInbox.css";
-import "./notificationInbox.css";
-import {chatMessageCount,isChatUnread,isIncomingDiplomaticMessage,foreignChatSender,notificationPreview,unreadNotificationItems,markNotificationItemsRead} from "./notificationInbox.js";
 
 // Who the player is and when it is: all this panel reads of game.json.
 const selectGameIdentity = (game) => ({
@@ -2959,6 +2957,7 @@ const ACTIVE_REPLY_GRACE_MS = 15000;
 
 // Shared floating-UI spacing. The toast is anchored immediately LEFT of the
 // native top-right date/turn control rather than to a fixed screen corner.
+const FLOATING_UI_EDGE_GAP = "0.75rem";
 
 // Event-driven, with a slow safety interval (see the toolbar watcher).
 const NOTIFICATION_VISIBLE_POLL_MS = 0; // event-driven; external safety runs on tab return
@@ -3094,6 +3093,24 @@ const recordRecentDiplomaticOutgoing = (chatId) => {
     recentOutgoingByChat.set(String(chatId), Date.now());
 };
 
+const notificationPreview = (message) => {
+    const body = String(message?.text ?? message?.content ?? message?.message ?? "")
+        .replace(/\*\*/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (!body) return "New diplomatic message received.";
+    return body.length <= 180 ? body : `${body.slice(0, 177)}…`;
+};
+
+const foreignChatSender = (chat, message) =>
+    String(message?.speaker || chat?.countries?.[0]?.name || "Diplomatic message").trim();
+
+const isIncomingDiplomaticMessage = (message) => {
+    const role = String(message?.role ?? "").trim().toLowerCase();
+    return role === "leader" || role === "assistant" || role === "npc";
+};
+
+
 // ── Unread tracking ───────────────────────────────────────────────────────────
 
 // Message totals per chat as of the last time the panel was open. Module-level
@@ -3116,16 +3133,20 @@ const readSeen = () => {
 };
 
 const writeSeen = (totals) => {
-    try {
-        const value = JSON.stringify(totals);
-        if (localStorage.getItem(SEEN_KEY) !== value) {
-            localStorage.setItem(SEEN_KEY, value);
-            window.dispatchEvent(new Event("oh:diplomacy-read-state"));
-        }
-    } catch { /* private mode / quota */ }
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(totals)); } catch { /* private mode / quota */ }
 };
 
+const chatMessageCount = (chat) => chat?.messages?.length ?? 0;
 const seenTotals = (list) => Object.fromEntries(list.map((c) => [String(c.id), chatMessageCount(c)]));
+
+// Unread = more messages than when the panel was last open. A chat with no entry
+// is unread (that is how a brand-new conversation surfaces) — but only once a
+// baseline exists, so a first run doesn't light up every existing chat.
+const isChatUnread = (chat, seen) => {
+    if (!seen) return false;
+    const prev = seen[String(chat.id)];
+    return prev === undefined || chatMessageCount(chat) > prev;
+};
 
 // ── Activity-ordered correspondence ─────────────────────────────────────────
 // Canonical reads/writes persist activityOrdinal; legacy chats fall back to
@@ -5004,13 +5025,13 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
 
 // ── Chat toolbar button ───────────────────────────────────────────────────────
 
-const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationCenterOpen, onToggleNotifications, notificationDockTarget }) => {
+const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
     const [hasOpened, setHasOpened] = useState(false);
     const [pendingCountry, setPendingCountry] = useState(null);
     const [pendingDraft, setPendingDraft] = useState("");
     const [unseenCount, setUnseenCount] = useState(0);
-    // The center and transient toasts portal above the HUD. The bell itself
-    // is a normal launcher in the dock.
+    // The bell and the toasts portal to document.body above the main menu's
+    // layer, so they would sit on the home screen unless told not to.
     const mainMenuOpen = useMainMenuOpen();
     const [isGenerating, setIsGenerating] = useState(false);
     const setChatOpen = () => { onToggle(); };
@@ -5020,7 +5041,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
     const [pendingChatId, setPendingChatId] = useState("");
     const [notificationItems, setNotificationItems] = useState([]);
     const [toastItems, setToastItems] = useState([]);
-    const [manualNotifications, setManualNotifications] = useState([]);
+    const [notificationCenterOpen, setNotificationCenterOpen] = useState(false);
     const [soundEnabled, setSoundEnabled] = useState(readNotificationSoundEnabled);
     const [desktopPermission, setDesktopPermission] = useState(() =>
         typeof Notification === "undefined" ? "unsupported" : Notification.permission
@@ -5032,8 +5053,14 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
     const notificationSeqRef = useRef(0);
     const isMobile = useIsMobile();
     const isTouch = useTouchPrimary();
-    // The shared bottom-panel router owns notification visibility and Back.
-    const centerItems = [...manualNotifications].reverse().concat(notificationItems);
+    // On a phone, Back closes the notification list (runtime/backToClose.js).
+    // "Open" is what is on screen: the list is not drawn while the panel or
+    // the main menu is, even if its flag is still set.
+    useBackToClose(
+        notificationCenterOpen && notificationItems.length > 0 && !isOpen && !mainMenuOpen,
+        () => setNotificationCenterOpen(false),
+    );
+
     // "Someone might be typing": the idle poll rolling for a diplomatic note
     // says when it starts and stops (simulationStatus.js), so the badge and the
     // panel's banner (below) change the moment it does. Subscribed whether or
@@ -5113,8 +5140,10 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
     useEffect(() => {
         if (isOpen) {
             setHasOpened(true);
-            // Opening the inbox does not mark every thread read.
-            // Only temporary toasts are cleared; unread rows follow readSeen().
+            // Opening the panel is where the messages get read; the toasts and
+            // the center have done their job.
+            setNotificationCenterOpen(false);
+            setNotificationItems([]);
             setToastItems([]);
             for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
             toastTimersRef.current.clear();
@@ -5142,11 +5171,14 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
     };
 
     const openNotificationChat = (item) => {
-        if (!item?.chatId || item.gameKey !== notificationCursorStorageKey()) return;
+        if (!item) return;
         removeToast(item.id);
-        setManualNotifications(current => current.filter(entry => entry.id !== item.id));
+        if (!item.chatId) return;
+
+        setNotificationItems((current) => current.filter((entry) => entry.id !== item.id));
+        setNotificationCenterOpen(false);
         setPendingChatId(String(item.chatId));
-        onOpenChat();
+        if (!isOpen) onToggle();
     };
 
     const pushNotification = (chat, message, source = "poll") => {
@@ -5154,14 +5186,13 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
             id: ++notificationSeqRef.current,
             at: Date.now(),
             source,
-            gameKey: notificationCursorStorageKey(),
             chatId: String(chat?.id ?? ""),
             sender: foreignChatSender(chat, message),
             preview: notificationPreview(message),
             gameDate: String(message?.time ?? ""),
         };
 
-        if (source.startsWith("manual-")) setManualNotifications((current) => [...current, item].slice(-MAX_NOTIFICATION_ITEMS));
+        setNotificationItems((current) => [...current, item].slice(-MAX_NOTIFICATION_ITEMS));
         setToastItems((current) => [...current, item].slice(-4));
 
         const timer = setTimeout(() => removeToast(item.id), 12000);
@@ -5358,16 +5389,18 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                     changedChats,
                 };
 
-                // Same per-thread read baseline as the diplomacy inbox. Rebuild
-                // from the revealed canonical projection even after a page reload.
-                let seen = readSeen();
-                if (seen === null) {
-                    seen = seenTotals(open);
-                    writeSeen(seen);
+                // Existing badge semantics stay intact: unread count is per thread.
+                if (isOpen) {
+                    setUnseenCount(0);
+                } else {
+                    const seen = readSeen();
+                    if (seen === null) {
+                        writeSeen(seenTotals(open));
+                        setUnseenCount(0);
+                    } else {
+                        setUnseenCount(open.filter((chat) => isChatUnread(chat, seen)).length);
+                    }
                 }
-                const unread = unreadNotificationItems(sortChatsByRecency(open), seen, gameKey);
-                setNotificationItems(unread);
-                setUnseenCount(unread.length);
             } catch {
                 // One failed read must not disturb the last good UI state.
             }
@@ -5380,33 +5413,16 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
         };
 
         const onExternalChatUpdate = () => {
-            void check(null, { force: false });
+            void loadAllChats({ force: false }).then((saved) => check(saved)).catch(() => {});
         };
 
-        let visibilityHandle = null;
-        let visibilityUsedIdle = false;
-        const cancelVisibilityHandle = () => {
-            if (visibilityHandle === null) return;
-            if (visibilityUsedIdle && typeof window.cancelIdleCallback === "function") {
-                window.cancelIdleCallback(visibilityHandle);
-            } else {
-                clearTimeout(visibilityHandle);
-            }
-            visibilityHandle = null;
-        };
         const onVisibilityChange = () => {
             if (document.hidden) return;
-            cancelVisibilityHandle();
-            const run = () => {
-                visibilityHandle = null;
-                if (!cancelled) void check(null, { force: true });
-            };
+            const run = () => void check(null, { force: true });
             if (typeof window.requestIdleCallback === "function") {
-                visibilityUsedIdle = true;
-                visibilityHandle = window.requestIdleCallback(run, { timeout: 2500 });
+                window.requestIdleCallback(run, { timeout: 2500 });
             } else {
-                visibilityUsedIdle = false;
-                visibilityHandle = window.setTimeout(run, 250);
+                window.setTimeout(run, 250);
             }
         };
 
@@ -5415,7 +5431,6 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
         document.addEventListener("visibilitychange", onVisibilityChange);
         window.addEventListener("oh:runtime-json-updated", onRuntimeUpdate);
         window.addEventListener("oh:diplomacy-chats-updated", onExternalChatUpdate);
-        window.addEventListener("oh:diplomacy-read-state", onExternalChatUpdate);
         // A reveal step may uncover a letter the turn delivered.
         window.addEventListener(UNSEEN_EVENTS_CHANGED, onExternalChatUpdate);
         // A save switch is a different set of threads: drop the baseline and the
@@ -5426,22 +5441,17 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
             toastTimersRef.current.clear();
             setToastItems([]);
             setNotificationItems([]);
-            setManualNotifications([]);
-            setUnseenCount(0);
-            setPendingChatId("");
-            recentOutgoingByChat.clear();
+            setNotificationCenterOpen(false);
             void check(null, { force: true });
         };
         window.addEventListener("oh:active-game-changed", onActiveGameChanged);
 
         return () => {
             cancelled = true;
-            cancelVisibilityHandle();
             clearInterval(safety);
             document.removeEventListener("visibilitychange", onVisibilityChange);
             window.removeEventListener("oh:runtime-json-updated", onRuntimeUpdate);
             window.removeEventListener("oh:diplomacy-chats-updated", onExternalChatUpdate);
-            window.removeEventListener("oh:diplomacy-read-state", onExternalChatUpdate);
             window.removeEventListener(UNSEEN_EVENTS_CHANGED, onExternalChatUpdate);
             window.removeEventListener("oh:active-game-changed", onActiveGameChanged);
         };
@@ -5481,7 +5491,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
         window.__OH_DIPLO_NOTIFICATIONS__ = {
             status: () => ({
                 unreadChats: unseenCount,
-                notificationItems: centerItems.length,
+                notificationItems: notificationItems.length,
                 soundEnabled,
                 desktopPermission:
                     typeof Notification === "undefined"
@@ -5499,7 +5509,8 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                 for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
                 toastTimersRef.current.clear();
                 setToastItems([]);
-                setManualNotifications([]);
+                setNotificationItems([]);
+                setNotificationCenterOpen(false);
                 return true;
             },
             test: () => pushNotification(
@@ -5553,7 +5564,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
             }
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [unseenCount, centerItems.length, soundEnabled, desktopPermission]);
+    }, [unseenCount, notificationItems.length, soundEnabled, desktopPermission]);
 
     useEffect(() => {
         // The one subscription this component holds. A second copy of this effect
@@ -5571,7 +5582,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
     const notificationPortal = typeof document !== "undefined" && !mainMenuOpen
         ? ReactDOM.createPortal(
             <>
-            <div className="oh-notification-toasts"
+            <div
                 style={{
                     position: "fixed",
                     // Clear of the notch: below a status bar the page is drawn
@@ -5600,17 +5611,16 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                     most of its screen, and caught every tap there, for their
                     twelve seconds; held sideways it had room for two. The 🔔
                     keeps every one. */}
-                {!isOpen && !notificationCenterOpen && (isMobile || isTouch ? toastItems.slice(-1) : toastItems).map((item) => (
+                {!isOpen && (isMobile || isTouch ? toastItems.slice(-1) : toastItems).map((item) => (
                     <div
                         key={item.id}
-                        className="oh-notification-toast"
                         role={item.chatId ? "button" : undefined}
                         tabIndex={item.chatId ? 0 : -1}
                         onClick={() => {
                             if (item.chatId) openNotificationChat(item);
                         }}
                         onKeyDown={(event) => {
-                            if (!item.chatId || event.target !== event.currentTarget) return;
+                            if (!item.chatId) return;
                             if (event.key === "Enter" || event.key === " ") {
                                 event.preventDefault();
                                 openNotificationChat(item);
@@ -5684,33 +5694,156 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                 ))}
             </div>
 
-            {notificationCenterOpen && !isOpen && (
-                <section className="oh-notification-center" role="region" aria-label="Diplomatic notifications">
-                    <header className="oh-notification-heading">
-                        <div><strong>Diplomatic notifications</strong><span>{unseenCount > 0 ? "Diplomatic messages" : "No unread messages"}</span></div>
-                        <button type="button" className="oh-notification-icon oh-tap" aria-label="Close" onClick={onToggleNotifications}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
-                    </header>
-                    <div className="oh-notification-controls">
-                        <button type="button" className="oh-tap" onClick={toggleSound} title={soundEnabled ? "Mute diplomacy notification sound" : "Enable diplomacy notification sound"} aria-label={soundEnabled ? "Mute diplomacy notification sound" : "Enable diplomacy notification sound"} aria-pressed={soundEnabled}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" />{soundEnabled ? <path d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" /> : <path d="m16 9 5 6m0-6-5 6" />}</svg></button>
-                        <button type="button" className="oh-tap-row" onClick={enableDesktop} disabled={desktopPermission === "unsupported" || desktopPermission === "denied"} title="Desktop notification permission" aria-pressed={desktopPermission === "granted"}><span>Desktop</span>{desktopPermission === "granted" && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}</button>
-                        <button type="button" className="oh-tap-row" disabled={!centerItems.length} onClick={() => {
-                            if (notificationItems.length) writeSeen(markNotificationItemsRead(readSeen(), notificationItems, notificationCursorStorageKey()));
-                            setManualNotifications([]);
-                            for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
-                            toastTimersRef.current.clear();
-                            setToastItems([]);
-                        }}>Mark all read</button>
-                    </div>
-                    <div className="oh-notification-list">
-                        {centerItems.length === 0 && <div className="oh-notification-empty"><NotificationDockIcon /><strong>No unread messages</strong></div>}
-                        {centerItems.map(item => (
-                            <button type="button" key={item.id} className="oh-notification-row oh-tap-row" disabled={!item.chatId} onClick={() => openNotificationChat(item)}>
-                                <div className="oh-notification-row-heading"><strong data-no-translate="">{item.sender}</strong><span>{item.gameDate ? formatChatDateLabel(item.gameDate) : item.at ? new Date(item.at).toLocaleTimeString() : ""}</span></div>
-                                <div className="oh-notification-preview" data-no-translate="">{item.preview}</div>
-                            </button>
-                        ))}
-                    </div>
-                </section>
+            {notificationItems.length > 0 && !isOpen && (
+                <div
+                    style={{
+                        position: "fixed",
+                        // The V2 command dock now owns the bottom-left edge. Keep the
+                        // notification center immediately above it instead of colliding
+                        // with / disappearing underneath the dock.
+                        // In from a notch and up from the home indicator, as the
+                        // dock under it is (0 elsewhere).
+                        left: `calc(${FLOATING_UI_EDGE_GAP} + ${SAFE_LEFT})`,
+                        bottom: `calc(4.55rem + ${SAFE_BOTTOM})`,
+                        zIndex: 10050,
+                        fontFamily: "sans-serif",
+                    }}
+                >
+                    <Presence open={notificationCenterOpen}>
+                        <div
+                            style={{
+                                position: "absolute",
+                                left: 0,
+                                bottom: "3rem",
+                                // It starts 0.75rem in, so the same 0.75rem is left
+                                // at the right: `100vw - 1rem` put it 0.25rem from
+                                // the edge of a phone.
+                                width: `min(22rem, calc(100vw - 1.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT}))`,
+                                // It opens upward from 7.55rem above the bottom (the
+                                // bell's 4.55rem, then 3rem), so on a short screen it
+                                // may be the rest of it and no more: `- 7rem` ran it
+                                // 0.55rem off the top whenever the cap bit (a phone
+                                // held sideways, or with its browser bars showing),
+                                // and the top of its header with it.
+                                maxHeight: isMobile || isTouch
+                                    ? `min(27rem, calc(${APP_HEIGHT} - 8rem - ${SAFE_TOP}))`
+                                    : `min(27rem, calc(${APP_HEIGHT} - 7rem))`,
+                                overflowY: "auto",
+                                borderRadius: "16px",
+                                border: "1px solid rgba(230,230,233,0.18)",
+                                background: "rgba(29,29,32,0.69)",
+                                backdropFilter: "blur(28px) saturate(1.38)",
+                                WebkitBackdropFilter: "blur(28px) saturate(1.38)",
+                                boxShadow: "0 18px 50px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,255,255,0.08)",
+                                color: "white",
+                            }}
+                        >
+                            <div
+                                style={{
+                                    position: "sticky",
+                                    top: 0,
+                                    zIndex: 1,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "0.45rem",
+                                    padding: "0.65rem 0.75rem",
+                                    borderBottom: "1px solid rgba(255,255,255,0.08)",
+                                    background: "rgba(27,27,30,0.76)",
+                                    backdropFilter: "blur(18px)",
+                                    WebkitBackdropFilter: "blur(18px)",
+                                }}
+                            >
+                                <strong style={{ flex: 1, fontSize: "0.78rem" }}>
+                                    Diplomatic messages ({notificationItems.length})
+                                </strong>
+                                <button
+                                    className="oh-tap"
+                                    onClick={toggleSound}
+                                    title={soundEnabled ? "Mute diplomacy notification sound" : "Enable diplomacy notification sound"}
+                                    aria-label={soundEnabled ? "Mute diplomacy notification sound" : "Enable diplomacy notification sound"}
+                                    style={{ border: "none", background: "transparent", color: "rgba(255,255,255,0.72)", cursor: "pointer", fontSize: "0.82rem" }}
+                                >
+                                    {soundEnabled ? "🔊" : "🔇"}
+                                </button>
+                                <button
+                                    className="oh-tap-row"
+                                    onClick={enableDesktop}
+                                    title="Desktop notification permission"
+                                    style={{
+                                        border: "none",
+                                        background: "transparent",
+                                        color: desktopPermission === "granted" ? "#86efac" : "rgba(255,255,255,0.55)",
+                                        cursor: desktopPermission === "unsupported" ? "default" : "pointer",
+                                        fontSize: "0.68rem",
+                                    }}
+                                >
+                                    {desktopPermission === "granted" ? "Desktop ✓" : "Desktop"}
+                                </button>
+                                <button
+                                    className="oh-tap-row"
+                                    onClick={() => {
+                                        setNotificationItems([]);
+                                        setNotificationCenterOpen(false);
+                                    }}
+                                    style={{ border: "none", background: "transparent", color: "#93c5fd", cursor: "pointer", fontSize: "0.68rem" }}
+                                >
+                                    Clear
+                                </button>
+                            </div>
+
+                            {[...notificationItems].reverse().map((item) => (
+                                <button
+                                    key={item.id}
+                                    onClick={() => openNotificationChat(item)}
+                                    disabled={!item.chatId}
+                                    style={{
+                                        width: "100%",
+                                        border: "none",
+                                        borderBottom: "1px solid rgba(255,255,255,0.07)",
+                                        background: "transparent",
+                                        color: "white",
+                                        padding: "0.7rem 0.8rem",
+                                        textAlign: "left",
+                                        cursor: item.chatId ? "pointer" : "default",
+                                        fontFamily: "sans-serif",
+                                    }}
+                                >
+                                    <div style={{ fontSize: "0.76rem", fontWeight: 750 }}>{item.sender}</div>
+                                    <div style={{ marginTop: "0.2rem", fontSize: "0.7rem", lineHeight: 1.35, color: "rgba(255,255,255,0.62)" }}>
+                                        {item.preview}
+                                    </div>
+                                    <div style={{ marginTop: "0.25rem", fontSize: "0.62rem", color: "rgba(255,255,255,0.32)" }}>
+                                        {item.gameDate ? formatChatDateLabel(item.gameDate) : new Date(item.at).toLocaleTimeString()}
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    </Presence>
+
+                    <button
+                        className="oh-tap"
+                        onClick={() => setNotificationCenterOpen((open) => !open)}
+                        title="Diplomatic notifications"
+                        style={{
+                            minWidth: "2.8rem",
+                            height: "2.5rem",
+                            padding: "0 0.65rem",
+                            borderRadius: "10px",
+                            border: "1px solid rgba(230,230,233,0.20)",
+                            background: "rgba(32,32,35,0.67)",
+                            backdropFilter: "blur(24px) saturate(1.35)",
+                            WebkitBackdropFilter: "blur(24px) saturate(1.35)",
+                            color: "white",
+                            boxShadow: "0 8px 24px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.08)",
+                            cursor: "pointer",
+                            fontFamily: "sans-serif",
+                            fontWeight: 800,
+                            fontSize: "0.72rem",
+                        }}
+                    >
+                        🔔 {notificationItems.length > 99 ? "99+" : notificationItems.length}
+                    </button>
+                </div>
             )}
             </>,
             document.body,
@@ -5763,10 +5896,6 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                 ))}
             </span>
             </button>
-            {notificationDockTarget && ReactDOM.createPortal(<button type="button" className="oh-notification-dock oh-tap" aria-label="Diplomatic notifications" title="Diplomatic notifications" aria-pressed={notificationCenterOpen} onClick={onToggleNotifications}>
-                <NotificationDockIcon />
-                {centerItems.length > 0 && <span className="oh-notification-count">{centerItems.length > 99 ? "99+" : centerItems.length}</span>}
-            </button>, notificationDockTarget)}
             </>
         );
 };
@@ -5774,12 +5903,6 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
 // ── Toolbar ───────────────────────────────────────────────────────────────────
 
 // Continuance's diplomacy glyph — the launcher icons are one stroke family.
-const NotificationDockIcon = () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
-    </svg>
-);
-
 const DiplomacyDockIcon = () => (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z" />
@@ -5788,12 +5911,11 @@ const DiplomacyDockIcon = () => (
     </svg>
 );
 
-const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, onSetPanel, mapRef, actionsTab = null }) => {
+const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, mapRef, actionsTab = null }) => {
     const actorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
     const [hoveredChat, setHoveredChat]       = useState(false);
     const [hoveredActions, setHoveredActions] = useState(false);
     const [hoveredSocial, setHoveredSocial] = useState(false);
-    const [notificationDockTarget, setNotificationDockTarget] = useState(null);
     // A tap fires mouseenter, and on a touch screen nothing fires mouseleave
     // after it, so a launcher tapped once stayed lit and raised as if the
     // pointer were still over it. There the hover look is left out.
@@ -5807,16 +5929,13 @@ const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, onSetPanel, m
     // dark grey under a palette, so the buttons were themed and the tray round
     // them was not (the owner, 2026-11-09).
     return (
-        <div style={{ position: "fixed", bottom: `calc(${DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`, left: `calc(${DOCK_LEFT_REM}rem + ${SAFE_LEFT})`, height: `${DOCK_HEIGHT_REM}rem`, width: dock.width, gap: dock.gap, padding: "0 0.1rem", backgroundColor: "var(--oh-ui-glass-pill, var(--oh-hud-bg))", backdropFilter: "var(--oh-hud-blur)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontFamily: "sans-serif", borderRadius: "14px", border: "1px solid var(--oh-hud-border)", boxShadow: "var(--oh-hud-shadow-soft)" }}>
-        <Chat key={actorEpoch} hovered={canHover && hoveredChat} setHovered={setHoveredChat} isOpen={activePanel === "chat"} onToggle={() => onTogglePanel("chat")} onOpenChat={() => onSetPanel("chat")} notificationCenterOpen={activePanel === "notifications"} onToggleNotifications={() => onTogglePanel("notifications")} notificationDockTarget={notificationDockTarget} />
+        <div style={{ position: "fixed", bottom: `calc(${DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`, left: `calc(${DOCK_LEFT_REM}rem + ${SAFE_LEFT})`, height: `${DOCK_HEIGHT_REM}rem`, width: dock.width, gap: `${DOCK_GAP_REM}rem`, padding: "0 0.1rem", backgroundColor: "var(--oh-ui-glass-pill, var(--oh-hud-bg))", backdropFilter: "var(--oh-hud-blur)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontFamily: "sans-serif", borderRadius: "14px", border: "1px solid var(--oh-hud-border)", boxShadow: "var(--oh-hud-shadow-soft)" }}>
+        <Chat key={actorEpoch} hovered={canHover && hoveredChat} setHovered={setHoveredChat} isOpen={activePanel === "chat"} onToggle={() => onTogglePanel("chat")} />
         {/* Projects & Operations is the Actions panel's second tab (actions.jsx);
             the advisor opens it there with actionsTab. */}
         <Actions onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} requestedTab={actionsTab} hovered={canHover && hoveredActions} setHovered={setHoveredActions} isOpen={activePanel === "actions"} onToggle={() => onTogglePanel("actions")} />
         {/* Rostra, the social network (social.jsx), in the slot Projects had. */}
         {dock.launchers.includes("social") && <Social hovered={canHover && hoveredSocial} setHovered={setHoveredSocial} isOpen={activePanel === "social"} onToggle={() => onTogglePanel("social")} />}
-        {/* DOM and keyboard order follow the visual dock order. The notification
-            state stays owned by Chat; the target itself adds no flex item. */}
-        <span ref={setNotificationDockTarget} style={{ display: "contents" }} />
         </div>
     );
 });

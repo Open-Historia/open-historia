@@ -22,9 +22,9 @@ import { HostCostFields, HostCostSummary } from "./HostCostFields.jsx";
 
 const card = {
   background: "var(--oh-ui-surface, #12141a)",
-  border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.09))",
-  boxShadow: "none",
-  borderRadius: "10px",
+  border: "1px solid rgba(255,255,255,0.09)",
+  boxShadow: "0 14px 32px rgba(0,0,0,0.45)",
+  borderRadius: "18px",
   padding: "1.2rem 1.3rem",
 };
 const heading = { color: "#fff", fontSize: "1.1rem", fontWeight: 800, letterSpacing: "-0.01em", margin: "0 0 0.35rem" };

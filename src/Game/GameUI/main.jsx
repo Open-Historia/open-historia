@@ -894,7 +894,6 @@ const Main = ({
               onOpenAdvisor={openAdvisor}
               activePanel={activeBottomPanel}
               onTogglePanel={toggleBottomPanel}
-              onSetPanel={setActiveBottomPanel}
               mapRef={mapRef}
               actionsTab={actionsTab}
             />
