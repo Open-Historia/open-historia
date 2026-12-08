@@ -33,7 +33,6 @@ import { advisedForces } from "./advisorAutopilot.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
-import { TRIAL_CORES_MOST, createTrialPool, trialCoresOf } from "../../runtime/forces/trialPool.js";
 import { seatForces } from "../../runtime/forces/separation.js";
 import { createGround } from "../../runtime/forces/ground.js";
 import { holdersOf } from "../../runtime/forces/parties.js";
@@ -82,33 +81,11 @@ const atlasOf = async (front, world, loadRegions) => {
   const regions = engineRegionsOf(shapes, { nameOf: (id) => front.names.get(id) });
   const options = { water: waterTypeIds(list(world?.regionTypes)), map: front.map };
   const atlas = buildAtlas(regions, options);
-  // (What it was built from, for the cores the commanders' copies of the war are tried on to build it again: trialPoolOf.)
+  // (What it was built from: the weather reads its regions, and the worker is sent them.)
   atlas.madeFrom = { key, regions, options };
   atlases.set(key, atlas);
   while (atlases.size > ATLASES_KEPT) atlases.delete(atlases.keys().next().value);
   return atlas;
-};
-
-// The cores the commanders' copies of the war are tried on, together (runtime/forces/trialPool.js), each with the map
-// built again from what the engine's own was built from: one pool for the map being played, made the first time a war
-// is fought on it and let go when another map is. None where Web Workers cannot be had, or on a machine of few cores:
-// the copies are then tried on the page's own, one after another, as before, and the war is the same war.
-let trialPool = null;
-let trialPoolKey = "";
-const trialPoolOf = (atlas) => {
-  const made = atlas?.madeFrom;
-  if (!made || typeof Worker === "undefined") return null;
-  if (trialPool && trialPoolKey === made.key) return trialPool;
-  const size = trialCoresOf(globalThis.navigator?.hardwareConcurrency, TRIAL_CORES_MOST, globalThis.navigator?.deviceMemory);
-  if (!(size > 0)) return null;
-  trialPool?.close();
-  trialPoolKey = made.key;
-  trialPool = createTrialPool({
-    size,
-    map: { regions: made.regions, options: made.options },
-    spawn: () => new Worker(new URL("./forcesTrialWorker.js", import.meta.url), { type: "module", name: "openhistoria-forces-trials" }),
-  });
-  return trialPool;
 };
 
 // Everything the engine is told of a world that is not its forces: the map,
@@ -360,7 +337,7 @@ const pageReadingsOf = (world, game) => ({
   air: airOn(),
 });
 
-// A turn's war fought where it can be: in the worker, else on the page with the page's own map and cores (`doing`, the
+// A turn's war fought where it can be: in the worker, else on the page with the page's own map (`doing`, the
 // core's function of that kind: forcesTurnCore.js). `pageToo` false: in the worker or not at all (NOT_FOUGHT), for a
 // war fought ahead while the player reads (forcesPrethink.js), which never holds the page.
 const NOT_FOUGHT = Symbol("not fought");
@@ -382,7 +359,7 @@ const fightSomewhere = async (kind, doing, args, { world, game, campaignId, load
   if (!pageToo) return NOT_FOUGHT;
   const atlas = await atlasOf(front, world, loadRegions);
   if (!atlas) return null;
-  return doing({ ...shared, atlas, pause: pauseFor(signal), onDay, pool: trialPoolOf(atlas) });
+  return doing({ ...shared, atlas, pause: pauseFor(signal), onDay });
 };
 
 // The last periods fought ahead of their story, kept while the same turn is

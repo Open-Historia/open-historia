@@ -8,7 +8,7 @@ import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { applyTurn, forecastTurn, forgetForecast, rehearseTurn, settingFrom } from "./forcesTurnCore.js";
 import { answerTurn } from "./forcesTurnWorkerCore.js";
-import { COMMANDER_PLAINER, COMMANDER_SEARCH, COMMANDER_THOROUGH, commanderByDifficulty, facingPlayers } from "./forcesTurn.js";
+import { gameCommander } from "./forcesTurn.js";
 import { advisedForces, pendingAdvisorQuestions, withAdvisorAutopilot, withAutopilotOp, withWarAsks } from "./advisorAutopilot.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -51,12 +51,12 @@ test("the engine is told who is advised from the game: the player's own menu, ea
   assert.deepEqual(advisedForces(withAutopilotOp(on({ country: "Aland" }), { kind: "army", value: false })), { land: [], sea: ["Aland"], air: ["Aland"], ask: [], answers: [] });
 });
 
-test("an advised country is led by the game's best commander, whatever the difficulty", () => {
-  const wars = [war("Aland", "Borduria")];
-  const command = commanderByDifficulty({ difficulty: "easy", facing: facingPlayers(wars, ["Aland"]), losers: new Set(), pool: null, best: new Set(["aland"]) });
-  assert.equal(command.searchOf("Aland"), COMMANDER_THOROUGH, "the thorough commander, not the difficulty's");
-  assert.equal(command.searchOf("Borduria"), COMMANDER_PLAINER, "the country it fights is still led by the difficulty's");
-  assert.equal(commanderByDifficulty({ difficulty: "easy", facing: new Set(), losers: new Set(), pool: null }).searchOf("Aland"), COMMANDER_SEARCH);
+test("an advised country is led by the one commander every country nobody plays is, whatever the difficulty", () => {
+  // (The network alone, which tries nothing out: no commander of a turn looks in two halves.)
+  const command = gameCommander();
+  assert.equal(command.leaderOf("Aland"), "learnt");
+  assert.equal(command.leaderOf("Borduria"), "learnt");
+  assert.equal(command.prepare, undefined, "no copies of the war to be tried");
 });
 
 test("with the war handed over, a turn's war commands the player's army; without, it is left as it stands", async () => {
