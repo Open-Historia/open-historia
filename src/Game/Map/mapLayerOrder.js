@@ -148,10 +148,6 @@ export const MAP_LAYER_ORDER = [
   "fronts-arrows-edge",
   "fronts-arrows",
   // The ways the forces engine's formations came in the last skip, drawn as those arrows (ForcesArrows.jsx).
-  // The water each side's warships command (ForcesLayers.jsx): faint discs over the sea, under the ways the
-  // formations came and every name.
-  "forces-sea",
-  "forces-sea-edge",
   "forces-arrows-past",
   "forces-arrows-shadow",
   "forces-arrows-edge",

@@ -5,8 +5,6 @@
 //
 //   formationFeatures   a counter a formation, where it stands, with the
 //                       mode it is in; and a counter a fleet, at sea
-//   seaFeatures         the water each side's warships command, a disc
-//                       round each, in its country's colour
 //   baseFeatures        a mark a base: the formations of one country stationed
 //                       together, told as one with how many they are (what the
 //                       map shows of an army from too far off for its counters)
@@ -102,9 +100,7 @@ export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)"
   return collection(features);
 };
 
-// The water each side's warships command as the last run ended (runtime/forces/naval.js seaResult `command`): a disc
-// round each warship, as far as it commands, in its country's colour. The map draws them faint, one over another:
-// where a side's discs crowd, the sea is its.
+// A ring so many km round a place, for the orbits of wings circling.
 const DISC_SIDES = 48;
 const discOf = (lng, lat, km) => {
   const ring = [];
@@ -118,16 +114,6 @@ const discOf = (lng, lat, km) => {
     ring.push([lng + (((lngTo * 180) / Math.PI - lng + 540) % 360) - 180, (latTo * 180) / Math.PI]);
   }
   return ring;
-};
-export const seaFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", player = "" } = {}) => {
-  const own = nameKey(player);
-  const features = [];
-  for (const row of list(forces?.seas?.command)) {
-    const [owner, lng, lat, km] = row;
-    if (!owner || !Number.isFinite(lng) || !Number.isFinite(lat) || !(km > 0)) continue;
-    features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [discOf(lng, lat, km)] }, properties: { owner, rgb: colorOf(owner), mine: Boolean(own) && nameKey(owner) === own } });
-  }
-  return collection(features);
 };
 
 // WINGS CIRCLING (runtime/forces/air.js, kept as the forces' skies): round each area a country's wings flew over, an

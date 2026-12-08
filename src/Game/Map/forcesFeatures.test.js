@@ -247,13 +247,13 @@ test("those carried by sea or air wear a hull round their counter, under it", ()
   assert.match(layers, /motionReduced\("troops"\)/);
 });
 
-test("the fleets, the water they command and the wings circling have their place on the map, still and moving", () => {
+test("the fleets and the wings circling have their place on the map, still and moving", () => {
   const index = (id) => MAP_LAYER_ORDER.indexOf(id);
-  for (const id of ["forces-sea", "forces-sea-edge", "forces-sky-orbits", "forces-sky-planes", "forces-carriers", "forces-fleets", "forces-carriers-moving", "forces-fleets-moving"]) {
+  for (const id of ["forces-sky-orbits", "forces-sky-planes", "forces-carriers", "forces-fleets", "forces-carriers-moving", "forces-fleets-moving"]) {
     assert.ok(index(id) >= 0, `${id} is missing from the map's order`);
   }
-  // The water under every name; the wings under the counters; each hull under its counter, a fleet's over the formations'.
-  assert.ok(index("forces-sea-edge") > index("forces-sea") && index("forces-sea-edge") < index("country-curved-labels"));
+  // No discs of commanded water are drawn (the owner, 2026-12-07); the wings under the counters; each hull under its counter, a fleet's over the formations'.
+  assert.equal(index("forces-sea"), -1);
   assert.ok(index("forces-sky-planes") > index("forces-sky-orbits") && index("forces-sky-planes") < index("forces-troops"));
   for (const suffix of ["", "-moving"]) {
     assert.ok(index(`forces-carriers${suffix}`) < index(`forces-troops${suffix}`));

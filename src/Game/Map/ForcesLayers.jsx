@@ -58,7 +58,7 @@ import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundAt, groundJobs } from "./forcesGroundJobs.js";
-import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, seaFeatures, skyFeatures } from "./forcesFeatures.js";
+import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, skyFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { savedGround } from "../../runtime/forces/tree/saved.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -298,8 +298,6 @@ const ForcesLayers = () => {
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
   const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
-  // The water each side's fleets command (runtime/forces/naval.js): what supply by sea and a blockade go by.
-  const seaData = useMemo(() => (begun ? seaFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
   // Where wings circled (runtime/forces/air.js): their orbits, and their aircraft going round them as time goes by
   // (standing still with Reduce motion on).
   const skyData = useMemo(() => (begun ? skyFeatures(forces, { colorOf: colors.counter }) : { orbits: EMPTY, planes: EMPTY }), [begun, forces, colors]);
@@ -693,17 +691,6 @@ const ForcesLayers = () => {
             "circle-stroke-width": 2,
             "circle-stroke-color": ["get", "colour"],
           }}
-        />
-      </Source>
-      {/* The water each side's warships command: faint discs in their countries' colours, the edge dashed. */}
-      <Source id="forces-sea-source" type="geojson" data={seaData}>
-        <Layer id="forces-sea" type="fill" beforeId={lineBefore} paint={{ "fill-color": ["get", "rgb"], "fill-opacity": 0.07 }} />
-        <Layer
-          id="forces-sea-edge"
-          type="line"
-          beforeId={lineBefore}
-          layout={{ "line-cap": "round", "line-join": "round" }}
-          paint={{ "line-color": ["get", "rgb"], "line-width": ["case", ["get", "mine"], 1.4, 1], "line-opacity": 0.45, "line-dasharray": [3, 2] }}
         />
       </Source>
       {/* Wings circling over the areas they flew over: an orbit each, dashed, and their aircraft on it. */}
