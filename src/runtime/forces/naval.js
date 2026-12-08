@@ -171,13 +171,20 @@ export const enlistFleets = (run, stored, { unitTypes = [], qualityOf, daysSince
   // (Fleets an old save kept on land, moved to a harbour or struck off as it was first read: told now. begin.js)
   for (const note of list(stored.seas?.log)) run.seaLog.push({ ...note, day: 0, date: run.dateOf(0) });
   run.enlistFleet = enlist;
-  // Whether any water joins two places at sea (fleetCourse), asked by the joint staff: kept for the run.
+  // How long a fleet's way between two places at sea is (fleetCourse), in km, or null where no water joins them; and
+  // whether any does. Asked by the joint staff: kept for the run.
   const courses = new Map();
-  run.courseKnown = (from, to) => {
+  run.courseKm = (from, to) => {
     const key = `${Math.round(from[0] * 10)}|${Math.round(from[1] * 10)}|${Math.round(to[0] * 10)}|${Math.round(to[1] * 10)}`;
-    if (!courses.has(key)) courses.set(key, fleetCourse(run.atlas, from, to) !== null);
+    if (!courses.has(key)) {
+      const way = fleetCourse(run.atlas, from, to);
+      let length = way ? 0 : null;
+      if (way) for (let at = 1; at < way.length; at += 1) length += kmBetween(way[at - 1][0], way[at - 1][1], way[at][0], way[at][1], run.atlas.measure);
+      courses.set(key, length);
+    }
     return courses.get(key);
   };
+  run.courseKnown = (from, to) => run.courseKm(from, to) !== null;
   // (Those aboard a transport go where it goes.)
   const byId = new Map(run.troops.map((troop) => [troop.id, troop]));
   for (const ship of run.fleets) {

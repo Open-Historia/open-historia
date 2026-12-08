@@ -121,3 +121,21 @@ test("a staff keeps its fleets within reach of its own war, coasts and lanes: an
   const ocean = sail(30);
   assert.ok(ocean.every((far) => far <= THEATRE_KM), `an ocean away it keeps within its theatre: ${ocean.map(Math.round)} km out`);
 });
+
+test("nor round a continent: an enemy's coast across a strip of land, by sea only the long way round, is not gone after", () => {
+  // Aland's north sea and Isla's south sea, a strip of Aland between them, joined only at the far west end.
+  const W = 30;
+  const layout = ["A".repeat(W), "A" + "~".repeat(W - 2) + "A", "A~" + "A".repeat(W - 2), "A~" + "A".repeat(W - 2), "A" + "~".repeat(W - 4) + "IIA", "A" + "~".repeat(W - 4) + "IIA", "A".repeat(W)];
+  const capital = (name, row, col) => ({ name, lng: 20 + col + 0.5, lat: 52 - row - 0.5, population: 1e6, capital: true });
+  const world = worldOf({ layout, legend, step: 1, wars: [war("Aland", "Isla")], cities: [capital("Acity", 2, W - 3), capital("Icity", 5, W - 3)] });
+  const port = world.place(1, W - 3);
+  const line = [0, 1, 2].map((n) => world.fleet("Aland", 1, W - 3 - n, { unitType: of("Battleship").id, kind: "capital", port }));
+  world.fleet("Isla", 4, W - 4, { unitType: of("Destroyers").id, kind: "escort", port: world.place(4, W - 4) });
+  const result = world.run(6, { arms: false, unitTypes: carrierAge, players: ["Isla"] });
+  const measure = world.input().atlas.measure;
+  for (const ship of line) {
+    const now = result.fleet(ship.id);
+    assert.notEqual(now.order?.kind, "attack", "not sent the long way round after him");
+    assert.ok(kmBetween(port[0], port[1], now.lng, now.lat, measure) < 300, `it keeps to its own sea: ${now.lng}, ${now.lat}`);
+  }
+});
