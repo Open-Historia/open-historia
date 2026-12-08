@@ -222,6 +222,12 @@ pixels, the most the hub decodes). The picture is what a card shows. **Use** on 
 the design with the creator's own core (`flagSvgOfDesign`), so what goes on a country is what the
 design draws and the two cannot be different flags.
 
+The hub reads a flag file (and a mod file) with the game's own reader: it keeps copies of
+`server/flagFile.js` and `src/runtime/mods/modFile.js` and of what they import, pinned by
+`scripts/hub-readers/manifest.json`, and both repositories are tested on the same sample files
+(`scripts/hub-readers/README.md`). Change one of those files and `src/runtime/hubReaders.test.js`
+fails until the manifest is written again and the hub has the new copies.
+
 The same reader runs where a flag is published (the Community tab's Flags, and a flag menu's share,
 `communityFlags.js publishFlag`, which turns any SVG flag into a flag file or its PNG first), in the
 hub's gate (its copy, `scripts/lib/flag-file.mjs`, which releases the file written again from what it
