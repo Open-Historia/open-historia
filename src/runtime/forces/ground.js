@@ -1563,57 +1563,10 @@ export const createGround = (atlas, holders, stored = {}) => {
   // The days of the run as a world keeps them (painted.js): null where none changed anything. Past DAYS_NUMBERS_MOST
   // numbers, the run's first days are laid together into the ground it began from (the map plays it from the first
   // day kept).
-  const writeDays = () => {
-    if (!s.days || s.days.each.length === 0) return null;
-    const regionsTold = new Set(s.days.start.keys());
-    const start = new Map();
-    for (const region of regionsTold) start.set(region, { base: s.days.start.get(region).base, cells: s.days.start.get(region).cells });
-    const each = s.days.each.map((day) => day);
-    let first = 0;
-    const cost = () => {
-      let numbers = 0;
-      for (const { cells } of start.values()) numbers += cells.codes.length * 3;
-      for (const day of each) for (const entry of day.values()) numbers += entry.cells.length * 4;
-      return numbers;
-    };
-    while (each.length > 1 && cost() > daysMost) {
-      const day = each.shift();
-      first += 1;
-      for (const [region, entry] of day) {
-        const was = start.get(region) ?? { base: entry.base ?? holders.holder(region), cells: { codes: [], depths: [], names: [] } };
-        const base = entry.base ?? was.base;
-        start.set(region, { base, cells: laidOver(was.cells, entry.cells, base) });
-      }
-    }
-    const table = new Map();
-    const names = [];
-    const indexOf = (name) => {
-      let index = table.get(name);
-      if (index === undefined) {
-        index = names.length;
-        names.push(name);
-        table.set(name, index);
-      }
-      return index;
-    };
-    const ids = [...regionsTold].sort((one, other) => one - other);
-    const from = {};
-    for (const region of ids) {
-      const entry = start.get(region);
-      from[atlas.regions[region].id] = { b: indexOf(clean(entry.base)), ...(writeCells(entry.cells, table, names) ?? {}) };
-    }
-    const d = each.map((day) => {
-      const out = {};
-      for (const region of [...day.keys()].sort((one, other) => one - other)) {
-        const entry = day.get(region);
-        const cells = { codes: entry.cells.map((cell) => cell[0]), depths: entry.cells.map((cell) => cell[1]), names: entry.cells.map((cell) => clean(cell[2])) };
-        const flags = writeFlags(entry.fill);
-        out[atlas.regions[region].id] = { ...(entry.base !== null ? { b: indexOf(clean(entry.base)) } : {}), ...(writeCells(cells, table, names) ?? {}), ...(flags ? { f: flags } : {}) };
-      }
-      return out;
-    });
-    return { v: 1, first, names, from, d };
-  };
+  const writeDays = () => (s.days ? writeGroundDays(s.days, { atlas, holderOf: holders.holder, daysMost }) : null);
+  // (The days as they were kept, every one: a war fought in theatres has each theatre's laid together before they are
+  // written, writeGroundDays. Not copied: read before the run goes on.)
+  const daysRaw = () => (s.days ? { start: s.days.start, each: s.days.each } : null);
 
   // The ground as a world keeps it, with each region's holder in the records and shares.
   const write = () => {
@@ -1729,9 +1682,71 @@ export const createGround = (atlas, holders, stored = {}) => {
       s.clock += 1;
     },
     write,
+    daysRaw,
+    // (Every region whose ground was touched in the run, ever, in order: what a war fought in theatres asks of whose
+    // ground each changed: theatres.js.)
+    touchedEver: () => [...s.versions.keys()].sort((one, other) => one - other),
+    // (And how many times each was touched: the run's watch over a theatre reads what was touched each day.)
+    touches: () => s.versions,
     // What the tree is: its leaves and nodes, and the room its arrays take.
     stats: () => ({ ...countOf(s.t), bytes: s.t.cap * 35, holders: s.names.length - 1 }),
   };
+};
+
+// The days of a run as a world keeps them (painted.js), from what its ground kept of them ({ start, each }: each region's
+// ground as it was the first evening it changed, and what each evening changed): null where none changed anything. Past
+// `daysMost` numbers, the run's first days are laid together into the ground it began from (the map plays it from the
+// first day kept). `holderOf(region)`: who holds it in the records as the run ends.
+export const writeGroundDays = (days, { atlas, holderOf, daysMost = DAYS_NUMBERS_MOST }) => {
+  if (!days || days.each.length === 0) return null;
+  const regionsTold = new Set(days.start.keys());
+  const start = new Map();
+  for (const region of regionsTold) start.set(region, { base: days.start.get(region).base, cells: days.start.get(region).cells });
+  const each = days.each.map((day) => day);
+  let first = 0;
+  const cost = () => {
+    let numbers = 0;
+    for (const { cells } of start.values()) numbers += cells.codes.length * 3;
+    for (const day of each) for (const entry of day.values()) numbers += entry.cells.length * 4;
+    return numbers;
+  };
+  while (each.length > 1 && cost() > daysMost) {
+    const day = each.shift();
+    first += 1;
+    for (const [region, entry] of day) {
+      const was = start.get(region) ?? { base: entry.base ?? holderOf(region), cells: { codes: [], depths: [], names: [] } };
+      const base = entry.base ?? was.base;
+      start.set(region, { base, cells: laidOver(was.cells, entry.cells, base) });
+    }
+  }
+  const table = new Map();
+  const names = [];
+  const indexOf = (name) => {
+    let index = table.get(name);
+    if (index === undefined) {
+      index = names.length;
+      names.push(name);
+      table.set(name, index);
+    }
+    return index;
+  };
+  const ids = [...regionsTold].sort((one, other) => one - other);
+  const from = {};
+  for (const region of ids) {
+    const entry = start.get(region);
+    from[atlas.regions[region].id] = { b: indexOf(clean(entry.base)), ...(writeCells(entry.cells, table, names) ?? {}) };
+  }
+  const d = each.map((day) => {
+    const out = {};
+    for (const region of [...day.keys()].sort((one, other) => one - other)) {
+      const entry = day.get(region);
+      const cells = { codes: entry.cells.map((cell) => cell[0]), depths: entry.cells.map((cell) => cell[1]), names: entry.cells.map((cell) => clean(cell[2])) };
+      const flags = writeFlags(entry.fill);
+      out[atlas.regions[region].id] = { ...(entry.base !== null ? { b: indexOf(clean(entry.base)) } : {}), ...(writeCells(cells, table, names) ?? {}), ...(flags ? { f: flags } : {}) };
+    }
+    return out;
+  });
+  return { v: 1, first, names, from, d };
 };
 
 // ---- the tree as a world keeps it ----------------------------------------------------------------------------------

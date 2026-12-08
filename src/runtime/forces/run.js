@@ -158,6 +158,10 @@ const terrainOf = (atlas, areas) => {
 //   fidelity         how finely the ground is worked out (constants.js FULL_FIDELITY, TRIAL_FIDELITY): in full but
 //                    for a commander's copy of the war trying a plan (planner.js), the one switch every costly step
 //                    of the ground reads (taking.js)
+//   ids              { offset, step }: the numbers new formations, orders and fleets are given ids by, from the forces'
+//                    `next` plus `offset`, `step` apart. A war fought in theatres (theatres.js) gives each theatre its
+//                    own, so that no two give one id. None: from `next`, one apart. (`of`: (letter, owner) => the number
+//                    of the next id of a country's, in place of `next`: the tests' own, theatres.test.js)
 // `from`: a checkpoint of a run (run.checkpoint): the run goes on from the morning it was taken on, as that run would
 // have, with this input from then on. Only the same war may be gone on with: the same world, map, seed and script,
 // and the same days and dates and what happens on them until that morning (Game/AI/forcesTurn.js resumeDayOf says
@@ -239,7 +243,6 @@ export const createForcesRun = (input = {}, from = null) => {
     troops: [],
     orders: [],
     armies: stored.armies,
-    next: stored.next,
     flips: [],
     founded: [],
     log: [],
@@ -249,6 +252,21 @@ export const createForcesRun = (input = {}, from = null) => {
     losses: new Map(),
     drawn: new Map(),
     trespassed: new Set(),
+  };
+  // The number the next id is given by (`next`): one apart, or a theatre's `step` apart (input.ids). Whoever gives an
+  // id adds one to it (naval.js too): that is a step. (A checkpoint keeps it as the number it is: putId.)
+  const idStep = Math.max(1, Math.round(Number(input.ids?.step) || 1));
+  let nextId = stored.next + Math.max(0, Math.round(Number(input.ids?.offset) || 0));
+  Object.defineProperty(run, "next", {
+    enumerable: true,
+    get: () => nextId,
+    set: (value) => {
+      nextId = value > nextId ? nextId + idStep * Math.round(value - nextId) : value;
+    },
+  });
+  const mint = typeof input.ids?.of === "function" ? input.ids.of : null;
+  const putId = (value) => {
+    nextId = value;
   };
   // The ground of every region: its type's and the scenario's hard ground, what each makes of a march and of a
   // defence, and where nobody goes (conditions.js groundOf).
@@ -485,9 +503,9 @@ export const createForcesRun = (input = {}, from = null) => {
     const army = clean(given?.army);
     const troops = run.troops.filter((troop) => !troop.gone && troop.key === nameKey(owner) && (wanted.has(troop.id) || (army && troop.army === army)));
     if (troops.length === 0) return null;
-    const record = orderRecord({ ...given, owner: troops[0].owner, id: `o${run.next}`, units: troops.map((troop) => troop.id), issued: given?.issued || dateOf(run.day), state: "standing", reason: "", closed: "" });
+    const record = orderRecord({ ...given, owner: troops[0].owner, id: `o${mint ? mint("o", troops[0].owner) : run.next}`, units: troops.map((troop) => troop.id), issued: given?.issued || dateOf(run.day), state: "standing", reason: "", closed: "" });
     if (!record) return null;
-    run.next += 1;
+    if (!mint) run.next += 1;
     const left = new Set(troops.map((troop) => troop.orderId).filter(Boolean));
     for (const troop of troops) {
       troop.orderId = record.id;
@@ -535,9 +553,9 @@ export const createForcesRun = (input = {}, from = null) => {
   run.flyTo = (owner, given) => flyTo(run, owner, given);
   // A formation raised during the run.
   run.raise = (given) => {
-    const record = formationRecord({ stock: 0, ...given, id: `f${run.next}` });
+    const record = formationRecord({ stock: 0, ...given, id: `f${mint ? mint("f", given?.owner) : run.next}` });
     if (!record) return null;
-    run.next += 1;
+    if (!mint) run.next += 1;
     const troop = enlist(record);
     byId.set(troop.id, troop);
     raisedToday.add(troop);
@@ -1111,7 +1129,10 @@ export const createForcesRun = (input = {}, from = null) => {
     run.day += 1;
   };
 
-  run.result = () => {
+  // `theatre`: the run of one theatre of a war fought in theatres (theatres.js), whose result is laid together with the
+  // others' before it is written: the forces as they are before they are read through (`fields`), and what is written
+  // of all of them at once (`raw`: the ways kept, the ground's days, the day each battle began and each incursion was made).
+  run.result = ({ theatre = false } = {}) => {
     const formations = run.troops.filter((troop) => !troop.gone).map((troop) => formationRecord({
       id: troop.id,
       owner: troop.owner,
@@ -1134,7 +1155,7 @@ export const createForcesRun = (input = {}, from = null) => {
     const kept = run.ground.write();
     const fleets = fleetsResult(run);
     const seas = seaResult(run);
-    const forces = normalizeForces({
+    const fields = {
       v: FORCES_VERSION,
       next: run.next,
       formations,
@@ -1172,9 +1193,10 @@ export const createForcesRun = (input = {}, from = null) => {
       seas,
       // (Where its wings circled, for the map: air.js.)
       skies: skiesFrom(run),
-    });
+    };
+    const forces = normalizeForces(fields);
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
-    return {
+    const result = {
       days: run.day,
       forces,
       flips: run.flips,
@@ -1217,6 +1239,18 @@ export const createForcesRun = (input = {}, from = null) => {
       // (Not kept in the world: the large things the commander of an advised country proposes and its player has not
       // decided, for the turn to ask them: advised.js.)
       asks: run.asks ?? [],
+    };
+    if (!theatre) return result;
+    return {
+      ...result,
+      fields,
+      raw: {
+        ways: run.tracker ? [...run.tracker.ways] : null,
+        days: run.ground.daysRaw(),
+        battles: run.battles.map((battle) => battle.from),
+        incursions: [...run.incursionLog.values()].map((entry) => entry.day),
+        touched: run.ground.touchedEver(),
+      },
     };
   };
 
@@ -1272,7 +1306,8 @@ export const createForcesRun = (input = {}, from = null) => {
       if (key === "incursionPairs") {
         incursionPairs.clear();
         for (const pair of value) incursionPairs.add(pair);
-      } else run[key] = value;
+      } else if (key === "next") putId(value);
+      else run[key] = value;
     }
     run.log = run.log.slice(0, was.log);
     incursionsRead = was.own.incursionsRead;
