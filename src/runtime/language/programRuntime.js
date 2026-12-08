@@ -61,6 +61,8 @@ export const BATCH_DELAY_MS = 400;
 export const BUSY_RETRY_MS = 1500;
 
 let active = null;
+// No events, no conversations: the one empty list (a reading is told apart from the last by its documents).
+const NONE = Object.freeze([]);
 
 const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
 
@@ -116,13 +118,15 @@ export const startProgramRuntime = (game = {}, { io: ioOverrides = null } = {}) 
   let running = false;
   let again = false;
   let catalog = [];
+  // What each mod's stage was last told of the world, and the documents it was read from.
+  const stageSeen = new Map();
   const unsubscribers = [];
 
   const readings = () => ({
     world: io.value("world"),
     game: io.value("game"),
-    events: io.value("events") ?? [],
-    chats: io.value("chat") ?? [],
+    events: io.value("events") ?? NONE,
+    chats: io.value("chat") ?? NONE,
   });
 
   const placeOf = (region, owner) => {
@@ -315,10 +319,17 @@ export const startProgramRuntime = (game = {}, { io: ioOverrides = null } = {}) 
       schedule();
       return true;
     },
+    // (Read again only once a document has changed: a stage asks twice a
+    // second, and the world's facts are a pass over every region.)
     stageContext: (modId) => {
       if (!session) return null;
       const docs = readings();
-      return docs.world && docs.game ? session.stageContext(docs, modId) : null;
+      if (!docs.world || !docs.game) return null;
+      const seen = stageSeen.get(modId);
+      if (seen && seen.world === docs.world && seen.game === docs.game && seen.events === docs.events && seen.chats === docs.chats) return seen.context;
+      const context = session.stageContext(docs, modId);
+      stageSeen.set(modId, { ...docs, context });
+      return context;
     },
   };
   void begin().catch((error) => console.warn("[programs] could not start:", error?.message || error));

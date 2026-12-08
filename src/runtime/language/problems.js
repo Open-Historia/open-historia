@@ -90,6 +90,7 @@ export const PROBLEM_TEXT = Object.freeze({
   "too-many-sprite": "A stage may have at most 64 sprites.",
   "bad-sprite": "A sprite needs a name.",
   "duplicate-sprite": "Two sprites share one name.",
+  "reserved-sprite-name": "A sprite cannot be named edge or mouse: those are the stage's own words.",
   "too-many-costume": "A sprite may have at most 24 costumes.",
   "bad-costume": "A costume needs a name.",
   "duplicate-costume": "Two costumes of one sprite share one name.",

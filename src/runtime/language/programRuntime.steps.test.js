@@ -19,7 +19,7 @@ globalThis.BroadcastChannel = undefined;
 
 const { blankMod, modSaveRecord, normalizeMod } = await import("./mods.js");
 const { parseProgramText } = await import("./text.js");
-const { BATCH_DELAY_MS, BUSY_RETRY_MS, PROGRAM_MESSAGE_EVENT, sendStageMessageToGame, startProgramRuntime } = await import("./programRuntime.js");
+const { BATCH_DELAY_MS, BUSY_RETRY_MS, PROGRAM_MESSAGE_EVENT, sendStageMessageToGame, stageWorldContext, startProgramRuntime } = await import("./programRuntime.js");
 
 const program = (text) => {
   const parsed = parseProgramText(text, { kind: "mod" });
@@ -286,4 +286,21 @@ test("M5/I8: a game left for another runs nothing: the next game's documents are
   await settle();
   assert.equal(p.state.writes, 0);
   assert.equal(p.values.get("world").programState, undefined, "nothing of the old game was written into the new one");
+});
+
+test("M7: an open stage is told of the world again only once a document has changed", async (t) => {
+  stepped(t);
+  const p = page({ mods: [COUNTER] });
+  const stop = await opened(p);
+  const first = stageWorldContext(COUNTER.id);
+  assert.equal(first.player, "France");
+  assert.equal(stageWorldContext(COUNTER.id), first, "nothing changed: nothing read again");
+  // A turn lands: the stage reads the world as it is now.
+  p.turn("1900-02-01", 2, worldOf({ a: "Spain" }));
+  const next = stageWorldContext(COUNTER.id);
+  assert.notEqual(next, first);
+  assert.equal(next.game.date, "1900-02-01");
+  assert.equal(next.reader.read("regionCount", { country: "France" }), 0);
+  stop();
+  assert.equal(stageWorldContext(COUNTER.id), null);
 });

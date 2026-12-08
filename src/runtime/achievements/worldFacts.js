@@ -94,10 +94,8 @@ const byName = (record, named) => {
   return out;
 };
 
-// The facts of one reading. `catalog`: the region catalog (id, name, country);
-// `sections`: which of the costlier parts to read (a set of names; null = all).
-export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], catalog = [] } = {}, { sections = null } = {}) => {
-  const want = (name) => !sections || sections.has(name);
+// The facts of one reading. `catalog`: the region catalog (id, name, country).
+export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], catalog = [] } = {}) => {
   const w = isRecord(world) ? world : {};
   const player = clean(game?.country);
   const date = clean(game?.gameDate);
@@ -207,25 +205,17 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
   }]));
 
   const ownerOf = (row) => clean(toCountryName(clean(row?.ownerCode || row?.owner)) || row?.ownerCode || row?.owner);
-  if (want("projects")) {
-    facts.projects = new Map(list(w.projects).filter((row) => clean(row?.id)).map((row) => [clean(row.id), { owner: ownerOf(row), status: lower(row.status) }]));
-  }
-  if (want("markers")) {
-    facts.markers = new Map(list(w.markers).filter((row) => clean(row?.id)).map((row) => [clean(row.id), {
-      owner: ownerOf(row), family: lower(row.family), status: lower(row.status) || "active",
-    }]));
-  }
-  if (want("units")) {
-    facts.units = new Map(list(w.units).filter((row) => clean(row?.id)).map((row) => [clean(row.id), {
-      owner: ownerOf(row), type: lower(row.unitType || row.type), status: lower(row.status),
-    }]));
-  }
-  if (want("spies")) {
-    facts.spies = new Map(list(w.spies).filter((row) => clean(row?.id)).map((row) => [clean(row.id), {
-      owner: clean(row.owner), target: clean(row.target), status: lower(row.status) || "active",
-    }]));
-  }
-  if (want("stats")) {
+  facts.projects = new Map(list(w.projects).filter((row) => clean(row?.id)).map((row) => [clean(row.id), { owner: ownerOf(row), status: lower(row.status) }]));
+  facts.markers = new Map(list(w.markers).filter((row) => clean(row?.id)).map((row) => [clean(row.id), {
+    owner: ownerOf(row), family: lower(row.family), status: lower(row.status) || "active",
+  }]));
+  facts.units = new Map(list(w.units).filter((row) => clean(row?.id)).map((row) => [clean(row.id), {
+    owner: ownerOf(row), type: lower(row.unitType || row.type), status: lower(row.status),
+  }]));
+  facts.spies = new Map(list(w.spies).filter((row) => clean(row?.id)).map((row) => [clean(row.id), {
+    owner: clean(row.owner), target: clean(row.target), status: lower(row.status) || "active",
+  }]));
+  {
     const stats = new Map();
     for (const [country, sheet] of Object.entries(isRecord(w.countryStats) ? w.countryStats : {})) {
       const flat = flattenSheet(sheet);
@@ -248,10 +238,8 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
     from: clean(row.from), to: clean(row.to), status: lower(row.status),
   }]));
 
-  if (want("events")) {
-    facts.events = new Map(list(events).filter((event) => clean(event?.id)).map((event) => [clean(event.id), event]));
-  }
-  if (want("messages")) {
+  facts.events = new Map(list(events).filter((event) => clean(event?.id)).map((event) => [clean(event.id), event]));
+  {
     // Each conversation's messages the player wrote, counted.
     facts.messages = new Map();
     for (const chat of list(chats)) {

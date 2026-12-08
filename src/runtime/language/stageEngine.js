@@ -22,10 +22,14 @@
 //
 // Bounded: each run of a script has its budget of steps, a frame has its own,
 // and sprites, clones, threads and texts are counted. A collision or a colour
-// test pays for the pixels it looks at (PIXELS_PER_STEP a step), so no read is
-// free work. A script starts or carries on only while its frame has the room
+// test pays for the pixels it looks at (PIXELS_PER_STEP a step), and a change
+// of the sprites' order for the sprites it passes, so nothing is free work; a
+// sprite is found by its name, in any case, without a look at the others. A
+// script starts or carries on only while its frame has the room
 // for a whole run of it (RESERVE): a busy frame leaves the rest for the next
-// one, in turn, and never stops a script for another's work. Pure, and loads in plain
+// one, in turn, and never stops a script for another's work; so does a frame
+// that has taken longer than FRAME_MS on this device (`now`, the page's
+// clock: a slow phone runs fewer scripts a frame, it stops none). Pure, and loads in plain
 // Node: what a picture holds is handed in (`pictures.info`), so tests run the
 // stage without a browser, and the window (Game/GameUI/programs/StageView.jsx)
 // draws what snapshot() says.
@@ -38,8 +42,12 @@ export const STAGE_HEIGHT = 360;
 export const MAX_STAGE_SPRITES = 300;
 export const MAX_STAGE_THREADS = 600;
 export const MAX_STAGE_TEXTS = 64;
-// Statements and values in one frame, every script together.
-export const FRAME_STEPS = 120000;
+// Statements and values in one frame, every script together: what a desktop
+// runs in well under a frame's 33 ms (120,000 took 44 to 60 ms).
+export const FRAME_STEPS = 60000;
+// How long a frame's scripts may have run, by the page's clock, for another
+// to start in it (the window runs up to three frames a screen refresh).
+export const FRAME_MS = 12;
 // Pixels a collision or colour test looks at for one step of its script's budget.
 export const PIXELS_PER_STEP = 16;
 // The lines a stage's log keeps (its latest).
@@ -73,6 +81,26 @@ const hexColor = (text) => {
 const STAGE_VALUES = new Set(["spriteX", "spriteY", "spriteSize", "spriteDirection", "spriteCostume", "spriteShown", "spriteExists",
   "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "backdropName"]);
 
+// The values that read nothing outside the program: its own variables and the
+// trigger's details, arithmetic, comparison, logic, lists, chance and text.
+const LOCAL_VALUES = new Set(["num", "text", "bool", "field", "var", "progress", "+", "-", "*", "/", "min", "max", "abs", "roundOff",
+  "=", "!=", "<", "<=", ">", ">=", "and", "or", "not", "contains", "length", "item", "setHas", "setSize", "dateAfter", "chance",
+  "random", "join", "answer"]);
+const STAGE_KIND_VALUES = new Set(KINDS.stage.values);
+// Whether any of a stage's programs reads a value of the world (a figure, the
+// map, the player's country, the date): every value the language has that is
+// neither the stage's own nor the program's. A stage that reads none is never
+// handed the world, whose facts cost a pass over every region to build.
+export const stageReadsWorld = (stage) => {
+  const worldly = (node, depth) => {
+    if (depth > 64 || !node || typeof node !== "object") return false;
+    if (Array.isArray(node)) return node.some((entry) => worldly(entry, depth + 1));
+    if (typeof node.op === "string" && STAGE_KIND_VALUES.has(node.op) && !LOCAL_VALUES.has(node.op) && !STAGE_VALUES.has(node.op)) return true;
+    return Object.values(node).some((entry) => worldly(entry, depth + 1));
+  };
+  return (Array.isArray(stage?.programs) ? stage.programs : []).some((entry) => worldly(entry?.program?.scripts, 0));
+};
+
 // A key as the stage names it: "space", "left", "right", "up", "down", "enter", or a letter or digit.
 export const keyName = (key) => {
   const raw = String(key ?? "");
@@ -93,7 +121,8 @@ export const keyName = (key) => {
  */
 // `reader` and `context` may each be a function, asked again every frame, so
 // the stage reads the world as it is now.
-export const createStageEngine = ({ stage = {}, programs = [], pictures = { info: () => null }, reader = null, context = {}, random = Math.random, onToGame = () => {}, onMessage = () => {} } = {}) => {
+// `now`: the page's clock in milliseconds (the window hands in performance.now), or null for none.
+export const createStageEngine = ({ stage = {}, programs = [], pictures = { info: () => null }, reader = null, context = {}, random = Math.random, now = null, onToGame = () => {}, onMessage = () => {} } = {}) => {
   const width = clamp(Math.round(finite(stage.width, STAGE_WIDTH)), 120, 1280);
   const height = clamp(Math.round(finite(stage.height, STAGE_HEIGHT)), 90, 960);
   const backdrops = (Array.isArray(stage.backdrops) ? stage.backdrops : []).filter((entry) => isRecord(entry));
@@ -105,6 +134,8 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
   const RESERVE = 2 * limits.steps;
 
   let sprites = new Map();
+  // Each sprite's name by its name in small letters ("ball" finds "Ball").
+  let byFold = new Map();
   let order = [];
   let texts = new Map();
   let backdrop = 0;
@@ -146,7 +177,14 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     frameUsed += 1;
     if (frameUsed > FRAME_STEPS) throw new StepBudgetError();
   };
-  const roomToRun = () => FRAME_STEPS - frameUsed >= RESERVE;
+  // When this frame's scripts began, by the page's clock (null with none).
+  let frameBegan = null;
+  const beginFrame = () => {
+    frameUsed = 0;
+    frameBegan = typeof now === "function" ? Number(now()) : null;
+  };
+  const inTime = () => frameBegan === null || !(Number(now()) - frameBegan > FRAME_MS);
+  const roomToRun = () => FRAME_STEPS - frameUsed >= RESERVE && inTime();
   // A look at pixels, paid by the script whose read it is.
   let payer = null;
   let looks = 0;
@@ -155,6 +193,14 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     if (looks < PIXELS_PER_STEP) return;
     looks = 0;
     payer?.();
+  };
+  // Work over `count` sprites (their order changed), paid the same way.
+  const labour = (count) => {
+    looks += Math.max(0, count);
+    while (looks >= PIXELS_PER_STEP) {
+      looks -= PIXELS_PER_STEP;
+      payer?.();
+    }
   };
   const paidBy = (spend, work) => {
     const before = payer;
@@ -166,12 +212,20 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     }
   };
 
+  // A sprite by its name, in any case: two reads of a map, whether or not it is there.
   const spriteOf = (name) => {
     const wanted = clean(name);
-    if (sprites.has(wanted)) return sprites.get(wanted);
-    const folded = fold(wanted);
-    for (const sprite of sprites.values()) if (fold(sprite.name) === folded) return sprite;
-    return null;
+    return sprites.get(wanted) ?? sprites.get(byFold.get(wanted.toLocaleLowerCase())) ?? null;
+  };
+  const addSprite = (sprite) => {
+    sprites.set(sprite.name, sprite);
+    const folded = fold(sprite.name);
+    if (!byFold.has(folded)) byFold.set(folded, sprite.name);
+  };
+  const removeSprite = (sprite) => {
+    sprites.delete(sprite.name);
+    const folded = fold(sprite.name);
+    if (byFold.get(folded) === sprite.name) byFold.delete(folded);
   };
   const freshSprite = (raw, layer) => ({
     name: clean(raw.name, 60),
@@ -340,6 +394,8 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     if (queued.length < 400) queued.push({ type, payload });
   };
   const toFront = (sprite) => {
+    if (order[order.length - 1] === sprite.name) return;
+    labour(order.length);
     order = [...order.filter((name) => name !== sprite.name), sprite.name];
   };
   const act = (op, args) => {
@@ -417,8 +473,9 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
         const name = clean(args.name, 60);
         if (!name || spriteOf(name) || sprites.size >= MAX_STAGE_SPRITES) break;
         const copy = { ...sprite, name, clone: true, original: sprite.original, say: "" };
-        sprites.set(name, copy);
+        addSprite(copy);
         // Just under the sprite it was copied from, as Scratch puts a clone.
+        labour(order.length);
         const at = order.indexOf(sprite.name);
         order = [...order.slice(0, at), name, ...order.slice(at)];
         queue("clone_started", { sprite: name, original: sprite.name });
@@ -426,7 +483,8 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
       }
       case "deleteSprite":
         if (!sprite.clone) break;
-        sprites.delete(sprite.name);
+        removeSprite(sprite);
+        labour(order.length);
         order = order.filter((name) => name !== sprite.name);
         break;
       default:
@@ -535,11 +593,12 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
 
   const reset = () => {
     sprites = new Map();
+    byFold = new Map();
     order = [];
     originals.slice(0, MAX_STAGE_SPRITES).forEach((raw, layer) => {
       const sprite = freshSprite(raw, layer);
       if (!sprites.has(sprite.name)) {
-        sprites.set(sprite.name, sprite);
+        addSprite(sprite);
         order.push(sprite.name);
       }
     });
@@ -579,7 +638,7 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
     start() {
       reset();
       running = true;
-      frameUsed = 0;
+      beginFrame();
       toGameThisFrame = 0;
       readWorld();
       try {
@@ -602,7 +661,7 @@ export const createStageEngine = ({ stage = {}, programs = [], pictures = { info
       if (!running) return;
       clock += clamp(finite(input.seconds, 1 / 30), 0, 0.25);
       frame += 1;
-      frameUsed = 0;
+      beginFrame();
       toGameThisFrame = 0;
       readWorld();
       keysDown.clear();
