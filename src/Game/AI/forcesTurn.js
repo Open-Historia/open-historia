@@ -838,7 +838,8 @@ export const runTurnTheatre = async (given, job, { onDay = null, pause = null, p
 // A turn's theatres fought in this thread, one after another (runTurnForces `theatres` with no `execute`).
 //   from   (name) => what runTurnTheatre goes on from for the theatre of that name (theatres.js theatreName), or null
 const localTurnTheatres = (given, { pause = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null } = {}) => (job, { onDay = null } = {}) => ({
-  done: runTurnTheatre(given, job, { onDay, pause, pauseEvery: 1, checkpointEvery, checkpointBytes, from: typeof from === "function" ? from(theatreName(job)) : null }),
+  // (Each theatre's checkpoints held to its share of what they may hold: as many shares as there are theatres.)
+  done: runTurnTheatre(given, job, { onDay, pause, pauseEvery: 1, checkpointEvery, checkpointBytes: checkpointBytes / Math.max(1, Number(job.step) || 1), from: typeof from === "function" ? from(theatreName(job)) : null }),
   abort: () => {},
 });
 

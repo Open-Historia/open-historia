@@ -28,8 +28,9 @@
 // Pure of any platform: the caller spawns the workers.
 
 // How much memory a theatre's run is given, in gigabytes: the map, and a world war's theatre at its height (a few
-// hundred megabytes of ground and formations, measured at 240 to 880 MB a theatre of the world's five wars).
-export const THEATRE_GB = 1;
+// hundred megabytes of ground and formations, measured at 280 to 1000 MB a theatre of the world's five wars), with what
+// a worker of its own costs besides.
+export const THEATRE_GB = 1.5;
 // The most cores a war's theatres are fought on.
 export const THEATRE_CORES_MOST = 8;
 export const theatreThreadsOf = ({ cores = 1, memoryGb = null, theatres = Infinity, most = THEATRE_CORES_MOST } = {}) => {

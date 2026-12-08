@@ -290,10 +290,12 @@ export const theatreSnapshot = (run) => {
 const atlasHolders = (kept) => kept.land.map((land, region) => [land, kept.sovereign[region], kept.group[region]]);
 
 // The regions (by id) whose ground a theatre's run changed, from its snapshot as it began to its snapshot as it ended.
-const changedRegions = (atlas, before, after) => {
+// (`fields`: what of them is asked: the tree's rows alone may change where nothing of the ground did, a leaf over a
+// border halved for the ground across it.)
+const changedRegions = (atlas, before, after, fields = ["rows", "bases", "shares", "spots", "levels"]) => {
   const out = new Set();
   const same = (one, other) => JSON.stringify(one ?? null) === JSON.stringify(other ?? null);
-  for (const field of ["rows", "bases", "shares", "spots", "levels"]) {
+  for (const field of fields) {
     for (const id of new Set([...Object.keys(before[field]), ...Object.keys(after[field])])) if (!same(before[field][id], after[field][id])) out.add(id);
   }
   for (let region = 0; region < after.holders.length; region += 1) if (!same(before.holders[region], after.holders[region])) out.add(atlas.regions[region].id);
@@ -456,14 +458,17 @@ export const createTheatreRecorder = (run, job) => {
 };
 
 // A theatre's run as runTheatres is given it: its result (as its run gives it to be laid together: run.js result
-// `theatre`), and what it changed (by region id, with every name that held each; by fortified line), from its snapshot
-// as it began (theatreSnapshot) to the one it ends with.
+// `theatre`), and what it changed (`changed`, by region id, with every name that held each; of them `held`, those
+// whose holders changed, not only their tree's rows; by fortified line), from its snapshot as it began
+// (theatreSnapshot) to the one it ends with.
 //   extra   the caller's own, beside it (a turn's: what it counted)
 export const theatrePartOf = (run, { job, before, extra = null }) => {
   const result = run.result({ theatre: true });
   const after = theatreSnapshot(run);
-  const changed = changedRegions(run.atlas, before, after);
-  for (const region of result.raw.touched) changed.add(run.atlas.regions[region].id);
+  // (What of the ground changed: who holds it, in the records and on the ground; and its tree's rows besides.)
+  const held = changedRegions(run.atlas, before, after, ["bases", "shares", "spots", "levels"]);
+  for (const region of result.raw.touched) held.add(run.atlas.regions[region].id);
+  const changed = new Set([...held, ...changedRegions(run.atlas, before, after, ["rows"])]);
   const heldBy = {};
   for (const id of changed) {
     const region = run.atlas.indexOf.get(id);
@@ -471,7 +476,7 @@ export const theatrePartOf = (run, { job, before, extra = null }) => {
   }
   const lines = [];
   for (let at = 0; at < after.lines.length; at += 1) if (JSON.stringify(after.lines[at]) !== JSON.stringify(before.lines[at])) lines.push(at);
-  return { job, result, after, changed: [...changed].sort(), heldBy, lines, extra };
+  return { job, result, after, changed: [...changed].sort(), held: [...held].sort(), heldBy, lines, extra };
 };
 
 // One theatre's run fought out, from its input (the whole run's: restricted here) and its job ({ keys | rest, not,
@@ -647,9 +652,14 @@ export const couplingsAtEnd = (parts, theatres, { atlas }) => {
   const theatreOf = (name) => tests.findIndex((test) => test(name));
   const { couple, list: found } = couplingList();
   const changedBy = new Map();
+  const heldBy = new Map();
   parts.forEach((part, index) => {
+    const held = new Set(part.held ?? part.changed);
     for (const id of part.changed) {
-      for (const name of part.heldBy[id] ?? []) if (!tests[index](name)) couple("", name, index, theatreOf(name), `ground of ${id}`);
+      if (held.has(id)) {
+        for (const name of part.heldBy[id] ?? []) if (!tests[index](name)) couple("", name, index, theatreOf(name), `ground of ${id}`);
+        (heldBy.get(id) ?? heldBy.set(id, []).get(id)).push(index);
+      }
       const by = changedBy.get(id) ?? changedBy.set(id, []).get(id);
       for (const other of by) couple("", "", other, index, `ground of ${id} changed by two`);
       by.push(index);
@@ -657,7 +667,7 @@ export const couplingsAtEnd = (parts, theatres, { atlas }) => {
   });
   theatres.forEach((entry, index) => {
     for (const record of entry.days) {
-      for (const [region, key] of record.stood) for (const other of changedBy.get(atlas.regions[region].id) ?? []) if (other !== index) couple(key, "", index, other, `stood in ${atlas.regions[region].id}`);
+      for (const [region, key] of record.stood) for (const other of heldBy.get(atlas.regions[region].id) ?? []) if (other !== index) couple(key, "", index, other, `stood in ${atlas.regions[region].id}`);
     }
   });
   const lineBy = new Map();
