@@ -67,27 +67,33 @@ test("where the story changes nothing the applied war is the forecast's war, and
   assert.equal(resumed.days, 0);
 });
 
-test("where the story changes the war on day 10 the applied run goes on from that very morning, and comes to the same war as fought whole", async () => {
+test("where the story changes the war on day 10 the applied run goes on from the last checkpoint on or before it, and comes to the same war as fought whole", async () => {
   const resumed = await bothWays({ events: [{ id: "e1", date: "1941-07-02", impacts: { forces: ["raise~Borduria~2"] } }] });
-  // (Every morning is checkpointed: no day before the story's first change is fought again.)
-  assert.equal(checkpointEveryOf(DAYS), 1);
-  assert.equal(resumed.resumedFrom, 10);
-  assert.equal(resumed.days, DAYS - 10);
+  // (Checkpointed as often as costs the least: a few days before at most.)
+  assert.equal(checkpointEveryOf(DAYS), "auto");
+  assert.ok(resumed.resumedFrom > 0 && resumed.resumedFrom <= 10, `resumed from ${resumed.resumedFrom}`);
+  assert.equal(resumed.days, DAYS - resumed.resumedFrom);
 });
 
-test("a forecast's checkpoints share what did not change, and past what they may hold every other is let go", async () => {
+test("a forecast's checkpoints share the ground tree's pages that did not change, are taken as far apart as costs the least, and past what they may hold every other is let go", async () => {
+  // (A pager's copies of a large typed array keep it in pages; a page as it was the last copy's is that very page.)
+  const { pager, copier } = await import("../../runtime/forces/copy.js");
+  const pages = pager();
+  const big = Int32Array.from({ length: 100000 }, (_, at) => at);
+  const one = pages([])({ big });
+  big[50000] = -1;
+  const two = pages([])({ big });
+  assert.equal(two.big.pages.filter((page, at) => page === one.big.pages[at]).length, one.big.pages.length - 1);
+  assert.equal(copier()(two).big[50000], -1);
+  assert.equal(copier()(one).big[50000], 50000, "a copy is never changed once made");
+  assert.ok(copier()(two).big instanceof Int32Array);
   const kit = setup();
   const inputOf = () => forcesInput({ world: kit.world, atlas: kit.kit.atlas, cities: kit.front.map.cities, readers: { controllerOf: (id) => kit.kit.map.owners.get(id) ?? "", sovereignOf: (id) => kit.kit.map.owners.get(id) ?? "", groupAreas: {}, isGroup: () => false, groupOwnerOf: () => "", strengthOf: () => 1, militaryOf: () => null }, fromDate: FROM, toDate: TO, seed: "s", era: 2, players: [], drawFills: true, recordTracks: true });
   const run = createForcesRun(inputOf());
   const first = run.checkpoint();
-  const again = run.checkpoint();
-  // (Nothing changed between the two: the second made next to nothing new, and points at the first's.)
-  assert.ok(again.bytes < first.bytes / 20, `${again.bytes} of ${first.bytes}`);
-  assert.equal(again.run.troops, first.run.troops);
-  assert.equal(again.ground, first.ground);
   run.step();
   const after = run.checkpoint();
-  assert.ok(after.bytes > 0, "a day's checkpoint makes new what the day changed");
+  assert.ok(after.bytes > 0, "a checkpoint tells what it made");
   // (Each is gone on from as the war fought whole: the first and the one after a day.)
   const whole = createForcesRun(inputOf());
   for (let day = 0; day < DAYS; day += 1) whole.step();
@@ -97,7 +103,9 @@ test("a forecast's checkpoints share what did not change, and past what they may
     while (resumed.day < DAYS) resumed.step();
     assert.equal(same(resumed.result()), same(whole.result()), `from day ${day}`);
   }
-  const { runTurnForces } = await import("./forcesTurn.js");
+  // As far apart as costs the least: a checkpoint a tenth of a day's cost, a month's war, every second morning.
+  const { checkpointGap, runTurnForces } = await import("./forcesTurn.js");
+  assert.deepEqual([checkpointGap(30, 0), checkpointGap(30, 0.1), checkpointGap(30, 0.04), checkpointGap(30, 1), checkpointGap(1, 0.1)], [1, 2, 2, 8, 1]);
   const args = { world: kit.world, atlas: kit.kit.atlas, cities: kit.front.map.cities, readers: { controllerOf: (id) => kit.kit.map.owners.get(id) ?? "", sovereignOf: (id) => kit.kit.map.owners.get(id) ?? "", groupAreas: {}, isGroup: () => false, groupOwnerOf: () => "", strengthOf: () => 1, militaryOf: () => null }, fromDate: FROM, toDate: TO, seed: "s", era: 2, players: [] };
   const all = await runTurnForces({ ...args, checkpointEvery: 1 });
   assert.deepEqual(all.checkpoints.map((entry) => entry.day), Array.from({ length: DAYS }, (_, at) => at + 1));
@@ -105,6 +113,13 @@ test("a forecast's checkpoints share what did not change, and past what they may
   const days = few.checkpoints.map((entry) => entry.day);
   assert.ok(days.length < DAYS && days.at(-1) === DAYS && days.slice(0, -1).every((day) => day % 2 === 0), days.join(","));
   assert.ok(few.peak <= all.peak);
+  // (Which mornings are checkpointed changes nothing of the war.)
+  const auto = await runTurnForces({ ...args, checkpointEvery: "auto" });
+  assert.equal(auto.checkpoints[0].day, 1);
+  assert.equal(auto.checkpoints.at(-1).day, DAYS);
+  const { checkpoints: _all, peak: _a, ...allWar } = all;
+  const { checkpoints: _auto, peak: _b, ...autoWar } = auto;
+  assert.equal(same(autoWar), same(allWar));
 });
 
 test("a war the ledger ends on day 10 is the same war gone on with as fought whole", async () => {
@@ -354,9 +369,8 @@ test("with fleets, a recorded blockade and air wings in play, the war fought in 
   assert.ok(appliedHere.result.air, "the wings flew");
   assert.match(forecastHere.block, /Fleets at sea as the period ends: /);
   assert.ok(forecastHere.block.length <= 14000);
-  // A story line at sea on a day is a change from that day: nothing of the forecast is gone on with past it. (Every
-  // morning is checkpointed: a line on day 1 goes on from that morning, and no further.)
-  assert.equal(appliedHere.resumedFrom, 10);
+  // A story line at sea on a day is a change from that day: nothing of the forecast is gone on with past it. (The
+  // first morning after the first is always checkpointed: a line on day 1 goes on from that morning, and no further.)
   forgetForecast();
   await forecastTurn(seaTurn(setup));
   const early = await applyTurn(seaApplied(setup, { events: [{ id: "e3", date: "1941-06-23", impacts: { forces: ["fleet~Aland~all~sea: Narrow Sea~attack"] } }] }));

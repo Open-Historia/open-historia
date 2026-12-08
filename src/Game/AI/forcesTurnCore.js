@@ -14,14 +14,16 @@
 // runs it on the page where no worker can be had: the same functions, the
 // same war.
 //
-// One war a skip: the forecast is checkpointed every morning (runtime/forces/
-// run.js checkpoint, each sharing with the one before: copy.js sharer) and
-// kept. The applied run of the same turn, of the same world, goes on from the
-// very morning the story first changes anything the engine reads (forcesTurn.js
-// resumeDayOf), and where it changes nothing the forecast's war is the applied
-// war, to the last day: no day is fought twice. Its result is the very result
-// of fighting the applied war whole. (Where a long war's checkpoints would hold
-// more than the device should give them, every other is let go: checkpointBytesOf.)
+// One war a skip: the forecast is checkpointed every few mornings, as few as
+// cost the least (forcesTurn.js checkpointGap; runtime/forces/run.js
+// checkpoint, the ground tree's pages shared with the checkpoint before:
+// copy.js pager) and kept. The applied run of the same turn, of the same world,
+// goes on from the last checkpoint on or before the morning the story first
+// changes anything the engine reads (forcesTurn.js resumeDayOf), and where it
+// changes nothing the forecast's war is the applied war, to the last day: no
+// day is fought twice. Its result is the very result of fighting the applied
+// war whole. (Where a long war's checkpoints would hold more than the device
+// should give them, every other is let go: checkpointBytesOf.)
 //
 // What "the same world" is: everything the run read of it, as it read it. The
 // world the forecast is fought on is watched (watchedWorld): the fields it
@@ -256,10 +258,11 @@ const bombsOf = (world, setting, { seed, fromDate }) => {
   return list(flown.moments).filter((moment) => moment?.type === "airstrike").map((moment) => ({ ref: moment.ref, owner: moment.owner, lng: moment.lng, lat: moment.lat, km: moment.km, hit: moment.hit, day: Number(moment.day) || 0 }));
 };
 
-// How many days apart a period's run is checkpointed: every morning. A checkpoint shares with the one before it all
-// that has not changed since (copy.js sharer), so that each costs what the day changed, not the whole war (some 40 MB
-// of a world of 12,000 formations at war on five fronts).
-export const checkpointEveryOf = () => 1;
+// How many days apart a period's run is checkpointed: as many as cost the least, the checkpoints and the days the
+// applied run fights again together, by what each has cost so far (forcesTurn.js checkpointGap: every second or third
+// morning, where four checkpoints a period were; a war of a world, 12,000 formations at war on five fronts, is some
+// 40 MB a checkpoint, the ground tree's pages shared with the one before).
+export const checkpointEveryOf = () => "auto";
 // The most a forecast's checkpoints may hold, in bytes as copy.js guesses them: an eighth of the device's memory where
 // the browser tells it (navigator.deviceMemory, in gigabytes, which tells no more than 8), between 96 and 512 MB;
 // 384 MB where it does not (bare node, a desktop). Past it every other checkpoint is let go (forcesTurn.js

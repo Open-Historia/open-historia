@@ -561,11 +561,12 @@ export const demobilise = (forces, { foughtIn = new Set(), fights = () => false,
 // where `pause` is given), and its result.
 //   onDay            (day, days) => void, as each day is done: for the player to see the war going on
 //   checkpointEvery  so many days apart (1: every morning), and on the last morning, the run is checkpointed
-//                    (runtime/forces/run.js checkpoint): `checkpoints`, [{ day, checkpoint }], beside the result. 0 for none
-//   checkpointBytes  the most its checkpoints may hold, as runtime/forces/copy.js guesses it (each shares with the one
-//                    before: what has not changed since is not copied again). Past it every other one is let go, and
-//                    from then on only every other of the mornings checkpointed till then is (and so on). `peak`, beside
-//                    them: the most they held
+//                    (runtime/forces/run.js checkpoint): `checkpoints`, [{ day, checkpoint }], beside the result. 0 for
+//                    none. "auto": as far apart as costs the least, the checkpoints and the days fought again together
+//                    (checkpointGap)
+//   checkpointBytes  the most its checkpoints may hold, as runtime/forces/copy.js guesses it (the ground tree's pages
+//                    shared with the checkpoint before). Past it every other one is let go, and they are taken twice as
+//                    far apart from then on (and so on). `peak`, beside them: the most they held
 //   from             a checkpoint of this very run (the same world, seed and script, and the same days until its
 //                    morning: resumeDayOf), gone on with from its morning with this input
 export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null, ...given } = {}) => {
@@ -581,30 +582,52 @@ export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = nul
     for (const key of was.foughtIn) foughtIn.add(key);
   }
   const checkpoints = [];
-  const every = Math.max(0, Math.round(Number(checkpointEvery) || 0));
+  const auto = checkpointEvery === "auto";
+  const every = auto ? 1 : Math.max(0, Math.round(Number(checkpointEvery) || 0));
   const most = Number(checkpointBytes) > 0 ? Number(checkpointBytes) : Infinity;
+  // (The fewest days apart they are taken, doubled each time some are let go; and, with "auto", what they and the days
+  // cost, in time: which mornings are checkpointed changes nothing of the run, only how much of it is fought again.)
   let stride = every;
+  let last = 0;
   let held = 0;
   let peak = 0;
+  let checking = 0;
+  let checks = 0;
+  let stepping = 0;
+  let stepped = 0;
+  const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const checkpoint = () => ({ engine: run.checkpoint(), turn: copier()({ count: count.kept(), foughtIn }) });
   // (What the checkpoints kept hold in all, each thing they share counted once, less what they point at uncopied.)
   const holding = () => sizeOf(checkpoints.map((entry) => entry.checkpoint), checkpoints.flatMap((entry) => entry.checkpoint.engine.shared));
+  const due = (day) => {
+    if (!auto) return day % stride === 0;
+    return day - last >= Math.max(stride, checkpointGap(input.days, checks > 0 && stepped > 0 ? checking / checks / (stepping / stepped) : 0));
+  };
   for (let day = run.day; day < input.days; day += 1) {
     // (Not on the first morning: going on from there is fighting the run whole.)
-    if (every > 0 && day > 0 && day % stride === 0) {
+    if (every > 0 && day > 0 && due(day)) {
+      const began = clock();
       const made = checkpoint();
+      checking += clock() - began;
+      checks += 1;
+      last = day;
       checkpoints.push({ day, checkpoint: made });
       held += made.engine.bytes;
       peak = Math.max(peak, held);
       while (held > most && checkpoints.length > 1) {
         stride *= 2;
-        for (let at = checkpoints.length - 1; at >= 0; at -= 1) if (checkpoints[at].day % stride !== 0) checkpoints.splice(at, 1);
+        // (Every other one let go, the newest kept: by the day where they lie on multiples of the stride.)
+        if (auto) for (let at = checkpoints.length - 2; at >= 0; at -= 2) checkpoints.splice(at, 1);
+        else for (let at = checkpoints.length - 1; at >= 0; at -= 1) if (checkpoints[at].day % stride !== 0) checkpoints.splice(at, 1);
         held = holding();
       }
     }
+    const began = clock();
     count.morning();
     run.step();
     count.evening();
+    stepping += clock() - began;
+    stepped += 1;
     for (const troop of run.troops) if (!troop.gone && run.relations.atWar(troop.owner)) foughtIn.add(troop.key);
     if (typeof onDay === "function") onDay(day + 1, input.days);
     if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
@@ -635,6 +658,12 @@ export const runTurnForces = async ({ pause = null, pauseEvery = 10, onDay = nul
   for (const [key, entry] of returned) if (!result.drawn.some((drawn) => nameKey(drawn.owner) === key)) manpower.push({ name: entry.name, drawn: 0, returned: entry.men });
   return { ...result, forces: after.forces, manpower, ...count.write(run.day), fromDate: given.fromDate, dateOf: input.dateOf, ...(every > 0 ? { checkpoints, peak } : {}) };
 };
+
+// How many days apart a run of `days` is checkpointed (runTurnForces "auto"), where a checkpoint costs `cost` days of
+// fighting: the story's first change falls on any day alike, and the applied run fights again half the days between
+// two checkpoints on the whole; checkpoints k apart cost days / k of them. The least of both is k = sqrt(2 days cost).
+// (Until the first is timed, every morning.)
+export const checkpointGap = (days, cost) => (cost > 0 ? Math.max(1, Math.round(Math.sqrt(2 * Math.max(1, days) * cost))) : 1);
 
 // What a turn's run is told happens on which of its days, as resumeDayOf compares two of them: how many days it has,
 // the date of each, what the story's events and the war ledger put on each day (forcesMoments), and the script it is
