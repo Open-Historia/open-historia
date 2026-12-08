@@ -28,6 +28,23 @@ export const ORDER_REASON_TEXTS = Object.freeze({
   tooWeak: "its formations are too weak to go on attacking",
   noWay: "there is no way to where it was sent, overland or by sea",
   noSupply: "it has no supply left to go forward on",
+  // (A fleet's order, and a wing's airlift: naval.js, fires.js, air.js.)
+  noSea: "no sea leads there from where it is",
+  noHarbourThere: "your side holds no harbour there that the sea leads to",
+  nobodyAboard: "nobody came aboard",
+  brokeOff: "broke off after a battle",
+  harbourTaken: "its harbour was taken",
+  noCoastInReach: "no coast of theirs lies within reach on this water",
+  noBeach: "there is no coast to land on there that the sea leads to",
+  noSeaToBeach: "no sea leads to the beach from where it is",
+  landingCameToNothing: "its landing came to nothing",
+  beachBeyondRange: "the beach lies beyond its range from a friendly harbour",
+  beyondRange: "it would go farther from a friendly harbour than it can",
+  noEnemyToShell: "no enemy holds the place it was to shell",
+  noAirlift: "it has no aircraft that carry troops fit to fly",
+  airliftOutOfReach: "none of its aircraft that carry troops is based within reach of there",
+  airliftTooFar: "its aircraft that carry troops are based too far from those formations",
+  airliftFull: "it can fly no more than {{most}} at once",
 });
 
 export const ORDER_NOTE_TEXTS = Object.freeze({

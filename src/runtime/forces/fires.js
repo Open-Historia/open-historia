@@ -23,6 +23,7 @@ import { landingDue } from "./naval.js";
 import { FULL_STRENGTH } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 import { harboursOf } from "./sealanes.js";
 
 // What a full fleet's guns of power 1 take of the troops within reach, shared among them; of the wings on a field,
@@ -69,7 +70,7 @@ const bombard = (run) => {
     const holder = target >= 0 ? run.holders.holder(target) : "";
     if (!holder || !run.relations.hostile(ship.owner, holder)) {
       ship.order.state = "stopped";
-      ship.order.reason = "no enemy holds the place it was to shell";
+      ship.order.reason = ORDER_REASON_TEXTS.noEnemyToShell;
       continue;
     }
     // (One shelling a beach for a landing fires from the day before it: naval.js landingDue.)

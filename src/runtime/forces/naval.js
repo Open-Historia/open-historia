@@ -39,6 +39,7 @@ import { BREAKS_AT, CONVOY_LOSS, DOCKYARD_PER_DAY, ENGAGE_LEAST, ENGAGE_SPAN, EV
 import { fleetOrderOf, fleetRecord, liftOf } from "./fleets.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 import { nameKey } from "./parties.js";
 import { OFFSHORE_KM, harboursOf, joinsSea, nearestHarbour, offshoreOf, seaCourse, waterAt, waterNear, waterOf } from "./sealanes.js";
 import { keepApart, separationKm } from "./separation.js";
@@ -412,7 +413,7 @@ const rehome = (run, ship) => {
   const home = homePortOf(run, ship.owner, ship.order.to);
   if (!home || !run.courseKnown([ship.lng, ship.lat], home)) {
     ship.order.state = "stopped";
-    ship.order.reason = "your side holds no harbour there that the sea leads to";
+    ship.order.reason = ORDER_REASON_TEXTS.noHarbourThere;
     return;
   }
   ship.port = home;
@@ -511,7 +512,7 @@ const goalOf = (run, ship) => {
       const best = held.slice(0, BLOCKADE_TRIES).find(({ harbour }) => withinReach(run, here, offshoreOf(run.atlas, harbour, OFFSHORE_KM * 3)))?.harbour;
       if (!best) {
         order.state = "stopped";
-        order.reason = "no coast of theirs lies within reach on this water";
+        order.reason = ORDER_REASON_TEXTS.noCoastInReach;
         return null;
       }
       order.to = offshoreOf(run.atlas, best, OFFSHORE_KM * 3);
@@ -675,7 +676,7 @@ const embark = (run, ship) => {
     const beach = beachOf(run, ship);
     if (!beach) {
       carryOn(run, ship);
-      turnBack(run, ship, "there is no coast to land on there that the sea leads to");
+      turnBack(run, ship, ORDER_REASON_TEXTS.noBeach);
       return;
     }
     order.to = beach.at;
@@ -683,7 +684,7 @@ const embark = (run, ship) => {
     order.state = "under-way";
   } else if (ship.cargo.length === 0 && (waiting.length === 0 || ship.waited > EMBARK_WAIT_DAYS)) {
     order.state = "stopped";
-    order.reason = "nobody came aboard";
+    order.reason = ORDER_REASON_TEXTS.nobodyAboard;
     carryOn(run, ship);
   }
 };
@@ -712,7 +713,7 @@ export const sailFleets = (run) => {
       if (LIVE.has(ship.order.state)) embark(run, ship);
     }
     // (Troops are never left at sea aboard a ship with nowhere to go: one laden with no order standing turns back.)
-    if (ship.cargo.length > 0 && !(ship.order && LIVE.has(ship.order.state))) turnBack(run, ship, "its landing came to nothing");
+    if (ship.cargo.length > 0 && !(ship.order && LIVE.has(ship.order.state))) turnBack(run, ship, ORDER_REASON_TEXTS.landingCameToNothing);
     const goal = goalOf(run, ship);
     if (!goal) continue;
     if (ship.order?.state === "standing") ship.order.state = "under-way";
@@ -723,20 +724,20 @@ export const sailFleets = (run) => {
       // (Beyond its range from its side's harbours it does not go: a fleet going home always may.)
       if (ship.course && ship.order.kind !== "port" && !keepsInRange(run, ship, ship.course)) {
         ship.course = null;
-        if (ship.cargo.length > 0) turnBack(run, ship, "the beach lies beyond its range from a friendly harbour");
+        if (ship.cargo.length > 0) turnBack(run, ship, ORDER_REASON_TEXTS.beachBeyondRange);
         else {
           ship.order.state = "stopped";
-          ship.order.reason = "it would go farther from a friendly harbour than it can";
+          ship.order.reason = ORDER_REASON_TEXTS.beyondRange;
         }
         continue;
       }
       if (!ship.course) {
         if (ship.cargo.length > 0 && ship.order.kind !== "port") {
-          turnBack(run, ship, "no sea leads to the beach from where it is");
+          turnBack(run, ship, ORDER_REASON_TEXTS.noSeaToBeach);
           continue;
         }
         ship.order.state = "stopped";
-        ship.order.reason = "no sea leads there from where it is";
+        ship.order.reason = ORDER_REASON_TEXTS.noSea;
         if (ship.order.kind === "transport" && !ship.order.sailed) carryOn(run, ship);
         continue;
       }
@@ -1036,7 +1037,7 @@ export const fightAtSea = (run) => {
           sink(run, ship);
         } else if (mine < LOST_UNDER || ship.strength < BREAKS_AT) {
           broke = true;
-          ship.order = { kind: "port", by: ship.order?.by ?? "staff", issued: run.dateOf(run.day), state: "standing", reason: "broke off after a battle" };
+          ship.order = { kind: "port", by: ship.order?.by ?? "staff", issued: run.dateOf(run.day), state: "standing", reason: ORDER_REASON_TEXTS.brokeOff };
           ship.course = null;
         }
         return { name: nameOf(run, ship), owner: ship.owner, before: Math.round(before), after: Math.round(ship.strength), ...(ship.gone ? { sunk: true } : {}), ...(broke ? { broke: true } : {}) };
@@ -1179,7 +1180,7 @@ export const fleetEvening = (run) => {
       if (home && run.courseKnown(home, [ship.lng, ship.lat])) {
         ship.port = home;
         if (!(ship.order && LIVE.has(ship.order.state))) {
-          ship.order = { kind: "port", by: "staff", issued: run.dateOf(run.day), state: "standing", reason: "its harbour was taken" };
+          ship.order = { kind: "port", by: "staff", issued: run.dateOf(run.day), state: "standing", reason: ORDER_REASON_TEXTS.harbourTaken };
           ship.course = null;
         }
         run.say({ k: "rehomed", id: ship.id, owner: ship.owner });
@@ -1325,7 +1326,7 @@ const gather = (run, ship) => {
   const shore = troops.length > 0 && region !== undefined ? shoreNear(run, ship.owner, troops, ship, run.atlas.regions[region]) : null;
   if (!shore) {
     order.state = "stopped";
-    order.reason = troops.length > 0 ? "no sea leads there from where it is" : "nobody came aboard";
+    order.reason = troops.length > 0 ? ORDER_REASON_TEXTS.noSea : ORDER_REASON_TEXTS.nobodyAboard;
     carryOn(run, ship);
     return;
   }
