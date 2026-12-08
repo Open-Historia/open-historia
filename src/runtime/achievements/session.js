@@ -131,7 +131,9 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
         const out = stopWith(eligibility.reason, eligibility.mark ?? null);
         return { ...out, needsMark: eligibility.reason === "void" && !state.void };
       }
-      globalMark = globalVoidMarkOf({ world: docs.world, state });
+      globalMark = globalVoidMarkOf({ world: docs.world, state, game: docs.game });
+      // Decided from the game's own mods before any mark was written: kept in the file from now on.
+      if (globalMark && !state.globalVoid) state.globalVoid = globalMark;
       const entries = globalMark ? achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals, withGlobals: false }).entries : parts.entries;
       engine = createAchievementEngine({ entries, state, profile, owner });
       state = engine.state();
@@ -160,7 +162,7 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
         return { ...stopWith(eligibility.reason, eligibility.mark ?? null), triggers: [], needsMark };
       }
       // A mod's mark that arrived since: the game's own achievements stop, the scenario's go on.
-      const nowGlobalMark = globalVoidMarkOf({ world: docs.world, state });
+      const nowGlobalMark = globalVoidMarkOf({ world: docs.world, state, game: docs.game });
       if (nowGlobalMark && !globalMark) this.globalVoided(nowGlobalMark, docs);
       const reading = trail.next(docs);
       const { facts, before: baseline } = reading;

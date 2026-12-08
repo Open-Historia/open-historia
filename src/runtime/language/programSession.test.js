@@ -330,3 +330,53 @@ test("I2: a mod shouting on every figure of a busy turn throws nothing: the turn
   assert.equal(plan.messages.length, MOST_MESSAGES_PER_BATCH);
   assert.deepEqual(plan.history.map((event) => event.title), ["The Crisis"], "the scenario's dated event still happened");
 });
+
+// --- Review of 2026-12-07, M5: a turn nobody heard before the game was left -----------
+
+test("M5: a turn that landed just before the game was closed is heard when the game is next opened, once", () => {
+  const counter = normalizeMod({ ...blankMod({ name: "Counter" }), programs: [{ id: "main", name: "Main", program: program("var turns = 0\nwhen turn {\n  turns += 1\n}", "mod") }] }).mod;
+  const make = () => createProgramSession({ game: { id: "m5" }, programEvents: [crisis], mods: [counter], scriptedEvents: [crisis] });
+  let world = baseWorld();
+  const first = make();
+  first.begin(docsAt("1900-01-01", 1, world), { catalog });
+  // A turn that is heard: the world keeps how far the programs have heard.
+  world = first.apply(world, first.read(docsAt("1900-02-01", 2, world)), { date: "1900-02-01", round: 2, regionCatalog: catalog }).world;
+  assert.deepEqual(world.programState.seen, { round: 2, date: "1900-02-01" });
+  assert.equal(world.programState.programs["mod:counter:main"].vars.turns, 1);
+  // The next turn passes the Crisis's date and lands; the game is closed before any batch reads it.
+  const second = make();
+  second.begin(docsAt("1900-07-01", 3, world), { catalog });
+  const reading = second.read(docsAt("1900-07-01", 3, world));
+  assert.deepEqual(reading.triggers.map((trigger) => [trigger.type, trigger.payload.fromDate, trigger.payload.toDate]), [["turn", "1900-02-01", "1900-07-01"]]);
+  const plan = second.apply(world, reading, { date: "1900-07-01", round: 3, regionCatalog: catalog });
+  assert.deepEqual(plan.history.map((event) => event.title), ["The Crisis"], "the dated event of the unheard turn happened");
+  assert.equal(plan.world.programState.programs["mod:counter:main"].vars.turns, 2);
+  assert.deepEqual(plan.world.programState.seen, { round: 3, date: "1900-07-01" });
+  // Opened again with nothing new: nothing is heard twice.
+  const third = make();
+  third.begin(docsAt("1900-07-01", 3, plan.world), { catalog });
+  assert.deepEqual(third.read(docsAt("1900-07-01", 3, plan.world)).triggers, []);
+});
+
+test("M5: a save from before the programs kept their place is opened as ever: no turn is made up for it", () => {
+  const counter = normalizeMod({ ...blankMod({ name: "Counter" }), programs: [{ id: "main", name: "Main", program: program("var turns = 0\nwhen turn {\n  turns += 1\n}", "mod") }] }).mod;
+  const session = createProgramSession({ game: { id: "m5b" }, mods: [counter] });
+  // Its state as an earlier version wrote it: no `seen`.
+  const world = { ...baseWorld(), programState: { version: 1, rng: 1, seq: 0, happened: [], programs: {}, asks: {} } };
+  session.begin(docsAt("1905-01-01", 9, world), { catalog });
+  const reading = session.read(docsAt("1905-01-01", 9, world));
+  assert.deepEqual(reading.triggers, []);
+  const plan = session.apply(world, reading, { date: "1905-01-01", round: 9, regionCatalog: catalog });
+  assert.equal(plan.world, world, "nothing written until something happens");
+});
+
+test("M5: a turn undone takes the programs' place back with it", () => {
+  const counter = normalizeMod({ ...blankMod({ name: "Counter" }), programs: [{ id: "main", name: "Main", program: program("var turns = 0\nwhen turn {\n  turns += 1\n}", "mod") }] }).mod;
+  const session = createProgramSession({ game: { id: "m5c" }, mods: [counter] });
+  const start = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, start), { catalog });
+  const first = session.apply(start, session.read(docsAt("1900-02-01", 2, start)), { date: "1900-02-01", round: 2 });
+  session.apply(first.world, session.read(docsAt("1900-03-01", 3, first.world)), { date: "1900-03-01", round: 3 });
+  session.rolledBack(docsAt("1900-02-01", 2, first.world));
+  assert.deepEqual(session.state().seen, { round: 2, date: "1900-02-01" });
+});

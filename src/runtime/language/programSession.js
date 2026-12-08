@@ -33,6 +33,7 @@ import { createBatchTally } from "../achievements/programBatch.js";
 import { createProgramReader } from "./programReader.js";
 import { MOST_REFUSED_PER_BATCH, MOST_WRITES_PER_BATCH, applyProgramActions } from "./actions.js";
 import { modHash, normalizeMod } from "./mods.js";
+import { gameDateDayNumber } from "../gameDates.js";
 import { isScenarioGameMod } from "./scenarioMods.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -170,8 +171,18 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       catalog = Array.isArray(regions) ? regions : [];
       const saved = docs.world?.[PROGRAM_STATE_FIELD] ?? null;
       engine = createProgramEngine({ entries, state: saved, seed: clean(game.seed || game.id) });
-      trail.start(docs, { catalog });
+      const facts = trail.start(docs, { catalog });
       baselineGame = docs.game ?? {};
+      if (entries.length) {
+        // The clock ahead of where the programs last heard it: a turn landed and
+        // the game was left before any batch read it. The turn is heard now (its
+        // dates pass, waits are looked at again); what else it changed is not known.
+        const seen = engine.seen();
+        const seenDay = seen ? gameDateDayNumber(seen.date) : null;
+        if (seen && (facts.round > seen.round || (seenDay !== null && facts.dayNumber !== null && facts.dayNumber > seenDay))) {
+          queued.push({ type: "turn", payload: { days: Math.max(0, (facts.dayNumber ?? 0) - (seenDay ?? facts.dayNumber ?? 0)), fromDate: seen.date, toDate: facts.date, round: facts.round } });
+        } else if (!seen) engine.noteSeen(facts);
+      }
       // The first time a game's programs are watched: a new game, or one made before them.
       if (!saved && entries.length) {
         const fresh = Number(docs.game?.round || 1) <= 1 && !(docs.events ?? []).length;
@@ -207,6 +218,8 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       }
       backByReading = false;
       const { facts, triggers } = step;
+      // How far the programs have heard the game, kept in the world with their state.
+      const clock = entries.length > 0 && engine.noteSeen(facts);
       for (const fired of newlyFired(baselineGame?.scriptedEventState, docs.game?.scriptedEventState)) {
         const event = titles.get(fired.id);
         if (!event) continue;
@@ -224,7 +237,7 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       for (const trigger of again) if (trigger.type === "scripted_event" && trigger.payload?.byProgram === false) engine.noteHappened(trigger.payload.event);
       // A run of its own changes past its bound: the world is read, but nobody answers it.
       const heard = selfWrites > CASCADE_MOST ? [...again, ...extra] : [...again, ...triggers, ...extra];
-      return { triggers: heard, stopped: selfWrites > CASCADE_MOST, context: contextFor(docs, facts), epoch, ...(again.length ? { again: true } : {}) };
+      return { triggers: heard, stopped: selfWrites > CASCADE_MOST, context: contextFor(docs, facts), epoch, ...(again.length ? { again: true } : {}), ...(clock ? { clock: true } : {}) };
     },
     // Runs the triggers and carries the actions out on `world`, in memory.
     // → { world, history, messages, asks, refused, refusedMore, overBudget, changed }
@@ -235,6 +248,8 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       // A reading from before a turn was undone: what it heard no longer happened.
       if (!engine || (reading.epoch !== undefined && reading.epoch !== epoch)) return { world: current, ...out };
       let triggers = reading.triggers;
+      // The reading moved the programs' place in the game: written, whatever they did.
+      if (reading.clock) out.changed = true;
       // One batch, every round together: one share of world changes, one
       // budget of steps (programEngine.js PROGRAM_BATCH_LIMITS), one bound on
       // what is said. And one serial, the engine's own, for the ids of what is written.

@@ -10,9 +10,14 @@
 // Its state is kept IN THE WORLD (world.programState), written in the same
 // write as the actions it decided, so a turn undone undoes both:
 //
-//   { version, rng, seq, happened: [name],
+//   { version, rng, seq, happened: [name], seen?: { round, date },
 //     programs: { [key]: { hash, vars, threads: { [script]: thread } } },
 //     asks: { [id]: { key, question, options, source: { kind, name } } } }
+//
+// `seen`: how far the programs have heard the game (the round and date of the
+// last reading they were given). A game closed a moment after a turn landed
+// is opened with the clock ahead of it, and the turn is heard then
+// (programSession.js begin). A save from before it was kept has none.
 //
 // Deterministic: chance and random numbers come from the state's own seeded
 // generator (`rng`, from the game's own seed), so a world and its triggers
@@ -106,10 +111,14 @@ export const normalizeProgramState = (raw, { seed = "" } = {}) => {
       source: { kind: ask.source?.kind === "mod" ? "mod" : "event", name: String(ask.source?.name ?? "").slice(0, 160) },
     };
   }
+  const seen = isRecord(state.seen) && Number.isInteger(state.seen.round) && state.seen.round >= 0 && typeof state.seen.date === "string"
+    ? { round: state.seen.round, date: state.seen.date.slice(0, 40) }
+    : null;
   return {
     version: PROGRAM_STATE_VERSION,
     rng: Number.isInteger(state.rng) && state.rng >= 0 ? state.rng >>> 0 : seedOf(seed || "open-historia"),
     seq: Number.isInteger(state.seq) && state.seq >= 0 ? state.seq : 0,
+    ...(seen ? { seen } : {}),
     happened: [...new Set((Array.isArray(state.happened) ? state.happened : []).map(fold).filter(Boolean))].slice(-MAX_HAPPENED),
     programs,
     asks,
@@ -347,6 +356,14 @@ export const createProgramEngine = ({ entries = [], state = null, seed = "" }) =
     nextSeq() {
       current.seq += 1;
       return current.seq;
+    },
+    // How far the programs have heard the game. → whether it moved.
+    seen: () => current.seen ?? null,
+    noteSeen({ round, date }) {
+      const next = { round: Math.max(0, Math.trunc(Number(round) || 0)), date: String(date ?? "").slice(0, 40) };
+      if (current.seen && current.seen.round === next.round && current.seen.date === next.date) return false;
+      current.seen = next;
+      return true;
     },
     // A scripted event made to happen (by its program, or by its date and rules).
     noteHappened(name) {

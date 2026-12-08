@@ -152,3 +152,66 @@ test("I8: a game left right after a turn writes its own file, never the next gam
   assert.deepEqual(files.get("old").programs["global:restoration"].vars.lost, ["France 1"], "the old game kept its turn");
   assert.equal(p.profile.isUnlocked("global:capture"), false, "the new game's world was not read as a turn of the old");
 });
+
+// --- Review of 2026-12-07 ------------------------------------------------------------
+
+// M4: the session's own guard made the C1 test above pass with the handler
+// late. Here the Intervene's shorter turn lands inside a batch's wait of the
+// undo, so only a handler that acts at once has the restored world as its
+// starting point when the turn is read.
+test("M4: oh:rolled-back arriving with the restored documents, then an Intervene's shorter turn within a batch's wait: the turn counts from the restored state", async (t) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  const p = page();
+  p.put(docsAt("1900-01-01", 1));
+  const stop = p.start();
+  mock.timers.tick(400);
+  await settle();
+  // The turn: Spain takes a French region.
+  p.put(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "FRA-1": "Spain" } }));
+  mock.timers.tick(400);
+  await settle();
+  // Undo: the restored documents and the page's word together...
+  p.put(docsAt("1900-01-01", 1));
+  p.events.dispatchEvent(new Event("oh:rolled-back"));
+  // ...and 300 ms later the shorter turn in its place, in which France takes a Spanish region.
+  mock.timers.tick(300);
+  p.put(docsAt("1900-01-15", 2, { regionOwnershipOverrides: { "SPA-1": "France" } }));
+  mock.timers.tick(400);
+  await settle();
+  assert.equal(p.profile.isUnlocked("global:capture"), true, "the shorter turn was a turn: its capture counts");
+  assert.equal(p.profile.isUnlocked("global:restoration"), false, "and the undone loss is no longer on record");
+  stop();
+});
+
+test("M5: a game left while a batch waits has the turn counted first", async (t) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  const p = page();
+  p.put(docsAt("1900-01-01", 1));
+  const stop = p.start();
+  mock.timers.tick(400);
+  await settle();
+  // A turn lands, and the player leaves the game before the batch comes due.
+  p.put(docsAt("1900-02-01", 2, { regionOwnershipOverrides: { "SPA-1": "France" } }));
+  stop();
+  await settle();
+  assert.equal(p.profile.isUnlocked("global:capture"), true);
+  assert.equal(p.file.value.programs["global:capture"].done, true, "and it is in the game's file");
+});
+
+test("M5: a game left for another counts nothing of the next game's documents", async (t) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  let active = "old";
+  const p = page();
+  p.put(docsAt("1900-01-01", 1));
+  const stop = p.start({ io: { gameUrl: () => active } });
+  mock.timers.tick(400);
+  await settle();
+  active = "new";
+  p.put(docsAt("1950-01-01", 7, { regionOwnershipOverrides: { "SPA-1": "France" } }));
+  stop();
+  await settle();
+  assert.equal(p.profile.isUnlocked("global:capture"), false);
+});

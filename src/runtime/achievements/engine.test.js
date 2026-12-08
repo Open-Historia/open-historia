@@ -646,3 +646,17 @@ test("M2: a meta achievement counts the unlocks made earlier in the same batch",
   const result = engine.process([turn("1900-01-01", "1900-02-01")], contextOf(profile, "1900-02-01"));
   assert.deepEqual(keys(result), ["global:first", "global:chain", "global:collector"]);
 });
+
+// Review 2026-12-07, M4: the test above passes with the own-property check
+// removed (a number that is not a number counts as nothing). A TEXT variable
+// shows it: read through the prototype, "toString" would be a function.
+test("M4: a text profile variable named toString reads its own value, never Object's member of that name", () => {
+  const profile = makeProfile();
+  const raw = program(
+    { variables: [declare("count", { scope: "profile" }), declare("toString", { scope: "profile", type: "text", initial: "none" })] },
+    // The first statement gives this game a share of the program's variables: an object with no "toString" of its own.
+    on("turn", changeVar("count"), { op: "if", cond: eq(variable("toString"), text("none")), then: [unlock()], else: [] }),
+  );
+  const engine = createAchievementEngine({ entries: [entry("named", raw)], profile });
+  assert.deepEqual(keys(engine.process([turn("1900-01-01", "1900-02-01")], contextOf(profile, "1900-02-01"))), ["global:named"]);
+});
