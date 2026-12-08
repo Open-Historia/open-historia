@@ -18,8 +18,6 @@
 //   groundFeatures      the regions with ground taken inside them: the part
 //                       each holder has, the country's border where the troops
 //                       have pushed it, and a group's outline
-//   supplyFeatures      the player's ground where its supply line is not laid
-//                       in full
 //
 // Pure, and runs in bare node.
 
@@ -363,19 +361,4 @@ export const groundFeatures = (ground, { hidden = new Set(), landColor = () => "
       geometry: { type: "MultiLineString", coordinates: entry.lines },
     }))),
   };
-};
-
-// The player's ground where its supply line is not laid in full: a region each, with how far it is laid (0 to 1).
-//   lines       world.forces.lines: { regionId: 0..1 }, for every region where the line is not laid in full
-//   holds       (regionId) => whether the ground is the player's by the records
-//   polygonsOf  (regionId) => the region's shape as MultiPolygon coordinates, or null
-export const supplyFeatures = (lines, { holds = () => false, polygonsOf = () => null } = {}) => {
-  const features = [];
-  for (const [id, level] of Object.entries(lines && typeof lines === "object" ? lines : {})) {
-    if (!holds(id)) continue;
-    const coordinates = polygonsOf(id);
-    if (!coordinates?.length) continue;
-    features.push({ type: "Feature", properties: { region: id, level: Number(level) || 0 }, geometry: { type: "MultiPolygon", coordinates } });
-  }
-  return collection(features);
 };

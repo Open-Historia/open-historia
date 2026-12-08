@@ -95,7 +95,7 @@ import { isTransport } from "../../runtime/forces/fleets.js";
 import { mayFieldUnitType } from "../../runtime/unitTypes.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
-import { ALARM, BONE, BONE_FAINT, BONE_SOFT, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
+import { ALARM, AMBER, BONE, BONE_FAINT, BONE_SOFT, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 import { useTurnRunning } from "./useTurnRunning.js";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 
@@ -1378,7 +1378,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
         {/* The head: what this is, and the way out. */}
         <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.1)", display: "flex", gap: "0.55rem", padding: "0.65rem 0.8rem" }}>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--oh-ui-accent, #8ecbe8)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={`var(--oh-ui-accent, ${AMBER})`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" /><path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
           </svg>
           <div style={{ minWidth: 0 }}>
@@ -1406,7 +1406,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         )}
         {!foldedNow && !talkArmy && (
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
-            {isMobile && notice && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
+            {isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
 
             {/* A game begun on the old engine: its armies are moved over only when its player says so. */}
             {onBattlefields && (
@@ -1427,7 +1427,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                     </>
                   )}
                 </div>}
-                {!isMobile && notice && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.74rem", marginTop: "0.4rem" }}>{notice}</div>}
+                {!isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.74rem", marginTop: "0.4rem" }}>{notice}</div>}
               </div>
             )}
 
