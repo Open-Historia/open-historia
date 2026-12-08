@@ -14,12 +14,16 @@
 // runs it on the page where no worker can be had: the same functions, the
 // same war.
 //
-// One war a skip: the forecast is checkpointed every few mornings
-// (runtime/forces/run.js checkpoint) and kept. The applied run of the same
-// turn, of the same world, goes on from the last checkpoint before the first
-// day the story changes anything the engine reads (forcesTurn.js resumeDayOf),
-// and where it changes nothing the forecast's war is the applied war, to the
-// last day. Its result is the very result of fighting the applied war whole.
+// One war a skip: the forecast is checkpointed every few mornings, as few as
+// cost the least (forcesTurn.js checkpointGap; runtime/forces/run.js
+// checkpoint, the ground tree's pages shared with the checkpoint before:
+// copy.js pager) and kept. The applied run of the same turn, of the same world,
+// goes on from the last checkpoint on or before the morning the story first
+// changes anything the engine reads (forcesTurn.js resumeDayOf), and where it
+// changes nothing the forecast's war is the applied war, to the last day: no
+// day is fought twice. Its result is the very result of fighting the applied
+// war whole. (Where a long war's checkpoints would hold more than the device
+// should give them, every other is let go: checkpointBytesOf.)
 //
 // What "the same world" is: everything the run read of it, as it read it. The
 // world the forecast is fought on is watched (watchedWorld): the fields it
@@ -242,11 +246,20 @@ export const beginWith = (world, setting) => {
   return forces === began.forces ? began : { ...began, forces };
 };
 
-// How many days apart a period's run is checkpointed: so that a season's war keeps a handful (each a copy of the
-// whole war as it stood: some 40 MB of a world of 8,000 formations at war on five fronts), and the applied run is
-// fought again at most so many days less one. With the last evening's, CHECKPOINTS_MOST in all.
-export const CHECKPOINTS_MOST = 4;
-export const checkpointEveryOf = (days) => Math.max(1, Math.ceil(Math.max(1, Number(days) || 1) / CHECKPOINTS_MOST));
+// How many days apart a period's run is checkpointed: as many as cost the least, the checkpoints and the days the
+// applied run fights again together, by what each has cost so far (forcesTurn.js checkpointGap: every second or third
+// morning, where four checkpoints a period were; a war of a world, 12,000 formations at war on five fronts, is some
+// 40 MB a checkpoint, the ground tree's pages shared with the one before).
+export const checkpointEveryOf = () => "auto";
+// The most a forecast's checkpoints may hold, in bytes as copy.js guesses them: an eighth of the device's memory where
+// the browser tells it (navigator.deviceMemory, in gigabytes, which tells no more than 8), between 96 and 512 MB;
+// 384 MB where it does not (bare node, a desktop). Past it every other checkpoint is let go (forcesTurn.js
+// runTurnForces), and the applied run is fought again from the morning before at most.
+export const checkpointBytesOf = (memory = globalThis.navigator?.deviceMemory) => {
+  const gigabytes = Number(memory);
+  if (!(gigabytes > 0)) return 384 * 2 ** 20;
+  return Math.min(512, Math.max(96, (gigabytes * 1024) / 8)) * 2 ** 20;
+};
 
 // Who gave each of the players' orders, as the run reads it (forcesTurn.js forcesMoments `orderOwners`): sent to the
 // worker as data, { [order id]: country } (forcesApply.js applyTurnForces makes it on the page, where the turn's
@@ -386,8 +399,9 @@ export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toD
   const result = await runTurnForces({
     ...runArgsOf({ world: watched.world, setting, extras, campaignId, round, fromDate, toDate: target, requestedDays, fidelity: groundFidelityOf(plan.days), pause, onDay }),
     checkpointEvery: checkpointEveryOf(plan.days),
+    checkpointBytes: checkpointBytesOf(),
   });
-  const { checkpoints = [], ...fought } = result;
+  const { checkpoints = [], peak: _peak, ...fought } = result;
   kept = {
     nonWorld: nonWorldOf({ campaignId, round, fromDate, setting, mapKey, groups }),
     fields: new Set(watched.read),

@@ -9,7 +9,7 @@ import { readOldGround } from "../oldGround.js";
 import { holdersOf } from "../parties.js";
 import { createForcesRun } from "../run.js";
 import { war, worldOf } from "../testKit.js";
-import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, mapOf, mergeAll, regionBox, split } from "./bintree.js";
+import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, mapOf, mergeAll, regionBox, split, stampOf } from "./bintree.js";
 import { COS_TRUE, X_MOST, kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
@@ -309,4 +309,43 @@ test("a war fought on the tree: deterministic, and gone on with from a checkpoin
     for (let day = 5; day < days; day += 1) goneOn.step();
     assert.equal(JSON.stringify(goneOn.result()), result, `time ${time}`);
   }
+});
+
+test("whenever what is painted of a region is counted otherwise, by a stroke of paint or a leaf its border runs through halved or joined, the region's count of changes moves", () => {
+  // (What is asked of a region's ground is kept by it, ground.js versionOf: a split leaf on a border counts its halves'
+  // ground to the regions their middles lie in, and a region beside the fighting had its share kept from before.)
+  const kit = worldOf({ layout: ["AB", "NB"], legend, step: 1.37, west: 20.29, north: 51.83 });
+  const holders = holdersOf(kit.atlas, kit.input());
+  const ground = createGround(kit.atlas, holders);
+  const regions = [kit.region(0, 0), kit.region(0, 1), kit.region(1, 0), kit.region(1, 1)];
+  const [lng, lat] = kit.place(0, 1);
+  const border = lng - 0.685;
+  const painted = (region) => {
+    const t = ground.tree();
+    const side = [];
+    for (const [n, each] of t.side) if (each.has(region)) side.push([n, each.get(region)]);
+    return JSON.stringify([[...(t.held.get(region) ?? [])], side]);
+  };
+  const look = () => regions.map((region) => [painted(region), stampOf(ground.tree(), region)]);
+  let moved = 0;
+  const check = (before, what) => {
+    look().forEach(([now, stamp], at) => {
+      if (now === before[at][0]) return;
+      moved += 1;
+      assert.notEqual(stamp, before[at][1], `${what}: region ${regions[at]} counted otherwise, its count unmoved`);
+    });
+  };
+  for (let step = 0; step < 12; step += 1) {
+    const y = lat - 0.8 + step * 0.13;
+    let before = look();
+    ground.claim("Aland", [border - 0.05, y], [border + 0.3, y + 0.05], 3 + step, regions);
+    check(before, `Aland's stroke ${step}`);
+    before = look();
+    ground.claim("Neutralia", [border - 0.3, y + 0.02], [border + 0.05, y - 0.04], 2 + (step % 3), regions);
+    check(before, `Neutralia's stroke ${step}`);
+    before = look();
+    ground.tick();
+    check(before, `evening ${step}`);
+  }
+  assert.ok(moved > 10, `${moved} changes looked at`);
 });

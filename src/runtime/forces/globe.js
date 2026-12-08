@@ -37,8 +37,27 @@ const seriesOf = (terms, square) => {
   for (let at = terms.length - 1; at >= 0; at -= 1) sum = terms[at] + square * sum;
   return sum;
 };
-const sineOfSmall = (x) => x * seriesOf(SINE_TERMS, x * x);
-const cosineOfSmall = (x) => seriesOf(COSINE_TERMS, x * x);
+// (The same sums written out, term by term in the same order: the very numbers seriesOf gives, without its loop.)
+const [S0, S1, S2, S3, S4, S5, S6, S7, S8] = SINE_TERMS;
+const [C0, C1, C2, C3, C4, C5, C6, C7, C8] = COSINE_TERMS;
+const sineOfSmall = (x) => {
+  const q = x * x;
+  return x * (S0 + q * (S1 + q * (S2 + q * (S3 + q * (S4 + q * (S5 + q * (S6 + q * (S7 + q * S8))))))));
+};
+const cosineOfSmall = (x) => {
+  const q = x * x;
+  return C0 + q * (C1 + q * (C2 + q * (C3 + q * (C4 + q * (C5 + q * (C6 + q * (C7 + q * C8)))))));
+};
+const QUARTER_PI = PI / 4;
+// The sine of an angle of a few turns at most, and the cosine of a latitude: by the series straight away where the
+// angle is within an eighth of a turn, as it nearly always is for what kmBetween asks (half the way between two
+// places, a latitude), else by sine.
+const sineNear = (angle) => (angle <= QUARTER_PI && angle >= -QUARTER_PI ? sineOfSmall(angle) : sine(angle));
+const cosineOfLatitude = (angle) => {
+  const off = angle < 0 ? -angle : angle;
+  if (off <= QUARTER_PI) return cosineOfSmall(off);
+  return off <= HALF_PI ? sineOfSmall(HALF_PI - off) : cosine(angle);
+};
 
 // Sine and cosine of an angle in radians (a few turns at most: what a map has).
 export const sine = (angle) => {
@@ -132,13 +151,24 @@ export const kmBetween = (lngA, latA, lngB, latB, measure = PLAIN) => {
   }
   const a = latA * RAD;
   const b = latB * RAD;
-  const down = sine((b - a) / 2);
-  const across = sine(((lngB - lngA) * RAD) / 2);
-  const h = Math.min(1, Math.max(0, down * down + cosine(a) * cosine(b) * across * across));
-  // (Twice the angle whose sine is the root of h.)
-  const km = 2 * EARTH_KM * arcTan2(Math.sqrt(h), Math.sqrt(1 - h));
+  const down = sineNear((b - a) / 2);
+  const across = sineNear(((lngB - lngA) * RAD) / 2);
+  const h = Math.min(1, Math.max(0, down * down + cosineOfLatitude(a) * cosineOfLatitude(b) * across * across));
+  // (Twice the angle whose sine is the root of h: for two places within some 600 km of each other, the root is under a
+  // twentieth, and the angle is its series, x (1 + x^2/6 + 3x^4/40 + ...), to the term past which the rest is less than
+  // a part in 10^15 of it: what the engine asks of nearly every pair it measures. Beyond, by the arctangent.)
+  const x = Math.sqrt(h);
+  let angle;
+  if (x < ARC_SINE_SERIES_MOST) {
+    const square = h;
+    angle = x * (1 + square * (ARC_SINE_TERMS[1] + square * (ARC_SINE_TERMS[2] + square * (ARC_SINE_TERMS[3] + square * (ARC_SINE_TERMS[4] + square * ARC_SINE_TERMS[5])))));
+  } else angle = arcTan2(x, Math.sqrt(1 - h));
+  const km = 2 * EARTH_KM * angle;
   return factor > 0 && factor !== 1 ? km * factor : km;
 };
+// (The series of the angle whose sine is x, as far as kmBetween sums it, and the largest x it is summed for.)
+const ARC_SINE_TERMS = [1, 1 / 6, 3 / 40, 5 / 112, 35 / 1152, 63 / 2816];
+const ARC_SINE_SERIES_MOST = 0.05;
 
 // Fewer kilometres than kmBetween gives between two places can never be: what their latitudes alone set apart (on a
 // globe, its meridian's length between them; on a flat sheet or a projection measured its own way, nothing is said:
@@ -214,7 +244,7 @@ export const placeAlong = (way, km, measure = PLAIN) => {
 export const localKm = (lng, lat, aroundLng, aroundLat, measure = PLAIN) => {
   if (measure.flat) return [(lng - aroundLng) * measure.scale, (planeY(lat) - planeY(aroundLat)) * measure.scale];
   const factor = measure.factor > 0 ? measure.factor : 1;
-  return [(unwrapLng(lng, aroundLng) - aroundLng) * cosine(aroundLat * RAD) * KM_PER_DEGREE * factor, (lat - aroundLat) * KM_PER_DEGREE * factor];
+  return [(unwrapLng(lng, aroundLng) - aroundLng) * cosineOfLatitude(aroundLat * RAD) * KM_PER_DEGREE * factor, (lat - aroundLat) * KM_PER_DEGREE * factor];
 };
 
 // localKm round one place, for many places at once: (lng, lat) => [east, north], the very numbers localKm gives,
@@ -223,7 +253,7 @@ export const localKm = (lng, lat, aroundLng, aroundLat, measure = PLAIN) => {
 export const localKmAround = (aroundLng, aroundLat, measure = PLAIN) => {
   if (measure.flat) return (lng, lat) => localKm(lng, lat, aroundLng, aroundLat, measure);
   const factor = measure.factor > 0 ? measure.factor : 1;
-  const across = cosine(aroundLat * RAD);
+  const across = cosineOfLatitude(aroundLat * RAD);
   return (lng, lat) => [(unwrapLng(lng, aroundLng) - aroundLng) * across * KM_PER_DEGREE * factor, (lat - aroundLat) * KM_PER_DEGREE * factor];
 };
 
@@ -273,7 +303,7 @@ export const spiralStep = (index, { turn = 0, out = 0 } = {}) => {
 export const offsetBy = (lng, lat, eastKm, northKm, measure = PLAIN) => {
   if (measure.flat) return [lng + eastKm / measure.scale, lat + northKm / measure.scale];
   const perDegree = KM_PER_DEGREE * (measure.factor > 0 ? measure.factor : 1);
-  return [homeLng(lng + eastKm / (perDegree * Math.max(0.05, cosine(lat * RAD)))), lat + northKm / perDegree];
+  return [homeLng(lng + eastKm / (perDegree * Math.max(0.05, cosineOfLatitude(lat * RAD)))), lat + northKm / perDegree];
 };
 
 // A number from 0 up to 1 made from a text alone: the same text, the same number, on every machine.

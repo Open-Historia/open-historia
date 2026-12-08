@@ -289,7 +289,7 @@ export const bordersIn = (t, map, n) => (t.flag[n] & MIXED ? mixOf(map, cornersO
 // ---- the tree ------------------------------------------------------------------------------------------------------
 
 const emptyTree = (count, cap) => {
-  const t = { cap, size: 0, free: [], regions: count, regionCells: new Float64Array(count), held: new Map(), side: new Map(), sides: new Map(), cut: new Set() };
+  const t = { cap, size: 0, free: [], regions: count, regionCells: new Float64Array(count), held: new Map(), side: new Map(), sides: new Map(), cut: new Set(), stamps: new Map() };
   for (const [name, Type, per] of FIELDS) t[name] = new Type(cap * per);
   return t;
 };
@@ -365,8 +365,20 @@ const acrossByPlace = (t, map, n, edge) => {
   return locate(t, px, y + DY[out] * 0.25);
 };
 
+// (Each region's ground counted as changed: whenever what is painted of it is counted otherwise, its own leaves' holds
+// or its side of a leaf beside it, by a stroke of paint or by a leaf its border runs through being halved or joined,
+// which counts the halves' ground to the regions their middles lie in. What is asked of a region's ground is kept by
+// it: ground.js versionOf.)
+const stamp = (t, region) => {
+  if (!t.stamps) t.stamps = new Map();
+  t.stamps.set(region, (t.stamps.get(region) ?? 0) + 1);
+};
+// How often a region's painted ground has been counted otherwise.
+export const stampOf = (t, region) => t.stamps?.get(region) ?? 0;
+
 const addHeld = (t, region, hold, cells) => {
   if (hold === 0 || region === SEA) return;
+  if (cells !== 0) stamp(t, region);
   let each = t.held.get(region);
   if (!each) {
     each = new Map();
@@ -390,6 +402,7 @@ export const setSide = (t, n, region, hold) => {
   let each = t.side.get(n);
   const was = each?.get(region) ?? 0;
   if (was === hold) return;
+  stamp(t, region);
   if (hold === 0) {
     each.delete(region);
     if (each.size === 0) t.side.delete(n);
@@ -750,7 +763,7 @@ export const cutRegion = (t, map, region) => {
 // A tree copied (its arrays cut to what is used, with room to grow).
 export const cloneTree = (t) => {
   const cap = Math.max(1024, Math.ceil(t.size * 1.25));
-  const out = { cap, size: t.size, free: [...t.free], regions: t.regions, regionCells: t.regionCells.slice(), held: new Map(), side: new Map(), sides: new Map(t.sides), cut: new Set(t.cut) };
+  const out = { cap, size: t.size, free: [...t.free], regions: t.regions, regionCells: t.regionCells.slice(), held: new Map(), side: new Map(), sides: new Map(t.sides), cut: new Set(t.cut), stamps: new Map(t.stamps ?? []) };
   for (const [name, Type, per] of FIELDS) {
     const made = new Type(cap * per);
     made.set(t[name].subarray(0, t.size * per));

@@ -5,6 +5,9 @@ import { BREAK_AT, FRONTAGE, LINE_DAYS, POCKET_DAYS, STOCK_DAYS, SURRENDER_DAYS,
 import { kmBetween } from "./globe.js";
 import { normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
+import { createStaff } from "./staff.js";
+import { createForcesRun } from "./run.js";
+import v8 from "node:v8";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland", N: "Neutralia" };
 const atWar = [war("Aland", "Borduria")];
@@ -505,4 +508,66 @@ test("a war ended or stilled by a ceasefire is no incursion: those on the other'
     const closed = run.orders.find((entry) => entry.id === order.id);
     assert.deepEqual([closed.state, closed.reason], ["stopped", "the war it was given for is over"]);
   }
+});
+
+test("on a world of two wars, a run gone on with from a checkpoint of any morning, sent as bytes, is the run fought whole", () => {
+  // (Two fronts and their staffs: ground painted across borders, leaves a border runs through halved and joined, lines
+  // drawn and measured. A run gone on with keeps none of what was asked of the ground before: what it asks again must be
+  // what the whole run was told, and nothing the whole run kept between its looks may outlive them.)
+  const both = { ...legend, D: "Dalmatia" };
+  const build = () => {
+    const world = worldOf({ layout: ["AAABBB", "AAABBB", "CCCDDD", "CCCDDD"], legend: both, step: 0.5, wars: [war("Aland", "Borduria"), war("Cisland", "Dalmatia")], seed: "two-fronts" });
+    const side = (owner, rows, cols) => rows.flatMap((row) => cols.flatMap((col) => [-0.2, 0.2].map((north) => world.stand(owner, row, col, { north }).id)));
+    world.order({ owner: "Aland", kind: "take", units: side("Aland", [0, 1], [2]), regions: [world.id(0, 3), world.id(1, 3), world.id(1, 4)] });
+    side("Borduria", [0, 1], [3]);
+    world.order({ owner: "Dalmatia", kind: "take", units: side("Dalmatia", [2, 3], [3]), regions: [world.id(2, 2), world.id(3, 2), world.id(3, 1)] });
+    side("Cisland", [2, 3], [2]);
+    return world;
+  };
+  const DAYS = 12;
+  const world = build();
+  const inputOf = () => world.input({ staff: createStaff(), armySizeOf: () => 0, recordTracks: true, drawFills: true });
+  const whole = createForcesRun(inputOf());
+  const mornings = [];
+  // (What the ground tells of every region, its shares, whether anybody but its holder holds any and who holds each of
+  // its places, as the run has asked it day after day, and as a run made from a checkpoint asks it the first time.)
+  const told = (run) => JSON.stringify(run.atlas.regions.map((_, region) => [[...run.ground.sharesOf(region)], run.ground.has(region), run.ground.namesOf(region)]));
+  for (let day = 0; day < DAYS; day += 1) {
+    mornings.push(v8.serialize(whole.checkpoint()));
+    assert.equal(told(createForcesRun(inputOf(), v8.deserialize(mornings[day]))), told(whole), `the ground as told on day ${day}`);
+    whole.step();
+  }
+  const end = JSON.stringify(whole.result());
+  assert.ok(whole.result().flips.length + whole.ground.regions().length > 0, "the wars moved ground");
+  for (let day = 1; day < DAYS; day += 1) {
+    const resumed = createForcesRun(inputOf(), v8.deserialize(mornings[day]));
+    assert.equal(resumed.day, day);
+    while (resumed.day < DAYS) resumed.step();
+    assert.equal(JSON.stringify(resumed.result()), end, `gone on with from day ${day}`);
+  }
+});
+
+test("a broken formation's place to fall back to is kept while its refuge is the same place, gone on with from a checkpoint sent as bytes as in the run fought whole", () => {
+  // (A refuge is a region's own middle, the map's: a checkpoint copies it, and a run gone on with, told the map's own
+  // middle again, took it for another refuge and chose its place to fall back to anew. tasks.js samePlace)
+  const world = worldOf({ layout: ["AABB", "AABB"], legend, step: 1, wars: atWar });
+  const broken = world.stand("Aland", 0, 1, { east: 0.3 });
+  for (const north of [-0.2, 0.2]) world.stand("Borduria", 0, 2, { east: -0.2, north });
+  const home = world.region(1, 0);
+  const tell = (run) => {
+    const troop = run.troops.find((one) => one.id === broken.id);
+    troop.out = true;
+    troop.refuge = run.atlas.regions[home].at;
+  };
+  const whole = world.begin({ armySizeOf: () => 0 });
+  tell(whole);
+  whole.step();
+  const resumed = createForcesRun(world.input({ armySizeOf: () => 0 }), v8.deserialize(v8.serialize(whole.checkpoint())));
+  for (const run of [whole, resumed]) {
+    tell(run);
+    run.step();
+  }
+  const placeOf = (run) => run.troops.find((one) => one.id === broken.id).backTo.place;
+  assert.deepEqual(placeOf(resumed), placeOf(whole));
+  assert.equal(JSON.stringify(resumed.result()), JSON.stringify(whole.result()));
 });

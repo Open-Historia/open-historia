@@ -65,7 +65,7 @@ import { keepRunApart } from "./separation.js";
 import { hiddenSeen, seeDay } from "./sight.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
-import { copier, mapParts } from "./copy.js";
+import { copier, mapParts, pager } from "./copy.js";
 import { bystanderTo, claimGround, settleGround } from "./taking.js";
 import { readEdge } from "./tilt.js";
 import { assignTasks } from "./tasks.js";
@@ -1264,9 +1264,11 @@ export const createForcesRun = (input = {}, from = null) => {
   // A checkpoint of the run as this morning finds it (the evening before, once a day is done): everything it holds
   // that changes as it goes, copied (copy.js), for a run made from it (createForcesRun's `from`) to go on from here
   // as this one would. What the map is, and what the ground reads once and never changes, is pointed at, not copied.
-  // Its input is not kept: the run gone on with is given its own.
+  // Its input is not kept: the run gone on with is given its own. The ground tree's arrays are kept in pages, each page
+  // as it was at the checkpoint before the very page kept then (copy.js pager), so that a run may be checkpointed
+  // often. `bytes`: what this one made new, as copy.js guesses it.
   run.checkpoint = () => {
-    const copy = copier(mapParts(atlas));
+    const copy = pages(mapParts(atlas));
     const ground = run.ground.checkpoint(copy);
     // (What only grows, a day at a time, is pointed at with how far it had come: the log, each entry made once, and
     // the ways kept, a point a day. A run gone on with takes as much of each as there was.)
@@ -1278,7 +1280,6 @@ export const createForcesRun = (input = {}, from = null) => {
         shared.push(way, way.days, way.lngs, way.lats, way.back);
       }
     }
-    for (const thing of shared) copy.keep(thing);
     const data = {};
     for (const key of Object.keys(run)) {
       if (typeof run[key] === "function" || UNKEPT.has(key)) continue;
@@ -1286,7 +1287,8 @@ export const createForcesRun = (input = {}, from = null) => {
     }
     const townHolders = [];
     for (const found of towns.values()) for (const town of found) townHolders.push(town.holder);
-    return {
+    for (const thing of shared) copy.keep(thing);
+    const made = {
       day: run.day,
       shared,
       ground: ground.state,
@@ -1300,7 +1302,10 @@ export const createForcesRun = (input = {}, from = null) => {
       onDay: typeof input.onDay?.kept === "function" ? copy(input.onDay.kept()) : null,
       own: copy({ incursionsRead, awake, raisedToday, townHolders, ready: run.lines.map((line) => readyOn.get(line)), admiralty: run.admiraltyRead === undefined ? "" : run.admiraltyRead === run.relations ? "current" : "stale" }),
     };
+    made.bytes = copy.made();
+    return made;
   };
+  const pages = pager();
 
   if (was) {
     // Going on from a checkpoint: what the run held then, in place of what it was made with.
@@ -1350,8 +1355,9 @@ export const createForcesRun = (input = {}, from = null) => {
 // (Nor the day's filing of the warships by place, which commandSea makes again each morning before anything asks it, and
 // whose ways of asking point at the run it was made in; nor which relations the joint staff last read, which is told
 // as whether they are the run's own: naval.js, jointStaff.js. Nor the ground's going and the weather, read from the input
-// alone and made again with it, the day's weather worked out again from the date: conditions.js.)
-const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "seen", "found", "skyOver", "portRegions", "fleetSheet", "landingsDue", "ice", "groundPace", "groundDefence", "barred"]);
+// alone and made again with it, the day's weather worked out again from the date: conditions.js. Nor the readers of
+// the run's unit types, made again from its input: naval.js enlistFleets.)
+const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "seen", "found", "skyOver", "portRegions", "fleetSheet", "landingsDue", "arms", "ice", "groundPace", "groundDefence", "barred"]);
 
 // A checkpoint copied for a run that goes on from it: the copy points where the checkpoint pointed, at its own copies.
 const resumedFrom = (from, atlas) => {
