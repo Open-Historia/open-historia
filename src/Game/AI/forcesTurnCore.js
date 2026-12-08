@@ -45,6 +45,7 @@ import { describeUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js
 import { armsOf } from "../../runtime/unitTypeSets.js";
 import { warWeatherOf } from "../../runtime/forces/warWeather.js";
 import { beginForces } from "../../runtime/forces/begin.js";
+import { regionNamer } from "../../runtime/forces/atlas.js";
 import { LEAD_MEMBER_RULE } from "../../runtime/forces/coalition.js";
 import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -682,9 +683,17 @@ export const readingOf = (result, { world = {}, atlas = null, cities = [], reade
   if (!result || !atlas) return null;
   const forces = result.forces ?? {};
   const names = {};
+  // (What each region is called, never its id: atlas.js regionNamer, by the largest town in it and whose land it is.)
+  const largest = new Map();
+  for (const city of list(cities)) {
+    const region = atlas.regionAt(Number(city?.lng), Number(city?.lat));
+    const weight = (Number(city?.population) || 0) + (city?.capital ? 1e12 : 0);
+    if (region >= 0 && clean(city?.name) && !(largest.get(region)?.weight >= weight)) largest.set(region, { name: clean(city.name), weight });
+  }
+  const regionName = regionNamer(atlas, { townIn: (region) => largest.get(region)?.name ?? "", landOf: (region) => (typeof readers?.sovereignOf === "function" ? clean(readers.sovereignOf(atlas.regions[region].id)) : "") });
   const nameOf = (id) => {
     const at = atlas.indexOf?.get(clean(id));
-    return at === undefined ? "" : clean(atlas.regions[at]?.name);
+    return at === undefined ? "" : regionName(at);
   };
   for (const order of list(forces.orders)) for (const id of list(order?.regions)) if (!(clean(id) in names)) names[clean(id)] = nameOf(id);
   for (const entry of list(forces.holdOff)) if (!(clean(entry?.regionId) in names)) names[clean(entry.regionId)] = nameOf(entry.regionId);
@@ -693,7 +702,7 @@ export const readingOf = (result, { world = {}, atlas = null, cities = [], reade
     const key = pointKey(lng, lat);
     if (key in at) return;
     const index = atlas.regionAt(Number(lng), Number(lat));
-    at[key] = index >= 0 ? clean(atlas.regions[index]?.name) : "";
+    at[key] = regionName(index);
   };
   for (const formation of list(forces.formations)) if (formation.state === "cut-off" && formation.dry > 0) placeAt(formation.lng, formation.lat);
   for (const order of list(forces.orders)) if (Array.isArray(order?.to)) placeAt(order.to[0], order.to[1]);

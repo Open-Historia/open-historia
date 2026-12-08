@@ -61,7 +61,7 @@ import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createForcesRun } from "./run.js";
 import { deployAttack, deployDefence } from "./deploy.js";
-import { clearIntruders, createStaff, lineWants, mobilise, nearestFree, plainStaff, readWar } from "./staff.js";
+import { clearIntruders, createStaff, lineWants, memoryOf, mobilise, nearestFree, plainStaff, readWar } from "./staff.js";
 import { writeLevels } from "./supply.js";
 import { writeLines } from "./works.js";
 
@@ -380,6 +380,9 @@ export const HABITS = Object.freeze({
 });
 
 // ---- trying a plan on a copy of the war --------------------------------------------------
+// Training's alone (the teacher, and the search the arena measures with: tools/forces-arena), never a game's: a game's
+// commander tries nothing (Game/AI/forcesTurn.js gameCommander). It stays beside the engine, as do the engine's coarse
+// ways for a copy (constants.js TRIAL_FIDELITY), only while the arena trains in JavaScript.
 
 // Everybody a country's war touches: itself, those it fights, and those beside either, by the names as compared.
 const theatreOf = (run, owner) => {
@@ -447,8 +450,7 @@ const printOf = (run, data) => {
   return `${one.toString(36)}${two.toString(36)}${text.length.toString(36)}`;
 };
 // What a copy of a war is told of the world, as data alone (trialPacketOf): a copy made from it is the same copy
-// wherever it is made, in this run's own core or on another (trialPool.js), so a plan comes to the same end
-// wherever it is tried. A run's input is partly ways of asking (who lets whom onto its ground, a country's
+// wherever it is made, so a plan comes to the same end wherever it is tried. A run's input is partly ways of asking (who lets whom onto its ground, a country's
 // capital, the men it can still call on...): those are asked here, once a run for each name, and the answers go
 // with the copy.
 //   the names     the holders of every region in the records, everybody its war touches, everybody at war
@@ -1025,6 +1027,11 @@ export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_
 
 // ---- the commander ---------------------------------------------------------------------
 
+// Of how the war stands (standingOf), what the next look reads how it has moved by (detailOf's `...Moved`): kept with
+// the world between turns (state.js staffs `last`).
+export const LAST_LOOK_NAMES = Object.freeze(["home", "taken", "strength"]);
+const lastOf = (standing) => Object.fromEntries(LAST_LOOK_NAMES.map((name) => [name, standing[name]]));
+
 // A commander, as a staff's `command`: (run, owner, posture) => void.
 //   policy    what it has learnt (plannerPolicy.js): it decides by this, and tries nothing out
 //   teacher   training only: { weights, days, replies, robust } has every plan tried on a copy at every look
@@ -1033,20 +1040,15 @@ export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_
 //             would have decided itself
 //   tell      ({ owner, day, features, chosen, decided, values }) => void: what it read, what it would have
 //             decided, what it gave, and what the teacher found, for whoever is watching (a trainer, a test)
-//   search    { shortlist, days, replies?, robust? }: the plans its judgement puts first, so many, each tried on a copy of the war for
-//             so many days (rehearsePlans), and the best of them given. The owner, 2026-11-18, of a commander
-//             that could not learn from its reading what the search sees: "Both": the reading made detailed, and a
-//             small search in a game. Only where what it has learnt is a network; null for none. A game's turn
-//             has none since 2026-12-07 (Game/AI/forcesTurn.js gameCommander: the copies were most of a war's
-//             work): the arena measures with it and the training teaches by it
-//   pool      where the search's copies may be tried on other cores together (trialPool.js), for a run stepped by
-//             stepAsync. With or without one, every country that looks on a day reads its war as the morning left
-//             it, before any of them gives its orders; their copies are tried, and each then gives its plan in turn
-//             by its name (staff.js createStaff). The same war on one core or on sixteen: a copy comes to the same
-//             end wherever it is tried, and the plans are weighed and given in the same order
-export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null, pool = null } = {}) => {
-  // (What each country's war stood at its last look: how it has moved since is part of its reading.)
-  const lastLook = new Map();
+//   search    training only: { shortlist, days, replies?, robust? }: the plans its judgement puts first, so many, each
+//             tried on a copy of the war for so many days (rehearsePlans), and the best of them given. Only where
+//             what it has learnt is a network; null for none. A game's commander has none (Game/AI/forcesTurn.js
+//             gameCommander, since 2026-12-07: the copies were most of a war's work): the arena (tools/forces-arena)
+//             measures with it, and its training teaches by it
+export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null } = {}) => {
+  // (How each country's war stood at its last look: how it has moved since is part of its reading. Kept with its
+  // staff's memory in the world (run.staffs `last`: state.js), so a war that goes on into the next turn reads it as a
+  // war the arena trains on does, never as a first look.)
   const searching = Boolean(search) && policy?.kind === "net" && Number(search.shortlist) > 1;
   // The morning's reading, the call-up, and the search's copies to be tried (null where it has nobody on land).
   const read = (run, owner, posture) => {
@@ -1057,8 +1059,9 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     const war = readWar(run, owner);
     const standing = standingOf(run, owner);
     const features = situationOf(run, owner, war, standing);
-    const detail = detailOf(run, owner, war, standing, lastLook.get(nameKey(owner)) ?? null);
-    lastLook.set(nameKey(owner), standing);
+    const memory = memoryOf(run, owner);
+    const detail = detailOf(run, owner, war, standing, memory.last ?? null);
+    memory.last = lastOf(standing);
     const decided = choosePlan(policy, features, allowed, detail);
     // A game's small search: its judgement's first few, to be tried and weighed.
     const shortlist = searching ? shortlistOf(policy, features, allowed, Number(search.shortlist), detail) : [];
@@ -1104,29 +1107,6 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     const reading = read(run, owner, posture);
     if (!reading) return;
     give(run, owner, posture, reading, reading.look ? reading.look.jobs.map((job) => trialOf(run.atlas, reading.look.packet, job)) : []);
-  };
-  // A commander that searches looks in two halves (staff.js createStaff): what it reads and would try, and, once its
-  // copies are tried, what it gives: { packet, jobs, finish(afters) }, or null where it has nothing to give (or has
-  // given already, in a copy).
-  if (searching) {
-    command.prepare = (run, owner, posture = "attack") => {
-      if (run.copied) {
-        plainStaff(run, owner, posture);
-        return null;
-      }
-      const reading = read(run, owner, posture);
-      if (!reading) return null;
-      if (!reading.look) return { packet: null, jobs: [], tryHere: () => null, finish: () => give(run, owner, posture, reading, []) };
-      return { packet: reading.look.packet, jobs: reading.look.jobs, tryHere: (job) => trialOf(run.atlas, reading.look.packet, job), finish: (afters) => give(run, owner, posture, reading, afters) };
-    };
-    command.pool = pool;
-  }
-  // What a checkpoint of a run keeps of it (staff.js), and the same put back: each country's war as it stood at its
-  // last look.
-  command.kept = () => ({ lastLook });
-  command.resume = (was) => {
-    lastLook.clear();
-    for (const [key, standing] of was.lastLook) lastLook.set(key, standing);
   };
   return command;
 };

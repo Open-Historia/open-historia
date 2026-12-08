@@ -343,7 +343,7 @@ import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } fro
 import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError } from "./jumpAnswerPipeline.js";
 import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
-import { advisorAsksFirst, advisorHandles, advisorNoteQuestion, advisorQuestionDirective, advisorReplyDirective, advisorReplyMessage, withAdvisorNoteFields, withAdvisorQuestions, withAdvisorReply, withPlayerSettingsKept, withWarAsks } from "./advisorAutopilot.js";
+import { advisorAsksFirst, advisorHandles, advisorNoteQuestion, advisorQuestionDirective, advisorReplyDirective, advisorReplyMessage, orderCommandsTroops, withAdvisorNoteFields, withAdvisorQuestions, withAdvisorReply, withPlayerSettingsKept, withWarAsks } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders } from "./nativeFrontLedger.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName, ownerIdentityKey } from "../../runtime/ownerNames.js";
@@ -9836,9 +9836,12 @@ const applySimulationResult = async ({
     warUpdates,
     foretold: result.forcesForetold ?? null,
     // Who gave each of the players' orders: an event resolving one carries that player's command of its own troops.
+    // One the advisor gave on its own commands them only where its player handed it the army (advisorAutopilot.js
+    // orderCommandsTroops: the Army switch is the one gate on their troops).
     orderOwners: (id) => {
       const action = normalizeArray(baseActions).find((entry) => normalizeString(entry?.id) === id);
-      return action ? orderOwner(action, baseGame) : "";
+      const owner = action ? orderOwner(action, baseGame) : "";
+      return owner && orderCommandsTroops(action, baseGame, owner) ? owner : "";
     },
     // (Each day fought again, where the story changed the war: forcesTurnCore.js applyTurn.)
     onDay: (day, days) => phases?.enter("recordingWar", { detail: `day ${day} of ${days}` }),

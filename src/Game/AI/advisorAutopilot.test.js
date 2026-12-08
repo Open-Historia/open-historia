@@ -25,6 +25,11 @@ import {
   advisorHandles,
   advisorKindsOfReply,
   advisorNoteQuestion,
+  advisorOwnAnswerOrder,
+  advisorProjectsOfReply,
+  askOfOperation,
+  opensOperation,
+  orderCommandsTroops,
   advisorQuestionDirective,
   advisorQuestionWords,
   advisorWarAnswers,
@@ -317,7 +322,7 @@ test("the questions come out of the turn's own request and no other: the turn is
   assert.equal((turn.match(/await sendMessage\(/g) || []).length, 1, "one request a turn");
   assert.match(turn, /readAdvisorAskBlock\(askRaw,/);
   assert.match(turn, /ask: askRaw \} = parseAdvisorReply\(reply,/);
-  assert.match(turn, /withAdvisorQuestions\(game, askedQuestions\)/);
+  assert.match(turn, /withAdvisorQuestions\(game, \[\.\.\.askedQuestions, \.\.\.operationQuestions\]\)/);
   // Answering one makes no request at all: none of the doors that ask a model is in it.
   const answer = advisorSource.slice(advisorSource.indexOf("const answerQuestion = async"), advisorSource.indexOf("useEffect(() => { messagesRef.current = messages; }, [messages]);"));
   assert.ok(answer.length > 2000);
@@ -366,7 +371,7 @@ test("an answer in the player's own words is kept for the next request that is m
   // order: nothing is kept here for a turn that would come a round late.
   const asOrder = withAutopilotOp(game, { answer: { id: questions[0].id, other: "Refuse." } });
   assert.deepEqual(advisorAutopilotNotes(asOrder), []);
-  assert.match(advisorSource, /else if \(!inSharedGame\(\) && advisorAutopilotDue\(game\)\) answer\.note = true;/);
+  assert.match(advisorSource, /else if \(question\.source !== "war" && !inSharedGame\(\) && advisorAutopilotDue\(game\)\) answer\.note = true;/);
   assert.match(advisorSource, /claimed = withAutopilotOp\(claimed, \{ read: true \}\);/);
   assert.match(advisorSource, /normalizeActionEntry\(\{ kind: "action", source: "order", status: "planned", text: ownOrder,/);
 });
@@ -426,7 +431,7 @@ test("a foreign note's question rides in the note's own request: a field of its 
   }
 });
 
-test("a war's question is kept by what it is, its answer is the decision the engine fights by, and its own words decide it as waiting does", () => {
+test("a war's question is kept by what it is, its answer is the decision the engine fights by, and the player's own words decide nothing of it", () => {
   let game = withAdvisorAutopilotMode(withAdvisorAutopilot({ country: "Syldavia", round: 4 }, true), "ask");
   const asks = [
     { owner: "Syldavia", kind: "offensive", key: "offensive|borduria", foes: ["Borduria"], proposes: "attack", date: "1936-03-10" },
@@ -447,14 +452,60 @@ test("a war's question is kept by what it is, its answer is the decision the eng
   assert.deepEqual(advisorWarAnswers(game), [{ key: "offensive|borduria", choice: "all-out" }]);
   assert.deepEqual(advisedForces(game).answers, [{ owner: "Syldavia", key: "offensive|borduria", choice: "all-out" }]);
   assert.equal(withAutopilotOp(game, { answer: { id: waiting[1].id, choice: "perhaps" } }), game, "a choice it has not is no answer: it still waits");
-  // Its own words: decided as waiting does, so it is not asked every turn.
-  game = withAutopilotOp(game, { answer: { id: waiting[1].id, other: "Only the border districts" } });
-  assert.deepEqual(advisorWarAnswers(game).at(-1), { key: "callUpBeyond|borduria", choice: "no" });
+  // Its own words decide nothing of the war (words are no choice): the question is off the list, no answer is kept,
+  // no note goes to the advisor (which moves no troops), and the engine may ask it again.
+  const before = advisorWarAnswers(game);
+  game = withAutopilotOp(game, { answer: { id: waiting[1].id, other: "Yes, call up everyone now", note: true } });
+  assert.deepEqual(advisorWarAnswers(game), before, "nothing decided");
+  assert.deepEqual(advisedForces(game).answers, [{ owner: "Syldavia", key: "offensive|borduria", choice: "all-out" }], "the engine reads no decision of it");
   assert.deepEqual(pendingAdvisorQuestions(game), []);
-  assert.equal(withWarAsks(game, asks), game, "decided: not asked again");
+  assert.deepEqual(advisorAutopilotNotes(game), [], "not the advisor's to act on");
+  assert.equal(withWarAsks(game, asks).advisorAutopilot.questions.length, 1, "still undecided: asked again where the engine still asks");
+  assert.equal(withWarAsks(game, asks).advisorAutopilot.questions[0].kind, "callUpBeyond");
+  // They are the player's own order to the next time skip, in the request it makes anyway.
+  assert.match(advisorOwnAnswerOrder(waiting[1], "Yes, call up everyone now"), /^Yes, call up everyone now \(My decision on: Whether Syldavia calls up men/);
+  assert.match(advisorSource, /else if \(question\.source !== "war" && !inSharedGame\(\) && advisorAutopilotDue\(game\)\) answer\.note = true;\s+else ownOrder = advisorOwnAnswerOrder\(question, other\);/);
   // The turn puts them with its own write, from the engine's run: no request.
   assert.match(gameplaySource, /const nextGameAsked = withWarAsks\(nextGameKept, turnForces\?\.asks, \{/);
   assert.match(gameplaySource, /game: nextGameAsked,/);
+});
+
+test("the Army switch is the one gate on the player's troops: with it off the advisor's orders and operations move none, and in ask mode an operation is put to the player", () => {
+  const armyOff = { diplomacy: true, actions: true, plans: true, statements: true, army: false, navy: true, air: true };
+  // Its turn is told the army is the player's: every troop order and every military operation.
+  const text = advisorAutopilotTurnText({ player: "Syldavia", kinds: armyOff });
+  assert.match(text, /Syldavia keeps the army: every order that moves, raises or stands down troops, and every military operation in their own hands/);
+  assert.match(advisorAutopilotTurnText({ player: "Syldavia", kinds: armyOff, ask: true }), /entries exactly as the projects block writes them, none of them an operation/);
+  assert.doesNotMatch(advisorAutopilotTurnText({ player: "Syldavia" }), /none of them an operation/);
+  // Its projects block, by each entry's kind alone.
+  const operation = { op: "create", name: "Operation Thunder", kind: "operation", summary: "Take the pass" };
+  const nested = { op: "create", project: { name: "Operation Gale", kind: "operation" } };
+  const project = { op: "create", name: "Dams", kind: "project" };
+  assert.deepEqual([operation, nested, project, { op: "update", name: "Dams", funding: "high" }].map(opensOperation), [true, true, false, false]);
+  assert.deepEqual(advisorProjectsOfReply([operation, project, nested], { kinds: armyOff }), { ops: [project], operations: [], refused: [operation, nested] }, "army kept: no operation opened");
+  const armyOn = { ...armyOff, army: true };
+  assert.deepEqual(advisorProjectsOfReply([operation, project], { kinds: armyOn }), { ops: [operation, project], operations: [], refused: [] }, "in full, as before");
+  assert.deepEqual(advisorProjectsOfReply([operation, project], { kinds: armyOn, ask: true }), { ops: [project], operations: [operation], refused: [] }, "ask: put to the player");
+  const words = { header: "Operation", question: "Open the operation Operation Thunder?", open: "Open it", openNote: "x", wait: "Not now", waitNote: "Nothing is opened" };
+  const asked = askOfOperation(operation, { id: "r1:operation:0", asked: "1936-03-03", round: 4, words });
+  assert.deepEqual(asked.options.map((option) => [option.label, option.does]), [["Open it", { projects: [operation] }], ["Not now", {}]]);
+  assert.equal(asked.recommended, true);
+  // An ask block's options open no operation with the army kept.
+  const block = [{ header: "War", question: "Strike first?", options: [{ label: "Strike", projects: [operation, project] }, { label: "Wait" }] }];
+  assert.deepEqual(readAdvisorAskBlock(block, { army: false }).questions[0].options.find((option) => option.label === "Strike").does.projects, [project]);
+  assert.deepEqual(readAdvisorAskBlock(block, { army: true }).questions[0].options.find((option) => option.label === "Strike").does.projects, [operation, project]);
+  // An order the advisor queued on its own commands the player's troops only with the army handed over; the player's own always.
+  const game = withAdvisorAutopilotKind(withAdvisorAutopilot({ country: "Syldavia" }, true), "army", false);
+  assert.equal(orderCommandsTroops({ id: "o1", byAdvisor: true }, game, "Syldavia"), false);
+  assert.equal(orderCommandsTroops({ id: "o1" }, game, "Syldavia"), true);
+  assert.equal(orderCommandsTroops({ id: "o1", byAdvisor: true }, withAdvisorAutopilotKind(game, "army", true), "Syldavia"), true);
+  assert.equal(orderCommandsTroops({ id: "o1", byAdvisor: true }, withAutopilotOp(game, { on: true }, "Borduria"), "Borduria"), true, "a seat's own menu");
+  // Wired: the skip's order owners, the panel's projects block and its questions.
+  assert.match(gameplaySource, /return owner && orderCommandsTroops\(action, baseGame, owner\) \? owner : "";/);
+  assert.match(advisorSource, /advisorProjectsOfReply\(projectsProposal, \{ kinds: handedKinds, ask: asksFirst \}\)/);
+  assert.match(advisorSource, /proposal: projectsToApply,/);
+  assert.match(advisorSource, /withAdvisorQuestions\(game, \[\.\.\.askedQuestions, \.\.\.operationQuestions\]\)/);
+  assert.match(advisorSource, /plans: handedKinds\.plans, army: handedKinds\.army \}\)\.questions/);
 });
 
 test("a shared game's players each have their own menu, and each sees only their own", () => {

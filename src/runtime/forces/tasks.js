@@ -72,6 +72,7 @@ import { foeTroopsOf } from "./nearby.js";
 import { placeApart, separationKm } from "./separation.js";
 import { takeable, whollyOurs } from "./taking.js";
 import { placeOnLine } from "./works.js";
+import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 
 // How far an attack order with no regions named looks for the enemy.
 export const HUNT_KM = 300;
@@ -382,7 +383,7 @@ const taskOfTake = (run, order) => {
   const { measure } = atlas;
   const wanted = order.regions.map((id) => atlas.indexOf.get(id)).filter((region) => region !== undefined);
   if (wanted.length === 0) {
-    close(run, order, "stopped", "no region of the map was named to take");
+    close(run, order, "stopped", ORDER_REASON_TEXTS.noRegion);
     return;
   }
   const open = wanted.filter((region) => !whollyOurs(run, order.owner, region) && takeable(run, order.owner, region));
@@ -391,9 +392,9 @@ const taskOfTake = (run, order) => {
     const holder = barred.length > 0 ? run.holders.holder(barred[0]) : "";
     // (A region the story has settled on the enemy stands as it left it for the rest of the period: director.js.)
     if (barred.length > 0 && run.driven.get(barred[0])?.settled && (run.relations.hostile(order.owner, holder) || run.relations.hostile(order.owner, run.holders.land(barred[0])))) {
-      close(run, order, "stopped", `${atlas.regions[barred[0]].name} is ${holder}'s by what has just happened there, and is not to be taken for now`);
-    } else if (barred.length > 0) close(run, order, "stopped", `not at war with ${holder}, who holds ${atlas.regions[barred[0]].name}`);
-    else close(run, order, "done", "every region named is held");
+      close(run, order, "stopped", orderWords(ORDER_REASON_TEXTS.heldByEvents, { region: run.regionName(barred[0]), holder }));
+    } else if (barred.length > 0) close(run, order, "stopped", orderWords(ORDER_REASON_TEXTS.notAtWar, { holder, region: run.regionName(barred[0]) }));
+    else close(run, order, "done", ORDER_REASON_TEXTS.allHeld);
     return;
   }
   const named = new Set(wanted);
@@ -684,7 +685,7 @@ const taskOfAttack = (run, order) => {
     troop.task = { kind: "hunt", goal: [found.lng, found.lat], region: -1, regions: null, prey: found, forced: order.pace === "forced", trespass: order.trespass };
   }, scoped ? Infinity : HUNT_KM);
   if (any) order.state = "under-way";
-  else close(run, order, "done", "no enemy formation is left there to fight");
+  else close(run, order, "done", ORDER_REASON_TEXTS.noEnemyLeft);
 };
 
 // A formation given a way drawn on the map joins it where it already is. The war room draws the way from where the
@@ -745,7 +746,7 @@ const arrivals = (run) => {
       if ((goal && kmBetween(troop.lng, troop.lat, goal[0], goal[1], measure) > ARRIVED_KM) || (Array.isArray(then) && then.length > 0)) arrived = false;
     });
     if (order.kind === "move" || order.kind === "withdraw") {
-      if (arrived) close(run, order, "done", order.to || order.path || order.slots ? "arrived" : "nowhere was named to go to");
+      if (arrived) close(run, order, "done", order.to || order.path || order.slots ? ORDER_REASON_TEXTS.arrived : ORDER_REASON_TEXTS.nowhere);
       else order.state = "under-way";
     } else order.state = arrived ? "standing" : "under-way";
   }
@@ -754,11 +755,11 @@ const arrivals = (run) => {
 const taskOfMan = (run, order) => {
   const line = run.lines.find((other) => other.id === order.line);
   if (!line) {
-    close(run, order, "stopped", "the fortified line it was to man is not on the map");
+    close(run, order, "stopped", ORDER_REASON_TEXTS.noLine);
     return;
   }
   if (!run.relations.together(order.owner, line.owner)) {
-    close(run, order, "stopped", `the line is ${line.owner}'s`);
+    close(run, order, "stopped", orderWords(ORDER_REASON_TEXTS.othersLine, { owner: line.owner }));
     return;
   }
   order.troops.forEach((troop, index) => {
@@ -1039,7 +1040,7 @@ export const assignTasks = (run) => {
     if (order.state !== "standing" && order.state !== "under-way") continue;
     order.troops = order.troops.filter((troop) => !troop.gone && troop.orderId === order.id);
     if (order.troops.length === 0) {
-      close(run, order, "stopped", "none of the formations it was given to is left under it");
+      close(run, order, "stopped", ORDER_REASON_TEXTS.noFormations);
       continue;
     }
     // On the day it is given, each of its formations sets off when it is ready: not all at once.
@@ -1053,7 +1054,7 @@ export const assignTasks = (run) => {
     // An attack its formations are too weak to press is said so, once, and they stand.
     if ((order.kind === "take" || order.kind === "attack") && order.state === "under-way" && order.troops.every((troop) => troop.strength < ATTACK_STOP)) {
       for (const troop of order.troops) troop.task = STANDING;
-      close(run, order, "stopped", "its formations are too weak to go on attacking");
+      close(run, order, "stopped", ORDER_REASON_TEXTS.tooWeak);
     }
   }
   // One that is attacking, under no order, goes for the nearest of the enemy within reach of it. (One idle today has

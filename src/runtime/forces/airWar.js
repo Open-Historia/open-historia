@@ -364,7 +364,7 @@ export const airMissions = (run) => {
     const region = run.atlas.regionAt(at[0], at[1]);
     const victim = fleet ? fleet.owner : region >= 0 ? run.holders.holder(region) : "";
     if (!run.relations.fights(wing.owner) || (mission === "strike" && result === "missed" && !fleet && !(victim && run.relations.hostile(wing.owner, victim)))) continue;
-    addPath(run, { kind: mission, owner: wing.owner, victim, from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id, place: fleet ? "" : region >= 0 ? run.atlas.regions[region].name : "", thing: wing });
+    addPath(run, { kind: mission, owner: wing.owner, victim, from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id, place: fleet ? "" : run.regionName(region), thing: wing });
   }
 };
 

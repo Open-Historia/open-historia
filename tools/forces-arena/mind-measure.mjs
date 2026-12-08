@@ -7,7 +7,7 @@
 // Three tables, all from the theatres the arena keeps back (arena.mjs PAIRS after the first eight), which
 // neither commander was trained on:
 //
-//   1. the network of src/runtime/forces/mind.js, deciding alone and trying nothing, against every basic strategy
+//   1. the network of tools/forces-arena/mind.js, deciding alone and trying nothing, against every basic strategy
 //      (arena.mjs HABITS): both countries of every theatre, even and uneven armies, both eras;
 //   2. the plan picker of planner.js in the very same wars (the same theatre, country, sizes, era and seed), and,
 //      war by war, how much better or worse the network came out than it;
@@ -61,7 +61,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   lowPriority();
   const fresh = (file) => import(`${pathToFileURL(path.join(REPO, file)).href}?at=${Date.now()}`);
   const from = (file) => readJson(path.isAbsolute(file) ? file : path.join(here, file));
-  const weights = args.value("weights", "") ? from(args.value("weights", "")) : (await fresh("src/runtime/forces/mindWeights.js")).MIND_WEIGHTS;
+  const weights = args.value("weights", "") ? from(args.value("weights", "")) : (await fresh("tools/forces-arena/mindWeights.js")).MIND_WEIGHTS;
   const policy = args.has("skip-picker") ? null : args.value("policy", "") ? from(args.value("policy", "")) : (await fresh("src/runtime/forces/plannerPolicy.js")).PLANNER_POLICY;
   const pool = createPool(Number(args.value("workers", 6)));
   const told = await measureAll({ pool, weights, policy, pairs: theatresFor().test, days: Number(args.value("days", 90)), tag: args.value("tag", "measure") });

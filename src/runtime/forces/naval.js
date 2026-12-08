@@ -694,7 +694,7 @@ export const landCargo = (run) => {
       if (region === undefined) continue;
       const ashore = putAshore(run, ship, region, order.to);
       if (ashore.length > 0) run.give({ owner: ship.owner, by: order.by === "staff" ? "staff" : order.by, kind: "take", units: ashore, regions: [order.landing] });
-      run.seaLog.push({ k: "landing", day: run.day, date: run.dateOf(run.day), owner: ship.owner, on: run.holders.holder(region), regionId: order.landing, name: run.atlas.regions[region].name, formations: ashore.length });
+      run.seaLog.push({ k: "landing", day: run.day, date: run.dateOf(run.day), owner: ship.owner, on: run.holders.holder(region), regionId: order.landing, name: run.regionName(region), formations: ashore.length });
       ship.order = { kind: "port", by: order.by, issued: run.dateOf(run.day), state: "standing" };
       ship.course = null;
       continue;
@@ -704,7 +704,7 @@ export const landCargo = (run) => {
       const harbour = nearestHarbour(run.atlas, ship.port[0], ship.port[1]);
       if (!harbour || !run.relations.together(ship.owner, run.holders.holder(harbour.region))) continue;
       putAshore(run, ship, harbour.region, ship.port);
-      run.seaLog.push({ k: "turned-back", day: run.day, date: run.dateOf(run.day), owner: ship.owner, name: run.atlas.regions[harbour.region].name });
+      run.seaLog.push({ k: "turned-back", day: run.day, date: run.dateOf(run.day), owner: ship.owner, name: run.regionName(harbour.region) });
     }
   }
 };

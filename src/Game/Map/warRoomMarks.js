@@ -18,6 +18,7 @@
 
 import { addGameDays, compareGameDates } from "../../runtime/gameDates.js";
 import { arrowHead } from "./warRoomGeometry.js";
+import { uiString } from "../../runtime/translator.js";
 
 export const LINE_COLOURS = Object.freeze({ 3: "#d8c27a", 4: "#d9ad4f", 5: "#e09440", 6: "#e07a36", 7: "#d95f30", 8: "#c9452c", 9: "#b02d2a", 10: "#f4f7fb" });
 export const FLEET_COLOURS = Object.freeze({ fleet: "#c9a54c", picked: "#e9b949", course: "#f4f7fb" });
@@ -31,6 +32,10 @@ const placeOf = (point) => (Array.isArray(point) && Number.isFinite(Number(point
 export const lineColour = (level) => LINE_COLOURS[Math.max(3, Math.min(10, Math.round(Number(level)) || 5))];
 
 // Whether a line is still being built on a date: the engine's own rule (runtime/fronts/walls.js standsOn).
+// What a fortified line is called, in the player's language: the name it was given; one a staff asked for has none,
+// and is named by the place it stands before (runtime/forces/engineer.js). "" where it has neither.
+export const lineNameOf = (line) => clean(line?.name) || (clean(line?.before) ? uiString("Line before {{place}}", { place: clean(line.before) }) : "");
+
 export const stillBuilding = (line, date) => {
   if (!line?.building) return false;
   const done = addGameDays(line.building.since, Math.max(0, Math.round(Number(line.building.days) || 0)));
@@ -55,7 +60,7 @@ export const lineFeatures = ({ lines = [], draft = null, level = 5, player = "",
         level: Math.round(Number(line.level)) || 5,
         colour: lineColour(line.level),
         own: Boolean(fold(player)) && fold(line.owner) === fold(player),
-        label: clean(line.name),
+        label: lineNameOf(line),
       },
     });
   }

@@ -12,7 +12,7 @@ import path from "node:path";
 import { parentPort } from "node:worker_threads";
 import { HABITS, REPO, createCommander, duel, theatreOf } from "./arena.mjs";
 
-const mind = await import(pathToFileURL(path.join(REPO, "src/runtime/forces/mind.js")).href);
+const mind = await import(pathToFileURL(path.join(REPO, "tools/forces-arena/mind.js")).href);
 
 // A commander by its name:
 //   "teacher"      tries every plan on a copy of the war at every look, against each of the enemy's replies, and

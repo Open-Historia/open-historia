@@ -87,6 +87,7 @@ export const readLines = (fortifications, measure) => list(fortifications).map((
   return {
     id: clean(source.id),
     name: clean(source.name),
+    before: clean(source.before),
     owner: clean(source.owner),
     level,
     points,

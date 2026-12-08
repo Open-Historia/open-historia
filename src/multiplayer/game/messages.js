@@ -102,7 +102,11 @@ const DIFFICULTY_IDS = Object.freeze(DIFFICULTY_LEVELS.map((level) => level.id))
 // lobby names that player's account (`account`: its id and display name, as
 // the lobby stated them), so every screen can offer to report them. A screen
 // from before would refuse every lobby of such a game.
-export const SHARED_GAME_VERSION = "19";
+// Version 20: an order may say the seat's advisor queued it by itself
+// (`byAdvisor`): the host keeps the mark, so that order moves the seat's troops
+// only where its player handed the advisor the army. A host from before would
+// refuse every such order.
+export const SHARED_GAME_VERSION = "20";
 
 // The documents a player's view holds: the game itself first (a screen that
 // asks for one before the first view arrives waits for it), then the three a
@@ -233,7 +237,8 @@ export const PLAYER_REQUESTS = Object.freeze({
   // An order keeps what the screen queued: its own id (`ref`, an AI
   // suggestion's or an advisor's proposal's), so that screen finds it again and
   // the same order sent twice is queued once; its title and where it came from;
-  // and a conversation it opens (`kind` "chat": who it invites, its opening line).
+  // a conversation it opens (`kind` "chat": who it invites, its opening line);
+  // and whether the seat's advisor queued it by itself (`byAdvisor`).
   order: obj({
     t: literal("order"), id: REQUEST_ID, text: str(ORDER_MAX_CHARS, { min: 1 }),
     ref: str(ORDER_ID_MAX, { min: 1 }),
@@ -242,7 +247,8 @@ export const PLAYER_REQUESTS = Object.freeze({
     kind: str(8, { enum: ["action", "chat"] }),
     invitees: list(COUNTRY, SAY_RECIPIENTS_MAX),
     chatStarter: str(ORDER_MAX_CHARS),
-  }, ["ref", "title", "source", "kind", "invitees", "chatStarter"]),
+    byAdvisor: bool(),
+  }, ["ref", "title", "source", "kind", "invitees", "chatStarter", "byAdvisor"]),
   unorder: obj({ t: literal("unorder"), id: REQUEST_ID, order: str(ORDER_ID_MAX, { min: 1 }) }),
   // A queued order of one's own, given other words: edited in the Actions
   // panel, or an advisor's proposal to change it, approved by the player.

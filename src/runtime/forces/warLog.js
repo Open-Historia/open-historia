@@ -122,7 +122,9 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
       if (war && clean(said.name)) moment(war, { d: clean(said.date), k: "ring", s: sideIn(war, said.to), at: clean(said.name) });
     } else if (said?.k === "line-lost") {
       const war = warBetween(live, said.to, said.owner);
-      if (war && clean(said.name)) moment(war, { d: clean(said.date), k: "breached", s: sideIn(war, said.to), at: clean(said.name) });
+      // (A line a staff asked for is told by the place it stands before.)
+      const at = clean(said.name) || clean(said.before);
+      if (war && at) moment(war, { d: clean(said.date), k: "breached", s: sideIn(war, said.to), at });
     }
   }
   for (const battle of list(result.battles)) {

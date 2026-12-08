@@ -109,8 +109,8 @@ const linkedOf = (atlas, region) => atlas.regions[region].links.map((at) => {
   return { region: link.a === region ? link.b : link.a, link };
 });
 
-// The name a place is told by: its largest town, else its region's name.
-export const placeName = (run, region) => (region >= 0 ? run.townsOf?.(region)?.[0] || run.atlas.regions[region].name : "");
+// The name a place is told by: its largest town, else its region's (run.js regionName: never its id).
+export const placeName = (run, region) => (region >= 0 ? run.townsOf?.(region)?.[0] || run.regionName(region) : "");
 
 // ---- the scenes ----------------------------------------------------------------------------------
 

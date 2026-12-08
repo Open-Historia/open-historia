@@ -143,7 +143,9 @@ test("a change of hands rides on the event that tells that place, and the engine
   assert.equal(report.warId, atWar[0].id);
   assert.deepEqual(report.combatants, ["Aland", "Borduria"]);
   assert.equal(report.impacts.regionControlOps[0].regionId, kit.id(1, 1));
-  assert.match(report.description, /^Aland's troops took the region of .+ from Borduria on 1941-0[67]-\d\d\.$/);
+  // Its date as the game shows an in-game date, never the stored ISO day (runtime/forcesNewsWords.js).
+  assert.match(report.description, /^Aland's troops took the region of .+ from Borduria on \d{1,2} (June|July) 1941\.$/);
+  assert.doesNotMatch(JSON.stringify(reports.map((entry) => [entry.title, entry.description])), /\d{4}-\d\d-\d\d/);
   // Applied a second time, the turn takes out what the engine added and what it wrote.
   const stripped = stripForcesOps(events);
   assert.deepEqual(stripped.map((event) => event.id), ["e2", "e1"]);
@@ -214,6 +216,28 @@ test("an event's troop orders are carried out on its day: one line each, by the 
   const played = await runTurnForces(turnOf(kit, { events, warsAfter: atWar, players: ["Aland"] }));
   assert.ok(!played.forces.orders.some((order) => order.by === "story" && order.owner === "Aland"));
   assert.equal(played.storyOrders[1].reason, "a player commands it");
+});
+
+test("one story line the engine fails at fails by itself: it is told not done, and the rest of the period's war goes on", async () => {
+  const kit = worldOf({ layout: ["ABB"], legend, step: 2, wars: atWar });
+  kit.stand("Aland", 0, 0, { north: 0.2 });
+  kit.stand("Aland", 0, 0, { north: -0.2 });
+  kit.stand("Borduria", 0, 2);
+  // A sea the map names whose record the engine cannot read: any line whose place is looked for among the seas fails.
+  const broken = { name: "Mare Nostrum", point: [0, 0] };
+  Object.defineProperty(broken, "aliases", { enumerable: true, get: () => { throw new Error("unreadable"); } });
+  const events = [{ id: "e1", date: "1941-07-02", title: "Orders", impacts: { forces: ["send~Aland~1~Mare Nostrum~hold", `send~Aland~all~${kit.id(0, 1)}~take`, "raise~Borduria~2"] } }];
+  const warned = console.warn;
+  console.warn = () => {};
+  try {
+    const result = await runTurnForces(turnOf(kit, { events, warsAfter: atWar, seas: [broken] }));
+    assert.deepEqual(result.storyOrders.map((entry) => entry.done), [false, true, true]);
+    assert.equal(result.storyOrders[0].reason, "the order could not be carried out");
+    assert.ok(result.forces.orders.some((order) => order.by === "story" && order.kind === "take" && order.owner === "Aland"), "the next line was carried out");
+    assert.equal(result.days, 30, "the whole period was fought");
+  } finally {
+    console.warn = warned;
+  }
 });
 
 
