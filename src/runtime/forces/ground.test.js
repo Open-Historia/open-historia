@@ -424,3 +424,39 @@ test("the story hands one holder's part of a region to another, and the rest sta
   const shares = other.result().forces.shares[id];
   assert.ok(shares.Neutralia > 0.5 && shares.Borduria > 0.2, JSON.stringify(shares));
 });
+
+test("quiet ground: a band with nothing to take under it is not worked out, and what is said of a square is what the tree says", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
+  const holders = holdersOf(kit.atlas, kit.input());
+  const ground = createGround(kit.atlas, holders);
+  const quiet = createGround(kit.atlas, holders);
+  const region = kit.region(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  const box = [lng - 0.2, lat - 0.2, lng + 0.2, lat + 0.2];
+  const held = (name) => ground.noneHeld(...box, (other) => other === name) === false;
+  // (Before its region is first painted the tree is not cut there, and nothing is said of it: not known is not quiet.)
+  assert.equal(ground.noneHeld(...box, () => false), false);
+  ground.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 60, [region]);
+  quiet.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 60, [region]);
+  ground.tick();
+  quiet.tick();
+  ground.quietLook();
+  assert.equal(held("Aland"), true);
+  assert.equal(ground.noneHeld(...box, (other) => other === "Borduria"), true, "all of it is Aland's now");
+  // The same band again takes nothing: it is answered by the squares, and the ground is as it was, leaf for leaf.
+  const before = JSON.stringify(ground.write());
+  const asked = ground.quietStats();
+  ground.claim("Aland", [lng - 0.2, lat], [lng + 0.2, lat], 10, [region]);
+  const after = ground.quietStats();
+  assert.equal(after.quiet, asked.quiet + 1, "found quiet");
+  assert.equal(after.now, asked.now, "and no leaf was given anybody");
+  assert.equal(JSON.stringify(ground.write()), before);
+  // A band of the other side's is worked out, the squares under it are read again, and they say what the tree says.
+  ground.claim("Borduria", [lng, lat - 0.05], [lng, lat + 0.05], 10, [region]);
+  quiet.claim("Borduria", [lng, lat - 0.05], [lng, lat + 0.05], 10, [region]);
+  assert.equal(ground.holderAt(lng, lat), "Borduria");
+  ground.quietLook();
+  assert.equal(held("Borduria"), true);
+  assert.equal(held("Aland"), true);
+  assert.equal(JSON.stringify(ground.write()), JSON.stringify(quiet.write()), "the same ground with the band left out as without");
+});
