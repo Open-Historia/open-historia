@@ -25,7 +25,7 @@
 import { changePassword, createVault, googleSignIn, login, logout, prelogin, publicConfig, readVault, recoverFinish, recoverStart, refresh, replaceRecoveryCode, setPassphrase, signup, vaultByRecovery } from "./auth.js";
 import { clearWarning, deleteAccount, getAccount, listDevices, patchAccount, revokeDevice } from "./accountRoutes.js";
 import { sessionStands } from "./accounts.js";
-import { cronPages, noteCronPages, pruneSpend, spendChange, utcDay } from "./budget.js";
+import { countStored, cronPages, noteCronPages, pruneSpend, spendChange, utcDay } from "./budget.js";
 import { accountsEnabled, readConfig } from "./config.js";
 import { googleCallback } from "./google.js";
 import { corsHeaders, errorResponse, fail, html, json } from "./http.js";
@@ -33,7 +33,7 @@ import { handleLobby } from "./lobbyRoutes.js";
 import { MOD_PAGE } from "./modPage.js";
 import { closeReport, fileReport, getModAccount, listReports, moderate, modLog, pruneModeration, searchAccounts } from "./moderation.js";
 import { claimScenario, countImports, getLeaderboard, getProfile, materializeLeaderboard, reportAchievements, reportStats, writeStaleProfiles } from "./stats.js";
-import { collectGarbage, commitItems, downloadChunks, pruneTombstones, purgeDeleted, syncIndex, uploadChunks } from "./sync.js";
+import { collectGarbage, commitItems, downloadPacks, pruneTombstones, purgeDeleted, syncIndex, uploadPack } from "./sync.js";
 import { bearerOf, verifyJwt } from "./tokens.js";
 import { turnstilePage } from "./turnstile.js";
 
@@ -90,8 +90,8 @@ const ROUTES = [
   ["GET", /^\/v1\/account\/devices$/, (r, e, c, x, u, m, a) => listDevices(r, e, c, a), true],
   ["DELETE", /^\/v1\/account\/devices\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => revokeDevice(r, e, c, a, m[1]), true, "change"],
   ["GET", /^\/v1\/sync\/index$/, (r, e, c, x, u, m, a) => syncIndex(r, e, c, a, u), true],
-  ["POST", /^\/v1\/sync\/chunks$/, (r, e, c, x, u, m, a) => uploadChunks(r, e, c, a), true, "sync"],
-  ["POST", /^\/v1\/sync\/chunks\/get$/, (r, e, c, x, u, m, a) => downloadChunks(r, e, c, a), true, "sync"],
+  ["POST", /^\/v1\/sync\/pack\/([A-Za-z0-9_-]{24})$/, (r, e, c, x, u, m, a) => uploadPack(r, e, c, a, m[1]), true, "sync"],
+  ["POST", /^\/v1\/sync\/packs\/get$/, (r, e, c, x, u, m, a) => downloadPacks(r, e, c, a), true, "sync"],
   ["POST", /^\/v1\/sync\/commit$/, (r, e, c, x, u, m, a) => commitItems(r, e, c, a), true, "sync"],
   ["POST", /^\/v1\/stats$/, (r, e, c, x, u, m, a) => reportStats(r, e, c, a, x), true, "change"],
   ["POST", /^\/v1\/profile\/achievements$/, (r, e, c, x, u, m, a) => reportAchievements(r, e, c, a, x), true, "change"],
@@ -150,17 +150,26 @@ export const handleRequest = async (request, env, ctx) => {
 
 // The cron. Cloudflare's free plan allows a run 50 database queries, so every
 // step is a fixed few queries or a capped number of accounts (the numbers in
-// the margin are each step's most), and the work is spread over three runs an
+// the margin are each step's most), and the work is spread over twelve runs an
 // hour (wrangler.toml):
-//   - the hourly run (minute 7): imports, the leaderboard, a little sync
-//     garbage, deleted accounts, old sessions, the profiles that waited, the
-//     counts of days gone by, and at 03:00 UTC the old reports and log lines
-//     and the rows of items deleted long ago;
-//   - the two light runs (minutes 27 and 47): sync garbage only, more
-//     accounts of it.
+//   - the hourly run (minute 0): imports, the leaderboard, a little sync
+//     garbage, deleted accounts, old sessions, the profiles that waited, what
+//     sync stores for everyone (the storage ceiling's count), the counts of
+//     days gone by, and at 03:00 UTC the old reports and log lines and the
+//     rows of items deleted long ago;
+//   - the eleven light runs (every five minutes between): sync garbage, more
+//     accounts of it, and a few more of the profiles that waited. Sync is one
+//     pack a press now, so an account that syncs leaves a dead pack behind
+//     most days, and a look of the cron is what frees it: 180 accounts an
+//     hour, some 4,300 a day.
 // R2 listings the cron makes are bounded per day (budget.js cronPages).
 // (Not exported: the runtime takes every export of this module for a handler.)
-const HOURLY_CRON = "7 * * * *";
+const HOURLY_CRON = "0 * * * *";
+
+// Profiles a light run writes (the hourly one writes stats.js PROFILES_A_RUN):
+// 210 an hour in all, which with the packs and the cron's listings stays
+// under R2's free million class A operations a month (SETUP.md).
+const LIGHT_PROFILES = 10;
 
 export const runScheduled = async (env, { at = Date.now(), light = false } = {}) => {
   const now = Math.floor(at / 1000);
@@ -168,7 +177,10 @@ export const runScheduled = async (env, { at = Date.now(), light = false } = {})
   const pages = await cronPages(db, now).catch(() => ({ left: 0 })); // 1
   const before = pages.left;
   const steps = light
-    ? { garbage: () => collectGarbage(env, { now, accounts: 16, pages }) } // 33
+    ? {
+      garbage: () => collectGarbage(env, { now, accounts: 16, pages }), // 33
+      profiles: () => writeStaleProfiles(env, { profiles: LIGHT_PROFILES }), // 2
+    }
     : {
       imports: () => countImports(env), // 8
       leaderboard: () => materializeLeaderboard(env), // 3
@@ -178,6 +190,7 @@ export const runScheduled = async (env, { at = Date.now(), light = false } = {})
       resets: () => db.prepare("DELETE FROM resets WHERE expires_at < ?").bind(now).run(), // 1
       profiles: () => writeStaleProfiles(env), // 2
       daily: () => db.prepare("DELETE FROM stats_daily WHERE day < ?").bind(utcDay(now - 3 * 86_400)).run(), // 1
+      stored: () => countStored(db, now), // 1
       spend: () => pruneSpend(db, now), // 1
       ...(new Date(at).getUTCHours() === 3 ? { moderation: () => pruneModeration(env, now), tombstones: () => pruneTombstones(env, { now }) } : {}), // 3 + 2
     };

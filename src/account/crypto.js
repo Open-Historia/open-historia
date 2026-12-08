@@ -228,6 +228,11 @@ export const itemIdFor = (keys, kind, localId) => toHex(hmac(sha256, keys.itemId
 // A chunk's id: 18 bytes of an HMAC of its plain bytes, as 24 base64url letters.
 export const chunkIdFor = (keys, plain) => toBase64Url(hmac(sha256, keys.chunkId, plain).subarray(0, 18));
 
+// A pack's id: the same keyed hash, of the ids of the chunks it holds, in
+// order. The same chunks packed again are the same pack (an upload sent
+// twice stores one object), and the server learns nothing from the name.
+export const packIdFor = (keys, chunkIds) => toBase64Url(hmac(sha256, keys.chunkId, utf8(`pack\n${chunkIds.join("\n")}`)).subarray(0, 18));
+
 const sealed = (key, aad, plain) => {
   const nonce = randomBytes(24);
   const body = xchacha20poly1305(key, nonce, aad).encrypt(plain);

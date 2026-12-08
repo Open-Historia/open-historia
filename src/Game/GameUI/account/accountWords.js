@@ -70,12 +70,43 @@ export const usageShare = (used, quota) => {
   return Math.max(0, Math.min(1, (Number(used) || 0) / total));
 };
 
-// The sync dot in the menu: which colour, and whether it pulses.
-export const syncDot = (state) => {
-  if (state === "idle") return "ok";
+// The sync dot in the menu: which colour, and whether it pulses. "due": this
+// device has something that is not synced, and sync is the player's to press.
+export const syncDot = (state, { dirty = false, waiting = 0, never = false } = {}) => {
+  if (state === "idle") return dirty || waiting > 0 || never ? "due" : "ok";
   if (state === "syncing") return "busy";
-  if (state === "error" || state === "quota") return "trouble";
+  if (state === "error" || state === "quota" || state === "limit" || state === "full") return "trouble";
   return "off";
+};
+
+// The Sync button is on screen when someone is signed in, in a build that has
+// a cloud to sync with (account/session.js accountsOffered).
+export const syncButtonShown = ({ offered = false, signedIn = false } = {}) => Boolean(offered && signedIn);
+
+// What a press of it does: "sync"; "account" when the Account page has
+// something to settle first (the vault to open, the first upload's question);
+// "" while a sync runs.
+export const syncPress = ({ vault, state, uploadQuestion } = {}) => {
+  if (state === "syncing") return "";
+  return vault !== "open" || uploadQuestion === "ask" ? "account" : "sync";
+};
+
+// What would be sent, kind by kind, in the order the screen lists them.
+const SEND_ORDER = Object.freeze(["game", "scenario", "workshop", "settings", "keys", "achievements", "mods"]);
+export const toSendRows = (toSend) => SEND_ORDER
+  .map((kind) => ({ kind, count: Number(toSend?.kinds?.[kind]) || 0 }))
+  .filter((row) => row.count > 0);
+
+// A moment in the player's own date format (their device's): "15 January
+// 2027 at 12:00". "" for what is not a moment.
+export const localMoment = (at, { locale, timeZone } = {}) => {
+  const when = typeof at === "number" ? new Date(at) : new Date(Number.NaN);
+  if (!at || Number.isNaN(when.getTime())) return "";
+  try {
+    return when.toLocaleString(locale, { dateStyle: "long", timeStyle: "short", ...(timeZone ? { timeZone } : {}) });
+  } catch {
+    return when.toISOString().slice(0, 16).replace("T", " ");
+  }
 };
 
 // A moment as a day on this device's calendar ("1 December 2026"). Times are

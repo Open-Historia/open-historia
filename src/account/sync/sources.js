@@ -8,9 +8,13 @@
 //                in by POST /api/games/import, an update by PUT /api/games/:id/sync).
 //                Restore points stay on their device: they are twelve whole
 //                worlds each, and the game itself is what moves.
-//   scenario     every scenario the player has, except the two built in.
-//                An unedited copy of a hub post travels as a pointer to the
-//                post, and the other device downloads it from the hub itself.
+//   scenario     every scenario the player has, except the two built in
+//                (what ships with the game is never uploaded). A copy of a
+//                community post that is still exactly the hub's file travels
+//                as a reference to the post, and the other device downloads
+//                it from the hub itself, without counting as an import
+//                (hubReference.js): decided by the content's fingerprint,
+//                never by the link or the "edited" mark alone.
 //   workshop     the Workshop's map documents.
 //   settings     the interface settings the game keeps on the server side,
 //                and the device's own preferences that are the player's (an
@@ -43,6 +47,7 @@
 //     played: the running game reads them.
 
 import { BUILT_IN_SCENARIO_IDS } from "../../runtime/web/storeConstants.js";
+import { hubReferenceOf, scenarioFingerprint } from "./hubReference.js";
 import { mergeModLibraries } from "../../../server/modLibrary.js";
 
 export const SETTINGS_KEYS = Object.freeze([
@@ -198,19 +203,10 @@ export const mergeSettings = ({ base, local, remote }) => {
 export const mergeKeys = ({ base, local, remote }) => mergeMap(base, local, remote, { lists: new Set(["ai_connections", "ai_fallback_list"]) });
 
 
-// What a hub pointer needs to fetch the post's file again.
-export const hubPointerOf = (origin) => {
-  if (!origin || typeof origin !== "object" || origin.editedAt || !origin.release) return null;
-  const postId = Number(origin.postId);
-  if (!Number.isInteger(postId) || postId <= 0 || !origin.bundleUrl) return null;
-  return {
-    postId,
-    bundleUrl: String(origin.bundleUrl),
-    ...(origin.title ? { title: String(origin.title) } : {}),
-    ...(origin.author ? { author: String(origin.author) } : {}),
-    ...(origin.syncedAt ? { syncedAt: String(origin.syncedAt) } : {}),
-  };
-};
+// A scenario's link to a community post, as far as a reference needs it: the
+// post, its file, and the checked copy it was downloaded from. null for a
+// scenario with no link, or an old link with no checked copy.
+export const hubLinkOf = (origin) => (hubReferenceOf(origin, "x") ? origin : null);
 
 const readStorage = (storage, keys) => {
   const out = {};
@@ -247,35 +243,65 @@ export const createSources = (env) => {
   const gameInPlay = () => (env.gameInPlay ?? env.gameOpen)?.() === true;
   const editorOpen = (kind, id) => env.editorOpen?.(kind, id) === true;
 
+  const scenarioParts = ({ assets = {}, data = {}, ...head }) => {
+    const parts = { head: JSON.stringify(head) };
+    for (const [key, value] of Object.entries(data)) parts[`data.${key}`] = JSON.stringify(value ?? null);
+    for (const [key, value] of Object.entries(assets)) if (value !== null && value !== undefined) parts[`asset.${key}`] = JSON.stringify(value);
+    return parts;
+  };
+  const exportScenario = (localId) => api(fetchImpl, `/api/scenarios/${encodeURIComponent(localId)}/export`);
+  // A reference's file, downloaded from the hub as a download "again" (the
+  // copy whose downloads the hub does not count, and no report to the import
+  // counter): sync never asks for it any other way. A post that is gone, or a
+  // hub that cannot be reached, is said (`hub`), never worked around.
+  const downloadReference = async (reference) => {
+    if (!env.hub?.download) throw Object.assign(new Error("This device cannot download from the hub."), { unreadable: true, hub: "unreachable" });
+    try {
+      return await env.hub.download({ ...reference, hash: undefined, again: true });
+    } catch (error) {
+      throw Object.assign(new Error(String(error?.message || error)), { unreadable: true, hub: env.hub.isGone?.(error) ? "gone" : "unreachable" });
+    }
+  };
+  // What a restored reference became on this device must be what the sending
+  // device had: the fingerprint of its content, as this device exports it.
+  const sameAsReference = async (localId, reference) => !reference.hash || scenarioFingerprint(await exportScenario(localId)) === reference.hash;
+  const notTheSame = () => Object.assign(new Error("The community post's file is not the scenario that was synced."), { unreadable: true, hub: "changed" });
+
   const scenario = {
     kind: "scenario",
     policy: "copy",
+    // The two built in are never listed: what ships with the game is on
+    // every device already. The stamp moves when the scenario does, and when
+    // its link to a post does (unlinked, or updated to the post's newer file).
     list: async () => {
       const catalog = await api(fetchImpl, "/api/scenarios");
       return (catalog?.scenarios ?? [])
         .filter((entry) => entry?.id && !BUILT_IN_SCENARIO_IDS.has(entry.id) && !entry.missing)
         .map((entry) => {
-          const pointer = hubPointerOf(entry.hubOrigin);
-          return { localId: entry.id, name: entry.name || "", stamp: `${pointer ? "hub" : "own"}:${entry.updatedAt || ""}`, pointer };
+          const link = hubLinkOf(entry.hubOrigin);
+          return { localId: entry.id, name: entry.name || "", stamp: `${link?.release ?? ""}|${link?.editedAt ? "edited" : ""}|${entry.updatedAt || ""}`, link };
         });
     },
     busy: (localId) => (gameLoaded() && env.openScenarioId?.() === localId) || editorOpen("scenario", localId),
     readBusy: () => false,
-    read: async (entry) => {
-      if (entry.pointer) return { meta: { name: entry.name, pointer: true }, parts: { pointer: JSON.stringify(entry.pointer) } };
-      const bundle = await api(fetchImpl, `/api/scenarios/${encodeURIComponent(entry.localId)}/export`);
-      const { assets = {}, data = {}, ...head } = bundle ?? {};
-      const parts = { head: JSON.stringify(head) };
-      for (const [key, value] of Object.entries(data)) parts[`data.${key}`] = JSON.stringify(value ?? null);
-      for (const [key, value] of Object.entries(assets)) if (value !== null && value !== undefined) parts[`asset.${key}`] = JSON.stringify(value);
-      return { meta: { name: entry.name || head.scenario?.name || "" }, parts };
+    // A copy of a community post travels as a reference to the post, with the
+    // fingerprint of its content as this device has it (hubReference.js). The
+    // store's "edited" mark only ever turns a reference into an upload, which
+    // is always right; what makes a reference stand is the fingerprint, which
+    // the receiving device checks against what the hub's file becomes there.
+    // `byValue`: the account was told this scenario's reference could not be
+    // restored (engine.js `refuted`), so its own copy goes up from now on.
+    read: async (entry, { byValue = false } = {}) => {
+      const bundle = (await exportScenario(entry.localId)) ?? {};
+      const name = entry.name || bundle.scenario?.name || "";
+      const reference = entry.link && !entry.link.editedAt && !byValue ? hubReferenceOf(entry.link, scenarioFingerprint(bundle)) : null;
+      if (reference) return { meta: { name, hub: "reference" }, parts: { pointer: JSON.stringify(reference) } };
+      return { meta: { name, ...(entry.link ? { hub: "changed" } : {}) }, parts: scenarioParts(bundle) };
     },
-    // The parts back into a bundle (or a fresh download of the hub's file).
+    // The parts back into a bundle; for a reference, a fresh download of the
+    // hub's file, read by the same reader an ordinary install uses.
     bundleOf: async (parts) => {
-      if (parts.pointer) {
-        if (!env.hub?.download) throw new Error("This device cannot download from the hub.");
-        return env.hub.download({ ...JSON.parse(parts.pointer), again: true });
-      }
+      if (parts.pointer) return downloadReference(JSON.parse(parts.pointer));
       const bundle = JSON.parse(parts.head || "{}");
       bundle.data = {};
       bundle.assets = {};
@@ -285,9 +311,31 @@ export const createSources = (env) => {
       }
       return bundle;
     },
-    create: async (parts) => idOf(await api(fetchImpl, "/api/scenarios/import", { method: "POST", query: "?select=0", body: await scenario.bundleOf(parts) })),
+    // Both go through the import an ordinary install goes through (its
+    // readers, its cleaners, its limits). A reference is then checked: if
+    // what the hub's file became here is not what the other device had (the
+    // post was updated, or that device's copy was not the hub's file after
+    // all), it is not kept in its place.
+    create: async (parts) => {
+      const localId = idOf(await api(fetchImpl, "/api/scenarios/import", { method: "POST", query: "?select=0", body: await scenario.bundleOf(parts) }));
+      if (parts.pointer && localId && !(await sameAsReference(localId, JSON.parse(parts.pointer)))) {
+        await scenario.remove(localId).catch(() => {});
+        throw notTheSame();
+      }
+      return localId;
+    },
+    // A reference that replaces a copy is restored beside it first, checked,
+    // and only then put in its place: a post that is no longer what the other
+    // device had never touches the copy that is here.
     replace: async (localId, parts) => {
-      await api(fetchImpl, `/api/scenarios/${encodeURIComponent(localId)}/import`, { method: "PUT", body: await scenario.bundleOf(parts) });
+      const bundle = await scenario.bundleOf(parts);
+      if (parts.pointer) {
+        const beside = idOf(await api(fetchImpl, "/api/scenarios/import", { method: "POST", query: "?select=0", body: bundle }));
+        const same = await sameAsReference(beside, JSON.parse(parts.pointer)).catch(() => false);
+        await scenario.remove(beside).catch(() => {});
+        if (!same) throw notTheSame();
+      }
+      await api(fetchImpl, `/api/scenarios/${encodeURIComponent(localId)}/import`, { method: "PUT", body: bundle });
     },
     remove: async (localId) => {
       await api(fetchImpl, `/api/scenarios/${encodeURIComponent(localId)}`, { method: "DELETE" });

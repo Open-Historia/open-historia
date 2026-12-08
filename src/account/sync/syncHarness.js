@@ -9,7 +9,7 @@ import { makeAccount } from "../../../cloud/test/helpers.js";
 import { newVaultKey, vaultKeys } from "../crypto.js";
 import { CloudError } from "../session.js";
 import { createSyncEngine } from "./engine.js";
-import { cloudSyncRemote } from "./remote.js";
+import { cloudSyncRemote, decodeFrames } from "./remote.js";
 
 export const memoryStorage = () => {
   const map = new Map();
@@ -20,7 +20,17 @@ export const memoryStorage = () => {
 export const requester = (env, token, log) => async (path, { method = "GET", body, raw = false } = {}) => {
   const ctx = fakeCtx();
   const binary = body instanceof Uint8Array;
-  log?.push({ path, bytes: binary ? body.length : body ? JSON.stringify(body).length : 0, body });
+  // A commit that carries its pack is logged as what it says (`body`) and how
+  // much it carries (`pack`: the pack's bytes); `uploaded` is what any
+  // request stores.
+  let said = body;
+  let pack = 0;
+  if (binary && path === "/v1/sync/commit") {
+    const frames = decodeFrames(body);
+    said = JSON.parse(new TextDecoder().decode(frames[0].bytes));
+    pack = frames[1].bytes.length;
+  } else if (binary) pack = body.length;
+  log?.push({ path, bytes: binary ? body.length : body ? JSON.stringify(body).length : 0, body: said, pack });
   // A test can make a commit fail as a dropped connection would.
   if (path === "/v1/sync/commit") log?.onCommit?.();
   const response = await handleRequest(new Request(`https://api.example.test${path}`, {

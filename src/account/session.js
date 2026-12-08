@@ -11,7 +11,8 @@
 //   oh:account:vault:v1  the vault key, once unlocked. Like the AI keys the game
 //                        already keeps here; signing out deletes it.
 //
-// Tokens: the access token lives 30 minutes; it is renewed with the refresh
+// Tokens: the access token lives four hours (a session of play renews it
+// once); it is renewed with the refresh
 // token, which the server replaces at every use. Two pages of one origin
 // renewing at once would present the same refresh token twice, which the
 // server reads as a stolen token and ends the session for. So renewing holds

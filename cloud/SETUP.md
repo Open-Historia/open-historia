@@ -17,7 +17,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 2. **D1, the database.** `npx wrangler d1 create oh-cloud`. Paste the `database_id` it prints over `PLACEHOLDER-D1-DATABASE-ID` in `wrangler.toml`. Then `npm run migrate:remote` (creates the tables from `migrations/`).
 
-3. **R2, the encrypted blobs.** In the dashboard, R2 → enable it (Cloudflare asks for a payment method even for the free allowance). Set a billing notification (Manage account → Billing → Billable usage notifications, R2) at $1, so any charge is heard of at once. The Worker counts every R2 write, listing and read that a signed-in player can cause, per day, and refuses past the day's totals ("The day's budget" below), so the free tier is not passed by them; what it cannot count is in "Limits worth knowing". Then `npx wrangler r2 bucket create oh-cloud-blobs`. No public access, no CORS: only the Worker reads it.
+3. **R2, the encrypted blobs.** In the dashboard, R2 → enable it (Cloudflare asks for a payment method even for the free allowance). Set a billing notification (Manage account → Billing → Billable usage notifications, R2) at $1, so any charge is heard of at once. The Worker counts every R2 write, listing and read that a signed-in player can cause, per day, and refuses past the day's totals ("The day's budget" below), and it refuses new uploads once everyone's synced things reach a ceiling under the free 10 GB (`OH_SYNC_TOTAL_GB`), so the free tier is not passed by them; what it cannot count is in "Limits worth knowing". Then `npx wrangler r2 bucket create oh-cloud-blobs`. No public access, no CORS: only the Worker reads it.
 
 4. **Two secrets the Worker makes its tokens with.** Each one random, long, never written anywhere else:
    ```
@@ -53,7 +53,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 13. **First run, and the first administrator.** Make your account in the website. Then name it administrator in one of two ways (both are secrets, kept out of the public repository; administrators name moderators from the moderation page):
     - **By account id** (works for any account, and the one to prefer: it rests on nothing but the id): find your id in D1 (`npx wrangler d1 execute oh-cloud --remote --command "SELECT id, display_name FROM accounts"`), then `npx wrangler secret put OH_ADMIN_ACCOUNTS` and paste it (several: comma separated).
     - **By a Google sign-in**: `npx wrangler secret put OH_ADMIN_EMAILS` with your Google address. It counts only for an account signed in with Google, whose address Google says it has verified; a password account with that address never becomes administrator. Google's own documentation says that flag can be out of date for addresses Google does not host (a company or school domain), so for such an address use the account id.
-    The role is in the next token (within 30 minutes, or at once on signing in again), and the moderation page and its actions follow the settings at every request: an id or address removed from them loses the role at once. Then open Account → Moderation and check the moderation page opens. Sign in on a second device and watch a game arrive.
+    The role is in the next token (within four hours, or at once on signing in again), and the moderation page and its actions follow the settings at every request: an id or address removed from them loses the role at once. Then open Account → Moderation and check the moderation page opens. Press Sync (beside your name in the main menu), sign in on a second device, press Sync there and watch a game arrive: sync runs only when it is pressed.
 
 14. **Email verification** is off and has no sender. To turn it on later, an email provider must be wired into `cloud/src/` (none is), then `OH_MAIL_PROVIDER` and `OH_EMAIL_VERIFY = "on"`. Until then addresses are not verified; nothing is ever emailed.
 
@@ -61,22 +61,24 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 | Setting | Default | What |
 |---|---|---|
-| `OH_SYNC_QUOTA_MB` | 100 | Space per account for synced things in R2 (encrypted, compressed). |
+| `OH_SYNC_TOTAL_GB` | 8 | **The storage ceiling.** What ALL accounts may store in R2 together. R2's free storage is 10 GB in all and R2 bills past it, so once this is reached new uploads are refused with a message (`storage-full`) and everything else keeps working. 8 leaves room for the profiles, the leaderboard and what is uploaded between the cron's hourly counts. Raise it if you choose to pay for storage ($0.015 a GB a month past 10 GB: 100 GB is about $1.35 a month). |
+| `OH_SYNC_QUOTA_MB` | 25 | Space ONE account has for synced things in R2 (encrypted, compressed): some twenty-five ordinary games, or a few with their own scenarios. With the ceiling at 8 GB that is 320 accounts filled to the brim, or about 4,000 at a typical 2 MB (scenarios from the community are not uploaded: below). Raise it together with `OH_SYNC_TOTAL_GB`. |
 | `OH_SYNC_MAX_ITEM_MB` | 64 | The largest single item (a game or scenario, before compression). |
-| `OH_SYNC_MAX_CHUNKS` | 12,000 | Chunks one account may hold in R2. A full 100 MB is about 3,200 to 5,000. Also what keeps a listing of an account's chunks to twelve pages. |
-| `OH_SYNC_MAX_INDEX_KB` | 1,024 | What one account's rows may take in D1 (each item's chunk list and sealed description, and 200 bytes a row). A full account is about 300 KB. |
-| `OH_SYNC_PUTS_PER_DAY` | 1,500 | R2 class A operations one account may cause in a UTC day: a chunk stored, a page of a listing. A library of 100 MB takes two or three days to go up the first time; a typical one (30 MB, about 1,000 chunks) one. Past it, sync waits for the next day and says so; what was committed stays. |
-| `OH_SYNC_PUTS_PER_DAY_TOTAL` | 25,000 | The same for everyone together: 750,000 a month, which with the cron's own (below) stays under R2's free 1,000,000. Raise it only with a spending notification set (step 3). |
-| `OH_SYNC_READS_PER_DAY` | 10,000 | R2 class B operations one account may cause in a UTC day: a HEAD for each chunk of an upload, a downloaded chunk. A new device takes down 10,000 chunks a day. |
+| `OH_SYNC_MAX_PACKS` | 2,000 | Packs (R2 objects) one account may hold. A sync is one pack, and the cron removes a pack once nothing points at it, so an account holds a few dozen. Also what keeps a listing of an account's packs to two pages. |
+| `OH_SYNC_MAX_INDEX_KB` | 512 | What one account's rows may take in D1 (each item's chunk list, where its chunks are, its sealed description, and 200 bytes a row). A typical account is 30 to 60 KB. |
+| `OH_SYNC_TOTAL_INDEX_MB` | 300 | **The database's ceiling.** What every account's rows may take in D1 together. A free D1 database is 500 MB, and a full one refuses every write, signing in among them; past this a sync that would add to the rows is refused (`storage-full`) instead. On the paid plan a database is 10 GB: raise it then. |
+| `OH_SYNC_PUTS_PER_DAY` | 200 | R2 class A operations one account may cause in a UTC day: a pack stored. A press of Sync stores one; a first sync of a full 25 MB account, four. Past it, sync says when the day turns; what was committed stays. |
+| `OH_SYNC_PUTS_PER_DAY_TOTAL` | 20,000 | The same for everyone together: 600,000 a month, which with the cron's own (below) stays under R2's free 1,000,000. Raise it only with a spending notification set (step 3). |
+| `OH_SYNC_READS_PER_DAY` | 2,000 | R2 class B operations one account may cause in a UTC day: a look whether a pack is there (one an upload, one for each pack a commit adds), a downloaded pack. |
 | `OH_SYNC_READS_PER_DAY_TOTAL` | 200,000 | The same for everyone together: 6,000,000 a month of R2's free 10,000,000. |
-| `OH_SYNC_ROWS_PER_DAY` | 3,000 | D1 rows the sync store may write for one account in a UTC day (3 an upload or a download, 4 and 2 an item for a commit). |
+| `OH_SYNC_ROWS_PER_DAY` | 3,000 | D1 rows the sync store may write for one account in a UTC day (3 an upload or a download; 4 and 2 an item for a commit, with or without its pack). |
 | `OH_SYNC_ROWS_PER_DAY_TOTAL` | 60,000 | The same for everyone together: 60 % of D1's free 100,000 a day, so sync can never use up the writes that signing in needs. |
 | `OH_CHANGES_PER_DAY` | 300 | An account's other signed-in writes in a UTC day: stats batches, achievements, its name, the leaderboard switch, scenario claims, reports, signing a device out, the vault's keys. |
 | `OH_LOBBY_VERIFIED_ONLY` | off | `on`: public lobbies only for accounts signed in with Google, so a banned player cannot come back with a made-up address. Off, a ban follows the address or Google account it was given to, even through deleting the account and signing up again. |
 | `OH_MAX_TURNS_PER_DAY` | 600 | Turns one account may add to the leaderboard in a UTC day. |
 | `OH_MAX_TOKENS_PER_DAY` | 30,000,000 | Output tokens one account may add in a UTC day. |
 | `OH_TURN_TTL_SECONDS` | 43200 | With a TURN relay, how long a credential lasts, and so how long a relayed game connection can last: the game does not renew one mid-game. 12 hours; at most 172800 (Cloudflare's 48 h). |
-| `OH_ACCESS_TTL_SECONDS` | 1800 | Access token lifetime. Every signed-in request except the lobby's checks its session in the database, so signing out, revoking a device, a password change and a deletion count at once whatever this is. The lobby checks tokens without the database, and so keeps a token up to this long: a deleted account can still open the lobby's listing that long. A ban and a mute do not wait for it: both are pushed to the lobby, which closes or marks the account's open sockets at once and keeps its own list for the sockets opened later with a token made before. |
+| `OH_ACCESS_TTL_SECONDS` | 14400 | Access token lifetime: four hours, so a session of play renews its token once (a renewal is a request and four rows; at 30 minutes it was the largest single cost per player). Every signed-in request except the lobby's checks its session in the database, so signing out, revoking a device, a password change and a deletion count at once whatever this is. The lobby checks tokens without the database, and so keeps a token up to this long: a deleted account can still open the lobby's listing that long. A ban and a mute do not wait for it: both are pushed to the lobby, which closes or marks the account's open sockets at once and keeps its own list for the sockets opened later with a token made before. |
 | `OH_APP_ORIGINS` | the site, the apps, localhost | Pages allowed to call the API. |
 
 ## The day's budget
@@ -85,48 +87,117 @@ The rule: Cloudflare's free plan, as little of it as possible, and one player mu
 
 | What is counted | One account | One network address | Everyone |
 |---|---|---|---|
-| R2 class A (a chunk stored, a page of a listing) | 1,500 | 3,000 | 25,000 |
-| R2 class B (a HEAD, a downloaded chunk) | 10,000 | 20,000 | 200,000 |
+| R2 class A (a pack stored: one a sync) | 200 | 400 | 20,000 |
+| R2 class B (a look whether a pack is there, a downloaded pack) | 2,000 | 4,000 | 200,000 |
 | D1 rows written by sync | 3,000 | 6,000 | 60,000 |
 | Other signed-in writes | 300 | – | – |
 
 - **The address** is counted because an account costs only a Turnstile pass: all the accounts behind one address (an IPv6 /64 counts as one) share two accounts' worth. It is kept as a keyed hash that changes every day and is deleted two days later (the privacy policy says so).
-- **The reserve.** Once half of a day's total is spent, an account and an address keep a fifth of their share for the rest of that day (300 uploads, 2,000 reads, 600 rows an account). The second half then goes round in portions the size of an ordinary day's play; a first sync of a large library goes on the next day.
-- **What it takes to reach a total.** Stopping uploads for everyone for the rest of a UTC day takes at least 26 network addresses and 52 accounts spending all they may, that day, and again every day (downloads and commits: 30 addresses). Round one's numbers let eight accounts do it.
-- **What a refusal looks like.** 429 `sync-daily-limit` (the account's day), 429 `sync-daily-limit-network` (the address's), 503 `sync-busy` (everyone's), 429 `daily-limit` (other writes). The game says sync goes on tomorrow; nothing on the device is lost, and single player, signing in and the lobbies are not affected.
-- **What an account may hold** does not pass with the day: 100 MB and 12,000 chunks in R2, 1 MB of rows in D1 (413 `quota`, 413 `too-many-items`).
-- **One request's work is bounded too:** 64 chunks an upload or a download; 24 items, 2,048 new chunks and 1 MB a commit (the device sends at most 20 items, 500 new chunks and 512 KB, and commits as it goes). A commit that adds many chunks checks them against a listing of the account's chunks (one class A operation a thousand) instead of a HEAD each.
-- **The cron's own R2 listings** (looking for chunks nothing points at, emptying deleted accounts) are at most 3,000 a day, and it writes at most 100 public profiles an hour: a player's request never writes a profile's file after the first.
+- **The reserve.** Once half of a day's total is spent, an account and an address keep a fifth of their share for the rest of that day (40 packs, 400 reads, 600 rows an account). The second half then goes round in portions far larger than an ordinary day's sync; a first sync of a large library goes on the next day.
+- **What it takes to reach a total.** Stopping commits for everyone for the rest of a UTC day takes at least 30 network addresses and 60 accounts spending all the rows they may, that day, and again every day; stopping uploads or downloads, 150 addresses.
+- **What a refusal looks like.** 429 `sync-daily-limit` (the account's day), 429 `sync-daily-limit-network` (the address's), 503 `sync-busy` (everyone's), 429 `daily-limit` (other writes). Each carries `retryAt`, the next 00:00 UTC, and the game says "You can sync again after …" in the player's own date format; nothing on the device is lost, and single player, signing in and the lobbies are not affected.
+- **What does not pass with the day:** an account holds at most 25 MB and 2,000 packs in R2 and 512 KB of rows in D1 (413 `quota`, 413 `too-many-items`); and everyone together at most 8 GB in R2 and 300 MB of rows in D1 (507 `storage-full`: "the space Open Historia has for synced things is full for now"). The cron counts both once an hour (one query); between counts the day's uploads are added to the last count. Full storage stops new uploads and nothing else: receiving, stats, achievements, the leaderboard, profiles, signing in and the lobbies do not store sync data (`cloud/test/storageCeiling.test.js`).
+- **One request's work is bounded too:** one pack an upload (24 MB, 1,024 chunks; the device cuts them at 8 MB); four packs a download; 24 items, 64 new packs and 1 MB a commit (the device sends at most 20 items and 512 KB, and commits as it goes). A commit asks R2 once for each pack it adds, never for each chunk, and never lists.
+- **The cron's own R2 listings** (looking for packs nothing points at, emptying deleted accounts) are at most 4,500 a day, and it writes at most 210 public profiles an hour: a player's request never writes a profile's file after the first.
+
+## How sync uses storage: packs
+
+Sync runs **only when the player presses Sync** (the owner's decision, 2026-12-07): never when the game starts, never on a timer, never in the background. That alone takes most of the load away. The rest is how a press is stored.
+
+Before, each chunk of a changed game was an R2 object of its own: about twelve class A operations a sync, some 120 a player a day, and R2's free million a month ran out at about 210 players. Now the chunks a press adds go up **together, as one object (a pack), in the same request as the commit**: one class A operation, one class B and two requests a press, whatever it carries.
+
+The trade-off, and how it is held:
+- **A chunk is only gone when its whole pack is**, because R2 cannot delete part of an object. Left alone, a pack that is mostly dead chunks would hold its space for the sake of a few live ones. So the device keeps packs worth keeping: a chunk is taken from an old pack only if at least half of that pack's chunks would still be in use, and otherwise goes up again in the new pack; an unchanged item sitting in a mostly dead pack is moved to a pack apart from what changes (16 MB of that a sync at most). An account then holds at most about twice what its items take, and in practice little more than once (`enginePacks.test.js`: twenty syncs of a changing game end at under 2.5 times a fresh upload, before and after the cron).
+- **More is uploaded than strictly changed**: up to a whole game (a few hundred KB compressed) where a handful of chunks would have done. Uploads cost nothing on R2; it is the player's connection that carries it, once a press.
+- **A device that wants one chunk downloads its pack.** Downloads cost one class B operation a pack and no egress.
+- **End-to-end encryption is unchanged**: a pack is the same sealed chunks in the batch framing, named by a keyed hash the server cannot compute. The server learns which items share a pack, which says little more than when they were synced, which it knew.
+- **Resuming is unchanged**: commits are idempotent as before, and a pack that went up before its commit is remembered on the device and pointed at, not sent again.
+- **The cron** removes a pack a day after nothing points at it. An account that syncs leaves one behind most days, so the cron now looks at accounts twelve times an hour (180 accounts an hour, about 4,300 a day; each look is one listing and about three rows). Past that many accounts syncing in a day, dead packs wait longer and count against their account's space and the ceiling until their turn.
+
+## What is not uploaded at all: the community's own files
+
+The owner, 2026-12-07: "can scenarios be synced by downloading from the ws repo to save? can other stuff be done that way too? make it so it doesnt add to the import counter to do that".
+
+A scenario installed from the community hub and not changed since is **not uploaded**. What syncs is a reference, sealed like everything else: the post, the checked copy in the hub's releases it was installed from, and the fingerprint of the scenario's content. Another device downloads the file from the hub itself, through the same reader and import as an ordinary install, and keeps it only if what it became has that fingerprint (`src/account/sync/hubReference.js`).
+
+| | In R2 | Counted against |
+|---|---|---|
+| A scenario from the community, unchanged | under 2 KB (the reference) | – |
+| A scenario the player made or changed (measured on the desktop's store: even a small one exports 5.9 MB, because a scenario carries its map's geometry) | about 1.7 MB the first one; a second on the same map shares its chunks | the account's 25 MB, the ceiling |
+| A game of 2.6 MB | about 0.35 MB | the same |
+
+- **Decided by content, not by a mark.** The receiving device compares fingerprints; if they differ (the post was updated, the other device's copy was changed without the store noticing, the link was never true), the hub's file is not kept in its place: the sync says so, marks the item in the account, and the device that has the scenario uploads its own copy at its next sync. The same when the post is gone. Until another device has restored a reference, nobody has checked it (hubReference.js says what that leaves).
+- **Never an import.** A download made by sync takes the copy whose downloads the hub does not count, and sends nothing to the import counter (`hubReference.test.js` fails if it ever does). The player's own first install is counted once, as before.
+- **Cross-device.** Two desktop installs of one file have the same fingerprint (`hubReferenceStore.test.js`). The website's and the Android app's store was not held to the same test: if it exports a scenario differently from the desktop's, a reference between a computer and a phone is refused by the fingerprint and that scenario is uploaded after all (safe; nothing saved for it).
+- **What else already travels by reference, or not at all:** the two scenarios that ship with the game (never listed for sync); downloaded map tiles and basemaps, music, language packs and translation models (never synced: each device fetches its own); the flag library (not synced; a flag set on a country travels inside its scenario or game). **Not done:** mods installed from the hub are uploaded with the rest of the mod list, because an installed mod does not record the post it came from (they are small: a list of them is typically tens of KB); and the game's own map geometry inside a scenario of the player's own (about 1.7 MB, once an account).
 
 ## Expected use of the free plan
 
-Per **100 daily active players**, each signed in, playing about two hours a day with twenty time skips, on two devices, a fifth of them in public lobbies. The game syncs when it starts, when the player goes back to the menu or puts the game away, and at most every fifteen minutes while things change, never per action. Measured on the tests' stand-ins (D1 as SQLite, R2 in memory), not on Cloudflare: a sync after a time skip of a 3 MB game is 3 requests, 9 rows written, 2 chunks stored and 4 R2 reads; the other device receiving it is 2 requests, 3 rows and 2 reads; a sync with nothing changed is 1 request and writes nothing.
+Counted on the tests' stand-ins (D1 as SQLite, R2 in memory; `node cloud/dev/measure.mjs` prints them), **not on Cloudflare**. D1 counts every index entry a write changes as a row; those are added by hand below, so the row figures are estimates.
 
-| Service | Free allowance | Expected per 100 DAU | Share | Bounded at |
+| What a player does | Requests | D1 rows written | R2 class A | R2 class B |
 |---|---|---|---|---|
-| Workers requests | 100,000 / day | ~8,000 / day (≈80 a player: ~10 syncs × 3–4 requests, token renewals every 30 min, stats batches, the leaderboard and profiles, the lobby), and 72 runs of the cron | 8 % | not by the Worker (below) |
-| Workers CPU time | 10 ms a request | Not measured. The largest requests are a commit (at most 1 MB of JSON; the device sends at most 512 KB and 20 items) and an achievements report (at most 128 KB) | – | step 12: look at it after the first deploy |
-| D1 queries | 50 a request, and a run of the cron | A commit of 24 items is 35; a run of the cron at most 35 (`cloud/test/budget.test.js` counts them) | – | by the code |
-| D1 rows written | 100,000 / day | ~18,000 / day (≈180 a player, counting the index entries D1 also counts: a token renewal is 4 rows, about 8 a day; each sync that changed something 9, and 3 on the device that receives it; a stats batch about 5; the cron about 4) | 18 % | sync: 60,000 / day in all. Signing in and renewing: per minute and address, not per day (below) |
-| D1 rows read | 5,000,000 / day | ~200,000 / day (each signed-in request checks its session: one read; each counted request reads its three counters; the hourly leaderboard reads the whole `stats` table, since its indexes cost more in writes than they saved in reads) | 4 % | – |
-| D1 storage | 500 MB a database (5 GB an account) | ~25 MB (one small row per item; sessions; stats) | 5 % | 1 MB of sync rows an account |
-| R2 class A (writes, lists) | 1,000,000 / month | ~420,000 / month (≈120 chunk uploads a player a day, each sync uploading only the chunks that changed, about 12; a listing for a commit that adds more than ten chunks; the cron's listings, a few a day per account; profiles and the leaderboard) | 42 % | 913,000 / month: 25,000 a day by players, 3,000 by the cron's listings, 2,400 profiles and 24 leaderboards; and one profile for each new account |
-| R2 class B (reads) | 10,000,000 / month | ~1,000,000 / month (a HEAD for each chunk an upload names; the other device's downloads; a HEAD for each chunk of a small commit; edge-cache misses of profiles and the leaderboard) | 10 % | 6,000,000 / month by sync; cache misses are not counted |
-| R2 storage | 10 GB | ~3 GB (≈30 MB a player; at most `OH_SYNC_QUOTA_MB` each) | 30 % | 100 MB an account |
-| Durable Object requests | 100,000 / day | ~3,000 / day (lobby sockets, messages at 1/20, alarms; keepalive pings are answered without waking it) | 3 % | – |
-| Durable Object duration | 13,000 GB-s / day | well under 1 % (hibernates between messages) | <1 % | – |
-| Durable Object storage writes | 100,000 / day | a few hundred (one per room change, ban or mute) | <1 % | – |
-| KV | not used | – | – | – |
-| Cache API, Turnstile, cron triggers | free | 72 cron runs a day (three an hour: `[triggers]` in `wrangler.toml`) | – | – |
+| Presses Sync after a session (a 2.6 MB game changed) | 2 | about 9 | 1 | 1 |
+| …and the cron's look at that account afterwards | – | about 3 | 1 | – |
+| Presses Sync with nothing changed anywhere | 1 | 0 | 0 | 0 |
+| Presses Sync on another device, to receive | 2 | 3 | 0 | 1 a pack |
+| First sync of a device (a game and its settings) | 2 | about 10 | 1 | 1 |
+| Token renewal (once in four hours of use) | 1 | 4 | – | – |
+| The leaderboard's counts, one batch (at start, then at most every four hours; sooner on Sync or on opening the leaderboard) | 1 | about 6 | – | – |
+| …and the public profile the cron then writes | – | about 4 | 1 | – |
+| Opens the leaderboard, a profile, the lobby list | 1 each | 0 | 0 | 0 (cached five minutes; the lobby list five seconds) |
+| Opens the Account page (the server's settings, the account, its devices) | 3 | 0 | 0 | 0 |
 
-**What runs out first:** R2 class A at roughly 210 heavy daily players: there the day's total makes sync wait for the next day instead of billing. Then R2 storage, if players fill their quota (100 players × 100 MB = 10 GB); typical use reaches it at around 300 active players. Then the day's total of sync rows at about 460, and Workers requests at about 1,200. Lower `OH_SYNC_QUOTA_MB` to stretch storage. On the free plan a limit of Cloudflare's that is reached makes the requests of that kind fail until 00:00 UTC (R2: until the month turns); the game says "sync stopped" and keeps everything on the device, and single player is never affected.
+What still runs by itself, per signed-in player and day of play: one token renewal and one batch of counts (the profile follows). Everything else waits for a press or a page being opened. Signed-out players, and builds with no cloud, send nothing at all.
 
-**What can cost money:** the TURN relay (step 10) in `"cloudflare"` mode past 1,000 GB a month; and R2, which has a payment method, if its free allowance were passed. The Worker bounds what players can spend of R2 under that allowance (the table's last column); the notification of step 3 is what tells you if anything else did.
+**Per daily player, signed in:** one who never presses Sync is about 3.4 requests and 15 rows a day. One who presses Sync once after playing is about 6 requests, 28 rows, 2 class A operations and 1 class B (a fifth of them also receiving on a second device). The table below is in two columns because nobody knows yet how many will press it.
+
+| Daily players, all signed in | 2,000 | 5,000 | 10,000 |
+|---|---|---|---|
+| Workers requests, of 100,000 a day: half press Sync / all do | 9,400 / 12,000 | 23,500 / 30,000 | 47,000 / 60,000 |
+| **D1 rows written, of 100,000 a day**: half / all | 43,400 / 56,000 | **108,500 / 140,000** | **217,000 / 280,000** |
+| D1 rows read, of 5,000,000 a day | about 0.5 M | about 1.2 M | about 2.4 M |
+| R2 class A, of 1,000,000 a month: half / all | 120,000 / 180,000 | 300,000 / 431,000 | 431,000 / 581,000 |
+| R2 class B, of 10,000,000 a month | under 100,000 | under 250,000 | under 500,000 |
+| Durable Object requests, of 100,000 a day (a fifth of players in public lobbies) | 6,000 | 15,000 | 30,000 |
+| R2 storage, of 10 GB (the ceiling is 8): accounts that sync × about 2 MB (their games; the community's scenarios are references) | 2 to 4 GB | 5 to 10 GB | 10 to 20 GB |
+| **Fits the free plan?** | **Yes**, operations and storage (the ceiling is reached at about 4,000 accounts that sync) | **No**: D1's rows run out at about 3,500 to 4,600 daily players | **No**: D1's rows at two to three times the allowance |
+| **Paid, a month** | $0 (up to $0.60 for storage only if every account filled its 25 MB: 50 GB) | $5 (Workers Paid) + $0 to $1.75 for storage | $5 (Workers Paid) + $0.15 to $3.60 for storage |
+
+Bounded whatever happens: sync's packs at 600,000 class A a month, the cron's listings at 135,000, profiles at 151,000 and the leaderboard at 720: 887,000 of R2's free 1,000,000. Sync's reads at 6,000,000 class B a month of 10,000,000. Sync's rows at 60,000 a day of D1's 100,000.
+
+**What runs out first, honestly:**
+1. **R2 storage**, at about 4,000 accounts that have synced (320 if every one filled its 25 MB; scenarios from the community take none of it). Nothing is billed: the ceiling refuses new uploads with a message, and everything else goes on. This is by accounts that ever synced, not by daily players, so it comes before anything below. To go past it, raise `OH_SYNC_TOTAL_GB` and pay R2's $0.015 a GB a month past 10 GB.
+2. **D1 rows written** (100,000 a day), at about 3,500 daily signed-in players if all of them press Sync, 4,600 if half do, 6,600 if none does. Past it every write fails until 00:00 UTC, signing in and renewing among them: the game says sync stopped or that it could not sign in, keeps everything on the device, and single player is never affected. Sync alone cannot do this (its own total is 60,000 a day); renewals, counts and profiles are the rest, and they are not bounded per day. **The free plan does not carry 5,000 or 10,000 daily signed-in players.**
+3. **The database's size** (500 MB on the free plan), at several thousand accounts that sync; sync's rows are held at 300 MB by the Worker.
+4. Workers requests (100,000 a day) at about 16,000 daily signed-in players; R2 class A never, by the bounds above.
+
+**The paid plan** (Workers Paid, $5 a month, checked against Cloudflare's pricing pages on 2026-12-07) includes 10 million requests a month, 50 million D1 rows written, 25 billion read, a 10 GB database and 1 million Durable Object requests: at 10,000 daily players this design uses about 1.8 million requests and 8.4 million rows a month, so $5 covers it, and the only other charge is R2 storage past 10 GB. On the paid plan nothing stops at a daily allowance and overuse is billed instead, so keep the day's totals (they bound what sync can spend), raise `OH_SYNC_ROWS_PER_DAY_TOTAL` and the two ceilings to what you are willing to pay for, and keep the notification of step 3.
+
+| Service | Free allowance | Bounded at |
+|---|---|---|
+| Workers requests | 100,000 / day | not by the Worker (below) |
+| Workers CPU time | 10 ms a request | Not measured. The largest requests are a commit with its pack (the device sends at most 512 KB of JSON and an 8 MB pack, which the Worker stores without reading past its frame headers) and an achievements report (at most 128 KB). Step 12: look at it after the first deploy |
+| D1 queries | 50 a request, and a run of the cron | A commit of 24 items with its pack is 36, and the fullest run of the cron 36 (`cloud/test/budget.test.js` holds both under 50) |
+| D1 rows written | 100,000 / day | sync: 60,000 / day in all. Signing in, renewing, counts and profiles: per minute or per account, not per day in all (below) |
+| D1 rows read | 5,000,000 / day | each signed-in request checks its session (one read) and each counted request reads its four counters; the hourly leaderboard reads the whole `stats` table three times, and the hourly count every account's sync row: at 20,000 accounts that is about 2 M a day |
+| D1 storage | 500 MB a database | sync's rows: 300 MB in all, 512 KB an account |
+| R2 class A (writes, lists) | 1,000,000 / month | 887,000 / month (above), and one profile for each new account |
+| R2 class B (reads) | 10,000,000 / month | 6,000,000 / month by sync; cache misses of profiles and the leaderboard are not counted |
+| R2 storage | 10 GB | 8 GB of synced things in all, 25 MB an account |
+| Durable Object requests | 100,000 / day | lobby sockets, messages at 1/20, alarms; keepalive pings are answered without waking it. One object holds at most 1,000 sockets |
+| Durable Object duration, storage writes | 13,000 GB-s, 100,000 / day | well under 1 % (it hibernates between messages; one write per room change, ban or mute) |
+| KV | not used | – |
+| Cache API, Turnstile, cron triggers | free | 288 cron runs a day (twelve an hour: `[triggers]` in `wrangler.toml`) |
+
+On the free plan a limit of Cloudflare's that is reached makes the requests of that kind fail until 00:00 UTC (R2: until the month turns); the game says so and keeps everything on the device, and single player is never affected.
+
+**What can cost money:** the TURN relay (step 10) in `"cloudflare"` mode past 1,000 GB a month; and R2, which has a payment method, if its free allowance were passed. The Worker bounds what players can spend of R2 under that allowance: operations by the day's totals, storage by the ceiling (`OH_SYNC_TOTAL_GB`). What the ceiling cannot see: it is held against the cron's hourly count plus the day's uploads, so requests in flight together, and the uploads of the hour before midnight UTC until the next count, can pass it by their own size (megabytes, against a margin of 2 GB). The notification of step 3 is what tells you if anything else did.
 
 **Limits worth knowing:**
 - **Requests are not bounded by the Worker.** Anyone, signed in or not, can send requests until the plan's 100,000 a day are gone, and then every request fails until 00:00 UTC. Only Cloudflare can stop that before it reaches the Worker: add a free WAF rate-limiting rule on `api.openhistoria.com/v1/*` by IP in the dashboard (Security → WAF → Rate limiting rules).
-- **Signing in is bounded per minute, not per day.** Sign-in, sign-up and recovery are limited to 10 a minute per address (`AUTH_LIMITER`), and every other signed-in write to 120 a minute per account (`WRITE_LIMITER`); both are counted per Cloudflare location, not worldwide. A sign-in writes about 5 rows and a token renewal 4, and neither is counted in the day's budget: someone with a valid account who signs in or renews in a loop all day can still use a large part of D1's daily writes. The WAF rule above is what limits that too.
+- **Signing in is bounded per minute, not per day.** Sign-in, sign-up and recovery are limited to 10 a minute per address (`AUTH_LIMITER`), and every other signed-in write to 120 a minute per account (`WRITE_LIMITER`); both are counted per Cloudflare location, not worldwide. A sign-in writes about 5 rows and a token renewal 4 (once in four hours of use), and neither is counted in the day's budget: someone with a valid account who signs in or renews in a loop all day can still use a large part of D1's daily writes. The WAF rule above is what limits that too.
 - **The free plan's 50 D1 queries** per request and per run of the cron are read from Cloudflare's D1 limits page (2026-12-07), with every statement of a batch counted as one, which is the careful reading. The code stays inside that; nothing was run on Cloudflare to see where the real line is.
-- **One database is 500 MB** on the free plan. Sync's rows are bounded at 1 MB an account (about 300 KB for a full one), so sync alone fills it at no fewer than 500 accounts each holding all they may; sessions, stats and reports are small. Watch the database's size in the dashboard past a few hundred accounts.
+- **One database is 500 MB** on the free plan, and a full one refuses every write. Sync's rows are the part that grows with use, so they have a ceiling of their own (`OH_SYNC_TOTAL_INDEX_MB`, 300 MB for everyone; 512 KB an account; a typical account is 30 to 60 KB, so some 5,000 to 10,000 accounts). The rest is not bounded by the Worker: an account's row and its sessions (about 1 KB), its stats, and its public achievements (up to 128 KB, typically a few KB). Watch the database's size in the dashboard past a few thousand accounts; the paid plan's database is 10 GB.
 - One Durable Object holds the whole public lobby: at most 1,000 sockets, 8 per account. About 125 throwaway accounts could fill it. Sign-up passes Turnstile, a ban follows the address or Google account it was given to, and `OH_LOBBY_VERIFIED_ONLY = "on"` keeps public lobbies to Google accounts if that is ever needed.
 - A ban or mute follows an email address typed at sign-up, which nobody verifies. Someone can get an address banned that is not theirs; its owner, signing up later, is told the ban came with the address, and the moderation page shows it as inherited, so lifting it is one look.

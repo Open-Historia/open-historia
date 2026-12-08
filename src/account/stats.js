@@ -1,7 +1,14 @@
 /*! Open Historia — the numbers the leaderboard shows, counted on the device and sent in batches © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// Counted here, sent rarely (the free plan): a batch goes when ten turns have
-// gathered, when the game is put away, and at the next start for what was
-// left over. Nothing is counted while signed out.
+// Counted here, sent rarely. The cloud is Cloudflare's free plan, which gives
+// every player together 100,000 requests and 100,000 database rows a day, so
+// with thousands of players a batch per ten turns and one every time the game
+// was put away did not fit. What is counted now waits on the device and goes
+// up as ONE batch at most every four hours (SEND_EVERY_MS): when the game
+// starts, when a turn ends or the game is put away past that time, and, sooner
+// than that, when the player presses Sync or opens the leaderboard (they are
+// looking at their numbers; at most every ten minutes). A day of play is one
+// or two requests. Nothing is counted while signed out, and nothing is lost by
+// waiting: the counts are kept until the server has acknowledged them.
 //
 //   turns         a time skip completed in this player's game (the turn the
 //                 skip commits, gameplay.js "oh:turn-complete" with
@@ -22,7 +29,16 @@ import { registerUpdateGuard } from "../runtime/emergencyUpdate.js";
 
 const PENDING_KEY = "oh:stats:pending:v1";
 const SENT_PROFILE_KEY = "oh:stats:profile-hash:v1";
-const FLUSH_AT_TURNS = 10;
+const SENT_AT_KEY = "oh:stats:sent-at:v1";
+// A batch by itself at most this often; one the player asked for (Sync, the
+// leaderboard) at most this often.
+export const SEND_EVERY_MS = 4 * 3600 * 1000;
+export const SEND_ASKED_EVERY_MS = 10 * 60 * 1000;
+
+let nowImpl = () => Date.now();
+export const __setStatsTestHooks = ({ now } = {}) => {
+  nowImpl = now ?? (() => Date.now());
+};
 export const estimateTokens = (chars) => Math.max(0, Math.round((Number(chars) || 0) / 4));
 
 const storage = () => {
@@ -58,12 +74,35 @@ const writePending = (value) => {
 
 const signedIn = () => accountsOffered() && getAccountState().signedIn;
 
+// When this account's counts last went up from this device (0: never).
+const lastSentAt = () => {
+  try {
+    const value = JSON.parse(storage()?.getItem(SENT_AT_KEY) || "null");
+    return value?.account === getAccountState().account?.id ? Number(value.at) || 0 : 0;
+  } catch {
+    return 0;
+  }
+};
+const noteSent = () => {
+  try {
+    storage()?.setItem(SENT_AT_KEY, JSON.stringify({ account: getAccountState().account?.id ?? "", at: nowImpl() }));
+  } catch {
+    // sent again sooner than it had to be
+  }
+};
+// Whether a batch may go now. `asked`: the player is looking at their numbers.
+export const sendDue = ({ asked = false } = {}) => {
+  const since = nowImpl() - lastSentAt();
+  // (A clock set back never holds the counts for ever.)
+  return since < 0 || since >= (asked ? SEND_ASKED_EVERY_MS : SEND_EVERY_MS);
+};
+
 export const countTurn = () => {
   if (!signedIn()) return;
   const pending = readPending();
   pending.turns += 1;
   writePending(pending);
-  if (pending.turns >= FLUSH_AT_TURNS) void flushStats();
+  void sendStats();
 };
 
 export const countOutputTokens = (tokens) => {
@@ -86,6 +125,28 @@ const withFlushLock = (task) => (globalThis.navigator?.locks?.request ? globalTh
 
 // Sent before an emergency update takes the game away (runtime/emergencyUpdate.js).
 registerUpdateGuard({ save: () => flushStats() });
+
+// What waits goes up, with the achievements if they changed, when a batch is
+// due. Every trigger of the game's own comes through here; `asked` is the
+// player's (the Sync button, the leaderboard opened).
+export const sendStats = async ({ asked = false } = {}) => {
+  if (!signedIn() || !sendDue({ asked })) return;
+  const pending = readPending();
+  const counts = Boolean(pending.batch || pending.turns || pending.outputTokens);
+  if (!counts && !achievementsWaiting) return;
+  // Noted before it is sent: a batch that fails is tried again when the next
+  // is due, not at every turn after it.
+  if (counts) {
+    noteSent();
+    await flushStats();
+  }
+  if (achievementsWaiting) {
+    achievementsWaiting = false;
+    // (Only if they differ from what was last sent: usually no request.)
+    if ((await publishAchievements()) && !counts) noteSent();
+  }
+};
+let achievementsWaiting = false;
 
 let flushing = null;
 export const flushStats = async () => {
@@ -159,6 +220,17 @@ export const fitPublicAchievements = (summary, limit = PUBLIC_ACHIEVEMENTS_BYTES
   return out;
 };
 
+// Whether a summary is worth a request: one that differs from what this
+// device last sent, and, for a device that never sent one, only once there is
+// something in it (a new account's empty list would be a request and four
+// rows for nothing, on every device it signs in on).
+export const worthPublishing = (summary, stamp, sentStamp) => {
+  if (sentStamp === stamp) return false;
+  // (What another account sent from this device is not this account's.)
+  const sentBefore = Boolean(sentStamp) && sentStamp.split(":")[0] === stamp.split(":")[0];
+  return sentBefore || summary.unlocked.length > 0 || summary.progress.length > 0;
+};
+
 let publishing = null;
 export const publishAchievements = async () => {
   if (publishing || !signedIn()) return publishing;
@@ -172,11 +244,13 @@ export const publishAchievements = async () => {
       const summary = fitPublicAchievements(publicAchievementsOf(getAchievementProfile(), GLOBAL_ACHIEVEMENTS));
       const text = JSON.stringify(summary);
       const stamp = `${getAccountState().account?.id}:${text.length}:${simpleHash(text)}`;
-      if (storage()?.getItem(SENT_PROFILE_KEY) === stamp) return;
+      if (!worthPublishing(summary, stamp, storage()?.getItem(SENT_PROFILE_KEY) || "")) return false;
       await cloudRequest("/v1/profile/achievements", { method: "POST", body: summary });
       storage()?.setItem(SENT_PROFILE_KEY, stamp);
+      return true;
     } catch (error) {
       if (!(error instanceof CloudError)) console.warn("[stats] achievements not published:", error?.message || error);
+      return false;
     } finally {
       publishing = null;
     }
@@ -205,25 +279,22 @@ export const startStats = () => {
   window.addEventListener("oh:ai-generation-complete", (event) => {
     if (event?.detail?.ok !== false) countOutputTokens(event?.detail?.outputTokens);
   });
-  let achievementsChanged = false;
   window.addEventListener("oh:achievement-unlocked", () => {
-    achievementsChanged = true;
+    achievementsWaiting = true;
   });
+  // The game put away: a batch if one is due, not one every time.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "hidden") return;
-    void flushStats();
-    if (achievementsChanged) {
-      achievementsChanged = false;
-      void publishAchievements();
-    }
+    if (document.visibilityState === "hidden") void sendStats();
   });
-  window.addEventListener("oh:account-changed", () => {
-    if (signedIn()) void publishAchievements();
-  });
-  if (signedIn()) {
-    void flushStats();
-    void publishAchievements();
-  }
+  // Signed in, or the game started: what a session before left over (the
+  // achievements are sent only if they differ from what was last sent).
+  const begin = () => {
+    if (!signedIn()) return;
+    achievementsWaiting = true;
+    void sendStats();
+  };
+  window.addEventListener("oh:account-changed", begin);
+  begin();
 };
 
 // A scenario the player is about to publish to the hub, claimed for their

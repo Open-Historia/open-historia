@@ -119,6 +119,18 @@ export class FakeR2 {
       size: object.bytes.length,
       uploaded: object.uploaded,
       arrayBuffer: async () => object.bytes.slice().buffer,
+      // The body as R2 hands it over: a stream, here in two pieces.
+      get body() {
+        const bytes = object.bytes.slice();
+        const half = Math.floor(bytes.length / 2);
+        const pieces = [bytes.subarray(0, half), bytes.subarray(half)].filter((piece) => piece.length);
+        return new ReadableStream({
+          pull(controller) {
+            if (pieces.length) controller.enqueue(pieces.shift());
+            else controller.close();
+          },
+        });
+      },
       text: async () => new TextDecoder().decode(object.bytes),
       json: async () => JSON.parse(new TextDecoder().decode(object.bytes)),
     };

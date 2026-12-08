@@ -304,7 +304,8 @@ const NEW_UPDATES = [
   },
   {
     // Optional accounts, as the owner asked: sign in with Google or an email and a password (account/session.js); every
-    // one of a player's things synced across their devices, end-to-end encrypted (account/sync/); a leaderboard of turns
+    // one of a player's things synced across their devices when they press Sync (never by itself: the owner's decision,
+    // 2026-12-07), end-to-end encrypted (account/sync/); a leaderboard of turns
     // played, output tokens and imports of the scenarios a player posted, whose players open into public profiles with all
     // their achievements; and public multiplayer lobbies, which need an account, with reports and moderators who can warn,
     // mute or ban. Without an account the game is exactly what it was. Its own look: themes/Accounts.jsx.
@@ -318,7 +319,7 @@ const NEW_UPDATES = [
         scene: "pass",
         title: "Accounts",
         subtitle: "Sign in with Google or an email, if you want to",
-        lead: "You can now make an Open Historia account. Signing in is optional: everything works without one. With an account, your things sync between your devices, end-to-end encrypted so that only you can read them.",
+        lead: "You can now make an Open Historia account. Signing in is optional: everything works without one. With an account, you can sync your things between your devices, end-to-end encrypted so that only you can read them.",
         sections: [
           {
             heading: "Signing in",
@@ -344,16 +345,26 @@ const NEW_UPDATES = [
         theme: "accounts",
         scene: "sync",
         title: "Sync",
-        subtitle: "Your things on every device, sealed on the way",
-        lead: "Sign in on your computer and your phone, and your games follow you. Everything is encrypted on your device before it leaves it: nobody else can read it, not even Open Historia.",
+        subtitle: "Your things on every device, when you press Sync",
+        lead: "Sign in on your computer and your phone, press Sync on each, and your games are on both. Everything is encrypted on your device before it leaves it: nobody else can read it, not even Open Historia.",
         sections: [
+          {
+            heading: "Sync is a button",
+            icon: "gear",
+            items: [
+              "Sync runs when you press Sync: beside your name in the main menu once you are signed in, and on the Account page. Nothing is sent or received by itself.",
+              "A dot on the button tells you this device has something that is not synced yet, and the button says what.",
+              "Each sync says what it did: what was received, what was sent and what was kept as a copy, and when you last synced.",
+              "If the game you have open was changed on another device, nothing is written over it: open another game, then press Sync again.",
+            ],
+          },
           {
             heading: "What syncs",
             icon: "phone",
             items: [
               "Your games, scenarios, Workshop maps, settings, AI connections and keys, and achievements.",
               "Restore points and downloaded maps stay on each device.",
-              "A game you are playing syncs when you go back to the main menu.",
+              "A scenario you got from the Community tab and did not change is not uploaded: your other devices download it from the community again, and that never counts as an import.",
               "When a game, scenario or Workshop map was changed on two devices, both copies are kept.",
             ],
           },
@@ -364,7 +375,7 @@ const NEW_UPDATES = [
               "Everything you sync is encrypted on your device before it leaves it. Nobody else can read it, not even Open Historia.",
               "Keep the recovery code you are given when your account is made: if you forget your password, only it can open what you synced.",
               "With a Google account, a new device opens your synced things with your recovery code or a passphrase you set.",
-              "Account shows when you last synced and how much of your space is used, and you can sync at any time.",
+              "Account shows when you last synced and how much of your space is used.",
             ],
           },
         ],
