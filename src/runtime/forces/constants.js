@@ -325,11 +325,14 @@ export const ENGINEER_BEHIND_KM = 25;
 export const ENGINEER_LEVEL_MOST = 7;
 export const ENGINEER_DAYS_MOST = 60;
 export const ENGINEER_KM_LEAST = 30;
-// The stance a staff takes by its own judgement (staff.js judgedPosture): by its side's strength against its enemies',
-// those called up and still coming counted. Lower than the old engine's 1.25, 1.5 and 0.55, which probed between
-// (fronts/staff.js): "lower the attack threshold, the game should be engaging" (the owner, 2026-12-01).
+// The stance a staff takes by its own judgement (staff.js judgedPosture): by its side's strength against its enemies'
+// as the fight measures it (staff.js strengthOdds), those called up and still coming counted. Lower than the old
+// engine's 1.25, 1.5 and 0.55, which probed between (fronts/staff.js): "lower the attack threshold, the game should be
+// engaging" (the owner, 2026-12-01). The side a war was begun on attacks past the odds at which the side that began it
+// would not (the one's odds are the other's turned over): with any other figure there is a band of even wars in which
+// both hold (above it) or both attack (below it).
 export const STAFF_ATTACKER_ADVANCES = 1;
-export const STAFF_DEFENDER_ADVANCES = 1.2;
+export const STAFF_DEFENDER_ADVANCES = 1 / STAFF_ATTACKER_ADVANCES;
 export const STAFF_DIGS_IN_UNDER = 0.45;
 export const STAFF_RETAKE_ODDS = 0.7;
 // A staff calls men up by need (staff.js mobilise), as the old engine's did (fronts/staff.js callUpNeed): the day its

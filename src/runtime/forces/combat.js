@@ -166,13 +166,12 @@ const faceUp = (run, live) => {
   }
 };
 
-// Whether a formation means to fight one it is in contact with: it is conquering or attacking, and not breaking off.
-export const presses = (troop) => {
-  if (troop.gone || troop.out || troop.task.kind === "back") return false;
-  // (Worn down or out of supply it presses no fight, unless the story has sent it: director.js.)
-  if ((troop.stock <= 0 || troop.strength < ATTACK_STOP) && !troop.drive) return false;
-  return troop.mode === "conquer" || troop.mode === "attack";
-};
+// Whether a formation could press a fight at all, whatever it means to do: not gone or falling back, and not worn
+// down or out of supply, unless the story has sent it (director.js).
+export const mayPress = (troop) => !troop.gone && !troop.out && ((troop.stock > 0 && troop.strength >= ATTACK_STOP) || Boolean(troop.drive));
+// Whether a formation means to fight one it is in contact with: it could, it is conquering or attacking, and it is not
+// breaking off.
+export const presses = (troop) => mayPress(troop) && troop.task.kind !== "back" && (troop.mode === "conquer" || troop.mode === "attack");
 
 // What a formation holding a stretch of line is worth where the line is struck: all of itself on a stretch
 // it can hold in full, less the longer the stretch is.

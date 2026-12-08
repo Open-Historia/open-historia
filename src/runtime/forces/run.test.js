@@ -587,7 +587,7 @@ test("a call-up is a claim on men: what its people cannot give is given up and s
   for (let day = 0; day < 60; day += 1) run.step();
   assert.deepEqual(run.result().forces.callups, [], "it is over once its men have come");
   assert.equal(run.troops.filter((troop) => !troop.gone && troop.owner === "Aland").length, 5);
-  assert.ok(Math.abs(strengthOdds(run, "Aland") - 5 / 6) < 0.05 || strengthOdds(run, "Aland") < 1, `the odds are what stands: ${strengthOdds(run, "Aland")}`);
+  assert.ok(strengthOdds(run, "Aland") < 1, `the odds are what stands, five against six: ${strengthOdds(run, "Aland")}`);
   // What a call-up has claimed is not spent on replacements meanwhile: one formation worn down, the claim still comes in whole.
   const worn = worldOf({ layout: ["AAAA"], legend: { A: "Aland" }, era: 2 });
   worn.stand("Aland", 0, 1, { strength: 50 });

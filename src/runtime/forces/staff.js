@@ -40,7 +40,8 @@
 import { advisedPosture, createAdvice, leftAlone, mayCallBeyond } from "./advised.js";
 import { linkPlace } from "./atlas.js";
 import { reachableTargets } from "./coalition.js";
-import { CLEAR_SHARE, ENGINEER_BEHIND_KM, ENGINEER_OUTMATCHED, FRONT_KM_OF_TAKE, FULL_STRENGTH, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
+import { CLEAR_SHARE, ENGINEER_BEHIND_KM, ENGINEER_OUTMATCHED, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, TAKE_KM } from "./constants.js";
+import { attackOf, defenceOf, mayPress } from "./combat.js";
 import { deployAttack, deployDefence, deployReserve, waitingOrders } from "./deploy.js";
 import { LINE_DENSITY } from "./formationKinds.js";
 import { bearingOf, kmBetween, pointBetween } from "./globe.js";
@@ -381,37 +382,53 @@ export const warRoleOf = (run, owner) => {
   return began ? "aggressor" : attacked ? "defender" : "";
 };
 
-// The stance a staff takes by its own judgement, where nobody has set one: by whether its country began the war, and
-// how its side's strength stands against its enemies' (each formation its strength). The side that began it attacks at
-// STAFF_ATTACKER_ADVANCES of the other's strength; the side it was begun on holds unless it has STAFF_DEFENDER_ADVANCES;
-// under STAFF_DIGS_IN_UNDER either holds; one whose capital the enemy holds goes for it at STAFF_RETAKE_ODDS. (As the
-// old engine's staffs did: fronts/staff.js staffDecision.) Holding, it still throws the enemy off its own ground and takes
-// back what of its land he holds (planner.js counter; plainStaff).
-// Its side's strength against its enemies', each formation its strength (Infinity where it has no enemy on land): those
-// ashore, those on their way by sea or by air, and those called up and still coming in, at their full strength. (Not
-// counting what is coming, a side that has just called up its men judged itself by the few it had, and held.)
+// Its side's strength against its enemies' (Infinity where it has no enemy on land that can fight it, 0 where nothing of
+// its own side can press a fight), measured as the fight measures it (combat.js): each formation's punch, what it
+// presses with (attackOf: its strength, its troop type's attack, its country's quality, its kind, its supply and how
+// tired it is), counted only where it can press at all (mayPress: not worn below ATTACK_STOP, not out of supply); and
+// its hold, what it stands with (its strength times defenceOf in the open: its toughness, kind, supply, tiredness). Those
+// ashore, those on their way by sea or by air, and those called up and still coming in, fresh (run.coming: what muster
+// will still raise, and no more: run.js settleCallups). (Not counting what is coming, a side that has just called up its
+// men judged itself by the few it had, and held.)
+// A side's odds attacking the other are its punch against the other's hold; the odds are how those of the two sides
+// stand against each other, on the scale of a headcount (two sides of the same formations: as many against as many):
+// the square root of (our punch / their hold) / (their punch / our hold). So the odds of the one side are always the
+// other's turned over, and the stance rule below leaves no band where neither may act.
 export const strengthOdds = (run, owner) => {
   const { relations } = run;
-  let ours = 0;
-  let theirs = 0;
-  const add = (other, worth) => {
-    if (relations.together(owner, other)) ours += worth;
-    else if (relations.hostile(owner, other)) theirs += worth;
+  const ours = { punch: 0, hold: 0 };
+  const theirs = { punch: 0, hold: 0 };
+  const add = (troop) => {
+    const side = relations.together(owner, troop.owner) ? ours : relations.hostile(owner, troop.owner) ? theirs : null;
+    if (!side) return;
+    if (mayPress(troop)) side.punch += attackOf(troop);
+    side.hold += (troop.strength / 100) * defenceOf(run, troop, false);
   };
   for (const troop of run.troops) {
     if (troop.gone || (troop.region < 0 && !troop.aboard && !troop.flight)) continue;
-    add(troop.owner, troop.strength / 100);
+    add(troop);
   }
-  for (const callup of Array.isArray(run.callups) ? run.callups : []) add(callup.owner, Math.max(0, (Number(callup.want) || 0) - (Number(callup.raised) || 0)) * (FULL_STRENGTH / 100));
-  return theirs > 0 ? ours / theirs : Infinity;
+  if (typeof run.coming === "function") for (const callup of Array.isArray(run.callups) ? run.callups : []) for (const troop of run.coming(callup)) add(troop);
+  if (!(ours.punch > 0)) return 0;
+  if (!(theirs.punch > 0)) return Infinity;
+  return Math.sqrt((ours.punch * ours.hold) / (theirs.punch * theirs.hold));
 };
+// The stance a staff takes by its own judgement, where nobody has set one: by whether its country began the war, and
+// how its side's strength stands against its enemies' (strengthOdds). The side that began it attacks at
+// STAFF_ATTACKER_ADVANCES of the other's strength, and the side it was begun on wherever the other would not: past the
+// odds the other's turned over (STAFF_DEFENDER_ADVANCES), so that one of the two always may ("lower the attack
+// threshold, the game should be engaging", the owner, 2026-12-01). A war neither began (an incursion) is judged as the
+// side that began it. Under STAFF_DIGS_IN_UNDER either holds; one whose capital the enemy holds goes for it at
+// STAFF_RETAKE_ODDS. (As the old engine's staffs did: fronts/staff.js staffDecision.) Holding, it still throws the enemy
+// off its own ground and takes back what of its land he holds (planner.js counter; plainStaff).
 export const judgedPosture = (run, owner) => {
   const { relations, holders } = run;
   const odds = strengthOdds(run, owner);
   const seat = run.capitalRegionOf(owner);
   if (seat >= 0 && relations.hostile(owner, holders.holder(seat)) && odds >= STAFF_RETAKE_ODDS) return "attack";
   if (odds < STAFF_DIGS_IN_UNDER) return "defend";
-  return odds >= (warRoleOf(run, owner) === "defender" ? STAFF_DEFENDER_ADVANCES : STAFF_ATTACKER_ADVANCES) ? "attack" : "defend";
+  if (warRoleOf(run, owner) === "defender") return odds > STAFF_DEFENDER_ADVANCES ? "attack" : "defend";
+  return odds >= STAFF_ATTACKER_ADVANCES ? "attack" : "defend";
 };
 
 // The staffs of every country nobody plays, as a run's `staff`: (run, day) => void.
@@ -450,6 +467,14 @@ export const createStaff = ({ players = [], advised = null, every = STAFF_EVERY_
     const memory = run.staffs ?? (run.staffs = new Map());
     const owners = new Map();
     for (const troop of run.troops) if (!troop.gone && !played.has(troop.key) && !owners.has(troop.key)) owners.set(troop.key, troop.owner);
+    // (And every country at war, whether it has a formation on land or none: one whose army was wiped out, is all at sea
+    // or in the air, or began with none still calls up its reserve, below.)
+    for (const war of Array.isArray(run.wars) ? run.wars : []) {
+      for (const name of [...(Array.isArray(war?.sideA) ? war.sideA : []), ...(Array.isArray(war?.sideB) ? war.sideB : [])]) {
+        const key = nameKey(name);
+        if (key && !played.has(key) && !owners.has(key) && run.relations.atWar(name)) owners.set(key, name);
+      }
+    }
     const prepared = [];
     for (const key of [...owners.keys()].sort()) {
       const owner = owners.get(key);
@@ -470,6 +495,9 @@ export const createStaff = ({ players = [], advised = null, every = STAFF_EVERY_
       const known = memory.get(key);
       if (known && known.foes === foes && known.struck === mark && day - known.looked < every) continue;
       memory.set(key, { mobilised: -Infinity, mobilisedDate: "", ...known, owner, looked: day, lookedDate: run.dateOf(day), foes, struck: mark });
+      // It calls up what its war needs (mobilise) before it judges it, and whatever its command then does: those called
+      // up count in its odds, and one with no formation on land calls them up all the same.
+      mobilise(run, owner);
       // (What the story told it, which stands until it tells it otherwise; else the scenario's stance; else its own
       // judgement. One source each: what was told is the world's postures, kept by the turn: Game/AI/forcesTurn.js.)
       // (An advised country whose player decides the large things goes over to the attack only on their word:

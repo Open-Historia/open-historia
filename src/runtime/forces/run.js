@@ -389,18 +389,14 @@ export const createForcesRun = (input = {}, from = null) => {
 
   run.say = (entry) => run.log.push({ day: run.day, date: dateOf(run.day), ...entry });
 
-  const enlist = (formation) => {
+  // What a formation fights and marches with, by its troop type (or none), its country's quality and its edge.
+  const figuresFor = (formation) => {
     const type = troopTypeOf(unitTypes, formation.unitType);
     const figures = type ? troopFigures(type) : figuresOf(formation) ?? ORDINARY;
     const quality = Number(qualityOf(formation.owner));
     const ground = Number(figures.ground);
     const edge = edgeOf(formation.owner);
-    const troop = {
-      ...formation,
-      at: run.troops.length,
-      key: nameKey(formation.owner),
-      // (`placed`: the regions a copy's formations are known to stand in, by their ids. planner.js)
-      region: input.placed?.get(formation.id) ?? atlas.regionAt(formation.lng, formation.lat),
+    return {
       quality: (quality > 0 ? quality : 1) * edge.power,
       attack: Number(figures.attack) > 0 ? Number(figures.attack) : 1,
       toughness: (Number(figures.toughness) > 0 ? Number(figures.toughness) : 1) * edge.power,
@@ -409,6 +405,16 @@ export const createForcesRun = (input = {}, from = null) => {
       mend: edge.mend,
       // How broad the ground it takes is, against an ordinary formation's: its troop type's (taking.js); 0 takes none.
       brush: Number.isFinite(ground) && ground >= 0 ? ground : 1,
+    };
+  };
+  const enlist = (formation) => {
+    const troop = {
+      ...formation,
+      at: run.troops.length,
+      key: nameKey(formation.owner),
+      // (`placed`: the regions a copy's formations are known to stand in, by their ids. planner.js)
+      region: input.placed?.get(formation.id) ?? atlas.regionAt(formation.lng, formation.lat),
+      ...figuresFor(formation),
       mode: modeOf(formation),
       orderId: formation.order,
       out: formation.state === "falling-back",
@@ -938,6 +944,27 @@ export const createForcesRun = (input = {}, from = null) => {
     run.callups = run.callups.filter((callup) => callup.raised < callup.want);
     // (Those who stood there before keep their places, and those come in stand apart from them.)
     if (raised.size > 0) keepRunApart(run, { fresh: raised });
+  };
+
+  // The formations a call-up still has to bring in, as muster will raise them: of the troop type it names, or of its
+  // country's mix (makeupOf, the same makeup muster raises by), each fresh, at full strength and with its stock, with the
+  // figures it will fight with (figuresFor). What a staff counts as coming (staff.js strengthOdds). (Made once for each
+  // call-up as it then stands.)
+  const comingKept = new WeakMap();
+  run.coming = (callup) => {
+    const stamp = `${callup.want}|${callup.raised}`;
+    const kept = comingKept.get(callup);
+    if (kept && kept.stamp === stamp) return kept.troops;
+    const named = callup.unitType ? troopTypeOf(unitTypes, callup.unitType) : null;
+    const makeup = named ? null : makeupOf(callup.want, era, typeof input.mixOf === "function" ? input.mixOf(callup.owner) : null, mixTypesOf(unitTypes, callup.owner));
+    const troops = [];
+    for (let at = callup.raised; at < callup.want; at += 1) {
+      const { kind, unitType } = named ? { kind: named.base, unitType: named.id } : makeup[at];
+      const formation = { owner: callup.owner, kind, ...(unitType ? { unitType } : {}) };
+      troops.push({ ...formation, key: nameKey(callup.owner), ...figuresFor(formation), strength: FULL_STRENGTH, stock: STOCK_DAYS[era], tired: 0, gone: false, out: false, drive: null, cornered: "" });
+    }
+    comingKept.set(callup, { stamp, troops });
+    return troops;
   };
 
   // ---- what the day's parts tell the run ---------------------------------------------------
