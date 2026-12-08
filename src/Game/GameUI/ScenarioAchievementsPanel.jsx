@@ -375,7 +375,7 @@ const AchievementEditor = ({ achievement, problems, onChange, pickerData, world,
             value={achievement.after ?? ""}
           >
             <option value="">nothing: it is open from the start</option>
-            {others.map((other) => <option data-no-translate="" key={other.id} value={other.id}>{other.title || other.id}</option>)}
+            {others.map((other) => (other.title ? <option data-no-translate="" key={other.id} value={other.id}>{other.title}</option> : <option key={other.id} value={other.id}>(untitled)</option>))}
           </select>
         </label>
         <label style={{ alignItems: "center", display: "inline-flex", fontSize: "0.8rem", gap: "0.45rem" }}>

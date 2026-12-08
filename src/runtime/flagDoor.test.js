@@ -153,7 +153,14 @@ const ALLOWED = {
   "Editor/MapEditor.jsx": ["currentFlag={flagPickerFor?.kind === \"country-draft\" ? flagPickerFor.flag : flagPickerFor ? d.flags?.[flagPickerFor] : null}"],
   "Editor/ProvinceImportPanel.jsx": ["record.flag ??", "flag: row.flag || null,", "flags: rows.filter((row) => row.flag).length,"],
 };
-const RAW_READ = /\bJSON_URLS\.flags\b|(?:\?\.|\]\.|\b[A-Za-z_$][\w$]*\.)flag\b(?![\w$(:])|\bdoc\.flags\b/;
+// A ".flag" read off a value; never one inside a quoted name (a part of the game's screen such as
+// data-oh-part="country.flag": a closing quote after it says it is text).
+const RAW_READ = /\bJSON_URLS\.flags\b|(?:\?\.|\]\.|\b[A-Za-z_$][\w$]*\.)flag\b(?![\w$(:"])|\bdoc\.flags\b/;
+
+test("a flag read off a value is found; the name of the flag's part of the screen is not a read", () => {
+  for (const read of ["<img src={country.flag} />", "polity?.flag || \"\"", "rows[0].flag", "const f = data.flag;", "{ value: entry.flag }"]) assert.ok(RAW_READ.test(read), read);
+  for (const name of ['<div data-oh-part="country.flag">', '<button data-oh-part="countryCard.flag" type="button">', "partRect(\"countryCard.flag\")"]) assert.equal(RAW_READ.test(name), false, name);
+});
 
 const components = (dir, out = []) => {
   for (const entry of fs.readdirSync(path.join(SRC, dir), { withFileTypes: true })) {

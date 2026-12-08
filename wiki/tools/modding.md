@@ -69,9 +69,10 @@ changes nothing by itself, so it does not affect achievements.
 kilometres, or use the blocks in **On the map**: "put … on the map at latitude … longitude …", "put
 … on the map at" a country or a region, "set the altitude of … to … km", "change the longitude of …
 by …". It then moves with the map as you pan, zoom and turn it, on the flat map and on the globe. On
-the globe it hides when it goes behind the Earth, and its altitude lifts it off the ground (high
-orbits are drawn a little lower than they truly are, so every one stays in view), so a
-satellite is three blocks: put it on the map, set its altitude to 20000, and forever change its
+the globe it hides when it goes behind the Earth, and its altitude lifts it off the ground. The
+height is drawn eased towards a ceiling of about 1,600 km: a low orbit is drawn at about its true
+height, every higher one a little higher than the one below it, none above that ceiling, so every
+orbit stays in view; scripts still read the true altitude. So a satellite is three blocks: put it on the map, set its altitude to 20000, and forever change its
 longitude by 2. On the flat map altitude shows nothing. "take … off the map" makes it a sprite of
 the screen again. The editor has no map, so there the world is laid flat over the stage.
 

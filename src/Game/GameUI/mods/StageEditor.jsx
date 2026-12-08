@@ -265,6 +265,9 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
   }, []);
   const kept = new Map((stage.parts ?? []).map((part) => [part.part, part]));
   const running = new Map(moved.map((part) => [part.part, part]));
+  // The mark of being chosen, as wide on the board as two pixels of the page.
+  const chosenStyle = { outline: `${2 / scale}px solid ${ACCENT}` };
+  const unchosenStyle = { outline: "none" };
   const partsForEngine = useMemo(() => ({
     rect: (id) => {
       const part = layout.parts.find((entry) => entry.id === id);
@@ -322,6 +325,8 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
           if (trying && state?.shown === false) return null;
           const chosen = selected?.kind === "part" && selected.key === part.id;
           const picture = now ? now.picture : pictureOf({ kind: "part", row });
+          // Re-dressed: the mod's picture fills the part's box.
+          const dressStyle = picture ? { background: `url("${picture}") center / 100% 100% no-repeat` } : { background: "rgba(40,40,46,0.92)" };
           return (
             <div
               data-no-translate=""
@@ -329,7 +334,7 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
               onPointerDown={startDrag("part", part.id, { x: row?.x ?? 0, y: row?.y ?? 0 })}
               style={{
                 alignItems: "center",
-                background: picture ? `url("${picture}") center / 100% 100% no-repeat` : "rgba(40,40,46,0.92)",
+                ...dressStyle,
                 borderColor: chosen ? ACCENT : "rgba(255,255,255,0.28)",
                 borderStyle: chosen ? "solid" : "dashed",
                 borderWidth: picture && !chosen ? 0 : 1 / scale,
@@ -352,7 +357,7 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
                 transform: `rotate(${(state?.direction ?? 90) - 90}deg) scale(${(state?.size ?? 100) / 100})`,
                 width: part.box[2],
                 // Drawn as the game draws it: nothing of the board's own over it but the mark of being chosen.
-                ...(part.look && !picture ? { background: "none", borderWidth: 0, display: "block", outline: chosen ? `${2 / scale}px solid ${ACCENT}` : "none", overflow: "visible", padding: 0 } : {}),
+                ...(part.look && !picture ? { background: "none", borderWidth: 0, display: "block", ...(chosen ? chosenStyle : unchosenStyle), overflow: "visible", padding: 0 } : {}),
               }}
               title={part.name}
             >
@@ -376,7 +381,7 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
             <div
               key={`${sprite.name}-${index}`}
               onPointerDown={startDrag("sprite", index, spot ? { x: spot.x, y: spot.y } : { x: sprite.x, y: sprite.y })}
-              style={{ cursor: "grab", left: layout.width / 2 + at.x + sprite.x, opacity: sprite.shown === false ? 0.35 : 1, outline: chosen ? `${2 / scale}px solid ${ACCENT}` : "none", position: "absolute", top: layout.height / 2 - (at.y + sprite.y), transform: `translate(-50%, -50%) rotate(${(sprite.direction ?? 90) - 90}deg) scale(${(sprite.size ?? 100) / 100})` }}
+              style={{ cursor: "grab", left: layout.width / 2 + at.x + sprite.x, opacity: sprite.shown === false ? 0.35 : 1, ...(chosen ? chosenStyle : unchosenStyle), position: "absolute", top: layout.height / 2 - (at.y + sprite.y), transform: `translate(-50%, -50%) rotate(${(sprite.direction ?? 90) - 90}deg) scale(${(sprite.size ?? 100) / 100})` }}
               title={sprite.name}
             >
               {picture ? <img alt={sprite.name} draggable={false} src={picture} style={{ display: "block" }} /> : <GameLook name="?" style={{ height: 48, width: 48 }} />}
@@ -476,7 +481,7 @@ const CostumesTab = ({ entry, onChange, onProblem, height, isMobile }) => {
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
           <span style={label}>New costume</span>
           <button disabled={full} onClick={() => { replacing.current = false; fileRef.current?.click(); }} style={button} type="button">From a picture…</button>
-          <button disabled={full} onClick={() => add(shapePicture("button", colour), "button")} style={button} type="button">Button</button>
+          <button disabled={full} onClick={() => add(shapePicture("button", colour), "button")} style={button} type="button">Rounded button</button>
           <button disabled={full} onClick={() => add(shapePicture("square", colour), "square")} style={button} type="button">Square</button>
           <button disabled={full} onClick={() => add(shapePicture("circle", colour), "circle")} style={button} type="button">Circle</button>
           <ColorPicker aria-label="The shapes' colour" onChange={(next) => setColour(next)} style={{ background: "transparent", border: "none", height: "2rem", padding: 0, width: "2.4rem" }} value={colour} />

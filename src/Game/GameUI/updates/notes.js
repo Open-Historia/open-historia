@@ -449,7 +449,8 @@ const NEW_UPDATES = [
             icon: "gear",
             items: [
               "Every button, window, list and text box of the game is a sprite in the same list as your own: the main screen, and everything inside Diplomacy, Actions, Rostra, the Advisor, the time skip, events, the country panel and the game menu.",
-              "In the editor each one looks exactly as it does in your game. Move, resize, turn or hide one, or give it a new look by adding a costume: its first costume is the look the game gave it. Each can be given scripts. Left alone, it does what it always has.",
+              "In the editor each one looks exactly as it does in your game, once you have opened it in a game. Move, resize, turn or hide one, or give it a new look by adding a costume: its first costume is the look the game gave it. Each can be given scripts. Left alone, it does what it always has.",
+              "The game menu and the Exit Game button are always yours: no mod can hide, cover or reprogram them, and a mod presses the game's buttons only right after you click or press a key.",
               "Sprites work with themes: a script can read your theme's colours, tint a sprite with one, and hear when you change theme.",
               "Attach a sprite to one of the game's menus and it moves, scrolls, opens and closes with it and stays inside its edges: a mod can add its own tab and page to the country panel.",
               "Scripts can run when a sprite or one of the game's menus appears or goes away.",
