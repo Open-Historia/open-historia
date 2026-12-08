@@ -860,9 +860,34 @@ export const createForcesRun = (input = {}, from = null) => {
     if (Array.isArray(near)) (known ?? run.callups[run.callups.length - 1]).near = near;
     return more;
   };
+  // A call-up is a claim on men: what it still has to bring in is held to what its country's people can still give (the
+  // men it can call on, less those it has called on this run, a formation's worth each: the first call-ups first), and
+  // to a country that still holds ground to form up on (muster.js stationsOf). What cannot be met is given up, and said
+  // (`call-up cut`, with how many and why), and a call-up with nothing more to come is over. Settled as the run is made
+  // and every morning before the levies come in, so that a call-up never stands for men that will never come: what a
+  // staff counts as coming (staff.js strengthOdds) and what is held back from replacements (evening) are real.
+  const settleCallups = () => {
+    if (run.callups.length === 0) return;
+    const room = new Map();
+    const grounds = new Map();
+    for (const callup of run.callups) {
+      const key = nameKey(callup.owner);
+      if (!room.has(key)) room.set(key, Math.floor(Math.max(0, Number(menLeft(callup.owner)) - (run.drawn.get(key)?.men ?? 0)) / MEN_PER_FORMATION[era]));
+      if (!grounds.has(key)) grounds.set(key, stationsOf(atlas, callup.owner, { cities: input.cities, holderOf: run.holders.holder }).length > 0);
+      const owed = Math.max(0, callup.want - callup.raised);
+      const met = grounds.get(key) ? Math.min(owed, room.get(key)) : 0;
+      room.set(key, room.get(key) - met);
+      if (met === owed) continue;
+      callup.want = callup.raised + met;
+      run.say({ k: "call-up cut", owner: callup.owner, count: owed - met, why: grounds.get(key) ? "people" : "ground" });
+    }
+    run.callups = run.callups.filter((callup) => callup.raised < callup.want);
+  };
+  settleCallups();
   // The day's levies: each call-up brings in what its country's mustering curve says has come by now, formed up in its
   // towns, each kept from standing on another's place (separation.js).
   const muster = () => {
+    settleCallups();
     if (run.callups.length === 0) return;
     const raised = new Set();
     for (const callup of run.callups) {
@@ -1000,6 +1025,16 @@ export const createForcesRun = (input = {}, from = null) => {
   };
 
   const evening = () => {
+    // (The men each country's call-ups still to come have claimed: asked once a country.)
+    const claims = new Map();
+    const claimed = (key) => {
+      let men = claims.get(key);
+      if (men === undefined) {
+        men = comingOf(key) * MEN_PER_FORMATION[era];
+        claims.set(key, men);
+      }
+      return men;
+    };
     // (Whose countries are at war today, or in an incursion: asked once a country.)
     const warring = new Map();
     const atWar = (troop) => {
@@ -1033,13 +1068,14 @@ export const createForcesRun = (input = {}, from = null) => {
         if (troop.gone) continue;
       }
       // Replacements reach one at rest where supply does; and, a little, one in a fight, from its country's reserves,
-      // where supply reaches it at all: each by its edge's `mend` (the difficulty's, put on it as it was enlisted).
+      // where supply reaches it at all: each by its edge's `mend` (the difficulty's, put on it as it was enlisted). (Of
+      // the men its call-ups have not claimed: settleCallups.)
       const replace = !troop.fought && still && troop.feed >= 0.5 ? REPLACE_PER_DAY * troop.mend * troop.feed : troop.fought && !troop.out && troop.feed > 0 ? REPLACE_IN_FIGHT * troop.mend * troop.feed : 0;
       if (replace > 0 && troop.strength < FULL_STRENGTH) {
         const wanted = Math.min(FULL_STRENGTH - troop.strength, replace);
         const men = (wanted / FULL_STRENGTH) * MEN_PER_FORMATION[era];
         const entry = run.drawn.get(troop.key) ?? { owner: troop.owner, men: 0 };
-        if (menLeft(troop.owner) - entry.men >= men) {
+        if (menLeft(troop.owner) - entry.men - claimed(troop.key) >= men) {
           troop.strength += wanted;
           entry.men += men;
           run.drawn.set(troop.key, entry);

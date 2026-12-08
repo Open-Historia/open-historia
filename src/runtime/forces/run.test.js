@@ -571,3 +571,39 @@ test("a broken formation's place to fall back to is kept while its refuge is the
   assert.deepEqual(placeOf(resumed), placeOf(whole));
   assert.equal(JSON.stringify(resumed.result()), JSON.stringify(whole.result()));
 });
+
+test("a call-up is a claim on men: what its people cannot give is given up and said, what is claimed is not spent on replacements, and nothing is counted that will not come", async () => {
+  const { MEN_PER_FORMATION } = await import("./constants.js");
+  const { strengthOdds } = await import("./staff.js");
+  const world = worldOf({ layout: ["AAAABBBB"], legend: { A: "Aland", B: "Borduria" }, wars: [war("Aland", "Borduria")], era: 2 });
+  for (let at = 0; at < 3; at += 1) world.stand("Aland", 0, 1, { north: (at - 1) * 0.12 });
+  for (let at = 0; at < 6; at += 1) world.stand("Borduria", 0, 6, { north: ((at % 3) - 1) * 0.12, east: (Math.floor(at / 3) - 0.5) * 0.15 });
+  // Its people can give two formations more, and it is asked for ten (as a player's call-up of an old save was).
+  const run = world.begin({ armySizeOf: () => 50, menLeft: (owner) => (owner === "Aland" ? 2 * MEN_PER_FORMATION[2] : Infinity) });
+  run.callups.push({ owner: "Aland", since: "d0", want: 10, raised: 0, began: 0 });
+  run.step();
+  assert.ok(run.log.some((entry) => entry.k === "call-up cut" && entry.owner === "Aland" && entry.count === 8 && entry.why === "people"), "the eight its people cannot give are given up, and said");
+  assert.ok(run.callups.every((callup) => callup.want - callup.raised <= 2));
+  for (let day = 0; day < 60; day += 1) run.step();
+  assert.deepEqual(run.result().forces.callups, [], "it is over once its men have come");
+  assert.equal(run.troops.filter((troop) => !troop.gone && troop.owner === "Aland").length, 5);
+  assert.ok(Math.abs(strengthOdds(run, "Aland") - 5 / 6) < 0.05 || strengthOdds(run, "Aland") < 1, `the odds are what stands: ${strengthOdds(run, "Aland")}`);
+  // What a call-up has claimed is not spent on replacements meanwhile: one formation worn down, the claim still comes in whole.
+  const worn = worldOf({ layout: ["AAAA"], legend: { A: "Aland" }, era: 2 });
+  worn.stand("Aland", 0, 1, { strength: 50 });
+  const quiet = worn.begin({ armySizeOf: () => 50, menLeft: () => 2 * MEN_PER_FORMATION[2] });
+  assert.equal(quiet.callUp("Aland", 2), 2);
+  for (let day = 0; day < 60; day += 1) quiet.step();
+  assert.equal(quiet.troops.filter((troop) => !troop.gone).length, 3, "both called up came");
+  assert.equal(quiet.troops[0].strength, 50, "and no man of theirs went to the worn one");
+});
+
+test("a call-up of a country with no ground left to form up on is given up, and said", () => {
+  const world = worldOf({ layout: ["AB"], legend: { A: "Aland", B: "Borduria" }, wars: [war("Aland", "Borduria")], control: { "A0-0": "Borduria" } });
+  world.stand("Aland", 0, 1);
+  const run = world.begin({ armySizeOf: () => 50 });
+  run.callups.push({ owner: "Aland", since: "d0", want: 4, raised: 0, began: 0 });
+  run.step();
+  assert.deepEqual(run.callups, []);
+  assert.ok(run.log.some((entry) => entry.k === "call-up cut" && entry.why === "ground" && entry.count === 4));
+});

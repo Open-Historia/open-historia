@@ -157,3 +157,15 @@ test("what does not march is given no order that sends it anywhere: a garrison a
   const held = applyForcesOp(forces, { op: "order", kind: "hold", units: [guard] }, context);
   assert.deepEqual(held.order.units, [guard], "holding where it stands sends it nowhere");
 });
+
+test("a player's call-up is held to the men his country's people can still give, as a run's is", async () => {
+  const { MEN_PER_FORMATION } = await import("./constants.js");
+  const { forces } = army();
+  // Three formations under arms (240 of strength), and men for so many more.
+  const men = (100 + 80 + 60) / 100 * MEN_PER_FORMATION[2] + 2.5 * MEN_PER_FORMATION[2];
+  assert.equal(reserveLeft(forces, "Aland", 10, { men, era: 2 }), 2);
+  assert.equal(reserveLeft(forces, "Aland", 10), 7, "where nobody counts the men, all it can field");
+  const called = applyForcesOp(forces, { op: "callup", count: 5 }, { ...context, men, era: 2 });
+  assert.equal(called.called, 2);
+  assert.match(applyForcesOp(called.forces, { op: "callup", count: 1 }, { ...context, men, era: 2 }).error, /nobody left/);
+});

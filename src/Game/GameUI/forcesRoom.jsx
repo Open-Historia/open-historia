@@ -364,7 +364,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const men = useMemo(() => Math.round(mine.reduce((sum, formation) => sum + (formation.strength / 100) * MEN_PER_FORMATION[era], 0) / 1000) * 1000, [mine, era]);
   const strength = mine.length > 0 ? Math.round(mine.reduce((sum, formation) => sum + formation.strength, 0) / mine.length) : 0;
   const fieldable = useMemo(() => (view && player ? armySizeOf(view.weightOf(player)) : 0), [view, player]);
-  const reserve = useMemo(() => reserveLeft(forces, player, fieldable), [forces, player, fieldable]);
+  // (And never more than its people can still give: the men they can give under arms, less those under arms already.)
+  const men = useMemo(() => (view?.menOf && player ? Number(view.menOf(player)) : Infinity), [view, player]);
+  const reserve = useMemo(() => reserveLeft(forces, player, fieldable, { men, era }), [forces, player, fieldable, men, era]);
   const coming = useMemo(() => {
     const key = nameKey(player);
     return (forces?.callups ?? NO_ROWS).reduce((sum, callup) => sum + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
@@ -522,14 +524,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     setBusy(true);
     setNotice("");
     try {
-      return await sendForcesOp(op, { turnRunning: isSimulationBusy, fieldable });
+      return await sendForcesOp(op, { turnRunning: isSimulationBusy, fieldable, men });
     } catch (error) {
       setNotice(String(error?.message || error));
       return null;
     } finally {
       setBusy(false);
     }
-  }, [fieldable]);
+  }, [fieldable, men]);
   // The fortified lines have a seam of their own (runtime/warRoomWrites.js).
   const orderWith = useCallback(async (send, op) => {
     setBusy(true);
