@@ -651,6 +651,9 @@ export const runTurnForces = async ({ theatres = null, ...given } = {}) => {
   if (theatres) {
     const fought = await runTurnTheatres(given, theatres);
     if (fought) return fought;
+    // (Come to be one theatre: what its theatres' cores kept of them is let go before the one run keeps its own, never
+    // two wars' worth held at once.)
+    theatres.forget?.();
   }
   return runTurnWhole(given);
 };
@@ -705,8 +708,15 @@ const fightTurnRun = async (input, { pause = null, pauseEvery = 10, onDay = null
   let stepping = 0;
   let stepped = 0;
   const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  // (A theatre's checkpoint keeps what its watch had read, and its days' records: pointed at, not copied.)
-  const checkpoint = () => ({ engine: run.checkpoint(), turn: copier()({ count: count.kept(), foughtIn, ...(recorder ? { watch: recorder.kept() } : {}) }), ...(recorder ? { records: records.slice() } : {}) });
+  // (A theatre's checkpoint keeps what its watch had read, and its days' records: pointed at, not copied. `bytes`: what
+  // it made new, the engine's run's and what is counted here (each formation's last day, each region's holders, for a
+  // theatre's watch) alike: counted by the engine's alone, the checkpoints held more than they were let.)
+  const checkpoint = () => {
+    let bytes = 0;
+    const engine = run.checkpoint();
+    const turn = copier([], { counted: (made) => { bytes += made; } })({ count: count.kept(), foughtIn, ...(recorder ? { watch: recorder.kept() } : {}) });
+    return { engine, turn, ...(recorder ? { records: records.slice() } : {}), bytes: engine.bytes + bytes + (recorder ? 16 + 8 * records.length : 0) };
+  };
   // (What the checkpoints kept hold in all, each thing they share counted once, less what they point at uncopied.)
   const holding = () => sizeOf(checkpoints.map((entry) => entry.checkpoint), checkpoints.flatMap((entry) => [...entry.checkpoint.engine.shared, ...(entry.checkpoint.records ?? [])]));
   const due = (day) => {
@@ -722,7 +732,7 @@ const fightTurnRun = async (input, { pause = null, pauseEvery = 10, onDay = null
       checks += 1;
       last = day;
       checkpoints.push({ day, checkpoint: made });
-      held += made.engine.bytes;
+      held += made.bytes;
       peak = Math.max(peak, held);
       while (held > most && checkpoints.length > 1) {
         stride *= 2;
@@ -750,7 +760,7 @@ const fightTurnRun = async (input, { pause = null, pauseEvery = 10, onDay = null
   if (every > 0) {
     const made = checkpoint();
     checkpoints.push({ day: run.day, checkpoint: made });
-    peak = Math.max(peak, held + made.engine.bytes);
+    peak = Math.max(peak, held + made.bytes);
   }
   // (A posture, a scenario's front's or the story's, stands no longer once its country is at war no more.)
   input.standing?.endPeace?.((owner) => run.relations.atWar(owner));

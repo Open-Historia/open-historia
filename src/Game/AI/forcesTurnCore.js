@@ -446,6 +446,8 @@ const theatresOf = ({ pool = null, what, args, key = "", token = 0, from = null,
   if (!pool || !args) return { begin, from: from ? (name) => from.get(name) ?? null : null };
   return {
     begin,
+    // (What the cores kept of the theatres let go: a war that came to be one theatre is fought as the one run.)
+    forget: () => pool.post({ kind: "forget" }),
     execute: (job, { onDay }) => {
       const resume = from?.get(theatreName(job)) ?? null;
       const started = pool.start({ kind: "theatre", what, key, args, job, token, from: resume ? { token: resume.token, day: resume.day } : null }, { at: resume?.at ?? null, onDay: (data) => onDay(data.record) });
@@ -596,6 +598,10 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
     theatres: (same ? kept.allowed === true : theatresAllowed(pool)) ? theatresOf({ pool: theatresAllowed(pool) ? pool : null, what: "apply", args: data, key, from: fromTheatres, begin: same ? kept.begin ?? null : null }) : null,
   });
   const { theatres = null, joined: _joined, ...fought } = result;
+  // (The forecast's checkpoints have served: let go, here and on the cores, rather than held through the turn's reading
+  // until the next forecast.)
+  kept = null;
+  pool?.post({ kind: "forget" });
   await drawn(fought, atlas);
   const resumed = theatres ? theatres.map((entry) => entry.resumed) : [from ? from.day : null];
   const earliest = resumed.some((day) => day === null) ? null : Math.min(...resumed);
