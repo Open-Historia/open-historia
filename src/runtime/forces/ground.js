@@ -1807,11 +1807,17 @@ export const readTree = (t, map, kept, bases, codeFor, holders, onSplit = null) 
     }
   }
 };
-// A world's ground from before the tree (oldGround.js) read into it, once: in each region with records, a leaf is asked
-// who holds its middle and its corners (just inside them), and halved down to FRONT_DEPTH where they differ; a leaf
-// whose places all agree is given that holder.
+// A world's ground from before the tree (oldGround.js) read into it, once, from the records' own geometry: in each region
+// with records, a leaf the edge of anything they hold runs through (a band's, an outline's, the line a fill with no
+// outline drew between its places and its old holders': oldGround.js edgeIn) is halved down to FRONT_DEPTH; a leaf no
+// such edge runs through is all one, its ground of the region held as any place of it there is. Then each of the
+// region's own places the old engine held otherwise than the ground round it (a day's `odd` places, a fill's places
+// taken: oldGround.js holderOfPlace) is held so, in a leaf of FRONT_DEPTH round it. (A leaf is asked of a little more
+// than itself, GROWN: its edges are straight on the flat world, the records' in degrees.)
+const GROWN = 1.5;
 export const convertRecords = (t, map, old, codeFor, holders, onSplit = null) => {
   const v = new Float64Array(6);
+  const tri = new Float64Array(6);
   for (const region of old.regions()) {
     cutRegion(t, map, region);
     const base = nameKey(holders.holder(region));
@@ -1820,6 +1826,7 @@ export const convertRecords = (t, map, old, codeFor, holders, onSplit = null) =>
       const lat = toLat(y);
       return map.atlas.regionAt(lng, lat) === region ? old.holderAt(lng, lat, region) : null;
     };
+    const holdOf = (name) => (nameKey(name) === base ? 0 : codeFor(name));
     const visit = (n) => {
       if (t.kid[n] >= 0) {
         visit(t.kid[n]);
@@ -1832,20 +1839,22 @@ export const convertRecords = (t, map, old, codeFor, holders, onSplit = null) =>
       cornersOf(t, n, v);
       const mx = (v[0] + v[2] + v[4]) / 3;
       const my = (v[1] + v[3] + v[5]) / 3;
-      const answers = [ask(mx, my)];
-      for (let at = 0; at < 6; at += 2) answers.push(ask(v[at] + (mx - v[at]) * 0.05, v[at + 1] + (my - v[at + 1]) * 0.05));
-      const known = answers.filter((answer) => answer !== null).map(nameKey);
-      if (known.length === 0) return;
-      const alike = known.every((answer) => answer === known[0]);
-      if ((!alike || (mixed && known[0] !== base)) && t.depth[n] < FRONT_DEPTH) {
+      for (let at = 0; at < 6; at += 2) {
+        tri[at] = toLng(mx + (v[at] - mx) * GROWN);
+        tri[at + 1] = toLat(my + (v[at + 1] - my) * GROWN);
+      }
+      if (t.depth[n] < FRONT_DEPTH && old.edgeIn(region, tri)) {
         split(t, map, n, onSplit);
         visit(n);
         return;
       }
-      // (Its ground of the region: as the most of its places that lie in the region say.)
+      // (Its ground of the region: as the most of its places that lie in the region say; where none does, as its
+      // middle would be held were it in the region.)
+      const answers = [ask(mx, my)];
+      for (let at = 0; at < 6; at += 2) answers.push(ask(v[at] + (mx - v[at]) * 0.05, v[at + 1] + (my - v[at + 1]) * 0.05));
       const counts = new Map();
       for (const answer of answers) if (answer !== null) counts.set(nameKey(answer), [answer, (counts.get(nameKey(answer))?.[1] ?? 0) + 1]);
-      let name = "";
+      let name = counts.size === 0 ? old.holderAt(toLng(mx), toLat(my), region) : "";
       let most = 0;
       for (const [, [answer, count]] of [...counts].sort((one, other) => (one[0] < other[0] ? -1 : 1))) {
         if (count > most) {
@@ -1853,12 +1862,28 @@ export const convertRecords = (t, map, old, codeFor, holders, onSplit = null) =>
           name = answer;
         }
       }
-      setHoldIn(t, map, n, region, nameKey(name) === base ? 0 : codeFor(name));
+      setHoldIn(t, map, n, region, holdOf(name));
     };
     const [west, south, east, north] = regionBoxOf(map, region);
     const roots = [];
     forEachLeafIn(t, west, south, east, north, (n) => roots.push(n));
     for (const n of roots) visit(n);
+    // The region's own places held otherwise than the ground round them.
+    const places = samplesOf(map.atlas, region);
+    for (let place = 0; place < places.length / 2; place += 1) {
+      const lng = places[place * 2];
+      const lat = places[place * 2 + 1];
+      const held = old.holderOfPlace(region, place);
+      if (nameKey(held) === nameKey(old.holderAt(lng, lat, region))) continue;
+      const x = toX(homeLng(lng));
+      const y = toY(lat);
+      let n = locate(t, x, y);
+      while (n >= 0 && t.depth[n] < FRONT_DEPTH) {
+        split(t, map, n, onSplit);
+        n = locate(t, x, y);
+      }
+      if (n >= 0) setHoldIn(t, map, n, region, holdOf(held));
+    }
   }
 };
 

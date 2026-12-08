@@ -20,8 +20,10 @@
 // in the records; a region handed over whole in the records since its records were
 // laid (`bases`) was all its new holder's. Here such a world is read once, just as
 // it was, so its ground can be laid into the tree (ground.js convertRecords): who
-// holds a place (holderAt), and the regions with records (regions). Nothing here
-// is written or changed.
+// holds a place (holderAt), and each of a region's own places as the old engine
+// measured it (holderOfPlace: a day's `odd` places, a fill's places taken), where
+// the records' edges run (edgeIn), and the regions with records (regions).
+// Nothing here is written or changed.
 //
 // Pure, the same on every machine, and runs in bare node.
 
@@ -71,7 +73,11 @@ const unpackOutline = (packed) => {
   return out;
 };
 
-// Whether a place lies inside an outline (a MultiPolygon's coordinates, holes and all): (lng, lat) => boolean.
+// (No place: an outline of nothing.)
+const nowhere = () => false;
+nowhere.meets = () => false;
+// Whether a place lies inside an outline (a MultiPolygon's coordinates, holes and all): (lng, lat) => boolean, with
+// `meets(tri)`: whether an edge of it runs through a triangle ([lng, lat] x 3, in the outline's turn of the world).
 const insideOutline = (shape) => {
   const edges = [];
   let south = Infinity;
@@ -91,8 +97,31 @@ const insideOutline = (shape) => {
       }
     }
   }
+  // (Every edge, the level ones too, for whether one runs through a triangle.)
+  const all = [];
+  for (const polygon of list(shape)) for (const ring of list(polygon)) for (let at = 1; at < ring.length; at += 1) all.push(ring[at - 1][0], ring[at - 1][1], ring[at][0], ring[at][1]);
+  const meets = (tri) => {
+    const tw = Math.min(tri[0], tri[2], tri[4]);
+    const te = Math.max(tri[0], tri[2], tri[4]);
+    const ts = Math.min(tri[1], tri[3], tri[5]);
+    const tn = Math.max(tri[1], tri[3], tri[5]);
+    if (te < west || tw > east || tn < south || ts > north) return false;
+    for (let at = 0; at < all.length; at += 4) {
+      const xa = all[at];
+      const ya = all[at + 1];
+      const xb = all[at + 2];
+      const yb = all[at + 3];
+      if (Math.max(xa, xb) < tw || Math.min(xa, xb) > te || Math.max(ya, yb) < ts || Math.min(ya, yb) > tn) continue;
+      if (segmentInTriangle(tri, xa, ya, xb, yb)) return true;
+    }
+    return false;
+  };
   const count = edges.length / 4;
-  if (count === 0) return () => false;
+  if (count === 0) {
+    const none = () => false;
+    none.meets = () => false;
+    return none;
+  }
   const strips = Math.max(1, Math.min(512, Math.round(Math.sqrt(count) * 2)));
   const height = (north - south) / strips || 1;
   const filed = Array.from({ length: strips }, () => []);
@@ -103,7 +132,7 @@ const insideOutline = (shape) => {
     const to = Math.max(0, Math.min(strips - 1, Math.floor((high - south) / height)));
     for (let strip = from; strip <= to; strip += 1) filed[strip].push(edge);
   }
-  return (lng, lat) => {
+  const inside = (lng, lat) => {
     if (lng < west || lng > east || lat < south || lat > north) return false;
     let odd = false;
     for (const edge of filed[Math.max(0, Math.min(strips - 1, Math.floor((lat - south) / height)))]) {
@@ -115,6 +144,40 @@ const insideOutline = (shape) => {
     }
     return odd;
   };
+  inside.meets = meets;
+  return inside;
+};
+
+// ---- a triangle and what a record covers -----------------------------------------------------------------------------
+
+const turnOf = (ax, ay, bx, by, px, py) => (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+// Whether a place lies in a triangle (on its edges too).
+const inTriangle = (tri, px, py) => {
+  const one = turnOf(tri[0], tri[1], tri[2], tri[3], px, py);
+  const two = turnOf(tri[2], tri[3], tri[4], tri[5], px, py);
+  const three = turnOf(tri[4], tri[5], tri[0], tri[1], px, py);
+  return (one >= 0 && two >= 0 && three >= 0) || (one <= 0 && two <= 0 && three <= 0);
+};
+// Whether two stretches meet (touching too).
+const stretchesMeet = (ax, ay, bx, by, cx, cy, dx, dy) => {
+  const d1 = turnOf(cx, cy, dx, dy, ax, ay);
+  const d2 = turnOf(cx, cy, dx, dy, bx, by);
+  const d3 = turnOf(ax, ay, bx, by, cx, cy);
+  const d4 = turnOf(ax, ay, bx, by, dx, dy);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  const on = (px, py, qx, qy, rx, ry) => Math.min(px, qx) <= rx && rx <= Math.max(px, qx) && Math.min(py, qy) <= ry && ry <= Math.max(py, qy);
+  return (d1 === 0 && on(cx, cy, dx, dy, ax, ay)) || (d2 === 0 && on(cx, cy, dx, dy, bx, by)) || (d3 === 0 && on(ax, ay, bx, by, cx, cy)) || (d4 === 0 && on(ax, ay, bx, by, dx, dy));
+};
+// Whether a stretch runs through a triangle, or lies in it.
+const segmentInTriangle = (tri, xa, ya, xb, yb) => {
+  if (inTriangle(tri, xa, ya) || inTriangle(tri, xb, yb)) return true;
+  for (let at = 0; at < 6; at += 2) if (stretchesMeet(xa, ya, xb, yb, tri[at], tri[at + 1], tri[(at + 2) % 6], tri[(at + 3) % 6])) return true;
+  return false;
+};
+// How far apart two stretches come.
+const stretchesApart = (ax, ay, bx, by, cx, cy, dx, dy) => {
+  if (stretchesMeet(ax, ay, bx, by, cx, cy, dx, dy)) return 0;
+  return Math.min(offStretch(ax, ay, cx, cy, dx, dy), offStretch(bx, by, cx, cy, dx, dy), offStretch(cx, cy, ax, ay, bx, by), offStretch(dx, dy, ax, ay, bx, by));
 };
 
 const offStretch = (px, py, ax, ay, bx, by) => {
@@ -272,6 +335,7 @@ export const readOldGround = (atlas, holders, stored = {}) => {
     const rowAt = (km) => Math.max(0, Math.min(rowsOf - 1, Math.floor(km / FILE_KM)));
     const squares = Array.from({ length: cols * rowsOf }, () => []);
     const wide = [];
+    const bands = [];
     let seq = 0;
     for (const row of list(rows)) {
       const owner = clean(row?.[0]);
@@ -285,7 +349,7 @@ export const readOldGround = (atlas, holders, stored = {}) => {
         const shape = unpackOutline(row?.[3]);
         const odd = new Set(list(row?.[4]).map(Number).filter((place) => Number.isInteger(place) && place >= 0 && place < places.length / 2));
         if (shape.length === 0 && odd.size === 0) continue;
-        const inside = shape.length > 0 ? insideOutline(shape) : () => false;
+        const inside = shape.length > 0 ? insideOutline(shape) : nowhere;
         const held = new Set();
         for (let place = 0; place < places.length / 2; place += 1) if (inside(inTurn(region, places[place * 2]), places[place * 2 + 1])) held.add(place);
         for (const place of odd) {
@@ -314,13 +378,28 @@ export const readOldGround = (atlas, holders, stored = {}) => {
       const more = list(row).slice(7).map(Number);
       const band = { o: owner, key: nameKey(owner), ax: numbers[0], ay: numbers[1], bx: numbers[2], by: numbers[3], r: numbers[4], t: numbers[5], more: more.length >= 2 && more.length % 2 === 0 && more.every(Number.isFinite) ? more : null, seq: seq++ };
       cornersOf(band, region);
+      bands.push(band);
       const x = across(band.ax - west) * record.kx;
       const y = (band.ay - south) * record.ky;
       for (let r = rowAt(y + band.south); r <= rowAt(y + band.north); r += 1) for (let c = colAt(x + band.west); c <= colAt(x + band.east); c += 1) squares[r * cols + c].push(band);
     }
-    if (seq > 0) filedOf.set(region, { region, wide, at: (lng, lat) => squares[rowAt((lat - south) * record.ky) * cols + colAt(across(lng - west) * record.kx)] });
+    if (seq > 0) filedOf.set(region, { region, wide, bands, at: (lng, lat) => squares[rowAt((lat - south) * record.ky) * cols + colAt(across(lng - west) * record.kx)] });
   }
 
+  // Of a fill with no outline, the places of the region its old holders held just before it that it did not take.
+  const rivalsOf = (filed, record) => {
+    if (record.rivals) return record.rivals;
+    const { region } = filed;
+    const places = samplesOf(atlas, region);
+    const rivals = new Set();
+    for (let place = 0; place < places.length / 2; place += 1) {
+      if (record.places.has(place)) continue;
+      const held = deciderAmong(filed, record.seq - 1, places[place * 2], places[place * 2 + 1], place);
+      if (record.from.has(nameKey(held ? held.o : holders.holder(region)))) rivals.add(place);
+    }
+    record.rivals = rivals;
+    return rivals;
+  };
   // What holds a place of a region, of its records up to a turn (`upTo`): the newest that holds it, or null for the
   // region's holder in the records. `near`: the place's index among the region's own places, or -1.
   const deciderAmong = (filed, upTo, lng, lat, near) => {
@@ -359,19 +438,63 @@ export const readOldGround = (atlas, holders, stored = {}) => {
       const before = deciderAmong(filed, record.seq - 1, lng, lat, near);
       if (!record.from.has(nameKey(before ? before.o : base()))) return before;
       if (near >= 0 || record.inside) return record;
-      if (!record.rivals) {
-        const places = samplesOf(atlas, region);
-        record.rivals = new Set();
-        for (let place = 0; place < places.length / 2; place += 1) {
-          if (record.places.has(place)) continue;
-          const held = deciderAmong(filed, record.seq - 1, places[place * 2], places[place * 2 + 1], place);
-          if (record.from.has(nameKey(held ? held.o : base()))) record.rivals.add(place);
-        }
-      }
+      rivalsOf(filed, record);
       const nearest = placeNear(region, lng, lat, (place) => record.places.has(place) || record.rivals.has(place));
       return nearest >= 0 && record.places.has(nearest) ? record : before;
     }
     return null;
+  };
+
+  // Whether a band's edge may run through a triangle ([lng, lat] x 3): it covers some of it and not all (its corners
+  // within its breadth of what it covers, or what it covers coming within its breadth of the triangle).
+  const km = new Float64Array(6);
+  const bandEdgeIn = (band, region, tri) => {
+    const corners = cornersOf(band, region);
+    const { kx, ky } = atlas.regions[region];
+    for (let at = 0; at < 6; at += 2) {
+      km[at] = across(tri[at] - band.ax) * kx;
+      km[at + 1] = (tri[at + 1] - band.ay) * ky;
+    }
+    const west = Math.min(km[0], km[2], km[4]);
+    const east = Math.max(km[0], km[2], km[4]);
+    const south = Math.min(km[1], km[3], km[5]);
+    const north = Math.max(km[1], km[3], km[5]);
+    if (east < band.west || west > band.east || north < band.south || south > band.north) return false;
+    let inside = 0;
+    for (let at = 0; at < 6; at += 2) if (under(band, region, km[at] / kx + band.ax, km[at + 1] / ky + band.ay)) inside += 1;
+    if (inside === 1 || inside === 2) return true;
+    // (All three under it: what it covers round a way is no hollow. None: what it covers comes within its breadth of
+    // the triangle, or lies in it.)
+    if (inside === 3) return Boolean(band.more);
+    for (let at = 0; at < corners.length; at += 2) if (inTriangle(km, corners[at], corners[at + 1])) return true;
+    const ends = corners.length === 4 ? 1 : corners.length / 2;
+    for (let at = 0; at < ends; at += 1) {
+      const ax = corners[at * 2];
+      const ay = corners[at * 2 + 1];
+      const bx = corners[((at + 1) * 2) % corners.length];
+      const by = corners[((at + 1) * 2 + 1) % corners.length];
+      for (let edge = 0; edge < 6; edge += 2) if (stretchesApart(ax, ay, bx, by, km[edge], km[edge + 1], km[(edge + 2) % 6], km[(edge + 3) % 6]) <= band.r) return true;
+    }
+    return false;
+  };
+  // A fill with no outline holds what lies nearer the places it took than any of its old holders' it left: whether
+  // that line between them may run through a triangle (its corners and middle not all on one side of it, or the
+  // triangle broader than a quarter of the region's places' spacing, which may hold one of them whole).
+  const fillEdgeIn = (record, filed, region, tri) => {
+    const places = samplesOf(atlas, region);
+    const record0 = atlas.regions[region];
+    const spacing = Math.sqrt(record0.areaKm2 / Math.max(1, places.length / 2)) || 1;
+    let broad = 0;
+    for (let at = 0; at < 6; at += 2) {
+      const dx = across(tri[(at + 2) % 6] - tri[at]) * record0.kx;
+      const dy = (tri[(at + 3) % 6] - tri[at + 1]) * record0.ky;
+      broad = Math.max(broad, Math.sqrt(dx * dx + dy * dy));
+    }
+    rivalsOf(filed, record);
+    const sideOf = (lng, lat) => record.places.has(placeNear(region, lng, lat, (place) => record.places.has(place) || record.rivals.has(place)));
+    const first = sideOf((tri[0] + tri[2] + tri[4]) / 3, (tri[1] + tri[3] + tri[5]) / 3);
+    for (let at = 0; at < 6; at += 2) if (sideOf(tri[at], tri[at + 1]) !== first) return true;
+    return broad > spacing / 4;
   };
 
   return {
@@ -382,6 +505,34 @@ export const readOldGround = (atlas, holders, stored = {}) => {
       if (!filed) return holders.holder(region);
       const record = deciderAmong(filed, Infinity, lng, lat, -1);
       return record ? record.o : holders.holder(region);
+    },
+    // Who held one of a region's own places (atlas.js samplesOf: its index), as the old engine measured it there: a
+    // day's outline holding its places but for those it names (`odd`), a fill the places it took.
+    holderOfPlace: (region, place) => {
+      const filed = filedOf.get(region);
+      if (!filed) return holders.holder(region);
+      const places = samplesOf(atlas, region);
+      const record = deciderAmong(filed, Infinity, places[place * 2], places[place * 2 + 1], place);
+      return record ? record.o : holders.holder(region);
+    },
+    // Whether the edge of anything a region's records hold may run through a triangle (`tri`: its corners, [lng, lat]
+    // x 3): a band's, an outline's (a part's, a day's, a fill's), or the line between what a fill with no outline took
+    // and what it left. Where none does, all of the triangle's ground of the region is held as any place of it is.
+    edgeIn: (region, tri) => {
+      const filed = filedOf.get(region);
+      if (!filed) return false;
+      for (const band of filed.bands) if (bandEdgeIn(band, region, tri)) return true;
+      const turned = [inTurn(region, tri[0]), tri[1], inTurn(region, tri[2]), tri[3], inTurn(region, tri[4]), tri[5]];
+      // (A triangle across the region's turn of the world is cut first.)
+      if (!flat && Math.max(turned[0], turned[2], turned[4]) - Math.min(turned[0], turned[2], turned[4]) > 180) return true;
+      for (const record of filed.wide) {
+        if (record.inside) {
+          if (record.inside.meets(turned)) return true;
+          const one = record.inside(turned[0], turned[1]);
+          if (record.inside(turned[2], turned[3]) !== one || record.inside(turned[4], turned[5]) !== one) return true;
+        } else if (record.fill && fillEdgeIn(record, filed, region, tri)) return true;
+      }
+      return false;
     },
     // The regions with records, in the map's order.
     regions: () => [...filedOf.keys()].sort((one, other) => one - other),
