@@ -53,6 +53,10 @@ test("a carrier-age amphibious invasion: the beach is shelled and struck, the tr
   const joint = fight(true);
   assert.ok(joint.result.seas.log.some((entry) => entry.k === "landing" && entry.owner === "Aland"), "they came ashore from the landing ships");
   assert.ok(joint.result.forces.paths.some((path) => path.k === "bombard" && path.o === "Aland" && path.r === "hit"), "the battleship shelled the beach");
+  // The blow falls together: no shell and no cover before the day before the landing ships come to the beach.
+  const landed = joint.result.seas.log.find((entry) => entry.k === "landing" && entry.owner === "Aland").day;
+  const first = Math.min(...joint.result.forces.paths.filter((path) => path.o === "Aland" && (path.k === "bombard" || path.k === "patrol")).map((path) => path.d));
+  assert.ok(first >= landed - 1, `support began on day ${first}, the landing on day ${landed}`);
   assert.ok(joint.troops.every((troop) => joint.result.at(troop.id)), "fed over the beach while their side holds the water, the invaders stand");
   assert.ok(joint.defender < alone.defender, `shelled and struck, the defender kept ${joint.defender}; against a landing alone ${alone.defender}`);
 });

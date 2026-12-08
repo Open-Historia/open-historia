@@ -1344,7 +1344,7 @@ export const createForcesRun = (input = {}, from = null) => {
 // whose ways of asking point at the run it was made in; nor which relations the joint staff last read, which is told
 // as whether they are the run's own: naval.js, jointStaff.js. Nor the ground's going and the weather, read from the input
 // alone and made again with it, the day's weather worked out again from the date: conditions.js.)
-const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "seen", "found", "skyOver", "portRegions", "fleetSheet", "ice", "groundPace", "groundDefence", "barred"]);
+const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "seen", "found", "skyOver", "portRegions", "fleetSheet", "landingsDue", "ice", "groundPace", "groundDefence", "barred"]);
 
 // A checkpoint copied for a run that goes on from it: the copy points where the checkpoint pointed, at its own copies.
 const resumedFrom = (from, atlas) => {

@@ -191,14 +191,14 @@ export const cleanForcesOp = (op) => {
 };
 
 // The rest of a joint order: its own warships picked out to shell the place (`bombard`), its own wings picked out to hold
-// the sky over it (`cover`).
+// the sky over it (`cover`), each told the landing it serves: they act from the day before it (naval.js landingDue).
 const joined = (forces, sent) => {
   if (!sent.at || (!sent.bombard && !sent.cover)) return forces;
   const key = nameKey(forces.formations.find((formation) => sent.units.includes(formation.id))?.owner ?? "");
   const shelling = new Set(list(sent.bombard));
   const covering = new Set(list(sent.cover));
-  const fleets = forces.fleets.map((fleet) => (shelling.has(fleet.id) && nameKey(fleet.owner) === key && isWarship(fleet) && !(fleet.cargo?.length > 0) ? { ...fleet, order: fleetOrderOf({ kind: "bombard", to: sent.at, by: "player", state: "standing" }) } : fleet));
-  const wings = forces.wings.map((wing) => (covering.has(wing.id) && nameKey(wing.owner) === key ? { ...wing, mission: wingMissionOf({ kind: "patrol", to: sent.at, by: "player", state: "standing" }) } : wing));
+  const fleets = forces.fleets.map((fleet) => (shelling.has(fleet.id) && nameKey(fleet.owner) === key && isWarship(fleet) && !(fleet.cargo?.length > 0) ? { ...fleet, order: fleetOrderOf({ kind: "bombard", to: sent.at, ...(sent.op === "landing" ? { landing: sent.region } : {}), by: "player", state: "standing" }) } : fleet));
+  const wings = forces.wings.map((wing) => (covering.has(wing.id) && nameKey(wing.owner) === key ? { ...wing, mission: wingMissionOf({ kind: "patrol", to: sent.at, landing: sent.region, by: "player", state: "standing" }) } : wing));
   return normalizeForces({ ...forces, fleets, wings });
 };
 

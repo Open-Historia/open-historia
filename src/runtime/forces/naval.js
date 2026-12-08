@@ -394,6 +394,33 @@ export const supplyOverBeach = (run) => {
   }
 };
 
+// A LANDING'S DAY. A fleet shelling a beach for a landing, and a wing covering it, act from the day before its
+// transports come to the beach (they are within two days' sail of it, laden) and while its troops stand there ashore;
+// not before, so that the blow falls together (ops.js landing). Asked once a day a landing.
+export const landingDue = (run, owner, landing) => {
+  if (!landing) return true;
+  const memo = run.landingsDue && run.landingsDue.day === run.day ? run.landingsDue : (run.landingsDue = { day: run.day, of: new Map() });
+  const key = `${nameKey(owner)}|${landing}`;
+  if (memo.of.has(key)) return memo.of.get(key);
+  const index = run.atlas.indexOf.get(landing);
+  // (Its troops ashore there, or flying in to it.)
+  let due = run.troops.some((troop) => !troop.gone && (troop.beach === landing || (troop.flight && troop.flight.region === index)) && run.relations.together(owner, troop.owner));
+  if (!due) {
+    const region = run.atlas.indexOf.get(landing);
+    const at = region === undefined ? null : run.atlas.regions[region].at;
+    for (const ship of run.fleets) {
+      if (ship.gone || ship.order?.kind !== "transport" || ship.order.landing !== landing || !(ship.cargo.length > 0) || !run.relations.together(owner, ship.owner) || !at) continue;
+      const goal = ship.courseGoal ?? at;
+      if (kmBetween(ship.lng, ship.lat, goal[0], goal[1], run.atlas.measure) <= 2 * ship.fig.pace * ship.speed) {
+        due = true;
+        break;
+      }
+    }
+  }
+  memo.of.set(key, due);
+  return due;
+};
+
 // ---- sailing --------------------------------------------------------------------------------
 
 // Where a fleet's order sends it today: a place at sea, or null to lie where it is.

@@ -18,6 +18,7 @@
 
 import { weaponOn } from "./arms.js";
 import { addPath } from "./airWar.js";
+import { landingDue } from "./naval.js";
 import { FULL_STRENGTH } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
@@ -61,6 +62,8 @@ const bombard = (run) => {
   for (const ship of run.fleets) {
     if (ship.gone || ship.refit > 0 || ship.order?.kind !== "bombard" || !LIVE.has(ship.order.state) || !ship.order.to) continue;
     const at = ship.order.to;
+    // (One shelling a beach for a landing fires from the day before it: naval.js landingDue.)
+    if (!landingDue(run, ship.owner, ship.order.landing)) continue;
     const troopsGun = weaponOn(ship.fig, "troops");
     const basesGun = weaponOn(ship.fig, "bases");
     if (!troopsGun && !basesGun) continue;

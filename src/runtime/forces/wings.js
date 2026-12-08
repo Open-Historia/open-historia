@@ -67,6 +67,7 @@ export const wingMissionOf = (value) => {
     ...(to ? { to } : {}),
     ...(clean(value.place, 80) ? { place: clean(value.place, 80) } : {}),
     ...(against ? { against } : {}),
+    ...(clean(value.landing, 80) ? { landing: clean(value.landing, 80) } : {}),
     state: WING_MISSION_STATES.includes(value.state) ? value.state : "standing",
     ...(clean(value.reason, 200) ? { reason: clean(value.reason, 200) } : {}),
   };

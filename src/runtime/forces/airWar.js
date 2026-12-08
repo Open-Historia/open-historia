@@ -36,6 +36,7 @@ import { FULL_STRENGTH } from "./constants.js";
 import { drawFrom, kmBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
+import { landingDue } from "./naval.js";
 import { FULL_READY, wingMissionOf, wingRecord } from "./wings.js";
 
 export const AIR_SUPPORT = 0.25;
@@ -190,6 +191,8 @@ export const airMorning = (run) => {
     if (wing.gone || !mission || mission.state !== "standing" || mission.kind === "grounded" || !mission.to) continue;
     if (wing.ready < READY_LEAST || wing.fig.lift > 0 && !(wing.fig.weapons && Object.keys(wing.fig.weapons).length > 0) && mission.kind !== "scout") continue;
     if (!inRange(run, wing, mission.to)) continue;
+    // (One covering a landing flies from the day before it: naval.js landingDue.)
+    if (mission.landing && !landingDue(run, wing.owner, mission.landing)) continue;
     const region = run.atlas.regionAt(mission.to[0], mission.to[1]);
     if (fliesOver(run, region) <= 0) continue;
     wing.aloft = true;
