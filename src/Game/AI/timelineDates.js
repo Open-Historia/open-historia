@@ -70,6 +70,21 @@ export const validateTimelineDates = ({ candidate, mode, originDate, targetDate,
   return "";
 };
 
+// Complete only transport metadata already owned by a fixed-date request
+// and its fully decoded events. Auto-jump's stopping decision belongs to
+// the model; explicit dates/summary, even invalid ones, remain untouched.
+export const completeFixedJumpMetadata = (candidate, {mode,originDate,targetDate}={}) => {
+  if (mode!=="jump" || !parseGameDate(originDate) || !parseGameDate(targetDate) ||
+      compareGameDates(targetDate,originDate)<0 || !candidate || !Array.isArray(candidate.events) || !candidate.events.length ||
+      !candidate.events.every(e=>e && parseGameDate(e.date) && compareGameDates(e.date,originDate)>=0 &&
+        compareGameDates(e.date,targetDate)<=0 && typeof e.title==="string" && e.title.trim() &&
+        (typeof e.description==="string"&&e.description.trim() || typeof e.digest==="string"&&e.digest.trim()))) return candidate;
+  const patch={};
+  if (!Object.hasOwn(candidate,"stopDate")) patch.stopDate=targetDate;
+  if (!Object.hasOwn(candidate,"summary")) patch.summary=candidate.events.map(e=>e.title.trim()).join("; ");
+  return Object.keys(patch).length ? {...candidate,...patch} : candidate;
+};
+
 // Attempt-2 salvage for timeline dates: rather than discarding a finished
 // (possibly very long) generation to the canned fallback because the model
 // simulated a little past the window, pull the strays in. Events dated on or

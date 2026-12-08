@@ -195,8 +195,8 @@ const makePicture = (view, onto = null) => {
   }
   const [west, north] = toLngLat(0, frame.rows);
   const [east, south] = toLngLat(frame.cols, 0);
-  let rowOf = null;
-  if (frame.flat === true) {
+  let rowOf = onto?.target?.rowOf ?? null;
+  if (frame.flat === true && !rowOf) {
     rowOf = new Float32Array(canvas.height);
     const top = latToY(north);
     const bottom = latToY(south);
@@ -204,6 +204,7 @@ const makePicture = (view, onto = null) => {
       rowOf[y] = toCell(west, yToLat(top + ((bottom - top) * (y + 0.5)) / canvas.height))[1];
     }
   }
+  const player = createPaintPlayer(view);
   return {
     canvas,
     context,
@@ -222,8 +223,8 @@ const makePicture = (view, onto = null) => {
     // whole turn off, as one that crosses the date line may be, is a picture the
     // map cannot place at all, and it says so by throwing.)
     coordinates: onto?.coordinates ?? pictureCorners(west, north, east, south),
-    player: createPaintPlayer(view),
-    palette: new Uint8Array(32 * 4),
+    player,
+    palette: new Uint8Array(Math.max(32, (player.names?.length ?? 0) + 1) * 4),
     blank: true,
     ...(onto?.maskCanvas ? { maskCanvas: onto.maskCanvas } : {}),
     // The front's field, for the border the ground's own layer draws where the
@@ -531,7 +532,12 @@ const FrontLayers = () => {
 
     // A picture's colours: four bytes for each state it can be painted in.
     const dress = (entry) => {
-      const { palette, player } = entry.picture;
+      const { player } = entry.picture;
+      const needed = (player.names.length + 1) * 4;
+      if (entry.picture.palette.length < needed) {
+        entry.picture.palette = new Uint8Array(needed);
+      }
+      const { palette } = entry.picture;
       player.names.forEach((name, index) => {
         const [red, green, blue] = colorRef.current.groundRgbOf(name);
         palette.set([red, green, blue, 255], (index + 1) * 4);
@@ -539,6 +545,7 @@ const FrontLayers = () => {
       entry.picture.stale = false;
     };
 
+    const pauseHandles = new Set();
     // The map reads a picture again only while it is told the picture is
     // playing. After a redraw it is told so, and told to stop once it has had
     // two frames to take the picture up, unless a playing is still going.
@@ -554,9 +561,15 @@ const FrontLayers = () => {
       if (!picture?.play) return false;
       picture.play();
       if (!playing) {
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          if (!rafRef.current) source(frontPaintSourceId(entry.slot))?.pause?.();
-        }));
+        const first = requestAnimationFrame(() => {
+          pauseHandles.delete(first);
+          const second = requestAnimationFrame(() => {
+            pauseHandles.delete(second);
+            if (!rafRef.current) source(frontPaintSourceId(entry.slot))?.pause?.();
+          });
+          pauseHandles.add(second);
+        });
+        pauseHandles.add(first);
       }
       mapInstance?.triggerRepaint?.();
       return true;
@@ -675,6 +688,8 @@ const FrontLayers = () => {
     const stop = () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (retryHandle) cancelAnimationFrame(retryHandle);
+      for (const handle of pauseHandles) cancelAnimationFrame(handle);
+      pauseHandles.clear();
       rafRef.current = 0;
       retryHandle = 0;
     };

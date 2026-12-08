@@ -4,12 +4,11 @@ import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrima
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { createPortal } from "react-dom";
 import {
-    AGENT_KINDS,
-    AGENT_PROVIDER,
     AI_TASK_ROUTING,
     CONNECTION_TEMPLATES,
     DEFAULT_PROVIDER,
     GEMINI_DEFAULT_CHAIN,
+    HARNESS_PROVIDER,
     OPENAI_DEFAULT_MODEL,
     addConnection,
     addEntry,
@@ -86,7 +85,7 @@ import { ECONOMIC_DISPLAY_CURRENCIES, getActiveEconomicDisplayCurrency, normaliz
 import { DISCORD_URL, REDDIT_URL } from "../../runtime/communityLinks.js";
 import { CommunityTile, DISCORD_BLURPLE, DiscordMark, REDDIT_ORANGERED, RedditMark } from "./communityLogos.jsx";
 import { copyToClipboard } from "../../runtime/clipboard.js";
-import { openAgentFolder, readAgentFolder } from "../AI/agentConnection.js";
+import { openHarnessCustomFile, readHarnessProviders, refreshHarnessProvider, runHarnessTurn, signInHarnessProvider } from "../AI/harnessConnection.js";
 import {
     buildLoggingFile,
     clearDebugLog,
@@ -609,7 +608,12 @@ const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "", tit
         : <span style={{ fontSize: "0.86rem", fontWeight: 550, color: "rgba(255,255,255,0.9)", paddingRight: "0.5rem" }}>{label}</span>}
     <button
     type="button"
-    onClick={touch || disabled ? undefined : onToggle}
+    role="switch"
+    aria-checked={Boolean(enabled)}
+    onClick={disabled ? undefined : (event) => {
+        if (touch) event.stopPropagation();
+        onToggle?.(event);
+    }}
     disabled={disabled}
     aria-label={label}
     style={{
@@ -651,7 +655,7 @@ const ApiProviderSelector = ({ provider, onProviderChange }) => {
     const [query, setQuery] = useState("");
     const selectedProvider = getProviderMeta(provider);
     const normalizedQuery = query.trim().toLowerCase();
-    // The player's own Agent only where the local server runs (ADR 0008).
+    // A coding agent only where the local server runs (docs/adr/0009).
     const filteredProviders = providerOptionsFor({ localServer: !import.meta.env.VITE_OH_WEB })
         .filter((option) => providerMatchesQuery(option, normalizedQuery));
     const groupedProviders = groupProviders(filteredProviders);
@@ -778,6 +782,7 @@ const ApiProviderSelector = ({ provider, onProviderChange }) => {
                 </div>
             )}
             </div>
+            {import.meta.env.VITE_OH_WEB && <div style={{ ...helperStyle, marginTop: "0.6rem" }}>Coding agents need the desktop app.</div>}
             </div>
         )}
         </div>
@@ -1024,76 +1029,261 @@ const StatusChip = ({ status, at }) => {
 // The first Connection, made if there is none: an entry cannot exist without one.
 const ensureConnectionId = (connections) => connections[0]?.id ?? addConnection({ provider: DEFAULT_PROVIDER });
 
-// The commands that open each Agent in the Agent folder. The game never runs
-// them: the player does, in their own terminal (ADR 0008).
-const AGENT_COMMANDS = [
-    { name: "Claude Code", command: "claude" },
-    { name: "Codex", command: "codex" },
-    { name: "OpenCode", command: "opencode" },
-    { name: "Antigravity CLI", command: "agy" },
-];
-
-// An Agent Connection has no key, endpoint or model: what the player needs is
-// where to open their Agent, and how.
-// What the player may send to their Agent, one tick each (providerConfig.js AGENT_KINDS).
-const AGENT_KIND_LABELS = [
-    { kind: "skip", label: "Time skips" },
-    { kind: "advisor", label: "Advisor" },
-    { kind: "diplomacy", label: "Diplomacy" },
-    { kind: "gameMaster", label: "Game Master" },
-    { kind: "interactive", label: "Interactive events" },
-];
-
-const AgentConnectionHelp = ({ connection = null }) => {
-    const [folder, setFolder] = useState("");
-    const [copied, setCopied] = useState("");
+// --- Coding agents (docs/adr/0009-coding-agents-answer-as-providers.md) ---
+// Each coding agent the local server can run, as T3 Code's Settings ->
+// Providers shows them: installed or not, its version, whether it is signed
+// in, its models, a way to sign in, and a test. One list for the whole
+// screen, read when Settings opens and when the player asks again.
+// A new snapshot on every change, never the same object changed: the
+// components that read it are memoized on what they are given.
+let harnessSnapshot = { providers: null, loading: false, error: "" };
+const harnessListeners = new Set();
+const setHarnessSnapshot = (patch) => {
+    harnessSnapshot = { ...harnessSnapshot, ...patch };
+    for (const listener of [...harnessListeners]) listener();
+};
+const subscribeHarness = (listener) => {
+    harnessListeners.add(listener);
+    return () => { harnessListeners.delete(listener); };
+};
+const readHarnessSnapshot = () => harnessSnapshot;
+const loadHarnessProviders = async (refresh = false) => {
+    if (harnessSnapshot.loading) return;
+    setHarnessSnapshot({ loading: true });
+    try {
+        setHarnessSnapshot({ providers: await readHarnessProviders({ refresh }), error: "", loading: false });
+    } catch (error) {
+        setHarnessSnapshot({ error: String(error?.message || error), loading: false });
+    }
+};
+const putHarnessProvider = (provider) => {
+    if (!provider?.id) return;
+    setHarnessSnapshot({ providers: (harnessSnapshot.providers ?? []).map((known) => (known.id === provider.id ? provider : known)) });
+};
+const useHarnessProviders = () => {
+    const snapshot = useSyncExternalStore(subscribeHarness, readHarnessSnapshot, readHarnessSnapshot);
     useEffect(() => {
-        let live = true;
-        readAgentFolder().then((path) => { if (live) setFolder(path); }).catch(() => {});
-        return () => { live = false; };
+        if (!harnessSnapshot.providers && !harnessSnapshot.loading) void loadHarnessProviders();
     }, []);
-    const copy = async (command) => {
-        // A shell command, not interface text: built so no language pack sees it.
-        if (await copyToClipboard(["cd", JSON.stringify(folder) + ";", command].join(" "))) setCopied(command);
+    return snapshot;
+};
+
+const NOT_INSTALLED_COLORS = { color: "rgba(255,255,255,0.55)", border: "rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.04)" };
+const HARNESS_STATUS = {
+    signedIn: { label: "Ready", colors: STATUS_COLORS.ready },
+    signedOut: { label: "Not signed in", colors: STATUS_COLORS.spent },
+    error: { label: "Failed", colors: STATUS_COLORS.unusable },
+    unknown: { label: "Checking", colors: STATUS_COLORS.busy },
+    notInstalled: { label: "Not installed", colors: NOT_INSTALLED_COLORS },
+};
+
+const HarnessChip = ({ provider }) => {
+    const status = HARNESS_STATUS[provider?.auth] ?? HARNESS_STATUS.unknown;
+    return (
+        <span style={{ background: status.colors.background, border: `1px solid ${status.colors.border}`, borderRadius: "999px", color: status.colors.color, fontSize: "0.66rem", fontWeight: 750, padding: "0.12rem 0.5rem", whiteSpace: "nowrap" }}>
+            {status.label}
+        </span>
+    );
+};
+
+// A tiny real request: the agent's reply, or its own words about why not.
+const HarnessTest = ({ harness, model = "", effort = "" }) => {
+    const [state, setState] = useState({ running: false, reply: "", error: "" });
+    const run = async () => {
+        setState({ running: true, reply: "", error: "" });
+        try {
+            // i18n-ignore: the agent's question, never shown.
+            const question = { system: "You are checking that you can answer. Reply in one short sentence.", prompt: "Say that you are ready to answer for Open Historia." };
+            const { text } = await runHarnessTurn({ harness, model, effort, ...question });
+            setState({ running: false, reply: text.trim(), error: "" });
+        } catch (error) {
+            setState({ running: false, reply: "", error: String(error?.message || error) });
+        }
     };
     return (
-        <div style={fieldGroupStyle}>
-        <div style={helperStyle}>
-        <p style={{ margin: "0 0 0.5rem" }}>What you start (the kinds ticked below) waits for your own Agent, on your own subscription. No API key is used.</p>
-        <p style={{ margin: "0 0 0.5rem" }}>Open a terminal in the Agent folder, start Claude Code, Codex, OpenCode or Antigravity CLI there, signed in with your own account, and type /answer whenever something is waiting. One /answer answers all of it, a whole time skip included.</p>
-        <p style={{ margin: "0 0 0.5rem" }}>The first /answer asks which models to use for Open Historia. The game never starts your Agent and never reads its sign-in.</p>
-        <p style={{ margin: "0 0 0.5rem" }}>Anything unticked, and what the game starts by itself (background diplomacy, idle chats, automatic stat tracking), goes to the entry below it.</p>
-        <p style={{ margin: 0 }}>With nothing below it, those don't run. Add an entry below it, such as a free Gemini key, to keep them.</p>
-        </div>
-        {connection && (
-            <div style={{ marginTop: "0.6rem" }}>
-            {AGENT_KIND_LABELS.map(({ kind, label }) => (
-                <Toggle
-                key={kind}
-                label={label}
-                enabled={connection.kinds?.includes(kind) ?? true}
-                onToggle={() => {
-                    const kinds = connection.kinds ?? AGENT_KINDS;
-                    updateConnection(connection.id, { kinds: kinds.includes(kind) ? kinds.filter((value) => value !== kind) : [...kinds, kind] });
-                }}
-                />
-            ))}
-            <Toggle label="Pause my Agent" enabled={connection.paused === true} onToggle={() => updateConnection(connection.id, { paused: connection.paused !== true })} />
-            <div style={{ ...helperStyle, marginTop: "-0.4rem" }}>While paused, everything goes to the entry below, for when you are away from your terminal.</div>
+        <>
+        <button type="button" className="oh-tap-row" onClick={() => { void run(); }} disabled={state.running} style={{ ...rowButtonStyle, opacity: state.running ? 0.6 : 1 }}>
+            {state.running ? "Testing…" : "Test"}
+        </button>
+        {(state.reply || state.error) && (
+            <div data-no-translate={state.reply ? "" : undefined} style={{ ...helperStyle, flexBasis: "100%", color: state.error ? "#fca5a5" : "rgba(255,255,255,0.75)", overflowWrap: "anywhere" }}>
+                {state.reply || state.error}
             </div>
         )}
-        {folder && (
-            <div data-no-translate style={{ ...helperStyle, marginTop: "0.5rem", overflowWrap: "anywhere", fontFamily: "monospace" }}>{folder}</div>
-        )}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.6rem" }}>
-        <button type="button" style={smallButtonStyle} onClick={() => { void openAgentFolder(); }}>Open the Agent folder</button>
-        {folder && AGENT_COMMANDS.map(({ name, command }) => (
-            <button key={command} type="button" style={smallButtonStyle} onClick={() => { void copy(command); }}>
-            {copied === command ? "Copied" : `Copy the command for ${name}`}
-            </button>
+        </>
+    );
+};
+
+// `testable`: false inside an entry's editor, whose own Test asks with the entry's model and effort.
+const HarnessCard = ({ provider, inList = false, onAdd = null, testable = true }) => {
+    const [checking, setChecking] = useState(false);
+    const [signIn, setSignIn] = useState(null);
+    const check = async () => {
+        setChecking(true);
+        try {
+            putHarnessProvider(await refreshHarnessProvider(provider.id));
+        } catch (error) {
+            setSignIn({ error: String(error?.message || error) });
+        } finally {
+            setChecking(false);
+        }
+    };
+    const startSignIn = async () => {
+        try {
+            setSignIn(await signInHarnessProvider(provider.id));
+        } catch (error) {
+            setSignIn({ error: String(error?.message || error) });
+        }
+    };
+    const facts = [provider.version, provider.account, provider.models?.length ? `${provider.models.length} models` : ""].filter(Boolean);
+    return (
+        <div style={{ ...listCardStyle, flexDirection: "column", alignItems: "stretch" }}>
+            <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                    <div data-no-translate style={{ fontSize: "0.82rem", fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{provider.label}</div>
+                    {facts.length > 0 && <div data-no-translate style={{ ...helperStyle, marginTop: "0.1rem" }}>{facts.join(" · ")}</div>}
+                </div>
+                <HarnessChip provider={checking ? { auth: "unknown" } : provider} />
+            </div>
+            {provider.error?.message && <div style={{ ...helperStyle, color: "#fca5a5", overflowWrap: "anywhere" }}>{provider.error.message}</div>}
+            {provider.detail && provider.auth === "signedOut" && <div style={{ ...helperStyle, overflowWrap: "anywhere" }}>{provider.detail}</div>}
+            {signIn?.error && <div style={{ ...helperStyle, color: "#fca5a5" }}>{signIn.error}</div>}
+            {signIn?.how === "agent" && <div style={{ ...helperStyle }}>Finish signing in in your browser, then press Check again.</div>}
+            {signIn?.how === "terminal" && signIn.opened && <div style={{ ...helperStyle }}>Finish signing in in the window that opened, then press Check again.</div>}
+            {signIn?.how === "terminal" && !signIn.opened && (
+                <>
+                    <div style={{ ...helperStyle }}>Run this in a terminal, then press Check again:</div>
+                    <div data-no-translate style={{ ...helperStyle, fontFamily: "monospace", overflowWrap: "anywhere" }}>{signIn.command}</div>
+                </>
+            )}
+            <div style={{ display: "flex", gap: "0.3rem", marginTop: "0.45rem", flexWrap: "wrap" }}>
+                {onAdd && provider.auth === "signedIn" && (inList
+                    ? <span style={{ ...helperStyle, marginTop: 0, alignSelf: "center" }}>In your list</span>
+                    : <button type="button" className="oh-tap-row" onClick={onAdd} style={{ ...primaryButtonStyle, padding: "0.25rem 0.5rem", fontSize: "0.72rem" }}>+ Add to my list</button>)}
+                {provider.installed && provider.auth !== "signedIn" && provider.signIn && (
+                    <button type="button" className="oh-tap-row" onClick={() => { void startSignIn(); }} style={rowButtonStyle}>Sign in</button>
+                )}
+                <button type="button" className="oh-tap-row" onClick={() => { void check(); }} disabled={checking} style={rowButtonStyle}>Check again</button>
+                {testable && provider.installed && provider.auth === "signedIn" && <HarnessTest harness={provider.id} />}
+            </div>
+        </div>
+    );
+};
+
+// The player's own ACP agent, named in a file of the game's data folder: the
+// one way to set it (server/harness/customCommand.js).
+const HarnessCustomCard = ({ provider, inList, onAdd }) => {
+    const [opened, setOpened] = useState(false);
+    if (provider?.installed) return <HarnessCard provider={provider} inList={inList} onAdd={onAdd} />;
+    const problem = provider?.problem && provider.problem !== "notConfigured" ? provider.problem : "";
+    return (
+        <div style={{ ...listCardStyle, flexDirection: "column", alignItems: "stretch" }}>
+            <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
+                <div style={{ fontSize: "0.82rem", fontWeight: 650 }}>Custom command</div>
+                <HarnessChip provider={{ auth: "notInstalled" }} />
+            </div>
+            {problem && <div style={{ ...helperStyle, color: "#fca5a5" }}>{problem}</div>}
+            {opened && <div style={{ ...helperStyle }}>Name your agent's program and its arguments in harness-custom.json, then press Check again.</div>}
+            <div style={{ display: "flex", gap: "0.3rem", marginTop: "0.45rem", flexWrap: "wrap" }}>
+                <button type="button" className="oh-tap-row" onClick={() => { void openHarnessCustomFile().then(setOpened); }} style={rowButtonStyle}>Open the file</button>
+                <button type="button" className="oh-tap-row" onClick={() => { void loadHarnessProviders(true); }} style={rowButtonStyle}>Check again</button>
+            </div>
+        </div>
+    );
+};
+
+const HarnessProvidersSection = () => {
+    const store = useHarnessProviders();
+    const { connections } = useFallbackView();
+    const providers = store.providers ?? [];
+    const installed = providers.filter((provider) => provider.installed && provider.id !== "custom");
+    const missing = providers.filter((provider) => !provider.installed && provider.id !== "custom");
+    const custom = providers.find((provider) => provider.id === "custom");
+    const inList = (id) => connections.some((connection) => connection.provider === HARNESS_PROVIDER && connection.harness === id);
+    const add = (provider) => {
+        const connectionId = addConnection({ provider: HARNESS_PROVIDER, name: provider.label, harness: provider.id });
+        addEntry({ connectionId, model: "" });
+    };
+    const touch = useTouchPrimary();
+    return (
+        <SettingsSection
+        title="Coding agents"
+        description="A coding agent you are signed in to can answer like any model in your list."
+        right={<button type="button" className="oh-tap-row" onClick={() => { void loadHarnessProviders(true); }} disabled={store.loading} style={{ ...rowButtonStyle, flexShrink: 0 }}>{store.loading ? "Checking…" : "Check again"}</button>}
+        >
+        {store.error && <div style={{ ...helperStyle, color: "#fca5a5", marginTop: 0, marginBottom: "0.6rem" }}>{store.error}</div>}
+        {store.loading && !providers.length && <div style={{ ...helperStyle, marginTop: 0, marginBottom: "0.6rem" }}>Looking for coding agents on this computer…</div>}
+        {!store.loading && store.providers && !installed.length && <div style={{ ...helperStyle, marginTop: 0, marginBottom: "0.6rem" }}>No coding agent is installed on this computer.</div>}
+        {installed.map((provider) => (
+            <HarnessCard key={provider.id} provider={provider} inList={inList(provider.id)} onAdd={() => add(provider)} />
         ))}
+        {custom && <HarnessCustomCard provider={custom} inList={inList("custom")} onAdd={() => add(custom)} />}
+        {missing.length > 0 && (
+            <details style={{ marginTop: "0.4rem" }}>
+                <summary style={{ cursor: "pointer", fontSize: "0.74rem", color: "rgba(255,255,255,0.62)", ...(touch ? TOUCH_SUMMARY : null) }}>{`Not installed (${missing.length})`}</summary>
+                <div data-no-translate style={{ ...helperStyle, lineHeight: 1.7 }}>{missing.map((provider) => provider.label).join(" · ")}</div>
+            </details>
+        )}
+        </SettingsSection>
+    );
+};
+
+// A Harness Connection's own field: which coding agent, and how it stands.
+const HarnessConnectionFields = ({ connection }) => {
+    const store = useHarnessProviders();
+    const providers = store.providers ?? [];
+    const chosen = providers.find((provider) => provider.id === connection.harness) ?? null;
+    const known = providers.some((provider) => provider.id === connection.harness);
+    return (
+        <>
+        <div style={fieldGroupStyle}>
+            <label style={labelStyle}>Coding agent</label>
+            <select data-no-translate value={connection.harness} onChange={(event) => updateConnection(connection.id, { harness: event.target.value })} style={{ ...inputStyle, cursor: "pointer" }}>
+                <option value="" style={{ color: "black" }}>—</option>
+                {connection.harness && !known && <option value={connection.harness} style={{ color: "black" }}>{connection.harness}</option>}
+                {[...providers].sort((left, right) => Number(right.installed) - Number(left.installed)).map((provider) => (
+                    <option key={provider.id} value={provider.id} style={{ color: "black" }}>{provider.id === "custom" ? "Custom command" : provider.label}</option>
+                ))}
+            </select>
         </div>
-        </div>
+        {chosen && <HarnessCard provider={chosen} testable={false} />}
+        </>
+    );
+};
+
+// A Harness entry's model and effort, from the agent's own list.
+const HarnessModelFields = ({ entry, connection }) => {
+    const store = useHarnessProviders();
+    const chosen = (store.providers ?? []).find((provider) => provider.id === connection.harness) ?? null;
+    const models = Array.isArray(chosen?.models) ? chosen.models : [];
+    const picked = models.find((model) => model.id === entry.model.trim());
+    const fallback = models.find((model) => model.isDefault);
+    const efforts = picked?.efforts?.length ? picked.efforts : [...new Set(models.flatMap((model) => model.efforts ?? []))];
+    return (
+        <>
+        <SettingsInput
+        label="Model"
+        value={entry.model}
+        onChange={(value) => updateEntry(entry.id, { model: value })}
+        suggestions={models.map((model) => model.id).filter(Boolean)}
+        placeholder={fallback?.label || "The agent's default"}
+        helperText="Leave blank to use the agent's default."
+        />
+        {efforts.length > 0 && (
+            <div style={fieldGroupStyle}>
+                <label style={labelStyle}>Effort</label>
+                <select data-no-translate value={entry.effort ?? ""} onChange={(event) => updateEntry(entry.id, { effort: event.target.value })} style={{ ...inputStyle, cursor: "pointer" }}>
+                    <option value="" style={{ color: "black" }}>—</option>
+                    {efforts.map((effort) => <option key={effort} value={effort} style={{ color: "black" }}>{effort}</option>)}
+                </select>
+            </div>
+        )}
+        {chosen?.installed && (
+            <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap", marginBottom: "0.6rem" }}>
+                <HarnessTest harness={connection.harness} model={entry.model.trim()} effort={entry.effort ?? ""} />
+            </div>
+        )}
+        </>
     );
 };
 
@@ -1103,12 +1293,12 @@ const ConnectionFields = ({ connection, sharedBy = 1 }) => {
     const set = (field) => (value) => updateConnection(connection.id, { [field]: value });
     const selfHosted = providerSetupRequirement(connection.provider) === "endpoint";
     const meta = getProviderMeta(connection.provider);
-    if (connection.provider === AGENT_PROVIDER) {
+    if (connection.provider === HARNESS_PROVIDER) {
         return (
             <>
             <ApiProviderSelector provider={connection.provider} onProviderChange={set("provider")} />
             <SettingsInput label="Connection name" value={connection.name} onChange={set("name")} placeholder={meta.label} />
-            <AgentConnectionHelp connection={connection} />
+            <HarnessConnectionFields connection={connection} />
             </>
         );
     }
@@ -1191,7 +1381,8 @@ const EntryEditor = ({ entry, connections, entries }) => {
             </div>
         )}
         {connection && <ConnectionFields connection={connection} sharedBy={sharedBy} />}
-        {provider !== AGENT_PROVIDER && (
+        {provider === HARNESS_PROVIDER && connection && <HarnessModelFields entry={entry} connection={connection} />}
+        {provider !== HARNESS_PROVIDER && (
         <>
         <SettingsInput
         label="Model"
@@ -1361,6 +1552,8 @@ const FallbackListSection = () => {
 // remove it along with the entries that use it.
 const ConnectionsSection = () => {
     const { connections, entries } = useFallbackView();
+    const harnessStore = useHarnessProviders();
+    const harnessLabel = (id) => (harnessStore.providers ?? []).find((provider) => provider.id === id)?.label ?? "";
     const [editingId, setEditingId] = useState(null);
 
     // Names the entries that go with it, so a Connection that half the list
@@ -1391,7 +1584,7 @@ const ConnectionsSection = () => {
                 <div style={{ fontSize: "0.82rem", fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{connectionDisplayName(connection)}</div>
                 <div style={{ ...helperStyle, marginTop: "0.1rem" }}>
                 {getProviderMeta(connection.provider).label}
-                {connection.provider === AGENT_PROVIDER ? (connection.paused ? " · paused" : " · answers through /answer") : selfHosted ? ` · ${connection.endpoint || "no endpoint"}` : ` · key ${connection.apiKey.trim() ? "set" : "not set"}`}
+                {connection.provider === HARNESS_PROVIDER ? ` · ${!connection.harness ? "no coding agent chosen" : harnessLabel(connection.harness) || (harnessStore.providers ? "a coding agent this build does not know" : "Checking…")}` : selfHosted ? ` · ${connection.endpoint || "no endpoint"}` : ` · key ${connection.apiKey.trim() ? "set" : "not set"}`}
                 {` · used by ${using} entr${using === 1 ? "y" : "ies"}`}
                 </div>
                 </div>
@@ -3093,7 +3286,7 @@ const SettingsWorkspace = ({
         const priorOverflow = document?.body?.style?.overflow ?? "";
         if (document?.body) document.body.style.overflow = "hidden";
         const onKeyDown = (event) => {
-            if (event.key === "Escape") onBack();
+            if (event.key === "Escape" && !event.isComposing) onBack();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => {
@@ -3305,6 +3498,7 @@ const SettingsWorkspace = ({
             {activeSection === "ai" && (
                 <>
                 <FallbackListSection />
+                {!import.meta.env.VITE_OH_WEB && <HarnessProvidersSection />}
                 <ConnectionsSection />
                 <ReasoningSection />
                 <RequestBudgetSection />
@@ -3506,6 +3700,8 @@ const SettingsMenu = ({
     onOpenDebugConsole,
     onOpenEvents,
     onOpenGameManagement,
+    // The Achievements panel; not given in a shared game, which earns none.
+    onOpenAchievements,
     onOpenCampaignLore,
     onClose,
     discordUrl,
@@ -3543,7 +3739,7 @@ const SettingsMenu = ({
         const buttonDim = isMobile ? 64 : 45.6;
         el.style.setProperty("--oh-grow-x", (buttonDim / rect.width).toFixed(4));
         el.style.setProperty("--oh-grow-y", (buttonDim / rect.height).toFixed(4));
-    });
+    }, [isMobile, activeSettingsSection, activeQuickTab]);
     // Relief tiles or the painted vector map, for scenarios that ship both.
     const scenarioTerrain = useMapSettingValue(MAP_SETTING_KEYS.scenarioTerrain) === SCENARIO_TERRAIN_PAINTED ? SCENARIO_TERRAIN_PAINTED : "";
 
@@ -3615,7 +3811,7 @@ const SettingsMenu = ({
     useEffect(() => {
         if (activeSettingsSection) return undefined;
         const onKeyDown = (event) => {
-            if (event.key === "Escape") onClose?.();
+            if (event.key === "Escape" && !event.isComposing) onClose?.();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
@@ -3640,9 +3836,9 @@ const SettingsMenu = ({
             setActiveSettingsSection(null);
         }, 230);
     };
-    // On a phone, Back steps out of the workspace to the quick menu first, as
-    // Escape does; the Back after that closes the menu (main.jsx).
-    useBackToClose(Boolean(activeSettingsSection), backToMenu);
+    // In a game, Back returns to the quick menu first. App settings have no
+    // quick menu behind them; the parent Back entry closes them directly.
+    useBackToClose(Boolean(activeSettingsSection)&&scope!=="app", backToMenu);
 
     if (activeSettingsSection) {
         return (
@@ -3684,6 +3880,9 @@ const SettingsMenu = ({
                 <ContextSummaryCard context={context} />
                 {typeof onOpenGameManagement === "function" && (
                     <QuickAction title="Game Management" description="Switch, duplicate, import or manage campaigns" symbol="▦" onClick={() => runAndClose(onOpenGameManagement)} />
+                )}
+                {typeof onOpenAchievements === "function" && (
+                    <QuickAction title="Achievements" description="What you have unlocked, and what is still to earn" symbol="★" onClick={() => runAndClose(onOpenAchievements)} />
                 )}
                 {typeof onOpenCampaignLore === "function" && (
                     <QuickAction title="Campaign Lore" description="Read and export your campaign’s recorded history" symbol="▤" onClick={() => runAndClose(onOpenCampaignLore)} />

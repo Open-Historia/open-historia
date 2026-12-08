@@ -57,6 +57,7 @@ import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { buildPolityIdentityIndex } from "../../runtime/polityIdentity.js";
 import { getWorldStateSnapshot } from "../Map/useWorldState.js";
 import RostraSearch from "./rostraSearch.jsx";
+import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
 import { onRostraPlace, takeRostraPlace } from "./rostraOpen.js";
 import EmptyFeedRefresh from "./rostraRefresh.jsx";
 import { CommentsButton, PostComments, useRostraComments } from "./rostraComments.jsx";
@@ -253,15 +254,14 @@ const resolvedFlag = (name, customFlags) => {
   }
   return entry.names.get(name);
 };
-const flagFor = (country, customFlags, polities) => {
+// The resolver's answer and nothing else: a flag it will not hand out (one the
+// cleaner refuses, an address the game does not load) is not drawn from the
+// flags as they were written either. A name it does not know at all may still
+// be a country with a built-in flag.
+export const flagFor = (country, customFlags) => {
   const name = String(country ?? "").trim();
   if (!name) return "";
-  const resolved = resolvedFlag(name, customFlags);
-  if (resolved) return resolved;
-  const key = polities?.[name]
-    ? name
-    : Object.keys(polities ?? {}).find((entry) => String(polities[entry]?.name ?? "").trim().toLowerCase() === name.toLowerCase()) || name;
-  return customFlags?.[key] || customFlags?.[name] || polities?.[key]?.flag || flagImageUrlFromGid(key) || flagImageUrlFromGid(name) || "";
+  return resolvedFlag(name, customFlags) || (getWorldStateSnapshot() ? "" : flagImageUrlFromGid(name) || "");
 };
 
 const Avatar = ({ name, flagUrl, mine, size = 2.4 }) => {
@@ -322,7 +322,7 @@ const QuotedPost = ({ post, gone, flags }) => {
   return (
     <div style={{ border: `1px solid ${EDGE}`, borderRadius: "10px", marginTop: "0.55rem", padding: "0.55rem 0.7rem" }}>
       <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", minWidth: 0 }}>
-        <Avatar name={post.author} flagUrl={flagFor(post.country, flags.custom, flags.polities)} mine={post.kind === "player"} size={1.3} />
+        <Avatar name={post.author} flagUrl={flagFor(post.country, flags.custom)} mine={post.kind === "player"} size={1.3} />
         <span data-no-translate style={{ color: INK, fontSize: "0.76rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{post.author}</span>
         {post.role && <span data-no-translate style={{ color: INK_FAINT, fontSize: "0.7rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{post.role}</span>}
         <span style={{ color: INK_FAINT, flexShrink: 0, fontSize: "0.68rem", marginLeft: "auto" }}>{postDate(post.date)}</span>
@@ -399,7 +399,7 @@ const PostCard = memo(({ post, feed, round, flags, mine, onQuote, canPost }) => 
   const waiting = post.kind === "player" && Number(round) <= Number(post.round);
   return (
     <article className="rostra-post" style={{ borderBottom: `1px solid ${LINE}`, display: "flex", gap: "0.65rem", padding: "0.8rem 1rem" }}>
-      <Avatar name={post.author} flagUrl={flagFor(post.country, flags.custom, flags.polities)} mine={mine} />
+      <Avatar name={post.author} flagUrl={flagFor(post.country, flags.custom)} mine={mine} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ alignItems: "baseline", display: "flex", gap: "0.4rem", minWidth: 0 }}>
           <span data-no-translate className="rostra-author" style={{ color: INK, fontSize: "0.84rem", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{post.author}</span>
@@ -640,7 +640,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
     }
   };
 
-  const playerFlag = flagFor(country, customFlags, polities);
+  const playerFlag = flagFor(country, customFlags);
   const shown = isOpen;
 
   // Where it rises from and how it goes, as the dock's other windows do
@@ -858,9 +858,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                   <PollIcon />
                   <span>Poll</span>
                 </button>
-                <span data-no-translate style={{ color: tooLong ? WARN : INK_FAINT, fontSize: "0.7rem" }}>
-                  {length}/{SOCIAL_POST_MAX_CHARS}
-                </span>
+                <CharacterLimitCounter length={length} limit={SOCIAL_POST_MAX_CHARS} warningColor={WARN} mutedColor={INK_FAINT}/>
                 <button
                   type="button"
                   className="oh-tap-row"

@@ -433,3 +433,22 @@ test("replanAfterSkippedScriptedBeats clears stale dirty pending entries before 
   assert.equal(restoredById.C.outcome, "fired");
   assert.equal(restoredById.C.selectedOutcomeId, "branch-2");
 });
+
+test("138 weighted authored events commit once across spans and reloads using the existing resolution state",async()=>{
+ const {addGameDays}=await import("../../runtime/gameDates.js");
+ const start="1914-03-21",authored=Array.from({length:138},(_,i)=>({...event("event-"+i,undefined,addGameDays(start,i)),outcomes:[{id:"a",text:"Outcome A",weight:50},{id:"b",text:"Outcome B",weight:50}]}));
+ let state={},draws=0,all=[];
+ for(let i=0;i<138;i+=6){
+   const through=authored[Math.min(i+5,137)].date;
+   const due=authored.slice(0,i+6);
+   const plan=planScriptedEvents(due,{resolvedState:state,random:()=>{draws++;return .75;}});
+   const repeated=planScriptedEvents(due,{resolvedState:state,pendingState:plan.pendingState,random:()=>{throw Error("rerolled held decision");}});
+   assert.deepEqual(repeated.eligible,plan.eligible);
+   const committed=commitScriptedEventPlan(state,plan,{throughDate:through});
+   all.push(...committed.fired.map(b=>b.id));
+   state=normalizeScriptedEventState(JSON.parse(JSON.stringify(committed.state)));
+ }
+ assert.equal(draws,138);assert.equal(Object.keys(state).length,138);assert.equal(new Set(all).size,138);
+ assert.ok(Object.values(state).every(r=>r.selectedOutcomeId==="b"&&r.outcome==="fired"));
+ assert.deepEqual(planScriptedEvents(authored,{resolvedState:state,random:()=>{throw Error("already resolved");}}).eligible,[]);
+});

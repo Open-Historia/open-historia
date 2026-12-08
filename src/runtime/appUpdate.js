@@ -12,6 +12,8 @@
 // device — against a CDN release asset, never the 60/hour REST API. That keeps it
 // safe even behind shared carrier IPs.
 
+import { emergencyField } from "./emergencyUpdate.js";
+
 // Effective poll cadence (the server caches for the same window, so this is also the
 // real GitHub lookup rate per device).
 export const APP_UPDATE_CHECK_INTERVAL_MS = 3 * 60 * 1000;
@@ -66,7 +68,8 @@ export const toBuild = (value) => {
 };
 
 // Normalize an /api/app-update payload into { build, apk, notes }, or null if it
-// carries no usable build number.
+// carries no usable build number. An emergency update's mark comes with it as
+// `emergency` when the feed has one that can be read (runtime/emergencyUpdate.js).
 export const parseUpdateManifest = (data) => {
   if (!data || typeof data !== "object") return null;
   const build = toBuild(data.build);
@@ -75,6 +78,7 @@ export const parseUpdateManifest = (data) => {
     build,
     apk: typeof data.apk === "string" ? data.apk.trim() : "",
     notes: typeof data.notes === "string" ? data.notes.trim() : "",
+    ...emergencyField(data),
   };
 };
 

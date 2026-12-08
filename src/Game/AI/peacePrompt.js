@@ -102,7 +102,7 @@ export const buildPeaceBlock = ({ world = {}, game = {}, players = [], max = PEA
   section("Offers of peace that wait for an answer (the answer is theirs: write none, and the war goes on meanwhile):", offers.filter((offer) => !byPlayer(offer)).map((offer) => `${offer.from} has offered ${offer.to} peace: ${describeTerms(offer.terms)}.`));
   section("Offers of peace turned down lately:", declined.map((offer) => `${offer.to} turned down ${offer.from}'s offer of peace (${describeTerms(offer.terms)}).`));
   section("Calls to arms that wait for a player's answer (theirs to give):", calls.map((call) => `${call.ally} is called on to defend ${call.defender} against ${call.attackers.join(" and ") || "its attacker"}${call.via.title ? `, under ${call.via.title}` : ""}.`));
-  section("Reparations being paid (the game moves the money; tell what paying them does to the country):", owed.map((entry) => `${describeReparation(entry)}.`));
+  section("Reparation obligations (the game settles them; describe consequences without booking the same payments again as cash, debt or fiscal Actions):", owed.map((entry) => `${describeReparation(entry)}.`));
   section("Bound to defend:", bonds.map((line) => `${line}.`));
   const situationRoom = Math.min(WAR_STATS_MAX, Math.max(0, room() - 1));
   const situation = situationRoom > 0 ? buildWarStatsBlock({ world, countries: situationCountries, max: situationRoom }) : "";

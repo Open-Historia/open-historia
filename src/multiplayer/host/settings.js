@@ -45,7 +45,17 @@
 //   - how many posts each player may make on Rostra, the social network, in a
 //     round (`postsPerRound`): the feed keeps its newest 300, and one player
 //     posting without end pushed everyone else's out of it (the gap audit of
-//     2026-11-18). A post costs no AI request: the round's own reads them.
+//     2026-11-18). A post costs no AI request: the round's own reads them;
+//   - how players find the game (`visibility`): "private", with the invite code
+//     the host hands out, over the public relays (signaling/nostr.js), as ever;
+//     or "public", listed in the public lobbies of the cloud
+//     (signaling/lobbyServer.js), which takes only signed-in accounts that are
+//     not banned from them;
+//   - a public game's `password` ("" for none): the room's secret is made from
+//     it (publicRoom.js), so only someone who has it gets past the host's
+//     check. It stays on the host's computer: the engine takes it out before
+//     the settings go to the game (settingsForPlayers), so no lobby carries it
+//     to the players and no saved session keeps it.
 // The schema is shared with the players' screens, which show these settings,
 // and is closed like every other message.
 
@@ -65,7 +75,10 @@ export const HOST_ANSWERS_MAX = 50;
 // Keys a record or a lobby from before they existed may lack: read as their
 // default (normalizeSettings), never a reason to refuse the whole of it. A
 // session record whose settings did not read was dropped whole, seats and all.
-const LATER_KEYS = Object.freeze(["hostAnswers", "postsPerRound", "answersPerRound"]);
+const LATER_KEYS = Object.freeze(["hostAnswers", "postsPerRound", "answersPerRound", "visibility", "password"]);
+// How players find the game.
+export const VISIBILITIES = Object.freeze(["private", "public"]);
+export const PASSWORD_MAX = 64;
 // The most Rostra posts the host may allow each player a round.
 export const POSTS_PER_ROUND_MAX = 50;
 // The languages a world can be written in (runtime/i18n.js LANGUAGES), by code.
@@ -90,6 +103,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   hostAnswers: 0,
   postsPerRound: 5,
   answersPerRound: 20,
+  visibility: "private",
+  password: "",
 });
 
 export const SETTINGS_SCHEMA = obj({
@@ -111,10 +126,22 @@ export const SETTINGS_SCHEMA = obj({
   hostAnswers: int(0, HOST_ANSWERS_MAX),
   postsPerRound: int(1, POSTS_PER_ROUND_MAX),
   answersPerRound: int(0, HOST_ANSWERS_MAX),
+  visibility: str(8, { enum: VISIBILITIES }),
+  password: str(PASSWORD_MAX, { pattern: /^\P{Cc}*$/u }),
 }, LATER_KEYS);
 
 // Whether the host may use the Game Master in this game (`cheats`).
 export const gameMasterAllowed = (settings) => settings?.cheats === "host";
+
+// Whether the game is listed in the public lobbies (`visibility`).
+export const isPublicGame = (settings) => settings?.visibility === "public";
+
+// The settings as the game itself holds them, and every player's screen and
+// the saved session see them: without the password, which stays with the host.
+export const settingsForPlayers = (settings) => {
+  const { password: _password, ...shown } = settings ?? {};
+  return shown;
+};
 
 // What is wrong with one setting, in a sentence that names it, its bounds read
 // from the schema itself so the words cannot drift from what is refused. A host
@@ -132,6 +159,7 @@ const SETTING_PROBLEMS = Object.freeze({
   leaverGraceMinutes: ({ min, max }) => `How long a leaver's country waits must be a whole number of minutes from ${min} to ${max}.`,
   hostAnswers: ({ min, max }) => `The messages your AI answers each player a round must be a whole number from ${min} to ${max}.`,
   postsPerRound: ({ min, max }) => `Rostra posts a player may make each round must be a whole number from ${min} to ${max}.`,
+  password: ({ max }) => `A password can be up to ${max} characters, on one line.`,
 });
 const SETTING_CHOICE = "Choose one of the choices offered for every setting.";
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getNationFlags } from "../../runtime/assets.js";
 import { resolvePolityFlag, setPolityFlag } from "../../runtime/polityFlags.js";
@@ -6,6 +6,10 @@ import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { GAME_FLAG_LIMIT, gameFlagChoices } from "./gameFlagChoices.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
+import { designedFlagSvg, svgFlagDataUrl } from "../../../server/flagSvg.js";
+
+// The vector flag creator, fetched (with its WebAssembly core) only when opened.
+const FlagCreator = lazy(() => import("../../Editor/FlagCreator/FlagCreator.jsx"));
 
 const MAX_FLAG_WIDTH = 256;
 const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml";
@@ -151,6 +155,7 @@ const GameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => {
     const [communityPackError, setCommunityPackError] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
+    const [creating, setCreating] = useState(false);
     const inputRef = useRef(null);
     const packCacheRef = useRef(new Map());
     const packRequestRef = useRef(0);
@@ -175,6 +180,7 @@ const GameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => {
         setCommunityPackError("");
         setQuery("");
         setTab("game");
+        setCreating(false);
     }, [isOpen]);
 
     useEffect(() => {
@@ -331,7 +337,17 @@ const GameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => {
         }
     };
 
+    // A flag made in the creator saves through the same door as every other
+    // flag here (setPolityFlag, which also asks the host in a shared game).
+    const saveDesigned = async (svg) => {
+        const next = await setPolityFlag({ polity, world, dataUrl: svgFlagDataUrl(svg) });
+        setFlags(next || {});
+        onApplied?.(next || {});
+    };
+
     if (!isOpen) return null;
+
+    const designed = designedFlagSvg(current.imageUrl);
 
     const noMatches = (
         <div style={{ color: "rgba(255,255,255,0.4)", fontSize: "0.8rem" }}>
@@ -371,6 +387,7 @@ const GameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => {
                         style={isMobile ? { ...searchInputStyle, flex: "1 1 100%", width: "auto" } : searchInputStyle}
                     />
                     <div style={{ flex: 1 }} />
+                    <button type="button" className="oh-tap-row" disabled={busy} onClick={() => setCreating(true)} style={{ ...buttonStyle, background: "var(--oh-ui-accent, #2bc1f3)", borderColor: "var(--oh-ui-accent, #2bc1f3)", color: "#06141b", opacity: busy ? 0.5 : 1 }}>{designed ? "Edit this flag" : "Design a flag"}</button>
                     <button type="button" className="oh-tap-row" disabled={busy} onClick={() => inputRef.current?.click()} style={{ ...buttonStyle, opacity: busy ? 0.5 : 1 }}>Upload image</button>
                     <input ref={inputRef} type="file" accept={ACCEPT} onChange={upload} style={{ display: "none" }} />
                     <button type="button" className="oh-tap-row" disabled={busy} onClick={() => apply(null)} title="Remove the custom flag and use the polity's safe stock/map fallback when one exists" style={{ ...buttonStyle, opacity: busy ? 0.5 : 1 }}>Use standard</button>
@@ -474,6 +491,17 @@ const GameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => {
                     )}
                 </div>
             </div>
+            {creating && (
+                <Suspense fallback={null}>
+                    <FlagCreator
+                        subject={polity?.name || polity?.polityKey || polity?.code || ""}
+                        initialSvg={designed}
+                        currentFlagUrl={current.imageUrl}
+                        onSave={saveDesigned}
+                        onClose={() => setCreating(false)}
+                    />
+                </Suspense>
+            )}
         </div>,
         document.body,
     );

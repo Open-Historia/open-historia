@@ -6,12 +6,13 @@
 // /api/* (AI providers, GitHub, ESRI tiles, static assets) passes straight
 // through to the real fetch.
 
+import { emergencyField } from "../emergencyUpdate.js";
 import { errorResponse, jsonResponse } from "./util.js";
 import { handleMapEditor } from "./editorStore.js";
 import { handleBasemaps } from "./basemapStore.js";
 import { handleFlags } from "./flagStore.js";
 import { handleLibrary, handleScenarios, handleGames, handleTrash, handleRuntimeJson, handleRuntimeSnapshot, handleRuntimeTurnCommit, handleScenarioInstitutionLogo, handleRuntimeInstitutionLogo, getScenarioPmtilesOverride, earlierBuiltInMapUrl } from "./libraryStore.js";
-import { handleLang, handleUiSettings } from "./settingsStore.js";
+import { handleAchievements, handleLang, handleMods, handleUiSettings } from "./settingsStore.js";
 import { mapArchiveUrl } from "../worldFiles.js";
 import { isHandoverBuild } from "../native/appMove.js";
 
@@ -25,10 +26,10 @@ const readBody = async (request, forceRaw) => {
   // express.raw stores the bytes verbatim).
   if (forceRaw || !contentType.includes("application/json")) {
     const buffer = await request.arrayBuffer();
-    return { body: undefined, rawBody: new Uint8Array(buffer), contentType };
+    return { body: undefined, rawBody: new Uint8Array(buffer), contentType, hasBody: false };
   }
   const text = await request.text();
-  return { body: text ? JSON.parse(text) : {}, rawBody: undefined };
+  return { body: text ? JSON.parse(text) : {}, rawBody: undefined, hasBody: text.length > 0 };
 };
 
 const isAssetUpload = (domain, segments, method) =>
@@ -73,6 +74,8 @@ const readAppUpdateManifest = async (target) => {
     build: Number(raw && raw.build) || 0,
     apk: str(raw && raw.apk),
     notes: str(raw && raw.notes),
+    // An emergency update's mark, as the server passes it on (emergencyField).
+    ...emergencyField(raw),
   };
 };
 
@@ -162,6 +165,16 @@ const route = async (request, url) => {
   }
   if (domain === "lang") {
     const response = await handleLang(ctx);
+    if (response) return response;
+  }
+  // The player's achievements (server/achievementProfile.js), in IndexedDB.
+  if (domain === "achievements") {
+    const response = await handleAchievements(ctx);
+    if (response) return response;
+  }
+  // The mods installed on this device (server/modLibrary.js), in IndexedDB.
+  if (domain === "mods") {
+    const response = await handleMods(ctx);
     if (response) return response;
   }
 

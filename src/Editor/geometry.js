@@ -28,8 +28,10 @@ const coordsToOl = (mp) => (mp.length === 1 ? new Polygon(mp[0]) : new MultiPoly
 
 // Union of N OpenLayers polygon geometries into a single OL geometry.
 export const unionGeoms = (geoms) => {
+  if (!Array.isArray(geoms) || geoms.length === 0) return null;
   const inputs = geoms.map(olToCoords);
   const res = polygonClipping.union(inputs[0], ...inputs.slice(1));
+  if (!res || res.length === 0) return null;
   return coordsToOl(res);
 };
 

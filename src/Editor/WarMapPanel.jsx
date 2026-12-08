@@ -14,6 +14,7 @@
 // Edits here change the document as they are made, like the Groups panel's; a
 // shape drawn, reshaped or deleted is a step on the map's undo stack.
 
+import ColorPicker from "../runtime/ColorPicker.jsx";
 import { useState } from "react";
 import Panel from "./Panel.jsx";
 import Icon from "./Icon.jsx";
@@ -243,7 +244,7 @@ const SeasonCard = ({ season, zoneColor, open, onToggle, onChange, onRemove }) =
           <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <Toggle value={Boolean(season.color)} onChange={(on) => onChange({ color: on ? zoneColor : undefined })} />
             {season.color && (
-              <input type="color" value={season.color} onChange={(e) => onChange({ color: e.target.value })} style={{ width: 34, height: 24, padding: 0, border: "none", background: "none", cursor: "pointer" }} />
+              <ColorPicker value={season.color} onChange={nextColor => onChange({ color: nextColor })} style={{ width: 34, height: 24, padding: 0, border: "none", background: "none", cursor: "pointer" }} />
             )}
           </span>
         </Row>
@@ -405,7 +406,7 @@ const ClimateEditor = ({ zone, patch }) => {
       <div style={labelDim}>Name</div>
       <input value={zone.name || ""} maxLength={80} onChange={(e) => patch({ name: e.target.value })} style={smallInput} />
       <Row label="Colour" title="The zone's colour on the map">
-        <input type="color" value={zone.color || "#7f8c99"} onChange={(e) => patch({ color: e.target.value })} style={{ width: 40, height: 26, padding: 0, border: "1px solid rgba(255,255,255,0.2)", borderRadius: 6, background: "transparent", cursor: "pointer" }} />
+        <ColorPicker value={zone.color || "#7f8c99"} onChange={nextColor => patch({ color: nextColor })} style={{ width: 40, height: 26, padding: 0, border: "1px solid rgba(255,255,255,0.2)", borderRadius: 6, background: "transparent", cursor: "pointer" }} />
       </Row>
       <div style={labelDim}>Blend width</div>
       <div style={sliderRow}>

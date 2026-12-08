@@ -159,7 +159,7 @@ test("every streamed chat answer hands its usage to the call's record, as a buff
   assert.match(sse, /streamUsage\.note\(json\)/);
   assert.match(sse, /usage: streamUsage\.envelope\(\)/);
   const calls = main.split("await streamTextSSE(").length - 1;
-  assert.equal(calls, 4, "Gemini, OpenAI-compatible, Anthropic and Anthropic-compatible");
+  assert.equal(calls, 3, "Gemini, OpenAI-compatible, and unified Anthropic transport (native + compatible)");
   assert.equal(main.split("if (streamResult.usage) onUsage?.(streamResult.usage);").length - 1, calls);
 });
 

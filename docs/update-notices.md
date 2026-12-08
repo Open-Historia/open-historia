@@ -12,7 +12,7 @@ Both read one list: `src/Game/GameUI/updates/notes.js`. **Writing that list is p
 | `src/Game/GameUI/updates/notesPast.js` | `PAST_UPDATES`: the two months of updates from before notices existed (2026-08-15 to 2026-10-14), written from what reached players. Never add to it. |
 | `src/Game/GameUI/updates/updateNotices.js` | Which updates a device is shown (`pendingUpdates`), what it has seen (`rememberUpdate`, localStorage `oh-update-note-seen`), and the `?updateNotice=` preview. |
 | `src/Game/GameUI/updates/UpdateNotice.jsx` | The notice. It pages through banners (‹ › arrows, markers, Skip, Next and the last banner's button), and draws a minor banner (`MinorBanner`), several minor updates as one changelog (`ChangelogBanner`), a major banner without a theme (`DefaultBanner`), or a theme's own page. |
-| `src/Game/GameUI/updates/UpdateHistory.jsx` | The timeline opened from the menu's logo (`libraryBar.jsx` `MenuRail`). |
+| `src/Game/GameUI/updates/UpdateTimeline.jsx` | The timeline opened from the menu's logo (`libraryBar.jsx` `MenuRail`). |
 | `src/Game/GameUI/updates/updateKit.jsx` | The parts a theme is built from (see [The kit](#the-kit)). |
 | `src/Game/GameUI/updates/notesReleases.js`, `ReleaseNotice.jsx`, `releaseNotice.css` | Releases: a version jump told as a page that scrolls (see [Releases](#releases-a-version-jump-told-in-full)). |
 | `src/Game/GameUI/updates/themes/` | One theme per major update that has its own look: `<Name>.jsx` (its pages), `<name>Chrome.js` (its arrows, markers, Skip and button), `index.js` (the registry), and `ThemeTemplate.jsx` to copy. |
@@ -99,7 +99,7 @@ A **major** update. It has one banner per headline: several banners are paged wi
 
 An update that reached players first on a test channel says so with `channel: "beta"` or `channel: "alpha"`; the history marks it.
 
-`icon` is one of the kit's `ICONS`: `chess`, `swords`, `snow`, `sun`, `rain`, `leaf`, `wall`, `plane`, `ship`, `flag`, `eye`, `map`, `gear`, `star`, `book`, `people`, `phone`, `palette` or `note`. Add one to `ICONS` if none fits.
+`icon` is one of the kit's `ICONS`: `chess`, `swords`, `snow`, `sun`, `rain`, `leaf`, `wall`, `plane`, `ship`, `flag`, `eye`, `lock`, `map`, `gear`, `star`, `book`, `people`, `phone`, `palette` or `note`. Add one to `ICONS` if none fits.
 
 ### 2. Write for a player
 

@@ -167,7 +167,7 @@ test("an authored dissolution leaves the dissolved polity no claims", () => {
 
 test("the time skip merges the authored impacts before the answer's world changes are resolved, and tells the model", () => {
   const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
-  const ensure = gameplay.indexOf("ensureScriptedEventsWithImpacts(candidate?.events, due");
+  const ensure = gameplay.indexOf("ensureScriptedEventsWithImpacts(candidate.events,due");
   const validate = gameplay.indexOf("const worldChangeError = await validateGeneratedWorldChanges(candidate");
   assert.ok(ensure > 0 && validate > ensure);
   assert.match(gameplay, /buildScriptedEventsInstruction\(scriptedBeats, \{ language: scriptedLanguage \}\), buildScriptedImpactsInstruction\(scriptedBeats\)/);
@@ -290,7 +290,7 @@ test("the fallback path writes its scripted events with their impacts and resolv
 
 test("the time skip marks its scripted events before it counts the map's tempo", () => {
   const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
-  const ensure = gameplay.indexOf("ensureScriptedEventsWithImpacts(candidate?.events, due");
+  const ensure = gameplay.indexOf("ensureScriptedEventsWithImpacts(candidate.events,due");
   const tempo = gameplay.indexOf("applyTerritoryTempo(candidate?.events");
   assert.ok(ensure > 0 && tempo > ensure);
 });

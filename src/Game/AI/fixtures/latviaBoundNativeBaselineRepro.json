@@ -1,0 +1,656 @@
+{
+  "definition": {
+    "version": 2,
+    "sections": [
+      {
+        "key": "economy",
+        "label": "Economy",
+        "icon": "📈",
+        "stats": [
+          {
+            "key": "gdp",
+            "label": "GDP",
+            "kind": "currency",
+            "nativeMetric": "gdp",
+            "icon": "💰",
+            "color": "#22c55e",
+            "description": "The Gross Domestic Product is the measurement of the total economic output. It measures the general economic activity of a country/polity/state.",
+            "prefix": "€",
+            "suffix": "",
+            "decimals": 1,
+            "compact": true,
+            "minimum": 0
+          },
+          {
+            "key": "nationalTreasuryLiquidCash",
+            "label": "National Treasury",
+            "kind": "currency",
+            "nativeMetric": "treasuryCash",
+            "icon": "💰",
+            "color": "#22c55e",
+            "description": "",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": true,
+            "minimum": 0
+          },
+          {
+            "key": "gdpGrowthPerMonth",
+            "label": "GDP Growth / Month",
+            "kind": "percentage",
+            "nativeMetric": "gdpGrowthMonthly",
+            "icon": "💰",
+            "color": "#22c55e",
+            "colorBands": {
+              "mode": "value",
+              "thresholds": [
+                -0.2,
+                1.2
+              ],
+              "colors": [
+                "#ef4444",
+                "#eab308",
+                "#34d399"
+              ]
+            },
+            "description": "Helps determine whether the GDP of a country is growing or not. Affects the GDP statistic in either increasing it or decreasing it.",
+            "prefix": "",
+            "suffix": "%",
+            "decimals": 1,
+            "compact": false,
+            "minimum": -100,
+            "maximum": 5.94630943593
+          },
+          {
+            "key": "gdpPerCapita",
+            "label": "GDP/capita",
+            "kind": "currency",
+            "nativeMetric": "gdpPerCapita",
+            "icon": "💰",
+            "color": "#22c55e",
+            "description": "The gross domestic product number split up and spread across all of the population evenly to find the average. Meant to generally find out what the average income of a person/household is.",
+            "prefix": "€",
+            "suffix": "",
+            "decimals": 0,
+            "compact": true,
+            "minimum": 0
+          },
+          {
+            "key": "inflation",
+            "label": "Inflation",
+            "kind": "percentage",
+            "nativeMetric": "inflation",
+            "icon": "↗",
+            "color": "#34d399",
+            "colorBands": {
+              "mode": "value",
+              "thresholds": [
+                10,
+                20
+              ],
+              "colors": [
+                "#34d399",
+                "#eab308",
+                "#ef4444"
+              ]
+            },
+            "description": "Price inflation in percent.",
+            "prefix": "",
+            "suffix": "%",
+            "decimals": 1,
+            "compact": false,
+            "minimum": -100,
+            "maximum": 1000
+          },
+          {
+            "key": "unemployment",
+            "label": "Unemployment",
+            "kind": "percentage",
+            "nativeMetric": "unemployment",
+            "icon": "♟",
+            "color": "#34d399",
+            "description": "Unemployment in percent.",
+            "prefix": "",
+            "suffix": "%",
+            "decimals": 1,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "publicDebt",
+            "label": "Public debt",
+            "kind": "percentage",
+            "nativeMetric": "publicDebt",
+            "icon": "▥",
+            "color": "#34d399",
+            "description": "Public debt is the percentage of how much money a government owns to its creditors, portrayed in percentage according to Debt-to-GDP ratio.",
+            "prefix": "",
+            "suffix": "%",
+            "decimals": 1,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 1000
+          },
+          {
+            "key": "budgetBalance",
+            "label": "Budget balance",
+            "kind": "percentage",
+            "nativeMetric": "budgetBalance",
+            "icon": "±",
+            "color": "#34d399",
+            "description": "The Budget balance/treasury of a country. In percent; negative values represent deficits.",
+            "prefix": "",
+            "suffix": "%",
+            "decimals": 1,
+            "compact": false,
+            "minimum": -1000,
+            "maximum": 1000
+          },
+          {
+            "key": "agricultureShare",
+            "label": "Agriculture",
+            "kind": "percentage",
+            "icon": "🌾",
+            "color": "#22c55e",
+            "description": "Agriculture share of all economic output.",
+            "prefix": "",
+            "suffix": "%",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "industryShare",
+            "label": "Industry",
+            "kind": "percentage",
+            "icon": "🏭",
+            "color": "#3b82f6",
+            "description": "Industry share of all economic output.",
+            "prefix": "",
+            "suffix": "%",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "servicesShare",
+            "label": "Services",
+            "kind": "percentage",
+            "icon": "◆",
+            "color": "#8b5cf6",
+            "description": "Services share of all economic output.",
+            "prefix": "",
+            "suffix": "%",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          }
+        ]
+      },
+      {
+        "key": "population",
+        "label": "Population",
+        "icon": "♟",
+        "stats": [
+          {
+            "key": "totalPopulation",
+            "label": "Total population",
+            "kind": "number",
+            "nativeMetric": "totalPopulation",
+            "icon": "♟",
+            "color": "#94a3b8",
+            "description": "Population within the current polity's lands.",
+            "prefix": "",
+            "suffix": "people",
+            "decimals": 0,
+            "compact": true,
+            "minimum": 0
+          },
+          {
+            "key": "populationGrowthRate",
+            "label": "Population growth rate",
+            "kind": "percentage",
+            "nativeMetric": "annualPopulationGrowth",
+            "icon": "↓↑",
+            "color": "#66626f",
+            "description": "Determines the population growth of our population. Affects the 'Total population' number going down or up. Calculated each year.",
+            "prefix": "",
+            "suffix": "%",
+            "decimals": 1,
+            "compact": false,
+            "minimum": -20,
+            "maximum": 20
+          },
+          {
+            "key": "ethnicComposition",
+            "label": "Ethnic Composition",
+            "kind": "composition",
+            "composition": {
+              "mode": "dynamic",
+              "maxCategories": 5,
+              "totalMetric": "totalPopulation"
+            },
+            "icon": "🌍",
+            "color": "#94a3b8",
+            "description": "Assess each polity's ethnic composition according to its historical demographics, current territorial boundaries and established campaign canon. Identify the largest mutually exclusive ethnic groups and aggregate smaller groups into Other. Preserve demographic continuity unless significant developments justify changes.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 2,
+            "compact": false
+          }
+        ]
+      },
+      {
+        "key": "energy",
+        "label": "Energy",
+        "icon": "◆",
+        "stats": [
+          {
+            "key": "annualEnergyGeneration",
+            "label": "Annual energy generation",
+            "kind": "number",
+            "icon": "⚡",
+            "color": "#eab308",
+            "description": "Assess annual domestic electricity generation in terawatt-hours, accounting for operational generating capacity, infrastructure and established campaign developments. Exclude electricity imports.",
+            "prefix": "",
+            "suffix": "TWh",
+            "decimals": 2,
+            "compact": true
+          },
+          {
+            "key": "electricityGenerationMix",
+            "label": "Electricity generation mix",
+            "kind": "composition",
+            "composition": {
+              "categories": [
+                {
+                  "key": "cat133ce8ba283d45789234b",
+                  "label": "Coal",
+                  "color": "#777777"
+                },
+                {
+                  "key": "cat7ccdf5390dc24ae4ad6bf",
+                  "label": "Natural gas",
+                  "color": "#e88b36"
+                },
+                {
+                  "key": "cat7ecf9b4d0dee431a85235",
+                  "label": "Nuclear",
+                  "color": "#ab77e8"
+                },
+                {
+                  "key": "cat6aafe2ae497148dd9d74f",
+                  "label": "Hydroelectric",
+                  "color": "#398cdb"
+                },
+                {
+                  "key": "cat18629aed505e48adaaa06",
+                  "label": "Wind",
+                  "color": "#36bdad"
+                },
+                {
+                  "key": "cateef70feb3d3e496ca49f3",
+                  "label": "Solar",
+                  "color": "#eabf35"
+                },
+                {
+                  "key": "cat841b9e469c3648adb2b9b",
+                  "label": "Other",
+                  "color": "#94a3b8"
+                }
+              ]
+            },
+            "icon": "🔌",
+            "color": "#eab308",
+            "description": "Assess domestic electricity generation shares by the authored energy sources. Use the same period and territorial scope as Annual electricity generation. Exclude imports and installed capacity. Group biomass, oil and other unlisted sources into Other.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 2,
+            "compact": false
+          }
+        ]
+      },
+      {
+        "key": "national",
+        "label": "National",
+        "icon": "◈",
+        "stats": [
+          {
+            "key": "nationalStability",
+            "label": "National stability",
+            "kind": "index",
+            "nativeMetric": "nationalStability",
+            "icon": "⚖",
+            "color": "#22c55e",
+            "description": "Overall political, social stability and internal cohesion within a polity.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "intelligenceService",
+            "label": "Intelligence service",
+            "kind": "index",
+            "icon": "♟",
+            "color": "#a78bfa",
+            "description": "Capabilities of the polity's intelligence, counter-intelligence apparatus and diplomatic subterfuge.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "militaryForces",
+            "label": "Military readiness",
+            "kind": "index",
+            "icon": "⚔️",
+            "color": "#85323b",
+            "description": "Combined statistics of the perception and actual combat readiness of the polity's military forces.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          }
+        ]
+      },
+      {
+        "key": "strategic",
+        "label": "Strategic indices",
+        "icon": "⚑",
+        "stats": [
+          {
+            "key": "sovereignty",
+            "label": "Sovereignty",
+            "kind": "index",
+            "nativeMetric": "sovereignty",
+            "icon": "⚑",
+            "color": "#8b5cf6",
+            "description": "Practical political sovereignty and freedom of action on the international stage.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "foodAutonomy",
+            "label": "Food autonomy",
+            "kind": "index",
+            "nativeMetric": "foodAutonomy",
+            "icon": "🌾",
+            "color": "#22c55e",
+            "description": "Ability to meet food within your own territory without the need to accept external supply.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "energyAutonomy",
+            "label": "Energy autonomy",
+            "kind": "index",
+            "nativeMetric": "energyAutonomy",
+            "icon": "⚡",
+            "color": "#eab308",
+            "description": "Ability to meet energy needs within the polity's territory without vulnerable external supply.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "economicIndependence",
+            "label": "Economic independence",
+            "kind": "index",
+            "nativeMetric": "economicIndependence",
+            "icon": "🏦",
+            "color": "#06b6d4",
+            "description": "Economic resilience in the face of unexpected (or expected) external factors and freedom from dependency on others economically.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "internalSecurity",
+            "label": "Internal security",
+            "kind": "index",
+            "nativeMetric": "internalSecurity",
+            "icon": "🛡",
+            "color": "#f43f5e",
+            "description": "Domestic security, institutional control, and resistance to internal disruption or potential socio-political pressure within the country.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "key": "internationalReputation",
+            "label": "International reputation",
+            "kind": "index",
+            "icon": "🤝",
+            "color": "#3b82f6",
+            "description": "International trust, legitimacy, and standing. International image on the world stage.",
+            "prefix": "",
+            "suffix": "",
+            "decimals": 0,
+            "compact": false,
+            "minimum": 0,
+            "maximum": 100
+          }
+        ]
+      }
+    ]
+  },
+  "sheet": {
+    "customStats": {
+      "agricultureShare": 4,
+      "industryShare": 21,
+      "servicesShare": 75,
+      "ethnicComposition": {
+        "kind": "composition",
+        "mode": "dynamic",
+        "shares": {
+          "Latvians": 6350,
+          "Other": 150,
+          "Poles": 220,
+          "Russians": 3050,
+          "Ukrainians": 230
+        }
+      },
+      "annualEnergyGeneration": 7.5,
+      "electricityGenerationMix": {
+        "kind": "composition",
+        "shares": {
+          "cat133ce8ba283d45789234b": 0,
+          "cat18629aed505e48adaaa06": 4500,
+          "cat6aafe2ae497148dd9d74f": 0,
+          "cat7ccdf5390dc24ae4ad6bf": 3000,
+          "cat7ecf9b4d0dee431a85235": 0,
+          "cat841b9e469c3648adb2b9b": 1000,
+          "cateef70feb3d3e496ca49f3": 1500
+        }
+      },
+      "intelligenceService": 52,
+      "militaryForces": 55,
+      "internationalReputation": 68
+    },
+    "statAssessmentReceipts": [
+      {
+        "version": 1,
+        "id": "stat-assessment-v1:1",
+        "date": "2026-01-01",
+        "round": 1,
+        "kind": "manual-custom",
+        "shownCount": 0,
+        "evidenceRefs": [],
+        "changes": [
+          {
+            "metric": "population.total",
+            "before": null,
+            "after": 1845000
+          },
+          {
+            "metric": "population.annualGrowthRate",
+            "before": null,
+            "after": -0.6
+          },
+          {
+            "metric": "economy.gdp",
+            "before": null,
+            "after": 41000000000
+          },
+          {
+            "metric": "economy.gdpGrowth",
+            "before": null,
+            "after": 2.1
+          },
+          {
+            "metric": "economy.inflation",
+            "before": null,
+            "after": 3.2
+          },
+          {
+            "metric": "economy.unemployment",
+            "before": null,
+            "after": 6.5
+          },
+          {
+            "metric": "economy.publicDebt",
+            "before": null,
+            "after": 48
+          },
+          {
+            "metric": "economy.budgetBalance",
+            "before": null,
+            "after": -2.8
+          },
+          {
+            "metric": "customStats.agricultureShare",
+            "before": null,
+            "after": 4
+          },
+          {
+            "metric": "customStats.annualEnergyGeneration",
+            "before": null,
+            "after": 7.5
+          },
+          {
+            "metric": "customStats.electricityGenerationMix",
+            "before": null,
+            "after": {
+              "kind": "composition",
+              "shares": {
+                "cat133ce8ba283d45789234b": 0,
+                "cat18629aed505e48adaaa06": 4500,
+                "cat6aafe2ae497148dd9d74f": 0,
+                "cat7ccdf5390dc24ae4ad6bf": 3000,
+                "cat7ecf9b4d0dee431a85235": 0,
+                "cat841b9e469c3648adb2b9b": 1000,
+                "cateef70feb3d3e496ca49f3": 1500
+              }
+            }
+          },
+          {
+            "metric": "customStats.ethnicComposition",
+            "before": null,
+            "after": {
+              "kind": "composition",
+              "mode": "dynamic",
+              "shares": {
+                "Latvians": 6350,
+                "Other": 150,
+                "Poles": 220,
+                "Russians": 3050,
+                "Ukrainians": 230
+              }
+            }
+          },
+          {
+            "metric": "customStats.industryShare",
+            "before": null,
+            "after": 21
+          },
+          {
+            "metric": "customStats.intelligenceService",
+            "before": null,
+            "after": 52
+          },
+          {
+            "metric": "customStats.internationalReputation",
+            "before": null,
+            "after": 68
+          },
+          {
+            "metric": "customStats.militaryForces",
+            "before": null,
+            "after": 55
+          },
+          {
+            "metric": "customStats.servicesShare",
+            "before": null,
+            "after": 75
+          }
+        ]
+      }
+    ],
+    "economy": {
+      "gdp": 41070047581,
+      "gdpPerCapita": 22271.2,
+      "gdpGrowth": 2.1,
+      "inflation": 3.2,
+      "unemployment": 6.5,
+      "publicDebt": 48,
+      "budgetBalance": -2.8
+    },
+    "population": {
+      "total": 1844088,
+      "annualGrowthRate": -0.6
+    },
+    "continuity": {
+      "assessedDate": "2026-01-01",
+      "lastProgressedDate": "2026-01-31",
+      "populationRemainder": 0.22771236905828118,
+      "gdpRemainder": -0.33563995361328125,
+      "assessedRound": 1,
+      "customStatFingerprint": "custom-stats-v1-1abss5e",
+      "customStatEvidenceIds": [],
+      "customNativeAssessmentKeys": [
+        "annualPopulationGrowth",
+        "budgetBalance",
+        "economicIndependence",
+        "energyAutonomy",
+        "foodAutonomy",
+        "gdpGrowth",
+        "inflation",
+        "internalSecurity",
+        "nationalStability",
+        "publicDebt",
+        "sovereignty",
+        "unemployment"
+      ]
+    },
+    "statsSchemaVersion": 0
+  }
+}

@@ -29,6 +29,7 @@
 .oh-theme-preset:hover { background: var(--oh-ui-hover, #29465B); }
 .oh-theme-preset:focus-visible,
 .oh-theme-color-field input:focus-visible,
+.oh-theme-color-field .oh-color-trigger:focus-visible,
 .oh-theme-reset:focus-visible { outline: 2px solid var(--oh-ui-accent, #85CBE6); outline-offset: 2px; }
 .oh-theme-sample {
   background: var(--sample-bg);
@@ -52,7 +53,7 @@
 .oh-theme-color-field { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
 .oh-theme-color-label { color: var(--oh-ui-muted, #B4C4D0); font-size: .66rem; font-weight: 750; }
 .oh-theme-color-controls { align-items: center; display: flex; gap: .3rem; }
-.oh-theme-color-controls input[type="color"] { background: transparent; border: 0; cursor: pointer; flex: 0 0 2rem; height: 2rem; padding: 0; }
+.oh-theme-color-controls .oh-color-trigger { background: transparent; border: 0; cursor: pointer; flex: 0 0 2rem; height: 2rem; padding: 0; }
 .oh-theme-color-controls input[type="text"] { background: var(--oh-ui-bg, #111D2A); border: 1px solid var(--oh-ui-line, #486278); border-radius: 4px; color: var(--oh-ui-text, #EEF3F7); font-family: monospace; font-size: .68rem; min-width: 0; padding: .44rem .3rem; width: 100%; }
 .oh-theme-color-error { color: #F7B2A6; font-size: .63rem; line-height: 1.35; }
 .oh-theme-help { margin-top: .6rem; }

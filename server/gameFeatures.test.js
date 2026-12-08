@@ -265,7 +265,7 @@ test("a beat's title is its first sentence in every script, and an English beat 
 
 test("world direction ships on, at the built-in pace, with the one-third floor checked and no priority rules", () => {
   assert.deepEqual(featureDefaults().worldDirection, { enabled: true, eventPace: 100, worldShare: 35, priorityRules: "", scriptedEvents: [], territoryTempo: 0 });
-  assert.deepEqual(worldDirectionOf(featureDefaults()), { eventPace: 100, worldShare: 35, priorityRules: "", scriptedEvents: [], territoryTempo: 0 });
+  assert.deepEqual(worldDirectionOf(featureDefaults()), { eventPace: 100, worldShare: 35, priorityRules: "", scriptedEvents: [], programEvents: [], territoryTempo: 0 });
 });
 
 test("its numbers are clamped to their range and rounded to whole percents", () => {
@@ -288,7 +288,7 @@ test("a game overrides the director field by field, and a blank rule follows the
   const scenario = { worldDirection: { eventPace: 60, worldShare: 50, priorityRules: "The Tsar survives." } };
   assert.deepEqual(normalizeFeatureOverrides({ worldDirection: { eventPace: 150, priorityRules: "" } }), { worldDirection: { eventPace: 150 } });
   const resolved = resolveFeatures(scenario, { worldDirection: { eventPace: 150, priorityRules: "  " } });
-  assert.deepEqual(worldDirectionOf(resolved), { eventPace: 150, worldShare: 50, priorityRules: "The Tsar survives.", scriptedEvents: [], territoryTempo: 0 });
+  assert.deepEqual(worldDirectionOf(resolved), { eventPace: 150, worldShare: 50, priorityRules: "The Tsar survives.", scriptedEvents: [], programEvents: [], territoryTempo: 0 });
   const own = resolveFeatures(scenario, { worldDirection: { priorityRules: "The Tsar may fall." } });
   assert.equal(worldDirectionOf(own).priorityRules, "The Tsar may fall.");
 });
@@ -369,6 +369,29 @@ test("scripted event normalization preserves weighted outcomes and new canonical
   assert.equal(saved[0].outcomes[1].weight, 75);
   assert.equal(saved[0].trigger.conditions[0].regionId, "R1");
   assert.equal(saved[0].trigger.conditions[1].outcomeId, "reform");
+});
+
+// A scripted event decided by its program (src/runtime/language/): its program
+// is kept as data, its conditions for the program to read, and the time skip's
+// dated planner never takes it, so it never becomes a beat the AI is asked to
+// tell, nor is recorded as skipped on its date.
+test("an event decided by a program keeps its program and its conditions, and is given apart from the dated beats", () => {
+  const program = { format: "oh-event-program", version: 1, variables: [], scripts: [{ when: { trigger: "turn" }, do: [{ op: "happen" }] }] };
+  const events = normalizeScriptedEvents([
+    { id: "dated", date: "1914-06-28", text: "The archduke is shot.", trigger: { mode: "always" } },
+    { id: "programmed", date: "1914-07-01", text: "The crisis.", trigger: { mode: "program", operator: "any", conditions: [{ type: "polity_exists", polityId: "Serbia" }] }, program },
+    { id: "rules-with-program", date: "1914-07-02", text: "Not a program event.", trigger: { mode: "rules" }, program },
+  ]);
+  const byId = Object.fromEntries(events.map((event) => [event.id, event]));
+  assert.deepEqual(byId.programmed.trigger, { mode: "program", operator: "any", conditions: [{ type: "polity_exists", polityId: "Serbia" }] });
+  assert.deepEqual(byId.programmed.program, program);
+  assert.equal("program" in byId["rules-with-program"], false, "only a program event keeps a program");
+  const direction = worldDirectionOf(resolveFeatures({ worldDirection: { scriptedEvents: events } }, {}));
+  assert.deepEqual(direction.scriptedEvents.map((event) => event.id), ["dated", "rules-with-program"]);
+  assert.deepEqual(direction.programEvents.map((event) => event.id), ["programmed"]);
+  // Too large a program is not kept.
+  const huge = { ...program, scripts: Array.from({ length: 4000 }, () => ({ when: { trigger: "turn" }, do: [{ op: "note", text: "x".repeat(80) }] })) };
+  assert.equal("program" in normalizeScriptedEvents([{ id: "h", date: "1914-01-01", text: "x", trigger: { mode: "program" }, program: huge }])[0], false);
 });
 
 test("N031 player-control predicates survive scenario normalization",()=>{

@@ -153,6 +153,7 @@ export const formatAdvisorPoliticalDiplomacyContext = ({
   institutionViews = [],
   institutionLifecycleCases = [],
   threadContexts = [],
+  allowPersonalCorrespondence = false,
   // How many there are in all, when the caller passed only the first few.
   institutionLifecycleCaseCount = 0,
   threadCount = 0,
@@ -185,7 +186,10 @@ export const formatAdvisorPoliticalDiplomacyContext = ({
     "INSTITUTION CAPABILITY MANIFEST: Institutions are first-class canonical game objects. The player can found custom institutions with structured identity/charter fields including name, short name, type, purpose, political character, geographic scope, threat/adversary model, decision rule, minimum founding members, accession, observer, withdrawal, expulsion and dissolution rules. Institutions have persistent Council channels, formal agenda/proposals, ballots, amendments, decisions/history, documents and lifecycle cases. NEVER tell the player that custom institutions are only simulated through treaties/projects/bilateral narrative.",
     "Use this to tell the player what diplomatic levers actually exist right now. Conversation is not a vote, membership is not consent, and you must never cast a formal ballot or table binding business on the player's behalf merely because you recommend it. You MAY prepare a formal institution action draft for explicit player confirmation when the canonical affordance exists.",
     "Distinguish PRIVATE BILATERAL threads, INSTITUTION COUNCIL threads and INSTITUTION LIFECYCLE/accession hearings. A message in one thread is not automatically known or addressed in another.",
-    "You may draft bilateral or institutional messages for the player. Every draft must identify its exact destination type and canonical target; never rely on whichever chat happened to be opened most recently.",
+    "You may draft private or institutional messages for the player. Every draft must identify its exact destination type and target; never rely on whichever chat happened to be opened most recently. Polity and institutional destinations require canonical identities.",
+    ...(allowPersonalCorrespondence ? [
+      "Personal correspondence: default to the polity channel for official letters, even when addressed to an officeholder. If the player explicitly requests a separate direct message to a person (including DM > Name), use that exact person as the private recipient, even without a polity or prior thread. Do not substitute their government or decline merely because the name is absent from the polity roster. For a reply in an existing personal thread, reuse its exact participant name from the thread identity or correspondence lookup. Personal recipients are conversation participants, not new sovereign actors; no formal authority is granted. Do not suggest this option unsolicited.",
+    ] : []),
     "You may also prepare a formal institution-action draft (proposal, submit-for-vote, ballot, or membership invitation) when the current canonical state makes that exact step available. A draft is not execution: the player must explicitly confirm it in the Advisor UI, and native governance validates it again.",
   ];
 

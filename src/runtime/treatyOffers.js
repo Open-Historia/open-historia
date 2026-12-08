@@ -214,20 +214,21 @@ export const answerTreaty = (world, { op = "", ref = "", country = "", date = ""
   if (op !== "sign" && op !== "decline") return nothing("unknown");
   if (fold(offer.to) !== fold(country)) return nothing("not-yours");
   if (op === "decline") return { world: { ...world, treatyOffers: normalizeTreatyOffers(marked("declined")) }, error: "", agreement: null };
-  if (Array.isArray(players) && !players.some((name) => fold(name) === fold(offer.from))) return nothing("maker-gone");
+  if (!offer.drafted && Array.isArray(players) && !players.some((name) => fold(name) === fold(offer.from))) return nothing("maker-gone");
   // (A treaty drafted in a chat, a truce or a peace among them, is made in a war as well.)
   if (!offer.drafted && !isGroupDealType(offer.type) && warBetween(world?.wars, offer.from, offer.to)) {
     return { world: { ...world, treatyOffers: normalizeTreatyOffers(marked("lapsed")) }, error: "at-war", agreement: null };
   }
   const day = clean(date, 40);
   const priorAgreements = list(world?.agreements);
+  const parties = offer.parties?.length >= 2 ? offer.parties : [offer.from, offer.to];
   const agreement = {
     id: uniqueId(priorAgreements, `treaty:${fold(offer.from)}:${fold(offer.to)}:${turn}`, priorAgreements.length),
     title: offer.title,
     type: offer.type,
     status: "active",
     // A drafted treaty's parties as drafted (the one who gives first); a person's treaty its two.
-    parties: offer.parties?.length >= 2 ? offer.parties : [offer.from, offer.to],
+    parties,
     ...(offer.effects ? { effects: offer.effects } : {}),
     startedDate: day,
     lastUpdatedDate: day,

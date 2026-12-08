@@ -9,7 +9,7 @@ const completeActor = (polityKey) => ({
   polityKey,
   politicalSystem: { type: "parliamentary_republic", representation: "electoral" },
   government: { form: "Parliamentary republic", ideology: "Pragmatic constitutional government", rulingPartyIds: ["gov"] },
-  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
   traits: { pragmatism: 60 },
   goals: ["Maintain national security"],
   fears: ["Strategic isolation"],
@@ -225,7 +225,7 @@ test("null fallback power scores remain actionable instead of counting as comple
 // ceiling and failed every time.
 const landscapeOnlyActor = (polityKey) => ({
   ...completeActor(polityKey),
-  parties: [{ id: "gov", name: "Government Party", ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+  parties: [{ id: "gov", name: "Government Party", ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
 });
 
 test("actors missing only their landscape never share a task with other actors", () => {
@@ -313,8 +313,8 @@ test("stale 202/202 coverage reopens an Other-heavy generated electoral roster",
   checkpoint.stagedWorld.politicalActors.byPolity.B = {
     ...completeActor("B"),
     parties: [
-      { id: "gov", name: "Government Party", support: { percent: 50, basis: "generated-estimate" }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] },
-      { id: "opp", name: "Opposition Party", support: { percent: 15, basis: "generated-estimate" }, ideology: "Conservative", publicPriorities: ["Oppose government"] },
+      { id: "gov", name: "Government Party", support: { percent: 50, basis: "generated-estimate" }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } },
+      { id: "opp", name: "Opposition Party", support: { percent: 15, basis: "generated-estimate" }, ideology: "Conservative", publicPriorities: ["Oppose government"], politicalResponse: { issues: { reform: { position: 45, sensitivity: 60, strainResponse: 10 } } } },
     ],
   };
   const task = deriveNextPoliticalWorldV2Task({ checkpoint, inputs });
@@ -334,4 +334,73 @@ test("stale 202/202 actor coverage reopens a behaviorally shallow STANDARD actor
   const task = deriveNextPoliticalWorldV2Task({ checkpoint, inputs });
   assert.equal(task.type, "political-actor");
   assert.deepEqual(task.targets, ["B"]);
+});
+
+test("PW-G2 the V2 staging gate applies uniform Full rather than accepting Standard coverage",()=>{
+  const checkpoint=base(["A"]);
+  const actor=checkpoint.stagedWorld.politicalActors.byPolity.A;
+  const full={polities:["A"],scenarioDate:"2014-03-22",relevanceByPolity:{A:{depth:"full"}}};
+  const rich={...full,relevanceByPolity:{A:{depth:"rich"}}};
+  const accept=inputs=>acceptedPoliticalWorldV2ActorTargets({checkpoint,inputs,targets:["A"]});
+  assert.deepEqual(accept({...full,relevanceByPolity:{A:{depth:"standard"}}}),["A"]);
+  assert.deepEqual(accept(rich),[]);
+  assert.deepEqual(accept(full),[]);
+  actor.parties[0].publicDescription="A governing reform party";
+  assert.deepEqual(accept(rich),["A"]);
+  assert.deepEqual(accept(full),[]);
+  actor.parties[0].publicForeignPolicy=["Maintain treaty commitments"];
+  assert.deepEqual(accept(full),["A"]);
+});
+
+test("PW-G4 workload packing keeps Full requests small and preserves the exact call estimate",()=>{
+  const polities=Array.from({length:10},(_,i)=>"F"+i);
+  const checkpoint=base([]);
+  const inputs={polities,scenarioDate:"2014-03-22",relevanceByPolity:Object.fromEntries(polities.map(key=>[key,{depth:"full"}]))};
+  const task=deriveNextPoliticalWorldV2Task({checkpoint,inputs});
+  assert.deepEqual(task.targets,polities.slice(0,2));
+  assert.equal(summarizePoliticalWorldV2Worklist({checkpoint,inputs}).pending,5);
+  checkpoint.attempts["political-actor:F0"]=1;
+  assert.deepEqual(deriveNextPoliticalWorldV2Task({checkpoint,inputs}).targets,["F0"]);
+  assert.equal(summarizePoliticalWorldV2Worklist({checkpoint,inputs}).pending,6);
+  checkpoint.stagedWorld.politicalActors.byPolity.F0={polityKey:"F0",goals:["x".repeat(90000)]};
+  assert.deepEqual(deriveNextPoliticalWorldV2Task({checkpoint,inputs}).targets,["F0"]);
+});
+
+test("PW-G4 large existing Standard actor context also reduces batch size without splitting its roster",()=>{
+  const polities=["A","B","C","D"];
+  const checkpoint=base([]);
+  for(const key of polities)checkpoint.stagedWorld.politicalActors.byPolity[key]={polityKey:key,goals:["x".repeat(20000)]};
+  const inputs={polities,scenarioDate:"2014-03-22"};
+  assert.deepEqual(deriveNextPoliticalWorldV2Task({checkpoint,inputs}).targets,["A","B"]);
+  assert.equal(summarizePoliticalWorldV2Worklist({checkpoint,inputs}).pending,2);
+});
+
+test("historical worklist isolates large candidates and counts verification batches consistently",()=>{
+  const checkpoint=base();
+  checkpoint.historicalVerificationRequired=true;
+  checkpoint.coverage["political-actor"]=[...inputs.polities];
+  checkpoint.coverage["governing-alignment"]=[...inputs.polities];
+  for(const key of ["institutionDiscovery","institutionGovernance","agreements"])checkpoint.stages[key]="complete";
+  checkpoint.stagedWorld.powerStatus.byPolity=Object.fromEntries(inputs.polities.map(key=>[key,{score:50}]));
+  checkpoint.stagedWorld.politicalActors.byPolity.A.goals=["x".repeat(90000)];
+  const task=deriveNextPoliticalWorldV2Task({checkpoint,inputs});
+  assert.equal(task.type,"temporal-sentinel");
+  assert.deepEqual(task.targets,["A"]);
+  const summary=summarizePoliticalWorldV2Worklist({checkpoint,inputs});
+  assert.equal(summary.pending,2);
+  assert.equal(summary.estimatedCallsRemaining,2);
+});
+
+test("Facts V3 remaining-call estimates account for completed multi-call actors", async () => {
+  const { FACT_ACTOR_CONTRACT } = await import("../politicalWorldV3/factActorTask.js");
+  const checkpoint = base(["A"]);
+  checkpoint.actorGenerationContract = FACT_ACTOR_CONTRACT;
+  checkpoint.coverage["political-actor"] = ["A"];
+  checkpoint.coverage["governing-alignment"] = ["A"];
+  const initial = summarizePoliticalWorldV2Worklist({checkpoint,inputs});
+  checkpoint.modelCallMetrics = Array.from({length:5},(_,i)=>({call:i+1,type:"political-actor",targets:["A"]}));
+  checkpoint.modelCallMetrics.push({call:6,type:"political-actor",targets:["B"]});
+  const revised = summarizePoliticalWorldV2Worklist({checkpoint,inputs});
+  assert.equal(revised.pending,initial.pending);
+  assert.equal(revised.estimatedCallsRemaining-initial.estimatedCallsRemaining,7);
 });

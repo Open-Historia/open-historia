@@ -1,4 +1,15 @@
+import { isHistoricalExperiment, historicalExperimentAllowed } from "../AI/politicalWorldV3/evidencePolicy.js";
+import { POLITICAL_REPRESENTATIONS } from "../../runtime/politicalActors.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import {PoliticsMeter,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
+import { resolveTaskFallbackEntries } from "../AI/providerConfig.js";
+import PoliticalGenerationActivity, {GenerationTiming} from "./PoliticalGenerationActivity.jsx";
+import {POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS} from "../AI/politicalWorldV2/checkpoint.js";
+import DesignerPoliticalDraftReview from "./DesignerPoliticalDraftReview.jsx";
+import { geminiPoliticalPacingSettings, GEMINI_POLITICAL_MAX_RPM } from "../AI/geminiPoliticalPacing.js";
+import {hasPendingScenarioDiplomacy} from "../../runtime/scenarioDiplomacyReview.js";
+import { reviewPoliticalAuthoring, MODERN_DAY_REVIEW_SAMPLE, MODERN_DAY_CONCURRENT_REVIEW_SAMPLE } from "../../runtime/politicalAuthoringReview.js";
+import {uiString} from "../../runtime/translator.js";
 import { authoringCardStyle, authoringOptionStyle } from "./scenarioAuthoringStyles.js";
 
 import { downloadScenarioJsonAsset, loadScenarioDetails, saveScenario } from "../../runtime/library.js";
@@ -433,12 +444,16 @@ const restorePipelineResultFromDiagnostic = (diagnostic, { scenarioId = "", scen
   };
 };
 
-const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } = {}) => {
+const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,designer=false,active=true,blockedByUnsavedContext=false,onReviewDiplomacy,onReviewPolity,onDomainState,navigationRef } = {}) => {
   const [mode, setMode] = useState(POLITICAL_WORLD_GENERATION_MODES.BALANCED);
   const [uniformDepth, setUniformDepth] = useState("rich");
   const [allowRosterExpansion, setAllowRosterExpansion] = useState(false);
   const [busy, setBusy] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [authorReviewState,setAuthorReviewState]=useState({dirty:false,saving:false});
+  const reviewDirty=authorReviewState.dirty,reviewSaving=authorReviewState.busy||authorReviewState.saving;
+  const [reviewWorkspaceOpen,setReviewWorkspaceOpen]=useState(false);
+  usePoliticsDomain(onDomainState,busy||applying||reviewSaving,reviewDirty,designer&&active,busy&&!applying?"generating":"");
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
   const [progressInfo, setProgressInfo] = useState(null);
@@ -450,7 +465,41 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
   const [runKind, setRunKind] = useState("balanced");
   const [pipelineResult, setPipelineResult] = useState(null);
   const [v2Checkpoint, setV2Checkpoint] = useState(null);
+  const [staleV2Checkpoint, setStaleV2Checkpoint] = useState(null);
   const [v2CallBudget, setV2CallBudget] = useState(20);
+  const [v2GrantAmount, setV2GrantAmount] = useState(250);
+  const [v2RunTiming, setV2RunTiming] = useState(null);
+  const [actorReviewBudget, setActorReviewBudget] = useState(8);
+  // (Every entry of the list answers by itself now, a coding agent's too: there is no Agent queue to leave out.)
+  const benchmarkModels = resolveTaskFallbackEntries("politicalWorldGeneration").entries.filter(entry=>entry.model);
+  const [benchmarkModelId,setBenchmarkModelId]=useState(()=>{const route=resolveTaskFallbackEntries("politicalWorldGeneration");return benchmarkModels.find(entry=>entry.id===route.preferredEntryId)?.id||benchmarkModels[0]?.id||"";});
+  const [workspace,setWorkspace]=useState("generation");
+  const [benchmarkScope,setBenchmarkScope]=useState("single");
+  const [benchmarkMode,setBenchmarkMode]=useState("fresh");
+  const [benchmarkEvidence,setBenchmarkEvidence]=useState("strict");
+  const [mainEvidencePolicy,setMainEvidencePolicy]=useState("strict");
+  const [savedRuns,setSavedRuns]=useState([]);
+  const [savedRunId,setSavedRunId]=useState("");
+  const [runsError,setRunsError]=useState("");
+  const [runsDeleteError,setRunsDeleteError]=useState("");
+  const [runsLoading,setRunsLoading]=useState(false);
+  const [benchmarkTarget,setBenchmarkTarget]=useState("");
+  const [livePhase,setLivePhase]=useState("preparing");
+  const [actorReview, setActorReview] = useState(null);
+  const [actorReviewProgress, setActorReviewProgress] = useState(null);
+  const [foundationComparison,setFoundationComparison]=useState(null);
+  const [prototypeRepresentation,setPrototypeRepresentation]=useState("");
+  useEffect(()=>{setSavedRuns([]);setSavedRunId("");setRunsError("");setRunsDeleteError("");},[details?.scenario?.id]);
+  useEffect(()=>{
+    let cancelled=false;
+    const id=details?.scenario?.id;
+    if(!id||!active||workspace!=="benchmark"||busy)return;
+    setRunsLoading(true);
+    import("../AI/politicalWorldV2/actorReview.js").then(m=>m.listPoliticalActorReviewRuns(id)).then(rows=>{
+      if(!cancelled){setSavedRuns(rows);setRunsError("");setSavedRunId(old=>rows.some(row=>row.reviewId===old)?old:"");}
+    }).catch(e=>{if(!cancelled)setRunsError(e?.message||String(e));}).finally(()=>{if(!cancelled)setRunsLoading(false);});
+    return ()=>{cancelled=true;};
+  },[details?.scenario?.id,actorReview?.checkpoint?.updatedAt,busy,workspace,active]);
   const [scenarioTags, setScenarioTags] = useState(null);
   // The last checkpoint save's persistence marker; durable false means a
   // reload would lose the work done since the last good save.
@@ -502,6 +551,16 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
   const unsavedDateRaw = clean(formState?.gameDate);
   const unsavedDate = normalizeGameDate(unsavedDateRaw) || unsavedDateRaw;
   const dateMismatch = Boolean(unsavedDate && scenarioDate && unsavedDate !== scenarioDate);
+  // Visibility is not authorization. Keep the workspace and read-only review
+  // available even while the scenario's canonical inputs are blocked.
+  const pendingDiplomacy = designer && hasPendingScenarioDiplomacy(details?.data?.world?.prehistory);
+  const unsavedContext = designer && (blockedByUnsavedContext || dateMismatch || formState?.canonContextTouched);
+  const generationBlocked = designer && (!active || unsavedContext || pendingDiplomacy);
+  const assertFreshGenerationCanon = freshDetails => {
+    if (designer && hasPendingScenarioDiplomacy(freshDetails?.data?.world?.prehistory)) {
+      throw new Error("Review starting diplomacy before generating or applying Political World.");
+    }
+  };
   const polityCount = inputs?.polities?.length ?? 0;
   const actorCount = Object.keys(inputs?.politicalActors?.byPolity ?? {}).length;
   const politicalWorldState = politicalWorldCapability(inputs?.world ?? details?.data?.world ?? {}, { polityCount });
@@ -524,6 +583,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
     ? (Number(v2Checkpoint.worklistSummary.pending) || 0) + (Number(v2Checkpoint.worklistSummary.running) || 0)
     : v2Jobs.filter((job) => job?.status === "pending" || job?.status === "running").length;
   const v2Unresolved = Array.isArray(v2Checkpoint?.quality?.unresolved) ? v2Checkpoint.quality.unresolved : [];
+  const legislativeReview = Array.isArray(v2Checkpoint?.quality?.legislativeReview) ? v2Checkpoint.quality.legislativeReview : [];
+  const authorReview = useMemo(() => Object.entries(inputs?.politicalActors?.byPolity || {}).filter(([key])=>inputs?.relevanceByPolity?.[key]).map(([key,actor])=>({key,...reviewPoliticalAuthoring(actor, "full")})).filter(row=>row.needs.length || row.electionReview || ["unaccounted","overallocated"].includes(row.legislative.status)), [inputs]);
   const v2PartiallyApplied = new Set((v2Checkpoint?.partialApplications ?? []).flatMap((entry) => entry?.polities ?? [])).size;
   const v2UnresolvedPolityKeys = [...new Set(v2Unresolved.map((entry) => clean(entry?.polityKey)).filter(Boolean))];
   const v2UnresolvedPolityCount = v2UnresolvedPolityKeys.length;
@@ -568,6 +629,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
     const scenarioId = clean(details?.scenario?.id);
     if (!scenarioId || !scenarioDate || !inputs?.world) {
       setV2Checkpoint(null);
+      setStaleV2Checkpoint(null);
       return () => { cancelled = true; };
     }
     (async () => {
@@ -581,7 +643,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
           import("../AI/politicalWorldV2/checkpoint.js"),
           import("../AI/politicalWorldV2/checkpointRebase.js"),
         ]);
-        const checkpoint = await loadPoliticalWorldV2Checkpoint(scenarioId, { scenarioDate });
+        const checkpoint = await loadPoliticalWorldV2Checkpoint(scenarioId);
         const fingerprint = buildPoliticalWorldInputFingerprint({
           scenarioId,
           scenarioDate,
@@ -589,7 +651,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
           roundZeroContext: inputs.roundZeroContext || null,
         });
         let visibleCheckpoint = checkpointMatchesInput(checkpoint, fingerprint) ? checkpoint : null;
-        if (!visibleCheckpoint && checkpoint) {
+        if (!visibleCheckpoint && checkpoint && !unsavedContext && !pendingDiplomacy) {
           const rebased = rebasePoliticalWorldV2ReferenceCanon(checkpoint, inputs, fingerprint);
           if (rebased) {
             visibleCheckpoint = await savePoliticalWorldV2Checkpoint(rebased);
@@ -597,6 +659,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
         }
         if (!cancelled) {
           setV2Checkpoint(visibleCheckpoint);
+          setStaleV2Checkpoint(!visibleCheckpoint ? checkpoint : null);
           if (visibleCheckpoint) {
             // Restore the paid checkpoint's original depth selection before
             // Resume, rather than silently swapping to Balanced on reload.
@@ -613,24 +676,90 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
           }
         }
       } catch {
-        if (!cancelled) setV2Checkpoint(null);
+        if (!cancelled) {setV2Checkpoint(null);setStaleV2Checkpoint(null);}
       }
     })();
     return () => { cancelled = true; };
-  }, [details?.scenario?.id, scenarioDate, inputs?.world]);
+  }, [details?.scenario?.id, scenarioDate, inputs?.world, unsavedContext, pendingDiplomacy]);
 
-  // The panel mounts only while the Politics tab is shown. A run left going
-  // after the author switches tab keeps spending AI calls on results nobody
-  // can see, so leaving stops it; a Political World run pauses with its work
-  // saved and Resume picks it up.
+  // The legacy editor unmounts this panel when leaving Politics. Designer
+  // keeps it mounted while idle and locks navigation during native operations.
+  // An actual unmount still aborts the run so no unseen provider work continues.
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const updateRow = (polityKey, patch) => {
     setRows((current) => current.map((row) => row.polityKey === polityKey ? { ...row, ...patch } : row));
   };
 
+  const runActorReview = async (targets, fresh = false, retryPrepared = null, openOnly=false, continuation=null, prototype=null) => {
+    if (generationBlocked || busy || applying || reviewDirty || reviewSaving || dateMismatch) return;
+    setWorkspace("benchmark"); setBusy(true); setError(""); setActorReviewProgress(null); setActorReview(null); setLivePhase("preparing"); generationStartedAtRef.current=Date.now();
+    const controller = new AbortController(); abortRef.current = controller;
+    try {
+      const freshDetails = await loadScenarioDetails(details.scenario.id);
+      assertFreshGenerationCanon(freshDetails);
+      const tags = await downloadScenarioJsonAsset(details.scenario.id, "tags");
+      const { preparePoliticalActorReview, runPoliticalActorReview, runMinimalPoliticalAuthoringReview, openPoliticalActorReview, listPoliticalActorReviewRuns } = await import("../AI/politicalWorldV2/actorReview.js");
+      const selectedModelId=retryPrepared?retryPrepared.modelPin?.id:benchmarkModelId;
+      const configured=selectedModelId?benchmarkModels.find(entry=>entry.id===selectedModelId):null;
+      if(!openOnly&&selectedModelId&&(!configured||(retryPrepared?.modelPin&&(configured.provider!==retryPrepared.modelPin.provider||configured.model!==retryPrepared.modelPin.model))))throw new Error("Pinned benchmark model is no longer configured. Select a model for a new review.");
+      const modelPin=retryPrepared?retryPrepared.modelPin:configured;
+      const prior=retryPrepared?[]:await listPoliticalActorReviewRuns(details.scenario.id);
+      const benchmarkRun=retryPrepared?.benchmarkRun??(Math.max(0,...prior.map(row=>row.benchmarkRun))+1);
+      const prepared = preparePoliticalActorReview({ details:freshDetails, targets, fresh, countryTags:tags, allowEntityExpansion:retryPrepared?retryPrepared.expansion:allowRosterExpansion, modelPin, benchmarkRun, evidencePolicy:retryPrepared?.evidencePolicy??benchmarkEvidence, ...(retryPrepared?{generationContract:retryPrepared.generationContract}:{}) });
+      if (prepared.inputs.scenarioDate !== scenarioDate) throw new Error("Scenario date changed. Reload before generating.");
+      if(openOnly){
+        const opened=await openPoliticalActorReview({prepared,expectedReviewId:retryPrepared.reviewId});
+        setActorReview(opened);
+        return;
+      }
+      const reviewed=prototype?await runMinimalPoliticalAuthoringReview({prepared,representation:prototype,signal:controller.signal,onPhase:setLivePhase,onProgress:(checkpoint,persistence)=>setActorReviewProgress({calls:checkpoint.modelCalls,budget:checkpoint.totalModelCallCeiling,task:checkpoint.currentTask,durable:persistence?.durable,metrics:checkpoint.modelCallMetrics})}):await runPoliticalActorReview({ prepared, ...(continuation?{continuation}:{maxModelCalls:actorReviewBudget}), requireNew:!retryPrepared, scopedAuthoring:!retryPrepared&&prepared.keys.length===10&&prepared.fresh&&prepared.evidencePolicy==="historical-authoring"&&!!prepared.modelPin, retryDeferred:!!retryPrepared, expectedReviewId:retryPrepared?.reviewId??null, signal:controller.signal, onPhase:setLivePhase, onProgress:(checkpoint,persistence)=>setActorReviewProgress({calls:checkpoint.modelCalls, budget:checkpoint.totalModelCallCeiling, task:checkpoint.currentTask, durable:persistence?.durable, counts:checkpoint.quality?.counts, metrics:checkpoint.modelCallMetrics, attempts:checkpoint.attempts,factPhase:checkpoint.factDraftsByPolity?.[checkpoint.currentTask?.targets?.[0]]?.phase}) });
+      setActorReview(reviewed);
+    } catch (e) { setError(e?.message || String(e)); }
+    finally { abortRef.current=null; setBusy(false); }
+  };
+  const runFoundationComparisonPreview = async () => {
+    if(generationBlocked||busy||applying||reviewDirty||reviewSaving||dateMismatch||benchmarkScope!=="single"||benchmarkMode!=="fresh"||benchmarkEvidence!=="historical-authoring"||!benchmarkTarget||!benchmarkModelId||!historicalExperimentAllowed(inputs?.world,inputs?.historyAuthority,inputs?.scenarioDate))return;
+    if(foundationComparison?.samples.length&&!window.confirm("Start a new comparison? Export the existing comparison first if you need to keep it."))return;
+    const configured=benchmarkModels.find(entry=>entry.id===benchmarkModelId);
+    if(!configured){setError("Select a configured benchmark model.");return;}
+    setWorkspace("benchmark");setBusy(true);setError("");setActorReviewProgress(null);setLivePhase("preparing");generationStartedAtRef.current=Date.now();
+    const controller=new AbortController();abortRef.current=controller;
+    try{
+      const freshDetails=await loadScenarioDetails(details.scenario.id);
+      assertFreshGenerationCanon(freshDetails);
+      const tags=await downloadScenarioJsonAsset(details.scenario.id,"tags");
+      const {preparePoliticalActorReview}=await import("../AI/politicalWorldV2/actorReview.js");
+      const {runFoundationComparison}=await import("../AI/politicalWorldV3/foundationComparisonRun.js");
+      const {callAI}=await import("../AI/main.jsx");
+      const prepared=preparePoliticalActorReview({details:freshDetails,targets:[benchmarkTarget],fresh:true,countryTags:tags,modelPin:configured,evidencePolicy:"historical-authoring"});
+      if(prepared.inputs.scenarioDate!==scenarioDate)throw new Error("Scenario date changed. Reload before generating.");
+      await runFoundationComparison({prepared,polityKey:benchmarkTarget,callModel:callAI,signal:controller.signal,onProgress:report=>{
+        setFoundationComparison(report);
+        setActorReviewProgress({calls:report.attemptedCalls,budget:report.plannedCalls,task:{type:"political-actor",targets:[benchmarkTarget]},factPhase:"acquisition",metrics:report.samples.map(s=>s.metrics).filter(Boolean)});
+      }});
+    }catch(e){setError(e?.message||String(e));}
+    finally{abortRef.current=null;setBusy(false);}
+  };
+  const applyActorReview = async () => {
+    if (generationBlocked || busy || applying || reviewDirty || reviewSaving || !actorReview || Object.keys(actorReview.checkpoint.authorReviewsByPolity||{}).length || v2Checkpoint || staleV2Checkpoint) return;
+    setApplying(true); setError("");
+    try {
+      const freshDetails = await loadScenarioDetails(details.scenario.id);
+      assertFreshGenerationCanon(freshDetails);
+      const {loadPoliticalWorldV2Checkpoint} = await import("../AI/politicalWorldV2/storage.js");
+      if (await loadPoliticalWorldV2Checkpoint(details.scenario.id)) throw new Error("Saved Political World progress belongs to earlier scenario canon. Export or explicitly discard the checkpoint before starting a new run.");
+      const tags = await downloadScenarioJsonAsset(details.scenario.id, "tags");
+      const {applyPoliticalActorReview} = await import("../AI/politicalWorldV2/actorReview.js");
+      const politicalActors = applyPoliticalActorReview({review:actorReview, freshDetails, polityKey:actorReview.report.ready[0], countryTags:tags});
+      const saved = await saveScenario(details.scenario.id, {worldPatch:{politicalActors}});
+      onDetailsChange?.(saved); setActorReview(null); setProgress("Political World saved.");
+    } catch (e) { setError(e?.message || String(e)); }
+    finally {setApplying(false);}
+  };
+
   const generatePoliticalWorld = async ({ retryDeferred = false } = {}) => {
-    if (!inputs || busy || applying) return;
+    if (generationBlocked || !inputs || busy || applying || staleV2Checkpoint) return;
     if (!inputs.scenarioDate) {
       setError("Save a valid scenario start date before generating the Political World.");
       return;
@@ -645,7 +774,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
     }
 
     setBusy(true);
-    setRunKind("political-world-v2");
+    setWorkspace("generation"); setRunKind("political-world-v2");
+    setLivePhase("preparing");
     setError("");
     setLastApplied(null);
     setPipelineResult(null);
@@ -658,12 +788,14 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
     const controller = new AbortController();
     abortRef.current = controller;
     const callsBefore = Number(v2Checkpoint?.modelCalls) || 0;
+    setV2RunTiming({totalElapsedMs:v2Checkpoint?.generationTiming?.totalElapsedMs??0,lastRunElapsedMs:0,priorTimeUnknown:v2Checkpoint?.generationTiming?.priorTimeUnknown??callsBefore>0,sampledAt:generationStartedAtRef.current});
     try {
       // Always reload the saved scenario before v2 starts/resumes. Canon Context
       // is an authority boundary, so generation must never run against a stale
       // React/editor snapshot after the user has just saved universe/reference
       // settings.
       const freshDetails = await loadScenarioDetails(details?.scenario?.id);
+      assertFreshGenerationCanon(freshDetails);
       const freshTags = await downloadScenarioJsonAsset(freshDetails?.scenario?.id || details?.scenario?.id, "tags");
       const freshInputs = buildScenarioPoliticalGenerationInputs(freshDetails, { mode, uniformDepth, maxBatchSize: 8, countryTags: freshTags });
       if (freshInputs.scenarioDate !== inputs.scenarioDate) {
@@ -681,14 +813,16 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
       const next = await generateOrResumePoliticalWorldV2({
         scenarioId: freshDetails?.scenario?.id || details?.scenario?.id,
         inputs: freshInputs,
-        qualityMode: "canonical",
+        qualityMode: "canonical", actorEvidencePolicy:v2Checkpoint?.actorEvidencePolicy??mainEvidencePolicy,
         maxModelCalls: Math.max(1, Math.trunc(Number(v2CallBudget) || 20)),
         allowEntityExpansion: allowRosterExpansion,
         retryDeferred,
         signal: controller.signal,
+        onPhase:setLivePhase,
         onProgress: ({ checkpoint, summary, quality, runningJob, persistence }) => {
           setV2Persistence(persistence || null);
           setV2Checkpoint(checkpoint);
+          if(checkpoint.generationTiming)setV2RunTiming({...checkpoint.generationTiming,sampledAt:Date.now()});
           const type = clean(runningJob?.type);
           const labels = {
             "institution-discovery": "Discovering institutions…",
@@ -784,11 +918,12 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
   };
 
   const applyPoliticalWorld = async () => {
-    if (!details?.scenario?.id || !applyReady || busy || applying) return;
+    if (generationBlocked || !details?.scenario?.id || !applyReady || busy || applying) return;
     setApplying(true);
     setError("");
     try {
       const freshDetails = await loadScenarioDetails(details.scenario.id);
+      assertFreshGenerationCanon(freshDetails);
       const freshDate = savedScenarioDate(freshDetails);
 
       if (runKind === "political-world-v2") {
@@ -877,16 +1012,17 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
   // checkpoint, staged work included, so unapplied work survives cleared site
   // data, a reinstall or a new machine; Restore Run Log reads it back.
   const exportPoliticalWorldV2Checkpoint = async () => {
-    if (!v2Checkpoint) return;
+    const checkpoint = v2Checkpoint || staleV2Checkpoint;
+    if (!checkpoint) return;
     setError("");
     try {
       const { buildPoliticalWorldV2CheckpointFile } = await import("../AI/politicalWorldV2/checkpointFile.js");
       const scenarioName = clean(details?.scenario?.name || details?.scenario?.id || "scenario");
       const file = buildPoliticalWorldV2CheckpointFile({
-        checkpoint: v2Checkpoint,
+        checkpoint,
         scenario: { id: clean(details?.scenario?.id), name: scenarioName },
       });
-      downloadJsonFile(`political-world-checkpoint-${safeFileToken(scenarioName)}-${safeFileToken(v2Checkpoint.scenarioDate || scenarioDate)}.json`, file);
+      downloadJsonFile(`political-world-checkpoint-${safeFileToken(scenarioName)}-${safeFileToken(checkpoint.scenarioDate || scenarioDate)}.json`, file);
     } catch (nextError) {
       setError(`Could not export the Political World checkpoint: ${nextError?.message || String(nextError)}`);
     }
@@ -896,11 +1032,13 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
   // step of further calls (recorded in the checkpoint), or throw the checkpoint
   // away and start again.
   const allowMoreV2Calls = async () => {
-    if (!v2Checkpoint || busy || applying) return;
+    if (generationBlocked || !v2Checkpoint || busy || applying) return;
+    setApplying(true);
     setError("");
     try {
       const { grantPoliticalWorldV2Calls } = await import("../AI/politicalWorldV2/pipeline.js");
-      const next = await grantPoliticalWorldV2Calls(v2Checkpoint);
+      const next = await grantPoliticalWorldV2Calls(v2Checkpoint, {amount:v2GrantAmount});
+      setV2Persistence(next.persistence||null);
       const amount = Number(next?.ceilingGrants?.at(-1)?.amount) || 0;
       setV2Checkpoint(next);
       setProgress(amount === 1
@@ -908,26 +1046,33 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
         : `Allowed ${amount} more AI calls. Resume Generation continues the saved work.`);
     } catch (nextError) {
       setError(nextError?.message || String(nextError));
+    } finally {
+      setApplying(false);
     }
   };
 
   const discardV2Checkpoint = async () => {
-    if (!v2Checkpoint || busy || applying) return;
+    const checkpoint = v2Checkpoint || staleV2Checkpoint;
+    if (generationBlocked || !checkpoint || busy || applying) return;
     if (!discardArmed) {
       setDiscardArmed(true);
       return;
     }
     setDiscardArmed(false);
+    setApplying(true);
     setError("");
     try {
       const { discardPoliticalWorldV2Checkpoint } = await import("../AI/politicalWorldV2/pipeline.js");
-      await discardPoliticalWorldV2Checkpoint(v2Checkpoint.scenarioId || details?.scenario?.id);
+      await discardPoliticalWorldV2Checkpoint(checkpoint.scenarioId || details?.scenario?.id);
       setV2Checkpoint(null);
+      setStaleV2Checkpoint(null);
       setProgressInfo(null);
       setV2Persistence(null);
       setProgress("Political World checkpoint discarded. Generate Political World starts a fresh run.");
     } catch (nextError) {
       setError(nextError?.message || String(nextError));
+    } finally {
+      setApplying(false);
     }
   };
 
@@ -935,11 +1080,12 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
   // once all of it is done) into the scenario now, and keep the checkpoint for
   // the rest.
   const applyCompleteV2Work = async () => {
-    if (!details?.scenario?.id || !v2Checkpoint || busy || applying) return;
+    if (generationBlocked || !details?.scenario?.id || !v2Checkpoint || busy || applying) return;
     setApplying(true);
     setError("");
     try {
       const freshDetails = await loadScenarioDetails(details.scenario.id);
+      assertFreshGenerationCanon(freshDetails);
       const freshDate = savedScenarioDate(freshDetails);
       if (freshDate !== v2Checkpoint.scenarioDate) {
         throw new Error(`Scenario start date changed from ${v2Checkpoint.scenarioDate} to ${freshDate || "<blank>"}. Resume from a fresh v2 checkpoint.`);
@@ -988,7 +1134,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
 
   const generate = async (testMode = false) => {
     const generationInputs = testMode ? testInputs : inputs;
-    if (!generationInputs || busy || applying) return;
+    if (generationBlocked || !generationInputs || busy || applying) return;
     if (!generationInputs.scenarioDate) {
       setError("Save a valid scenario start date before generating political state.");
       return;
@@ -1010,6 +1156,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
     const controller = new AbortController();
     abortRef.current = controller;
     try {
+      if (designer) assertFreshGenerationCanon(await loadScenarioDetails(details.scenario.id));
       const { generatePoliticalWorldProposals } = await import("../AI/politicalWorldGenerator.js");
       const allowEntityExpansionByPolity = allowRosterExpansion
         ? Object.fromEntries(Object.keys(generationInputs.politicalActors?.byPolity ?? {}).map((polityKey) => [polityKey, true]))
@@ -1075,7 +1222,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
 
 
   const repairGoverningAlignment = async () => {
-    if (!inputs || busy || applying) return;
+    if (generationBlocked || !inputs || busy || applying) return;
     if (!inputs.scenarioDate) {
       setError("Save a valid scenario start date before repairing governing alignment.");
       return;
@@ -1097,6 +1244,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
     const controller = new AbortController();
     abortRef.current = controller;
     try {
+      if (designer) assertFreshGenerationCanon(await loadScenarioDetails(details.scenario.id));
       const { generatePoliticalGoverningAlignmentRepair } = await import("../AI/politicalGoverningAlignmentRepair.js");
       const nextResult = await generatePoliticalGoverningAlignmentRepair({
         ...inputs,
@@ -1150,7 +1298,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
 
 
   const recheckHistory = async () => {
-    if (!details?.scenario?.id || !result || busy || applying) return;
+    if (generationBlocked || !details?.scenario?.id || !result || busy || applying) return;
     if (dateMismatch) {
       setError("The Scenario Editor date has unsaved changes. Save the scenario before re-checking timeline canon.");
       return;
@@ -1167,6 +1315,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
     abortRef.current = controller;
     try {
       const freshDetails = await loadScenarioDetails(details.scenario.id);
+      assertFreshGenerationCanon(freshDetails);
       const freshInputs = buildScenarioPoliticalGenerationInputs(freshDetails, { mode, uniformDepth, maxBatchSize: 8 });
       if (freshInputs.scenarioDate !== result.scenarioDate) {
         throw new Error(`Scenario start date changed from ${result.scenarioDate} to ${freshInputs.scenarioDate || "<blank>"}. Generate political proposals again for the new canonical date.`);
@@ -1244,7 +1393,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
 
   const restoreRunLog = async (event) => {
     const file = event?.target?.files?.[0];
-    if (!file || busy || applying) return;
+    if (generationBlocked || !file || busy || applying || staleV2Checkpoint) return;
+    setApplying(true);
     setError("");
     setLastApplied(null);
     try {
@@ -1256,6 +1406,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
         ]);
         // Checked against the saved scenario, exactly as a Resume would run.
         const freshDetails = await loadScenarioDetails(details?.scenario?.id);
+      assertFreshGenerationCanon(freshDetails);
         const freshInputs = buildScenarioPoliticalGenerationInputs(freshDetails, { mode, uniformDepth, maxBatchSize: 8 });
         const restoredCheckpoint = restorePoliticalWorldV2CheckpointFile(diagnostic, {
           scenarioId: details?.scenario?.id,
@@ -1309,6 +1460,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
     } catch (nextError) {
       setError(`Could not restore Political World run log: ${nextError?.message || String(nextError)}`);
     } finally {
+      setApplying(false);
       if (event?.target) event.target.value = "";
     }
   };
@@ -1351,7 +1503,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
   const cancel = () => abortRef.current?.abort();
 
   const applySelected = async () => {
-    if (!details?.scenario?.id || !result || !selectedCount || busy || applying) return;
+    if (generationBlocked || !details?.scenario?.id || !result || !selectedCount || busy || applying) return;
     setApplying(true);
     setError("");
     try {
@@ -1383,6 +1535,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
       // Scenario Editor may have been saved by another action meanwhile; applying a
       // stale world snapshot would silently roll those changes back.
       const freshDetails = await loadScenarioDetails(details.scenario.id);
+      assertFreshGenerationCanon(freshDetails);
       const freshDate = savedScenarioDate(freshDetails);
       if (freshDate !== result.scenarioDate) {
         throw new Error(`Scenario start date changed from ${result.scenarioDate} to ${freshDate || "<blank>"}. Regenerate political proposals for the new canonical date.`);
@@ -1421,9 +1574,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
     }
   };
 
-  return (
-    <div style={panelStyle}>
-      <div style={{ alignItems: "flex-start", display: "flex", gap: "0.75rem", justifyContent: "space-between" }}>
+  const statusHeader=(<><div style={{ alignItems: "flex-start", display: "flex", gap: "0.75rem", justifyContent: "space-between" }}>
         <div>
           <div style={{ fontSize: "1rem", fontWeight: 800 }}>Political World</div>
           <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.78rem", lineHeight: 1.55, marginTop: "0.3rem" }}>
@@ -1441,9 +1592,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
           : politicalWorldSparse
             ? `This scenario already has ${actorCount} Political Actor${actorCount === 1 ? "" : "s"}, but coverage is incomplete. Generation can fill the missing political world without replacing authored state.`
             : `This scenario already has a Political World with ${actorCount} Political Actor${actorCount === 1 ? "" : "s"}. You can regenerate missing pieces or use the repair tools below when needed.`}
-      </div>
-
-      <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: "0.85rem" }}>
+      </div></>);
+  const scenarioMetrics=(<><div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: "0.85rem" }}>
         <div style={{ background: "var(--oh-grey-raised)", borderRadius: 12, padding: "0.65rem" }}>
           <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.65rem", textTransform: "uppercase" }}>Start date</div>
           <div style={{ fontSize: "0.82rem", fontWeight: 700, marginTop: "0.15rem" }}>{scenarioDate || "Not set"}</div>
@@ -1456,21 +1606,22 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
           <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.65rem", textTransform: "uppercase" }}>Political actors</div>
           <div style={{ fontSize: "0.82rem", fontWeight: 700, marginTop: "0.15rem" }}>{actorCount}</div>
         </div>
-      </div>
-
-      <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.55rem", marginTop: "0.85rem" }}>
-        {!v2Ready && (
-          <button disabled={busy || applying || dateMismatch} onClick={() => generatePoliticalWorld({ retryDeferred: v2NeedsRetry })} style={{ ...buttonStyle, background: "var(--oh-grey-raised)", borderColor: "var(--oh-grey-border-strong)", minWidth: "11.5rem", opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">
+      </div></>);
+  const runActions=(<><div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.55rem", marginTop: "0.85rem" }}>
+        {!v2Ready && (!designer||!busy) && (
+          <button disabled={generationBlocked || busy || applying || dateMismatch || Boolean(staleV2Checkpoint)} onClick={() => generatePoliticalWorld({ retryDeferred: v2NeedsRetry })} style={{ ...buttonStyle, background: "var(--oh-grey-raised)", borderColor: "var(--oh-grey-border-strong)", minWidth: "11.5rem", opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">
             {busy && runKind === "political-world-v2" ? "Building Political World…" : (v2Checkpoint ? "Continue Generation" : "Generate Political World")}
           </button>
         )}
-        <button disabled={!applyReady || busy || applying || dateMismatch} onClick={applyPoliticalWorld} style={{ ...buttonStyle, background: "rgba(34,197,94,0.22)", borderColor: "rgba(74,222,128,0.34)", minWidth: "10.5rem", opacity: !applyReady || busy || applying || dateMismatch ? 0.5 : 1 }} type="button">
+        <button hidden={designer&&(busy||!applyReady)} disabled={generationBlocked || !applyReady || busy || applying || dateMismatch} onClick={applyPoliticalWorld} style={{ ...buttonStyle, background: "rgba(34,197,94,0.22)", borderColor: "rgba(74,222,128,0.34)", minWidth: "10.5rem", opacity: !applyReady || busy || applying || dateMismatch ? 0.5 : 1 }} type="button">
           {applying ? "Applying to Scenario…" : "Apply to Scenario"}
         </button>
         {busy && <button onClick={cancel} style={{ ...buttonStyle, background: "rgba(127,29,29,0.3)" }} type="button">Pause</button>}
       </div>
       <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.7rem", lineHeight: 1.5, marginTop: "0.45rem" }}>
-        {busy && runKind === "political-world-v2"
+        {designer && generationBlocked
+          ? uiString("Generation on hold")
+          : busy && runKind === "political-world-v2"
           ? "Progress is saved as you go. You can pause and continue later."
           : v2NeedsRetry
             ? `${v2RetryPolityCount} ${v2RetryPolityCount === 1 ? "polity needs" : "polities need"} another attempt. Completed work is saved. Continue Generation retries only unfinished polities. You can close the editor and continue later.`
@@ -1478,12 +1629,9 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
               ? "Generation is complete. Review the summary below, then apply it to the scenario."
               : v2Checkpoint
                 ? "Completed work is saved. Continue Generation picks up unfinished work only. You can close the editor and come back later."
-                : "Generation is staged for review and saves progress as it goes. Nothing is written to the scenario until Apply to Scenario succeeds."}
-      </div>
-
-      <details style={{ background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)", borderRadius: 12, marginTop: "0.7rem", padding: "0.55rem 0.65rem" }}>
-        <summary style={{ color: "var(--oh-grey-muted)", cursor: "pointer", fontSize: "0.72rem", fontWeight: 700 }}>Advanced generation settings & repair tools</summary>
-        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.65rem" }}>
+                : "V3 generation saves missing-only political facts as it goes. Historical review is model-based, not independent source verification. Nothing is written to the scenario until Apply to Scenario succeeds."}
+      </div></>);
+  const budgetField=(<>
           <label style={{ alignItems: "center", color: "var(--oh-grey-muted)", display: "inline-flex", fontSize: "0.68rem", gap: "0.35rem" }}>
             Maximum AI requests this run
             <input
@@ -1496,12 +1644,16 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
               value={v2CallBudget}
             />
           </label>
+  </>);
+  const legacyModeField=(<>
           <label style={{ alignItems: "center", color: "var(--oh-grey-muted)", display: "inline-flex", fontSize: "0.68rem", gap: "0.35rem" }}>
             Generation mode
             <select disabled={busy || applying || Boolean(v2Checkpoint)} onChange={(event) => setMode(event.target.value)} style={selectStyle} value={mode}>
               {MODE_OPTIONS.map((option) => <option key={option.id} style={{ ...authoringOptionStyle }} value={option.id}>{option.label}</option>)}
             </select>
           </label>
+  </>);
+  const uniformField=(<>
           {mode === POLITICAL_WORLD_GENERATION_MODES.UNIFORM && (
             <label style={{ alignItems: "center", color: "var(--oh-grey-muted)", display: "inline-flex", fontSize: "0.68rem", gap: "0.35rem" }}>
               Detail for every active polity
@@ -1510,20 +1662,20 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
               </select>
             </label>
           )}
-          <button disabled={busy || applying || dateMismatch} onClick={() => generate(false)} style={{ ...buttonStyle, opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">Generate Missing Politics</button>
-          <button disabled={busy || applying || dateMismatch} onClick={repairGoverningAlignment} style={{ ...buttonStyle, opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">Repair Governing Alignment</button>
-          <button disabled={busy || applying || dateMismatch} onClick={() => generate(true)} style={{ ...buttonStyle, opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">Test 15 Polities</button>
+  </>);
+  const repairActions=(<>
+          <button disabled={generationBlocked || busy || applying || dateMismatch} onClick={() => generate(false)} style={{ ...buttonStyle, opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">Generate Missing Politics (legacy)</button>
+          <button disabled={generationBlocked || busy || applying || dateMismatch} onClick={repairGoverningAlignment} style={{ ...buttonStyle, opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">Repair Governing Alignment</button>
+          <button disabled={generationBlocked || busy || applying || dateMismatch} onClick={() => generate(true)} style={{ ...buttonStyle, opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">Test 15 Polities (legacy)</button>
           <input accept={acceptFor("application/json,.json")} onChange={restoreRunLog} ref={restoreRunLogInputRef} style={{ display: "none" }} type="file" />
-          <button disabled={busy || applying || dateMismatch} onClick={() => restoreRunLogInputRef.current?.click()} style={{ ...buttonStyle, opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">Restore Run Log</button>
-          {result && !busy && runKind !== "governing-alignment-repair" && runKind !== "political-world-unified" && <button disabled={applying || dateMismatch} onClick={recheckHistory} style={buttonStyle} type="button">Re-check Timeline Canon</button>}
+          <button disabled={generationBlocked || busy || applying || dateMismatch || Boolean(staleV2Checkpoint)} onClick={() => restoreRunLogInputRef.current?.click()} style={{ ...buttonStyle, opacity: busy || applying || dateMismatch ? 0.55 : 1 }} type="button">Restore Run Log</button>
+          {result && !busy && runKind !== "governing-alignment-repair" && runKind !== "political-world-unified" && <button disabled={generationBlocked || applying || dateMismatch} onClick={recheckHistory} style={buttonStyle} type="button">Re-check Timeline Canon</button>}
           {result && !busy && runKind !== "political-world-unified" && <button onClick={downloadRunLog} style={buttonStyle} type="button">Download Run Log</button>}
           {v2NeedsRetry && <span style={{ color: "var(--oh-grey-muted)", fontSize: "0.66rem" }}>Use Continue Generation above to retry unfinished polities.</span>}
           {v2Checkpoint && <button onClick={downloadPoliticalWorldV2Diagnostic} style={buttonStyle} type="button">Download Generation Diagnostic</button>}
-          {v2Checkpoint && <button disabled={busy} onClick={exportPoliticalWorldV2Checkpoint} style={{ ...buttonStyle, opacity: busy ? 0.55 : 1 }} type="button">Export Checkpoint</button>}
-        </div>
-        <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.66rem", lineHeight: 1.45, marginTop: "0.5rem" }}>
-          {MODE_OPTIONS.find((option) => option.id === mode)?.description}
-        </div>
+          {v2Checkpoint && <button disabled={busy||applying} onClick={exportPoliticalWorldV2Checkpoint} style={{ ...buttonStyle, opacity: busy ? 0.55 : 1 }} type="button">Export Checkpoint</button>}
+  </>);
+  const modeGuidance=(<>
         <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.66rem", lineHeight: 1.45, marginTop: "0.35rem" }}>
           Generation mode applies to Generate Political World and to Generate Missing Politics.
         </div>
@@ -1537,16 +1689,29 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
             Generation depth is locked while this saved checkpoint exists. Continue or apply the saved work before starting with another depth.
           </div>
         )}
+  </>);
+  const repairGuidance=(<>
         <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.66rem", lineHeight: 1.45, marginTop: "0.5rem" }}>
           Repair Governing Alignment can only fill missing rulingPartyIds / coalitionPartyIds from party IDs that already exist and never runs the temporal verifier.
         </div>
+  </>);
+  const expansionField=(<>
         <label style={{ alignItems: "flex-start", color: "var(--oh-grey-muted)", display: "flex", fontSize: "0.68rem", gap: "0.45rem", lineHeight: 1.45, marginTop: "0.65rem" }}>
           <input checked={allowRosterExpansion} disabled={busy || applying} onChange={(event) => setAllowRosterExpansion(event.target.checked)} type="checkbox" />
-          <span><strong>Allow roster expansion proposals.</strong> This also affects the main Political World generation run. Leave it off for the safest preserve-authored-rosters behavior.</span>
+          <span><strong>Allow roster expansion proposals.</strong> This also requests reconciliation of known unaccounted legislative seats in the main generation run. Unresolved seat allocations may require author review. Leave it off to preserve authored rosters.</span>
         </label>
-      </details>
-
-      {dateMismatch && (
+  </>);
+  const advancedSettings=(<details style={{ background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)", borderRadius: 12, marginTop: "0.7rem", padding: "0.55rem 0.65rem" }}>
+        <summary style={{ color: "var(--oh-grey-muted)", cursor: "pointer", fontSize: "0.72rem", fontWeight: 700 }}>Advanced generation settings & repair tools</summary>
+        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.65rem" }}>
+          {budgetField}{legacyModeField}{uniformField}{repairActions}
+        </div>
+        <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.66rem", lineHeight: 1.45, marginTop: "0.5rem" }}>
+          {MODE_OPTIONS.find((option) => option.id === mode)?.description}
+        </div>
+        {modeGuidance}{repairGuidance}{expansionField}
+      </details>);
+  const reviewContent=(<>{busy&&workspace!=="benchmark"&&runKind==="political-world-v2"&&<PoliticalGenerationActivity startedAt={generationStartedAtRef.current} phase={livePhase} progress={{calls:v2Checkpoint?.modelCalls,task:v2Checkpoint?.currentTask,counts:v2Checkpoint?.quality?.counts,metrics:v2Checkpoint?.modelCallMetrics,attempts:v2Checkpoint?.attempts,factPhase:v2Checkpoint?.factDraftsByPolity?.[v2Checkpoint?.currentTask?.targets?.[0]]?.phase}} budget={v2Checkpoint?.totalModelCallCeiling||v2CallBudget} timing={v2RunTiming}/>}{dateMismatch && (
         <div style={{ background: "rgba(245,158,11,0.11)", border: "1px solid rgba(245,158,11,0.28)", borderRadius: 12, color: "#fde68a", fontSize: "0.75rem", marginTop: "0.7rem", padding: "0.65rem" }}>
           Save the Scenario Editor first: the visible date ({unsavedDate}) differs from the saved date ({scenarioDate}). Political World generation always uses saved scenario data.
         </div>
@@ -1597,7 +1762,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
           )}
         </div>
       )}
-      {progress && <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.75rem", marginTop: "0.7rem" }}>{progress}</div>}
+      {progress && !(designer && !busy && runKind === "political-world-v2" && v2Checkpoint?.pauseReason === "model-call-budget" && progress.startsWith("Generation paused after ")) && <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.75rem", marginTop: "0.7rem" }}>{progress}</div>}
       {v2Persistence?.durable === false && (
         <div style={{ background: "rgba(245,158,11,0.11)", border: "1px solid rgba(245,158,11,0.28)", borderRadius: 12, color: "#fde68a", fontSize: "0.75rem", marginTop: "0.7rem", padding: "0.65rem" }}>
           This device did not save the latest Political World progress. Reloading now would lose the work done since the last save.
@@ -1610,6 +1775,31 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
         </div>
       )}
 
+      {staleV2Checkpoint && !busy && <div role="alert" style={{border:"1px solid var(--oh-grey-border)",padding:"0.7rem",borderRadius:12,marginTop:"0.7rem"}}>
+        <strong>Checkpoint needs review</strong><p>Saved Political World progress belongs to earlier scenario canon. Export or explicitly discard the checkpoint before starting a new run.</p>
+        <button type="button" style={buttonStyle} onClick={exportPoliticalWorldV2Checkpoint}>Export Checkpoint</button> <button type="button" disabled={generationBlocked||applying} style={buttonStyle} onClick={discardV2Checkpoint}>{discardArmed?"Discard for good":"Discard checkpoint"}</button>
+      </div>}
+      {authorReview.length>0 && !busy && <details style={{border:"1px solid var(--oh-grey-border)",borderRadius:12,marginTop:"0.7rem",padding:"0.65rem",fontSize:"0.72rem"}}>
+        <summary>{uiString("Saved political profiles to review ({{count}})",{count:authorReview.length})}</summary>
+        <p>These are gaps in saved profiles, not proof of historical errors. Apply or export staged work before changing scenario canon.</p>
+        {authorReview.map(row=><details key={row.key} style={{padding:"0.35rem 0",borderTop:"1px solid var(--oh-grey-border)"}}><summary><span data-no-translate>{row.key}</span> | {uiString("{{count}} generation needs",{count:row.needs.length})}</summary>
+          {["unaccounted","overallocated"].includes(row.legislative.status)&&<p>{row.legislative.status==="overallocated"?uiString("{{recorded}}/{{capacity}} recorded seats exceed chamber capacity.",row.legislative):uiString("{{recorded}}/{{capacity}} seats recorded; {{unaccounted}} unaccounted.",row.legislative)}</p>}
+          {row.representation.reason==="insufficient-generated-electoral-coverage"&&<p>{uiString("Named reliable support: {{percent}}%",{percent:row.representation.reliableNamedCoverage})}</p>}
+          {row.electionReview&&<p>{row.electionReview==="legacy-unresolved"?uiString("Review legacy election text"):uiString("Election kind is unspecified")}</p>}
+          {row.needs.length>0&&<p data-no-translate>{row.needs.join(", ")}</p>}
+          {row.publicContext.map(target=><div key={target.collection+target.id} data-no-translate>{target.collection}[{target.id}]: {target.fields.join(", ")}</div>)}
+          {row.responseProfiles.map(target=><div key={target.collection+target.id} data-no-translate>{target.collection}[{target.id}].politicalResponse</div>)}
+          {onReviewPolity&&<button type="button" disabled={applying} style={buttonStyle} onClick={()=>onReviewPolity(row.key)}>Review</button>}
+          {row.needs.length>0&&<button type="button" disabled={generationBlocked||applying||busy} style={buttonStyle} onClick={()=>runActorReview([row.key])}>Preview enrichment</button>}
+        </details>)}
+      </details>}
+      {legislativeReview.length > 0 && !busy && runKind === "political-world-v2" && (
+        <details style={{ color: "var(--oh-grey-text)", border: "1px solid var(--oh-grey-border)", borderRadius: 12, marginTop: "0.7rem", padding: "0.65rem", fontSize: "0.72rem" }}>
+          <summary>{uiString("Legislative seat review ({{count}})", { count: legislativeReview.length })}</summary>
+          <p>Unaccounted seats are not necessarily vacant. Existing allocations are preserved.</p>
+          {legislativeReview.map(row => <div key={row.polityKey}><span data-no-translate>{row.polityKey}: </span>{row.status === "overallocated" ? uiString("{{recorded}}/{{capacity}} recorded seats exceed chamber capacity.", row) : uiString("{{recorded}}/{{capacity}} seats recorded; {{unaccounted}} unaccounted.", row)}</div>)}
+        </details>
+      )}
       {v2Checkpoint && !busy && runKind === "political-world-v2" && (
         <div style={{ background: v2Ready ? "rgba(34,197,94,0.08)" : "rgba(255,255,255,0.035)", border: `1px solid ${v2Ready ? "rgba(74,222,128,0.24)" : "var(--oh-grey-border)"}`, borderRadius: 12, marginTop: "0.8rem", padding: "0.75rem" }}>
           <div style={{ alignItems: "center", display: "flex", gap: "0.6rem", justifyContent: "space-between" }}>
@@ -1618,9 +1808,17 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
             </div>
             <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.66rem" }}>{v2Ready ? "ready" : (v2NeedsRetry ? "needs another attempt" : "saved")}</div>
           </div>
-          <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.7rem", lineHeight: 1.55, marginTop: "0.3rem" }}>
+          {designer ? <div className="oh-generation-checkpoint-summary">
+            <div className="oh-generation-checkpoint-facts">
+              <div><small>Institutions</small><strong data-no-translate>{v2Counts.institutions ?? 0}</strong></div>
+              <div><small>Agreements</small><strong data-no-translate>{v2Counts.agreements ?? 0}</strong></div>
+              <div><small>AI requests</small><strong data-no-translate>{v2Checkpoint.modelCalls ?? 0}{v2Checkpoint.totalModelCallCeiling ? <span> / {v2Checkpoint.totalModelCallCeiling}</span> : null}</strong></div>
+            </div>
+            <CallsToFinish estimated={Number(v2Checkpoint.worklistSummary?.estimatedCallsRemaining) || 0} />
+          </div> : <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.7rem", lineHeight: 1.55, marginTop: "0.3rem" }}>
             <CheckpointCounts checkpoint={v2Checkpoint} counts={v2Counts} ready={v2PolitiesReady} total={v2TotalPolities} needsRetry={v2NeedsRetry} retryCount={v2RetryPolityCount} unresolvedCount={v2UnresolvedPolityCount} />
-          </div>
+          </div>}
+          <div style={{marginTop:"0.5rem"}}><GenerationTiming timing={v2Checkpoint.generationTiming}/></div>
           {v2PartiallyApplied > 0 && (
             <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.7rem", marginTop: "0.3rem" }}>
               {v2PartiallyApplied === 1
@@ -1642,13 +1840,14 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
                     : ["provider-quota", "provider-rate-limit", "provider-unavailable", "provider-config", "task-error", "storage-unavailable"].includes(v2Checkpoint.pauseReason)
                       ? (v2Checkpoint.lastError || "Generation paused because the current AI provider could not complete a step. Completed work is saved; continue after the provider issue is resolved.")
                       : `${v2UnresolvedPolityCount} ${v2UnresolvedPolityCount === 1 ? "polity remains" : "polities remain"} unfinished. Completed work is saved.`}</span>
-              {v2UnresolvedPolityKeys.length > 0 && <div style={{ marginTop: "0.25rem" }}>Still unfinished: {v2UnresolvedPolityKeys.slice(0, 8).join(" · ")}{v2UnresolvedPolityKeys.length > 8 ? "…" : ""}</div>}
+              {v2UnresolvedPolityKeys.length > 0 && (designer ? <details className="oh-generation-unfinished"><summary>{uiString("Still unfinished:")} <span data-no-translate>{v2UnresolvedPolityCount}</span></summary><ul>{v2UnresolvedPolityKeys.map(key=><li key={key} data-no-translate>{key}</li>)}</ul></details> : <div style={{ marginTop: "0.25rem" }}>Still unfinished: {v2UnresolvedPolityKeys.slice(0, 8).join(" · ")}{v2UnresolvedPolityKeys.length > 8 ? "…" : ""}</div>)}
               {v2Checkpoint.pauseReason === "total-model-call-budget" && (
                 <>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.5rem" }}>
-                    <button disabled={applying} onClick={allowMoreV2Calls} style={{ ...buttonStyle, opacity: applying ? 0.55 : 1 }} type="button">Allow more AI calls</button>
-                    <button disabled={applying || dateMismatch} onClick={applyCompleteV2Work} style={{ ...buttonStyle, opacity: applying || dateMismatch ? 0.55 : 1 }} type="button">{applying ? "Applying to Scenario…" : "Apply what is complete"}</button>
-                    <button disabled={applying} onClick={discardV2Checkpoint} style={{ ...buttonStyle, background: discardArmed ? "rgba(127,29,29,0.3)" : buttonStyle.background, opacity: applying ? 0.55 : 1 }} type="button">{discardArmed ? "Discard for good" : "Discard checkpoint"}</button>
+                    <label style={{display:"flex",alignItems:"center",gap:"0.4rem"}}><span>Additional AI calls</span><select style={buttonStyle} value={v2GrantAmount} disabled={generationBlocked||applying} onChange={event=>setV2GrantAmount(Number(event.target.value))}>{POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS.map(amount=><option key={amount} value={amount}>{amount}</option>)}</select></label>
+                    <button disabled={generationBlocked || applying} onClick={allowMoreV2Calls} style={{ ...buttonStyle, opacity: applying ? 0.55 : 1 }} type="button">{uiString("Allow {{count}} more AI calls",{count:v2GrantAmount})}</button>
+                    <button disabled={generationBlocked || applying || dateMismatch} onClick={applyCompleteV2Work} style={{ ...buttonStyle, opacity: applying || dateMismatch ? 0.55 : 1 }} type="button">{applying ? "Applying to Scenario…" : "Apply what is complete"}</button>
+                    <button disabled={generationBlocked || applying} onClick={discardV2Checkpoint} style={{ ...buttonStyle, background: discardArmed ? "rgba(127,29,29,0.3)" : buttonStyle.background, opacity: applying ? 0.55 : 1 }} type="button">{discardArmed ? "Discard for good" : "Discard checkpoint"}</button>
                   </div>
                   <div style={{ marginTop: "0.4rem" }}>Apply what is complete writes only the polities that passed every check into the scenario, with the institutions and standing agreements once all of them are done. Everything else stays in this checkpoint for a later run.</div>
                 </>
@@ -1694,7 +1893,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
               style={{ ...selectStyle, flex: 1, minWidth: 0 }}
               value={filter}
             />
-            <button disabled={!selectedCount || applying} onClick={applySelected} style={{ ...buttonStyle, background: "rgba(34,197,94,0.18)", borderColor: "rgba(34,197,94,0.3)", opacity: !selectedCount || applying ? 0.5 : 1 }} type="button">
+            <button disabled={generationBlocked || !selectedCount || applying} onClick={applySelected} style={{ ...buttonStyle, background: "rgba(34,197,94,0.18)", borderColor: "rgba(34,197,94,0.3)", opacity: !selectedCount || applying ? 0.5 : 1 }} type="button">
               {applying ? "Applying…" : `Apply Selected (${selectedCount})`}
             </button>
           </div>
@@ -1752,9 +1951,189 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange } =
             })}
           </div>
         </div>
-      )}
+      )}</>);
+  const historicalExperimentEnabled=benchmarkMode==="fresh"&&historicalExperimentAllowed(inputs?.world,inputs?.historyAuthority,inputs?.scenarioDate);
+  const evidenceSelect=(value,onChange,disabled,saved=false)=><label>Evidence policy<select style={selectStyle} value={value} onChange={e=>onChange(e.target.value)} disabled={disabled}>
+    <option value="strict">Strict evidence</option>{saved&&<option value="saved-actor">Use saved actor evidence</option>}<option value="simulation">Allow simulation estimates</option>{saved&&<><option value="historical-staged" disabled={!historicalExperimentEnabled}>Historical knowledge + estimates (staged)</option><option value="historical-comprehensive" disabled={!historicalExperimentEnabled}>Historical knowledge + estimates (full profile)</option><option value="historical-authoring" disabled={!historicalExperimentEnabled}>{uiString("Historical knowledge + estimates (authoring-first)")}</option></>}
+  </select></label>;
+  const selectedRun=savedRuns.find(row=>row.reviewId===savedRunId);
+  const deleteSavedRuns=async(all=false)=>{
+    if(busy||applying||reviewDirty||reviewSaving||runsLoading)return;
+    const ids=all?savedRuns.map(row=>row.reviewId):selectedRun?[selectedRun.reviewId]:[];
+    if(!ids.length)return;
+    if(!window.confirm(all?uiString("Delete all listed saved review runs for this scenario? Export anything you want to keep first."):uiString("Delete this saved review run? Export it first if you want to keep it.")))return;
+    setBusy(true);setRunsDeleteError("");
+    try{
+      const {deletePoliticalActorReviewRuns}=await import("../AI/politicalWorldV2/actorReview.js");
+      await deletePoliticalActorReviewRuns({scenarioId:details.scenario.id,reviewIds:ids});
+      setSavedRuns(rows=>rows.filter(row=>!ids.includes(row.reviewId)));
+      if(ids.includes(savedRunId))setSavedRunId("");
+      if(ids.includes(actorReview?.prepared.reviewId)){setActorReview(null);setActorReviewProgress(null);setReviewWorkspaceOpen(false);}
+    }catch(e){setRunsDeleteError(e?.message||String(e));}
+    finally{setBusy(false);}
+  };
+  const sampleAvailable=MODERN_DAY_REVIEW_SAMPLE.every(key=>inputs?.polities?.some(row=>row.polityKey===key));
+  const concurrentSampleAvailable=MODERN_DAY_CONCURRENT_REVIEW_SAMPLE.every(key=>inputs?.polities?.some(row=>row.polityKey===key&&row.active!==false));
+  const selectedBenchmarkModel=benchmarkModels.find(entry=>entry.id===benchmarkModelId);
+  const reviewTargets=benchmarkScope==="concurrent"?MODERN_DAY_CONCURRENT_REVIEW_SAMPLE:benchmarkScope==="sample"?MODERN_DAY_REVIEW_SAMPLE:benchmarkTarget?[benchmarkTarget]:[];
+  const reviewFinished=!!actorReview&&actorReview.report.ready.length===actorReview.report.actors.length;
+  const authoringPassFinished=actorReview?.report.actors.every(row=>row.ready||actorReview.report.factDraftsByPolity?.[row.polityKey]?.authorReviewPending&&(actorReview.report.evidencePolicy==="historical-authoring"||actorReview.report.factDraftsByPolity[row.polityKey].authoringPrototype==="minimal-authoring-v1"));
+  const reviewBlocked=busy||applying||reviewDirty||reviewSaving;
+  const canApplyReview=actorReview&&!actorReview.report.fresh&&actorReview.report.actors.length===1&&reviewFinished&&actorReview.report.actors[0].changed&&!Object.keys(actorReview.checkpoint.authorReviewsByPolity||{}).length;
+  const openReviewWorkspace=()=>setReviewWorkspaceOpen(true);
+  const closeReviewWorkspace=()=>setReviewWorkspaceOpen(false);
+  const benchmarkContent=(<div className="oh-generation-layout">
+    <section className="oh-generation-card oh-generation-configuration">
+      <header><h2>New benchmark run</h2></header>
+      <p className="oh-generation-guidance">Full-depth review only. The saved scenario and campaign are not changed by generation. Uses the configured AI provider and saved history authority.</p>
+      <div className="oh-generation-options">
+        <label>Scope<select style={selectStyle} disabled={reviewBlocked} value={benchmarkScope} onChange={e=>setBenchmarkScope(e.target.value)}><option value="single">Single actor</option><option value="sample" disabled={!sampleAvailable}>Eight-actor benchmark</option><option value="concurrent" disabled={!concurrentSampleAvailable}>Ten-actor concurrent benchmark</option></select></label>
+        <label>Generation mode<select style={selectStyle} disabled={reviewBlocked} value={benchmarkMode} onChange={e=>{setBenchmarkMode(e.target.value);if(e.target.value!=="fresh"&&isHistoricalExperiment(benchmarkEvidence))setBenchmarkEvidence("strict");}}><option value="fresh">Fresh reconstruction</option><option value="enrich">Enrich existing actor</option></select></label>
+        {benchmarkScope==="single"&&<label>Political actor<select style={selectStyle} disabled={reviewBlocked} value={benchmarkTarget} onChange={e=>setBenchmarkTarget(e.target.value)}><option value="">Select political actor</option>{(inputs?.polities||[]).filter(row=>row.active!==false).map(row=><option key={row.polityKey} value={row.polityKey} data-no-translate>{row.polityKey}</option>)}</select></label>}
+        <label>Model<select style={selectStyle} disabled={reviewBlocked} value={benchmarkModelId} onChange={e=>setBenchmarkModelId(e.target.value)}><option value="">Use configured fallbacks</option>{benchmarkModels.map(entry=><option key={entry.id} value={entry.id} data-no-translate>{entry.label}</option>)}</select></label>
+        {selectedBenchmarkModel?.provider==="gemini"&&<GeminiPoliticalRpmField key={selectedBenchmarkModel.model} model={selectedBenchmarkModel.model} disabled={reviewBlocked} style={selectStyle}/>}
+        <label>Maximum AI calls<input type="number" min="1" max="32" value={actorReviewBudget} disabled={reviewBlocked} onChange={e=>setActorReviewBudget(Math.max(1,Math.min(32,Math.trunc(Number(e.target.value)||1))))} style={selectStyle}/></label>
+        {evidenceSelect(benchmarkEvidence,setBenchmarkEvidence,reviewBlocked,true)}
+      </div>
+      {benchmarkScope==="concurrent"&&<p className="oh-generation-guidance">Up to ten independent actor requests in parallel; the selected AI-call budget remains a shared total. Provider errors pause further work after in-flight requests settle.</p>}
+      {benchmarkScope==="concurrent"&&benchmarkMode==="fresh"&&benchmarkEvidence==="historical-authoring"&&selectedBenchmarkModel&&<p className="oh-generation-guidance">Scoped authoring: three core requests per actor, then bounded missing-context repair if budget remains. Native completeness checks still apply.</p>}
+      {(benchmarkEvidence==="simulation"||isHistoricalExperiment(benchmarkEvidence))&&<p className="oh-generation-guidance">Missing facts may be estimated for simulation. Estimates are not verified historical facts.</p>}
+      {isHistoricalExperiment(benchmarkEvidence)&&<p className="oh-generation-guidance">Historical baseline only. Model knowledge is not verified evidence.</p>}
+      {benchmarkEvidence==="historical-authoring"&&<p className="oh-generation-guidance">{uiString("Acquire foundations once, enrich known actors, then review unresolved facts without automatic reconciliation loops.")}</p>}
+      <button className="oh-ad-primary" type="button" disabled={reviewBlocked||generationBlocked||dateMismatch||!reviewTargets.length||(benchmarkScope==="sample"&&!sampleAvailable)||(benchmarkScope==="concurrent"&&!concurrentSampleAvailable)||(isHistoricalExperiment(benchmarkEvidence)&&!historicalExperimentEnabled)} onClick={()=>runActorReview(reviewTargets,benchmarkMode==="fresh")}>New run</button>
+      <div className="oh-generation-saved-runs" data-no-translate><h3>Minimal authoring prototype</h3>
+        <p className="oh-generation-guidance">Acquire the political landscape, then complete missing structure, entity context and national strategy in separate bounded passes. Existing explicit scenario classification is preserved. Select one fresh actor, a pinned model and an estimation evidence policy. The resulting proposal remains detached for review.</p>
+        <label>Representation model<select style={selectStyle} disabled={reviewBlocked} value={prototypeRepresentation} onChange={e=>setPrototypeRepresentation(e.target.value)}><option value="">Select representation</option>{Object.values(POLITICAL_REPRESENTATIONS).map(rep=><option key={rep} value={rep}>{rep.replaceAll("_"," ")}</option>)}</select></label>
+        <button className="oh-ad-primary" type="button" disabled={reviewBlocked||generationBlocked||dateMismatch||benchmarkScope!=="single"||benchmarkMode!=="fresh"||!benchmarkTarget||!selectedBenchmarkModel||!prototypeRepresentation||!(benchmarkEvidence==="simulation"||benchmarkEvidence==="historical-authoring"&&historicalExperimentEnabled)} onClick={()=>runActorReview([benchmarkTarget],true,null,false,null,prototypeRepresentation)}>Generate political landscape (up to 4 calls)</button>
+      </div>
+      <div className="oh-generation-saved-runs"><h3>F2 - Foundation-only comparison</h3>
+        <p className="oh-generation-guidance">Three A3 and three F1 samples, interleaved. Six logical AI calls, no enrichment or scenario changes. Select a single actor, fresh reconstruction, historical authoring-first evidence and a pinned model. The regular AI-call budget does not apply to this fixed comparison.</p>
+        <button className="oh-ad-primary" type="button" disabled={reviewBlocked||generationBlocked||dateMismatch||benchmarkScope!=="single"||benchmarkMode!=="fresh"||benchmarkEvidence!=="historical-authoring"||!benchmarkTarget||!selectedBenchmarkModel||!historicalExperimentEnabled} onClick={runFoundationComparisonPreview}>Run F2 comparison (6 calls)</button>
+        {foundationComparison&&<div data-no-translate>
+          <p>F2 | {foundationComparison.polityKey} | {foundationComparison.modelPin.model} | {foundationComparison.status} | {foundationComparison.attemptedCalls}/6 calls</p>
+          <p>Completed samples: {foundationComparison.samples.length}/6. Results are in memory until exported.</p>
+          {foundationComparison.samples.map((sample,i)=><div key={i} style={{padding:"0.35rem 0",overflowWrap:"anywhere"}}><strong>#{i+1} {sample.arm.toUpperCase()} - {sample.assessment.eligible?"Eligible":"Ineligible"}</strong>
+            <div>{sample.draft?.patch?.parties?.length||0} party records | {sample.draft?.patch?.parties?.filter(p=>p.support!==undefined).length||0} explicit support | {sample.assessment.chamber?.recorded??"?"}/{sample.assessment.chamber?.capacity??"?"} seats | {sample.metrics?.elapsedMs!=null?(sample.metrics.elapsedMs/1000).toFixed(1)+"s":"time unknown"}</div>
+            {sample.assessment.blockers.length>0&&<small>{sample.assessment.blockers.join("; ")}</small>}
+          </div>)}
+          {foundationComparison.failure&&<p role="alert">{foundationComparison.failure.arm}: {foundationComparison.failure.message}</p>}
+          <button type="button" style={buttonStyle} onClick={()=>downloadJsonFile("political-foundation-comparison.json",foundationComparison)}>Export F2 comparison</button>
+        </div>}
+      </div>
+      <div className="oh-generation-saved-runs"><h3>Saved runs</h3>
+        <label><select aria-label={uiString("Saved runs")} style={selectStyle} disabled={reviewBlocked||runsLoading} value={savedRunId} onChange={e=>setSavedRunId(e.target.value)}><option value="">Select saved run</option>{savedRuns.map(row=><option key={row.reviewId} value={row.reviewId} data-no-translate>{row.benchmarkRun} | {row.keys.join(", ")} | {row.evidencePolicy} | {row.modelCalls}/{row.totalModelCallCeiling}</option>)}</select></label>
+        <button type="button" className="oh-ad-link" disabled={reviewBlocked||runsLoading||!selectedRun||generationBlocked||dateMismatch} onClick={()=>runActorReview(selectedRun.keys,selectedRun.fresh,selectedRun,true)}>Open saved run</button>
+        <button type="button" className="oh-ad-link" disabled={reviewBlocked||runsLoading||!selectedRun||generationBlocked} onClick={()=>deleteSavedRuns(false)}>Delete selected run</button>
+        <button type="button" className="oh-ad-link" disabled={reviewBlocked||runsLoading||!savedRuns.length||generationBlocked} onClick={()=>deleteSavedRuns(true)}>Clear saved runs</button>
+        {runsLoading&&<p role="status">Loading saved runs...</p>}
+        {(runsError||runsDeleteError)&&<p role="alert" data-no-translate>{[runsError,runsDeleteError].filter(Boolean).join("; ")}</p>}
+      </div>
+    </section>
+    <section className="oh-generation-card oh-generation-review">
+      <header><h2>Political actor review and benchmark</h2></header>
+      {error&&<p role="alert" data-no-translate>{error}</p>}
+      {busy&&workspace==="benchmark"&&<PoliticalGenerationActivity startedAt={generationStartedAtRef.current} phase={livePhase} progress={actorReviewProgress} budget={actorReviewProgress?.budget||actorReviewBudget}/>}
+      {actorReviewProgress?.durable===false&&<p>This device did not save the latest Political World progress. Reloading now would lose the work done since the last save.</p>}
+      {!busy&&!actorReview&&<div className="oh-generation-empty"><p>No staged generation result.</p></div>}
+      {actorReview&&<>
+        <div className="oh-generation-benchmark-status"><PoliticsMeter label="Political actors" value={actorReview.report.ready.length} max={actorReview.report.actors.length}/><PoliticsMeter label="AI calls" value={actorReview.report.modelCalls} max={actorReview.report.totalModelCallCeiling}/></div>
+        <p data-no-translate>#{actorReview.report.benchmarkRun} | {actorReview.report.pauseReason} | {actorReview.report.evidencePolicy} | {actorReview.report.modelPin?.model||"configured route"}</p>
+        <div className="oh-generation-benchmark-actions"><button type="button" style={buttonStyle} onClick={()=>downloadJsonFile("political-actor-review.json",actorReview.report)}>Export</button>
+          {!reviewFinished&&!authoringPassFinished&&<button className="oh-ad-primary" type="button" disabled={reviewBlocked||generationBlocked||dateMismatch} onClick={()=>runActorReview(actorReview.prepared.keys,actorReview.prepared.fresh,actorReview.prepared,false,{modelCalls:actorReview.report.modelCalls,totalModelCallCeiling:actorReview.report.totalModelCallCeiling})}><span>{uiString("Continue Generation")}</span>{actorReview.report.modelCalls>=actorReview.report.totalModelCallCeiling&&<span data-no-translate>{" (+32)"}</span>}</button>}
+          {authoringPassFinished&&!reviewFinished&&<p className="oh-generation-guidance">{uiString("Generation pass finished. Review unresolved facts.")}</p>}
+          {designer&&actorReview&&<button className="oh-ad-primary" type="button" disabled={reviewBlocked||generationBlocked||dateMismatch} onClick={openReviewWorkspace}>{uiString("Review generated profiles")}</button>}
+          {canApplyReview&&<button className="oh-ad-primary" type="button" disabled={reviewBlocked||generationBlocked||Boolean(v2Checkpoint||staleV2Checkpoint)} onClick={applyActorReview}>Apply reviewed enrichment</button>}
+        </div>
+        <details className="oh-generation-actor-result"><summary>{uiString("Generation diagnostics")}</summary>{actorReview.report.actors.map(row=><details key={row.polityKey} className="oh-generation-actor-result"><summary data-no-translate>{row.polityKey} | {row.beforeReview.needs.length} &rarr; {row.afterReview.needs.length} | {row.ready?uiString("Ready"):uiString("Pending")}</summary>
+          {row.rosterComparison&&<div><h3>Roster comparison</h3><div data-no-translate>{row.rosterComparison.basis}</div><div className="oh-generation-benchmark-status" data-no-translate><strong>{row.rosterComparison.matches.length} / {row.rosterComparison.matches.length+row.rosterComparison.missing.length}</strong><div>{row.rosterComparison.rosterStatus}</div></div>{row.rosterComparison.missing.length>0&&<div data-no-translate>{row.rosterComparison.missing.map(e=>e.name).join(", ")}</div>}<pre data-no-translate>{JSON.stringify(row.rosterComparison,null,2)}</pre></div>}
+          <pre data-no-translate>{JSON.stringify(row.after,null,2)}</pre>
+          {actorReview.report.factDraftsByPolity?.[row.polityKey]&&<details><summary>Retained V3 facts (not staged)</summary><pre data-no-translate>{JSON.stringify(actorReview.report.factDraftsByPolity[row.polityKey],null,2)}</pre></details>}
+        </details>)}</details>
+      </>}
+    </section>
+  </div>);
+  if(designer&&reviewWorkspaceOpen&&actorReview)return <DesignerPoliticalDraftReview key={actorReview.prepared.reviewId} review={actorReview} details={details} disabled={busy||applying||generationBlocked||dateMismatch} active={active} navigationRef={navigationRef} onSaved={setActorReview} onState={setAuthorReviewState} onExport={downloadJsonFile} onClose={closeReviewWorkspace}/>;
+  if(designer)return <div className="oh-politics-generation oh-generation-studio" data-generation-blocked={generationBlocked||undefined}>
+    <div className="oh-generation-scroll">
+      <div className="oh-generation-page">
+        <header className="oh-generation-intro">
+          <div>
+            <div className="oh-generation-eyebrow">Political World</div>
+            <h1>Political World generation</h1>
+            <p>Give this scenario governments, Political Actors, domestic politics, institutions context and its starting geopolitical state. Generation is staged for review and does not change the scenario until you apply it.</p>
+          </div>
+          <span className="oh-generation-status" data-on-hold={generationBlocked||undefined}><i aria-hidden="true"/>{generationBlocked ? uiString("Generation on hold") : busy ? uiString("Generation") : applyReady ? uiString("Political World ready") : v2Checkpoint ? uiString("Generation progress saved") : politicalWorldStatus}</span>
+        </header>
+        <section className="oh-generation-snapshot" aria-label={uiString("Saved scenario context")}>
+          <div><small>Start date</small><strong data-no-translate>{scenarioDate||uiString("Not set")}</strong></div>
+          <div><small>Polities</small><strong data-no-translate>{polityCount}</strong></div>
+          <div className="oh-generation-snapshot-coverage"><small>Political actors</small><strong data-no-translate>{actorCount}<span> / {polityCount}</span></strong><div className="oh-generation-snapshot-track" role="progressbar" aria-label={uiString("Scenario coverage")} aria-valuenow={actorCount} aria-valuemax={Math.max(polityCount,actorCount,1)}><i style={{width:Math.min(100,100*actorCount/Math.max(1,polityCount))+"%"}}/></div></div>
+          <div><small>Saved scenario context</small><strong className="oh-generation-capability">{politicalWorldStatus}</strong></div>
+        </section>
+      {(unsavedContext || pendingDiplomacy)&&<section className="oh-generation-blocker" role="status" data-generation-prerequisite="true">
+        <div><strong>Generation on hold</strong>
+        {unsavedContext&&<p>Save changes to starting conditions, historical context or simulation rules before generating Political World.</p>}
+        {pendingDiplomacy&&<p>Review starting diplomacy before generating or applying Political World. The pipeline also generates standing agreements, so existing diplomatic facts must be reconciled first.</p>}
+        </div>
+        {pendingDiplomacy&&!unsavedContext&&<button type="button" disabled={busy||applying} onClick={onReviewDiplomacy}>Review starting diplomacy</button>}
+      </section>}
+        <div className="oh-ad-modebar oh-generation-modebar"><nav className="oh-ad-tabs" aria-label={uiString("Political World generation")}>
+          {["generation","benchmark","diagnostics"].map((key,i)=><button type="button" key={key} aria-pressed={workspace===key} disabled={busy||applying||reviewDirty||reviewSaving} onClick={()=>setWorkspace(key)}>{[uiString("Generation"),uiString("Political actor review and benchmark"),uiString("Repair tools and diagnostics")][i]}</button>)}
+        </nav></div>
+        {workspace==="benchmark"?benchmarkContent:workspace==="diagnostics"?<section className="oh-generation-card">
+          <header><h2>Repair tools and diagnostics</h2></header><div className="oh-generation-repair-actions">{repairActions}</div>{repairGuidance}{reviewContent}
+        </section>:<div className="oh-generation-layout">
+          <section className="oh-generation-card oh-generation-configuration">
+            <header><h2>Generation settings</h2></header>
+            <div className="oh-generation-options">{budgetField}{uniformField}{evidenceSelect(v2Checkpoint?.actorEvidencePolicy??mainEvidencePolicy,setMainEvidencePolicy,busy||applying||!!v2Checkpoint)}</div>
+            {(v2Checkpoint?.actorEvidencePolicy??mainEvidencePolicy)==="simulation"&&<p className="oh-generation-guidance">Missing facts may be estimated for simulation. Estimates are not verified historical facts.</p>}
+            <fieldset className="oh-generation-modes" disabled={busy || applying || Boolean(v2Checkpoint)}>
+              <legend>Generation mode</legend>
+              <div className="oh-generation-mode-grid">
+                {MODE_OPTIONS.map(option=><label key={option.id} className="oh-generation-mode" data-selected={mode===option.id||undefined}>
+                  <span className="oh-generation-mode-title"><strong>{uiString(option.label)}</strong><input type="radio" name="oh-generation-mode" value={option.id} checked={mode===option.id} onChange={()=>setMode(option.id)}/></span>
+                  <span className="oh-generation-mode-copy">{uiString(option.description)}</span>
+                </label>)}
+              </div>
+            </fieldset>
+            <div className="oh-generation-expansion">{expansionField}</div>
+            <div className="oh-generation-guidance">{modeGuidance}</div>
+          </section>
+          <section className="oh-generation-card oh-generation-review">
+            <header><h2>Generation review</h2></header>
+            {!busy&&!v2Checkpoint&&!result&&!pipelineResult&&<div className="oh-generation-empty">
+              <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="11" y="6" width="26" height="36" rx="4"/><path d="M17 15h14M17 22h14M17 29h7"/><path d="m27 33 3 3 6-7"/></svg>
+              <p>No staged generation result. Choose a generation mode and AI request limit, then generate Political World when the scenario is ready.</p>
+            </div>}
+            {v2Checkpoint&&<div className="oh-generation-checkpoint"><h3>Checkpoint coverage</h3><div className="oh-politics-generation-overview">
+              <PoliticsMeter label="Political actors" value={Number(v2Counts.politicalActors)||0} max={v2TotalPolities||1}/>
+              <PoliticsMeter label="Memberships" value={Number(v2Counts.memberships)||0} max={v2TotalPolities||1}/>
+              <PoliticsMeter label="Governing alignment" value={Number(v2Counts.governingAlignment)||0} max={v2TotalPolities||1}/>
+              <PoliticsMeter label="Power evidence" value={Number(v2Counts.powerEvidence)||0} max={v2TotalPolities||1}/>
+            </div></div>}
+            {reviewContent}
+          </section>
+        </div>}
+      </div>
     </div>
-  );
+    <footer className="oh-generation-command">
+      <div className="oh-generation-command-inner">
+        <div className="oh-generation-command-note"><strong>{generationBlocked?uiString("Generation on hold"):uiString("Saved scenario context")}</strong><small>Existing campaign saves are unaffected.</small></div>
+        <div className="oh-generation-command-actions">{workspace==="benchmark"?(busy?<button type="button" style={buttonStyle} onClick={cancel}>Pause</button>:null):runActions}</div>
+      </div>
+    </footer>
+  </div>;
+  return <div style={panelStyle}>{statusHeader}{scenarioMetrics}{runActions}{advancedSettings}{reviewContent}{benchmarkContent}</div>;
+
 };
 
+function GeminiPoliticalRpmField({model,disabled,style}){
+  const [value,setValue]=useState(()=>String(geminiPoliticalPacingSettings.get(model)));
+  const save=raw=>{
+    if(/^\d+$/.test(raw))geminiPoliticalPacingSettings.set(model,Math.min(GEMINI_POLITICAL_MAX_RPM,Number(raw)));
+  };
+  return <label>Gemini RPM limit (0 = unlimited)<input type="number" min="0" max={GEMINI_POLITICAL_MAX_RPM} value={value}
+    disabled={disabled} style={style} onChange={e=>{setValue(e.target.value);save(e.target.value);}}
+    onBlur={()=>setValue(String(geminiPoliticalPacingSettings.get(model)))}/></label>;
+}
 export default PoliticalWorldGenerationPanel;

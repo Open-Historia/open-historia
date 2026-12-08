@@ -1,0 +1,350 @@
+{
+  "government": {
+    "decisionMaker": {
+      "name": "Narendra Modi",
+      "office": "headOfGovernment",
+      "title": "Prime Minister"
+    },
+    "form": "Federal parliamentary republic with a Westminster-style bicameral legislature and strong prime ministerial government",
+    "government": {
+      "name": "BJP-led National Democratic Alliance government",
+      "system": "parliamentary_republic"
+    },
+    "headOfGovernment": {
+      "name": "Narendra Modi",
+      "title": "Prime Minister"
+    },
+    "headOfState": {
+      "name": "Droupadi Murmu",
+      "title": "President"
+    },
+    "nextElection": {
+      "date": "2029",
+      "kind": "legislative"
+    },
+    "overview": "India enters 2026 under the National Democratic Alliance led by the Bharatiya Janata Party. The 2024 general election returned Modi to a third term but stripped the NDA of its outright majority, forcing dependence on regional allies such as the Telugu Desam Party and Janata Dal (United). The government balances Hindu-nationalist consolidation with pragmatic coalition management, while the Congress-led INDIA opposition bloc remains fragmented. A sluggish-but-growing economy, unemployment pressures, state election battles in 2026 (Tamil Nadu, West Bengal, Assam, Kerala), and great-power turbulence — an erratic United States, a patient China, an unstable Pakistan — define the political weather."
+  },
+  "parties": [
+    {
+      "abbreviation": "BJP",
+      "description": "Hindu-nationalist right-wing party and the world's largest political organisation. Ideology anchored in Hindutva, cultural nationalism and pro-market economic reform, with a massive welfare-delivery apparatus and an aggressive digital machine. Dominant across the Hindi belt, Gujarat, Maharashtra (in coalition) and increasingly the Northeast. Central pillars: national security hawkishness, 'Viksit Bharat 2047' development narrative, Ayodhya/Hindutva symbolism, centralisation of federal power. Under Modi and Amit Shah, the party runs a highly personalised, disciplined campaign. Weaknesses: unemployment, farm distress, caste-based backlash, and minority alienation.",
+      "name": "Bharatiya Janata Party",
+      "role": "governing",
+      "seats": 241,
+      "support": 36.5
+    },
+    {
+      "abbreviation": "INC",
+      "description": "The Grand Old Party of Indian politics, centre-left secular and dynastic under Rahul Gandhi and Sonia Gandhi. Lost its party-wide majority status in 2024 but recovered somewhat with the INDIA bloc. Support concentrated in Karnataka, Kerala, Himachal Pradesh and pockets of the Hindi belt. Platform: social-justice 'caste census', affirmative expansion, secularism, farmers' rights, and protection of federal and constitutional institutions. Struggles with organisational atrophy, funding deficits, and an inability to match BJP's message discipline. Rahul Gandhi's Bharat Jodo-style yatras remain its principal energiser.",
+      "name": "Indian National Congress",
+      "role": "opposition",
+      "seats": 99,
+      "support": 21
+    },
+    {
+      "abbreviation": "SP",
+      "description": "Regional powerhouse of Uttar Pradesh, India's largest state. Anchored in the Other Backward Classes (especially Yadav) and Muslim vote-banks, with a socialist legacy. Under Akhilesh Yadav, it has attempted social-engineering towards broader castes ('PDA' — Pichhda, Dalit, Alpsankhyak). Remains BJP's chief rival in UP and a backbone of the INDIA bloc's seat maths. Faces internal family feuds and questions about organisational reach beyond UP.",
+      "name": "Samajwadi Party",
+      "role": "opposition",
+      "seats": 37,
+      "support": 3.5
+    },
+    {
+      "abbreviation": "TDP",
+      "description": "Andhra Pradesh-based regional party under Chandrababu Naidu, the lynchpin coalition partner of the NDA after 2024. Center-right, pro-technology, pro-industrialisation; champions special-category status and capital-city development for Amaravati. Naidu is a shrewd deal-maker; his support is transactional and can be withdrawn if Andhra's demands are not met. Strong Telugu regional identity and deep organisational network.",
+      "name": "Telugu Desam Party",
+      "role": "coalition",
+      "seats": 16,
+      "support": 2.5
+    },
+    {
+      "abbreviation": "JDU",
+      "description": "Bihar-based secular-socialist party under Nitish Kumar, the perpetual pivot of Indian coalition politics. Supports the NDA despite historically leftist-socialist roots; Nitish's pro-women, pro-reservation, governance-focused record defines it. Bihar's 2025 state election win cemented NDA control there. Nitish's age and health raise succession questions, and his party loyalty is famously elastic — a perpetual risk to the Delhi government's majority.",
+      "name": "Janata Dal (United)",
+      "role": "coalition",
+      "seats": 12,
+      "support": 1.8
+    },
+    {
+      "abbreviation": "IUML",
+      "description": "Kerala-based Muslim-League party, historically aligned with Congress in the United Democratic Front. Represents Muslim-minority interests, secular constitutionalism and regional development; a consistent INDIA-bloc ally. Holds influence over Kerala politics and Gulf-diaspora communities.",
+      "name": "Indian Union Muslim League",
+      "role": "opposition",
+      "seats": 5,
+      "support": 1.2
+    },
+    {
+      "abbreviation": "SS(UBT)",
+      "description": "The Uddhav Thackeray faction of the erstwhile Maharashtra party, formed after the 2022 split. Regional Marathi-nationalist, Hindutva-leaning but secular-aligned; allied with Congress and NCP in the Maha Vikas Aghadi. Fights a war of legitimacy with the Eknath Shinde faction over the Shiv Sena name, symbol and funds; 2024-25 courts largely favoured Shinde, leaving UBT weakened but loyal to its base in Mumbai and Konkan.",
+      "name": "Shiv Sena (Uddhav Balasaheb Thackeray)",
+      "role": "opposition",
+      "seats": 9,
+      "support": 1.5
+    },
+    {
+      "abbreviation": "NCP(SP)",
+      "description": "Sharad Pawar's faction of the Nationalist Congress Party after the 2023 split with nephew Ajit Pawar. Marathi, sugar-belt-rooted, pragmatic centrist; part of Maharashtra's MVA opposition front. Pawar remains one of India's most respected and cunning elder statesmen; his succession and party assets remain contested.",
+      "name": "Nationalist Congress Party (Sharadchandra Pawar)",
+      "role": "opposition",
+      "seats": 8,
+      "support": 1.2
+    },
+    {
+      "abbreviation": "SSP",
+      "description": "Uddhav rival — the Eknath Shinde-led Shiv Sena faction, recognised by the Election Commission as the real 'Shiv Sena' with the bow-and-arrow symbol. Governs Maharashtra in coalition with the BJP and the Ajit Pawar NCP. Marathi-Hindutva positioning, fiercely pro-NDA and rewarded with ministerial berths. 2024-25 election results gave it substantial Maharashtra strength but its statewide vote is still second to the BJP.",
+      "name": "Shiv Sena (Shinde faction)",
+      "role": "coalition",
+      "seats": 7,
+      "support": 1.3
+    },
+    {
+      "abbreviation": "NCP(AP)",
+      "description": "Ajit Pawar's NCP faction, aligned with the BJP-Shinde government in Maharashtra. Pragmatic, finance-oriented, sugar-belt patronage politics; Ajit Pawar holds a key finance role in the state. Offers the NDA crucial Maratha vote-share.",
+      "name": "Nationalist Congress Party (Ajit Pawar)",
+      "role": "coalition",
+      "seats": 1,
+      "support": 0.8
+    },
+    {
+      "abbreviation": "RJD",
+      "description": "Bihar's principal opposition party under Lalu Prasad's family (Tejashwi Yadav). Rooted in the Yadav-Muslim 'MY' social coalition with a socialist-Rashtriya Janata legacy. Champions caste-census, reservation expansion and jobs for Bihar's youth. Faces dynastic succession questions and the formidable NDA-BJP-JDU state machine, but remains Bihar's single largest opposition vote-pool.",
+      "name": "Rashtriya Janata Dal",
+      "role": "opposition",
+      "seats": 4,
+      "support": 1.6
+    },
+    {
+      "abbreviation": "CPI(M)",
+      "description": "India's principal communist party, Marxist-Leninist. Governs Kerala within the Left Democratic Front (2026 is a state-election year there). Historically dominant in West Bengal and Tripura, now reduced to Kerala strongholds. Supports the INDIA bloc nationally while guarding its autonomous Left identity, opposing neoliberal privatisation and communalism. Agrarian reform, workers' rights and federalism central.",
+      "name": "Communist Party of India (Marxist)",
+      "role": "opposition",
+      "seats": 4,
+      "support": 1.5
+    },
+    {
+      "abbreviation": "CPI",
+      "description": "Smaller, older communist party, aligned with the CPI(M) in the Left Democratic Front and the broader INDIA bloc. Industrial-worker and agrarian-left base; no longer holds independent parliamentary strength beyond Kerala enclaves but retains moral authority in left politics.",
+      "name": "Communist Party of India",
+      "role": "opposition",
+      "seats": 2,
+      "support": 0.7
+    },
+    {
+      "abbreviation": "AITC",
+      "description": "West Bengal's ruling party under Mamata Banerjee ('Didi'), the most formidable regional challenge to the BJP. Bengali-regionalist, populist, welfare-heavy with schemes like Lakshmir Bhandar; secular positioning with minority outreach. Controls the state government despite the BJP's strong second place, and is a top INDIA-bloc pillar. Faces ED/CBI investigations into the school-jobs scam and rising saffron penetration in border districts. 2026 West Bengal assembly election is a top-priority battleground.",
+      "name": "All India Trinamool Congress",
+      "role": "opposition",
+      "seats": 34,
+      "support": 3.5
+    },
+    {
+      "abbreviation": "YSRCP",
+      "description": "Andhra Pradesh's former ruling party under Jagan Mohan Reddy, soundly defeated in 2024 by the NDA. Populist, welfare-focused (Navaratnalu schemes), strongly personalist and Reddy-community-based. Now a powerful opposition in the state while losing national leverage to the TDP. Christian and Rayalaseema base is significant.",
+      "name": "Yuvajana Sramika Rythu Congress Party",
+      "role": "opposition",
+      "seats": 12,
+      "support": 2.2
+    },
+    {
+      "abbreviation": "DMK",
+      "description": "Tamil Nadu's ruling party under M.K. Stalin, a Dravidian-socialist, secular, anti-Hindi-imposition force and one of the sharpest INDIA-bloc critics of BJP centralisation. Champions federalism, social justice, Tamil identity and state rights. Faces the 2026 Tamil Nadu assembly election against an energised AIADMK-BJP alliance; dynasty succession (Udhayanidhi Stalin) is a live issue.",
+      "name": "Dravida Munnetra Kazhagam",
+      "role": "opposition",
+      "seats": 22,
+      "support": 2.8
+    },
+    {
+      "abbreviation": "AIADMK",
+      "description": "Tamil Nadu's main opposition party, Jayalalithaa's legacy party under Edappadi K. Palaniswami. Dravidian, populist, welfare-oriented and currently allied with the BJP for 2026 state polls. Internal factionalism and the absence of a charismatic leader weigh on it, but its cadre and statewide presence remain significant.",
+      "name": "All India Anna Dravida Munnetra Kazhagam",
+      "role": "opposition",
+      "seats": 0,
+      "support": 1.8
+    },
+    {
+      "abbreviation": "BRS",
+      "description": "Telangana's ruling party under K. Chandrashekar Rao (KCR), champion of Telangana statehood and regional pride. Populist, pro-irrigation, pro-farmer, decentralised to state; increasingly distancing itself from both NDA and INDIA blocs to remain a third-force alternative. Faces Congress in the state and rising BJP penetration.",
+      "name": "Bharat Rashtra Samithi",
+      "role": "opposition",
+      "seats": 0,
+      "support": 1.2
+    },
+    {
+      "abbreviation": "BRS-Vijayashanti",
+      "description": "Telangana opposition faction — K.T. Rama Rao and allies positioning as the BRS's aggressive opposition bench against the Congress state government; gaining young urban Telangana support.",
+      "name": "Bharat Rashtra Samithi (KTR faction)",
+      "role": "opposition",
+      "seats": 0,
+      "support": 0.6
+    },
+    {
+      "abbreviation": "AABJP",
+      "description": "Assam's ruling party under Himanta Biswa Sarma, the BJP's rising national strategist and probable successor-in-waiting. Strong Hindutva, anti-immigration (CAA) and development narrative in the Northeast. The NEDA alliance, including regional allies like the AGP and United People's Party Liberal, has consolidated BJP dominance across the Northeast.",
+      "name": "Asom Gana Parishad & allied NDA partners",
+      "role": "coalition",
+      "seats": 2,
+      "support": 0.5
+    },
+    {
+      "abbreviation": "UDP",
+      "description": "Meghalaya-based regional party, part of the ruling NDA-adjacent coalition in Shillong. Tribal-Christian, pro-autonomy, pro-development; cooperates with the BJP while guarding local identity.",
+      "name": "United Democratic Party",
+      "role": "coalition",
+      "seats": 1,
+      "support": 0.2
+    },
+    {
+      "abbreviation": "NPP",
+      "description": "Meghalaya-based regional party under Conrad Sangma, allied to the NDA at national level while sometimes differing locally. Christian-tribal, pro-state-rights, pro-federalism.",
+      "name": "National People's Party",
+      "role": "coalition",
+      "seats": 1,
+      "support": 0.2
+    },
+    {
+      "abbreviation": "AAP",
+      "description": "Anti-corruption populist party founded from the India Against Corruption movement. Governs Punjab under Bhagwant Mann; lost Delhi's government to BJP in 2025, a major blow. Urban, welfare-heavy (mohalla clinics, free electricity, school reform) and positioned as a third alternative to both BJP and Congress. Faces leadership uncertainty and legal pressure on Arvind Kejriwal.",
+      "name": "Aam Aadmi Party",
+      "role": "opposition",
+      "seats": 11,
+      "support": 2.5
+    },
+    {
+      "abbreviation": "CPI(ML)L",
+      "description": "Far-left revolutionary party with militant labour and agrarian roots, small but principled parliamentary presence in Bihar. Part of the broader Left-INDIA cooperation while maintaining distinct revolutionary critique.",
+      "name": "Communist Party of India (Marxist-Leninist) Liberation",
+      "role": "opposition",
+      "seats": 2,
+      "support": 0.3
+    },
+    {
+      "abbreviation": "MIM",
+      "description": "Hyderabad-based Asaduddin Owaisi's party, championing Muslim socio-political empowerment and constitutional rights from a minority-rights perspective. Expanding beyond Telangana into Bihar, Maharashtra and UP; ideologically combative towards BJP on identity issues. Sometimes plays a spoiler role against Congress-Muslim alliances.",
+      "name": "All India Majlis-e-Ittehadul Muslimeen",
+      "role": "opposition",
+      "seats": 1,
+      "support": 0.5
+    },
+    {
+      "abbreviation": "JMM",
+      "description": "Jharkhand's ruling party under Hemant Soren, a tribal-rights and adivasi-identity party with a socialist legacy. Strongly opposed to BJP's tribal-land policies (Sarna, SPT Act); won the 2024 state election decisively. Part of the INDIA bloc with Congress and RJD.",
+      "name": "Jharkhand Mukti Morcha",
+      "role": "opposition",
+      "seats": 2,
+      "support": 0.6
+    },
+    {
+      "abbreviation": "AIFB",
+      "description": "Dalit-Ambedkarite party with roots in the Republican movement, mainly in Maharashtra and Vidarbha. Small but symbolically important in Dalit politics; part of broader anti-BJP social-justice coalitions.",
+      "name": "All India Forward Bloc",
+      "role": "opposition",
+      "seats": 0,
+      "support": 0.1
+    },
+    {
+      "abbreviation": "VCK",
+      "description": "Tamil Nadu Dalit-rights party under Thol. Thirumavalavan, aligned with the DMK-led front. Panther-style Dalit assertion, anti-caste, pro-social-justice.",
+      "name": "Viduthalai Chiruthaigal Katchi",
+      "role": "opposition",
+      "seats": 2,
+      "support": 0.3
+    },
+    {
+      "abbreviation": "RLD",
+      "description": "Western UP Jat-farmer party under Jayant Chaudhary, now in NDA after a long Congress-era association. Represents agrarian-farmer interests; plays kingmaker in western UP politics.",
+      "name": "Rashtriya Lok Dal",
+      "role": "coalition",
+      "seats": 2,
+      "support": 0.4
+    },
+    {
+      "abbreviation": "HVP",
+      "description": "Haryana regional party under Dushyant Chautala, Jat-farmer based; opportunistically aligned between NDA and INDIA camps depending on arithmetic.",
+      "name": "Haryana Janhit Congress (Chautala)",
+      "role": "opposition",
+      "seats": 0,
+      "support": 0.2
+    },
+    {
+      "abbreviation": "RLJP",
+      "description": "Pashupati Kumar Paras-led faction of the RLJD, small NDA-aligned Dalit party in Bihar's Paswan community; rivals the Chirag Paswan faction for the community's vote.",
+      "name": "Rashtriya Lok Janshakti Party (Paras)",
+      "role": "coalition",
+      "seats": 1,
+      "support": 0.2
+    },
+    {
+      "abbreviation": "RLJP-C",
+      "description": "Chirag Paswan-led Lok Janshakti faction, NDA partner with growing Bihar presence and a national platform push. Paswan-community anchored, pro-development, pro-Hindutva-adjacent positioning.",
+      "name": "Lok Janshakti Party (Ram Vilas)",
+      "role": "coalition",
+      "seats": 5,
+      "support": 0.5
+    },
+    {
+      "abbreviation": "SKM",
+      "description": "Sikkim's ruling party under P.S. Golay, regional-populist with strong local development agenda; NDA-aligned since 2024.",
+      "name": "Sikkim Krantikari Morcha",
+      "role": "coalition",
+      "seats": 1,
+      "support": 0.1
+    },
+    {
+      "abbreviation": "MNF",
+      "description": "Mizoram's main opposition, Mizo-nationalist, Christian-democrat-leaning party with a historical insurgency lineage. Sometimes NDA-adjacent.",
+      "name": "Mizo National Front",
+      "role": "opposition",
+      "seats": 1,
+      "support": 0.1
+    },
+    {
+      "abbreviation": "ZPM",
+      "description": "Mizoram's ruling party, a civil-society-rooted anti-corruption regional movement under Lalduhoma. Pro-church, pro-Mizo-identity, cautious of both national blocs.",
+      "name": "Zoram People's Movement",
+      "role": "opposition",
+      "seats": 1,
+      "support": 0.1
+    },
+    {
+      "abbreviation": "IPFT",
+      "description": "Tripura-based Tiprasa tribal party, NDA ally; champions indigenous Tiprasa land rights and a Greater Tipraland aspiration.",
+      "name": "Indigenous Peoples Front of Tripura",
+      "role": "coalition",
+      "seats": 0,
+      "support": 0.1
+    },
+    {
+      "abbreviation": "TipMoTha",
+      "description": "Tripura tribal party under Pradyot Manikya, royal-family-led, pro-Tiprasa rights, playing an increasingly significant role in Tripura's tribal politics; soft-opposition stance at national level.",
+      "name": "Tipraland State Party (TIPRA Motha)",
+      "role": "opposition",
+      "seats": 0,
+      "support": 0.2
+    },
+    {
+      "abbreviation": "JMM-AJSU",
+      "description": "All Jharkhand Students Union, tribal-Hindutva-leaning regional party from Jharkhand, NDA-aligned in the state.",
+      "name": "All Jharkhand Students Union (AJSU Party)",
+      "role": "coalition",
+      "seats": 0,
+      "support": 0.1
+    },
+    {
+      "abbreviation": "IND-Others",
+      "description": "Several small parties and independents hold Lok Sabha seats — including the Rashtriya Yuva Morcha independents, HAM (Jharkhand), and a handful of Maharashtra, Bihar and Northeast independents — who tilt variously between NDA and INDIA blocs as arithmetic demands.",
+      "name": "Independent & minor regional parties",
+      "role": "opposition",
+      "seats": 5,
+      "support": 0.5
+    }
+  ],
+  "uncertainties": [
+    "Shiv Sena factions are treated as separate actors; the Election Commission's recognition of the Shinde faction may be legally contested.",
+    "Exact 2026 seat-by-seat support percentages are estimates; India's First-Past-The-Post system means national vote share diverges sharply from seat counts.",
+    "Tamil Nadu (May 2026), West Bengal, Kerala and Assam state elections in 2026 are likely to significantly shift INDIA bloc cohesion and could cause defections to or from the NDA.",
+    "Naidu's TDP and Nitish Kumar's JDU are transactional partners whose loyalty to the NDA is condition-based, creating ongoing government-majority risk.",
+    "Succession questions within BRS, AIADMK, RJD and Shiv Sena factions could reshape several states within the scenario timeline.",
+    "Himanta Biswa Sarma's rise within the BJP could alter internal power dynamics with Modi/Shah, especially if BJP's 2026 state results underperform."
+  ],
+  "unlisted": "Lok Sabha has 543 elected seats. Alliances: NDA (BJP-led, governing) controls roughly 293 seats; INDIA bloc (opposition) roughly 230. Remaining ~20 seats held by independents and micro-parties, many of whom opportunistically side with either bloc. Various parties hold Rajya Sabha and state assembly seats not reflected in the Lok Sabha counts above."
+}

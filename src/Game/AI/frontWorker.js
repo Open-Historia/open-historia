@@ -29,10 +29,24 @@ const rehearsersOf = () => {
   return rehearsers || null;
 };
 
+const aborted = () => new DOMException("The land war's run was called off.", "AbortError");
+const clearAsks = (runId, error) => {
+  for (const [id, waiting] of asks) {
+    if (waiting.run !== runId) continue;
+    asks.delete(id);
+    waiting.reject(error);
+  }
+};
 const ask = (run, name, value) => new Promise((resolve, reject) => {
-  asked += 1;
-  asks.set(asked, { resolve, reject });
-  self.postMessage({ kind: "ask", run, id: asked, name, value });
+  if (!runs.has(run) || runs.get(run).controller.signal.aborted) return reject(aborted());
+  const id = ++asked;
+  asks.set(id, { run, resolve, reject });
+  try {
+    self.postMessage({ kind: "ask", run, id, name, value });
+  } catch (error) {
+    asks.delete(id);
+    reject(error);
+  }
 });
 
 self.onmessage = async (event) => {
@@ -47,24 +61,37 @@ self.onmessage = async (event) => {
   }
   if (message.kind === "abort") {
     const run = runs.get(message.id);
-    if (run) run.aborted = true;
+    if (run) {
+      run.controller.abort();
+      clearAsks(message.id, aborted());
+    }
     return;
   }
   if (message.kind !== "run") return;
-  const run = { aborted: false, since: performance.now() };
+  const run = { controller: new AbortController(), since: performance.now() };
   runs.set(message.id, run);
   const pause = async () => {
-    if (!run.aborted && performance.now() - run.since < SLICE_MS) return;
+    if (run.controller.signal.aborted) throw aborted();
+    if (performance.now() - run.since < SLICE_MS) return;
     await new Promise((resolve) => setTimeout(resolve, 0));
     run.since = performance.now();
-    if (run.aborted) throw new DOMException("The land war's run was called off.", "AbortError");
+    if (run.controller.signal.aborted) throw aborted();
   };
   try {
-    const result = await fightAway(message.data, { ask: (name, value) => ask(message.id, name, value), pause, rehearsers: rehearsersOf() });
+    const pool = rehearsersOf();
+    const signal = run.controller.signal;
+    const result = await fightAway(message.data, {
+      ask: (name, value) => ask(message.id, name, value),
+      pause,
+      signal,
+      rehearsers: pool ? { weigh: (look, jobs) => pool.weigh(look, jobs, { signal }) } : null,
+    });
+    if (signal.aborted) throw aborted();
     self.postMessage({ kind: "done", id: message.id, result });
   } catch (error) {
     self.postMessage({ kind: "failed", id: message.id, error: String(error?.message ?? error), aborted: error?.name === "AbortError" });
   } finally {
     runs.delete(message.id);
+    clearAsks(message.id, aborted());
   }
 };

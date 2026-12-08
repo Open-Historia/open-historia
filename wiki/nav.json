@@ -91,6 +91,14 @@
           "nav": "Events & history",
           "title": "Events and History",
           "description": "How a turn's events are revealed one at a time, what they change, interactive events, and how the world remembers them."
+        },
+        {
+          "slug": "achievements",
+          "file": "play/achievements.md",
+          "nav": "Achievements",
+          "title": "Achievements",
+          "description": "Over a hundred achievements for every scenario, a scenario's own made with blocks in the Workshop, how they are earned and when a game stops earning them.",
+          "beta": true
         }
       ]
     },
@@ -208,6 +216,13 @@
           "nav": "Saves & rollback",
           "title": "Saves, Rollback and Sharing",
           "description": "How campaigns are stored, how to undo, how to clone, and how to move a game or scenario between machines."
+        },
+        {
+          "slug": "modding",
+          "file": "tools/modding.md",
+          "nav": "Modding",
+          "title": "Modding",
+          "description": "Mods for every game you start: their figures, AI rules, panels and programs, written as blocks or text, Describe it, and how they touch achievements and shared games."
         },
         {
           "slug": "editor",

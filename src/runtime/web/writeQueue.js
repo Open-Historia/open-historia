@@ -27,7 +27,10 @@ let tail = Promise.resolve();
 // Rejections are the caller's to handle — the chain itself always continues, so
 // one failed write can never wedge every later one.
 export const serializeWrite = (task) => {
-  const result = tail.then(task, task);
+  const run=()=>globalThis.navigator?.locks?.request
+    ? globalThis.navigator.locks.request("openhistoria-runtime-write", () => task())
+    : task();
+  const result = tail.then(run, run);
   tail = result.then(
     () => {},
     () => {},

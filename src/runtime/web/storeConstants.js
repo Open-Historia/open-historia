@@ -32,7 +32,7 @@ export const STORAGE_JSON_ASSET_KEYS = ["actions", "advisor", "chat", "events"];
 export const CORE_JSON_ASSET_KEYS = ["game", "prompts", "world"];
 export const JSON_ASSET_KEYS = [...STORAGE_JSON_ASSET_KEYS, ...CORE_JSON_ASSET_KEYS];
 export const OPTIONAL_JSON_ASSET_KEYS = ["colors", "flags", "tags", "stats", "institutionLogos"];
-export const RUNTIME_ONLY_JSON_ASSET_KEYS = ["snapshots", "intercepts", "shared"];
+export const RUNTIME_ONLY_JSON_ASSET_KEYS = ["snapshots", "intercepts", "shared", "achievements"];
 export const PMTILES_ASSET_KEYS = ["cities", "countries", "regions"];
 export const SCENARIO_GEOJSON_ASSET_KEYS = ["regionsGeojson", "citiesGeojson", "backgroundData", "ownBasemapsData"];
 // Order matters for assetStatus (Object.keys(UPLOADABLE_SCENARIO_ASSET_FILES)).
@@ -46,7 +46,7 @@ export const UPLOADABLE_GAME_ASSET_KEYS = [COVER_IMAGE_ASSET_KEY];
 
 export const JSON_ASSET_DEFAULTS = {
   actions: [], advisor: [], chat: [], colors: {}, events: [],
-  game: {}, prompts: {}, stats: {}, institutionLogos: {}, world: {}, snapshots: [], intercepts: {}, shared: {},
+  game: {}, prompts: {}, stats: {}, institutionLogos: {}, world: {}, snapshots: [], intercepts: {}, shared: {}, achievements: {},
 };
 
 // This project's name, deliberately. The scenario schema below is a frozen wire
@@ -55,8 +55,8 @@ export const GAME_BUNDLE_SCHEMA = "open-historia-game-bundle/1";
 export const ACCEPTED_GAME_BUNDLE_SCHEMAS = new Set([GAME_BUNDLE_SCHEMA]);
 // Everything a game holds except its restore points (their own zip entry, moved
 // as text) and its cover image.
-export const GAME_BUNDLE_DATA_KEYS = [...JSON_ASSET_KEYS, ...OPTIONAL_JSON_ASSET_KEYS, "intercepts"];
-export const OPTIONAL_GAME_BUNDLE_KEYS = new Set([...OPTIONAL_JSON_ASSET_KEYS, "intercepts"]);
+export const GAME_BUNDLE_DATA_KEYS = [...JSON_ASSET_KEYS, ...OPTIONAL_JSON_ASSET_KEYS, "intercepts", "achievements"];
+export const OPTIONAL_GAME_BUNDLE_KEYS = new Set([...OPTIONAL_JSON_ASSET_KEYS, "intercepts", "achievements"]);
 // Scenarios every install ships, so a game played on one never carries a map.
 export const CLASSIC_SCENARIO_ID = "modern-day-classic";
 export const BUILT_IN_SCENARIO_IDS = new Set([DEFAULT_SCENARIO_ID, CLASSIC_SCENARIO_ID]);
@@ -77,6 +77,7 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "canonContext",
   // Mirror the desktop scenario-to-campaign funding basis.
   "projectFundingMode",
+  "nationalTreasury",
   "customCities",
   "customGeometry",
   "customRegions",
@@ -88,6 +89,7 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "politicalActors",
   "institutions",
   "powerStatus",
+  "relations",
   "agreements",
   "units",
   // What the Workshop authors besides the map: structures (markers), puppet
@@ -105,6 +107,7 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "seas",
   "simulationRules",
   "startingTimelineText",
+  "startingStatBaselines",
   // The scenario's pre-history (src/runtime/scenarioPrehistory.js): applied by
   // the game the first time it is opened, then dropped from its world.
   "prehistory",
@@ -115,6 +118,8 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "warSettings",
   // Its own unit types (src/runtime/unitTypes.js).
   "unitTypes",
+  // Its own achievements (src/runtime/achievements/definitions.js).
+  "achievements",
   // What the scenario draws on its map for war (src/runtime/warGeography.js).
   "terrainAreas",
   "fortifications",

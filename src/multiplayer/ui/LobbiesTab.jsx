@@ -3,19 +3,26 @@
 //   - at the top, an invite code: the way into a private lobby;
 //   - "Host a lobby", the tab's action in the menu bar (libraryBar.jsx), opens
 //     the host's settings under it. A lobby is the game the player has open,
-//     and the desktop app runs it;
-//   - below, every public lobby, with filters. It is built, and waits behind
-//     "Coming soon" until there is a server to list them on (PublicLobbies.jsx).
+//     and the desktop app runs it. Who can join it: the players the host sends
+//     its invite code to, or, with an account, every signed-in player, listed
+//     in the public lobbies;
+//   - below, every public lobby, with filters, for a signed-in player
+//     (PublicLobbies.jsx). A build with no cloud to list them on shows them
+//     behind "Coming soon", and hosts with an invite code only.
 
 import React, { useEffect, useState } from "react";
 import { useLibraryState } from "../../runtime/library.js";
-import { MAX_SEATS, POSTS_PER_ROUND_MAX, SEATS_AVAILABLE_NOW, DEFAULT_SETTINGS, settingsProblems } from "../host/settings.js";
+import { MAX_SEATS, PASSWORD_MAX, POSTS_PER_ROUND_MAX, SEATS_AVAILABLE_NOW, DEFAULT_SETTINGS, settingsProblems } from "../host/settings.js";
+import { accountSnapshot, accountsOffered, useAccount } from "../../account/session.js";
+import { publicLobbyRefusal } from "../signaling/lobbyServer.js";
+import { openLibraryTab } from "../../Game/GameUI/libraryBar.jsx";
+import BanNotice from "../../Game/GameUI/account/BanNotice.jsx";
 import { LANGUAGES, readingLanguageName } from "../../runtime/i18n.js";
 import { JSON_URLS, readJson } from "../../runtime/assets.js";
 import { keptSettingsOf } from "../host/sessionRecord.js";
 import { hostSharedGame, joinSharedGame, useSharedGame } from "../client/sharedGame.js";
 import { PLAYER_NAME_MAX, cleanPlayerName, rememberPlayerName, rememberedPlayerName } from "../client/playerName.js";
-import { sharedRoundAnswerer, sharedRoundRefusal } from "../../Game/AI/providerConfig.js";
+import { sharedRoundRefusal } from "../../Game/AI/providerConfig.js";
 import { STAND_IN_NOT_SHARED } from "../../runtime/standInGames.js";
 import PublicLobbies from "./PublicLobbies.jsx";
 import { HostCostFields, HostCostSummary } from "./HostCostFields.jsx";
@@ -47,7 +54,24 @@ const rememberName = (name) => rememberPlayerName(name);
 
 // The settings whose field below says what is wrong with it; anything else
 // wrong is said above the button.
-const FIELDS_WITH_PROBLEMS = Object.freeze(["name", "roundMinutes", "countdownSeconds", "daysPerRound", "leaverGraceMinutes", "postsPerRound"]);
+const FIELDS_WITH_PROBLEMS = Object.freeze(["name", "roundMinutes", "countdownSeconds", "daysPerRound", "leaverGraceMinutes", "postsPerRound", "password"]);
+
+// A choice of "Who can join": selected is the darker grey with the lighter edge.
+const choice = (on, blocked = false) => ({
+  alignItems: "flex-start",
+  background: on ? "var(--oh-grey-selected, rgba(0,0,0,0.42))" : "rgba(255,255,255,0.03)",
+  border: `1px solid ${on ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.08)"}`,
+  borderRadius: "10px",
+  boxSizing: "border-box",
+  cursor: blocked ? "not-allowed" : "pointer",
+  display: "flex",
+  gap: "0.6rem",
+  minWidth: 0,
+  opacity: blocked ? 0.6 : 1,
+  padding: "0.6rem 0.75rem",
+});
+const choiceTitle = { color: "#fff", display: "block", fontSize: "0.88rem", fontWeight: 700 };
+const choiceHint = { color: "rgba(255,255,255,0.58)", display: "block", fontSize: "0.78rem", lineHeight: 1.45, marginTop: "0.15rem" };
 
 // `problem`: why the game would refuse what is in it (host/settings.js settingsProblems).
 const Field = ({ title, children, hint, problem, style }) => (
@@ -109,10 +133,68 @@ const InviteBar = ({ onEnterGame }) => {
   );
 };
 
-// What answers a shared game's rounds on this computer (AI/providerConfig.js):
-// an Agent Connection never does, so a list of Agents alone cannot host, and
-// one above a key is passed over.
-const readAi = () => ({ refusal: sharedRoundRefusal(), answerer: sharedRoundAnswerer() });
+// What answers a shared game's rounds on this computer (AI/providerConfig.js).
+const readAi = () => ({ refusal: sharedRoundRefusal() });
+
+// How players find the game (host/settings.js `visibility`): with the invite
+// code the host hands out, as ever, or listed in the public lobbies for every
+// signed-in player, with a password if the host wants one (it never leaves the
+// host's computer: publicRoom.js makes the room's secret from it). Public needs
+// this device signed in to an account the public lobbies have not banned
+// (signaling/lobbyServer.js publicLobbyRefusal), so signed out it is offered
+// with a way to sign in, and banned the ban is said instead.
+const WhoCanJoin = ({ settings, setSettings, problem }) => {
+  const { signedIn } = useAccount();
+  // In force only (account/session.js accountSnapshot): an ended ban is no ban.
+  const ban = signedIn ? accountSnapshot().ban : null;
+  const isPublic = settings.visibility === "public";
+  const blocked = !signedIn || Boolean(ban);
+  // Back to an invite code, the password goes: it would mean nothing there.
+  const choose = (visibility) => setSettings((previous) => ({ ...previous, visibility, ...(visibility === "public" ? {} : { password: "" }) }));
+  return (
+    <fieldset style={{ border: 0, margin: "0 0 1rem", minWidth: 0, padding: 0 }}>
+      <legend style={label}>Who can join</legend>
+      <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(14rem, 1fr))" }}>
+        <label className="oh-tap-row" style={choice(!isPublic)}>
+          <input type="radio" name="oh-host-visibility" checked={!isPublic} onChange={() => choose("private")} style={{ marginTop: "0.2rem" }} />
+          <span>
+            <span style={choiceTitle}>Invite code only</span>
+            <span style={choiceHint}>Only the players you send the invite code to can join.</span>
+          </span>
+        </label>
+        <label className="oh-tap-row" style={choice(isPublic, blocked && !isPublic)}>
+          <input type="radio" name="oh-host-visibility" checked={isPublic} disabled={blocked && !isPublic} onChange={() => choose("public")} style={{ marginTop: "0.2rem" }} />
+          <span>
+            <span style={choiceTitle}>Public lobby</span>
+            <span style={choiceHint}>Listed in the public lobbies, where every signed-in player can find it and join.</span>
+          </span>
+        </label>
+      </div>
+      {!signedIn ? (
+        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.6rem", marginTop: "0.7rem" }}>
+          <span style={{ ...note, margin: 0 }}>Sign in to host a public lobby.</span>
+          <button type="button" className="oh-tap-row" style={button} onClick={() => openLibraryTab("account")}>Sign in</button>
+        </div>
+      ) : ban ? (
+        <BanNotice ban={ban} style={{ marginTop: "0.7rem" }} />
+      ) : null}
+      {isPublic && !blocked ? (
+        <Field title="Password (optional)" hint="Only players who have it can join. It stays on your computer: give it to them yourself." problem={problem} style={{ marginTop: "0.8rem", maxWidth: "22rem" }}>
+          <input
+            type="password"
+            style={input}
+            value={settings.password || ""}
+            maxLength={PASSWORD_MAX}
+            onChange={(event) => setSettings((previous) => ({ ...previous, password: event.target.value }))}
+            autoComplete="new-password"
+            spellCheck={false}
+            placeholder="No password"
+          />
+        </Field>
+      ) : null}
+    </fieldset>
+  );
+};
 
 // "Host a lobby": the game this player has open, shared.
 const HostPanel = ({ onClose, onEnterGame }) => {
@@ -179,13 +261,22 @@ const HostPanel = ({ onClose, onEnterGame }) => {
   const problems = settingsProblems(settings);
   const problemOf = (key) => problems.find((problem) => problem.key === key)?.text || "";
   const otherProblems = problems.filter((problem) => !FIELDS_WITH_PROBLEMS.includes(problem.key));
+  // Public lobbies, where this build has a cloud to list them on; with none, a
+  // game is shared with its invite code, whatever its kept settings said.
+  // Drawn again when the account changes (signed in or out, a ban read).
+  useAccount();
+  const offered = accountsOffered();
+  const isPublic = offered && settings.visibility === "public";
+  const sharedSettings = offered ? settings : { ...settings, visibility: "private", password: "" };
+  // Signed out or banned, a public lobby cannot open: WhoCanJoin says why.
+  const publicRefused = isPublic ? publicLobbyRefusal() : "";
 
   const open = async () => {
     setBusy(true);
     setError("");
     try {
       rememberName(name);
-      await hostSharedGame({ settings, name: cleanPlayerName(name) || "Host" });
+      await hostSharedGame({ settings: sharedSettings, name: cleanPlayerName(name) || "Host" });
       onClose?.();
       onEnterGame?.();
     } catch (failure) {
@@ -212,7 +303,7 @@ const HostPanel = ({ onClose, onEnterGame }) => {
         <>
           {kept ? <p style={note}>These are this game&apos;s settings from the last time it was shared.</p> : null}
           {ai.refusal ? <p style={errorText}>{ai.refusal}</p> : null}
-          {!ai.refusal && ai.answerer?.passedAgent ? <p style={note}>{`Your own Agent does not answer a shared game: its rounds go to ${ai.answerer.label}.`}</p> : null}
+          {offered ? <WhoCanJoin settings={settings} setSettings={setSettings} problem={problemOf("password")} /> : null}
           <div style={grid}>
             <Field title="Your name in the game"><input data-no-translate style={input} value={name} maxLength={PLAYER_NAME_MAX} onChange={(event) => setName(event.target.value)} placeholder="Host" autoComplete="nickname" /></Field>
             <Field title="Lobby name" problem={problemOf("name")}><input style={input} value={settings.name} maxLength={60} onChange={update("name")} /></Field>
@@ -262,13 +353,21 @@ const HostPanel = ({ onClose, onEnterGame }) => {
             Players may join a game already under way, taking a country the AI plays
           </label>
           {/* The same facts as the joiner's note above, from the host's side;
-              the host is the one who decides who gets the code. */}
-          <p style={note}>{"Players connect straight to your computer: you and each player see each other's network address, and so do the services that connect you (public relay servers, and Google's and Cloudflare's address-lookup servers). The game does not show a player's address to other players, but anyone you give the invite code to could find it out, so share the code only with people you trust. Some strict networks (many mobile carriers) cannot connect this way."}</p>
+              the host is the one who decides who gets the code. A public game
+              is reached through the cloud's lobby, relay-only when it runs a
+              TURN relay (signaling/lobbyServer.js lobbyPeerFactory) and direct
+              as an invite code's game when it does not; the screen cannot tell
+              which before a player connects, so the note says both. */}
+          {isPublic ? (
+            <p style={note}>{"Players find and reach this game through Open Historia's servers, which see your network address and theirs. If Open Historia's relay is running, every connection goes through it, and you and your players do not see each other's network addresses. If it is not, players connect straight to your computer, as with an invite code: you and each player see each other's network address, and so do Google's and Cloudflare's address-lookup servers."}</p>
+          ) : (
+            <p style={note}>{"Players connect straight to your computer: you and each player see each other's network address, and so do the services that connect you (public relay servers, and Google's and Cloudflare's address-lookup servers). The game does not show a player's address to other players, but anyone you give the invite code to could find it out, so share the code only with people you trust. Some strict networks (many mobile carriers) cannot connect this way."}</p>
+          )}
         </>
       )}
       <div style={{ display: "flex", gap: "0.6rem", marginTop: "1rem" }}>
         {activeGame && !standIn && (desktop !== false || import.meta.env?.DEV) ? (
-          <button type="button" style={primary} disabled={busy || shared.mode !== "off" || Boolean(ai.refusal) || problems.length > 0} onClick={open}>
+          <button type="button" style={primary} disabled={busy || shared.mode !== "off" || Boolean(ai.refusal) || problems.length > 0 || Boolean(publicRefused)} onClick={open}>
             {busy ? "Opening…" : "Open the lobby"}
           </button>
         ) : null}
@@ -285,7 +384,7 @@ export default function LobbiesTab({ hosting = false, onHostingChange, onEnterGa
     <div style={{ display: "grid", gap: "1.1rem", maxWidth: "62rem", margin: "0" }}>
       <InviteBar onEnterGame={onEnterGame} />
       {hosting ? <HostPanel onClose={() => onHostingChange?.(false)} onEnterGame={onEnterGame} /> : null}
-      <PublicLobbies />
+      <PublicLobbies onEnterGame={onEnterGame} />
     </div>
   );
 }

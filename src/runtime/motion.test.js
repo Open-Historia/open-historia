@@ -223,7 +223,7 @@ test("the stylesheets follow the attributes, and the notices hold still by their
     assert.match(styles, /html\[data-oh-still-interface\] \*:not\(\[data-oh-motion\], \[data-oh-motion\] \*\),/);
     assert.match(read("Game/GameUI/updates/updateKit.jsx"), /html\[data-oh-still-notices\] \.oh-upd-anim/);
     assert.match(read("Game/GameUI/updates/releaseNotice.css"), /html\[data-oh-still-notices\] \.ohr-root/);
-    for (const file of ["Game/GameUI/VaultDoor.jsx", "Game/GameUI/updates/UpdateNotice.jsx", "Game/GameUI/updates/UpdateHistory.jsx", "Game/GameUI/updates/ReleaseNotice.jsx"]) {
+    for (const file of ["Game/GameUI/VaultDoor.jsx", "Game/GameUI/updates/UpdateNotice.jsx", "Game/GameUI/MarkPage.jsx", "Game/GameUI/updates/ReleaseNotice.jsx"]) {
         assert.match(read(file), /data-oh-motion="notices"/, file);
     }
 });

@@ -167,7 +167,7 @@ const StringEditor = ({ strings, pack, covered, onChange }) => {
   );
 };
 
-const ScenarioLanguagesPanel = ({ details, formState, onChange }) => {
+const ScenarioLanguagesPanel = ({ details, formState, onChange, active = true, onRunChange }) => {
   const touch = useTouchPrimary();
   // As the form holds them: a translation being typed keeps its spaces until
   // the scenario is saved (the stores read the record strictly then).
@@ -197,6 +197,14 @@ const ScenarioLanguagesPanel = ({ details, formState, onChange }) => {
   const [message, setMessage] = useState("");
   const [aiReady, setAiReady] = useState(() => isFallbackListConfigured());
   const stopRef = useRef(null);
+  useEffect(() => () => {
+    const controller = stopRef.current;
+    stopRef.current = null;
+    if (controller) {
+      controller.abort();
+      onRunChange?.(false);
+    }
+  }, [onRunChange]);
 
   useEffect(() => {
     const refresh = () => setAiReady(isFallbackListConfigured());
@@ -207,12 +215,12 @@ const ScenarioLanguagesPanel = ({ details, formState, onChange }) => {
   // The scenario's own files, once per scenario opened.
   const scenarioId = details?.scenario?.id || "";
   useEffect(() => {
+    if (!active) return;
     let current = true;
     setAssets(null);
     void loadOwnAssets(details).then((loaded) => { if (current) setAssets(loaded); });
     return () => { current = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the files of the scenario opened, not of each details refresh
-  }, [scenarioId]);
+  }, [scenarioId, active, details]);
 
   // The game's own pack of each language ticked: what it has needs no
   // translation (a stock country, region or city).
@@ -265,32 +273,43 @@ const ScenarioLanguagesPanel = ({ details, formState, onChange }) => {
   };
 
   const generate = async () => {
-    if (!strings || run) return;
+    if (!strings || stopRef.current) return;
     setMessage("");
     const controller = new AbortController();
     stopRef.current = controller;
+    onRunChange?.(true);
     setRun({ done: 0, total: plan.length });
     const scenario = { ...(details?.scenario ?? {}), ...(formState ?? {}) };
-    const result = await generateScenarioLanguagePacks({
-      strings,
-      codes,
-      packs,
-      covered,
-      scenario: { name: scenario.name, description: scenario.description, startDate: details?.data?.game?.startDate || formState?.gameDate || "" },
-      ask: askCreatorsAI,
-      signal: controller.signal,
-      onProgress: ({ done, total, packs: next }) => {
-        setRun({ done, total });
-        // Kept as it arrives: a run stopped half-way keeps what it did.
-        if (done) setPacks(next ?? {});
-      },
-    });
-    stopRef.current = null;
-    setRun(null);
-    if (result.failed && controller.signal.aborted) setMessage("Stopped. What was translated is kept.");
-    else if (result.failed) setMessage(`The AI stopped: ${result.failed?.message || String(result.failed)}`);
-    else if (result.requests) setMessage("Generated. Save the scenario to keep them.");
-    else setMessage("Every language is up to date.");
+    try {
+      const result = await generateScenarioLanguagePacks({
+        strings,
+        codes,
+        packs,
+        covered,
+        scenario: { name: scenario.name, description: scenario.description, startDate: details?.data?.game?.startDate || formState?.gameDate || "" },
+        ask: askCreatorsAI,
+        signal: controller.signal,
+        onProgress: ({ done, total, packs: next }) => {
+          if (stopRef.current !== controller || controller.signal.aborted) return;
+          setRun({ done, total });
+          // Kept as it arrives: a run stopped half-way keeps what it did.
+          if (done) setPacks(next ?? {});
+        },
+      });
+      if (stopRef.current !== controller) return;
+      if (result.failed && controller.signal.aborted) setMessage("Stopped. What was translated is kept.");
+      else if (result.failed) setMessage(`The AI stopped: ${result.failed?.message || String(result.failed)}`);
+      else if (result.requests) setMessage("Generated. Save the scenario to keep them.");
+      else setMessage("Every language is up to date.");
+    } catch (error) {
+      if (stopRef.current === controller && !controller.signal.aborted) setMessage(error?.message || String(error));
+    } finally {
+      if (stopRef.current === controller) {
+        stopRef.current = null;
+        setRun(null);
+        onRunChange?.(false);
+      }
+    }
   };
 
   const unticked = options.filter((option) => !codes.includes(option.code));
@@ -300,6 +319,7 @@ const ScenarioLanguagesPanel = ({ details, formState, onChange }) => {
       <div style={titleStyle}>{"Languages"}</div>
       {!aiReady ? <div style={{ ...quietStyle, color: "#fde68a", marginBottom: "0.6rem" }}>{"Set up an AI in Settings to generate language packs."}</div> : null}
 
+      <fieldset disabled={Boolean(run)} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
       <div style={{ display: "grid", gap: "0.45rem" }}>
         {codes.map((code) => (
           <div key={code}>
@@ -331,6 +351,7 @@ const ScenarioLanguagesPanel = ({ details, formState, onChange }) => {
         </select>
       ) : null}
 
+      </fieldset>
       <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.6rem", marginTop: "0.75rem" }}>
         <button
           className="oh-tap"

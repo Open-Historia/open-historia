@@ -8,6 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildExecutiveOfficePresentation,
   buildGovernmentPartyPresentation,
   buildPoliticalLandscape,
   buildPoliticalLandscapeViews,
@@ -327,4 +328,12 @@ test("authored residual party remains inspectable separately from genuinely unli
   assert.equal(view.entries[1].publicDescription, "Recorded independents");
   assert.equal(view.entries[2].support, 5);
   assert.deepEqual(view.slices.map((p) => p.name), ["Large", "Other"]);
+});
+
+test("executive office presentation never promotes a generic or stale Stats leader into a vacant office",()=>{
+  assert.deepEqual(buildExecutiveOfficePresentation({government:{headOfGovernment:"New Prime Minister"},leader:{name:"New Prime Minister",office:"headOfGovernment"}},"Former President"),{headOfState:"",headOfGovernment:"New Prime Minister",leader:""});
+  assert.deepEqual(buildExecutiveOfficePresentation({government:{headOfState:"President",headOfGovernment:"President"}},"Old"),{headOfState:"President",headOfGovernment:"President",leader:""});
+  assert.deepEqual(buildExecutiveOfficePresentation({government:{},leader:"General"},"Old"),{headOfState:"",headOfGovernment:"",leader:"General"});
+  assert.deepEqual(buildExecutiveOfficePresentation({government:{} },"Old"),{headOfState:"",headOfGovernment:"",leader:""});
+  assert.deepEqual(buildExecutiveOfficePresentation(null,"Legacy"),{headOfState:"",headOfGovernment:"",leader:"Legacy"});
 });

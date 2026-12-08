@@ -226,6 +226,7 @@ test("with each player's own AI, a device never writes the figures of its own co
     host: {
       readCountry: async ({ country }) => { read.push(country); },
       hasSheet: async () => false,
+      sheetBasis: async (country, docs) => docs.world.countryStats?.[country] ? null : { name: country, date: docs.game.gameDate, round: docs.game.round },
       takeSheet: async () => ({ taken: true }),
     },
   });
@@ -241,8 +242,10 @@ test("with each player's own AI, a device never writes the figures of its own co
   assert.deepEqual([s.ack(s.guest, 4).ok, s.ack(s.guest, 4).result, read], [true, undefined, [RUSSIA, ESTONIA]]);
   // At peace, an AI country's is left to the device that opens it first, as the lobby says.
   s.docs.world.wars = [];
-  await s.request(s.guest, { t: "sheet", id: id(5), country: ESTONIA });
-  assert.deepEqual(s.ack(s.guest, 5).result, { answer: "own" });
+  delete s.docs.world.countryStats[ESTONIA];
+  await s.request(s.guest, { t: "sheet", id: id(5), country: ESTONIA, grantVersion: 1 });
+  assert.equal(s.ack(s.guest, 5).result.answer, "own");
+  assert.match(s.ack(s.guest, 5).result.grant, /^[0-9a-f]{32}$/);
 });
 
 // --- S8, S13: what one player writes ------------------------------------------------------------

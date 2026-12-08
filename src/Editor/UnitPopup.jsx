@@ -20,6 +20,7 @@ import { panelSurface, inputStyle, pillButton } from "./editorStyles.js";
 import { UNIT_TYPES } from "../runtime/gameState.js";
 import { mayFieldUnitType } from "../runtime/unitTypes.js";
 import { uiString } from "../runtime/translator.js";
+import { startingUnitEdit,startingUnitStrength } from "../runtime/startingUnitAuthoring.js";
 
 const TYPE_LABELS = {
   infantry: "Infantry",
@@ -31,12 +32,6 @@ const TYPE_LABELS = {
 };
 const DECK_GROUP_LABEL = "On a ship's deck";
 
-const clampStrength = (value) => {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return 100;
-  return Math.max(1, Math.min(100, Math.round(n)));
-};
-
 const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], units = [], onChange, onDelete, onClose }) => {
   const nameRef = useRef(null);
   // The strength as typed, for the unit it was typed for. Clamping each
@@ -44,6 +39,7 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], units = [
   // over 100; the unit takes a value only once it is a whole 1..100, and the
   // box shows the unit's own strength again when it is left.
   const [typedStrength, setTypedStrength] = useState(null);
+  const [editError,setEditError]=useState("");
   const strengthDraft = typedStrength && typedStrength.id === unit?.id ? typedStrength.text : null;
 
   useEffect(() => {
@@ -69,10 +65,15 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], units = [
   const ownType = unitTypes.find((type) => type.id === unit.unitType) ?? null;
   const ownTypes = unitTypes.filter((type) => type === ownType || (type.base === kind && mayFieldUnitType(type, unit.ownerCode)));
   // A kind changed leaves the type and the deck behind; a type changed, the deck.
-  const pickKind = (value) => onChange({ type: value, unitType: "", deck: "" });
+  const tryPatch=patch=>{
+    const checked=startingUnitEdit(unit,patch,unitTypes,polities.map(p=>({code:p.key})));
+    if(checked.error){setEditError(checked.error);return;}
+    setEditError("");onChange(patch);
+  };
+  const pickKind = (value) => tryPatch({ type: value, unitType: "", deck: "" });
   const pickOwnType = (id) => {
     const picked = unitTypes.find((type) => type.id === id);
-    onChange(picked ? { type: picked.base, unitType: picked.id, deck: "" } : { unitType: "", deck: "" });
+    tryPatch(picked ? { type: picked.base, unitType: picked.id, deck: "" } : { unitType: "", deck: "" });
   };
   // An air unit of a type that flies from a deck: its owner's ships it may be put on, carriers first.
   const onDeck = kind === "air" && ownType?.basing === "deck";
@@ -124,8 +125,8 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], units = [
             onChange={(e) => {
               const text = e.target.value;
               setTypedStrength({ id: unit.id, text });
-              const n = Number(text);
-              if (text.trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 100) onChange({ strength: clampStrength(n) });
+              const n = startingUnitStrength(text);
+              if(n!==null)tryPatch({strength:n});
             }}
             onBlur={() => setTypedStrength(null)}
             style={{ ...inputStyle, padding: "5px 6px", width: 62 }}
@@ -152,7 +153,7 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], units = [
       {onDeck && (
         <label style={{ display: "grid", gap: 4, color: "rgba(255,255,255,0.7)" }} title="Put on a ship's deck, it goes aboard its owner's carrier nearest that ship at the start">
           <span style={{ fontSize: 10.5, fontWeight: 700 }}>Based</span>
-          <select value={deck} onChange={(e) => onChange({ deck: e.target.value })} style={{ ...inputStyle, padding: "5px 6px" }} aria-label="Where the unit is based">
+          <select value={deck} onChange={(e) => tryPatch({ deck: e.target.value })} style={{ ...inputStyle, padding: "5px 6px" }} aria-label="Where the unit is based">
             <option value="">At an airfield</option>
             {(ships.length > 0 || deck) && (
               <optgroup label={uiString(DECK_GROUP_LABEL)}>
@@ -168,7 +169,7 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], units = [
 
       <label style={{ display: "grid", gap: 4, color: "rgba(255,255,255,0.7)" }}>
         <span style={{ fontSize: 10.5, fontWeight: 700 }}>Owner</span>
-        <select value={ownerKnown ? unit.ownerCode : ""} onChange={(e) => onChange({ ownerCode: e.target.value, ...(deck ? { deck: "" } : {}) })} style={{ ...inputStyle, padding: "5px 6px" }} aria-label="Unit owner">
+        <select value={ownerKnown ? unit.ownerCode : ""} onChange={(e) => tryPatch({ ownerCode: e.target.value, ...(deck ? { deck: "" } : {}) })} style={{ ...inputStyle, padding: "5px 6px" }} aria-label="Unit owner">
           {!ownerKnown && <option value="">{unit.ownerCode ? `${unit.ownerCode} (not on this map)` : "Choose a country…"}</option>}
           {polities.map((p) => (
             <option key={p.key} value={p.key}>{p.name}</option>
@@ -196,6 +197,7 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], units = [
         />
       </label>
 
+      {editError&&<div role="alert" style={{color:"#f87171",fontSize:11}}>{uiString(editError)}</div>}
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
         <button onClick={onDelete} style={{ ...pillButton(false), color: "#f87171" }}>Delete</button>
         <button onClick={onClose} style={{ ...pillButton(true) }}>Done</button>

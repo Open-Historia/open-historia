@@ -50,14 +50,19 @@ test("web turn publication updates one game record and commits it once", () => {
     assert.match(section, new RegExp(`${key}:`), `${key} must be in the generation`);
   }
   assert.match(section, /expectedGameId/);
-  assert.equal((section.match(/await putGame\(activeGame\)/g) ?? []).length, 1);
+  const paired = between(section, "if (paired) {", "assertActorTransitionRequest(payload,");
+  const turn = section.slice(section.indexOf("assertActorTransitionRequest(payload,"));
+  assert.equal((paired.match(/await putGame\(activeGame\)/g) ?? []).length, 1);
+  assert.match(paired, /await putGame\(activeGame\);\s*return \{transactionId:/);
+  assert.equal((turn.match(/await putGame\(activeGame\)/g) ?? []).length, 1);
+  assert.equal((section.match(/await putGame\(activeGame\)/g) ?? []).length, 2);
   assert.match(webRouter, /segments\[0\]\s*===\s*"turn-commit"/);
   assert.match(webRouter, /handleRuntimeTurnCommit\(ctx\)/);
 });
 
 test("desktop exposes one whole-turn endpoint with journal recovery", () => {
   assert.match(desktopServer, /app\.put\("\/api\/runtime\/turn-commit"/);
-  assert.match(desktopServer, /writeRuntimeTurnState\(req\.body\)/);
+  assert.match(desktopServer, /writeRuntimeTurnState\(req\.body,\{controlSession:req\.query\.controlSession\}\)/);
   const libraryStore = fs.readFileSync(new URL("../../server/libraryStore.js", import.meta.url), "utf8");
   assert.match(libraryStore, /TURN_COMMIT_JOURNAL_FILE/);
   assert.match(libraryStore, /recoverPendingTurnCommit/);

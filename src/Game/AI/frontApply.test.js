@@ -341,6 +341,11 @@ test("every other place that applies events is one the engine has no part in", (
     "Game/GameUI/time.jsx:2",
     // The world as seen while a turn is revealed: the same replay as the reveal's.
     "runtime/gameState.js:1",
+    // A scripted event's or a mod's program (2026-12-03): `happen` applies the
+    // event's authored impacts and `moveRegion` one region transfer, between
+    // turns, after a skip has been resolved. No time passes: like the Game
+    // Master's tools, the engine takes up the ground at its next run.
+    "runtime/language/actions.js:2",
   ]);
   // Project territory still reaches the same authoritative event writer,
   // through a fail-closed adapter that runs before the turn can be persisted.

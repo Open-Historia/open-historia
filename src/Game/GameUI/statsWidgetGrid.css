@@ -1,0 +1,192 @@
+/* One geometry renderer for the editor artboard and the player National panel. */
+.oh-swg-container { container:stats-grid / inline-size; min-width:0; }
+.oh-swg-grid { --sw-gap:6px; --sw-row:82px; display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); grid-auto-rows:minmax(var(--sw-row),auto); gap:var(--sw-gap); min-width:0; }
+.oh-swg-cell { grid-column:var(--sw-x)/span var(--sw-w); grid-row:var(--sw-y)/span var(--sw-h); min-width:0; min-height:0; display:flex; flex-direction:column; position:relative; container:stats-cell / inline-size; }
+.oh-swg-reading { display:flex; flex-direction:column; gap:.38rem; min-width:0; justify-content:center; border-bottom:1px solid var(--oh-grey-border); padding:.65rem .5rem; }
+.oh-swg-label { font-size:.72rem; color:var(--oh-grey-muted); overflow-wrap:anywhere; line-height:1.3; }
+.oh-swg-value { font-size:1.15rem; font-weight:800; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; line-height:1.1; }
+.oh-swg-meter { flex:none; width:100%; height:5px; background:var(--oh-grey-border-strong); border-radius:4px; overflow:hidden; margin-top:.2rem; }
+.oh-swg-meter>span { height:100%; display:block; border-radius:inherit; }
+.oh-swg-note { font-size:.66rem; color:var(--oh-grey-muted); line-height:1.4; overflow-wrap:anywhere; }
+.oh-swg-grid[data-editor] { grid-template-rows:repeat(var(--sw-rows),var(--sw-row)); grid-auto-rows:var(--sw-row); background:var(--oh-grey-bg); }
+.oh-swg-grid[data-editor] .oh-swg-cell { z-index:1; }
+@container stats-grid (max-width:479px) {
+  .oh-swg-grid { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:minmax(var(--sw-row),auto); }
+  .oh-swg-grid .oh-swg-cell { grid-column:var(--sw-narrow-x)/span var(--sw-narrow); grid-row:var(--sw-narrow-y)/span var(--sw-h); }
+  .oh-swg-grid[data-editor] { grid-template-rows:none; grid-auto-rows:minmax(var(--sw-row),auto); }
+}
+@container stats-grid (max-width:259px) {
+  .oh-swg-grid { grid-template-columns:minmax(0,1fr); }
+  .oh-swg-grid .oh-swg-cell { grid-column:1; grid-row:var(--sw-single-y)/span var(--sw-h); }
+}
+
+.oh-swg-grid { direction:ltr; }
+.oh-swg-reading { text-align:start; }
+
+.oh-swg-reading[data-chart],.oh-swg-reading[data-presentation=gauge] { justify-content:flex-start; }
+.oh-swg-chart-frame { position:relative; width:100%; min-width:0; min-height:28px; flex:1 0 28px; }
+.oh-swg-chart { position:absolute; inset:0; width:100%; height:100%; display:block; overflow:hidden; }
+.oh-swg-gauge { width:100%; flex:1 0 28px; min-height:28px; max-height:220px; display:block; align-self:center; }
+.oh-swg-change { display:flex; flex-wrap:wrap; gap:.2rem .45rem; align-items:baseline; color:var(--oh-grey-text); font-size:.72rem; }
+.oh-swg-change small { color:var(--oh-grey-muted); font-size:.62rem; }
+.oh-swg-reading[data-text-size=small] .oh-swg-value { font-size:.92rem; }
+.oh-swg-reading[data-text-size=large] .oh-swg-value { font-size:1.6rem; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart],.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-presentation=gauge] { padding:.35rem .5rem; gap:.18rem; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart] .oh-swg-value { font-size:.92rem; }
+.oh-swg-system { justify-content:center; }
+.oh-swg-cell>[data-oh-stat-assessment-history] { min-width:0; margin:0; }
+
+/* Native financial summary: actual cash and fiscal flows are distinct readings. */
+.oh-swg-finances { box-sizing:border-box; justify-content:flex-start; padding:.65rem .75rem; gap:.45rem; min-height:0; }
+.oh-swg-finance-heading { display:flex; align-items:baseline; justify-content:space-between; gap:.4rem; flex-wrap:wrap; }
+.oh-swg-finance-heading>strong { font-size:.85rem; }
+.oh-swg-finance-heading>small,.oh-swg-finance-cash>span,.oh-swg-finance-cash>small { color:var(--oh-grey-muted); font-size:.66rem; }
+.oh-swg-finance-cash { display:grid; gap:.15rem; min-width:0; }
+.oh-swg-finance-cash>strong { font-size:1.25rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.oh-swg-finance-rates { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.25rem .6rem; margin:0; font-size:.7rem; }
+.oh-swg-finance-rates dt { color:var(--oh-grey-muted); min-width:0; overflow-wrap:anywhere; }
+.oh-swg-finance-rates dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.oh-swg-finance-review { display:block; text-align:center; margin-top:auto; padding:.38rem .55rem; border:1px solid var(--oh-grey-border); border-radius:5px; background:var(--oh-grey-raised); color:var(--oh-ui-accent); font:inherit; font-size:.72rem; font-weight:700; }
+button.oh-swg-finance-review { cursor:pointer; }
+.oh-swg-finance-review:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:2px; }
+.oh-swg-cell .oh-swg-finances { flex:1 0 auto; }
+/* A grid row is a minimum height in the player view. Let the content's
+   intrinsic size participate in track sizing; percentages of auto rows
+   previously made the legend/plot collapse or clip. The editor retains
+   its fixed tracks and measures the same natural content for its fallback. */
+.oh-swg-reading { box-sizing:border-box; flex:1 0 auto; min-height:auto; }
+.oh-swg-reading>* { min-width:0; }
+.oh-swg-reading>.oh-swg-label,.oh-swg-reading>.oh-swg-value,.oh-swg-reading>.oh-swg-note { flex-shrink:0; }
+.oh-swg-change>* { min-width:0; overflow-wrap:anywhere; }
+.oh-swg-reading[data-chart] .oh-swg-chart-frame { min-height:28px; flex:1 0 28px; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart] .oh-swg-chart-frame { min-height:24px; flex-basis:24px; }
+.oh-swg-reading[data-chart] .oh-swg-label,.oh-swg-reading[data-chart] .oh-swg-value,.oh-swg-reading[data-chart] .oh-swg-change { flex-shrink:0; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart] .oh-swg-change { font-size:.64rem; gap:.08rem .3rem; line-height:1.15; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart] .oh-swg-change small { font-size:.56rem; }
+.oh-swg-composition { justify-content:flex-start; container:composition / inline-size; }
+.oh-swg-composition > .oh-swg-label,.oh-swg-composition > .oh-swg-note { flex-shrink:0; }
+.oh-swg-composition-body { display:flex; flex-direction:column; flex:1 0 auto; min-width:0; gap:.45rem; }
+.oh-swg-composition[data-presentation=stacked] .oh-swg-composition-body { flex:0 0 auto; }
+.oh-swg-reading.oh-swg-composition[data-presentation=stacked] { justify-content:center; }
+.oh-swg-composition-chart { position:relative; flex:1 0 64px; min-height:64px; min-width:0; }
+.oh-swg-composition-chart svg { position:absolute; inset:0; height:100%; width:100%; display:block; }
+.oh-swg-composition-bar { display:flex; flex:none; height:12px; min-height:12px; border-radius:3px; overflow:hidden; }
+.oh-swg-composition-legend { flex:0 0 auto; min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:.4rem; font-size:.69rem; line-height:1.35; text-align:start; }
+.oh-swg-composition[data-presentation=stacked] .oh-swg-composition-legend { display:flex; flex-wrap:wrap; align-items:flex-start; gap:.3rem 1.15rem; }
+.oh-swg-composition[data-presentation=stacked] .oh-swg-composition-entry { flex:0 1 auto; max-width:100%; grid-template-columns:9px minmax(0,max-content) auto; }
+.oh-swg-composition-entry { display:grid; grid-template-columns:9px minmax(0,1fr) auto; align-items:baseline; gap:.15rem .35rem; min-width:0; }
+.oh-swg-composition-entry>span:nth-child(2) { min-width:0; overflow-wrap:anywhere; }
+.oh-swg-composition-entry strong,.oh-swg-composition-entry small { font-variant-numeric:tabular-nums; min-width:0; overflow-wrap:anywhere; text-align:end; }
+.oh-swg-composition-entry small { grid-column:2/-1; text-align:start; color:var(--oh-grey-muted); font-size:.86em; }
+.oh-swg-composition-entry strong { white-space:nowrap; }
+.oh-swg-composition-swatch { width:9px; height:9px; flex:none; border-radius:2px; }
+.oh-swg-composition[data-text-size=small] .oh-swg-composition-legend { font-size:.62rem; }
+.oh-swg-composition[data-text-size=large] .oh-swg-composition-legend { font-size:.8rem; }
+/* Circular readings use a single aligned legend beside the chart when
+   space permits. Never split long category labels into competing columns. */
+@container composition (min-width:360px) {
+  .oh-swg-composition:is([data-presentation=pie],[data-presentation=donut]) .oh-swg-composition-body { display:grid; grid-template-columns:minmax(0,min(36%,12rem)) minmax(0,1fr); align-items:center; gap:1rem; }
+  .oh-swg-composition:is([data-presentation=pie],[data-presentation=donut]) .oh-swg-composition-chart { align-self:stretch; max-height:12rem; margin-block:auto; height:100%; }
+}
+.oh-swg-cell[data-rows="1"] .oh-swg-composition { gap:.18rem; padding:.35rem .5rem; }
+.oh-swg-cell[data-rows="1"] .oh-swg-composition-chart { min-height:36px; flex-basis:36px; }
+.oh-swg-cell[data-rows="1"] .oh-swg-composition-body { gap:.2rem; }
+
+/* The compact Treasury reading itself opens the existing inline review. */
+.oh-swg-reading:has(> .oh-treasury-stat-trigger), .oh-treasury-widget:has(> .oh-treasury-stat-trigger) { position:relative; }
+.oh-swg-reading:has(> .oh-treasury-stat-trigger) .oh-swg-label, .oh-treasury-widget:has(> .oh-treasury-stat-trigger) header { padding-inline-end:1.15rem; }
+.oh-treasury-stat-trigger { position:absolute; inset:0; display:block; width:100%; height:100%; appearance:none; margin:0; padding:0; border:0; border-radius:4px; background:transparent; color:var(--oh-ui-accent); cursor:pointer; }
+.oh-treasury-stat-trigger svg { position:absolute; inset-inline-end:.5rem; top:.65rem; opacity:.85; pointer-events:none; }
+.oh-treasury-stat-trigger:not(:disabled):hover { background:color-mix(in srgb,var(--oh-ui-accent) 7%,transparent); }
+.oh-treasury-stat-trigger:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:-2px; }
+.oh-treasury-stat-trigger:disabled { cursor:default; }
+.oh-treasury-stat-trigger[aria-expanded="true"] svg { transform:rotate(90deg); }
+
+/* Confidential foreign readings retain authored geometry, without a button. */
+.oh-treasury-classified { position:relative; }
+.oh-treasury-classified .oh-swg-label { padding-inline-end:1.15rem; }
+.oh-treasury-classified .oh-swg-value,.oh-treasury-classified-lock { color:var(--oh-grey-muted); }
+.oh-treasury-classified-lock { position:absolute; inset-inline-end:.5rem; top:.65rem; pointer-events:none; }
+
+/* Approved National typography, shared with the authored player preview.
+   The fixed editing grid retains its compact sizing and drag affordances. */
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading:not(.oh-swg-finances):not(.oh-swg-system) {
+  justify-content:flex-start;
+  padding:.65rem .75rem;
+  gap:.42rem;
+}
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-label {
+  font-size:.82rem;
+  font-weight:500;
+  line-height:1.3;
+}
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading .oh-swg-value {
+  font-size:var(--sw-live-value-size,1.25rem);
+  font-weight:800;
+  line-height:1.2;
+  letter-spacing:normal;
+}
+/* Size is an authored reading option, not a side effect of chart type.
+   The scoped value rule also overrides the old one-row chart reduction. */
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading[data-text-size=small] { --sw-live-value-size:1.05rem; }
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading[data-text-size=large] { --sw-live-value-size:1.6rem; }
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-note {
+  font-size:.70rem;
+  font-weight:400;
+  line-height:1.4;
+}
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-composition-legend {
+  font-size:.75rem;
+  row-gap:.45rem;
+}
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-composition[data-text-size=small] .oh-swg-composition-legend { font-size:.68rem; }
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-composition[data-text-size=large] .oh-swg-composition-legend { font-size:.85rem; }
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-treasury-stat-trigger svg,
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-treasury-classified-lock {
+  inset-inline-end:.75rem;
+}
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading.oh-swg-composition[data-presentation=stacked] { justify-content:center; }
+/* Preserve useful plot area in the shortest authored historical tiles. */
+:is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-cell[data-rows="1"] .oh-swg-reading:is([data-chart],[data-presentation=gauge],.oh-swg-composition) {
+  padding:.35rem .65rem;
+  gap:.18rem;
+}
+@container stats-grid (max-width:479px) {
+  :is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-reading:not(.oh-swg-finances):not(.oh-swg-system) {
+    padding-inline:.55rem;
+  }
+  :is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-swg-label {
+    font-size:.78rem;
+  }
+  :is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-treasury-stat-trigger svg,
+  :is(.oh-country-dossier,.oh-asc-artboard) .oh-swg-grid:not([data-editor]) .oh-treasury-classified-lock {
+    inset-inline-end:.55rem;
+  }
+}
+
+/* A source collision is a navigation action, never an implicit migration. */
+.oh-stat-source-review-link { appearance:none; background:none; border:0; padding:0; color:var(--oh-ui-accent); font:inherit; text-align:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer; overflow-wrap:anywhere; }
+.oh-stat-source-review-link:focus-visible { outline:2px solid var(--oh-ui-accent); outline-offset:2px; border-radius:2px; }
+
+/* Intrinsic readings also fill any extra authored grid space. No percentage
+   heights inside the auto-sized player rows. */
+.oh-swg-cell>.oh-swg-reading,.oh-asc-tile>.oh-swg-reading { flex:1 0 auto; }
+.oh-swg-cell[data-rows="1"] .oh-swg-reading:not([data-chart]):not([data-presentation=gauge]):not(.oh-swg-composition):not(.oh-swg-finances) { overflow-wrap:anywhere; }
+.oh-swg-composition-swatch { align-self:start; margin-top:.28em; }
+.oh-swg-finance-heading>*,.oh-swg-finance-review { min-width:0; overflow-wrap:anywhere; }
+.oh-swg-finance-review { flex-shrink:0; }
+.oh-swg-composition-entry strong { max-width:100%; }
+
+@container stats-cell (min-width:220px) {
+  .oh-swg-grid[data-editor] .oh-swg-cell[data-rows="1"] .oh-swg-reading:is([data-chart],[data-presentation=delta]):has(.oh-swg-value) {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto 1fr; align-content:start; align-items:baseline;
+  }
+  .oh-swg-grid[data-editor] .oh-swg-cell[data-rows="1"] .oh-swg-reading:is([data-chart],[data-presentation=delta]):has(.oh-swg-value) .oh-swg-value { text-align:end; }
+  .oh-swg-grid[data-editor] .oh-swg-cell[data-rows="1"] .oh-swg-reading:is([data-chart],[data-presentation=delta]) :is(.oh-swg-chart-frame,.oh-swg-change,.oh-swg-note) { grid-column:1/-1; }
+  .oh-swg-grid[data-editor] .oh-swg-cell[data-rows="1"] .oh-swg-reading[data-chart] .oh-swg-chart-frame { align-self:stretch; }
+  .oh-swg-grid[data-editor] .oh-swg-cell[data-rows="1"] .oh-swg-reading[data-presentation=gauge]:has(.oh-swg-gauge):has(.oh-swg-value) {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto 1fr; align-items:center;
+  }
+  .oh-swg-grid[data-editor] .oh-swg-cell[data-rows="1"] .oh-swg-reading[data-presentation=gauge] .oh-swg-gauge { grid-column:2; grid-row:1/3; height:100%; max-height:62px; }
+  .oh-swg-grid[data-editor] .oh-swg-cell[data-rows="1"] .oh-swg-reading[data-presentation=gauge] .oh-swg-note { grid-column:1/-1; }
+}

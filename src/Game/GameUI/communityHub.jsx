@@ -45,6 +45,7 @@ import {
   hubCopyStatus,
 } from "../../runtime/hubPosts.js";
 import { newPublishKey } from "../../runtime/scenarioSuggestion.js";
+import { claimScenarioKey } from "../../account/stats.js";
 import { CommunitySkeleton } from "./menuSkeleton.jsx";
 import TiledBasemapOffer from "../Map/TiledBasemapOffer.jsx";
 import DetailedMapsInstallOffer from "../Map/DetailedMapsInstallOffer.jsx";
@@ -873,6 +874,10 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
       // desktop app always opens it), and keep the post as a link the player
       // can click (publishPostUrl).
       window.open(scenarioUrl, "_blank", "noopener");
+      // Signed in: the key is claimed for the player's account now, before the
+      // post exists, so the scenario's imports count on the leaderboard
+      // (account/stats.js). Signed out, nothing is sent.
+      void claimScenarioKey(publishKey);
       extra += describeScenarioTiledBasemap(bundle);
       setPublishPostUrl(scenarioUrl);
       // After the page is open: this write is not worth losing the page over.

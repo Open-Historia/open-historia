@@ -70,12 +70,12 @@ test("every way a scenario leaves the game says so", () => {
   assert.ok(hub.includes("Only publish what you made yourself, or what you may share under this licence."));
   assert.ok(hub.indexOf("Everything you publish to the Hub is released under CC BY 4.0.") < hub.indexOf("onClick={() => handlePublish(scenario)}"), "said before the scenario is chosen");
   assert.ok(hub.includes("Scenarios on the Hub are released under CC BY 4.0."));
-  assert.ok(library.includes("A scenario you post or share in any way is released under CC BY 4.0."));
+  assert.ok(source("../Game/GameUI/AdvancedScenarioDesigner.jsx").includes("A scenario you post or share in any way is released under CC BY 4.0."));
   assert.ok(source("../Game/GameUI/ScenarioSuggestions.jsx").includes("Changes you suggest are released under CC BY 4.0, like the scenario they are for."));
 });
 
 test("nothing of the game says a scenario is public domain any more, and nothing says what the licence asks", () => {
-  const files = ["./scenarioLicense.js", "./library.js", "./scenarioSuggestion.js", "../Game/GameUI/communityHub.jsx", "../Game/GameUI/libraryBar.jsx", "../Game/GameUI/ScenarioSuggestions.jsx"];
+  const files = ["./scenarioLicense.js", "./library.js", "./scenarioSuggestion.js", "../Game/GameUI/communityHub.jsx", "../Game/GameUI/libraryBar.jsx", "../Game/GameUI/AdvancedScenarioDesigner.jsx", "../Game/GameUI/ScenarioSuggestions.jsx"];
   for (const file of files) {
     const text = source(file);
     // (The module's own comment tells the rule's history, in the owner's words.)

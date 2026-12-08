@@ -136,6 +136,7 @@ export const normalizeWarSettings = (value) => {
     manpowerShare: share === null ? null : Math.round(share * 10) / 10,
     technologyWeight: weight === null ? null : Math.round(weight * 10) / 10,
     muster: normalizeMusterPoints(value.muster),
+    ...(value.readinessMuster === true ? { readinessMuster: true } : {}),
     ...(outcomes.length > 0 ? { outcomes } : {}),
     ...(seaMarks.length > 0 ? { seaMarks } : {}),
     ...(airfields.length > 0 ? { airfields } : {}),

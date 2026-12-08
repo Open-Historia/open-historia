@@ -140,7 +140,7 @@ test("a copy downloaded the old way asks for its Update in the open, and an edit
   assert.match(source, /useBackToClose\(Boolean\(replaceEditsTarget\), \(\) => setReplaceEditsTarget\(null\)\);/);
   // A drawer open on the scenario is loaded again, so its Save cannot write
   // the form it held over the hub's file.
-  assert.match(update, /await updateScenarioFromBundle\(scenario\.id, bundle\);\s+(?:\/\/[^\n]*\s+)*if \(editorScenarioIdRef\.current === scenario\.id\) await openScenarioEditor\(scenario\.id\);/);
+  assert.match(update, /await updateScenarioFromBundle\(scenario\.id, bundle\);[\s\S]*?if \(editorScenarioIdRef\.current === scenario\.id && !await openScenarioEditor\(scenario\.id,\{initialTab:"sharing"\}\)\) \{/);
 
   // Every link the game makes is stamped where the file is downloaded
   // (hubPosts.js downloadHubScenario), with the checked copy it came from:
@@ -219,21 +219,30 @@ test("the UI refresh intentionally leaves the decorative page background for lat
 // buttons on a menu on the left side of the screen. restyle all 4 main menu
 // pages to fit better like this." (the owner, 2026-10-14)
 test("on a wide screen the main menu's pages are rounded squares on a rail down the left", () => {
-  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\),\s+\]\);/);
+  // (Achievements and the Leaderboard left the rail on 2026-12-03 for the tabs
+  // of the page the mark opens: MarkPage.jsx, tested in markPage.test.js.
+  // Modding, mods across games, joined the rail after the Lobbies on 2026-12-03.)
+  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\),\s+Object\.freeze\(\{ id: "modding", label: "Modding" \}\),\s+\]\);/);
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
   // Semi-square: rounded corners, square proportions, the icon over the name.
   assert.match(rail, /borderRadius: "16px",/);
   assert.match(rail, /flexDirection: "column",/);
   assert.match(rail, /height: "5\.1rem",/);
   assert.match(rail, /width: "5\.4rem",/);
+  // On a short window the buttons give up a little height before the rail scrolls (2026-12-02).
+  assert.match(rail, /flexShrink: 1,[\s\S]*minHeight: "4rem",/);
   assert.doesNotMatch(rail.slice(0, rail.indexOf("const MenuRail = ")), /999px/, "no pill among the rail's buttons");
   // One per page, each with its own icon, the open one marked as the current page.
   assert.match(rail, /\{MENU_TABS\.map\(\(tab\) => \(\s+<button\s+key=\{tab\.id\}\s+aria-current=\{activeTab === tab\.id \? "page" : undefined\}/);
   assert.match(rail, /<ButtonIcon kind=\{tab\.id\} size=\{MENU_RAIL_ICON\} \/>/);
   for (const kind of ["games", "scenarios", "community", "lobbies"]) assert.match(source, new RegExp(`case "${kind}":`));
-  // The mark and the name at its head, Settings at its foot.
+  // The mark and the name at its head, the Account (with a cloud) and Settings at its foot.
   assert.ok(rail.indexOf("Open Historia") < rail.indexOf("MENU_TABS.map"));
+  assert.ok(rail.indexOf("<AccountEntry layout=\"rail\"") < rail.indexOf("<span>Settings</span>"));
   assert.ok(rail.indexOf("<div style={{ flex: 1, minHeight: \"0.6rem\" }} />") < rail.indexOf("<span>Settings</span>"));
+  // The AI debug console left the rail for the account's half-height button (2026-12-07).
+  assert.doesNotMatch(rail, /<span>AI debug console<\/span>/);
+  assert.match(source, /const railAccountStyle = \(active\) => \(\{[\s\S]{0,200}height: "2\.55rem",/);
   // Grey, as every control on these screens.
   assert.doesNotMatch(rail, /#2bc1f3|rgba\(43, ?193, ?243/i);
 });
@@ -241,13 +250,13 @@ test("on a wide screen the main menu's pages are rounded squares on a rail down 
 test("each page has a header of its own on a wide screen: its name and its actions; a phone keeps the row of pages", () => {
   const menu = source.slice(source.indexOf("{/* The Main Menu: a full page over everything in-game."), source.indexOf("<EditorDrawer"));
   assert.match(menu, /flexDirection: isMobile \? "column" : "row",/);
-  assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenHistory=\{\(\) => setHistoryOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onTab=\{setActiveTab\} \/>/);
-  assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
+  assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenMark=\{\(\) => setMarkOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onTab=\{setActiveTab\} \/>/);
+  assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{activeTab === "account" \? "Account" : MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
   assert.match(menu, /\{tabActions\.map\(\(\{ icon, label, run \}\) => \(/);
   // A phone: the pages across the top, the actions heading the page by name.
   // A phone's header stands on a solid backdrop, so its row of pages reads over the library scrolling under it.
-  assert.match(menu, /\{isMobile \? \(\s+<div style=\{\{ background: "var\(--oh-ui-overlay-strong, rgba\(15,15,17,0\.92\)\)", backdropFilter: "blur\(14px\)", borderBottom: "1px solid rgba\(255,255,255,0\.08\)", flexShrink: 0 \}\}>/);
-  assert.match(menu, /\{isMobile && \(typeof onOpenSettings === "function" \|\| tabActions\.length > 0\) && \(/);
+  assert.match(menu, /\{isMobile \? \(\s+<div style=\{\{ alignItems: "center", background: "var\(--oh-ui-overlay-strong, rgba\(15,15,17,0\.92\)\)", backdropFilter: "blur\(14px\)", borderBottom: "1px solid rgba\(255,255,255,0\.08\)", display: "flex", flexShrink: 0 \}\}>/);
+  assert.match(menu, /\{isMobile && \(typeof onOpenSettings === "function" \|\| typeof onOpenDebugConsole === "function" \|\| tabActions\.length > 0\) && \(/);
   // The Lobbies page reads from the left edge like the others; the Community
   // page's controls stay together on the right of its help.
   const lobbies = fs.readFileSync(new URL("../../multiplayer/ui/LobbiesTab.jsx", import.meta.url), "utf8");

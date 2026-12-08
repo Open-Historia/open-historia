@@ -155,11 +155,11 @@ test("a project paid next to nothing for a month stalls for want of funds, and t
   assert.ok(resumed.projects[1].progress > lean.progress);
 });
 
-test("an owner with no native GDP baseline cannot spend unassessed funds", () => {
+test("an owner with no GDP on record works at its planned pace and books nothing", () => {
   const { projects } = tickProjects({ projects: [project({ ownerCode: "Atlantis" })], world: world(), fromDate: "1936-01-01", toDate: "1936-01-11", host: "France", round: 5 });
-  assert.equal(projects[0].progress, 0);
+  assert.ok(projects[0].progress > 0);
   assert.equal(projects[0].spent, 0);
-  assert.equal(projects[0].paidShare, 0);
+  assert.equal(projects[0].paidShare, 1);
 });
 
 test("capacity follows the economy and stability, within its bounds", () => {
@@ -383,4 +383,24 @@ test("a plan is priced by what it does: an honest one stands, a free one pays, a
   // A plan that does nothing costs what it says.
   assert.equal(pricePlanForOwner({ durationDays: 20, monthlyCost: 0 }, SHEET).monthlyCost, 0);
   assert.equal(pricePlanForOwner({ monthlyCost: 5 }, SHEET), null);
+});
+
+
+test("fractional daily Projects payments retain cents across a month and split-time saves", () => {
+  for (const monthlyCost of [0.01, 1, 1000]) {
+    const input = [project({ plan: normalizeProjectPlan({
+      durationDays: 365, monthlyCost, milestones: [], effects: [],
+    }) })];
+    const whole = run(input, "2026-01-01", "2026-01-31");
+    assert.equal(whole.projects[0].spent, monthlyCost,
+      "full funding pays the exact recorded monthly total instead of losing fractions every day");
+    const oneDay = run(input, "2026-01-01", "2026-01-02");
+    assert.ok(Number.isFinite(oneDay.projects[0].spentRemainder),
+      "the sub-cent carry is part of the engine's persisted canonical project state");
+    const resumed = run(JSON.parse(JSON.stringify(oneDay.projects)), "2026-01-02", "2026-01-31");
+    assert.equal(resumed.projects[0].spent, whole.projects[0].spent,
+      "single jump and split jump charge the same cents");
+    assert.equal(resumed.projects[0].progress, whole.projects[0].progress,
+      "accounting fixes cannot change how quickly a paid project works");
+  }
 });

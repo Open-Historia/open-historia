@@ -63,7 +63,7 @@ export const crossOriginWriteAllowed = ({ method, origin, host, remoteAddress, a
   } catch {
     return { allowed: false, reason: "invalid-origin" };
   }
-  return originHost === host
+  return originHost === String(host || "").trim().toLowerCase()
     ? { allowed: true, reason: "same-origin" }
     : { allowed: false, reason: "cross-origin" };
 };
@@ -72,24 +72,26 @@ export const crossOriginWriteAllowed = ({ method, origin, host, remoteAddress, a
 // { status: 416 } for an unsatisfiable/empty range, else inclusive { start,
 // end }. Suffix ranges ("bytes=-N") correctly mean the FINAL N bytes.
 export const parseByteRange = (rangeHeader, totalSize) => {
-  const match = /bytes=(\d*)-(\d*)/i.exec(String(rangeHeader || ""));
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(String(rangeHeader || "").trim());
   if (!match || (!match[1] && !match[2])) return { status: 416 };
 
   let start;
   let end;
   if (!match[1]) {
     const suffix = Number.parseInt(match[2], 10);
+    if (!(suffix > 0)) return { status: 416 };
     start = Math.max(0, totalSize - suffix);
     end = totalSize - 1;
   } else {
     const s = Number.parseInt(match[1], 10);
     if (s >= totalSize) return { status: 416 }; // first-byte-pos past EOF
     const e = match[2] ? Number.parseInt(match[2], 10) : totalSize - 1;
+    if (e < s) return { status: 416 };
     start = Math.max(0, Math.min(s, totalSize - 1));
-    end = Math.max(start, Math.min(e, totalSize - 1));
+    end = Math.min(e, totalSize - 1);
   }
 
-  if (start >= totalSize) return { status: 416 };
+  if (start >= totalSize || start > end) return { status: 416 };
   return { start, end };
 };
 
@@ -214,7 +216,7 @@ export const relayTargetAllowed = (candidate) => {
 // proxy that reads them.
 const FORBIDDEN_RELAY_HEADERS = new Set([
   "host", "connection", "keep-alive", "proxy-authorization", "proxy-connection",
-  "te", "trailer", "transfer-encoding", "upgrade", "content-length", "expect",
+  "te", "trailer", "transfer-encoding", "upgrade", "content-length", "expect", "accept-encoding",
 ]);
 
 export const sanitizeRelayHeaders = (headers) => {
@@ -290,7 +292,7 @@ export const allowedCorsOrigin = (origin, host, { allowAll = false } = {}) => {
   if (!origin) return null;
   if (APP_SHELL_ORIGINS.has(String(origin).toLowerCase())) return origin;
   try {
-    return new URL(origin).host === host ? origin : null;
+    return new URL(origin).host === String(host || "").trim().toLowerCase() ? origin : null;
   } catch {
     return null;
   }

@@ -963,6 +963,8 @@ const WorldMap = ({ isGlobe = false }) => {
     [regionTypes, customRegionMeta.records],
   );
 
+  const ownerLookupRef = useRef(new Map());
+
   const handleRegionClick = useCallback(async (event) => {
     const unitsAt = () =>
       map.getLayer("units-fill")
@@ -1478,6 +1480,9 @@ const WorldMap = ({ isGlobe = false }) => {
       if (sweep.timeout) clearTimeout(sweep.timeout);
       sweep.active = false;
       sweep.regionIds = [];
+      hiddenFillRef.current.sweep = [];
+      writeHiddenFillsRef.current?.();
+      try { sweep.floodLayer?.clearTransition?.(); } catch { /* ignore */ }
       setOwnershipTransitionSlices(EMPTY_FEATURE_COLLECTION);
       // A game/scenario switch can keep the same MapLibre instance alive. Old
       // derived borders/labels therefore must be removed synchronously at the
@@ -2007,6 +2012,7 @@ const WorldMap = ({ isGlobe = false }) => {
     return () => {
       if (groupAreaRequestRef.current === requestGroupAreas) groupAreaRequestRef.current = null;
       if (battlefieldGroundRequestRef.current === requestBattlefieldGround) battlefieldGroundRequestRef.current = null;
+      if (diplomaticAreaRequestRef.current === requestDiplomaticAreas) diplomaticAreaRequestRef.current = null;
       setGroundMeshes([]);
       parseHold?.cancel();
       scheduler.stop();
@@ -2328,7 +2334,6 @@ const WorldMap = ({ isGlobe = false }) => {
     return lookup;
   }, [customActive, customRegionMeta.records, regionOwnershipOverrides]);
 
-  const ownerLookupRef = useRef(new Map());
   useEffect(() => {
     ownerLookupRef.current = ownerByRegionId;
   }, [ownerByRegionId]);
@@ -3501,7 +3506,7 @@ const WorldMap = ({ isGlobe = false }) => {
           id="custom-regions-fill-far"
           type="fill"
           maxzoom={!regionTileHandoffSafe ? undefined : STOCK_REGION_HANDOFF_ZOOM}
-          beforeId={shouldMountStockRegions
+          beforeId={shouldMountStockRegions && hasMapLayer("regions-fill")
             ? "regions-fill"
             : hasMapLayer("polity-boundaries-shadow")
               ? "polity-boundaries-shadow"
@@ -3552,7 +3557,7 @@ const WorldMap = ({ isGlobe = false }) => {
           id="custom-regions-repair-fill-far"
           type="fill"
           maxzoom={!regionTileHandoffSafe ? undefined : STOCK_REGION_HANDOFF_ZOOM}
-          beforeId={shouldMountStockRegions
+          beforeId={shouldMountStockRegions && hasMapLayer("regions-fill")
             ? "regions-fill"
             : hasMapLayer("polity-boundaries-shadow")
               ? "polity-boundaries-shadow"

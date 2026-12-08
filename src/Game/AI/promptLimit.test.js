@@ -223,9 +223,14 @@ test("the Prompts tab keeps an over-limit passage in the form, counts it, and ho
   const source = readFileSync(new URL("../GameUI/libraryBar.jsx", import.meta.url), "utf8");
   assert.match(source, /\{`\$\{count\} \/ \$\{limit\} characters`\}/, "the live counter");
   assert.match(source, /disabled=\{promptsTooLong\}/, "Save is held");
-  assert.match(source, /if \(promptsOverLimit\(editorState\.prompts\)\) \{\s*setEditorError\(PROMPT_TOO_LONG_TEXT\);\s*return;/, "and refused if pressed some other way");
+  assert.match(source, /if \(promptsOverLimit\(editorState\.prompts\)\) \{\s*setEditorError\(PROMPT_TOO_LONG_TEXT\);\s*return false;/, "and refused if pressed some other way");
   assert.match(source, /const prompts = editablePromptPack\(details\?\.data\?\.prompts \?\? \{\}\);/);
-  assert.doesNotMatch(source, /maxLength=/, "typing and pasting are never cut");
+  assert.doesNotMatch(source, /maxLength=/, "game typing and pasting are never cut");
+  const rules = readFileSync(new URL("../GameUI/DesignerRulesAIWorkspace.jsx", import.meta.url), "utf8");
+  const designer = readFileSync(new URL("../GameUI/AdvancedScenarioDesigner.jsx", import.meta.url), "utf8");
+  assert.match(rules, /\{count\} \/ \{limit\}/);
+  assert.match(rules, /invalid=limit!==null&&!bypass&&count>limit/);
+  assert.match(designer, /saveBlocked.*onClick=\{onSave\}/);
 });
 
 test("an imported prompt pack: over-limit passages are named and kept out of the game", () => {
@@ -344,7 +349,10 @@ test("bypass off: the cap is kept exactly as before", () => {
 test("bypass: the Prompts tab's switch, and the warning on starting a new game", () => {
   const source = readFileSync(new URL("../GameUI/libraryBar.jsx", import.meta.url), "utf8");
   assert.match(source, />Bypass prompt length limit</);
-  assert.match(source, /onChangeBypassLimit=\{kind === "scenario"/, "a scenario's switch");
+  const rules = readFileSync(new URL("../GameUI/DesignerRulesAIWorkspace.jsx", import.meta.url), "utf8");
+  assert.match(rules, /checked=\{bypass\}[^>]*onChange=\{e=>onChange\("prompts",\{\.\.\.pack,bypassLengthLimit:e.target.checked\}\)\}/, "the scenario-only switch");
+  assert.doesNotMatch(source, /onChangeBypassLimit=\{kind === "scenario"/);
+  assert.match(rules, /invalid=limit!==null&&!bypass&&count>limit/);
   assert.match(source, /const over = bypassLimit \? 0 : count - limit;/, "counted, never red");
   assert.match(source, /overLimitEdits\(prompts\?\.guidance, promptsBypassLimit\(prompts\)\)/, "Save not held");
   assert.match(source, /"This scenario's prompts are longer than the built-in ones, so it will use a lot more tokens than other scenarios\."/);
@@ -358,4 +366,24 @@ test("bypass: the Prompts tab's switch, and the warning on starting a new game",
   assert.match(card, /onClick=\{cancelBypassStart\}[\s\S]*Cancel/);
   assert.match(source, /const cancelBypassStart = \(\) => \{ setBypassWarning\(null\); closeCountryPicker\(\); \};/);
   assert.doesNotMatch(play + card, /confirm\(/, "no native confirm");
+});
+
+test("stock and sparse campaign jump prompts agree with event-local puppet transport", () => {
+  const pack = gameplayPrompts.normalizePromptPack({ promptModel: PROMPT_MODEL_VERSION, guidance: {} });
+  for (const key of ["jumpForward", "autoJumpForward"]) {
+    for (const prompt of [defaultPrompts.tasks[key], pack.tasks[key]]) {
+      assert.match(prompt, /client states as puppetUpdates on their causal event, outside impacts, with the event-number slot empty/);
+      assert.doesNotMatch(prompt, /agreementUpdates and puppetUpdates lines, the answer's own beside its events, never inside one/);
+    }
+  }
+});
+
+test("stock founding guidance distinguishes government from mere claimants", () => {
+  const pack = gameplayPrompts.normalizePromptPack({ promptModel: PROMPT_MODEL_VERSION, guidance: {} });
+  for (const key of ["jumpForward", "autoJumpForward"]) {
+    assert.match(pack.tasks[key], /record its governing authority on that event with politicalActorOps/);
+    assert.match(pack.tasks[key], /Claims, contests and ordinary occupation alone do not establish a national government/);
+    assert.doesNotMatch(pack.tasks[key], /set its government, its leader and its strategy/);
+  }
+  assert.match(gameplayPrompts.NATIVE_GAME_MASTER_PROMPT, /actual independence control needs its established governing authority in politicalActorOps/);
 });

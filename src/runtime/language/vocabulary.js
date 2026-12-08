@@ -1,0 +1,461 @@
+/*! Open Historia — the game's one safe language: its words © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// "One safe game language, no real JavaScript" (the owner, 2026-12-03). An
+// achievement, a scripted event and a mod are all programs in ONE language:
+// plain JSON nodes read by the engine (runtime/achievements/interpreter.js),
+// never run as code. Each KIND of program may use its own part of the
+// language and is held to its own budget:
+//
+//   achievement   only reads the world, and unlocks (or counts progress).
+//   event         a scenario's scripted event: reads the world, and may change
+//                 it through the engine's own doors (language/actions.js),
+//                 happen, ask the player, call other events.
+//   mod           what a player installs for every game: an event's words,
+//                 plus the mod's own figures (custom stats) and panel buttons,
+//                 its buttons and menus on the game's interface, and its stage.
+//   stage         a mod's stage (the owner, 2026-12-03: "a ton of freedom ...
+//                 theoretically possible to create Appel on top of a game"): a
+//                 window of sprites run frame by frame, with the keyboard and
+//                 the mouse, collisions, clones, timers and messages. It reads
+//                 the world and never writes it: it sends the mod's game side
+//                 a message (sendToGame), whose programs may.
+//
+// This file holds the words: every value (VALUE_OPS) and statement
+// (STATEMENT_OPS) of the language, the triggers beyond the world's own
+// (EXTRA_TRIGGERS), and which kind may use which (KINDS). The checker
+// (language/check.js), the text form (language/text.js), the block editor and
+// the language reference (language/reference.js, read by the AI builder and
+// the docs) are all made from these tables, so none of them can drift.
+//
+// Every argument names its type ({ type, pick?, optional? }); `pick` names the
+// menu the block editor offers for it (the scenario's own names). A statement
+// with `writes: true` changes the world: a mod using one is no longer
+// display-only, and a game running it earns none of the game's own
+// achievements (language/writes.js).
+//
+// Pure, and loads in plain Node.
+
+import { TRIGGERS } from "../achievements/triggers.js";
+
+export const PROGRAM_KINDS = Object.freeze(["achievement", "event", "mod", "stage"]);
+export const PROGRAM_VERSION = 1;
+export const KIND_FORMATS = Object.freeze({
+  achievement: "oh-achievement-program",
+  event: "oh-event-program",
+  mod: "oh-mod-program",
+  stage: "oh-stage-program",
+});
+
+// An achievement's budget (unchanged since achievements shipped: a scenario's
+// file that breaks one is refused, not trimmed).
+export const LIMITS = Object.freeze({
+  scripts: 16,
+  nodes: 600,
+  depth: 24,
+  variables: 24,
+  text: 200,
+  toast: 160,
+  // repeat's count is held to this, whatever the value says at the time.
+  repeat: 1000,
+  // Statements and values evaluated in one run of one script before it is stopped.
+  steps: 5000,
+  // Days a wait may name (some 270 years).
+  days: 100000,
+  // Members of one set variable.
+  setSize: 500,
+  // A comment on a script, a variable or the program (its lines together).
+  note: 2000,
+  // One comment line in a list of statements.
+  noteLine: 300,
+});
+// An event may do more (it acts), a mod more again (it is a whole game's rules).
+export const EVENT_LIMITS = Object.freeze({ ...LIMITS, nodes: 1200, scripts: 24, variables: 32 });
+export const MOD_LIMITS = Object.freeze({ ...LIMITS, nodes: 4000, scripts: 64, variables: 64, depth: 28 });
+// A stage runs every frame: more scripts and steps, the steps counted per run
+// of a script and per frame (language/stageEngine.js).
+export const STAGE_LIMITS = Object.freeze({ ...LIMITS, nodes: 8000, scripts: 128, variables: 128, depth: 28, steps: 20000, setSize: 2000 });
+
+export const VALUE_TYPES = Object.freeze(["number", "text", "bool", "list", "any"]);
+export const VARIABLE_TYPES = Object.freeze(["number", "text", "bool", "set"]);
+export const VARIABLE_SCOPES = Object.freeze(["game", "profile"]);
+
+// What a picker in the block editor offers for a text argument. The engine
+// reads the value as text; the editor uses it to choose the menu.
+export const PICKS = Object.freeze([
+  "country", "region", "stat", "unitType", "treatyType", "relationStatus", "spyStatus",
+  "projectStatus", "structureFamily", "difficulty", "group", "achievement", "warResult",
+  "eventTag", "eventImportance", "puppetStatus", "puppetKind", "treatyAnswer", "peaceAnswer",
+  "spyChange", "treatyEnd", "playerRole", "polityEnd", "date",
+  // The events, mods and their words.
+  "scriptedEvent", "modStat", "panel", "panelButton",
+  // A mod's stage and interface: its sprites (and "edge", "mouse"), their
+  // costumes, its backdrops, the keyboard's keys, colours, its buttons.
+  "sprite", "costume", "backdrop", "key", "button",
+]);
+
+const arg = (type, extra = {}) => Object.freeze({ type, ...extra });
+const NUM = arg("number");
+const TXT = arg("text");
+const BOOL = arg("bool");
+const ANY = arg("any");
+const COUNTRY = arg("text", { pick: "country" });
+const OPTIONAL_COUNTRY = arg("text", { pick: "country", optional: true });
+const OPTIONAL_TXT = arg("text", { optional: true });
+const SPRITE = arg("text", { pick: "sprite" });
+const STAGE_ONLY = Object.freeze(["stage"]);
+const MOD_ONLY = Object.freeze(["mod"]);
+
+// --- The values the language began with (an achievement's) -----------------------
+
+export const BASE_VALUE_OPS = Object.freeze({
+  // Literals.
+  num: { args: {}, returns: "number", literal: "number" },
+  text: { args: {}, returns: "text", literal: "text" },
+  bool: { args: {}, returns: "bool", literal: "bool" },
+  // The game.
+  player: { args: {}, returns: "text" },
+  field: { args: {}, returns: "any", named: "field" },
+  var: { args: {}, returns: "any", named: "variable" },
+  progress: { args: {}, returns: "number" },
+  date: { args: {}, returns: "text" },
+  year: { args: {}, returns: "number" },
+  daysPlayed: { args: {}, returns: "number" },
+  yearsPlayed: { args: {}, returns: "number" },
+  round: { args: {}, returns: "number" },
+  difficulty: { args: {}, returns: "text" },
+  scenarioName: { args: {}, returns: "text" },
+  sharedGame: { args: {}, returns: "bool" },
+  // Arithmetic.
+  "+": { args: { a: NUM, b: NUM }, returns: "number" },
+  "-": { args: { a: NUM, b: NUM }, returns: "number" },
+  "*": { args: { a: NUM, b: NUM }, returns: "number" },
+  "/": { args: { a: NUM, b: NUM }, returns: "number" },
+  min: { args: { a: NUM, b: NUM }, returns: "number" },
+  max: { args: { a: NUM, b: NUM }, returns: "number" },
+  abs: { args: { a: NUM }, returns: "number" },
+  // Rounds to a whole number ("round" is the game's turn, above).
+  roundOff: { args: { a: NUM }, returns: "number" },
+  // Comparison. "=" and "≠" compare numbers as numbers and anything else as a
+  // name, case and spacing aside (server/nameKey.js sameName): the game's own
+  // names and closed words, never what a sentence means.
+  "=": { args: { a: ANY, b: ANY }, returns: "bool" },
+  "!=": { args: { a: ANY, b: ANY }, returns: "bool" },
+  "<": { args: { a: NUM, b: NUM }, returns: "bool" },
+  "<=": { args: { a: NUM, b: NUM }, returns: "bool" },
+  ">": { args: { a: NUM, b: NUM }, returns: "bool" },
+  ">=": { args: { a: NUM, b: NUM }, returns: "bool" },
+  // Logic.
+  and: { args: { a: BOOL, b: BOOL }, returns: "bool" },
+  or: { args: { a: BOOL, b: BOOL }, returns: "bool" },
+  not: { args: { a: BOOL }, returns: "bool" },
+  // Lists (a trigger's lists of names: a war's sides, a treaty's parties).
+  contains: { args: { list: arg("list"), item: COUNTRY }, returns: "bool" },
+  length: { args: { list: arg("list") }, returns: "number" },
+  // The list's item at a place, counted from 1 ("" past its end).
+  item: { args: { list: arg("list"), index: NUM }, returns: "text" },
+  // Set variables.
+  setHas: { args: { item: TXT }, returns: "bool", named: "variable" },
+  setSize: { args: {}, returns: "number", named: "variable" },
+  // Dates (game dates, BC included).
+  dateAfter: { args: { a: arg("text", { pick: "date" }), b: arg("text", { pick: "date" }) }, returns: "bool" },
+  // The map.
+  regionCount: { args: { country: COUNTRY }, returns: "number" },
+  regionShare: { args: { country: COUNTRY }, returns: "number" },
+  regionTotal: { args: {}, returns: "number" },
+  regionRank: { args: { country: COUNTRY }, returns: "number" },
+  largestCountry: { args: {}, returns: "text" },
+  regionOwner: { args: { region: arg("text", { pick: "region" }) }, returns: "text" },
+  ownsRegion: { args: { country: COUNTRY, region: arg("text", { pick: "region" }) }, returns: "bool" },
+  polityExists: { args: { country: COUNTRY }, returns: "bool" },
+  polityCount: { args: {}, returns: "number" },
+  // Figures.
+  stat: { args: { country: COUNTRY, stat: arg("text", { pick: "stat" }) }, returns: "number" },
+  // Diplomacy.
+  relation: { args: { a: COUNTRY, b: COUNTRY }, returns: "number" },
+  relationStatus: { args: { a: COUNTRY, b: COUNTRY }, returns: "text" },
+  relationCount: { args: { country: COUNTRY, status: arg("text", { pick: "relationStatus" }) }, returns: "number" },
+  treatyInForce: { args: { type: arg("text", { pick: "treatyType" }), a: COUNTRY, b: OPTIONAL_COUNTRY }, returns: "bool" },
+  treatyCount: { args: { country: COUNTRY, type: arg("text", { pick: "treatyType" }) }, returns: "number" },
+  puppetCount: { args: { country: COUNTRY }, returns: "number" },
+  overlordOf: { args: { country: COUNTRY }, returns: "text" },
+  // War.
+  atWar: { args: { a: COUNTRY, b: OPTIONAL_COUNTRY }, returns: "bool" },
+  warCount: { args: { country: COUNTRY }, returns: "number" },
+  everAtWar: { args: { a: COUNTRY, b: COUNTRY }, returns: "bool" },
+  warsWon: { args: { country: COUNTRY }, returns: "number" },
+  warsLost: { args: { country: COUNTRY }, returns: "number" },
+  // Forces, structures, spies, projects, groups.
+  unitCount: { args: { country: COUNTRY, unitType: arg("text", { pick: "unitType" }) }, returns: "number" },
+  structureCount: { args: { country: COUNTRY, family: arg("text", { pick: "structureFamily" }) }, returns: "number" },
+  spyCount: { args: { country: COUNTRY, status: arg("text", { pick: "spyStatus" }) }, returns: "number" },
+  projectCount: { args: { country: COUNTRY, status: arg("text", { pick: "projectStatus" }) }, returns: "number" },
+  groupExists: { args: { group: arg("text", { pick: "group" }) }, returns: "bool" },
+  isGroup: { args: { country: COUNTRY }, returns: "bool" },
+  groupCount: { args: {}, returns: "number" },
+  groupRegions: { args: { group: arg("text", { pick: "group" }) }, returns: "number" },
+  // Achievements (this device's).
+  achievementsUnlocked: { args: {}, returns: "number" },
+  achievementUnlocked: { args: { achievement: arg("text", { pick: "achievement" }) }, returns: "bool" },
+});
+
+export const BASE_STATEMENT_OPS = Object.freeze({
+  unlock: { args: {}, lists: [] },
+  setProgress: { args: { value: NUM }, lists: [] },
+  addProgress: { args: { value: NUM }, lists: [] },
+  setVar: { args: { value: ANY }, lists: [], named: "variable" },
+  changeVar: { args: { by: NUM }, lists: [], named: "variable" },
+  addToSet: { args: { item: TXT }, lists: [], named: "variable" },
+  clearSet: { args: {}, lists: [], named: "variable" },
+  toast: { args: {}, lists: [], message: true },
+  if: { args: { cond: BOOL }, lists: ["then", "else"] },
+  repeat: { args: { times: NUM }, lists: ["do"] },
+  // Waits: the script stops here and carries on in a later turn.
+  waitUntil: { args: { cond: BOOL }, lists: [] },
+  // Until `cond` has been true for `days` in a row; a false reading starts the count again.
+  waitHeld: { args: { cond: BOOL, days: NUM }, lists: [] },
+  waitDays: { args: { days: NUM }, lists: [] },
+  // Until `trigger` fires (and `filter` holds); with `within` days, the `timeout`
+  // statements run instead if the days pass first, and the script ends.
+  waitFor: { args: { within: arg("number", { optional: true }) }, lists: ["timeout"], trigger: true },
+  // `cond` must stay true for `days`; if it is ever false, `broken` runs and the script ends.
+  hold: { args: { cond: BOOL, days: NUM }, lists: ["broken"] },
+  stop: { args: {}, lists: [] },
+});
+
+// --- What the language gained for events and mods --------------------------------
+
+// Values. `kinds` is who may read each.
+const EVENTS_AND_MODS = Object.freeze(["event", "mod"]);
+const EVENTS_MODS_AND_STAGES = Object.freeze(["event", "mod", "stage"]);
+export const EXTRA_VALUE_OPS = Object.freeze({
+  // Chance, rolled by the engine from the game's own seed: the same game makes
+  // the same rolls, so a turn undone and played again rolls the same.
+  chance: { args: { percent: NUM }, returns: "bool", kinds: EVENTS_MODS_AND_STAGES },
+  random: { args: { min: NUM, max: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  // Two values as one text ("War with " joined with a name).
+  join: { args: { a: ANY, b: ANY }, returns: "text", kinds: EVENTS_MODS_AND_STAGES },
+  // The answer the player gave to this script's last question (ask).
+  answer: { args: {}, returns: "text", kinds: EVENTS_AND_MODS },
+  // Whether a scripted event of this scenario has happened in this game.
+  happened: { args: { event: arg("text", { pick: "scriptedEvent" }) }, returns: "bool", kinds: EVENTS_AND_MODS },
+  // Whether this event's own conditions (the ones its simple form lists) hold now.
+  rulesHold: { args: {}, returns: "bool", kinds: Object.freeze(["event"]) },
+  // A figure of the mod's own, for a country (the mod's custom stats).
+  modStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }) }, returns: "number", kinds: Object.freeze(["mod"]) },
+  // --- A stage's (x to the right, y up, 0 0 the middle; directions as a compass: 90 is right) ---
+  spriteX: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  spriteY: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  spriteSize: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  spriteDirection: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  spriteCostume: { args: { sprite: SPRITE }, returns: "text", kinds: STAGE_ONLY },
+  spriteShown: { args: { sprite: SPRITE }, returns: "bool", kinds: STAGE_ONLY },
+  spriteExists: { args: { sprite: SPRITE }, returns: "bool", kinds: STAGE_ONLY },
+  // Whether two sprites' pictures overlap (their opaque pixels); `other` may
+  // be "edge" (the stage's edge) or "mouse" (the pointer).
+  touching: { args: { sprite: SPRITE, other: SPRITE }, returns: "bool", kinds: STAGE_ONLY },
+  // Whether a sprite's opaque pixels lie on a colour (#rrggbb) of what is drawn under it.
+  touchingColor: { args: { sprite: SPRITE, color: TXT }, returns: "bool", kinds: STAGE_ONLY },
+  distanceTo: { args: { sprite: SPRITE, other: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  keyDown: { args: { key: arg("text", { pick: "key" }) }, returns: "bool", kinds: STAGE_ONLY },
+  mouseX: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  mouseY: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  mouseDown: { args: {}, returns: "bool", kinds: STAGE_ONLY },
+  // Seconds since the stage started, or since resetTimer().
+  timer: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  backdropName: { args: {}, returns: "text", kinds: STAGE_ONLY },
+});
+
+// Statements. `writes`: it changes the world (language/writes.js). `wait`: the
+// script stops there until the player answers. Every action goes through one
+// of the engine's own doors (language/actions.js); none writes a field itself.
+export const EXTRA_STATEMENT_OPS = Object.freeze({
+  // A comment, kept with the program: it does nothing.
+  note: { args: {}, lists: [], noteText: true, kinds: Object.freeze(["achievement", "event", "mod", "stage"]) },
+  // A message to the player, worked out as the script runs.
+  message: { args: { text: TXT }, lists: [], kinds: EVENTS_MODS_AND_STAGES },
+  // A notice with a title, which the player closes.
+  notice: { args: { title: TXT, text: TXT }, lists: [], kinds: EVENTS_AND_MODS },
+  // This scripted event happens now (with one of its outcomes, by name): it is
+  // written into the history, and the AI is told it happened, to write what follows.
+  happen: { args: { outcome: OPTIONAL_TXT }, lists: [], kinds: Object.freeze(["event"]), writes: true },
+  // Another scripted event of the scenario is called: its "when called" scripts run.
+  callEvent: { args: { event: arg("text", { pick: "scriptedEvent" }) }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // An event of the program's own written into the history (the AI narrates what follows).
+  addEvent: { args: { title: TXT, text: TXT }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // A line the AI reads in its next turn: what it must take into account.
+  tellAi: { args: { text: TXT }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // A question to the player, with two to four answers. The script waits for the
+  // answer; answer() then reads it.
+  ask: { args: { question: TXT, a: TXT, b: TXT, c: OPTIONAL_TXT, d: OPTIONAL_TXT }, lists: [], kinds: EVENTS_AND_MODS, wait: true },
+  // Figures.
+  changeStat: { args: { country: COUNTRY, stat: arg("text", { pick: "stat" }), by: NUM }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  setStat: { args: { country: COUNTRY, stat: arg("text", { pick: "stat" }), to: NUM }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // The map.
+  moveRegion: { args: { region: arg("text", { pick: "region" }), to: COUNTRY }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  dissolveCountry: { args: { country: COUNTRY, heir: OPTIONAL_COUNTRY }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // War and peace.
+  startWar: { args: { attacker: COUNTRY, defender: COUNTRY, name: OPTIONAL_TXT }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  endWar: { args: { a: COUNTRY, b: COUNTRY, loser: OPTIONAL_COUNTRY }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // Diplomacy.
+  signTreaty: { args: { type: arg("text", { pick: "treatyType" }), a: COUNTRY, b: COUNTRY }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  endTreaty: { args: { type: arg("text", { pick: "treatyType" }), a: COUNTRY, b: COUNTRY }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  changeRelation: { args: { a: COUNTRY, b: COUNTRY, by: NUM }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // Forces.
+  addUnits: { args: { country: COUNTRY, unitType: arg("text", { pick: "unitType" }), count: NUM, region: arg("text", { pick: "region", optional: true }) }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // The mod's own figures: shown in the country panel, read by nothing else.
+  setModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), to: NUM }, lists: [], kinds: Object.freeze(["mod"]) },
+  changeModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), by: NUM }, lists: [], kinds: Object.freeze(["mod"]) },
+  // --- A mod's interface and stage, from its game side (change nothing in the world) ---
+  openStage: { args: {}, lists: [], kinds: MOD_ONLY },
+  closeStage: { args: {}, lists: [], kinds: MOD_ONLY },
+  // A message the stage hears ("when game message").
+  sendToStage: { args: { text: TXT }, lists: [], kinds: MOD_ONLY },
+  showButton: { args: { button: arg("text", { pick: "button" }) }, lists: [], kinds: MOD_ONLY },
+  hideButton: { args: { button: arg("text", { pick: "button" }) }, lists: [], kinds: MOD_ONLY },
+  setButtonLabel: { args: { button: arg("text", { pick: "button" }), text: TXT }, lists: [], kinds: MOD_ONLY },
+  // --- A stage's ---
+  goTo: { args: { sprite: SPRITE, x: NUM, y: NUM }, lists: [], kinds: STAGE_ONLY },
+  moveBy: { args: { sprite: SPRITE, x: NUM, y: NUM }, lists: [], kinds: STAGE_ONLY },
+  moveSteps: { args: { sprite: SPRITE, steps: NUM }, lists: [], kinds: STAGE_ONLY },
+  pointIn: { args: { sprite: SPRITE, direction: NUM }, lists: [], kinds: STAGE_ONLY },
+  turn: { args: { sprite: SPRITE, degrees: NUM }, lists: [], kinds: STAGE_ONLY },
+  pointTowards: { args: { sprite: SPRITE, other: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  setCostume: { args: { sprite: SPRITE, costume: arg("text", { pick: "costume" }) }, lists: [], kinds: STAGE_ONLY },
+  nextCostume: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // (Not "setSize": that reads a set variable's size.)
+  setSpriteSize: { args: { sprite: SPRITE, size: NUM }, lists: [], kinds: STAGE_ONLY },
+  changeSpriteSize: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
+  show: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  hide: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  goToFront: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // A speech bubble over the sprite ("" takes it away).
+  say: { args: { sprite: SPRITE, text: TXT }, lists: [], kinds: STAGE_ONLY },
+  // Words on the stage itself, kept under a label (a score, a title), until hideText.
+  showText: { args: { label: TXT, text: TXT, x: NUM, y: NUM }, lists: [], kinds: STAGE_ONLY },
+  hideText: { args: { label: TXT }, lists: [], kinds: STAGE_ONLY },
+  setBackdrop: { args: { backdrop: arg("text", { pick: "backdrop" }) }, lists: [], kinds: STAGE_ONLY },
+  // Every "when message received" script of the stage runs.
+  broadcast: { args: { message: TXT }, lists: [], kinds: STAGE_ONLY },
+  // A copy of a sprite under a new name, which "when clone started" scripts hear.
+  cloneSprite: { args: { sprite: SPRITE, name: TXT }, lists: [], kinds: STAGE_ONLY },
+  // A copy taken away (a sprite of the mod's own stays).
+  deleteSprite: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  resetTimer: { args: {}, lists: [], kinds: STAGE_ONLY },
+  // A message the mod's game side hears ("when stage message"): its programs may change the world.
+  sendToGame: { args: { text: TXT }, lists: [], kinds: STAGE_ONLY },
+  // Waits in a stage pass in seconds and frames, not in game days.
+  waitSeconds: { args: { seconds: NUM }, lists: [], kinds: STAGE_ONLY, wait: true },
+  // Its steps again and again, one round a frame, until the stage stops.
+  forever: { args: {}, lists: ["do"], kinds: STAGE_ONLY, wait: true },
+  // Its steps one round a frame until `cond` holds.
+  repeatUntil: { args: { cond: BOOL }, lists: ["do"], kinds: STAGE_ONLY, wait: true },
+});
+
+// Every value and statement the language has.
+export const VALUE_OPS = Object.freeze({ ...BASE_VALUE_OPS, ...EXTRA_VALUE_OPS });
+export const STATEMENT_OPS = Object.freeze({ ...BASE_STATEMENT_OPS, ...EXTRA_STATEMENT_OPS });
+// The statements after which a script is waiting.
+export const WAIT_OPS = Object.freeze(new Set(["waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "ask", "waitSeconds", "forever", "repeatUntil"]));
+// The statements that change the world.
+export const WRITE_OPS = Object.freeze(new Set(Object.entries(STATEMENT_OPS).filter(([, spec]) => spec.writes).map(([op]) => op)));
+// The statements a scripted event or mod may use to talk to the player, which change nothing.
+export const DISPLAY_OPS = Object.freeze(new Set(["toast", "message", "notice", "setModStat", "changeModStat", "note",
+  "openStage", "closeStage", "sendToStage", "showButton", "hideButton", "setButtonLabel"]));
+
+// --- Triggers beyond the world's own -----------------------------------------------
+
+const tf = (type, pick = "") => Object.freeze(pick ? { type, pick } : { type });
+export const EXTRA_TRIGGERS = Object.freeze({
+  // A scripted event happened: one of the scenario's (its date and rules came
+  // true, or its program made it happen).
+  scripted_event: { fields: { event: tf("text", "scriptedEvent"), outcome: tf("text"), byProgram: tf("bool") } },
+  // This event was called by another (callEvent): only the called event hears it.
+  called: { fields: { caller: tf("text", "scriptedEvent") }, targeted: true },
+  // A button on one of the mod's panels was pressed: only that mod hears it.
+  panel_button: { fields: { panel: tf("text", "panel"), button: tf("text", "panelButton") }, targeted: true },
+  // One of the mod's buttons or menu items on the game's interface was pressed: only that mod hears it.
+  interface_button: { fields: { button: tf("text", "button") }, targeted: true },
+  // The mod's stage sent its game side a message (sendToGame): only that mod hears it.
+  stage_message: { fields: { text: tf("text") }, targeted: true },
+  // --- A stage's ---
+  // The stage started (its green flag).
+  green_flag: { fields: {} },
+  // Every frame (some 30 a second): how many so far, and the seconds since the last.
+  frame: { fields: { frame: tf("number"), seconds: tf("number") } },
+  key_pressed: { fields: { key: tf("text", "key") } },
+  sprite_clicked: { fields: { sprite: tf("text", "sprite"), x: tf("number"), y: tf("number") } },
+  stage_clicked: { fields: { x: tf("number"), y: tf("number") } },
+  message_received: { fields: { message: tf("text") } },
+  clone_started: { fields: { sprite: tf("text", "sprite"), original: tf("text", "sprite") } },
+  // The mod's game side sent the stage a message (sendToStage).
+  game_message: { fields: { text: tf("text") } },
+});
+// The triggers only a stage hears.
+export const STAGE_TRIGGERS = Object.freeze(["green_flag", "frame", "key_pressed", "sprite_clicked", "stage_clicked", "message_received", "clone_started", "game_message"]);
+export const ALL_TRIGGERS = Object.freeze({ ...TRIGGERS, ...EXTRA_TRIGGERS });
+export const ALL_TRIGGER_IDS = Object.freeze(Object.keys(ALL_TRIGGERS));
+export const triggerFieldType = (trigger, name) => ALL_TRIGGERS[trigger]?.fields?.[name]?.type ?? "any";
+
+// --- The kinds ---------------------------------------------------------------------
+
+const ACHIEVEMENT_STATEMENTS = [...Object.keys(BASE_STATEMENT_OPS), "note"];
+// What only an achievement does, or reads.
+const ACHIEVEMENT_ONLY_STATEMENTS = new Set(["unlock", "setProgress", "addProgress"]);
+const ACHIEVEMENT_ONLY_VALUES = new Set(["progress", "achievementsUnlocked", "achievementUnlocked"]);
+// The world's triggers an event or a mod hears: all but this device's own achievements.
+const WORLD_TRIGGERS_FOR_ACTS = Object.keys(TRIGGERS).filter((id) => id !== "achievement_unlocked");
+
+const kindOf = (ops, kind) => Object.entries(ops).filter(([, spec]) => !spec.kinds || spec.kinds.includes(kind)).map(([op]) => op);
+
+const freezeKind = (kind) => Object.freeze({
+  ...kind,
+  values: Object.freeze(new Set(kind.values)),
+  statements: Object.freeze(new Set(kind.statements)),
+  triggers: Object.freeze(new Set(kind.triggers)),
+  variableScopes: Object.freeze([...kind.variableScopes]),
+});
+
+export const KINDS = Object.freeze({
+  achievement: freezeKind({
+    kind: "achievement",
+    format: KIND_FORMATS.achievement,
+    values: Object.keys(BASE_VALUE_OPS),
+    statements: ACHIEVEMENT_STATEMENTS,
+    triggers: Object.keys(TRIGGERS),
+    variableScopes: VARIABLE_SCOPES,
+    limits: LIMITS,
+  }),
+  event: freezeKind({
+    kind: "event",
+    format: KIND_FORMATS.event,
+    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => !ACHIEVEMENT_ONLY_VALUES.has(op)), ...kindOf(EXTRA_VALUE_OPS, "event")],
+    statements: [...Object.keys(BASE_STATEMENT_OPS).filter((op) => !ACHIEVEMENT_ONLY_STATEMENTS.has(op)), ...kindOf(EXTRA_STATEMENT_OPS, "event")],
+    triggers: [...WORLD_TRIGGERS_FOR_ACTS, "scripted_event", "called"],
+    // An event's variables are its game's: what one device remembers cannot move a world.
+    variableScopes: ["game"],
+    limits: EVENT_LIMITS,
+  }),
+  mod: freezeKind({
+    kind: "mod",
+    format: KIND_FORMATS.mod,
+    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => !ACHIEVEMENT_ONLY_VALUES.has(op)), ...kindOf(EXTRA_VALUE_OPS, "mod")],
+    statements: [...Object.keys(BASE_STATEMENT_OPS).filter((op) => !ACHIEVEMENT_ONLY_STATEMENTS.has(op)), ...kindOf(EXTRA_STATEMENT_OPS, "mod")],
+    triggers: [...WORLD_TRIGGERS_FOR_ACTS, "scripted_event", "panel_button", "interface_button", "stage_message"],
+    variableScopes: ["game"],
+    limits: MOD_LIMITS,
+  }),
+  stage: freezeKind({
+    kind: "stage",
+    format: KIND_FORMATS.stage,
+    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => !ACHIEVEMENT_ONLY_VALUES.has(op)), ...kindOf(EXTRA_VALUE_OPS, "stage")],
+    // A stage's own flow: its waits are seconds and frames, never game days.
+    statements: [...Object.keys(BASE_STATEMENT_OPS).filter((op) => !ACHIEVEMENT_ONLY_STATEMENTS.has(op) && !["waitHeld", "waitDays", "waitFor", "hold"].includes(op)), ...kindOf(EXTRA_STATEMENT_OPS, "stage")],
+    triggers: STAGE_TRIGGERS,
+    variableScopes: ["game"],
+    limits: STAGE_LIMITS,
+  }),
+});
+
+export const isProgramKind = (value) => typeof value === "string" && Object.prototype.hasOwnProperty.call(KINDS, value);
+export const vocabularyOf = (kind) => KINDS[kind] ?? KINDS.achievement;
+// The kind a format names, or "" for none.
+export const kindOfFormat = (format) => PROGRAM_KINDS.find((kind) => KIND_FORMATS[kind] === format) ?? "";

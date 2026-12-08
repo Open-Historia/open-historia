@@ -203,20 +203,12 @@ const unavailableError = (entries, store, now, formatTime, cause) => {
 // and the next request may fit. When every entry is refused this way the call
 // fails with `tooBigError(refused)` before a single request is spent.
 //
-// `serves(entry)` says whether the entry answers this kind of call at all. An
-// Agent Connection answers only the tasks it names (ADR 0008), so every other
-// call goes past it as though it were not in the list: no request, no mark, no
-// notice to the player, and not counted as too big. It is not that the entry
-// failed; it was never meant for this call.
-export const NOT_SERVED_MESSAGE = "Nothing in your Fallback list answers this request. An Agent Connection answers time skips only, so add a Connection below it.";
 // Why a Fallback list cannot host a shared game, whose every round the host's
-// computer asks and no Agent Connection answers (providerConfig.js sharedRoundRefusal).
+// computer asks (providerConfig.js sharedRoundRefusal).
 export const SHARED_GAME_NEEDS_AI_MESSAGE = "Hosting needs an AI on this computer to answer every round: add a Connection with an API key under Settings, AI.";
-export const SHARED_GAME_AGENT_MESSAGE = "Your own Agent does not answer a shared game's rounds, and nothing else in your Fallback list can: add a Connection with an API key under Settings, AI, to host.";
 
 export async function runWithFallback({
-    entries: listed,
-    serves = null,
+    entries,
     preferredEntryId,
     store,
     now = Date.now,
@@ -229,9 +221,8 @@ export async function runWithFallback({
     onSwitch,
     formatTime = formatResetTime,
 }) {
-    const entries = typeof serves === "function" ? listed.filter((candidate) => serves(candidate)) : listed;
-    if (listed.length && !entries.length) throw new Error(NOT_SERVED_MESSAGE);
     let lastError = null;
+    let lastTransportError = null;
     const skipped = [];
     const refused = [];
     const fail = (error) => {
@@ -282,13 +273,7 @@ export async function runWithFallback({
             return { result, entry: candidate };
         } catch (error) {
             const failure = error?.providerFailure;
-            // The player sent a request waiting on their own Agent on to the
-            // next entry (Use API key, ADR 0008). Nothing failed: no mark, no
-            // notice, just the next entry.
-            if (failure?.kind === "passedOn") {
-                lastError = error;
-                continue;
-            }
+            if (failure?.kind === "busy" && failure.reason === "could not be reached") lastTransportError = error;
             // The model refused the request as too big for its window. Not a
             // mark on the entry (the next request may fit), but a reason to try
             // the next entry, whose window may be larger.
@@ -301,9 +286,15 @@ export async function runWithFallback({
             }
             const mark = markFor(candidate, failure, now(), rateLimitPolicy);
             if (mark) {
+                const at = now();
                 const before = store.get(candidate.id);
-                // Another call of the same turn may have got there first.
-                const alreadyMarked = !isAvailable(before, now()) || isSkipped(before, now());
+                // Another call of the same turn may have got there first, but an
+                // escalation from temporary busy/rateLimited to spent/unusable must still report.
+                const alreadyMarked = mark.unusable
+                    ? Boolean(before?.unusable)
+                    : mark.spentUntil
+                        ? Number(before?.spentUntil) > at
+                        : (!isAvailable(before, at) || isSkipped(before, at));
                 store.set(candidate.id, { ...before, ...mark });
                 if (!alreadyMarked) {
                     skipped.push({ entry: candidate, failure });
@@ -319,6 +310,10 @@ export async function runWithFallback({
     // Everything is Spent or Unusable: say when the list comes back. When the
     // last hope was only busy, its own message says that better.
     if (!fallbackAvailability({ entries, store, now }).canAnswer) throw fail(unavailableError(entries, store, now, formatTime, lastError));
+    // A missing local setup on a backup must not conceal a real connection
+    // failure. Its own entry still carries the setup mark in Settings.
+    if (lastTransportError && lastError?.providerFailure?.kind === "unusable" &&
+        ["no API key", "no endpoint set", "no model set"].includes(lastError.providerFailure.reason)) throw fail(lastTransportError);
     // The last thing that went wrong: for a request refused everywhere for its
     // size, the provider's own context-window message.
     throw fail(lastError ?? (typeof tooBigError === "function" && refused.length ? tooBigError(refused) : new Error("No model in your Fallback list answered.")));

@@ -268,7 +268,8 @@ test("no request is added: the news is built from what the turn already has, in 
   // gameplay.js asks in exactly the places it did before this change (27 tasks, 4 direct calls, at 31c664ea6), and the
   // one the war room's generals asked together answer by since (askGeneralsTogether: one request a time the player
   // speaks to them, never in a skip).
-  assert.equal(count(gameplay, /runJsonTask\(/g), 28);
+  // (And one more that public alpha added of its own while this was built apart: 29.)
+  assert.equal(count(gameplay, /runJsonTask\(/g), 29);
   assert.equal(count(gameplay, /callAI\(/g), 4);
 });
 

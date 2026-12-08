@@ -232,10 +232,14 @@ test("the time skip ties every ledger to its events before it sorts them, and na
   assert.ok(pin > 0 && pin < source.indexOf("sortTimelineEventsChronologically(candidate);", pin), "tied before the answer is put in date order");
   const wrapper = source.slice(source.indexOf("const pinSegmentLedgers = "), source.indexOf("const validateSegmentLedgers = "));
   assert.match(wrapper, /pinLedgersToEvents\(candidate, \{ segmentIndex \}\)/);
-  const inserted = source.indexOf("candidate.events = scripted.events;", pin);
-  const named = source.indexOf("giveSegmentEventIds(candidate.events, segmentIndex);", inserted);
-  assert.ok(inserted > pin && named > inserted && named < source.indexOf("sortTimelineEventsChronologically(candidate);", inserted),
-    "the engine's events are named before they are sorted in");
+  const adopted = source.indexOf("candidate.events=scripted.events;", pin);
+  const namedGenerated = source.indexOf("giveSegmentEventIds(candidate.events,segmentIndex);",adopted);
+  const check = source.indexOf("validateScriptedEventBindings(candidate.events,due)", pin);
+  assert.ok(adopted > pin && namedGenerated > adopted && check > namedGenerated && check < source.indexOf("sortTimelineEventsChronologically(candidate);",check), "author copies receive addresses before binding validation and sorting");
+  const inserted = source.indexOf("payload.events = fallbackScripted.events;");
+  const named = source.indexOf("giveSegmentEventIds(payload.events, segmentIndex);", inserted);
+  assert.ok(inserted > adopted && named > inserted && named < source.indexOf("sortTimelineEventsChronologically(payload);", inserted),
+    "genuinely canned events are named before they are sorted in");
   const ledgers = source.slice(source.indexOf("const validateSegmentLedgers = "), source.indexOf("const screenSegmentFrontOrders = "));
   assert.match(ledgers, /giveSegmentEventIds\(candidate\?\.events, segmentIndex\)/);
   assert.ok(!source.includes("event.id = `segment-${segmentIndex + 1}-event-"), "no event is named anywhere else by its place");

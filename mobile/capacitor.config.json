@@ -11,6 +11,9 @@
     "adjustMarginsForEdgeToEdge": "auto"
   },
   "plugins": {
+    "App": {
+      "disableBackButtonHandler": true
+    },
     "CapacitorHttp": {
       "enabled": false
     }

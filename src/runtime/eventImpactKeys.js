@@ -17,6 +17,7 @@ export const EVENT_IMPACT_KEYS = Object.freeze([
   "groupOps",
   "polityChanges",
   "politicalActorOps",
+  "politicalPressureSignals",
   "institutionLifecycleOps",
   "unitOps",
   "markerOps",

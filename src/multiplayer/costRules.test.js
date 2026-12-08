@@ -11,7 +11,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ANSWERS_PER_ROUND_CHOICES, HOST_ANSWER_CHOICES, OWN_AGENT_LINE, PAYER_SEES_AND_CHANGES, costRulesOf, ownAiUsesOf, payerLineOf } from "./costRules.js";
+import { ANSWERS_PER_ROUND_CHOICES, HOST_ANSWER_CHOICES, PAYER_SEES_AND_CHANGES, costRulesOf, ownAiUsesOf, payerLineOf } from "./costRules.js";
 import { HOST_ANSWERS_MAX, normalizeSettings } from "./host/settings.js";
 
 const rules = (input, viewer) => costRulesOf(normalizeSettings(input).settings, viewer);
@@ -60,11 +60,6 @@ test("a player's AI set-up says everything its own AI does in this game, and not
   }
   assert.match(uses({ replies: "own" }), /your messages to countries the AI plays; and the stat sheets, parties and military figures you open first/);
   assert.match(uses({ payment: "cycle" }), /makes the round's request when it is your turn to pay/);
-});
-
-test("a guest whose list holds only its own Agent is told why it is asked for an AI", () => {
-  assert.match(OWN_AGENT_LINE, /^Your own Agent answers only what you start yourself and answer with \/answer;/);
-  assert.match(OWN_AGENT_LINE, /set up an AI with an API key or a server of your own\.$/);
 });
 
 test("whose device pays the round, for the round bar", () => {

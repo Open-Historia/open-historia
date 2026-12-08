@@ -230,6 +230,13 @@ test("the fallback catalog is used when there is no rendered scenario catalog", 
   assert.match(text, /holds 3 regions/);
 });
 
+test("dossier agrees with the native plan when a geographical country has another political seed owner",()=>{
+ const catalog=[{id:"a",name:"A",country:"France",bakedOwner:"Ruritania"},{id:"b",name:"B",country:"France",bakedOwner:""}];
+ assert.match(dossier("Ruritania",{},catalog),/holds 1 region/);
+ assert.match(dossier("France",{},catalog),/holds no regions/);
+ assert.match(dossier("France",{regionOwnershipOverrides:{a:"France"}},catalog),/holds 1 region/);
+});
+
 // The forces engine's ground (runtime/dividedRegions.js): the German Empire's troops hold 40% of France's f1.
 test("a region held in parts counts for each holder as much of it as each holds", () => {
   const world = { forces: { shares: { f1: { France: 0.6, "German Empire": 0.4 } }, bases: { f1: "France" } } };

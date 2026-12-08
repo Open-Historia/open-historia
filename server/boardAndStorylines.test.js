@@ -302,3 +302,24 @@ test("the jump is told to tell what the engine decided, by name, on its date", (
   assert.match(board, /reaches "Bridge taken"/);
   assert.doesNotMatch(board, /\[id /);
 });
+
+test("fiscal-only major event needs an independently admitted native source ID, not a raw field",()=>{
+ const candidate=payloadWith({id:"fiscal-only",importance:"major",title:"Tax receipts",description:"The government records an actual fiscal result.",fiscalEffect:{actionId:"tax",effectiveDate:"2019-11-01",revenueDeltaMinor:"10",ordinaryExpenditureDeltaMinor:"0",cashDeltaMinor:"0",basis:"The government records an actual fiscal result."}});
+ assert.match(validateWorldEventConsequencePayload(candidate,{strict:true}),/no canonical consequence/);
+ assert.equal(validateWorldEventConsequencePayload(candidate,{strict:true,fiscalConsequenceIds:new Set(["fiscal-only"])}),"");
+ assert.match(validateWorldEventConsequencePayload(candidate,{strict:true,fiscalConsequenceIds:new Set(["unrelated"])}),/no canonical consequence/);
+});
+
+test("native provisional fiscal source defeats only filler removal, not grounded contradiction or duplicate",async()=>{
+ const events=curatorCandidates.map((event,index)=>index?event:{...event,fiscalEffect:{actionId:"",effectiveDate:event.date,revenueDeltaMinor:"10",ordinaryExpenditureDeltaMinor:"0",cashDeltaMinor:"0",basis:event.description}});
+ const run=(judgment,admitted)=>curateGeneratedEventsWithHidden({events,priorEvents:priorCanal,game:{gameDate:"1930-04-28",round:5},world:{},actions:[],mode:"jump",
+  fiscalConsequenceIds:admitted?new Set(["c0"]):new Set(),analyzeBatch:async()=>({payload:{judgments:[judgment,curatorJudgment(1)],storylineSaturation:[]}})});
+ const filler=curatorJudgment(0,{confidence:0.99,pureProcessFiller:true,processFramePresent:true,observableOutcomeEvidence:"",
+  materiallyNewDimensions:[],worthwhile:false,qualitativeAdvance:false,incrementalProcess:true});
+ assert.deepEqual((await run(filler,false)).events.map(e=>e.id),["c2"]);
+ assert.deepEqual((await run(filler,true)).events.map(e=>e.id),["c0","c2"]);
+ for(const judgment of [curatorJudgment(0,{verdict:"UNSUPPORTED_REVERSAL",confidence:0.99,matchedPriorIndexes:[0],newTrigger:false}),
+ curatorJudgment(0,{verdict:"REDUNDANT",confidence:0.95,matchedPriorIndexes:[0],materiallyNewDimensions:[],worthwhile:false,qualitativeAdvance:false,incrementalProcess:true})]){
+  assert.deepEqual((await run(judgment,true)).events.map(e=>e.id),["c2"]);
+ }
+});

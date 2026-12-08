@@ -7,6 +7,8 @@
 
 import { kvGet, kvUpdate } from "./idb.js";
 import { HUB_COUNT_KEY, HUB_IMPORTED_KEY, keepHubCountKey, mergeHubImported } from "../../../server/hubImported.js";
+import { mergeAchievementProfiles, normalizeAchievementProfile } from "../../../server/achievementProfile.js";
+import { normalizeModLibrary } from "../../../server/modLibrary.js";
 import { jsonResponse, errorResponse } from "./util.js";
 
 const isLangCode = (code) => /^[a-z]{2,3}$/.test(code);
@@ -27,6 +29,7 @@ const shippedPackCache = new Map();
 export const loadShippedPack = async (code) => {
   if (shippedPackCache.has(code)) return shippedPackCache.get(code);
   let pack = {};
+  let cacheable = false;
   try {
     const base = new URL(import.meta.env.BASE_URL || "/", location.origin);
     // no-cache, not force-cache: a site update ships a new pack at the same URL,
@@ -34,12 +37,17 @@ export const loadShippedPack = async (code) => {
     const response = await fetch(new URL(`lang/${code}.json`, base), { cache: "no-cache" });
     if (response.ok) {
       const data = await response.json();
-      if (data && typeof data === "object" && !Array.isArray(data)) pack = data;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        pack = data;
+        cacheable = true;
+      }
+    } else if (response.status === 404) {
+      cacheable = true;
     }
   } catch {
-    // No shipped pack for this language, or a non-JSON (SPA-fallback) response.
+    // No shipped pack for this language, or a transient network/parse failure.
   }
-  shippedPackCache.set(code, pack);
+  if (cacheable) shippedPackCache.set(code, pack);
   return pack;
 };
 
@@ -82,6 +90,38 @@ export const handleLang = async (ctx) => {
     return jsonResponse({ saved: added, total: Object.keys(merged).length });
   }
 
+  return null;
+};
+
+// The player's achievements, as the desktop server keeps them in its data
+// folder (server/achievementProfile.js): one IndexedDB row, merged on every
+// write so nothing unlocked is ever taken back.
+export const ACHIEVEMENT_PROFILE_KV_KEY = "achievements-profile";
+
+// GET/PUT /api/achievements
+export const handleAchievements = async (ctx) => {
+  if (ctx.method === "GET") {
+    return jsonResponse(normalizeAchievementProfile(await kvGet(ACHIEVEMENT_PROFILE_KV_KEY, {})));
+  }
+  if (ctx.method === "PUT") {
+    const next = await kvUpdate(ACHIEVEMENT_PROFILE_KV_KEY, (current) => mergeAchievementProfiles(current, ctx.body), {});
+    return jsonResponse(next);
+  }
+  return null;
+};
+
+// The mods installed on this device (server/modLibrary.js): one IndexedDB row,
+// the whole library as the Modding tab has it.
+export const MOD_LIBRARY_KV_KEY = "mods-library";
+
+// GET/PUT /api/mods
+export const handleMods = async (ctx) => {
+  if (ctx.method === "GET") return jsonResponse(normalizeModLibrary(await kvGet(MOD_LIBRARY_KV_KEY, {})));
+  if (ctx.method === "PUT") {
+    const next = normalizeModLibrary(ctx.body);
+    await kvUpdate(MOD_LIBRARY_KV_KEY, () => next, {});
+    return jsonResponse(next);
+  }
   return null;
 };
 

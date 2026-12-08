@@ -18,7 +18,7 @@ test("a long campaign's restore points stop where the archive would outgrow what
   assert.ok(kept.length * 45 * MB <= ROLLBACK_ARCHIVE_BYTES);
   assert.ok(ROLLBACK_ARCHIVE_BYTES < 512 * MB, "below the server's limit for the archive");
   const server = fs.readFileSync(new URL("../../server/server.js", import.meta.url), "utf8");
-  assert.match(server, /const largeJsonParser = express\.json\(\{ limit: "512mb" \}\);/, "the limit this budget stays under");
+  assert.match(server, /const largeJsonParser = express\.json\(\{ limit: "512mb"(?:, verify: [a-zA-Z0-9_]+)? \}\);/, "the limit this budget stays under");
 });
 
 test("a short game keeps its twelve, newest first, and the newest is kept whatever it weighs", () => {

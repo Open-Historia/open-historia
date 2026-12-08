@@ -249,7 +249,7 @@ test("a deal reaches the chat's own Propose deal door, as the advisor's proposal
   assert.match(deal, /answerTreatyInChat\(\{ speaker: sent\.to, line: sent\.treaty, chatId: normalizeString\(sent\.chat\?\.id\), proposal: terms \}\)/);
   // The one-off leader request is asked as a proposal, like the chat's.
   assert.match(gameplaySource, /proposal: proposal === true,/);
-  assert.match(mainSource, /buildDiplomaticSystemPrompt\(participantNames \|\| \[\], playerCountry, speakingAs, \{ chatId, proposal \}\)/);
+  assert.match(mainSource, /buildDiplomaticSystemPrompt\(participantNames \|\| \[\], playerCountry, speakingAs, \{ chatId, proposal, onIdentity: value => \{ identity = value; \} \}\)/);
   // No number of the game's own in it.
   assert.doesNotMatch(deal, /\d/);
   // Peace keeps its own door.

@@ -262,8 +262,10 @@ export const collectProjectTags = (projects) => {
 const spyIdOf = (project) => asArray(project?.linkedSpyIds).map(asText).find(Boolean) ?? "";
 
 const LIVE_SPY_STATUSES = new Set(["active", "turned"]);
+// New native operations are keyed by the already unique agent identity.
+export const spyOperationProjectId = (spyId) => `spy-operation:${asText(spyId)}`;
 
-export const spyOperationOps = (spies, projects, { date = "", playerPolity = "" } = {}) => {
+export const spyOperationOps = (spies, projects, { date = "", playerPolity = "", recoveryArchive = [], recoveryBoard = "world" } = {}) => {
   const ops = [];
   const bySpyId = new Map();
   for (const project of asArray(projects)) {
@@ -279,6 +281,19 @@ export const spyOperationOps = (spies, projects, { date = "", playerPolity = "" 
     if (id) bySpyId.set(id, project);
   }
 
+  // Shelved operations still represent an existing agent identity. They are
+  // deliberately NOT added to the live board index or mutated by this pass.
+  const archivedSpyIds = new Set();
+  for (const entry of asArray(recoveryArchive)) {
+    const project = entry?.project;
+    if ((asText(entry?.board) || "world").toLowerCase() !== asText(recoveryBoard).toLowerCase()) continue;
+    if (!asText(entry?.id) || asText(entry.id) !== asText(project?.id)) continue;
+    if (asText(project?.kind || project?.type).toLowerCase() !== "operation") continue;
+    if (asText(project?.ownerCode || project?.owner || project?.code)) continue;
+    const id = spyIdOf(project);
+    if (id) archivedSpyIds.add(id);
+  }
+
   const player = asText(playerPolity).toLowerCase();
   for (const spy of asArray(spies)) {
     const id = asText(spy?.id);
@@ -291,9 +306,10 @@ export const spyOperationOps = (spies, projects, { date = "", playerPolity = "" 
     const project = bySpyId.get(id);
     const live = LIVE_SPY_STATUSES.has(asText(spy?.status) || "active");
 
-    if (live && !project) {
+    if (live && !project && !archivedSpyIds.has(id)) {
       ops.push({
         op: "create",
+        id: spyOperationProjectId(id),
         name: `Agent in ${target}`,
         kind: "operation",
         secrecy: "covert",

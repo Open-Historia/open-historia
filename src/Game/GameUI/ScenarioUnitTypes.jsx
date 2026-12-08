@@ -28,7 +28,7 @@ import {
   withUnitType, withUnitTypeDomain, withUnitTypeOwner, withUnitTypeSet, withWeapon, withoutUnitType, withoutUnitTypeOwner, withoutWeapon,
 } from "./scenarioUnitTypes.js";
 
-const BASE_LABELS = Object.freeze({
+export const BASE_LABELS = Object.freeze({
   infantry: "Infantry",
   armor: "Armor",
   air: "Air",
@@ -36,7 +36,7 @@ const BASE_LABELS = Object.freeze({
   artillery: "Artillery",
   garrison: "Garrison",
 });
-const BASE_GLYPHS = Object.freeze({ infantry: "🛡", armor: "⚙", air: "✈", naval: "⚓", artillery: "💥", garrison: "🏰" });
+export const BASE_GLYPHS = Object.freeze({ infantry: "🛡", armor: "⚙", air: "✈", naval: "⚓", artillery: "💥", garrison: "🏰" });
 const FIGURE_HINTS = Object.freeze({
   attack: "How hard it hits against an ordinary unit of its kind: 2 is twice as hard.",
   toughness: "How little it loses against an ordinary unit of its kind: 2 loses half as much.",

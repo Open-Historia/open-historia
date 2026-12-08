@@ -30,7 +30,7 @@ test("only the machine running the game has a window to change", () => {
 test("the display mode is kept and given to the window when it opens", () => {
   const main = read("electron/main.cjs");
   assert.match(main, /const DISPLAY_MODE_FILE = path\.join\(USER_ROOT, "display-mode\.json"\);/);
-  assert.match(main, /fs\.writeFileSync\(DISPLAY_MODE_FILE, JSON\.stringify\(\{ mode \}\)\);/);
+  assert.match(main, /fs\.writeFileSync\(tmp, JSON\.stringify\(\{ mode \}\)\);\s+fs\.renameSync\(tmp, DISPLAY_MODE_FILE\);/);
   assert.match(main, /if \(currentDisplayMode !== "windowed"\) applyDisplayMode\(win, currentDisplayMode\);\s+win\.show\(\);/);
   assert.doesNotMatch(main, /borderless/);
   // Esc, F11 and the window's own buttons change it too: the selector reads it again.

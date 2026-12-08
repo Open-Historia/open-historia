@@ -12,11 +12,13 @@
 // data URL), or the same flag dedupes on the download and duplicates on the website.
 
 import { STORES, idbGetAll, idbPut, idbDelete } from "./idb.js";
+import { serializeByKey } from "./writeQueue.js";
 // The shared SHA-256 (runtime/sha256.js): WebCrypto on the website, pure JS in
 // the Android app, whose http origin has no crypto.subtle — a flag upload
 // there used to throw right here.
 import { sha256Hex } from "../sha256.js";
 // The same rule as the desktop library, so a flag one build keeps the other does too.
+import { flagValueForStorage } from "../../../server/flagSvg.js";
 import { validateFlagDataUrl } from "../../../server/flagValidation.js";
 import { nameId } from "../../../server/nameId.js";
 
@@ -38,8 +40,9 @@ const listFlags = async () => {
   return all.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 };
 
-const createFlag = async (body = {}) => {
-  const dataUrl = String(body.dataUrl || "");
+const createFlag = (body = {}) => serializeByKey("flags", async () => {
+  // An SVG flag is cleaned first (server/flagSvg.js), as on the desktop.
+  const dataUrl = flagValueForStorage(String(body.dataUrl || ""));
   validateFlagDataUrl(dataUrl);
   const flags = await listFlags();
   const contentHash = await sha256Hex(dataUrl);
@@ -65,12 +68,12 @@ const createFlag = async (body = {}) => {
   };
   await idbPut(STORES.flags, flag);
   return flag;
-};
+});
 
-const deleteFlag = async (id) => {
+const deleteFlag = (id) => serializeByKey("flags", async () => {
   await idbDelete(STORES.flags, String(id ?? ""));
   return { id, deleted: true };
-};
+});
 
 // Router entry: /api/flags  and  /api/flags/:id
 export const handleFlags = async ({ method, segments, body }) => {

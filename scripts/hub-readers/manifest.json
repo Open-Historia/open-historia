@@ -1,0 +1,21 @@
+{
+ "about": "The game's files the community hub runs copies of, each with the SHA-256 of its text (line ends as \\n). Written by scripts/hub-readers/readers.mjs in the game; copied into the hub by its scripts/copy-game-readers.mjs. Do not edit.",
+ "entries": [
+  "server/flagFile.js",
+  "src/runtime/mods/modFile.js",
+  "src/runtime/language/problems.js"
+ ],
+ "files": {
+  "server/flagFile.js": "b7e9475a8236399cebc7ec7773027e43fdd39ef8e61ab2856dd69f8ec431af25",
+  "src/runtime/achievements/definitions.js": "e51fce5b2e7b75cfa4ba0bc16c73cb59f647c86f915efd152ee1836779af7996",
+  "src/runtime/achievements/programFormat.js": "26c1db856b32640f3f64e1fd8809b06e5463f8c4186c8206f2655edc00e036ae",
+  "src/runtime/achievements/triggers.js": "aa2c00848f0ee4054faf7ed9f0adce4917c913131e4b2075250494e9317b0492",
+  "src/runtime/language/check.js": "4559003a20866dcea34a8c7745e3c4b99345c3c674abae110aaed33e54dd187d",
+  "src/runtime/language/mods.js": "8f1a19d546a1d9fd1f5e2648ea88b624afded27d76e7f70da97813f337d7996d",
+  "src/runtime/language/problems.js": "9b038781dcfe80ecae0305aa4a43cdde844ab8592fafbaa6fc5a0c63675ba260",
+  "src/runtime/language/vocabulary.js": "7d36e21ee6eae5032e9ee580becc51966f5b0347331bbc1db93708a43942e627",
+  "src/runtime/language/writes.js": "5a7f53e484213515e8986d5c56be66d5a60506083c0ff599521bc4ac7344d6da",
+  "src/runtime/mods/modFile.js": "4e09a385ad9f2697d3316e93594e5a4112ab2fec6393c5279ac59686ad82ab70"
+ },
+ "samples": "f0bb3768b05df3c2b528c3311caae5afa41aff452573fbb2f204c1532cf75970"
+}

@@ -78,6 +78,7 @@ const summarizeEvent = (event, index) => ({
   regionTransfers: asArray(event?.impacts?.regionTransfers).length,
   polityChanges: asArray(event?.impacts?.polityChanges).length,
   politicalActorOps: asArray(event?.impacts?.politicalActorOps).length,
+  politicalPressureSignals: asArray(event?.impacts?.politicalPressureSignals).length,
   unitOps: asArray(event?.impacts?.unitOps).length,
   markerOps: asArray(event?.impacts?.markerOps).length,
   createdChats: asArray(event?.impacts?.createdChats).length,
@@ -176,6 +177,9 @@ const buildCandidatePacket = (event, index) => {
 
       politicalActorOps: cloneValue(
         asArray(event?.impacts?.politicalActorOps),
+      ),
+      politicalPressureSignals: cloneValue(
+        asArray(event?.impacts?.politicalPressureSignals),
       ),
 
       unitOps: cloneValue(
@@ -749,6 +753,7 @@ export const curateGeneratedEventsWithHidden = async ({
   mode = "",
   analyzeBatch = null,
   isSparedFromFiller = null,
+  fiscalConsequenceIds = null,
   signal = null,
 } = {}) => {
   const incoming = asArray(events);
@@ -861,6 +866,10 @@ export const curateGeneratedEventsWithHidden = async ({
           history,
           saturationByStoryline,
         });
+        if(evaluation.wouldAction!=="KEEP"&&!["UNSUPPORTED_REVERSAL","EVIDENCED_REDUNDANCY"].includes(evaluation.route)&&fiscalConsequenceIds?.has(normalizeString(event.id))){
+          return {...evaluation,wouldAction:"KEEP",actualAction:"KEEP",route:"STRUCTURED_IMPACT_KEEP",
+            enforcementReason:"Native provisional fiscal source retained for settlement."};
+        }
         if (evaluation.wouldAction === "KEEP" || !spared(event)) return evaluation;
         return {
           ...evaluation,

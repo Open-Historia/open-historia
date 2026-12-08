@@ -1,8 +1,7 @@
 /*! Open Historia — portions (reasoning-effort toggle persistence) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { logDebugEvent, logSettingMessage, setDebugLogContext } from "../../runtime/debugLog.js";
-import { SHARED_GAME_NEEDS_AI_MESSAGE, SHARED_GAME_AGENT_MESSAGE, entryStatus } from "./fallbackRunner.js";
+import { SHARED_GAME_NEEDS_AI_MESSAGE, entryStatus } from "./fallbackRunner.js";
 import { FORMER_TASK_KEYS, readUnderTaskKey } from "./formerTaskKeys.js";
-import { BACKGROUND_REQUEST, SKIP_SPENDERS, spenderBase } from "./requestBudget.js";
 
 export const DEFAULT_PROVIDER = "gemini";
 
@@ -31,11 +30,18 @@ const FORMER_GEMINI_DEFAULT = "gemini-3.5-flash-lite";
 // quicker and better. A model the player types is theirs instead.
 export const OPENAI_DEFAULT_MODEL = "gpt-6-luna";
 
-// An Agent Connection (docs/adr/0008-subscription-agents-answer-through-the-game.md):
-// answered by the player's own Claude Code, Codex, OpenCode or Antigravity CLI through
-// the local server's Agent queue, never by a provider's API. Desktop only,
-// since the queue lives on the local server.
-export const AGENT_PROVIDER = "agent";
+// A Harness Connection (docs/adr/0009-coding-agents-answer-as-providers.md):
+// answered by a coding agent the player has installed and signed in to
+// (Claude Code, Codex, OpenCode, Gemini CLI, Antigravity, or any agent that
+// speaks ACP), which the local server runs for each call. Its `harness` names
+// which (server/harness/registry.js), an entry's model and effort are that
+// agent's own. Only where a local server runs: the web build and the Android
+// app have no way to start a program.
+export const HARNESS_PROVIDER = "harness";
+
+// What an old Agent Connection (the queue the player answered with /answer,
+// removed 2026-12-01) was stored as. Read by the migration alone.
+const FORMER_AGENT_PROVIDER = "agent";
 
 export const PROVIDER_OPTIONS = [
     {
@@ -74,46 +80,18 @@ export const PROVIDER_OPTIONS = [
         searchTerms: ["claude", "anthropic", "messages api", "proxy", "gateway", "self-hosted"],
     },
     {
-        value: AGENT_PROVIDER,
-        label: "Your own Agent",
+        value: HARNESS_PROVIDER,
+        label: "Coding agent",
         group: "Your subscription",
-        description: "Claude Code, Codex, OpenCode or Antigravity CLI answers what you start when you type /answer",
-        searchTerms: ["claude code", "codex", "opencode", "open code", "antigravity", "subscription", "pro", "max", "plus", "/answer", "/skip", "agent"],
+        description: "Claude Code, Codex, OpenCode, Gemini CLI, Antigravity or another coding agent you are signed in to",
+        searchTerms: ["harness", "claude code", "codex", "opencode", "open code", "gemini cli", "antigravity", "cursor", "copilot", "qwen", "acp", "subscription", "pro", "max", "plus", "agent"],
     },
 ];
 
-// What an Agent Connection may answer: the kinds of request the player starts
-// (ADR 0008). A time skip, with what the game does right after it; the
-// advisor; replies to the player's diplomatic messages; Game Master commands;
-// interactive events. The player ticks which on the entry; all are ticked
-// when it is added.
-export const AGENT_KINDS = Object.freeze(["skip", "advisor", "diplomacy", "gameMaster", "interactive"]);
-
 // The provider choices a build can offer. Without a local server (the web
-// build, the Android app) an Agent Connection could never be answered.
+// build, the Android app) no coding agent can be started.
 export const providerOptionsFor = ({ localServer }) =>
-    PROVIDER_OPTIONS.filter((option) => localServer || option.value !== AGENT_PROVIDER);
-
-// Whether an entry answers this call at all (fallbackRunner `serves`). An Agent
-// entry answers only what the player started, of a kind it ticks, while it is
-// not paused. A call says the player started it with `agentKind`, or with the
-// time skip's `spender`; one that says neither (the game's own work, and every
-// background call) never waits on a terminal nobody may be at. Nor does a
-// shared game's round. Every other entry answers every call.
-// `skipPassedOn`: the player sent the rest of the running skip to their key
-// (Use API key).
-export function entryServesCall(entry, { agentKind = "", spender = "", requestKind = "", sharedGame = false, skipPassedOn = false } = {}) {
-    if (entry?.provider !== AGENT_PROVIDER) return true;
-    if (entry.paused === true || sharedGame) return false;
-    // The game's own follow-up to a skip (a first stat-sheet reading as it
-    // lands) is still the skip the player started; anything else in the
-    // background has nobody at the terminal.
-    if (requestKind === BACKGROUND_REQUEST && agentKind !== "skip") return false;
-    const kind = agentKind || (spender && SKIP_SPENDERS.includes(spenderBase(spender)) ? "skip" : "");
-    if (!kind || (kind === "skip" && skipPassedOn)) return false;
-    const kinds = Array.isArray(entry.kinds) ? entry.kinds : AGENT_KINDS;
-    return kinds.includes(kind);
-}
+    PROVIDER_OPTIONS.filter((option) => localServer || option.value !== HARNESS_PROVIDER);
 
 const PROVIDER_SETTINGS = {
     gemini: {
@@ -260,6 +238,7 @@ export const AI_TASK_ROUTING = [
     // The Workshop's Languages tab (runtime/scenarioLanguagePacks.js): asked by
     // a scenario's author, never during play.
     { key: "scenarioTranslation", label: "Scenario language packs", hint: "Strong model: translates a scenario's own text in the Workshop", group: "Simulation" },
+    { key: "scenarioPromptWriting", label: "Scenario prompt writing", hint: "Strong model: drafts or reviews scenario guidance on request", group: "Simulation" },
     { key: "gameMaster", label: "Game Master", hint: "High-tier model (direct world edits)", group: "Player" },
     { key: "actions", label: "Action suggestions", hint: "Small/mid-tier: short suggestions", group: "Player" },
     { key: "descriptionToAction", label: "Action parsing", hint: "Small model: text to a structured command", group: "Player" },
@@ -339,12 +318,13 @@ export function syncAiDebugContext() {
 // start prompt asks for it up front instead of letting the first turn fail.
 export function providerSetupRequirement(provider) {
     const normalized = normalizeProvider(provider);
-    if (normalized === AGENT_PROVIDER) return "none";
+    if (normalized === HARNESS_PROVIDER) return "harness";
     return normalized === "openai-compatible" || normalized === "anthropic-compatible" ? "endpoint" : "apiKey";
 }
 
 export function describeProviderSetupNeed(provider) {
-    return providerSetupRequirement(provider) === "endpoint" ? "a server endpoint" : "an API key";
+    const requirement = providerSetupRequirement(provider);
+    return requirement === "endpoint" ? "a server endpoint" : requirement === "harness" ? "a coding agent" : "an API key";
 }
 
 // Global "model reasoning" toggle — applied by callAI in every provider mode
@@ -444,9 +424,8 @@ const writeJsonSetting = (key, value) => {
     }
 };
 
-// The kinds an Agent Connection ticks, in AGENT_KINDS order. One saved before
-// there were kinds (it named time-skip tasks) answers every kind, as a new one does.
-const agentKinds = (kinds) => (Array.isArray(kinds) ? AGENT_KINDS.filter((kind) => kinds.includes(kind)) : [...AGENT_KINDS]);
+// A coding agent's id as the registry names it (server/harness/registry.js).
+const harnessId = (value) => (/^[a-z][a-z0-9-]{0,31}$/.test(String(value ?? "")) ? String(value) : "");
 
 // Names and models are stored as typed — the Settings fields save on every
 // keystroke — and trimmed where they are used.
@@ -459,7 +438,10 @@ const normalizeConnection = (connection) => ({
     customParams: String(connection?.customParams ?? ""),
     toolStrict: connection?.toolStrict === true,
     suggestedModel: String(connection?.suggestedModel ?? ""),
-    ...(normalizeProvider(connection?.provider) === AGENT_PROVIDER ? { kinds: agentKinds(connection?.kinds), paused: connection?.paused === true } : {}),
+    ...(normalizeProvider(connection?.provider) === HARNESS_PROVIDER ? {
+        harness: harnessId(connection?.harness),
+        ...(connection?.migratedFromAgent === true ? { migratedFromAgent: true } : {}),
+    } : {}),
 });
 
 const normalizeEntry = (entry) => ({
@@ -468,6 +450,8 @@ const normalizeEntry = (entry) => ({
     model: String(entry?.model ?? ""),
     customParamsOverride: String(entry?.customParamsOverride ?? ""),
     structuredMode: String(entry?.structuredMode ?? "").trim() || "auto",
+    // A coding agent's effort level (low, high, ...), as that agent names it.
+    effort: String(entry?.effort ?? "").trim(),
 });
 
 // A value the player actually stored under an old per-provider key, as opposed
@@ -647,6 +631,61 @@ function resetToGeminiDefaultChain() {
     logDebugEvent("setting", `Fallback list: with this update every Gemini model in it became the default Gemini list - ${GEMINI_DEFAULT_CHAIN.join(" -> ")}${homes.length > 1 ? ` on ${homes.length} Gemini Connections` : ""}; entries on other providers kept their places. The previous ${list.length}-entry list and the per-task picks are kept in storage under ${GEMINI_RESET_BACKUP_KEY} and ${GEMINI_RESET_PICKS_BACKUP_KEY}, and every task that used Gemini starts at the top of the list again.`);
 }
 
+// The Agent Connection is gone (2026-12-01): its requests waited in a queue
+// for the player to type /answer in their own agent, and served time skips and
+// what the player started only. A coding agent now answers every call by
+// itself, as a Harness entry. Each Agent Connection becomes a Harness one
+// here, with no agent named yet, keeping its place and entries; which agent
+// is settled once the local server has said what is installed
+// (settleFormerAgentConnections): the first one found, or, with none, the
+// Connection and its entries go. Until then the entry is passed over as one
+// that names no agent.
+function convertFormerAgentConnections() {
+    const stored = readJsonSetting(CONNECTIONS_KEY, []);
+    if (!Array.isArray(stored) || !stored.some((connection) => connection?.provider === FORMER_AGENT_PROVIDER)) return;
+    writeJsonSetting(CONNECTIONS_KEY, stored.map((connection) => (connection?.provider === FORMER_AGENT_PROVIDER
+        ? normalizeConnection({
+            id: connection.id,
+            provider: HARNESS_PROVIDER,
+            name: String(connection.name ?? "").trim() === "Your own Agent" ? "" : connection.name,
+            harness: "",
+            migratedFromAgent: true,
+        })
+        : connection)));
+    logDebugEvent("setting", "Fallback list: the Agent Connection, which waited for /answer, is now a coding-agent entry that answers by itself.");
+}
+
+// The second half, once installed agents are known. `installed`: the ids of
+// the coding agents the local server found, in the registry's order; empty
+// where there is no local server. `labels`: their names, so the entry is
+// called what the agent is called. Returns what it did.
+export function settleFormerAgentConnections(installed = [], labels = {}) {
+    const pending = getConnections().filter((connection) => connection.provider === HARNESS_PROVIDER && connection.migratedFromAgent === true);
+    let kept = 0;
+    let dropped = 0;
+    for (const connection of pending) {
+        const harness = installed.find((id) => harnessId(id));
+        if (harness) {
+            const connections = getConnections();
+            const index = connections.findIndex((candidate) => candidate.id === connection.id);
+            if (index === -1) continue;
+            const name = String(connections[index].name ?? "").trim() ? connections[index].name : String(labels?.[harness] ?? "");
+            connections[index] = normalizeConnection({ ...connections[index], harness, name, migratedFromAgent: false });
+            saveConnections(connections);
+            kept += 1;
+        } else {
+            removeConnection(connection.id);
+            dropped += 1;
+        }
+    }
+    if (kept || dropped) {
+        logDebugEvent("setting", kept
+            ? `Fallback list: the former Agent entry now uses the coding agent "${installed[0]}".`
+            : "Fallback list: the former Agent entry was removed: no coding agent is installed on this computer.");
+    }
+    return { kept, dropped };
+}
+
 const ensureMigrated = () => {
     if (typeof localStorage === "undefined") return;
     if (localStorage.getItem(FALLBACK_LIST_KEY) === null) {
@@ -655,6 +694,8 @@ const ensureMigrated = () => {
         // one-time reset below is for lists an older version made.
         localStorage.setItem(GEMINI_RESET_KEY, "1");
     }
+    // First: until it runs, an Agent Connection reads as a Gemini one.
+    convertFormerAgentConnections();
     upgradeFormerGeminiDefault();
     resetToGeminiDefaultChain();
 };
@@ -696,7 +737,7 @@ const resolveEntry = (entry, connectionsById) => {
         structuredMode: entry.structuredMode,
         toolStrict: connection.toolStrict,
         label: describeEntry(model, connectionDisplayName(connection)),
-        ...(connection.provider === AGENT_PROVIDER ? { kinds: connection.kinds, paused: connection.paused } : {}),
+        ...(connection.provider === HARNESS_PROVIDER ? { harness: connection.harness, effort: entry.effort } : {}),
     };
 };
 
@@ -714,57 +755,24 @@ const entryIsConfigured = (entry) => {
     return requirement === "none" || String(entry[requirement] ?? "").trim().length > 0;
 };
 
-// Whether something below the player's own Agent can take a request it was
-// waiting on (Use API key).
-export function agentHasEntryBelow(at = Date.now()) {
-    const list = getResolvedFallbackList();
-    const first = list.findIndex((entry) => entry.provider === AGENT_PROVIDER);
-    return first >= 0 && list.slice(first + 1).some((entry) => entry.provider !== AGENT_PROVIDER
-        && entryIsConfigured(entry)
-        && !["spent", "unusable"].includes(entryStatus(fallbackStateStore.get(entry.id), at).status));
-}
-
 export function isFallbackListConfigured() {
     return getResolvedFallbackList().some(entryIsConfigured);
 }
 
-// Whether the list can answer the calls nobody starts as one of an Agent's
-// kinds: AI suggestions, Plan it, Improve, Assess progress, the generals,
-// Rostra Search, a stat sheet, a shared round. An Agent Connection answers
-// none of them (entryServesCall), so a list of Agents alone is set up for what
-// its player starts and answers with /answer, and nothing else. In single
-// player that is the time skip, and isFallbackListConfigured counts it ready; a
-// shared game's guest is asked for its own AI for everything else (the
-// follow-ups of 2026-11-18, C1: an Agent alone was counted ready, and the
-// guest was never asked).
-export function fallbackListAnswersGameCalls(list = getResolvedFallbackList()) {
-    return (Array.isArray(list) ? list : []).some((entry) => entryIsConfigured(entry) && entryServesCall(entry, {}));
-}
-
-// Whether the list holds the player's own Agent at all.
-export function fallbackListHasAgent(list = getResolvedFallbackList()) {
-    return (Array.isArray(list) ? list : []).some((entry) => entry?.provider === AGENT_PROVIDER);
-}
-
 // What answers a shared game's rounds, which the host's engine window asks
-// (multiplayer/host/engineMain.js): the first entry of the list that serves a
-// round and has what its provider needs, or null. An Agent Connection answers
-// nothing there (entryServesCall: a shared game never waits on one player's
-// terminal; #1042), so a list of Agents alone cannot host: every round failed
-// once the lobby was open. `passedAgent`: an Agent stands above that entry, and
-// the rounds go past it to this one.
+// (multiplayer/host/engineMain.js): the first entry of the list that has what
+// its provider needs, or null.
 export function sharedRoundAnswerer(list = getResolvedFallbackList()) {
     const entries = Array.isArray(list) ? list : [];
-    const at = entries.findIndex((entry) => entryServesCall(entry, { spender: "jump", sharedGame: true }) && entryIsConfigured(entry));
+    const at = entries.findIndex((entry) => entryIsConfigured(entry));
     if (at < 0) return null;
-    return { label: entries[at].label, passedAgent: entries.slice(0, at).some((entry) => entry?.provider === AGENT_PROVIDER) };
+    return { label: entries[at].label };
 }
 
 // Why a list cannot host a shared game, in its own words, or "" when it can.
-export { SHARED_GAME_NEEDS_AI_MESSAGE, SHARED_GAME_AGENT_MESSAGE };
+export { SHARED_GAME_NEEDS_AI_MESSAGE };
 export function sharedRoundRefusal(list = getResolvedFallbackList()) {
-    if (sharedRoundAnswerer(list)) return "";
-    return (Array.isArray(list) ? list : []).some((entry) => entry?.provider === AGENT_PROVIDER) ? SHARED_GAME_AGENT_MESSAGE : SHARED_GAME_NEEDS_AI_MESSAGE;
+    return sharedRoundAnswerer(list) ? "" : SHARED_GAME_NEEDS_AI_MESSAGE;
 }
 
 const saveConnections = (connections) => {
@@ -980,6 +988,7 @@ const CONNECTION_EDIT_LOG = {
     customParams: (connection) => `custom parameters ${connection.customParams.trim() ? `set (${connection.customParams.trim().length} characters)` : "cleared"}`,
     toolStrict: (connection) => `strict tool schema turned ${connection.toolStrict ? "on" : "off"}`,
     suggestedModel: (connection) => `suggested model set to ${connection.suggestedModel || "(none)"}`,
+    harness: (connection) => `coding agent set to ${connection.harness || "(none)"}`,
 };
 
 // A key belongs to the service that issued it. Switching a Connection's
@@ -1006,7 +1015,7 @@ export function updateConnection(id, patch) {
     saveConnections(connections);
     // A new key or address may well have a fresh allowance, so every mark on
     // its entries goes; any other edit clears only Unusable.
-    const newAllowance = next.apiKey !== before.apiKey || next.endpoint !== before.endpoint || next.provider !== before.provider;
+    const newAllowance = next.apiKey !== before.apiKey || next.endpoint !== before.endpoint || next.provider !== before.provider || next.harness !== before.harness;
     for (const entry of entriesUsingConnection(id)) clearMarks(entry.id, newAllowance ? [] : KEPT_WHILE_THE_ALLOWANCE_IS_THE_SAME);
     for (const field of Object.keys(CONNECTION_EDIT_LOG)) {
         if (next[field] !== before[field]) {
@@ -1163,6 +1172,23 @@ export function resolveTaskFallbackEntries(taskKey, sourceEntries = null) {
     }
 
     return { entries, preferredEntryId: "", implicit: false };
+}
+
+// Whether a task's call will start on a coding agent: the first entry it
+// would try (its own pick, else the list from the top) that is not Spent,
+// Unusable or busy is a Harness entry. A task that does builds its prompt
+// without the lookup functions, which a coding agent cannot take
+// (gameplay.js lookupFunctionsEnabled). With no task, the list's top decides.
+export function taskStartsOnHarness(taskKey = "", at = Date.now()) {
+    try {
+        const { entries, preferredEntryId } = resolveTaskFallbackEntries(taskKey);
+        const pick = entries.find((entry) => entry.id === preferredEntryId);
+        const ordered = pick ? [pick, ...entries.filter((entry) => entry !== pick)] : entries;
+        const first = ordered.find((entry) => !["spent", "unusable", "busy"].includes(entryStatus(fallbackStateStore.get(entry.id), at).status)) ?? ordered[0];
+        return first?.provider === HARNESS_PROVIDER;
+    } catch {
+        return false;
+    }
 }
 
 // --- When an entry is Rate limited ---

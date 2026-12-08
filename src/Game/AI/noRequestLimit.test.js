@@ -208,11 +208,11 @@ test("the day says whether there is a limit to count against", () => {
 test("the callers read the switch through the getters, and nothing reads the old keys", () => {
     const gameplay = source("./gameplay.js");
     const main = source("./main.jsx");
-    assert.match(gameplay, /const lookupFunctionsEnabled = \(\) => !savingRequests\(\) && getMapSettingDefaultOn\(MAP_SETTING_KEYS\.lookupFunctions\);/);
+    assert.match(gameplay, /const lookupFunctionsEnabled = \(taskKey = ""\) => !savingRequests\(\)\r?\n\s+&& getMapSettingDefaultOn\(MAP_SETTING_KEYS\.lookupFunctions\)\r?\n\s+&& !taskStartsOnHarness\(taskKey\);/);
     assert.match(main, /const advisorGroupFunctionsAllowed = \(\) => !savingRequests\(\) && getMapSettingDefaultOn\(MAP_SETTING_KEYS\.lookupFunctions\);/);
     assert.match(gameplay, /const salvageFirst = \(salvage \|\| savingRequests\(\)\) && !strictFirst;/);
     // A skip reads it once, where whoever pays for the skip decides (skipRules).
-    assert.match(gameplay, /const skipRules = \(\) => carriedSkipRules\(\) \?\? \{\n\s*unlimited: unlimitedRequests\(\),\n\s*lookups: lookupFunctionsEnabled\(\),/);
+    assert.match(gameplay, /const skipRules = \(\) => carriedSkipRules\(\) \?\? \{\n\s*unlimited: unlimitedRequests\(\),\n\s*lookups: lookupFunctionsEnabled\("jumpForward"\),/);
     const settings = source("../GameUI/settings.jsx");
     const time = source("../GameUI/time.jsx");
     const settingsLog = source("../../runtime/settingsLog.js");

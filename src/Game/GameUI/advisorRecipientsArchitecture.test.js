@@ -24,7 +24,7 @@ test("Advisor runs each recipient using isolated AI conversation state and persi
   assert.match(main, /createAdvisorSessionRegistry\(\)/);
   assert.match(main, /advisorState\(threadId\)/);
   // (Its own turn running the country asks with no lookups: advisorAutopilot.js.)
-  assert.match(main, /buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage, noLookups: noLookups === true \}\)/);
+  assert.match(main, /buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage, requestMode, noLookups: noLookups === true \}\)/);
   assert.match(main, /recipient\.personality/);
   assert.match(main, /loadHistory\(savedMessages, threadId = "chief", \{ character = false \} = \{\}\)/);
   assert.match(main, /compactConversationHistory\(character \? restoredHistory : sanitizeAdvisorModelHistory\(restoredHistory\)\)/);
@@ -48,7 +48,7 @@ test("Chief and minister Actions require player review, unless the reply carries
   assert.match(ui, /await applyAdvisorProjectProposal\(/);
   assert.match(ui, /mutateWorldState,/);
   assert.doesNotMatch(ui, /applyAdvisorProjects\(/);
-  assert.match(ui, /mutateAdvisorState\(\(stored\) => replaceAdvisorThread/);
+  assert.match(ui, /mutatePlayerAdvisorState\(\(stored\) => replaceAdvisorThread/);
   assert.match(ui, /recipientLocked/);
 });
 

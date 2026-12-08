@@ -1,7 +1,11 @@
 /*! Open Historia — scenario-defined National Stats sheet editor © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useMemo, useRef, useState } from "react";
 import {
   MAX_CUSTOM_STATS,
+  MAX_STAT_DESCRIPTION_CHARS,
+  MAX_STAT_INFLUENCE_CHARS,
+  NATIONAL_NATIVE_METRICS,
   MAX_STAT_SECTIONS,
   MAX_STATS_PER_SECTION,
   STAT_KINDS,
@@ -10,6 +14,11 @@ import {
   normalizeStatSheetDefinition,
   toStatIndexKey,
 } from "../../runtime/statIndexDefinitions.js";
+import StatsColorBandsEditor from "./StatsColorBandsEditor.jsx";
+import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
+import StatsDeletionReview from "./StatsDeletionReview.jsx";
+import { statsRemovalDependencies, removeStatsItem, customizeStats } from "./advancedStatsDraft.js";
+import { uiString } from "../../runtime/translator.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 
@@ -64,7 +73,7 @@ const labelStyle = {
 // Windows/Chromium select popup. Keep the whole Stats editor surface explicit
 // so dropdown options, placeholders and disabled controls remain readable.
 const statsEditorControlCss = `
-  .oh-stats-sheet-editor input:not([type="checkbox"]):not([type="color"]),
+  .oh-stats-sheet-editor input:not([type="checkbox"]),
   .oh-stats-sheet-editor select,
   .oh-stats-sheet-editor textarea {
     background-color: #20242b !important;
@@ -116,7 +125,7 @@ const statsEditorControlCss = `
     color-scheme: dark;
   }
 
-  .oh-stats-sheet-editor input[type="color"] {
+  .oh-stats-sheet-editor .oh-color-trigger {
     background-color: #20242b !important;
     border-color: rgba(255,255,255,0.13) !important;
     color-scheme: dark;
@@ -135,6 +144,7 @@ const statsEditorControlCss = `
 const deepCloneDefinition = (definition) => ({
   custom: Boolean(definition?.custom),
   version: definition?.version || 2,
+  ...(definition?.layout === undefined ? {} : { layout: structuredClone(definition.layout) }),
   sections: (definition?.sections || []).map((section) => ({
     ...section,
     stats: (section.stats || []).map((stat) => ({ ...stat })),
@@ -199,7 +209,7 @@ const StatPreview = ({ stat, minWidth = 0 }) => (
   </div>
 );
 
-const StatEditor = ({ stat, onPatch }) => (
+const StatEditor = ({ stat, allStats, onPatch,styleClipboard,onCopyStyle }) => (
   <div className="oh-stats-stat-editor" style={{ borderTop: "1px solid rgba(255,255,255,0.07)", display: "grid", gap: "0.58rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(7rem, 100%), 1fr))", marginTop: "0.62rem", maxWidth: "100%", minWidth: 0, paddingTop: "0.62rem", width: "100%" }}>
     <div>
       <label style={labelStyle}>Name</label>
@@ -207,21 +217,78 @@ const StatEditor = ({ stat, onPatch }) => (
     </div>
     <div>
       <label style={labelStyle}>Type</label>
-      <select value={stat.kind || "index"} onChange={(event) => onPatch({ kind: event.target.value })} style={inputStyle}>
+      <select value={stat.kind || "index"} disabled={Boolean(stat.nativeMetric)} onChange={(event) => onPatch({ kind: event.target.value })} style={inputStyle}>
         <option value="index">0–100 index</option>
         <option value="number">Number</option>
         <option value="percentage">Percentage</option>
         <option value="currency">Currency/value</option>
       </select>
     </div>
+    <div style={{ gridColumn: "1 / -1" }}>
+      <label style={labelStyle}>Value source — Stats v1.5</label>
+      <select value={stat.nativeMetric || ""} onChange={(event) => {
+        const id = event.target.value;
+        const native = NATIONAL_NATIVE_METRICS[id];
+        onPatch(native
+          ? { nativeMetric: id, minimum: native.minimum, maximum: native.maximum }
+          : { nativeMetric: undefined });
+      }} style={inputStyle}>
+        <option value="">Scenario-defined (AI-assessed)</option>
+        {Object.entries(NATIONAL_NATIVE_METRICS)
+          .filter(([, native]) => native.kind === stat.kind)
+          .map(([id, native]) => <option key={id} value={id}>Native: {native.label || id}</option>)}
+      </select>
+      <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.3rem" }}>
+        {stat.nativeMetric
+          ? "Read-only native country value. The AI cannot maintain an independent copy. Existing saved custom values must be reviewed before this binding can display."
+          : "Independent scenario value, still assessed by AI. Linking to native state will not migrate or overwrite any saved value."}
+        {["gdp", "gdpPerCapita"].includes(stat.nativeMetric) && " Native GDP is in the engine's 2026-USD accounting units; the display-currency selector controls conversion."}
+        {stat.nativeMetric === "gdpGrowth" && " Native GDP growth is an annual rate, not monthly."}
+      </div>
+      {stat.nativeMetric === "treasuryCash" && (
+        <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.25rem" }}>
+          Private government cash in USD 2026. The Treasury ledger is its only source; no independent AI value, ranking or chart.
+        </div>
+      )}
+      {stat.nativeMetric === "gdpGrowthMonthly" && (
+        <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.25rem" }}>
+          Effective monthly GDP growth is compounded from the same native annual rate. It is not an observed monthly change or a second AI reading.
+        </div>
+      )}
+      {stat.nativeMetric === "annualPopulationGrowth" && (
+        <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.25rem" }}>
+          Native population growth is an optional annual net rate, including migration. Unassessed does not mean zero; this is not monthly growth.
+        </div>
+      )}
+    </div>
+    {!stat.nativeMetric && ["number", "currency"].includes(stat.kind) && (
+      <div style={{ gridColumn: "1 / -1" }}>
+        <label style={labelStyle}>Native compound growth</label>
+        <select aria-label="Compound growth relationship" value={stat.compoundGrowth ? stat.compoundGrowth.period + ":" + stat.compoundGrowth.rateKey : ""} onChange={event => {
+          const [period, rateKey] = event.target.value.split(":");
+          onPatch({ compoundGrowth: rateKey ? { rateKey, period } : undefined });
+        }} style={inputStyle}>
+          <option value="">No automatic growth</option>
+          {allStats.filter(row => !row.nativeMetric && row.kind === "percentage").flatMap(row => ["month", "year"].map(period => (
+            <option key={period + ":" + row.key} value={period + ":" + row.key} disabled={!Number.isFinite(row.minimum) || !Number.isFinite(row.maximum) || row.minimum <= -100 || row.maximum > 100}>
+              {row.label} — per {period}
+            </option>
+          )))}
+        </select>
+        <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.3rem" }}>
+          New campaigns freeze this independent stock relationship. The clock compounds its selected percentage over elapsed time (a year is 365.2425 days; a month is one twelfth). Rate bounds must be above -100 and at most 100. Native-bound GDP and population keep their existing annual drivers instead.
+        </div>
+      </div>
+    )}
     <div>
       <label style={labelStyle}>Icon</label>
       <input value={stat.icon || ""} maxLength={8} onChange={(event) => onPatch({ icon: event.target.value })} style={{ ...inputStyle, textAlign: "center" }} />
     </div>
     <div>
-      <label style={labelStyle}>Colour</label>
-      <input type="color" value={stat.color || "#94a3b8"} onChange={(event) => onPatch({ color: event.target.value })} style={{ ...inputStyle, height: "2.25rem", padding: "0.16rem" }} />
+      <label style={labelStyle}>{uiString("Fixed colour")}</label>
+      <ColorPicker value={stat.color || "#94a3b8"} onChange={nextColor => onPatch({ color: nextColor })} style={{ ...inputStyle, height: "2.25rem", padding: "0.16rem" }} />
     </div>
+    <div style={{gridColumn:"1 / -1"}}><StatsColorBandsEditor key={stat.key+":"+stat.kind+":"+stat.nativeMetric} stat={stat} onChange={colorBands=>onPatch({colorBands})} styleClipboard={styleClipboard} onCopyStyle={onCopyStyle} onPasteStyle={onPatch}/></div>
 
     {stat.kind !== "index" && (
       <>
@@ -244,19 +311,26 @@ const StatEditor = ({ stat, onPatch }) => (
         </div>
         <div>
           <label style={labelStyle}>Minimum</label>
-          <input type="number" value={stat.minimum ?? ""} onChange={(event) => onPatch({ minimum: event.target.value === "" ? undefined : Number(event.target.value) })} placeholder="unbounded" style={inputStyle} />
+          <input type="number" value={stat.minimum ?? ""} disabled={Boolean(stat.nativeMetric)} onChange={(event) => onPatch({ minimum: event.target.value === "" ? undefined : Number(event.target.value) })} placeholder="unbounded" style={inputStyle} />
         </div>
         <div>
           <label style={labelStyle}>Maximum</label>
-          <input type="number" value={stat.maximum ?? ""} onChange={(event) => onPatch({ maximum: event.target.value === "" ? undefined : Number(event.target.value) })} placeholder="unbounded" style={inputStyle} />
+          <input type="number" value={stat.maximum ?? ""} disabled={Boolean(stat.nativeMetric)} onChange={(event) => onPatch({ maximum: event.target.value === "" ? undefined : Number(event.target.value) })} placeholder="unbounded" style={inputStyle} />
         </div>
       </>
     )}
 
     <div style={{ gridColumn: "1 / -1" }}>
-      <label style={labelStyle}>What it tracks / AI guidance</label>
-      <textarea value={stat.description || ""} maxLength={360} rows={2} onChange={(event) => onPatch({ description: event.target.value })} placeholder="Explain what this value means in this scenario and what kinds of events should move it." style={{ ...inputStyle, resize: "vertical" }} />
+      <label style={labelStyle}>{stat.nativeMetric?uiString("Description"):uiString("How is this statistic determined?")}</label>
+      <textarea value={stat.description || ""} maxLength={MAX_STAT_DESCRIPTION_CHARS} rows={2} onChange={(event) => onPatch({ description: event.target.value })} placeholder="Explain what this value means in this scenario and what kinds of events should move it." style={{ ...inputStyle, resize: "vertical" }} />
+      <CharacterLimitCounter length={(stat.description||"").length} limit={MAX_STAT_DESCRIPTION_CHARS} mutedColor="var(--oh-grey-muted)" warningColor="#f87171" warnAtLimit style={{display:"block",textAlign:"right"}}/>
     </div>
+    {(!stat.nativeMetric||stat.simulationInfluence)&&<div style={{ gridColumn: "1 / -1" }}>
+      <label style={labelStyle}>{uiString("What does this statistic affect?")}</label>
+      <textarea value={stat.simulationInfluence || ""} disabled={Boolean(stat.nativeMetric)} maxLength={MAX_STAT_INFLUENCE_CHARS} rows={3} onChange={event=>onPatch({simulationInfluence:event.target.value})} style={{...inputStyle,resize:"vertical"}}/>
+      <CharacterLimitCounter length={(stat.simulationInfluence||"").length} limit={MAX_STAT_INFLUENCE_CHARS} mutedColor="var(--oh-grey-muted)" warningColor="#f87171" warnAtLimit style={{display:"block",textAlign:"right"}}/>
+      <small>{stat.nativeMetric?uiString("Inactive while connected to a game statistic."):uiString("AI guidance only; not an automatic modifier.")}</small>
+    </div>}
     <div style={{ color: "rgba(255,255,255,0.3)", fontSize: "0.6rem", gridColumn: "1 / -1", minWidth: 0, overflowWrap: "anywhere" }}>
       Machine key: <code>{stat.key}</code>{stat.isNew ? " · follows the name until the scenario is saved, then freezes" : " · frozen so renaming does not break campaign history"}
     </div>
@@ -281,9 +355,12 @@ const StatsSheetEditor = ({ value, onChange }) => {
     }
     return deepCloneDefinition(normalized).sections;
   }, [custom, normalized, value]);
+  const [styleClipboard,setStyleClipboard]=useState(null);
   const [editingStatKey, setEditingStatKey] = useState("");
   const [editingSectionKey, setEditingSectionKey] = useState("");
   const [dragItem, setDragItem] = useState(null);
+  const [deletion,setDeletion]=useState(null);
+  const [growthError, setGrowthError] = useState("");
   const touch = useTouchPrimary();
   const isMobile = useIsMobile();
   // The custom sheet "Use standard sheet" last replaced. The editor has no undo
@@ -291,13 +368,24 @@ const StatsSheetEditor = ({ value, onChange }) => {
   // sheet" brings this back rather than the default layout.
   const lastCustomSectionsRef = useRef(null);
 
-  const emitSections = (nextSections) => onChange?.({ custom: true, version: 2, sections: nextSections });
+  const emitSections = (nextSections) => {
+    const next = { custom: true, version: 2, sections: nextSections };
+    try {
+      if (nextSections.some(section => section.stats.some(stat => stat.compoundGrowth !== undefined||stat.colorBands!==undefined))) normalizeStatSheetDefinition(next);
+    } catch (error) {
+      setGrowthError(error.message || "Invalid compound growth relationship.");
+      return false;
+    }
+    setGrowthError("");
+    onChange?.(next);
+    return true;
+  };
 
   const enableCustom = () => {
     setEditingStatKey("");
     setEditingSectionKey("");
     const restored = lastCustomSectionsRef.current;
-    onChange?.(restored ? { custom: true, version: 2, sections: restored } : defaultCustomStatSheetDefinition());
+    onChange?.(restored ? { custom: true, version: 2, sections: restored } : customizeStats());
   };
 
   // Replaces every section, stat, description and AI guidance at once: asked first.
@@ -340,6 +428,8 @@ const StatsSheetEditor = ({ value, onChange }) => {
     if (sections.length <= 1) return;
     // A section takes its stats with it: asked first when it has any.
     const doomed = sections.find((section) => section.key === sectionKey);
+    const dependencies=statsRemovalDependencies(sections,{type:"section",key:sectionKey});
+    if(dependencies.length){setDeletion({item:{type:"section",key:sectionKey},label:doomed.label,dependencies,base:value});return;}
     const count = doomed?.stats?.length || 0;
     if (count > 0) {
       const question = count === 1
@@ -364,6 +454,8 @@ const StatsSheetEditor = ({ value, onChange }) => {
   };
 
   const patchStat = (sectionKey, statKey, patch) => {
+    const prior=sections.find(s=>s.key===sectionKey)?.stats.find(row=>row.key===statKey);
+    if(prior?.colorBands&&patch.kind!==undefined&&patch.kind!==prior.kind){setGrowthError("Choose fixed colour before changing the statistic type.");return;}
     let nextKey = statKey;
     const next = sections.map((section) => {
       if (section.key !== sectionKey) return section;
@@ -407,16 +499,18 @@ const StatsSheetEditor = ({ value, onChange }) => {
         }),
       };
     });
-    emitSections(next);
+    if (!emitSections(next)) return;
     if (editingStatKey === statKey && nextKey !== statKey) setEditingStatKey(nextKey);
   };
 
   const removeStat = (sectionKey, statKey) => {
     const total = flattenStatSheetRows({ custom: true, sections }).length;
     if (total <= 1) return;
-    emitSections(sections.map((section) => section.key === sectionKey
+    const dependencies=statsRemovalDependencies(sections,{type:"metric",key:statKey});
+    if(dependencies.length){setDeletion({item:{type:"metric",key:statKey},label:sections.find(s=>s.key===sectionKey)?.stats.find(r=>r.key===statKey)?.label,dependencies,base:value});return;}
+    if(!emitSections(sections.map((section) => section.key === sectionKey
       ? { ...section, stats: section.stats.filter((stat) => stat.key !== statKey) }
-      : section));
+      : section)))return;
     if (editingStatKey === statKey) setEditingStatKey("");
   };
 
@@ -493,6 +587,13 @@ const StatsSheetEditor = ({ value, onChange }) => {
   return (
     <div className="oh-stats-sheet-editor" style={{ display: "grid", gap: "0.8rem", maxWidth: "100%", minWidth: 0, width: "100%" }}>
       <style>{statsEditorControlCss}</style>
+      {deletion&&<StatsDeletionReview label={deletion.label} section={deletion.item.type==="section"} dependencies={deletion.dependencies}
+        onClose={()=>setDeletion(null)} onApply={resolutions=>{
+          if(deletion.base!==value){setDeletion(null);return false;}
+          if(!emitSections(removeStatsItem(sections,deletion.item,resolutions)))return false;
+          setEditingStatKey("");setEditingSectionKey("");return true;
+        }}/>}
+      {growthError && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.7rem" }}>{growthError}</div>}
       <div style={{ background: "rgba(59,130,246,0.07)", border: "1px solid rgba(96,165,250,0.15)", borderRadius: "12px", color: "rgba(219,234,254,0.74)", fontSize: "0.7rem", lineHeight: 1.5, padding: "0.72rem 0.78rem" }}>
         The standard sheet is Open Historia&apos;s modern audited economy/statistics model. Customize it to make the entire National Stats panel scenario-defined: add, remove and reorder sections and values for any era. Custom sheets use general-purpose persistent numeric stats, so a medieval scenario can track timber, silver, grain, ships or legitimacy without being forced to generate modern GDP or unemployment.
       </div>
@@ -633,7 +734,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
                         <button type="button" className="oh-tap" aria-label={`Edit ${stat.label}`} title="Edit" onClick={() => setEditingStatKey(editing ? "" : stat.key)} style={touchFit({ ...buttonStyle(false), minWidth: "2rem", padding: 0 }, touch, { icon: true })}>✎</button>
                         <button type="button" className="oh-tap" aria-label={`Delete ${stat.label}`} title={totalStats <= 1 ? "A custom sheet needs at least one statistic" : "Delete"} disabled={totalStats <= 1} onClick={() => removeStat(section.key, stat.key)} style={touchFit({ ...buttonStyle(false), color: "#fca5a5", minWidth: "2rem", opacity: totalStats <= 1 ? 0.4 : 1, padding: 0 }, touch, { icon: true })}>🗑</button>                      </div>
                     </div>
-                    {editing && <StatEditor stat={stat} onPatch={(patch) => patchStat(section.key, stat.key, patch)} />}
+                    {editing && <StatEditor stat={stat} allStats={sections.flatMap(section => section.stats)} onPatch={(patch) => patchStat(section.key, stat.key, patch)} styleClipboard={styleClipboard} onCopyStyle={setStyleClipboard} />}
                   </div>
                 );
               })}

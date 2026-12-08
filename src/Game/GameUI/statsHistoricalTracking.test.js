@@ -125,3 +125,12 @@ test("sparse medieval observations leave chart gaps and retain genuine zeros", (
   assert.equal(historyMetricValue({ indices: { security: 0 } }, "security"), 0);
   assert.equal(historyMetricValue({ population: 1200 }, "population"), 1200);
 });
+
+test("G5M historical monthly projection charts annual source values, not legacy or missing readings",()=>{
+ const stat={key:"monthly",kind:"percentage",nativeMetric:"gdpGrowthMonthly"};
+ const samples=[{x:0,gdpGrowth:12},{x:1,gdpGrowth:20,customStats:{monthly:.4}},{x:2,gdpGrowth:0},{x:3,gdpGrowthMonthly:8},{x:4,gdpGrowth:-12}];
+ const up=Math.expm1(Math.log1p(.12)/12)*100,down=Math.expm1(Math.log1p(-.12)/12)*100;
+ assert.deepEqual(samples.map(s=>historyMetricValue(s,"monthly",stat)),[up,null,0,null,down]);
+ assert.equal(historyMetricPath(samples,"monthly",s=>s.x,v=>v,stat),"M0.00,"+up.toFixed(2)+" M2.00,0.00 M4.00,"+down.toFixed(2));
+ assert.deepEqual(historyMetricChange(samples,"monthly",stat),{end:down,delta:down-up});
+});

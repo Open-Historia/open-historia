@@ -162,7 +162,7 @@ test("the panel takes the advisor's turn once a round, when everything is idle, 
   assert.match(hud, /const advisorRunsCountry = useRuntimeState\("game", advisorAutopilotOn\);/);
   // The request itself can skip lookups.
   const main = readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
-  assert.match(main, /buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage, noLookups: noLookups === true \}\)/);
+  assert.match(main, /buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage, requestMode, noLookups: noLookups === true \}\)/);
 });
 
 test("both foreign-note requests fold the advisor's reply in, and ask for it only while it is on", () => {

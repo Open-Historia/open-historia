@@ -72,11 +72,13 @@ test("a scenario's own sheet is asked for WITH its backend, in the same request"
   assert.match(statsBackendInstruction({ population: 5200000, gdp: 3e9 }), /Its backend as it stands \(campaign canon; move it only by what has happened since\): \{"population":5200000,"gdp":3000000000\}$/);
 
   const turn = read("../Game/AI/gameplay.js");
-  assert.ok(turn.includes("      statsBackendInstruction(statsBackendOf(previous)),"));
-  // Fresh assessments still write the numeric backend together with scenario
-  // values. A continuity-only refresh must NOT rewrite a settled backend.
-  assert.match(turn, /const sheet = mergeCountryStatPatch\(previous, \{\s*customStats,\s*\.\.\.\(decision\.regenerate \? statsBackendPatch\(payload\?\.\[STATS_BACKEND_FIELD\]\) : \{\}\),\s*\}, \{ continuity \}\);/);
-  assert.match(turn, /decision\.regenerate\s*\? normalizeCustomStatValues\(payload\?\.customStats, definition\)\s*:\s*previousValues/);
+  // Both layers use a single scoped tool, with independently validated patch
+  // authority. A rating-only read cannot rewrite an established baseline.
+  assert.match(turn, /describeCustomStatsAssessment\(assessment\)/);
+  assert.match(turn, /const reading = readCustomStatsAssessment\(payload, assessment, definition, assessmentOptions\)/);
+  assert.match(turn, /if \(!assessment\.needsStats\) return previous;/);
+  assert.match(turn, /const sheet = mergeCountryStatPatch\(previous, reading\.patch, \{ continuity \}\)/);
+  assert.match(turn, /assessmentPatch: reading\.patch, expectedPrevious: now \?\? null/);
   // (The periodic refresh of a scenario's own sheets moved it too, until that refresh went, 2026-11-07.)
   assert.equal(turn.includes("refreshTrackedCustomStatsIfDue"), false);
 });
@@ -112,18 +114,20 @@ const world = (extra = {}) => ({
 
 test("a country the player's own is on a battlefield with is asked for its sheet when it has nothing the war can read", () => {
   // Those it fights first, then those a route of its troops goes into, then its own side as that side lists it.
-  assert.deepEqual(conflictSheetTargets(world(), ["Aland"]), ["Borduria", "Dacia", "Neutralia", "Aland", "Cisland"]);
-  // Syldavia has a sheet with its people on it: nothing to ask. Dacia's is the scenario's own with no backend: it is asked.
-  assert.equal(conflictSheetTargets(world(), ["Aland"]).includes("Syldavia"), false);
+  assert.deepEqual(conflictSheetTargets(world(), ["Aland"]), ["Borduria", "Syldavia", "Dacia", "Neutralia", "Aland", "Cisland"]);
+  // Syldavia already has people for manpower, but the default monetary
+  // economy still needs GDP. Nonmonetary funding must leave it alone.
+  assert.equal(conflictSheetTargets(world(), ["Aland"]).includes("Syldavia"), true);
+  assert.equal(conflictSheetTargets(world({ projectFundingMode: "nonmonetary" }), ["Aland"]).includes("Syldavia"), false);
   // A route drawn and not yet marched names who it goes into.
-  assert.deepEqual(conflictSheetTargets(world(), ["Aland"], { extra: ["Ruritania", "borduria"] }), ["Borduria", "Dacia", "Neutralia", "Ruritania", "Aland", "Cisland"]);
+  assert.deepEqual(conflictSheetTargets(world(), ["Aland"], { extra: ["Ruritania", "borduria"] }), ["Borduria", "Syldavia", "Dacia", "Neutralia", "Ruritania", "Aland", "Cisland"]);
   // A group is not a country; a war nobody plays in is nobody's to ask for; and with nobody playing, nothing.
   assert.equal(conflictSheetTargets(world({ groups: { Borduria: { name: "Borduria" } } }), ["Aland"]).includes("Borduria"), false);
   assert.deepEqual(conflictSheetTargets(world(), ["Zembla"]), []);
   assert.deepEqual(conflictSheetTargets(world(), []), []);
   assert.deepEqual(conflictSheetTargets(null, ["Aland"]), []);
   // Once every one of them has its backend there is nothing left to ask.
-  const known = Object.fromEntries(["Aland", "Cisland", "Borduria", "Syldavia", "Dacia", "Neutralia"].map((name) => [name, { population: { total: 1e6 } }]));
+  const known = Object.fromEntries(["Aland", "Cisland", "Borduria", "Syldavia", "Dacia", "Neutralia"].map((name) => [name, { population: { total: 1e6 }, economy: { gdp: 1e9 } }]));
   assert.deepEqual(conflictSheetTargets(world({ countryStats: known }), ["Aland"]), []);
 });
 
@@ -138,7 +142,8 @@ test("it is asked after a turn, when a scenario's fronts are built, and when a r
   assert.ok(turn.includes("    if (written) requestConflictSheets({ ...world, battlefields: built.battlefields }, bundle.game);"), "when a scenario's fronts are built");
   assert.ok(turn.includes("    if (ask && attacked.length > 0) requestConflictSheets(world, game, attacked);"), "when a route is drawn into a country");
   // A sheet wanted for the war is one with a backend: a scenario's own sheet written before it kept one is written again.
-  assert.ok(turn.includes("if (complete && (!needBackend || hasStatsBackend(persisted))) return persisted;"));
+  assert.ok(turn.includes("if (complete && (!definition.custom || !buildCustomStatsAssessment({previous:persisted,definition,fundingMode:projectFundingMode(world)}).requiredBackendKeys.length)"));
+  assert.ok(turn.includes("&& (!needBackend || hasConflictStatsBackend(persisted, projectFundingMode(world)))) return persisted;"));
   // (The player's own country, tracked from the first skip, was asked for the same, until tracking went, 2026-11-07.)
   assert.equal(turn.includes('reason: "historical tracking"'), false);
 });

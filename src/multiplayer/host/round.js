@@ -94,6 +94,7 @@ export const createRoundMachine = ({
   // and names the round the skip wrote, which the machine learns only when it
   // lands (onResolve). Counted then, for the round that landed.
   const early = new Map();
+  let stopped = false;
 
   const counted = () => [...present];
   const isReady = (seat) => {
@@ -132,7 +133,7 @@ export const createRoundMachine = ({
   const arm = () => {
     timers.clearTimeout(timer);
     timer = null;
-    if (paused || !["planning", "countdown", "revealing"].includes(phase)) return;
+    if (stopped || paused || !["planning", "countdown", "revealing"].includes(phase)) return;
     // A round that could not be resolved waits for the host (resolveNow): it
     // ran again at every deadline, on the host's key, and failed again.
     if (failure && phase !== "revealing") return;
@@ -163,6 +164,7 @@ export const createRoundMachine = ({
       .then(() => onResolve({ round }))
       .then(
         (landed) => {
+          if (stopped) return;
           // The campaign's round the skip wrote, which its turn record and its
           // Events panel name, and every player's "read" names too.
           if (followsCampaign && Number.isFinite(Number(landed?.round)) && Number(landed.round) > 0) round = Math.trunc(Number(landed.round));
@@ -175,6 +177,7 @@ export const createRoundMachine = ({
           evaluate();
         },
         (error) => {
+          if (stopped) return;
           // A round that could not be resolved goes back to planning, with the
           // orders still queued, rather than skipping ahead, and says why.
           early.clear();
@@ -343,13 +346,17 @@ export const createRoundMachine = ({
     },
     pause() {
       if (paused || !["planning", "countdown", "revealing"].includes(phase)) return;
-      paused = { remaining: { planning: Math.max(0, planningEnds - now()), countdown: Math.max(0, countdownEnds - now()), revealing: Math.max(0, revealEnds - now()) } };
+      const t = now();
+      paused = { at: t, remaining: { planning: Math.max(0, planningEnds - t), countdown: Math.max(0, countdownEnds - t), revealing: Math.max(0, revealEnds - t) } };
       timers.clearTimeout(timer);
       emit();
     },
     resume() {
       if (!paused) return;
       const t = now();
+      const pausedFor = Math.max(0, t - paused.at);
+      planningStarted += pausedFor;
+      for (const [seat, seenAt] of lastActive) lastActive.set(seat, seenAt + pausedFor);
       planningEnds = t + paused.remaining.planning;
       if (phase === "countdown") countdownEnds = t + paused.remaining.countdown;
       if (phase === "revealing") revealEnds = t + paused.remaining.revealing;
@@ -364,6 +371,7 @@ export const createRoundMachine = ({
     },
     status: snapshot,
     stop() {
+      stopped = true;
       timers.clearTimeout(timer);
       timer = null;
     },

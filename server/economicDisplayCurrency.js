@@ -16,10 +16,14 @@ export const ECONOMIC_DISPLAY_CURRENCIES = Object.freeze([
   Object.freeze({ code: "INR", name: "Indian rupee", symbol: "₹" }),
   Object.freeze({ code: "CNY", name: "Chinese yuan", symbol: "¥" }),
 ]);
-const USD_TO_UNITS = Object.freeze({
-  USD: 1, EUR: 1 / 1.1664, GBP: 0.86760 / 1.1664,
-  RUB: 78.2267, INR: 105.3160 / 1.1664, CNY: 8.1478 / 1.1664,
+// Numerator and denominator share the same published decimal reference.
+const USD_REFERENCE = Object.freeze({
+  USD: [1, 1], EUR: [1, 1.1664], GBP: [0.86760, 1.1664],
+  RUB: [78.2267, 1], INR: [105.3160, 1.1664], CNY: [8.1478, 1.1664],
 });
+const USD_TO_UNITS = Object.freeze(Object.fromEntries(
+  Object.entries(USD_REFERENCE).map(([code, [numerator, denominator]]) => [code, numerator / denominator]),
+));
 const currencyFor = new Map(ECONOMIC_DISPLAY_CURRENCIES.map((item) => [item.code, item]));
 export const normalizeEconomicDisplayCurrency = (value) => {
   const code = typeof value === "string" ? value.trim().toUpperCase() : "";
@@ -49,6 +53,35 @@ export const toDisplayCurrency = (usdValue, currency = DEFAULT_ECONOMIC_DISPLAY_
 export const fromDisplayCurrency = (shownValue, currency = DEFAULT_ECONOMIC_DISPLAY_CURRENCY) => {
   if (typeof shownValue !== "number" || !Number.isFinite(shownValue)) return null;
   return shownValue / economicDisplayRate(currency);
+};
+// Read-only conversion of integer accounting cents. The reference decimals have
+// at most four significant decimal places after trailing zeros are removed.
+// Quantize once to display cents, without floating-point conversion of the ledger.
+export const economicDisplayMinorValue = (value, currency = DEFAULT_ECONOMIC_DISPLAY_CURRENCY) => {
+  if (typeof value === "number" && !Number.isSafeInteger(value)) return null;
+  if (!["number", "string"].includes(typeof value) || !/^-?(?:0|[1-9][0-9]{0,33})$/.test(String(value))) return null;
+  const code = normalizeEconomicDisplayCurrency(currency);
+  const [numerator, denominator] = USD_REFERENCE[code].map(rate => BigInt(Math.round(rate * 10000)));
+  const cents = BigInt(value);
+  const magnitude = cents < 0n ? -cents : cents;
+  const rounded = (magnitude * numerator + denominator / 2n) / denominator;
+  return cents < 0n ? -rounded : rounded;
+};
+// Explicitly reviewed modeled-equivalent amount, not historical FX. Quantize
+// directly from original minor units to native USD cents, once, in integers.
+export const canonicalMinorFromModeledMoney = (value, minorDigits, currency) => {
+  if(!validEconomicDisplayCurrency(currency)||!Number.isSafeInteger(value)||value<0||!Number.isInteger(minorDigits)||minorDigits<0||minorDigits>6)return null;
+  const [numerator,denominator]=USD_REFERENCE[currency].map(rate=>BigInt(Math.round(rate*10000)));
+  const divisor=numerator*10n**BigInt(minorDigits),scaled=BigInt(value)*denominator*100n;
+  const result=(scaled+divisor/2n)/divisor;
+  return result<=BigInt(Number.MAX_SAFE_INTEGER)?Number(result):null;
+};
+export const formatEconomicDisplayMinor = (value, currency = DEFAULT_ECONOMIC_DISPLAY_CURRENCY) => {
+  const converted = economicDisplayMinorValue(value, currency);
+  if (converted === null) return "\u2014";
+  const digits = (converted < 0n ? -converted : converted).toString().padStart(3, "0");
+  return (converted < 0n ? "-" : "") + economicCurrencySymbol(currency)
+    + digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + digits.slice(-2);
 };
 const compactNumber = (value) => {
   const abs = Math.abs(value);

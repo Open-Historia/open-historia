@@ -4,11 +4,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { configuredServer, listPublicRooms, listingQuery } from "./publicServers.js";
+import { checkListing, configuredServer, listPublicRooms, listingQuery } from "./publicServers.js";
 
 const row = (extra = {}) => ({
   roomId: "0123456789abcdef0123456789abcdef",
   hostKey: "A".repeat(43),
+  nonce: "fedcba9876543210fedcba9876543210",
   name: "Baltic Crisis",
   scenario: { id: "fault-lines", name: "Fault Lines", hash: "0".repeat(64) },
   seats: 8,
@@ -60,4 +61,23 @@ test("an answer that is not a listing, or tries a prototype key, or fails, is an
   assert.match((await listPublicRooms({ server: "https://mp.example.org", fetchImpl: answer({}, 503) })).error, /503/);
   assert.match((await listPublicRooms({ server: "https://mp.example.org", fetchImpl: async () => { throw new TypeError("offline"); } })).error, /could not be reached/);
   assert.equal({}.admin, undefined);
+});
+
+test("a row is the signed room with its nonce, and on the cloud's lobby the account that hosts it; a page may say t: rooms", () => {
+  const page = checkListing({
+    t: "rooms",
+    rooms: [
+      row({ host: { id: "a0123456789abcdef01234567", name: "Ada Lovelace" } }),
+      (({ nonce: _nonce, ...rest }) => rest)(row()),
+      row({ host: { id: "a1", name: "bad\u0000name" } }),
+      row({ host: { id: "a1", name: "Ben", role: "admin" } }),
+    ],
+    total: 4,
+    page: 0,
+  });
+  assert.equal(page.rooms.length, 1, "a row without its nonce cannot be checked against its key, and a malformed host is no host");
+  assert.deepEqual(page.rooms[0].host, { id: "a0123456789abcdef01234567", name: "Ada Lovelace" });
+  assert.equal(page.rooms[0].nonce, "fedcba9876543210fedcba9876543210");
+  assert.equal(checkListing({ rooms: "x", total: 0, page: 0 }), null);
+  assert.equal(checkListing([]), null);
 });

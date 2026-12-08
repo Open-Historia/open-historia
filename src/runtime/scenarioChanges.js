@@ -298,7 +298,7 @@ const WAR_MAP_NORMALIZERS = Object.freeze({
 export const warMapListOf = (field, value) => (WAR_MAP_NORMALIZERS[field] ? WAR_MAP_NORMALIZERS[field](value) : []);
 // The Politics tab's generated world (PoliticalWorldGenerationPanel,
 // InstitutionAuthoringPanel): diffed entry by entry where entries have ids.
-export const POLITICS_FIELDS = ["politicalActors", "institutions", "powerStatus", "agreements", "canonContext"];
+export const POLITICS_FIELDS = ["politicalActors", "institutions", "powerStatus", "relations", "agreements", "canonContext"];
 
 const flattenGuidance = (pack) => {
   const guidance = normalizePackGuidance(pack);
@@ -749,8 +749,9 @@ const politicsShapeOf = (value) => {
   return "value";
 };
 // A Politics value's entries by key; `within` names a ledger's map.
-export const politicsEntries = (value, container, within = "") => {
-  if (container === "list") return new Map((Array.isArray(value) ? value : []).map((entry, index) => [entryKeyOf(entry, index), entry]));
+const relationSuggestionKey=entry=>entry?.a&&entry?.b?"pair:"+[String(entry.a).trim().toLocaleLowerCase(),String(entry.b).trim().toLocaleLowerCase()].sort().map(encodeURIComponent).join("/"):null;
+export const politicsEntries = (value, container, within = "", field = "") => {
+  if (container === "list") return new Map((Array.isArray(value) ? value : []).map((entry, index) => [field==="relations"?(relationSuggestionKey(entry)||entryKeyOf(entry,index)):entryKeyOf(entry, index), entry]));
   const map = within ? (isRecord(value) ? value[within] : null) : value;
   return new Map(Object.entries(isRecord(map) ? map : {}));
 };
@@ -771,10 +772,10 @@ const diffPolitics = (field, from, to, changes) => {
   const within = shape.startsWith("ledger:") ? shape.slice("ledger:".length) : "";
   // The wrapper a first entry is put into, when the author has no ledger yet.
   const ledger = within ? { within, shell: politicsLedgerShellOf(isEmptyValue(to) ? from : to, within) } : {};
-  const a = politicsEntries(from, container, within);
-  const b = politicsEntries(to, container, within);
+  const a = politicsEntries(from, container, within, field);
+  const b = politicsEntries(to, container, within, field);
   const push = (key, op, entry, before, after) => changes.push({
-    id: `politics:${field}:${key}`, area: "details", kind: "politics", field, container, ...ledger, entry: key, label: entryLabelOf(entry, key), op, from: before, to: after,
+    id: `politics:${field}:${key}`, area: "details", kind: "politics", field, container, ...ledger, entry: key, label: field==="relations"&&entry?.a&&entry?.b?[entry.a,entry.b].join(" / "):entryLabelOf(entry, key), op, from: before, to: after,
   });
   for (const [key, entry] of b) {
     if (!a.has(key)) push(key, "add", entry, null, entry);
@@ -789,7 +790,7 @@ const diffPolitics = (field, from, to, changes) => {
 // found by its id; the summary, the prompt it was generated from and the Day-one
 // facts are one more, since they were written together and are read together.
 export const historySetupOf = (history) => (history
-  ? { prompt: history.prompt, summary: history.summary, updates: history.updates }
+  ? { prompt: history.prompt, summary: history.summary, updates: history.updates, ...(history.materializedDiplomacy?{materializedDiplomacy:history.materializedDiplomacy}:{}) }
   : null);
 const diffHistory = (from, to, changes) => {
   if (!from && !to) return;
