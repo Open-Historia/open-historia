@@ -161,7 +161,7 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
     const key = `${clean(war?.id, 64)}|${path.o}|${path.p}`;
     if (!war || struck.has(key)) continue;
     struck.add(key);
-    moment(war, { d: clean(result.dateOf?.(path.d) ?? date), k: "bombed", s: sideIn(war, path.o), at: clean(path.p) });
+    moment(war, { d: clean(list(result.dates)[path.d] ?? date), k: "bombed", s: sideIn(war, path.o), at: clean(path.p) });
   }
   // What each side lost, in men: a country's losses count in every war it is in.
   for (const loss of list(result.losses)) {

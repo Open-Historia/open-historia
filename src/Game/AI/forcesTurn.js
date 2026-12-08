@@ -779,7 +779,10 @@ const finishTurn = (given, input, result, { count, foughtIn, fights, kept = null
   // engine's), and what the war did to each besides the ground (createWarCount): the turn's weariness and war resources.
   const manpower = result.drawn.map((entry) => ({ name: entry.owner, drawn: entry.men, returned: returned.get(nameKey(entry.owner))?.men ?? 0 }));
   for (const [key, entry] of returned) if (!result.drawn.some((drawn) => nameKey(drawn.owner) === key)) manpower.push({ name: entry.name, drawn: 0, returned: entry.men });
-  return { ...result, forces: after.forces, manpower, ...count, fromDate: given.fromDate, dateOf: input.dateOf, ...(kept ?? {}) };
+  // (`dates`: the date of each of its days, 0 its first morning, as data: the result is sent between threads, where a
+  // way of asking goes nowhere. What it tells by a day's number alone, a path flown or fired, is dated by it: warLog.js.)
+  const dates = Array.from({ length: Math.max(0, Number(result.days) || 0) + 1 }, (_, day) => input.dateOf(day));
+  return { ...result, forces: after.forces, manpower, ...count, fromDate: given.fromDate, dates, ...(kept ?? {}) };
 };
 
 // One theatre of a turn's war (runtime/forces/theatres.js), fought out: its input (forcesInput `within` the theatre,

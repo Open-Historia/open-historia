@@ -32,7 +32,7 @@ const setup = (menu = (game) => game) => {
 const on = (game) => withAdvisorAutopilot(game, true);
 const asking = (game) => withAutopilotOp(on(game), { mode: "ask" });
 
-const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces }, dateOf: undefined });
+const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces } });
 const turn = (kit, extra = {}) => ({ world: kit.world, game: kit.game, campaignId: "c", toDate: TO, requestedDays: DAYS, front: kit.front, atlas: kit.kit.atlas, mapKey: "kit", players: ["Aland"], ...extra });
 const applied = (kit, extra = {}) => turn(kit, { round: 2, ...extra });
 const staffOrders = (result, owner) => result.forces.orders.filter((order) => order.owner === owner && order.by === "staff");

@@ -43,7 +43,7 @@ const setup = () => {
   return { kit, world, game, front, regions: kit.map.regions };
 };
 
-const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces }, dateOf: undefined });
+const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces } });
 const turn = (setup, extra = {}) => ({ world: setup.world, game: setup.game, campaignId: "c", toDate: TO, requestedDays: DAYS, front: setup.front, atlas: setup.kit.atlas, mapKey: "kit", players: [], ...extra });
 const applied = (setup, extra = {}) => turn(setup, { round: 2, ...extra });
 // What a core is sent of a turn: its data, the map aside.

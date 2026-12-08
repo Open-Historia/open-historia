@@ -28,7 +28,7 @@ const setup = () => {
   return { kit, world, game, front, regions: kit.map.regions };
 };
 
-const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces }, dateOf: undefined });
+const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces } });
 const turn = (setup, extra = {}) => ({ world: setup.world, game: setup.game, campaignId: "c", toDate: TO, requestedDays: DAYS, front: setup.front, atlas: setup.kit.atlas, mapKey: "kit", players: [], ...extra });
 const applied = (setup, extra = {}) => turn(setup, { round: 2, ...extra });
 
@@ -201,6 +201,9 @@ test("the war fought in the worker, sent as data, is the war fought on the page;
   assert.deepEqual(replies.filter((reply) => reply.kind === "day" && reply.id === 2).map((reply) => reply.day), Array.from({ length: DAYS }, (_, at) => at + 1));
   assert.equal(same(forecastAway.value.result), same(forecastHere.result));
   assert.equal(forecastAway.value.block, forecastHere.block);
+  // (The date of each of its days comes back with it, as data: the war log dates what it tells by a day's number by it.)
+  assert.deepEqual(forecastAway.value.result.dates, Array.from({ length: DAYS + 1 }, (_, day) => forecastHere.result.dates[day]));
+  assert.equal(forecastAway.value.result.dates[0], FROM);
   await answerTurn(structuredClone({ kind: "apply", id: 3, key: "kit", args: data(applied(kit, { events })) }), ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done");

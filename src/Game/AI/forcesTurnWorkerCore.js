@@ -26,19 +26,6 @@ const ATLASES_KEPT = 2;
 
 const DOINGS = { forecast: forecastTurn, apply: applyTurn, rehearse: rehearseTurn };
 
-// What can be sent back: the run's result less its ways of asking (a function goes nowhere).
-const sendable = (value) => {
-  if (!value || typeof value !== "object") return value;
-  const strip = (result) => {
-    if (result && typeof result === "object" && typeof result.dateOf === "function") {
-      const { dateOf: _dateOf, ...rest } = result;
-      return rest;
-    }
-    return result;
-  };
-  return { ...value, ...(value.result ? { result: strip(value.result) } : {}) };
-};
-
 export const answerTurn = async (message, { state, buildAtlas, post, theatres = null }) => {
   if (message?.kind === "map") {
     try {
@@ -84,7 +71,8 @@ export const answerTurn = async (message, { state, buildAtlas, post, theatres = 
     }
     const pool = typeof theatres === "function" ? theatres(atlas) : null;
     const value = await doing({ ...message.args, atlas, pause, onDay: (day, days) => post({ kind: "day", id, day, days }), pool, data: pool ? message.args : null, key: message.key });
-    post({ kind: "done", id, value: sendable(value) });
+    // (A turn's result is data, and sent as it is: forcesTurn.js finishTurn.)
+    post({ kind: "done", id, value });
   } catch (error) {
     post({ kind: "failed", id, aborted: error?.aborted === true, error: String(error?.stack ?? error?.message ?? error) });
   } finally {
