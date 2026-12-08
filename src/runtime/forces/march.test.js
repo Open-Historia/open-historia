@@ -57,3 +57,19 @@ test("a way kept from an earlier day is found again where it has closed: peace m
   }
   assert.deepEqual(run.incidents, [], "it trespassed on nobody");
 });
+
+test("what does not march is given no order that sends it anywhere, in a run as by a player, and one under such an order from before leaves it", () => {
+  const types = [{ id: "fast-guard", name: "Fast guard", base: "garrison", speed: 5 }];
+  const world = worldOf({ layout: ["AAAA"], legend: { A: "Aland" } });
+  const guard = world.stand("Aland", 0, 0, { kind: "garrison", unitType: "fast-guard" });
+  const foot = world.stand("Aland", 0, 0, { north: 0.1 });
+  // (An order from an old save: the garrison sent across the map.)
+  world.forces = { ...world.forces, formations: world.forces.formations.map((formation) => (formation.id === guard.id ? { ...formation, order: "o-old" } : formation)), orders: [...world.forces.orders, { id: "o-old", owner: "Aland", by: "player", kind: "move", units: [guard.id], to: world.place(0, 3), issued: "d0", state: "under-way", reason: "", closed: "" }] };
+  const run = world.begin({ unitTypes: types });
+  assert.equal(run.give({ owner: "Aland", by: "staff", kind: "move", units: [guard.id], to: world.place(0, 3) }), null, "a garrison alone is not sent");
+  const both = run.give({ owner: "Aland", by: "staff", kind: "move", units: [guard.id, foot.id], to: world.place(0, 3) });
+  assert.deepEqual(both.units, [foot.id], "among others it is left out");
+  run.step();
+  const old = run.orders.find((order) => order.id === "o-old");
+  assert.equal(old.state, "stopped", "the old order with nobody left under it is closed");
+});

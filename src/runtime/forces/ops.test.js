@@ -143,3 +143,17 @@ test("formations stood down are no more, and an order left with nobody is closed
   assert.equal(named.forces.formations.find((formation) => formation.id === ids[1]).name, "1st Panzer");
   assert.equal(applyForcesOp(forces, { op: "name", unit: ids[3], name: "Mine now" }, context).error, "That formation is not yours.");
 });
+
+test("what does not march is given no order that sends it anywhere: a garrison alone is refused, among others left out, and may hold where it stands", () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "garrison", lng: 1, lat: 1, strength: 100 },
+    { owner: "Aland", kind: "infantry", lng: 1.1, lat: 1, strength: 100 },
+  ]);
+  const [guard, foot] = made.map((formation) => formation.id);
+  assert.match(applyForcesOp(forces, { op: "order", kind: "move", units: [guard], to: [3, 1] }, context).error, /garrison/);
+  const both = applyForcesOp(forces, { op: "order", kind: "take", units: [guard, foot], regions: ["X"] }, context);
+  assert.deepEqual(both.order.units, [foot], "the garrison is left out of it");
+  assert.equal(both.forces.formations.find((formation) => formation.id === guard).order, "");
+  const held = applyForcesOp(forces, { op: "order", kind: "hold", units: [guard] }, context);
+  assert.deepEqual(held.order.units, [guard], "holding where it stands sends it nowhere");
+});

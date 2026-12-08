@@ -151,7 +151,7 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, MARCH_KM, ORDERS_MOST } from "./constants.js";
 import { roleOf } from "./arms.js";
 import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
@@ -1109,14 +1109,24 @@ export const withArmy = (forces, { owner, name = "", general = "", units = [] } 
   return [READ.has(forces) ? read(next) : next, army];
 };
 
+// What cannot move is given no order to: whether formations of a kind march at all (a garrison does not: MARCH_KM; a
+// troop type's speed is a share of its base kind's pace, so one based on a garrison does not either), and whether an
+// order sends those under it anywhere (all do but a hold or a dig given no place, which stand where they are). One
+// rule, wherever an order is given (withOrder, run.js give): a formation that does not march is left out of an order
+// that sends it anywhere, and an order left with none is not given.
+export const marches = (formation) => (MARCH_KM[formation?.kind] ?? MARCH_KM.infantry).some((km) => km > 0);
+export const sendsAway = (order) => !((order?.kind === "hold" || order?.kind === "dig") && !order.to && !order.path && !order.slots);
+
 // The forces with an order given: [forces, order]. The formations it names (those
 // of an army, where it names one) come under it and leave whatever order they
-// were under; an order left with nobody under it is closed as superseded.
+// were under; an order left with nobody under it is closed as superseded. (Those that do not march are left out of
+// an order that sends them anywhere: marches.)
 export const withOrder = (forces, given, { date = "" } = {}) => {
   const owner = clean(given?.owner);
   const army = clean(given?.army, 40);
   const named = new Set(list(given?.units));
-  const mine = forces.formations.filter((formation) => formation.owner === owner && (named.has(formation.id) || (army && formation.army === army)));
+  const away = sendsAway(given);
+  const mine = forces.formations.filter((formation) => formation.owner === owner && (named.has(formation.id) || (army && formation.army === army)) && (!away || marches(formation)));
   if (mine.length === 0) return [forces, null];
   const next = { ...forces };
   const order = orderRecord({ ...given, id: mint(next, "o"), units: mine.map((formation) => formation.id), issued: given?.issued || date, state: "standing", reason: "", closed: "" });

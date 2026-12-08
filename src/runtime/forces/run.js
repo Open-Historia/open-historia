@@ -63,7 +63,7 @@ import { basesFor, calledUp, makeupOf, stationPlace, stationsOf } from "./muster
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
 import { keepRunApart } from "./separation.js";
 import { hiddenSeen, seeDay } from "./sight.js";
-import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
+import { FORCES_VERSION, MODES, SEATED, formationRecord, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, sendsAway } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { copier, mapParts, pager } from "./copy.js";
 import { bystanderTo, claimGround, settleGround } from "./taking.js";
@@ -462,6 +462,13 @@ export const createForcesRun = (input = {}, from = null) => {
   for (const formation of stored.formations) enlist(formation);
   const byId = new Map(run.troops.map((troop) => [troop.id, troop]));
   for (const order of stored.orders) {
+    // (One that does not march, under an order that sends it anywhere from before that was the rule, leaves it: state.js
+    // marches. An order left with none under it is closed the first morning: tasks.js.)
+    const away = sendsAway(order);
+    for (const id of order.units) {
+      const troop = byId.get(id);
+      if (troop && troop.orderId === order.id && away && !marches(troop)) troop.orderId = "";
+    }
     const troops = order.units.map((id) => byId.get(id)).filter((troop) => troop && troop.orderId === order.id);
     run.orders.push({ ...order, troops });
     if (order.stand) for (const troop of troops) troop.stand = true;
@@ -512,12 +519,14 @@ export const createForcesRun = (input = {}, from = null) => {
 
   // ---- what the caller and the staffs may do on a day ------------------------------------
 
-  // An order given during the run: the formations it names leave whatever they were under.
+  // An order given during the run: the formations it names leave whatever they were under. (Those that do not march are
+  // left out of an order that sends them anywhere, as withOrder leaves them: state.js marches.)
   run.give = (given) => {
     const owner = clean(given?.owner);
     const wanted = new Set(list(given?.units));
     const army = clean(given?.army);
-    const troops = run.troops.filter((troop) => !troop.gone && troop.key === nameKey(owner) && (wanted.has(troop.id) || (army && troop.army === army)));
+    const away = sendsAway(given);
+    const troops = run.troops.filter((troop) => !troop.gone && troop.key === nameKey(owner) && (wanted.has(troop.id) || (army && troop.army === army)) && (!away || marches(troop)));
     if (troops.length === 0) return null;
     const record = orderRecord({ ...given, owner: troops[0].owner, id: `o${mint ? mint("o", troops[0].owner) : run.next}`, units: troops.map((troop) => troop.id), issued: given?.issued || dateOf(run.day), state: "standing", reason: "", closed: "" });
     if (!record) return null;

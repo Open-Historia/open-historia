@@ -886,8 +886,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   // ordered or let go. Any of them added, taken away, drawn again or given another count, who goes where in all of
   // them is chosen again (runtime/forces/formationShape.js planFormations).
   const formationPlans = useMemo(
-    () => (drawnFormations.length > 0 ? planFormations({ shapes: drawnFormations.map(({ shape, count }) => ({ shape, count })), forces, player, picked: pickedOwn, era, measure: view?.atlas?.measure }) : null),
-    [drawnFormations, forces, player, pickedOwn, era, view],
+    () => (drawnFormations.length > 0 ? planFormations({ shapes: drawnFormations.map(({ shape, count }) => ({ shape, count })), forces, player, picked: pickedOwn, era, measure: view?.atlas?.measure, unitTypes: troopTypes }) : null),
+    [drawnFormations, forces, player, pickedOwn, era, view, troopTypes],
   );
   useEffect(() => {
     setWarRoom({ formations: open && formationPlans ? drawnFormations.map((entry, at) => ({ number: entry.number, way: entry.shape.way, closed: entry.shape.closed, places: formationPlans.plans[at].places, again: entry.number === redrawing })) : [] });
