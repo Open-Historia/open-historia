@@ -40,7 +40,7 @@ import { fleetOrderOf, fleetRecord, liftOf } from "./fleets.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
-import { OFFSHORE_KM, harbourNearest, harboursOf, joinsSea, nearestHarbour, offshoreOf, openWater, seaWay } from "./sealanes.js";
+import { OFFSHORE_KM, harbourNearest, harboursOf, joinsSea, nearestHarbour, offshoreOf, seaCourse, waterAt, waterNear } from "./sealanes.js";
 import { keepApart, separationKm } from "./separation.js";
 import { BLOCKADE_LEAST, dayPressure, seaShareOf, stationsOf } from "../naval/blockade.js";
 
@@ -107,20 +107,21 @@ export const homePortOf = (run, owner, near = null) => {
   return offshoreOf(run.atlas, best);
 };
 
-// The course a fleet sails from a place at sea to another: straight where the water between is open, else to the
-// harbour nearest it, along the ways by sea round the land (sealanes.js), and out to the place. null where no water
-// joins them (a lake, another ocean the map closes off).
+// Where a fleet sent to a place sails: the place itself, or where it lies on no water (ashore: a place on the coast
+// clicked in the war room) the water off it nearest, of the water the fleet is on. A place on another water is kept:
+// no sea leads there.
+const afloatAt = (run, ship, place) => {
+  const water = waterAt(run.atlas, ship.lng, ship.lat);
+  if (water < 0 || waterAt(run.atlas, place[0], place[1]) >= 0) return place;
+  return waterNear(run.atlas, place, water) ?? place;
+};
+
+// The course a fleet sails from a place at sea to another: straight where the water between is open, else along the
+// ways by sea round the land (sealanes.js seaCourse), [[lng, lat]...]. null where no water joins them (a lake, another
+// ocean the map closes off).
 export const fleetCourse = (atlas, from, to) => {
-  if (kmBetween(from[0], from[1], to[0], to[1], atlas.measure) <= THERE_KM || openWater(atlas, from, to)) return [from, to];
-  const start = nearestHarbour(atlas, from[0], from[1]);
-  const end = nearestHarbour(atlas, to[0], to[1]);
-  if (!start || !end) return null;
-  // (Two harbours on one shore of a region are on one water. Its way is found from the shore it is off to the shore
-  // it is sent to, and never from another water its region has a coast on: a fleet on a lake stays on it.)
-  if (start.region === end.region) return start.shore === end.shore || openWater(atlas, [start.lng, start.lat], [end.lng, end.lat]) ? [from, [start.lng, start.lat], [end.lng, end.lat], to] : null;
-  const way = seaWay(atlas, start.region, end.region, { near: from, toward: to, fromShore: start.shore, toShore: end.shore });
-  if (!way) return null;
-  return [from, ...way.points, to];
+  if (kmBetween(from[0], from[1], to[0], to[1], atlas.measure) <= THERE_KM) return [from, to];
+  return seaCourse(atlas, from, to);
 };
 
 // ---- the run's fleets -----------------------------------------------------------------------
@@ -436,7 +437,7 @@ export const landingDue = (run, owner, landing) => {
 const goalOf = (run, ship) => {
   const order = ship.order;
   if (!order || !LIVE.has(order.state)) return null;
-  if (order.kind === "sail" || order.kind === "patrol" || order.kind === "mine") return order.to ?? null;
+  if (order.kind === "sail" || order.kind === "patrol" || order.kind === "mine") return order.to ? afloatAt(run, ship, order.to) : null;
   if (order.kind === "port") return ship.port ?? homePortOf(run, ship.owner, [ship.lng, ship.lat]);
   if (order.kind === "blockade") {
     if (!order.to) {
@@ -1078,7 +1079,10 @@ export const fleetEvening = (run) => {
     const inPort = port && kmBetween(ship.lng, ship.lat, port[0], port[1], run.atlas.measure) <= PORT_KM && run.relations.together(ship.owner, portHolder(run, port));
     if (inPort && ship.strength < FULL_STRENGTH && !ship.fought) ship.strength = Math.min(FULL_STRENGTH, ship.strength + DOCKYARD_PER_DAY);
     if (ship.order?.kind === "port" && inPort && LIVE.has(ship.order.state)) ship.order.state = "done";
-    if ((ship.order?.kind === "sail") && ship.order.to && LIVE.has(ship.order.state) && kmBetween(ship.lng, ship.lat, ship.order.to[0], ship.order.to[1], run.atlas.measure) <= THERE_KM) ship.order.state = "done";
+    if (ship.order?.kind === "sail" && ship.order.to && LIVE.has(ship.order.state)) {
+      const goal = afloatAt(run, ship, ship.order.to);
+      if (kmBetween(ship.lng, ship.lat, goal[0], goal[1], run.atlas.measure) <= THERE_KM) ship.order.state = "done";
+    }
     ship.state = ship.fought ? "fighting" : inPort ? "in-port" : ship.refit > 0 ? "refitting" : "at-sea";
   }
 };

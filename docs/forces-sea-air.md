@@ -119,10 +119,33 @@ and its yards, hangars, drops and minefields are hidden. An enemy submarine is s
 ## Harbours
 
 A coast counts as a harbour only where it opens on real water: there must be clear water with sea room within 12 km
-offshore. A gap in a hand-drawn map, or a sliver between two regions, is not water. A designer's mark (`seaMarks`)
-can override this either way. Lakes and closed seas are real water, and each body of water is its own sea: a fleet
-on a lake never leaves it. A navy is based on the water where its country has the most coast and its biggest ports,
-not simply the harbour nearest its capital.
+offshore, out of the ice. A gap in a hand-drawn map, or a sliver between two regions, is not water. A designer's mark
+(`seaMarks`) can override this either way. Lakes and closed seas are real water, and each body of water is its own
+sea: a fleet on a lake never leaves it. A navy is based on the water where its country has the most coast and its
+biggest ports, not simply the harbour nearest its capital.
+
+Which water joins which is worked out once for each map, from the shoreline itself (`waters.js`), and is the same
+whoever asks and in whatever order:
+
+- The shoreline is every free edge of the map's regions that has water beyond it. A border two regions draw with
+  different points, or a border drawn twice with a sliver between (another region's land within 1.5 km beyond it), is
+  land; so is a shape's seam along the date line. Where a shore runs into the ice, the edge of the ice is the shore.
+- A skeleton of places 50 m off the shoreline follows every channel the map draws, however narrow: the Bosporus, and
+  the Dardanelles, which lie inside one region (Çanakkale).
+- Each island is joined to the first shore due north of it over open water, so every shore of one water is joined and
+  no two waters are.
+- Harbours and the open sea's own places are joined to the places they have open water to. A WATER is what that net
+  joins (`sealanes.js waterOf`). Every way by sea is found on the same net, so a way exists exactly between places on
+  one water.
+- "Open water" is exact: a course crosses no shore along its whole length, from the very place a fleet lies (no lane
+  is let through land, at its ends or anywhere). A leg along the skeleton keeps 50 m off the shore, so it crosses land
+  only where the drawing leaves less water than that.
+
+On the Modern Day map this takes about 2 s the first time a fleet's way is asked for, and is kept with the map's atlas.
+The Persian Gulf opens on the ocean by Hormuz, the Black Sea by the Bosporus and the Dardanelles, and the Caspian is a
+water of its own.
+
+A fleet sent to a place ashore (a coast clicked in the war room) makes for the water nearest it on the water it is on.
 
 Airfields are the towns a country holds unless the designer says otherwise: `warSettings.airfields` adds a field
 where there is no town (`{ lng, lat, name }`) or takes a town's away (`{ lng, lat, off: true }`, within 25 km).

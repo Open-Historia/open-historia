@@ -284,10 +284,11 @@ const harbourOf = (run, region, near) => {
     const far = km(run, [node.lng, node.lat], [near.lng, near.lat]);
     if (far < least) {
       least = far;
-      best = [node.lng, node.lat];
+      best = node;
     }
   }
-  return best;
+  // (The water off it, where a fleet would lie to shell it.)
+  return best ? offshoreOf(run.atlas, best) : null;
 };
 
 // ---- the wings -------------------------------------------------------------------------------
