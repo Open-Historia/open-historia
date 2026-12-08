@@ -203,7 +203,8 @@ const seaOrders = (run, owner, mine, reading, posture) => {
     give(screen, { kind: "escort", cover });
   }
   const spare = (ships) => ships.filter((ship) => !screen.includes(ship));
-  const target = blockadeTarget(run, owner, foes, home);
+  // (Whom it blockades: asked only where it blockades, or has raiders to send against his shipping.)
+  const target = posture === "blockade" || (subs.length > 0 && posture !== "harbour") ? blockadeTarget(run, owner, foes, home) : "";
   // (Only what its side has found can be gone after.)
   const prey = nearestOf(run, enemyFleets.filter((ship) => (ship.fig.armed || ship.state !== "in-port") && run.found?.(owner, ship)), from);
   const shelled = posture === "keep" || posture === "blockade" ? shoreTarget(run, owner, line, from) : null;
@@ -379,20 +380,18 @@ const nearestOf = (run, things, at) => {
 };
 
 // The water off the enemy's harbour nearest a place, that the sea leads to: where his fleets are looked for. null for none.
+// (The nearest of them first, and no more than COAST_TRIES asked whether the sea leads there: past those, its fleets
+// look for his nearer to home another day.)
+const COAST_TRIES = 4;
 const enemyCoast = (run, foes, from) => {
-  let best = null;
-  let least = Infinity;
-  for (const foe of foes) {
-    for (const harbour of harboursHeldBy(run, foe)) {
-      const far = km(run, [harbour.lng, harbour.lat], from);
-      if (far >= least) continue;
-      const off = offshoreOf(run.atlas, harbour);
-      if (!run.courseKnown(from, off)) continue;
-      least = far;
-      best = off;
-    }
+  const near = [];
+  for (const foe of foes) for (const harbour of harboursHeldBy(run, foe)) near.push({ harbour, far: km(run, [harbour.lng, harbour.lat], from) });
+  near.sort((one, other) => one.far - other.far || one.harbour.node - other.harbour.node);
+  for (const { harbour } of near.slice(0, COAST_TRIES)) {
+    const off = offshoreOf(run.atlas, harbour);
+    if (run.courseKnown(from, off)) return off;
   }
-  return best;
+  return null;
 };
 
 const blockadeTarget = (run, owner, foes, home) => {
