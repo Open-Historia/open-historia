@@ -343,8 +343,9 @@ export const advisorQuestionWords = (question) => {
     : `Whether ${question.owner} calls up men beyond the army it keeps in peace, against ${foes}.`;
 };
 
-// What the player answered in their own words, as the order of theirs the next time skip reads: where the advisor's
-// own turn is not still to come this round (GameUI/advisor.jsx answerQuestion).
+// What the player answered in their own words, as the order of theirs the next time skip reads: always for a war's
+// question (the advisor moves no troops), and for any other where the advisor's own turn is not still to come this
+// round (GameUI/advisor.jsx answerQuestion).
 // i18n-ignore: the order as the model reads it.
 export const advisorOwnAnswerOrder = (question, answer) => `${clean(answer)} (My decision on: ${advisorQuestionWords(question)})`;
 // A decision as the advisor's conversation keeps it for the model to read: what was asked, and what was decided.
@@ -362,8 +363,11 @@ export const advisorDecisionLine = (question, answer, note = "") => `[Decision] 
 //                                       next turn to read (otherwise it went another way: an order for the skip)
 //   { read: true }         the advisor has read what the player answered in their own words
 // A war's answer is kept as the decision it is, for the engine to fight by (advisedForces). An answer in the player's
-// own words to a war's question decides it as waiting does (its first choice), so it is not asked every turn. The
-// record it was given comes back where nothing changes.
+// own words to a war's question decides nothing of it: words are no choice, and nothing here reads them for one. They
+// are the player's own order to the next time skip, whose story carries them out with the player's own troops (GameUI/
+// advisor.jsx answerQuestion: advisorOwnAnswerOrder), never a note for the advisor, which moves no troops; the
+// question is taken off the list, and the engine asks it again only where it still would. The record it was given
+// comes back where nothing changes.
 export const applyAutopilotOp = (value, op) => {
   const was = isRecord(value) ? value : {};
   if (!isRecord(op)) return was;
@@ -382,8 +386,8 @@ export const applyAutopilotOp = (value, op) => {
     const other = cut(op.answer.other, OTHER_MAX_CHARS);
     const next = { ...was, questions: questions.filter((entry) => entry !== question) };
     if (question.source === "war") {
-      const choices = WAR_CHOICES[question.kind];
-      const choice = other ? choices[0] : choices.find((entry) => entry === clean(op.answer.choice)) ?? "";
+      if (other) return next;
+      const choice = WAR_CHOICES[question.kind].find((entry) => entry === clean(op.answer.choice)) ?? "";
       if (!choice) return was;
       next.war = { ...(isRecord(was.war) ? was.war : {}), answers: [...warAnswersOf(was).filter((entry) => entry.key !== question.key), { key: question.key, choice }].slice(-WAR_ANSWERS_MOST) };
     } else if (!other && !question.options[Number(op.answer.option)]) return was;

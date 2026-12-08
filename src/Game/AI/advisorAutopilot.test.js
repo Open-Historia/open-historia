@@ -25,6 +25,7 @@ import {
   advisorHandles,
   advisorKindsOfReply,
   advisorNoteQuestion,
+  advisorOwnAnswerOrder,
   advisorQuestionDirective,
   advisorQuestionWords,
   advisorWarAnswers,
@@ -366,7 +367,7 @@ test("an answer in the player's own words is kept for the next request that is m
   // order: nothing is kept here for a turn that would come a round late.
   const asOrder = withAutopilotOp(game, { answer: { id: questions[0].id, other: "Refuse." } });
   assert.deepEqual(advisorAutopilotNotes(asOrder), []);
-  assert.match(advisorSource, /else if \(!inSharedGame\(\) && advisorAutopilotDue\(game\)\) answer\.note = true;/);
+  assert.match(advisorSource, /else if \(question\.source !== "war" && !inSharedGame\(\) && advisorAutopilotDue\(game\)\) answer\.note = true;/);
   assert.match(advisorSource, /claimed = withAutopilotOp\(claimed, \{ read: true \}\);/);
   assert.match(advisorSource, /normalizeActionEntry\(\{ kind: "action", source: "order", status: "planned", text: ownOrder,/);
 });
@@ -426,7 +427,7 @@ test("a foreign note's question rides in the note's own request: a field of its 
   }
 });
 
-test("a war's question is kept by what it is, its answer is the decision the engine fights by, and its own words decide it as waiting does", () => {
+test("a war's question is kept by what it is, its answer is the decision the engine fights by, and the player's own words decide nothing of it", () => {
   let game = withAdvisorAutopilotMode(withAdvisorAutopilot({ country: "Syldavia", round: 4 }, true), "ask");
   const asks = [
     { owner: "Syldavia", kind: "offensive", key: "offensive|borduria", foes: ["Borduria"], proposes: "attack", date: "1936-03-10" },
@@ -447,11 +448,19 @@ test("a war's question is kept by what it is, its answer is the decision the eng
   assert.deepEqual(advisorWarAnswers(game), [{ key: "offensive|borduria", choice: "all-out" }]);
   assert.deepEqual(advisedForces(game).answers, [{ owner: "Syldavia", key: "offensive|borduria", choice: "all-out" }]);
   assert.equal(withAutopilotOp(game, { answer: { id: waiting[1].id, choice: "perhaps" } }), game, "a choice it has not is no answer: it still waits");
-  // Its own words: decided as waiting does, so it is not asked every turn.
-  game = withAutopilotOp(game, { answer: { id: waiting[1].id, other: "Only the border districts" } });
-  assert.deepEqual(advisorWarAnswers(game).at(-1), { key: "callUpBeyond|borduria", choice: "no" });
+  // Its own words decide nothing of the war (words are no choice): the question is off the list, no answer is kept,
+  // no note goes to the advisor (which moves no troops), and the engine may ask it again.
+  const before = advisorWarAnswers(game);
+  game = withAutopilotOp(game, { answer: { id: waiting[1].id, other: "Yes, call up everyone now", note: true } });
+  assert.deepEqual(advisorWarAnswers(game), before, "nothing decided");
+  assert.deepEqual(advisedForces(game).answers, [{ owner: "Syldavia", key: "offensive|borduria", choice: "all-out" }], "the engine reads no decision of it");
   assert.deepEqual(pendingAdvisorQuestions(game), []);
-  assert.equal(withWarAsks(game, asks), game, "decided: not asked again");
+  assert.deepEqual(advisorAutopilotNotes(game), [], "not the advisor's to act on");
+  assert.equal(withWarAsks(game, asks).advisorAutopilot.questions.length, 1, "still undecided: asked again where the engine still asks");
+  assert.equal(withWarAsks(game, asks).advisorAutopilot.questions[0].kind, "callUpBeyond");
+  // They are the player's own order to the next time skip, in the request it makes anyway.
+  assert.match(advisorOwnAnswerOrder(waiting[1], "Yes, call up everyone now"), /^Yes, call up everyone now \(My decision on: Whether Syldavia calls up men/);
+  assert.match(advisorSource, /else if \(question\.source !== "war" && !inSharedGame\(\) && advisorAutopilotDue\(game\)\) answer\.note = true;\s+else ownOrder = advisorOwnAnswerOrder\(question, other\);/);
   // The turn puts them with its own write, from the engine's run: no request.
   assert.match(gameplaySource, /const nextGameAsked = withWarAsks\(nextGameKept, turnForces\?\.asks, \{/);
   assert.match(gameplaySource, /game: nextGameAsked,/);

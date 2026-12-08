@@ -2334,10 +2334,12 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 if (other) {
                     answer.other = other;
                     // A note's is the player's own line in its thread, which that government reads
-                    // when it next writes. Any other rides in the advisor's turn while that is still
-                    // to come this round, and else in the skip, as the player's own order.
+                    // when it next writes. A war's is the player's own order to the skip, whose story
+                    // moves their troops (the advisor moves none). Any other rides in the advisor's
+                    // turn while that is still to come this round, and else in the skip, as the
+                    // player's own order.
                     if (question.source === "note") deeds = [{ kind: "letter", to: question.to, text: other, terms: "", own: true }];
-                    else if (!inSharedGame() && advisorAutopilotDue(game)) answer.note = true;
+                    else if (question.source !== "war" && !inSharedGame() && advisorAutopilotDue(game)) answer.note = true;
                     else ownOrder = advisorOwnAnswerOrder(question, other);
                 } else if (question.source === "war") {
                     answer.choice = picked.choice;
