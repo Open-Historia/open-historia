@@ -8,7 +8,8 @@
 //                                               { kind: "day", id, day, days } each morning and then
 //                                               { kind: "done", id, value } or { kind: "failed", id, error, aborted, map }
 //                                               (`map`: the map was not here: send it, and the war again)
-//   { kind: "abort", id }                       the war stops at the end of its day
+//   { kind: "abort", id }                       the war stops at the end of its day: every run of it (a war fought in
+//                                               theatres here, on this thread, has several, sharing its pause)
 //   { kind: "theatre", id, what, key, args, job, token, from }
 //                                               one theatre of a turn's war (runtime/forces/theatres.js) on a core of
 //                                               its own (forcesTurnCore.js theatreTurn), answered { kind: "day", id,
@@ -51,7 +52,8 @@ export const answerTurn = async (message, { state, buildAtlas, post, theatres = 
     return;
   }
   if (message?.kind === "abort") {
-    state.aborted.add(message.id);
+    // (Only of a run going on: one that ended before its abort came leaves nothing behind.)
+    if (!state.running || state.running.has(message.id)) state.aborted.add(message.id);
     return;
   }
   if (message?.kind === "forget") {
@@ -66,14 +68,14 @@ export const answerTurn = async (message, { state, buildAtlas, post, theatres = 
     post({ kind: "failed", id, map: true, error: "the map is not here" });
     return;
   }
-  // Between days: an abort heard, and the thread's messages let in.
+  // Between days: an abort heard, and the thread's messages let in. The abort stands until the war ends, not until the
+  // first to hear it: a war fought in theatres on this thread has a run for each, all sharing this pause, and each must
+  // hear it (heard once and let go, the others fought on to their last day after the war was called off).
   const pause = async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
-    if (state.aborted.has(id)) {
-      state.aborted.delete(id);
-      throw Object.assign(new Error("The land war's run was called off."), { aborted: true });
-    }
+    if (state.aborted.has(id)) throw Object.assign(new Error("The land war's run was called off."), { aborted: true });
   };
+  (state.running ??= new Set()).add(id);
   try {
     if (!doing) {
       const part = await theatreTurn(message.what, { ...message.args, atlas }, message.job, { onDay: (record) => post({ kind: "day", id, record }), pause, from: message.from ?? null, token: message.token, state });
@@ -85,5 +87,8 @@ export const answerTurn = async (message, { state, buildAtlas, post, theatres = 
     post({ kind: "done", id, value: sendable(value) });
   } catch (error) {
     post({ kind: "failed", id, aborted: error?.aborted === true, error: String(error?.stack ?? error?.message ?? error) });
+  } finally {
+    state.running.delete(id);
+    state.aborted.delete(id);
   }
 };

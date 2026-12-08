@@ -821,11 +821,26 @@ export const runTurnTheatre = async (given, job, { onDay = null, pause = null, p
 
 // A turn's theatres fought in this thread, one after another (runTurnForces `theatres` with no `execute`).
 //   from   (name) => what runTurnTheatre goes on from for the theatre of that name (theatres.js theatreName), or null
-const localTurnTheatres = (given, { pause = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null } = {}) => (job, { onDay = null } = {}) => ({
-  // (Each theatre's checkpoints held to its share of what they may hold: as many shares as there are theatres.)
-  done: runTurnTheatre(given, job, { onDay, pause, pauseEvery: 1, checkpointEvery, checkpointBytes: checkpointBytes / Math.max(1, Number(job.step) || 1), from: typeof from === "function" ? from(theatreName(job)) : null }),
-  abort: () => {},
-});
+// Each can be called off as a core's can (abort): it stops at the end of its day. A theatre let go where it is joined
+// to another, or as the war is called off, fought on to its last day beside those that are fought.
+const localTurnTheatres = (given, { pause = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null } = {}) => (job, { onDay = null } = {}) => {
+  let called = false;
+  const heard = () => {
+    if (called) throw Object.assign(new Error("The theatre's run was called off."), { aborted: true });
+  };
+  const between = async () => {
+    heard();
+    if (typeof pause === "function") await pause();
+    heard();
+  };
+  return {
+    // (Each theatre's checkpoints held to its share of what they may hold: as many shares as there are theatres.)
+    done: runTurnTheatre(given, job, { onDay, pause: between, pauseEvery: 1, checkpointEvery, checkpointBytes: checkpointBytes / Math.max(1, Number(job.step) || 1), from: typeof from === "function" ? from(theatreName(job)) : null }),
+    abort: () => {
+      called = true;
+    },
+  };
+};
 
 // A turn's war fought in theatres (runTurnForces `theatres`); null where it is one theatre, or came to be one.
 const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null, ...given }, how = {}) => {
@@ -836,6 +851,7 @@ const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, ch
   // only past those its core told.)
   const execute = typeof how.execute !== "function" ? local : (job, { onDay: record }) => {
     let told = 0;
+    let called = false;
     let current = how.execute(job, {
       onDay: (entry) => {
         told = Math.max(told, entry.day);
@@ -843,7 +859,8 @@ const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, ch
       },
     });
     const done = Promise.resolve(current.done).catch((error) => {
-      if (error?.aborted) throw error;
+      // (A theatre called off is not fought again here, whatever its core ended with.)
+      if (error?.aborted || called) throw error;
       current = local(job, {
         onDay: (entry) => {
           if (entry.day > told) record(entry);
@@ -851,7 +868,13 @@ const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, ch
       });
       return current.done;
     });
-    return { done, abort: () => current.abort() };
+    return {
+      done,
+      abort: () => {
+        called = true;
+        current.abort();
+      },
+    };
   };
   // (How far the war has got, for the player: the theatres' days on the whole, never going back.)
   const reached = new Map();

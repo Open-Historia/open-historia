@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { createNodeTheatrePool } from "../../runtime/forces/theatrePoolNode.js";
 import { applyTurn, forecastTurn, forgetForecast, rehearseTurn } from "./forcesTurnCore.js";
+import { answerTurn } from "./forcesTurnWorkerCore.js";
+import { buildAtlas } from "../../runtime/forces/atlas.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Carpathia", D: "Dalmatia" };
 const FROM = "1941-06-22";
@@ -157,4 +159,43 @@ test("after the forecast's theatres join, the applied run of an unchanged turn g
     const whole = await applyTurn(away(applied(kit)));
     assert.equal(same(resumed.result), same(whole.result));
   });
+});
+
+// Called off in the land war's worker, a war fought in theatres on its own thread stops: every theatre's run hears the
+// abort, not only the first to ask (it was let go as it was heard, and the other runs, sharing the pause, fought on to
+// their last day after the war had been called off).
+test("a war fought in theatres on the land war's worker's own thread, called off, stops in every theatre", async () => {
+  const kit = setup();
+  // (Both wars changed on the first day: every theatre of the applied run is fought from its first morning.)
+  const events = [{ id: "e1", date: FROM, impacts: { forces: ["raise~Dalmatia~3", "raise~Borduria~3"] } }];
+  const pool = poolOf(kit, 2);
+  try {
+    forgetForecast();
+    const state = { atlases: new Map(), aborted: new Set() };
+    const replies = [];
+    let ports = null;
+    const post = (reply) => {
+      replies.push(reply);
+      // (Called off as its first morning is told.)
+      if (reply.kind === "day" && reply.id === 2 && !replies.some((entry) => entry.kind === "abort-sent")) {
+        replies.push({ kind: "abort-sent" });
+        answerTurn({ kind: "abort", id: 2 }, ports);
+      }
+    };
+    ports = { state, buildAtlas, post, theatres: () => pool };
+    await answerTurn({ kind: "map", key: "kit", regions: kit.regions, options: {} }, ports);
+    await answerTurn({ kind: "forecast", id: 1, key: "kit", args: dataOf(turn(kit)) }, ports);
+    assert.equal(replies.at(-1).kind, "done");
+    // (The applied run with no cores now: its theatres fought on this thread, as the forecast's were fought in theatres.)
+    ports = { ...ports, theatres: () => null };
+    await answerTurn({ kind: "apply", id: 2, key: "kit", args: dataOf(applied(kit, { events })) }, ports);
+    const failed = replies.findIndex((reply) => reply.id === 2 && reply.kind === "failed");
+    assert.ok(failed >= 0 && replies[failed].aborted === true, "called off");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(replies.slice(failed + 1).filter((reply) => reply.id === 2), [], "nothing of it fought on after it was called off");
+    assert.equal(state.aborted.size, 0, "the abort let go once the war ended");
+  } finally {
+    pool.close();
+    forgetForecast();
+  }
 });
