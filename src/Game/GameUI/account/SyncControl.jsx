@@ -69,8 +69,9 @@ const Progress = ({ sync }) => {
   return <span>Checking what changed…</span>;
 };
 
-// The one line that says how sync stands.
-export const SyncHeadline = ({ sync, vault }) => {
+// The one line that says how sync stands. `page`: on the Account page, where
+// the first upload's question is asked just below it.
+export const SyncHeadline = ({ sync, vault, page = false }) => {
   if (vault === "locked") return <span>Sync waits until your synced things are open on this device.</span>;
   if (vault === "none") return <span>Sync is not set up on this account yet.</span>;
   if (sync.state === "syncing") return <Progress sync={sync} />;
@@ -78,7 +79,7 @@ export const SyncHeadline = ({ sync, vault }) => {
   if (sync.state === "limit") return <span>Sync has to wait: today&apos;s limit is reached.</span>;
   if (sync.state === "full") return <span>Nothing new can be sent for now.</span>;
   if (sync.state === "error") return <span>Sync stopped. Press Sync to try again.</span>;
-  if (sync.uploadQuestion === "ask") return <span>This device has things of its own. Choose on the Account page whether they sync.</span>;
+  if (sync.uploadQuestion === "ask") return page ? <span>This device only receives until you choose below.</span> : <span>This device has things of its own. Choose on the Account page whether they sync.</span>;
   if (sync.never && !sync.lastSyncAt) return <span>This device has not synced yet. Press Sync to start.</span>;
   if (sync.waiting > 0) return <span>Something waits for the game you have open.</span>;
   if (sync.uploadQuestion === "later") return <span>This device only receives.</span>;

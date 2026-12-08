@@ -633,14 +633,14 @@ const SyncCard = ({ account, vault, config }) => {
     <Card>
       <div style={{ ...row, justifyContent: "space-between" }}>
         <h3 style={{ ...heading, margin: 0 }}>Sync</h3>
-        <button className="oh-tap-row" data-oh-sync-now="" disabled={!canSync} onClick={() => void syncNow()} style={{ ...(dot === "due" ? primary : button), opacity: canSync ? 1 : 0.55 }} type="button">
+        <button className="oh-tap-row" data-oh-sync-now="" disabled={!canSync} onClick={() => void syncNow()} style={{ ...(dot === "due" && sync.uploadQuestion !== "ask" ? primary : button), opacity: canSync ? 1 : 0.55 }} type="button">
           {sync.state === "syncing" ? "Syncing…" : "Sync now"}
         </button>
       </div>
       <p style={{ ...note, margin: "0.35rem 0 0" }}>Sync runs when you press Sync, here or in the main menu. Nothing is sent or received by itself.</p>
       <p role="status" style={{ alignItems: "center", color: trouble ? "#fde68a" : "rgba(255,255,255,0.86)", display: "flex", fontSize: "0.92rem", fontWeight: 650, gap: "0.5rem", margin: "0.7rem 0 0.45rem" }}>
         <span aria-hidden="true" style={{ background: trouble ? AMBER : vault === "open" && dot !== "off" ? ACCENT : "rgba(255,255,255,0.38)", borderRadius: "999px", flexShrink: 0, height: "0.6rem", width: "0.6rem" }} />
-        <SyncHeadline sync={sync} vault={vault} />
+        <SyncHeadline page sync={sync} vault={vault} />
       </p>
       <SyncDetails sync={sync} vault={vault} />
       {vault === "none" && <p style={{ ...note, marginTop: "0.35rem" }}>Sign out, then sign in again with Google to set it up.</p>}
