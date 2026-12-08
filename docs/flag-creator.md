@@ -215,6 +215,13 @@ and numbers only, plain names and text with no `<` or `>`; unknown fields are le
 of imported artwork (which keeps SVG markup) or a trace picture is refused. `picture` is the flag
 drawn once as a PNG (`src/runtime/flagPicture.js`, from the cleaned SVG through an `<img>`).
 
+The picture is a PNG by all of its bytes (`pngSizeOf` in `server/flagFile.js`), never by its label
+or its first few: every chunk in its place with its checksum right, nothing after the end, and the
+image data inflating to exactly the pixels the header gives, at most 4,000 a side (16 million
+pixels, the most the hub decodes). The picture is what a card shows. **Use** on a shared flag draws
+the design with the creator's own core (`flagSvgOfDesign`), so what goes on a country is what the
+design draws and the two cannot be different flags.
+
 The same reader runs where a flag is published (the Community tab's Flags, and a flag menu's share,
 `communityFlags.js publishFlag`, which turns any SVG flag into a flag file or its PNG first), in the
 hub's gate (its copy, `scripts/lib/flag-file.mjs`, which releases the file written again from what it

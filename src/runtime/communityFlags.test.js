@@ -51,7 +51,8 @@ test("an old My flags code hint goes in as Flag-Code only, never as the polity's
 test("a shared flag is saved under its name with its image type's extension", () => {
   assert.equal(flagFileName("Holy Roman Empire flag", "data:image/png;base64,AAAA"), "holy-roman-empire-flag.png");
   assert.equal(flagFileName("Kuizltan", "data:image/jpeg;base64,AAAA"), "kuizltan.jpg");
-  assert.equal(flagFileName("", "data:image/svg+xml;base64,AAAA"), "flag.svg");
+  // No SVG is shared (round two N2): nothing is ever saved for sharing as a .svg.
+  assert.equal(flagFileName("", "data:image/svg+xml;base64,AAAA"), "flag.png");
   assert.equal(flagFileName("***", "data:application/octet-stream;base64,AAAA"), "flag.png");
 });
 
@@ -287,6 +288,26 @@ test("using a flag file's flag takes its PNG; editing a copy takes its design, r
   assert.equal(file.design.layers[0].fill, "#1f6b45");
   assert.deepEqual(downloads, [COPIES[FLAG_FILE], COPIES[FLAG_FILE]], "from the hub's checked copy");
   await assert.rejects(loadCommunityFlagFile({ flagFileUrl: FLAG_FILE_BAD }), /picture is not a PNG/);
+});
+
+// Round two M2: nothing tied a flag file's picture to its design, so Use and Edit a copy could
+// be two different flags. Use now draws the design.
+test("Use puts on a country what the flag file's design draws; its picture is only the card's preview", async () => {
+  const fs = await import("node:fs");
+  const page = fs.readFileSync(new URL("../Game/GameUI/community/CommunityFlags.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.match(page, /const flagOfPost = async \(post\) => \{\n {4}if \(!post\.designed\) return loadCommunityFlagDataUrl\(post\);\n {4}const file = await loadCommunityFlagFile\(post\);[\s\S]{0,160}return flagValueForStorage\(svgFlagDataUrl\(await flagSvgOfDesign\(designSvgForEditor\(file\.design\)\)\)\);/);
+  assert.match(page, /await putOnCountry\(await flagOfPost\(post\), post\.title,/);
+  // The creator's core draws the design, whatever picture came with it.
+  const wasm = await import("../Editor/FlagCreator/wasm/flagcraft.js");
+  wasm.initSync({ module: fs.readFileSync(new URL("../Editor/FlagCreator/wasm/flagcraft_bg.wasm", import.meta.url)) });
+  const { designSvgForEditor } = await import("../../server/flagFile.js");
+  const { flagValueForStorage, svgFlagDataUrl, svgFromFlagValue } = await import("../../server/flagSvg.js");
+  const file = await loadCommunityFlagFile({ flagFileUrl: FLAG_FILE });
+  const drawn = wasm.FlagEditor.open(designSvgForEditor(file.design)).exportSvg();
+  const used = flagValueForStorage(svgFlagDataUrl(drawn));
+  assert.equal(svgFromFlagValue(used), drawn, "what the core writes is already what the cleaner writes");
+  assert.ok(drawn.includes("#1f6b45"), "the design's own colour");
+  assert.notEqual(used, file.picture);
 });
 
 test("anything the hub serves that is not a raster picture is refused, never labelled one", async () => {

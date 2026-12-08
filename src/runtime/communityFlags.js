@@ -288,7 +288,8 @@ export const openFlagPublishForm = (fields = {}) => {
   window.open(`${HUB_URL}/issues/new?${flagPublishQuery(fields)}`, "_blank", "noopener");
 };
 
-const FLAG_FILE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" };
+// (No SVG: none is shared. publishFlag draws an SVG flag as a PNG first.)
+const FLAG_FILE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 const dataUrlMime = (dataUrl) => /^data:([^;,]+)/.exec(String(dataUrl || ""))?.[1]?.toLowerCase() || "image/png";
 
 // The file a shared flag is saved as: the flag's name, made file-safe, with the

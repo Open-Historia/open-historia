@@ -154,7 +154,7 @@ const NEW_UPDATES = [
         scene: "stage",
         title: "Make Anything",
         subtitle: "Sprites, a stage and buttons of the mod's own",
-        lead: "A mod can now have a stage: a window of sprites it plays frame by frame, with the keys and the mouse, like a Scratch project. Build a mini-game on top of your game, or a whole new screen.",
+        lead: "A mod can now have a stage: a window of sprites it plays frame by frame, with the keys and the mouse, the way a sprite-and-blocks project works. Build a mini-game on top of your game, or a whole new screen.",
         sections: [
           {
             heading: "A stage of its own",
