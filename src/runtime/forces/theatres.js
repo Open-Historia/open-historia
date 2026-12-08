@@ -59,6 +59,7 @@ import { writeGroundDays } from "./ground.js";
 import { sheetOf } from "./nearby.js";
 import { holdersOf, nameKey } from "./parties.js";
 import { createForcesRun } from "./run.js";
+import { SEA_BATTLES_MOST } from "./naval.js";
 import { harboursOf, nearestHarbour, waterOf } from "./sealanes.js";
 import { separationKm } from "./separation.js";
 import { normalizeForces } from "./state.js";
@@ -787,6 +788,14 @@ const layTogether = (values) => {
   return given[0];
 };
 
+// What the theatres' runs did at sea, laid together: the battles in the order they were fought, and no more of them than
+// the one run keeps (naval.js SEA_BATTLES_MOST: its first), where each theatre's run kept as many of its own.
+export const seasTogether = (values) => {
+  const seas = layTogether(values);
+  if (!Array.isArray(seas?.battles)) return seas;
+  return { ...seas, battles: byDayStable(seas.battles, (battle) => Number(battle.day) || 0).slice(0, SEA_BATTLES_MOST) };
+};
+
 // The theatres' runs laid together into the result of the one run (run.js result), as written.
 //   parts     each theatre's part (theatrePartOf), in the theatres' order
 //   input     the whole run's input
@@ -905,7 +914,7 @@ export const mergeTheatres = (parts, { input }) => {
     fleets,
     navies: stored.navies,
     yards: sameOrder(field("yards")),
-    seas: layTogether(fields.map((entry) => entry.seas)),
+    seas: seasTogether(fields.map((entry) => entry.seas)),
     wings,
     airs: stored.airs,
     hangars: sameOrder(field("hangars")),
@@ -935,7 +944,7 @@ export const mergeTheatres = (parts, { input }) => {
     drawn: results.flatMap((result) => list(result.drawn)),
     fortifications: lines,
     fillsMade,
-    seas: layTogether(results.map((result) => result.seas)),
+    seas: seasTogether(results.map((result) => result.seas)),
     // (How many missions were flown and wings lost: the theatres' together.)
     air: results.some((result) => result.air) ? { flown: results.reduce((sum, result) => sum + (result.air?.flown ?? 0), 0), lost: results.reduce((sum, result) => sum + (result.air?.lost ?? 0), 0) } : null,
     fortify: results.flatMap((result) => list(result.fortify)),

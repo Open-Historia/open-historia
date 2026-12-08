@@ -61,7 +61,7 @@ const COMMAND_LEAST = 30;
 const NAMED_SEA_KM = 900;
 const NAMED_TOWN_KM = 400;
 // The most battles a run keeps for the telling.
-const SEA_BATTLES_MOST = 40;
+export const SEA_BATTLES_MOST = 40;
 
 // ---- where a fleet goes ---------------------------------------------------------------------
 
@@ -929,7 +929,9 @@ export const fightAtSea = (run) => {
     });
     if (run.seaBattles.length < SEA_BATTLES_MOST) {
       run.seaBattles.push({
-        id: `sea:${run.dateOf(run.day)}:${run.seaBattles.length}`,
+        // (By the two fleets that met: a fleet fights once a day, and its id is the war's alone. Counted by the run's own
+        // battles, two theatres' runs fighting at sea the same day gave the same id: theatres.js lays them together.)
+        id: `sea:${run.dateOf(run.day)}:${one.id}:${two.id}`,
         day: run.day,
         date: run.dateOf(run.day),
         place: seaPlaceName(run, lng, lat),

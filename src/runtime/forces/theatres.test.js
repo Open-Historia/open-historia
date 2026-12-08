@@ -9,7 +9,7 @@ import { nameKey } from "./parties.js";
 import { createForcesRun } from "./run.js";
 import { createStaff } from "./staff.js";
 import { war, worldOf } from "./testKit.js";
-import { localTheatres, memberTest, planTheatres, restrictInput, runTheatres, theatreName } from "./theatres.js";
+import { localTheatres, memberTest, planTheatres, restrictInput, runTheatres, seasTogether, theatreName } from "./theatres.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Carpathia", D: "Dalmatia", E: "Elbonia" };
 const DAYS = 10;
@@ -236,4 +236,38 @@ test("a run begun with an earlier run's theatres fights exactly those, the same 
   const tied = await fight({ begin: first, links: [["Borduria", "Carpathia"]] });
   assert.deepEqual(tied.started, ended.map(theatreName));
   assert.equal(JSON.stringify(tied.out.result), JSON.stringify(forecast.out.result));
+});
+
+// Sea battles are told apart by the fleets that fought them: counted by each run's own battles, two theatres fighting at
+// sea on the same day both had the first battle of that day's id, and the world kept two battles of one id.
+test("two theatres' battles at sea on the same day keep ids of their own, laid together as the one run's", async () => {
+  const lakes = { A: "Aland", B: "Borduria", C: "Carpathia", D: "Dalmatia", N: "Neutralia" };
+  // (Two lakes, a war on each, Neutralia round both: the fleets of the two wars can never meet, two theatres.)
+  const layout = ["NNNNNNNNNNNNNNNNNNNNNNNN", "NAAAAABBBBBNNCCCCCDDDDDN", "NAA~~~~~~BBNNCC~~~~~~DDN", "NAA~~~~~~BBNNCC~~~~~~DDN", "NAAAAABBBBBNNCCCCCDDDDDN", "NNNNNNNNNNNNNNNNNNNNNNNN"];
+  const kit = worldOf({ layout, legend: lakes, step: 1, wars: [war("Aland", "Borduria"), war("Carpathia", "Dalmatia")] });
+  for (const [owner, col] of [["Aland", 1], ["Borduria", 10], ["Carpathia", 14], ["Dalmatia", 22]]) kit.stand(owner, 1, col);
+  for (const [owner, col] of [["Aland", 4], ["Borduria", 6], ["Carpathia", 16], ["Dalmatia", 18]]) {
+    for (const row of [2, 3]) {
+      const fleet = kit.fleet(owner, row, col);
+      kit.forces.fleets.find((entry) => entry.id === fleet.id).order = { kind: "attack", by: "player", state: "standing" };
+    }
+  }
+  const input = () => kit.input({ days: 6, staff: createStaff() });
+  const out = await runTheatres({ input: input(), least: 1, execute: (job, options) => localTheatres(input)(job, options) });
+  assert.equal(out.theatres.length, 3);
+  const battles = out.result.seas.battles;
+  assert.ok(battles.filter((battle) => battle.day === battles[0].day).length >= 2, "both wars fought at sea on one day");
+  assert.equal(new Set(battles.map((battle) => battle.id)).size, battles.length, "every battle an id of its own");
+  assert.equal(new Set(out.result.forces.seas.battles.map((battle) => battle.id)).size, out.result.forces.seas.battles.length);
+  const whole = createForcesRun(input());
+  for (let day = 0; day < 6; day += 1) whole.step();
+  assert.deepEqual(canon(battles), canon(whole.result().seas.battles), "the one run's battles");
+});
+
+test("the battles at sea of theatres laid together are as many as the one run keeps, the first fought", () => {
+  const of = (theatre, count) => ({ battles: Array.from({ length: count }, (_, at) => ({ id: `${theatre}${at}`, day: at })), blockades: [] });
+  const seas = seasTogether([of("a", 40), of("b", 40)]);
+  assert.equal(seas.battles.length, 40);
+  assert.deepEqual(seas.battles.slice(0, 4).map((battle) => battle.id), ["a0", "b0", "a1", "b1"]);
+  assert.equal(seasTogether([null, null]), null);
 });
