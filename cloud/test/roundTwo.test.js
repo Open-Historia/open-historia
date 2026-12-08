@@ -215,3 +215,13 @@ test("N6: two Google sign-ins of one new identity at the same moment both sign i
   assert.equal(answers[0].data.account.id, answers[1].data.account.id);
   assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM accounts").get().n, 1);
 });
+
+test("the Worker's entry module exports only handlers: the runtime refuses to start on anything else", async () => {
+  const entry = await import("../src/index.js");
+  for (const [name, value] of Object.entries(entry)) {
+    if (name === "default") continue;
+    assert.equal(typeof value, "function", `${name} is exported from cloud/src/index.js and is not a function or a class`);
+  }
+  assert.equal(typeof entry.default.fetch, "function");
+  assert.equal(typeof entry.default.scheduled, "function");
+});

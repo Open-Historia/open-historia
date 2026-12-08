@@ -159,7 +159,8 @@ export const handleRequest = async (request, env, ctx) => {
 //   - the two light runs (minutes 27 and 47): sync garbage only, more
 //     accounts of it.
 // R2 listings the cron makes are bounded per day (budget.js cronPages).
-export const HOURLY_CRON = "7 * * * *";
+// (Not exported: the runtime takes every export of this module for a handler.)
+const HOURLY_CRON = "7 * * * *";
 
 export const runScheduled = async (env, { at = Date.now(), light = false } = {}) => {
   const now = Math.floor(at / 1000);
