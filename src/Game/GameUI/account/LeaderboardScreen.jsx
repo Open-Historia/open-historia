@@ -12,6 +12,7 @@
 import React, { useEffect, useState } from "react";
 import { BOARDS, compactNumber, fetchLeaderboard } from "../../../account/public.js";
 import { accountsOffered, useAccount } from "../../../account/session.js";
+import { sendStats } from "../../../account/stats.js";
 import { useBackToClose } from "../../../runtime/backToClose.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { ACCENT, button, card, errorText, lead, note, pill, primary, row } from "./accountStyles.js";
@@ -73,6 +74,9 @@ export const LeaderboardScreen = ({ onOpenAccount }) => {
 
   useEffect(() => {
     let live = true;
+    // The player is looking at the numbers: their own counts that waited on
+    // this device go up now (account/stats.js; at most every ten minutes).
+    void sendStats({ asked: true });
     fetchLeaderboard().then(
       (value) => {
         if (live) setData(value);

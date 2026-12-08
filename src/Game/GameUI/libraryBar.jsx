@@ -119,9 +119,9 @@ import {
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
 import { accountsOffered } from "../../account/session.js";
-import { noteMainMenu } from "../../account/sync/status.js";
 import { noteOpenEditor } from "../../account/sync/openEditors.js";
 import { AccountEntry } from "./account/AccountEntry.jsx";
+import { SyncControl } from "./account/SyncControl.jsx";
 import { takeAccountPageCall, useAccountNotices } from "./account/accountNotices.js";
 import { newGameModRecords } from "../../runtime/mods/modStore.js";
 import { flagValueForStorage } from "../../../server/flagSvg.js";
@@ -493,8 +493,9 @@ const railButtonStyle = (active) => ({
 // The rail down the left of the main menu, on a screen wide enough for it: the
 // mark and the name, a rounded square for each page, and at its foot the
 // Account (the player's initial and name, or "Sign in", with the sync dot:
-// account/AccountEntry.jsx) above Settings. A phone keeps the pages as a row
-// across the top.
+// account/AccountEntry.jsx) and, once signed in, the Sync button under it
+// (account/SyncControl.jsx: sync runs when the player presses it), above
+// Settings. A phone keeps the pages as a row across the top.
 const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenMark }) => (
   <nav
     style={{
@@ -555,6 +556,8 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenMark }) => (
         <AccountEntry layout="rail" size={MENU_RAIL_ICON + 4} />
       </button>
     )}
+    {/* Nothing when signed out, or in a build with no cloud (SyncControl decides). */}
+    <SyncControl layout="rail" onOpenAccount={() => onTab("account")} />
     {typeof onOpenSettings === "function" && (
       <button className="oh-tap-row" data-oh-theme-nav="" onClick={onOpenSettings} style={railButtonStyle(false)} type="button">
         <ButtonIcon kind="settings" size={MENU_RAIL_ICON} />
@@ -2892,7 +2895,6 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   }, []);
   const setMenuOpen = (open) => {
     if (!mountedRef.current) return;
-    const opening = open && !menuOpenDefault;
     menuOpenDefault = open;
     setMenuOpenState(open);
     if (!open) setMenuOverGame(false);
@@ -2900,9 +2902,6 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     // the game), so it is not still open the next time the menu is.
     if (!open) setMarkOpen(false);
     mainMenuListeners.forEach((listener) => listener());
-    // Back on the menu from a game: what sync held back while it was being
-    // played goes now (account/sync/status.js noteMainMenu).
-    if (opening) noteMainMenu(true);
   };
   // The ⌂ Exit Game buttons: the menu, over the game the player is in.
   const exitToMenu = () => {
@@ -5635,10 +5634,12 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                   </button>
                 ))}
               </div>
-              {/* Pinned outside the row, so it never scrolls away: the
-                  player's mark with the sync dot, or "Sign in". */}
+              {/* Pinned outside the row, so they never scroll away: the Sync
+                  button, and the player's mark with the sync dot, or "Sign in". */}
               {accountsOffered() && (
-                <div style={{ flexShrink: 0, padding: `calc(${SAFE_TOP} + 0.35rem) calc(0.65rem + ${SAFE_RIGHT}) 0.35rem 0.1rem` }}>
+                <div style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.35rem", padding: `calc(${SAFE_TOP} + 0.35rem) calc(0.65rem + ${SAFE_RIGHT}) 0.35rem 0.1rem` }}>
+                  {/* The Sync button, once signed in: sync runs when it is pressed. */}
+                  <SyncControl layout="compact" onOpenAccount={() => setActiveTab("account")} style={touch ? { minHeight: undefined, minWidth: undefined } : undefined} />
                   <button
                     aria-current={activeTab === "account" ? "page" : undefined}
                     className="oh-tap"
