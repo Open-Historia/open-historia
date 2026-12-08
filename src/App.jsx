@@ -114,7 +114,11 @@ function GameApp() {
   //
   // The website's demo has no door (runtime/websiteBuild.js): it opens on the
   // menu, and its music is never held.
-  const [door, setDoor] = useState(() => (isWebsiteBuild(import.meta.env) ? "open" : "deciding"));
+  const [door, setDoor] = useState(() => {
+    if (isWebsiteBuild(import.meta.env)) return "open";
+    holdMusicBehindDoor(true);
+    return "deciding";
+  });
   const [parting, setParting] = useState(false);
   useEffect(() => {
     if (door === "deciding" || (door === "shut" && !parting)) {
