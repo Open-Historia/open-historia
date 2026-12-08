@@ -963,15 +963,49 @@ export const mergeTheatres = (parts, { input }) => {
 //   joins                how many times theatres are joined at most: past it, the run is fought whole
 //   pause                () => a Promise, between days asked: where an abort is heard (it throws: every theatre's run is
 //                        let go)
+//   begin                the theatres an earlier run of the same period ended with (`theatres` of its return: the
+//                        forecast's, for the applied run of the same turn), begun with as they are, their countries and
+//                        their ids: a theatre is told apart by both (theatreName), and planned afresh, the theatres and
+//                        their ids would be others than the forecast's wherever it had joined any. Only what the plan
+//                        now ties together besides (the story's links) joins them, as a run's own joins do; a war the
+//                        story begins among the rest's countries is fought in the rest
 // Returns { result, theatres, parts, joined }; `whole` (and no result) where they came to be one, or were joined too
 // often: the caller fights the one run.
 export const THEATRE_JOINS_MOST = 12;
-export const runTheatres = async ({ input, execute, links = [], busy = [], least = THEATRE_LEAST, fewest = 2, merge = null, onJoin = null, joins = THEATRE_JOINS_MOST, pause = null } = {}) => {
-  const plan = planTheatres(input, { links, busy, least, fewest });
+export const runTheatres = async ({ input, execute, links = [], busy = [], least = THEATRE_LEAST, fewest = 2, merge = null, onJoin = null, joins = THEATRE_JOINS_MOST, pause = null, begin = null } = {}) => {
+  const given = Array.isArray(begin) && begin.length >= 2 ? begin : null;
+  // (Begun with theatres, the plan is asked only what it ties together: one busy theatre and the rest is theatres still,
+  // as a run's joins may leave them.)
+  const plan = planTheatres(input, given ? { links: [...links, ...given.filter((theatre) => !theatre.rest).map((theatre) => theatre.keys)], busy, least, fewest: 1 } : { links, busy, least, fewest });
   if (!plan) return null;
+  let theatres = plan.theatres;
+  let joined = 0;
+  if (given) {
+    // (What the plan puts in one theatre that the earlier run had in two: those two reach into each other.)
+    const tests = given.map(memberTest);
+    const found = [];
+    for (const theatre of plan.theatres) {
+      if (theatre.rest) continue;
+      let first = null;
+      for (const key of theatre.keys) {
+        const at = tests.findIndex((test) => test(key));
+        if (at < 0) continue;
+        if (!first) first = [at, key];
+        else if (at !== first[0]) found.push({ a: first[0] < at ? first : [at, key], b: first[0] < at ? [at, key] : first, why: "tied together by the period" });
+      }
+    }
+    theatres = given;
+    if (found.length > 0) {
+      joined += 1;
+      const next = joinCouplings(given, found, plan);
+      if (typeof onJoin === "function") onJoin(found.map((entry) => ({ ...entry, a: [given[entry.a[0]], entry.a[1]], b: [given[entry.b[0]], entry.b[1]] })), next);
+      if (next.length < 2) return { result: null, theatres: next, parts: [], joined, whole: true };
+      theatres = next;
+    }
+  }
   const count = Math.max(0, Math.round(Number(input.days) || 0));
   const entries = new Map();
-  const begin = (theatre) => {
+  const start = (theatre) => {
     const name = theatreName(theatre);
     if (entries.has(name)) return entries.get(name);
     const entry = { theatre, name, days: [], owners: [], part: null, error: null, waiting: [], abort: () => {} };
@@ -1016,9 +1050,7 @@ export const runTheatres = async ({ input, execute, links = [], busy = [], least
       entries.delete(entry.name);
     }
   };
-  let theatres = plan.theatres;
-  let current = theatres.map(begin);
-  let joined = 0;
+  let current = theatres.map(start);
   let day = 1;
   try {
     for (;;) {
@@ -1046,7 +1078,7 @@ export const runTheatres = async ({ input, execute, links = [], busy = [], least
       }
       letGo(new Set(next.map(theatreName)));
       theatres = next;
-      current = theatres.map(begin);
+      current = theatres.map(start);
       day = 1;
     }
   } catch (error) {

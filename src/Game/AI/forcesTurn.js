@@ -641,8 +641,9 @@ export const demobilise = (forces, { foughtIn = new Set(), fights = () => false,
 //   theatres         where a world's wars may be fought each in a theatre of its own, at once (runtime/forces/
 //                    theatres.js), how: { execute(job, { onDay }) => { done, abort } } (forcesTurnCore.js: on the turn
 //                    worker's cores), or {} (this thread, theatre after theatre: localTurnTheatres, each going on from
-//                    `from(theatre's name)` where that gives a checkpoint of it); `links`, what more ties countries
-//                    together (an earlier run of the same turn's theatres). The war is the same however its theatres
+//                    `from(theatre's name)` where that gives a checkpoint of it); `begin`, the theatres an earlier run
+//                    of the same turn ended with, begun with as they are (theatres.js runTheatres `begin`: the same
+//                    theatres, the same ids, so each finds its checkpoint by name). The war is the same however its theatres
 //                    are fought. Fought in theatres, it has `theatres` beside the result, [{ name, theatre, kept }] (each
 //                    theatre's checkpoints, as runTurnTheatre keeps them), in place of `checkpoints`; where the war is
 //                    one theatre it is fought as one run, as it is with none given
@@ -868,7 +869,8 @@ const runTurnTheatres = async ({ pause = null, pauseEvery = 10, onDay = null, ch
   };
   const out = await runTheatres({
     input,
-    links: [...links, ...list(how.links)],
+    links,
+    begin: how.begin ?? null,
     busy,
     pause,
     execute: (job, { onDay: record }) => execute(job, {

@@ -136,3 +136,25 @@ test("the applied run goes on from each theatre's own checkpoint: a war the stor
     assert.equal(resumed.resumedFrom, of("carpathia").resumedFrom);
   });
 });
+
+// A forecast whose theatres joined: the applied run begins with its theatres as they ended (their countries and their
+// ids), so each finds its forecast's checkpoints by name. Planned afresh, the joined theatre's ids were others, no
+// theatre found its checkpoints, and the whole war was fought again from the first morning.
+test("after the forecast's theatres join, the applied run of an unchanged turn goes on from each theatre's last morning, and is the war fought whole", async () => {
+  const kit = setup();
+  // (A Borduria formation taking ground on Carpathia's shore: the two theatres reach into each other on the first day.)
+  kit.kit.stand("Borduria", 1, 10, { mode: "conquer" });
+  kit.world = { ...kit.world, forces: kit.kit.forces };
+  await fightOn(kit, 2, async (away) => {
+    forgetForecast();
+    const forecast = await forecastTurn(away(turn(kit)));
+    assert.ok(forecast);
+    const resumed = await applyTurn(away(applied(kit)));
+    assert.equal(resumed.theatres.length, 2, "one theatre of both wars, and the rest");
+    assert.ok(resumed.theatres.some((entry) => ["borduria", "carpathia"].every((key) => (entry.keys ?? []).includes(key))), "the two wars joined");
+    for (const entry of resumed.theatres) assert.equal(entry.resumedFrom, DAYS, `${JSON.stringify(entry.keys)} went on from ${entry.resumedFrom}`);
+    forgetForecast();
+    const whole = await applyTurn(away(applied(kit)));
+    assert.equal(same(resumed.result), same(whole.result));
+  });
+});

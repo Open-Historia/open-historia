@@ -199,3 +199,41 @@ test("wars whose fleets could meet on one water, or whose wings could meet in th
   wings.wing("Dalmatia", 1, 11);
   assert.equal(planTheatres(inputOf(wings), { least: 1 }), null);
 });
+
+// The applied run of a turn begins with the theatres its forecast ended with, whole: planned afresh, a joined theatre's
+// ids and name were others, so no theatre found its forecast's checkpoints and every one was fought again from day 1.
+test("a run begun with an earlier run's theatres fights exactly those, the same ids, and joins only what the period ties together besides", async () => {
+  const kit = setup();
+  const onDay = (run, day) => {
+    if (day === 3) run.setWars([...run.wars, war("Borduria", "Carpathia")]);
+  };
+  const fight = async ({ begin = null, links = [] } = {}) => {
+    const started = [];
+    const out = await runTheatres({
+      input: inputOf(kit, { onDay }),
+      least: 1,
+      links,
+      begin,
+      execute: (job, options) => {
+        started.push(theatreName(job));
+        return localTheatres(() => inputOf(kit, { onDay }))(job, options);
+      },
+    });
+    return { out, started };
+  };
+  const forecast = await fight();
+  assert.equal(forecast.out.joined, 1);
+  const ended = forecast.out.theatres;
+  assert.deepEqual(ended.map((theatre) => [theatre.offset, theatre.step]), [[0, 3], [2, 3]], "the joined theatre keeps the first one's ids");
+  // (Begun with them: those theatres alone are fought, under the same names, and come to the same war.)
+  const applied = await fight({ begin: ended });
+  assert.deepEqual(applied.started, ended.map(theatreName));
+  assert.equal(applied.out.joined, 0);
+  assert.equal(JSON.stringify(applied.out.result), JSON.stringify(forecast.out.result));
+  // (The theatres as first planned, and the period tying two of them together: joined before a day is fought, as a
+  // run's own joins are, the first's ids kept; neither is begun alone.)
+  const first = planTheatres(inputOf(kit, { onDay }), { least: 1 }).theatres;
+  const tied = await fight({ begin: first, links: [["Borduria", "Carpathia"]] });
+  assert.deepEqual(tied.started, ended.map(theatreName));
+  assert.equal(JSON.stringify(tied.out.result), JSON.stringify(forecast.out.result));
+});
