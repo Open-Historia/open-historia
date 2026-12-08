@@ -180,3 +180,22 @@ test("theatres fought on any number of cores, in any order, are the same war: th
   assert.equal(second, first);
   assert.equal(third, first);
 });
+
+test("wars whose fleets could meet on one water, or whose wings could meet in the air, are one theatre", () => {
+  const apart = setup();
+  assert.equal(planTheatres(inputOf(apart), { least: 1 }).theatres.length, 3);
+  // (A fleet of one war alone at sea: still two theatres.)
+  const one = setup();
+  one.fleet("Aland", 0, 4);
+  assert.equal(planTheatres(inputOf(one), { least: 1 }).theatres.length, 3);
+  // (Fleets of both wars on the sea round them: one.)
+  const both = setup();
+  both.fleet("Aland", 0, 4);
+  both.fleet("Carpathia", 1, 7);
+  assert.equal(planTheatres(inputOf(both), { least: 1 }), null);
+  // (Wings of both within reach of each other: one.)
+  const wings = setup();
+  wings.wing("Borduria", 0, 3);
+  wings.wing("Dalmatia", 1, 11);
+  assert.equal(planTheatres(inputOf(wings), { least: 1 }), null);
+});
