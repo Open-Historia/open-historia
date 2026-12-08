@@ -776,7 +776,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           const region = regionAt();
           if (!region) setNotice("Click the coast to land them on.");
           else if (await actRef.current({ op: "landing", units: pickedRef.current, region, fleets: [extra.fleet], at: place, ...jointRef.current(place, extra.fleet) })) setWarRoom({ tool: "pan" });
-        } else if (await actRef.current({ op: "fleet", fleets: [extra.fleet], order: { kind: ["attack", "hunt", "bombard", "home"].includes(extra.station) ? extra.station : "patrol", to: place } })) setWarRoom({ tool: "pan" });
+        } else if (await actRef.current({ op: "fleet", fleets: [extra.fleet], order: { kind: ["attack", "hunt", "bombard", "home", "mine"].includes(extra.station) ? extra.station : "patrol", to: place } })) setWarRoom({ tool: "pan" });
       }
     });
   }, [open, orderWith]);

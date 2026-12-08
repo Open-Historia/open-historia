@@ -98,6 +98,12 @@ export const pathFeatures = (paths, { day = Infinity, tone = () => "other" } = {
   return { lines: collection(lines), heads: collection(heads), marks: collection(marks) };
 };
 
+// The minefields the viewer may see (its own: state.js forcesForViewer), as their stretches of water, drawn in short
+// dashes: [{ owner, strength }].
+export const mineFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)" } = {}) => collection(list(forces?.mines)
+  .filter((field) => finite(field?.a) && finite(field?.b))
+  .map((field) => ({ type: "Feature", geometry: { type: "LineString", coordinates: [field.a, field.b] }, properties: { owner: field.owner, rgb: colorOf(field.owner), strength: field.strength } })));
+
 // The in-port fleets of the forces as one counter a harbour: { stacks: [{ port, ids, owner }], alone: Set of the ids
 // of fleets drawn alone }. A fleet in port lies on its harbour's mark, its fellows stacked on it.
 export const portStacks = (fleets) => {

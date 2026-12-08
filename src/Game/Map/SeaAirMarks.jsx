@@ -12,7 +12,7 @@ import React, { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { groundDayOf, onGroundDay, runKeyOf } from "./forcesPlay.js";
-import { baseMarkFeatures, pathFeatures, wingFeatures } from "./seaAirFeatures.js";
+import { baseMarkFeatures, mineFeatures, pathFeatures, wingFeatures } from "./seaAirFeatures.js";
 import { TRANSPORT_TONES } from "./transportIcons.js";
 
 const SQUARE = "sea-air-square";
@@ -57,6 +57,7 @@ const SeaAirMarks = ({ forces = null, colorOf = () => "rgb(120, 120, 120)", play
   const own = nameKey(player);
   const bases = useMemo(() => baseMarkFeatures(forces, { colorOf }), [forces, colorOf]);
   const wings = useMemo(() => wingFeatures(forces, { colorOf, player }), [forces, colorOf, player]);
+  const mines = useMemo(() => mineFeatures(forces, { colorOf }), [forces, colorOf]);
   const paths = useMemo(() => pathFeatures(forces?.paths, {
     day,
     tone: (owner, victim) => (own && nameKey(owner) === own ? "own" : own && nameKey(victim) === own ? "enemy" : "other"),
@@ -73,6 +74,9 @@ const SeaAirMarks = ({ forces = null, colorOf = () => "rgb(120, 120, 120)", play
       </Source>
       <Source id="sea-air-results" type="geojson" data={paths.marks}>
         <Layer id="sea-air-paths-result" type="circle" beforeId={beforeId} filter={["!=", ["get", "kind"], "patrol"]} paint={{ "circle-radius": 3.2, "circle-color": RESULT, "circle-opacity": ["get", "shown"], "circle-stroke-color": EDGE, "circle-stroke-width": 1, "circle-stroke-opacity": ["get", "shown"] }} />
+      </Source>
+      <Source id="sea-air-mines" type="geojson" data={mines}>
+        <Layer id="sea-air-mines-line" type="line" beforeId={beforeId} paint={{ "line-color": ["get", "rgb"], "line-width": 2.4, "line-dasharray": ["literal", [1, 1.4]], "line-opacity": ["interpolate", ["linear"], ["get", "strength"], 0, 0.4, 100, 0.95] }} />
       </Source>
       <Source id="sea-air-bases" type="geojson" data={bases}>
         <Layer

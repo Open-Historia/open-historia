@@ -49,8 +49,8 @@
 //                                            there), `support` its troops there, `strike` what is there, `interdict`
 //                                            the enemy's troops there, strike `ships`, `hunt` submarines, `scout`, be
 //                                            kept `grounded`, or moved to the airfield nearest there (`base`)
-// A fleet line may also `hunt` (go after the enemy's troops at sea and his laden transports) and `bombard` (shell a
-// place ashore from the water off it).
+// A fleet line may also `hunt` (go after the enemy's troops at sea and his laden transports), `bombard` (shell a
+// place ashore from the water off it) and `mine` (its minelayers lay a field on the water there).
 //
 // A count may be "all". A place is any name the map has, said as everything is said (nameRefs.js: "city: Kharkiv,
 // country: Ukraine"), or a region's own key. A scripted event's author picks regions on the map, and they are kept
@@ -65,7 +65,7 @@ import { ATTACKING_KINDS, formationKindNamed, formationLineName } from "./forces
 
 export const FORCE_ORDER_OPS = Object.freeze(["raise", "send", "posture", "withdraw", "lose", "fleet", "land", "airlift", "air"]);
 // What a fleet line may send its fleets to do (the first, where it says none).
-export const FLEET_AIMS = Object.freeze(["patrol", "blockade", "attack", "escort", "port", "build", "hunt", "bombard"]);
+export const FLEET_AIMS = Object.freeze(["patrol", "blockade", "attack", "escort", "port", "build", "hunt", "bombard", "mine"]);
 // What an air line may send its wings to do (the first, where it says none: forces/wings.js WING_MISSIONS), and `base`:
 // move them to the airfield nearest the place.
 export const AIR_AIMS = Object.freeze(["patrol", "support", "strike", "interdict", "ships", "hunt", "scout", "grounded", "base"]);

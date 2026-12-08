@@ -41,6 +41,7 @@ const OrderWord = ({ fleet }) => {
   if (order.kind === "port") return <>making for port</>;
   if (order.kind === "bombard") return <>shelling the shore</>;
   if (order.kind === "home") return <>changing its home harbour</>;
+  if (order.kind === "mine") return <>laying mines</>;
   return <>under way</>;
 };
 
@@ -126,6 +127,7 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
             <button type="button" className="oh-tap" aria-pressed={placing("attack")} data-oh-war-room-fleet-order="attack" disabled={off || !warship} onClick={() => onPlace("attack")} title="Go after the enemy's fleets about a place: click it on the map" style={smallKey(placing("attack"), off || !warship)}>Seek battle</button>
             <button type="button" className="oh-tap" aria-pressed={placing("hunt")} data-oh-war-room-fleet-order="hunt" disabled={off || !warship} onClick={() => onPlace("hunt")} title="Go after the enemy's troops at sea and his laden transports about a place: click it on the map" style={smallKey(placing("hunt"), off || !warship)}>Hunt convoys</button>
             <button type="button" className="oh-tap" aria-pressed={placing("bombard")} data-oh-war-room-fleet-order="bombard" disabled={off || !warship} onClick={() => onPlace("bombard")} title="Shell a place on the coast from the water off it: click it on the map" style={smallKey(placing("bombard"), off || !warship)}>Bombard</button>
+            {fleet.kind === "minelayer" && <button type="button" className="oh-tap" aria-pressed={placing("mine")} data-oh-war-room-fleet-order="mine" disabled={off} onClick={() => onPlace("mine")} title="Lay a minefield on the water you click: the enemy's ships that cross it strike it" style={smallKey(placing("mine"), off)}>Lay mines</button>}
             <button type="button" className="oh-tap" data-oh-war-room-fleet-order="port" disabled={off} onClick={() => onOrder({ kind: "port" })} style={smallKey(false, off)}>Put into port</button>
             <button type="button" className="oh-tap" aria-pressed={placing("home")} data-oh-war-room-fleet-order="home" disabled={off} onClick={() => onPlace("home")} title="Make your harbour nearest a place its home: click it on the map" style={smallKey(placing("home"), off)}>Change home</button>
             <button type="button" className="oh-tap" disabled={off || !fleet.order} onClick={() => onOrder(null)} style={smallKey(false, off || !fleet.order)}>Call off</button>

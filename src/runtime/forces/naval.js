@@ -427,7 +427,7 @@ export const landingDue = (run, owner, landing) => {
 const goalOf = (run, ship) => {
   const order = ship.order;
   if (!order || !LIVE.has(order.state)) return null;
-  if (order.kind === "sail" || order.kind === "patrol") return order.to ?? null;
+  if (order.kind === "sail" || order.kind === "patrol" || order.kind === "mine") return order.to ?? null;
   if (order.kind === "port") return ship.port ?? homePortOf(run, ship.owner, [ship.lng, ship.lat]);
   if (order.kind === "blockade") {
     if (!order.to) {

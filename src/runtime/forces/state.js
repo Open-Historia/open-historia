@@ -95,6 +95,7 @@
 //     drops       [{ owner, units, region, at }]: formations a player asked flown into a region (ops.js airborne)
 //     sightings   { [name]: [fleet ids] }: the hidden fleets each country's side found on the last run's last day, or
 //                 that are its side's own (sight.js hiddenSeen): another country's submarine is seen only so
+//     mines       [{ id, owner, a, b, strength, since }]: the minefields on the sea lanes (mines.js)
 //     paths       [{ d, k, o, v, f, t, r, n, w }] (`w`: the other countries whose side found what fired): the last run's fire between ships, shore and air, each from where it was
 //                 fired to its target on its day, for the map to draw and replay (airWar.js addPath)
 //   }
@@ -343,7 +344,7 @@ function writtenDown() {
 export const SEATED = 1;
 // (Forces with no formations have nobody to keep apart.)
 const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, bases: {}, shares: {}, spots: {}, callups: [], parts: [], staffs: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], tracks: emptyTracks(), returned: [], postures: [], holdOff: [], fleets: [], navies: [], yards: [], seas: null, wings: [], airs: [], hangars: [], drops: [], paths: [], sightings: {}, berthed: 1 });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, bases: {}, shares: {}, spots: {}, callups: [], parts: [], staffs: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], tracks: emptyTracks(), returned: [], postures: [], holdOff: [], fleets: [], navies: [], yards: [], seas: null, wings: [], airs: [], hangars: [], drops: [], paths: [], sightings: {}, mines: [], berthed: 1 });
 
 // What the story has told the staffs and stands until it says otherwise (`postures`, `holdOff`).
 const STANDING_MOST = 2000;
@@ -881,7 +882,7 @@ const readForces = (value) => {
   }
   // (The ways of the fleets are kept with those of the formations.)
   const tracked = new Set([...seen, ...fleets.map((fleet) => fleet.id)]);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), ...(tree ? { tree } : {}), ...(Object.keys(claims).length > 0 ? { claims } : {}), ...(days ? { days } : {}), bases: basesOf(value.bases, ofGround), shares: sharesOf(value.shares, ofGround), spots: spotsOf(value.spots, ofGround), callups: callupsOf(value.callups), parts: partsOf(value.parts), staffs: staffsOf(value.staffs), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), tracks: tracksOf(value.tracks, tracked), returned: returnedOf(value.returned), postures: posturesOf([...stancesOf(value.stances), ...staffStancesOf(value.staffs), ...list(value.postures)]), holdOff: holdOffOf(value.holdOff), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas), wings, airs: musteredOf(value.airs), hangars: hangarsOf(value.hangars), drops: dropsOf(value.drops, seen), paths: pathsOf(value.paths), sightings: sightingsOf(value.sightings, new Set(fleets.map((fleet) => fleet.id))), berthed: fleets.length === 0 || Number(value.berthed) >= 1 ? 1 : 0, ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), ...(tree ? { tree } : {}), ...(Object.keys(claims).length > 0 ? { claims } : {}), ...(days ? { days } : {}), bases: basesOf(value.bases, ofGround), shares: sharesOf(value.shares, ofGround), spots: spotsOf(value.spots, ofGround), callups: callupsOf(value.callups), parts: partsOf(value.parts), staffs: staffsOf(value.staffs), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), tracks: tracksOf(value.tracks, tracked), returned: returnedOf(value.returned), postures: posturesOf([...stancesOf(value.stances), ...staffStancesOf(value.staffs), ...list(value.postures)]), holdOff: holdOffOf(value.holdOff), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas), wings, airs: musteredOf(value.airs), hangars: hangarsOf(value.hangars), drops: dropsOf(value.drops, seen), paths: pathsOf(value.paths), sightings: sightingsOf(value.sightings, new Set(fleets.map((fleet) => fleet.id))), mines: minesOf(value.mines), berthed: fleets.length === 0 || Number(value.berthed) >= 1 ? 1 : 0, ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
 };
 // The Board's operations kept as sent: as many as the Boards hold.
 const SENT_MOST = 240;
@@ -1029,6 +1030,19 @@ const sightingsOf = (value, fleets) => {
   for (const [name, ids] of Object.entries(value).slice(0, 400)) {
     const kept = list(ids).map((id) => clean(id, 40)).filter((id) => fleets.has(id));
     if (clean(name) && kept.length > 0) out[clean(name)] = [...new Set(kept)];
+  }
+  return out;
+};
+
+// The minefields on the sea lanes (mines.js): [{ id, owner, a, b, strength, since }].
+const minesOf = (value) => {
+  const out = [];
+  for (const entry of list(value)) {
+    const a = pointOf(entry?.a);
+    const b = pointOf(entry?.b);
+    const strength = Math.round(numberIn(entry?.strength, 0, 100, 0));
+    if (!clean(entry?.id, 40) || !clean(entry?.owner) || !a || !b || !(strength > 0) || out.length >= 200) continue;
+    out.push({ id: clean(entry.id, 40), owner: clean(entry.owner), a, b, strength, since: clean(entry.since, 40) });
   }
   return out;
 };
@@ -1202,6 +1216,8 @@ export const forcesForViewer = (forces, viewer) => {
     drops: all.drops.filter((entry) => mine(entry.owner)),
     // (A path of fire is seen by the one who fired it, the one it fell on, and those whose side found what fired it.)
     paths: all.paths.filter((path) => mine(path.o) || mine(path.v) || list(path.w).some(mine)),
+    // (A minefield is seen by its layer alone.)
+    mines: all.mines.filter((field) => mine(field.owner)),
     // (What it found is its own.)
     sightings: Object.fromEntries(Object.entries(all.sightings).filter(([name]) => mine(name))),
   });

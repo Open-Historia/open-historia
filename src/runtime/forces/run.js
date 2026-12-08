@@ -54,6 +54,7 @@ import { leftAlone } from "./advised.js";
 import { dropTroops, flyTo, flyTroops, interceptCarried } from "./air.js";
 import { airMissions, airMorning, enlistAir, layDownWings, rebaseWing, sendWings, wingsEvening, wingsResult } from "./airWar.js";
 import { seaFires } from "./fires.js";
+import { mineDay } from "./mines.js";
 import { commandSea, supplyOverBeach, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
 import { fileNearby, sheetOf } from "./nearby.js";
@@ -459,6 +460,8 @@ export const createForcesRun = (input = {}, from = null) => {
   // aircraft are (`airOf`: 0 for a country with no air force: its wings fly as an ordinary country's).
   // (And the formations a player asked flown in, as time passes: air.js dropTroops.)
   run.drops = list(stored.drops);
+  // (The minefields on the sea lanes: mines.js.)
+  run.mines = list(stored.mines).map((field) => ({ ...field }));
   enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince });
   // The parts of formations that wait to step off (deploy.js), each on the day of this run its date falls on.
   // What each staff last did (staff.js), by its country's name as compared: { owner, looked, foes, struck, mobilised },
@@ -1117,6 +1120,8 @@ export const createForcesRun = (input = {}, from = null) => {
     seaFires(run);
     fightDay(run);
     fightAtSea(run);
+    // (Minefields laid, struck and swept: mines.js.)
+    mineDay(run);
     // (And those afloat or flying that the enemy's wings, or his ships, catch on the way.)
     interceptCarried(run);
     // (Those aboard a ship a battle held are where it was held.)
@@ -1205,6 +1210,7 @@ export const createForcesRun = (input = {}, from = null) => {
       airs: stored.airs,
       hangars: run.hangars.map(({ began: _began, ...entry }) => entry),
       drops: run.drops,
+      mines: run.mines,
       paths: run.fidelity === TRIAL_FIDELITY ? [] : run.airPaths,
       sightings: hiddenSeen(run),
     });

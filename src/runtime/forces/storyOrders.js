@@ -232,7 +232,7 @@ const fleetOrder = (run, owner, order, place) => {
   }
   const at = place?.at ?? null;
   // Of its fleets afloat: those of the kind said, else its warships (transports go only where they carry: land).
-  const mine = run.fleets.filter((ship) => !ship.gone && ship.owner === owner && (typeNamed(run, order.kind) ? ship.unitType === typeNamed(run, order.kind) : isWarship(ship)))
+  const mine = run.fleets.filter((ship) => !ship.gone && ship.owner === owner && (typeNamed(run, order.kind) ? ship.unitType === typeNamed(run, order.kind) : order.aim === "mine" ? ship.fig.role === "minelayer" : isWarship(ship)))
     .map((ship) => ({ ship, km: at ? kmBetween(ship.lng, ship.lat, at[0], at[1], run.atlas.measure) : 0 }))
     .sort((one, other) => one.km - other.km || (one.ship.id < other.ship.id ? -1 : 1))
     .map((entry) => entry.ship);
@@ -243,7 +243,15 @@ const fleetOrder = (run, owner, order, place) => {
   let given = null;
   if (order.aim === "port") given = { kind: "port" };
   else if (!place) return { done: false, reason: "no place said for its fleets" };
-  else if (order.aim === "bombard") {
+  else if (order.aim === "mine") {
+    // (Its minelayers lay a field on the water there: mines.js.)
+    const water = waterOf(run, place);
+    if (!water) return { done: false, reason: "no water there" };
+    const layers = sent.filter((ship) => ship.fig.role === "minelayer").map((ship) => ship.id);
+    if (layers.length === 0) return { done: false, reason: "none of its ships lays mines" };
+    const took = run.orderFleets(owner, layers, { kind: "mine", to: water, by: "story" });
+    return took.length > 0 ? { done: true, sent: took.length } : { done: false, reason: "the order could not be given" };
+  } else if (order.aim === "bombard") {
     // (A place ashore: its ships lie off the coast nearest it and shell it, fires.js.)
     if (place.region < 0) return { done: false, reason: "a bombardment is of a place ashore" };
     given = { kind: "bombard", to: place.at };

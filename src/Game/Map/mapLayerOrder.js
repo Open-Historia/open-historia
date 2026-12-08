@@ -154,6 +154,7 @@ export const MAP_LAYER_ORDER = [
   "forces-arrows",
   // The day's fire between ships, shore and air, the harbours and airfields in use, and the wings at them
   // (SeaAirMarks.jsx): over the arrows, under the counters and every label.
+  "sea-air-mines-line",
   "sea-air-paths-casing",
   "sea-air-paths-line",
   "sea-air-paths-head",
