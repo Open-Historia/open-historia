@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeScenarioFronts } from "../fronts/scenarioFronts.js";
-import { scenarioFrontsOnForces } from "./scenarioFronts.js";
+import { scenarioFrontsOnForces, scenarioStances } from "./scenarioFronts.js";
 import { plainStaff } from "./staff.js";
 import { forcesForViewer, normalizeForces } from "./state.js";
 import { worldOf } from "./testKit.js";
@@ -75,7 +75,7 @@ test("a front a player stands on is his own order, and his country has no stance
 
 test("a stance stands from turn to turn until an event changes it, or its country is at war no more", async () => {
   const { world, holderOf } = scene();
-  const stood = scenarioFrontsOnForces({ forces: world.forces, fronts: front({ stance: ["hold", "hold"] }), atlas: world.atlas, holderOf, date: "1916-02-21", era: 1 });
+  const stood = scenarioFrontsOnForces({ forces: world.forces, fronts: front({ stance: ["dig in", "dig in"] }), atlas: world.atlas, holderOf, date: "1916-02-21", era: 1 });
   const turn = (extra = {}) => runTurnForces({
     command: plainStaff,
     world: { forces: stood.forces, wars: stood.wars, fortifications: [], unitTypes: [] },
@@ -97,4 +97,15 @@ test("a stance stands from turn to turn until an event changes it, or its countr
   // The war over: no posture stands.
   const peace = await turn({ warsAfter: stood.wars.map((war) => ({ ...war, status: "ended", endedDate: "1916-02-22" })) });
   assert.deepEqual(peace.forces.postures, []);
+});
+
+test("a front left at \"hold\", as the Workshop adds one, is the opening order only: no stance stands, and each staff judges its war", () => {
+  const { world, holderOf } = scene();
+  const fronts = front({ stance: ["hold", "hold"] });
+  const stood = scenarioFrontsOnForces({ forces: world.forces, fronts, atlas: world.atlas, holderOf, date: "1916-02-21", era: 1 });
+  assert.deepEqual(stood.forces.postures, []);
+  assert.ok(stood.forces.orders.some((order) => order.kind === "hold"), "the line is held from the first day");
+  assert.equal(scenarioStances(fronts)("Aland"), "");
+  assert.equal(scenarioStances(front())("Aland"), "defend", "dig in is a stance the author chose: it stands");
+  assert.equal(scenarioStances(front())("Borduria"), "attack");
 });
