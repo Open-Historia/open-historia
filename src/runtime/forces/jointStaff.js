@@ -38,9 +38,9 @@
 
 import { weaponOn } from "./arms.js";
 import { inRange } from "./airWar.js";
-import { STAFF_EVERY_DAYS } from "./constants.js";
+import { SEA_DETOUR, SEA_DETOUR_KM, STAFF_EVERY_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
-import { harboursHeldBy, homePortOf, offshoreOf, orderFleets } from "./naval.js";
+import { harboursHeldBy, offshoreOf, orderFleets, portOf, withinReach } from "./naval.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { harboursOf } from "./sealanes.js";
@@ -52,8 +52,8 @@ export const BLOCKADE_ODDS = 1.3;
 export const HARBOUR_SHARE = 0.3;
 // How far from its own war, coasts and lanes its staff sends a fleet (THE THEATRE).
 export const THEATRE_KM = 1500;
-export const DETOUR = 2.5;
-export const DETOUR_KM = 500;
+export const DETOUR = SEA_DETOUR;
+export const DETOUR_KM = SEA_DETOUR_KM;
 const THEATRE_SQUARE = 10;
 // The share of the sky its fighters want before its bombers go for his bases, and below which it conserves.
 export const BASES_SHARE = 0.6;
@@ -188,7 +188,27 @@ export const jointStaff = (run, { played = { sea: new Set(), air: new Set() } } 
 
 // ---- the fleets ------------------------------------------------------------------------------
 
+// Each fleet is ordered from its own port (naval.js portOf: on the water it is on), with those of the same port: what
+// it may go after is measured from there, and a fleet with no port of its country's on its water is ordered from where
+// it lies. (A navy on two seas, Russia's on the Baltic and the Pacific, is commanded as two: neither is sent to the
+// other's port nor gone after the other's enemy.)
 const seaOrders = (run, owner, mine, reading, posture) => {
+  const groups = new Map();
+  for (const ship of [...mine].sort((one, other) => (one.id < other.id ? -1 : 1))) {
+    const port = portOf(run, ship);
+    const at = port ?? [ship.lng, ship.lat];
+    const key = port ? `${port[0]}|${port[1]}` : `@${ship.id}`;
+    (groups.get(key) ?? groups.set(key, { port, at, ships: [] }).get(key)).ships.push(ship);
+  }
+  let given = 0;
+  for (const key of [...groups.keys()].sort()) {
+    const { port, at, ships } = groups.get(key);
+    given += seaOrdersFrom(run, owner, ships, port, at, posture);
+  }
+  return given;
+};
+
+const seaOrdersFrom = (run, owner, mine, home, from, posture) => {
   const key = nameKey(owner);
   const foeKeys = new Set(run.relations.foesOf(owner).map(nameKey));
   const foes = namesOf(run, foeKeys);
@@ -201,14 +221,9 @@ const seaOrders = (run, owner, mine, reading, posture) => {
   };
   const near = theatreOf(run, owner);
   const enemyFleets = run.fleets.filter((ship) => !ship.gone && foeKeys.has(ship.key) && near([ship.lng, ship.lat]));
-  const home = homePortOf(run, owner, null);
-  const from = home ?? [mine[0].lng, mine[0].lat];
-  // (Where its fleets may be sent from home: a way at sea not far round, THE THEATRE. The nearest of what it would go
-  // after that it may, of the COAST_TRIES nearest.)
-  const reachable = (at) => {
-    const way = run.courseKm(from, at);
-    return way !== null && way <= DETOUR * km(run, from, at) + DETOUR_KM;
-  };
+  // (Where its fleets may be sent from their port: a way at sea not far round, THE THEATRE. The nearest of what it
+  // would go after that it may, of the COAST_TRIES nearest.)
+  const reachable = (at) => withinReach(run, from, at);
   const nearestReachable = (things) => {
     const sorted = things.map((thing) => ({ thing, far: km(run, [thing.lng, thing.lat], from) })).sort((one, other) => one.far - other.far || (one.thing.id < other.thing.id ? -1 : 1));
     for (const { thing } of sorted.slice(0, COAST_TRIES)) if (reachable([thing.lng, thing.lat])) return thing;

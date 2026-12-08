@@ -145,3 +145,36 @@ test("nor round a continent: an enemy's coast across a strip of land, by sea onl
     assert.ok(kmBetween(port[0], port[1], now.lng, now.lat, measure) < 300, `it keeps to its own sea: ${now.lng}, ${now.lat}`);
   }
 });
+
+test("a navy on two waters is commanded as two: each fleet keeps to its own water and its own port, never the capital's on the other", () => {
+  // Aland's capital lies by a lake in the north; its fleet lies on the sea in the south, which Isla's coast is on.
+  const W = 10;
+  const layout = ["A".repeat(W), "A" + "~".repeat(W - 2) + "A", "A".repeat(W), "~".repeat(W), "IIII" + "~".repeat(W - 4)];
+  const world = worldOf({ layout, legend, step: 1, wars: [war("Aland", "Isla")], cities: [{ name: "Acity", lng: 25.5, lat: 51.5, population: 1e6, capital: true }, { name: "Icity", lng: 21.5, lat: 47.5, population: 1e6, capital: true }] });
+  const port = world.place(3, 6);
+  const fleet = world.fleet("Aland", 3, 7, { unitType: of("Battleship").id, kind: "capital", port });
+  const run = world.begin({ arms: false, unitTypes: carrierAge, players: ["Isla"] });
+  for (let day = 0; day < 6; day += 1) run.step();
+  const ship = run.fleets.find((entry) => entry.id === fleet.id);
+  assert.ok(ship.order, "it was given an order");
+  assert.notEqual(ship.order.state, "stopped", `${ship.order.kind}: ${ship.order.reason ?? ""}`);
+  const southSea = 52 - 3;
+  assert.ok(ship.lat < southSea, `it lies on its own sea: ${ship.lat}`);
+  if (ship.order.to) assert.ok(ship.order.to[1] < southSea, `and is sent nowhere on the lake: ${ship.order.to}`);
+});
+
+test("a blockade keeps its station on the water it is on: never off the enemy's lake shore nearest it", () => {
+  // Isla's lake lies nearer Aland's fleet as the crow flies than Isla's coast on the sea.
+  const W = 12;
+  const layout = ["I".repeat(W), "I" + "~".repeat(W - 2) + "I", "I".repeat(W), "A".repeat(W - 2) + "II", "~".repeat(W)];
+  const world = worldOf({ layout, legend, step: 1, wars: [war("Aland", "Isla")] });
+  const fleet = world.fleet("Aland", 4, 4, { unitType: of("Battleship").id, kind: "capital", port: world.place(4, 4) });
+  world.forces.fleets.find((entry) => entry.id === fleet.id).order = { kind: "blockade", against: "Isla", by: "player", state: "standing" };
+  const run = world.begin({ arms: false, unitTypes: carrierAge, players: ["Aland", "Isla"] });
+  for (let day = 0; day < 3; day += 1) run.step();
+  const ship = run.fleets.find((entry) => entry.id === fleet.id);
+  assert.notEqual(ship.order.state, "stopped", ship.order.reason ?? "");
+  const onLake = (place) => place[0] > 21 && place[0] < 20 + W - 1 && place[1] > 49.9 && place[1] < 51.1;
+  assert.ok(ship.order.to && !onLake(ship.order.to), `off Isla's coast on the sea: ${ship.order.to}`);
+  assert.ok(!onLake([ship.lng, ship.lat]));
+});
