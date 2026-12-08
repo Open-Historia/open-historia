@@ -188,7 +188,7 @@ test("the ground on the tree: a place is held by its leaf, painted, else by its 
   ground.handOver(region, "Aland", "Neutralia");
   assert.equal(ground.holderAt(lng - 0.4, lat), "Neutralia");
   assert.equal(ground.holderAt(lng, lat), "Borduria");
-  ground.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 30, [region], null, (name) => name === "Borduria");
+  ground.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 30, [region], (name) => name === "Borduria");
   assert.equal(ground.holderAt(lng, lat), "Aland");
   assert.equal(ground.holderAt(lng - 0.4, lat), "Neutralia");
   assert.equal(ground.holderAt(lng, lat + 0.35), "Borduria", "past its breadth");

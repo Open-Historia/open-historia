@@ -13,8 +13,7 @@
 //               records is its new holder's at once, its border the map's own
 //   painting    troops paint ground from their own ways, as taking.js lays
 //               them: a band along the way a part went, so many kilometres to
-//               each side (or the shape a line swept, and its breadth round
-//               it). Every leaf it covers becomes its painter's where its
+//               each side. Every leaf it covers becomes its painter's where its
 //               painter may take it (`takes`); a leaf its edge crosses is
 //               halved down to FRONT_DEPTH (under a kilometre) and the halves
 //               under its middle taken. No stamp, no circle, no shape that was
@@ -90,40 +89,24 @@ const crosses = (ax, ay, bx, by, cx, cy, dx, dy) => {
   const d4 = turnOf(ax, ay, bx, by, dx, dy);
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 };
-// A band: what it covers (its way, or the shape of corners going round) and its breadth, in kilometres east and north
-// of its first corner, at the scale of the flat world where it lies; its box in units. `shift` moves it a turn of the
-// world (a band over the 180th meridian is painted on both sides of it).
-const bandOf = (from, to, km, more, shift = 0) => {
+// A band: the way it covers and its breadth, in kilometres east and north of its first end, at the scale of the flat
+// world where it lies; its box in units. `shift` moves it a turn of the world (a band over the 180th meridian is
+// painted on both sides of it).
+const bandOf = (from, to, km, shift = 0) => {
   const lng0 = Number(from[0]);
   const lat0 = Number(from[1]);
-  const lngs = [lng0, lng0 + homeLng(Number(to[0]) - lng0)];
-  const lats = [lat0, Number(to[1])];
-  for (let at = 0; more && at + 1 < more.length; at += 2) {
-    lngs.push(lng0 + homeLng(Number(more[at]) - lng0));
-    lats.push(Number(more[at + 1]));
-  }
-  let middle = 0;
-  for (const lat of lats) middle += lat;
-  const [sx, sy] = kmPerUnitAt(middle / lats.length);
+  const lng1 = lng0 + homeLng(Number(to[0]) - lng0);
+  const lat1 = Number(to[1]);
+  const [sx, sy] = kmPerUnitAt((lat0 + lat1) / 2);
   const x0 = toX(homeLng(lng0)) + shift;
   const y0 = toY(lat0);
-  const core = [];
-  for (let at = 0; at < lngs.length; at += 1) core.push((toX(lngs[at]) - toX(lng0)) * sx, (toY(lats[at]) - y0) * sy);
   // (A way of no length is the place it stood.)
-  if (core.length === 4 && core[2] === 0 && core[3] === 0) core.length = 2;
-  let west = Infinity;
-  let east = -Infinity;
-  let south = Infinity;
-  let north = -Infinity;
-  for (let at = 0; at < core.length; at += 2) {
-    west = Math.min(west, core[at]);
-    east = Math.max(east, core[at]);
-    south = Math.min(south, core[at + 1]);
-    north = Math.max(north, core[at + 1]);
-  }
-  return { x0, y0, sx, sy, core, r: km, west: x0 + (west - km) / sx, east: x0 + (east + km) / sx, south: y0 + (south - km) / sy, north: y0 + (north + km) / sy };
+  const ex = (toX(lng1) - toX(lng0)) * sx;
+  const ey = (toY(lat1) - y0) * sy;
+  const core = ex === 0 && ey === 0 ? [0, 0] : [0, 0, ex, ey];
+  return { x0, y0, sx, sy, core, r: km, west: x0 + (Math.min(0, ex) - km) / sx, east: x0 + (Math.max(0, ex) + km) / sx, south: y0 + (Math.min(0, ey) - km) / sy, north: y0 + (Math.max(0, ey) + km) / sy };
 };
-// How far a place (kilometres from the band's first corner) is from what a band covers: 0 inside its shape.
+// How far a place (kilometres from the band's first end) is from the way a band covers.
 const offCore = (band, px, py) => {
   const { core } = band;
   if (core.length === 2) {
@@ -131,22 +114,7 @@ const offCore = (band, px, py) => {
     const dy = py - core[1];
     return Math.sqrt(dx * dx + dy * dy);
   }
-  if (core.length === 4) return offStretch(px, py, core[0], core[1], core[2], core[3]);
-  let least = Infinity;
-  let left = 0;
-  let right = 0;
-  const corners = core.length / 2;
-  for (let at = 0; at < corners; at += 1) {
-    const ax = core[at * 2];
-    const ay = core[at * 2 + 1];
-    const bx = core[((at + 1) % corners) * 2];
-    const by = core[((at + 1) % corners) * 2 + 1];
-    const turn = turnOf(ax, ay, bx, by, px, py);
-    if (turn > 0) left += 1;
-    else if (turn < 0) right += 1;
-    least = Math.min(least, offStretch(px, py, ax, ay, bx, by));
-  }
-  return left === corners || right === corners ? 0 : least;
+  return offStretch(px, py, core[0], core[1], core[2], core[3]);
 };
 // How a triangle (its corners in units) lies to a band: 0 apart, 1 partly under it, 2 wholly under it.
 const km = new Float64Array(6);
@@ -161,9 +129,9 @@ const lieOf = (band, v) => {
   const d2 = offCore(band, km[4], km[5]);
   if (d0 <= r && d1 <= r && d2 <= r) return 2;
   if (d0 <= r || d1 <= r || d2 <= r) return 1;
-  // (Nearer than its breadth somewhere along an edge, or what it covers within the triangle.)
-  const corners = core.length / 2;
-  for (let at = 0; at < corners; at += 1) {
+  // (Nearer than its breadth somewhere along an edge, or its way within the triangle or across it.)
+  const ends = core.length / 2;
+  for (let at = 0; at < ends; at += 1) {
     const px = core[at * 2];
     const py = core[at * 2 + 1];
     const one = turnOf(km[0], km[1], km[2], km[3], px, py);
@@ -174,15 +142,8 @@ const lieOf = (band, v) => {
       if (offStretch(px, py, km[edge], km[edge + 1], km[(edge + 2) % 6], km[(edge + 3) % 6]) <= r) return 1;
     }
   }
-  if (corners >= 2) {
-    const sides = corners === 2 ? 1 : corners;
-    for (let at = 0; at < sides; at += 1) {
-      const ax = core[at * 2];
-      const ay = core[at * 2 + 1];
-      const bx = core[((at + 1) % corners) * 2];
-      const by = core[((at + 1) % corners) * 2 + 1];
-      for (let edge = 0; edge < 6; edge += 2) if (crosses(ax, ay, bx, by, km[edge], km[edge + 1], km[(edge + 2) % 6], km[(edge + 3) % 6])) return 1;
-    }
+  if (ends === 2) {
+    for (let edge = 0; edge < 6; edge += 2) if (crosses(core[0], core[1], core[2], core[3], km[edge], km[edge + 1], km[(edge + 2) % 6], km[(edge + 3) % 6])) return 1;
   }
   return 0;
 };
@@ -586,9 +547,9 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
 
   // Whether a band may cover any of a region: their boxes meet (what it covers of it is found leaf by leaf: claim).
-  const reaches = (region, from, to, breadth, more = null) => {
+  const reaches = (region, from, to, breadth) => {
     const record = atlas.regions[region];
-    const band = bandOf(from, to, breadth, more);
+    const band = bandOf(from, to, breadth);
     for (const shape of record.shapes) {
       for (const turn of [0, -360, 360]) {
         const west = toX(shape.west + turn);
@@ -648,12 +609,12 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
   // (`wantOf(region, hold)`: where no leaf of any square under the band has ground it would take, it paints nothing,
   // halves nothing and notes no edge, and the tree is not gone down: quiet ground.)
-  const paintBand = (from, to, breadth, more, want, changed, painted, edge, wantOf = null) => {
-    const band = bandOf(from, to, breadth, more);
+  const paintBand = (from, to, breadth, want, changed, painted, edge, wantOf = null) => {
+    const band = bandOf(from, to, breadth);
     if (wantOf && noPair(band.west, band.south, band.east, band.north, (region, hold) => wantOf(region, hold) >= 0, true)) return;
     paint(band, want, changed, painted, edge);
-    if (band.west < 0) paint(bandOf(from, to, breadth, more, X_TURN), want, changed, painted, edge);
-    if (band.east > X_TURN) paint(bandOf(from, to, breadth, more, -X_TURN), want, changed, painted, edge);
+    if (band.west < 0) paint(bandOf(from, to, breadth, X_TURN), want, changed, painted, edge);
+    if (band.east > X_TURN) paint(bandOf(from, to, breadth, -X_TURN), want, changed, painted, edge);
   };
   // Whether a leaf, or a node it was halved from today, lay partly under the edge of a painter's band today.
   const onEdge = (edge, n) => {
@@ -714,10 +675,10 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (!each.has(cell)) each.set(cell, [lng, lat, name]);
   };
 
-  // A band taken: from one place to another (with `more`, the shape those corners make), so many kilometres to each
-  // side, in the regions given; with `takes`, only of those it takes ground of.
+  // A band taken: from one place to another, so many kilometres to each side, in the regions given; with `takes`, only
+  // of those it takes ground of.
   // (Returns how many leaves it painted: 0 where it changed nothing.)
-  const claim = (owner, from, to, breadth, regions, more = null, takes = null) => {
+  const claim = (owner, from, to, breadth, regions, takes = null) => {
     const name = clean(owner);
     if (!name || !(breadth > 0)) return 0;
     const code = codeFor(name);
@@ -740,7 +701,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     const changed = new Set();
     const painted = [];
     const edge = s.edges.get(code) ?? s.edges.set(code, new Set()).get(code);
-    paintBand(from, to, breadth, more, want, changed, painted, edge, wantOf);
+    paintBand(from, to, breadth, want, changed, painted, edge, wantOf);
     for (const n of painted) s.todayLaid.push(n, code);
     if (painted.length > 0) closeSpecks(painted, want, isMine, edge, changed);
     // (The way it was laid along, a place every WAY_KM, in each region of it painted: where carts can go.)
