@@ -364,6 +364,7 @@ const NEW_UPDATES = [
             items: [
               "Your games, scenarios, Workshop maps, settings, AI connections and keys, and achievements.",
               "Restore points and downloaded maps stay on each device.",
+              "A scenario you got from the Community tab and did not change is not uploaded: your other devices download it from the community again, and that never counts as an import.",
               "When a game, scenario or Workshop map was changed on two devices, both copies are kept.",
             ],
           },

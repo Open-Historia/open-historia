@@ -110,6 +110,9 @@ export const SyncDetails = ({ sync, vault, compact = false }) => {
             : <span>Sync finished: {result.received} received, {result.sent} sent.</span>}
         </p>
       )}
+      {result && result.linked > 0 && <p style={line}>From the community, sent as a link and not uploaded: {result.linked}</p>}
+      {result && result.changed > 0 && <p style={line}>From the community but changed since, so uploaded: {result.changed}</p>}
+      {result && result.missed > 0 && <p style={{ ...line, color: "#fde68a" }}>Not received from the community hub: {result.missed}. The Account page says which, and why.</p>}
       {result && result.copies.map(({ name, copy }, index) => (
         <p key={`${name}-${index}`} style={line}>“{name}” was changed on two devices, so both were kept. The other device&apos;s copy is “{copy}”.</p>
       ))}

@@ -43,6 +43,9 @@ import { sendStats } from "../stats.js";
 // first look at what changed, not with the menu.
 import { QuotaError } from "./errors.js";
 import { editorOpenOn } from "./openEditors.js";
+import { HUB_FILE_TEXTS } from "../../runtime/hubFiles.js";
+
+const HUB_FILE_NOT_RELEASED = HUB_FILE_TEXTS.notReleased;
 
 const INITIAL = Object.freeze({
   // off | locked | idle | syncing | error | quota | limit | full
@@ -64,7 +67,7 @@ const INITIAL = Object.freeze({
   toSend: null,
   // This device never synced this account.
   never: false,
-  // What the last press did: { at, received, sent, copies: [{ name, copy }] }.
+  // What the last press did: { at, received, sent, copies: [{ name, copy }], linked, changed }.
   result: null,
   // The device has AI keys and this account has not been told yet whether
   // they may sync to it (the Account page asks: answerKeysQuestion).
@@ -268,8 +271,13 @@ const makeEngine = async (account, { onProgress = () => {} } = {}) => {
       // A run that only receives uploads nothing, so the keys source may be
       // there for it: what the account holds arrives either way.
       include: { keys: keysChoice === "yes" },
+      // What the community hub already holds travels as a reference
+      // (hubReference.js). Every download sync makes is a download "again":
+      // the source asks for nothing else, so it is never counted as an import.
       hub: {
-        download: async (pointer) => (await import("../../runtime/hubPosts.js")).downloadHubScenario(pointer),
+        download: async (reference) => (await import("../../runtime/hubPosts.js")).downloadHubScenario(reference),
+        // The hub no longer has that file (its post was updated or taken down).
+        isGone: (error) => String(error?.message || "") === HUB_FILE_NOT_RELEASED,
       },
       onAchievementsChanged: async () => (await import("../../runtime/achievements/profileStore.js")).loadAchievementProfile({ force: true }),
       onModsChanged: async () => (await import("../../runtime/mods/modStore.js")).loadModLibrary({ force: true }),
@@ -314,6 +322,13 @@ const resultOf = (outcome, at) => ({
   received: Number(outcome.applied) || 0,
   sent: Number(outcome.pushed) || 0,
   copies: (outcome.notes ?? []).filter((note) => note.conflict).map((note) => ({ name: note.name || "", copy: note.copy || "" })),
+  // Of what was sent: how many went as references to the community hub (not
+  // uploaded), and how many copies of community posts were uploaded because
+  // they are no longer the post's file (hubReference.js).
+  linked: (outcome.notes ?? []).filter((note) => note.sent === "reference").length,
+  changed: (outcome.notes ?? []).filter((note) => note.sent === "changed").length,
+  // And what could not be had from the hub again (said by name on the Account page).
+  missed: (outcome.notes ?? []).filter((note) => note.hub).length,
 });
 
 const runSync = async ({ reason = "", retryFailed = false } = {}) => {

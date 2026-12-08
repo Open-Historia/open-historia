@@ -586,6 +586,15 @@ const SyncNote = ({ entry, limit }) => {
   const count = Number(entry.deletionsHeld) || 0;
   const unreadable = Number(entry.unreadable) || 0;
   if (unreadable) return <li>{unreadable} synced things could not be read on this device and were set aside. Press Sync to try them again.</li>;
+  // What came from the community hub travels as a link to its post
+  // (account/sync/hubReference.js): what went that way, and what could not
+  // be had from the hub again. Nothing else is ever put in a scenario's place.
+  if (entry.sent === "reference") return null;
+  if (entry.sent === "changed") return <li>“{name}” came from the community and was changed since, so your own copy was uploaded.</li>;
+  if (entry.hub === "changed") return <li>“{name}” is not the community post&apos;s file any more: the post was updated, or it was changed on your other device. Nothing was put in its place. It arrives once the device that has it syncs again; to use the community&apos;s current version instead, import it from the Community tab.</li>;
+  if (entry.hub === "gone") return <li>“{name}” came from a community post that is no longer there. Nothing was put in its place: it arrives once the device that has it syncs again.</li>;
+  if (entry.hub === "waiting") return <li>“{name}” waits for the device that has it to sync again.</li>;
+  if (entry.hub === "unreachable") return <li>“{name}” could not be downloaded from the community hub just now. Press Sync to try again.</li>;
   if (entry.unavailable) return <li>Some of your things could not be read on this device, so they sat this sync out. Nothing was changed.</li>;
   if (entry.missing) return <li>Something could not be uploaded completely. It is tried again the next time you sync.</li>;
   // (A copy kept beside a game is said with the result: SyncDetails.)
@@ -679,7 +688,7 @@ const SyncCard = ({ account, vault, config }) => {
           <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.78rem", fontVariantNumeric: "tabular-nums", marginTop: "0.4rem" }}>{used} MB of {quota} MB used</div>
         </div>
       )}
-      {notes.some((entry) => !entry.conflict) && (
+      {notes.some((entry) => !entry.conflict && entry.sent !== "reference") && (
         <ul style={{ color: "rgba(255,255,255,0.8)", display: "flex", flexDirection: "column", fontSize: "0.84rem", gap: "0.5rem", lineHeight: 1.5, margin: "1rem 0 0", paddingLeft: "1.1rem" }}>
           {notes.map((entry, index) => <SyncNote entry={entry} key={`${entry.kind}-${index}`} limit={config?.maxItemBytes || 0} />)}
         </ul>

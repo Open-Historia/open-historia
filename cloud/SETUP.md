@@ -62,7 +62,7 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 | Setting | Default | What |
 |---|---|---|
 | `OH_SYNC_TOTAL_GB` | 8 | **The storage ceiling.** What ALL accounts may store in R2 together. R2's free storage is 10 GB in all and R2 bills past it, so once this is reached new uploads are refused with a message (`storage-full`) and everything else keeps working. 8 leaves room for the profiles, the leaderboard and what is uploaded between the cron's hourly counts. Raise it if you choose to pay for storage ($0.015 a GB a month past 10 GB: 100 GB is about $1.35 a month). |
-| `OH_SYNC_QUOTA_MB` | 25 | Space ONE account has for synced things in R2 (encrypted, compressed): some twenty-five ordinary games, or a few with their own scenarios. With the ceiling at 8 GB that is 320 accounts filled to the brim, or about 1,600 at a typical 5 MB. Raise it together with `OH_SYNC_TOTAL_GB`. |
+| `OH_SYNC_QUOTA_MB` | 25 | Space ONE account has for synced things in R2 (encrypted, compressed): some twenty-five ordinary games, or a few with their own scenarios. With the ceiling at 8 GB that is 320 accounts filled to the brim, or about 4,000 at a typical 2 MB (scenarios from the community are not uploaded: below). Raise it together with `OH_SYNC_TOTAL_GB`. |
 | `OH_SYNC_MAX_ITEM_MB` | 64 | The largest single item (a game or scenario, before compression). |
 | `OH_SYNC_MAX_PACKS` | 2,000 | Packs (R2 objects) one account may hold. A sync is one pack, and the cron removes a pack once nothing points at it, so an account holds a few dozen. Also what keeps a listing of an account's packs to two pages. |
 | `OH_SYNC_MAX_INDEX_KB` | 512 | What one account's rows may take in D1 (each item's chunk list, where its chunks are, its sealed description, and 200 bytes a row). A typical account is 30 to 60 KB. |
@@ -114,6 +114,23 @@ The trade-off, and how it is held:
 - **Resuming is unchanged**: commits are idempotent as before, and a pack that went up before its commit is remembered on the device and pointed at, not sent again.
 - **The cron** removes a pack a day after nothing points at it. An account that syncs leaves one behind most days, so the cron now looks at accounts twelve times an hour (180 accounts an hour, about 4,300 a day; each look is one listing and about three rows). Past that many accounts syncing in a day, dead packs wait longer and count against their account's space and the ceiling until their turn.
 
+## What is not uploaded at all: the community's own files
+
+The owner, 2026-12-07: "can scenarios be synced by downloading from the ws repo to save? can other stuff be done that way too? make it so it doesnt add to the import counter to do that".
+
+A scenario installed from the community hub and not changed since is **not uploaded**. What syncs is a reference, sealed like everything else: the post, the checked copy in the hub's releases it was installed from, and the fingerprint of the scenario's content. Another device downloads the file from the hub itself, through the same reader and import as an ordinary install, and keeps it only if what it became has that fingerprint (`src/account/sync/hubReference.js`).
+
+| | In R2 | Counted against |
+|---|---|---|
+| A scenario from the community, unchanged | under 2 KB (the reference) | – |
+| A scenario the player made or changed (measured on the desktop's store: even a small one exports 5.9 MB, because a scenario carries its map's geometry) | about 1.7 MB the first one; a second on the same map shares its chunks | the account's 25 MB, the ceiling |
+| A game of 2.6 MB | about 0.35 MB | the same |
+
+- **Decided by content, not by a mark.** The receiving device compares fingerprints; if they differ (the post was updated, the other device's copy was changed without the store noticing, the link was never true), the hub's file is not kept in its place: the sync says so, marks the item in the account, and the device that has the scenario uploads its own copy at its next sync. The same when the post is gone. Until another device has restored a reference, nobody has checked it (hubReference.js says what that leaves).
+- **Never an import.** A download made by sync takes the copy whose downloads the hub does not count, and sends nothing to the import counter (`hubReference.test.js` fails if it ever does). The player's own first install is counted once, as before.
+- **Cross-device.** Two desktop installs of one file have the same fingerprint (`hubReferenceStore.test.js`). The website's and the Android app's store was not held to the same test: if it exports a scenario differently from the desktop's, a reference between a computer and a phone is refused by the fingerprint and that scenario is uploaded after all (safe; nothing saved for it).
+- **What else already travels by reference, or not at all:** the two scenarios that ship with the game (never listed for sync); downloaded map tiles and basemaps, music, language packs and translation models (never synced: each device fetches its own); the flag library (not synced; a flag set on a country travels inside its scenario or game). **Not done:** mods installed from the hub are uploaded with the rest of the mod list, because an installed mod does not record the post it came from (they are small: a list of them is typically tens of KB); and the game's own map geometry inside a scenario of the player's own (about 1.7 MB, once an account).
+
 ## Expected use of the free plan
 
 Counted on the tests' stand-ins (D1 as SQLite, R2 in memory; `node cloud/dev/measure.mjs` prints them), **not on Cloudflare**. D1 counts every index entry a write changes as a row; those are added by hand below, so the row figures are estimates.
@@ -143,14 +160,14 @@ What still runs by itself, per signed-in player and day of play: one token renew
 | R2 class A, of 1,000,000 a month: half / all | 120,000 / 180,000 | 300,000 / 431,000 | 431,000 / 581,000 |
 | R2 class B, of 10,000,000 a month | under 100,000 | under 250,000 | under 500,000 |
 | Durable Object requests, of 100,000 a day (a fifth of players in public lobbies) | 6,000 | 15,000 | 30,000 |
-| R2 storage, of 10 GB (the ceiling is 8): accounts that sync × about 5 MB | 5 to 10 GB | 12 to 25 GB | 25 to 50 GB |
-| **Fits the free plan?** | Operations: yes. Storage: full at about 1,600 accounts that sync | **No**: D1's rows run out at about 3,500 to 4,600 daily players | **No**: D1's rows at two to three times the allowance |
-| **Paid, a month** | $0, or up to $0.60 for storage (50 GB if every account filled its 25 MB) | $5 (Workers Paid) + $0.25 to $1.75 for storage | $5 (Workers Paid) + $0.60 to $3.60 for storage |
+| R2 storage, of 10 GB (the ceiling is 8): accounts that sync × about 2 MB (their games; the community's scenarios are references) | 2 to 4 GB | 5 to 10 GB | 10 to 20 GB |
+| **Fits the free plan?** | **Yes**, operations and storage (the ceiling is reached at about 4,000 accounts that sync) | **No**: D1's rows run out at about 3,500 to 4,600 daily players | **No**: D1's rows at two to three times the allowance |
+| **Paid, a month** | $0 (up to $0.60 for storage only if every account filled its 25 MB: 50 GB) | $5 (Workers Paid) + $0 to $1.75 for storage | $5 (Workers Paid) + $0.15 to $3.60 for storage |
 
 Bounded whatever happens: sync's packs at 600,000 class A a month, the cron's listings at 135,000, profiles at 151,000 and the leaderboard at 720: 887,000 of R2's free 1,000,000. Sync's reads at 6,000,000 class B a month of 10,000,000. Sync's rows at 60,000 a day of D1's 100,000.
 
 **What runs out first, honestly:**
-1. **R2 storage**, at about 1,600 accounts that have synced (320 if every one filled its 25 MB). Nothing is billed: the ceiling refuses new uploads with a message, and everything else goes on. This is by accounts that ever synced, not by daily players, so it comes before anything below. To go past it, raise `OH_SYNC_TOTAL_GB` and pay R2's $0.015 a GB a month past 10 GB.
+1. **R2 storage**, at about 4,000 accounts that have synced (320 if every one filled its 25 MB; scenarios from the community take none of it). Nothing is billed: the ceiling refuses new uploads with a message, and everything else goes on. This is by accounts that ever synced, not by daily players, so it comes before anything below. To go past it, raise `OH_SYNC_TOTAL_GB` and pay R2's $0.015 a GB a month past 10 GB.
 2. **D1 rows written** (100,000 a day), at about 3,500 daily signed-in players if all of them press Sync, 4,600 if half do, 6,600 if none does. Past it every write fails until 00:00 UTC, signing in and renewing among them: the game says sync stopped or that it could not sign in, keeps everything on the device, and single player is never affected. Sync alone cannot do this (its own total is 60,000 a day); renewals, counts and profiles are the rest, and they are not bounded per day. **The free plan does not carry 5,000 or 10,000 daily signed-in players.**
 3. **The database's size** (500 MB on the free plan), at several thousand accounts that sync; sync's rows are held at 300 MB by the Worker.
 4. Workers requests (100,000 a day) at about 16,000 daily signed-in players; R2 class A never, by the bounds above.

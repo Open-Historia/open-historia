@@ -83,6 +83,14 @@
 // the account already has), what it sent that was not answered yet, and the
 // packs it uploaded lately.
 //
+// What the community hub already holds is not uploaded (hubReference.js): a
+// scenario that is still exactly a community post's file travels as a
+// reference, which the other device restores from the hub itself. When it
+// cannot (the post was updated or is gone), nothing else is put in its place:
+// the row is set aside and said, and the item is marked in the account
+// (`refuted`, in its sealed description), so the device that still has the
+// scenario uploads its own copy at its next sync.
+//
 // `run({ push: false })` only receives (steps 1 and 2), and says what this
 // device has of its own (`own`): status.js asks before a device's things
 // first go up to an account.
@@ -150,7 +158,7 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
     } catch {
       // a damaged state starts afresh: everything is compared again, nothing lost
     }
-    return { v: STATE_VERSION, rev: 0, items: {}, pending: {}, failed: {}, sent: {}, keys: {}, uploaded: {} };
+    return { v: STATE_VERSION, rev: 0, items: {}, pending: {}, failed: {}, sent: {}, keys: {}, uploaded: {}, refuted: {} };
   };
   const persist = (state) => {
     try {
@@ -186,6 +194,7 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
     state.sent ??= {};
     state.keys ??= {};
     state.uploaded ??= {};
+    state.refuted ??= {};
     try {
       return await runWith(state, { retryFailed, push });
     } finally {
@@ -244,7 +253,10 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       return map;
     };
     const localScenarioOf = (key) => Object.values(state.items).find((item) => item.kind === "scenario" && item.key === key)?.localId || "";
-    const scenarioKeyOf = (localId) => Object.values(state.items).find((item) => item.kind === "scenario" && item.localId === localId)?.key || "";
+    // (A scenario going up in this same push has its key already, though its
+    // commit is not answered yet: a game sent with it names it all the same.)
+    const scenarioKeyOf = (localId) => Object.values(state.items).find((item) => item.kind === "scenario" && item.localId === localId)?.key || state.keys[`scenario
+${localId}`] || "";
 
     // The row's chunks (except those in `have`), from the packs that hold
     // them, opened. A pack's other chunks are passed over unopened.
@@ -327,10 +339,18 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
     // when Sync is pressed (it would be downloaded again for nothing); a failure here
     // (a store that refused a write) is tried again at every run.
     let unreadable = 0;
-    const setAside = (row, error, { unreadable: bad = Boolean(error?.unreadable) } = {}) => {
+    // References the hub could not restore (`hub`: "changed", "gone" or
+    // "unreachable"), to be said, and for the first two told to the account.
+    const refuting = [];
+    const setAside = (row, error, { unreadable: bad = Boolean(error?.unreadable), meta = null } = {}) => {
       console.warn("[sync] a synced item could not be applied:", error?.message || error);
       state.failed[row.id] = bad ? { ...row, manual: true } : row;
       delete state.pending[row.id];
+      if (error?.hub) {
+        notes.push({ kind: meta?.kind ?? "scenario", name: meta?.name ?? "", hub: error.hub });
+        if (meta && error.hub !== "unreachable") refuting.push({ row, meta, reason: error.hub });
+        return;
+      }
       unreadable += 1;
     };
     // Handled (applied, or nothing to do): no longer waiting or set aside.
@@ -396,6 +416,22 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       const source = byKind.get(kind);
       if (!source) {
         settled(row);
+        return;
+      }
+      // A device could not restore this item's reference from the hub. On
+      // another device that has the thing itself, nothing is downloaded or
+      // written: it is marked, and the push below uploads its own copy. On a
+      // device that has not (or on the one that said so), it waits for that
+      // upload, and nothing of its own is pushed over it meanwhile.
+      if (meta?.refuted) {
+        if (known && state.refuted[row.id] !== row.rev) {
+          settled(row);
+          record(row.id, { rev: row.rev, ...placesOf(row), byValue: true, stamp: "" });
+        } else {
+          state.failed[row.id] = { ...row, manual: true };
+          delete state.pending[row.id];
+          notes.push({ kind, name: meta.name || "", hub: "waiting" });
+        }
         return;
       }
       // Its store could not be listed: it waits for a run that can.
@@ -514,7 +550,7 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       try {
         await applyRow(entry);
       } catch (error) {
-        setAside(entry.row, error);
+        setAside(entry.row, error, { meta: entry.meta });
       }
       // Recorded as it happens: a page closed mid-run repeats nothing.
       persist(state);
@@ -738,7 +774,7 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
     // is being moved out of a pack that is mostly dead.
     const pushEntry = async (source, entry, itemId, item, { repack = false } = {}) => {
       const kind = source.kind;
-      const { meta, parts } = await source.read(entry);
+      const { meta, parts } = await source.read(entry, { byValue: Boolean(item?.byValue) });
       const cut = cutItem(parts, keys);
       const chunkIds = [...cut.chunks.keys()];
       const same = Boolean(item) && sameList(item.chunks, chunkIds) && !item.revive;
@@ -768,13 +804,16 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       // A revived item's chunks are all sent again: the cron may have
       // collected the packs it remembers.
       if (item?.revive) for (const chunkId of chunkIds) if (!queued.has(chunkId)) held.delete(chunkId);
+      // Said in the summary: what went as a reference to the community hub,
+      // and what was uploaded because it is no longer the hub's file.
+      if (!repack && meta.hub) notes.push({ kind, name: meta.name || "", sent: meta.hub });
       const staging = {
         id,
         baseRev: item?.rev ?? 0,
         size,
         chunkIds,
         meta: sealMeta(keys, id, description),
-        localBase: { kind, key, localId: entry.localId, stamp: entry.stamp },
+        localBase: { kind, key, localId: entry.localId, stamp: entry.stamp, ...(item?.byValue ? { byValue: true } : {}) },
         entry,
         repack,
       };
@@ -810,7 +849,14 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
         // A one-of-a-kind item with nothing in it never goes up as the
         // account's first copy (a new device's empty keys or settings).
         if (!item && source.single && source.isEmpty?.(entry.value)) continue;
-        await pushEntry(source, entry, itemId, item);
+        try {
+          await pushEntry(source, entry, itemId, item);
+        } catch (error) {
+          // A source may hold one item back (`holdBack`): it waits for the
+          // next sync, and the rest goes on.
+          if (!error?.holdBack) throw error;
+          notes.push({ kind, name: entry.name || "", heldBack: true });
+        }
       }
     }
     // Gone from this device since the last sync: gone everywhere (each device
@@ -920,6 +966,22 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       // (A second conflict here is left for the next sync.)
       entry.baseRev = current.rev;
       await commit([entry]);
+    }
+    // References this device could not restore from the hub: the account is
+    // told, so the device that has the thing uploads its own copy. The item
+    // keeps its chunks; only its sealed description gains the mark.
+    for (const { row, meta, reason } of refuting) {
+      try {
+        const marked = { id: row.id, baseRev: row.rev, size: row.size, ...placesOf(row), meta: sealMeta(keys, row.id, { ...meta, refuted: reason, device, at: new Date(now()).toISOString() }) };
+        const answer = await remote.commit([marked], device);
+        const result = answer.results?.[0];
+        if (result?.ok) {
+          state.failed[row.id] = { ...row, rev: result.rev, meta: marked.meta, manual: true };
+          state.refuted[row.id] = result.rev;
+        }
+      } catch (error) {
+        console.warn("[sync] the account could not be told a reference was not restored:", error?.message || error);
+      }
     }
     // Every commit of this run was answered: nothing is in doubt any more.
     state.sent = {};

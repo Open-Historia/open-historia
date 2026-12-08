@@ -210,6 +210,7 @@ test("the result says what came down, what went up and what was kept as a copy",
   const now = status.getSyncStatus();
   assert.equal(now.state, "idle");
   assert.deepEqual({ received: now.result.received, sent: now.result.sent, copies: now.result.copies }, { received: 2, sent: 3, copies: [{ name: "Rome", copy: "Rome (from Desktop app on Windows)" }] });
+  assert.deepEqual([now.result.linked, now.result.changed, now.result.missed], [0, 0, 0]);
   assert.ok(now.result.at > 0 && now.lastSyncAt === now.result.at);
   // What could not go because a game is open is still marked as not synced.
   assert.equal(now.waiting, 1);
