@@ -15,11 +15,11 @@ one. A scenario can have galleys and F-22s together if its designer wants them. 
 | --- | --- | --- |
 | `role` | sea, air | A hint for the staff only. Sea roles: `capital`, `escort`, `submarine`, `carrier`, `transport`, `minelayer`. Air roles: `fighter`, `bomber`, `strike`, `patrol`, `transport`, `scout`. |
 | `pace` | sea | Kilometres sailed in a day. |
-| `range` | sea, air | For air: how far from its base a wing acts in a day. For sea: how far from a friendly harbour the fleet may go. 0 means anywhere. |
+| `range` | sea, air | For air: how far from its base a wing acts in a day. For sea: how far from a harbour its side holds the fleet may go: no course that takes it farther is sailed (going home always is), and its staff sends it nowhere farther. 0 means anywhere. |
 | `weapons` | all | Up to 3, one per target kind: `{ hits, power, reach }`. `hits` is one of `ships`, `submarines`, `aircraft`, `troops`, `bases`. `power` is how hard it hits (1 is an ordinary warship's guns). `reach` is in km; an aircraft's weapon acts wherever it flies. |
 | `sees` | all | `{ ships, submarines, aircraft }`: the distance in km at which it finds each kind. |
-| `seen` | sea, air | `low` means it is found from half as far. `hidden` means only something that sees submarines can find it. |
-| `basing` | sea, air | `harbour` (sea default), `airfield` (air default), `deck` (aboard a carrier of its side), or `anywhere` on its own ground. |
+| `seen` | sea, air | `low` means it is found from half as far. `hidden` means only something that sees submarines can find it: a hidden ship or aircraft is fought, and fired on, only by what finds it so (no shore battery fires on a hidden aircraft). |
+| `basing` | sea, air | `harbour` (sea default), `airfield` (air default), `deck` (aboard a carrier of its side), or `anywhere` on its own ground: an aircraft type based anywhere needs no airfield, is moved to the very place it is sent on its side's ground, and when its ground is taken goes to its side's nearest. |
 | `carries` | sea, air | `{ what: "troops" | "aircraft", count }`. |
 | `days` | sea, air | Days to build one. |
 | `share` | sea, air | The share of a country's navy or air force raised of this type. |
@@ -76,18 +76,23 @@ These are the sea and air steps, in their place among the land steps of `run.js`
 2. Ships whose build days are done put to sea (`naval.js launchFleets`). Aircraft whose build days are done are ready at their airfield (`airWar.js launchWings`).
 3. **Sight table** (`sight.js seeDay`). Each country at war finds enemy ships and aircraft within its `sees` distances. Finders are its fleets, its wings (from their base, and from where they flew the day before), its shore batteries (out to their gun reach), and its coast (40 km off every harbour it holds, for ships plain to see). A side shares what it finds.
 4. **Sea control table** (`naval.js commandSea`, `seaHeld`, `laneHeld`). A side holds the water at a place when the enemy warships whose `sees.ships` covers that place do not outweigh its own there. A lane is held only if every place along it is held. This table decides which coasts are open to supply, and whether a staff sends troops across the sea.
-5. **Joint staff** (`jointStaff.js`), for countries nobody plays, every 5 days and on the morning a war changes. It takes one reading of the war (sea share, lanes held, coast exposed, lift against troops waiting, enemy and own landings, air share, sky over the front, bases exposed, air defence, reach compared) and chooses a sea posture (keep, harbour, battle, blockade, cover, bombard) and an air posture (keep, sky, support, bases, shipping, conserve). It then gives each fleet and wing an order, within its THEATRE: no farther than 1500 km from its own harbours, its troops at sea or fighting, and its laden transports, and only by a way at sea no longer than 2.5 times the straight one (plus 500 km), so a navy never roams an ocean where it has no enemy, lane or coast to cover, nor sails round a continent to a coast on another sea. Orders given by players or by the story stand until they finish.
+5. **Joint staff** (`jointStaff.js`), for countries nobody plays, every 5 days and on the morning a war changes. It takes one reading of the war (sea share, lanes held, coast exposed, lift against troops waiting, enemy and own landings, air share, sky over the front, bases exposed, air defence, reach compared) and chooses a sea posture (keep, harbour, battle, blockade, cover, bombard) and an air posture (keep, sky, support, bases, shipping, conserve). It then gives each fleet and wing an order, within its THEATRE: no farther than 1500 km from its own harbours, its troops at sea or fighting, and its laden transports, and only by a way at sea no longer than 2.5 times the straight one (plus 500 km), so a navy never roams an ocean where it has no enemy, lane or coast to cover, nor sails round a continent to a coast on another sea. That way is measured from each fleet's own port on the water it is on (its home port, or its country's harbour on that water nearest it), and a fleet with nothing to do patrols there: a navy on two seas is commanded as two, and never sent to the harbour nearest its capital on another sea. A blockade's station is off the blockaded country's harbour nearest the fleet that it reaches that way, on its own water. Orders given by players or by the story stand until they finish.
 6. **Air tasking** (`airWar.js airMorning`). A wing that is ready, and whose mission's place is within its range and allowed by the weather, is aloft over that place for the day. Each side's air weight is weighed over the region and the regions next to it. The side holding the sky gives its army close support (`airPunch`, `airGuard`) and slows the enemy's march (`airLegs`).
 7. Lines, supply and tasks. Troops ashore that nothing reaches by land are fed over the beach, at half a day's supply, while their side holds the water off it (`naval.js supplyOverBeach`).
-8. Movement. Fleets sail, troops march, airlifted troops fly.
-9. **Air missions** (`airWar.js airMissions`). Fighters fight fighters, then anti-aircraft fire from ships and shore batteries, then bombs fall on troops, on airfields (their wings lose readiness), on harbours (the ships in them), or on a fleet the side has found.
-10. **Sea and shore fire** (`fires.js seaFires`). Fleets ordered to bombard shell enemy troops and bases within their gun reach. Enemy shore batteries, and the harbour defences of any country that can field a battery, fire on ships their side has found. Sea battles (`naval.js fightAtSea`) happen only between fleets that have found each other. The side whose weapons reach farther fires first and gets the `STANDOFF` bonus. A side that nobody found takes no losses.
+8. Movement. Fleets sail, troops march, airlifted troops fly. An airlift takes up only formations within range of a
+   transport wing's base, to a place within its range, as many as the wing carries; the wing flies the sortie and is
+   worn by it, and troops bound where the weather grounds aircraft wait.
+9. **Air missions** (`airWar.js airMissions`). Fighters fight fighters, then anti-aircraft fire from ships and shore batteries, then bombs fall on troops, on airfields (their wings lose readiness), on harbours (the ships in them), or on a fleet the side has found. Troops afloat or flying are caught (`air.js interceptCarried`) only by wings aloft against shipping, hunting or holding the sky, or ready and idle at their base (which then fly a sortie), that find them by the sight table's rule, within range, in weather they fly in.
+10. **Sea and shore fire** (`fires.js seaFires`). Fleets ordered to bombard shell enemy troops and bases within their gun reach, at a place an enemy holds: a bombardment of a place nobody it is at war with holds (at peace, after its war ended, a third country's) fires nothing, draws nothing, and is over. Enemy shore batteries, and the harbour defences of any country that can field a battery, fire on ships their side has found. Sea battles (`naval.js fightAtSea`) happen only between fleets that have found each other. The side whose weapons reach farther fires first and gets the `STANDOFF` bonus. A side that nobody found takes no losses.
 11. Land combat, which feels the air support and the shelling of that day.
 11a. **Mines** (`mines.js mineDay`). A minelayer that has reached the place it was sent to lays a field 40 km long
-    along the last of its way. An enemy ship whose day's way passes within 10 km of a field strikes it and loses up to
+    along the last of its way. An enemy ship whose day's way (the course it sailed that day, leg by leg, measured exactly against the field, however fast it went) passes within 10 km of a field strikes it and loses up to
     12 strength (less for a tough ship); an enemy escort within 30 km sweeps it instead. A field struck or swept to
     nothing is gone. Only its layer sees a field.
-12. Landings and airborne drops come ashore. A landing's bombardment and air cover (orders carrying `landing`) wait
+12. Landings and airborne drops come ashore. A transport lands on the beach of the landing region nearest it that the
+    sea leads to from where it is (never the region's lake shore when it is on the ocean). One whose landing cannot go
+    on turns back: it makes for its port on its own water and puts those aboard ashore there, or on its side's
+    nearest coast. Troops are never left aboard for good. A landing's bombardment and air cover (orders carrying `landing`) wait
     until the day before its laden transports reach the beach, or its troops fly in (`naval.js landingDue`), and go on
     while they stand ashore.
 13. Ground is taken. Airfields and harbours on taken ground change hands with it.
@@ -104,7 +109,7 @@ wing moving base, an airlift and a fleet sailing draw none, and nothing is drawn
 | `world.forces` key | Meaning |
 | --- | --- |
 | `fleets` | `{ id, owner, kind (role), unitType, name, lng, lat, strength, port, refit, cargo, order, state }`. Fleet orders: sail, patrol, blockade, attack, escort, transport, port, hunt, `bombard` (shell a place from the water off it), `home` (make the harbour nearest a place its home port). |
-| `wings` | `{ id, owner, kind (role), unitType, name, base, deck, strength, ready, mission }`. Missions: `patrol` (hold the sky), `support`, `strike`, `interdict`, `ships`, `hunt`, `scout`, `grounded`. |
+| `wings` | `{ id, owner, kind (role), unitType, name, base, deck, strength, ready, mission }`. Missions: `patrol` (hold the sky), `support`, `strike`, `interdict`, `ships`, `hunt`, `scout`, `grounded`. A mission with `once` lasts one day. |
 | `navies`, `airs` | The countries that have already been given a peacetime navy or air force. |
 | `yards`, `hangars` | Ships and aircraft being built. |
 | `drops` | Airborne drops a player ordered, flown on the next run's first morning. |
@@ -119,10 +124,33 @@ and its yards, hangars, drops and minefields are hidden. An enemy submarine is s
 ## Harbours
 
 A coast counts as a harbour only where it opens on real water: there must be clear water with sea room within 12 km
-offshore. A gap in a hand-drawn map, or a sliver between two regions, is not water. A designer's mark (`seaMarks`)
-can override this either way. Lakes and closed seas are real water, and each body of water is its own sea: a fleet
-on a lake never leaves it. A navy is based on the water where its country has the most coast and its biggest ports,
-not simply the harbour nearest its capital.
+offshore, out of the ice. A gap in a hand-drawn map, or a sliver between two regions, is not water. A designer's mark
+(`seaMarks`) can override this either way. Lakes and closed seas are real water, and each body of water is its own
+sea: a fleet on a lake never leaves it. A navy is based on the water where its country has the most coast and its
+biggest ports, not simply the harbour nearest its capital.
+
+Which water joins which is worked out once for each map, from the shoreline itself (`waters.js`), and is the same
+whoever asks and in whatever order:
+
+- The shoreline is every free edge of the map's regions that has water beyond it. A border two regions draw with
+  different points, or a border drawn twice with a sliver between (another region's land within 1.5 km beyond it), is
+  land; so is a shape's seam along the date line. Where a shore runs into the ice, the edge of the ice is the shore.
+- A skeleton of places 50 m off the shoreline follows every channel the map draws, however narrow: the Bosporus, and
+  the Dardanelles, which lie inside one region (Çanakkale).
+- Each island is joined to the first shore due north of it over open water, so every shore of one water is joined and
+  no two waters are.
+- Harbours and the open sea's own places are joined to the places they have open water to. A WATER is what that net
+  joins (`sealanes.js waterOf`). Every way by sea is found on the same net, so a way exists exactly between places on
+  one water.
+- "Open water" is exact: a course crosses no shore along its whole length, from the very place a fleet lies (no lane
+  is let through land, at its ends or anywhere). A leg along the skeleton keeps 50 m off the shore, so it crosses land
+  only where the drawing leaves less water than that.
+
+On the Modern Day map this takes about 2 s the first time a fleet's way is asked for, and is kept with the map's atlas.
+The Persian Gulf opens on the ocean by Hormuz, the Black Sea by the Bosporus and the Dardanelles, and the Caspian is a
+water of its own.
+
+A fleet sent to a place ashore (a coast clicked in the war room) makes for the water nearest it on the water it is on.
 
 Airfields are the towns a country holds unless the designer says otherwise: `warSettings.airfields` adds a field
 where there is no town (`{ lng, lat, name }`) or takes a town's away (`{ lng, lat, off: true }`, within 25 km).
@@ -160,7 +188,8 @@ These map to ops in `ops.js`: `fleet`, `landing` (with `at`, `bombard`, `cover`)
 - `air~Country~n~place~aim~type`. Aims: patrol, support, strike, interdict, ships, hunt, scout, grounded, `base` (move to the nearest airfield).
 - `raise~Country~n~place~type`. A sea type lays down ships and an air type lays down aircraft.
 - `land~` and `airlift~` are unchanged.
-- An event's strikes by aircraft are flown by the country's nearest wing that can reach the target (`air.js storyBomb`).
+- An event's strikes by aircraft are flown by the country's nearest wing that can reach the target (`air.js storyBomb`),
+  on that day only: the mission (`once`) is done that evening and the wing goes back to its staff.
 
 ## Removed
 

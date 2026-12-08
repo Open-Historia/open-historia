@@ -3,7 +3,8 @@
 // and lays a FIELD along the last of the way it came: a short stretch of water, FIELD_KM long, ending where it lies.
 // From then:
 //
-//   a ship of the layer's enemies whose day's way passes within MINE_KM of the field strikes mines: it loses MINE_HIT
+//   a ship of the layer's enemies whose day's way (the course it sailed that day, leg by leg, measured exactly against
+//   the field) passes within MINE_KM of the field strikes mines: it loses MINE_HIT
 //   of its strength (less for a tough ship), and the field is the thinner for it
 //   an escort of the layer's enemies (role `escort`) that comes within SWEEP_KM of the field sweeps it, SWEEP a day
 //   a field swept or struck down to nothing is gone
@@ -13,7 +14,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { FULL_STRENGTH } from "./constants.js";
-import { kmBetween, pointBetween } from "./globe.js";
+import { kmBetween, localKmAround, pointBetween } from "./globe.js";
 
 export const FIELD_KM = 40;
 export const MINE_KM = 10;
@@ -23,19 +24,57 @@ export const SWEEP = 15;
 export const FIELD_WEAR = 6;
 export const MINES_MOST = 200;
 const LIVE = new Set(["standing", "under-way"]);
-const SAMPLES = Object.freeze([0, 0.25, 0.5, 0.75, 1]);
 const round4 = (value) => Math.round(value * 1e4) / 1e4;
+// A day's way is measured against a field in pieces no longer than this (each short enough to be taken as straight on
+// the flat kilometres about the field), and only the pieces that come within PIECE_NEAR_KM of it.
+const PIECE_KM = 50;
+const PIECE_NEAR_KM = 120;
 
-// The least distance between a ship's day's way and a field, sampled along both.
+// The least distance between two straight stretches on the flat (east and north km): nought where they cross.
+const sideOf = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const toStretch = (p, a, b) => {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const long = dx * dx + dy * dy;
+  const t = long > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / long)) : 0;
+  const x = a[0] + dx * t - p[0];
+  const y = a[1] + dy * t - p[1];
+  return Math.sqrt(x * x + y * y);
+};
+const between = (a, b, c, d) => {
+  const one = sideOf(a, b, c);
+  const two = sideOf(a, b, d);
+  const three = sideOf(c, d, a);
+  const four = sideOf(c, d, b);
+  if (((one > 0 && two < 0) || (one < 0 && two > 0)) && ((three > 0 && four < 0) || (three < 0 && four > 0))) return 0;
+  return Math.min(toStretch(a, c, d), toStretch(b, c, d), toStretch(c, a, b), toStretch(d, a, b));
+};
+
+// The least distance between a ship's day's way and a field: the way it sailed today, place by place of its course
+// (naval.js `track`, then where it lies now), each leg in short pieces, measured exactly against the field's stretch.
 const nearest = (run, ship, field) => {
   const { measure } = run.atlas;
+  const way = [...(Array.isArray(ship.track) && ship.track.length > 0 ? ship.track : [[ship.fromLng ?? ship.lng, ship.fromLat ?? ship.lat]]), [ship.lng, ship.lat]];
+  const middle = pointBetween(field.a[0], field.a[1], field.b[0], field.b[1], 0.5, measure);
+  const flat = localKmAround(middle[0], middle[1], measure);
+  const fieldA = flat(field.a[0], field.a[1]);
+  const fieldB = flat(field.b[0], field.b[1]);
+  const reach = kmBetween(field.a[0], field.a[1], field.b[0], field.b[1], measure) / 2 + PIECE_NEAR_KM;
   let least = Infinity;
-  for (const one of SAMPLES) {
-    const a = one >= 1 ? [ship.lng, ship.lat] : pointBetween(ship.fromLng ?? ship.lng, ship.fromLat ?? ship.lat, ship.lng, ship.lat, one, measure);
-    for (const two of SAMPLES) {
-      const b = pointBetween(field.a[0], field.a[1], field.b[0], field.b[1], two, measure);
-      const km = kmBetween(a[0], a[1], b[0], b[1], measure);
-      if (km < least) least = km;
+  for (let leg = 0; leg + 1 < way.length; leg += 1) {
+    const [from, to] = [way[leg], way[leg + 1]];
+    const km = kmBetween(from[0], from[1], to[0], to[1], measure);
+    const pieces = Math.max(1, Math.ceil(km / PIECE_KM));
+    let before = from;
+    for (let piece = 1; piece <= pieces; piece += 1) {
+      const after = piece === pieces ? to : pointBetween(from[0], from[1], to[0], to[1], piece / pieces, measure);
+      // (Only a piece that may come near: either end within its own length and the reach of the field's middle.)
+      const pieceKm = km / pieces;
+      if (Math.min(kmBetween(before[0], before[1], middle[0], middle[1], measure), kmBetween(after[0], after[1], middle[0], middle[1], measure)) <= reach + pieceKm) {
+        const far = between(flat(before[0], before[1]), flat(after[0], after[1]), fieldA, fieldB);
+        if (far < least) least = far;
+      }
+      before = after;
     }
   }
   return least;

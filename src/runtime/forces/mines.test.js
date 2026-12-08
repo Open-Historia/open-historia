@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { normalizeUnitTypes } from "../unitTypes.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
 import { forcesForViewer } from "./state.js";
+import { buildAtlas } from "./atlas.js";
+import { mineDay } from "./mines.js";
 import { mineFeatures } from "../../Game/Map/seaAirFeatures.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -56,4 +58,21 @@ test("the story lays mines with a country's minelayers", () => {
   assert.equal(told.done, true, "off the coast named");
   assert.deepEqual(run.fleets.filter((ship) => ship.order?.kind === "mine").map((ship) => ship.fig.role), ["minelayer"], "its minelayers only");
   assert.equal(carryOutStoryOrder(run, `fleet~Isla~all~${world.id(1, 10)}~mine`).done, false, "Isla has no minelayer");
+});
+
+test("a ship strikes a field its day's way passes, however fast, and along the course it sailed, not the line from where it began", () => {
+  const atlas = buildAtlas([]);
+  const field = { id: "m1", owner: "Aland", a: [2, -0.2], b: [2, 0.2], strength: 100, since: "d0" };
+  const crossing = (from, to, track = null) => {
+    const ship = { id: "f1", owner: "Isla", fig: { role: "capital", hidden: false }, toughness: 1, strength: 100, fromLng: from[0], fromLat: from[1], lng: to[0], lat: to[1], ...(track ? { track } : {}) };
+    const run = { atlas, fleets: [ship], mines: [{ ...field }], relations: { hostile: () => true }, say() {}, dateOf: (day) => `d${day}`, day: 0, next: 1 };
+    mineDay(run);
+    return ship.strength;
+  };
+  assert.ok(crossing([1.55, 0], [2.45, 0]) < 100, "100 km a day through it");
+  assert.ok(crossing([-3, 0], [5.1, 0]) < 100, "900 km a day through it");
+  assert.equal(crossing([-3, 1], [5.1, 1]), 100, "a way a degree off it misses it");
+  // Round a cape: from north-west of the field to north-east of it by way of a place on it.
+  assert.ok(crossing([1, 1], [3, 1], [[1, 1], [2, 0.05]]) < 100, "the leg it sailed crosses the field");
+  assert.equal(crossing([1, 1], [3, 1]), 100, "where it sailed straight it does not");
 });

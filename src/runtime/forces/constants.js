@@ -408,6 +408,10 @@ export const FLEETS_MOST = 4000;
 // A blockade is pressed from as near the blockaded coast as its ships hold the water; the coast is read at this many
 // places at most.
 export const BLOCKADE_STATIONS = 48;
+// A fleet is sent only by a way at sea no longer than SEA_DETOUR times the straight one, and SEA_DETOUR_KM: not round
+// a continent to a coast on another sea (jointStaff.js THE THEATRE, naval.js a blockade's station).
+export const SEA_DETOUR = 2.5;
+export const SEA_DETOUR_KM = 500;
 
 // ---- a line that gives and takes (front.js) -------------------------------------------------
 // What a line holding its ground does between orders, as the old engine's did (fronts/move.js hold). Every distance
