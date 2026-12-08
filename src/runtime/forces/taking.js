@@ -841,6 +841,9 @@ const bridgeGaps = (run, mayPaint, { lay, contact }) => {
     const { from, to } = band;
     const begin = share === undefined ? from : end ? to : pointBetween(from[0], from[1], to[0], to[1], share, measure);
     const at = offsetBy(begin[0], begin[1], dx * far, dy * far, measure);
+    // (Nor a look with none of the enemy's ground along its own way out, as the ground now stands.)
+    const wayOut = boxRound(at, offsetBy(at[0], at[1], dx * step * most, dy * step * most, measure), step, measure);
+    if (wayOut && ground.noneHeld(wayOut[0], wayOut[1], wayOut[2], wayOut[3], foesOf(troop.owner))) continue;
     const ours = (name) => Boolean(name) && relations.together(troop.owner, name);
     // Out from the edge a step at a time: over its side's ground, then across the enemy's, to its side's beyond.
     let opened = -1;
@@ -1422,16 +1425,25 @@ const narrowReader = (run) => {
       const stepY = offsetBy(0, degree, 0, net, measure)[1] - degree;
       const kept = `${degree}|${net}`;
       if (!atlas.netRegions.has(kept) || atlas.netRegions.get(kept).size > NET_REGIONS_MOST) atlas.netRegions.set(kept, new Map());
-      made = { degree, stepX, stepY, cells: new Map(), of: new Map(), regions: atlas.netRegions.get(kept) };
+      made = { degree, stepX, stepY, row0: Math.round(degree / stepY), cells: new Map(), of: new Map(), regions: atlas.netRegions.get(kept) };
       nets.set(degree, made);
     }
     return made;
   };
   const SPAN = 1 << 22;
   const keyOf = (col, row) => (col + SPAN / 2) * SPAN + (row + SPAN / 2);
+  // (A point of a net by one small whole number, which a Map files far quicker than a large one: its column and its
+  // row from the net's own middle row, within NET_COLS and NET_ROWS of them; a point beyond, by the large number,
+  // which is none of the small ones.)
+  const NET_COLS = 1 << 15;
+  const NET_ROWS = 1 << 13;
+  const pointKey = (grid, col, row) => {
+    const up = row - grid.row0;
+    return col >= -NET_COLS && col < NET_COLS && up >= -NET_ROWS && up < NET_ROWS ? (col + NET_COLS) * (2 * NET_ROWS) + (up + NET_ROWS) : keyOf(col, row) + SPAN * SPAN;
+  };
   // Who holds a point of a net, and its region: { holder ("" in the sea or off the map), region }.
   const cellOf = (grid, col, row) => {
-    const key = keyOf(col, row);
+    const key = pointKey(grid, col, row);
     let cell = grid.cells.get(key);
     if (!cell) {
       const lng = col * grid.stepX;
@@ -1576,7 +1588,7 @@ const narrowReader = (run) => {
     const row = Math.floor(lat / grid.stepY);
     for (let dc = -NARROW_WITHIN_STEPS; dc <= NARROW_WITHIN_STEPS + 1; dc += 1) {
       for (let dr = -NARROW_WITHIN_STEPS; dr <= NARROW_WITHIN_STEPS + 1; dr += 1) {
-        if (grid.of.get(keyOf(col + dc, row + dr)) === found.index) return true;
+        if (grid.of.get(pointKey(grid, col + dc, row + dr)) === found.index) return true;
       }
     }
     return false;

@@ -56,7 +56,7 @@ import { readOldGround } from "./oldGround.js";
 import { nameKey } from "./parties.js";
 import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, SEA, anyPainted, baseTree, bordersIn, cloneTree, mapOf, codeOf, cornersOf, countOf, cutRegion, ensure, forEachLeafIn, forEachLeafOf, forEachSideOf, holdIn, locate, mergeAll, nodeHolding, regionBox as regionBoxOf, regionsIn, setHoldIn, split, uncut } from "./tree/bintree.js";
 import { laidOver, outlineOfCells, readCells, writeCells, writeFlags } from "./tree/painted.js";
-import { X_TURN, kmPerUnitAt, toLat, toLng, toX, toY } from "./tree/project.js";
+import { UNIT_KM, X_TURN, kmPerUnitAt, toLat, toLng, toX, toY } from "./tree/project.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -292,7 +292,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // ---- quiet ground ------------------------------------------------------------------------------------------------
   // "make it so it stops doing it everytime for places where nothing changed", and "make it only simulate inside the
   // triangles that troops actually travel" (the owner, 2026-12-07). The flat world is read by squares QUIET_UNITS on
-  // a side (14 km where it is true to shape): of each, who holds any ground in it, as the pairs of a region and a hold
+  // a side (7 km where it is true to shape): of each, who holds any ground in it, as the pairs of a region and a hold
   // its leaves have (heldIn), read from the tree's leaves the first time it is asked and kept until a leaf of it is
   // given another holder (give: markMoved). So a square nobody's troops painted in today is not read again, however
   // often it is asked of, and what is asked of it is answered without going down the tree:
@@ -305,13 +305,18 @@ export const createGround = (atlas, holders, stored = {}) => {
   // every one of them is so. It is kept out of what a checkpoint keeps: made again from the tree, as it is asked.
   // (A square that changes after it was read is not read again in the same look, `quietLook`, a step of the day that
   // asks: it is not known, and whoever asks does the work. The squares under a front change with every band laid.)
-  const QUIET_UNITS = 32768;
+  const QUIET_UNITS = 16384;
   const QUIET_COLS = X_TURN / QUIET_UNITS;
   // A leaf over more squares than this marks every square: a region let go whole, a country's ground handed over.
   const QUIET_MARKS_MOST = 64;
   let moves = 1;
   let allMoved = 0;
   let quietLooks = 1;
+  // (Counted, for what is told of it: how often it was asked, how often the answer was that nothing is there, and the
+  // leaves read to answer. quietStats)
+  let quietAsked = 0;
+  let quietFound = 0;
+  let quietRead = 0;
   const movedAt = new Map();
   const heldKept = new Map();
   const q = new Float64Array(6);
@@ -341,6 +346,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     const pairs = [];
     let open = false;
     forEachLeafIn(s.t, col * QUIET_UNITS, row * QUIET_UNITS, (col + 1) * QUIET_UNITS, (row + 1) * QUIET_UNITS, (n) => {
+      quietRead += 1;
       if (s.t.reg[n] === SEA && !(s.t.flag[n] & MIXED)) return;
       if (uncut(s.t, n)) {
         open = true;
@@ -358,6 +364,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // Whether every square a box of the flat world meets (in units) is known, and none of its pairs is one `found(region,
   // hold)` says yes to. `whole`: only where no square of it is open.
   const noPair = (west, south, east, north, found, whole) => {
+    quietAsked += 1;
     if (!(west >= 0) || !(east < X_TURN) || !(south >= 0) || !(north >= south) || !(east >= west)) return false;
     const col0 = Math.floor(west / QUIET_UNITS);
     const col1 = Math.floor(east / QUIET_UNITS);
@@ -371,6 +378,7 @@ export const createGround = (atlas, holders, stored = {}) => {
         for (let at = 0; at < pairs.length; at += 1) if (found(Math.floor(pairs[at] / 65536), pairs[at] % 65536)) return false;
       }
     }
+    quietFound += 1;
     return true;
   };
   // Whether nobody `wanted(name)` says yes to holds any ground in a box of the map ([west, south, east, north] in
@@ -1597,12 +1605,14 @@ export const createGround = (atlas, holders, stored = {}) => {
     quietLook: () => {
       quietLooks += 1;
     },
-    // (How much of the ground the day's work went into: the squares given another holder since `since` (a count kept
-    // by the caller), of those ever asked of, and the count now.)
+    // (How much of the ground the day's work went into: the squares a leaf was given another holder in since `since`
+    // (a count the caller keeps: `now`), of those ever asked of (`known`), each `squareKm` on a side where the flat
+    // world is true to shape; whether everything was marked since (`all`); and, since the ground was made, how often
+    // quiet ground was asked after, how often nothing was there, and the leaves read to answer.)
     quietStats: (since = 0) => {
       let moved = 0;
       for (const at of movedAt.values()) if (at > since) moved += 1;
-      return { moved, known: heldKept.size, now: moves, all: allMoved > since };
+      return { moved, known: heldKept.size, now: moves, all: allMoved > since, squareKm: QUIET_UNITS * UNIT_KM, asked: quietAsked, quiet: quietFound, read: quietRead };
     },
     sharesOf,
     shareOf,
