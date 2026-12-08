@@ -29,7 +29,9 @@
 // harbours, its formations at sea or fighting, its laden transports. The enemy's fleets, convoys and submarines, his
 // coast to sweep or blockade and his troops to shell are gone after only within it, and only by a way at sea no longer
 // than DETOUR times the straight one (and DETOUR_KM): a navy is never sent to roam an ocean where it has no enemy to
-// meet, no lane to keep and no coast to cover, nor round a continent to a coast of its own on another sea.
+// meet, no lane to keep and no coast to cover, nor round a continent to a coast of its own on another sea. That way is
+// measured from each fleet's own port on the water it is on (naval.js portOf), and a fleet with nothing to do patrols
+// there: a navy on two seas is commanded as two. A ship of a type with a range is sent nowhere beyond it.
 //
 // A fleet's or a wing's order the story or a player gave is theirs while it stands: the staff leaves it alone. The
 // same order is not given again.
