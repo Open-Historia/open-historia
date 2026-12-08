@@ -105,6 +105,10 @@ export const collectPlayerMaterial = ({
   relations = [],
   chats = [],
   recentEvents = [],
+  // What the player's own troops do in the period, as the forces engine fought it before the story was asked
+  // (forcesNews.js playerForcesNews): no order of the turn, but the player's own doing all the same, and what
+  // the world answers (the owner, 2026-11-27: an invasion of Mexico nobody reacted to).
+  forces = [],
 } = {}) => {
   const playerKeys = new Set(asArray(playerNames).map(nameKey).filter(Boolean));
   const isPlayer = (name) => playerKeys.has(nameKey(name));
@@ -145,6 +149,13 @@ export const collectPlayerMaterial = ({
       date,
       required: true,
     });
+  }
+
+  // (First of what is going on: it is the player's own doing, in this very period.)
+  // Named in a few words: [Forces] tells each in full.
+  for (const [index, item] of asArray(forces).entries()) {
+    if (!isPlayer(item?.by) || !asText(item?.brief)) continue;
+    items.push({ kind: "forces", id: `forces:${index}`, label: asText(item.brief), date: asText(item.date), required: false });
   }
 
   for (const storyline of asArray(storylines)) {
@@ -228,7 +239,17 @@ export const playerFocusShortfall = (events, { focus, isPlayerEvent: playersEven
 export const actionNeedsEvent = (action) => asText(action?.kind) !== "chat" && !action?.unitRevert;
 
 export const settleOrders = (actions, events, { round } = {}) => {
-  const answered = new Set(asArray(events).flatMap((event) => asArray(event?.impacts?.actionIds)).map(asText).filter(Boolean));
+  // A citation still proves which order the event was about; it does not
+  // prove that a refused political consequence happened. Keep such orders
+  // queued. A separately reviewed fiscal outcome is settled by its own native
+  // transaction; never leave its paid Action queued for a second payment.
+  const cited = asArray(events);
+  const fiscalActions = new Set(asArray(actions).filter(action=>action?.fiscalIntent!==undefined).map(action=>asText(action.id)));
+  const fiscal = new Set(cited.filter(event=>fiscalActions.has(asText(event?.fiscalOutcome?.actionId)) && event?.fiscalOutcome?.actionId &&
+    asArray(event.impacts?.actionIds).includes(event.fiscalOutcome.actionId))
+    .map(event=>asText(event.fiscalOutcome.actionId)));
+  const answered = new Set(cited.flatMap(event=>asArray(event?.impacts?.actionIds)
+    .map(asText).filter(id=>id&&(event?.politicalOutcomeIncomplete!==true||fiscal.has(id)))));
   // The round an order was carried out in, so the advisor can tell an order it
   // just gave from one it gave months ago (repeatedOrder below).
   const stamp = Number.isInteger(round) ? { resolvedRound: round } : {};
@@ -320,6 +341,7 @@ const MATERIAL_HEADINGS = {
   war: "Wars",
   relation: "Relations",
   chat: "Diplomatic threads",
+  forces: "What its own troops do this period, which the world answers (told under [Forces])",
   consequence: "Recent events to follow through",
 };
 

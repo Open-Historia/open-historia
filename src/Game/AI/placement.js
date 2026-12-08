@@ -434,10 +434,16 @@ const heartland = (regions) => {
     return centres.reduce((best, entry) => (distanceKm(entry.centre, mean) < distanceKm(best.centre, mean) ? entry : best)).region;
 };
 
-// Where a thing IS, as one point (a region's is its comfortable interior).
+// One of the places the engine marked deep inside a holder's part of a region held in parts (the gazetteer's
+// `points`: runtime/dividedRegions.js), the same one for the same seed.
+const pointOf = (points, seed) => points[Math.abs(Math.trunc(Number(seed) || 0)) % points.length];
+
+// Where a thing IS, as one point (a region's is its comfortable interior; one holder's part of a region held in
+// parts, a place deep inside that part).
 const positionOf = (thing, seed) => {
     if (!thing) return null;
     if (thing.point) return thing.point;
+    if (Array.isArray(thing.points) && thing.points.length) return pointOf(thing.points, seed);
     const region = thing.region ?? heartland(thing.regions);
     return region ? interiorPoint(region.geometry, { seed }) : null;
 };
@@ -446,6 +452,7 @@ const positionOf = (thing, seed) => {
 const targetOf = (thing, from) => {
     if (!thing) return null;
     if (thing.point) return thing.point;
+    if (Array.isArray(thing.points) && thing.points.length) return thing.points.reduce((best, point) => (distanceKm(point, from) < distanceKm(best, from) ? point : best));
     if (thing.region) return thing.region.geometry;
     const regions = asArray(thing.regions).filter((region) => centreOf(region));
     if (!regions.length) return null;
@@ -744,6 +751,11 @@ const addressCheck = (gazetteer, { home = "", prefer = "" } = {}) => {
         return known.get(name);
     };
     return (found, country) => {
+        // One holder's part of a region held in parts, found for that holder: in its land, whoever holds the rest.
+        if (asText(found?.part) && asText(country)) {
+            const same = typeof gazetteer.samePolity === "function" ? gazetteer.samePolity(found.part, country) : asText(found.part).toLowerCase() === asText(country).toLowerCase();
+            if (same) return true;
+        }
         const at = regionIdsOf(found, gazetteer);
         const within = regionsOf(asText(country));
         if (within.size) return at.some((id) => within.has(id));
@@ -1402,7 +1414,10 @@ export const describeApproximatePlacement = ({ title = "", name = "", phrase = "
 // the model is shown; the map's own id for it is still read, for a saved order
 // that carries one. The point is the one the name gives in a phrase: inside
 // it, off centre, stable for the same region and unit.
-export const resolveRegionPlacement = (regionId, gazetteer, { seedText = "" } = {}) => {
+//
+// Of a region held in parts, the point is in `owner`'s part where it holds one, else in the part of the region's
+// holder in the records (runtime/dividedRegions.js).
+export const resolveRegionPlacement = (regionId, gazetteer, { seedText = "", owner = "" } = {}) => {
     const id = asText(regionId);
     if (!id) return { error: "no region was named" };
     const region = gazetteer.findRegionId?.(id) ?? gazetteer.findRegionId?.(plainName(id));
@@ -1415,7 +1430,9 @@ export const resolveRegionPlacement = (regionId, gazetteer, { seedText = "" } = 
         const bare = gazetteer.find && plainName(id) !== id ? resolvePlacement(plainName(id), gazetteer, { seedText }) : null;
         return bare && !bare.error ? bare : { error: `no region on this map is called "${plainName(id) || id}"` };
     }
-    const point = interiorPoint(region.geometry, { seed: hashText(`${id}|${asText(seedText).toLowerCase()}`) });
+    const seed = hashText(`${id}|${asText(seedText).toLowerCase()}`);
+    const points = gazetteer.partPoints?.(region.id, owner);
+    const point = Array.isArray(points) && points.length ? pointOf(points, seed) : interiorPoint(region.geometry, { seed });
     return point ? done(point, "region", gazetteer, region.name) : { error: `region "${region.name || id}" has no shape to stand in` };
 };
 

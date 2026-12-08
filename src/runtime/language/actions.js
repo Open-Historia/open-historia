@@ -8,8 +8,14 @@
 //                           (the projects' and the treaties' door); its standing:
 //                           agreementEngine.js withReputation
 //   moveRegion              an event's region transfers: gameState.js applyEventImpactsToWorld
-//   addUnits                an event's unit spawns: the same door
-//   damageUnitsNear         units' strength lowered, the same door (its "strength" op,
+//   addUnits                an air wing: an event's unit spawns, the same door. An army
+//                           or a fleet is the forces engine's (world.forces): formations
+//                           raised at the place (forces/state.js withFormations), ships
+//                           laid down in its owner's yards nearest it; in a game still on
+//                           an older save's battlefields, the list the engine carries
+//                           over once (world.formerUnits)
+//   damageUnitsNear         air wings' strength lowered (an army or a fleet is the forces
+//                           engine's, never in world.units), the same door (its "strength" op,
 //                           which destroys a unit left with none): what a mod's strike
 //                           does where it lands
 //   dissolveCountry         gameState.js dissolvePolity (the one door a country falls by)
@@ -54,7 +60,11 @@ import { contentWarId, warSideOf } from "../warRecord.js";
 import { recordWarEndings } from "../warEndings.js";
 import { statMeasure, statValueOf } from "../projectEngine.js";
 import { appendProgramLog, readModStat, writeModStat } from "./ledgers.js";
+import { LAND_KINDS } from "../forces/constants.js";
+import { normalizeForces, withFormations } from "../forces/state.js";
+import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../unitTypes.js";
 import { WRITE_OPS } from "./vocabulary.js";
+import { MOST_MESSAGES_PER_BATCH, MOST_UI_PER_BATCH } from "./programEngine.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -82,9 +92,12 @@ const kmBetween = (a, b) => {
 // world again, so a loop of a thousand would hold the game for minutes. Past
 // it, an action is refused ("too-many-actions") and the rest go on.
 export const MOST_WRITES_PER_BATCH = 48;
-// The messages one mod sends the other mods in one step (one round of a batch): past it they are
-// refused ("too-many-messages"), which the game's log notes as it notes every refusal.
-export const MOST_MOD_MESSAGES_PER_STEP = 40;
+// The messages one mod sends the other mods in one batch, every round together (the caller's
+// count, carried through its rounds, or one call's own): past it they are refused
+// ("too-many-messages"), which the game's log notes as it notes every refusal.
+export const MOST_MOD_MESSAGES_PER_BATCH = 40;
+// The refusals a batch lists; the rest are counted (`refusedMore`).
+export const MOST_REFUSED_PER_BATCH = 200;
 
 // --- Countries, regions and figures, by name ----------------------------------------
 
@@ -132,7 +145,9 @@ const statPatch = (path, value) => {
 
 const refuse = (reason) => ({ refused: reason });
 
+// (No prototype: an action is found by its own name, "constructor" is none.)
 const ACTIONS = {
+  __proto__: null,
   changeStat: (world, args, context) => figureAction(world, args, context, "change"),
   setStat: (world, args, context) => figureAction(world, args, context, "set"),
 
@@ -170,7 +185,19 @@ const ACTIONS = {
     // unit of an id, nor of a name its owner already has on the map ("Infantry
     // 1" raised again would be that unit, said again), so the numbers go on
     // from the owner's highest.
-    const before = list(world.units);
+    // An army or a fleet is the forces engine's, an air wing a unit of the world's (gameState.js isWorldUnit).
+    const ofForces = kind !== "air";
+    const forces = ofForces ? normalizeForces(world.forces) : null;
+    // A game still standing on an older save's battlefields: its armies are carried over once, when its player
+    // moves them in the war room (forces/begin.js), from the old list (world.formerUnits) with the battlefields;
+    // what is raised until then joins that list.
+    const onOldList = ofForces && list(world.battlefields).length > 0 && forces.formations.length === 0;
+    // (One of the scenario's own types only for a country that may field it, as every door holds it.)
+    const ownType = own ? findUnitType(normalizeUnitTypes(world.unitTypes), own.id ?? own.name) : null;
+    if (ofForces && ownType && !mayFieldUnitType(ownType, owner)) return refuse("not-raised");
+    const before = !ofForces ? list(world.units)
+      : onOldList ? list(world.formerUnits)
+      : [...forces.formations, ...forces.fleets].map((row) => ({ id: row.id, name: row.name, ownerCode: row.owner }));
     const ids = new Set(before.map((unit) => String(unit?.id ?? "")));
     const label = clean(own?.name) || `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
     const prefix = `${fold(label)} `;
@@ -186,23 +213,39 @@ const ACTIONS = {
       ids.add(`${stem}-${serial}`);
       return `${stem}-${serial}`;
     };
-    const unitOps = Array.from({ length: many }, (_, at) => ({
-      op: "spawn",
-      unit: {
-        id: freshId(),
-        name: `${label} ${(number += 1)}`,
-        type: kind,
-        ...(own ? { unitType: own.id } : {}),
-        ownerCode: owner,
-        lng: place.lng + (at % 3) * 0.08,
-        lat: place.lat + Math.floor(at / 3) * 0.08,
-        strength: 100,
-      },
+    const raised = Array.from({ length: many }, (_, at) => ({
+      id: freshId(),
+      name: `${label} ${(number += 1)}`,
+      type: kind,
+      ...(own ? { unitType: own.id } : {}),
+      ownerCode: owner,
+      lng: place.lng + (at % 3) * 0.08,
+      lat: place.lat + Math.floor(at / 3) * 0.08,
+      strength: 100,
     }));
+    if (onOldList) return { world: { ...world, formerUnits: [...before, ...raised] } };
+    if (ofForces && LAND_KINDS.includes(kind)) {
+      // Stationed where they are raised, as a country's army in peace is (forces/muster.js): they take nothing
+      // and start no fight until they are ordered.
+      const [withThem, added] = withFormations(forces, raised.map((unit) => ({
+        owner, kind, ...(unit.unitType ? { unitType: unit.unitType } : {}), name: unit.name, lng: unit.lng, lat: unit.lat, strength: unit.strength, mode: "station",
+      })));
+      return added.length > 0 ? { world: { ...world, forces: normalizeForces(withThem) } } : refuse("not-raised");
+    }
+    if (ofForces) {
+      // Ships are built: laid down in its yards nearest the place, launched when time next passes (forces/ops.js `build`).
+      const yards = [...list(forces.yards), ...raised.map(() => ({ owner, kind: "battleline", since: clean(context.date, 40), days: 0, near: [place.lng, place.lat] }))];
+      const withYards = normalizeForces({ ...forces, yards });
+      return list(withYards.yards).length > list(forces.yards).length ? { world: { ...world, forces: withYards } } : refuse("not-raised");
+    }
+    const unitOps = raised.map((unit) => ({ op: "spawn", unit }));
     const next = throughEventDoor(world, { unitOps }, context);
     // A door that raised none of them (a type its owner may not field, a kind
-    // the scenario fights without) did nothing: it is no "done".
-    return list(next.units).length > before.length ? { world: next } : refuse("not-raised");
+    // the scenario fights without) did nothing: it is no "done". (By their ids: the
+    // door reads the whole world again, and an older save's armies leave its list
+    // of units as it does.)
+    const made = new Set(raised.map((unit) => unit.id));
+    return list(next.units).some((unit) => made.has(unit?.id)) ? { world: next } : refuse("not-raised");
   },
 
   // Every unit within `km` of the place loses `by` points of strength; one left with none is
@@ -384,7 +427,7 @@ const ACTIONS = {
   sendToMods: (world, { text }, context) => {
     if (context.sourceKind !== "mod" || !context.modId) return refuse("not-a-mod");
     const sent = context.modMessages.get(context.modId) ?? 0;
-    if (sent >= MOST_MOD_MESSAGES_PER_STEP) return refuse("too-many-messages");
+    if (sent >= MOST_MOD_MESSAGES_PER_BATCH) return refuse("too-many-messages");
     context.modMessages.set(context.modId, sent + 1);
     const body = clean(text, 600);
     context.triggers.push({ type: "mod_message", fromMod: context.modId, payload: { from: clean(context.sourceName, 80), text: body } });
@@ -392,8 +435,12 @@ const ACTIONS = {
   },
 };
 
+// Words and the interface's requests are held to the batch's bound as they
+// are made (the rest are dropped, as a thousand toasts would be).
 const face = (world, context, detail) => {
   if (context.sourceKind !== "mod" || !context.modId) return refuse("not-a-mod");
+  if (context.said.ui >= MOST_UI_PER_BATCH) return { world };
+  context.said.ui += 1;
   context.messages.push({ kind: "ui", ...detail, modId: context.modId, source: { kind: "mod", name: context.sourceName } });
   return { world };
 };
@@ -401,6 +448,8 @@ const face = (world, context, detail) => {
 const say = (world, context, { kind, title = "", text = "" }) => {
   const body = clean(text, 600);
   if (!body) return refuse("no-text");
+  if (context.said.words >= MOST_MESSAGES_PER_BATCH) return { world };
+  context.said.words += 1;
   context.messages.push({ kind, title: clean(title, 120), text: body, source: { kind: context.sourceKind, name: context.sourceName } });
   return { world };
 };
@@ -456,29 +505,37 @@ const throughEventDoor = (world, impacts, context) => {
 // Every action of a batch, in order.
 //   world     the world as it stands now
 //   actions   [{ key, op, args, source: { kind: "event" | "mod", name, text?, outcomes?, modId?, modStats? } }]
-//   context   { date, round, player, regionCatalog: [{ id, name, country }], placeOf?(region, owner) => { lng, lat } }
+//   context   { date, round, player, regionCatalog: [{ id, name, country }], placeOf?(region, owner) => { lng, lat },
+//               and what a batch of several calls carries through them:
+//               writes? { left }      its share of world-changing actions,
+//               said? { words, ui }   what it has said so far,
+//               seq?() => number      a serial that never repeats (the engine's own, kept in the world:
+//                                     programEngine.js nextSeq), for the ids of what is written }
 // → { world, history: [event], triggers: [trigger], messages: [{ kind, title, text, source }],
-//     applied: [{ key, op }], refused: [{ key, op, reason }] }
+//     applied: [{ key, op }], refused: [{ key, op, reason }], refusedMore: number }
 export const applyProgramActions = ({ world, actions = [], context = {} }) => {
   let current = isRecord(world) ? world : {};
-  const out = { history: [], triggers: [], messages: [], applied: [], refused: [] };
+  const out = { history: [], triggers: [], messages: [], applied: [], refused: [], refusedMore: 0 };
   // The batch's share of world-changing actions: the caller's, shared by its rounds, or this call's own.
   const writes = isRecord(context.writes) && Number.isFinite(context.writes.left) ? context.writes : { left: MOST_WRITES_PER_BATCH };
-  const modMessages = new Map();
+  const said = isRecord(context.said) && Number.isFinite(context.said.words) && Number.isFinite(context.said.ui) ? context.said : { words: 0, ui: 0 };
+  const modMessages = context.modMessages instanceof Map ? context.modMessages : new Map();
+  // With no serial of the caller's (a test of one call), this call's own.
   let sequence = 0;
-  const seq = () => {
-    sequence += 1;
-    return sequence;
+  const seq = typeof context.seq === "function" ? context.seq : () => (sequence += 1);
+  const refused = (action, reason) => {
+    if (out.refused.length < MOST_REFUSED_PER_BATCH) out.refused.push({ key: action?.key, op: action?.op, reason });
+    else out.refusedMore += 1;
   };
   for (const action of list(actions)) {
-    const handler = ACTIONS[action?.op];
+    const handler = typeof action?.op === "string" ? ACTIONS[action.op] : null;
     if (!handler) {
-      out.refused.push({ key: action?.key, op: action?.op, reason: "unknown-action" });
+      refused(action, "unknown-action");
       continue;
     }
     if (WRITE_OPS.has(action.op)) {
       if (writes.left <= 0) {
-        out.refused.push({ key: action.key, op: action.op, reason: "too-many-actions" });
+        refused(action, "too-many-actions");
         continue;
       }
       writes.left -= 1;
@@ -500,6 +557,7 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
       history: out.history,
       triggers: out.triggers,
       messages: out.messages,
+      said,
       modMessages,
       seq,
       carrierId: () => `program-carrier-${clean(context.round)}-${seq()}`,
@@ -512,7 +570,7 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
       result = refuse(`error: ${String(error?.message || error).slice(0, 120)}`);
     }
     if (result.refused) {
-      out.refused.push({ key: action.key, op: action.op, reason: result.refused });
+      refused(action, result.refused);
       continue;
     }
     current = result.world ?? current;

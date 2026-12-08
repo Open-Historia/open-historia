@@ -12,6 +12,7 @@ import { normalizeWorldState } from "../../runtime/gameState.js";
 import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
 import { compareGameDates, parseGameDate } from "../../runtime/gameDates.js";
 import { MAX_WAR_SIDE_MEMBERS } from "../../runtime/warRecord.js";
+import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
 import {
   buildPregameWarBaselineRecord,
   mergePregameWarBaselineRecord,
@@ -48,7 +49,7 @@ import {
 
 export const PREGAME_BOOTSTRAP_CONTRACT_VERSION = 1;
 
-const MAX_FACTS = 32;
+const MAX_FACTS = MAX_SEMANTIC_DAY_ONE_FACTS;
 const MAX_SOURCE_EVENT_REFS = 16;
 // A war's sides hold what any war's do (runtime/warRecord.js): a Round-Zero
 // coalition is no smaller than one the time skip may build.
@@ -324,7 +325,7 @@ const omittedFact = (fact, reason) => ({
   reason,
 });
 
-const reject = (candidate, receipt, fact, error) => {
+const reject = (candidate, receipt, fact, error, relationConflict = null) => {
   const rejectedRef = clean(fact?.ref);
   const priorFacts = rejectedRef
     ? receipt.facts.filter((entry) => clean(entry?.ref) !== rejectedRef)
@@ -332,6 +333,7 @@ const reject = (candidate, receipt, fact, error) => {
   return {
     ok: false,
     error,
+    ...(relationConflict ? { relationConflict } : {}),
     contractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION,
     compiled: null,
     projectedWorld: null,
@@ -621,7 +623,9 @@ export const compilePregameBootstrapCandidate = ({
         });
         if (incoming.error) return reject(candidate, receipt, raw, factError(index, incoming.error));
         const merged = mergePregameRelationBaselineRecord({ existing: matched.match, incoming: incoming.record });
-        if (merged.error) return reject(candidate, receipt, raw, factError(index, merged.error));
+        if (merged.error) return reject(candidate, receipt, raw, factError(index, merged.error),
+          merged.relationConflict ? {...merged.relationConflict, factRef: clean(raw.ref),
+            origin: compiled.relations.some(row => row.id === matched.match.id) ? "earlier-fact" : "native-baseline"} : null);
         relationRecord = merged.record;
         outcome = "merged";
       } else {

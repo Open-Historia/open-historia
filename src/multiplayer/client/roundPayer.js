@@ -130,8 +130,9 @@ export const createRoundPayer = ({
       }
       if (message?.t !== "pay") return;
       const { job, round, call } = message;
-      // The same request again (sent once more after a reconnect): the one under way answers it.
-      if (current?.job === job && current.status === "paying") return;
+      // The same request again (sent once more after a reconnect): the one under way
+      // (or already failed and queued to report) answers it without double-billing.
+      if (current?.job === job) return;
       if (!cycle()) {
         void answer({ job, failure: { kind: "declined", busy: false } }).catch(() => {});
         return;

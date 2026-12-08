@@ -1,5 +1,5 @@
 /*! Open Historia — globe celestial rendering, day/night lighting + orbit © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useMap } from "react-map-gl/maplibre";
 import {
   directionFromLngLat,
@@ -15,7 +15,8 @@ import {
   drawCelestialStars,
   releaseCelestialStars,
 } from "./globeCelestialCanvas.js";
-import { MAP_SETTING_KEYS, useMotionSetting } from "../../runtime/mapSettings.js";
+import { MAP_SETTING_KEYS } from "../../runtime/mapSettings.js";
+import { useMotionSetting } from "../../runtime/motion.js";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { useWarRoom } from "./warRoomStore.js";
 
@@ -71,11 +72,17 @@ let sunWorldPosition = subsolarPoint();
 
 const GlobeEffects = ({ active }) => {
   const { current: map } = useMap();
-  // Off by the player's switch, or by the system's reduced-motion setting. And
+  // Off by the player's switch, or by Reduce motion's Map camera. And
   // while the war room is open: there the map is being read and drawn on, and a
   // planet that turns by itself under a route half drawn is in the way.
   const warRoomOpen = useWarRoom((state) => state.open);
   const autoRotateDisabled = useMotionSetting(MAP_SETTING_KEYS.disableIdleRotation) || warRoomOpen;
+  const autoRotateDisabledRef = useRef(autoRotateDisabled);
+  const resumeRotateRef = useRef(null);
+  useEffect(() => {
+    autoRotateDisabledRef.current = autoRotateDisabled;
+    if (!autoRotateDisabled) resumeRotateRef.current?.();
+  }, [autoRotateDisabled]);
 
   useEffect(() => {
     if (!active || !map) return undefined;
@@ -235,9 +242,17 @@ const GlobeEffects = ({ active }) => {
 
     let lastRotateTick = performance.now();
     const tick = (now) => {
-      if (disposed || contextLost || !mapInstance.style) return;
-      if (autoRotateDisabled) {
+      frameId = 0;
+      if (disposed || contextLost) return;
+      if (autoRotateDisabledRef.current) {
         autoRotationActive = false;
+        lastRotateTick = now;
+        return;
+      }
+      if (!mapInstance.style) {
+        autoRotationActive = false;
+        lastRotateTick = now;
+        frameId = requestAnimationFrame(tick);
         return;
       }
       const idle = now - lastInteraction > INTERACTION_GRACE_MS;
@@ -248,8 +263,9 @@ const GlobeEffects = ({ active }) => {
         // instead (using the real elapsed time so the rotation *speed* is
         // unaffected) looks identical but cuts that sustained render load
         // roughly 4x — the main thing that was cooking phones on this screen.
-        const rotateDt = now - lastRotateTick;
-        if (rotateDt >= IDLE_ROTATE_FRAME_MS) {
+        const rawDt = now - lastRotateTick;
+        if (rawDt >= IDLE_ROTATE_FRAME_MS) {
+          const rotateDt = Math.min(100, rawDt);
           lastRotateTick = now;
           const center = mapInstance.getCenter();
           mapInstance.jumpTo({ center: [center.lng - ROTATION_DEG_PER_MS * rotateDt, center.lat] });
@@ -259,6 +275,12 @@ const GlobeEffects = ({ active }) => {
       }
       frameId = requestAnimationFrame(tick);
     };
+    const startRotateLoop = () => {
+      if (disposed || contextLost || autoRotateDisabledRef.current || frameId) return;
+      lastRotateTick = performance.now();
+      frameId = requestAnimationFrame(tick);
+    };
+    resumeRotateRef.current = startRotateLoop;
 
     const handleRender = () => syncVisuals(false);
     const handleMovementEnd = () => {
@@ -269,6 +291,7 @@ const GlobeEffects = ({ active }) => {
     const handleContextLost = () => {
       contextLost = true;
       cancelAnimationFrame(frameId);
+      frameId = 0;
       clearTimeout(lightingTimer);
       lightingTimer = 0;
       if (sunElement) sunElement.style.opacity = "0";
@@ -284,17 +307,17 @@ const GlobeEffects = ({ active }) => {
       syncVisuals();
       // Reset the rotation clock so the first tick after a WebGL context loss
       // doesn't advance the globe by the whole (possibly long) lost interval.
-      lastRotateTick = performance.now();
-      frameId = requestAnimationFrame(tick);
+      startRotateLoop();
     };
     mapCanvas.addEventListener("webglcontextlost", handleContextLost);
     mapCanvas.addEventListener("webglcontextrestored", handleContextRestored);
     syncVisuals();
-    frameId = requestAnimationFrame(tick);
+    startRotateLoop();
     const liveSunTimer = window.setInterval(() => syncVisuals(true), LIVE_SUN_REFRESH_MS);
 
     return () => {
       disposed = true;
+      resumeRotateRef.current = null;
       cancelAnimationFrame(frameId);
       clearInterval(liveSunTimer);
       clearTimeout(lightingTimer);
@@ -308,7 +331,7 @@ const GlobeEffects = ({ active }) => {
       releaseCelestialStars(starsCanvas);
       releaseGlobeLighting(lightingCanvas);
     };
-  }, [active, map, autoRotateDisabled]);
+  }, [active, map]);
 
   return null;
 };

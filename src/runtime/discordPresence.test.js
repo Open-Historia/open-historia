@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-import { PRESENCE_GONE, PRESENCE_HEARTBEAT_MS, presenceAllowed, presenceFor } from "./discordPresence.js";
+import { PRESENCE_GONE, PRESENCE_HEARTBEAT_MS, presenceAllowed, presenceFor, editorPresenceScene, registerEditorPresence, readEditorPresence, withParty } from "./discordPresence.js";
 import { MAP_SETTING_KEYS } from "./mapSettings.js";
 import { normalizePresence, PRESENCE_STALE_MS } from "../../server/discordPresence.js";
 
@@ -14,6 +14,7 @@ const game = { id: "g1", country: "FRA", currentDate: "2016-01-01" };
 test("in a game: who, which scenario and the in-game date", () => {
   assert.deepEqual(presenceFor({ activeGame: game, playerName: "France", scenarioName: "Modern Day" }), {
     scene: "game",
+    gameId: "g1",
     player: "France",
     scenario: "Modern Day",
     date: "1 January 2016",
@@ -106,4 +107,69 @@ test("Settings has the switch, only where there is a Discord app to tell", () =>
   assert.match(settings, /updateMapSetting\("discordPresence", MAP_SETTING_KEYS\.discordPresence, !mapSettings\.discordPresence\)/);
   const page = fs.readFileSync(new URL("./discordPresence.js", import.meta.url), "utf8");
   assert.match(page, /export const presenceAvailable = onLocalServer;/, "the row and the reports are decided by the same test");
+});
+
+
+test("N008: the live saved game date takes precedence over a stale library catalog entry", () => {
+  const shown = presenceFor({
+    activeGame: game,
+    playerName: "France",
+    scenarioName: "Modern Day",
+    gameDate: "2016-02-15",
+  });
+  assert.deepEqual(shown, {
+    scene: "game",
+    gameId: "g1",
+    player: "France",
+    scenario: "Modern Day",
+    date: "15 February 2016",
+  });
+  const switched = presenceFor({
+    activeGame: { ...game, id: "g2" },
+    playerName: "France",
+    scenarioName: "Modern Day",
+    gameDate: "2016-02-15",
+  });
+  assert.notDeepEqual(switched, shown, "switching saves must be observable even with identical displayed text");
+  assert.equal(switched.gameId, "g2");
+  assert.deepEqual(presenceFor({ activeGame: game, inMenu: true, gameDate: "2016-02-15" }), { scene: "menu" });
+});
+
+test("N008: HUD subscribes to canonical game.json date instead of trusting the library's stale date", () => {
+  const hud = fs.readFileSync(new URL("../Game/GameUI/main.jsx", import.meta.url), "utf8");
+  assert.match(hud, /const liveGameDate = useRuntimeState\("game", selectPlayedDate\)/);
+  assert.match(hud, /useDiscordPresence\(presenceFor\(\{[\s\S]{0,230}gameDate: liveGameDate,/);
+  assert.match(hud, /const selectPlayedDate = \(game\) =>/);
+});
+
+test("editor scene leases prioritize the map, restore the scenario, and release on close", () => {
+  assert.equal(editorPresenceScene(), null);
+  assert.equal(editorPresenceScene({scenarioOpen:true}), "scenario-editor");
+  assert.equal(editorPresenceScene({mapOpen:true,scenarioOpen:true}), "map-editor");
+  const scenario = registerEditorPresence("scenario-editor");
+  const map = registerEditorPresence("map-editor");
+  const secondMap = registerEditorPresence("map-editor");
+  try {
+    assert.equal(readEditorPresence(), "map-editor");
+    map();
+    assert.equal(readEditorPresence(), "map-editor", "an earlier cleanup cannot clear a later editor");
+    secondMap();
+    assert.equal(readEditorPresence(), "scenario-editor");
+    scenario();
+    assert.equal(readEditorPresence(), null);
+    const party={token:"test",players:1,seats:2};
+    assert.deepEqual(withParty({scene:"map-editor"},party),{scene:"map-editor"});
+    assert.deepEqual(withParty({scene:"scenario-editor"},party),{scene:"scenario-editor"});
+    assert.deepEqual(withParty({scene:"menu"},party),{scene:"menu",party});
+  } finally { scenario(); map(); secondMap(); }
+});
+test("library editor visibility drives the existing HUD reporter; standalone map has its own reporter",()=>{
+  const library=fs.readFileSync(new URL("../Game/GameUI/libraryBar.jsx",import.meta.url),"utf8");
+  const app=fs.readFileSync(new URL("../App.jsx",import.meta.url),"utf8");
+  const runtime=fs.readFileSync(new URL("./discordPresence.js",import.meta.url),"utf8");
+  assert.match(library,/useEditorPresence\(editorPresenceScene\(\{\s*mapOpen: isMapEditorOpen,\s*scenarioOpen: editorKind === "scenario" && Boolean\(editorDetails && editorState\)/);
+  assert.doesNotMatch(library,/useDiscordPresence\(/);
+  assert.match(runtime,/const presence = editorScene \? \{ scene: editorScene \} : basePresence;/);
+  assert.match(app,/function StandaloneMapEditor\(\) \{\s*useDiscordPresence\(\{ scene: "map-editor" \}\)/);
+  assert.match(app,/if \(params.has\("editor"\)\) \{\s*return \(\s*<ErrorBoundary>\s*<StandaloneMapEditor \/>/);
 });

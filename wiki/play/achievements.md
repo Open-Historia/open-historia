@@ -65,7 +65,7 @@ In the scenario editor, open the **Achievements** tab (under *Rules and AI*). Fo
 give a **name**, a line saying **what it asks**, an **icon** from the game's set, whether it is
 **hidden**, and optionally a **progress target**.
 
-Its rule is built from **blocks**, like Scratch: drag them from the toolbox and snap them
+Its rule is built from **blocks**: drag them from the toolbox and snap them
 together.
 
 * **Triggers** start a rule: *when a war ends*, *when a region is gained*, *when a treaty is signed*,

@@ -1,10 +1,13 @@
 /*! Open Historia — portions (defensive date rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import "./eventsWorkspace.css";
+import { createEventFlagLookup, eventMatchesSearch, eventReaderMode } from "./eventsWorkspace.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import dayjs from "dayjs";
 import advancedFormat from "dayjs/plugin/advancedFormat";
 import {
     PMTILES_ARCHIVES,
+    getNationFlags,
     decodeVectorTile,
     getPmtilesArchive,
     getPrimedScenarioRegionCatalog,
@@ -14,7 +17,7 @@ import {
     loadRollbackSnapshotIndex,
 } from "../../runtime/assets.js";
 import { undoableTurns } from "../../runtime/turnCommit.js";
-import { applyParkedTurn, canInterveneInLastTurn, declineInteractiveOffer, discardKeptTurn, heldSkipToRerun, interveneAfterEvent, loadParkedTurn, maybeGeneratePregameHistory, maybeOpenScenarioFronts, retryHeldPlayerEvents, retryPendingJumpSegment, retryPendingProjectsJump, retryPendingChecksJump, rollBackToSnapshot, simulateAutoJump, simulateTimelineJump } from "../AI/gameplayLazy.js";
+import { applyParkedTurn, canInterveneInLastTurn, declineInteractiveOffer, discardKeptTurn, heldSkipToRerun, interveneAfterEvent, loadParkedTurn, maybeBeginForces, maybeGeneratePregameHistory, maybeOpenScenarioFronts, retryHeldPlayerEvents, retryPendingJumpSegment, retryPendingProjectsJump, retryPendingChecksJump, rollBackToSnapshot, simulateAutoJump, simulateTimelineJump } from "../AI/gameplayLazy.js";
 import { HELD_TURN, PARKED_TURN_STALE_NOTE, discardHeldTurn, discardParkedTurn, getHeldTurn, getParkedTurn, isResponseBodyNote } from "../AI/simulationStatus.js";
 import { checksHeldError } from "../AI/turnChecks.js";
 import { describePlayerTurnFailures } from "../AI/playerTurnFailures.js";
@@ -26,12 +29,15 @@ import { describeUnavailable, fallbackAvailability } from "../AI/fallbackRunner.
 import { describeJumpCost, requestDay, savingRequests, unlimitedRequests } from "../AI/requestBudget.js";
 import { describeRequestActivity, formatElapsedClock, requestActivity } from "../AI/requestActivity.js";
 import { getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { SEATED } from "../../runtime/forces/state.js";
 import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { EVENT_TAG_ENUM } from "../../runtime/eventTags.js";
 import { documentsForEvent } from "../../runtime/reportDelivery.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
+const LazyInteractiveTranscript = React.lazy(() => import("./interactive.jsx").then(module => ({ default: module.InteractiveTranscript })));
+import { olderLedgerEvents, filterOlderEvents, olderEventPage, uniqueLedgerEvent, projectTimelineHistory, OLDER_EVENT_PAGE_SIZE } from "./olderEventHistory.js";
 import { offeredEvent } from "../../runtime/interactiveOffer.js";
 import { describeReceiptForPlayer } from "../../runtime/applicationReceipt.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
@@ -41,6 +47,8 @@ import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { isMainMenuOpen, useMainMenuOpen } from "./libraryBar";
+import { getLibraryState, useLibraryState } from "../../runtime/library.js";
+import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import {
     applyEventImpactsToWorld,
     normalizeActions,
@@ -56,6 +64,7 @@ import {
 import { setWorldStateOverride } from "../Map/useWorldState.js";
 import { getUnitById, setUnitsOverride } from "../Map/unitsController.js";
 import { getBattlefields, setFrontsOverride } from "../Map/frontsController.js";
+import { setForcesReveal } from "../Map/forcesReveal.js";
 import { battlefieldsAsSeen } from "../../runtime/fronts/record.js";
 import { foreseenFronts, onForeseenFronts } from "../AI/foreseenFronts.js";
 import { strikeBounds, strikesOfEvent } from "../../runtime/strikes.js";
@@ -63,7 +72,8 @@ import { replayStrikes, showStrikesOfEvent } from "../Map/strikeStore.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { primeRuntimeValue } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { MAP_SETTING_KEYS, getMapSettingDefaultOn, useMapSetting, useMapSettingValue, useMotionSetting } from "../../runtime/mapSettings.js";
+import { MAP_SETTING_KEYS, getMapSettingDefaultOn, useMapSetting, useMapSettingValue } from "../../runtime/mapSettings.js";
+import { useMotionSetting } from "../../runtime/motion.js";
 import { formatGameDateReadable, isGameDate, normalizeGameDate } from "../../runtime/gameDates.js";
 import { jumpDayStep, jumpTargetDate } from "../../runtime/jumpDates.js";
 import {
@@ -74,6 +84,7 @@ import {
     describeEventMapChanges,
     eventDisclosureKey,
     findTurnIndexOfEvent,
+    revealedEventCards,
     findTurnSnapshot,
     resolvePolityName,
     resolveRegionName,
@@ -407,7 +418,10 @@ const loadRegionBounds = async () => {
                                                 (props) => props?.HASC_1,
                                                 (props) => props?.fid,
             ],
-        );
+        ).catch((error) => {
+            regionBoundsPromise = null;
+            throw error;
+        });
     }
 
     return regionBoundsPromise;
@@ -424,7 +438,10 @@ const loadCountryBounds = async () => {
                                                  (props) => props?.ISO_A3,
                                                  (props) => props?.iso_a3,
             ],
-        );
+        ).catch((error) => {
+            countryBoundsPromise = null;
+            throw error;
+        });
     }
 
     return countryBoundsPromise;
@@ -540,6 +557,8 @@ const buildTurnRecord = ({ entry, index, history, eventLookup, game }) => {
         // only the newest turn keeps its notes.
         receipt: entry.receipt || null,
         round: entry.round || 0,
+        latestCommitRound: entry.latestCommitRound ?? entry.round ?? 0,
+        sceneAppendCount: entry.sceneAppendCount || 0,
         source: entry.source || "ai",
         summary: entry.summary || "",
         title:
@@ -650,10 +669,18 @@ const ghostButtonStyle = {
 // text that happens to be a place's name is not one.
 const LINK_GLYPHS = { polity: "⚑", region: "⌖", city: "●", unit: "⛊", structure: "▣", sea: "≈" };
 
-const LinkPill = ({ link, onFocus }) => (
+const EventLinkGlyph = ({ kind, flagUrl }) => {
+    const [failedUrl, setFailedUrl] = useState(null);
+    const src = flagUrl ? bundledFlagUrl(flagUrl) : null;
+    return src && failedUrl !== src
+        ? <img className="oh-events-polity-flag" src={src} alt="" aria-hidden="true" onError={() => setFailedUrl(src)} />
+        : <span aria-hidden="true" style={{ opacity: 0.7 }}>{LINK_GLYPHS[kind] || "?"}</span>;
+};
+
+const LinkPill = ({ link, onFocus, flagUrl }) => (
     <button data-oh-part="events.link"
     type="button"
-    className="oh-tap-row"
+    className="oh-tap-row oh-events-link"
     title={`Show ${link.label} on the map`}
     onClick={() => onFocus?.(link.bounds)}
     style={{
@@ -671,7 +698,7 @@ const LinkPill = ({ link, onFocus }) => (
         padding: "0.24rem 0.55rem",
     }}
     >
-    <span aria-hidden="true" style={{ opacity: 0.7 }}>{LINK_GLYPHS[link.kind] || "⌖"}</span>
+    <EventLinkGlyph kind={link.kind} flagUrl={flagUrl} />
     {link.label}
     </button>
 );
@@ -778,7 +805,9 @@ const FiledEventsSection = ({ events }) => {
     );
 };
 
-const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onToggleMapChanges = null }) => {
+const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onToggleMapChanges = null, compact = false, forceOpen = false }) => {
+    const [compactOpen, setCompactOpen] = useState(false);
+    const collapsed = compact && !compactOpen && !forceOpen && !footer;
     // The model's category tags, then what the event is about: links the map
     // can fly to when the card has them, the participants it names otherwise.
     const links = useMemo(
@@ -807,6 +836,8 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
 
     return (
         <div data-oh-part="events.card"
+        className="oh-events-card"
+        data-filed={Boolean(filed)}
         style={{
             background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.045))",
             border: filed ? "1px dashed rgba(255,255,255,0.14)" : "1px solid rgba(255,255,255,0.08)",
@@ -817,7 +848,9 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         }}
         >
         {filed && <FiledNote fate={filed.fate} note={filed.note} />}
+        <div className="oh-events-card-content">
         <div data-oh-part="events.cardHeader"
+        className="oh-events-card-meta"
         style={{
             alignItems: "center",
             background: "var(--oh-ui-overlay-header, rgba(255,255,255,0.02))",
@@ -829,9 +862,9 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         }}
         >
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-        <MetricPill icon={<CalendarIcon />} tone="default">
+        <span className="oh-events-card-date"><MetricPill icon={<CalendarIcon />} tone="default">
         {formatDate(event.date)}
-        </MetricPill>
+        </MetricPill></span>
         {mapChangeCount > 0 && (
             <MetricPill icon={<MapIcon />} tone="accent" active={showMapChanges} onClick={toggleMapChanges}>
             {mapChangeCount} map change{mapChangeCount === 1 ? "" : "s"}{showMapChanges ? " ▴" : " ▾"}
@@ -840,37 +873,37 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {event.source === "fallback" && (
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
+        {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">Political outcome incomplete</MetricPill>}
+        {event.fiscalEffectIncomplete === true && <MetricPill tone="default">Fiscal outcome incomplete</MetricPill>}
         </div>
         </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", padding: "0.95rem 1rem 1rem" }}>
+        <h3 data-oh-part="events.cardTitle" className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
         {(tags.length > 0 || links?.length > 0 || struck) && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+            <div className="oh-events-card-tags" style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
             {struck && <StrikePill onWatch={() => lookups?.watchStrikes?.(event)} />}
             {tags.map((tag) => (
                 <TagPill key={`${event.id}-${tag}`}>{tag}</TagPill>
             ))}
             {(links ?? []).map((link) => (
-                <LinkPill key={`${event.id}-link-${link.kind}-${link.label}`} link={link} onFocus={lookups?.focusLink} />
+                <LinkPill key={`${event.id}-link-${link.kind}-${link.label}`} link={link} onFocus={lookups?.focusLink} flagUrl={lookups?.eventFlag?.(link)} />
             ))}
             </div>
         )}
         {showMapChanges && mapChanges.length > 0 && (
-            <div data-oh-part="events.cardChanges" style={{ background: "rgba(96,165,250,0.06)", border: "1px solid rgba(96,165,250,0.18)", borderRadius: "12px", display: "grid", gap: "0.3rem", padding: "0.55rem 0.7rem" }}>
-            <div style={{ color: "#bfdbfe", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>What changed on the map</div>
+            <div data-oh-part="events.cardChanges" className="oh-events-impact" style={{ background: "var(--oh-ui-active, rgba(96,165,250,0.06))", border: "1px solid var(--oh-ui-line, rgba(96,165,250,0.18))", borderRadius: "12px", display: "grid", gap: "0.3rem", padding: "0.55rem 0.7rem" }}>
+            <div style={{ color: "var(--oh-ui-accent, #bfdbfe)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>What changed on the map</div>
             {mapChanges.map((change, index) => (
                 <div key={`${event.id}-change-${index}`} style={{ color: "rgba(228,228,231,0.86)", display: "flex", fontSize: "0.74rem", gap: "0.45rem", lineHeight: 1.45 }}>
-                <span style={{ color: "rgba(191,219,254,0.7)", flexShrink: 0, fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.04em", minWidth: "4.4rem", paddingTop: "0.12rem", textTransform: "uppercase" }}>{MAP_CHANGE_KIND_LABELS[change.kind] || change.kind}</span>
+                <span style={{ color: "var(--oh-ui-muted, rgba(191,219,254,0.7))", flexShrink: 0, fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.04em", minWidth: "4.4rem", paddingTop: "0.12rem", textTransform: "uppercase" }}>{MAP_CHANGE_KIND_LABELS[change.kind] || change.kind}</span>
                 <span>{change.text}</span>
                 </div>
             ))}
             </div>
         )}
 
-        <div data-oh-part="events.cardTitle" data-no-translate={written} style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.82rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-        {event.title}
-        </div>
-
+        {compact && !forceOpen && !footer && <button type="button" className="oh-events-read-toggle oh-tap-row" aria-expanded={!collapsed} onClick={() => setCompactOpen(value => !value)}>{collapsed ? "Show details" : "Hide details"}</button>}
+        {!collapsed && <div className="oh-events-prose">
+        {event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>Some political changes in this report were not recorded. The current Political World records take precedence.</div>}
         {event.description && (
             <Markdown bare className="timeline-markdown" written={written !== undefined} style={{ color: "rgba(228,228,231,0.82)", fontSize: "0.77rem", lineHeight: "1.58" }}>
             {event.description}
@@ -884,13 +917,15 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
             </div>
         )}
 
+        {event.kind === "interactive" && <React.Suspense fallback={null}><LazyInteractiveTranscript event={event} sourceEvent={lookups?.sourceEvent?.(event.interactiveTranscript?.sourceEventId)} onOpenSource={lookups?.openSourceEvent} /></React.Suspense>}
         {footer}
+        </div>}
         </div>
         </div>
     );
 };
 
-// Opens the interactive event panel (main.jsx listens): on the offer, or on
+// Opens the standalone interactive event panel (main.jsx listens): on the offer, or on
 // the scene in progress.
 const openInteractiveEvent = () => window.dispatchEvent(new Event("oh:open-interactive-event"));
 
@@ -1005,11 +1040,17 @@ const PanelChrome = ({
     title,
     topOffset,
     onClose,
+    eventMode = null,
+    eventToolbar = null,
 }) => {
     const hasHeaderText = Boolean(eyebrow || title || subtitle);
 
     return (
         <div data-oh-part="panel.window"
+        className={eventMode ? "oh-events-workspace" : undefined}
+        data-reading-mode={eventMode || undefined}
+        data-open={eventMode ? isOpen : undefined}
+        inert={eventMode && !isOpen ? true : undefined}
         style={{
             ...panelSurface,
             bottom: isOpen ? `calc(4.9rem + ${SAFE_BOTTOM})` : "-34rem",
@@ -1029,6 +1070,7 @@ const PanelChrome = ({
         }}
         >
         <div data-oh-part="panel.header"
+        className={eventMode ? "oh-events-heading" : undefined}
         style={{
             borderBottom: hasHeaderText ? "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))" : "none",
             flexShrink: 0,
@@ -1044,7 +1086,7 @@ const PanelChrome = ({
                 </div>
             )}
             {title && (
-                <div data-oh-part="panel.title" style={{ color: "rgba(255,255,255,0.96)", fontSize: "1rem", fontWeight: 700 }}>
+                <div data-oh-part="panel.title" className={eventMode ? "oh-events-heading-title" : undefined} style={{ color: "rgba(255,255,255,0.96)", fontSize: "1rem", fontWeight: 700 }}>
                 {title}
                 </div>
             )}
@@ -1086,7 +1128,8 @@ const PanelChrome = ({
         </div>
         </div>
 
-        <div data-oh-part="panel.body" style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.85rem", minHeight: 0, overflowY: "auto", padding: "0.95rem 1.25rem 1.25rem", scrollbarWidth: "none" }}>
+        {eventToolbar}
+        <div data-oh-part="panel.body" className={eventMode ? "oh-events-scroll" : undefined} style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.85rem", minHeight: 0, overflowY: "auto", padding: "0.95rem 1.25rem 1.25rem", scrollbarWidth: "none" }}>
         {children}
         </div>
         </div>
@@ -2014,6 +2057,73 @@ const TurnPicker = ({ index, count, onOlder, onNewer, round, rangeLabel }) => {
     );
 };
 
+// An index only receives cards already visible in this view. It changes scroll
+// position, never event order, turn identity or revealed state.
+const EventsIndex = ({ events, listRef }) => {
+    const go = index => {
+        const card = listRef.current?.querySelectorAll("[data-event-id]")[index];
+        card?.scrollIntoView({ block: "start", behavior: "instant" });
+        card?.focus({ preventScroll: true });
+    };
+    if (!events.length) return null;
+    return (
+        <nav className="oh-events-index" aria-label="Event index">
+            <div className="oh-events-index-title">Event index</div>
+            <select aria-label="Jump to event" className="oh-events-index-select" value="" onChange={e => go(Number(e.target.value))}>
+                <option value="" disabled>Jump to event</option>
+                {events.map((event, index) => <option key={event.id + ":" + index} value={index} data-no-translate={isAuthoredEvent(event) ? undefined : ""}>{event.title}</option>)}
+            </select>
+            <div className="oh-events-index-list">
+                {events.map((event, index) => <button type="button" className="oh-tap-row" key={event.id + ":" + index} onClick={() => go(index)}>
+                    <span>{formatDate(event.date)}</span><strong data-no-translate={isAuthoredEvent(event) ? undefined : ""}>{event.title}</strong>
+                </button>)}
+            </div>
+        </nav>
+    );
+};
+
+// Read-only ledger cards, not synthetic turns. No reveal, rollback or scene
+// controls live here. Limit the number of mounted cards in long campaigns.
+const OlderEventsBrowser = ({ events, lookups, focusRequest, mode }) => {
+    const [query, setQuery] = useState("");
+    const [category, setCategory] = useState("");
+    const focusedId = focusRequest?.eventId || "";
+    const [page, setPage] = useState(() => Math.max(0, Math.floor(events.findIndex(event => event.id === focusedId) / OLDER_EVENT_PAGE_SIZE)));
+    const filtered = useMemo(() => filterOlderEvents(events, query, category), [events, query, category]);
+    const pageCount = Math.max(1, Math.ceil(filtered.length / OLDER_EVENT_PAGE_SIZE));
+    const pageIndex = Math.min(page, pageCount - 1);
+    const pageEvents = olderEventPage(filtered, pageIndex);
+    const listRef = React.useRef(null);
+    useEffect(() => {
+        const card = Array.from(listRef.current?.querySelectorAll("[data-event-id]") ?? []).find(node => node.dataset.eventId === focusedId);
+        card?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, [focusedId, focusRequest?.seq, pageIndex]);
+    return (
+        <div style={{ display: "grid", gap: "0.65rem", minWidth: 0 }}>
+            <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.74rem", lineHeight: 1.5 }}>Earlier recorded events. Reading them does not change the world or restore an old turn.</div>
+            <input aria-label="Search earlier events" placeholder="Search events..." value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%", boxSizing: "border-box", cursor: "text" }} />
+            <select aria-label="Filter earlier events by category" value={category} onChange={e => { setCategory(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%" }}>
+                <option value="">All categories</option>
+                {EVENT_TAG_ENUM.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+            </select>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
+                <button type="button" className="oh-tap-row" disabled={!pageIndex} onClick={() => setPage(pageIndex - 1)} style={{ ...ghostButtonStyle, opacity: pageIndex ? 1 : 0.5 }}>Newer</button>
+                <span data-no-translate style={{ fontSize: "0.72rem" }}>{pageIndex + 1} / {pageCount}</span>
+                <button type="button" className="oh-tap-row" disabled={pageIndex + 1 >= pageCount} onClick={() => setPage(pageIndex + 1)} style={{ ...ghostButtonStyle, opacity: pageIndex + 1 < pageCount ? 1 : 0.5 }}>Older</button>
+            </div>
+            {!pageEvents.length && <div style={{ fontSize: "0.76rem", opacity: 0.7 }}>No earlier recorded events match.</div>}
+            <div className="oh-events-reading-grid" data-indexed={mode === "expanded"}>
+                {mode === "expanded" && <EventsIndex events={pageEvents} listRef={listRef} />}
+                <div ref={listRef} className="oh-events-card-list">
+                    {pageEvents.map((event, index) => <div key={event.id + ":" + index} data-event-id={event.id} tabIndex={-1} className="oh-events-entry">
+                        <EventCard event={event} lookups={lookups} compact={mode === "compact"} forceOpen={focusedId === event.id} />
+                    </div>)}
+                </div>
+            </div>
+        </div>
+    );
+};
+
 const TimelineHistoryPanel = ({
     isOpen,
     onRevealNextEvent,
@@ -2027,6 +2137,9 @@ const TimelineHistoryPanel = ({
     onIntervene = null,
     // The event of this turn offered as an interactive event, by id; "" for none.
     offeredInteractiveId = "",
+    archiveMode = false,
+    archiveEvents = [],
+    onToggleArchive,
     // The record is still being written: nothing is saved and the world has not
     // moved. The cards and the reveal are a finished turn's, but everything that
     // acts on a written turn waits for it to land.
@@ -2052,6 +2165,8 @@ const TimelineHistoryPanel = ({
 }) => {
     // An older turn, reread whole: it opens at its first event, not its last.
     const pastTurn = Boolean(turnPicker && turnPicker.index > 0);
+    const [readingMode, setReadingMode] = useState("standard");
+    const [searchChoice, setSearchChoice] = useState({ recordId: null, query: "" });
     // Category filter chips (ported from the abdulrahman-2005 fork): only the
     // categories present on this turn's events appear; null = no filter. Older
     // events without tags are always shown. The choice is keyed by the record,
@@ -2060,23 +2175,20 @@ const TimelineHistoryPanel = ({
     const categoryFilter = record && categoryChoice.recordId === record.id ? categoryChoice.tag : null;
     const categoryChips = useMemo(() => {
         const present = new Set();
-        for (const event of record?.events ?? []) {
+        for (const event of revealedEventCards(record?.events, visibleEventCount)) {
             for (const tag of Array.isArray(event?.tags) ? event.tags : []) present.add(tag);
         }
         return EVENT_TAG_ENUM.filter((tag) => present.has(tag));
-    }, [record?.events]);
-    const filteredEvents = useMemo(() => {
-        const events = record?.events ?? [];
-        return categoryFilter
-            ? events.filter((event) => Array.isArray(event?.tags) && event.tags.includes(categoryFilter))
-            : events;
-    }, [record?.events, categoryFilter]);
-    const totalEvents = filteredEvents.length;
-    const visibleEvents =
-    totalEvents > 0
-    ? filteredEvents.slice(0, Math.min(visibleEventCount, totalEvents))
-    : [];
-    const hasMoreEvents = visibleEvents.length < totalEvents;
+    }, [record?.events, visibleEventCount]);
+    const totalEvents = record?.events?.length ?? 0;
+    const remainingEvents = Math.max(0, totalEvents - visibleEventCount);
+    const hasMoreEvents = remainingEvents > 0;
+    const protectedReading = !archiveMode && (live || hasMoreEvents || Boolean(offeredInteractiveId));
+    const mode = eventReaderMode(readingMode, protectedReading);
+    const canSearch = !protectedReading && !archiveMode;
+    const searchQuery = canSearch && searchChoice.recordId === record?.id ? searchChoice.query : "";
+    const visibleEvents = revealedEventCards(record?.events, visibleEventCount, categoryFilter)
+        .filter(event => eventMatchesSearch(event, searchQuery));
     const scrollAnchorRef = React.useRef(null);
     const scrollAnchorIndex = pastTurn ? 0 : visibleEvents.length - 1;
     // The reveal buttons pin a compact minHeight inline, which the finger-sized
@@ -2120,7 +2232,7 @@ const TimelineHistoryPanel = ({
     };
 
     useEffect(() => {
-        if (!isOpen || !scrollAnchorRef.current) {
+        if (!isOpen || archiveMode || !scrollAnchorRef.current) {
             return;
         }
 
@@ -2128,7 +2240,7 @@ const TimelineHistoryPanel = ({
             behavior: "smooth",
             block: "start",
         });
-    }, [isOpen, record?.id, visibleEvents.length]);
+    }, [isOpen, archiveMode, record?.id, visibleEvents.length]);
 
     // A card another panel asked for (focusRequest): scrolled to and marked
     // for a moment once it is on screen, once per request. Declared after the
@@ -2140,10 +2252,11 @@ const TimelineHistoryPanel = ({
     const focusInRecord = Boolean(focusId) && (record?.events ?? []).some((event) => event?.id === focusId);
     const focusOnScreen = focusInRecord && visibleEvents.some((event) => event.id === focusId);
     useEffect(() => {
-        if (!isOpen || !focusInRecord || handledFocusRef.current === focusRequest.seq) return;
+        if (!isOpen || archiveMode || !focusInRecord || handledFocusRef.current === focusRequest.seq) return;
         if (!focusOnScreen) {
             // Hidden by a category filter: lift it, and come back once it shows.
             if (categoryFilter) setCategoryChoice({ recordId: record.id, tag: null });
+            if (searchQuery) setSearchChoice({ recordId: record.id, query: "" });
             return;
         }
         handledFocusRef.current = focusRequest.seq;
@@ -2151,7 +2264,7 @@ const TimelineHistoryPanel = ({
             .find((node) => node.dataset.eventId === focusId);
         card?.scrollIntoView({ behavior: "smooth", block: "start" });
         setMarkedEventId(focusId);
-    }, [categoryFilter, focusId, focusInRecord, focusOnScreen, focusRequest?.seq, isOpen, record?.id]);
+    }, [categoryFilter, searchQuery, focusId, focusInRecord, focusOnScreen, focusRequest?.seq, isOpen, archiveMode, record?.id]);
     useEffect(() => {
         if (!markedEventId) return undefined;
         const timer = setTimeout(() => setMarkedEventId(""), 2600);
@@ -2163,7 +2276,7 @@ const TimelineHistoryPanel = ({
         eyebrow=""
         isOpen={isOpen}
         onClose={onClose}
-        subtitle={turnPicker && record ? (
+        subtitle={archiveMode ? "Earlier recorded events" : turnPicker && record ? (
             <TurnPicker
             index={turnPicker.index}
             count={turnPicker.count}
@@ -2175,9 +2288,22 @@ const TimelineHistoryPanel = ({
         ) : (record?.rangeLabel || "")}
         title="Events"
         topOffset={topOffset}
+        eventMode={mode}
+        eventToolbar={
+            <div className="oh-events-toolbar">
+                <div className="oh-events-mode-row" role="group" aria-label="Reading mode">
+                    <button type="button" className="oh-tap-row" aria-pressed={mode === "standard"} onClick={() => setReadingMode("standard")}>Standard</button>
+                    <button type="button" className="oh-tap-row" aria-pressed={mode === "expanded"} onClick={() => setReadingMode("expanded")}>Expanded</button>
+                    <button type="button" className="oh-tap-row" aria-pressed={mode === "compact"} disabled={protectedReading} onClick={() => setReadingMode("compact")}>Compact</button>
+                </div>
+                {!live && (archiveEvents.length > 0 || archiveMode) && <button type="button" className="oh-events-history-switch oh-tap-row" onClick={onToggleArchive}>{archiveMode ? "Back to recent turns" : "Browse earlier events"}</button>}
+            </div>
+        }
         >
         {/* The shared markdown sheet: tables in an event body or a document. */}
         <MarkdownStyleInjector />
+        {archiveMode && <OlderEventsBrowser key={focusRequest?.seq ?? 0} events={archiveEvents} lookups={lookups} focusRequest={focusRequest} mode={mode} />}
+        <div style={{ display: archiveMode ? "none" : "contents" }}>
         {pastTurn && (
             <div data-oh-part="events.pastTurnNote" style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.72rem", lineHeight: 1.45, marginBottom: "0.75rem" }}>
             This is an earlier turn, shown in full. The map shows the world as it is now.
@@ -2252,7 +2378,7 @@ const TimelineHistoryPanel = ({
                 className="oh-tap-row"
                 onClick={handleRollbackClick}
                 disabled={rollbackState === "working"}
-                title="Undoes this turn and restores the world to how it was before the jump, so you can fix the provider settings and try again."
+                title={record?.sceneAppendCount ? "Undo the latest scene completion, leaving the preceding turn intact." : "Undoes this turn and restores the world to how it was before the jump, so you can fix the provider settings and try again."}
                 style={{
                     alignItems: "center",
                     background: "rgba(180,83,9,0.22)",
@@ -2270,7 +2396,7 @@ const TimelineHistoryPanel = ({
                     transition: "background 0.15s, border-color 0.15s, color 0.15s",
                 }}
                 >
-                {rollbackState === "working" ? "Rolling back…" : "↩ Rollback turn"}
+                {rollbackState === "working" ? "Rolling back…" : record?.sceneAppendCount ? "Undo scene completion" : "↩ Rollback turn"}
                 </button>
             )}
             </div>
@@ -2283,8 +2409,10 @@ const TimelineHistoryPanel = ({
             live ? null : <EmptyPanelState text="No world events were recorded for this time skip." />
         ) : (
             <div data-oh-part="events.list" ref={listRef} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+            {canSearch && <input className="oh-events-search" aria-label="Search events" placeholder="Search events..." value={searchQuery} onChange={e => setSearchChoice({ recordId: record.id, query: e.target.value })} />}
             {categoryChips.length > 0 && (
-                <div data-oh-part="events.filters" style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                <div data-oh-part="events.filters" className="oh-events-filters">
+                <button data-oh-part="events.filter" type="button" className="oh-tap-row" aria-pressed={!categoryFilter} onClick={() => setCategoryChoice({ recordId: record.id, tag: null })}>All events</button>
                 {categoryChips.map((tag) => {
                     const active = categoryFilter === tag;
                     return (
@@ -2293,6 +2421,7 @@ const TimelineHistoryPanel = ({
                         type="button"
                         className="oh-tap-row"
                         onClick={() => setCategoryChoice({ recordId: record.id, tag: active ? null : tag })}
+                        aria-pressed={active}
                         style={{
                             padding: "0.2rem 0.6rem",
                             borderRadius: "999px",
@@ -2310,6 +2439,10 @@ const TimelineHistoryPanel = ({
                 })}
                 </div>
             )}
+            {visibleEvents.length === 0 && <EmptyPanelState text="No matching events." />}
+            <div className="oh-events-reading-grid" data-indexed={mode === "expanded"}>
+            {mode === "expanded" && <EventsIndex events={visibleEvents} listRef={listRef} />}
+            <div className="oh-events-card-list">
             {visibleEvents.map((event, index) => {
                 const isScrollAnchor = index === scrollAnchorIndex;
 
@@ -2320,9 +2453,11 @@ const TimelineHistoryPanel = ({
                     key={event.id}
                     ref={isScrollAnchor ? scrollAnchorRef : null}
                     data-event-id={event.id}
+                    tabIndex={-1}
+                    className="oh-events-entry"
                     style={{
                         borderRadius: "16px",
-                        boxShadow: markedEventId === event.id ? "0 0 0 2px rgba(43,193,243,0.75)" : "0 0 0 2px rgba(43,193,243,0)",
+                        boxShadow: markedEventId === event.id ? "0 0 0 2px var(--oh-ui-accent, #65b8de)" : "none",
                         transition: "box-shadow 0.4s ease",
                     }}
                     >
@@ -2332,6 +2467,8 @@ const TimelineHistoryPanel = ({
                     <EventCard
                     event={event}
                     lookups={lookups}
+                    compact={mode === "compact"}
+                    forceOpen={focusId === event.id}
                     openMapChanges={openMapChanges ? openMapChanges.has(openKey) : null}
                     onToggleMapChanges={onToggleMapChanges ? () => onToggleMapChanges(openKey) : null}
                     footer={offeredInteractiveId && event.id === offeredInteractiveId ? <InteractiveOfferStrip /> : null}
@@ -2339,6 +2476,8 @@ const TimelineHistoryPanel = ({
                     </div>
                 );
             })}
+            </div>
+            </div>
             {hasMoreEvents && (
                 <>
                 <button data-oh-part="events.next"
@@ -2367,7 +2506,7 @@ const TimelineHistoryPanel = ({
                     width: "100%",
                 }}
                 >
-                <span>Skip to end ({totalEvents - visibleEvents.length} more)</span>
+                <span>Skip to end ({remainingEvents} more)</span>
                 </button>
                 {/* Intervene: stop the round HERE. The revealed events are canon,
                     the rest never happened, and the game's date is the last
@@ -2451,6 +2590,7 @@ const TimelineHistoryPanel = ({
             <SkipProgressRow label={progress.label} onCancel={progress.onCancel} startedAt={progress.startedAt} />
             </div>
         )}
+        </div>
         </PanelChrome>
     );
 };
@@ -2473,6 +2613,27 @@ const DateWidget = ({
     const gameData = useRuntimeState("game");
     const events = useRuntimeState("events");
     const worldState = useRuntimeState("world");
+    const { activeGame } = useLibraryState();
+    const flagGameId = String(activeGame?.id || "");
+    const [eventFlagCatalog, setEventFlagCatalog] = useState(null);
+    useEffect(() => {
+        let cancelled = false;
+        let revision = 0;
+        const refresh = () => {
+            const request = ++revision;
+            getNationFlags().then(flags => {
+                if (!cancelled && request === revision) setEventFlagCatalog({ gameId: flagGameId, flags });
+            }).catch(() => {});
+        };
+        refresh();
+        window.addEventListener("oh:flags-updated", refresh);
+        return () => {
+            cancelled = true;
+            window.removeEventListener("oh:flags-updated", refresh);
+        };
+    }, [flagGameId]);
+    const eventFlags = eventFlagCatalog?.gameId === flagGameId ? eventFlagCatalog.flags : null;
+    const eventFlag = useMemo(() => createEventFlagLookup(worldState, eventFlags), [worldState, eventFlags]);
     const setGameData = (game) => primeRuntimeValue("game", game);
     const setEvents = (next) => primeRuntimeValue("events", next);
     const setWorldState = (world) => primeRuntimeValue("world", world);
@@ -2596,8 +2757,8 @@ const DateWidget = ({
     // (runtime/turnCommit.js): past a turn that saved none, an Undo would take
     // back more than one turn, and the engine refuses it. Re-read whenever the
     // round changes — after a jump or undo — and when a restore point is saved.
-    const loadRollbackSnapshotCount = async () => undoableTurns(await loadRollbackSnapshotIndex(), { round: gameData?.round || 1 });
-    const [undoCount, setUndoCount] = useRestorePointReading(loadRollbackSnapshotCount, 0, [gameData?.round]);
+    const loadRollbackSnapshotCount = async () => undoableTurns(await loadRollbackSnapshotIndex(), { round: gameData?.round || 1, game:gameData });
+    const [undoCount, setUndoCount] = useRestorePointReading(loadRollbackSnapshotCount, 0, [gameData?.round,gameData?.playerControl?.revision,gameData?.country]);
     const openPanel = typeof onSetPanel === "function" ? activePanel : localOpenPanel;
     const isMobile = useIsMobile();
     // Wherever the « » are finger-sized (a touch screen, a phone either way
@@ -2607,7 +2768,7 @@ const DateWidget = ({
     const stackCountry = isMobile || touch;
     const countryButton = isMobile && typeof onToggleCountry === "function";
     const CountryStack = countryButton ? "button" : "div";
-    // The player's switch, or the system's reduced-motion setting.
+    // The player's switch, or Reduce motion's Map camera (runtime/motion.js).
     const disableEventCamera = useMotionSetting(MAP_SETTING_KEYS.disableEventCamera);
 
     useEffect(() => {
@@ -2680,7 +2841,11 @@ const DateWidget = ({
     // because nothing else re-renders this when the player finally enters the
     // game.
     const mainMenuOpen = useMainMenuOpen();
-    const pregameAttemptedRef = React.useRef(false);
+    const pregameAttemptedRef = React.useRef(null);
+    useEffect(() => () => {
+        pregameAttemptedRef.current?.abort();
+        pregameAttemptedRef.current = null;
+    }, [flagGameId]);
     useEffect(() => {
         if (pregameAttemptedRef.current || !gameData || !worldState) {
             return;
@@ -2695,9 +2860,16 @@ const DateWidget = ({
         if (isMainMenuOpen()) {
             return;
         }
-        pregameAttemptedRef.current = true;
-        maybeGeneratePregameHistory().catch(() => {});
-    }, [gameData, worldState, events, mainMenuOpen]);
+        const controller = new AbortController();
+        pregameAttemptedRef.current = controller;
+        maybeGeneratePregameHistory({
+            waitForIdle: true,
+            signal: controller.signal,
+            canStart: () => !isMainMenuOpen() && String(getLibraryState()?.activeGame?.id || "") === flagGameId,
+        }).then((outcome) => {
+            if (outcome === "later" && pregameAttemptedRef.current === controller) pregameAttemptedRef.current = null;
+        }).catch(() => {});
+    }, [gameData, worldState, events, mainMenuOpen, flagGameId]);
 
     // The fronts a scenario begins with (runtime/fronts/scenarioFronts.js) are
     // built into battlefields once, when the game is entered: no request is
@@ -2728,6 +2900,38 @@ const DateWidget = ({
             })
             .catch(() => {});
     }, [gameData, worldState, events, mainMenuOpen]);
+
+    // The armies a game is fought with on the forces engine (runtime/forces/begin.js)
+    // are made when it is entered: every country's army at home, in its own
+    // towns. No request is made. After the scenario's fronts, which a game that
+    // has not been played yet carries over; a game that HAS been played on the
+    // old engine's battlefields is left as it is until its player moves it in
+    // the war room (AI/gameplay.js maybeBeginForces). A game begun before no two
+    // formations stood on one place has them re-seated there, once. When
+    // something else is at work on the game it is tried again with the next
+    // change of the world.
+    const forcesBegunRef = React.useRef("");
+    useEffect(() => {
+        if (!gameData || !worldState || isMainMenuOpen()) {
+            return;
+        }
+        if ((worldState.forces?.formations?.length ?? 0) > 0 && Number(worldState.forces?.seated) >= SEATED) {
+            return;
+        }
+        if (Array.isArray(worldState.scenarioFronts) && worldState.scenarioFronts.length > 0) {
+            return;
+        }
+        const key = String(gameData.id ?? "") + "|" + String(gameData.round ?? "");
+        if (forcesBegunRef.current === key) {
+            return;
+        }
+        forcesBegunRef.current = key;
+        maybeBeginForces()
+            .then((outcome) => {
+                if (outcome === "later") forcesBegunRef.current = "";
+            })
+            .catch(() => {});
+    }, [gameData, worldState, mainMenuOpen]);
 
     function setPanel(panelName) {
         // Where the player was looking, in detailed mode. On its own a panel
@@ -3308,10 +3512,13 @@ const DateWidget = ({
     const eventLookup = useMemo(() => buildEventLookup(events), [events]);
     const lookups = useMemo(() => ({ polityLookup, regionLookup }), [polityLookup, regionLookup]);
 
+    // Read-only page projection: completed scenes share the preceding Events page.
+    // The real commit order remains authoritative for restore points and engine checks.
+    const timelineHistory = useMemo(() => projectTimelineHistory(worldState?.simulationHistory), [worldState?.simulationHistory]);
     // The newest turn alone: this runs on every world write, and an older turn
     // is built only while the player has turned back to it (below).
     const latestTurnRecord = useMemo(() => {
-        const rawHistory = worldState?.simulationHistory ?? [];
+        const rawHistory = timelineHistory;
         return buildTurnRecord({
             entry: rawHistory[0],
             index: 0,
@@ -3319,16 +3526,19 @@ const DateWidget = ({
             eventLookup,
             game: gameData,
         });
-    }, [eventLookup, gameData, worldState]);
+    }, [eventLookup, gameData, timelineHistory]);
     // The turn picker in the panel's header: which of the kept turns is shown,
     // 0 for the newest (turnReveal.js shownTurnIndex). An older turn is shown
     // whole and read only: no reveal, no staging, no camera, no undo.
     const [turnChoice, setTurnChoice] = useState({ latestId: null, index: 0 });
-    const keptTurnCount = worldState?.simulationHistory?.length ?? 0;
+    const keptTurnCount = timelineHistory.length;
+    const [archiveOpen, setArchiveOpen] = useState(false);
+    const archiveMode = archiveOpen && !skipInFlight;
+    const archiveEvents = useMemo(() => olderLedgerEvents(events, worldState?.simulationHistory, unseenEventIds), [events, worldState?.simulationHistory, unseenEventIds]);
     const turnIndex = skipInFlight ? 0 : shownTurnIndex(turnChoice, latestTurnRecord?.id ?? null, keptTurnCount);
     const olderTurnRecord = useMemo(() => {
         if (turnIndex <= 0) return null;
-        const rawHistory = worldState?.simulationHistory ?? [];
+        const rawHistory = timelineHistory;
         return buildTurnRecord({
             entry: rawHistory[turnIndex],
             index: turnIndex,
@@ -3336,11 +3546,14 @@ const DateWidget = ({
             eventLookup,
             game: gameData,
         });
-    }, [eventLookup, gameData, turnIndex, worldState]);
-    const showTurn = (index) => setTurnChoice({ latestId: latestTurnRecord?.id ?? null, index });
+    }, [eventLookup, gameData, turnIndex, timelineHistory]);
+    const showTurn = (index) => { setArchiveOpen(false); setTurnChoice({ latestId: latestTurnRecord?.id ?? null, index }); };
     // Closing the panel puts it back on the newest turn for next time.
     useEffect(() => {
-        if (openPanel !== "history") setTurnChoice((choice) => (choice.index ? { latestId: null, index: 0 } : choice));
+        if (openPanel !== "history") {
+            setTurnChoice((choice) => (choice.index ? { latestId: null, index: 0 } : choice));
+            setArchiveOpen(false);
+        }
     }, [openPanel]);
     // Another panel asking for one event (SHOW_EVENT_ON_TIMELINE, turnReveal.js;
     // the Stats panel's war cards): open on the kept turn that holds it, with
@@ -3348,12 +3561,19 @@ const DateWidget = ({
     // it and mark it. `seq` makes a second ask for the same event a new one.
     const [focusRequest, setFocusRequest] = useState({ eventId: "", seq: 0 });
     const showEventRef = React.useRef(null);
+    useEffect(() => { if (skipInFlight) setArchiveOpen(false); }, [skipInFlight]);
     useEffect(() => {
         showEventRef.current = (eventId) => {
             // As « does: while something runs, only a skip being watched opens it.
             if (isLoading && !skipInFlight) return;
-            const index = findTurnIndexOfEvent(worldState?.simulationHistory, eventId);
-            if (index < 0) return;
+            const index = findTurnIndexOfEvent(timelineHistory, eventId);
+            if (index < 0) {
+                if (skipInFlight || !uniqueLedgerEvent(archiveEvents, eventId)) return;
+                setArchiveOpen(true);
+                setPanel("history");
+                setFocusRequest(previous => ({ eventId, seq: previous.seq + 1 }));
+                return;
+            }
             setPanel("history");
             // Mid-skip the panel is the turn being written; it only opens.
             if (skipInFlight) return;
@@ -3391,12 +3611,15 @@ const DateWidget = ({
         : null), [skipInFlight, streamedEvents, liveRange.from, liveRange.to, gameData?.round]);
     const displayRecord = liveTurnRecord ?? shownWrittenRecord;
     const totalVisibleEvents = displayRecord?.events?.length || 0;
+    // Scene resolution happens only after reveal. A joined page is already read,
+    // not a fresh reveal or a staged replay of multiple canonical generations.
+    const displayedVisibleCount = !liveTurnRecord && (olderTurnRecord || displayRecord?.sceneAppendCount) ? totalVisibleEvents : visibleEventCount;
     // The newest revealed event, written turn or not: the camera follows the
     // live reveal for the same reason the map stages along with it. Not on an
     // older turn being reread: the map shows the world as it is now.
     const activeVisibleEvent =
-    openPanel === "history" && totalVisibleEvents > 0 && !olderTurnRecord
-    ? displayRecord.events[Math.min(Math.max(visibleEventCount, 1), totalVisibleEvents) - 1]
+    openPanel === "history" && !archiveMode && totalVisibleEvents > 0 && !olderTurnRecord
+    ? displayRecord.events[Math.min(Math.max(displayedVisibleCount, 1), totalVisibleEvents) - 1]
     : null;
 
     // Resolve a valid date defensively: gameDate, else startDate, else nothing.
@@ -3546,7 +3769,7 @@ const DateWidget = ({
             }
             return;
         }
-        setVisibleEventCount(Math.max(1, ids.length - unseenEvents.unseenInTurn(ids).size));
+        setVisibleEventCount(latestTurnRecord?.sceneAppendCount ? Math.max(1, ids.length) : Math.max(1, ids.length - unseenEvents.unseenInTurn(ids).size));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [latestTurnRecord?.id, writtenEventCount, skipInFlight]);
 
@@ -3555,7 +3778,11 @@ const DateWidget = ({
     // skip this page ran itself; and once the player has read the round
     // through, the host is told, so planning begins when everyone has.
     const openPanelOnRoundRef = React.useRef(null);
-    openPanelOnRoundRef.current = () => setPanel("history");
+    React.useLayoutEffect(() => {
+        openPanelOnRoundRef.current = () => setPanel("history");
+    });
+    const strikeReplayTimerRef = React.useRef(0);
+    useEffect(() => () => clearTimeout(strikeReplayTimerRef.current), []);
     useEffect(() => {
         const onLanded = () => { if (inSharedGame()) openPanelOnRoundRef.current?.(); };
         window.addEventListener(SHARED_ROUND_LANDED, onLanded);
@@ -3570,7 +3797,7 @@ const DateWidget = ({
         const ids = (latestTurnRecord?.events ?? []).map((event) => event?.id).filter(Boolean);
         if (unseenEvents.unseenInTurn(ids).size > 0) return;
         toldHostRevealedRef.current = id;
-        void requestFromHost("revealed", { round: Number(latestTurnRecord?.round) || 0 });
+        void requestFromHost("revealed", { round: Number(latestTurnRecord?.latestCommitRound ?? latestTurnRecord?.round) || 0 });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [latestTurnRecord?.id, writtenEventCount, visibleEventCount, skipInFlight]);
 
@@ -3639,7 +3866,10 @@ const DateWidget = ({
     const worldStrikes = worldState?.strikes;
     const cardLookups = useMemo(() => ({
         ...lookups,
+        sourceEvent: (id) => id && !unseenEventIds.has(id) ? uniqueLedgerEvent(events, id) : null,
+        openSourceEvent: (id) => showEventRef.current?.(id),
         unitName: unitNameById,
+        eventFlag,
         eventLinks: (event) => deriveEventLinks(event, currentFocusContext(), {
             unitName: unitNameById,
         }),
@@ -3650,9 +3880,10 @@ const DateWidget = ({
             const bounds = strikeBounds(strikesOfEvent(worldStrikes, event?.id));
             if (bounds) focusMapOnBounds(mapRef, bounds);
             // (Once the camera is on its way there: a launch is over in a moment.)
-            window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
+            clearTimeout(strikeReplayTimerRef.current);
+            strikeReplayTimerRef.current = window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
         },
-    }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes]);
+    }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, events, unseenEventIds, eventFlag]);
 
     // What an event tells of flying is flown as the event is read: its
     // missiles, its bombing runs (Map/StrikeLayers.jsx). One the map has only
@@ -3703,12 +3934,38 @@ const DateWidget = ({
     // Skip the remaining reveals: the map snaps to the final post-jump state.
     // This is also the interrupt — non-destructive, every event stays in
     // history; it only fast-forwards the presentation.
+    // The turn whose reveal the player skipped (below): its land war is played out to the end.
+    const [revealSkippedFor, setRevealSkippedFor] = useState("");
     const revealAllEvents = () => {
         if (totalVisibleEvents) {
             setVisibleEventCount(totalVisibleEvents);
             unseenEvents.markSeenThrough(turnEventIdsInOrder(), totalVisibleEvents);
+            // (The player is no longer going through it: the land war plays out to the end, below.)
+            if (!liveTurnRecord && latestTurnRecord?.id) setRevealSkippedFor(latestTurnRecord.id);
         }
     };
+
+    // The land war on the map goes with the reveal (Map/forcesReveal.js): it stands as it stood on the day of the
+    // event being read, and moves on to the next one's as the player does. Only for the newest written turn, read
+    // in the Events panel a step at a time: mid-skip the world still holds the turn before's war, an older turn is
+    // not staged, and where the panel is shut or the reveal was skipped the war is played out to the end.
+    const forcesRevealRecord = !skipInFlight
+        && openPanel === "history"
+        && !olderTurnRecord
+        && !archiveMode
+        && latestTurnRecord
+        && !latestTurnRecord.sceneAppendCount
+        && revealSkippedFor !== latestTurnRecord.id
+        && (latestTurnRecord.events?.length || 0) > 0
+        ? latestTurnRecord
+        : null;
+    useEffect(() => {
+        const record = forcesRevealRecord;
+        setForcesReveal(record
+            ? { fromDate: record.fromDate, toDate: record.toDate, events: record.events, shown: Math.min(Math.max(visibleEventCount, 1), record.events.length) - 1 }
+            : null);
+    }, [forcesRevealRecord, visibleEventCount]);
+    useEffect(() => () => setForcesReveal(null), []);
 
     // ---- Staged event reveal (#368) -----------------------------------------
     // world.json already holds the FINAL post-jump state when the panel opens
@@ -3738,7 +3995,7 @@ const DateWidget = ({
     // The index is a few hundred bytes, so an index miss is simply asked again
     // next time (it can read empty at boot); a restore point that turns out
     // not to hold the turn's world is remembered.
-    const needsStaging = revealNeedsStaging(latestTurnRecord, visibleEventCount);
+    const needsStaging = !latestTurnRecord?.sceneAppendCount && revealNeedsStaging(latestTurnRecord, visibleEventCount);
     const stagingMissRef = React.useRef("");
     // The world as the skip found it (the live reveal's base), kept when the skip lands: the turn it wrote is revealed
     // on it at once. Waiting for the restore point to be read showed the turn's end meanwhile, its battlefields
@@ -3762,7 +4019,7 @@ const DateWidget = ({
         const record = latestTurnRecord;
         // Not mid-skip: the snapshot that would load belongs to the turn before.
         // Nor while an older turn is reread: it is not staged.
-        if (skipInFlight || openPanel !== "history" || !record || !needsStaging || turnIndex > 0) {
+        if (skipInFlight || archiveMode || openPanel !== "history" || !record || !needsStaging || turnIndex > 0) {
             return undefined;
         }
         if (stagedBase.recordId === record.id && stagedBase.world) {
@@ -3793,7 +4050,7 @@ const DateWidget = ({
         return () => {
             cancelled = true;
         };
-    }, [latestTurnRecord?.id, needsStaging, openPanel, skipInFlight, stagedBase.recordId, turnIndex]);
+    }, [latestTurnRecord?.id, needsStaging, openPanel, skipInFlight, stagedBase.recordId, turnIndex, archiveMode]);
 
     useEffect(() => {
         // No snapshot needed while the skip writes: the world has not moved, so
@@ -3843,7 +4100,9 @@ const DateWidget = ({
             !skipInFlight &&
             openPanel === "history" &&
             !olderTurnRecord &&
+            !archiveMode &&
             record &&
+            !record.sceneAppendCount &&
             base &&
             totalVisibleEvents > 0 &&
             visibleEventCount < totalVisibleEvents;
@@ -3882,7 +4141,7 @@ const DateWidget = ({
             revealed[revealed.length - 1]?.date,
             revealed.length > 1 ? revealed[revealed.length - 2]?.date : record.fromDate,
         ));
-    }, [foreseen, latestTurnRecord, liveStageBase, liveTurnRecord, olderTurnRecord, openPanel, skipInFlight, stagedBase, totalVisibleEvents, visibleEventCount]);
+    }, [foreseen, latestTurnRecord, liveStageBase, liveTurnRecord, olderTurnRecord, openPanel, skipInFlight, stagedBase, totalVisibleEvents, visibleEventCount, archiveMode]);
 
     // Never leave a stale override behind when this widget unmounts.
     useEffect(
@@ -3943,16 +4202,19 @@ const DateWidget = ({
         // Nor while a held turn's retry runs: it is about to write one.
         canRollbackTurn={undoCount > 0 && !isLoading && !skipInFlight && !isRetryingHeld && !olderTurnRecord}
         onRollbackTurn={() => runUndo({ stayOnHistory: true })}
-        canIntervene={canInterveneTurn && undoCount > 0 && !isLoading && !skipInFlight && !isRetryingHeld && !olderTurnRecord}
+        canIntervene={!latestTurnRecord?.sceneAppendCount && canInterveneTurn && undoCount > 0 && !isLoading && !skipInFlight && !isRetryingHeld && !olderTurnRecord}
         onIntervene={runIntervene}
         // The last written turn's offer, never on a skip still being written:
         // that skip replaces it.
         offeredInteractiveId={!skipInFlight && !olderTurnRecord && shownOffer ? shownOffer.id : ""}
+        archiveMode={archiveMode}
+        archiveEvents={archiveEvents}
+        onToggleArchive={() => { setArchiveOpen(value => !value); setFocusRequest(previous => ({ eventId: "", seq: previous.seq + 1 })); }}
         live={Boolean(liveTurnRecord)}
         progress={skipInFlight ? { label: jumpProgress, onCancel: cancelJump, startedAt: progressStartedAt } : null}
         record={displayRecord}
         topOffset={topOffset}
-        visibleEventCount={olderTurnRecord ? totalVisibleEvents : visibleEventCount}
+        visibleEventCount={displayedVisibleCount}
         // Not while a skip is written, and only once there is a turn to go back to.
         turnPicker={!liveTurnRecord && keptTurnCount > 1 ? {
             index: turnIndex,

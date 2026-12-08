@@ -31,14 +31,34 @@ const first = await engine.run();
 ok(`sync pushed the game (${first.pushed})`, first.pushed === 1);
 const second = await engine.run();
 ok("a second sync has nothing to do", second.pushed === 0 && second.applied === 0);
+// Another device of the same account receives it: the pack comes down as a
+// stream from R2, and the game is put together again from its chunks.
+const received = [];
+const otherMemory = new Map();
+const other = createSyncEngine({
+  sources: [{ ...source, list: async () => [], create: async (parts) => received.push(parts) && "y" }],
+  remote: cloudSyncRemote(),
+  keys: await openVault(),
+  device: "Smoke 2",
+  storage: { getItem: (k) => (otherMemory.has(k) ? otherMemory.get(k) : null), setItem: (k, v) => otherMemory.set(k, String(v)), removeItem: (k) => otherMemory.delete(k) },
+  stateKey: "s2",
+});
+const third = await other.run();
+ok(`another device received the game (${third.applied})`, third.applied === 1 && received[0]?.["data.world"] === JSON.stringify(games.get("rome").world));
+// A changed game goes up as one more pack, in the commit's own request.
+games.get("rome").world.polities[1500].v = -1;
+games.get("rome").stamp = "2";
+const fourth = await engine.run();
+ok(`a change synced (${fourth.pushed})`, fourth.pushed === 1);
 
 // Stats, the cron, the leaderboard.
 const token = await session.getAccessToken();
 const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
-const kept = await post("/v1/stats", { turns: 7, outputTokens: 1234 });
+// One report a day: the counts and the achievements together (a second inside 24 hours is refused).
+const kept = await post("/v1/stats", { turns: 7, outputTokens: 1234, achievements: { unlocked: [{ key: "global:first-skip", title: "Time Marches On", description: "Complete your first time skip.", icon: "hourglass", at: new Date().toISOString() }], progress: [], globalTotal: 50 } });
 ok("stats kept", kept.kept?.turns === 7);
-await post("/v1/profile/achievements", { unlocked: [{ key: "global:first-skip", title: "Time Marches On", description: "Complete your first time skip.", icon: "hourglass", at: new Date().toISOString() }], progress: [], globalTotal: 50 });
-const cron = await fetch(`${base}/cdn-cgi/handler/scheduled?cron=7+*+*+*+*`);
+ok("a second report the same day is refused", (await post("/v1/stats", { turns: 1 })).error === "report-daily");
+const cron = await fetch(`${base}/cdn-cgi/handler/scheduled?cron=0+*+*+*+*`);
 ok(`cron ran (${cron.status})`, cron.ok);
 const board = await fetch(`${base}/v1/leaderboard`).then((r) => r.json());
 const mine = board.boards?.turns?.find((row) => row.name === `Smoke ${stamp}`);

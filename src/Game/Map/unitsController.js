@@ -16,19 +16,24 @@
 import {
   readWorldState,
   readWorldStateView,
-  writeWorldState,
+  mutateWorldState,
   readGameData,
   readActionsState,
-  writeActionsState,
+  mutatePlayerActionsState,
+  mutateUnitOrderState,
   clearStaleUnitMotion,
   normalizeUnitEntry,
   recenterPatrolOrders,
-  UNIT_TYPES,
 } from "../../runtime/gameState.js";
 import { activeWars } from "../../runtime/gameFeatures.js";
 import { wrapLng } from "../../runtime/unitMotion.js";
 import { normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
-import { TURN_RUNNING_NOTE, isSimulationBusy } from "../AI/simulationStatus.js";
+import { TURN_RUNNING_NOTE, isSimulationBusy, beginSimulation, endSimulation } from "../AI/simulationStatus.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { playerWriteOptions } from "../../runtime/playerControlActions.js";
+import { actorOwnerResolver } from "../../runtime/playerControlOwnership.js";
+import { ownerIdentityKey } from "../../runtime/ownerNames.js";
+import { removeOrderFrom } from "../../runtime/actionEdit.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { ORDER_MAX_CHARS } from "../../multiplayer/game/messages.js";
 import { markAchievementsVoid, suspendAchievements } from "../../runtime/achievements/cheatMark.js";
@@ -49,6 +54,7 @@ let units = [];
 // Standing orders the ENGINE is advancing (world.pendingUnitOrders).
 let pendingOrders = [];
 let playerCode = "";
+let actorGame = null;
 let round = 1;
 let gameDate = "";
 let allowedUnitTypes = null; // null = all types allowed; else the scenario's whitelist
@@ -104,13 +110,10 @@ export const getUnitOrder = (unitId) =>
   (ordersOverride ?? pendingOrders).find((order) => order.unitId === unitId) ?? null;
 export const getPlayerCode = () => playerCode;
 // The scenario's allowed deployable troop types, or null when unrestricted.
-// The scenario's allowed types, less what its wars are fought without (the Wars feature: no air units, no navies).
-// null when every type is allowed.
-const effectiveAllowedUnitTypes = () => {
-  const wars = activeWars();
-  if (wars.air && wars.navies) return allowedUnitTypes;
-  return (allowedUnitTypes ?? UNIT_TYPES).filter((type) => (wars.air || type !== "air") && (wars.navies || type !== "naval"));
-};
+// The world's units are air wings (armies and fleets are the forces engine's: raised, organised and ordered in the war
+// room), so the one type deployed here is air, where the scenario allows it and its wars have air units (the Wars
+// feature).
+const effectiveAllowedUnitTypes = () => (activeWars().air && (!allowedUnitTypes || allowedUnitTypes.includes("air")) ? ["air"] : []);
 export const getAllowedUnitTypes = () => effectiveAllowedUnitTypes();
 // The scenario's own unit types, and the one a unit is of (null for an ordinary unit).
 export const getUnitTypes = () => unitTypes;
@@ -129,6 +132,8 @@ export const clearInteractionMode = () => setInteractionMode({ kind: "idle" });
 // click on the next map deployed the other save's unit there — an air wing in
 // 1200 AD — past that scenario's allowed types.
 const onActiveGameChanged = () => {
+  actorGame=null;
+  playerCode="";
   if (interactionMode.kind !== "idle") clearInteractionMode();
 };
 if (typeof window !== "undefined") {
@@ -225,11 +230,12 @@ const adoptGame = (game, { notify = true } = {}) => {
   const nextRound = game.round ?? 1;
   const nextGameDate = game.gameDate || game.startDate || "";
 
-  const changed =
-    nextPlayerCode !== playerCode ||
-    nextRound !== round ||
-    nextGameDate !== gameDate;
+  const actorChanged = nextPlayerCode !== playerCode ||
+    (actorGame?.playerControl?.revision??0)!==(game.playerControl?.revision??0);
+  const changed = actorChanged || nextRound !== round || nextGameDate !== gameDate;
 
+  if (actorGame && actorChanged) interactionMode={kind:"idle"};
+  actorGame=game;
   playerCode = nextPlayerCode;
   round = nextRound;
   gameDate = nextGameDate;
@@ -254,17 +260,15 @@ const repairStaleUnitMotion = async () => {
   motionRepaired = true;
   busy = true;
   try {
-    const [world, actions] = await Promise.all([
-      readWorldState({ force: true }),
-      readActionsState({ force: true }),
-    ]);
-    // Every unit an action in the queue is still standing over (queueOrder's
-    // unitRevert): those units really are under orders they have not reached.
-    const queuedUnitIds = actions.map((action) => action?.unitRevert?.unitId).filter(Boolean);
-    const repaired = clearStaleUnitMotion(world, { queuedUnitIds });
-    if (repaired === world) return;
-    const saved = await writeWorldState(repaired);
-    units = saved.units ?? repaired.units;
+    const options=currentActorOptions();
+    const saved=await mutateWorldState(async world=>{
+      const actions=await readActionsState({force:true});
+      const queuedUnitIds=actions.map(action=>action?.unitRevert?.unitId).filter(Boolean);
+      const repaired=clearStaleUnitMotion(world,{queuedUnitIds});
+      return repaired===world?null:repaired;
+    },options);
+    if (!saved) return;
+    units = saved.units ?? [];
     emit();
   } catch (error) {
     console.error("Failed to clear stale unit motion:", error);
@@ -338,6 +342,13 @@ export const startUnitsSync = () => {
   };
 };
 
+const currentActorOptions = () => playerWriteOptions(actorGame,getLibraryState()?.activeGameId);
+const ownsUnit = (unit,game,world) => {
+  const resolve=actorOwnerResolver(world);
+  const owner=ownerIdentityKey(resolve(unit?.ownerCode));
+  return Boolean(owner) && owner===ownerIdentityKey(resolve(game?.country));
+};
+
 // Read-modify-write world.units while preserving the rest of world state.
 // `orders`, when given, rewrites world.pendingUnitOrders in the same write from
 // the new unit list, so a unit and its standing order never disagree on disk.
@@ -347,38 +358,19 @@ export const startUnitsSync = () => {
 const commit = async (mutator, { orders = null } = {}) => {
   busy = true;
   try {
-    const world = await readWorldState({ force: true });
-    const nextUnits = mutator(world.units ?? []);
-    const nextOrders = orders ? orders(world.pendingUnitOrders ?? [], nextUnits) : null;
-    const saved = await writeWorldState({ ...world, units: nextUnits, ...(nextOrders ? { pendingUnitOrders: nextOrders } : {}) });
-    units = saved.units ?? nextUnits;
-    if (nextOrders) pendingOrders = saved.pendingUnitOrders ?? nextOrders;
+    const options=currentActorOptions();
+    const saved = await mutateWorldState(world=>{
+      const nextUnits=mutator(world.units??[]);
+      const nextOrders=orders?orders(world.pendingUnitOrders??[],nextUnits):null;
+      return {...world,units:nextUnits,...(nextOrders?{pendingUnitOrders:nextOrders}:{})};
+    },options);
+    units = saved.units ?? [];
+    pendingOrders = saved.pendingUnitOrders ?? [];
     emit();
     return units;
   } catch (error) {
     console.error("Failed to commit units:", error);
     return null;
-  } finally {
-    busy = false;
-  }
-};
-
-// Read-modify-write world.pendingUnitOrders. Nothing the player does creates a
-// standing order — the engine mints them — but revertUnitOrder still has to be
-// able to CANCEL one, because an action queued with a pendingOrderId on it may
-// still be sitting in actions.json when the player deletes it.
-const commitPendingOrders = async (mutator) => {
-  busy = true;
-  try {
-    const world = await readWorldState({ force: true });
-    const nextOrders = mutator(world.pendingUnitOrders ?? []);
-    const saved = await writeWorldState({ ...world, pendingUnitOrders: nextOrders });
-    pendingOrders = saved.pendingUnitOrders ?? nextOrders;
-    emit();
-    return pendingOrders;
-  } catch (error) {
-    console.error("Failed to commit pending unit orders:", error);
-    return pendingOrders;
   } finally {
     busy = false;
   }
@@ -474,86 +466,82 @@ const orderAction = (text, unitRevert = null) => ({
   ...(unitRevert ? { unitRevert } : {}),
 });
 
-// Rewrites the action queue. Resolves to the queue as it was before, or null
-// when it could not be read or written.
-const editActions = async (edit) => {
+// A stated intent changes only the queue and can still be submitted while
+// a turn runs; it carries the issuing actor's epoch into storage.
+const queueOrder = async (text, options) => {
   try {
-    const before = await readActionsState({ force: true });
-    await writeActionsState(edit([...before]));
-    return before;
-  } catch (error) {
-    console.error("Failed to queue order:", error);
+    return Boolean(await mutatePlayerActionsState(actions=>[...actions,orderAction(text)],options));
+  } catch(error) {
+    console.error("Failed to queue order:",error);
+    return false;
+  }
+};
+
+// Immediate map effects and the associated Action must be one transaction.
+// Never compensate by overwriting a previous queue snapshot.
+const commitWithActions = async (change,options=null) => {
+  if (unitsLocked()) return null;
+  try { options??=currentActorOptions(); } catch(error) { console.error("Failed to identify order actor:",error); return null; }
+  beginSimulation();
+  busy=true;
+  try {
+    const saved=await mutateUnitOrderState(change,options);
+    if (!saved) return null;
+    units=saved.world.units??[];
+    pendingOrders=saved.world.pendingUnitOrders??[];
+    emit();
+    return saved;
+  } catch(error) {
+    console.error("Failed to commit unit order:",error);
     return null;
-  }
+  } finally {busy=false;endSimulation();}
 };
 
-// Resolves to whether the order was written.
-const queueOrder = async (text, unitRevert = null) =>
-  Boolean(await editActions((actions) => [...actions, orderAction(text, unitRevert)]));
-
-// A change to the units that the AI must hear about, as one change: the action
-// queue first, then the units, and the queue put back as it was if the units
-// could not be saved. Neither half is left standing without the other — a
-// deploy request for a unit that is not on the map, or a unit gone with no
-// order behind it. Resolves to whether both were saved.
-const commitWithActions = async (edit, mutator) => {
-  const before = await editActions(edit);
-  if (!before) return false;
-  if (await commit(mutator)) return true;
-  try {
-    await writeActionsState(before);
-  } catch (error) {
-    console.error("Failed to take back the queued order:", error);
-  }
-  return false;
+const revertedUnitWorld = (world,revert) => {
+  const unitId=String(revert?.unitId??"").trim();
+  if (!unitId) throw new Error("Missing unit identity.");
+  const list=world.units??[];
+  let next;
+  if (revert.remove) next=list.filter(u=>u.id!==unitId);
+  else if (revert.restore) {
+    const restore=revert.restore;
+    const unit={...restore,id:unitId,...(restore.orderId?{orderId:"",posture:"",...(restore.status==="moving"?{status:"idle"}:{})}:{})};
+    next=list.some(u=>u.id===unitId)?list:[...list,unit];
+  } else next=list.map(u=>u.id!==unitId?u:{
+    ...u,
+    ...(Number.isFinite(revert.lng)&&Number.isFinite(revert.lat)?{lng:revert.lng,lat:revert.lat}:{}),
+    ...(revert.status?{status:revert.status}:{}),
+    ...(revert.pendingOrderId?{orderId:""}:{}),
+    updatedAt:new Date().toISOString(),
+  });
+  return {...world,units:next,pendingUnitOrders:(world.pendingUnitOrders??[]).filter(order=>order.id!==revert.pendingOrderId)};
 };
 
-// Undo a queued manual order whose action the player deleted (#368): a pending
-// deploy is removed again, a disbanded unit comes back, a moved unit snaps back
-// to its recorded position, and a long-range/approach order restores the unit's
-// prior status. Resolves to whether the undo was saved.
-export const revertUnitOrder = async (revert) => {
-  const unitId = String(revert?.unitId ?? "").trim();
-  if (!unitId) return false;
-  // In a shared game the host undoes an order's move when the order is
-  // withdrawn (multiplayer/host/forces.js): there is nothing to undo here.
+// The panel withdraws by stored ID, not a stale revert object. The stored
+// order and its physical effect disappear together, or neither does.
+export const withdrawUnitOrder = async (id,options) => commitWithActions(({actions,world,game})=>{
+  const taken=removeOrderFrom(actions,id);
+  if (!taken.next || !taken.removed?.unitRevert || (taken.removed.status??"planned")!=="planned") return null;
+  const revert=taken.removed.unitRevert;
+  const live=world.units.find(unit=>unit.id===revert.unitId);
+  if ((live&&!ownsUnit(live,game,world)) || (revert.restore&&!ownsUnit(revert.restore,game,world))) throw new Error("Unit order belongs to another government.");
+  if (!live&&!revert.restore) throw new Error("Queued unit no longer exists.");
+  if (live&&revert.restore) throw new Error("Unit identity already exists.");
+  if (revert.pendingOrderId && (world.pendingUnitOrders??[]).some(order=>order.id===revert.pendingOrderId&&order.unitId!==revert.unitId)) throw new Error("Standing order belongs to another unit.");
+  return {actions:taken.next,world:revertedUnitWorld(world,revert)};
+},options);
+
+// Retained internal helper: the Actions panel now uses withdrawUnitOrder.
+export const revertUnitOrder = async revert => {
+  if (!revert?.unitId) return false;
   if (inSharedGame()) return true;
   if (unitsLocked()) return false;
-  // A standing order minted by the beta engine for this action: cancel it, or the
-  // unit keeps marching toward a destination whose justification is gone.
-  if (revert.pendingOrderId) {
-    await commitPendingOrders((list) => list.filter((entry) => entry.id !== revert.pendingOrderId));
-  }
-  if (revert.remove) {
-    return Boolean(await commit((list) => list.filter((u) => u.id !== unitId)));
-  }
-  // A disband the player took back: the formation stands again as it was, but
-  // for its standing order, which went with it when it left the map (every
-  // world write drops the orders of units that are gone). Brought back still
-  // "moving" under an order that no longer exists, it would march nowhere.
-  if (revert.restore) {
-    const { restore } = revert;
-    const unit = {
-      ...restore,
-      id: unitId,
-      ...(restore.orderId
-        ? { orderId: "", posture: "", ...(restore.status === "moving" ? { status: "idle" } : {}) }
-        : {}),
-    };
-    return Boolean(await commit((list) =>
-      (list.some((u) => u.id === unitId) ? list : [...list, unit])));
-  }
-  return Boolean(await commit((list) =>
-    list.map((u) => {
-      if (u.id !== unitId) return u;
-      return {
-        ...u,
-        ...(Number.isFinite(revert.lng) && Number.isFinite(revert.lat) ? { lng: revert.lng, lat: revert.lat } : {}),
-        ...(revert.status ? { status: revert.status } : {}),
-        ...(revert.pendingOrderId ? { orderId: "" } : {}),
-        updatedAt: new Date().toISOString(),
-      };
-    })));
+  try {
+    const saved=await mutateWorldState(world=>revertedUnitWorld(world,revert),currentActorOptions());
+    if (!saved) return false;
+    adoptWorld(saved);
+    return true;
+  } catch(error) {console.error("Failed to revert unit order:",error);return false;}
 };
 
 // Resolves to { ok: true } once the unit and its Deploy request are both
@@ -605,10 +593,11 @@ export const deployUnit = async ({ type, strength, name, composition, lng, lat }
     `${composition ? `, ${composition}` : ""}, owner ${playerCode || "PLAYER"}) at ` +
     `lat ${unit.lat.toFixed(2)}, lng ${unit.lng.toFixed(2)}. Currently pending — confirm it into the order of battle, ` +
     `reposition it, or reject it as the front and logistics allow.`;
-  const saved = await commitWithActions(
-    (actions) => [...actions, orderAction(text, { unitId: unit.id, remove: true })],
-    (list) => [...list, unit],
-  );
+  const saved = await commitWithActions(({actions,world,game})=>{
+    if (!ownsUnit(unit,game,world)) throw new Error("Deployment actor changed.");
+    if (!isDeployableType(unit.type,world.allowedUnitTypes)) throw new Error(UNIT_TYPE_NOT_ALLOWED);
+    return {actions:[...actions,orderAction(text,{unitId:unit.id,remove:true})],world:{...world,units:[...world.units,unit]}};
+  });
   return saved ? { ok: true } : { ok: false, error: ORDER_NOT_SAVED };
 };
 
@@ -650,7 +639,11 @@ export const requestUnitOrders = async (unitId, text) => {
     const answer = await requestFromHost("order", { text: wording });
     return answer.ok ? { ok: true } : { ok: false, error: answer.error || ORDER_NOT_SAVED };
   }
-  return (await queueOrder(wording)) ? { ok: true } : { ok: false, error: ORDER_NOT_SAVED };
+  const issuingGame=actorGame;
+  let options;
+  try {options=currentActorOptions();} catch {return {ok:false,error:ORDER_NOT_SAVED};}
+  if (!issuingGame || !ownsUnit(unit,issuingGame,await readWorldState({force:false}))) return {ok:false,error:ORDER_NOT_SAVED};
+  return (await queueOrder(wording,options)) ? { ok: true } : { ok: false, error: ORDER_NOT_SAVED };
 };
 
 // The player stands one of their formations down. The unit leaves the map now
@@ -676,17 +669,14 @@ export const disbandUnit = async (unitId) => {
     return answer.ok ? { ok: true } : { ok: false, error: answer.error || ORDER_NOT_SAVED };
   }
   if (unitsLocked()) return { ok: false, error: TURN_RUNNING_NOTE };
-  const removeIt = (list) => list.filter((u) => u.id !== unit.id);
-  const edit = unit.status === "pending"
-    ? (actions) => actions.filter((action) =>
-      !(action?.unitRevert?.remove && action.unitRevert.unitId === unit.id && (action.status ?? "planned") === "planned"))
-    : (actions) => [
-      ...actions,
-      orderAction(
-        `Disband order: ${unit.name} (${unit.type}, owner ${unit.ownerCode}) is decommissioned and stood down.`,
-        { unitId: unit.id, restore: unit },
-      ),
-    ];
-  const saved = await commitWithActions(edit, removeIt);
+  const saved = await commitWithActions(({actions,world,game})=>{
+    const live=world.units.find(u=>u.id===unit.id);
+    if (!live || !ownsUnit(live,game,world)) return null;
+    const nextActions=live.status==="pending"
+      ? actions.filter(action=>!(action?.unitRevert?.remove&&action.unitRevert.unitId===live.id&&(action.status??"planned")==="planned"))
+      : [...actions,orderAction("Disband order: "+live.name+" ("+live.type+", owner "+live.ownerCode+") is decommissioned and stood down.",{unitId:live.id,restore:live})];
+    if (live.status==="pending" && nextActions.length===actions.length) throw new Error("Pending unit has no queued deploy request.");
+    return {actions:nextActions,world:{...world,units:world.units.filter(u=>u.id!==live.id)}};
+  });
   return saved ? { ok: true } : { ok: false, error: ORDER_NOT_SAVED };
 };

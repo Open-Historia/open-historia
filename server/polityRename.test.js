@@ -37,8 +37,8 @@ const world = () => ({
   regionSovereigntyOverrides: { r2: "Borduria" },
   regionClaimants: { r3: ["Borduria"], r4: ["Syldavia", "Borduria"] },
   units: [
-    { id: "u1", ownerCode: "Borduria", name: "1st Army", type: "infantry", lat: 47.1, lng: 19.2, strength: 100, status: "idle" },
-    { id: "u2", ownerCode: "Syldavia", name: "Guard", type: "infantry", lat: 46.1, lng: 18.2, strength: 100, status: "idle" },
+    { id: "u1", ownerCode: "Borduria", name: "1st Wing", type: "air", lat: 47.1, lng: 19.2, strength: 100, status: "idle" },
+    { id: "u2", ownerCode: "Syldavia", name: "Guard Wing", type: "air", lat: 46.1, lng: 18.2, strength: 100, status: "idle" },
   ],
   markers: [{ id: "m1", ownerCode: "Borduria", name: "Fort", kind: "fortification", lat: 47.0, lng: 19.0 }],
   spies: [{ id: "s1", owner: "Borduria", target: "Syldavia", status: "live" }, { id: "s2", owner: "Syldavia", target: "Borduria", status: "live" }],

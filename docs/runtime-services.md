@@ -363,13 +363,24 @@ Small localStorage-backed settings read reactively instead of threaded as props 
 | `getMapSettingValue(key, fallback)` | A string setting: the in-memory value set this session, else localStorage, else `fallback` |
 | `setMapSettingValue(key, value)` | Trims the value, keeps it in memory (so it applies even where localStorage refuses writes), stores it or removes the key when empty, logs it once it settles, and dispatches `mapSettings:updated` with `{ key, value }` |
 | `useMapSettingValue(key, fallback)` | The hook for a string setting |
-| `systemPrefersReducedMotion()` / `useSystemReducedMotion()` | The OS's `(prefers-reduced-motion: reduce)`, read once / as a hook that follows its `change` event |
-| `useMotionSetting(key)` | `disableIdleRotation` or `disableEventCamera` in force: the player's switch, or the OS's reduced motion (GlobeEffects, the event camera in `time.jsx`) |
-| `reduceMotionEnabled()` | The whole **Reduce motion** switch in force — both motion switches on, or the OS's reduced motion — read when the ownership sweep would start (Nations.jsx), which it skips |
+| `systemPrefersReducedMotion()` | The OS's `(prefers-reduced-motion: reduce)`; only `runtime/motion.js` reads it for motion |
 
 Boolean settings are stored as `"1"`/`"0"` strings; string settings as the value itself, absent when empty. The custom `mapSettings:updated` event is the cross-component sync mechanism — any `setMapSetting` or `setMapSettingValue` call updates every subscriber in the same document. `LABEL_FONT_SUGGESTIONS` is the list the label-font pickers offer.
 
-While the OS asks for reduced motion, the game behaves as if **Reduce motion** were on — no idle globe spin, no event camera, no ownership sweep — whatever is stored; Settings shows the three switches on, held there, with "On, following your system setting for reduced motion." The stored values are left alone, so turning the OS setting off gives back the player's own.
+### Reduce motion, by category (`src/runtime/motion.js`)
+
+Every place that leaves motion out asks `motionReduced(id)` (or the hook `useMotionReduced(id)`; `subscribeMotion` to be told of a change) for its category:
+
+| id | localStorage key | Switch | What it holds still |
+|---|---|---|---|
+| `camera` | `motion_reduce_camera` | Map camera | The event camera (`time.jsx`) and the idle globe spin (`GlobeEffects.jsx`), through `useMotionSetting(key)` (the Map tab's own switch, or this); eased wheel zoom and turn steps (`World.jsx` → `mapGestures.js`) |
+| `troops` | `motion_reduce_troops` | Troops marching | The forces' run played on the map (`forcesPlay.js` `isFresh` / `steer`, so the counters and their arrows), convoys crossing the sea (`TransportLayers.jsx`), the old engine's battlefield replay (`FrontLayers.jsx`) and its counters gliding (`Units.jsx`) |
+| `ground` | `motion_reduce_ground` | Ground changing hands | The ownership sweep (`Nations.jsx`) and surrounded pockets closing in (`ForcesLayers.jsx`) |
+| `effects` | `motion_reduce_effects` | Strikes and aircraft | Strikes (`StrikeLayers.jsx`) and aircraft circling (`AirLayers.jsx`) |
+| `interface` | `motion_reduce_interface` | Interface animations | Every CSS animation and transition outside a `data-oh-motion` subtree (`styles.css`, and the panels' own rules), the game menu's drop (`GameMenuDropdown.jsx`), the first-start greeting (`FirstSetup.jsx`) and the Android boot bar (`web/nativeBoot.js`) |
+| `notices` | `motion_reduce_notices` | Vault door and update notices | The vault door (`VaultDoor.jsx`: it fades instead) and the update notices (`updates/updateKit.jsx` `useStill`); their roots carry `data-oh-motion="notices"` |
+
+A category is reduced by the player's stored choice; with none stored, when the old Reduce motion was on (both `disableIdleRotation` and `disableEventCamera`, which is how builds before categories stored it) or the OS asks for reduced motion. The first switch the player flips stores every category as it then stands, so from then on all six are the player's and neither the old switches nor the OS move them. `setAllMotionReduced(value)` (the master switch) writes every category and both old camera switches, as the old switch did; `setMotionReduced(id, value)` writes the two old switches only when it makes every category reduced or stops them all being, so an older build opened on the same storage reads Reduce motion as this one shows it. `installMotionAttributes()` (called by `main.jsx` before the first render) keeps a `data-oh-still-<id>` attribute on `<html>` for each reduced category; the stylesheets read those and never the media query themselves. The Logging file lists the master switch, each category and the OS setting.
 
 ---
 

@@ -1,40 +1,34 @@
 /*! Open Historia — the Workshop's Achievements tab, wired: tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // Run: node --test src/Game/GameUI/scenarioAchievementsTab.test.js
 //
-// The scenario editor names each of its sections in three tables (its label,
-// its blurb, its icon) besides the list of sections it shows. The Achievements
-// tab first shipped to a real browser with no label, and its button read
-// "achievements": every section the editor shows must have all three.
+// The Achievements tab first shipped to a real browser with no label, and its
+// button read "achievements": every tab must have a name of its own. Since the
+// scenario editor became the Scenario Designer (AdvancedScenarioDesigner.jsx),
+// a scenario's Achievements and Mods are tabs of its Overview, each named in
+// the tab list itself and each opening its panel.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const source = fs.readFileSync(new URL("./libraryBar.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const designer = fs.readFileSync(new URL("./AdvancedScenarioDesigner.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
-const tableKeys = (name) => {
-  const start = source.indexOf(`const ${name} = `);
-  assert.ok(start >= 0, `${name} is defined`);
-  // The table ends at the first line that closes it ("};" or "});").
-  const ends = ["\n};", "\n});"].map((close) => source.indexOf(close, start)).filter((at) => at > start);
-  const body = source.slice(start, Math.min(...ends));
-  return new Set([...body.matchAll(/^\s+([a-z]+):/gm)].map((match) => match[1]));
-};
-
-test("every section the scenario editor shows has a label, a blurb and an icon", () => {
-  const listed = source.match(/\? \["overview", [^\]]+\]/)?.[0];
-  assert.ok(listed, "the scenario's section list is found");
-  const sections = [...listed.matchAll(/"([a-z]+)"/g)].map((match) => match[1]);
-  assert.ok(sections.includes("achievements"), "the Achievements tab is listed");
-  const labels = tableKeys("editorSectionLabels");
-  const blurbs = tableKeys("EDITOR_SECTION_BLURBS");
-  const icons = source.slice(source.indexOf("const EditorSectionIcon"), source.indexOf("const editorNavButtonStyle"));
-  for (const section of sections) {
-    assert.ok(labels.has(section), `${section} has a label`);
-    assert.ok(blurbs.has(section), `${section} has a blurb`);
-    assert.match(icons, new RegExp(`\\b${section}: <`), `${section} has an icon`);
+test("every tab the scenario designer's Overview shows has a name and a page; Achievements and Mods are among them", () => {
+  const listed = designer.match(/page\.key==="scenario"&&<WorkspaceTabs tabs=\{(\[\[[^\n]*?\]\])\}/)?.[1];
+  assert.ok(listed, "the Overview's tab list is found");
+  const tabs = JSON.parse(listed);
+  for (const [key, label] of tabs) {
+    assert.match(key, /^[a-z]+$/);
+    assert.ok(typeof label === "string" && label && label !== key, `${key} has a name of its own`);
+    assert.ok(designer.includes(`overviewTab==="${key}"`), `${key} opens a page`);
   }
-  assert.match(source, /achievements: "Achievements",/);
+  const names = Object.fromEntries(tabs);
+  assert.equal(names.achievements, "Achievements");
+  assert.equal(names.mods, "Mods");
+  // Each is part of the scenario's form, so the designer's own Save writes it.
+  assert.match(designer, /<ScenarioAchievementsPanel countryOptions=\{countryOptions\} details=\{details\} formState=\{form\} statsValue=\{statsValue\}\s+value=\{form\.achievements\?\?\[\]\} onChange=\{next=>recordField\("achievements",next,/);
+  assert.match(designer, /<ScenarioModsPanel details=\{details\} value=\{form\.scenarioMods\?\?\[\]\} onChange=\{next=>recordField\("scenarioMods",next,/);
 });
 
 test("the tab saves the scenario's achievements with their format and version", () => {

@@ -16,5 +16,5 @@ test("the pulse's style is written from an insertion effect, never during render
   const calls = source.match(/ensureStyle\(\)/g) ?? [];
   assert.equal(calls.length, 1, "called in one place: the effect");
   // Its CSS still honours Reduce motion.
-  assert.match(source, /@media \(prefers-reduced-motion: reduce\) \{ \.oh-sync-pulse \{ animation: none !important; \} \}/);
+  assert.match(source, /html\[data-oh-still-interface\] \.oh-sync-pulse \{ animation: none !important; \}/);
 });

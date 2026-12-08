@@ -1,7 +1,16 @@
+import { parseStatNumber, normalizeCustomCountryStats, normalizeCountryStatIndices, normalizeIndexKeys, normalizePercent, normalizeSignedPercent, withDerivedWholeGdpPerCapita } from "../../server/nationalStatNumbers.js";
+export { parseStatNumber, normalizeCustomCountryStats, normalizeCountryStatIndices };
+import { normalizeCapitalMap, mergeCapitalMap } from "./capitalSeats.js";
 import { astronomicalYear, compareGameDates, isGameDate, parseGameDate } from "./gameDates.js";
 import { STATS_BACKEND_FIELD, statsBackendPatch } from "./statsBackend.js";
 import { normalizeMilitaryStats } from "./militaryStats.js";
-import { DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
+import { NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
+import { normalizeStatSourceReconciliations } from "./statsSourceReconciliationRecord.js";
+import { normalizeStatAssessmentReceipts } from "./statAssessmentReceipts.js";
+import { normalizeCustomGrowthAnchors, resetChangedCustomGrowthAnchors } from "./customStatGrowth.js";
+import { resolveCompositionDenominator, resolveNationalStatReading } from "./statsMetricBindings.js";
+import { formatEconomicDisplayValue, normalizeEconomicDisplayCurrency } from "./economicDisplayCurrency.js";
+import { readCompositionValue, assertCompositionPatch, describeComposition, compositionAmounts, compositionCategories, normalizeCustomStatValues, statSheetKeys } from "./statIndexDefinitions.js";
 
 /*! Open Historia — native persistent country statistics and economic aggregation. */
 
@@ -54,21 +63,6 @@ export const normalizeStatsTransportRows = (value) =>
   clean(value).replace(/\\r\\n|\\n|\\r/g, "\n");
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const finite = (value) => Number.isFinite(Number(value));
-
-const MAX_CUSTOM_STATS_VALUES = 60;
-export const normalizeCustomCountryStats = (value) => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const out = {};
-  for (const [rawKey, rawValue] of Object.entries(value)) {
-    const key = clean(rawKey);
-    if (!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(key)) continue;
-    const number = parseStatNumber(rawValue);
-    if (!Number.isFinite(number)) continue;
-    out[key] = Math.max(-1e18, Math.min(1e18, number));
-    if (Object.keys(out).length >= MAX_CUSTOM_STATS_VALUES) break;
-  }
-  return Object.keys(out).length ? out : undefined;
-};
 
 const uniqueTrackingPolities = (values, playerCountry = "", intervalMonths = 0) => {
   const out = [];
@@ -145,39 +139,6 @@ export const countryStatsTrackingMonthsElapsed = (fromDate, toDate) => {
   let months = (astronomicalYear(to.year) - astronomicalYear(from.year)) * 12 + (to.month - from.month);
   if (to.day < from.day) months -= 1;
   return Math.max(0, months);
-};
-
-// A figure as the sheet keeps it: a number in base units (dollars, people,
-// percent), as every schema asks for it. Text is read only when it IS a plain
-// number ("48500000000", "-3.5", "1.2e12"): what an old save or a line of the
-// game's own format ("~" rows) holds. Never by English scale words, and never
-// by guessing what a comma means: "1.2 trillion" was read, "1,2 billion" was
-// read as 12 and so was "1,2 milliard", and "1,2 Billionen" not at all.
-// Anything else is no figure.
-const PLAIN_NUMBER = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i;
-
-export const parseStatNumber = (value) => {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value !== "string") return null;
-  // (The minus sign as typeset, U+2212, is a minus.)
-  const text = value.trim().replace(/^−/, "-");
-  if (!PLAIN_NUMBER.test(text)) return null;
-  const number = Number(text);
-  return Number.isFinite(number) ? number : null;
-};
-
-// A percent field may carry its own unit, the sign "%", which says nothing
-// in any language that the field does not.
-const percentText = (value) => (typeof value === "string" ? value.trim().replace(/\s*%$/, "") : value);
-
-const normalizePercent = (value) => {
-  const parsed = parseStatNumber(percentText(value));
-  return parsed == null ? null : clamp(parsed, 0, 100);
-};
-
-const normalizeSignedPercent = (value) => {
-  const parsed = parseStatNumber(percentText(value));
-  return parsed == null ? null : clamp(parsed, -1000, 1000);
 };
 
 const componentKey = (value) => clean(value).toLocaleLowerCase();
@@ -257,36 +218,6 @@ export const aggregateTerritorialEconomy = (componentsInput) => {
   };
 };
 
-export const normalizeCountryStatIndices = (value, { allowedKeys = INDEX_KEYS } = {}) => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const allowed = Array.isArray(allowedKeys)
-    ? new Set(allowedKeys.map((key) => clean(key)).filter((key) => STAT_INDEX_KEY_PATTERN.test(key)))
-    : null;
-  const out = {};
-  for (const [key, raw] of Object.entries(value)) {
-    if (Object.keys(out).length >= MAX_STAT_INDICES) break;
-    if (!STAT_INDEX_KEY_PATTERN.test(key) || (allowed && !allowed.has(key))) continue;
-    const normalized = normalizePercent(raw);
-    if (normalized != null) out[key] = Math.round(normalized);
-  }
-  return Object.keys(out).length ? out : undefined;
-};
-
-const normalizeIndexKeys = (value) => {
-  if (!Array.isArray(value)) return undefined;
-  const out = [];
-  const seen = new Set();
-  for (const raw of value) {
-    const key = clean(raw);
-    const token = key.toLowerCase();
-    if (!STAT_INDEX_KEY_PATTERN.test(key) || seen.has(token)) continue;
-    seen.add(token);
-    out.push(key);
-    if (out.length >= MAX_STAT_INDICES) break;
-  }
-  return out.length ? out : undefined;
-};
-
 const normalizeBreakdown = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const raw = ["agriculture", "industry", "services"].map((key) => normalizePercent(value[key]));
@@ -338,19 +269,6 @@ const normalizeEconomy = (value) => {
   return Object.keys(out).length ? out : undefined;
 };
 
-// Whole-polity GDP/capita is arithmetic, never an independent AI reading.
-// Component-backed sheets use aggregateTerritorialEconomy; this handles old
-// and nonterritorial sheets where GDP and population exist without components.
-const withDerivedWholeGdpPerCapita = (sheet) => {
-  const population = parseStatNumber(sheet?.population?.total);
-  const gdp = parseStatNumber(sheet?.economy?.gdp);
-  if (!(population > 0) || !Number.isFinite(gdp) || gdp < 0) return sheet;
-  return {
-    ...sheet,
-    economy: { ...sheet.economy, gdpPerCapita: Math.round((gdp / population) * 100) / 100 },
-  };
-};
-
 const normalizePopulation = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const out = {};
@@ -365,6 +283,35 @@ const normalizePopulation = (value) => {
   return Object.keys(out).length ? out : undefined;
 };
 
+
+// Exact scope of a native assessed component. Reject ambiguous identities as a
+// whole; a partial list must never be treated as proof of the old territory.
+export const normalizeStatsTerritorialMembership = value => {
+  if (!Array.isArray(value)) return undefined;
+  const keys = new Set(), ids = new Set(), rows = [];
+  for (const row of value) {
+    const geography = clean(row?.geography), key = componentKey(geography);
+    if (!geography || keys.has(key) || !Array.isArray(row.regionIds) || !row.regionIds.length) return undefined;
+    const regionIds = [];
+    for (const id of row.regionIds) {
+      if (typeof id !== "string" || !id || id.trim() !== id || ids.has(id)) return undefined;
+      ids.add(id);regionIds.push(id);
+    }
+    keys.add(key);rows.push({geography,regionIds:regionIds.sort()});
+  }
+  return rows;
+};
+
+// Unassessed regions have identity, but no fabricated economic component.
+export const hasPendingNativeTerritory = sheet => Boolean(sheet?.continuity?.territorialPendingRegionIds?.length);
+
+const normalizePendingNativeTerritory = (value,membership) => {
+  if(!Array.isArray(value)||value.some(id=>typeof id!=="string"||!id||id.trim()!==id)||new Set(value).size!==value.length)return null;
+  if(!value.length)return [];
+  if(!membership?.length)return null;
+  const known=new Set(membership.flatMap(row=>row.regionIds));
+  return value.some(id=>known.has(id))?null:[...value].sort();
+};
 
 const MAX_ACCOUNTED_ECONOMIC_EVENTS = 64;
 const MAX_SEMANTIC_SPLIT_COMPONENTS = 64;
@@ -391,6 +338,7 @@ export const normalizeCountryStatContinuity = (value) => {
     out.assessedRound = Math.trunc(assessedRound);
   }
   if (stateFingerprint) out.stateFingerprint = stateFingerprint;
+  if (value.customGrowthAnchors !== undefined) out.customGrowthAnchors = normalizeCustomGrowthAnchors(value.customGrowthAnchors);
   // Independent causal checkpoint for scenario-defined custom values; never
   // overwrite the standard economic/territorial state fingerprint.
   const customStatFingerprint = clean(value.customStatFingerprint).slice(0, 128);
@@ -398,7 +346,38 @@ export const normalizeCountryStatContinuity = (value) => {
   if (Array.isArray(value.customStatEvidenceIds)) {
     out.customStatEvidenceIds = [...new Set(value.customStatEvidenceIds.map((id) => clean(id).slice(0, 160)).filter(Boolean))].slice(-96);
   }
+  if (Array.isArray(value.customNativeAssessmentKeys)) {
+    const keys = [...new Set(value.customNativeAssessmentKeys.filter(key => CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS.includes(key)))].sort();
+    if (keys.length) out.customNativeAssessmentKeys = keys;
+  }
   if (territorialFingerprint) out.territorialFingerprint = territorialFingerprint;
+  if (value.territorialMembership !== undefined) {
+    // An explicitly invalid/empty replacement cannot resurrect older evidence
+    // through mergeCountryStatContinuity.
+    out.territorialMembership = normalizeStatsTerritorialMembership(value.territorialMembership) ?? [];
+  }
+  if(value.territorialPendingRegionIds!==undefined){
+    const pending=normalizePendingNativeTerritory(value.territorialPendingRegionIds,out.territorialMembership);
+    if(pending===null){
+      out.progressionBlocked=true;
+      out.territorialPendingRegionIds=[];
+    }else out.territorialPendingRegionIds=pending;
+  }
+  if(value.territorialScopeReview!==undefined){
+    const review=value.territorialScopeReview;
+    const validText=text=>typeof text==="string"&&text.trim()&&text.length<=1200;
+    if(!review || !validText(review.source) || !/^[0-9a-f]{64}$/.test(review.digest??"")
+      || !isGameDate(review.date) || !Number.isSafeInteger(review.round) || review.round<0
+      || !Array.isArray(review.additionSources)
+      || review.additionSources.some(row=>!validText(row?.source)||!Array.isArray(row.regionIds)
+        || !row.regionIds.length||row.regionIds.some(id=>typeof id!=="string"||!id||id.trim()!==id))){
+      throw new Error("Malformed native territorial scope review provenance.");
+    }
+    const ids=review.additionSources.flatMap(row=>row.regionIds);
+    if(new Set(ids).size!==ids.length)throw new Error("Malformed native territorial scope review provenance.");
+    out.territorialScopeReview={date:review.date,round:review.round,source:review.source,digest:review.digest,
+      additionSources:review.additionSources.map(row=>({regionIds:[...row.regionIds].sort(),source:row.source}))};
+  }
   if (Number.isInteger(populationCalibrationVersion) && populationCalibrationVersion > 0) {
     out.populationCalibrationVersion = populationCalibrationVersion;
   }
@@ -464,11 +443,19 @@ export const normalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys 
     copyTextField(value, out, key);
   }
 
+  const capitalMap=normalizeCapitalMap(value.capitalMap);
+  if(out.capital&&capitalMap)out.capitalMap=capitalMap;
   const stability = normalizePercent(value.stability);
   if (stability != null) out.stability = Math.round(stability);
 
   const customStats = normalizeCustomCountryStats(value.customStats);
   if (customStats) out.customStats = customStats;
+  // Keep the exact legacy readings when a creator explicitly selects a native
+  // source; the active customStats entries are archived, not thrown away.
+  const sourceArchive = normalizeStatSourceReconciliations(value.statSourceReconciliations);
+  if (sourceArchive) out.statSourceReconciliations = sourceArchive;
+  const assessmentReceipts = normalizeStatAssessmentReceipts(value.statAssessmentReceipts);
+  if (assessmentReceipts) out.statAssessmentReceipts = assessmentReceipts;
 
   const indexKeys = normalizeIndexKeys(value.indexKeys);
   const indices = normalizeCountryStatIndices(value.indices, { allowedKeys: normalizeIndexKeys(expectedIndexKeys) || indexKeys || INDEX_KEYS });
@@ -507,9 +494,39 @@ export const normalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys 
 
   // If the component ledger exists, it is the arithmetic authority regardless
   // of whatever total numbers an old save or model wrote beside it.
-  if (components.length) return finalizeCountryStatSheet(out);
+  if (components.length) return finalizeCountryStatSheet(out, { indexKeys: expectedIndexKeys });
+  if(out.continuity?.territorialPendingRegionIds?.length)out.continuity.progressionBlocked=true;
 
   return withDerivedWholeGdpPerCapita(out);
+};
+
+// A first national baseline and a first military rating can run concurrently.
+// Their writers share a sheet, but only the military writer owns these ratings.
+// Accept a strictly additive military-only difference, and only if the
+// assessment does not write those new fields. All other differences (including
+// a population estimate made by the military task) still invalidate the basis.
+// The caller must hold the Stats write lock and pass the exact live snapshot
+// to the canonical persistence compare-and-swap, not the pre-assessment sheet.
+export const firstStatAssessmentBasisMatches = (previous, live, patch, { allowMilitaryInitialization = false } = {}) => {
+  const same = (a,b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  if (same(previous,live)) return true;
+  if (!allowMilitaryInitialization || !live?.military || !patch || typeof patch !== "object" || Array.isArray(patch)) return false;
+  const before = previous?.military ?? {};
+  const after = live.military;
+  if (!Object.keys(after).some(key => !Object.hasOwn(before,key))) return false;
+  if (Object.entries(before).some(([key,value]) => !Object.hasOwn(after,key) || !same(value,after[key]))) return false;
+  // A reconstructed sheet may carry existing military values unchanged; it
+  // has no authority over newly initialized fields or changed old ratings.
+  if (Object.hasOwn(patch,"military")) {
+    if (!patch.military || typeof patch.military !== "object" || Array.isArray(patch.military)) return false;
+    if (Object.entries(patch.military).some(([key,value]) => !Object.hasOwn(before,key) || !same(value,before[key]))) return false;
+  }
+  const {military:ignoredBefore,...beforeRest} = previous ?? {};
+  const {military:ignoredAfter,...afterRest} = live;
+  // Normalizing a newly-created military-only sheet assigns version zero;
+  // there was no economic/territorial sheet before that initialization.
+  if (previous == null) return same(afterRest,{statsSchemaVersion:0});
+  return same(beforeRest,afterRest);
 };
 
 export const finalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys } = {}) => {
@@ -520,11 +537,19 @@ export const finalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys }
   const out = {};
   for (const key of ["capital", "continent", "government", "leader"]) copyTextField(value, out, key);
 
+  const capitalMap=normalizeCapitalMap(value.capitalMap);
+  if(out.capital&&capitalMap)out.capitalMap=capitalMap;
   const stability = normalizePercent(value.stability);
   if (stability != null) out.stability = Math.round(stability);
 
   const customStats = normalizeCustomCountryStats(value.customStats);
   if (customStats) out.customStats = customStats;
+  // Keep the exact legacy readings when a creator explicitly selects a native
+  // source; the active customStats entries are archived, not thrown away.
+  const sourceArchive = normalizeStatSourceReconciliations(value.statSourceReconciliations);
+  if (sourceArchive) out.statSourceReconciliations = sourceArchive;
+  const assessmentReceipts = normalizeStatAssessmentReceipts(value.statAssessmentReceipts);
+  if (assessmentReceipts) out.statAssessmentReceipts = assessmentReceipts;
 
   const indexKeys = normalizeIndexKeys(value.indexKeys);
   const indices = normalizeCountryStatIndices(value.indices, { allowedKeys: normalizeIndexKeys(expectedIndexKeys) || indexKeys || INDEX_KEYS });
@@ -542,6 +567,12 @@ export const finalizeCountryStatSheet = (value, { indexKeys: expectedIndexKeys }
   const components = normalizeTerritorialComponents(value.territorialComponents);
   const aggregate = aggregateTerritorialEconomy(components);
   const continuity = normalizeCountryStatContinuity(value.continuity);
+  if(continuity?.territorialPendingRegionIds?.length){
+    const known=continuity.territorialMembership??[];
+    if(!aggregate||!continuity.territorialFingerprint||known.length!==components.length
+      ||known.some(row=>!components.some(c=>componentKey(c.geography)===componentKey(row.geography))))
+      continuity.progressionBlocked=true;
+  }
 
   if (components.length || hasExplicitComponents) out.territorialComponents = components;
   if (continuity) out.continuity = continuity;
@@ -937,7 +968,7 @@ export const expandTerritorialMacroEstimates = (
       : 1;
     const finalBucket = scaled.components.map((component) => ({
       ...component,
-      gdpPerCapita: Math.max(1, Math.round(component.gdpPerCapita * pcRatio * 100) / 100),
+      gdpPerCapita: component.population === 0 ? component.gdpPerCapita : Math.max(0.01, Math.round(component.gdpPerCapita * pcRatio * 100) / 100),
     }));
 
     output.push(...finalBucket);
@@ -961,8 +992,8 @@ export const expandTerritorialMacroEstimates = (
 const scaleComponentProductivity = (components, predicate, ratio) => {
   if (!Number.isFinite(ratio) || !(ratio > 0)) return components;
   return components.map((component) => (
-    predicate(component)
-      ? { ...component, gdpPerCapita: Math.max(1, Math.round(component.gdpPerCapita * ratio * 100) / 100) }
+    predicate(component) && component.population !== 0
+      ? { ...component, gdpPerCapita: Math.max(0.01, Math.round(component.gdpPerCapita * ratio * 100) / 100) }
       : component
   ));
 };
@@ -984,7 +1015,8 @@ const mergeComponentsByGeography = (base, patch) => {
 export const mergeCountryStatPatch = (
   baseValue,
   patchValue,
-  { replaceComponents = false, continuity = null, maxAggregateRescale = 0, allowPerCapitaRescale = true } = {},
+  { replaceComponents = false, continuity = null, maxAggregateRescale = 0, allowPerCapitaRescale = true, nativeCapitalMap,
+    nativeTerritorialCompletion = false, allowAssessedTerritorialStockChange = false, protectUnallocatedTerritory = false } = {},
 ) => {
   const base = normalizeCountryStatSheet(baseValue) || {};
   const written = patchValue && typeof patchValue === "object" && !Array.isArray(patchValue)
@@ -994,11 +1026,43 @@ export const mergeCountryStatPatch = (
   // the standard fields it stands for, and a field the patch also names itself
   // is the patch's.
   const backend = written[STATS_BACKEND_FIELD] ? statsBackendPatch(written[STATS_BACKEND_FIELD], { partial: true }) : {};
-  const patch = Object.keys(backend).length === 0 ? written : {
+  let patch = Object.keys(backend).length === 0 ? written : {
     ...written,
     ...(backend.population ? { population: { ...backend.population, ...(written.population && typeof written.population === "object" ? written.population : {}) } } : {}),
     ...(backend.economy ? { economy: { ...backend.economy, ...(written.economy && typeof written.economy === "object" ? written.economy : {}) } } : {}),
   };
+
+  const pending=hasPendingNativeTerritory(base)||protectUnallocatedTerritory;
+  if(pending&&!nativeTerritorialCompletion){
+    // Full regeneration cannot reinterpret a known partial ledger as a
+    // complete country. Only the reviewed native accounting path can add
+    // values or explicitly dispose of the missing geographic coverage.
+    if(Array.isArray(patch.territorialComponents)||patch.territorialScope!==undefined){
+      if(replaceComponents)throw new Error("Unassessed territorial coverage requires native reconciliation.");
+      // Old accepted event journals may contain more than today's event schema.
+      // Refuse the unsafe geographic change, not the independent event effects.
+      patch={...patch};
+      delete patch.territorialComponents;
+      delete patch.territorialScope;
+      console.warn("[stats] Unscoped territorial replacement refused; accounted components retained.");
+    }
+    if(!allowAssessedTerritorialStockChange){
+      // A whole-country estimate is not a reading for the assessed subset.
+      // Keep independent rate/metadata changes; native earned effects may
+      // expressly target the accounted stock instead.
+      patch={...patch};
+      for(const [group,keys] of [["population",["total","coreIntegrated","otherTerritories"]],
+        ["economy",["gdp","gdpPerCapita","coreGdpPerCapita","otherGdpPerCapita"]]]){
+        if(!patch[group]||typeof patch[group]!=="object")continue;
+        patch[group]={...patch[group]};
+        for(const key of keys){
+          if(Object.hasOwn(patch[group],key)&&patch[group][key]!==base[group]?.[key])
+            console.warn("[stats] Whole-country "+group+"."+key+" estimate refused while territorial coverage is incomplete.");
+          delete patch[group][key];
+        }
+      }
+    }
+  }
 
   const merged = {
     ...base,
@@ -1009,22 +1073,47 @@ export const mergeCountryStatPatch = (
     ),
   };
 
+  const capitalMap=mergeCapitalMap(base,patch,{nativeCapitalMap,replaceComponents});
+  if(replaceComponents&&base.capitalMap?.current&&nativeCapitalMap===undefined)merged.capital=base.capital;
+  if(capitalMap)merged.capitalMap=capitalMap;
+  else delete merged.capitalMap;
+
+  // The elapsed custom clock is native-only. A provider/guest sheet or a
+  // general Stats patch cannot supply or replace its numerical anchors.
+  const withoutNativeClockInputs = value => {
+    if (!value) return value;
+    const copy = {...value};
+    delete copy.customGrowthAnchors;
+    delete copy.territorialPendingRegionIds;
+    if(pending&&!nativeTerritorialCompletion){
+      for(const key of ["territorialFingerprint","territorialMembership","territorialScopeReview",
+        "semanticSplitComponents","progressionBlocked","lastProgressedDate","populationRemainder","gdpRemainder"])delete copy[key];
+    }
+    return copy;
+  };
   const mergedContinuity = mergeCountryStatContinuity(
     base.continuity,
-    patch.continuity,
-    continuity,
+    withoutNativeClockInputs(patch.continuity),
+    withoutNativeClockInputs(continuity),
   );
   if (mergedContinuity) merged.continuity = mergedContinuity;
+  if(pending&&nativeTerritorialCompletion){
+    if(!replaceComponents||!Array.isArray(patch.territorialComponents)||!continuity?.territorialMembership?.length||!continuity.territorialFingerprint)
+      throw new Error("Native territorial completion requires the validated complete mapped ledger.");
+    merged.continuity.territorialPendingRegionIds=[];
+  }
 
   const stability = normalizePercent(patch.stability);
   if (stability != null) merged.stability = Math.round(stability);
 
+  assertCompositionPatch(base.customStats,patch.customStats);
   const customStatsPatch = normalizeCustomCountryStats(patch.customStats);
   if (customStatsPatch) {
     merged.customStats = {
       ...(base.customStats || {}),
       ...customStatsPatch,
     };
+    if (merged.continuity?.customGrowthAnchors) merged.continuity = resetChangedCustomGrowthAnchors(merged.continuity, base.customStats, customStatsPatch);
   }
 
   // Its military figures in the backend (militaryStats.js), field by field over what it had.
@@ -1107,6 +1196,8 @@ export const mergeCountryStatPatch = (
     if (replaceComponents && patchHasExplicitComponents && assessed) {
       merged.continuity.progressionBlocked = false;
       merged.continuity.lastProgressedDate = assessed;
+      const scope = mergeCountryStatContinuity(patch.continuity, continuity)?.territorialMembership;
+      if (scope === undefined) delete merged.continuity.territorialMembership;
     }
   }
   if (components.length && populationPatch) {
@@ -1203,6 +1294,49 @@ export const mergeCountryStatPatch = (
   return finalizeCountryStatSheet(merged);
 };
 
+// Initial standard assessment supplies missing geography/metadata. Existing
+// partial native readings (including scenario seeds) are not a new estimate.
+// Once components exist, ordinary component continuity owns all further changes.
+export function completeNativeStatBaseline(previousValue,candidateValue){
+ const previous=normalizeCountryStatSheet(previousValue),candidate=finalizeCountryStatSheet(candidateValue);
+ if(!previous||!candidate||previous.territorialComponents?.length||isCompleteCountryStatSheet(previous))return candidate;
+ const patch={};
+ for(const [id,metric] of Object.entries(NATIONAL_NATIVE_METRICS)){
+  if(!metric.path||nativeStatOwnerMetric(id)!==id||id==="gdpPerCapita")continue;
+  const [family,key]=metric.path;
+  const value=key===undefined?previous[family]:previous[family]?.[key];
+  if(typeof value!=="number"||!Number.isFinite(value))continue;
+  if(key===undefined)patch[family]=value;else (patch[family]??={})[key]=value;
+ }
+ if(!Object.keys(patch).length)return candidate;
+ // Use the native exact population allocator (not independent aggregate
+ // fields). Retain generated geographical proportions.
+ let base=candidate;
+ if(candidate.territorialComponents?.length&&patch.population?.total!==undefined){
+  const scaled=scaleComponentPopulationExact(candidate.territorialComponents,()=>true,patch.population.total);
+  if(scaled.error)throw Error("Cannot complete authored population: "+scaled.error);
+  base=finalizeCountryStatSheet({...candidate,territorialComponents:scaled.components});
+  if(base.population?.total!==patch.population.total)throw Error("Authored population could not be preserved.");
+  delete patch.population.total;
+ }
+ const next=mergeCountryStatPatch(base,patch,{allowPerCapitaRescale:false});
+ // The standard component ledger represents GDP with per-capita precision
+ // (cents). Reject anything beyond the representable rounding error.
+ const expected=patch.economy?.gdp;
+ if(expected!==undefined){
+  const tolerance=next.territorialComponents?.length?(next.population?.total??0)*0.005+1:0;
+  if(!Number.isFinite(next.economy?.gdp)||Math.abs(next.economy.gdp-expected)>tolerance)throw Error("Authored GDP cannot be represented by the territorial ledger.");
+ }
+ for(const [family,values] of Object.entries(patch)){
+  if(typeof values==="number"){if(next[family]!==values)throw Error("Authored native reading could not be preserved: "+family);continue;}
+  for(const [key,value] of Object.entries(values)){
+   if(family==="economy"&&key==="gdp")continue;
+   if(next[family]?.[key]!==value)throw Error("Authored native reading could not be preserved: "+family+"."+key);
+  }
+ }
+ return next;
+}
+
 // ---------------------------------------------------------------------------
 // Compact persistent Stats history
 // ---------------------------------------------------------------------------
@@ -1268,6 +1402,13 @@ export const normalizeCountryStatHistorySample = (value) => {
   copyNumber("population");
   copyNumber("corePopulation");
   copyNumber("otherPopulation");
+  // This is the optional annual *rate*, not the population count. Old
+  // snapshots without a rate remain unknown; invalid imported rates are
+  // rejected, never clamped into a plausible historical trend.
+  const annualPopulationGrowth = historyNumber(value.annualPopulationGrowth);
+  if (annualPopulationGrowth !== null && annualPopulationGrowth >= -20 && annualPopulationGrowth <= 20) {
+    out.annualPopulationGrowth = annualPopulationGrowth;
+  }
   for (const key of HISTORY_ECONOMY_KEYS) copyNumber(key);
   for (const key of HISTORY_BREAKDOWN_KEYS) copyNumber(key);
   const customStats = normalizeCustomCountryStats(value.customStats);
@@ -1297,6 +1438,7 @@ export const buildCountryStatHistorySample = (sheetInput, { date = "", round = 0
     population: sheet.population?.total,
     corePopulation: sheet.population?.coreIntegrated,
     otherPopulation: sheet.population?.otherTerritories,
+    annualPopulationGrowth: sheet.population?.annualGrowthRate,
     gdp: sheet.economy?.gdp,
     gdpPerCapita: sheet.economy?.gdpPerCapita,
     gdpGrowth: sheet.economy?.gdpGrowth,
@@ -1326,11 +1468,18 @@ const normalizeHistorySeries = (value) => {
     .slice(-COUNTRY_STATS_HISTORY_MAX_SAMPLES);
 };
 
+const canonicalizeForHash = (value) => {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(canonicalizeForHash);
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalizeForHash(value[key])]));
+};
+
 // What a sample measured, without when: two samples that agree here are the
-// same reading. Normalized samples always list their fields in one order.
+// same reading. Canonicalize nested key order so customStats/indices insertion
+// order never defeats deduplication.
 const historySampleValues = (sample) => {
   const { date: _date, round: _round, historyVersion: _version, ...values } = sample;
-  return JSON.stringify(values);
+  return JSON.stringify(canonicalizeForHash(values));
 };
 
 // One normalized sample into one normalized, sorted series. A sample on a date
@@ -1464,9 +1613,15 @@ export const isCompleteCountryStatSheet = (value) => {
 
 export const isCompleteCustomCountryStatSheet = (value, expectedKeys = []) => {
   const sheet = normalizeCountryStatSheet(value);
-  if (!sheet || !sheet.customStats) return false;
-  const keys = (Array.isArray(expectedKeys) ? expectedKeys : []).map(clean).filter(Boolean);
-  return keys.length > 0 && keys.every((key) => Number.isFinite(Number(sheet.customStats?.[key])));
+  if (!sheet) return false;
+  const definition=!Array.isArray(expectedKeys)&&expectedKeys?.custom?expectedKeys:null;
+  const keys = (definition?statSheetKeys(definition):Array.isArray(expectedKeys)?expectedKeys:[]).map(clean).filter(Boolean);
+  // An explicitly native-only custom presentation has no independent custom
+  // numbers to complete. It is ready only once its hidden native backend exists.
+  if (!keys.length) return Number.isSafeInteger(sheet.population?.total) && sheet.population.total >= 1;
+  if (!sheet.customStats) return false;
+  if(definition){const values=normalizeCustomStatValues(sheet.customStats,definition,{partial:true});return keys.every(key=>Object.hasOwn(values,key));}
+  return keys.every((key) => Number.isFinite(sheet.customStats?.[key]) || readCompositionValue(sheet.customStats?.[key])!==null);
 };
 
 // Whether a tracked polity's sheet is complete enough for the periodic refresh
@@ -1595,7 +1750,7 @@ const describeStatsTrend = (samples, { limit = 6 } = {}) => {
   }).filter(Boolean).join("\n");
 };
 
-export const describeCountryStatsForAdvisor = (value, { name = "", definition = null, intelligence = null, history = null } = {}) => {
+export const describeCountryStatsForAdvisor = (value, { name = "", definition = null, intelligence = null, militaryPower = undefined, militaryReadiness = null, history = null, displayCurrency = "USD" } = {}) => {
   const sheet = finalizeCountryStatSheet(value);
   if (!sheet || typeof sheet !== "object") return "";
   const lines = [];
@@ -1606,18 +1761,34 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
   ].filter(Boolean);
   if (identity.length) lines.push(`Government: ${identity.join("; ")}`);
   if (finite(sheet.stability)) lines.push(`National stability: ${Math.round(sheet.stability)}/100`);
-  if (intelligence != null && finite(intelligence)) lines.push(`Intelligence service: ${Math.round(Number(intelligence))}/100`);
+  const hasExplicitIntelligence = definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "intelligenceService"));
+  if (!hasExplicitIntelligence && intelligence != null && finite(intelligence)) lines.push(`Intelligence service: ${Math.round(Number(intelligence))}/100`);
+  const hasExplicitPower = definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryPower"));
+  if (!hasExplicitPower && militaryPower !== undefined) lines.push("Military power: " + (typeof militaryPower === "number" && Number.isFinite(militaryPower) && militaryPower >= 0 ? formatStatFigure(militaryPower,{decimals:1}) + " (equivalent thousands of ordinary soldiers)" : "not assessed; do not invent a rating"));
 
   if (definition?.custom && Array.isArray(definition.sections)) {
-    const values = { ...(sheet.indices || {}), ...(sheet.customStats || {}) };
+    const allRows=definition.sections.flatMap(section=>section.stats??[]);
     for (const section of definition.sections) {
       const rows = (section.stats || [])
-        .filter((stat) => finite(values[stat.key]))
         .map((stat) => {
-          const figure = formatStatFigure(values[stat.key], { decimals: stat.decimals ?? 0 });
-          const shown = stat.kind === "index" ? `${figure}/100`
-            : stat.kind === "percentage" ? `${figure}%`
-              : `${stat.prefix || ""}${figure}${stat.suffix ? ` ${stat.suffix}` : ""}`;
+          const resolved=resolveNationalStatReading(stat,sheet,{intelligence,militaryPower,militaryReadiness});
+          if(resolved.status==="context-required")return stat.label+" (see own-government financial context, if available)";
+          if(resolved.status!=="ready")return stat.label+" ("+(resolved.status==="review-required"?"source review required; do not quote a conflicting reading":"not assessed")+")";
+          if(stat.kind==="composition"){
+            const reading=resolved.value,denominator=resolveCompositionDenominator(stat,allRows,sheet);
+            if(!denominator)return stat.label+" "+describeComposition(reading,stat.composition);
+            if(denominator.status!=="ready")return stat.label+" "+describeComposition(reading,stat.composition)+" (denominator unavailable; do not invent amounts)";
+            const source=denominator.stat,amounts=compositionAmounts(reading,denominator.value,source.decimals);
+            const unit=source.nativeMetric==="gdp"?"2026 USD":source.suffix||"";
+            const format=n=>(source.nativeMetric==="gdp"?"":source.prefix||"")+formatStatFigure(n,{decimals:source.decimals??0})+(unit?" "+unit:"");
+            return stat.label+" ("+source.label+": "+format(denominator.value)+"): "+compositionCategories(reading,stat.composition).map(c=>c.label+" "+reading.shares[c.key]/100+"%"+(amounts?" ("+format(amounts[c.key])+")":"")).join(", ");
+          }
+          const figure = formatStatFigure(resolved.value, { decimals: stat.decimals ?? 0 });
+          const nativeGdp=stat.nativeMetric==="gdp"||stat.nativeMetric==="gdpPerCapita";
+          const shown = stat.nativeMetric === "militaryPower" ? figure+" (equivalent thousands of ordinary soldiers)"
+            : stat.kind === "index" ? figure+"/100"
+            : stat.kind === "percentage" ? figure+"%"+(stat.nativeMetric==="gdpGrowthMonthly"?"/month (effective)": ["gdpGrowth","annualPopulationGrowth"].includes(stat.nativeMetric)?"/year":"")
+              : nativeGdp ? "$"+figure+" (2026 USD)" : (stat.prefix||"")+figure+(stat.suffix?" "+stat.suffix:"");
           return `${stat.label} ${shown}`;
         });
       if (rows.length) lines.push(`${section.label}: ${rows.join("; ")}`);
@@ -1630,6 +1801,7 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
   }
 
   if (finite(sheet.population?.total)) lines.push(`Total population: ${compactEconomicNumber(sheet.population.total)}`);
+  if (finite(sheet.population?.annualGrowthRate)) lines.push("Annual population growth: "+formatSignedPercent(sheet.population.annualGrowthRate)+"/year");
 
   const economy = sheet.economy || {};
   const economic = [
@@ -1643,6 +1815,12 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
     economy.currency ? `domestic currency ${economy.currency}` : "",
   ].filter(Boolean);
   if (economic.length) lines.push(`Economy: ${economic.join("; ")}`);
+  const currency=normalizeEconomicDisplayCurrency(displayCurrency);
+  if(currency!=="USD"){
+    const equivalents=[finite(economy.gdp)?"GDP "+formatEconomicDisplayValue(economy.gdp,currency,{compact:false}):"",
+      finite(economy.gdpPerCapita)?"GDP per capita "+formatEconomicDisplayValue(economy.gdpPerCapita,currency,{compact:false}):""].filter(Boolean);
+    if(equivalents.length)lines.push("Player display currency ("+currency+", 2026 equivalent): "+equivalents.join("; "));
+  }
 
   const breakdown = sheet.gdpBreakdown || {};
   const shares = ["agriculture", "industry", "services"]

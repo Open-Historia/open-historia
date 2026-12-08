@@ -78,44 +78,6 @@ export const opaqueId = (prefix, taken = [], random = blindFraction) => {
 // A list with the entry `from` names renamed `to`.
 export const withRenamed = (entries, from, to) => list(entries).map((entry) => (clean(entry?.id) === clean(from) ? { ...entry, id: to } : entry));
 
-// --- Fleets -----------------------------------------------------------------------
-
-const asSeenFields = (unit) => ({ posture: clean(unit?.posture), status: clean(unit?.status), updatedAt: clean(unit?.updatedAt) });
-const sameFleetState = (left, right) => clean(left?.posture) === clean(right?.posture) && clean(left?.status) === clean(right?.status);
-
-// The world after a player's fleet order (runtime/naval/fleetOps.js), with what
-// the others see of that fleet kept beside it (world.seenFleetPostures, the
-// host's alone): as it stood before the first order given it on `date`, and
-// what the orders made of it, so that anything else that changes it meanwhile
-// (the Game Master's command, told to everyone) is seen as it is. Records of
-// other dates are the world's already, and are let go.
-//   before, after   the world as it was and as the order left it
-export const withFleetOrdered = (before, after, unitId, date) => {
-  const id = clean(unitId);
-  const day = clean(date);
-  const was = list(before?.units).find((unit) => clean(unit?.id) === id);
-  const now = list(after?.units).find((unit) => clean(unit?.id) === id);
-  if (!after || !id || !day || !was) return after;
-  const kept = Object.fromEntries(Object.entries(isRecord(before?.seenFleetPostures) ? before.seenFleetPostures : {})
-    .filter(([key, entry]) => key !== id && isRecord(entry) && clean(entry.since) === day));
-  const prior = isRecord(before?.seenFleetPostures) ? before.seenFleetPostures[id] : null;
-  // Already ordered today, and nothing else has changed it since: it is still
-  // seen as it stood before that first order.
-  const seen = isRecord(prior) && clean(prior.since) === day && sameFleetState(prior.ordered, was) ? prior : asSeenFields(was);
-  if (now && !sameFleetState(now, seen)) {
-    kept[id] = { posture: clean(seen.posture), status: clean(seen.status), updatedAt: clean(seen.updatedAt), since: day, ordered: { posture: clean(now.posture), status: clean(now.status) } };
-  }
-  return { ...after, seenFleetPostures: kept };
-};
-
-// A fleet as `viewer`'s view shows it, on `date`: another's as it stood before
-// the orders given it that day, unless something else has changed it since.
-export const fleetAsSeen = (unit, world, date) => {
-  const was = isRecord(world?.seenFleetPostures) ? world.seenFleetPostures[clean(unit?.id)] : null;
-  if (!isRecord(was) || !clean(date) || clean(was.since) !== clean(date) || !sameFleetState(was.ordered, unit)) return unit;
-  return { ...unit, posture: clean(was.posture), status: clean(was.status), ...(clean(was.updatedAt) ? { updatedAt: clean(was.updatedAt) } : {}) };
-};
-
 // --- Lines given up -----------------------------------------------------------------
 
 // The world after a player gave up a line still being built (runtime/fronts/
@@ -142,12 +104,4 @@ export const linesGivenUpSeenBy = (world, viewer, date) => list(world?.linesGive
 // Once a round has landed, what was ordered before it is the world's: the
 // records kept for the views go. (They are of an earlier date already, and
 // read as nothing; this only keeps the world small.)
-export const withOrdersSeen = (world) => {
-  const fleets = isRecord(world?.seenFleetPostures) && Object.keys(world.seenFleetPostures).length > 0;
-  const lines = list(world?.linesGivenUp).length > 0;
-  if (!fleets && !lines) return null;
-  const next = { ...world };
-  if (fleets) next.seenFleetPostures = {};
-  if (lines) next.linesGivenUp = [];
-  return next;
-};
+export const withOrdersSeen = (world) => (list(world?.linesGivenUp).length > 0 ? { ...world, linesGivenUp: [] } : null);

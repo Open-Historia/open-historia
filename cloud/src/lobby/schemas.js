@@ -38,7 +38,7 @@ const SDP = str(16_000, { min: 10 });
 const GAME_VERSION = str(40, { min: 1, pattern: /^[0-9A-Za-z._+-]+$/ });
 const V = literal(PROTOCOL_VERSION);
 export const SIGNAL = union("t", {
-  offer: obj({ t: literal("offer"), v: V, session: HEX_ID(16), sdp: SDP, device: B64URL(32), name: NAME(40), version: GAME_VERSION, ts: TS }),
+  offer: obj({ t: literal("offer"), v: V, session: HEX_ID(16), sdp: SDP, device: B64URL(32), name: NAME(40), version: GAME_VERSION, ts: TS, sig: B64URL(64) }),
   answer: obj({ t: literal("answer"), v: V, session: HEX_ID(16), sdp: SDP, ts: TS, sig: B64URL(64) }),
   deny: obj({ t: literal("deny"), v: V, session: HEX_ID(16), reason: str(16, { enum: DENY_REASONS }), ts: TS, sig: B64URL(64) }),
 });

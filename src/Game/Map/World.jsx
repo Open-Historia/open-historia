@@ -15,7 +15,7 @@ import { loadNatGeoDarkStyle } from "./natGeoDarkStyle.js";
 import { isMapPerfVerbose, recordMapFreeze, recordMapTrace } from "../../runtime/mapPerfTrace.js";
 import { attachMapInstrumentation } from "./mapInstrumentation.js";
 import { attachMapGestures } from "./mapGestures.js";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 import {
   DEFAULT_BASEMAP_ID,
   TERRAIN_TILE_TEMPLATE,
@@ -1141,7 +1141,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         frame = requestAnimationFrame(attach);
         return;
       }
-      detach = attachMapGestures(mapInstance, { still: reduceMotionEnabled });
+      detach = attachMapGestures(mapInstance, { still: () => motionReduced("camera") });
     };
     attach();
     return () => {

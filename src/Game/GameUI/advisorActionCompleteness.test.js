@@ -21,15 +21,15 @@ test("1912 October 14: native naval deployment is reported to the Action checker
   const source = [
     "The French Northern Squadron is ready for confirmation.",
     "```deploy",
-    JSON.stringify([{ type: "naval", name: "French Northern Squadron", strength: 85, lng: -4.77, lat: 48.35 }]),
+    JSON.stringify([{ type: "air", name: "French Northern Squadron", strength: 85, lng: -4.77, lat: 48.35 }]),
     "```",
   ].join("\n");
   let receipts = null;
   const result = await completeAdvisorActionReply({
-    reply: source, canPropose: true, allowedUnitTypes: ["naval", "infantry"],
+    reply: source, canPropose: true, allowedUnitTypes: ["air", "infantry"],
     check: async ({ delivered }) => { receipts = delivered; return "NO_MISSING_ACTION"; },
   });
-  assert.deepEqual(receipts, { deployments: 1, projects: 0, diplomaticDrafts: 0, institutionDrafts: 0 });
+  assert.deepEqual(receipts, { deployments: 1, projects: 0, diplomaticDrafts: 0, institutionDrafts: 0, publicStatements: 0 });
   assert.equal(result.status, "none");
   assert.equal(result.reply, source);
   assert.equal(result.problem, "");
@@ -37,10 +37,10 @@ test("1912 October 14: native naval deployment is reported to the Action checker
 });
 
 test("a delivered deployment does not block a separately requested Action check", async () => {
-  const source = "```deploy\n" + JSON.stringify([{ type: "naval", name: "French Northern Squadron", strength: 85, lng: -4.77, lat: 48.35 }]) + "\n```";
+  const source = "```deploy\n" + JSON.stringify([{ type: "air", name: "French Northern Squadron", strength: 85, lng: -4.77, lat: 48.35 }]) + "\n```";
   let calls = 0;
   const result = await completeAdvisorActionReply({
-    reply: source, canPropose: true, allowedUnitTypes: ["naval"],
+    reply: source, canPropose: true, allowedUnitTypes: ["air"],
     check: async ({ delivered }) => { calls++; assert.equal(delivered.deployments, 1); return actionBlock; },
   });
   assert.equal(calls, 1);
@@ -180,6 +180,48 @@ test("production checks missing proposals before finalizing and saving the one-t
   assert.match(middle, /checkAdvisorActionCompleteness\(/);
   assert.ok(middle.indexOf("completeAdvisorActionReply(") < middle.indexOf("reviewAdvisorActionProposals("));
   assert.match(middle, /if \(leftCampaign\(\)\) return;/);
-  assert.match(middle, /reviewAdvisorActionProposals\(actionsProposal, replyId,/);
+  // The actions block's proposals, with the carry-out block's orders after them (AI/advisorCarryOut.js).
+  assert.match(middle, /reviewAdvisorActionProposals\(reviewedOps, replyId,/);
   assert.match(middle, /actionsProblems/);
+});
+
+test("1912 German public address: validated statement is delivered, not missing Action paperwork", async () => {
+  const fence = String.fromCharCode(96).repeat(3);
+  const draft = { title: "Declaration of the Imperial Government on Peace and the Rights of Germany",
+    body: "We seek settlement by negotiation and arbitration. Germany desires peace.",
+    issuerId: "head-of-government", audience: { kind: "worldwide", target: "" } };
+  const reply = "Below is my draft for your review, issued over the Chancellor's name.\n\nOne caution: publish before the fleet debate hardens. Once issued, I'd recommend pairing it with quiet bilateral reassurance to London - say the word and I'll prepare that letter.\n\n"
+    + fence + "publicstatement\n" + JSON.stringify([draft]) + "\n" + fence;
+  const result = await completeAdvisorActionReply({reply,canPropose:true,check:async ({delivered})=>{
+    assert.equal(delivered.publicStatements,1);
+    assert.equal(delivered.diplomaticDrafts,0);
+    return "NO_MISSING_ACTION";
+  }});
+  assert.equal(result.problem,"");
+  assert.equal(result.status,"none");
+  assert.equal(result.reply,reply);
+  assert.equal(parseAdvisorReply(result.reply).actionsProposal,null);
+  assert.deepEqual(parseAdvisorReply(result.reply).publicDrafts,[draft]);
+  const mixed = await completeAdvisorActionReply({reply,canPropose:true,check:async ({delivered})=>{
+    assert.equal(delivered.publicStatements,1);
+    return actionBlock;
+  }});
+  assert.equal(mixed.status,"recovered","a separately requested Action is still recoverable");
+  assert.equal(parseAdvisorReply(mixed.reply).actionsProposal.length,1);
+  assert.deepEqual(parseAdvisorReply(mixed.reply).publicDrafts,[draft]);
+  const malformed=reply.replace('"worldwide"','"invented-audience"');
+  const invalid = await completeAdvisorActionReply({reply:malformed,canPropose:true,check:async ()=>assert.fail("invalid public draft is not Action paperwork")});
+  assert.equal(invalid.status,"skipped");
+});
+
+test("STATS8-011 complete public wording without audience never invokes the Action repair",async()=>{
+ const fence=String.fromCharCode(96).repeat(3);
+ const speech={title:"Address to the nation",body:"Citizens, we will build a stronger country.",issuerId:"leader"};
+ const reply="I prepared the address for your review.\n"+fence+"publicstatement\n"+JSON.stringify([speech])+"\n"+fence;
+ let calls=0;
+ const result=await completeAdvisorActionReply({reply,canPropose:true,check:async()=>{calls++;return "UNRESOLVED_ACTION";}});
+ assert.equal(calls,0);assert.equal(result.reply,reply);assert.equal(result.problem,"");assert.equal(result.status,"skipped");
+ assert.equal(parseAdvisorReply(result.reply).publicDrafts[0].body,speech.body);
+ const mixed=await completeAdvisorActionReply({reply:reply+"\n"+actionBlock,canPropose:true,check:async()=>assert.fail("existing Action")});
+ assert.equal(parseAdvisorReply(mixed.reply).actionsProposal.length,1);
 });

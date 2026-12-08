@@ -10,13 +10,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { normalizeGameplayPayload, validateGameplayPayload } from "./gameplaySchemas.js";
+import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
+import { validateScriptedEventBindings } from "./worldDirection.js";
 
 const spawnedCarrier = (unitFields = {}) => ({
   op: "spawn",
   unit: {
     id: "unit-1-ru-admiral-kuznetsov",
     name: "Адмирал Кузнецов",
-    type: "naval",
+    type: "air",
     ownerCode: "Russian Federation",
     strength: 85,
     composition: "1 aircraft carrier, 2 destroyers, 3 frigates",
@@ -103,9 +105,9 @@ test("an unknown status that is not a posture either is dropped, not guessed at"
   assert.equal("posture" in unitOf(normalized), false);
 });
 
-// A posture is one of the schema's eight. Any other word is left out, in English as in French: once "offensive" read
+// A posture is one of the schema's seven. Any other word is left out, in English as in French: once "offensive" read
 // as assaulting and "offensif" failed the month; now both are no posture, and neither fails the answer.
-test("a posture outside the schema's eight is left out, in any language, and the month stands", () => {
+test("a posture outside the schema's seven is left out, in any language, and the month stands", () => {
   const move = (posture) => ({ op: "move", unitId: "Адмирал Кузнецов", at: "city: Sevastopol, country: Ukraine", posture });
   const read = (posture) => {
     const normalized = normalizeGameplayPayload("jumpForward", jumpWith([spawnedCarrier({ posture }), move(posture)]));
@@ -118,9 +120,9 @@ test("a posture outside the schema's eight is left out, in any language, and the
     assert.equal("posture" in moved, false, posture);
   }
   assert.deepEqual(read("offensive"), read("offensif"));
-  const [spawned, moved] = read(" Blockade ");
-  assert.equal(spawned.unit.posture, "blockade", "the schema's own word, case and spaces aside");
-  assert.equal(moved.posture, "blockade");
+  const [spawned, moved] = read(" Patrol ");
+  assert.equal(spawned.unit.posture, "patrol", "the schema's own word, case and spaces aside");
+  assert.equal(moved.posture, "patrol");
 });
 
 test("a real status survives, only its case is tidied", () => {
@@ -225,4 +227,108 @@ test("a list of anything else is left as it is, and said to be the wrong shape",
   // Only a time skip: another task's list is that task's business.
   const events = [{ date: "2016-01-02", title: "Landfall", description: "At dawn." }];
   assert.deepEqual(normalizeGameplayPayload("actions", events), events);
+});
+
+test("iszlev P0: a stringified event array in jump tool arguments is decoded before normalization and validation",()=>{
+ const event={date:"2026-01-02",title:"Transition timetable announced",description:'The council announces a referendum timetable.\n\n"Quoted statement."',digest:"A timetable was announced.",kind:"diplomacy",importance:"major",notable:true,places:["city: Aden","country: Republic of Yemen"],scriptedBeat:"scripted-1j863f9"};
+ const turn={summary:"A three-week period.",stopDate:"2026-01-22",clearActions:true,diplomaticOutreach:[],events:[event,{...event,date:"2026-01-03",title:"Follow-up negotiations",scriptedBeat:""}]};
+ const raw={...turn,events:JSON.stringify(turn.events)};
+ const before=structuredClone(raw);
+ for(const key of ["jumpForward","autoJumpForward"]){
+  const read=value=>reshelveJumpAnswer(normalizeGameplayPayload(key,value)).payload;
+  assert.equal(validateGameplayPayload(key,raw).error,"$.events must be array; received string.");
+  const recovered=read(raw);
+  assert.deepEqual(recovered,read(turn));
+  assert.deepEqual(read({result:raw}),recovered);
+  assert.deepEqual(read(recovered),recovered);
+  assert.equal(validateGameplayPayload(key,recovered).valid,true);
+  assert.equal(validateScriptedEventBindings(recovered.events,[{id:event.scriptedBeat}]),"");
+  assert.match(validateScriptedEventBindings(recovered.events,[{id:event.scriptedBeat},{id:"another-beat"}]),/Missing scriptedBeat/);
+  assert.match(validateScriptedEventBindings([...recovered.events,recovered.events[0]],[{id:event.scriptedBeat}]),/More than one/);
+ }
+ assert.deepEqual(raw,before);
+});
+
+test("jump event decoding rejects incomplete, wrong-shaped, double-encoded and schema-invalid arrays",()=>{
+ const event={date:"2026-01-02",title:"A report",description:"A complete report."};
+ const turn={summary:"A period.",stopDate:"2026-01-22",events:[event]};
+ for(const value of ["", "not JSON", JSON.stringify(event), JSON.stringify(JSON.stringify([event])), JSON.stringify([event]).slice(0,-1), JSON.stringify([event])+" commentary", "null", "[1]", JSON.stringify([{date:event.date,title:event.title}]), JSON.stringify([{...event,unknownField:true}])]){
+  for(const key of ["jumpForward","autoJumpForward"]){
+   const normalized=normalizeGameplayPayload(key,{...turn,events:value});
+   assert.equal(validateGameplayPayload(key,normalized).valid,false,JSON.stringify(value));
+  }
+ }
+});
+
+test("complete GLM event array with one missing sibling closing brace is recovered without changing content",()=>{
+ const a={date:"2026-01-02",title:"A report",description:'A quoted }, { sequence and "statement".',impacts:{polityChanges:[]}};
+ const b={date:"2026-01-03",title:"Second report",description:"A complete second report."};
+ const broken="["+JSON.stringify(a).slice(0,-1)+","+JSON.stringify(b)+"]";
+ const turn={summary:"A period.",stopDate:"2026-01-12",events:[a,b]};
+ for(const key of ["jumpForward","autoJumpForward"]){
+  const read=v=>reshelveJumpAnswer(normalizeGameplayPayload(key,v)).payload;
+  const recovered=read({...turn,events:broken});
+  assert.deepEqual(recovered,read(turn));
+  assert.equal(validateGameplayPayload(key,recovered).valid,true);
+  for(const events of [broken.slice(0,-1),broken+" extra",broken.replace(JSON.stringify(b),'{"garbage":1}'),broken.replace('"impacts":{"polityChanges":[]}', '"impacts":{"polityChanges":[]')]){
+   assert.equal(validateGameplayPayload(key,read({...turn,events})).valid,false,events);
+  }
+ }
+});
+
+test("live GLM: recover complete events with premature event closers, not missing tails or duplicate keys",()=>{
+ const events=Array.from({length:18},(_,i)=>({date:"2026-01-02",description:'Complete prose with }, "kind": and escaped quotes.',title:"Event "+i,impacts:{},kind:"world",scriptedBeat:i===0?"beat-one":""}));
+ const raw={events:"["+events.map((e,i)=>JSON.stringify(e).replace('"impacts":{},','"impacts":{}},')).join(",")+"]",stopDate:"2026-01-11",summary:"Complete period",diplomaticOutreach:""};
+ const normalized=normalizeGameplayPayload("jumpForward",raw);
+ assert.deepEqual(normalized,normalizeGameplayPayload("jumpForward",{...raw,events,diplomaticOutreach:[]}));
+ assert.equal(validateGameplayPayload("jumpForward",normalized).valid,true);
+ for(const malformed of [raw.events.slice(0,-1),raw.events+" commentary",raw.events.replace('"kind":"world"','"title":"Overwritten","kind":"world"'),raw.events.replace('"kind":"world"','"ti\\u0074le":"Overwritten","kind":"world"')]){
+   assert.equal(typeof normalizeGameplayPayload("jumpForward",{...raw,events:malformed}).events,"string");
+ }
+ assert.equal(validateGameplayPayload("jumpForward",normalizeGameplayPayload("jumpForward",{...raw,diplomaticOutreach:"There was an actual diplomatic message."})).valid,false);
+});
+
+test("live GLM: restore the entire spilled root envelope without losing outer siblings or accepting collisions",()=>{
+ const events=[{date:"2026-01-22",title:"A report",description:"A complete report.",scriptedBeat:"one"},{date:"2026-01-26",title:"Second report",description:"A second report.",scriptedBeat:"two"}];
+ const expected={events,frontOrders:"",stopDate:"2026-01-28",summary:"A period",warFigures:""};
+ const spill=JSON.stringify({...expected,warFigures:undefined}).slice('{"events":'.length);
+ const raw={events:spill,warFigures:""};
+ const actual=normalizeGameplayPayload("jumpForward",raw);
+ assert.deepEqual(actual,normalizeGameplayPayload("jumpForward",expected));
+ assert.equal(validateGameplayPayload("jumpForward",actual).valid,true);
+ assert.equal(validateScriptedEventBindings(actual.events,[{id:"one"},{id:"two"}]),"");
+ assert.equal(normalizeGameplayPayload("jumpForward",{...raw,summary:"Outer presentation"}).summary,"Outer presentation");
+ for(const bad of [{...raw,stopDate:"2026-01-29"},{...raw,events:spill.slice(0,-1)},{...raw,events:spill+' trailing words'},{...raw,events:spill.replace('"summary":"A period"','"summary":"A period","summary":"Another"')}]) {
+   assert.equal(typeof normalizeGameplayPayload("jumpForward",bad).events,"string");
+ }
+});
+
+test("redundant actorCode is removed only for the same explicitly named controller",()=>{
+ const row={op:"control",regionId:"r",fromCode:"A",toCode:"B",actorCode:"B",note:"Change"};
+ const event={date:"2026-01-02",title:"Control changed",description:"A report",impacts:{regionControlOps:[row]}};
+ const turn={events:[event],stopDate:"2026-01-11",summary:"A period"};
+ const actual=normalizeGameplayPayload("jumpForward",turn);
+ assert.equal(Object.hasOwn(actual.events[0].impacts.regionControlOps[0],"actorCode"),false);
+ assert.equal(validateGameplayPayload("jumpForward",actual).valid,true);
+ assert.equal(row.actorCode,"B");
+ for(const other of [{...row,actorCode:"C"},{...row,toCode:""},{...row,toCode:undefined}]){
+   const bad=normalizeGameplayPayload("jumpForward",{...turn,events:[{...event,impacts:{regionControlOps:[other]}}]});
+   assert.deepEqual(bad.events[0].impacts.regionControlOps[0],other);
+   assert.equal(validateGameplayPayload("jumpForward",bad).valid,false);
+ }
+});
+
+test("live GLM: recover sibling delimiters within a spilled envelope without losing its tail",()=>{
+ const events=[{date:"2026-01-02",title:"First report",description:"A complete first report.",impacts:{},scriptedBeat:"one"},{date:"2026-01-03",title:"Second report",description:"A complete second report.",impacts:{},scriptedBeat:"two"}];
+ const expected={events,stopDate:"2026-01-11",summary:"Complete period",warUpdates:""};
+ const spill=JSON.stringify(expected).slice('{"events":'.length).replace('"impacts":{},','"impacts":{}},');
+ const fixed=normalizeGameplayPayload("jumpForward",{events:spill});
+ assert.deepEqual(fixed,normalizeGameplayPayload("jumpForward",expected));
+ assert.equal(validateGameplayPayload("jumpForward",fixed).valid,true);
+ assert.equal(validateScriptedEventBindings(fixed.events,[{id:"one"},{id:"two"}]),"");
+ for(const bad of [spill.slice(0,-1),spill+" trailing",spill.replace('"summary":','"stopDate":"2026-01-12","summary":'),spill.replace('"scriptedBeat":"one"','"title":"Duplicate","scriptedBeat":"one"'),spill.replace('"description":"A complete first report.",','')]){
+  assert.equal(typeof normalizeGameplayPayload("jumpForward",{events:bad}).events,"string");
+ }
+ assert.deepEqual(normalizeGameplayPayload("jumpForward",{events:spill,stopDate:"2026-01-11"}),normalizeGameplayPayload("jumpForward",expected));
+ assert.equal(typeof normalizeGameplayPayload("jumpForward",{events:spill,stopDate:"2026-01-12"}).events,"string");
 });

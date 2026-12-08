@@ -9,6 +9,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { primeCustomRegionCatalog } from "../../runtime/assets.js";
 
 import {
   buildTargetStatsTerritorialBasisKernel,
@@ -130,4 +131,81 @@ test("with no points anywhere, many components are not split into buckets by lis
   const overrides = Object.fromEntries(catalog.map((entry) => [entry.id, "Ruritania"]));
   const { macroPlan } = await basis(catalog, overrides);
   assert.equal(macroPlan.length, 1);
+});
+
+test("owner-only custom map regions from Haze's save have the same accounting plan in the worker and native map catalog", async () => {
+  const geojson={features:[
+    {properties:{id:"3309",owner:"New Republica",gid0:"USA",name:"Los Angeles",typeId:"land"}},
+    {properties:{id:"408",owner:"Eurasian Federation",gid0:"USA",name:"Sioux Falls",typeId:"land"}},
+    {properties:{id:"3328",owner:"Indo-Pacific Federation",gid0:"USA",name:"Aberdeen Washington",typeId:"land"}},
+  ]};
+  const worker=projectCountryStatsScenarioCatalog(geojson);
+  const map=primeCustomRegionCatalog(geojson,{url:"qa-custom-map",invalidateCatalog:false});
+  assert.deepEqual(worker,map);
+  const overrides={"408":"New Republica"};
+  for(const [country,geographies] of [
+    ["New Republica",["Eurasian Federation","New Republica"]],
+    ["Indo-Pacific Federation",["Indo-Pacific Federation"]],
+  ]){
+    const fromWorker=await basis(worker,overrides,country);
+    const fromMap=await basis(map,overrides,country);
+    assert.deepEqual(fromWorker,fromMap);
+    assert.equal(fromWorker.mode,"legal");
+    assert.deepEqual(fromWorker.plan.map(row=>row.geography).sort(),geographies);
+  }
+  assert.equal((await basis(worker,overrides,"United States")).mode,"nonterritorial");
+});
+
+test("geographic country and explicit political seed owner remain distinct; empty seed is unowned",async()=>{
+ const geojson={features:[
+  {properties:{id:"a",country:"France",owner:"Ruritania",gid0:"FRA",name:"A"}},
+  {properties:{id:"b",country:"France",owner:"",gid0:"FRA",name:"B"}},
+  {properties:{HASC_1:"c",country:"France",owner:"France",gid0:"FRA",name:"C"}},
+ ]};
+ const worker=projectCountryStatsScenarioCatalog(geojson);
+ const map=primeCustomRegionCatalog(geojson,{url:"qa-seed-owner",invalidateCatalog:false});
+ assert.deepEqual(worker,map);
+ assert.deepEqual(worker.map(row=>row.bakedOwner),["Ruritania","","France"]);
+ const ruritania=await basis(worker,{},"Ruritania");
+ const france=await basis(worker,{},"France");
+ assert.deepEqual(ruritania.plan.map(row=>row.geography),["France"]);
+ assert.deepEqual(france.plan.map(row=>row.geography),["France"]);
+ assert.match(bucketLine(ruritania.context),/only 1 of its 3 regions/);
+ assert.match(bucketLine(france.context),/only 1 of its 3 regions/);
+ const acquired=await basis(worker,{c:"Ruritania"},"Ruritania");
+ assert.notEqual(acquired.fingerprint,ruritania.fingerprint);
+ assert.match(bucketLine(acquired.context),/only 2 of its 3 regions/);
+});
+
+// The forces engine's ground (runtime/dividedRegions.js): a part of a region is controlled land, as an occupation is,
+// by its share; the lawful title stays where it was.
+test("a part of a region held in parts is counted by its share and kept out of legal accounting", async () => {
+  const catalog = [...regionsOf("Ruritania", 5, "r"), ...regionsOf("Borduria", 10, "b")];
+  const { context } = await buildTargetStatsTerritorialBasisKernel({
+    bundle: { world: { regionOwnershipOverrides: {}, forces: { shares: { b1: { Borduria: 0.7, Ruritania: 0.3 } }, bases: { b1: "Borduria" } } }, events: [], game: {} },
+    code: "Ruritania",
+    scenarioCatalog: catalog,
+  });
+  assert.match(context, /Legally sovereign mapped regions: 5\./);
+  assert.match(context, /Temporary occupations held by Ruritania but legally sovereign to others: 0\.3 region\(s\)/);
+  const borduria = await buildTargetStatsTerritorialBasisKernel({
+    bundle: { world: { regionOwnershipOverrides: {}, forces: { shares: { b1: { Borduria: 0.7, Ruritania: 0.3 } }, bases: { b1: "Borduria" } } }, events: [], game: {} },
+    code: "Borduria",
+    scenarioCatalog: catalog,
+  });
+  assert.match(borduria.context, /Legally sovereign Borduria regions under temporary foreign control: 0\.3 region\(s\)/);
+});
+
+test("a de-facto state that holds only parts of regions is territorial, by its parts", async () => {
+  const catalog = regionsOf("Borduria", 10, "b");
+  const world = {
+    regionOwnershipOverrides: {},
+    polityOverrides: { "Free Borduria": { code: "Free Borduria", name: "Free Borduria", status: "active" } },
+    forces: { shares: { b1: { Borduria: 0.7, "Free Borduria": 0.3 } }, bases: { b1: "Borduria" } },
+  };
+  const events = [{ impacts: { polityChanges: [{ operation: "create", code: "Free Borduria" }], regionControlOps: [{ op: "control", regionId: "b1", toCode: "Free Borduria" }] } }];
+  const { context, mode } = await buildTargetStatsTerritorialBasisKernel({ bundle: { world, events, game: {} }, code: "Free Borduria", scenarioCatalog: catalog });
+  assert.equal(mode, "de_facto_state");
+  assert.match(context, /De-facto administered mapped regions: 0\.3\./);
+  assert.match(context, /Borduria b1 \(30% of it\)/);
 });

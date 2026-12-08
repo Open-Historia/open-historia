@@ -12,12 +12,12 @@ import { readFileSync } from "node:fs";
 import { applyDiplomaticUpdates, bindPuppetUpdatesToEvents, decodePuppetUpdates } from "./nativeDiplomaticDirector.js";
 import { normalizeWorldState } from "../../runtime/gameState.js";
 
-test("the skip is told that an event making a puppet gets its install line, beside the events", () => {
+test("the skip is told that an event making a puppet gets its install line on the causal event", () => {
   const gameplay = readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
-  assert.match(gameplay, /Any event that makes one polity the puppet, vassal, protectorate, satellite, client state or tributary of another .* gets the matching install line in puppetUpdates, with that event's number/);
+  assert.match(gameplay, /Any event that makes one polity the puppet, vassal, protectorate, satellite, client state or tributary of another .* gets the matching install line in that event's puppetUpdates, with the event-number slot empty/);
   assert.match(gameplay, /An event that frees, annexes or sees a puppet throw off its overlord gets a release, annex or revolt line the same way\./);
-  // Told "the event carries the line", models wrote it inside the event's impacts, and the check cut it (2026-11-03).
-  assert.match(gameplay, /These lines, like every relation, agreement and war record, are the answer's own, beside its events: never inside an event or its impacts\./);
+  // Native lifting binds the enclosing event; the provider must not count events or write ledger lines inside impacts.
+  assert.match(gameplay, /These puppet lines belong directly on the causal event, not in impacts or beside the events\. Leave the event-number slot empty; native code binds it\./);
 });
 
 test("an event and its install line make the puppet", () => {

@@ -49,6 +49,9 @@ import { summarizePoliticalChanges } from "./politicsSuggestionPresentation.js";
 import { MUSIC_SITUATION_LABELS, SCENARIO_MUSIC_SITUATIONS, normalizeScenarioMusic, scenarioMusicVolumes } from "../../runtime/scenarioMusic.js";
 import { scenarioLanguagePack } from "../../../server/scenarioLanguages.js";
 import { languageDisplayName } from "../../runtime/i18n.js";
+import {uiString} from "../../runtime/translator.js";
+import {prepareSuggestionDiplomacy,prepareSuggestionDiplomacyUndo} from "../../runtime/suggestionDiplomacyReview.js";
+import {hasPendingScenarioDiplomacy,scenarioDiplomacyScope} from "../../runtime/scenarioDiplomacyReview.js";
 
 // ---- looks (the library's own) -------------------------------------------------
 
@@ -61,10 +64,10 @@ const cardStyle = {
 };
 const buttonStyle = {
   alignItems: "center",
-  background: "rgba(255,255,255,0.06)",
-  border: "1px solid rgba(255,255,255,0.1)",
+  background: "var(--oh-community-button-bg, rgba(255,255,255,0.06))",
+  border: "1px solid var(--oh-community-button-border, rgba(255,255,255,0.1))",
   borderRadius: "9px",
-  color: "rgba(246,246,248,0.92)",
+  color: "var(--oh-community-button-text, rgba(246,246,248,0.92))",
   cursor: "pointer",
   display: "inline-flex",
   fontSize: "0.8rem",
@@ -74,10 +77,10 @@ const buttonStyle = {
   minHeight: "2.1rem",
   padding: "0 0.9rem",
 };
-const primaryButtonStyle = { ...buttonStyle, background: "color-mix(in srgb, var(--oh-ui-accent, #2bc1f3) 22%, transparent)", borderColor: "color-mix(in srgb, var(--oh-ui-accent, #2bc1f3) 50%, transparent)", color: "#fff" };
-const quietTextStyle = { color: "rgba(255,255,255,0.58)", fontSize: "0.78rem", lineHeight: 1.5 };
+const primaryButtonStyle = { ...buttonStyle, background: "var(--oh-community-primary-bg, color-mix(in srgb, var(--oh-ui-accent, #2bc1f3) 22%, transparent))", borderColor: "var(--oh-community-primary-border, color-mix(in srgb, var(--oh-ui-accent, #2bc1f3) 50%, transparent))", color: "var(--oh-community-button-text, #fff)" };
+const quietTextStyle = { color: "var(--oh-community-muted, rgba(255,255,255,0.58))", fontSize: "0.78rem", lineHeight: 1.5 };
 const labelStyle = {
-  color: "rgba(255,255,255,0.72)",
+  color: "var(--oh-community-muted, rgba(255,255,255,0.72))",
   display: "block",
   fontSize: "0.72rem",
   fontWeight: 700,
@@ -142,6 +145,7 @@ const POLITICS_FIELD_LABELS = {
   politicalActors: "Political actors",
   institutions: "Institutions",
   powerStatus: "Power status",
+  relations: "Starting diplomatic relations",
   agreements: "Agreements",
   canonContext: "Canon context",
 };
@@ -477,12 +481,13 @@ const MapChangeSummary = ({ changes, decided = null }) => {
 
 // ---- the frame both dialogs sit in ---------------------------------------------
 
-const DialogFrame = ({ title, subtitle, onClose, children, footer }) => {
+const DialogFrame = ({ title, subtitle, onClose, children, footer, busy=false }) => {
   const isMobile = useIsMobile();
-  useBackToClose(true, onClose);
+  const close=()=>busy?false:onClose();
+  useBackToClose(true, close);
   return (
     <div
-      onClick={onClose}
+      onClick={close}
       style={{ alignItems: isMobile ? "flex-start" : "center", background: "rgba(0,0,0,0.55)", display: "flex", inset: 0, justifyContent: "center", padding: `${SAFE_TOP} ${SAFE_RIGHT} ${SAFE_BOTTOM} ${SAFE_LEFT}`, position: "fixed", zIndex: 10070 }}
     >
       <div
@@ -506,7 +511,7 @@ const DialogFrame = ({ title, subtitle, onClose, children, footer }) => {
             <div style={{ fontSize: "1.2rem", fontWeight: 800, letterSpacing: "-0.02em" }}>{title}</div>
             {subtitle ? <div style={{ ...quietTextStyle, marginTop: "0.2rem" }}>{subtitle}</div> : null}
           </div>
-          <button type="button" aria-label="Close" className="oh-tap" onClick={onClose} style={{ ...buttonStyle, minWidth: "2.2rem", padding: 0 }}>✕</button>
+          <button type="button" aria-label="Close" className="oh-tap" disabled={busy} onClick={close} style={{ ...buttonStyle, minWidth: "2.2rem", padding: 0 }}>✕</button>
         </div>
         <div style={{ display: "grid", gap: "0.8rem", overflowY: "auto", padding: "1rem 1.1rem" }}>{children}</div>
         {footer ? <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", display: "flex", flexWrap: "wrap", gap: "0.5rem", padding: "0.8rem 1.1rem" }}>{footer}</div> : null}
@@ -804,7 +809,19 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
   const applyChanges = async (list) => {
     if (!list.length) return;
     const details = await loadScenarioDetails(scenario.id);
-    const { patch, uploads, clears } = buildDetailSave(list, details, { guidanceDefaults: PROMPT_GUIDANCE_DEFAULTS });
+    const changeSet = buildDetailSave(list, details, { guidanceDefaults: PROMPT_GUIDANCE_DEFAULTS });
+    const { patch, uploads, clears } = changeSet;
+    const diplomatic=prepareSuggestionDiplomacy(scenario.id,details,changeSet);
+    if(diplomatic){
+      const {review}=diplomatic;
+      const records=review.receipt.map(item=>{
+        const row=(item.kind==="relation"?review.patch.relations:review.patch.agreements).find(entry=>entry.id===item.canonicalId);
+        return item.kind==="relation"?row.a+" / "+row.b+": "+row.score+" "+row.summary:row.title+": "+row.terms;
+      });
+      if(!window.confirm([uiString("Review")+" - "+uiString("Starting diplomatic relations")+" ("+list.length+")",...records,uiString("Existing campaign saves are unaffected."),uiString("Apply to Scenario")].join("\n\n")))return {cancelled:true};
+      const saved=await saveScenario(scenario.id,diplomatic.body);
+      return {diplomatic:{before:diplomatic.before,after:scenarioDiplomacyScope(saved.data.world),edits:diplomatic.edits,ids:list.map(change=>change.id)},saved};
+    }
     // One catalog refresh for the whole batch, not one per write.
     await withSingleLibraryRefresh(async () => {
       if (Object.keys(patch).length) await saveScenario(scenario.id, patch, { refresh: false });
@@ -818,8 +835,20 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
     });
   };
 
+  const refreshDiplomacySnapshot=saved=>{
+    const next=buildScenarioSnapshot(saved);
+    snapshotRef.current.history=next.history;
+    snapshotRef.current.politics={...snapshotRef.current.politics,relations:next.politics.relations,agreements:next.politics.agreements};
+    setStatuses(detailStatuses(changes,snapshotRef.current));
+  };
   const accept = async (list) => {
-    const open = list.filter((change) => !decided.has(change.id) && statuses[change.id] !== "applied");
+    let open = list.filter((change) => !decided.has(change.id) && statuses[change.id] !== "applied");
+    // Setup facts may cite other event changes in the same suggestion. Review
+    // the outstanding history as a single explicitly confirmed batch. Other
+    // sections stay undecided rather than being part of a partial transaction.
+    if(open.some(change=>change.kind==="history"&&change.part==="setup"&&hasPendingScenarioDiplomacy(change.to))){
+      open=detailChanges.filter(change=>change.kind==="history"&&!decided.has(change.id)&&statuses[change.id]!=="applied");
+    }
     // A prompt passage over the length limit is not accepted: the game would
     // not use it. It stays open, for the author to reject.
     const tooLong = open.filter((change) => promptChangeOverLimit(change, PROMPT_GUIDANCE_DEFAULTS));
@@ -837,8 +866,12 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
           ? inverseOf(change, before ? { hash: before.hash, contentType: before.contentType, base64: before.base64 } : null)
           : inverseOf(change, before));
       }
-      await applyChanges(pending);
-      for (const change of pending) applyToSnapshot(snapshotRef.current, change);
+      const result=await applyChanges(pending);
+      if(result?.cancelled){for(const change of pending)undoes.delete(change.id);return;}
+      if(result?.diplomatic){
+        for(const change of pending)undoes.set(change.id,{diplomatic:result.diplomatic});
+        refreshDiplomacySnapshot(result.saved);
+      }else for (const change of pending) applyToSnapshot(snapshotRef.current, change);
       setStatuses((current) => ({ ...current, ...Object.fromEntries(pending.map((change) => [change.id, "applied"])) }));
       // Applied already: a review that fails to save cannot take it back.
       await decide({ accepted: new Set([...decisions.accepted, ...pending.map((change) => change.id)]), rejected: decisions.rejected })
@@ -869,18 +902,25 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
       // and its row offers no Undo.
       const inverse = decisions.accepted.has(change.id) ? undoes.get(change.id) : null;
       if (decisions.accepted.has(change.id) && !inverse) return;
-      if (inverse) {
-        await applyChanges([inverse]);
+      const ids=inverse?.diplomatic?.ids??[change.id];
+      if(inverse?.diplomatic){
+        if(ids.length>1&&!window.confirm(uiString("Undo")+" - "+uiString("Starting history")+" ("+ids.length+")?"))return;
+        const latest=await loadScenarioDetails(scenario.id);
+        const request=prepareSuggestionDiplomacyUndo(scenario.id,latest,inverse.diplomatic);
+        const saved=await saveScenario(scenario.id,request);
+        refreshDiplomacySnapshot(saved);
+      }else if(inverse){
+        const result=await applyChanges([inverse]);
+        if(result?.cancelled)return;
         applyToSnapshot(snapshotRef.current, inverse);
       }
       const accepted = new Set(decisions.accepted);
       const rejected = new Set(decisions.rejected);
-      accepted.delete(change.id);
-      rejected.delete(change.id);
-      setStatuses((current) => ({ ...current, [change.id]: detailChangeStatus(change, snapshotRef.current) }));
+      for(const id of ids){accepted.delete(id);rejected.delete(id);}
+      setStatuses((current) => ({ ...current, ...Object.fromEntries(changes.filter(row=>ids.includes(row.id)).map(row=>[row.id,detailChangeStatus(row,snapshotRef.current)])) }));
       await decide({ accepted, rejected }, "reviewing")
         .catch((nextError) => { throw new Error(inverse ? `Your scenario was changed back, but the decision could not be saved: ${errorText(nextError)}` : errorText(nextError)); });
-      undoes.delete(change.id);
+      for(const id of ids)undoes.delete(id);
     } catch (nextError) {
       setError(errorText(nextError));
     } finally {
@@ -912,9 +952,9 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
       )}
       {/* A suggestion that cannot be read can still be put away. */}
       {phase !== "loading" && status !== "dismissed" && (
-        <button type="button" className="oh-tap-row" disabled={busy} onClick={async () => { if (await record(decisions, "dismissed")) onClose(); }} style={tapFit(buttonStyle, touch)}>Dismiss</button>
+        <button type="button" className="oh-tap-row" disabled={busy} onClick={async () => { if (await record(decisions, "dismissed")) {setBusy(true);try{await onClose();}finally{setBusy(false);}} }} style={tapFit(buttonStyle, touch)}>Dismiss</button>
       )}
-      <button type="button" className="oh-tap-row" onClick={onClose} style={tapFit(primaryButtonStyle, touch)}>Done</button>
+      <button type="button" className="oh-tap-row" disabled={busy} onClick={async()=>{setBusy(true);try{await onClose();}finally{setBusy(false);}}} style={tapFit(primaryButtonStyle, touch)}>Done</button>
     </>
   );
 
@@ -922,7 +962,8 @@ export const SuggestionReviewDialog = ({ scenario, source, onClose, onReviewMap,
     <DialogFrame
       title="Suggested changes"
       subtitle={[author && `Suggested by ${author}`, when && new Date(when).toLocaleDateString()].filter(Boolean).join(" · ")}
-      onClose={onClose}
+      onClose={async()=>{if(busy)return false;setBusy(true);try{return await onClose();}finally{setBusy(false);}}}
+      busy={busy}
       footer={footer}
     >
       {phase === "loading" && <div style={quietTextStyle}>Opening the suggestion…</div>}
@@ -1028,7 +1069,7 @@ const ContributorSuggestions = ({ login, refs, reviews, busy, touch, onReview, o
   </div>
 );
 
-export const ScenarioCommunityCard = ({ scenario, busy, onSuggest, onUnlink, onReview, onOpenFile, onRefresh, onForgetPost, onRejectContributor, onUnblockContributor, refreshNote }) => {
+export const ScenarioCommunityCard = ({ scenario, busy, onSuggest, onUnlink, onReview, onOpenFile, onRefresh, onForgetPost, onRejectContributor, onUnblockContributor, refreshNote, designer=false, draftDirty=false }) => {
   const touch = useTouchPrimary();
   const [showReviewed, setShowReviewed] = useState(false);
   const fileRef = useRef(null);
@@ -1047,7 +1088,7 @@ export const ScenarioCommunityCard = ({ scenario, busy, onSuggest, onUnlink, onR
   }, new Map())].sort((a, b) => b[1].length - a[1].length);
   const blocked = published?.blocked ?? [];
   return (
-    <div style={{ ...cardStyle, display: "grid", gap: "0.8rem" }}>
+    <div className={designer?"oh-ad-card oh-designer-community-card":undefined} style={designer?{display:"grid",gap:"0.8rem"}:{ ...cardStyle, display: "grid", gap: "0.8rem" }}>
       {origin && (
         <div style={{ display: "grid", gap: "0.45rem" }}>
           <span style={labelStyle}>From the community</span>
@@ -1057,11 +1098,11 @@ export const ScenarioCommunityCard = ({ scenario, busy, onSuggest, onUnlink, onR
           <div style={quietTextStyle}>
             {origin.editedAt
               ? "You have changed your copy. Suggest your changes to the author, and they can accept or reject each one."
-              : "Your copy is the same as the post. Change it, and you can suggest your changes to the author."}
+              : draftDirty?"Save your draft changes before suggesting them to the author.":"Your copy is the same as the post. Change it, and you can suggest your changes to the author."}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-            {origin.editedAt && (
-              <button type="button" className="oh-tap-row" disabled={busy} onClick={onSuggest} style={tapFit(primaryButtonStyle, touch)}>Suggest changes</button>
+            {(origin.editedAt||draftDirty) && (
+              <button type="button" className="oh-tap-row oh-community-primary" disabled={busy} onClick={onSuggest} style={tapFit(primaryButtonStyle, touch)}>Suggest changes</button>
             )}
             <a href={hubPostUrl(origin.postId)} target="_blank" rel="noopener noreferrer" className="oh-tap-row" style={{ ...tapFit(buttonStyle, touch), textDecoration: "none" }}>View the post ↗</a>
             <button
@@ -1083,7 +1124,7 @@ export const ScenarioCommunityCard = ({ scenario, busy, onSuggest, onUnlink, onR
           {published.postIds.length ? (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
               {published.postIds.map((postId) => (
-                <a key={postId} href={hubPostUrl(postId)} target="_blank" rel="noopener noreferrer" style={{ color: "#7dd3fc", fontSize: "0.84rem" }}>{`Post #${postId} ↗`}</a>
+                <a key={postId} href={hubPostUrl(postId)} target="_blank" rel="noopener noreferrer" style={{ color: "var(--oh-community-link, #7dd3fc)", fontSize: "0.84rem" }}>{`Post #${postId} ↗`}</a>
               ))}
             </div>
           ) : (

@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { applyEventImpactsToWorld, normalizeGameData, normalizeWorldState } from "../../runtime/gameState.js";
-import { GROUP_DEAL_TYPES, dealsBetween, groupPartyKey, relationBetween } from "../../runtime/groupParties.js";
+import { GROUP_DEAL_TYPES, dealsBetween, groupPartyKey, hasChatDiplomaticAuthority, relationBetween } from "../../runtime/groupParties.js";
 import { answerTreaty, recordDraftedTreaty, withTurnTreatyOffers } from "../../runtime/treatyOffers.js";
 import { AGREEMENT_EFFECTS_FORMAT, AGREEMENT_EFFECTS_SCHEMA, EFFECT_CAPS, normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
 import { parseDiplomaticEnvelope } from "../../runtime/diplomaticEnvelope.js";
@@ -193,6 +193,24 @@ test("no number of a deal is the engine's own", () => {
   for (const gone of ["START_RELATION", "PROTECTION_SHARE", "CRACKDOWN_DAYS_PER_REGION", "AMNESTY_STAND_DOWN"]) assert.doesNotMatch(engine, new RegExp(gone));
   const peace = read("./warAndPeace.js");
   assert.match(peace, /onBreak/, "a broken alliance costs what its own breach says");
+});
+
+test("QA21 personal correspondence has no treaty authority; real polities and groups retain it", () => {
+  const world = base();
+  assert.equal(hasChatDiplomaticAuthority(world, "Mexico"), true);
+  assert.equal(hasChatDiplomaticAuthority(world, CARTEL), true);
+  assert.equal(hasChatDiplomaticAuthority(world, "King George V"), false);
+  assert.equal(hasChatDiplomaticAuthority(world, "Nowhere Land"), false);
+  assert.equal(hasChatDiplomaticAuthority({customRegions:true,regionOwnershipOverrides:{r:"Aland"}}, "Aland"), true);
+  const talk = describeTreatyTalk({world,speaker:"King George V",player:"Mexico",proposal:true});
+  assert.match(talk,/Personal correspondence/);
+  assert.doesNotMatch(talk,/TREATY:/);
+  const gameplay = read("./gameplay.js");
+  for (const name of ["answerPeaceInChat","answerTreatyInChat"]) {
+    const section = gameplay.slice(gameplay.indexOf("export const "+name+" ="));
+    assert.match(section.split("\nexport const ")[0],/await mutateWorldState\(\(world\) => \{\n {4}if \(!hasChatDiplomaticAuthority\(world, speaker\)/);
+  }
+  assert.match(read("../GameUI/chat.jsx"),/const treatyCounterpart = [^\n]*hasChatDiplomaticAuthority\(world, peaceCounterpart.name\)/);
 });
 
 // ---- treaties made in a chat -----------------------------------------------------------------------

@@ -144,6 +144,7 @@ export const MarkPage = ({ onClose, scenario = null, onOpenAccount }) => {
         aria-label="Open Historia"
         aria-modal="true"
         className="oh-upd-anim"
+        data-oh-motion="notices"
         data-oh-no-motion={still ? "" : undefined}
         onKeyDown={(event) => keepTabInside(event, dialogRef.current)}
         ref={dialogRef}

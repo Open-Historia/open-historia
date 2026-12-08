@@ -154,8 +154,9 @@ export const pictureFits = (picture, frame) => {
   const { toLngLat } = projectorOf(frame);
   const [west, north] = toLngLat(0, frame.rows);
   const [east, south] = toLngLat(frame.cols, 0);
+  const [[wantWest, wantNorth], , [wantEast, wantSouth]] = pictureCorners(west, north, east, south);
   const [[haveWest, haveNorth], , [haveEast, haveSouth]] = picture.coordinates;
-  return haveWest === west && haveNorth === north && haveEast === east && haveSouth === south;
+  return haveWest === wantWest && haveNorth === wantNorth && haveEast === wantEast && haveSouth === wantSouth;
 };
 
 // Whether a view, as { west, south, east, north }, lies inside another.

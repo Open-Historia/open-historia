@@ -61,7 +61,7 @@ export const syncBoardsWithAgents = (world, { spymasters = [], host = "", date =
       const lent = list(next.projects).filter(isLent);
       const own = () => list(next.projects).filter((row) => !isLent(row));
       const withLent = (done) => (lent.length ? { ...done, projects: [...list(done.projects), ...lent] } : done);
-      const sync = [...spyOperationOps(agents, own(), { date, playerPolity: service }), ...spyProvenanceOps(agents, own(), { playerPolity: service })];
+      const sync = [...spyOperationOps(agents, own(), { date, playerPolity: service, recoveryArchive: next.projectRecoveryArchive, recoveryBoard: "world" }), ...spyProvenanceOps(agents, own(), { playerPolity: service })];
       if (sync.length) next = withLent(applied(own(), sync));
       const doubt = spyIntelDoubtOps(agents, own(), { playerPolity: service });
       if (doubt.length) next = withLent(applied(own(), doubt));
@@ -71,7 +71,7 @@ export const syncBoardsWithAgents = (world, { spymasters = [], host = "", date =
       doubted += doubt.length;
     } else {
       let board = seatBoardInSkip(next, service);
-      const sync = [...spyOperationOps(agents, board, { date, playerPolity: service }), ...spyProvenanceOps(agents, board, { playerPolity: service })];
+      const sync = [...spyOperationOps(agents, board, { date, playerPolity: service, recoveryArchive: next.projectRecoveryArchive, recoveryBoard: `seat:${service}` }), ...spyProvenanceOps(agents, board, { playerPolity: service })];
       if (sync.length) board = applied(board, sync).projects;
       const doubt = spyIntelDoubtOps(agents, board, { playerPolity: service });
       if (doubt.length) board = applied(board, doubt).projects;

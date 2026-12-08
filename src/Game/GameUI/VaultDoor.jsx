@@ -32,8 +32,8 @@
 // With Reduce motion on (the game's switch or the system's) nothing shakes or
 // slides: the door is still, and a click fades it away.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { motionReduced } from "../../runtime/motion.js";
 import { makeVaultSounds } from "../../runtime/vaultSounds.js";
 import { seeded, vaultMetal } from "./vaultMetal.js";
 import { VAULT_DEPTH, VAULT_EASE, VAULT_LEAVES, VAULT_TIMING, leafOffset, sideLight, vaultSides } from "./vaultPlan.js";
@@ -104,6 +104,7 @@ const DoorFace = ({ metal }) => {
     const angle = (index / 12) * Math.PI * 2 + Math.PI / 12;
     return [800 + Math.cos(angle) * 326, 500 + Math.sin(angle) * 326];
   }), []);
+  const faceClipId = `oh-vault-face-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
     <>
     <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" aria-hidden="true" style={{ display: "block" }}>
@@ -134,8 +135,8 @@ const DoorFace = ({ metal }) => {
       <circle cx="800" cy="500" r="440" fill={STEEL.edge} />
       {metal.disc ? (
         <>
-          <clipPath id="oh-vault-face"><circle cx="800" cy="500" r="428" /></clipPath>
-          <image href={metal.disc} x="372" y="72" width="856" height="856" clipPath="url(#oh-vault-face)" preserveAspectRatio="none" />
+          <clipPath id={faceClipId}><circle cx="800" cy="500" r="428" /></clipPath>
+          <image href={metal.disc} x="372" y="72" width="856" height="856" clipPath={`url(#${faceClipId})`} preserveAspectRatio="none" />
           {/* The rim the bolts sit in is the darkest; the middle plate is set in. */}
           <circle cx="800" cy="500" r="395" fill="none" stroke="#000" strokeWidth="66" opacity="0.34" />
           <circle cx="800" cy="500" r="290" fill="#000" opacity="0.26" />
@@ -381,19 +382,27 @@ export const VaultDoor = ({ onOpening = null, onOpened = null, logo = `${import.
   const [shaking, setShaking] = useState(false);
   // Counts the touches that were not on the wheel: each starts the wait again.
   const [touches, setTouches] = useState(0);
-  const still = useMemo(() => reduceMotionEnabled(), []);
+  const still = useMemo(() => motionReduced("notices"), []);
   const metal = useMemo(() => vaultMetal(), []);
   const soundsRef = useRef(null);
-  if (!soundsRef.current) soundsRef.current = givenSounds ?? makeVaultSounds();
   const timers = useRef([]);
   const later = useCallback((fn, ms) => { timers.current.push(setTimeout(fn, ms)); }, []);
   const leavesRef = useRef([]);
   const depthRef = useRef(null);
 
+  useEffect(() => {
+    const owned = !givenSounds;
+    soundsRef.current = givenSounds ?? makeVaultSounds();
+    return () => {
+      if (owned) soundsRef.current?.dispose();
+      soundsRef.current = null;
+    };
+  }, [givenSounds]);
+
   useEffect(() => () => {
     timers.current.forEach(clearTimeout);
-    if (!givenSounds) soundsRef.current?.dispose();
-  }, [givenSounds]);
+    timers.current = [];
+  }, []);
 
   // Shut and left alone, it shudders: that is the invitation. Not at once:
   // after VAULT_TIMING.firstShake without a touch, and then every
@@ -468,6 +477,7 @@ export const VaultDoor = ({ onOpening = null, onOpened = null, logo = `${import.
   const turned = stage !== "closed";
   return (
     <div
+      data-oh-motion="notices"
       data-oh-vault={stage}
       onPointerDown={() => { if (stage === "closed") setTouches((count) => count + 1); }}
       style={{

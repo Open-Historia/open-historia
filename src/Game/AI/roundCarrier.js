@@ -164,7 +164,8 @@ export const carriedRequestOf = ({ systemPrompt = "", history = [], opts = {}, l
   const maxRounds = Number.isInteger(lookups?.maxRounds) && lookups.maxRounds >= 0 ? Math.min(MAX_ROUNDS, lookups.maxRounds) : null;
   const maxTokens = Number(opts?.maxTokens) > 0 ? Math.min(1_000_000, Math.trunc(Number(opts.maxTokens))) : null;
   const carried = tools.length ? carriedRoundsText(lookups?.carry) : "";
-  const deadline = Number(opts?.deadline);
+  const rawDeadline = typeof opts?.deadline === "function" ? opts.deadline() : opts?.deadline;
+  const deadline = Number(rawDeadline);
   return {
     systemPrompt: String(systemPrompt ?? ""),
     history: plain(list(history)),
@@ -353,14 +354,20 @@ export const payerCallOf = (call, {
   // each time it begins another (main.jsx runWithLookups calls onRound(n)
   // before the request that follows the n-th round).
   let round = 1;
+  let totalRounds = 0;
   const lookups = tools.length && typeof execute === "function" && ownLookups
     ? {
       tools,
       execute: (name, args) => execute(name, args, round),
       carry,
       onRound: (begun) => {
-        if (Number.isInteger(begun) && begun > 0) round = begun + 1;
-        onRound?.(begun);
+        if (Number.isInteger(begun) && begun > 0) {
+          totalRounds += 1;
+          round = totalRounds + 1;
+          onRound?.(totalRounds);
+        } else {
+          onRound?.(begun);
+        }
       },
       ...(maxRounds !== null ? { maxRounds } : {}),
     }

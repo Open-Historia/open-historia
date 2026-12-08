@@ -13,6 +13,8 @@
 //   4. writes the game's achievements file when anything moved (at once, one
 //      write at a time), the profile when something was unlocked or counted,
 //      and says so on the page (ACHIEVEMENT_UNLOCKED_EVENT: the toast).
+// A game left while a batch waits has it run first, so a turn that landed a
+// moment before still counts.
 // It belongs to one game: once the page's addresses point at another (a game
 // opened from the menu moves them before this runtime is stopped), it reads
 // and writes nothing more, so the next game's documents are never read as this
@@ -262,6 +264,14 @@ export const startAchievementRuntime = (game = {}, { io: ioOverrides = null, ses
   schedule();
 
   return () => {
+    // A batch that waits (a turn landed a moment ago, the player leaves the
+    // game at once) runs now, while the game is still this one: the next
+    // opening would take the world as it is for its starting point, and the
+    // turn would never be compared.
+    if (timer && started && isOwnGame()) {
+      clearTimeout(timer);
+      runBatch();
+    }
     stopped = true;
     if (timer) clearTimeout(timer);
     for (const unsubscribe of unsubscribers) unsubscribe();

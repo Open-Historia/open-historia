@@ -29,6 +29,7 @@ const shippedPackCache = new Map();
 export const loadShippedPack = async (code) => {
   if (shippedPackCache.has(code)) return shippedPackCache.get(code);
   let pack = {};
+  let cacheable = false;
   try {
     const base = new URL(import.meta.env.BASE_URL || "/", location.origin);
     // no-cache, not force-cache: a site update ships a new pack at the same URL,
@@ -36,12 +37,17 @@ export const loadShippedPack = async (code) => {
     const response = await fetch(new URL(`lang/${code}.json`, base), { cache: "no-cache" });
     if (response.ok) {
       const data = await response.json();
-      if (data && typeof data === "object" && !Array.isArray(data)) pack = data;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        pack = data;
+        cacheable = true;
+      }
+    } else if (response.status === 404) {
+      cacheable = true;
     }
   } catch {
-    // No shipped pack for this language, or a non-JSON (SPA-fallback) response.
+    // No shipped pack for this language, or a transient network/parse failure.
   }
-  shippedPackCache.set(code, pack);
+  if (cacheable) shippedPackCache.set(code, pack);
   return pack;
 };
 

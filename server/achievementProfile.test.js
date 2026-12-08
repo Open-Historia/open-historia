@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { mergeAchievementProfiles, normalizeAchievementProfile, profileProgress, profileVariable, withGameShare } from "./achievementProfile.js";
+import { gameShareFolded, mergeAchievementProfiles, normalizeAchievementProfile, profileProgress, profileVariable, withGameShare } from "./achievementProfile.js";
 
 test("an empty or broken profile reads as an empty one", () => {
   for (const raw of [undefined, null, 4, "x", [], {}]) {
@@ -134,4 +134,27 @@ test("shares are read strictly and held to a number of games", () => {
   assert.equal(profile.shares.g0, undefined);
   // An old profile, with no shares, reads as it always did.
   assert.deepEqual(normalizeAchievementProfile({ progress: { "global:p": 2 } }), { version: 1, unlocked: {}, progress: { "global:p": 2 }, vars: {}, scenarios: {} });
+});
+
+// Review of 2026-12-07, N7: a game folded into the count before shares still
+// holds its share in its own save. The profile remembers which games it
+// folded, so such a game opened again can be told its share is already counted.
+test("N7: the profile says which games it folded away, until such a game writes a share again", () => {
+  const raw = { shares: {} };
+  for (let index = 0; index < 2003; index += 1) raw.shares[`g${index}`] = { rev: index, progress: { "global:p": 1 } };
+  const profile = normalizeAchievementProfile(raw);
+  assert.equal(gameShareFolded(profile, "g0"), true);
+  assert.equal(gameShareFolded(profile, "g2"), true);
+  assert.equal(gameShareFolded(profile, "g3"), false, "a game that still has its share was not folded");
+  assert.equal(gameShareFolded(profile, "never-seen"), false);
+  // Read again, and merged with another copy: still remembered, nothing counted twice.
+  const again = mergeAchievementProfiles(normalizeAchievementProfile(JSON.parse(JSON.stringify(profile))), {});
+  assert.equal(gameShareFolded(again, "g0"), true);
+  assert.equal(profileProgress(again, "global:p"), 2003);
+  // The folded game plays on and writes its new share: it is a game with a share again.
+  const played = withGameShare(again, "g0", { progress: { "global:p": 1 }, vars: {} }, 5000);
+  assert.equal(gameShareFolded(played, "g0"), false);
+  assert.equal(profileProgress(played, "global:p"), 2004);
+  // A profile from before this was kept reads as ever.
+  assert.equal(gameShareFolded({ progress: { "global:p": 2 } }, "g0"), false);
 });

@@ -263,6 +263,27 @@ export const lookupCallKey = (call) => {
 // Every call the stored rounds hold: a history's, or a carry's `rounds`.
 export const answeredLookupKeys = (rounds) => new Set(array(rounds).flatMap((entry) => callsOf(entry).map(lookupCallKey)));
 
+// A spelling variant may return exactly the same resolved map evidence.
+// Compare only successful, single-hit native search responses with a resolved
+// placement. Keep every substantive response field (including confidence and
+// owner). Never equate spellings, empty/error results, or distinct tools.
+export const mapLookupEvidenceKey = (name, response) => {
+  if (!["find_city", "find_region"].includes(name) || !response ||
+      typeof response !== "object" || typeof response.query !== "string" ||
+      response.error || response.hint || !Array.isArray(response.matches) || response.matches.length !== 1) return "";
+  const hit = response.matches[0];
+  if (!hit || (name === "find_city" ? !hit.city || !hit.region || !hit.owner
+      : !response.bestMatch || !hit.name || !hit.owner)) return "";
+  const { query, ...evidence } = response;
+  return name + ":" + serialise(sortKeys(evidence));
+};
+export const answeredMapEvidenceKeys = (rounds) => new Set(array(rounds)
+  .flatMap(responsesOf).map(row => mapLookupEvidenceKey(row.name, row.response)).filter(Boolean));
+
+// The round that must answer, when the lookups stay declared for a local server's prompt cache (main.jsx runWithLookups).
+export const noLookupsLeftNote = (outputToolName = "") =>
+  `No lookups are left. ${clean(outputToolName) ? `Call ${clean(outputToolName)} now` : "Answer now"} with your whole answer.`;
+
 // What a repeated call is answered with. `outputToolName` is the task's output
 // function; a chat that looks things up (the advisor) has none and answers in text.
 export const repeatedLookupResponse = (outputToolName = "") => ({
@@ -283,7 +304,7 @@ export const repeatedLookupResponse = (outputToolName = "") => ({
 // repeat, which is the caller's cue to offer only the output function next.
 // A lookup that throws answers { error }, and one that returns a bare value is
 // wrapped, as before.
-export const answerLookupCalls = async (calls, { execute, answeredKeys = new Set(), outputToolName = "", now = () => Date.now() } = {}) => {
+export const answerLookupCalls = async (calls, { execute, answeredKeys = new Set(), answeredMapEvidence = new Set(), outputToolName = "", now = () => Date.now() } = {}) => {
   const results = [];
   const answered = [];
   for (const call of array(calls)) {
@@ -300,6 +321,8 @@ export const answerLookupCalls = async (calls, { execute, answeredKeys = new Set
       }
     }
     if (response == null || typeof response !== "object" || Array.isArray(response)) response = { result: response ?? null };
+    const evidence = mapLookupEvidenceKey(call.name, response);
+    const repeatedEvidence = Boolean(evidence && answeredMapEvidence.has(evidence));
     results.push({ id: call.id, name: call.name, response });
     answered.push({
       name: call.name,
@@ -309,9 +332,10 @@ export const answerLookupCalls = async (calls, { execute, answeredKeys = new Set
       ms: now() - startedAt,
       error: typeof response.error === "string" && response.error.length > 0,
       repeated,
+      ...(repeatedEvidence ? { repeatedEvidence: true } : {}),
     });
   }
-  return { results, answered, repeated: answered.some((entry) => entry.repeated) };
+  return { results, answered, repeated: answered.some((entry) => entry.repeated || entry.repeatedEvidence) };
 };
 
 // One line for a call, the way a log reads it: name(key="value", n=3). Long

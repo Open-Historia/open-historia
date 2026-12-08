@@ -33,7 +33,7 @@ Added the same day:
    in load order. A game records both, with versions.
 7. The **Community** tab browses **Scenarios**, **Flags** and **Mods** behind one switcher. The hub's
    general mods are found, installed and updated there; the Modding tab manages and makes them.
-9. "A lot of freedom": a mod may have a **stage** (sprites run frame by frame, like a Scratch project,
+9. "A lot of freedom": a mod may have a **stage** (sprites run frame by frame, as in a sprite-and-blocks project,
    so that even a game like Appel could be built on top of a game) and **buttons and menus on the game's
    screen**. Still one safe language, never code.
 8. No SVG is shared anywhere: a flag from the flag creator goes to the hub as a flag file (its design
@@ -206,7 +206,7 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
 - **The language**: kind `stage` (`oh-stage-program`). In a sprite's own program `"myself"` is that
   sprite. Triggers: green flag (the game opened), frame, key pressed, sprite clicked, **this sprite
   clicked**, stage clicked, message received, clone started, game message, achievement unlocked.
-  Scratch's steps: go to, set/change x and y, glide, go to a sprite / the mouse / a random place, move
+  The usual sprite steps: go to, set/change x and y, glide, go to a sprite / the mouse / a random place, move
   steps, point, turn, bounce on edge, rotation style; costumes, size, show, hide, say (for seconds),
   ghost and brightness, layers; broadcast (and wait), copy of myself, delete this copy, ask and wait,
   stop all / other scripts; sounds (start, play until done, stop all, volume); keys, mouse, touching,
@@ -219,11 +219,11 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
 - **Coordinates**: the real screen, 0 0 its middle, y up, one unit a CSS pixel. A sprite starts at its
   `anchor` (a corner, an edge or the middle) plus `x`, `y`, so it sits right on every screen.
 - **The game's buttons** (`runtime/ui/uiParts.js`): each carries `data-oh-part` where the game draws
-  it (569 of them, 2026-12-07: "every button, and thing inside of menus ... fully sprites": the main
+  it (568 of them, 2026-12-08: "every button, and thing inside of menus ... fully sprites": the main
   screen and every window, header, tab, button, text box, list and repeated row of Diplomacy,
   Intelligence, Institutions, Actions, Projects, Rostra, the Advisor, the time skip, events, the country
   panel and cards, forces, interactive events and the game menu; a repeated row shares one id per
-  kind; the War Room is left out). A part is a sprite like any other: its first costume (`original`)
+  kind; the War Room is left out; the forces list now sits in the Cheats window, with no close of its own). A part is a sprite like any other: its first costume (`original`)
   is the look the game gave it, the mod's pictures come after, and `costume` (counted from 1) is the
   one it starts in, as for a sprite. A mod's `parts` entry moves one from where the game puts it
   (`x`, `y`), sizes, turns, hides or re-dresses it (one style sheet, `applyParts`; empty with no mod;
@@ -232,12 +232,20 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   the button for real. The default script is exactly that, so an untouched button is untouched code.
 - **The engine** (`language/stageEngine.js`, plain Node): `start`, `tick({ seconds, keysDown, pressed,
   clicks, mouse })`, `receive`, `hear`, `asking`/`answer`, `hitAt`, `snapshot` (`sprites`, `parts`,
-  `texts`). Budgets as before (a script's run, 120,000 steps a frame, paid collisions, deferred busy
-  frames). It reads the world and never writes it: `sendToGame` reaches the mod's game side.
+  `texts`). Budgets: a script's run; 60,000 steps a frame (`FRAME_STEPS`; 120,000 took 44 to 60 ms of
+  a frame's 33), and a frame that has run past `FRAME_MS` (12 ms by the page's clock, `now`) lets the
+  rest wait for the next, stopping none; collisions paid for by their pixels and a change of the
+  sprites' order by the sprites it passes (nothing when a sprite is in front already); deferred busy
+  frames. A sprite, a game part's sprite, a sprite's copies and a sound are each found by name through
+  a map kept as sprites come and go (two map reads, hit or miss), never by a pass over the sprites. A
+  sprite cannot be named `edge`, `mouse`, `myself` or `random` (`reserved-sprite-name`). It reads the
+  world and never writes it: `sendToGame` reaches the mod's game side; sprites whose scripts read
+  nothing of the world (`stageReadsWorld`) are never handed it, and the world they are handed is read
+  again only once a document has changed (`programRuntime.js` `stageContext`).
 - **The page** (`programs/SpriteLayer.jsx`): sprites as pictures over the game, a click on a
   see-through pixel passed on to the game, sounds through `Audio`, the ask box, `rememberLayout`
   (where this device's game puts its buttons, for the editor's board).
-- **The editor** (`mods/StageEditor.jsx`, the Sprites tab), laid out as Scratch lays out a project
+- **The editor** (`mods/StageEditor.jsx`, the Sprites tab), laid out as a sprite-and-blocks project is
   (the owner, 2026-12-07): Code, Costumes and Sounds as tabs on the left for the chosen sprite; the
   stage top right (the game's screen scaled down, one screen or menu of the game at a time, everything
   dragged into place, the flag runs it there); under it the chosen sprite's name, x, y, show, size and
@@ -285,7 +293,7 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   OTHER mod of the game as `mod message`, with `from` (the sending mod's name) and `text`, on its
   game side and in its sprites; never by the sender. It carries text only, so it is no change of the
   world (`modWorldChanges` does not count it). Bounds: the text is 600 characters; a mod's game side
-  sends at most `MOST_MOD_MESSAGES_PER_STEP` (40) a round and the rest are refused
+  sends at most `MOST_MOD_MESSAGES_PER_BATCH` (40) a batch, every round together, and the rest are refused
   ("too-many-messages", logged with the other refusals); its sprites send at most 40 a frame and the
   stage's log says the rest were dropped. A message is heard in the batch's NEXT round, never in the
   round that sent it, so mods answering each other stop after `CASCADE_ROUNDS`; sprites hear one in
@@ -347,7 +355,9 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   usually `sendToGame`, for the mod's game side to answer with the world-changing actions. One was
   added for it: `damageUnitsNear(lat, lon, km, by)` (a mod's programs only; `writes: true`), which
   takes `by` points of strength off the up to twelve nearest units within `km` (500 at most)
-  through the event door's own `strength` op, where a unit left with none is destroyed. Nothing of
+  through the event door's own `strength` op, where a unit left with none is destroyed. Since the
+  forces engine (2026-12), `world.units` holds only air wings (`gameState.js` `isWorldUnit`): armies
+  and fleets are the forces engine's, and a strike does not reach them. Nothing of
   the war engine or the War Room is touched or needed. These are not the game's own strikes
   (`Game/Map/StrikeLayers.jsx`, what an event told of), which a mod cannot make.
 - The editor has no map: a map sprite is shown, dragged and run on the world laid flat over the
@@ -358,7 +368,7 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
 
 Not done yet: a map sprite sized by the zoom or the altitude; a strike that is one of the game's own
 strikes (missiles, aircraft); a country's capital as a place (goToCountry goes to its name on the
-map); drawings on the editor's stage; pen drawing, video sensing, text-to-speech and music/instrument blocks of Scratch;
+map); drawings on the editor's stage; pen drawing, video sensing, text-to-speech and music/instrument blocks;
 removing one item from a list variable; the War Room button and the panels' lesser buttons as parts;
 a phone's country button (it is the date bar's name there).
 

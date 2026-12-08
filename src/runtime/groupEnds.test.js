@@ -33,10 +33,19 @@ const world = (extra = {}) => normalizeWorldState({
   },
   groupAreas: { r1: PLAYER, r2: SINALOA, r3: SINALOA },
   units: [
-    { id: "u-cjng", name: "CJNG Sicarios", ownerCode: PLAYER, type: "infantry", lng: -103.3, lat: 20.6, strength: 100 },
-    { id: "u-sin-1", name: "Los Chapitos", ownerCode: SINALOA, type: "infantry", lng: -107.4, lat: 24.8, strength: 100 },
-    { id: "u-sin-2", name: "Gente Nueva", ownerCode: SINALOA, type: "infantry", lng: -106.4, lat: 23.2, strength: 100 },
+    // (The world's own units are air wings; the soldiers are the forces engine's formations, below.)
+    { id: "u-cjng", name: "CJNG Sicarios", ownerCode: PLAYER, type: "air", lng: -103.3, lat: 20.6, strength: 100 },
+    { id: "u-sin-1", name: "Los Chapitos", ownerCode: SINALOA, type: "air", lng: -107.4, lat: 24.8, strength: 100 },
+    { id: "u-sin-2", name: "Gente Nueva", ownerCode: SINALOA, type: "air", lng: -106.4, lat: 23.2, strength: 100 },
   ],
+  forces: {
+    formations: [
+      { id: "f1", owner: PLAYER, kind: "infantry", name: "CJNG column", lng: -103.3, lat: 20.6, strength: 100 },
+      { id: "f2", owner: SINALOA, kind: "infantry", name: "Sinaloa column", lng: -107.4, lat: 24.8, strength: 100 },
+      { id: "f3", owner: SINALOA, kind: "infantry", name: "Sinaloa guard", lng: -106.4, lat: 23.2, strength: 100 },
+    ],
+    callups: [{ owner: SINALOA, since: "2026-01-01", want: 3, raised: 0 }],
+  },
   pendingUnitOrders: [{ id: "o1", unitId: "u-sin-1", toLng: -106, toLat: 24 }, { id: "o2", unitId: "u-cjng", toLng: -103, toLat: 21 }],
   markers: [{ id: "m1", name: "Culiacán safehouse", kind: "safehouse", ownerCode: SINALOA, lng: -107.39, lat: 24.8 }],
   wars: [{ id: "war-cartel", title: "Cartel War", status: "active", sideA: [PLAYER], sideB: [SINALOA], startDate: "2026-01-01" }],
@@ -54,6 +63,8 @@ const goneEverywhere = (next) => {
   assert.equal(next.defunctGroups[SINALOA].description, "The Sinaloa cartel.");
   assert.ok(!Object.values(next.groupAreas).includes(SINALOA), "its area is gone");
   assert.deepEqual(next.units.map((unit) => unit.id), ["u-cjng"], "its soldiers leave the map");
+  assert.deepEqual(next.forces.formations.map((formation) => formation.owner), [PLAYER], "and its formations, the forces engine's");
+  assert.deepEqual(next.forces.callups, [], "with those it was calling up");
   assert.ok(!next.pendingUnitOrders.some((order) => String(order.unitId).startsWith("u-sin")), "with their orders");
   assert.equal(next.markers[0].ownerCode, "", "its structure is nobody's");
   const war = next.wars.find((row) => row.id === "war-cartel");
@@ -132,6 +143,8 @@ test("group against a country: the beaten group goes, the country stays; an heir
   assert.equal(key, SINALOA);
   assert.equal(base.wars[0].status, "ended");
   assert.deepEqual(base.units.filter((unit) => unit.ownerCode === "Mexico").map((unit) => unit.id), ["u-sin-1", "u-sin-2"]);
+  assert.deepEqual(base.forces.formations.filter((formation) => formation.owner === "Mexico").map((formation) => formation.name), ["Sinaloa column", "Sinaloa guard"]);
+  assert.equal(base.forces.formations.some((formation) => formation.owner === SINALOA), false);
   assert.equal(base.markers[0].ownerCode, "Mexico");
   assert.ok(base.polityOverrides.Mexico);
 });

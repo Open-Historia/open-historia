@@ -36,13 +36,13 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { alongGreatCircle, createStageEngine, greatCircleKm, keyName } from "../../../runtime/language/stageEngine.js";
+import { alongGreatCircle, createStageEngine, greatCircleKm, keyName, stageReadsWorld } from "../../../runtime/language/stageEngine.js";
 import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
 import { PROGRAM_MESSAGE_EVENT, PROGRAM_UI_EVENT, sendStageMessageToGame, sendStageMessageToMods, stagePlaceOf, stageWorldContext } from "../../../runtime/language/programRuntime.js";
 import { ACHIEVEMENT_UNLOCKED_EVENT } from "../../../runtime/achievements/events.js";
 import { applyParts, partRect, pressPart, rememberLayout, watchPartClicks } from "../../../runtime/ui/uiParts.js";
 import { createMapBridge, mapSpriteHost, setModDrawings, subscribeMapClicks, subscribeMapMoves, subscribeModMap } from "../../../runtime/ui/mapBridge.js";
-import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
+import { motionReduced } from "../../../runtime/motion.js";
 import { subscribeUiTheme, uiThemeForMods } from "../../../runtime/uiTheme.js";
 
 const STEP = 1 / 30;
@@ -283,10 +283,13 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
   useEffect(() => {
     if (!stage || !decoded) return undefined;
     const sounds = createSoundBox(stage);
+    // The world as it is now, asked again every WORLD_READ_MS; never by sprites
+    // whose scripts read nothing of it (its facts are a pass over every region).
+    const readsWorld = stageReadsWorld(stage);
     let seen = null;
     let seenAt = 0;
     const world = () => {
-      if (!live) return null;
+      if (!live || !readsWorld) return null;
       const now = Date.now();
       if (!seen || now - seenAt >= WORLD_READ_MS) {
         seen = stageWorldContext(mod.id);
@@ -304,6 +307,8 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
       context: () => ({ player: world()?.player ?? "", game: world()?.game ?? {} }),
       sounds,
       theme: () => uiThemeForMods(),
+      // The page's clock: a frame that has taken long lets the rest wait for the next.
+      now: () => performance.now(),
       map: {
         project: (lat, lon, altitude) => callbacks.current.map?.project(lat, lon, altitude) ?? null,
         unproject: (x, y) => callbacks.current.map?.unproject(x, y) ?? null,
@@ -587,7 +592,7 @@ const SpriteLayer = ({ hidden = false }) => {
 
 const PAGE_PARTS = { rect: partRect, press: pressPart };
 // The game's map, as every mod's sprites are told of it.
-const GAME_MAP = createMapBridge({ placeOf: stagePlaceOf, reduceMotion: reduceMotionEnabled });
+const GAME_MAP = createMapBridge({ placeOf: stagePlaceOf, reduceMotion: () => motionReduced("camera") });
 // One mod's sprites in the game: its inbox from its game side, its clicks on the game's buttons, achievements heard.
 const GameModSprites = ({ mod, screen, onParts, onToMods, inboxes, engines }) => {
   const sink = useRef(null);

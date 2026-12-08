@@ -13,6 +13,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { initSync, FlagEditor, catalog, sanitizeSvg, templatePreview } from "./wasm/flagcraft.js";
+import { fuzzCases } from "../../../scripts/flagcraft/fuzz.mjs";
 import { designedFlagSvg, sanitizeFlagSvg, svgFlagDataUrl } from "../../../server/flagSvg.js";
 import { SYMBOL_CATEGORIES, SYMBOL_NAMES, TEMPLATE_NAMES, layerLabel } from "./flagCreatorText.js";
 
@@ -117,6 +118,26 @@ test("the JavaScript and Rust sanitisers accept, refuse and write the same SVG",
   }
 });
 
+// The differential fuzz (scripts/flagcraft/fuzz.mjs): hostile inputs, seeded, so every run and
+// every machine sees the same ones. Both cleaners must accept and refuse the same files and
+// write the same bytes, and what either writes must clean to itself. (The tests workflow runs
+// a larger file of them through the native build of the Rust cleaner.)
+test("differential fuzz: the JavaScript cleaner and the shipped WebAssembly agree on 4,000 hostile inputs", () => {
+  const cases = fuzzCases(4000, 20261207);
+  let accepted = 0;
+  for (const c of cases) {
+    let rust = null;
+    try { rust = sanitizeSvg(c.input); } catch { rust = null; }
+    assert.notEqual(c.code, "unstable", `one pass of the cleaner is not a fixed point for ${JSON.stringify(c.input)}`);
+    assert.equal(rust !== null, c.ok, `accepted by one cleaner only: ${JSON.stringify(c.input)}`);
+    if (!c.ok) continue;
+    accepted += 1;
+    assert.equal(rust, c.svg, JSON.stringify(c.input));
+    assert.equal(sanitizeSvg(rust), rust, `cleaning twice changed ${JSON.stringify(c.input)}`);
+  }
+  assert.ok(accepted > 500, `${accepted} accepted: the fuzz has to get past the reader to test the cleaning`);
+});
+
 test("every template, symbol and category the core offers has its name, and no name is left over", () => {
   assert.deepEqual(Object.keys(TEMPLATE_NAMES).sort(), CATALOG.templates.map((t) => t.id).sort());
   assert.deepEqual(Object.keys(SYMBOL_NAMES).sort(), CATALOG.symbols.map((s) => s.id).sort());
@@ -145,7 +166,12 @@ test("the creator and its WebAssembly load only when it is opened", () => {
   const importers = (pattern) => sources.filter(({ text }) => pattern.test(text)).map(({ file }) => file).sort();
   // The core is imported by the loader alone, and the loader by the creator alone.
   assert.deepEqual(importers(/from\s+["'][^"']*wasm\/flagcraft\.js["']/), ["src/Editor/FlagCreator/flagcraft.js"]);
-  assert.deepEqual(importers(/["'][^"']*FlagCreator\/flagcraft\.js["']|["']\.\/flagcraft\.js["']/), ["src/Editor/FlagCreator/FlagCreator.jsx"]);
+  // (And by the Community tab's Flags when a shared flag is used: its design is drawn by the
+  // core. Never a static import there: the core loads when Use is pressed.)
+  assert.deepEqual(importers(/["'][^"']*FlagCreator\/flagcraft\.js["']|["']\.\/flagcraft\.js["']/), ["src/Editor/FlagCreator/FlagCreator.jsx", "src/Game/GameUI/community/CommunityFlags.jsx"]);
+  const community = sources.find(({ file }) => file === "src/Game/GameUI/community/CommunityFlags.jsx").text;
+  assert.match(community, /await import\(["'][^"']*FlagCreator\/flagcraft\.js["']\)/);
+  assert.doesNotMatch(community, /^import [^;]*FlagCreator\/flagcraft\.js/m);
   // The creator is reached only through React.lazy: never a static import.
   for (const { file, text } of sources) {
     if (file.startsWith("src/Editor/FlagCreator/")) continue;

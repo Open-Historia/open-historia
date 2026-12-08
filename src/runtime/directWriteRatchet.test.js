@@ -57,16 +57,13 @@ const ALLOWED = {
   // The player's own panels. Phase 0 step 2 turns these into intents.
   // alpha: annexing by hand goes through annexByHand (one more world write).
   "Game/GameUI/cheats.jsx": {
-    "writeWorldState": 18, "writeGameData": 2, "writeEventsState": 1, "writeJson(actions)": 1,
-    "writeJson(chat)": 1, "writeJson(citiesGeojson)": 1, "writeJson(colors)": 3, "writeJson(events)": 1,
-    "writeJson(game)": 1, "writeJson(regionsGeojson)": 1, "writeJson(snapshots)": 1, "writeJson(world)": 1,
+    "writeWorldState": 18, "writeGameData": 1, "writeEventsState": 1,
+    "writeJson(citiesGeojson)": 1, "writeJson(colors)": 2, "writeJson(regionsGeojson)": 1,
   },
-  // alpha: an order whose unit could not be saved is taken back out of the queue.
-  "Game/Map/unitsController.js": { "writeWorldState": 3, "writeActionsState": 2 },
+  // Unit commands now use the canonical mutation queue and paired atomic commits.
   // M3C removes both direct Advisor Actions and Projects whole-document writes.
   // Keep both forbidden; Project edits now use the canonical world write queue.
   "Game/GameUI/chat.jsx": { "writeChatsState": 1, "writeWorldState": 1 },
-  "Game/GameUI/stats.jsx": { "writeWorldState": 1 },
   "Game/GameUI/actions.jsx": { "writeWorldState": 1 },
   // Projects now use mutateWorldState. No direct write is allowed (default 0).
   // alpha: starting a game as a group gives it its colour and flag, as a faction's does.

@@ -64,7 +64,7 @@ test("a unit type is kept within its bounds: a base of the kinds, figures held t
   assert.deepEqual(twins.map((type) => type.id), ["dragon", "dragon-2", "dragon-3"]);
   assert.equal(twins[2].attack, 2.5);
   // At most UNIT_TYPES_MOST.
-  assert.equal(normalizeUnitTypes(Array.from({ length: 40 }, (_, index) => ({ name: `Type ${index}` }))).length, UNIT_TYPES_MOST);
+  assert.equal(normalizeUnitTypes(Array.from({ length: 120 }, (_, index) => ({ name: `Type ${index}` }))).length, UNIT_TYPES_MOST);
   // Normalizing again changes nothing.
   assert.deepEqual(normalizeUnitTypes(twins), twins);
 });
@@ -85,10 +85,13 @@ test("a unit keeps the unit type it names when the scenario has it, and is of th
   const byId = Object.fromEntries(world.units.map((entry) => [entry.id, entry]));
   assert.equal(byId.u1.unitType, "dragon");
   assert.equal(byId.u1.type, "air", "a dragon is an air unit, whatever kind it was written with");
-  assert.equal("unitType" in byId.u2, false, "a type the scenario does not have is no type");
-  assert.equal(byId.u2.type, "naval", "and the unit keeps its own kind");
   assert.equal(byId.u3.unitType, "dragon", "a type named by its name is kept by its id");
-  assert.equal("unitType" in byId.u4, false);
+  // (A unit of a land kind or a fleet is no unit of the world's: kept apart for the forces engine to carry over.)
+  const former = Object.fromEntries(world.formerUnits.map((entry) => [entry.id, entry]));
+  assert.deepEqual(Object.keys(former).sort(), ["u2", "u4"]);
+  assert.equal("unitType" in former.u2, false, "a type the scenario does not have is no type");
+  assert.equal(former.u2.type, "naval", "and the unit keeps its own kind");
+  assert.equal("unitType" in former.u4, false);
   // Without unit types every unit's type is dropped, and normalizing again changes nothing.
   assert.equal(normalizeWorldState({ units: [unit({ unitType: "dragon" })] }).units[0].unitType, undefined);
   assert.deepEqual(normalizeWorldState(world).units, world.units);
@@ -110,18 +113,18 @@ test("a unit's figures are its type's, and exactly an ordinary unit's without on
 
 test("a spawn naming a type its owner may not field is refused; one it may is raised of the type's base kind", () => {
   const context = { unitTypes: [DRAGON, ELEPHANTS], gameDate: "0870-05-01" };
-  const spawn = (extra) => ({ op: "spawn", unit: { name: "Black Wing", type: "infantry", ownerCode: "Wessex", strength: 100, lng: -1.3, lat: 51.1, ...extra } });
+  const spawn = (extra) => ({ op: "spawn", unit: { name: "Black Wing", type: "air", ownerCode: "Wessex", strength: 100, lng: -1.3, lat: 51.1, ...extra } });
   const refused = applyUnitOpBatch([], [], [spawn({ ownerCode: "Mercia", unitType: "Dragon" })], context);
   assert.deepEqual(refused.units, [], "Mercia may not field dragons");
   const raised = applyUnitOpBatch([], [], [spawn({ unitType: "Dragon" })], context).units;
   assert.equal(raised.length, 1);
   assert.equal(raised[0].unitType, "dragon");
   assert.equal(raised[0].type, "air");
-  const anyone = applyUnitOpBatch([], [], [spawn({ ownerCode: "Mercia", name: "Tuskers", unitType: "war elephants" })], context).units;
-  assert.deepEqual([anyone[0].unitType, anyone[0].type], ["war-elephants", "armor"]);
+  // (A type of a land kind is the forces engine's to raise: no unit operation raises an army.)
+  assert.deepEqual(applyUnitOpBatch([], [], [spawn({ ownerCode: "Mercia", name: "Tuskers", unitType: "war elephants" })], context).units, []);
   const unknown = applyUnitOpBatch([], [], [spawn({ unitType: "Wyvern" })], context).units;
   assert.equal(unknown.length, 1, "a type the scenario lacks raises an ordinary unit");
-  assert.deepEqual([unknown[0].unitType, unknown[0].type], [undefined, "infantry"]);
+  assert.deepEqual([unknown[0].unitType, unknown[0].type], [undefined, "air"]);
   // Without the scenario's types nothing is a type.
   assert.equal(applyUnitOpBatch([], [], [spawn({ unitType: "Dragon" })], { gameDate: "0870-05-01" }).units[0].unitType, undefined);
 });

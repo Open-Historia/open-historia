@@ -1,5 +1,6 @@
 /*! Open Historia — Forces panel © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   subscribeUnits,
   getUnits,
@@ -17,7 +18,7 @@ import { UNIT_STATUSES, UNIT_TYPES } from "../../runtime/gameState.js";
 import { mayFieldUnitType } from "../../runtime/unitTypes.js";
 import { uiString } from "../../runtime/translator.js";
 import { ensurePolityNames, polityDisplayName, subscribePolityNames } from "../../runtime/polityNames.js";
-import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
+import { SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
@@ -83,9 +84,9 @@ const surface = {
   backgroundColor: "rgba(24, 24, 27, 0.92)",
   backdropFilter: "blur(6px)",
   WebkitBackdropFilter: "blur(6px)",
-  border: "1px solid rgba(255,255,255,0.12)",
+  border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.12))",
   borderRadius: "12px",
-  color: "white",
+  color: "var(--oh-ui-text, white)",
   fontFamily: "sans-serif",
   boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
 };
@@ -114,12 +115,12 @@ const UnitRow = ({ unit, dimmed, onClick }) => (
       gap: "8px",
       flex: 1,
       minWidth: 0,
-      background: "rgba(255,255,255,0.04)",
-      border: "1px solid rgba(255,255,255,0.08)",
+      background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))",
+      border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))",
       borderRadius: "8px",
       padding: "6px 8px",
       cursor: "pointer",
-      color: "white",
+      color: "var(--oh-ui-text, white)",
       textAlign: "left",
       opacity: dimmed ? 0.65 : 1,
     }}
@@ -129,7 +130,7 @@ const UnitRow = ({ unit, dimmed, onClick }) => (
       <div style={{ fontSize: "12px", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
         {unit.name}
       </div>
-      <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.55)" }}>
+      <div style={{ fontSize: "10px", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))" }}>
         {unitKindLabel(unit)} · {polityDisplayName(unit.ownerCode)} · {unitActivity(unit)}
       </div>
     </div>
@@ -142,18 +143,18 @@ const UnitRow = ({ unit, dimmed, onClick }) => (
 const fieldStyle = {
   width: "100%",
   boxSizing: "border-box",
-  background: "rgba(0,0,0,0.3)",
-  color: "white",
-  border: "1px solid rgba(255,255,255,0.15)",
+  background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))",
+  color: "var(--oh-ui-text, white)",
+  border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))",
   borderRadius: "6px",
   padding: "4px",
   fontSize: "12px",
 };
 const smallButtonStyle = {
-  background: "rgba(255,255,255,0.08)",
-  border: "1px solid rgba(255,255,255,0.15)",
+  background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.08))",
+  border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))",
   borderRadius: "6px",
-  color: "white",
+  color: "var(--oh-ui-text, white)",
   cursor: "pointer",
   fontSize: "11px",
   padding: "4px 8px",
@@ -178,11 +179,13 @@ const UnitEditor = ({ unit, onPlace, onClose }) => {
   const [note, setNote] = useState(unit.note || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [savedNotice, setSavedNotice] = useState(false);
 
   const save = async () => {
     if (saving) return;
     setSaving(true);
     setError("");
+    setSavedNotice(false);
     let saved = null;
     const own = type.startsWith(OWN_TYPE) ? ownTypes.find((entry) => `${OWN_TYPE}${entry.id}` === type) : null;
     try {
@@ -197,12 +200,18 @@ const UnitEditor = ({ unit, onPlace, onClose }) => {
       console.error("Failed to edit unit:", failure);
     }
     setSaving(false);
-    if (saved) onClose();
-    else setError(UNIT_NOT_SAVED);
+    if (saved) {
+      setName(saved.name);
+      setType(getUnitTypeOf(saved) ? `${OWN_TYPE}${saved.unitType}` : saved.type);
+      setStrength(saved.strength);
+      setStatus(saved.status);
+      setNote(saved.note || "");
+      setSavedNotice(true);
+    } else setError(UNIT_NOT_SAVED);
   };
 
   return (
-    <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", margin: "-2px 0 7px", display: "flex", flexDirection: "column", gap: "5px" }}>
+    <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", margin: "-2px 0 7px", display: "flex", flexDirection: "column", gap: "5px" }}>
       <input data-oh-part="forces.editField" className="oh-tap-row" type="text" value={name} aria-label="Unit name" onChange={(e) => setName(e.target.value)} style={fieldStyle} />
       <div style={{ display: "flex", gap: "5px" }}>
         <select data-oh-part="forces.editField" className="oh-tap-row" value={type} aria-label="Unit type" onChange={(e) => setType(e.target.value)} style={{ ...fieldStyle, flex: 1 }}>
@@ -236,8 +245,9 @@ const UnitEditor = ({ unit, onPlace, onClose }) => {
       </select>
       <input data-oh-part="forces.editField" className="oh-tap-row" type="text" value={note} placeholder="Note (optional)" aria-label="Note" onChange={(e) => setNote(e.target.value)} style={fieldStyle} />
       {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "11px" }}>{error}</div>}
+      {savedNotice && !error && <div role="status" style={{ color: "var(--oh-ui-muted)", fontSize: "0.75rem" }}>Saved ✓</div>}
       <div style={{ display: "flex", gap: "5px" }}>
-        <button data-oh-part="forces.editSave" className="oh-tap-row" onClick={save} disabled={saving} style={{ ...smallButtonStyle, flex: 1, background: "rgba(59,130,246,0.35)", fontWeight: 600 }}>
+        <button data-oh-part="forces.editSave" className="oh-tap-row" onClick={save} disabled={saving} style={{ ...smallButtonStyle, flex: 1, background: "var(--oh-ui-active, rgba(59,130,246,0.35))", fontWeight: 600 }}>
           {saving ? "Saving…" : "Save"}
         </button>
         <button data-oh-part="forces.editMove" className="oh-tap-row" onClick={onPlace} style={{ ...smallButtonStyle, flex: 1 }}>Move on map</button>
@@ -249,11 +259,7 @@ const UnitEditor = ({ unit, onPlace, onClose }) => {
 
 // Controlled panel: the launcher button lives in the bottom toolbar (chat.jsx
 // Toolbar) alongside Chat and Actions; main.jsx owns the open state.
-export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle }) => {
-  const setOpen = (next) => {
-    const resolved = typeof next === "function" ? next(open) : next;
-    if (resolved !== open) onToggle?.();
-  };
+export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
   const [units, setUnits] = useState(getUnits());
   const [mode, setMode] = useState(getInteractionMode());
   const [allowedTypes, setAllowedTypes] = useState(getAllowedUnitTypes());
@@ -263,11 +269,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
   const [deployName, setDeployName] = useState("");
   const isMobile = useIsMobile();
   const isTouch = useTouchPrimary();
-  // On a phone, either way up, the deploy form scrolls with the units under
-  // the header. With the form held fixed and every field finger-sized, a
-  // landscape screen had no room left for the list, and the form spilled out
-  // of the panel.
-  const scrollAsOne = isMobile || isTouch;
+  // The workspace hosts both the deploy form and the scrollable unit list.
   // A unit placed while a turn runs would be gone when it lands
   // (unitsController.js), so placing waits for it.
   const turnRunning = useTurnRunning(open);
@@ -332,7 +334,6 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
         composition: deployComposition.trim(),
       },
     });
-    setOpen(false);
   };
 
   // Each row flies to its unit; the pencil opens the Force Manager's repair
@@ -359,8 +360,6 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
           onClose={() => setEditingId("")}
           onPlace={() => {
             setInteractionMode({ kind: "admin-place", unitId: u.id });
-            setEditingId("");
-            setOpen(false);
           }}
         />
       )}
@@ -401,9 +400,9 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
             onClick={() => clearInteractionMode()}
             style={{
               background: "rgba(220,70,70,0.25)",
-              border: "1px solid rgba(255,255,255,0.15)",
+              border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))",
               borderRadius: "6px",
-              color: "white",
+              color: "var(--oh-ui-text, white)",
               cursor: "pointer",
               fontSize: "11px",
               padding: "3px 9px",
@@ -414,48 +413,17 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
         </div>
       )}
 
-      {open && (
-        <div data-oh-part="forces.window"
-          style={{
-            ...surface,
-            position: "fixed",
-            bottom: `calc(4.75rem + ${SAFE_BOTTOM})`,
-            left: `calc(0.5rem + ${SAFE_LEFT})`,
-            width: "17rem",
-            // 60% of the height the screen actually shows, which follows a
-            // phone's address bar and keyboard; 60vh is of the tallest it can.
-            maxHeight: `calc(${APP_HEIGHT} * 0.6)`,
-            display: "flex",
-            flexDirection: "column",
-            zIndex: 9999,
-            padding: "12px",
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-            <strong style={{ fontSize: "14px" }}>Forces</strong>
-            <button data-oh-part="forces.close"
-              className="oh-tap"
-              onClick={() => setOpen(false)}
-              aria-label="Close forces"
-              style={{ background: "none", border: "none", color: "rgba(255,255,255,0.6)", cursor: "pointer", fontSize: "14px" }}
-            >
-              ✕
-            </button>
-          </div>
-
-          {/* On a phone, one scroller for the form and the units. On a desktop
-              it is not there as far as layout goes (display: contents), so its
-              children keep the panel's indentation. */}
-          <div style={scrollAsOne ? { flex: 1, minHeight: 0, overflowY: "auto" } : { display: "contents" }}>
+      {open && embeddedHost && createPortal(
+        <div data-oh-part="forces.window" className="oh-cheats-forces" data-oh-force-manager="">
           {/* Deploy controls */}
-          <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
-            <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", marginBottom: "6px" }}>Deploy a unit</div>
+          <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
+            <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", marginBottom: "6px" }}>Deploy a unit</div>
             <div style={{ display: "flex", gap: "5px", marginBottom: "6px" }}>
               <select data-oh-part="forces.deployField"
                 className="oh-tap-row"
                 value={deployType}
                 onChange={(e) => setDeployType(e.target.value)}
-                style={{ flex: 1, background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
+                style={{ flex: 1, background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
               >
                 {availableTypes.map((t) => (
                   <option key={t} value={t} style={{ color: "black" }}>
@@ -471,7 +439,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
                 value={deployStrength}
                 onChange={(e) => setDeployStrength(e.target.value)}
                 title="Strength, as a percentage of the formation's established strength"
-                style={{ width: "4rem", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
+                style={{ width: "4rem", background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
               />
             </div>
             <input data-oh-part="forces.deployField"
@@ -480,7 +448,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
               value={deployName}
               placeholder="Unit name (optional)"
               onChange={(e) => setDeployName(e.target.value)}
-              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+              style={{ width: "100%", boxSizing: "border-box", background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
             />
             {/* What the formation actually IS. A counter that only says "Naval, 78%"
                 tells the player nothing; "1 aircraft carrier, 2 frigates" does. */}
@@ -490,29 +458,29 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
               value={deployComposition}
               placeholder="Composition, e.g. 2 frigates (optional)"
               onChange={(e) => setDeployComposition(e.target.value)}
-              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+              style={{ width: "100%", boxSizing: "border-box", background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
             />
             <button data-oh-part="forces.deploy"
               className="oh-tap-row"
               onClick={startDeploy}
               disabled={turnRunning}
-              style={{ width: "100%", background: "rgba(59,130,246,0.35)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
+              style={{ width: "100%", background: "var(--oh-ui-active, rgba(59,130,246,0.35))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", color: turnRunning ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
             >
               Place on map →
             </button>
             {turnRunning && (
-              <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px" }}>
+              <div style={{ fontSize: "10px", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", marginTop: "5px" }}>
                 {TURN_RUNNING_NOTE}
               </div>
             )}
           </div>
 
-          <div style={scrollAsOne ? undefined : { overflowY: "auto", flex: 1 }}>
-            <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", margin: "0 0 5px" }}>
+          <div className="oh-cheats-force-list">
+            <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", margin: "0 0 5px" }}>
               Your units ({myUnits.length})
             </div>
             {myUnits.length === 0 && (
-              <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.35)", marginBottom: "8px" }}>
+              <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", marginBottom: "8px" }}>
                 None yet — deploy a unit above, or jump time to let the war unfold.
               </div>
             )}
@@ -520,15 +488,14 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
 
             {otherUnits.length > 0 && (
               <>
-                <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", margin: "8px 0 5px" }}>
+                <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", margin: "8px 0 5px" }}>
                   Other forces ({otherUnits.length})
                 </div>
                 {otherUnits.map((u) => renderUnit(u, true))}
               </>
             )}
           </div>
-          </div>{/* the phone scroller */}
-        </div>
+        </div>, embeddedHost
       )}
     </>
   );

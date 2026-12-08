@@ -647,6 +647,44 @@ test("M2: a meta achievement counts the unlocks made earlier in the same batch",
   assert.deepEqual(keys(result), ["global:first", "global:chain", "global:collector"]);
 });
 
+// Review 2026-12-07, M4: the test above passes with the own-property check
+// removed (a number that is not a number counts as nothing). A TEXT variable
+// shows it: read through the prototype, "toString" would be a function.
+test("M4: a text profile variable named toString reads its own value, never Object's member of that name", () => {
+  const profile = makeProfile();
+  const raw = program(
+    { variables: [declare("count", { scope: "profile" }), declare("toString", { scope: "profile", type: "text", initial: "none" })] },
+    // The first statement gives this game a share of the program's variables: an object with no "toString" of its own.
+    on("turn", changeVar("count"), { op: "if", cond: eq(variable("toString"), text("none")), then: [unlock()], else: [] }),
+  );
+  const engine = createAchievementEngine({ entries: [entry("named", raw)], profile });
+  assert.deepEqual(keys(engine.process([turn("1900-01-01", "1900-02-01")], contextOf(profile, "1900-02-01"))), ["global:named"]);
+});
+
+// Review 2026-12-07, N7: past 2,000 games the oldest shares are folded into the
+// profile's count. A folded game opened again still holds its share in its own
+// state: it is already counted, and must not be added on top.
+test("N7: a game whose share the profile folded away is not counted twice when it is opened again", () => {
+  const raw = program(on("war_ended", addProgress(1)));
+  const career = entry("career", raw, { progress: { target: 5000, scope: "profile" } });
+  // An old game wins three wars...
+  const first = makeProfile();
+  const old = createAchievementEngine({ entries: [career], profile: first, owner: "old-game" });
+  old.process([warEnded("won"), warEnded("won"), warEnded("won")], contextOf(first));
+  const saved = JSON.parse(JSON.stringify(old.state()));
+  assert.equal(saved.programs["global:career"].shares.progress, 3);
+  // ...then 2,000 newer games each win one, and the old game's share is folded away.
+  const shares = { "old-game": { rev: 1, progress: { "global:career": 3 }, vars: {} } };
+  for (let index = 0; index < 2000; index += 1) shares[`g${index}`] = { rev: 10 + index, progress: { "global:career": 1 }, vars: {} };
+  const profile = createMemoryProfile({ profile: { shares } });
+  assert.equal(profile.sharesFolded("old-game"), true);
+  assert.equal(profile.getProgress("global:career"), 2003);
+  // The old game is opened again and wins one more war.
+  const reopened = createAchievementEngine({ entries: [career], state: saved, profile, owner: "old-game" });
+  reopened.process([warEnded("won")], contextOf(profile));
+  assert.equal(profile.getProgress("global:career"), 2004, "one more war, not four");
+});
+
 // "Tiers to achievements: once you complete the achievement it opens a new
 // achievement that is the same thing but harder" (the owner, 2026-12-07).
 test("a tier is closed until the achievement before it is unlocked, then runs", async () => {

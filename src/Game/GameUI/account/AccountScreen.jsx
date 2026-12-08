@@ -40,7 +40,7 @@ import {
 import { platformOf, startGoogleSignIn } from "../../../account/google.js";
 import { sanctionInForce } from "../../../account/sanctions.js";
 import { moderationPageUrl } from "../../../account/public.js";
-import { answerKeysQuestion, syncNow, useSyncStatus } from "../../../account/sync/status.js";
+import { answerKeysQuestion, answerUploadQuestion, checkLocal, syncNow, useSyncStatus } from "../../../account/sync/status.js";
 import { readReplacedBackups } from "../../../account/sync/engine.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { clearGoogleError, recoveryCodeSaved, showRecoveryCode, useAccountNotices } from "./accountNotices.js";
@@ -66,7 +66,8 @@ import {
   stack,
   subheading,
 } from "./accountStyles.js";
-import { NAME_MAX, elapsedSince, localDay, megabytes, nameFits, newestBackupOf, passwordIssue, syncDot, usageShare } from "./accountWords.js";
+import { NAME_MAX, localDay, megabytes, nameFits, newestBackupOf, passwordIssue, syncDot, usageShare } from "./accountWords.js";
+import { SyncDetails, SyncHeadline } from "./SyncControl.jsx";
 import { restoreReplaced } from "./restoreReplaced.js";
 import BanNotice from "./BanNotice.jsx";
 import { RecoveryCodeCard } from "./RecoveryCodeCard.jsx";
@@ -549,34 +550,8 @@ const ProfileCard = ({ account }) => {
 
 // --- Sync ------------------------------------------------------------------------
 
-// Re-drawn every half minute, so "Synced 3 minutes ago" stays true while the page is open.
-const useNow = (every = 30_000) => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
-};
-
-const LastSynced = ({ at, now }) => {
-  if (!at) return <span>Not synced yet.</span>;
-  const { unit, count } = elapsedSince(at, now);
-  if (unit === "now") return <span>Synced just now</span>;
-  if (unit === "minutes") return count === 1 ? <span>Synced 1 minute ago</span> : <span>Synced {count} minutes ago</span>;
-  if (unit === "hours") return count === 1 ? <span>Synced 1 hour ago</span> : <span>Synced {count} hours ago</span>;
-  return count === 1 ? <span>Synced 1 day ago</span> : <span>Synced {count} days ago</span>;
-};
-
-const SyncState = ({ sync, vault, now }) => {
-  if (vault === "locked") return <span>Sync waits until your synced things are open on this device.</span>;
-  if (vault === "none") return <span>Sync is not set up on this account yet.</span>;
-  if (sync.state === "syncing") return <span>Syncing…</span>;
-  if (sync.state === "quota") return <span>Sync is paused: your synced things fill your account&apos;s space.</span>;
-  if (sync.state === "error") return <span>Sync stopped. Press Sync now to try again.</span>;
-  if (sync.state === "off" || sync.state === "locked") return <span>Sync has not started on this device yet.</span>;
-  return <LastSynced at={sync.lastSyncAt} now={now} />;
-};
+// How sync stands is said by SyncControl.jsx's SyncHeadline and SyncDetails:
+// the same words as the menu's Sync button.
 
 // "Restore the settings this device had": the newest copy this device kept
 // when another device's replaced its own.
@@ -610,10 +585,21 @@ const SyncNote = ({ entry, limit }) => {
   const name = entry.name || "";
   const count = Number(entry.deletionsHeld) || 0;
   const unreadable = Number(entry.unreadable) || 0;
-  if (unreadable) return <li>{unreadable} synced things could not be read on this device and were set aside. Sync now tries them again.</li>;
+  if (unreadable) return <li>{unreadable} synced things could not be read on this device and were set aside. Press Sync to try them again.</li>;
+  // What came from the community hub travels as a link to its post
+  // (account/sync/hubReference.js): what went that way, and what could not
+  // be had from the hub again. Nothing else is ever put in a scenario's place.
+  if (entry.sent === "reference") return null;
+  if (entry.sent === "changed") return <li>“{name}” came from the community and was changed since, so your own copy was uploaded.</li>;
+  if (entry.hub === "changed") return <li>“{name}” is not the community post&apos;s file any more: the post was updated, or it was changed on your other device. Nothing was put in its place. It arrives once the device that has it syncs again; to use the community&apos;s current version instead, import it from the Community tab.</li>;
+  if (entry.hub === "gone") return <li>“{name}” came from a community post that is no longer there. Nothing was put in its place: it arrives once the device that has it syncs again.</li>;
+  if (entry.hub === "waiting") return <li>“{name}” waits for the device that has it to sync again.</li>;
+  if (entry.hub === "unreachable") return <li>“{name}” could not be downloaded from the community hub just now. Press Sync to try again.</li>;
   if (entry.unavailable) return <li>Some of your things could not be read on this device, so they sat this sync out. Nothing was changed.</li>;
-  if (entry.missing) return <li>Something could not be uploaded completely. It is tried again at the next sync.</li>;
-  if (entry.conflict) return <li>Two copies of “{name}” were kept: one was changed on another device.</li>;
+  if (entry.missing) return <li>Something could not be uploaded completely. It is tried again the next time you sync.</li>;
+  // (A copy kept beside a game is said with the result: SyncDetails.)
+  if (entry.conflict) return null;
+  if (entry.heldBack) return <li>“{name}” was changed on another device too, and you have it open. It was not sent: open another game or restart Open Historia, then press Sync again, and both copies are kept.</li>;
   if (entry.tooLarge) {
     const size = megabytes(entry.size);
     const most = megabytes(limit);
@@ -637,14 +623,18 @@ const SyncNote = ({ entry, limit }) => {
 
 const SyncCard = ({ account, vault, config }) => {
   const sync = useSyncStatus();
-  const now = useNow();
+  // On screen: the device looks at what it has that is not synced (no request).
+  useEffect(() => {
+    if (vault === "open") void checkLocal();
+  }, [vault]);
   const quotaBytes = sync.quota || account.sync?.quota || config?.quotaBytes || 0;
   const usedBytes = sync.quota ? sync.used : account.sync?.used ?? sync.used ?? 0;
   const share = usageShare(usedBytes, quotaBytes);
   const used = megabytes(usedBytes);
   const quota = megabytes(quotaBytes);
   const full = sync.state === "quota" || share >= 0.9;
-  const trouble = sync.state === "error" || sync.state === "quota";
+  const dot = syncDot(sync.state, sync);
+  const trouble = dot === "trouble" || dot === "due";
   const notes = Array.isArray(sync.notes) ? sync.notes : [];
   const canSync = vault === "open" && sync.state !== "syncing";
 
@@ -652,17 +642,35 @@ const SyncCard = ({ account, vault, config }) => {
     <Card>
       <div style={{ ...row, justifyContent: "space-between" }}>
         <h3 style={{ ...heading, margin: 0 }}>Sync</h3>
-        <button className="oh-tap-row" disabled={!canSync} onClick={() => void syncNow()} style={{ ...button, opacity: canSync ? 1 : 0.55 }} type="button">
+        <button className="oh-tap-row" data-oh-sync-now="" disabled={!canSync} onClick={() => void syncNow()} style={{ ...(dot === "due" && sync.uploadQuestion !== "ask" ? primary : button), opacity: canSync ? 1 : 0.55 }} type="button">
           {sync.state === "syncing" ? "Syncing…" : "Sync now"}
         </button>
       </div>
-      <p role="status" style={{ alignItems: "center", color: trouble ? "#fde68a" : "rgba(255,255,255,0.86)", display: "flex", fontSize: "0.92rem", fontWeight: 650, gap: "0.5rem", margin: "0.7rem 0 0" }}>
-        <span aria-hidden="true" style={{ background: trouble ? AMBER : vault === "open" && syncDot(sync.state) !== "off" ? ACCENT : "rgba(255,255,255,0.38)", borderRadius: "999px", flexShrink: 0, height: "0.6rem", width: "0.6rem" }} />
-        <SyncState now={now} sync={sync} vault={vault} />
+      <p style={{ ...note, margin: "0.35rem 0 0" }}>Sync runs when you press Sync, here or in the main menu. Nothing is sent or received by itself.</p>
+      <p role="status" style={{ alignItems: "center", color: trouble ? "#fde68a" : "rgba(255,255,255,0.86)", display: "flex", fontSize: "0.92rem", fontWeight: 650, gap: "0.5rem", margin: "0.7rem 0 0.45rem" }}>
+        <span aria-hidden="true" style={{ background: trouble ? AMBER : vault === "open" && dot !== "off" ? ACCENT : "rgba(255,255,255,0.38)", borderRadius: "999px", flexShrink: 0, height: "0.6rem", width: "0.6rem" }} />
+        <SyncHeadline page sync={sync} vault={vault} />
       </p>
-      {sync.state === "error" && sync.message ? <p style={{ ...note, marginTop: "0.35rem" }}>{sync.message}</p> : null}
-      {sync.state === "quota" && <p style={{ ...note, marginTop: "0.35rem" }}>Delete some old games or scenarios to make room, then sync again.</p>}
+      <SyncDetails sync={sync} vault={vault} />
       {vault === "none" && <p style={{ ...note, marginTop: "0.35rem" }}>Sign out, then sign in again with Google to set it up.</p>}
+      {sync.uploadQuestion === "ask" && (
+        <div style={{ ...notice, display: "flex", flexDirection: "column", gap: "0.7rem", marginTop: "0.8rem" }}>
+          <span>This device has games, scenarios, maps, mods or achievements of its own that are not in this account. Sync them to this account?</span>
+          <span style={note}>They are encrypted on this device before they are uploaded, so only you can read them. Until you choose, this device only receives what your other devices synced, and nothing of its own is uploaded.</span>
+          <div style={row}>
+            <button className="oh-tap-row" onClick={() => answerUploadQuestion(true)} style={primary} type="button">Sync now</button>
+            <button className="oh-tap-row" onClick={() => answerUploadQuestion(false)} style={button} type="button">Not now</button>
+          </div>
+        </div>
+      )}
+      {sync.uploadQuestion === "later" && (
+        <div style={{ ...notice, display: "flex", flexDirection: "column", gap: "0.7rem", marginTop: "0.8rem" }}>
+          <span>This device only receives what your other devices synced. Its own games, scenarios, maps, settings and mods are not uploaded to this account.</span>
+          <div style={row}>
+            <button className="oh-tap-row" onClick={() => answerUploadQuestion(true)} style={button} type="button">Sync this device too</button>
+          </div>
+        </div>
+      )}
       {sync.keysQuestion && (
         <div style={{ ...notice, display: "flex", flexDirection: "column", gap: "0.7rem", marginTop: "0.8rem" }}>
           <span>This device has AI connections and keys that are not in this account. Sync them to this account?</span>
@@ -680,16 +688,15 @@ const SyncCard = ({ account, vault, config }) => {
           <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.78rem", fontVariantNumeric: "tabular-nums", marginTop: "0.4rem" }}>{used} MB of {quota} MB used</div>
         </div>
       )}
-      {(notes.length > 0 || sync.waiting > 0) && (
+      {notes.some((entry) => !entry.conflict && entry.sent !== "reference") && (
         <ul style={{ color: "rgba(255,255,255,0.8)", display: "flex", flexDirection: "column", fontSize: "0.84rem", gap: "0.5rem", lineHeight: 1.5, margin: "1rem 0 0", paddingLeft: "1.1rem" }}>
           {notes.map((entry, index) => <SyncNote entry={entry} key={`${entry.kind}-${index}`} limit={config?.maxItemBytes || 0} />)}
-          {sync.waiting > 0 && <li>Changes from your other devices to the game you have open wait until you leave it.</li>}
         </ul>
       )}
       <div style={{ marginTop: "1rem" }}>
         <div style={subheading}>What syncs</div>
         <p style={{ ...lead, margin: 0 }}>
-          Your games, scenarios, Workshop maps, settings, AI connections and keys, and achievements. Restore points and downloaded maps stay on each device.
+          Your games, scenarios, Workshop maps, settings, installed mods, AI connections and keys, and achievements. Restore points and downloaded maps stay on each device.
         </p>
       </div>
       <EndToEndLine />
@@ -909,6 +916,7 @@ const DevicesCard = () => {
     <Card>
       <h3 style={heading}>Devices</h3>
       <p style={lead}>Where your account is signed in. A device stays signed in until you sign it out here or on the device itself.</p>
+      <p style={{ ...note, marginTop: 0 }}>A device you sign out here can read nothing new from your account, but it keeps what it had already synced, and the key that opens it.</p>
       {!devices && !error && <RowOutlines count={2}>Loading your devices…</RowOutlines>}
       {devices && devices.length === 0 && <p style={note}>No devices are signed in.</p>}
       {devices && devices.length > 0 && (

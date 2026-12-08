@@ -10,7 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { CASCADE_MOST, CASCADE_ROUNDS, MOST_MESSAGES_PER_BATCH, MOST_QUEUED_PER_MOD, checkSaveMods, createProgramSession } from "./programSession.js";
-import { MOST_MOD_MESSAGES_PER_STEP } from "./actions.js";
+import { MOST_MOD_MESSAGES_PER_BATCH } from "./actions.js";
 import { blankMod, modSaveRecord, modWorldChanges, normalizeMod } from "./mods.js";
 import { parseProgramText } from "./text.js";
 
@@ -221,12 +221,209 @@ test("mods answering each other stop at the batch's rounds; a flood from one is 
   const other = createProgramSession({ game: { id: "g13" }, mods: [flood, quiet] });
   other.begin(docsAt("1900-01-01", 1, world), { catalog });
   const flooded = other.apply(world, other.read(docsAt("1900-01-01", 1, world)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
-  assert.equal(flooded.messages.filter((message) => message.action === "modMessage").length, MOST_MOD_MESSAGES_PER_STEP);
-  assert.equal(flooded.refused.filter((entry) => entry.reason === "too-many-messages").length, 500 - MOST_MOD_MESSAGES_PER_STEP);
+  assert.equal(flooded.messages.filter((message) => message.action === "modMessage").length, MOST_MOD_MESSAGES_PER_BATCH);
+  // (The batch lists its first refusals and counts the rest.)
+  assert.ok(flooded.refused.every((entry) => entry.reason === "too-many-messages"));
+  assert.equal(flooded.refused.length + flooded.refusedMore, 500 - MOST_MOD_MESSAGES_PER_BATCH);
 
   // From a mod's sprites: the other mods' game sides hear it at the next reading, a bounded few.
   for (let index = 0; index < 5000; index += 1) other.modMessage(flood.id, "Flood", `m${index}`);
   const heard = other.read(docsAt("1900-01-01", 1, world)).triggers.filter((trigger) => trigger.type === "mod_message");
   assert.equal(heard.length, MOST_QUEUED_PER_MOD);
   assert.deepEqual([heard[0].fromMod, heard[0].payload], [flood.id, { from: "Flood", text: "m0" }]);
+});
+
+// --- Review of 2026-12-07, C1: an undone turn is never heard in reverse -------------
+
+const stabiliser = () => normalizeMod({
+  ...blankMod({ name: "Stabiliser" }),
+  programs: [{ id: "main", name: "Main", program: program('var heard = 0\nwhen region gained (r) {\n  heard += 1\n  changeStat(player, "stability", 10)\n  message("gained")\n}\nwhen region lost (r) {\n  heard += 100\n}', "mod") }],
+}).mod;
+
+test("C1: the restored world read before oh:rolled-back is the rollback itself: nothing runs, the engine is the restored world's", () => {
+  const session = createProgramSession({ game: { id: "c1" }, mods: [stabiliser()] });
+  const start = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, start), { catalog });
+  // The first batch (game_start reaches nobody here) writes the state the restore point keeps.
+  const opened = session.apply(start, session.read(docsAt("1900-01-01", 1, start)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  const restorePoint = opened.changed ? opened.world : start;
+  // The turn: France loses Alsace.
+  const lost = { ...restorePoint, regionOwnershipOverrides: { a: "Spain", b: "Spain" } };
+  const turn = session.read(docsAt("1900-02-01", 2, lost));
+  assert.ok(turn.triggers.some((trigger) => trigger.type === "region_lost"));
+  const after = session.apply(lost, turn, { date: "1900-02-01", round: 2, regionCatalog: catalog });
+  assert.equal(after.world.programState.programs["mod:stabiliser:main"].vars.heard, 100);
+  // Undo: the restored documents are read by a batch before the page says "rolled back".
+  const reading = session.read(docsAt("1900-01-01", 1, restorePoint), { ownWrite: true });
+  assert.equal(reading, null, "a backwards reading runs nothing");
+  assert.equal(session.state().programs["mod:stabiliser:main"].vars.heard, 0, "the engine is the restored world's again");
+  // The event arrives afterwards: nothing left to do.
+  session.rolledBack(docsAt("1900-01-01", 1, restorePoint));
+  assert.equal(session.state().programs["mod:stabiliser:main"].vars.heard, 0);
+  // The turn played again is heard once, forwards.
+  const again = session.read(docsAt("1900-02-01", 2, lost));
+  assert.deepEqual(again.triggers.map((trigger) => trigger.type).filter((type) => type.startsWith("region_")), ["region_changed", "region_lost"]);
+});
+
+test("C1: an Intervene's shorter turn in place of the undone one (the same round, an earlier day) is no turn in reverse either", () => {
+  const session = createProgramSession({ game: { id: "c1b" }, mods: [stabiliser()] });
+  const start = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, start), { catalog });
+  const lost = { ...start, regionOwnershipOverrides: { a: "Spain", b: "Spain" } };
+  session.apply(lost, session.read(docsAt("1900-02-01", 2, lost)), { date: "1900-02-01", round: 2, regionCatalog: catalog });
+  assert.equal(session.read(docsAt("1900-01-15", 2, start)), null);
+});
+
+test("C1: a reading taken before a rollback is never carried out after it", () => {
+  const session = createProgramSession({ game: { id: "c1c" }, mods: [stabiliser()] });
+  const start = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, start), { catalog });
+  const gained = { ...start, regionOwnershipOverrides: { a: "France", b: "France" } };
+  const reading = session.read(docsAt("1900-02-01", 2, gained));
+  // The undo lands while the batch waits for the world's write queue.
+  session.rolledBack(docsAt("1900-01-01", 1, start));
+  const plan = session.apply(start, reading, { date: "1900-02-01", round: 2, regionCatalog: catalog });
+  assert.equal(plan.changed, false);
+  assert.equal(plan.world, start);
+  assert.deepEqual(plan.messages, []);
+});
+
+// --- Review of 2026-12-07: what one batch may cost, say and write -------------------
+
+const presser = () => normalizeMod({
+  ...blankMod({ name: "News" }),
+  programs: [{ id: "main", name: "Main", program: program('when panel button {\n  addEvent("News", "It happened.")\n}', "mod") }],
+}).mod;
+
+test("I4: two presses in one round write two events with two ids, and a reopened game goes on from them", () => {
+  const mod = presser();
+  const session = createProgramSession({ game: { id: "i4" }, mods: [mod] });
+  let world = baseWorld();
+  session.begin(docsAt("1900-01-01", 3, world), { catalog });
+  const ids = [];
+  for (let press = 0; press < 2; press += 1) {
+    session.pressButton(mod.id, "news", "Tell");
+    const plan = session.apply(world, session.read(docsAt("1900-01-01", 3, world), { ownWrite: press > 0 }), { date: "1900-01-01", round: 3, regionCatalog: catalog });
+    world = plan.world;
+    ids.push(...plan.history.map((event) => event.id));
+  }
+  assert.equal(ids.length, 2);
+  assert.equal(new Set(ids).size, 2, ids.join(", "));
+  // The serial is the world's: the game reopened in the same round does not start again at one.
+  const reopened = createProgramSession({ game: { id: "i4" }, mods: [mod] });
+  reopened.begin(docsAt("1900-01-01", 3, world), { catalog });
+  reopened.pressButton(mod.id, "news", "Tell");
+  const third = reopened.apply(world, reopened.read(docsAt("1900-01-01", 3, world)), { date: "1900-01-01", round: 3, regionCatalog: catalog });
+  assert.equal(new Set([...ids, ...third.history.map((event) => event.id)]).size, 3);
+});
+
+test("I4: the rounds of one batch do not start the serial again either", () => {
+  const first = { ...crisis, id: "first", title: "First", program: program('when game start {\n  happen()\n  callEvent("Second")\n}', "event") };
+  const second = { ...crisis, id: "second", title: "Second", program: program("when called {\n  happen()\n}", "event") };
+  const session = createProgramSession({ game: { id: "i4b" }, programEvents: [first, second], scriptedEvents: [first, second] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const plan = session.apply(world, session.read(docsAt("1900-01-01", 1, world)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  assert.deepEqual(plan.history.map((event) => event.title), ["First", "Second"]);
+  assert.equal(new Set(plan.history.map((event) => event.id)).size, 2, plan.history.map((event) => event.id).join(", "));
+});
+
+test("M4: the batch's share of world changes covers every round: a second round that alone would fit is cut where the batch's share ends", () => {
+  const first = { ...crisis, id: "first", title: "First", program: program(`when game start {
+  repeat 29 {
+    changeStat("France", "stability", 0.01)
+  }
+  callEvent("Second")
+}`, "event") };
+  const second = { ...crisis, id: "second", title: "Second", program: program(`when called {
+  repeat 30 {
+    changeStat("Spain", "stability", 1)
+  }
+}`, "event") };
+  const session = createProgramSession({ game: { id: "m4" }, programEvents: [first, second], scriptedEvents: [first, second] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const plan = session.apply(world, session.read(docsAt("1900-01-01", 1, world)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  // 30 in the first round (the call is one), 30 asked for in the second: 48 in all, 12 refused.
+  assert.equal(plan.refused.filter((entry) => entry.reason === "too-many-actions").length, 12);
+  assert.equal(plan.world.countryStats.Spain.stability, 68);
+});
+
+test("I1: the batch's budget of steps covers every round too", () => {
+  const hat = (trigger, body) => `when ${trigger} {\n  repeat 1000 {\n    n += 1\n    n += 1\n  }\n${body}}`;
+  // An event that calls itself: its second round is the same program's.
+  const churn = { ...crisis, id: "churn", title: "Churn", program: program(`var n = 0\n${[
+    hat("game start", '  callEvent("Churn")\n'),
+    ...Array.from({ length: 11 }, () => hat("game start", "")),
+    ...Array.from({ length: 12 }, () => hat("called", "")),
+  ].join("\n")}`, "event") };
+  const session = createProgramSession({ game: { id: "i1" }, programEvents: [churn], scriptedEvents: [churn] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const plan = session.apply(world, session.read(docsAt("1900-01-01", 1, world)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  // Each round alone is inside the program's share; the two together are not.
+  assert.deepEqual(plan.overBudget, ["event:churn"]);
+  assert.ok(plan.world.programState.programs["event:churn"].vars.n < 40000, `counted ${plan.world.programState.programs["event:churn"].vars.n}`);
+});
+
+test("I2: a mod shouting on every figure of a busy turn throws nothing: the turn's other programs still run", () => {
+  const loud = normalizeMod({ ...blankMod({ name: "Loud" }), programs: [{ id: "main", name: "Main", program: program('when stat changed {\n  repeat 1000 { message("hi") }\n}', "mod") }] }).mod;
+  const session = createProgramSession({ game: { id: "i2" }, programEvents: [crisis], mods: [loud], scriptedEvents: [crisis] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const reading = session.read(docsAt("1900-07-01", 2, world));
+  reading.triggers.push(...Array.from({ length: 300 }, (_, index) => ({ type: "stat_changed", payload: { country: `C${index}`, stat: "stability", from: 1, to: 2 } })));
+  const plan = session.apply(world, reading, { date: "1900-07-01", round: 2, regionCatalog: catalog });
+  assert.equal(plan.messages.length, MOST_MESSAGES_PER_BATCH);
+  assert.deepEqual(plan.history.map((event) => event.title), ["The Crisis"], "the scenario's dated event still happened");
+});
+
+// --- Review of 2026-12-07, M5: a turn nobody heard before the game was left -----------
+
+test("M5: a turn that landed just before the game was closed is heard when the game is next opened, once", () => {
+  const counter = normalizeMod({ ...blankMod({ name: "Counter" }), programs: [{ id: "main", name: "Main", program: program("var turns = 0\nwhen turn {\n  turns += 1\n}", "mod") }] }).mod;
+  const make = () => createProgramSession({ game: { id: "m5" }, programEvents: [crisis], mods: [counter], scriptedEvents: [crisis] });
+  let world = baseWorld();
+  const first = make();
+  first.begin(docsAt("1900-01-01", 1, world), { catalog });
+  // A turn that is heard: the world keeps how far the programs have heard.
+  world = first.apply(world, first.read(docsAt("1900-02-01", 2, world)), { date: "1900-02-01", round: 2, regionCatalog: catalog }).world;
+  assert.deepEqual(world.programState.seen, { round: 2, date: "1900-02-01" });
+  assert.equal(world.programState.programs["mod:counter:main"].vars.turns, 1);
+  // The next turn passes the Crisis's date and lands; the game is closed before any batch reads it.
+  const second = make();
+  second.begin(docsAt("1900-07-01", 3, world), { catalog });
+  const reading = second.read(docsAt("1900-07-01", 3, world));
+  assert.deepEqual(reading.triggers.map((trigger) => [trigger.type, trigger.payload.fromDate, trigger.payload.toDate]), [["turn", "1900-02-01", "1900-07-01"]]);
+  const plan = second.apply(world, reading, { date: "1900-07-01", round: 3, regionCatalog: catalog });
+  assert.deepEqual(plan.history.map((event) => event.title), ["The Crisis"], "the dated event of the unheard turn happened");
+  assert.equal(plan.world.programState.programs["mod:counter:main"].vars.turns, 2);
+  assert.deepEqual(plan.world.programState.seen, { round: 3, date: "1900-07-01" });
+  // Opened again with nothing new: nothing is heard twice.
+  const third = make();
+  third.begin(docsAt("1900-07-01", 3, plan.world), { catalog });
+  assert.deepEqual(third.read(docsAt("1900-07-01", 3, plan.world)).triggers, []);
+});
+
+test("M5: a save from before the programs kept their place is opened as ever: no turn is made up for it", () => {
+  const counter = normalizeMod({ ...blankMod({ name: "Counter" }), programs: [{ id: "main", name: "Main", program: program("var turns = 0\nwhen turn {\n  turns += 1\n}", "mod") }] }).mod;
+  const session = createProgramSession({ game: { id: "m5b" }, mods: [counter] });
+  // Its state as an earlier version wrote it: no `seen`.
+  const world = { ...baseWorld(), programState: { version: 1, rng: 1, seq: 0, happened: [], programs: {}, asks: {} } };
+  session.begin(docsAt("1905-01-01", 9, world), { catalog });
+  const reading = session.read(docsAt("1905-01-01", 9, world));
+  assert.deepEqual(reading.triggers, []);
+  const plan = session.apply(world, reading, { date: "1905-01-01", round: 9, regionCatalog: catalog });
+  assert.equal(plan.world, world, "nothing written until something happens");
+});
+
+test("M5: a turn undone takes the programs' place back with it", () => {
+  const counter = normalizeMod({ ...blankMod({ name: "Counter" }), programs: [{ id: "main", name: "Main", program: program("var turns = 0\nwhen turn {\n  turns += 1\n}", "mod") }] }).mod;
+  const session = createProgramSession({ game: { id: "m5c" }, mods: [counter] });
+  const start = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, start), { catalog });
+  const first = session.apply(start, session.read(docsAt("1900-02-01", 2, start)), { date: "1900-02-01", round: 2 });
+  session.apply(first.world, session.read(docsAt("1900-03-01", 3, first.world)), { date: "1900-03-01", round: 3 });
+  session.rolledBack(docsAt("1900-02-01", 2, first.world));
+  assert.deepEqual(session.state().seen, { round: 2, date: "1900-02-01" });
 });

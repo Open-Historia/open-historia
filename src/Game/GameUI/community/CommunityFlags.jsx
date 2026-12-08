@@ -126,11 +126,23 @@ const CommunityFlags = () => {
     setStatus({ kind: "done", text: `${countryName || country} now flies ${name || "the flag"}.` });
   };
 
+  // What Use puts on the country: a picture, never SVG. A flag shared as a
+  // flag file is drawn here from its design, by the flag creator's own core,
+  // and that drawing made a PNG: the picture in the file is only what the card
+  // shows, so the two can never be different flags. A post that is a picture
+  // alone is that picture.
+  const flagOfPost = async (post) => {
+    if (!post.designed) return loadCommunityFlagDataUrl(post);
+    const file = await loadCommunityFlagFile(post);
+    const { flagSvgOfDesign } = await import("../../../Editor/FlagCreator/flagcraft.js");
+    return flagPictureFromSvg(await flagSvgOfDesign(designSvgForEditor(file.design)));
+  };
+
   const applyPost = async (post) => {
     setBusy(post.id);
     setStatus(null);
     try {
-      await putOnCountry(await loadCommunityFlagDataUrl(post), post.title, { community: true, url: post.url || null });
+      await putOnCountry(await flagOfPost(post), post.title, { community: true, url: post.url || null });
     } catch (failure) {
       setStatus({ kind: "error", text: String(failure?.message || failure) });
     } finally {

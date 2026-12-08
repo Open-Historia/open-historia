@@ -16,15 +16,46 @@ import { MAP_SETTING_KEYS, getMapSettingDefaultOn } from "./mapSettings.js";
 // is one request.
 export const PRESENCE_DEBOUNCE_MS = 1500;
 
+// Editor surfaces override the base menu/game scene without a second reporter.
+const isEditorScene = scene => scene === "scenario-editor" || scene === "map-editor";
+export const editorPresenceScene = ({ mapOpen, scenarioOpen } = {}) =>
+  mapOpen ? "map-editor" : scenarioOpen ? "scenario-editor" : null;
+const editorScenes = new Map();
+const editorListeners = new Set();
+export const readEditorPresence = () => {
+  const scenes = [...editorScenes.values()];
+  return editorPresenceScene({ mapOpen: scenes.includes("map-editor"), scenarioOpen: scenes.includes("scenario-editor") });
+};
+const subscribeEditorPresence = listener => {
+  editorListeners.add(listener);
+  return () => editorListeners.delete(listener);
+};
+// A lease survives overlapping mounts safely: an older cleanup can only
+// release its own registration, not the currently open editor.
+export const registerEditorPresence = scene => {
+  if (!isEditorScene(scene)) return () => {};
+  const key = Symbol();
+  const change = mutate => {
+    const before = readEditorPresence();
+    mutate();
+    if (before !== readEditorPresence()) for (const listener of [...editorListeners]) listener();
+  };
+  change(() => editorScenes.set(key, scene));
+  return () => change(() => editorScenes.delete(key));
+};
+export const useEditorPresence = scene => useEffect(() => registerEditorPresence(scene), [scene]);
+
 // What to show: the main menu, or who the player is playing, in which scenario
-// and on which in-game date.
-export const presenceFor = ({ activeGame, playerName = "", scenarioName = "", inMenu = false } = {}) => {
+// and on which in-game date. The open game's canonical date wins over the
+// library's last-read date; gameId distinguishes saves only on the local wire.
+export const presenceFor = ({ activeGame, playerName = "", scenarioName = "", gameDate = "", inMenu = false } = {}) => {
   if (!activeGame || inMenu) return { scene: "menu" };
   return {
     scene: "game",
+    ...(activeGame.id ? { gameId: String(activeGame.id) } : {}),
     player: String(playerName || ""),
     scenario: String(scenarioName || ""),
-    date: formatGameDateReadable(activeGame.currentDate) || "",
+    date: formatGameDateReadable(gameDate || activeGame.currentDate) || "",
   };
 };
 
@@ -82,7 +113,7 @@ const subscribeParty = (listener) => {
 const readParty = () => party;
 
 // The presence with the shared game's party on it, where there is one.
-export const withParty = (presence, current) => (current && presence ? { ...presence, party: current } : presence);
+export const withParty = (presence, current) => (current && presence && !isEditorScene(presence.scene) ? { ...presence, party: current } : presence);
 
 // Said again this often while the page is open. The server takes the activity
 // down when the reports stop (PRESENCE_STALE_MS in server/discordPresence.js),
@@ -98,7 +129,9 @@ const postPresence = (body) => {
   fetch("/api/presence", { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => {});
 };
 
-export const useDiscordPresence = (presence) => {
+export const useDiscordPresence = (basePresence) => {
+  const editorScene = useSyncExternalStore(subscribeEditorPresence, readEditorPresence, readEditorPresence);
+  const presence = editorScene ? { scene: editorScene } : basePresence;
   const allowed = usePresenceAllowed();
   const currentParty = useSyncExternalStore(subscribeParty, readParty, readParty);
   const body = JSON.stringify(withParty(presence, currentParty));

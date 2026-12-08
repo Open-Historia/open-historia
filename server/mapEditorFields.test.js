@@ -25,10 +25,14 @@ const EVERY_FIELD = {
   units: [{ id: "u1", owner: "Vinland", strength: 40 }],
   groups: { rebels: { name: "Rebels" } },
   puppets: [{ puppet: "Markland", overlord: "Vinland" }],
+  relations: [{ id: "rel-vm", a: "Vinland", b: "Markland", score: 0, status: "neutral" }],
+  relationEdits: [{ a: "Vinland", b: "Markland", score: -37 }],
+  actorGovernmentEdits: [{ polity: "Vinland", form: "Federal republic" }],
   terrainAreas: [{ id: "hills", name: "Hills", level: 6, rings: [[[0, 0], [1, 0], [1, 1], [0, 0]]] }],
   fortifications: [{ id: "wall", name: "Wall", owner: "Vinland", level: 5, points: [[0, 0], [1, 1]], breaches: [], wear: [] }],
   climateZones: [{ id: "north", name: "North", color: "#4f8fd6", rings: [[[0, 0], [1, 0], [1, 1], [0, 0]]], blendKm: 100, transitionDays: 14, seasons: [], events: [] }],
   freezingRegions: ["lake"],
+  warSettings: { seaMarks: [{ lng: 1, lat: 2, km: 15, water: true }], airfields: [{ lng: 3, lat: 4, off: true }] },
   ownerSchema: 4,
 };
 
@@ -49,10 +53,14 @@ test("a create keeps what it was sent and fills what it was not", () => {
     units: [],
     groups: {},
     puppets: [],
+    relations: [],
+    relationEdits: [],
+    actorGovernmentEdits: [],
     terrainAreas: [],
     fortifications: [],
     climateZones: [],
     freezingRegions: [],
+    warSettings: null,
     ownerSchema: 1,
   });
   const wrongShapes = documentFieldsFromBody({ puppets: { a: 1 }, units: "u1", flags: "none" });

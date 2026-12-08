@@ -21,7 +21,7 @@ import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
 import { useInstalledMods } from "../../../runtime/mods/modStore.js";
 import SpriteLayer from "./SpriteLayer.jsx";
 import { useRuntimeState } from "../../../runtime/useRuntimeState.js";
-import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
+import { motionReduced } from "../../../runtime/motion.js";
 import { AchievementIcon } from "../achievements/achievementIcons.jsx";
 
 const ACCENT = "#2bc1f3";
@@ -63,7 +63,7 @@ const ensureStyle = () => {
   style.textContent = `
   @keyframes ohProgramIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
   .oh-program-in { animation: ohProgramIn 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-  @media (prefers-reduced-motion: reduce) { .oh-program-in { animation: none !important; } }
+  html[data-oh-still-interface] .oh-program-in { animation: none !important; }
   `;
   document.head.appendChild(style);
 };
@@ -74,7 +74,7 @@ const sourceLine = (source) => (source?.name ? source.name : "");
 const Messages = ({ hidden }) => {
   const [toasts, setToasts] = useState([]);
   const [notices, setNotices] = useState([]);
-  const still = reduceMotionEnabled();
+  const still = motionReduced("interface");
   useEffect(() => {
     ensureStyle();
     const onMessage = (event) => {
@@ -130,7 +130,7 @@ const Messages = ({ hidden }) => {
 const Questions = ({ hidden }) => {
   const asks = useRuntimeState("world", (world) => world?.programState?.asks ?? null);
   const [answered, setAnswered] = useState(() => new Set());
-  const still = reduceMotionEnabled();
+  const still = motionReduced("interface");
   const pending = Object.entries(asks && typeof asks === "object" ? asks : {}).filter(([id]) => !answered.has(id));
   if (hidden || !pending.length) return null;
   const [id, ask] = pending[0];

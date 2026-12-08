@@ -11,6 +11,7 @@
 import { useSyncExternalStore } from "react";
 import { mergeAchievementProfiles, normalizeAchievementProfile } from "../../../server/achievementProfile.js";
 import { gameShareAccess } from "./memoryProfile.js";
+import { registerUpdateGuard } from "../emergencyUpdate.js";
 
 const API = "/api/achievements";
 const WRITE_DELAY_MS = 800;
@@ -94,6 +95,9 @@ export const flushAchievementProfile = async () => {
   if (writeTimer) clearTimeout(writeTimer);
   await flush();
 };
+
+// Written before an emergency update takes the game away (runtime/emergencyUpdate.js).
+registerUpdateGuard({ save: () => flushAchievementProfile() });
 
 const update = (change) => {
   profile = normalizeAchievementProfile(change(structuredCloneSafe(profile)));

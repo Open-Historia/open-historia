@@ -188,6 +188,22 @@ export const withoutUnseenIntercepts = (intercepts, unseen) => {
   let changed = false;
   const out = {};
   for (const [target, entry] of Object.entries(intercepts)) {
+    if (target === "@seats" && entry && typeof entry === "object" && !Array.isArray(entry)) {
+      let seatsChanged = false;
+      const nextSeats = {};
+      for (const [seat, table] of Object.entries(entry)) {
+        const filtered = withoutUnseenIntercepts(table, unseen);
+        if (filtered !== table) seatsChanged = true;
+        if (filtered && typeof filtered === "object" && Object.keys(filtered).length) nextSeats[seat] = filtered;
+      }
+      if (seatsChanged) {
+        changed = true;
+        if (Object.keys(nextSeats).length) out[target] = nextSeats;
+      } else {
+        out[target] = entry;
+      }
+      continue;
+    }
     const exchanges = asArray(entry?.exchanges);
     const shown = exchanges.filter((exchange) => !hidden(unseen, exchange));
     if (shown.length === exchanges.length) {

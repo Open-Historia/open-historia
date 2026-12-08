@@ -51,6 +51,8 @@ export const normalizeModStats = (raw) => {
   return out;
 };
 
+// A record's own entry (a mod, a country or a figure named "constructor" is a name like any other).
+const ownOf = (record, key) => (isRecord(record) && Object.hasOwn(record, key) ? record[key] : undefined);
 const countryKey = (byCountry, country) => Object.keys(byCountry).find((key) => fold(key) === fold(country)) ?? clean(country);
 const statKey = (definitions, stat) => {
   const wanted = fold(stat);
@@ -62,8 +64,8 @@ const statKey = (definitions, stat) => {
 export const readModStat = (world, modId, country, stat, definitions = []) => {
   const definition = statKey(definitions, stat);
   if (!definition) return null;
-  const byCountry = world?.[MOD_STATS_FIELD]?.[modId] ?? {};
-  const value = byCountry[countryKey(byCountry, country)]?.[definition.id];
+  const byCountry = ownOf(world?.[MOD_STATS_FIELD], modId) ?? {};
+  const value = ownOf(ownOf(byCountry, countryKey(byCountry, country)), definition.id);
   if (Number.isFinite(Number(value))) return Number(value);
   return bounded(definition.initial ?? 0, definition) ?? 0;
 };
@@ -77,10 +79,10 @@ export const writeModStat = (world, modId, country, stat, value, definitions = [
   const next = bounded(value, definition);
   if (next === null) return { world, refused: "not-a-number" };
   const all = isRecord(world?.[MOD_STATS_FIELD]) ? world[MOD_STATS_FIELD] : {};
-  const byCountry = isRecord(all[modId]) ? all[modId] : {};
+  const byCountry = isRecord(ownOf(all, modId)) ? all[modId] : {};
   const key = countryKey(byCountry, country);
   return {
-    world: { ...world, [MOD_STATS_FIELD]: { ...all, [modId]: { ...byCountry, [key]: { ...(byCountry[key] ?? {}), [definition.id]: next } } } },
+    world: { ...world, [MOD_STATS_FIELD]: { ...all, [modId]: { ...byCountry, [key]: { ...(ownOf(byCountry, key) ?? {}), [definition.id]: next } } } },
     value: next,
   };
 };

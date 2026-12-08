@@ -43,7 +43,7 @@
 //     earliest grace end and re-armed as needed.
 //   - Storage is written only when something that must outlive the object
 //     changes: a room is registered, updated, starts its grace or goes (one
-//     key per room), and the list of bans changes. Nothing is written per
+//     key per room), and the list of bans or of mutes changes. Nothing is written per
 //     message, per offer or per listing.
 //
 // What survives hibernation, and where:
@@ -91,6 +91,7 @@ export const FRAME_LIMIT = 64 * 1024;
 const JSON_DEPTH = 8;
 export const ROOM_PREFIX = "room:";
 export const BANS_KEY = "bans";
+export const MUTES_KEY = "mutes";
 // A ban is kept a little longer than the longest an access token made before
 // it can live (see ban below).
 const BAN_MARGIN_SECONDS = 120;
@@ -205,6 +206,7 @@ export class LobbyDO {
     this.conns = new Map();
     // account id → { until, reason, keep } (load reads them from storage).
     this.bans = new Map();
+    this.mutes = new Map();
     this.alarmAt = null;
     this.loading = null;
 
@@ -272,9 +274,10 @@ export class LobbyDO {
       this.conns.set(ws, conn);
       byId.set(conn.id, conn);
     }
-    const [rooms, bans, alarmAt] = await Promise.all([
+    const [rooms, bans, mutes, alarmAt] = await Promise.all([
       this.ctx.storage.list({ prefix: ROOM_PREFIX }),
       this.ctx.storage.get(BANS_KEY),
+      this.ctx.storage.get(MUTES_KEY),
       this.ctx.storage.getAlarm(),
     ]);
     for (const data of rooms.values()) {
@@ -292,6 +295,7 @@ export class LobbyDO {
     }
     this.lobby.adoptSessions(byId.values(), at);
     for (const [account, ban] of Object.entries(bans ?? {})) this.bans.set(account, ban);
+    for (const [account, mute] of Object.entries(mutes ?? {})) this.mutes.set(account, mute);
     this.alarmAt = alarmAt ?? null;
     this.expireRooms(at);
     this.armAlarm();
@@ -558,7 +562,8 @@ export class LobbyDO {
       id: this.newConnId(),
       account,
       name: displayNameOf(request.headers.get("X-OH-Name")),
-      muted: secondsOf(request.headers.get("X-OH-Mute")),
+      // What its token says, or what a moderator did since the token was made.
+      muted: Math.max(secondsOf(request.headers.get("X-OH-Mute")), this.muteOf(account, at)?.until ?? 0),
       address,
       roomId: null,
       strikes: 0,
@@ -651,9 +656,31 @@ export class LobbyDO {
     return this.lift(account, this.now());
   }
 
+  // The mute in force on an account that a moderator made since its tokens
+  // were made, or null. Kept the way a ban is (banOf): until it ends, or until
+  // every access token made before it is dead, whichever is first; a token
+  // made after it carries the mute itself (mm).
+  muteOf(account, at) {
+    const mute = this.mutes.get(account);
+    if (!mute) return null;
+    const seconds = Math.floor(at / 1000);
+    if (!inForce(mute.until, seconds) || !inForce(mute.keep, seconds)) {
+      this.mutes.delete(account);
+      return null;
+    }
+    return mute;
+  }
+
+  saveMutes(at) {
+    for (const account of [...this.mutes.keys()]) this.muteOf(account, at);
+    this.ctx.storage.put(MUTES_KEY, Object.fromEntries(this.mutes));
+  }
+
   // A mute made or lifted by a moderator: it reaches the account's open
   // sockets now (their offers are stamped muted from now on, and their
-  // attachments remember it through a hibernation), not when the token turns.
+  // attachments remember it through a hibernation), not when the token turns,
+  // and the sockets it opens later with a token made before the mute (the
+  // list above): dropping the connection is no way out of it.
   // A muted account hosts nothing: its rooms go at once.
   async mute(request) {
     const body = await readJson(request, 4096);
@@ -661,7 +688,11 @@ export class LobbyDO {
     if (!ACCOUNT_ID.test(account)) fail(400, "invalid", "account is not an account id.");
     const until = Number(body.until);
     if (!Number.isSafeInteger(until) || until < 0) fail(400, "invalid", "until is a time in unix seconds.");
-    const muted = inForce(until, Math.floor(this.now() / 1000));
+    const at = this.now();
+    const seconds = Math.floor(at / 1000);
+    const muted = inForce(until, seconds);
+    if (muted) this.mutes.set(account, { until, keep: Math.min(until, seconds + this.config.accessTtlSeconds + BAN_MARGIN_SECONDS) });
+    if (muted || this.mutes.delete(account)) this.saveMutes(at);
     let rooms = 0;
     if (muted) {
       for (const record of [...this.registry.records()]) {

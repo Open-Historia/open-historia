@@ -134,12 +134,20 @@ test("the tasks that decide nothing for the player are told nothing of the diffi
     "placeFeed",
     // Rostra's first posts, on its empty feed's Refresh.
     "rostraFeed",
+    // The comments under a Rostra post, the first time they are opened.
+    "rostraComments",
     // A project's plan: what it would honestly take; what becomes of it is the projects engine's.
     "projectPlan",
     // The player's own generals in the war room: they advise and take orders, and what comes of one is the front engine's.
     "warRoom",
+    // The general of one of the player's armies: he reports what the forces engine reads and gives the orders he is told to.
+    "armyGeneral",
     // A scenario's language packs, made in the Workshop.
     "scenarioTranslation",
+    "scenarioPromptWriting",
+    // A chronicle describes recorded history without deciding outcomes.
+    "campaignChronicle",
+    "projectFinanceReview",
   ].sort());
   for (const taskKey of TASKS_WITHOUT_DIFFICULTY) {
     const led = withDifficultyPriority({ systemPrompt: "The template.", taskKey, difficulty: "impossible", staticPrefixEnd: 5 });

@@ -12,7 +12,7 @@
 // Nothing here judges words. There is no list of bad words anywhere (the
 // owner's rule): a person reads the report and decides.
 
-import { freeNameLike, loadAccount, nameKeyOf, nameTaken, nowSeconds, requireDisplayName } from "./accounts.js";
+import { SANCTION_BIT, freeNameLike, loadAccount, nameKeyOf, nameTaken, nowSeconds, requireDisplayName, sanctionView, settleAdmin } from "./accounts.js";
 import { fail, json, readJson } from "./http.js";
 import { pushBan, pushMute, pushUnban } from "./lobbyRoutes.js";
 import { clearSanction, pruneSanctions, recordSanction } from "./sanctions.js";
@@ -57,9 +57,12 @@ export const fileReport = async (request, env, config, auth) => {
 
 // --- Moderators -------------------------------------------------------------------------
 
-// The moderator, read again from the database: a role taken away counts at once.
-const requireModerator = async (env, auth, { admin = false } = {}) => {
-  const row = await loadAccount(env.DB, auth.sub);
+// The moderator, read again from the database, and an administrator from the
+// server's settings (settleAdmin): a role taken away counts at once, not at
+// the account's next renewal.
+const requireModerator = async (env, config, auth, { admin = false } = {}) => {
+  const stored = await loadAccount(env.DB, auth.sub);
+  const row = stored ? await settleAdmin(env.DB, config, stored) : null;
   if (!row || !(row.role === "admin" || (!admin && row.role === "mod"))) fail(403, "not-moderator", "Only moderators can do that.");
   return row;
 };
@@ -67,7 +70,7 @@ const requireModerator = async (env, auth, { admin = false } = {}) => {
 const nameOf = async (db, id) => (await db.prepare("SELECT display_name FROM accounts WHERE id = ?").bind(id).first())?.display_name || "a deleted account";
 
 export const listReports = async (request, env, config, auth, url) => {
-  await requireModerator(env, auth);
+  await requireModerator(env, config, auth);
   const status = ["open", "resolved", "dismissed"].includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "open";
   const { results } = await env.DB.prepare(
     `SELECT r.*, a.display_name AS reporter_name, b.display_name AS reported_name,
@@ -98,7 +101,7 @@ const log = (env, moderator, target, action, reason, detail = {}) => env.DB.prep
 
 // POST /v1/mod/reports/:id { status: "resolved" | "dismissed", note }
 export const closeReport = async (request, env, config, auth, id) => {
-  const moderator = await requireModerator(env, auth);
+  const moderator = await requireModerator(env, config, auth);
   const body = await readJson(request);
   const status = body.status === "dismissed" ? "dismissed" : "resolved";
   const report = await env.DB.prepare("SELECT * FROM reports WHERE id = ?").bind(id).first();
@@ -121,8 +124,8 @@ const accountSummary = async (db, row) => {
     listed: Boolean(row.listed),
     hidden: Boolean(row.hidden),
     provider: row.verifier ? "password" : "google",
-    ban: Number(row.mp_ban_until) > now ? { until: Number(row.mp_ban_until), forGood: Number(row.mp_ban_until) >= PERMANENT, reason: row.mp_ban_reason || "" } : null,
-    mute: Number(row.mp_mute_until) > now ? { until: Number(row.mp_mute_until), forGood: Number(row.mp_mute_until) >= PERMANENT, reason: row.mp_mute_reason || "" } : null,
+    ban: sanctionView(row, "ban", now),
+    mute: sanctionView(row, "mute", now),
     warning: row.warning || "",
     stats: { turns: Number(stats?.turns || 0), outputTokens: Number(stats?.output_tokens || 0), imports: Number(stats?.imports || 0) },
   };
@@ -130,7 +133,7 @@ const accountSummary = async (db, row) => {
 
 // GET /v1/mod/accounts?q=<the start of a name>
 export const searchAccounts = async (request, env, config, auth, url) => {
-  await requireModerator(env, auth);
+  await requireModerator(env, config, auth);
   const q = nameKeyOf(url.searchParams.get("q") || "");
   if (!q) return json({ accounts: [] });
   const { results } = await env.DB.prepare("SELECT * FROM accounts WHERE name_key >= ? AND name_key < ? ORDER BY name_key LIMIT 20")
@@ -139,7 +142,7 @@ export const searchAccounts = async (request, env, config, auth, url) => {
 };
 
 export const getModAccount = async (request, env, config, auth, id) => {
-  await requireModerator(env, auth);
+  await requireModerator(env, config, auth);
   const row = await loadAccount(env.DB, id);
   if (!row) fail(404, "no-player", "That account no longer exists.");
   const { results: actions } = await env.DB.prepare("SELECT * FROM mod_actions WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50").bind(id).all();
@@ -158,11 +161,15 @@ const actionOut = (row) => ({
 });
 
 export const modLog = async (request, env, config, auth, url) => {
-  await requireModerator(env, auth);
+  await requireModerator(env, config, auth);
   const { results } = await env.DB.prepare("SELECT * FROM mod_actions ORDER BY created_at DESC, rowid DESC LIMIT ?")
     .bind(Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 100))).all();
   return json({ actions: (results || []).map(actionOut) });
 };
+
+// A ban or mute a moderator gives or lifts is the account's own from then on,
+// not one that came with its address (sanctions.js).
+const OWN = (kind) => `sanction_inherited = sanction_inherited & ~${SANCTION_BIT[kind]}`;
 
 // "forever", or a number of days from now.
 const untilOf = (body) => {
@@ -181,7 +188,7 @@ const needReason = (body) => {
 // POST /v1/mod/actions { account, action, reason, days?, forever?, name?, role?, report? }
 export const moderate = async (request, env, config, auth, ctx) => {
   const body = await readJson(request);
-  const moderator = await requireModerator(env, auth, { admin: body.action === "set-role" });
+  const moderator = await requireModerator(env, config, auth, { admin: body.action === "set-role" });
   const db = env.DB;
   const target = await loadAccount(db, String(body.account ?? ""));
   if (!target) fail(404, "no-player", "That account no longer exists.");
@@ -202,7 +209,7 @@ export const moderate = async (request, env, config, auth, ctx) => {
       reason = needReason(body);
       const until = untilOf(body);
       detail.until = until;
-      await db.prepare("UPDATE accounts SET mp_mute_until = ?, mp_mute_reason = ? WHERE id = ?").bind(until, reason, target.id).run();
+      await db.prepare(`UPDATE accounts SET mp_mute_until = ?, mp_mute_reason = ?, ${OWN("mute")} WHERE id = ?`).bind(until, reason, target.id).run();
       await recordSanction(db, config, target, "mute", until, reason);
       // Open sockets carry it now, and the account's public rooms go.
       await pushMute(env, { account: target.id, until });
@@ -210,7 +217,7 @@ export const moderate = async (request, env, config, auth, ctx) => {
     }
     case "unmute":
       reason = clean(body.reason, 300);
-      await db.prepare("UPDATE accounts SET mp_mute_until = NULL, mp_mute_reason = NULL WHERE id = ?").bind(target.id).run();
+      await db.prepare(`UPDATE accounts SET mp_mute_until = NULL, mp_mute_reason = NULL, ${OWN("mute")} WHERE id = ?`).bind(target.id).run();
       await clearSanction(db, config, target, "mute");
       await pushMute(env, { account: target.id, until: 0 });
       break;
@@ -218,7 +225,7 @@ export const moderate = async (request, env, config, auth, ctx) => {
       reason = needReason(body);
       const until = untilOf(body);
       detail.until = until;
-      await db.prepare("UPDATE accounts SET mp_ban_until = ?, mp_ban_reason = ? WHERE id = ?").bind(until, reason, target.id).run();
+      await db.prepare(`UPDATE accounts SET mp_ban_until = ?, mp_ban_reason = ?, ${OWN("ban")} WHERE id = ?`).bind(until, reason, target.id).run();
       // Kept under the account's identities too, so deleting the account and
       // signing up again does not lift it (sanctions.js).
       await recordSanction(db, config, target, "ban", until, reason);
@@ -229,18 +236,15 @@ export const moderate = async (request, env, config, auth, ctx) => {
     }
     case "unban":
       reason = clean(body.reason, 300);
-      await db.prepare("UPDATE accounts SET mp_ban_until = NULL, mp_ban_reason = NULL WHERE id = ?").bind(target.id).run();
+      await db.prepare(`UPDATE accounts SET mp_ban_until = NULL, mp_ban_reason = NULL, ${OWN("ban")} WHERE id = ?`).bind(target.id).run();
       await clearSanction(db, config, target, "ban");
       await pushUnban(env, { account: target.id });
       break;
     case "reset-stats":
       reason = needReason(body);
       detail.before = await db.prepare("SELECT turns, output_tokens, imports FROM stats WHERE account_id = ?").bind(target.id).first();
-      await db.batch([
-        db.prepare("UPDATE stats SET turns = 0, output_tokens = 0, updated_at = ? WHERE account_id = ?").bind(nowSeconds(), target.id),
-        db.prepare("DELETE FROM stats_daily WHERE account_id = ?").bind(target.id),
-      ]);
-      ctx?.waitUntil?.(writeProfileLogged(env, target.id));
+      await db.prepare("UPDATE stats SET turns = 0, output_tokens = 0, updated_at = ? WHERE account_id = ?").bind(nowSeconds(), target.id).run();
+      ctx?.waitUntil?.(writeProfileLogged(env, target.id, { now: true }));
       break;
     case "rename": {
       reason = needReason(body);
@@ -250,14 +254,14 @@ export const moderate = async (request, env, config, auth, ctx) => {
       detail.from = target.display_name;
       detail.to = name;
       await db.prepare("UPDATE accounts SET display_name = ?, name_key = ?, name_changed_at = ? WHERE id = ?").bind(name, nameKeyOf(name), nowSeconds(), target.id).run();
-      ctx?.waitUntil?.(writeProfileLogged(env, target.id));
+      ctx?.waitUntil?.(writeProfileLogged(env, target.id, { now: true }));
       break;
     }
     case "hide-profile":
     case "unhide-profile":
       reason = body.action === "hide-profile" ? needReason(body) : clean(body.reason, 300);
       await db.prepare("UPDATE accounts SET hidden = ? WHERE id = ?").bind(body.action === "hide-profile" ? 1 : 0, target.id).run();
-      ctx?.waitUntil?.(writeProfileLogged(env, target.id));
+      ctx?.waitUntil?.(writeProfileLogged(env, target.id, { now: true }));
       break;
     case "set-role": {
       if (!["user", "mod"].includes(body.role)) fail(400, "bad-role", "A role is user or moderator.");

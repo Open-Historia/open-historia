@@ -57,5 +57,5 @@ test("an SVG flag is cleaned before the browser draws it, and one the cleaner re
 test("the map's counters take an SVG flag through the rasteriser", () => {
   const source = fs.readFileSync(new URL("../Game/Map/unitFlagIcons.js", import.meta.url), "utf8");
   assert.match(source, /svgFlagAsPng\(url\)\.then\(\(source\) =>/);
-  assert.match(source, /image\.src = bundledFlagUrl\(source, \{ raster: true \}\)/);
+  assert.match(source, /const drawn = bundledFlagUrl\(source, \{ raster: true \}\);\s+if \(!drawn\) \{[\s\S]{0,120}return;\s+\}\s+image\.src = drawn;/);
 });

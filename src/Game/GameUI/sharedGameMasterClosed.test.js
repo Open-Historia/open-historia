@@ -9,9 +9,9 @@ import fs from "node:fs";
 
 const main = fs.readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
 
-test("the Game Master's panels, its Force Manager with them, close when a shared game begins", () => {
-  assert.match(main, /if \(!sharedRole\) return;\s*setIsCheatsOpen\(false\);\s*setIsForcesOpen\(false\);/);
-  // The Forces panel opens only from the Cheats panel's Force Manager.
-  assert.equal((main.match(/setIsForcesOpen\(true\)/g) ?? []).length, 1);
-  assert.match(main, /onOpenForces=\{\(\) => \{ setIsCheatsOpen\(false\); setIsForcesOpen\(true\); \}\}/);
+test("the Game Master's workspace and embedded Force Manager close when a shared game begins", () => {
+  assert.match(main, /if \(!sharedRole\) return;\s*setIsCheatsOpen\(false\);/);
+  assert.match(main, /open=\{isCheatsOpen && Boolean\(forceHost\) && !sharedRole && !mainMenuOpen\}/);
+  assert.match(main, /<LazyCheatsPanel[^>]*open=\{isCheatsOpen && gameEntered && !sharedRole && !mainMenuOpen\}/);
+  assert.match(main, /onForceHost=\{setForceHost\}/);
 });

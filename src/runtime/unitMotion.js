@@ -116,11 +116,10 @@ export const OVERLAND_KM_PER_DAY = {
   armor: [40, 45, 300, 500],
   artillery: [18, 22, 300, 500],
 };
-// A redeployment by sea, port to port: galleys and coasters, sail, steam, sealift.
-const SEALIFT_KM_PER_DAY = [110, 170, 400, 650];
-// A fleet under way, and an air wing changing its base.
-const FLEET_KM_PER_DAY = [130, 200, 480, 750];
-const AIR_KM_PER_DAY = [700, 1000, 1500, 5000];
+// What crosses the sea goes at the pace of the scenario's merchant shipping (runtime/unitTypeSets.js `shipping.km`), and
+// a ship or an aircraft at its own type's (a sea type's `pace`, an air type's `range` in a day): the caller says them
+// (`sealift`, `pace`). Nothing of the sea or the air is read off the date. Told none, the plain merchant shipping's.
+const PLAIN_SEALIFT_KM = 300;
 
 // The formation is in contact with an enemy and goes at an advance's pace.
 export const ADVANCING_POSTURES = new Set(["assaulting"]);
@@ -163,11 +162,13 @@ export const eraSpeedFactor = (gameDate, era = null) => [0.35, 0.5, 0.75, 1][era
 //                journey is then taken to be half by sea.
 //   remainingKm  how far it still has to go, for that guess.
 //   era          the era a scenario set (warSettings.js), or null
-export const kmPerDay = (type, gameDate, { posture = "", seaShare = null, remainingKm = 0, era: setEra = null } = {}) => {
+//   sealift      the km a day its scenario's shipping carries troops (unitTypeSets.js), or 0 for the plain
+//   pace         a ship's or an aircraft's own km a day, from its type, or 0 for the sealift's
+export const kmPerDay = (type, gameDate, { posture = "", seaShare = null, remainingKm = 0, era: setEra = null, sealift: shipping = 0, pace = 0 } = {}) => {
   const era = eraOf(gameDate, setEra);
+  const bySea = Number(shipping) > 0 ? Number(shipping) : PLAIN_SEALIFT_KM;
   if (type === "garrison") return 0;
-  if (type === "naval") return FLEET_KM_PER_DAY[era];
-  if (type === "air") return AIR_KM_PER_DAY[era];
+  if (type === "naval" || type === "air") return Number(pace) > 0 ? Number(pace) : bySea;
   const kind = Object.hasOwn(OVERLAND_KM_PER_DAY, type) ? type : "infantry";
   if (ADVANCING_POSTURES.has(String(posture ?? "").toLowerCase())) return ADVANCE_KM_PER_DAY[kind][era];
   const told = Number(seaShare);
@@ -175,7 +176,7 @@ export const kmPerDay = (type, gameDate, { posture = "", seaShare = null, remain
     ? Math.max(0, Math.min(1, told))
     : (Number(remainingKm) > 1500 ? 0.5 : 0);
   const overland = OVERLAND_KM_PER_DAY[kind][era];
-  const sealift = SEALIFT_KM_PER_DAY[era];
+  const sealift = bySea;
   // Each part of the way at its own pace: the days add, not the speeds.
   return Math.round(1 / ((1 - share) / overland + share / sealift));
 };
@@ -204,12 +205,13 @@ export const seaShareOf = (from, to, isLand, measure = currentMapMeasure()) => {
 
 // What the model is told of all this, so an event does not land a division
 // the map still shows at sea: the paces of this game's own era, in a line.
-export const describeTravelPace = (gameDate, setEra = null) => {
+//   sealift  the km a day the scenario's shipping carries troops (unitTypeSets.js), or 0 for the plain
+export const describeTravelPace = (gameDate, setEra = null, sealift = 0) => {
   const era = eraOf(gameDate, setEra);
   const overland = OVERLAND_KM_PER_DAY.infantry[era];
   const how = ["on the march", "on the march", "by rail", "by rail and road"][era];
-  return `A formation that is redeployed covers about ${overland} km a day ${how} and about ${SEALIFT_KM_PER_DAY[era]} by sea; `
-    + `a fleet about ${FLEET_KM_PER_DAY[era]}${era >= 2 ? `, an air wing about ${AIR_KM_PER_DAY[era]}` : ""}. `
+  return `A formation that is redeployed covers about ${overland} km a day ${how} and about ${Number(sealift) > 0 ? Number(sealift) : PLAIN_SEALIFT_KM} by sea; `
+    + "a fleet and an air wing go as their types say. "
     + `A formation advancing against an enemy (posture "assaulting") covers about ${ADVANCE_KM_PER_DAY.infantry[era]} km a day on foot `
     + `and ${ADVANCE_KM_PER_DAY.armor[era]} ${era >= 2 ? "with armour" : "mounted"}. `
     + "The engine moves each formation at that pace, and goes on moving it on later turns until it arrives: an event says a formation HAS ARRIVED only when the days since its order allow it, and otherwise that it is on its way.";

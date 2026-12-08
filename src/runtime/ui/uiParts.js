@@ -547,7 +547,6 @@ export const UI_PARTS = Object.freeze([
   { id: "mapCard.featureAccept", name: "Map card: place card: accept", group: "Map cards", box: [528, 400, 120, 28] },
   { id: "mapCard.featureMove", name: "Map card: place card: move", group: "Map cards", box: [654, 400, 118, 28] },
   { id: "forces.window", name: "Forces: window", group: "Forces", box: [8, 300, 300, 340] },
-  { id: "forces.close", name: "Forces: close", group: "Forces", box: [276, 306, 24, 24] },
   { id: "forces.deployField", name: "Forces: deploy: a field", group: "Forces", box: [16, 350, 284, 26] },
   { id: "forces.deploy", name: "Forces: deploy", group: "Forces", box: [16, 440, 284, 30] },
   { id: "forces.unit", name: "Forces: a unit", group: "Forces", box: [16, 480, 250, 30] },

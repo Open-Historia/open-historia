@@ -54,5 +54,5 @@ test("a public game's host carries its own mute into its game, and nowhere else"
   const engine = fs.readFileSync(new URL("../multiplayer/host/engineMain.js", import.meta.url), "utf8");
   assert.match(engine, /hostAccount = own\?\.signedIn && own\.id \? \{ id: own\.id, name: own\.name, muted: own\.muted === true \} : null;/);
   const host = fs.readFileSync(new URL("../multiplayer/host/gameHost.js", import.meta.url), "utf8");
-  assert.match(host, /else if \(MUTED_REQUESTS\.has\(message\.t\) && mutedDevices\.has\(connection\.device\)\) error = MUTED_REFUSAL;/);
+  assert.match(host, /else if \(MUTED_REQUESTS\.has\(message\.t\) && mutedDevices\.has\(connection\.device\)\) \{ error = MUTED_REFUSAL; preQueueRejected = true; \}/);
 });

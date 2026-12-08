@@ -426,3 +426,18 @@ test("I2: a conquest is still a conquest: a country taking all of another's land
   // And switching to play another country that was already there is no rename.
   assert.equal(one(changes({}, {}, { country: "France" }, { country: "Spain" }), "player_country_changed").renamed, false);
 });
+
+// Armies and fleets are the forces engine's (world.forces): they are units to an achievement as the old list's were.
+test("a formation raised or destroyed is a unit raised or destroyed; the turn the engine takes the armies over tells of neither", () => {
+  const formation = (id, owner, extra = {}) => ({ id, owner, kind: "infantry", lng: 2, lat: 48, strength: 100, ...extra });
+  const standing = { forces: { formations: [formation("f1", "France")], fleets: [{ id: "f2", owner: "France", kind: "battleline", lng: -3, lat: 48, strength: 100 }] } };
+  // A formation called up beside those there, of one of the scenario's own troop types.
+  assert.deepEqual(one(changes(standing, { forces: { ...standing.forces, formations: [...standing.forces.formations, formation("f3", "France", { unitType: "hussars" })] } }), "unit_created"), { owner: "France", unitType: "hussars", isPlayer: true });
+  // One lost, and a fleet sunk.
+  assert.deepEqual(one(changes(standing, { forces: { ...standing.forces, formations: [] } }), "unit_destroyed"), { owner: "France", unitType: "infantry", isPlayer: true, enemyOfPlayer: false });
+  assert.equal(one(changes(standing, { forces: { ...standing.forces, fleets: [] } }), "unit_destroyed").unitType, "naval");
+  // An older save's armies carried over, and every country given its army: nobody raised, nobody destroyed.
+  const old = { formerUnits: [{ id: "u1", ownerCode: "France", type: "infantry", lng: 2, lat: 48, strength: 100 }, { id: "u2", ownerCode: "Spain", type: "infantry", lng: -3, lat: 40, strength: 100 }] };
+  const carried = changes(old, { forces: { formations: [formation("f1", "France"), formation("f2", "Spain"), formation("f3", "Spain")] } });
+  assert.deepEqual(carried.filter((fact) => fact.type === "unit_created" || fact.type === "unit_destroyed"), []);
+});

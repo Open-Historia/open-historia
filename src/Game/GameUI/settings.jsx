@@ -70,7 +70,9 @@ import {
     getStoredLanguage,
     setStoredChatLanguage,
 } from "../../runtime/i18n.js";
-import { LABEL_FONT_SUGGESTIONS, MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn, setMapSetting, setMapSettingValue, useMapSetting, useMapSettingDefaultOn, useMapSettingValue, useSystemReducedMotion } from "../../runtime/mapSettings.js";
+import { LABEL_FONT_SUGGESTIONS, MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn, setMapSetting, setMapSettingValue, useMapSetting, useMapSettingDefaultOn, useMapSettingValue, usePolityLabelMaxZoom, setPolityLabelMaxZoom } from "../../runtime/mapSettings.js";
+import { MOTION_CATEGORIES, setAllMotionReduced, setMotionReduced, useAllMotionReduced, useMotionFollows, useMotionReduced } from "../../runtime/motion.js";
+import { POLITY_LABEL_MIN_ZOOM, POLITY_LABEL_MAX_ZOOM, POLITY_LABEL_DEFAULT_MAX_ZOOM, POLITY_LABEL_ZOOM_STEP } from "../../runtime/polityLabelVisibility.js";
 import { SCENARIO_TERRAIN_PAINTED } from "../Map/scenarioTerrain.js";
 // The Map Editor's basemap window, opened here to browse, download and manage
 // maps without opening the editor. Loaded on first use: it brings the editor's
@@ -579,11 +581,13 @@ const GlobeToggle = ({ enabled, onToggle }) => {
 // (the system's reduced-motion setting), so it does not respond.
 // `inactive`: the switch keeps its stored choice and can still be flipped, but
 // something else stops it working for now, which the line under the label says.
-const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "" }) => {
+// `title`: what the switch covers, as a hover tooltip.
+const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "", title = undefined }) => {
     const touch = useTouchPrimary();
     return (
     <div data-oh-part="gameMenu.switch"
     className="oh-tap-row"
+    title={title}
     onClick={touch && !disabled ? onToggle : undefined}
     style={{
         display: "flex",
@@ -604,7 +608,12 @@ const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "" }) =
         : <span style={{ fontSize: "0.86rem", fontWeight: 550, color: "rgba(255,255,255,0.9)", paddingRight: "0.5rem" }}>{label}</span>}
     <button
     type="button"
-    onClick={touch || disabled ? undefined : onToggle}
+    role="switch"
+    aria-checked={Boolean(enabled)}
+    onClick={disabled ? undefined : (event) => {
+        if (touch) event.stopPropagation();
+        onToggle?.(event);
+    }}
     disabled={disabled}
     aria-label={label}
     style={{
@@ -2878,6 +2887,43 @@ const ExperimentalPill = ({ children = "Experimental" }) => (
 
 const settingsHelper = { ...helperStyle, marginTop: "-0.45rem", marginBottom: "0.75rem" };
 
+// --- Accessibility -------------------------------------------------------------
+// Reduce motion, by category (runtime/motion.js): the master switch over every
+// category, and a switch for each under it. On reduces that motion.
+const MotionCategorySwitch = ({ category }) => {
+    const reduced = useMotionReduced(category.id);
+    return <Toggle label={category.label} title={category.hint} enabled={reduced} onToggle={() => setMotionReduced(category.id, !reduced)} />;
+};
+
+const MotionSection = () => {
+    const all = useAllMotionReduced();
+    const follows = useMotionFollows();
+    return (
+        <SettingsSection title="Accessibility" description="Reduce automatic camera motion and map animations without changing simulation behavior.">
+            <Toggle label="Reduce motion" enabled={all} onToggle={() => setAllMotionReduced(!all)} />
+            {follows === "system" && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
+            <div role="group" aria-label="Reduce motion" style={{ borderLeft: "2px solid var(--oh-ui-line, rgba(255,255,255,0.1))", marginLeft: "0.2rem", paddingLeft: "0.85rem" }}>
+                {MOTION_CATEGORIES.map((category) => <MotionCategorySwitch key={category.id} category={category} />)}
+            </div>
+        </SettingsSection>
+    );
+};
+
+// Map → Camera behavior: the two camera switches, held on while Reduce motion's
+// Map camera is.
+const CameraBehaviorSwitches = () => {
+    const camera = useMotionReduced("camera");
+    const idle = useMapSetting(MAP_SETTING_KEYS.disableIdleRotation);
+    const events = useMapSetting(MAP_SETTING_KEYS.disableEventCamera);
+    return (
+        <>
+            <Toggle label="Disable idle globe rotation" enabled={camera || idle} disabled={camera} onToggle={() => setMapSetting(MAP_SETTING_KEYS.disableIdleRotation, !idle)} />
+            <Toggle label="Disable camera movement during events" enabled={camera || events} disabled={camera} onToggle={() => setMapSetting(MAP_SETTING_KEYS.disableEventCamera, !events)} />
+            {camera && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following Reduce motion&apos;s Map camera in Accessibility.</div>}
+        </>
+    );
+};
+
 // --- Sound ---------------------------------------------------------------------
 // The music a scenario played is downloaded once and kept on this device, so
 // the same song is not fetched again for another scenario (runtime/keptMusic.js;
@@ -2943,6 +2989,46 @@ const DownloadedMusic = () => {
 // translated: every piece the game ships, so a new one is credited by being
 // added to MUSIC_TRACKS.
 const MUSIC_WORKS = Object.values(MUSIC_TRACKS).filter(Boolean).map((track) => `“${track.work}”`).join(", ");
+
+const PolityLabelVisibilitySetting = ({ hidden }) => {
+    const cutoff = usePolityLabelMaxZoom();
+    const atDefault = cutoff === POLITY_LABEL_DEFAULT_MAX_ZOOM;
+    return (
+        <div style={{ ...fieldGroupStyle, opacity: hidden ? 0.55 : 1 }}>
+            <label style={labelStyle} htmlFor="game-polity-label-zoom">Polity name visibility</label>
+            <input
+                id="game-polity-label-zoom"
+                type="range"
+                min={POLITY_LABEL_MIN_ZOOM}
+                max={POLITY_LABEL_MAX_ZOOM}
+                step={POLITY_LABEL_ZOOM_STEP}
+                value={cutoff}
+                disabled={hidden}
+                onChange={(event) => setPolityLabelMaxZoom(event.target.value)}
+                aria-describedby="game-polity-label-zoom-help"
+                aria-valuetext={Math.round((cutoff - POLITY_LABEL_MIN_ZOOM) / (POLITY_LABEL_MAX_ZOOM - POLITY_LABEL_MIN_ZOOM) * 100) + "%"}
+                style={{ accentColor: "var(--oh-ui-accent, #3b82f6)", width: "100%" }}
+            />
+            <div style={{ ...helperStyle, display: "flex", justifyContent: "space-between", gap: "0.75rem", marginTop: "0.1rem" }}>
+                <span>Hide sooner</span>
+                <span>Hide later</span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.5rem" }}>
+                <div id="game-polity-label-zoom-help" style={{ ...helperStyle, marginTop: 0, flex: "1 1 14rem" }}>Keep names visible as you zoom in. Large or overlapping names may still fade out.</div>
+                <button
+                    type="button"
+                    className="oh-tap-row"
+                    disabled={hidden || atDefault}
+                    onClick={() => setPolityLabelMaxZoom(POLITY_LABEL_DEFAULT_MAX_ZOOM)}
+                    style={{ ...smallButtonStyle, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.4rem", flexShrink: 0, opacity: hidden || atDefault ? 0.5 : 1, cursor: hidden || atDefault ? "default" : "pointer" }}
+                >
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 1 3 6.7M3 4v8h8" /></svg>
+                    Restore default
+                </button>
+            </div>
+        </div>
+    );
+};
 
 const SoundSection = ({ musicOn, onToggleMusic, effectsOn, onToggleEffects }) => {
     const stored = useMapSettingValue(MAP_SETTING_KEYS.musicVolume, "");
@@ -3194,16 +3280,13 @@ const SettingsWorkspace = ({
     const [basemapsOpen, setBasemapsOpen] = useState(false);
     const mapMode = useMapSettingValue(MAP_SETTING_KEYS.mapMode, "political");
     const updateMapMode = (value) => setMapSettingValue(MAP_SETTING_KEYS.mapMode, value);
-    // The system asks for reduced motion: the motion switches are on whatever
-    // is stored, so they show on and stay put (mapSettings.js).
-    const systemReducedMotion = useSystemReducedMotion();
     useWorkspaceMorph(cardRef, fromRect, closing);
 
     useEffect(() => {
         const priorOverflow = document?.body?.style?.overflow ?? "";
         if (document?.body) document.body.style.overflow = "hidden";
         const onKeyDown = (event) => {
-            if (event.key === "Escape") onBack();
+            if (event.key === "Escape" && !event.isComposing) onBack();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => {
@@ -3298,19 +3381,7 @@ const SettingsWorkspace = ({
                     <UiThemeSettings />
                 </SettingsSection>
                 )}
-                <SettingsSection title="Accessibility" description="Reduce automatic camera motion and map animations without changing simulation behavior.">
-                    <Toggle
-                    label="Reduce motion"
-                    enabled={systemReducedMotion || (mapSettings.disableIdleRotation && mapSettings.disableEventCamera)}
-                    disabled={systemReducedMotion}
-                    onToggle={() => {
-                        const next = !(mapSettings.disableIdleRotation && mapSettings.disableEventCamera);
-                        updateMapSetting("disableIdleRotation", MAP_SETTING_KEYS.disableIdleRotation, next);
-                        updateMapSetting("disableEventCamera", MAP_SETTING_KEYS.disableEventCamera, next);
-                    }}
-                    />
-                    {systemReducedMotion && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
-                </SettingsSection>
+                <MotionSection />
                 <PrivacySection
                 discordPresenceOn={mapSettings.discordPresence}
                 onToggleDiscordPresence={() => updateMapSetting("discordPresence", MAP_SETTING_KEYS.discordPresence, !mapSettings.discordPresence)}
@@ -3398,6 +3469,7 @@ const SettingsWorkspace = ({
                         <div style={helperStyle}>Empty uses the font the scenario author chose. Any font installed on this computer works; overrides apply immediately.</div>
                     </div>
                     <Toggle label="Hide country labels" enabled={mapSettings.hideCountryLabels} onToggle={() => updateMapSetting("hideCountryLabels", MAP_SETTING_KEYS.hideCountryLabels, !mapSettings.hideCountryLabels)} />
+                    <PolityLabelVisibilitySetting hidden={mapSettings.hideCountryLabels} />
                     <Toggle label="Seasons and weather" enabled={mapSettings.seasonsWeather} onToggle={() => updateMapSetting("seasonsWeather", MAP_SETTING_KEYS.seasonsWeather, !mapSettings.seasonsWeather)} />
                     <div style={settingsHelper}>
                     On (default): the map is tinted by the season and shows its weather. Frozen water is drawn as ice either way.
@@ -3418,9 +3490,7 @@ const SettingsWorkspace = ({
                     <Toggle label="3D Terrain" enabled={isTerrainEnabled} onToggle={onToggleTerrain} />
                 </SettingsSection>
                 <SettingsSection title="Camera behavior" description="Fine-grained controls for automatic map movement.">
-                    <Toggle label="Disable idle globe rotation" enabled={systemReducedMotion || mapSettings.disableIdleRotation} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableIdleRotation", MAP_SETTING_KEYS.disableIdleRotation, !mapSettings.disableIdleRotation)} />
-                    <Toggle label="Disable camera movement during events" enabled={systemReducedMotion || mapSettings.disableEventCamera} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableEventCamera", MAP_SETTING_KEYS.disableEventCamera, !mapSettings.disableEventCamera)} />
-                    {systemReducedMotion && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
+                    <CameraBehaviorSwitches />
                 </SettingsSection>
                 </>
             )}
@@ -3632,6 +3702,7 @@ const SettingsMenu = ({
     onOpenGameManagement,
     // The Achievements panel; not given in a shared game, which earns none.
     onOpenAchievements,
+    onOpenCampaignLore,
     onClose,
     discordUrl,
     redditUrl,
@@ -3668,14 +3739,12 @@ const SettingsMenu = ({
         const buttonDim = isMobile ? 64 : 45.6;
         el.style.setProperty("--oh-grow-x", (buttonDim / rect.width).toFixed(4));
         el.style.setProperty("--oh-grow-y", (buttonDim / rect.height).toFixed(4));
-    });
+    }, [isMobile, activeSettingsSection, activeQuickTab]);
     // Relief tiles or the painted vector map, for scenarios that ship both.
     const scenarioTerrain = useMapSettingValue(MAP_SETTING_KEYS.scenarioTerrain) === SCENARIO_TERRAIN_PAINTED ? SCENARIO_TERRAIN_PAINTED : "";
 
     const [mapSettings, setMapSettingsState] = useState(() => ({
         hideCountryLabels: getMapSetting(MAP_SETTING_KEYS.hideCountryLabels),
-        disableIdleRotation: getMapSetting(MAP_SETTING_KEYS.disableIdleRotation),
-        disableEventCamera: getMapSetting(MAP_SETTING_KEYS.disableEventCamera),
         // Off by default, so getMapSetting: an absent key reads as off.
         limitAiGeneration: getMapSetting(MAP_SETTING_KEYS.limitAiGeneration),
         // Off by default too.
@@ -3742,7 +3811,7 @@ const SettingsMenu = ({
     useEffect(() => {
         if (activeSettingsSection) return undefined;
         const onKeyDown = (event) => {
-            if (event.key === "Escape") onClose?.();
+            if (event.key === "Escape" && !event.isComposing) onClose?.();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
@@ -3767,9 +3836,9 @@ const SettingsMenu = ({
             setActiveSettingsSection(null);
         }, 230);
     };
-    // On a phone, Back steps out of the workspace to the quick menu first, as
-    // Escape does; the Back after that closes the menu (main.jsx).
-    useBackToClose(Boolean(activeSettingsSection), backToMenu);
+    // In a game, Back returns to the quick menu first. App settings have no
+    // quick menu behind them; the parent Back entry closes them directly.
+    useBackToClose(Boolean(activeSettingsSection)&&scope!=="app", backToMenu);
 
     if (activeSettingsSection) {
         return (
@@ -3814,6 +3883,9 @@ const SettingsMenu = ({
                 )}
                 {typeof onOpenAchievements === "function" && (
                     <QuickAction title="Achievements" description="What you have unlocked, and what is still to earn" symbol="★" onClick={() => runAndClose(onOpenAchievements)} />
+                )}
+                {typeof onOpenCampaignLore === "function" && (
+                    <QuickAction title="Campaign Lore" description="Read and export your campaign’s recorded history" symbol="▤" onClick={() => runAndClose(onOpenCampaignLore)} />
                 )}
             </QuickMenuPanel>
         );

@@ -178,7 +178,13 @@ const loadFlagPixels = (url) =>
     image.onerror = () => reject(new Error(`flag image failed: ${url}`));
     // The copy that shipped with the game, as a PNG: a canvas cannot size an SVG
     // that has no width (countryFlags.js bundledFlagUrl).
-    image.src = bundledFlagUrl(source, { raster: true });
+    // (Null for a built-in flag that did not ship: nothing is fetched for a flag.)
+    const drawn = bundledFlagUrl(source, { raster: true });
+    if (!drawn) {
+      reject(new Error(`no flag image: ${url}`));
+      return;
+    }
+    image.src = drawn;
   }));
 
 // Make sure every owner in `wanted` has its flag on the map, and report which

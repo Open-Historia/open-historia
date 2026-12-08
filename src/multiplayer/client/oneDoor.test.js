@@ -25,6 +25,7 @@ import fs from "node:fs";
 // The page's own server, behind the shared game (its documents are single player's).
 const local = new Map();
 globalThis.fetch = async (url, init = {}) => {
+  if (String(url).endsWith("/api/library")) return new Response(JSON.stringify({activeGameId:"one-door",games:[{id:"one-door",controlRevision:0}],token:"one-door"}),{status:200});
   const match = /\/api\/runtime\/json\/(\w+)/.exec(String(url));
   if (!match) return new Response("not found", { status: 404 });
   const key = match[1];
@@ -42,6 +43,7 @@ const { planWorldWrite, unroutedChanges, unroutedRefusal } = await import("./sea
 const { setSharedRequester } = await import("./sharedGameBridge.js");
 const { JSON_URLS, setRuntimeAssetEndpoints } = await import("../../runtime/assets.js");
 const gameState = await import("../../runtime/gameState.js");
+const { refreshLibraryCatalog } = await import("../../runtime/library.js");
 const units = await import("../../Game/Map/unitsController.js");
 const { saveSettledStructure } = await import("../../runtime/structurePlacement.js");
 const { VIEW_KEYS } = await import("../game/messages.js");
@@ -76,7 +78,7 @@ const strictHook = ({ key, wanted, held }) => {
 };
 
 // As the host's world has it: normalized, so stamped (gameState.js normalizeUnits).
-const stale = { id: "u-stale", name: "1st Army", type: "infantry", ownerCode: "Estonia", strength: 80, lng: 25, lat: 59, status: "moving", createdAt: "2014-01-01T00:00:00.000Z", updatedAt: "2014-01-01T00:00:00.000Z" };
+const stale = { id: "u-stale", name: "1st Army", type: "air", ownerCode: "Estonia", strength: 80, lng: 25, lat: 59, status: "moving", createdAt: "2014-01-01T00:00:00.000Z", updatedAt: "2014-01-01T00:00:00.000Z" };
 const GAME = {
   world: { units: [stale], markers: [{ id: "fort-1", ownerCode: "Estonia", lng: 24, lat: 59, approximate: true }] },
   game: { country: "Estonia", round: 3, gameDate: "2014-04-01" },
@@ -141,7 +143,7 @@ test("the map's units on a shared page: the stale-motion repair writes nothing t
     for (let tries = 0; tries < 100 && !units.getUnitById("u-stale"); tries += 1) await settle(10);
     await settle();
     assert.deepEqual(saves, [], "the host's world is repaired when its host plays it alone");
-    assert.deepEqual(await units.deployUnit({ type: "infantry", strength: 50, name: "2nd Army", composition: "", lng: 25, lat: 58 }), { ok: true });
+    assert.deepEqual(await units.deployUnit({ type: "air", strength: 50, name: "2nd Army", composition: "", lng: 25, lat: 58 }), { ok: true });
     await units.disbandUnit("u-stale");
     assert.deepEqual(asked.map((entry) => entry.t), ["deploy", "disband"]);
     assert.deepEqual(saves, [], "asked, never saved");
@@ -153,6 +155,7 @@ test("the map's units on a shared page: the stale-motion repair writes nothing t
   local.set("world", JSON.stringify({ units: [stale] }));
   local.set("game", JSON.stringify(GAME.game));
   local.set("actions", "[]");
+  await refreshLibraryCatalog({force:true});
   stop = units.startUnitsSync();
   try {
     for (let tries = 0; tries < 100 && JSON.parse(local.get("world")).units[0].status === "moving"; tries += 1) await settle(10);
@@ -184,7 +187,7 @@ test("the Stats chart's history backfill saves nothing on a shared page", () => 
   const backfill = source.indexOf("rollback history backfill could not be persisted");
   assert.ok(backfill > 0, "the backfill is where it was");
   const guard = source.lastIndexOf("if (!inSharedGame() && JSON.stringify(persistedSeries) !== JSON.stringify(stored))", backfill);
-  const write = source.lastIndexOf("await writeWorldState({", backfill);
+  const write = source.lastIndexOf("await mutateWorldState(", backfill);
   assert.ok(guard > 0 && guard < write, "its one write is behind the shared game's guard");
 });
 

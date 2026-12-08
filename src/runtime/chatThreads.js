@@ -147,6 +147,8 @@ export const normalizeChatEvent = (entry, index = 0) => {
             ...(asText(entry.catchUp) ? { catchUp: asText(entry.catchUp), ...(asText(entry.catchUpLabel) ? { catchUpLabel: asText(entry.catchUpLabel) } : {}) } : {}),
             // The advisor's drafted letter a player's line was sent from (GameUI/advisorDrafts.js).
             ...(asText(entry.fromDraft) ? { fromDraft: asText(entry.fromDraft) } : {}),
+            // The player's line their advisor wrote (AI/advisorCarryOut.js).
+            ...(entry.byAdvisor === true ? { byAdvisor: true } : {}),
             // In a shared game, the country whose player's own device wrote this
             // government's words (multiplayer/host/gameHost.js "reply"): its
             // account, which binds the government to nothing.
@@ -248,8 +250,10 @@ export const normalizeChatEvents = (events) => {
     if (list.length <= CHAT_EVENTS_LIMIT) return list;
     const structural = new Set(["chat_created", "member_joined", "member_left", "title_changed"]);
     const keep = list.filter((event) => structural.has(event.kind));
-    const rest = list.filter((event) => !structural.has(event.kind)).slice(-(CHAT_EVENTS_LIMIT - keep.length));
-    return list.filter((event) => keep.includes(event) || rest.includes(event));
+    const room = Math.max(0, CHAT_EVENTS_LIMIT - keep.length);
+    const rest = room > 0 ? list.filter((event) => !structural.has(event.kind)).slice(-room) : [];
+    const retained = new Set([...keep, ...rest]);
+    return list.filter((event) => retained.has(event));
 };
 
 // ---------------------------------------------------------------------------
@@ -297,6 +301,7 @@ export const eventsFromLegacyChat = (chat) => {
             catchUp: asText(message?.catchUp),
             catchUpLabel: asText(message?.catchUpLabel),
             fromDraft: asText(message?.fromDraft),
+            byAdvisor: message?.byAdvisor === true,
             writtenBy: asText(message?.writtenBy),
         });
         // Reactions were a map on the message; each becomes its own event.
@@ -369,6 +374,7 @@ export const projectChatThread = (events) => {
                 ...(event.eventId ? { eventId: event.eventId } : {}),
                 ...(event.catchUp ? { catchUp: event.catchUp, ...(event.catchUpLabel ? { catchUpLabel: event.catchUpLabel } : {}) } : {}),
                 ...(event.fromDraft ? { fromDraft: event.fromDraft } : {}),
+                ...(event.byAdvisor ? { byAdvisor: true } : {}),
                 ...(event.writtenBy ? { writtenBy: event.writtenBy } : {}),
             };
             messages.push(message);
@@ -464,7 +470,8 @@ export const projectChatThread = (events) => {
         }
         // poll_vote_cast — the first vote an actor casts on a poll is final.
         const poll = polls.get(event.pollId);
-        if (!poll || poll.votes[event.by] || !poll.options.some((option) => option.id === event.optionId)) continue;
+        const alreadyVoted = poll && Object.keys(poll.votes).some((voter) => fold(voter) === fold(event.by));
+        if (!poll || alreadyVoted || !poll.options.some((option) => option.id === event.optionId)) continue;
         poll.votes[event.by] = event.optionId;
     }
 
@@ -509,17 +516,67 @@ export const threadAsSeenBy = (events, polity) => {
     const wanted = fold(polity);
     if (!wanted) return projectChatThread(log);
     let inside = false;
+    const present = [];
+    const visibleMembers = [];
+    const pendingLeaves = [];
+    let pendingTitle = null;
     const visible = [];
+    const matchesWanted = (member) => (
+        fold(member?.name) === wanted
+        || fold(member?.code) === wanted
+        || fold(member?.polityKey) === wanted
+    );
+    const removeMember = (arr, member, getMember) => {
+        const index = arr.findIndex((entry) => sameMember(getMember(entry), member));
+        if (index >= 0) arr.splice(index, 1);
+    };
     for (const event of log) {
         if (event.kind === "chat_created") { visible.push(event); continue; }
+        if (event.kind === "title_changed") {
+            if (inside) visible.push(event);
+            else pendingTitle = event;
+            continue;
+        }
         if (event.kind === "member_joined") {
-            if (fold(event.member?.name) === wanted || fold(event.member?.code) === wanted) inside = true;
-            visible.push(event);
+            const isWanted = matchesWanted(event.member);
+            if (!inside && isWanted) {
+                inside = true;
+                if (pendingTitle) {
+                    visible.push(pendingTitle);
+                    pendingTitle = null;
+                }
+                for (const leave of pendingLeaves) {
+                    if (!present.some((entry) => sameMember(entry.member, leave.member))
+                        && visibleMembers.some((member) => sameMember(member, leave.member))) {
+                        visible.push(leave);
+                        removeMember(visibleMembers, leave.member, (member) => member);
+                    }
+                }
+                pendingLeaves.length = 0;
+                for (const active of present) {
+                    if (!visibleMembers.some((member) => sameMember(member, active.member))) {
+                        visible.push(active);
+                        visibleMembers.push(active.member);
+                    }
+                }
+            }
+            if (!present.some((entry) => sameMember(entry.member, event.member))) present.push(event);
+            if (inside) {
+                visible.push(event);
+                if (!visibleMembers.some((member) => sameMember(member, event.member))) visibleMembers.push(event.member);
+            }
             continue;
         }
         if (event.kind === "member_left") {
-            if (fold(event.member?.name) === wanted || fold(event.member?.code) === wanted) inside = false;
-            visible.push(event);
+            const wasInside = inside;
+            removeMember(present, event.member, (entry) => entry.member);
+            if (matchesWanted(event.member)) inside = false;
+            if (wasInside) {
+                visible.push(event);
+                removeMember(visibleMembers, event.member, (member) => member);
+            } else if (visibleMembers.some((member) => sameMember(member, event.member))) {
+                pendingLeaves.push(event);
+            }
             continue;
         }
         if (inside) visible.push(event);
@@ -592,6 +649,7 @@ export const withUnloggedMessages = (events, messages, { threadId = "" } = {}) =
             catchUp: asText(message?.catchUp),
             catchUpLabel: asText(message?.catchUpLabel),
             fromDraft: asText(message?.fromDraft),
+            byAdvisor: message?.byAdvisor === true,
             writtenBy: asText(message?.writtenBy),
         });
     }

@@ -24,15 +24,19 @@
 // is given the numbers they stand for, where exactly one event is meant: a
 // record tied to no event has no event to date it or to tell it (the
 // diplomatic ledgers date one by the skip, nativeDiplomaticDirector.js).
-// Nothing is invented and nothing is dropped here; what is still wrong after it
+// No causal events are discarded or invented here; chronological snapshots of
+// one storyline are folded into its latest state. What is still wrong after it
 // is the check's and the salvage's as before.
 //
 // Pure, and loads in plain Node.
 
+import { gameDateDayNumber } from "../../runtime/gameDates.js";
+import { localPoliticalClaimRows, resolveAnnotatedScheduleClaim } from "./politicalClaimWire.js";
+
 // An event's impacts (gameplaySchemas.js impactsSchema and the folded skip's projectOps).
 export const EVENT_IMPACT_KEYS = Object.freeze([
-  "actionIds", "createdChats", "polityChanges", "politicalActorOps", "regionTransfers", "regionControlOps",
-  "unitOps", "markerOps", "spyOps", "institutionLifecycleOps", "reports", "regionClaims", "strikes", "groupOps", "projectOps",
+  "actionIds", "createdChats", "polityChanges", "politicalActorOps", "politicalPressureSignals", "regionTransfers", "regionControlOps",
+  "unitOps", "forces", "markerOps", "spyOps", "institutionLifecycleOps", "reports", "regionClaims", "strikes", "groupOps", "projectOps",
 ]);
 // The answer's ledgers whose readers take a record as a line or an object (nativeWarLedger.js
 // decodeWarUpdates, nativeDiplomaticDirector.js, nativeWorldDirector.js decodeWorldStorylineUpdates,
@@ -53,6 +57,10 @@ export const LEDGER_ALIASES = Object.freeze({
   warOps: "warUpdates", relationOps: "relationUpdates", agreementOps: "agreementUpdates", puppetOps: "puppetUpdates", storylineOps: "storylineUpdates",
 });
 const LEDGER_NAMES = [...ANSWER_LEDGER_KEYS, ...Object.keys(LEDGER_ALIASES)];
+// For these records the enclosing event is the causal address, not a number
+// the model has to count. Legacy answer-level records still use their reader.
+export const EVENT_LOCAL_LEDGER_KEYS = Object.freeze(["puppetUpdates", "storylineUpdates"]);
+const LOCAL_LEDGER_SET = new Set(EVENT_LOCAL_LEDGER_KEYS);
 const ledgerOf = (name) => LEDGER_ALIASES[name] ?? name;
 
 const isRecord = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -95,21 +103,166 @@ const withEventNumbers = (line, key, events, fallback = []) => {
   return parts.join("~");
 };
 
+// Storyline rows on different, dated causal events can be successive snapshots
+// of one process, not competing canonical records. Keep the latest state,
+// cumulative participants and every causal event number. Only unambiguous
+// local text rows qualify: root-level records, same-day conflicts, malformed
+// rows and over-cap groups remain for the existing strict validator.
+const consolidateLocalStorylines = (own, local, events, stopDate) => {
+  if (own.length + local.length > 16) return local;
+  const horizon = gameDateDayNumber(stopDate);
+  if (horizon === null) return local;
+  const rootIds = new Set(own.map(row => text(typeof row === "string" ? row.split("~", 1)[0] : row?.id)));
+  const byId = new Map();
+  for (const [index, row] of local.entries()) {
+    const id = text(typeof row === "string" ? row.split("~", 1)[0] : row?.id);
+    if (!id) continue;
+    if (!byId.has(id)) byId.set(id, []);
+    byId.get(id).push({ index, row });
+  }
+  const replacements = new Map();
+  for (const [id, entries] of byId) {
+    if (entries.length < 2 || rootIds.has(id) || entries.length > 12) continue;
+    const parsed = entries.map(({ row, index }) => {
+      if (typeof row !== "string") return null;
+      const fields = row.split("~");
+      if (fields.length < 10 || !text(fields.slice(9).join("~")) ||
+          !["active", "dormant", "resolved"].includes(text(fields[1]).toLowerCase()) ||
+          !/^\d+$/.test(text(fields[8])) ||
+          [2,3].some(i => !text(fields[i]) || !Number.isFinite(Number(fields[i])) || Number(fields[i]) < 0 || Number(fields[i]) > 100) ||
+          (text(fields[4]) && gameDateDayNumber(fields[4]) === null)) return null;
+      const eventIndex = Number(fields[8]) - 1;
+      const day = gameDateDayNumber(events[eventIndex]?.date);
+      return day === null || day > horizon ? null : { fields, day, index, eventIndex };
+    });
+    if (parsed.some(row => row === null)) continue;
+    parsed.sort((a,b) => a.day - b.day);
+    if (parsed.some((row,i) => i > 0 && row.day === parsed[i-1].day)) continue;
+    const starts = new Set(parsed.map(row => text(row.fields[4])).filter(Boolean));
+    if (starts.size > 1) continue;
+    const participants = [...new Set(parsed.flatMap(row => row.fields[7].split(",").map(text).filter(Boolean)))];
+    if (participants.length > 12) continue;
+    const latest = [...parsed.at(-1).fields];
+    // Optional identity metadata may be omitted on an existing process.
+    for (const i of [4,5,6]) {
+      latest[i] = [...parsed].reverse().map(row => row.fields[i]).find(value => text(value)) ?? "";
+    }
+    latest[7] = participants.join(",");
+    latest[8] = parsed.map(row => row.eventIndex + 1).join(",");
+    const first = entries[0].index;
+    replacements.set(first, latest.join("~"));
+    for (const { index } of entries.slice(1)) replacements.set(index, null);
+  }
+  return local.map((row,index) => replacements.has(index) ? replacements.get(index) : row).filter(row => row !== null);
+};
+
+// A root-level political operation may still carry an explicit causal address.
+// Bind exact ids or zero-based indexes before chronological sorting; an
+// unaddressed operation is NOT a political fact about some guessed event.
+const rootAddress = (row, events) => {
+  const hasId = Object.hasOwn(row,"eventId"), hasIndex = Object.hasOwn(row,"eventIndex");
+  if (!hasId && !hasIndex) return -1;
+  const matches = hasId && typeof row.eventId==="string" && row.eventId
+    ? events.flatMap((e,i)=>e?.id===row.eventId?[i]:[]) : [];
+  if (hasId && matches.length!==1) return -1;
+  if (hasIndex && (!Number.isInteger(row.eventIndex) || row.eventIndex<0 || row.eventIndex>=events.length || !isRecord(events[row.eventIndex]))) return -1;
+  if (hasId && hasIndex && matches[0]!==row.eventIndex) return -1;
+  return hasId?matches[0]:row.eventIndex;
+};
+const rootRows = value => {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") { try { const parsed=JSON.parse(value); return Array.isArray(parsed)?parsed:null; } catch {} }
+  return null;
+};
+const relocateRootPoliticalOps = (next, moved) => {
+  const rows=rootRows(next.politicalActorOps);
+  if (!rows) return false;
+  const remaining=[];
+  for (const row of rows) {
+    if (!isRecord(row)) { remaining.push(row); continue; }
+    const index=rootAddress(row,next.events);
+    const {eventId:_id,eventIndex:_index,...op}=row;
+    const event=next.events[index];
+    if(index<0 || !isRecord(event) || Object.keys(op).some(key=>!["op","polityKey","argsJson"].includes(key)) ||
+       !["op","polityKey","argsJson"].every(key=>typeof op[key]==="string"&&op[key].trim()) ||
+       (event.impacts!==undefined&&!isRecord(event.impacts)) ||
+       (event.impacts?.politicalActorOps!==undefined&&!Array.isArray(event.impacts.politicalActorOps))) { remaining.push(row);continue; }
+    const existing=event.impacts?.politicalActorOps??[];
+    const duplicate=existing.some(e=>e?.op===op.op&&e?.polityKey===op.polityKey&&e?.argsJson===op.argsJson);
+    if(!duplicate)next.events[index]={...event,impacts:{...event.impacts,politicalActorOps:[...existing,op]}};
+    moved.push({event:index,field:"politicalActorOps",to:"impacts.politicalActorOps"});
+  }
+  if(remaining.length===rows.length)return false;
+  if(remaining.length)next.politicalActorOps=remaining;else delete next.politicalActorOps;
+  return true;
+};
+
+// An explicit order-outcome association is the same stable link as actionIds.
+// Refuse contradictory addresses, and let the existing queued-id validator
+// decide which ids are actually authorized in the current turn.
+const relocateRootActionAssociations = (next,moved) => {
+  const rows=rootRows(next.actionOutcomeAssociations);
+  if(!rows)return false;
+  const address=row=>isRecord(row)&&typeof row.actionId==="string"&&row.actionId.trim()&&
+    Object.keys(row).every(key=>["actionId","eventId","eventIndex"].includes(key))?rootAddress(row,next.events):-1;
+  const remaining=[];
+  for(const row of rows){
+    const index=address(row),event=next.events[index],id=row?.actionId;
+    if(index<0||!isRecord(event)||
+       (event.impacts!==undefined&&!isRecord(event.impacts))||
+       (event.impacts?.actionIds!==undefined&&!Array.isArray(event.impacts.actionIds))||
+       rows.some(other=>other?.actionId===id&&address(other)!==index)||
+       next.events.some((e,i)=>i!==index&&asList(e?.impacts?.actionIds).includes(id))){remaining.push(row);continue;}
+    const existing=event.impacts?.actionIds??[];
+    if(!existing.includes(id))next.events[index]={...event,impacts:{...event.impacts,actionIds:[...existing,id]}};
+    moved.push({event:index,field:"actionOutcomeAssociations",to:"impacts.actionIds"});
+  }
+  if(remaining.length===rows.length)return false;
+  if(remaining.length)next.actionOutcomeAssociations=remaining;else delete next.actionOutcomeAssociations;
+  return true;
+};
+
 // { payload, moved: [{ event, field, to }] }: the answer with every misplaced part where it belongs (a new object
 // where anything moved; the same one where nothing did).
 export const reshelveJumpAnswer = (payload) => {
   if (!isRecord(payload) || !Array.isArray(payload.events)) return { payload, moved: [] };
   const moved = [];
   const ledgers = {};
+  const localClaims = [];
   const lifted = (key, value, event, index) => {
     // A ledger record: a line as it was written, citing this event where it cites none; an object bound to
     // this event where it names none.
     const records = linesOf(value).map((record) => {
+      if (LOCAL_LEDGER_SET.has(key)) {
+        if (typeof record === "string") {
+          const parts = record.split("~"), at = LEDGER_EVENT_FIELD[key];
+          // Keep the existing line layout (empty event slot on the wire).
+          // A number written in that slot never overrides the enclosing event.
+          if (parts.length <= at) {
+            moved.push({ event: index, field: key, to: "refused malformed local record" });
+            return null;
+          }
+          // The native storyline decoder already treats a nonnumeric last
+          // field in the omitted event slot as state. Recover that exact shape
+          // BEFORE writing the causal number, so we never overwrite its prose.
+          if (key === "storylineUpdates" && parts.length === at + 1 && text(parts[at]) && !/^\d+(?:\s*,\s*\d+)*$/.test(text(parts[at]))) {
+            parts.splice(at, 0, "");
+          }
+          parts[at] = String(index + 1);
+          return parts.join("~");
+        }
+        if (isRecord(record)) {
+          const { eventIds: _ids, eventIndexes: _indexes, ...fields } = record;
+          return { ...fields, ...(event.id ? { eventIds: [event.id] } : { eventIndexes: [index] }) };
+        }
+        moved.push({ event: index, field: key, to: "refused malformed local record" });
+        return null;
+      }
       if (typeof record === "string") return withEventNumbers(record, key, payload.events, [index + 1]);
       return isRecord(record) && !asList(record.eventIndexes).length && !asList(record.eventIds).length
         ? { ...record, ...(event.id ? { eventIds: [event.id] } : { eventIndexes: [index] }) }
         : record;
-    });
+    }).filter(record => record !== null);
     if (records.length === 0) return false;
     ledgers[key] = [...(ledgers[key] ?? []), ...records];
     return true;
@@ -118,13 +271,37 @@ export const reshelveJumpAnswer = (payload) => {
     if (!isRecord(event)) return event;
     const misplaced = [...EVENT_IMPACT_KEYS, ...LEDGER_NAMES].filter((key) => event[key] !== undefined);
     const inImpacts = isRecord(event.impacts) ? LEDGER_NAMES.filter((key) => event.impacts[key] !== undefined) : [];
-    if (misplaced.length === 0 && inImpacts.length === 0) return event;
+    const hasLocalClaims = Object.hasOwn(event, "politicalClaims") || (isRecord(event.impacts) && Object.hasOwn(event.impacts, "politicalClaims"));
+    const hasNestedBeat = isRecord(event.impacts) && Object.hasOwn(event.impacts,"scriptedBeat");
+    if (misplaced.length === 0 && inImpacts.length === 0 && !hasLocalClaims && !hasNestedBeat) return event;
     const next = { ...event };
     const impacts = isRecord(event.impacts) ? { ...event.impacts } : {};
+    if(hasNestedBeat && typeof impacts.scriptedBeat==="string" && impacts.scriptedBeat.trim() &&
+       (!Object.hasOwn(next,"scriptedBeat") || next.scriptedBeat===impacts.scriptedBeat)){
+      next.scriptedBeat=impacts.scriptedBeat;
+      delete impacts.scriptedBeat;
+      moved.push({event:index,field:"impacts.scriptedBeat",to:"scriptedBeat"});
+    }
+    for (const [source, field] of [[next, "politicalClaims"], [impacts, "impacts.politicalClaims"]]) {
+      if (!Object.hasOwn(source, "politicalClaims")) continue;
+      // Preserve every supplied claim, including malformed metadata, before
+      // generic schema salvage can discard an incorrectly nested ledger.
+      const raw = source.politicalClaims;
+      delete source.politicalClaims;
+      if (typeof raw === "string" || (Array.isArray(raw) && raw.every(line=>typeof line==="string"))) {
+        for (const line of linesOf(raw).flatMap(linesOf)) {
+          for (const row of localPoliticalClaimRows(line,event)) localClaims.push(String(index + 1) + "~" + row);
+        }
+      } else {
+        // Preserve the existing malformed-metadata diagnostic, not fake claims.
+        localClaims.push("malformed local claim");
+      }
+      moved.push({ event: index, field, to: "politicalClaims" });
+    }
     for (const key of inImpacts) {
       const value = impacts[key];
       delete impacts[key];
-      if (lifted(ledgerOf(key), value, event, index)) moved.push({ event: index, field: `impacts.${key}`, to: ledgerOf(key) });
+      if (lifted(ledgerOf(key), value, event, index) || LOCAL_LEDGER_SET.has(ledgerOf(key))) moved.push({ event: index, field: `impacts.${key}`, to: ledgerOf(key) });
     }
     for (const key of misplaced) {
       const value = next[key];
@@ -136,13 +313,34 @@ export const reshelveJumpAnswer = (payload) => {
         moved.push({ event: index, field: key, to: `impacts.${key}` });
         continue;
       }
-      if (lifted(ledgerOf(key), value, event, index)) moved.push({ event: index, field: key, to: ledgerOf(key) });
+      if (lifted(ledgerOf(key), value, event, index) || LOCAL_LEDGER_SET.has(ledgerOf(key))) moved.push({ event: index, field: key, to: ledgerOf(key) });
     }
     if (Object.keys(impacts).length > 0 || isRecord(event.impacts)) next.impacts = impacts;
     return next;
   });
   const next = { ...payload, events };
   let changed = moved.length > 0;
+  if(relocateRootPoliticalOps(next,moved))changed=true;
+  if(relocateRootActionAssociations(next,moved))changed=true;
+  // An empty misplaced binding carries no event identity or canonical write.
+  if(next.scriptedBeat===""){delete next.scriptedBeat;changed=true;}
+  if(Array.isArray(next.politicalClaims) && next.politicalClaims.every(line=>typeof line==="string")){
+    next.politicalClaims=next.politicalClaims.flatMap(linesOf).join("\n");
+    changed=true;
+  }
+  if (localClaims.length && (next.politicalClaims === undefined || typeof next.politicalClaims === "string")) {
+    next.politicalClaims = [text(next.politicalClaims), ...localClaims].filter(Boolean).join("\n");
+  }
+  if(typeof next.politicalClaims==="string" && next.politicalClaims.trim()){
+    const claims=next.politicalClaims.split(/\r?\n/).map(line=>{
+      const recovered=resolveAnnotatedScheduleClaim(line.trim(),events);
+      if(!recovered)return line;
+      changed=true;
+      moved.push({event:recovered.event,field:"politicalClaims",to:"numbered political claim"});
+      return recovered.row;
+    });
+    next.politicalClaims=claims.join("\n");
+  }
   // A made-up ledger name at the answer's top level is its ledger too.
   const aliased = {};
   for (const [alias, key] of Object.entries(LEDGER_ALIASES)) {
@@ -159,7 +357,9 @@ export const reshelveJumpAnswer = (payload) => {
     own.forEach((record, index) => {
       if (record !== written[index]) moved.push({ event: null, field: key, to: `${key} (event numbers)` });
     });
-    const all = [...own, ...(ledgers[key] ?? [])];
+    const local = ledgers[key] ?? [];
+    const consolidated = key === "storylineUpdates" ? consolidateLocalStorylines(own, local, events, payload.stopDate) : local;
+    const all = [...own, ...consolidated];
     if (!ledgers[key] && !aliased[key] && own.every((record, index) => record === written[index])) continue;
     changed = true;
     // Lines stay the one text the field always was; a record written as an object makes it a list.

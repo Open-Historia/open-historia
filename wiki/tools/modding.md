@@ -19,8 +19,8 @@ file someone sent you. **Find mods in the Community tab** opens the **Mods** of 
 
 ## Sprites, buttons and menus of its own
 
-A mod can put **sprites** on the game's own screen: pictures with their own scripts, like a Scratch
-project. In the mod editor, **Sprites** is laid out like Scratch. On the left are the chosen sprite's
+A mod can put **sprites** on the game's own screen: pictures with their own scripts, played
+frame by frame. In the mod editor, **Sprites** is laid out as a sprite project: on the left are the chosen sprite's
 **Code**, **Costumes** and **Sounds**. On the right is the stage: the game's screen scaled down, with
 the game's own buttons where the game puts them. Under it are the chosen sprite's name, x, y, show,
 size and direction, and every sprite as a tile. **Add a sprite**, give it costumes (your own PNG,

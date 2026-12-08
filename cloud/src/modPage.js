@@ -60,7 +60,7 @@ input[type="checkbox"] { width:1.15rem; height:1.15rem; min-height:0; padding:0;
 <script>
 (() => {
   const CATEGORY = { harassment: "Harassment", hate: "Hate", threats: "Threats", "sexual-content": "Sexual content", cheating: "Cheating", spam: "Spam", "offensive-name": "Offensive name", other: "Something else" };
-  const ACTIONS = { warn: "Warn", mute: "Mute in multiplayer", unmute: "Lift the mute", ban: "Ban from multiplayer", unban: "Lift the ban", "reset-stats": "Reset stats", rename: "Rename", "hide-profile": "Hide profile", "unhide-profile": "Show profile again", "set-role": "Change role", "report-resolved": "Report resolved", "report-dismissed": "Report dismissed" };
+  const ACTIONS = { warn: "Warn", mute: "Mute in multiplayer", unmute: "Lift the mute", ban: "Ban from multiplayer", unban: "Lift the ban", "reset-stats": "Reset stats", rename: "Rename", "hide-profile": "Hide profile", "unhide-profile": "Show profile again", "set-role": "Change role", "report-resolved": "Report resolved", "report-dismissed": "Report dismissed", "sanction-inherited": "Came with an unverified email address" };
   const fromHash = new URLSearchParams(location.hash.slice(1)).get("t");
   if (fromHash) { sessionStorage.setItem("oh-mod-token", fromHash); history.replaceState(null, "", location.pathname); }
   const token = sessionStorage.getItem("oh-mod-token") || "";
@@ -159,8 +159,8 @@ input[type="checkbox"] { width:1.15rem; height:1.15rem; min-height:0; padding:0;
             el("span", { class: "pill", text: account.stats.turns.toLocaleString() + " turns" }),
             el("span", { class: "pill", text: account.stats.outputTokens.toLocaleString() + " output tokens" }),
             el("span", { class: "pill", text: account.stats.imports.toLocaleString() + " imports" }),
-            account.ban ? el("span", { class: "pill hot", text: "Banned " + until(account.ban) + ": " + account.ban.reason }) : null,
-            account.mute ? el("span", { class: "pill hot", text: "Muted " + until(account.mute) + ": " + account.mute.reason }) : null,
+            account.ban ? el("span", { class: "pill hot", text: "Banned " + until(account.ban) + ": " + account.ban.reason + (account.ban.inherited ? " (inherited from an earlier account with this unverified address)" : "") }) : null,
+            account.mute ? el("span", { class: "pill hot", text: "Muted " + until(account.mute) + ": " + account.mute.reason + (account.mute.inherited ? " (inherited from an earlier account with this unverified address)" : "") }) : null,
             account.warning ? el("span", { class: "pill", text: "Warned: " + account.warning }) : null)),
         el("section", { class: "card" }, el("h3", { style: "margin:0 0 .6rem;font-size:1rem", text: "Act" }),
           el("div", { class: "grid" }, el("label", {}, "Action", action), roleRow), durationRow, nameRow, el("label", {}, "Reason", reason),

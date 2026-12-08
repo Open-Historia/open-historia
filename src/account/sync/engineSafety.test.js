@@ -24,12 +24,13 @@ test("cloud I1: a game revived after the cron collected its chunks reaches every
   // The chunks were uploaded days ago; two looks of the cron a day apart collect them.
   env.BLOBS.ageAll("u/", 3 * 86_400);
   const now = Date.now();
-  const chunks = () => [...env.BLOBS.objects.keys()].filter((key) => key.includes("/c/")).length;
-  const before = chunks();
+  const packs = () => [...env.BLOBS.objects.keys()].filter((key) => key.includes("/p/")).length;
+  const before = packs();
   await runScheduled(env, { at: now });
   await runScheduled(env, { at: now + 86_400_000 + 60_000 });
-  const live = await env.DB.prepare("SELECT COUNT(DISTINCT j.value) AS n FROM sync_items i, json_each(i.chunks) j WHERE i.deleted = 0").first("n");
-  assert.equal(chunks(), live, "only the live settings' chunks are left");
+  const live = await env.DB.prepare("SELECT COUNT(DISTINCT j.value) AS n FROM sync_items i, json_each(i.packs) j WHERE i.deleted = 0").first("n");
+  assert.equal(live, 1, "the settings were moved to a pack of their own when the game they shared one with went");
+  assert.equal(packs(), live, "only the live settings' pack is left");
   assert.ok(before > live);
   // The desktop changed the game meanwhile: it comes back, every chunk with it.
   a.save("g1", "Rome", { turn: 2, notes: "x".repeat(5000) });

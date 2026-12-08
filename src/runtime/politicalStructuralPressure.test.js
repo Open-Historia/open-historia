@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { normalizePoliticalActors } from "./politicalActors.js";
-import { derivePoliticalStructuralSignals, heldRegionCounts } from "./politicalStructuralPressure.js";
+import { derivePoliticalStructuralSignals, heldRegionCounts, politicalTerritorySnapshot } from "./politicalStructuralPressure.js";
 
 const baseWorld = () => ({
   politicalActors: normalizePoliticalActors({
@@ -139,8 +139,22 @@ test("names that are not actor keys resolve through the profile lookup, once per
   const result = derivePoliticalStructuralSignals(world, { months: 1, updatedAt: "2014-04-22" });
   assert.deepEqual(Object.keys(result), ["A", "B"]);
   const relation = result.A.find((entry) => entry.source.id === "relations:A");
-  assert.match(relation.source.note, /^3 materially strained/);
+  assert.match(relation.source.note, /^2 materially strained/);
   assert.ok(result.A.some((entry) => entry.source.id === "wars:A:active"));
+});
+
+test("B2 canonical bilateral climate wins over hostile legacy aliases", () => {
+  const world = baseWorld();
+  world.polityOverrides = { A: { name: "Republic of A", aliases: ["Old A"] } };
+  const canonical = { a: "B", b: "A", score: 60 };
+  const legacy = { a: "Old A", b: "B", score: -90 };
+  const opts = { months: 1, updatedAt: "2014-04-22" };
+  for (const relations of [[canonical, legacy], [legacy, canonical]]) {
+    world.relations = relations;
+    assert.deepEqual(derivePoliticalStructuralSignals(world, opts), {});
+  }
+  world.relations = [legacy, { a: "Republic of A", b: "B", score: 60 }];
+  assert.deepEqual(derivePoliticalStructuralSignals(world, opts), {});
 });
 
 const territoryWorld = () => ({
@@ -209,15 +223,136 @@ test("an open puppet feels sovereignty pressure; a covert one or a released one 
   assert.equal(derivePoliticalStructuralSignals(world, { months: 1, updatedAt: "2014-04-22" }).A, undefined);
 });
 
-test("a net loss of ground since the clock last advanced raises national identity pressure", () => {
+test("a genuine net loss raises national identity pressure; untagged legacy counts cannot prove it", () => {
   const world = territoryWorld();
   world.politicalSimulation = { heldRegions: { A: 10, B: 3 } };
-  const result = derivePoliticalStructuralSignals(world, { months: 1, updatedAt: "2014-04-22" });
+  const opts = { months: 1, updatedAt: "2014-04-22" };
+  assert.equal(derivePoliticalStructuralSignals(world, opts).A, undefined);
+  const previousWorld = structuredClone(world);
+  for (let i=7;i<=10;i++) {
+    previousWorld.regionOwnershipOverrides["a"+i] = "A";
+    world.regionOwnershipOverrides["a"+i] = "B";
+  }
+  const result = derivePoliticalStructuralSignals(world, { ...opts, previousWorld });
   const lost = signalFor(result, "A", "territory:A:lost");
   assert.equal(lost.issue, "national_identity");
   assert.match(lost.source.note, /^Lost 4 region/);
   assert.equal(signalFor(result, "B", "territory:B:lost"), undefined);
+  const regionCatalog = Object.entries(previousWorld.regionOwnershipOverrides).map(([id,country])=>({id,country}));
+  const snapshot = politicalTerritorySnapshot(previousWorld,regionCatalog);
+  world.politicalSimulation = { heldRegions: snapshot.held, heldRegionBasis: snapshot.basis };
+  assert.ok(signalFor(derivePoliticalStructuralSignals(world, {...opts,regionCatalog}),"A","territory:A:lost"));
+  assert.equal(signalFor(derivePoliticalStructuralSignals(world, {...opts,regionCatalog:regionCatalog.slice(1)}),"A","territory:A:lost"),undefined);
+});
 
-  delete world.politicalSimulation;
-  assert.equal(derivePoliticalStructuralSignals(world, { months: 1, updatedAt: "2014-04-22" }).A, undefined);
+test("B2 native pressure distinguishes absent and malformed readings from real zero", () => {
+  for (const invalid of [null, undefined, "", false, "0", NaN, -1, 101]) {
+    const world = baseWorld();
+    world.countryStats.A = { stability: invalid, economy: { inflation: 6, unemployment: 8, gdpGrowth: 0 }, customStats: { nationalStability: 0, inflation: 70, unemployment: 50 } };
+    world.countryStatsHistory = { A: [{ date: "2014-03-22", inflation: invalid === -1 || invalid === 101 ? null : invalid, unemployment: invalid, stability: 80 }] };
+    assert.deepEqual(derivePoliticalStructuralSignals(world, { months: 1, updatedAt: "2014-04-22" }), {}, String(invalid));
+  }
+  const world = baseWorld();
+  world.countryStats.A = { stability: 0, economy: { inflation: 6, unemployment: 8, gdpGrowth: 0 } };
+  world.countryStatsHistory = { A: [{ date: "2014-03-22", inflation: 0, unemployment: 0, stability: 80 }] };
+  const signals = derivePoliticalStructuralSignals(world, { months: 1, updatedAt: "2014-04-22" });
+  assert.ok(issuesFor(signals, "A").has("institutional_trust"));
+  assert.ok(issuesFor(signals, "A").has("cost_of_living"));
+  assert.ok(issuesFor(signals, "A").has("unemployment"));
+});
+
+test("B2 only dated prior readings supply deterioration; a native sheet wins over aliases", () => {
+  const world = baseWorld();
+  world.polityOverrides = { A: { name: "Republic of A", aliases: ["Old A"] } };
+  world.countryStats.A = { stability: 60, economy: { inflation: 6, unemployment: 8 } };
+  world.countryStats["Old A"] = { stability: 0, economy: { inflation: 90, unemployment: 90 } };
+  world.countryStatsHistory = { A: [{ date: "2014-03-22", inflation: 6, unemployment: 8, stability: 60 }, { date: "2014-04-10", inflation: 0, unemployment: 0, stability: 100 }, { inflation: 0, unemployment: 0, stability: 100 }, { date: "invalid", inflation: 0, unemployment: 0, stability: 100 }] };
+  const opts = { months: 1, fromDate: "2014-03-22", updatedAt: "2014-04-22" };
+  assert.deepEqual(derivePoliticalStructuralSignals(world, opts), {});
+  delete world.countryStats.A;
+  assert.ok(issuesFor(derivePoliticalStructuralSignals(world, opts), "A").has("cost_of_living"));
+  world.countryStats["Republic of A"] = { stability: 90 };
+  assert.deepEqual(derivePoliticalStructuralSignals(world, opts), {});
+});
+
+test("B2 observed deterioration is bounded separately from persistent stress", () => {
+  const world = baseWorld();
+  world.countryStats.A = { stability: 60, economy: { inflation: 6, unemployment: 8 } };
+  const previousWorld = baseWorld();
+  previousWorld.countryStats.A = { stability: 80, economy: { inflation: 1, unemployment: 4 } };
+  const opts = { updatedAt: "2015-03-22", previousWorld };
+  const one = derivePoliticalStructuralSignals(world, { ...opts, months: 1 });
+  const year = derivePoliticalStructuralSignals(world, { ...opts, months: 12 });
+  assert.deepEqual(one, year);
+  assert.match(signalFor(one, "A", "stats:A:inflation").source.note, /rose from 1% to 6%/);
+  assert.deepEqual(derivePoliticalStructuralSignals(world, { ...opts, previousWorld: world, months: 1 }), {});
+  world.countryStats.A.economy.inflation = 15;
+  const ongoing = derivePoliticalStructuralSignals(world, { ...opts, months: 12 });
+  assert.ok(signalFor(ongoing, "A", "stats:A:inflation").salience > signalFor(one, "A", "stats:A:inflation").salience);
+});
+
+test("B2 native weariness is authoritative, not a second war-age estimate", () => {
+  const world=baseWorld();
+  world.wars=[{id:"w",status:"active",sideA:["A"],sideB:["B"],startedDate:"2010-01-01"}];
+  world.warWeariness=[{country:"A",value:80},{country:"B",value:10}];
+  const opts={months:1,updatedAt:"2014-04-22"};
+  const result=derivePoliticalStructuralSignals(world,opts);
+  const a=signalFor(result,"A","wars:A:weariness");
+  const b=signalFor(result,"B","wars:B:weariness");
+  assert.ok(a.strain>b.strain);
+  assert.equal(result.A.filter(x=>x.issue==="war_weariness").length,1);
+  assert.match(a.source.note,/80\/100/);
+  world.warWeariness=[];
+  assert.equal(signalFor(derivePoliticalStructuralSignals(world,opts),"A","wars:A:weariness"),undefined);
+  world.wars[0].status="ended";
+  world.warWeariness=[{country:"A",value:40}];
+  const peace=derivePoliticalStructuralSignals(world,opts);
+  assert.ok(signalFor(peace,"A","wars:A:weariness"));
+  assert.equal(signalFor(peace,"A","wars:A:active"),undefined);
+});
+
+test("B2 a late war start does not apply the whole skip; alias participants count once", () => {
+  const world=baseWorld();
+  world.polityOverrides={A:{name:"Republic of A",aliases:["Old A"]}};
+  const previousWorld=structuredClone(world);
+  world.warWeariness=[];
+  world.wars=[{id:"w",status:"active",sideA:["A","Old A"],sideB:["B"],startedDate:"2014-12-25"}];
+  const opts={months:12,fromDate:"2014-01-01",updatedAt:"2015-01-01",previousWorld};
+  const late=signalFor(derivePoliticalStructuralSignals(world,opts),"A","wars:A:active");
+  assert.match(late.source.note,/1 active war/);
+  assert.ok(late.salience<8);
+  world.wars[0].startedDate="2014-02-01";
+  const early=signalFor(derivePoliticalStructuralSignals(world,opts),"A","wars:A:active");
+  assert.ok(early.salience>late.salience*4);
+  world.wars[0].startedDate="2015-01-02";
+  assert.deepEqual(derivePoliticalStructuralSignals(world,opts),{});
+});
+
+test("B2 unknown controllers cannot prove occupation or foreign claims; baked holders can", () => {
+  const world=baseWorld();
+  world.regionSovereigntyOverrides={r1:"A",r2:"A"};
+  world.regionClaimants={r1:["A"],r2:["A"],r3:["A"]};
+  const opts={months:1,updatedAt:"2014-04-22"};
+  assert.deepEqual(derivePoliticalStructuralSignals(world,opts),{});
+  const regionCatalog=[{id:"r1",country:"A"},{id:"r2",country:"B"},{id:"r3",country:"Other polity"}];
+  const signals=derivePoliticalStructuralSignals(world,{...opts,regionCatalog});
+  assert.match(signalFor(signals,"A","territory:A:occupied").source.note,/^1 region/);
+  assert.match(signalFor(signals,"A","territory:A:claims").source.note,/^Claims 1 region/);
+  world.groupAreas={r1:"Rebels"};
+  assert.ok(signalFor(derivePoliticalStructuralSignals(world,{...opts,regionCatalog}),"A","groups:A:regionalism"));
+});
+
+test("B2 a first transfer of baked land is a loss, but removing a redundant override is not", () => {
+  const previousWorld=baseWorld();
+  previousWorld.regionOwnershipOverrides={r2:"A"};
+  const world=structuredClone(previousWorld);
+  const regionCatalog=[{id:"r1",country:"A"},{id:"r2",country:"A"},{id:"r3",country:"A"}];
+  world.regionOwnershipOverrides={r1:"B"};
+  const opts={months:1,updatedAt:"2014-04-22",previousWorld};
+  assert.deepEqual(derivePoliticalStructuralSignals(world,opts),{});
+  const withMap=derivePoliticalStructuralSignals(world,{...opts,regionCatalog});
+  assert.match(signalFor(withMap,"A","territory:A:lost").source.note,/^Lost 1 region/);
+  assert.deepEqual(heldRegionCounts(world,undefined,regionCatalog),{A:2,B:1});
+  world.regionOwnershipOverrides={};
+  assert.deepEqual(derivePoliticalStructuralSignals(world,{...opts,regionCatalog}),{});
 });

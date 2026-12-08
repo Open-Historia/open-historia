@@ -12,6 +12,7 @@ import { buildWorldGrid, distanceTo, kmBetween, seasOf } from "./fronts/worldGri
 import { syntheticMap } from "./fronts/syntheticMap.js";
 import {
   AIRCRAFT_WEAPONS,
+  BEAM_WEAPONS,
   NUCLEAR_WEAPONS,
   SEA_LAUNCH_KM,
   STRIKES_KEPT_MOST,
@@ -20,6 +21,7 @@ import {
   STRIKE_WEAPONS,
   findStrikePlace,
   fliesAsAircraft,
+  isBeam,
   isNuclear,
   normalizeStrike,
   normalizeStrikes,
@@ -33,12 +35,17 @@ import {
 
 const strike = (extra = {}) => ({ id: "strike:2024-03-01:0", eventId: "e1", date: "2024-02-20", owner: "Aland", weapon: "silo missile", count: 3, down: 1, from: { name: "structure: Silo North", lng: 21.5, lat: 51.25 }, to: { name: "city: Brod", lng: 30.5, lat: 51.5 }, ...extra });
 
-test("the weapons a strike is made with: three are nuclear, two fly as aircraft", () => {
-  assert.deepEqual([...STRIKE_WEAPONS], ["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run"]);
+test("the weapons a strike is made with: three are nuclear, two fly as aircraft, one comes down as a beam", () => {
+  assert.deepEqual([...STRIKE_WEAPONS], ["silo missile", "submarine missile", "missile strike", "nuclear bomber", "bombing run", "orbital beam"]);
   assert.deepEqual(STRIKE_WEAPONS.filter(isNuclear), [...NUCLEAR_WEAPONS]);
   assert.deepEqual([...NUCLEAR_WEAPONS], ["silo missile", "submarine missile", "nuclear bomber"]);
   assert.deepEqual(STRIKE_WEAPONS.filter(fliesAsAircraft), [...AIRCRAFT_WEAPONS]);
   assert.deepEqual([...AIRCRAFT_WEAPONS], ["nuclear bomber", "bombing run"]);
+  assert.deepEqual(STRIKE_WEAPONS.filter(isBeam), [...BEAM_WEAPONS]);
+  assert.deepEqual([...BEAM_WEAPONS], ["orbital beam"]);
+  assert.equal(isNuclear("orbital beam") || fliesAsAircraft("orbital beam"), false);
+  assert.equal(normalizeStrike(strike({ weapon: "orbital beam" })).weapon, "orbital beam");
+  assert.equal(normalizeStrike(strike({ weapon: "death ray" })), null);
 });
 
 test("a strike is kept as what it is: who, with what, how many, how many shot down, and its two places", () => {
@@ -131,12 +138,15 @@ test("a strike nobody gave a launching place sets off from what its owner has fo
     { name: "Silo West", kind: "missile silo", ownerCode: "Aland", lng: 29.9, lat: 51.5 },
   ];
   const units = [
-    { name: "3rd Submarine Flotilla", type: "naval", ownerCode: "Aland", lng: 26, lat: 53 },
-    { name: "Home Fleet", type: "naval", ownerCode: "Aland", lng: 25.5, lat: 51.5 },
     { name: "1st Bomber Wing", type: "air", ownerCode: "Aland", lng: 22, lat: 52.5 },
-    { name: "Enemy Fleet", type: "naval", ownerCode: "Borduria", lng: 29, lat: 51.5 },
   ];
-  const pick = (weapon, extra = {}) => pickStrikeOrigin({ weapon, owner: "Aland", to, markers, units, ...extra })?.name;
+  // (Fleets are the forces engine's: runtime/forces/fleets.js.)
+  const fleets = [
+    { name: "3rd Submarine Flotilla", kind: "submarines", owner: "Aland", lng: 26, lat: 53 },
+    { name: "Home Fleet", kind: "battleline", owner: "Aland", lng: 25.5, lat: 51.5 },
+    { name: "Enemy Fleet", kind: "battleline", owner: "Borduria", lng: 29, lat: 51.5 },
+  ];
+  const pick = (weapon, extra = {}) => pickStrikeOrigin({ weapon, owner: "Aland", to, markers, units, fleets, ...extra })?.name;
   // A missile from its silo: the one of strategic weight nearest what it is fired at, never one that is rubble or another's.
   assert.equal(pick("silo missile"), "Silo East");
   assert.deepEqual(pickStrikeOrigin({ weapon: "silo missile", owner: "aland", to, markers, units }), { name: "Silo East", lng: 23.5, lat: 51.5 });
@@ -145,8 +155,8 @@ test("a strike nobody gave a launching place sets off from what its owner has fo
   assert.equal(pickStrikeOrigin({ weapon: "silo missile", owner: "Aland", to, markers: russian, units })?.name, "Шахта Восток");
   // A submarine's from a formation at sea, the nearest; with none, from no structure (the turn puts it to sea).
   assert.equal(pick("submarine missile"), "3rd Submarine Flotilla");
-  assert.equal(pick("submarine missile", { units: units.filter((unit) => unit.name !== "3rd Submarine Flotilla") }), "Home Fleet");
-  assert.equal(pick("submarine missile", { units: [] }), undefined);
+  assert.equal(pick("submarine missile", { fleets: fleets.filter((fleet) => fleet.name !== "3rd Submarine Flotilla") }), "Home Fleet");
+  assert.equal(pick("submarine missile", { fleets: [] }), undefined);
   // Aircraft from an air formation, then from the nearest military site.
   assert.equal(pick("bombing run"), "1st Bomber Wing");
   assert.equal(pick("nuclear bomber", { units: [] }), "Silo East");
@@ -154,6 +164,8 @@ test("a strike nobody gave a launching place sets off from what its owner has fo
   // With no strategic site, a missile sets off from any military one; with nothing of its owner's, from nowhere the turn knows.
   assert.equal(pick("silo missile", { markers: markers.filter((marker) => !marker.strategic) }), "Alba Air Base");
   assert.equal(pick("missile strike"), "Silo East");
+  // A beam, like any other weapon, from the military site nearest its target.
+  assert.equal(pick("orbital beam"), "Silo East");
   assert.equal(pickStrikeOrigin({ weapon: "silo missile", owner: "Carpathia", to, markers, units }), null);
   assert.equal(pickStrikeOrigin({ weapon: "submarine missile", owner: "Aland", to, markers: [], units: [] }), null);
 });

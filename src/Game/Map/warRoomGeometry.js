@@ -126,7 +126,9 @@ export const planFeatures = ({ plans = [], known = [], pointed = "", labelOf = (
   const features = [];
   const add = (plan, theirs) => {
     const tone = planTone(plan, { theirs });
-    const properties = { plan: plan.id, tone, colour: PLAN_COLOURS[tone], pointed: plan.id === pointed, decoy: tone === "decoy", deploy: tone === "deploy" };
+    // (Another country's plan, on the forces engine, is drawn in that country's own colour: GameUI/forcesIntel.jsx.)
+    const colour = typeof plan.colour === "string" && plan.colour ? plan.colour : PLAN_COLOURS[tone];
+    const properties = { plan: plan.id, tone, colour, pointed: plan.id === pointed, decoy: tone === "decoy", deploy: tone === "deploy" };
     // A swarm's deployment is a place, not a line.
     if (tone === "deploy" && plan.form === "swarm") {
       const spot = Array.isArray(plan.ways?.[0]?.[0]) ? plan.ways[0][0] : null;

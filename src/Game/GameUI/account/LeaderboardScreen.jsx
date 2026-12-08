@@ -15,7 +15,7 @@ import { accountsOffered, useAccount } from "../../../account/session.js";
 import { useBackToClose } from "../../../runtime/backToClose.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { ACCENT, button, card, errorText, lead, note, pill, primary, row } from "./accountStyles.js";
-import { boardRows } from "./accountWords.js";
+import { boardRows, localDate } from "./accountWords.js";
 import { ProfileView } from "./ProfileView.jsx";
 import { RowOutlines } from "./RowOutlines.jsx";
 
@@ -73,7 +73,9 @@ export const LeaderboardScreen = ({ onOpenAccount }) => {
 
   useEffect(() => {
     let live = true;
-    fetchLeaderboard().then(
+    // Read when this screen opens, and by nothing else (account/public.js);
+    // a copy read in the last five minutes is shown without asking again.
+    fetchLeaderboard({ again: attempt > 0 }).then(
       (value) => {
         if (live) setData(value);
       },
@@ -150,13 +152,16 @@ export const LeaderboardScreen = ({ onOpenAccount }) => {
                   <span data-no-translate="" style={{ fontSize: "0.92rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.name}</span>
                   {entry.own && <span style={{ border: `1px solid ${ACCENT}`, borderRadius: "999px", color: ACCENT, flexShrink: 0, fontSize: "0.68rem", fontWeight: 750, padding: "0.05rem 0.45rem" }}>You</span>}
                 </span>
-                <span data-no-translate="" style={{ color: "rgba(255,255,255,0.86)", flexShrink: 0, fontSize: "0.9rem", fontVariantNumeric: "tabular-nums", fontWeight: 750 }}>{compactNumber(entry.value)}</span>
+                <span style={{ alignItems: "flex-end", display: "flex", flexDirection: "column", flexShrink: 0, gap: "0.1rem" }}>
+                  <span data-no-translate="" style={{ color: "rgba(255,255,255,0.86)", fontSize: "0.9rem", fontVariantNumeric: "tabular-nums", fontWeight: 750 }}>{compactNumber(entry.value)}</span>
+                  {entry.updated ? <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.68rem" }}>Updated {entry.updated}</span> : null}
+                </span>
               </button>
             </li>
           ))}
         </ol>
       )}
-      <p style={{ ...note, margin: 0 }}>Updated every hour. Open a player to see all their achievements.</p>
+      <p style={{ ...note, margin: 0 }}>Each player&apos;s numbers are updated once a day at most, so a row can be up to a day behind. Open a player to see all their achievements.</p>
     </div>
   );
 };

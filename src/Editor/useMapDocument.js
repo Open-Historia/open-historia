@@ -14,10 +14,16 @@ import { migrateDocumentOwners, OWNER_SCHEMA } from "./documentMigration.js";
 import { normalizeTagList } from "../runtime/countryTags.js";
 import { findPolityKey, renamePolityInDocument } from "../../server/polityRename.js";
 import { flagValueForStorage } from "../../server/flagSvg.js";
+import { drawableFlags, storableFlags } from "../runtime/flagDoor.js";
 import { mergeCityMarkers } from "./cityMarkers.js";
 import { mergePolityRoster } from "./polityRoster.js";
 import { withoutPolities } from "./scenarioPuppets.js";
-import { warGeographyOf } from "./warGeographyDoc.js";
+import { mergeStartingRelationEdit, rekeyStartingRelations, settleStartingRelationEdits, withoutStartingRelations } from "./scenarioStartingRelations.js";
+import { withSeaAirList, warGeographyOf } from "./warGeographyDoc.js";
+import {
+  stageGovernmentEdit, rekeyGovernmentEdits, removeGovernmentEdits,
+  settleGovernmentEditRows,
+} from "./scenarioGovernmentEdits.js";
 
 // The official editor ships a handful of region "types" carrying render +
 // gameplay settings. We seed the two core ones (Land / Coastal); users add more.
@@ -118,6 +124,12 @@ export const createDocument = ({ name = "Untitled Map", kind = "import-world" } 
     // Puppet states the scenario starts with, as world.puppets rows
     // (scenarioPuppets.js); set in the Countries panel.
     puppets: [],
+    // Canonical starting relationship snapshot plus only explicitly staged edits.
+    // The scenario world.relations ledger remains authoritative at Apply & Play.
+    relations: [],
+    relationEdits: [],
+    // Explicit government edits, not a duplicate Political World registry.
+    actorGovernmentEdits: [],
     // What the scenario draws on its map for war, in the world's own form
     // (warGeographyDoc.js): the Terrain, Fortified line and Climate zone tools'
     // shapes, and the water regions marked Can freeze.
@@ -125,6 +137,10 @@ export const createDocument = ({ name = "Untitled Map", kind = "import-world" } 
     fortifications: [],
     climateZones: [],
     freezingRegions: [],
+    // The scenario's war settings as its world keeps them, null for none
+    // (warGeographyDoc.js): the Sea and air tab's harbour, water and airfield
+    // marks are kept in them.
+    warSettings: null,
   };
 };
 
@@ -152,12 +168,18 @@ export const openStoredDocument = (stored) => {
       // existed has neither key, and setColorOverride/setFlag spread the current
       // value.
       colorOverrides: doc.colorOverrides || {},
-      flags: doc.flags || {},
+      // A document opened from a file keeps its flags only as the flag door
+      // keeps one (runtime/flagDoor.js): an SVG cleaned, no address but a
+      // built-in flag's.
+      flags: storableFlags(doc.flags),
       tags: doc.tags || {},
       polities: doc.polities || {},
       units: Array.isArray(doc.units) ? doc.units : [],
       groups: doc.groups && typeof doc.groups === "object" ? doc.groups : {},
       puppets: Array.isArray(doc.puppets) ? doc.puppets : [],
+      relations: Array.isArray(doc.relations) ? doc.relations : [],
+      relationEdits: Array.isArray(doc.relationEdits) ? doc.relationEdits : [],
+      actorGovernmentEdits: Array.isArray(doc.actorGovernmentEdits) ? doc.actorGovernmentEdits : [],
       // Cleaned as the game cleans them; empty for a map saved before them.
       ...warGeographyOf(doc),
     },
@@ -178,8 +200,15 @@ export const useMapDocument = (initial) => {
   // count has not moved, so an edit made while a save is in flight stays unsaved
   // rather than being covered by a "saved" it was never part of.
   const editsRef = useRef(0);
-  const setSaveStatus = useCallback((status) => {
-    if (status === "dirty") editsRef.current += 1;
+  // A working-map reconciliation must be persisted locally without declaring
+  // a NEW scenario edit. Keep the authored revision separate from the
+  // document autosave's broader dirty counter.
+  const [authoredRevision, setAuthoredRevision] = useState(0);
+  const setSaveStatus = useCallback((status, { workingCopyOnly = false } = {}) => {
+    if (status === "dirty") {
+      editsRef.current += 1;
+      if (!workingCopyOnly) setAuthoredRevision((version) => version + 1);
+    }
     setSaveStatusState(status);
   }, []);
   const editCount = useCallback(() => editsRef.current, []);
@@ -312,13 +341,19 @@ export const useMapDocument = (initial) => {
       try {
         const renamed = renamePolityInDocument(d, from, to);
         const fromKey = findPolityKey(d.polities, from) || from;
-        return { ...renamed, polityRenames: [...(Array.isArray(d.polityRenames) ? d.polityRenames : []), { from: fromKey, to }] };
+        queueMicrotask(() => setSaveStatus("dirty"));
+        return {
+          ...renamed,
+          relations: rekeyStartingRelations(d.relations, fromKey, to),
+          relationEdits: rekeyStartingRelations(d.relationEdits, fromKey, to),
+          actorGovernmentEdits: rekeyGovernmentEdits(d.actorGovernmentEdits, fromKey, to),
+          polityRenames: [...(Array.isArray(d.polityRenames) ? d.polityRenames : []), { from: fromKey, to }],
+        };
       } catch (error) {
         console.warn("[editor] polity rename refused:", error);
         return d;
       }
     });
-    setSaveStatus("dirty");
   }, [setSaveStatus]);
 
   // Drops the first `count` logged renames once a scenario save has applied
@@ -340,7 +375,11 @@ export const useMapDocument = (initial) => {
       delete colorOverrides[stableKey];
       delete flags[stableKey];
       delete tags[stableKey];
-      return { ...d, polities, colorOverrides, flags, tags, puppets: withoutPolities(d.puppets, stableKey) };
+      return { ...d, polities, colorOverrides, flags, tags, puppets: withoutPolities(d.puppets, stableKey),
+        relations: withoutStartingRelations(d.relations, stableKey,
+          Object.entries(d.polities || {}).map(([key, record]) => ({ key, ...record }))),
+        relationEdits: withoutStartingRelations(d.relationEdits, stableKey),
+        actorGovernmentEdits: removeGovernmentEdits(d.actorGovernmentEdits, stableKey) };
     });
     setSaveStatus("dirty");
   }, [setSaveStatus]);
@@ -359,7 +398,11 @@ export const useMapDocument = (initial) => {
         delete flags[stableKey];
         delete tags[stableKey];
       }
-      return { ...d, polities, colorOverrides, flags, tags, puppets: withoutPolities(d.puppets, stableKeys) };
+      return { ...d, polities, colorOverrides, flags, tags, puppets: withoutPolities(d.puppets, stableKeys),
+        relations: withoutStartingRelations(d.relations, stableKeys,
+          Object.entries(d.polities || {}).map(([key, record]) => ({ key, ...record }))),
+        relationEdits: withoutStartingRelations(d.relationEdits, stableKeys),
+        actorGovernmentEdits: removeGovernmentEdits(d.actorGovernmentEdits, stableKeys) };
     });
     setSaveStatus("dirty");
   }, [setSaveStatus]);
@@ -418,6 +461,41 @@ export const useMapDocument = (initial) => {
     setDoc((d) => ({ ...d, puppets: typeof updater === "function" ? updater(d.puppets || []) : (updater || []) }));
     setSaveStatus("dirty");
   }, [setSaveStatus]);
+  const setActorGovernmentEdit = useCallback((key, fields) => {
+    // Validate synchronously: do not schedule a React mutation that may
+    // throw later or mark an invalid edit as saved.
+    stageGovernmentEdit(doc.actorGovernmentEdits, key, fields);
+    setDoc((current) => ({
+      ...current,
+      actorGovernmentEdits: stageGovernmentEdit(current.actorGovernmentEdits, key, fields),
+    }));
+    setSaveStatus("dirty");
+  }, [doc.actorGovernmentEdits, setSaveStatus]);
+  const settleActorGovernmentEdits = useCallback((savedRows) => {
+    if (!Array.isArray(savedRows) || !savedRows.length) return;
+    setDoc((current) => ({
+      ...current,
+      actorGovernmentEdits: settleGovernmentEditRows(current.actorGovernmentEdits, savedRows, current.polityRenames),
+    }));
+    // Autosave the reconciled working copy, but never count this housekeeping
+    // as a newly authored scenario change after a successful scenario Save.
+    setSaveStatus("dirty", { workingCopyOnly: true });
+  }, [setSaveStatus]);
+  const setRelationEdit = useCallback((edit) => {
+    setDoc((d) => ({ ...d, relationEdits: mergeStartingRelationEdit(d.relationEdits, edit) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  const settleRelationEdits = useCallback((savedEdits, extraKeys = []) => {
+    if (!Array.isArray(savedEdits) || !savedEdits.length) return;
+    setDoc((d) => {
+      const settled = settleStartingRelationEdits(d, savedEdits, extraKeys);
+      if (!settled.ok) {
+        console.warn("[editor] could not settle authored starting relations:", settled.reason);
+        return d;
+      }
+      return settled.document;
+    });
+  }, []);
   const setUnits = useCallback((updater) => {
     setDoc((d) => ({ ...d, units: typeof updater === "function" ? updater(d.units || []) : (updater || []) }));
     setSaveStatus("dirty");
@@ -440,6 +518,16 @@ export const useMapDocument = (initial) => {
     setDoc((d) => ({ ...d, freezingRegions: typeof updater === "function" ? updater(d.freezingRegions || []) : (updater || []) }));
     setSaveStatus("dirty");
   }, [setSaveStatus]);
+  // The sea and air marks, each list a value or an updater, kept in the war
+  // settings (warGeographyDoc.js withSeaAirList).
+  const setSeaMarks = useCallback((updater) => {
+    setDoc((d) => ({ ...d, warSettings: withSeaAirList(d.warSettings, "seaMarks", updater) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  const setAirfields = useCallback((updater) => {
+    setDoc((d) => ({ ...d, warSettings: withSeaAirList(d.warSettings, "airfields", updater) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
 
   const paintColors = useMemo(() => ({ ...colors, ...(doc.colorOverrides || {}) }), [colors, doc.colorOverrides]);
 
@@ -455,7 +543,8 @@ export const useMapDocument = (initial) => {
     basePalette: colors,
     colorOverrides: doc.colorOverrides || {},
     setColorOverride,
-    flags: doc.flags || {},
+    // As they may be drawn: every panel of the Workshop draws from this map.
+    flags: drawableFlags(doc.flags),
     setFlag,
     tags: doc.tags || {},
     setTags,
@@ -480,6 +569,13 @@ export const useMapDocument = (initial) => {
     setGroups,
     puppets: doc.puppets || [],
     setPuppets,
+    relations: doc.relations || [],
+    relationEdits: doc.relationEdits || [],
+    actorGovernmentEdits: doc.actorGovernmentEdits || [],
+    setActorGovernmentEdit,
+    settleActorGovernmentEdits,
+    setRelationEdit,
+    settleRelationEdits,
     terrainAreas: doc.terrainAreas || NO_ROWS,
     setTerrainAreas,
     fortifications: doc.fortifications || NO_ROWS,
@@ -488,6 +584,11 @@ export const useMapDocument = (initial) => {
     setClimateZones,
     freezingRegions: doc.freezingRegions || NO_ROWS,
     setFreezingRegions,
+    warSettings: doc.warSettings ?? null,
+    seaMarks: Array.isArray(doc.warSettings?.seaMarks) ? doc.warSettings.seaMarks : NO_ROWS,
+    setSeaMarks,
+    airfields: Array.isArray(doc.warSettings?.airfields) ? doc.warSettings.airfields : NO_ROWS,
+    setAirfields,
     metadata: doc.metadata,
     basemap: doc.metadata.basemap,
     setBasemap,
@@ -505,6 +606,7 @@ export const useMapDocument = (initial) => {
     saveStatus,
     setSaveStatus,
     editCount,
+    authoredRevision,
     counts: {
       regions: regionCount,
       features: doc.features.length,

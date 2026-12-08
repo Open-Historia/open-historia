@@ -393,3 +393,10 @@ test("an event decided by a program keeps its program and its conditions, and is
   const huge = { ...program, scripts: Array.from({ length: 4000 }, () => ({ when: { trigger: "turn" }, do: [{ op: "note", text: "x".repeat(80) }] })) };
   assert.equal("program" in normalizeScriptedEvents([{ id: "h", date: "1914-01-01", text: "x", trigger: { mode: "program" }, program: huge }])[0], false);
 });
+
+test("N031 player-control predicates survive scenario normalization",()=>{
+ const types=["polity_player_controlled","polity_not_player_controlled"];
+ const [e]=normalizeScriptedEvents([{id:"election-test",date:"1914-03-21",text:"Election",trigger:{mode:"rules",operator:"all",percent:100,conditions:types.map(type=>({type,polityId:"GER"}))}}]);
+ assert.deepEqual(e.trigger.conditions,types.map(type=>({type,polityId:"GER"})));
+ assert.deepEqual(normalizeScriptedEvents([e]),[e]);
+});

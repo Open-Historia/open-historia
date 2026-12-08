@@ -16,12 +16,12 @@
 // The website's demo picks no theme (runtime/websiteBuild.js): its setup is the
 // language page alone, and gives onto the menu.
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { rememberFirstSetup } from "../../runtime/firstSetupDue.js";
 import { isWebsiteBuild } from "../../runtime/websiteBuild.js";
 import { GREETINGS } from "../../runtime/greetings.js";
 import { DEFAULT_LANGUAGE, getStoredLanguage, getUiLanguageOptions, isRtlLanguage } from "../../runtime/i18n.js";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { switchLanguage } from "../../runtime/translator.js";
 import { DEFAULT_UI_THEME, UI_THEME_PRESETS, selectUiTheme, useUiTheme } from "../../runtime/uiTheme.js";
 import "./firstSetup.css";
@@ -31,15 +31,7 @@ const GREETING_MS = 4400;
 // What the Default (Original) card shows: the interface's own greys.
 const ORIGINAL_COLORS = { background: "#131315", surface: "#232327", accent: "#D4D4D8" };
 
-const stillWanted = () => {
-  let system = false;
-  try {
-    system = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
-  } catch {
-    system = false;
-  }
-  return reduceMotionEnabled() || system;
-};
+const stillWanted = () => motionReduced("interface");
 
 const Greeting = ({ still }) => {
   const [at, setAt] = useState(0);
@@ -156,14 +148,19 @@ export default function FirstSetup({ onDone, withTheme = !isWebsiteBuild(import.
   const [step, setStep] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const still = useMemo(() => stillWanted(), []);
+  const doneRef = useRef(false);
+  const timerRef = useRef(0);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
   const finish = () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
     rememberFirstSetup();
     if (still) {
       onDone?.();
       return;
     }
     setLeaving(true);
-    setTimeout(() => onDone?.(), 320);
+    timerRef.current = setTimeout(() => onDone?.(), 320);
   };
   return (
     <div className="oh-setup" data-leaving={leaving || undefined} data-still={still || undefined} role="region" aria-label="First-time setup">

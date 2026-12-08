@@ -21,7 +21,7 @@ database_name = "oh-cloud"
 database_id = "PLACEHOLDER-D1-DATABASE-ID"
 migrations_dir = "migrations"
 
-# Encrypted sync chunks (u/<account>/c/<chunk>) and the public JSON the cron
+# Encrypted sync packs (u/<account>/p/<pack>: a sync's chunks together) and the public JSON the cron
 # makes (public/leaderboard.json, public/profiles/<account>.json). R2 has no
 # egress fee, which is why the blobs live here and not in D1 or KV.
 [[r2_buckets]]
@@ -46,9 +46,11 @@ name = "AUTH_LIMITER"
 namespace_id = "2611"
 simple = { limit = 10, period = 60 }
 
-# Signed-in writes (sync uploads and commits, stats, achievements, scenario
-# claims, reports): 120 a minute per account, enough for a full first sync.
-# Free, like AUTH_LIMITER. Counted per Cloudflare location, not worldwide.
+# Signed-in writes (sync uploads, downloads and commits, stats, achievements,
+# the account's own settings, scenario claims, reports): 120 a minute per
+# account, far more than a first sync needs. Free, like AUTH_LIMITER. Counted per
+# Cloudflare location, not worldwide. What an account may do in a DAY is the
+# budget's (src/budget.js), not this.
 [[ratelimits]]
 name = "WRITE_LIMITER"
 namespace_id = "2612"
@@ -62,10 +64,16 @@ simple = { limit = 120, period = 60 }
 # binding = "IMPORT_COUNTER"
 # service = "oh-import-counter"
 
-# Once an hour: the leaderboard is made into one JSON file, imports of posted
-# scenarios are counted, sync garbage is collected, old sessions are dropped.
+# Once an hour (minute 0): the leaderboard is made into one JSON file, imports
+# of posted scenarios are counted, sync garbage is collected, the profiles that
+# changed are written, what sync stores for everyone is counted, old sessions
+# are dropped. Every five minutes between: sync garbage, and a few profiles.
+# Twelve runs because the free plan allows a run 50 database queries
+# (src/index.js runScheduled), and an account that syncs needs a look of the
+# cron most days. Keep the first one's text as it is: the Worker tells the
+# hourly run by it.
 [triggers]
-crons = ["7 * * * *"]
+crons = ["0 * * * *", "5-55/5 * * * *"]
 
 [vars]
 # Where the API is reached from the outside (used for the Google redirect and
@@ -89,13 +97,44 @@ OH_APPEAL_CONTACT = ""
 # (OH_MAIL_PROVIDER). With no provider it stays off whatever this says.
 OH_EMAIL_VERIFY = "off"
 OH_MAIL_PROVIDER = ""
-# Sync limits, per account (MB). R2's free tier is 10 GB in all.
-OH_SYNC_QUOTA_MB = "100"
+# What sync may store. R2's free tier is 10 GB for EVERYONE together, and R2
+# bills past it, so there are two bounds:
+#   OH_SYNC_TOTAL_GB  what all accounts may store together. Past it new uploads
+#                     are refused with a message ("storage-full"); everything
+#                     else keeps working. 8 keeps storage free. To offer more,
+#                     raise it: R2 then bills $0.015 a GB a month past 10 GB
+#                     (100 GB is about $1.35 a month).
+#   OH_SYNC_QUOTA_MB  what ONE account may store (encrypted, compressed). 25 MB
+#                     holds some twenty-five ordinary games; 8 GB is 320 full
+#                     accounts, or some 1,600 at a typical 5 MB.
+OH_SYNC_TOTAL_GB = "8"
+OH_SYNC_QUOTA_MB = "25"
 OH_SYNC_MAX_ITEM_MB = "64"
-# Chunk uploads (R2 writes) per UTC day: per account, and for everyone
-# together. R2 bills writes past 1,000,000 a month; 30,000 a day stays under it.
-OH_SYNC_PUTS_PER_DAY = "4000"
-OH_SYNC_PUTS_PER_DAY_TOTAL = "30000"
+# What else one account may hold: packs (objects) in R2, and KB of rows in D1.
+OH_SYNC_MAX_PACKS = "2000"
+OH_SYNC_MAX_INDEX_KB = "512"
+# What every account's rows may take in D1 together (MB). A free D1 database is
+# 500 MB, and a full one refuses every write, signing in among them: past this,
+# a sync that would add to the rows is refused ("storage-full") instead. On
+# the paid plan a database is 10 GB: raise it then.
+OH_SYNC_TOTAL_INDEX_MB = "300"
+# The day's budget (src/budget.js; SETUP.md "The day's budget"), per UTC day,
+# for one account and for everyone together. A network address gets two
+# accounts' worth; past half of a total, an account keeps a fifth of its share.
+#   PUTS   R2 class A operations (a pack stored: one a sync): R2 bills them
+#          past 1,000,000 a month; 15,000 a day with the cron's own (listings,
+#          and a profile a day for each account that reported) stays under it
+#   READS  R2 class B operations (a HEAD, a downloaded pack): 10,000,000 a month free
+#   ROWS   D1 rows the sync store writes: D1 allows 100,000 a day in all
+OH_SYNC_PUTS_PER_DAY = "200"
+OH_SYNC_PUTS_PER_DAY_TOTAL = "15000"
+OH_SYNC_READS_PER_DAY = "2000"
+OH_SYNC_READS_PER_DAY_TOTAL = "200000"
+OH_SYNC_ROWS_PER_DAY = "3000"
+OH_SYNC_ROWS_PER_DAY_TOTAL = "60000"
+# An account's other signed-in writes per UTC day (stats, achievements, its
+# name, the leaderboard switch, claims, reports).
+OH_CHANGES_PER_DAY = "300"
 # "on": public lobbies only for accounts signed in with Google (a verified
 # identity), so a ban costs more than a made-up address. "off" by default.
 OH_LOBBY_VERIFIED_ONLY = "off"
@@ -110,4 +149,9 @@ OH_TURN_URLS = ""
 # How long a TURN credential lasts, so how long a relayed game connection can
 # last: the game does not renew one mid-game. 12 hours; at most 172800 (48 h).
 OH_TURN_TTL_SECONDS = "43200"
+# How long an access token lasts before the game renews it (a request and four
+# database rows each time). Four hours: a session of play renews once. Every
+# signed-in request but the lobby's checks its session in the database anyway,
+# so signing out, a revoked device and a deletion count at once whatever this is.
+OH_ACCESS_TTL_SECONDS = "14400"
 OH_CF_TURN_KEY_ID = ""

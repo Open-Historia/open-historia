@@ -27,12 +27,12 @@
 // Pure, and loads in plain Node.
 
 import { describeBonds, normalizeCallsToArms } from "../../runtime/alliances.js";
+import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { isOpenBattlefield, normalizeBattlefields } from "../../runtime/fronts/record.js";
 import { normalizeBlockades } from "../../runtime/naval/blockade.js";
 import { TERMS_FORM, TERRITORY_AS_HELD, TERRITORY_RESTORED, describeReparation, describeTerms, normalizePeaceOffers, normalizeReparations, openOfferBetween, standingOf, warBetween, wouldAccept } from "../../runtime/peaceTerms.js";
 import { RESOURCES_SHORT_FROM, resourcesOf } from "../../runtime/warResources.js";
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
-import { airWarLine } from "../../runtime/fronts/airStrike.js";
 import { groundReader } from "./warAndPeace.js";
 
 export const WAR_STATS_HEADING = "[War Situation]";
@@ -61,21 +61,31 @@ export const warsOf = (world, country) => list(world?.wars).filter((war) => sett
 export const isAtWar = (world, country) => warsOf(world, country).length > 0;
 
 // How many regions of whose each holds in one war: { taken, lost } for a country,
-// counted from the regions held by one country and lawfully another's.
+// counted from the regions held by one country and lawfully another's. Of a region held in parts
+// (runtime/dividedRegions.js), as much of it as each holds: whole numbers where they are whole, else to a tenth.
 const regionsCount = (world, war, country) => {
   const sides = sidesOf(war).map((members) => new Set(members.map(fold)));
   const mine = sides[0].has(fold(country)) ? 0 : 1;
   const ownership = record(world?.regionOwnershipOverrides);
+  const sovereignty = record(world?.regionSovereigntyOverrides);
+  const splitOf = (regionId) => record(sharesHeld(world, regionId, clean(world?.groupAreas?.[regionId]) || clean(ownership[regionId])));
   let taken = 0;
   let lost = 0;
-  for (const [regionId, sovereign] of Object.entries(record(world?.regionSovereigntyOverrides))) {
-    const holder = fold(ownership[regionId]);
-    const lawful = fold(sovereign);
-    if (!holder || !lawful || holder === lawful) continue;
-    if (holder === fold(country) && sides[1 - mine].has(lawful)) taken += 1;
-    if (lawful === fold(country) && sides[1 - mine].has(holder)) lost += 1;
+  const count = (holder, lawful, amount) => {
+    if (!holder || !lawful || holder === lawful) return;
+    if (holder === fold(country) && sides[1 - mine].has(lawful)) taken += amount;
+    if (lawful === fold(country) && sides[1 - mine].has(holder)) lost += amount;
+  };
+  for (const [regionId, sovereign] of Object.entries(sovereignty)) {
+    if (Object.keys(splitOf(regionId)).length > 0) continue;
+    count(fold(ownership[regionId]), fold(sovereign), 1);
   }
-  return { taken, lost };
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
+    const lawful = fold(sovereignty[regionId] ?? ownership[regionId]);
+    for (const [name, share] of Object.entries(splitOf(regionId))) count(fold(name), lawful, Number(share) || 0);
+  }
+  const shown = (amount) => Math.round(amount * 10) / 10;
+  return { taken: shown(taken), lost: shown(lost) };
 };
 
 // One battlefield as a country at war on it sees it: its side and the enemy's.
@@ -153,9 +163,6 @@ export const describeWarStats = (world, country, { held = null } = {}) => {
     if (enemy) lines.push(`  - ${reckoning(world, war, name, held)}.`);
   }
   if (wars.length > WARS_TOLD_MOST) lines.push(`- and ${wars.length - WARS_TOLD_MOST} more wars.`);
-  // The air war of the last turns: strikes it flew and suffered (runtime/fronts/airStrike.js).
-  const air = airWarLine(world?.airStrikes, name);
-  if (air) lines.push(`- In the air, ${air}.`);
   const supplies = Math.round(resourcesOf(world?.warResources, name));
   if (supplies < 100) lines.push(`- Supplies (fuel, munitions, pay): ${supplies} of 100${supplies < RESOURCES_SHORT_FROM ? ", short: its armies are fighting worse for it" : ""}.`);
   const blockade = normalizeBlockades(world?.blockades).find((entry) => fold(entry.country) === fold(name));

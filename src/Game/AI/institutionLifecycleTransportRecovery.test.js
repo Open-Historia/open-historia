@@ -14,7 +14,7 @@ test("lifecycle membership chat turns keep schema validation but bypass Gemini's
 });
 
 test("background idle diplomacy cannot impersonate a canonical lifecycle response", () => {
-  assert.match(source, /openChats = normalizeChats\(bundle\.chats\)\.filter/);
+  assert.match(source, /openChats = playerChatsFor\(normalizeChats\(bundle\.chats\),bundle\.game,bundle\.world\)\.filter\(\(chat\) => !isLifecycleNegotiationChat\(chat\)\)/);
   // What makes a chat a lifecycle negotiation (chatFold.js).
   assert.equal(isLifecycleNegotiationChat({ lifecycleInstitutionId: "nato", lifecycleCaseIds: ["case-1"] }), true);
   assert.equal(isLifecycleNegotiationChat({ lifecycleInstitutionId: "nato", lifecycleCaseIds: [] }), false);

@@ -346,10 +346,14 @@ export const difficultyPriorityBlock = (value) => {
 //   demandCheck                  reads whether a reply made or answered a demand
 //   placeFeed                    writes what people are saying in a place (Rostra's Search)
 //   rostraFeed                   writes Rostra's first posts (its empty feed's Refresh)
+//   rostraComments               writes the comments under a Rostra post, the first time they are opened
 //   projectPlan                  plans a project the player names: what it would honestly take;
 //                                what then becomes of it is the projects engine's
 //   warRoom                      the player's own generals speaking: they advise and take
 //                                orders, and what comes of an order is the front engine's
+//   armyGeneral                  the general of one of the player's armies speaking: he reports
+//                                what the forces engine reads and gives the orders he is told
+//                                to, and what comes of an order is that engine's
 //   pregameHistory               the history before the game starts, with no player in it
 //   politicalWorldGeneration     a scenario's political world, made in the Workshop
 //   politicalWorldVerification   and its check
@@ -362,12 +366,17 @@ export const TASKS_WITHOUT_DIFFICULTY = Object.freeze(new Set([
   "demandCheck",
   "placeFeed",
   "rostraFeed",
+  "rostraComments",
   "projectPlan",
   "warRoom",
+  "armyGeneral",
   "pregameHistory",
   "politicalWorldGeneration",
   "politicalWorldVerification",
   "scenarioTranslation",
+  "scenarioPromptWriting",
+  "campaignChronicle",
+  "projectFinanceReview",
 ]));
 
 // A call that does not say which task it is (a connection test) gets nothing.

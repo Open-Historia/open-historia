@@ -265,7 +265,9 @@ test("the idle pulse and the event reaction send nothing rather than re-attribut
   const fs = await import("node:fs");
   const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
   assert.doesNotMatch(gameplay, /reactionSpeakerWithContext\(/);
-  assert.equal((gameplay.match(/idleDiplomacyLookups\(buildTaskLookups\(bundle\)/g) || []).length, 2);
+  assert.equal((gameplay.match(/buildTaskLookups\(scopedBundle, \{ audience: viewerAudience\(\[idleActor\]\) \}\)/g) || []).length, 2);
+  assert.equal((gameplay.match(/idleActorMatches\(idleActor, candidate.chat, countries\)/g) || []).length, 2);
+  assert.doesNotMatch(gameplay, /idleDiplomacyLookups\(buildTaskLookups\(bundle\)/);
   assert.match(gameplay, /const countries = withoutPlayerParticipant\(\s*await resolveInvitees\(candidate\.chat\.countries, bundle\.world\),\s*bundle\.game\.country,\s*\);/);
 });
 

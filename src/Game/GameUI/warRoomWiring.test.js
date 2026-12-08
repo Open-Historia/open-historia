@@ -49,13 +49,15 @@ test("the war room is the player's when his troops are on a battlefield with a w
   assert.equal(placeName("Kharkiv"), "Kharkiv");
 });
 
-test("the button is there only while there is a war, beside the dock where Search otherwise is", () => {
+test("on battlefields the button is there only while there is a war, beside the dock where Search otherwise is", () => {
   assert.match(main, /const warFronts = useRuntimeState\("world", \(world\) => playerFrontsKey\(world\?\.battlefields, playerCountry, world\?\.wars\), playerCountry\);/);
   assert.match(main, /const hasFronts = Boolean\(warFronts\) && activeWars\(\)\.battlefields;/);
   assert.match(main, /const atWar = hasFronts && fightingIn\(warFronts\);/);
-  assert.match(main, /\{\(hasFronts \|\| isWarRoomOpen\) && \(\s*<WarRoomButton open=\{warRoomShown\} isMobile=\{isMobile\} onToggle=\{toggleWarRoom\} \/>\s*\)\}/);
+  // (Where the land war is the forces engine's the room is the player's army's, and its button is always there:
+  // forcesRoomWiring.test.js. This is the room of a game still fought on battlefields.)
+  assert.match(main, /\{!forcesRoom && \(hasFronts \|\| isWarRoomOpen\) && \(\s*<WarRoomButton open=\{warRoomShown\} isMobile=\{isMobile\} onToggle=\{toggleWarRoom\} \/>\s*\)\}/);
   // It takes Search's place, and Search begins beyond it.
-  assert.match(main, /<Search mapRef=\{mapRef\} besideWarRoom=\{hasFronts\} \/>/);
+  assert.match(main, /<Search mapRef=\{mapRef\} besideWarRoom=\{forcesRoom \|\| hasFronts\} \/>/);
   // Both from the dock the game shows (hudDock.js useDockGeometry: Rostra can be switched off).
   assert.match(read("search.jsx"), /besideWarRoom && !isMobile \? dock\.besideWarRoomLeft : dock\.besideDockLeft/);
   assert.match(main, /isMobile \? `\$\{DOCK_LEFT_REM\}rem` : dock\.besideDockLeft\}/);
@@ -160,9 +162,9 @@ test("the war room writes through its own seam and asks one request a message", 
 test("a scenario's fronts are authored in the Workshop and built when its game is first entered", () => {
   const library = read("libraryBar.jsx");
   // Under the Wars feature in the Features tab, which was the War tab (2026-11-01).
-  assert.match(library, /\? \["overview", "world", "history", "politics"/);
-  assert.match(library, /extras=\{kind === "scenario" \? \{\s*fronts: \([\s\S]*?<ScenarioFrontsPanel/);
-  assert.match(read("ScenarioFrontsPanel.jsx"), /await saveScenario\(scenarioId, \{ worldPatch: \{ scenarioFronts: fronts \} \}\);\s*onDetailsChange\?\.\(nextDetails\);/);
+  assert.match(library, /kind === "scenario"\) return <AdvancedScenarioDesigner/);
+  assert.match(read("AdvancedScenarioDesigner.jsx"), /militaryTab==="fronts"&&<DesignerStartingFronts/);
+  assert.match(read("DesignerStartingFronts.jsx"), /field:"scenarioFronts",read:startingFrontsDraft,plan:planStartingFrontSave/);
   const time = read("time.jsx");
   assert.match(time, /maybeOpenScenarioFronts\(\)\s*\.then\(\(outcome\) => \{\s*if \(outcome === "later"\) scenarioFrontsAttemptedRef\.current = false;/);
   assert.match(time, /if \(\(fresh && prehistoryHasContent\(worldState\.prehistory\)\) \|\| isMainMenuOpen\(\)\) \{\s*return;/, "after the scenario's own pre-history, which writes the wars");

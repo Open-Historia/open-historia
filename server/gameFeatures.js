@@ -33,7 +33,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
   // (legacyEnabledSetting). It costs no request: the orders ride in the one
   // answer a time skip already gives, and the engine asks nobody.
   //   battlefields   land war on battlefields (src/runtime/fronts/; frontTurn.js runs it)
-  //   air            air units: raised, flown over battlefields and sent to strike (fronts/air.js, airStrikes.js)
+  //   air            air units: raised and flown over battlefields (fronts/air.js) and on their missions (forces/airWar.js)
   //   navies         fleets: raised, fighting at sea, blockading and carrying troops by sea (runtime/naval/)
   Object.freeze({
     key: "fronts",
@@ -253,6 +253,8 @@ export const SCRIPTED_EVENT_CONDITION_OPERATORS = Object.freeze(["all", "any", "
 export const SCRIPTED_EVENT_CONDITION_TYPES = Object.freeze([
   "polity_exists",
   "polity_not_exists",
+  "polity_player_controlled",
+  "polity_not_player_controlled",
   "political_actor_exists",
   "political_actor_not_exists",
   "institution_exists",

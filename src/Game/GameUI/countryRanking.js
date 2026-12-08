@@ -19,9 +19,12 @@
 // No React here, so node can test it. The tab is in stats.jsx.
 
 import { readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
+import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
+import { ratedIntelligenceOf } from "../../runtime/spycraft.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { militaryPower } from "../../runtime/militaryPower.js";
-import { militaryLookup } from "../../runtime/militaryStats.js";
+import { militaryLookup, militaryReadinessOf } from "../../runtime/militaryStats.js";
+import { landAmount, landIn, landShares } from "../../runtime/dividedRegions.js";
 import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "../../runtime/ownerNames.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { wearinessOf } from "../../runtime/warWeariness.js";
@@ -60,31 +63,38 @@ export const rankingMetricsFor = ({ definition = null, rows = [], world = null }
   const standing = RANKING_METRICS.filter((metric) => metric.key !== "weariness" || weary);
   if (!definition?.custom) return standing;
   const own = (Array.isArray(rows) ? rows : [])
-    .filter((row) => clean(row?.key) && clean(row?.label))
+    .filter((row) => clean(row?.key) && clean(row?.label) && row.nativeMetric !== "treasuryCash" && row.kind!=="composition")
     .map((row) => ({ key: `${CUSTOM_PREFIX}${row.key}`, label: clean(row.label), kind: row.kind === "index" || row.kind === "percentage" ? "index" : "number", sheet: true, stat: row }));
   return [...own, ...standing.filter((metric) => EVERY_SCENARIO.includes(metric.key))];
 };
 
 // How many regions each country holds now: Map of its key in lower case to the
 // count. From the catalog the map is drawn from, each region by who the world
-// says holds it, else who it was drawn as.
+// says holds it, else who it was drawn as. A region held in parts
+// (runtime/dividedRegions.js) counts for each of its holders as much of it as
+// each holds: a country with 40% of a region has four tenths of one, and its
+// holder in the records six.
 export const regionCountsOf = (catalog, world) => {
   const ownership = record(world?.regionOwnershipOverrides);
   const owner = createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides));
+  const land = landShares(world, (id) => clean(record(world?.groupAreas)[id]) || clean(ownership[id]));
   const counts = new Map();
   const seen = new Set();
-  const add = (name) => {
-    const key = lower(name);
-    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  const count = (id, holder) => {
+    for (const part of landIn(land, id, holder)) {
+      const key = lower(owner(part.name));
+      if (key) counts.set(key, (counts.get(key) ?? 0) + part.share);
+    }
   };
   for (const region of Array.isArray(catalog) ? catalog : []) {
     const id = clean(region?.id);
     if (!id) continue;
     seen.add(id);
-    add(ownership[id] != null ? owner(ownership[id]) : owner(regionBaseOwner(region)));
+    count(id, ownership[id] != null ? ownership[id] : regionBaseOwner(region));
   }
   // (A region the world names and the catalog does not list still counts for whoever holds it.)
-  for (const [id, holder] of Object.entries(ownership)) if (!seen.has(id)) add(owner(holder));
+  for (const [id, holder] of Object.entries(ownership)) if (!seen.has(id)) count(id, holder);
+  for (const [key, amount] of counts) counts.set(key, landAmount(amount));
   return counts;
 };
 
@@ -136,7 +146,18 @@ export const rankingValue = (metric, world, key, context = {}) => {
     default:
       break;
   }
-  if (clean(metric?.key).startsWith(CUSTOM_PREFIX)) return readCustomStatNumber(record(sheet.customStats)[metric.key.slice(CUSTOM_PREFIX.length)]);
+  if (clean(metric?.key).startsWith(CUSTOM_PREFIX)) {
+    if (metric?.stat?.nativeMetric) {
+      const read = resolveNationalStatReading(metric.stat, sheet, {
+        intelligence: ratedIntelligenceOf(world, key),
+        ...(metric.stat.nativeMetric === "militaryReadiness" ? { militaryReadiness: militaryReadinessOf(world, key, context.military) } : {}),
+        ...(metric.stat.nativeMetric === "militaryPower" ? { militaryPower: militaryPower(world, key, { middle: context.middle ?? null, lookup: context.military ?? null }) } : {}),
+      });
+      // No ranking a conflicted legacy value as if it were the native figure.
+      return read.status === "ready" ? read.value : null;
+    }
+    return readCustomStatNumber(record(sheet.customStats)[metric.key.slice(CUSTOM_PREFIX.length)]);
+  }
   return null;
 };
 
@@ -160,7 +181,7 @@ export const buildRanking = ({ world = {}, countries = [], metric = null, catalo
   const context = {
     regions: regionCountsOf(catalog, world),
     middle: middleFundingPerHead(record(world?.countryStats)),
-    military: metric?.key === "military" ? militaryLookup(world) : null,
+    military: metric?.key === "military" || ["militaryPower", "militaryReadiness"].includes(metric?.stat?.nativeMetric) ? militaryLookup(world) : null,
   };
   const seen = new Set();
   const ranked = [];

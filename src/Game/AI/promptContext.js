@@ -1,3 +1,4 @@
+import { fiscalActionPrompt } from "../../runtime/fiscalAction.js";
 import dayjs from "dayjs";
 import { JSON_URLS, getNationTags, loadRegionCatalog, loadScenarioRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
 import { resolveAllCountryTags, resolveCountryTags } from "../../runtime/countryTags.js";
@@ -20,13 +21,14 @@ import { HISTORY_TIERS, hasHistoryTiers, renderCanonFacts, renderHistoryTiers } 
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { describeUnitTypesForPrompt, normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
 import { isPendingAction, selectFocusPowers } from "./regionFocus.js";
-import { filterChatsVisibleTo } from "./chatVisibility.js";
+import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
+import { hasActorControl, scopedActionBundle } from "../../runtime/playerControlActions.js";
 import { buildForcePostureText } from "./forcePosture.js";
 import { regionNamer, unitHandles } from "./nameRefs.js";
 import { describePlayerGroupForPrompt } from "../../runtime/groups.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { deriveProjectFlags, isBelief, isPlayerProject, isProjectOpen } from "../../runtime/projects.js";
-import { describeEffects, estimateProjectFinish } from "../../runtime/projectEngine.js";
+import { describeEffects, estimateProjectFinish, hasSettledProjectTreasury, projectOwnerOf } from "../../runtime/projectEngine.js";
 import { readableFigure } from "../../runtime/statsBackend.js";
 import { buildTerritoryIndex } from "./territoryOutlines.js";
 import { compareGameDates, compareGameDatesNewestFirst, diffGameDays, formatGameDateReadable, isGameDate } from "../../runtime/gameDates.js";
@@ -43,6 +45,7 @@ import { renderRelatedPastEvents } from "./relatedEvents.js";
 import { chatArchiveContext, partitionChats, renderArchivedChats } from "./chatArchive.js";
 import { openConversationId } from "../../runtime/openConversation.js";
 import { leaderOf } from "../../runtime/socialFeed.js";
+import { divisionOf, divisionText, divisionsOf, landAmount, landIn, landShares, partOf } from "../../runtime/dividedRegions.js";
 
 const normalizeString = (value) => String(value ?? "").trim();
 const normalizeArray = (value) => (Array.isArray(value) ? value : []);
@@ -320,6 +323,8 @@ export const buildEventHistoryText = (
       const date = normalizeString(event.date) || "undated";
       const description = inFull(event) ? normalizeString(event.description) : eventDigestOf(event);
       const impactNotes = [];
+      if (event.fiscalEffectIncomplete === true) impactNotes.push("Fiscal outcome incomplete: proposed monetary consequence was not settled; canonical Treasury prevails.");
+      if (event.politicalOutcomeIncomplete === true) impactNotes.push("Political outcome incomplete: the narrative is not proof of unapplied political changes; current canonical Political World prevails.");
 
       if (event.impacts.regionTransfers.length > 0) {
         impactNotes.push(
@@ -375,7 +380,7 @@ export const buildEventHistoryText = (
   for (const event of others.slice().reverse()) {
     if (lines.length >= alsoListed) break;
     const digest = normalizeString(event.digest);
-    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}`;
+    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}${event.politicalOutcomeIncomplete===true ? " [Political outcome incomplete; canonical state prevails.]" : ""}`;
     if (line.length + 1 > room) break;
     room -= line.length + 1;
     lines.unshift(line);
@@ -501,6 +506,13 @@ const joinConsolidatedCoverageWithinCharBudget = (rows, { maxChars = 0 } = {}) =
   // Repeatedly take the candidate furthest from anything already selected. This
   // creates even temporal coverage without semantic guessing, language assumptions,
   // or turning compressed summaries into a new source of truth.
+  const minDist = new Int32Array(normalizedRows.length).fill(normalizedRows.length);
+  for (const selectedIndex of selected) {
+    for (let i = 0; i < normalizedRows.length; i += 1) {
+      const d = Math.abs(i - selectedIndex);
+      if (d < minDist[i]) minDist[i] = d;
+    }
+  }
   while (true) {
     const candidates = fitCandidates();
     if (candidates.length === 0) break;
@@ -508,15 +520,17 @@ const joinConsolidatedCoverageWithinCharBudget = (rows, { maxChars = 0 } = {}) =
     let bestIndex = -1;
     let bestDistance = -1;
     for (const index of candidates) {
-      const distance = selected.size === 0
-        ? normalizedRows.length
-        : Math.min(...[...selected].map((selectedIndex) => Math.abs(index - selectedIndex)));
+      const distance = selected.size === 0 ? normalizedRows.length : minDist[index];
       if (distance > bestDistance || (distance === bestDistance && index > bestIndex)) {
         bestIndex = index;
         bestDistance = distance;
       }
     }
     if (bestIndex < 0 || !tryAdd(bestIndex)) break;
+    for (let i = 0; i < normalizedRows.length; i += 1) {
+      const d = Math.abs(i - bestIndex);
+      if (d < minDist[i]) minDist[i] = d;
+    }
   }
 
   // If uneven block sizes leave a little capacity, spend it on the newest remaining
@@ -569,39 +583,46 @@ export const buildConsolidatedHistoryText = (
   // never fades, then the eras and the years, each within its own share of
   // `maxChars` (all of their budgets when there is none).
   const budget = Math.max(0, Math.trunc(Number(maxChars) || 0));
-  const scale = budget ? budget / (HISTORY_TIERS.canonChars + HISTORY_TIERS.eraChars + HISTORY_TIERS.yearChars) : 1;
-  const canon = renderCanonFacts(normalizedWorld.canonFacts, { maxChars: Math.max(600, HISTORY_TIERS.canonChars * Math.min(1, scale)) });
+  const scale = budget ? Math.min(1, budget / (HISTORY_TIERS.canonChars + HISTORY_TIERS.eraChars + HISTORY_TIERS.yearChars)) : 1;
+  const canon = renderCanonFacts(normalizedWorld.canonFacts, { maxChars: Math.max(600, HISTORY_TIERS.canonChars * scale) });
   const withCanon = (text) => (canon ? `${canon}\n\n${text}` : text);
+  const remainingBudget = budget && canon ? Math.max(1, budget - canon.length) : maxChars;
   const document = normalizedWorld.historyDocument;
   if (hasHistoryTiers(document)) {
-    const notes = normalizeString(document.text);
+    const rawNotes = normalizeString(document.text);
+    const tiered = renderHistoryTiers(document, { scale });
+    const header = `History (maintained across consolidations${document.throughDate ? `, through ${document.throughDate}` : ""}):`;
+    const notesLimit = budget ? Math.max(0, remainingBudget - header.length - tiered.length - 16) : 0;
+    const notes = rawNotes && (!budget || notesLimit > 0)
+      ? (notesLimit > 0 && rawNotes.length > notesLimit ? rawNotes.slice(0, notesLimit).trimEnd() : rawNotes)
+      : "";
     return withCanon([
-      `History (maintained across consolidations${document.throughDate ? `, through ${document.throughDate}` : ""}):`,
-      renderHistoryTiers(document, { scale }),
+      header,
+      tiered,
       ...(notes ? ["", `Since then:\n${notes}`] : []),
     ].join("\n"));
   }
   // Once the document exists it IS the older history; the pass ledger behind
   // it is bookkeeping, and rendering both would tell the story twice.
   if (document?.text) {
-    return withCanon(fitHistoryDocumentWithinCharBudget(document, { maxChars: budget && canon ? Math.max(1, budget - canon.length) : maxChars }));
+    return withCanon(fitHistoryDocumentWithinCharBudget(document, { maxChars: remainingBudget }));
   }
   const entries = normalizedWorld.consolidatedHistory;
-  if (entries.length === 0) return "No earlier campaign history has been consolidated yet.";
+  if (entries.length === 0) return withCanon("No earlier campaign history has been consolidated yet.");
 
   const rendered = entries.map(renderConsolidatedHistoryEntry);
   if (selection === "coverage") {
-    return joinConsolidatedCoverageWithinCharBudget(rendered, { maxChars });
+    return withCanon(joinConsolidatedCoverageWithinCharBudget(rendered, { maxChars: remainingBudget }));
   }
 
-  return joinWithinCharBudget(rendered, {
-    maxChars,
+  return withCanon(joinWithinCharBudget(rendered, {
+    maxChars: remainingBudget,
     separator: "\n\n",
     take: "tail",
     omissionMarker:
       "[${count} older consolidated-history block(s) omitted from this task context; "
       + "their canonical source history remains in the save.]",
-  });
+  }));
 };
 
 const compactHistoricalAnchorText = (value, maxChars = 260) => {
@@ -1077,7 +1098,7 @@ export const buildActionHistoryText = (actions, { includeResolved = false, inclu
     const kindLabel = `${action.kind === "chat" ? "chat" : "action"}${action.ownerCode ? `, ${action.ownerCode}` : ""}`;
     const statusLabel = action.status !== "planned" ? ` [${action.status}]` : "";
     const id = ids && action.status === "planned" && action.id ? `[${action.id}] ` : "";
-    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}`;
+    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`;
   };
 
   if (!includeResolved) {
@@ -1478,7 +1499,7 @@ export const buildPlannedActionsWithIdsText = (actions) => {
   const planned = normalizeActions(actions).filter((action) => action.status === "planned");
   if (planned.length === 0) return "No planned actions are currently queued.";
   return planned
-    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}`)
+    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`)
     .join("\n");
 };
 
@@ -1533,7 +1554,8 @@ export const buildProjectsSummaryText = (world, game, { compact = false, closedL
     const status = normalizeString(project.status);
     if (status === "complete") return `done ${normalizeString(project.completedAt) || ""}`.trim();
     if (!isProjectOpen(project)) return "";
-    const date = normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
+    const date = hasSettledProjectTreasury(world, projectOwnerOf(project, player))
+      ? "" : normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
     return date ? `done ~${date}` : "no finish in sight";
   };
   const row = (project) => {
@@ -1661,11 +1683,16 @@ export const buildPlayerPolityRegionsText = async (bundle, regionCatalog = null,
   const world = normalizeWorldState(bundle.world);
   const entries = Object.entries(world.regionOwnershipOverrides);
   const owns = entries.some(([, ownerCode]) => normalizeString(ownerCode).toLowerCase() === playerCode.toLowerCase());
+  // A region held in parts (runtime/dividedRegions.js) with how much of it is the player's, and the parts the
+  // player holds of regions that are others' in the records: a part is land it owns.
+  const holderOf = (regionId) => normalizeString(world.groupAreas?.[regionId]) || normalizeString(world.regionOwnershipOverrides?.[regionId]);
+  const divided = [...divisionsOf(world, holderOf)];
+  const holdsParts = divided.some(([, division]) => partOf(division, playerCode));
   // Zero regions AND the polity exists = deliberately landless. Distinguish that
   // from a scenario that simply ships no override list (a stock modern map, where
   // the player owns their country through the base tiles, not an override).
   // isPolityLandless is the shared source of truth for that line (see gameState).
-  if (!owns) {
+  if (!owns && !holdsParts) {
     // Leading a group rather than a country (runtime/groups.js): no land, an
     // area it controls, and what it is.
     const groupCatalog = groups && world.groups && Object.keys(world.groups).length ? (regionCatalog ?? await loadRegions()) : [];
@@ -1681,13 +1708,53 @@ export const buildPlayerPolityRegionsText = async (bundle, regionCatalog = null,
   const lookup = new Map(regions.map((region) => [region.id, region]));
   const owned = entries
     .filter(([, ownerCode]) => normalizeString(ownerCode).toLowerCase() === playerCode.toLowerCase());
+  const percentOf = (regionId) => partOf(divisionOf(world, regionId, holderOf(regionId)), playerCode)?.percent ?? null;
   const names = owned
     .slice(0, 24)
-    .map(([regionId]) => lookup.get(regionId)?.name || regionId);
+    .map(([regionId]) => {
+      const percent = percentOf(regionId);
+      return `${lookup.get(regionId)?.name || regionId}${percent !== null ? ` (${percent}%)` : ""}`;
+    });
   // The same suffix the region lists use (regionVocab.js), so a cut list is
   // not read as the whole holding.
   const more = owned.length - names.length;
-  return `${names.join(", ")}${more > 0 ? `, (+${more} more)` : ""}`;
+  const parts = divided
+    .filter(([regionId]) => lookup.has(regionId) && (holderOf(regionId) || normalizeString(lookup.get(regionId).country)).toLowerCase() !== playerCode.toLowerCase())
+    .map(([regionId, division]) => [regionId, partOf(division, playerCode)])
+    .filter(([, part]) => part)
+    .map(([regionId, part]) => `${lookup.get(regionId).name} (${part.percent}%)`);
+  const partsText = parts.length ? `${parts.slice(0, 24).join(", ")}${parts.length > 24 ? `, (+${parts.length - 24} more)` : ""}` : "";
+  if (names.length === 0) return partsText ? `Parts of ${partsText}` : "No explicit player region override list is currently recorded.";
+  return `${names.join(", ")}${more > 0 ? `, (+${more} more)` : ""}${partsText ? `; and parts of ${partsText}` : ""}`;
+};
+
+// The land of a world as the engine owns it (runtime/dividedRegions.js landShares): each region held in parts with
+// how much of it each holder has, for the counts of land the prompt gives. Read once a prompt.
+const landOfWorld = (world) => landShares(world, (regionId) => normalizeString(world?.groupAreas?.[regionId]) || normalizeString(world?.regionOwnershipOverrides?.[regionId]));
+
+// The regions held in parts (runtime/dividedRegions.js), for a prompt: each with how much of it each holder has, in
+// whole percentages, the regions of the powers named in `first` first; and how a part is named. "" where there are
+// none.
+export const DIVIDED_REGIONS_LISTED = 30;
+export const buildDividedRegionsText = (worldLike, regions, { first = [] } = {}) => {
+  const world = normalizeWorldState(worldLike);
+  const lookup = new Map(normalizeArray(regions).map((region) => [region.id, region]));
+  const holderOf = (regionId) => normalizeString(world.groupAreas?.[regionId]) || normalizeString(world.regionOwnershipOverrides?.[regionId]);
+  const divided = [...divisionsOf(world, holderOf)].filter(([regionId]) => lookup.has(regionId));
+  if (divided.length === 0) return "";
+  const wanted = new Set(normalizeArray(first).map((name) => normalizeString(name).toLowerCase()).filter(Boolean));
+  const inFocus = (division) => division.parts.some((part) => wanted.has(part.name.toLowerCase()));
+  const ordered = [...divided.filter(([, division]) => inFocus(division)), ...divided.filter(([, division]) => !inFocus(division))];
+  const lines = ordered.slice(0, DIVIDED_REGIONS_LISTED).map(([regionId, division]) => `- ${divisionText(lookup.get(regionId)?.name || regionId, division)}`);
+  const [regionId, example] = ordered[0];
+  const exampleName = lookup.get(regionId)?.name || regionId;
+  const minor = example.parts[example.parts.length - 1];
+  return [
+    "Regions held in parts (each holder's part is its own land, the border running inside the region where a war or a peace left it):",
+    ...lines,
+    ...(ordered.length > DIVIDED_REGIONS_LISTED ? [`(+${ordered.length - DIVIDED_REGIONS_LISTED} more regions held in parts)`] : []),
+    `A part is said as its region with its holder: "region: ${exampleName}, country: ${minor.name}" is ${minor.name}'s ${minor.percent}% of ${exampleName}. A unit, a structure or an event placed there stands in that part, and a regionControlOps or regionTransfers entry naming it hands over that part alone, the rest of the region staying with its holders. Said without a holder, the region is the part of the country placing a thing there, else of the first holder listed.`,
+  ].join("\n");
 };
 
 // What a prompt calls a region its record keys by id (an event's impact notes,
@@ -1728,15 +1795,21 @@ const rankFocusEntries = (regions, world, bundle, { playerName, actorNames = [],
   const overrides = world.regionOwnershipOverrides ?? {};
   const groups = new Map();
   const ownerById = new Map();
+  // (A region held in parts counts for each of its holders as much of it as each holds: dividedRegions.js.)
+  const land = landOfWorld(world);
   for (const region of regions) {
     const owner = regionOwnerName(region, overrides);
     if (!owner) continue;
     ownerById.set(String(region.id), owner);
-    const key = owner.toLowerCase();
-    const group = groups.get(key) ?? { key, label: owner, regions: 0 };
-    group.regions += 1;
-    groups.set(key, group);
+    for (const part of landIn(land, region.id, owner)) {
+      const label = toCountryName(normalizeString(part.name)) || normalizeString(part.name);
+      const key = label.toLowerCase();
+      const group = groups.get(key) ?? { key, label, regions: 0 };
+      group.regions += part.share;
+      groups.set(key, group);
+    }
   }
+  for (const group of groups.values()) group.regions = landAmount(group.regions);
   const polityRecords = world.polityOverrides ?? {};
   const owners = [...groups.values()].map((group) => {
     const record = polityRecords[group.label]
@@ -1842,7 +1915,7 @@ const worldSnapshotOf = (bundle, regions, world, { polityNames = {}, baseTags = 
   return buildPromptSnapshot({
     round: Number(bundle?.game?.round) || 0,
     date: normalizeString(bundle?.game?.gameDate),
-    powers: ownerRoster(regions, world.regionOwnershipOverrides ?? {}, { polityNames }).map((power) => ({
+    powers: ownerRoster(regions, world.regionOwnershipOverrides ?? {}, { polityNames, land: landOfWorld(world) }).map((power) => ({
       label: power.label,
       regions: power.regions,
       line: power.line,
@@ -2003,7 +2076,12 @@ const regionBordersOnThisThread = async (url) => {
 const regionBordersOfThisMap = () => {
   const url = JSON_URLS.regionsGeojson;
   if (regionBorders.url === url && regionBorders.work) return regionBorders.work;
-  const work = regionBordersInWorker(url).catch(() => regionBordersOnThisThread(url));
+  const work = regionBordersInWorker(url)
+    .catch(() => regionBordersOnThisThread(url))
+    .catch((error) => {
+      if (regionBorders.work === work) regionBorders = { url: "", work: null };
+      throw error;
+    });
   regionBorders = { url, work };
   return work;
 };
@@ -2056,22 +2134,29 @@ export const buildOneLineDetail = (world, regions, { polityNames = {}, bakedAlia
   const listed = (items) => (items.length > ONE_LINE_NAMES
     ? `${items.slice(0, ONE_LINE_NAMES).join(", ")} and ${items.length - ONE_LINE_NAMES} more`
     : items.join(", "));
-  // Who holds whose land: by each region's owner on the scenario's map.
+  // Who holds whose land: by each region's owner on the scenario's map, a region held in parts by as much of it as
+  // each of its holders has (runtime/dividedRegions.js), to a tenth.
   const lost = new Map();
   const taken = new Map();
+  const land = landOfWorld(world);
+  const add = (map, key, other, amount) => {
+    const counts = map.get(fold(key)) ?? new Map();
+    counts.set(other, (counts.get(other) ?? 0) + amount);
+    map.set(fold(key), counts);
+  };
   for (const region of regions) {
     const base = region?.country ? canonicalOwnerName(region.country, bakedAliases) : "";
-    const holder = regionOwnerName(region, overrides);
-    if (!base || !holder || fold(base) === fold(holder)) continue;
-    const add = (map, key, other) => {
-      const counts = map.get(fold(key)) ?? new Map();
-      counts.set(other, (counts.get(other) ?? 0) + 1);
-      map.set(fold(key), counts);
-    };
-    add(lost, base, holder);
-    add(taken, holder, base);
+    if (!base) continue;
+    for (const part of landIn(land, region?.id, regionOwnerName(region, overrides))) {
+      const holder = toCountryName(normalizeString(part.name)) || normalizeString(part.name);
+      if (!holder || fold(base) === fold(holder)) continue;
+      add(lost, base, holder, part.share);
+      add(taken, holder, base, part.share);
+    }
   }
   const counted = (counts, say) => [...(counts ?? new Map())]
+    .map(([other, count]) => [other, landAmount(count)])
+    .filter(([, count]) => count > 0)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 2)
     .map(([other, count]) => say(count, other));
@@ -2188,6 +2273,7 @@ const buildTieredWorldSummary = async (bundle, world, regions, { regionListsViaT
   const regionOwnershipCatalog = buildRegionOwnershipText(regions, world.regionOwnershipOverrides, {
     focusCodes: [...focus.labels.filter(isInView), ...focus.labels.filter((label) => !isInView(label))],
     polityNames,
+    land: landOfWorld(world),
     rosterDetail: inView,
     rosterIntro: TIERED_ROSTER_INTRO,
     restIntro: unchanged
@@ -2208,6 +2294,7 @@ const buildTieredWorldSummary = async (bundle, world, regions, { regionListsViaT
     ? await regionBordersOfThisMap()
     : null;
   const unruledBorders = buildUnruledBordersText(regionRows, world.regionOwnershipOverrides, { waterTypes, touching, firstOwners: inView });
+  const dividedRegions = buildDividedRegionsText(world, regions, { first: [...inView] });
 
   // A polity's code, its other names and its lore: the lore is in the cached
   // opening (buildPolityLoreReference) unless it moved since; a code that is
@@ -2281,6 +2368,7 @@ const buildTieredWorldSummary = async (bundle, world, regions, { regionListsViaT
     ...(regionListsViaTools ? [] : ["", unlisted > 0
       ? `A region named nowhere in this description is held by the power it belongs to on the scenario's map, unless it is one of the ${unlisted} changed regions left out of the territorial changes above.`
       : "A region named nowhere in this description is held by the power it belongs to on the scenario's map: every region that changed hands is among the territorial changes above."]),
+    ...(dividedRegions ? ["", dividedRegions] : []),
     ...(unruledBorders ? ["", unruledBorders] : []),
     ...(politySummary
       ? ["", "Polity codes and other names for the powers in view, and any lore written since the [Polity Lore] above:", politySummary]
@@ -2406,10 +2494,12 @@ export const buildWorldSummary = async (bundle, regionCatalog = null, {
       + (taggedCodes.length > TAG_SUMMARY_LIMIT ? `\n(+${taggedCodes.length - TAG_SUMMARY_LIMIT} more tagged countries not listed)` : "");
   const playerTags = resolveCountryTags(baseTags, world, bundle.game.country);
 
+  const land = landOfWorld(world);
   const regionOwnershipCatalog = conversation
     ? buildRegionOwnershipText(regions, world.regionOwnershipOverrides, {
         focusCodes: [playerName, toCountryName(normalizeString(speakingAs))].filter(Boolean),
         polityNames,
+        land,
         regionIds: false,
         rosterCap: 120,
         focusIntro: "Regions held by the powers in this conversation:",
@@ -2418,6 +2508,7 @@ export const buildWorldSummary = async (bundle, regionCatalog = null, {
     : buildRegionOwnershipText(regions, world.regionOwnershipOverrides, {
         focusCodes,
         polityNames,
+        land,
         ...(regionListsViaTools ? { focusTotalCap: 0, rosterCap: 120, ...(countsOnly ? { territories: false } : {}) } : {}),
       });
 
@@ -2430,6 +2521,7 @@ export const buildWorldSummary = async (bundle, regionCatalog = null, {
   // The map's shapes say which regions share a border, the sea's among them:
   // wild land across a strait from a power is its neighbour by ship. Worked
   // out only on a map with unruled land.
+  const dividedRegions = buildDividedRegionsText(world, regions, { first: conversation ? [playerName, toCountryName(normalizeString(speakingAs))] : focusCodes });
   let unruledBorders = "";
   if (!conversation) {
     const regionRows = await loadScenarioRegionCatalog().catch(() => null) ?? regions;
@@ -2464,6 +2556,7 @@ export const buildWorldSummary = async (bundle, regionCatalog = null, {
       : "Map ownership (this IS the comma-separated region list referenced above — the "
         + "region vocabulary for regionTransfers):",
     regionOwnershipCatalog,
+    ...(dividedRegions ? ["", dividedRegions] : []),
     ...(unruledBorders ? ["", unruledBorders] : []),
     "",
     "Dynamic polity overrides:",
@@ -2544,6 +2637,8 @@ export const buildPromptContext = async (bundle, {
   targetDate = "",
   taskKey = "",
 } = {}) => {
+  bundle = scopedActionBundle(bundle);
+  if (conversation && hasActorControl(bundle.game) && !chatVisibleTo) chatVisibleTo = bundle.game.country;
   // Phase 9.5B: the save still remembers everything, but each task should only pay
   // to CONSTRUCT context it can actually see. A null requiredKeys set is the
   // compatibility path and preserves the legacy "build everything" behavior.
@@ -2797,7 +2892,9 @@ export const buildPromptContext = async (bundle, {
     }));
     promptChats = split.active;
     archivedChats = split.archived;
-    currentChat = normalizedChat ?? promptChats[0] ?? null;
+    const directChat = normalizedChat && hasActorControl(bundle.game) && chatVisibleTo
+      && !isChatVisibleTo(normalizedChat,chatVisibleTo) ? null : normalizedChat;
+    currentChat = directChat ?? promptChats[0] ?? null;
   }
 
   if (wants("chat")) result.chat = JSON.stringify(promptChats);

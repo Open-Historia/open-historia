@@ -14,15 +14,11 @@ import { printProgramText } from "../../runtime/language/text.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { getProviderMeta, isFallbackListConfigured, resolveTaskFallbackEntries } from "../../Game/AI/providerConfig.js";
 import { AI_BUILDER_TASK_KEY } from "../../runtime/language/aiBuilder.js";
+import { DESCRIBE_WORDS } from "./describeWords.js";
 
 const AchievementBlockEditor = lazy(() => import("../achievements/AchievementBlockEditor.jsx"));
 
 const ACCENT = "#2bc1f3";
-const KIND_WORDS = Object.freeze({
-  achievement: { title: "Describe an achievement", placeholder: "Unlocked when the player wins three wars against the largest country on the map." },
-  event: { title: "Describe a scripted event", placeholder: "On 28 June 1914 the archduke is shot; Austria-Hungary declares war on Serbia, and the player is asked whether Russia mobilises." },
-  mod: { title: "Describe what the mod does", placeholder: "Every country has a Faith figure that rises in peace and falls in war; a Pray button raises it." },
-});
 const surface = { background: "var(--oh-ui-surface, #16171b)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "16px", boxShadow: "0 18px 44px rgba(0,0,0,0.5)", color: "#f4f4f5" };
 const button = { alignItems: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "10px", color: "#f4f4f5", cursor: "pointer", display: "inline-flex", fontFamily: "inherit", fontSize: "0.8rem", fontWeight: 650, gap: "0.35rem", justifyContent: "center", minHeight: "2.4rem", padding: "0 0.9rem" };
 const accentButton = { ...button, background: "rgba(43,193,243,0.16)", borderColor: "rgba(43,193,243,0.5)", color: "#e6f7fe" };
@@ -54,7 +50,7 @@ const DescribeDialog = ({ kind = "achievement", names = {}, current = null, onAc
   const [view, setView] = useState("blocks");
   const abortRef = useRef(null);
   const connection = useMemo(() => describeConnection(), []);
-  const words = KIND_WORDS[kind] ?? KIND_WORDS.achievement;
+  const words = DESCRIBE_WORDS[kind] ?? DESCRIBE_WORDS.achievement;
 
   useEffect(() => () => abortRef.current?.abort(), []);
 

@@ -6,6 +6,7 @@ import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import FlagCanvas from "./FlagCanvas.jsx";
 import { LayersList, Properties } from "./FlagLayersPanel.jsx";
 import { Icon } from "./flagCreatorIcons.jsx";
@@ -292,7 +293,7 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
             {palette.map((c) => (
                 <button key={c} type="button" aria-label={c} title={c} onClick={() => setAddColor(c)} style={{ width: "1.35rem", height: "1.35rem", borderRadius: 5, background: c, cursor: "pointer", padding: 0, border: addColor === c ? `2px solid ${C.accent}` : "1px solid rgba(255,255,255,0.22)" }} />
             ))}
-            <input type="color" aria-label="Custom colour" value={addColor} onChange={(e) => setAddColor(e.target.value)} style={{ width: 30, height: 24, border: "none", padding: 0, background: "transparent" }} />
+            <ColorPicker aria-label="Custom colour" value={addColor} onChange={(color) => setAddColor(color)} style={{ width: 30, height: 24, border: "none", padding: 0, background: "transparent" }} />
         </div>
     );
 

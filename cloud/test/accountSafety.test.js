@@ -7,10 +7,9 @@ import { test } from "node:test";
 import { googleSignIn } from "../src/auth.js";
 import { accountsEnabled, readConfig } from "../src/config.js";
 import { __resetGoogleKeys } from "../src/google.js";
-import { encodeFrames } from "../src/sync.js";
 import { SECRET, fakeEnv, fakeLimiter } from "./fakeCloud.js";
 import { fakeGoogle, googleRequest, GOOGLE, VERIFIER } from "./googleHelpers.js";
-import { asRole, call, makeAccount } from "./helpers.js";
+import { asRole, call, makeAccount, putPack } from "./helpers.js";
 import { verifyJwt } from "../src/tokens.js";
 
 const roleOf = async (env, token) => (await call(env, "GET", "/v1/account", { token })).data.account.role;
@@ -79,12 +78,13 @@ test("N1: a moderator cannot ban, mute or rename another moderator; an administr
   const boss = await makeAccount(env, { email: "boss@example.test", name: "Boss", fill: 17 });
   await asRole(env, mira.id, "mod");
   await asRole(env, mo.id, "mod");
-  await asRole(env, boss.id, "admin");
   for (const action of ["ban", "mute", "rename", "hide-profile", "reset-stats"]) {
     const answer = await call(env, "POST", "/v1/mod/actions", { token: mira.token, body: { account: mo.id, action, reason: "Testing", days: 1 } });
     assert.equal(answer.status, 403, action);
   }
-  assert.equal((await call(env, "POST", "/v1/mod/actions", { token: boss.token, body: { account: mo.id, action: "mute", reason: "Testing", days: 1 } })).status, 200);
+  // An administrator is one by the server's settings, and by nothing else.
+  const named = fakeEnv({ DB: env.DB, BLOBS: env.BLOBS, OH_ADMIN_ACCOUNTS: boss.id });
+  assert.equal((await call(named, "POST", "/v1/mod/actions", { token: boss.token, body: { account: mo.id, action: "mute", reason: "Testing", days: 1 } })).status, 200);
 });
 
 // --- I3: the per-email limit never locks the owner out -------------------------------------
@@ -137,7 +137,7 @@ test("M3: a revoked device, a changed password and a deleted account stop their 
   assert.equal((await call(env, "GET", "/v1/account", { token: fresh })).status, 200);
   // Deleted: nothing more is stored for it, and its sync row does not come back.
   assert.equal((await call(env, "DELETE", "/v1/account", { token: fresh, body: { confirm: "delete", authKey: Buffer.alloc(32, 5).toString("base64url") } })).status, 200);
-  const upload = await call(env, "POST", "/v1/sync/chunks", { token: fresh, body: encodeFrames([{ id: "c".repeat(24), bytes: new Uint8Array(10) }]) });
+  const upload = await putPack(env, fresh, 1, [1]);
   assert.equal(upload.status, 401);
   assert.equal((await call(env, "POST", "/v1/stats", { token: fresh, body: { turns: 1 } })).status, 401);
   assert.equal(await env.DB.prepare("SELECT COUNT(*) AS n FROM sync_users").first("n"), 0);

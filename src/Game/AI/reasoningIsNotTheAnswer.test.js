@@ -42,7 +42,7 @@ test("the task reads the object its contract asks for, not the first that parses
   assert.match(task, /let parsed = response\?\.toolInput \?\? unwrapMimickedToolCall\(readAnswer\(rawText\), tool\?\.name\);/);
   // Whole means the task's own check passes: the tool may ask for a key the
   // check does not insist on.
-  assert.match(task, /whole = validateGameplayPayload\(taskKey, shaped\)\.valid === true;/);
+  assert.match(task, /whole = validateGameplayPayload\(taskKey, shaped, \{ customTurnRows \}\)\.valid === true;/);
 });
 
 test("reasoning is read only for a complete answer, and the log says when one was found there", () => {

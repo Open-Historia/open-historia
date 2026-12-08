@@ -8,12 +8,14 @@ import {
   buildRegionOwnershipText,
   buildUnruledBordersText,
   hasUnruledLand,
+  ownerRoster,
   regionTouchingMap,
   regionTouchingMapSliced,
   regionOwnerName,
   FOCUS_INTRO,
   ROSTER_INTRO,
 } from "./regionVocab.js";
+import { landShares } from "../../runtime/dividedRegions.js";
 
 const CATALOG = [
   { id: "FRA.1_1", name: "Bourgogne", country: "France", countryCode: "FRA" },
@@ -552,7 +554,7 @@ test("unruled land is land nobody holds, and water is not land", () => {
 test("a prompt keeps a map's borders by its address, and never parses the regions file on the page first", () => {
   const prompt = fs.readFileSync(new URL("./promptContext.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(prompt, /const regionBordersOfThisMap = \(\) => \{\n {2}const url = JSON_URLS\.regionsGeojson;\n {2}if \(regionBorders\.url === url && regionBorders\.work\) return regionBorders\.work;/);
-  assert.match(prompt, /regionBordersInWorker\(url\)\.catch\(\(\) => regionBordersOnThisThread\(url\)\)/);
+  assert.match(prompt, /regionBordersInWorker\(url\)\s*\.catch\(\(\) => regionBordersOnThisThread\(url\)\)/);
   // Every prompt for the map waits on the worker: one that never answers is given up on.
   assert.match(prompt, /timer = setTimeout\(\(\) => finish\(reject, new Error\("The borders worker did not answer\."\)\), BORDERS_WORKER_MS\);/);
   assert.match(prompt, /hasUnruledLand\(regionRows, world\.regionOwnershipOverrides, \{ waterTypes \}\)\n\s+\? await regionBordersOfThisMap\(\)/);
@@ -566,4 +568,21 @@ test("the map's shared borders are worked out only when some land is unruled", (
   assert.equal(asked, 0);
   assert.match(buildUnruledBordersText(ISLE_ROWS, { home: "Brightdale" }, { waterTypes: new Set(["ocean"]), touching }), /by sea: Isle of Skerry/);
   assert.equal(asked, 1);
+});
+
+// A region held in parts (runtime/dividedRegions.js): Germany's troops hold 40% of Bretagne, which stays in France's
+// list as the name a model copies; each counts as much of it as it holds, and a power with only parts has land.
+test("a region held in parts counts for each holder by its share, the part listed under the power that holds it", () => {
+  const world = { forces: { shares: { "FRA.2_1": { France: 0.6, Germany: 0.25, Belgium: 0.15 } }, bases: { "FRA.2_1": "France" } } };
+  const land = landShares(world);
+  const text = buildRegionOwnershipText(CATALOG, {}, { focusCodes: ["France", "Germany", "Belgium"], land });
+  assert.match(text, /- France \[1\.6 regions\]: Bourgogne, Bretagne/);
+  assert.match(text, /- Germany \[3\.3 regions\]: Bayern, Ostpreußen, Sachsen; and parts of Bretagne \(25%\)/);
+  assert.match(text, /- Belgium \[0\.2 regions\]: parts of Bretagne \(15%\)/);
+  const roster = ownerRoster(CATALOG, {}, { land });
+  assert.deepEqual(roster.map((power) => [power.label, power.regions]), [["Germany", 3.3], ["France", 1.6], ["Belgium", 0.2]]);
+  assert.match(roster.find((power) => power.label === "Belgium").line, /FRA\.2_1:15/);
+  // No region held in parts: as it always was.
+  assert.deepEqual(ownerRoster(CATALOG, {}, { land: landShares({}) }).map((power) => power.regions), [3, 2]);
+  assert.match(buildRegionOwnershipText(CATALOG, {}, { focusCodes: ["France"] }), /- France \[2 regions\]: Bourgogne, Bretagne\n/);
 });

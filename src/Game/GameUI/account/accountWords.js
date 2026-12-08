@@ -70,12 +70,57 @@ export const usageShare = (used, quota) => {
   return Math.max(0, Math.min(1, (Number(used) || 0) / total));
 };
 
-// The sync dot in the menu: which colour, and whether it pulses.
-export const syncDot = (state) => {
-  if (state === "idle") return "ok";
+// The sync dot in the menu: which colour, and whether it pulses. "due": this
+// device has something that is not synced, and sync is the player's to press.
+export const syncDot = (state, { dirty = false, waiting = 0, never = false } = {}) => {
+  if (state === "idle") return dirty || waiting > 0 || never ? "due" : "ok";
   if (state === "syncing") return "busy";
-  if (state === "error" || state === "quota") return "trouble";
+  if (state === "error" || state === "quota" || state === "limit" || state === "full") return "trouble";
   return "off";
+};
+
+// The Sync button is on screen when someone is signed in, in a build that has
+// a cloud to sync with (account/session.js accountsOffered).
+export const syncButtonShown = ({ offered = false, signedIn = false } = {}) => Boolean(offered && signedIn);
+
+// What a press of it does: "sync"; "account" when the Account page has
+// something to settle first (the vault to open, the first upload's question);
+// "" while a sync runs.
+export const syncPress = ({ vault, state, uploadQuestion } = {}) => {
+  if (state === "syncing") return "";
+  return vault !== "open" || uploadQuestion === "ask" ? "account" : "sync";
+};
+
+// What would be sent, kind by kind, in the order the screen lists them.
+const SEND_ORDER = Object.freeze(["game", "scenario", "workshop", "settings", "keys", "achievements", "mods"]);
+export const toSendRows = (toSend) => SEND_ORDER
+  .map((kind) => ({ kind, count: Number(toSend?.kinds?.[kind]) || 0 }))
+  .filter((row) => row.count > 0);
+
+// A day in the device's own date format ("15 Jan 2027", "15.01.2027"), from
+// the cloud's seconds or milliseconds. "" for what is not a moment.
+export const localDate = (at, { locale, timeZone } = {}) => {
+  const number = Number(at) || 0;
+  if (number <= 0) return "";
+  const when = new Date(number < 1e12 ? number * 1000 : number);
+  if (Number.isNaN(when.getTime())) return "";
+  try {
+    return when.toLocaleDateString(locale, { dateStyle: "medium", ...(timeZone ? { timeZone } : {}) });
+  } catch {
+    return when.toISOString().slice(0, 10);
+  }
+};
+
+// A moment in the player's own date format (their device's): "15 January
+// 2027 at 12:00". "" for what is not a moment.
+export const localMoment = (at, { locale, timeZone } = {}) => {
+  const when = typeof at === "number" ? new Date(at) : new Date(Number.NaN);
+  if (!at || Number.isNaN(when.getTime())) return "";
+  try {
+    return when.toLocaleString(locale, { dateStyle: "long", timeStyle: "short", ...(timeZone ? { timeZone } : {}) });
+  } catch {
+    return when.toISOString().slice(0, 16).replace("T", " ");
+  }
 };
 
 // A moment as a day on this device's calendar ("1 December 2026"). Times are
@@ -99,7 +144,16 @@ export const boardRows = (leaderboard, board, ownId = "") => {
   const rows = Array.isArray(leaderboard?.boards?.[board]) ? leaderboard.boards[board] : [];
   return rows
     .filter((row) => row && row.id && row.name)
-    .map((row, index) => ({ rank: Number(row.rank) || index + 1, id: String(row.id), name: String(row.name), value: Number(row.value) || 0, version: Number(row.v) || 0, own: Boolean(ownId) && row.id === ownId }));
+    .map((row, index) => ({
+      rank: Number(row.rank) || index + 1,
+      id: String(row.id),
+      name: String(row.name),
+      value: Number(row.value) || 0,
+      version: Number(row.v) || 0,
+      own: Boolean(ownId) && row.id === ownId,
+      // When this player's numbers were last updated (the cloud's seconds), as a day in the device's own format.
+      updated: localDate(Number(row.at) || 0),
+    }));
 };
 
 // A public profile's achievements, ready to draw: the unlocked ones newest

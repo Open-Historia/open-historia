@@ -11,7 +11,9 @@ export const completeAdvisorActionReply = async ({ reply, canPropose, check, all
   const current = parseAdvisorReply(source, { allowedUnitTypes });
   // Existing malformed blocks already have native errors; never replace them
   // or ask another model to reinterpret the original operation.
-  if (!canPropose || current.actionsProposal !== null || current.actionBlockProblems.length > 0) {
+  // Invalid public-statement paperwork has its own review/diagnostic route.
+  // Do not turn a rejected speech into a missing Action or spend a repair call.
+  if (!canPropose || current.actionsProposal !== null || current.actionBlockProblems.length > 0 || current.publicProblems.length > 0) {
     return { reply: source, status: "skipped", problem: "" };
   }
   // Receipts are derived from accepted native parsing, not the advisor's claims.
@@ -21,6 +23,7 @@ export const completeAdvisorActionReply = async ({ reply, canPropose, check, all
     projects: current.projectsProposal?.length ?? 0,
     diplomaticDrafts: current.messageDrafts?.length ?? 0,
     institutionDrafts: current.institutionDrafts?.length ?? 0,
+    publicStatements: current.publicDrafts?.filter(Boolean).length ?? 0,
   };
   let response;
   try {
@@ -46,7 +49,7 @@ export const completeAdvisorActionReply = async ({ reply, canPropose, check, all
   if (!Array.isArray(proposed.actionsProposal) || proposed.actionsProposal.length === 0
       || proposed.actionBlockProblems.length || proposed.text
       || proposed.projectsProposal || proposed.deployments?.length || proposed.institutionDrafts?.length
-      || proposed.messageDrafts?.length || proposed.chartConfig
+      || proposed.messageDrafts?.length || proposed.publicDrafts?.length || proposed.chartConfig
       // There is no canonical planned-order reference in the bounded check.
       // It may only recover a CREATE draft, never guess an edit/remove target.
       || proposed.actionsProposal.some((op) => !op || typeof op !== "object" || Array.isArray(op)

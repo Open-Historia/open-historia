@@ -4,18 +4,26 @@
 // figures, estimated where a provider gives none), and imports of the
 // scenarios the player published while signed in.
 //
-// The game reports its turns and tokens itself, a batch at a time (at most
-// every few turns, and when the game is put away), so they are only as honest
-// as the client: the server holds each account to cheap daily bounds
-// (OH_MAX_TURNS_PER_DAY, OH_MAX_TOKENS_PER_DAY) and moderators can reset an
-// account's stats. No heavier anti-cheat, by design.
+// The game reports its turns and tokens itself, ONE report in 24 hours at
+// most (the owner, 2026-12-07; held here too, so a changed game cannot spend
+// more), so they are only as honest as the client: each report is held to
+// cheap bounds (OH_MAX_TURNS_PER_DAY, OH_MAX_TOKENS_PER_DAY) and moderators
+// can reset an account's stats. No heavier anti-cheat, by design.
 //
 // Reading costs almost nothing: the hourly cron makes the leaderboard into one
-// JSON file in R2, and each public profile is one JSON file written when it
-// changes; both are served through the edge cache (on a custom domain) and an
-// in-isolate copy. No read of the leaderboard or a profile touches D1.
+// JSON file in R2, and each public profile is one JSON file; both are served
+// through the edge cache (on a custom domain) and an in-isolate copy. No read
+// of the leaderboard or a profile touches D1.
+//
+// Writing a profile's file is an R2 write, which the free plan counts, so a
+// player's requests never make one: the daily report marks the profile stale
+// (in the row it writes anyway), and the cron writes the stale ones, a bounded
+// number each run (PROFILES_A_RUN), so a profile's file changes at most once
+// a day. What a moderator does, and unlisting, hiding or deleting (which
+// removes the file), take effect at once.
 
 import { nowSeconds } from "./accounts.js";
+import { utcDay } from "./budget.js";
 import { fail, json, readJson } from "./http.js";
 import { sha256Hex } from "./tokens.js";
 
@@ -27,7 +35,6 @@ const MEMORY_TTL_MS = 60_000;
 export const LEADERBOARD_KEY = "public/leaderboard.json";
 export const profileKey = (id) => `public/profiles/${id}.json`;
 
-const utcDay = (seconds = nowSeconds()) => new Date(seconds * 1000).toISOString().slice(0, 10);
 const whole = (value) => {
   const number = Math.trunc(Number(value));
   return Number.isFinite(number) && number > 0 ? number : 0;
@@ -35,66 +42,28 @@ const whole = (value) => {
 
 // --- Reporting -------------------------------------------------------------------------
 
+// The owner, 2026-12-07: "the game should only update the leaderboard if it
+// hasn't updated it in the last 24 hours". An account's numbers and its
+// public achievements are ONE report, taken at most once in 24 hours. The
+// rule is held here and not only by the game: a report inside that time is
+// refused after one read of the account's row, before anything is written
+// (it is not even counted among the account's changes of the day).
+export const REPORT_EVERY_SECONDS = 24 * 3600;
+
 // The batch ids an account sent last: a batch sent again is not counted.
 const BATCHES_KEPT = 8;
 const BATCH_ID = /^[A-Za-z0-9_-]{1,40}$/;
-
-// POST /v1/stats { turns, outputTokens, batch? } → what was kept.
-// One batch of statements, which D1 runs as one transaction: the day's
-// bound is read inside it, so reports sent together cannot pass it between
-// them, and a batch id seen among the account's last few (an answer lost on
-// the way, two pages sending the same batch) adds nothing.
-export const reportStats = async (request, env, config, auth, ctx) => {
-  const body = await readJson(request, 4 * 1024);
-  const turns = Math.min(whole(body.turns), config.maxTurnsPerDay);
-  const tokens = Math.min(whole(body.outputTokens), config.maxTokensPerDay);
-  if (!turns && !tokens) return json({ kept: { turns: 0, outputTokens: 0 } });
-  const batch = typeof body.batch === "string" && BATCH_ID.test(body.batch) ? body.batch : "";
-  const db = env.DB;
-  const day = utcDay();
-  // ?1 account, ?2 day, ?3 turns, ?4 tokens, ?5 ?6 the daily bounds, ?7 now, ?8 the batch id.
-  const fresh = `NOT EXISTS (SELECT 1 FROM stats s, json_each(COALESCE(s.last_batch, '[]')) j WHERE s.account_id = ?1 AND ?8 != '' AND j.value = ?8)`;
-  const daily = (column) => `(SELECT ${column} FROM stats_daily WHERE account_id = ?1 AND day = ?2)`;
-  const values = [auth.sub, day, turns, tokens, config.maxTurnsPerDay, config.maxTokensPerDay, nowSeconds(), batch];
-  // Each statement is bound with the values up to the highest ?N it uses.
-  const highest = (sql) => Math.max(...[...sql.matchAll(/\?(\d)/g)].map((match) => Number(match[1])));
-  const statement = (sql) => db.prepare(sql).bind(...values.slice(0, highest(sql)));
-  const outcomes = await db.batch([
-    statement("INSERT OR IGNORE INTO stats_daily (account_id, day) VALUES (?1, ?2)"),
-    statement("INSERT OR IGNORE INTO stats (account_id, updated_at) VALUES (?1, ?7)"),
-    statement("SELECT turns, output_tokens FROM stats_daily WHERE account_id = ?1 AND day = ?2"),
-    statement(`UPDATE stats SET
-       turns = turns + MAX(0, MIN(?3, ?5 - ${daily("turns")})),
-       output_tokens = output_tokens + MAX(0, MIN(?4, ?6 - ${daily("output_tokens")})),
-       updated_at = ?7
-     WHERE account_id = ?1 AND ${fresh}`),
-    statement(`UPDATE stats_daily SET turns = MIN(turns + ?3, ?5), output_tokens = MIN(output_tokens + ?4, ?6)
-     WHERE account_id = ?1 AND day = ?2 AND ${fresh}`),
-    statement(`UPDATE stats SET last_batch = (
-       SELECT json_group_array(value) FROM (
-         SELECT value FROM (
-           SELECT ?8 AS value, 0 AS place
-           UNION ALL SELECT j.value, j.key + 1 FROM stats s, json_each(COALESCE(s.last_batch, '[]')) j WHERE s.account_id = ?1
-         ) ORDER BY place LIMIT ${BATCHES_KEPT}))
-     WHERE account_id = ?1 AND ?8 != '' AND ${fresh}`),
-    statement("SELECT turns, output_tokens FROM stats_daily WHERE account_id = ?1 AND day = ?2"),
-  ]);
-  const before = outcomes[2]?.results?.[0] ?? { turns: 0, output_tokens: 0 };
-  const after = outcomes[6]?.results?.[0] ?? before;
-  const kept = {
-    turns: Math.max(0, Number(after.turns) - Number(before.turns)),
-    outputTokens: Math.max(0, Number(after.output_tokens) - Number(before.output_tokens)),
-  };
-  if (kept.turns || kept.outputTokens) ctx?.waitUntil?.(writeProfileLogged(env, auth.sub));
-  return json({ kept });
-};
-
-// --- Public achievements ------------------------------------------------------------------
 
 const KEY = /^(global|scenario):\S{1,300}$/;
 const text = (value, max) => String(value ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().slice(0, max);
 const MAX_UNLOCKED = 2000;
 const MAX_PROGRESS = 500;
+// The whole report. The free plan gives a request 10 ms of processor time,
+// and every row is cleaned: 128 KB is some 400 achievements with their words.
+const ACHIEVEMENTS_BYTES = 128 * 1024;
+
+// Accounts whose import count the cron writes in one run.
+const IMPORTS_A_RUN = 5;
 
 const cleanAchievement = (row, { withProgress = false } = {}) => {
   if (!row || typeof row !== "object" || typeof row.key !== "string" || !KEY.test(row.key)) return null;
@@ -115,34 +84,118 @@ const cleanAchievement = (row, { withProgress = false } = {}) => {
   return at ? { ...out, at, ...(text(row.date, 20) ? { date: text(row.date, 20) } : {}) } : null;
 };
 
+// The public achievements as they are kept: { unlocked, progress, globalTotal }.
+const cleanAchievements = (body) => {
+  const unlocked = (Array.isArray(body?.unlocked) ? body.unlocked : []).slice(0, MAX_UNLOCKED).map((row) => cleanAchievement(row)).filter(Boolean);
+  const progress = (Array.isArray(body?.progress) ? body.progress : []).slice(0, MAX_PROGRESS).map((row) => cleanAchievement(row, { withProgress: true })).filter(Boolean);
+  return { unlocked, progress, globalTotal: Math.min(whole(body?.globalTotal), 10_000) };
+};
+
+const batchesIn = (value) => {
+  try {
+    const list = JSON.parse(value || "[]");
+    return Array.isArray(list) ? list.map(String) : [];
+  } catch {
+    return [];
+  }
+};
+
+// One report: turns and output tokens to add (each held to the day's bound,
+// OH_MAX_TURNS_PER_DAY and OH_MAX_TOKENS_PER_DAY: one report is one day), and
+// the public achievements when the game sends them.
+//   - Inside 24 hours of the last one: 429 "report-daily", with `retryAt`.
+//     One read, nothing written.
+//   - The same batch again (its answer was lost): answered as taken, counted
+//     once, nothing written.
+//   - Otherwise two statements in one transaction: the account's numbers
+//     (written only if no other report got there first: reports sent together
+//     cannot both be taken), and its profile, marked for the cron, which
+//     writes the public file. A player's request never writes that file.
+const takeReport = async (env, config, auth, { turns = 0, tokens = 0, batch = "", achievements = null }) => {
+  const db = env.DB;
+  const now = nowSeconds();
+  const last = await db.prepare("SELECT reported_at, last_batch FROM stats WHERE account_id = ?").bind(auth.sub).first();
+  const lastAt = Number(last?.reported_at || 0);
+  if (batch && batchesIn(last?.last_batch).includes(batch)) return json({ kept: { turns: 0, outputTokens: 0 }, already: true, nextAt: lastAt + REPORT_EVERY_SECONDS });
+  if (lastAt && now - lastAt < REPORT_EVERY_SECONDS) {
+    fail(429, "report-daily", "The leaderboard takes one update a day from each account.", { retryAt: lastAt + REPORT_EVERY_SECONDS });
+  }
+  // Nothing to report is not a report: the day is not spent on it.
+  if (!turns && !tokens && !achievements) return json({ kept: { turns: 0, outputTokens: 0 } });
+  const cut = now - REPORT_EVERY_SECONDS;
+  const value = achievements ? JSON.stringify(achievements) : null;
+  const outcomes = await db.batch([
+    db.prepare(
+      `INSERT INTO stats (account_id, turns, output_tokens, updated_at, reported_at, last_batch)
+       VALUES (?1, ?2, ?3, ?4, ?4, CASE WHEN ?5 = '' THEN '[]' ELSE json_array(?5) END)
+       ON CONFLICT(account_id) DO UPDATE SET
+         turns = turns + ?2, output_tokens = output_tokens + ?3, updated_at = ?4, reported_at = ?4,
+         last_batch = CASE WHEN ?5 = '' THEN last_batch ELSE (
+           SELECT json_group_array(value) FROM (
+             SELECT value FROM (
+               SELECT ?5 AS value, 0 AS place
+               UNION ALL SELECT j.value, j.key + 1 FROM json_each(COALESCE(stats.last_batch, '[]')) j
+             ) ORDER BY place LIMIT ${BATCHES_KEPT})) END
+       WHERE reported_at <= ?6`,
+    ).bind(auth.sub, turns, tokens, now, batch, cut),
+    // Only beside a report that was taken (its stamp is this request's).
+    db.prepare(
+      `INSERT INTO profiles (account_id, version, achievements, updated_at, stale)
+       SELECT ?1, 1, COALESCE(?2, '{}'), ?3, 1 WHERE (SELECT reported_at FROM stats WHERE account_id = ?1) = ?3
+       ON CONFLICT(account_id) DO UPDATE SET achievements = COALESCE(?2, achievements), updated_at = ?3, stale = 1`,
+    ).bind(auth.sub, value, now),
+  ]);
+  if (!outcomes[0]?.meta?.changes) {
+    fail(429, "report-daily", "The leaderboard takes one update a day from each account.", { retryAt: now + REPORT_EVERY_SECONDS });
+  }
+  return json({
+    kept: { turns, outputTokens: tokens },
+    nextAt: now + REPORT_EVERY_SECONDS,
+    ...(achievements ? { unlocked: achievements.unlocked.length, progress: achievements.progress.length } : {}),
+  });
+};
+
+// POST /v1/stats { turns, outputTokens, batch?, achievements? } → what was kept.
+export const reportStats = async (request, env, config, auth) => {
+  const body = await readJson(request, ACHIEVEMENTS_BYTES + 4 * 1024);
+  return takeReport(env, config, auth, {
+    turns: Math.min(whole(body.turns), config.maxTurnsPerDay),
+    tokens: Math.min(whole(body.outputTokens), config.maxTokensPerDay),
+    batch: typeof body.batch === "string" && BATCH_ID.test(body.batch) ? body.batch : "",
+    achievements: body.achievements && typeof body.achievements === "object" ? cleanAchievements(body.achievements) : null,
+  });
+};
+
+// --- Public achievements ------------------------------------------------------------------
+
 // POST /v1/profile/achievements { unlocked: [...], progress: [...], globalTotal }
 // The player's unlocks are public by design (they are what a profile shows);
-// nothing else about their games is.
-export const reportAchievements = async (request, env, config, auth, ctx) => {
-  const body = await readJson(request, 512 * 1024);
-  const unlocked = (Array.isArray(body.unlocked) ? body.unlocked : []).slice(0, MAX_UNLOCKED).map((row) => cleanAchievement(row)).filter(Boolean);
-  const progress = (Array.isArray(body.progress) ? body.progress : []).slice(0, MAX_PROGRESS).map((row) => cleanAchievement(row, { withProgress: true })).filter(Boolean);
-  const value = JSON.stringify({ unlocked, progress, globalTotal: Math.min(whole(body.globalTotal), 10_000) });
-  const now = nowSeconds();
-  await env.DB.prepare(
-    `INSERT INTO profiles (account_id, version, achievements, updated_at) VALUES (?, 1, ?, ?)
-     ON CONFLICT(account_id) DO UPDATE SET achievements = excluded.achievements, updated_at = excluded.updated_at`,
-  ).bind(auth.sub, value, now).run();
-  ctx?.waitUntil?.(writeProfileLogged(env, auth.sub));
-  return json({ ok: true, unlocked: unlocked.length, progress: progress.length });
+// nothing else about their games is. The game sends them inside its daily
+// report (above); sent by themselves they are that day's report all the same.
+export const reportAchievements = async (request, env, config, auth) => {
+  const body = await readJson(request, ACHIEVEMENTS_BYTES);
+  const achievements = cleanAchievements(body);
+  const answer = await takeReport(env, config, auth, { achievements });
+  return answer;
 };
 
 // The public profile's JSON, written to R2 (or removed: a hidden, unlisted or
 // deleted account has none). Its version goes up with each write, and every
 // link carries it, so no cache serves an old copy for long.
-// writeProfile for work that runs after the answer (ctx.waitUntil): a failure
-// there would otherwise vanish without a trace.
-export const writeProfileLogged = (env, accountId) => writeProfile(env, accountId).catch((error) => {
+//   - `now` (a moderator's action, the cron): written at once.
+//   - otherwise (a player's own request): written at once only if it never
+//     was; else marked stale for the cron, so no number of requests makes
+//     more R2 writes than the cron's bounded few.
+// writeProfileLogged for work that runs after the answer (ctx.waitUntil): a
+// failure there would otherwise vanish without a trace.
+export const PROFILES_A_RUN = 200;
+
+export const writeProfileLogged = (env, accountId, options) => writeProfile(env, accountId, options).catch((error) => {
   console.error(`cloud: the public profile of ${accountId} was not written`, error?.message || error);
   return null;
 });
 
-export const writeProfile = async (env, accountId) => {
+export const writeProfile = async (env, accountId, { now: atOnce = false } = {}) => {
   const db = env.DB;
   const account = await db.prepare("SELECT id, display_name, listed, hidden, created_at FROM accounts WHERE id = ?").bind(accountId).first();
   if (!account || !account.listed || account.hidden) {
@@ -151,26 +204,72 @@ export const writeProfile = async (env, accountId) => {
   }
   const stats = await db.prepare("SELECT turns, output_tokens, imports FROM stats WHERE account_id = ?").bind(accountId).first();
   const bumped = await db.prepare(
-    `INSERT INTO profiles (account_id, version, achievements, updated_at) VALUES (?, 1, '{}', ?)
-     ON CONFLICT(account_id) DO UPDATE SET version = version + 1 RETURNING version, achievements`,
-  ).bind(accountId, nowSeconds()).first();
+    `INSERT INTO profiles (account_id, version, achievements, updated_at, written_at) VALUES (?1, 1, '{}', ?2, ?2)
+     ON CONFLICT(account_id) DO UPDATE SET version = version + 1, written_at = ?2, stale = 0 WHERE ?3 OR written_at = 0
+     RETURNING version, achievements`,
+  ).bind(accountId, nowSeconds(), atOnce ? 1 : 0).first();
+  if (!bumped) {
+    await db.prepare("UPDATE profiles SET stale = 1 WHERE account_id = ? AND stale = 0").bind(accountId).run();
+    return null;
+  }
+  const profile = profileOf(account, stats, bumped.achievements, bumped.version);
+  await env.BLOBS.put(profileKey(accountId), JSON.stringify(profile), { httpMetadata: { contentType: "application/json" } });
+  return profile;
+};
+
+// What a public profile's file says.
+const profileOf = (account, stats, achievementsText, version) => {
   let achievements = { unlocked: [], progress: [], globalTotal: 0 };
   try {
-    achievements = { ...achievements, ...JSON.parse(bumped?.achievements || "{}") };
+    achievements = { ...achievements, ...JSON.parse(achievementsText || "{}") };
   } catch {
     // a damaged row shows no achievements rather than failing the profile
   }
-  const profile = {
+  return {
     id: account.id,
     name: account.display_name,
-    version: Number(bumped?.version || 1),
+    version: Number(version || 1),
     joined: utcDay(account.created_at).slice(0, 7),
     stats: { turns: Number(stats?.turns || 0), outputTokens: Number(stats?.output_tokens || 0), imports: Number(stats?.imports || 0) },
     achievements,
     updatedAt: new Date().toISOString(),
   };
-  await env.BLOBS.put(profileKey(accountId), JSON.stringify(profile), { httpMetadata: { contentType: "application/json" } });
-  return profile;
+};
+
+// The cron: the profiles that changed since they were last written. Two
+// queries however many profiles (the free plan allows a run 50), and one R2
+// write each.
+export const writeStaleProfiles = async (env, { profiles = PROFILES_A_RUN } = {}) => {
+  const db = env.DB;
+  const { results } = await db.prepare(
+    `SELECT p.account_id, p.version, p.achievements, a.id, a.display_name, a.listed, a.hidden, a.created_at, s.turns, s.output_tokens, s.imports
+     FROM profiles p LEFT JOIN accounts a ON a.id = p.account_id LEFT JOIN stats s ON s.account_id = p.account_id
+     WHERE p.stale = 1 LIMIT ?`,
+  ).bind(profiles).all();
+  if (!results?.length) return 0;
+  const written = [];
+  const settled = [];
+  for (const row of results) {
+    try {
+      // Unlisted, hidden or gone meanwhile: no file, and no longer stale.
+      if (!row.id || !row.listed || row.hidden) await env.BLOBS.delete(profileKey(row.account_id));
+      else {
+        await env.BLOBS.put(profileKey(row.account_id), JSON.stringify(profileOf(row, row, row.achievements, Number(row.version) + 1)), { httpMetadata: { contentType: "application/json" } });
+        written.push(row.account_id);
+      }
+      settled.push(row.account_id);
+    } catch (error) {
+      console.error(`cloud: the public profile of ${row.account_id} was not written`, error?.message || error);
+    }
+  }
+  if (settled.length) {
+    await db.prepare(
+      `UPDATE profiles SET stale = 0, written_at = ?1,
+         version = version + (CASE WHEN account_id IN (SELECT value FROM json_each(?2)) THEN 1 ELSE 0 END)
+       WHERE account_id IN (SELECT value FROM json_each(?3))`,
+    ).bind(nowSeconds(), JSON.stringify(written), JSON.stringify(settled)).run();
+  }
+  return written.length;
 };
 
 // --- Serving the public JSON -----------------------------------------------------------------
@@ -256,12 +355,12 @@ export const materializeLeaderboard = async (env) => {
   const boards = {};
   for (const [name, column] of BOARDS) {
     const { results } = await env.DB.prepare(
-      `SELECT a.id, a.display_name, s.${column} AS value, p.version
+      `SELECT a.id, a.display_name, s.${column} AS value, s.reported_at, p.version
        FROM stats s JOIN accounts a ON a.id = s.account_id LEFT JOIN profiles p ON p.account_id = a.id
        WHERE a.listed = 1 AND a.hidden = 0 AND s.${column} > 0
        ORDER BY s.${column} DESC, a.created_at ASC LIMIT ?`,
     ).bind(BOARD_SIZE).all();
-    boards[name] = (results || []).map((row, index) => ({ rank: index + 1, id: row.id, name: row.display_name, value: Number(row.value), v: Number(row.version || 0) }));
+    boards[name] = (results || []).map((row, index) => ({ rank: index + 1, id: row.id, name: row.display_name, value: Number(row.value), v: Number(row.version || 0), at: Number(row.reported_at || 0) }));
   }
   const body = JSON.stringify({ generatedAt: new Date().toISOString(), boards });
   await env.BLOBS.put(LEADERBOARD_KEY, body, { httpMetadata: { contentType: "application/json" } });
@@ -312,16 +411,25 @@ export const countImports = async (env, { fetchImpl = fetch } = {}) => {
     const count = whole(counts?.[String(post.number)]?.count);
     totals.set(claim.account_id, (totals.get(claim.account_id) || 0) + count);
   }
-  let changed = 0;
-  for (const [account, imports] of totals) {
-    const current = await env.DB.prepare("SELECT imports FROM stats WHERE account_id = ?").bind(account).first();
-    if (Number(current?.imports || 0) === imports) continue;
-    await env.DB.prepare(
+  // What each of those accounts has now, in one read; then the few that
+  // changed (IMPORTS_A_RUN a run: the rest follow at the next), each one
+  // statement, and their profiles marked for the cron's writing.
+  const { results: stored } = await env.DB.prepare("SELECT account_id, imports FROM stats WHERE account_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify([...totals.keys()])).all();
+  const now = new Map((stored || []).map((row) => [row.account_id, Number(row.imports || 0)]));
+  const changed = [...totals].filter(([account, imports]) => (now.get(account) ?? 0) !== imports).slice(0, IMPORTS_A_RUN);
+  if (!changed.length) return 0;
+  const at = nowSeconds();
+  await env.DB.batch([
+    ...changed.map(([account, imports]) => env.DB.prepare(
       `INSERT INTO stats (account_id, imports, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(account_id) DO UPDATE SET imports = excluded.imports, updated_at = excluded.updated_at`,
-    ).bind(account, imports, nowSeconds()).run();
-    await writeProfile(env, account);
-    changed += 1;
-  }
-  return changed;
+    ).bind(account, imports, at)),
+    env.DB.prepare(
+      `INSERT INTO profiles (account_id, version, achievements, updated_at, stale)
+       SELECT value, 1, '{}', ?1, 1 FROM json_each(?2) WHERE true
+       ON CONFLICT(account_id) DO UPDATE SET stale = 1`,
+    ).bind(at, JSON.stringify(changed.map(([account]) => account))),
+  ]);
+  return changed.length;
 };

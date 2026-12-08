@@ -587,3 +587,17 @@ test("a cancelled coding-agent call fails as a cancel, and the entry below is no
     assert.deepEqual(tried, ["agent"]);
     assert.equal(entryStatus(store.get("agent"), 1).status, "ready", "cancelling cancels the call, not the entry");
 });
+
+test("N018: an unavailable configured connection is not masked by missing backup credentials", async () => {
+ const transport=Object.assign(new Error("Commandcode could not be reached"),{providerFailure:{kind:"busy",reason:"could not be reached"}});
+ const setup=Object.assign(new Error("Paste your Gemini API key"),{providerFailure:{kind:"unusable",reason:"no API key"}});
+ const entries=[entry("Commandcode","openai-compatible"),entry("Gemini","gemini")];
+ const store=createMemoryStateStore();
+ const result=await runWithFallback({entries,store,attempt:scripted({Commandcode:transport,Gemini:setup}).attempt}).catch(e=>e);
+ assert.equal(result,transport);
+ assert.equal(store.get("Gemini").unusable,"no API key");
+ const solo=await runWithFallback({entries:[entries[1]],store:createMemoryStateStore(),attempt:scripted({Gemini:setup}).attempt}).catch(e=>e);
+ assert.match(solo.message,/Gemini.*no API key/);
+ const accepted=await runWithFallback({entries,store:createMemoryStateStore(),attempt:scripted({Commandcode:transport,Gemini:"answer"}).attempt});
+ assert.equal(accepted.result,"answer");
+});

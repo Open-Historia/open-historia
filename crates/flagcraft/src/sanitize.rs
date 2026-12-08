@@ -1,29 +1,35 @@
-//! The SVG sanitiser. An SVG is parsed (no DTD, so no entity tricks), checked against the shared
-//! limits, cleaned into a tree of its own holding only what the shared policy (`svg-policy.json`,
-//! written from `server/flagSvgPolicy.js`, which `server/flagSvg.js` uses) lists, checked again,
-//! and written out from that tree:
+//! The SVG sanitiser. An SVG is read by the crate's own strict reader ([`crate::xml`]: no DTD, so
+//! no entity tricks; size, element and nesting limits checked while reading, so no input can
+//! exhaust the stack), cleaned into a tree of its own holding only what the shared policy
+//! (`svg-policy.json`, written from `server/flagSvgPolicy.js`, which `server/flagSvg.js` uses)
+//! lists, checked, and written out from that tree:
 //!
 //! - no scripts, event handlers, `foreignObject`, style sheets, animation or links;
 //! - every value passes one rule ([`clean_value`]): only the policy's functions, `url()` only to
 //!   an element of the same file (written `url(#id)`), no CSS escapes, comments or at-rules;
 //! - `href` only to an element of the same file (`#id`), or on `image` a base64 `data:` picture;
+//! - an id is one spelling only ([`is_id`]: the policy's small ASCII alphabet), carried by one
+//!   element; an id, an `href` or a `url()` spelled any other way is dropped, so a reference
+//!   reads the same here and in whatever draws the flag;
+//! - every value and text is put in the form it is written in before anything reads it (no
+//!   control characters), so what is checked is what the file says;
 //! - comments, processing instructions and metadata dropped, except a flag's own design
 //!   (the first `<metadata id="oh-flag">` under the root, text only), which is how a saved flag
 //!   opens again;
-//! - limits on size, elements and nesting (checked before anything recurses, so no input can
-//!   exhaust the stack), and on the elements drawn once every reference is followed (a `<use>` or
-//!   `url(#id)` chain that multiplies, or comes back to itself, refuses the file).
+//! - a limit on the elements drawn once every reference is followed (a `<use>` or `url(#id)`
+//!   chain that multiplies, or comes back to itself, refuses the file);
+//! - the output is a fixed point: cleaning it again writes the same bytes, checked on every file.
 //!
-//! `server/flagSvg.js` takes the same steps; `tests/svg-corpus.json` holds both to the same
-//! output (`tests/corpus.rs` here, `server/flagSvg.test.js` there).
+//! `server/flagSvg.js` takes the same steps; `tests/svg-corpus.json` and the differential fuzz
+//! (`scripts/flagcraft/fuzz.mjs`) hold both to the same output (`tests/corpus.rs` here,
+//! `server/flagSvg.test.js` there).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-const SVG_NS: &str = "http://www.w3.org/2000/svg";
-const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+use crate::xml::{self, Child, Element, SVG_NS, XLINK_NS};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +48,8 @@ pub struct Policy {
     pub value_functions: Vec<String>,
     pub value_forbidden: Vec<String>,
     pub reference_only: Vec<String>,
+    pub id_first: String,
+    pub id_rest: String,
     pub image_types: Vec<String>,
 }
 
@@ -67,61 +75,48 @@ pub fn policy() -> &'static Policy {
             value_functions: Vec::new(),
             value_forbidden: Vec::new(),
             reference_only: Vec::new(),
+            id_first: String::new(),
+            id_rest: String::new(),
             image_types: Vec::new(),
         })
     })
 }
 
-/// The one way the crate reads SVG: size, nesting and element limits checked (iteratively)
-/// before anything walks the tree, and the root an `<svg>`.
-pub(crate) fn parse_limited(text: &str) -> Result<roxmltree::Document<'_>, String> {
+/// One pass: read, clean, count, write.
+fn clean_once(text: &str) -> Result<String, String> {
     let p = policy();
     if text.len() > p.max_import_bytes {
         return Err(format!("the SVG is too large ({} KB, at most {} KB)", text.len() / 1024, p.max_import_bytes / 1024));
     }
-    let opts = roxmltree::ParsingOptions { allow_dtd: false, ..roxmltree::ParsingOptions::default() };
-    let doc = roxmltree::Document::parse_with_options(text, opts).map_err(|e| format!("not a readable SVG: {e}"))?;
-    // Each element's depth from its parent's (document order visits parents first): no
-    // recursion, and no walk up the ancestors.
-    let mut depth: Vec<u32> = Vec::new();
-    let mut elements = 0u32;
-    for n in doc.root().descendants() {
-        let here = match n.parent() {
-            Some(parent) if n.is_element() => depth.get(parent.id().get_usize()).copied().unwrap_or(0) + 1,
-            _ => 0,
-        };
-        let at = n.id().get_usize();
-        if depth.len() <= at {
-            depth.resize(at + 1, 0);
-        }
-        if let Some(d) = depth.get_mut(at) {
-            *d = here;
-        }
-        if n.is_element() {
-            elements += 1;
-            if here > p.max_depth {
-                return Err("the SVG is nested too deeply".into());
-            }
-            if elements > p.max_elements {
-                return Err("the SVG has too many parts".into());
-            }
-        }
-    }
-    let root = doc.root_element();
-    if root.tag_name().name() != "svg" || !matches!(root.tag_name().namespace(), None | Some(SVG_NS)) {
+    // XML reads every line break as "\n".
+    let unix = text.replace("\r\n", "\n").replace('\r', "\n");
+    let top = xml::parse(&unix, p.max_depth as usize, p.max_elements as usize)?;
+    if top.local != "svg" || !top.is_svg() {
         return Err("not an SVG".into());
     }
-    Ok(doc)
+    let clean = clean_element(&top, true, &mut HashSet::new());
+    check_instances(&clean)?;
+    let mut out = String::new();
+    write_element(&clean, &mut out, true);
+    Ok(out)
+}
+
+/// The one way the crate reads SVG: a whole document cleaned to the policy, of any size up to
+/// the import limit. What comes out is a fixed point: cleaning it again writes the same bytes
+/// (checked here on every file, so a file is never accepted on a reading its own output would
+/// not get). Everything else in the crate reads only what this wrote.
+pub(crate) fn cleaned(text: &str) -> Result<String, String> {
+    let once = clean_once(text)?;
+    if clean_once(&once).as_deref() != Ok(once.as_str()) {
+        return Err("the SVG does not read the same once cleaned".into());
+    }
+    Ok(once)
 }
 
 /// A whole SVG document, sanitised. `Err` when it cannot be read, breaks a limit, or the result is
 /// too large.
 pub fn document(text: &str) -> Result<String, String> {
-    let doc = parse_limited(text)?;
-    let clean = clean_element(doc.root_element(), true);
-    check_instances(&clean)?;
-    let mut out = String::new();
-    write_element(&clean, &mut out, true);
+    let out = cleaned(text)?;
     let max = policy().max_bytes;
     if out.len() > max {
         return Err(format!("the flag is too large to save ({} KB, at most {} KB)", out.len() / 1024, max / 1024));
@@ -129,25 +124,23 @@ pub fn document(text: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// The sanitised children of a document's root element (the inside of an imported artwork).
-/// `Err` when what they draw breaks the instance limit.
-pub fn root_children(doc: &roxmltree::Document) -> Result<String, String> {
-    let clean = clean_element(doc.root_element(), false);
-    check_instances(&clean)?;
-    let mut out = String::new();
-    for child in &clean.children {
-        write_out(child, &mut out);
+/// What is inside the root element of a document [`cleaned`] wrote (an imported artwork).
+pub(crate) fn inside_root(cleaned: &str) -> &str {
+    // (The writer escapes ">" in values, so the first one ends the root's start tag.)
+    let Some(open) = cleaned.find('>') else { return "" };
+    if cleaned.get(..open).is_some_and(|tag| tag.ends_with('/')) {
+        return "";
     }
-    Ok(out)
+    cleaned.get(open + 1..).and_then(|inner| inner.strip_suffix("</svg>")).unwrap_or_default()
 }
 
 /// Markup meant to sit inside an `<svg>` (an artwork layer), sanitised.
 pub fn fragment(markup: &str) -> Result<String, String> {
     let wrapped = format!("<svg xmlns=\"{SVG_NS}\">{markup}</svg>");
-    let doc = parse_limited(&wrapped)?;
-    root_children(&doc)
+    Ok(inside_root(&cleaned(&wrapped)?).to_string())
 }
 
+/// A value inside quotes. (Only escaping: a cleaned value holds no control characters.)
 pub fn escape_attr(v: &str, out: &mut String) {
     for c in v.chars() {
         match c {
@@ -155,8 +148,6 @@ pub fn escape_attr(v: &str, out: &mut String) {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            '\n' | '\r' | '\t' => out.push(' '),
-            c if c.is_control() => {}
             c => out.push(c),
         }
     }
@@ -168,10 +159,29 @@ pub fn escape_text(v: &str, out: &mut String) {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
-            c if c.is_control() && c != '\n' => {}
             c => out.push(c),
         }
     }
+}
+
+/// An attribute's value as it will be written: tabs and line breaks as spaces, no other control
+/// character. Done before anything reads the value, so every check (the value rule, the ids, the
+/// references counted) sees exactly what the file will say.
+pub fn plain_value(v: &str) -> String {
+    v.chars().filter_map(|c| if matches!(c, '\n' | '\r' | '\t') { Some(' ') } else { (!c.is_control()).then_some(c) }).collect()
+}
+
+/// Text as it will be written: no control character but the line break.
+pub fn plain_text(v: &str) -> String {
+    v.chars().filter(|c| *c == '\n' || !c.is_control()).collect()
+}
+
+/// An id as the policy spells one (`idFirst`, then `idFirst` and `idRest`): the only ids, and
+/// the only references, the cleaner keeps.
+pub fn is_id(id: &str) -> bool {
+    let p = policy();
+    let mut chars = id.chars();
+    chars.next().is_some_and(|c| p.id_first.contains(c)) && chars.all(|c| p.id_first.contains(c) || p.id_rest.contains(c))
 }
 
 // --- values --------------------------------------------------------------------------------
@@ -189,8 +199,9 @@ fn is_function_name_byte(b: u8) -> bool {
 }
 
 /// A value (an attribute's, or a style property's) as written out, or `None` to drop it: only the
-/// policy's functions, `url()` only as `url(#id)` (written in that one form), none of
-/// `valueForbidden`. `reference_only`: the value may only be `none` or `url(#id)`.
+/// policy's functions, `url()` only as `url(#id)` (written in that one form, the id spelled as
+/// the policy spells ids), none of `valueForbidden`. `reference_only`: the value may only be
+/// `none` or `url(#id)`.
 pub fn clean_value(value: &str, reference_only: bool) -> Option<String> {
     let p = policy();
     if p.value_forbidden.iter().any(|f| value.contains(f.as_str())) {
@@ -231,10 +242,10 @@ pub fn clean_value(value: &str, reference_only: bool) -> Option<String> {
         while at(j).is_some_and(|c| !is_css_ws(c) && !matches!(c, b'"' | b'\'' | b'(' | b')')) {
             j += 1;
         }
-        if j == id_start {
+        let id = value.get(id_start..j)?;
+        if !is_id(id) {
             return None;
         }
-        let id = value.get(id_start..j)?;
         if let Some(q) = quote {
             if at(j) != Some(q) {
                 return None;
@@ -322,6 +333,11 @@ fn clean_style(value: &str) -> Option<String> {
         if !p.style_properties.contains(&prop) || val.is_empty() {
             continue;
         }
+        // A value cut inside a quote (the ";" was part of a quoted string): what is left would
+        // hide the declarations after it from whatever reads the style.
+        if val.matches('\'').count() % 2 == 1 || val.matches('"').count() % 2 == 1 {
+            continue;
+        }
         if let Some(clean) = clean_value(val, p.reference_only.contains(&prop)).filter(|c| !c.is_empty()) {
             kept.push(format!("{prop}:{clean}"));
         }
@@ -344,37 +360,35 @@ struct El {
     children: Vec<Out>,
 }
 
-fn is_svg(node: roxmltree::Node) -> bool {
-    matches!(node.tag_name().namespace(), None | Some(SVG_NS))
-}
-
-fn clean_attributes(element: &str, node: roxmltree::Node) -> Vec<(String, String)> {
+/// The attributes as written out. `ids`: the ids the file has used so far (an id is kept on the
+/// first element to carry it).
+fn clean_attributes(node: &Element, ids: &mut HashSet<String>) -> Vec<(String, String)> {
     let p = policy();
     let mut out: Vec<(String, String)> = Vec::new();
     // SVG 2: a plain href wins over xlink:href.
-    let plain_href = node.attributes().any(|a| a.namespace().is_none() && a.name() == "href");
-    for attr in node.attributes() {
-        let name = attr.name();
-        match attr.namespace() {
-            None => {}
-            Some(XLINK_NS) if name == "href" && !plain_href => {}
-            Some(_) => continue,
+    let plain_href = node.attrs.iter().any(|a| a.name == "href");
+    for attr in &node.attrs {
+        let Some((prefix, name)) = xml::qname(&attr.name) else { continue };
+        if attr.name == "xmlns" || prefix == "xmlns" {
+            continue;
+        }
+        let xlink = || node.scope.get(prefix).and_then(|u| u.as_deref()) == Some(XLINK_NS);
+        if !prefix.is_empty() && !(name == "href" && !plain_href && xlink()) {
+            continue;
         }
         if !p.attributes.iter().any(|a| a == name) || out.iter().any(|(n, _)| n == name) {
             continue;
         }
-        let value = attr.value();
-        let kept = if name == "href" {
-            let v = css_trim(value);
-            if element == "image" {
-                data_image(v)
-            } else {
-                (v.len() > 1 && v.starts_with('#') && !v.bytes().any(is_css_ws)).then(|| v.to_string())
-            }
+        let value = plain_value(&attr.value);
+        let kept = if name == "id" {
+            (is_id(&value) && ids.insert(value.clone())).then_some(value)
+        } else if name == "href" {
+            let v = css_trim(&value);
+            if node.local == "image" { data_image(v) } else { v.strip_prefix('#').is_some_and(is_id).then(|| v.to_string()) }
         } else if name == "style" {
-            clean_style(value)
+            clean_style(&value)
         } else {
-            clean_value(value, p.reference_only.iter().any(|r| r == name))
+            clean_value(&value, p.reference_only.iter().any(|r| r == name))
         };
         if let Some(v) = kept {
             out.push((name.to_string(), v));
@@ -383,40 +397,42 @@ fn clean_attributes(element: &str, node: roxmltree::Node) -> Vec<(String, String
     out
 }
 
-/// `keep_meta`: this is the document's root, under which a flag keeps its design.
-fn clean_element(node: roxmltree::Node, keep_meta: bool) -> El {
+/// `keep_meta`: this is the document's root, under which a flag keeps its design. (The reader
+/// bounds the depth, so this recursion is bounded too.)
+fn clean_element(node: &Element, keep_meta: bool, ids: &mut HashSet<String>) -> El {
     let p = policy();
-    let name = node.tag_name().name();
-    let mut el = El { name: name.to_string(), attrs: clean_attributes(name, node), children: Vec::new() };
-    let in_text = p.text_elements.iter().any(|t| t == name);
+    let mut el = El { name: node.local.clone(), attrs: clean_attributes(node, ids), children: Vec::new() };
+    let in_text = p.text_elements.contains(&node.local);
     let mut meta_kept = false;
-    for child in node.children() {
-        if child.is_text() {
-            if in_text {
-                el.children.push(Out::Text(child.text().unwrap_or_default().to_string()));
+    for child in &node.children {
+        let child = match child {
+            Child::Text(t) => {
+                if in_text {
+                    el.children.push(Out::Text(plain_text(t)));
+                }
+                continue;
             }
-            continue;
-        }
-        if !child.is_element() {
-            continue;
-        }
-        let tag = child.tag_name().name();
-        if tag == "metadata" && is_svg(child) {
-            if keep_meta && !meta_kept && !p.metadata_id.is_empty() && child.attribute("id") == Some(p.metadata_id.as_str()) {
+            Child::Element(e) => e,
+        };
+        if child.local == "metadata" && child.is_svg() {
+            let named = child.attrs.iter().find(|a| a.name == "id").is_some_and(|a| a.value == p.metadata_id);
+            if keep_meta && !meta_kept && !p.metadata_id.is_empty() && named {
                 meta_kept = true;
-                el.children.push(Out::Meta(child.children().filter(|c| c.is_text()).filter_map(|c| c.text()).collect()));
+                let text: String = child.children.iter().filter_map(|c| if let Child::Text(t) = c { Some(t.as_str()) } else { None }).collect();
+                el.children.push(Out::Meta(plain_text(&text)));
             }
             continue;
         }
-        if is_svg(child) && p.elements.iter().any(|e| e == tag) {
-            el.children.push(Out::El(clean_element(child, false)));
+        if child.is_svg() && p.elements.contains(&child.local) {
+            el.children.push(Out::El(clean_element(child, false, ids)));
         }
     }
     el
 }
 
-/// The ids an element's attributes name: `href="#id"`, `url(#id)` (values are clean, so
-/// canonical).
+/// The ids an element's attributes name: `href="#id"`, `url(#id)`. The values are the cleaned
+/// ones, which are what the file will say, and every id in them is spelled as the policy spells
+/// ids.
 fn references_of(el: &El) -> Vec<&str> {
     let mut ids = Vec::new();
     for (name, value) in &el.attrs {
@@ -464,7 +480,7 @@ fn check_instances(top: &El) -> Result<(), String> {
     let mut by_id: HashMap<&str, usize> = HashMap::new();
     for (i, el) in nodes.iter().enumerate() {
         if let Some((_, id)) = el.attrs.iter().find(|(n, _)| n == "id") {
-            by_id.entry(id.as_str()).or_insert(i);
+            by_id.insert(id.as_str(), i); // (one element to an id: clean_attributes)
         }
     }
     let edges: Vec<Vec<usize>> = nodes
@@ -574,7 +590,8 @@ mod tests {
     #[test]
     fn policy_parses() {
         let p = policy();
-        assert_eq!(p.version, 2);
+        assert_eq!(p.version, 3);
+        assert!(is_id("a0-g") && is_id("oh-flag") && is_id("_x.1") && !is_id("") && !is_id("1a") && !is_id("%61") && !is_id("a b") && !is_id("a:b") && !is_id("é"));
         assert!(p.max_bytes > 0 && p.max_depth > 0 && p.max_instances > 0 && p.elements.iter().any(|e| e == "path"));
     }
 
@@ -646,6 +663,38 @@ mod tests {
         assert!(document(&bomb).unwrap_err().contains("too many copies"));
         assert!(document(r##"<svg xmlns="http://www.w3.org/2000/svg"><g id="a"><use href="#a"/></g></svg>"##).unwrap_err().contains("refers to itself"));
         assert!(document(r##"<svg xmlns="http://www.w3.org/2000/svg"><mask id="m"><rect mask="url(#m)"/></mask></svg>"##).unwrap_err().contains("refers to itself"));
+    }
+
+    #[test]
+    fn a_reference_reads_one_way_only() {
+        let ns = r#"xmlns="http://www.w3.org/2000/svg""#;
+        // Round two C1: a browser reads %61 as "a". Neither the id nor the reference survives.
+        let out = document(&format!(r##"<svg {ns}><g id="a"><use href="#%61"/></g><rect id="%61" fill="url(#%61)"/></svg>"##)).unwrap();
+        assert_eq!(out, format!(r#"<svg {ns}><g id="a"><use/></g><rect/></svg>"#));
+        // Round two C2: a control character the writer drops is dropped before the count.
+        for hidden in ["\u{7f}", "\u{85}", "&#127;", "&#x9F;"] {
+            let err = document(&format!(r##"<svg {ns}><g id="a{hidden}"><use href="#a"/></g></svg>"##)).unwrap_err();
+            assert!(err.contains("refers to itself"), "{hidden:?}: {err}");
+        }
+        // One element to an id.
+        let out = document(&format!(r#"<svg {ns}><rect id="a" width="1"/><rect id="a" width="2"/></svg>"#)).unwrap();
+        assert_eq!(out, format!(r#"<svg {ns}><rect id="a" width="1"/><rect width="2"/></svg>"#));
+        assert_eq!(clean_value("url(#%61)", false), None);
+        assert_eq!(clean_value("url(#é)", false), None);
+        assert_eq!(plain_value("a\tb\u{7f}c\u{1}\u{9f}"), "a bc");
+    }
+
+    #[test]
+    fn a_style_cut_inside_a_quote_is_dropped() {
+        assert_eq!(clean_style("font-family:'a;b:c';fill:red").as_deref(), Some("fill:red"));
+        assert_eq!(clean_style("font-family:'a b';fill:red").as_deref(), Some("font-family:'a b';fill:red"));
+    }
+
+    #[test]
+    fn what_is_inside_the_root() {
+        assert_eq!(inside_root(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 &gt; 1"><rect/><g/></svg>"#), "<rect/><g/>");
+        assert_eq!(inside_root(r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#), "");
+        assert_eq!(fragment(r##"<g id="a"><script>x</script><use href="#b"/></g>"##).unwrap(), r##"<g id="a"><use href="#b"/></g>"##);
     }
 
     #[test]

@@ -58,6 +58,21 @@ export const CALLS_KEPT_MOST = 40;
 
 const clean = (value, most = 160) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
 const fold = (value) => clean(value).toLowerCase();
+// Agreement IDs are opaque canonical strings, not display labels. Match the
+// World normalizer's trim-only identity contract, not the legacy label cap.
+export const agreementReferenceId = value => String(value??"").trim();
+export const agreementForCallReference = (agreements,via) => {
+  if(!["agreement","ended"].includes(via?.kind))return null;
+  const id=agreementReferenceId(via.id);
+  if(!id)return null;
+  const rows=list(agreements);
+  const exact=rows.filter(row=>agreementReferenceId(row?.id)===id);
+  if(exact.length!==1)return null;
+  // Old calls may have held only the cleaned 160-character prefix. Never
+  // guess which treaty was meant if that prefix also describes another row.
+  if(via.refVersion!==1&&rows.some(row=>row!==exact[0]&&clean(row?.id)===id))return null;
+  return exact[0];
+};
 const list = (value) => (Array.isArray(value) ? value : []);
 const figure = (value) => {
   const read = Number(value);
@@ -80,7 +95,7 @@ export const defendersOf = (world, country) => {
   for (const agreement of list(world?.agreements)) {
     if (fold(agreement?.status) !== "active") continue;
     const type = fold(agreement.type);
-    const via = { kind: "agreement", id: clean(agreement.id), title: clean(agreement.title) };
+    const via = { kind: "agreement", id: agreementReferenceId(agreement.id), title: clean(agreement.title), refVersion:1 };
     if (type === GUARANTEE_TYPE) {
       const parties = list(agreement.parties);
       const guarantor = clean(agreement.guarantor) || clean(parties[0]);
@@ -107,6 +122,19 @@ export const defendersOf = (world, country) => {
 // Whether one country is bound to defend another.
 export const isBoundToDefend = (world, ally, country) => defendersOf(world, country).some((entry) => fold(entry.ally) === fold(ally));
 
+// Those a war begun by `attackers` against `defenders` calls on: bound to defend the first of the defenders, and
+// neither in the war already nor bound to defend one of the attackers too (bound to both, it stands aside and breaks
+// nothing). [{ ally, via }], as defendersOf finds them. The one rule for the calls a war makes when it begins
+// (callsForTurn) and for what a person is told before they begin one (GameUI/forcesRoom.jsx).
+export const alliesCalledFor = (world, attackers = [], defenders = []) => {
+  const defender = clean(list(defenders)[0]);
+  if (!defender || list(attackers).length === 0) return [];
+  const inWar = new Set([...list(attackers), ...list(defenders)].map(fold));
+  return defendersOf(world, defender)
+    .filter((entry) => !inWar.has(fold(entry.ally)))
+    .filter((entry) => !list(attackers).some((attacker) => isBoundToDefend(world, entry.ally, attacker)));
+};
+
 // ---- calls to arms ------------------------------------------------------------------------
 
 // world.callsToArms: { id, warId, ally, defender, attackers: [names], via: { kind, id, title }, date, round, status, answeredRound?, messageId? }
@@ -129,7 +157,10 @@ export const normalizeCallToArms = (raw) => {
     ally,
     defender,
     attackers: [...new Set(list(raw.attackers).map((name) => clean(name)).filter(Boolean))].slice(0, WAR_SIDE_MOST),
-    via: { kind: raw.via?.kind === "institution" ? "institution" : "agreement", id: clean(raw.via?.id), title: clean(raw.via?.title) },
+    via: { kind: raw.via?.kind === "institution" ? "institution" : "agreement",
+      id: raw.via?.kind === "institution" ? clean(raw.via?.id) : agreementReferenceId(raw.via?.id),
+      title: clean(raw.via?.title),
+      ...(raw.via?.kind!=="institution"&&raw.via?.refVersion===1?{refVersion:1}:{}) },
     date: clean(raw.date, 40),
     round: Math.max(0, Math.round(figure(raw.round))),
     status,
@@ -198,12 +229,8 @@ export const callsForTurn = ({ world = {}, wars = [], began = [], calls = [], pl
     const [attackers, defenders] = sidesOf(war);
     const defender = defenders[0];
     if (!defender || attackers.length === 0) continue;
-    const inWar = new Set([...attackers, ...defenders].map(fold));
     let room = WAR_SIDE_MOST - defenders.length;
-    const candidates = defendersOf(world, defender)
-      .filter((entry) => !inWar.has(fold(entry.ally)))
-      // (Bound to the other side as well: it stands aside, and breaks nothing.)
-      .filter((entry) => !attackers.some((attacker) => isBoundToDefend(world, entry.ally, attacker)))
+    const candidates = alliesCalledFor(world, attackers, defenders)
       .map((entry) => ({ ...entry, weight: typeof strengthOf === "function" ? figure(strengthOf(entry.ally)) : 0 }))
       .sort((a, b) => b.weight - a.weight || a.ally.localeCompare(b.ally));
     let called = 0;
@@ -216,7 +243,7 @@ export const callsForTurn = ({ world = {}, wars = [], began = [], calls = [], pl
         next.push({ ...call, status: "open" });
         continue;
       }
-      if (called >= ALLIES_CALLED_MOST || room <= 0) break;
+      if (called >= ALLIES_CALLED_MOST || room <= 0) continue;
       if (typeof honours === "function" && honours(entry.ally, defender) === false) {
         broken.push({ ally: entry.ally, defender, via: entry.via, warId: id });
         next.push({ ...call, status: "refused", answeredRound: now });
@@ -243,10 +270,12 @@ export const honoursCall = ({ relation = 0, weariness = 0 } = {}) => figure(rela
 // left as it is (a member that will not fight keeps its seat).
 //   via   { kind, id } of the bond
 export const agreementsWithout = (agreements, via, breaker, { date = "", round = 0 } = {}) => {
-  if (via?.kind !== "agreement" || !clean(via.id)) return list(agreements);
+  if (via?.kind !== "agreement") return list(agreements);
+  const matched=agreementForCallReference(agreements,via);
+  if(!matched)return list(agreements);
   const turn = Math.max(0, Math.round(figure(round)));
   return list(agreements).map((agreement) => {
-    if (clean(agreement?.id) !== clean(via.id) || fold(agreement.status) !== "active") return agreement;
+    if (agreement!==matched || fold(agreement.status) !== "active") return agreement;
     const parties = list(agreement.parties).filter((name) => fold(name) !== fold(breaker));
     if (parties.length === list(agreement.parties).length) return agreement;
     const over = parties.length < 2 || fold(agreement.type) === GUARANTEE_TYPE;

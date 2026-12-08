@@ -69,9 +69,9 @@ test("the Wars feature carries the settings, and Save writes them with the scena
   const library = read("libraryBar.jsx");
   assert.ok(library.includes("warSettings: compactWarSettings(world.warSettings),"), "the form is built from the world");
   assert.ok(library.includes("? { warSettings: compactWarSettings(editorState.warSettings) }"), "and saved into it");
-  const settingsAt = library.indexOf("<ScenarioWarSettings\n                  value={formState.warSettings ?? null}");
-  assert.ok(settingsAt > 0 && settingsAt < library.indexOf("<ScenarioFrontsPanel"), "above the fronts the scenario begins with");
-  assert.ok(library.includes("extras={kind === \"scenario\" ? {\n            fronts: (\n              <>\n                <ScenarioWarSettings"), "under the Wars feature in the Features tab");
+  const designer = read("AdvancedScenarioDesigner.jsx");
+  assert.match(designer, /<DesignerWarfareRules[^>]*value=\{form.warSettings\?\?null\}/);
+  assert.doesNotMatch(library, /<ScenarioWarSettings/);
   const panel = read("ScenarioWarSettings.jsx");
   for (const label of ["Troop fatigue", "Seasons and weather", "Terrain", "Fortified lines", "Mustering", "Countries' military figures", "Air in battles", "Automatic (read off the date)"]) {
     assert.ok(panel.includes(`"${label}"`) || panel.includes(`>${label}<`), label);
@@ -82,4 +82,13 @@ test("the Wars feature carries the settings, and Save writes them with the scena
   assert.ok(panel.includes(">Importance of technology<"));
   assert.ok(panel.includes('onText={typed("technologyWeight")}'));
   assert.ok(panel.includes(`>Empty: ${TECHNOLOGY_WEIGHT_MODERN}, configured for the modern world.<`));
+});
+
+test("the drawer keeps what it does not edit: the set a scenario's ships and aircraft came from, its shipping, and the designer's marks on its waters and airfields", async () => {
+  const { compactWarSettings } = await import("./scenarioWarSettings.js");
+  const kept = compactWarSettings({ arms: "carrier-age", shipping: { km: 500, lift: 26, feeds: 120 }, seaMarks: [{ lng: 1, lat: 2, km: 15, water: false }], airfields: [{ lng: 3, lat: 4 }] });
+  assert.equal(kept.arms, "carrier-age");
+  assert.deepEqual(kept.shipping, { km: 500, lift: 26, feeds: 120 });
+  assert.deepEqual(kept.seaMarks, [{ lng: 1, lat: 2, km: 15, water: false }]);
+  assert.deepEqual(kept.airfields, [{ lng: 3, lat: 4 }]);
 });

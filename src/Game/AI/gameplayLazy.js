@@ -17,7 +17,8 @@
 
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { RATINGS_ASKED_MOST } from "../../multiplayer/game/messages.js";
-import { readWorldStateView } from "../../runtime/gameState.js";
+import { readGameData, readWorldStateView } from "../../runtime/gameState.js";
+import { sharedStatSheetClaim } from "../../runtime/sharedStatSheetClaim.js";
 
 let modulePromise = null;
 
@@ -60,6 +61,7 @@ export const simulateTimelineJump = hostOnly(async (...args) => (await gameplay(
 // a period ahead of time and write nothing): the host's to do in a shared game, and nobody's on a guest's screen.
 export const warRoomRehearse = hostOnly(async (...args) => (await gameplay()).warRoomRehearse(...args));
 export const prethinkFronts = async (...args) => (inSharedGame() ? null : (await gameplay()).prethinkFronts(...args));
+export const prethinkForces = async (...args) => (inSharedGame() ? null : (await gameplay()).prethinkForces(...args));
 export const simulateAutoJump = hostOnly(async (...args) => (await gameplay()).simulateAutoJump(...args));
 export const retryPendingJumpSegment = hostOnly(async (...args) => (await gameplay()).retryPendingJumpSegment(...args));
 export const retryPendingProjectsJump = hostOnly(async (...args) => (await gameplay()).retryPendingProjectsJump(...args));
@@ -100,6 +102,11 @@ export const declineInteractiveOffer = hostOnly(async (...args) => (await gamepl
 // to arms answered, or terms put to an enemy. A guest's goes to the host as a
 // request (GameUI/warAndPeace.jsx).
 export const answerDiplomacy = hostOnly(async (...args) => (await gameplay()).answerDiplomacy(...args));
+// A letter the advisor sends in the player's name while carrying out a task
+// (advisorCarryOut.js), with no reply asked for.
+export const postAdvisorLetter = hostOnly(async (...args) => (await gameplay()).postAdvisorLetter(...args));
+// A deal the advisor proposes while carrying out a task, through the chat's Propose deal door.
+export const proposeAdvisorDeal = hostOnly(async (...args) => (await gameplay()).proposeAdvisorDeal(...args));
 // What a leader's chat reply decided of peace with the player, carried out
 // (AI/warAndPeace.js answerPeaceProposal). In a shared game the host's table
 // turn reads it from its own answer instead.
@@ -190,7 +197,13 @@ export const readOpenedIntercepts = async (...args) => (await gameplay()).readOp
 // answer is waited for however long it takes, as every request's is
 // (client/gameClient.js): one asked while a round is resolved waits for it.
 const aborted = () => new DOMException("Stats panel/selection changed.", "AbortError");
-const sheetOnOwnKey = async (country, signal) => {
+const sheetOnOwnKey = async (country, signal, delegation) => {
+  const { grant, date, round } = delegation ?? {};
+  if (typeof grant !== "string" || !/^[0-9a-f]{32}$/.test(grant) || typeof date !== "string" || !date || !Number.isInteger(round)) {
+    throw new Error("The host did not provide a supported Stats reading grant. Both players need the same game version.");
+  }
+  const game = await readGameData({ force: true });
+  if ((game?.gameDate || game?.startDate) !== date || game?.round !== round) throw new Error("The Stats reading grant is no longer current. Open the country again.");
   let assessment = null;
   const view = await readWorldStateView({ force: true }).catch(() => null);
   const rated = Number.isFinite(Number(view?.intelligence?.[country]));
@@ -200,13 +213,18 @@ const sheetOnOwnKey = async (country, signal) => {
     signal,
     // The service's first rating comes in the same request, as on the host.
     ...(rated ? {} : { rateIntelligence: true, onIntelligenceRating: (value) => { assessment = value; } }),
-    commit: async ({ sheet, continuity }) => {
+    commit: async ({ sheet, continuity, claim }) => {
       if (signal?.aborted) throw aborted();
+      if (continuity?.assessedDate !== date || continuity?.assessedRound !== round) throw new Error("The campaign changed during the Stats reading. Open the country again.");
       const rating = Number(assessment?.intelligence);
+      // The host constructs its own continuity from the verified grant basis.
+      // Guest numeric estimates carry no cursor, carry, provenance or archive.
+      const { continuity: _localContinuity, ...numericSheet } = sheet;
       const sent = await requestFromHost("ownSheet", {
         country,
-        sheet,
-        continuity: continuity ?? null,
+        grant,
+        sheet: numericSheet,
+        continuity: sharedStatSheetClaim(claim),
         rating: Number.isFinite(rating) ? Math.max(0, Math.min(100, Math.round(rating))) : null,
       });
       if (!sent.ok) throw new Error(sent.error || "The host did not take the stat sheet.");
@@ -216,10 +234,10 @@ const sheetOnOwnKey = async (country, signal) => {
 };
 const sheetFromHost = async ({ code, name, signal } = {}) => {
   const country = String(code || name || "").trim();
-  const answer = await requestFromHost("sheet", { country });
+  const answer = await requestFromHost("sheet", { country, grantVersion: 1 });
   if (signal?.aborted) throw aborted();
   if (!answer.ok) throw new Error(answer.error || "The host did not write the stat sheet.");
-  if (answer.result?.answer === "own") await sheetOnOwnKey(country, signal);
+  if (answer.result?.answer === "own") await sheetOnOwnKey(country, signal, answer.result);
   // The sheet comes with the view the host sends right after its answer.
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const world = await readWorldStateView({ force: true }).catch(() => null);
@@ -234,6 +252,8 @@ export const generateCountryStatSheet = async (...args) => (inSharedGame()
   : (await gameplay()).generateCountryStatSheet(...args));
 // Settles with that reading's sheet (or null), or at once with null when none is running.
 export const pendingCountryStatSheet = async (...args) => (await gameplay()).pendingCountryStatSheet(...args);
+export const proposeNativeStatsCalibration = hostOnly(async (...args) => (await gameplay()).proposeNativeStatsCalibration(...args));
+export const confirmNativeStatsCalibration = hostOnly(async (...args) => (await gameplay()).confirmNativeStatsCalibration(...args));
 // A country's parties filled in, kept in its Political World record. In a
 // shared game the record is the host's: the page asks ("parties"), and the
 // host fills them in on its AI or leaves them to this device's own key, as a
@@ -294,9 +314,14 @@ const goalReadingForHost = (reading) => {
   };
 };
 export const generateCountryStats = async (...args) => (await gameplay()).generateCountryStats(...args);
+export const assessTreasuryOpening = hostOnly(async (...args) => (await gameplay()).assessTreasuryOpening(...args));
+export const assessTreasuryBudget = hostOnly(async (...args) => (await gameplay()).assessTreasuryBudget(...args));
 // Rostra's empty feed: one request for its first posts, written into the
 // feed (gameplay.js generateRostraPosts).
 export const generateRostraPosts = async (...args) => (await gameplay()).generateRostraPosts(...args);
+// Rostra's comments: one request for the comments under a post, the first time
+// they are opened, written onto the post (gameplay.js generateRostraComments).
+export const generateRostraComments = async (...args) => (await gameplay()).generateRostraComments(...args);
 // The Projects tab's "Plan it": one request for a project's plan (gameplay.js planProject).
 // It writes nothing: the player starts the plan, through the board's own door,
 // so a page playing a shared game plans its own projects like any other.
@@ -329,6 +354,19 @@ export const warRoomRouteAttacks = async (...args) => {
 // The war room: the way each transporter deployed there would take. Read from
 // the map, with no request made and nothing written.
 export const warRoomTransportWays = async (...args) => (await gameplay()).warRoomTransportWays(...args);
+// The forces engine, for the war room and the map (gameplay.js): what it fights on, read from the map with no
+// request made; a game's armies made when it is first entered, or moved over from the old engine's battlefields
+// when its player asks (the game's own record: a page playing a shared game makes none); and the rehearsal of
+// the days ahead, which is the host's to run.
+export const forcesSettingNow = async (...args) => (await gameplay()).forcesSettingNow(...args);
+export const maybeBeginForces = async (...args) => (inSharedGame() ? null : (await gameplay()).maybeBeginForces(...args));
+export const forcesRehearse = hostOnly(async (...args) => (await gameplay()).forcesRehearse(...args));
+// The general of one of the player's armies, spoken to in the war room (gameplay.js askArmyGeneral): one request
+// for one thing said, made on this page with the player's own model, in a shared game too. Nothing is written by
+// it: the orders in his answer are sent as the war room sends its own.
+export const askArmyGeneral = async (...args) => (await gameplay()).askArmyGeneral(...args);
+// And all of them at once (gameplay.js askGeneralsTogether): one request for all of them, made the same way.
+export const askGeneralsTogether = async (...args) => (await gameplay()).askGeneralsTogether(...args);
 // The war room: what its fortified lines and fleets are held to on the map
 // (where the sea is, whose the ground). Read from the map, with no request made
 // and nothing written.

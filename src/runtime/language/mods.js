@@ -86,8 +86,15 @@ export const MOD_LIMITS = Object.freeze({
 export const AI_RULES_PER_GAME = 4000;
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
+// What the sprites' scripts call the screen's edge, the pointer, their own sprite and a random spot
+// (language/stageEngine.js touching, distanceTo, goTo): a sprite so named could never be named in them.
+export const RESERVED_SPRITE_NAMES = Object.freeze(new Set(["edge", "mouse", "myself", "random"]));
 const KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 export const isModId = (value) => typeof value === "string" && SLUG.test(value);
+// A scenario mod's id in a game begins with this (language/scenarioMods.js
+// gives it): apart from any general mod's, whose figures, state and buttons
+// are kept by id. No mod's own id may begin with it.
+export const SCENARIO_MOD_PREFIX = "scenario--";
 export const modIdFromName = (name) => clean(name, 80).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "mod";
 export const DEFAULT_MOD_ICON = "gear";
 
@@ -202,6 +209,7 @@ export const normalizeMod = (raw) => {
   if (Number(version) > MOD_FORMAT_VERSION) problems.push(problem(["formatVersion"], "newer-version"));
   const id = typeof raw.id === "string" ? raw.id.trim() : "";
   if (!isModId(id)) problems.push(problem(["id"], "bad-mod-id", id));
+  else if (id.startsWith(SCENARIO_MOD_PREFIX)) problems.push(problem(["id"], "reserved-mod-id", id));
   const name = clean(raw.name, MOD_LIMITS.name + 1);
   if (!name || name.length > MOD_LIMITS.name) problems.push(problem(["name"], "bad-mod-name"));
   const modVersion = clean(raw.version, MOD_LIMITS.version + 1) || "1.0";
@@ -342,13 +350,15 @@ export const normalizeMod = (raw) => {
   if (raw.stage !== undefined && raw.stage !== null) {
     if (!isRecord(raw.stage)) problems.push(problem(["stage"], "bad-stage"));
     else {
-      const names = new Set(UI_PARTS.map((part) => part.name.toLowerCase()).concat(["myself", "edge", "mouse", "random"]));
+      const names = new Set(UI_PARTS.map((part) => part.name.toLowerCase()));
       const sprites = [];
       if (list(raw.stage.sprites).length > MOD_LIMITS.sprites) problems.push(problem(["stage", "sprites"], "too-many-sprite"));
       list(raw.stage.sprites).slice(0, MOD_LIMITS.sprites).forEach((row, index) => {
         const path = ["stage", "sprites", index];
         const spriteName = clean(row?.name, MOD_LIMITS.partName);
         if (!isRecord(row) || !spriteName) return void problems.push(problem(path, "bad-sprite"));
+        // The scripts' own words (touching(sprite, "edge")): a sprite so named could never be touched.
+        if (RESERVED_SPRITE_NAMES.has(spriteName.toLowerCase())) return void problems.push(problem([...path, "name"], "reserved-sprite-name", spriteName));
         if (names.has(spriteName.toLowerCase())) return void problems.push(problem([...path, "name"], "duplicate-sprite", spriteName));
         names.add(spriteName.toLowerCase());
         const costumes = costumesAt(row.costumes, [...path, "costumes"]);

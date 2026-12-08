@@ -35,7 +35,7 @@ import {
 import { accountsEnabled } from "./config.js";
 import { exchangeGoogleCode, googleEnabled } from "./google.js";
 import { clientAddress, fail, json, readJson } from "./http.js";
-import { checkTurnstile } from "./turnstile.js";
+import { checkTurnstile, turnstileRequired } from "./turnstile.js";
 import { applySanctions } from "./sanctions.js";
 import { decodeKey, hmac, newAccountId, randomToken, sameText, sha256Hex, toBase64Url, verifierOf } from "./tokens.js";
 
@@ -198,7 +198,7 @@ export const recoverFinish = async (request, env, config) => {
   const row0 = await requireAccount(env.DB, reset.account_id);
   // A Google account has no password to reset: it keeps signing in with Google.
   if (!row0.verifier) fail(409, "google-account", "This account signs in with Google. Use your recovery code to open your vault after signing in.");
-  await env.DB.prepare("UPDATE accounts SET verifier = ?, salt = ?, kdf = ?, vault_password = ?, token_version = token_version + 1 WHERE id = ?")
+  await env.DB.prepare("UPDATE accounts SET verifier = ?, salt = ?, kdf = ?, vault_password = ? WHERE id = ?")
     .bind(await verifierOf(config.pepper, "auth", authKey), salt, kdf, wrappedByPassword, reset.account_id).run();
   await closeOtherSessions(env, reset.account_id);
   const row = await requireAccount(env.DB, reset.account_id);
@@ -214,7 +214,7 @@ export const changePassword = async (request, env, config, auth) => {
   const current = await verifierOf(config.pepper, "auth", key32(body.authKey, "authKey"));
   if (!sameText(row.verifier, current)) fail(401, "wrong-password", "Your current password is not right.");
   const next = await verifierOf(config.pepper, "auth", key32(body.newAuthKey, "newAuthKey"));
-  await env.DB.prepare("UPDATE accounts SET verifier = ?, salt = ?, kdf = ?, vault_password = ?, token_version = token_version + 1 WHERE id = ?")
+  await env.DB.prepare("UPDATE accounts SET verifier = ?, salt = ?, kdf = ?, vault_password = ? WHERE id = ?")
     .bind(next, salt16(body.salt), checkKdf(body.kdf), wrapped(body.wrappedByPassword, "wrappedByPassword"), row.id).run();
   await closeOtherSessions(env, row.id);
   return json(await openSession(env, config, await requireAccount(env.DB, row.id), body.device));
@@ -242,10 +242,19 @@ export const googleSignIn = async (request, env, config, { fetchImpl = fetch } =
     const holder = holders.find((entry) => entry.email === google.email);
     const id = newAccountId();
     const displayName = await freeNameLike(env.DB, google.name || google.email.split("@")[0]);
-    await env.DB.prepare(
-      "INSERT INTO accounts (id, email, email_verified, google_sub, google_email, display_name, name_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).bind(id, holder ? null : google.email, holder ? 0 : 1, google.sub, google.email, displayName, nameKeyOf(displayName), nowSeconds()).run();
-    row = await applySanctions(env.DB, config, await loadAccount(env.DB, id));
+    // Two sign-ins of one new identity at once (two devices, a double
+    // click): the second insert meets the first's row, and signs in to it.
+    let made = true;
+    try {
+      await env.DB.prepare(
+        "INSERT INTO accounts (id, email, email_verified, google_sub, google_email, display_name, name_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      ).bind(id, holder ? null : google.email, holder ? 0 : 1, google.sub, google.email, displayName, nameKeyOf(displayName), nowSeconds()).run();
+    } catch (error) {
+      row = await env.DB.prepare("SELECT * FROM accounts WHERE google_sub = ?").bind(google.sub).first();
+      if (!row) throw error;
+      made = false;
+    }
+    if (made) row = await applySanctions(env.DB, config, await loadAccount(env.DB, id));
   } else if (row.google_email !== google.email) {
     // Google's verified address, as of this sign-in (an address can change).
     await env.DB.prepare("UPDATE accounts SET google_email = ? WHERE id = ?").bind(google.email, row.id).run();
@@ -328,6 +337,9 @@ export const publicConfig = (config) => ({
   google: googleEnabled(config),
   googleClientId: googleEnabled(config) ? config.googleClientId : "",
   redirectUri: googleEnabled(config) ? `${config.publicUrl}/v1/auth/google/callback` : "",
+  // Whether sign-up, sign-in and recovery ask for the robot check: false with
+  // either half missing, which is right only in development (SETUP.md step 11).
+  turnstile: turnstileRequired(config),
   turnstileSiteKey: config.turnstileSecret ? config.turnstileSiteKey : "",
   turnstileUrl: config.turnstileSecret && config.turnstileSiteKey ? `${config.publicUrl}/v1/turnstile` : "",
   emailVerification: config.emailVerification,

@@ -9,7 +9,7 @@
 // and the WebAssembly in src/Editor/FlagCreator/flagCreator.test.js). Anything not
 // listed is removed. docs/flag-creator.md explains the rules.
 export const FLAG_SVG_POLICY = Object.freeze({
-  version: 2,
+  version: 3,
   // Largest SVG flag stored (bytes): base64 of it stays under the shared game's
   // 400,000-character "flag" request (multiplayer/protocol/messages.js).
   maxBytes: 262144,
@@ -62,6 +62,13 @@ export const FLAG_SVG_POLICY = Object.freeze({
   valueForbidden: ["\\", "@", "{", "}", "<", ">", "/*"],
   // Properties whose value may only be "none" or url(#id).
   referenceOnly: ["clip-path", "mask"],
+  // What an id is: one character of idFirst, then any of idFirst and idRest. Plain ASCII, with
+  // nothing a browser decodes or skips when it follows a reference (no "%", no control
+  // characters, no letters outside ASCII), so an id reads the same to the cleaner and to
+  // whatever draws the flag. An id of any other spelling is dropped, with every href and
+  // url() that names one; so is the id of an element after the first to carry it.
+  idFirst: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_",
+  idRest: "0123456789.-",
   // Pictures an <image> may hold, as base64 data: URLs only (image/<type>).
   imageTypes: ["png", "jpeg", "gif", "webp"],
 });

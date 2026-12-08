@@ -16,7 +16,11 @@ import {
   passwordIssue,
   profileAchievements,
   recoveryFileText,
+  localMoment,
+  syncButtonShown,
   syncDot,
+  syncPress,
+  toSendRows,
   usageShare,
 } from "./accountWords.js";
 import { restoreReplaced } from "./restoreReplaced.js";
@@ -71,8 +75,44 @@ test("the sync dot: accent when synced or syncing, amber when it needs the playe
   assert.equal(syncDot("syncing"), "busy");
   assert.equal(syncDot("error"), "trouble");
   assert.equal(syncDot("quota"), "trouble");
+  assert.equal(syncDot("limit"), "trouble");
+  assert.equal(syncDot("full"), "trouble");
   assert.equal(syncDot("off"), "off");
   assert.equal(syncDot("locked"), "off");
+  // Something on this device is not synced: the player is the one who syncs it.
+  assert.equal(syncDot("idle", { dirty: true }), "due");
+  assert.equal(syncDot("idle", { waiting: 1 }), "due");
+  assert.equal(syncDot("idle", { never: true }), "due");
+  assert.equal(syncDot("syncing", { dirty: true }), "busy");
+  assert.equal(syncDot("off", { dirty: true }), "off");
+});
+
+test("the Sync button shows when signed in, and only in a build with a cloud", () => {
+  assert.equal(syncButtonShown({ offered: true, signedIn: true }), true);
+  assert.equal(syncButtonShown({ offered: true, signedIn: false }), false, "signed out: no button");
+  assert.equal(syncButtonShown({ offered: false, signedIn: true }), false, "no cloud in this build: no button");
+  assert.equal(syncButtonShown({ offered: false, signedIn: false }), false);
+  assert.equal(syncButtonShown({}), false);
+});
+
+test("a press syncs, unless the Account page has something to settle first", () => {
+  assert.equal(syncPress({ vault: "open", state: "idle", uploadQuestion: "" }), "sync");
+  assert.equal(syncPress({ vault: "open", state: "error", uploadQuestion: "later" }), "sync");
+  assert.equal(syncPress({ vault: "open", state: "limit", uploadQuestion: "" }), "sync");
+  assert.equal(syncPress({ vault: "open", state: "syncing", uploadQuestion: "" }), "", "one at a time");
+  assert.equal(syncPress({ vault: "locked", state: "locked", uploadQuestion: "" }), "account", "the vault is opened there");
+  assert.equal(syncPress({ vault: "none", state: "off", uploadQuestion: "" }), "account");
+  assert.equal(syncPress({ vault: "open", state: "idle", uploadQuestion: "ask" }), "account", "the first upload is asked about there");
+});
+
+test("what would be sent is listed by kind, in one order, and a moment is said in the player's own format", () => {
+  assert.deepEqual(toSendRows({ total: 4, kinds: { settings: 1, game: 2, mods: 1, workshop: 0 } }), [{ kind: "game", count: 2 }, { kind: "settings", count: 1 }, { kind: "mods", count: 1 }]);
+  assert.deepEqual(toSendRows(null), []);
+  const at = Date.UTC(2027, 0, 15, 12, 0);
+  assert.equal(localMoment(at, { locale: "en-US", timeZone: "UTC" }), "January 15, 2027 at 12:00 PM");
+  assert.equal(localMoment(at, { locale: "de-DE", timeZone: "UTC" }), "15. Januar 2027 um 12:00");
+  assert.equal(localMoment(0), "");
+  assert.equal(localMoment("soon"), "");
 });
 
 test("days are this device's, from ISO text or the cloud's seconds", () => {

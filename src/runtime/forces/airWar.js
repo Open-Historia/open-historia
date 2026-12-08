@@ -1,0 +1,579 @@
+/*! Open Historia — forces: the war in the air, day by day © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// The wings of every country (wings.js) fly from their airfields and their carriers' decks, each day, the missions
+// they were given, within their type's range of their base: no circle of a range is drawn anywhere, and nothing is
+// read off a date. What a wing can do is its scenario's air type's (arms.js), and the ONE RULE holds: a wing hurts
+// only what one of its weapons hits, and only what its side has found (sight.js); and the aircraft that fly in must
+// get past the defender's fighters and his anti-aircraft first.
+//
+// THE MORNING (airMorning: the day's step 6, air tasking). Each wing fit to fly (`ready`) and let fly by the weather
+// (air.js fliesAt) goes up over its mission's place, if that is within its range of its base: it is ALOFT there for the
+// day (a scout aloft finds what is about it: sight.js). The sky over each region with wings over it, and those next to it (a fight is on both sides of a border), is
+// weighed: each side's fighting weight is its wings' strength times their weapon for aircraft. The side with the more
+// holds it by s = (A - B) / (A + B), the more for there being few troops below (AIR_PER_TROOP), e = s d:
+//
+//   support     its formations there strike and stand 1 + AIR_SUPPORT e as hard (combat.js reads troop.airPunch,
+//               troop.airGuard)
+//   interdict   the enemy's formations there march 1 - AIR_INTERDICT e as fast (march.js reads troop.airLegs)
+//
+// THE MISSIONS (airMissions: step 9, after the day's movement). Over each place, in order:
+//   1 fighters against fighters: every wing aloft is set on by the enemy's wings with a weapon for aircraft that are
+//     aloft within what they find aircraft from of it; the side outweighed there loses the more (AIR_LOSS)
+//   2 anti-aircraft: the enemy's ships and shore batteries whose weapon for aircraft reaches it fire on it (FLAK_LOSS)
+//   3 bombs: what is left of it, and of the sky it holds, falls on its target: troops (on a strike, support or
+//     interdiction), a base (an airfield sets back the wings on it; a harbour hurts the ships in it), or a fleet its
+//     side has found (striking shipping, hunting submarines). A formation dug in or behind a line takes half (SHELTERED)
+// Every mission flown is kept as a PATH, from its base to its target, with what came of it (`run.airPaths`), for the
+// map to draw on its day.
+//
+// THE EVENING (wingsEvening: step 14). A wing that flew is the less ready (SORTIE_READY), one on the ground the more
+// (REST_READY, twice that stood down). A wing whose airfield its side no longer holds, or whose carrier went down, moves
+// to its side's nearest airfield; with none, it is lost. A wing worn to nothing is gone.
+//
+// Pure, the same on every machine, and runs in bare node.
+
+import { weaponOn } from "./arms.js";
+import { FULL_STRENGTH } from "./constants.js";
+import { AIRFIELD_OFF_KM } from "../warSettings.js";
+import { drawFrom, kmBetween } from "./globe.js";
+import { sheetOf } from "./nearby.js";
+import { nameKey } from "./parties.js";
+import { landingDue } from "./naval.js";
+import { foundBy } from "./sight.js";
+import { FULL_READY, wingMissionOf, wingRecord } from "./wings.js";
+
+export const AIR_SUPPORT = 0.25;
+export const AIR_INTERDICT = 0.2;
+export const AIR_PER_TROOP = 8;
+// What a wing loses in a day aloft, a full wing's strength, at no odds and all against it.
+export const AIR_LOSS = 2;
+// What a wing loses to anti-aircraft fire of power 1 at full strength.
+export const FLAK_LOSS = 5;
+// What a full wing's bombs of power 1 take of the troops below, shared among them, and of a fleet.
+export const BOMB_TROOPS = 6;
+export const BOMB_SHIP = 4;
+// What a strike of power 1 on an airfield sets back the wings on it (readiness), and takes of ships in a harbour.
+export const BOMB_FIELD = 35;
+export const BOMB_HARBOUR = 4;
+export const SHELTERED = 0.5;
+// The least readiness a wing flies at; what a day aloft costs; what a day on the ground gives back.
+export const READY_LEAST = 30;
+export const SORTIE_READY = 12;
+export const REST_READY = 10;
+// A wing with no range in its type acts within this of its base.
+export const PLAIN_RANGE_KM = 500;
+// Aircraft this near each other's place meet, whatever they find from (a wing over its target and one over its own).
+export const AIR_MEET_KM = 40;
+// A base this near a strike's place is the one struck.
+export const BASE_STRUCK_KM = 30;
+// The most paths a run keeps, and of one base to one target in a day (a big war's are capped and merged).
+export const AIR_PATHS_MOST = 1200;
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const clamp01 = (value) => Math.min(1, Math.max(0, value));
+const round4 = (value) => Math.round(value * 1e4) / 1e4;
+
+// What the weather lets fly over a place today, 0 to 1 (run.weatherAt, conditions.js skyOn). Everything flies where
+// the scenario has no weather.
+export const fliesOver = (run, region) => {
+  if (typeof run.weatherAt !== "function") return 1;
+  const air = Number(run.weatherAt(region, run.day)?.air);
+  return Number.isFinite(air) ? clamp01(air) : 1;
+};
+
+// ---- the wings of the run ------------------------------------------------------------------
+
+// The run's wings from the forces kept (wings.js records), with what each can do (its type's figures, arms.js).
+//   qualityOf   (owner) => what its aircraft are worth against an ordinary country's (1)
+//   airfields   the designer's word on airfields (runtime/warSettings.js airfieldsOf)
+export const enlistAir = (run, stored, { qualityOf = null, daysSince = null, airfields = [] } = {}) => {
+  run.airfieldMarks = list(airfields);
+  run.wings = [];
+  run.wingById = new Map();
+  run.airPaths = [];
+  run.airLog = [];
+  for (const record of list(stored?.wings)) {
+    const wing = wingRecord(record);
+    if (!wing) continue;
+    const fig = run.arms.of(wing.unitType) ?? run.arms.airRole(wing.kind, wing.owner);
+    if (!fig || fig.base !== "air") continue;
+    const quality = typeof qualityOf === "function" ? Number(qualityOf(wing.owner)) : 1;
+    const flying = {
+      ...wing,
+      key: nameKey(wing.owner),
+      fig,
+      unitType: wing.unitType || fig.id,
+      quality: quality > 0 ? quality : 1,
+      baseLng: wing.base[0],
+      baseLat: wing.base[1],
+      lng: wing.base[0],
+      lat: wing.base[1],
+      aloft: false,
+      flew: false,
+      gone: false,
+    };
+    run.wings.push(flying);
+    run.wingById.set(flying.id, flying);
+  }
+  // (Aircraft being built, each with the day of this run it was laid down on.)
+  run.hangars = list(stored?.hangars).map((entry) => ({ ...entry, began: entry.since && typeof daysSince === "function" ? -(Number(daysSince(entry.since)) || 0) : 0 }));
+  // (What the war room asked of a wing's base: done now, as the run begins.)
+  for (const wing of run.wings) {
+    if (wing.board) rebaseWing(run, wing, { deck: wing.board });
+    else if (wing.rebase) rebaseWing(run, wing, { to: wing.rebase });
+    delete wing.board;
+    delete wing.rebase;
+  }
+};
+
+// Aircraft a country is to build, from today: ready `days` (its type's, where none is said) later at its airfield
+// nearest `near`. Returns how many were laid down.
+export const layDownWings = (run, owner, count, { type = "", near = null, days = null } = {}) => {
+  const figures = run.arms.of(type);
+  const asked = Math.max(0, Math.round(Number(count) || 0));
+  if (!figures || figures.base !== "air" || !(asked > 0)) return 0;
+  for (let at = 0; at < asked; at += 1) run.hangars.push({ owner, unitType: figures.id, since: run.dateOf(run.day), days: Math.max(0, Math.round(days ?? figures.days ?? 0)), began: run.day, ...(Array.isArray(near) ? { near } : {}) });
+  return asked;
+};
+
+// The day's new wings: those whose days are done, at their country's airfield nearest where they were asked for (its
+// capital's, where none was said); none where it holds no airfield.
+export const launchWings = (run) => {
+  if (!(run.hangars?.length > 0)) return;
+  const kept = [];
+  for (const entry of run.hangars) {
+    if (run.day - entry.began < entry.days) {
+      kept.push(entry);
+      continue;
+    }
+    const seat = run.capitalRegionOf?.(entry.owner) ?? -1;
+    const near = entry.near ?? (seat >= 0 ? run.atlas.regions[seat].at : null);
+    const field = near ? nearestAirfield(run, entry.owner, near) : null;
+    const figures = run.arms.of(entry.unitType);
+    if (!field || !figures) continue;
+    const wing = wingRecord({ id: `w${run.next}`, owner: entry.owner, kind: figures.role || "fighter", unitType: figures.id, base: field, strength: FULL_STRENGTH });
+    if (!wing) continue;
+    run.next += 1;
+    const flying = { ...wing, key: nameKey(wing.owner), fig: figures, quality: 1, baseLng: field[0], baseLat: field[1], lng: field[0], lat: field[1], aloft: false, flew: false, gone: false };
+    run.wings.push(flying);
+    run.wingById.set(flying.id, flying);
+    run.say({ k: "wing raised", id: flying.id, owner: flying.owner });
+  }
+  run.hangars = kept;
+};
+
+const rangeOf = (wing) => wing.fig.range > 0 ? wing.fig.range : PLAIN_RANGE_KM;
+const km = (run, a, b) => kmBetween(a[0], a[1], b[0], b[1], run.atlas.measure);
+const airPower = (wing) => (weaponOn(wing.fig, "aircraft")?.power ?? 0) * (wing.strength / FULL_STRENGTH) * wing.quality;
+
+// Whether a place is within a wing's range of its base.
+export const inRange = (run, wing, at) => km(run, [wing.baseLng, wing.baseLat], at) <= rangeOf(wing);
+
+// ---- the morning: tasking ------------------------------------------------------------------
+
+// Where each wing flies today, and what the sky over each place does to the troops below.
+export const airMorning = (run) => {
+  launchWings(run);
+  for (const troop of run.troops) {
+    troop.airPunch = 1;
+    troop.airGuard = 1;
+    troop.airLegs = 1;
+  }
+  run.skyOver = new Map();
+  if (run.wings.length === 0) return;
+  // (A wing on a deck flies from where its carrier lies this morning.)
+  for (const wing of run.wings) {
+    wing.aloft = false;
+    wing.flew = false;
+    wing.target = null;
+    if (wing.gone || !wing.deck) continue;
+    const carrier = run.fleetById?.get(wing.deck);
+    if (carrier && !carrier.gone) [wing.baseLng, wing.baseLat] = [carrier.lng, carrier.lat];
+  }
+  for (const wing of run.wings) {
+    const mission = wing.mission;
+    [wing.lng, wing.lat] = [wing.baseLng, wing.baseLat];
+    if (wing.gone || !mission || mission.state !== "standing" || mission.kind === "grounded" || !mission.to) continue;
+    if (wing.ready < READY_LEAST || wing.fig.lift > 0 && !(wing.fig.weapons && Object.keys(wing.fig.weapons).length > 0) && mission.kind !== "scout") continue;
+    if (!inRange(run, wing, mission.to)) continue;
+    // (One covering a landing flies from the day before it: naval.js landingDue.)
+    if (mission.landing && !landingDue(run, wing.owner, mission.landing)) continue;
+    const region = run.atlas.regionAt(mission.to[0], mission.to[1]);
+    if (fliesOver(run, region) <= 0) continue;
+    wing.aloft = true;
+    wing.region = region;
+    [wing.lng, wing.lat] = mission.to;
+  }
+  // The sky over each region with wings over it: each side's weight, and over the regions next to it too.
+  const over = new Map();
+  for (const wing of run.wings) {
+    if (!wing.aloft || wing.region < 0) continue;
+    const weight = airPower(wing) * fliesOver(run, wing.region);
+    const near = [wing.region, ...neighbours(run, wing.region)];
+    for (const region of near) (over.get(region) ?? over.set(region, []).get(region)).push({ wing, weight });
+  }
+  run.skyOver = over;
+  if (over.size === 0) return;
+  // What it does to the troops below.
+  const counts = new Map();
+  for (const troop of run.troops) {
+    if (troop.gone || troop.region < 0 || !over.has(troop.region)) continue;
+    const entry = counts.get(troop.region) ?? counts.set(troop.region, []).get(troop.region);
+    entry.push(troop);
+  }
+  for (const [region, troops] of counts) {
+    const weights = over.get(region);
+    for (const troop of troops) {
+      let friends = 0;
+      let foes = 0;
+      let supporting = false;
+      let interdicting = false;
+      for (const { wing, weight } of weights) {
+        const mine = wing.key === troop.key || run.relations.together(troop.owner, wing.owner);
+        // (Bombers with no guns for aircraft still count over their target, for what they do there.)
+        const counted = weight > 0 ? weight : (wing.strength / FULL_STRENGTH) * 0.25;
+        if (mine) {
+          friends += counted;
+          if (wing.mission.kind === "support") supporting = true;
+        } else if (run.relations.hostile(troop.owner, wing.owner)) {
+          foes += counted;
+          if (wing.mission.kind === "interdict") interdicting = true;
+        }
+      }
+      const total = friends + foes;
+      if (!(total > 0)) continue;
+      const holds = friends >= foes;
+      const superiority = Math.abs(friends - foes) / total;
+      let covered = 0;
+      for (const other of troops) if (holds ? run.relations.together(troop.owner, other.owner) : run.relations.hostile(troop.owner, other.owner)) covered += 1;
+      const edge = superiority * (covered > 0 ? Math.min(1, (Math.max(friends, foes) * FULL_STRENGTH) / (AIR_PER_TROOP * covered * 10)) : 1);
+      if (!(edge > 0)) continue;
+      if (holds && supporting) {
+        troop.airPunch = 1 + AIR_SUPPORT * edge;
+        troop.airGuard = 1 + AIR_SUPPORT * edge;
+      } else if (!holds && interdicting) {
+        troop.airLegs = 1 - AIR_INTERDICT * edge;
+      }
+    }
+  }
+};
+
+const neighbours = (run, region) => {
+  const out = [];
+  for (const at of run.atlas.regions[region]?.links ?? []) {
+    const link = run.atlas.links[at];
+    out.push(link.a === region ? link.b : link.a);
+  }
+  return out;
+};
+
+// ---- the missions --------------------------------------------------------------------------
+
+// The target of a wing sent against shipping or submarines: the nearest of the enemy's fleets its side has found of
+// the kind it hunts, within what it finds them from of where it flies, else within its range of its base. null for none.
+const shipTarget = (run, wing) => {
+  const hunting = wing.mission.kind === "hunt";
+  const kind = hunting ? "submarines" : "ships";
+  if (!weaponOn(wing.fig, kind)) return null;
+  let best = null;
+  let least = Infinity;
+  // (Of the fleets filed by place this afternoon, those within its range of its base.)
+  for (const ship of run.fleetSheet?.near(wing.baseLng, wing.baseLat, rangeOf(wing)) ?? []) {
+    if (ship.gone || ship.fig.target !== kind || !run.relations.hostile(wing.owner, ship.owner) || !run.found?.(wing.owner, ship)) continue;
+    if (!inRange(run, wing, [ship.lng, ship.lat])) continue;
+    const far = km(run, [wing.lng, wing.lat], [ship.lng, ship.lat]);
+    if (far < least || (far === least && best && ship.id < best.id)) {
+      least = far;
+      best = ship;
+    }
+  }
+  return best;
+};
+
+// Every mission flown today, resolved.
+export const airMissions = (run) => {
+  const aloft = run.wings.filter((wing) => !wing.gone && wing.aloft && wing.strength > 0);
+  if (aloft.length === 0) return;
+  const { measure } = run.atlas;
+  // (The fleets where they are now, filed by place once for every wing that goes after one.)
+  run.fleetSheet = null;
+  if (aloft.some((wing) => wing.mission.kind === "ships" || wing.mission.kind === "hunt")) {
+    run.fleetSheet = sheetOf(measure);
+    for (const ship of run.fleets ?? []) if (!ship.gone) run.fleetSheet.add(ship);
+  }
+  const sheet = sheetOf(measure);
+  let seesMost = AIR_MEET_KM;
+  for (const wing of aloft) {
+    sheet.add(wing);
+    if (wing.fig.seesAircraft > seesMost) seesMost = wing.fig.seesAircraft;
+  }
+  // 1 fighters against fighters: what each wing aloft has against it, and with it, in the sky about it.
+  const sky = new Map();
+  for (const wing of aloft) {
+    let mine = 0;
+    let theirs = 0;
+    for (const other of sheet.near(wing.lng, wing.lat, seesMost)) {
+      const far = kmBetween(wing.lng, wing.lat, other.lng, other.lat, measure);
+      const meets = Math.max(AIR_MEET_KM, other.fig.seesAircraft * (wing.fig.low ? 0.5 : 1));
+      if (far > meets) continue;
+      const weight = airPower(other) * fliesOver(run, other.region);
+      if (other.key === wing.key || run.relations.together(wing.owner, other.owner)) mine += weight;
+      // (A hidden or hard-to-find wing is set on only by those that found it.)
+      else if (run.relations.hostile(wing.owner, other.owner) && (!wing.fig.low || far <= meets)) theirs += weight;
+    }
+    sky.set(wing.id, { mine, theirs });
+  }
+  for (const wing of aloft) {
+    const { mine, theirs } = sky.get(wing.id);
+    const lost = mine + theirs > 0 ? theirs / (mine + theirs) : 0;
+    wing.skyLost = lost;
+    if (theirs > 0) wing.strength = Math.max(0, wing.strength - (AIR_LOSS * 2 * lost * Math.min(2, theirs + 0.25)) / wing.fig.toughness);
+  }
+  // 2 and 3: anti-aircraft, then bombs, wing by wing in a fixed order.
+  for (const wing of [...aloft].sort((one, other) => (one.id < other.id ? -1 : 1))) {
+    if (!(wing.strength > 0)) continue;
+    const mission = wing.mission.kind;
+    // (A path is drawn for an attack or a fight that happened, never for a routine flight: a patrol or a scout's has
+    // one only where it met the enemy in the sky; a wing of a country at war with nobody draws none, nor a strike that
+    // fell on nothing of an enemy's.)
+    if (mission === "patrol" || mission === "scout") {
+      wing.flew = true;
+      if (sky.get(wing.id).theirs > 0) addPath(run, { kind: mission, owner: wing.owner, from: [wing.baseLng, wing.baseLat], to: [wing.lng, wing.lat], result: "", by: wing.id, thing: wing });
+      continue;
+    }
+    // Its target: troops, a base or a fleet.
+    let fleet = null;
+    let at = mission === "ships" || mission === "hunt" ? null : [wing.lng, wing.lat];
+    if (!at) {
+      fleet = shipTarget(run, wing);
+      if (!fleet) {
+        wing.flew = true;
+        continue;
+      }
+      at = [fleet.lng, fleet.lat];
+    }
+    const flak = flakAt(run, wing, at);
+    if (flak > 0) wing.strength = Math.max(0, wing.strength - (FLAK_LOSS * flak) / wing.fig.toughness);
+    wing.flew = true;
+    // (What gets through: its strength left, the less for a sky the enemy holds.)
+    const through = (wing.strength / FULL_STRENGTH) * wing.quality * (1 - 0.6 * (wing.skyLost ?? 0)) * fliesOver(run, wing.region);
+    let result = "missed";
+    if (!(wing.strength > 0)) result = "lost";
+    else if (through <= 0.05) result = "turned back";
+    else if (fleet) result = hitFleet(run, wing, fleet, through);
+    else result = mission === "strike" ? bombPlace(run, wing, at, through) : hitTroops(run, wing, wing.region, through * (mission === "interdict" ? 0.5 : mission === "support" ? 0.6 : 1));
+    const region = run.atlas.regionAt(at[0], at[1]);
+    const victim = fleet ? fleet.owner : region >= 0 ? run.holders.holder(region) : "";
+    if (!run.relations.fights(wing.owner) || (mission === "strike" && result === "missed" && !fleet && !(victim && run.relations.hostile(wing.owner, victim)))) continue;
+    addPath(run, { kind: mission, owner: wing.owner, victim, from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id, place: fleet ? "" : region >= 0 ? run.atlas.regions[region].name : "", thing: wing });
+  }
+};
+
+// The anti-aircraft fire a wing flies into at a place: the enemy's ships and shore batteries whose weapon for aircraft
+// reaches it there, and which have found it (a ship by what it finds aircraft from; a battery fires on what is over it).
+const flakAt = (run, wing, at) => {
+  let fire = 0;
+  for (const ship of run.fleets ?? []) {
+    if (ship.gone || !run.relations.hostile(ship.owner, wing.owner)) continue;
+    const gun = weaponOn(ship.fig, "aircraft");
+    if (!gun) continue;
+    const far = km(run, [ship.lng, ship.lat], at);
+    if (far <= Math.max(gun.reach, 5)) fire += gun.power * (ship.strength / FULL_STRENGTH) * ship.quality;
+  }
+  if (run.arms.shore.size > 0) {
+    for (const troop of run.troops) {
+      if (troop.gone || troop.region < 0 || !run.arms.shore.has(troop.unitType) || !run.relations.hostile(troop.owner, wing.owner)) continue;
+      const gun = weaponOn(run.arms.shore.get(troop.unitType), "aircraft");
+      if (!gun) continue;
+      if (km(run, [troop.lng, troop.lat], at) <= Math.max(gun.reach, 5)) fire += gun.power * (troop.strength / FULL_STRENGTH);
+    }
+  }
+  return fire * (wing.fig.low ? 0.5 : 1);
+};
+
+// Bombs on the enemy's troops in a region: shared among them. Returns what came of it.
+const hitTroops = (run, wing, region, through) => {
+  const gun = weaponOn(wing.fig, "troops");
+  if (!gun || region < 0) return "missed";
+  const below = run.troops.filter((troop) => !troop.gone && troop.region === region && !troop.aboard && run.relations.hostile(wing.owner, troop.owner));
+  if (below.length === 0) return "missed";
+  const pool = BOMB_TROOPS * gun.power * through;
+  for (const troop of below) run.lose(troop, Math.min(troop.strength, (pool / below.length) * (troop.works > 0 || troop.lineLevel > 0 ? SHELTERED : 1)));
+  return "hit";
+};
+
+// A strike: the troops at the place, else the base there (an airfield's wings set back; a harbour's ships hurt).
+const bombPlace = (run, wing, at, through) => {
+  if (hitTroops(run, wing, run.atlas.regionAt(at[0], at[1]), through) === "hit") return "hit";
+  const gun = weaponOn(wing.fig, "bases");
+  if (!gun) return "missed";
+  let any = false;
+  for (const other of run.wings) {
+    if (other.gone || !run.relations.hostile(wing.owner, other.owner) || other.deck) continue;
+    if (km(run, [other.baseLng, other.baseLat], at) > BASE_STRUCK_KM) continue;
+    other.ready = Math.max(0, other.ready - BOMB_FIELD * gun.power * through);
+    other.strength = Math.max(0, other.strength - 2 * gun.power * through);
+    any = true;
+  }
+  for (const ship of run.fleets ?? []) {
+    if (ship.gone || ship.state !== "in-port" || !run.relations.hostile(wing.owner, ship.owner)) continue;
+    if (km(run, [ship.lng, ship.lat], at) > BASE_STRUCK_KM) continue;
+    ship.strength = Math.max(0, ship.strength - (BOMB_HARBOUR * gun.power * through) / ship.toughness);
+    any = true;
+  }
+  return any ? "hit" : "missed";
+};
+
+// Bombs and torpedoes on a fleet its side found.
+const hitFleet = (run, wing, fleet, through) => {
+  const gun = weaponOn(wing.fig, fleet.fig.target);
+  if (!gun) return "missed";
+  // (Its own fighters and guns about it make some miss.)
+  const luck = 0.7 + 0.6 * drawFrom(`${run.seed}|air-ship|${run.day}|${wing.id}|${fleet.id}`);
+  const lost = (BOMB_SHIP * gun.power * through * luck) / fleet.toughness;
+  fleet.strength = Math.max(0, fleet.strength - lost);
+  fleet.struck = true;
+  return "hit";
+};
+
+// A path of the day's: from a base or a ship to its target, with what came of it. Two of one base to one target in a
+// day are one, and a run keeps AIR_PATHS_MOST.
+//   thing   what fired (a wing, a ship): the countries whose side found it see its path too (sight.js foundBy)
+export const addPath = (run, { kind, owner, victim = "", from, to, result, by = "", place = "", thing = null }) => {
+  const seenBy = thing ? foundBy(run, thing).filter((name) => name !== owner && name !== victim) : [];
+  const paths = run.airPaths ?? (run.airPaths = []);
+  const f = [round4(from[0]), round4(from[1])];
+  const t = [round4(to[0]), round4(to[1])];
+  const same = paths.find((path) => path.d === run.day && path.k === kind && path.o === owner && path.f[0] === f[0] && path.f[1] === f[1] && path.t[0] === t[0] && path.t[1] === t[1]);
+  if (same) {
+    same.n += 1;
+    if (result === "hit") same.r = "hit";
+    for (const name of seenBy) if (!same.w?.includes(name)) same.w = [...(same.w ?? []), name].sort();
+    return same;
+  }
+  if (paths.length >= AIR_PATHS_MOST) return null;
+  const path = { d: run.day, k: kind, o: owner, ...(victim ? { v: victim } : {}), f, t, r: result, n: 1, ...(by ? { by } : {}), ...(place ? { p: place } : {}), ...(seenBy.length > 0 ? { w: seenBy } : {}) };
+  paths.push(path);
+  return path;
+};
+
+// ---- the evening ---------------------------------------------------------------------------
+
+// The nearest airfield a country holds to a place: the main town of a region its side holds (the middle of the region,
+// where its side holds no town at all: airForces.js airfieldsOf). null for none.
+export const nearestAirfield = (run, owner, at) => {
+  const ours = (region) => {
+    const holder = run.holders.holder(region);
+    return Boolean(holder) && (nameKey(holder) === nameKey(owner) || run.relations.together(owner, holder));
+  };
+  // (The designer's word: fields added, and towns' taken away. runtime/warSettings.js airfieldsOf)
+  const marks = list(run.airfieldMarks);
+  const off = marks.filter((mark) => mark.off);
+  const closed = (field) => off.some((mark) => km(run, [mark.lng, mark.lat], field) <= AIRFIELD_OFF_KM);
+  let added = null;
+  let addedKm = Infinity;
+  for (const mark of marks) {
+    if (mark.off) continue;
+    const region = run.atlas.regionAt(mark.lng, mark.lat);
+    const far = km(run, [mark.lng, mark.lat], at);
+    if (region >= 0 && ours(region) && far < addedKm) {
+      added = [mark.lng, mark.lat];
+      addedKm = far;
+    }
+  }
+  for (const towns of [true, false]) {
+    let best = added;
+    let least = addedKm;
+    for (let region = 0; region < run.atlas.regions.length; region += 1) {
+      const field = towns ? run.townOf?.[region] : run.atlas.regions[region].at;
+      if (!field || !ours(region) || closed(field)) continue;
+      const far = km(run, field, at);
+      if (far < least) {
+        least = far;
+        best = field;
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+};
+
+export const wingsEvening = (run) => {
+  for (const wing of run.wings) {
+    if (wing.gone) continue;
+    if (!(wing.strength >= 1)) {
+      wing.gone = true;
+      run.say({ k: "wing lost", id: wing.id, owner: wing.owner });
+      continue;
+    }
+    const resting = !wing.flew;
+    wing.ready = Math.max(0, Math.min(FULL_READY, wing.ready + (wing.flew ? -SORTIE_READY : wing.mission?.kind === "grounded" ? 2 * REST_READY : REST_READY)));
+    if (resting && wing.strength < FULL_STRENGTH) wing.strength = Math.min(FULL_STRENGTH, wing.strength + 0.5);
+    // Its base: a carrier afloat, an airfield its side holds; else the nearest of its side's.
+    if (wing.deck) {
+      const carrier = run.fleetById?.get(wing.deck);
+      if (carrier && !carrier.gone) continue;
+      wing.deck = "";
+    } else {
+      const region = run.atlas.regionAt(wing.baseLng, wing.baseLat);
+      const holder = region >= 0 ? run.holders.holder(region) : "";
+      if (holder && (nameKey(holder) === wing.key || run.relations.together(wing.owner, holder))) continue;
+    }
+    const field = nearestAirfield(run, wing.owner, [wing.baseLng, wing.baseLat]);
+    if (!field) {
+      wing.gone = true;
+      run.say({ k: "wing lost", id: wing.id, owner: wing.owner, why: "no airfield" });
+      continue;
+    }
+    [wing.baseLng, wing.baseLat] = field;
+    run.say({ k: "wing rebased", id: wing.id, owner: wing.owner, at: run.atlas.regionAt(field[0], field[1]) });
+  }
+};
+
+// ---- orders ------------------------------------------------------------------------------
+
+// A country's wings given a mission: those named (by id), or so many of its own nearest the place that may reach it.
+// Returns the wings that took it.
+export const sendWings = (run, owner, { ids = null, count = 0, mission = "support", to = null, place = "", by = "story", type = "" } = {}) => {
+  const given = wingMissionOf({ kind: mission, to, place, by, issued: run.dateOf(run.day), state: "standing" });
+  if (!given) return [];
+  const key = nameKey(owner);
+  let mine = run.wings.filter((wing) => !wing.gone && wing.key === key && (!ids || ids.includes(wing.id)) && (!type || wing.fig.id === type || nameKey(wing.fig.name) === nameKey(type)));
+  if (to && mission !== "grounded") mine = mine.filter((wing) => inRange(run, wing, to)).sort((one, other) => km(run, [one.baseLng, one.baseLat], to) - km(run, [other.baseLng, other.baseLat], to) || (one.id < other.id ? -1 : 1));
+  const sent = count > 0 ? mine.slice(0, count) : mine;
+  for (const wing of sent) wing.mission = { ...given };
+  return sent;
+};
+
+// A wing moved to another airfield its side holds, or onto a carrier of its side's with room on its deck.
+export const rebaseWing = (run, wing, { to = null, deck = "" } = {}) => {
+  if (deck) {
+    const carrier = run.fleetById?.get(deck);
+    if (!carrier || carrier.gone || !(carrier.fig.deck > 0) || !run.relations.together(wing.owner, carrier.owner) && carrier.key !== wing.key) return false;
+    const aboard = run.wings.filter((other) => !other.gone && other.deck === deck).length;
+    if (aboard >= carrier.fig.deck) return false;
+    wing.deck = deck;
+    [wing.baseLng, wing.baseLat] = [carrier.lng, carrier.lat];
+    return true;
+  }
+  if (!to) return false;
+  const field = nearestAirfield(run, wing.owner, to);
+  if (!field) return false;
+  wing.deck = "";
+  [wing.baseLng, wing.baseLat] = field;
+  return true;
+};
+
+// ---- what the run keeps ------------------------------------------------------------------
+
+export const wingsResult = (run) => run.wings.filter((wing) => !wing.gone).map((wing) => wingRecord({
+  id: wing.id,
+  owner: wing.owner,
+  kind: wing.kind,
+  unitType: wing.unitType,
+  name: wing.name,
+  base: [wing.baseLng, wing.baseLat],
+  deck: wing.deck,
+  strength: wing.strength,
+  ready: wing.ready,
+  mission: wing.mission,
+})).filter(Boolean);

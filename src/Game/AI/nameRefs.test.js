@@ -10,8 +10,8 @@ import assert from "node:assert/strict";
 import { findUnitByRef, foldName, kindOfName, plainName, readNameRef, regionNamer, stripKindTags, unitHandles } from "./nameRefs.js";
 
 test("a name is read with the kind it was given", () => {
-    assert.deepEqual(readNameRef("region: Georgia"), { kind: "region", name: "Georgia", bracket: "", written: "region: Georgia" });
-    assert.deepEqual(readNameRef("country: Georgia"), { kind: "country", name: "Georgia", bracket: "", written: "country: Georgia" });
+    assert.deepEqual(readNameRef("region: Georgia"), { kind: "region", name: "Georgia", bracket: "", country: "", written: "region: Georgia" });
+    assert.deepEqual(readNameRef("country: Georgia"), { kind: "country", name: "Georgia", bracket: "", country: "", written: "country: Georgia" });
     assert.equal(readNameRef("Country:North Korea").kind, "country");
     assert.equal(readNameRef("city: Atlanta").kind, "city");
     assert.equal(readNameRef("unit: 3rd Infantry Division").kind, "unit");
@@ -26,7 +26,7 @@ test("a name is read with the kind it was given", () => {
 // French one is (the owner, 2026-11-13: no keywording anywhere).
 test("only the game's own tags are kinds: a synonym in any language is part of the name", () => {
     for (const written of ["state: Georgia", "province: Hamhung", "oblast: Kharkiv", "town: Atlanta", "base: Camp Humphreys", "nation: Georgia"]) {
-        assert.deepEqual(readNameRef(written), { kind: "", name: written, bracket: "", written }, written);
+        assert.deepEqual(readNameRef(written), { kind: "", name: written, bracket: "", country: "", written }, written);
     }
     for (const written of ["province : Hamhung", "ville: Atlanta", "État: Géorgie", "провинция: Хамхын"]) {
         assert.equal(readNameRef(written).kind, "", written);
@@ -36,7 +36,7 @@ test("only the game's own tags are kinds: a synonym in any language is part of t
 });
 
 test("a name with no kind is itself, and a word before a colon that is no kind is part of it", () => {
-    assert.deepEqual(readNameRef("Hamhung"), { kind: "", name: "Hamhung", bracket: "", written: "Hamhung" });
+    assert.deepEqual(readNameRef("Hamhung"), { kind: "", name: "Hamhung", bracket: "", country: "", written: "Hamhung" });
     assert.equal(readNameRef("Ost: Mark").name, "Ost: Mark");
     assert.equal(readNameRef("  \"Hamhung\"  ").name, "Hamhung");
     assert.equal(readNameRef("").name, "");
@@ -46,7 +46,7 @@ test("a name with no kind is itself, and a word before a colon that is no kind i
 test("what stands in brackets after a name is kept apart from it", () => {
     // Seen in a 45-skip test (2026-10-09): shown "Hamhung (4441)", the model wrote
     // it back as the region, it matched nothing, and four transfers were dropped.
-    assert.deepEqual(readNameRef("Hamhung (4441)"), { kind: "", name: "Hamhung", bracket: "4441", written: "Hamhung (4441)" });
+    assert.deepEqual(readNameRef("Hamhung (4441)"), { kind: "", name: "Hamhung", bracket: "4441", country: "", written: "Hamhung (4441)" });
     assert.equal(readNameRef("Pomorskie (POL.11_1)").bracket, "POL.11_1");
     assert.equal(readNameRef("Hamhung [id 4441]").bracket, "4441");
     assert.equal(readNameRef("Hamhung (id: 4441)").bracket, "4441");
@@ -55,6 +55,20 @@ test("what stands in brackets after a name is kept apart from it", () => {
     assert.equal(readNameRef("region: Georgia (United States)").bracket, "United States");
     assert.equal(plainName("region: Hamhung (4441)"), "Hamhung");
     assert.equal(plainName("Hamhung"), "Hamhung");
+});
+
+// A place is said reading outward, "region: Ohio, country: Canada": the region, and the country after it the power
+// that holds it now, of a region held in parts the holder of that part (runtime/dividedRegions.js). Read whole, the
+// name was "Ohio, country: Canada", which no region is called.
+test("the country said after a name is read apart from it", () => {
+    assert.deepEqual(readNameRef("region: Ohio, country: Canada"), { kind: "region", name: "Ohio", bracket: "", country: "Canada", written: "region: Ohio, country: Canada" });
+    assert.equal(readNameRef("city: Kharkiv, country: Ukraine").name, "Kharkiv");
+    assert.equal(readNameRef("city: Kharkiv, country: Ukraine").country, "Ukraine");
+    assert.equal(readNameRef("Ohio, country: Canada").name, "Ohio");
+    assert.equal(readNameRef("region: Georgia (United States), country: United States").name, "Georgia");
+    assert.equal(readNameRef("Washington, D.C.").name, "Washington, D.C.", "only a tag after a comma begins what is said of the name");
+    assert.equal(readNameRef("Washington, D.C.").country, "");
+    assert.equal(plainName("region: Ohio, country: Canada"), "Ohio");
 });
 
 test("a phrase gives up its tags and says what kind each name was", () => {

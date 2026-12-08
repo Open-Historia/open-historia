@@ -1,4 +1,4 @@
-/*! Open Historia — the Reduce motion switch and the system's reduced-motion setting © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+/*! Open Historia — map settings and the system's reduced-motion setting © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -7,7 +7,8 @@ import {
     SITTING_ONLY_SETTINGS,
     SYSTEM_REDUCED_MOTION_QUERY,
     getMapSettingValue,
-    reduceMotionEnabled,
+    getPolityLabelMaxZoom,
+    setPolityLabelMaxZoom,
     setMapSettingValue,
     systemPrefersReducedMotion,
 } from "./mapSettings.js";
@@ -41,11 +42,6 @@ const withBrowser = ({ stored = {}, systemReduced = false, matchMedia } = {}, ru
         if (priorStorage) Object.defineProperty(globalThis, "localStorage", priorStorage);
         else delete globalThis.localStorage;
     }
-};
-
-const BOTH_ON = {
-    [MAP_SETTING_KEYS.disableIdleRotation]: "1",
-    [MAP_SETTING_KEYS.disableEventCamera]: "1",
 };
 
 test("the map's mode lasts the sitting only: every opening is on the political map", () => {
@@ -97,21 +93,36 @@ test("without a window or a matchMedia, the system asks for nothing", () => {
     });
 });
 
-test("Reduce motion is on when the player turned it on", () => {
-    withBrowser({ stored: BOTH_ON }, () => assert.equal(reduceMotionEnabled(), true));
-});
-
-test("Reduce motion is on when the system asks, whatever the switches say", () => {
-    withBrowser({ systemReduced: true }, () => assert.equal(reduceMotionEnabled(), true));
-    withBrowser({
-        systemReduced: true,
-        stored: { [MAP_SETTING_KEYS.disableIdleRotation]: "0", [MAP_SETTING_KEYS.disableEventCamera]: "0" },
-    }, () => assert.equal(reduceMotionEnabled(), true));
-});
-
-test("one motion switch alone is not the whole Reduce motion switch", () => {
-    withBrowser({ stored: { [MAP_SETTING_KEYS.disableIdleRotation]: "1" } }, () => {
-        assert.equal(reduceMotionEnabled(), false);
-    });
-    withBrowser({}, () => assert.equal(reduceMotionEnabled(), false));
+test("N029: polity label cutoff is a validated persistent, live, local setting", () => {
+    assert.equal(getPolityLabelMaxZoom(), 6.2);
+    const key = MAP_SETTING_KEYS.polityLabelMaxZoom;
+    const stored = { [key]: "8.4" };
+    const actions = [];
+    const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const oldStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "window", { value: { dispatchEvent: (event) => { actions.push(event.detail); return true; } }, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "localStorage", { value: {
+        getItem: (name) => stored[name] ?? null,
+        setItem: (name, value) => { stored[name] = value; },
+        removeItem: (name) => { delete stored[name]; },
+    }, configurable: true, writable: true });
+    try {
+        assert.equal(getPolityLabelMaxZoom(), 8.4, "read existing storage on a fresh load");
+        stored[key] = "broken";
+        assert.equal(getPolityLabelMaxZoom(), 6.2);
+        setPolityLabelMaxZoom("12");
+        assert.equal(stored[key], "9");
+        assert.equal(getPolityLabelMaxZoom(), 9);
+        assert.deepEqual(actions.at(-1), { key, value: "9" });
+        setPolityLabelMaxZoom("6.2");
+        assert.equal(stored[key], "6.2");
+        assert.equal(getPolityLabelMaxZoom(), 6.2);
+        assert.equal(SITTING_ONLY_SETTINGS.includes(key), false);
+    } finally {
+        setMapSettingValue(key, "");
+        if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow);
+        else delete globalThis.window;
+        if (oldStorage) Object.defineProperty(globalThis, "localStorage", oldStorage);
+        else delete globalThis.localStorage;
+    }
 });

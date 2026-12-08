@@ -110,3 +110,12 @@ test("an ordinary note never lands in a negotiation, stored or made in the same 
   assert.equal(chats.length, 2);
   assert.equal(chats.find((chat) => chat.id === invitation().id).messages.length, 1);
 });
+
+test("different player governments never merge their lifecycle negotiations",()=>{
+  const previous={...invitation(),player:"France"};
+  const next={...invitation({id:"other-seat"}),player:"Spain"};
+  const chats=foldGeneratedChatsIntoStorage([previous],[next]);
+  assert.equal(chats.length,2);
+  assert.deepEqual(chats.find(chat=>chat.id===previous.id),previous);
+  assert.throws(()=>foldGeneratedChatsIntoStorage([previous],[{...next,id:previous.id}]),/belongs to another government/i);
+});

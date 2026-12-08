@@ -44,7 +44,7 @@ export const corsHeaders = (request, config) => {
   };
 };
 
-const SECURITY = Object.freeze({
+export const SECURITY = Object.freeze({
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
 });

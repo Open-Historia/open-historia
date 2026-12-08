@@ -15,11 +15,13 @@
 
 import { containsWords, editDistance, foldRegionKey, matchRegionName, nearestRegionNames, spellingDistance } from "./regionMatch.js";
 import { readNameRef, regionNamer } from "./nameRefs.js";
+import { divisionOf, divisionsOf } from "../../runtime/dividedRegions.js";
 import { baseCountryOf, buildAreaIndex, findArea, splitTerritories } from "./namedAreas.js";
 import { eventPartyNames } from "./eventParties.js";
 import { readEventPlace } from "./eventPlaces.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
+import { militaryPower } from "../../runtime/militaryPower.js";
 import { buildPoliticalKnowledgeView, POLITICAL_KNOWLEDGE_LEVELS } from "../../runtime/politicalKnowledge.js";
 import { normalizeInstitutions } from "../../runtime/institutions.js";
 import { isBelief, isProjectOpen } from "../../runtime/projects.js";
@@ -132,7 +134,7 @@ export const LOOKUP_TOOLS = Object.freeze([
     name: "power_info",
     description:
       "One power's situation: regions held, wars it is in, its relations ledger, claims it asserts and claims "
-      + "against it, who directs it or whom it directs (subordinations), reputation, intelligence rating, tags, its authored description, and unit count. "
+      + "against it, who directs it or whom it directs (subordinations), reputation, intelligence rating, tags, its authored description, unit count, and recorded statistics including calculated military power when available. "
       + "Use the exact name from list_powers.",
     schema: object("Which power.", { name: text("The power's exact name.") }, ["name"]),
   },
@@ -339,7 +341,7 @@ export const LOOKUP_DIRECTIVE = [
   "The prompt above carries the powers with their region counts, the last few events, a short view of the chats and the main contested regions. Region names, older events, full conversations, the rest of the contested map, the board and the ledgers are behind the functions.",
   "Rules:",
   "1. Before you write ANY regionTransfers, regionControlOps or regionClaims entry, look the region up (find_region or list_regions) and copy its exact name into the entry, as \"region: <name>\". Never guess a region name, and never write an id. And the reverse holds: an event that narrates a capture, occupation, liberation or cession MUST carry that entry, with the name you looked up — narration alone never moves the map.",
-  "2. Every owner field (fromCode, toCode, ownerCode, claimantCode, actorCode) must be a power's exact name as returned by list_powers or power_info. A short form, a translation or a code names nobody.",
+  "2. Every owner field (fromCode, toCode, ownerCode, claimantCode, actorCode) must use a power's exact name from the live map briefing above or a lookup result. Reuse an exact name already supplied; for an unfamiliar power use list_powers with a targeted query or power_info. A short form, a translation or a code names nobody.",
   "3. Who owns what around a place comes from map_around (one region and its surroundings, grouped by owner) and border_between (where two powers' regions touch); region_info for one region's neighbours; find_city when you know the city but not the region. Never ask for a whole power's regions just to see a front.",
   "4. What is already in motion is on the ledgers: storylines, list_projects, war_ledger, relations_between, spy_network. Continue those rather than restarting them. A polity's politics (government, factions, goals) is political_actor; an institution's members and open business are list_institutions and institution_info.",
   "5. You have at most THREE lookup rounds, and the first is the one that counts: call every function you will need in the same turn (every region you will name, every power you will check, the front you will move on) rather than one per turn.",
@@ -500,9 +502,22 @@ export const buildLookupContext = ({ regions = [], world = {}, cities = [], even
     if (!ownerRows.has(row.owner)) ownerRows.set(row.owner, []);
     ownerRows.get(row.owner).push(row);
   }
+  // The parts a power holds of regions held in parts (runtime/dividedRegions.js) that are another's in the records:
+  // owner label -> [{ row, percent }]. Ground it owns: a power that holds only such parts is not landless.
+  const partRows = new Map();
+  for (const [regionId, division] of divisionsOf(world, (id) => clean(world?.groupAreas?.[id]) || clean(byId.get(id)?.owner))) {
+    const row = byId.get(regionId);
+    if (!row) continue;
+    for (const part of division.parts) {
+      if (part.name === row.owner) continue;
+      if (!partRows.has(part.name)) partRows.set(part.name, []);
+      partRows.get(part.name).push({ row, percent: part.percent });
+    }
+  }
   const ownerByFold = new Map();
   const declareOwner = (raw, label) => { const key = foldRegionKey(raw); if (key && !ownerByFold.has(key)) ownerByFold.set(key, label); };
   for (const label of ownerRows.keys()) declareOwner(label, label);
+  for (const label of partRows.keys()) declareOwner(label, label);
   for (const [token, record] of Object.entries(polities)) {
     // A record keyed by a legacy code maps onto the label the map's owners use.
     const label = ownerRows.has(token) ? token : ownerRows.has(clean(record?.name)) ? clean(record.name) : token;
@@ -535,7 +550,7 @@ export const buildLookupContext = ({ regions = [], world = {}, cities = [], even
     const status = clean(record?.status).toLowerCase();
     if (status && status !== "active") continue;
     const label = resolveOwner(token);
-    if (label && !ownerRows.has(label) && !landless.includes(label)) landless.push(label);
+    if (label && !ownerRows.has(label) && !partRows.has(label) && !landless.includes(label)) landless.push(label);
   }
 
   // Neighbours: the map author's declared adjacencies when the catalog carries
@@ -612,7 +627,7 @@ export const buildLookupContext = ({ regions = [], world = {}, cities = [], even
   }))(record?.regionId) || writtenRegion(record);
 
   return {
-    rows, byId, regionRef, ownerRows, landless, resolveOwner, areaNamed, territoriesOf, neighboursOf, cityRows, regionOfCity, placeCity, citiesInRegion,
+    rows, byId, regionRef, ownerRows, partRows, landless, resolveOwner, areaNamed, territoriesOf, neighboursOf, cityRows, regionOfCity, placeCity, citiesInRegion,
     world, polities, claimants, sovereignty, events: eventList, chats: array(chats), units: array(units), player: clean(player),
     audience: normalizeAudience(audience),
     ...(groups ? {} : { groupsOff: true }),
@@ -712,7 +727,7 @@ const regionOfRef = (context, written, ownerHint = "") => {
   const named = context.rows.filter((row) => foldRegionKey(row.name) === key || row.aliases.some((alias) => foldRegionKey(alias) === key));
   if (named.length === 1) return { row: named[0] };
   if (named.length > 1) {
-    for (const hint of [ref.bracket, ownerHint].map(clean).filter(Boolean)) {
+    for (const hint of [ref.bracket, ref.country, ownerHint].map(clean).filter(Boolean)) {
       const owner = context.resolveOwner(hint) || hint;
       const held = named.filter((row) => clean(row.owner).toLowerCase() === clean(owner).toLowerCase());
       if (held.length === 1) return { row: held[0] };
@@ -1162,12 +1177,15 @@ export const executeLookup = (context, name, args = {}) => {
       const power = (label, regions, landless) => ({
         name: label,
         regions,
+        ...(context.partRows?.has(label) ? { partsOfRegions: context.partRows.get(label).length } : {}),
         ...(landless ? { landless: true } : {}),
         ...(label === context.player ? { player: true } : {}),
         ...(Object.hasOwn(groups, label) ? { alsoGroup: true } : {}),
       });
       const powers = [
         ...[...context.ownerRows.entries()].map(([label, rows]) => power(label, rows.length, false)),
+        // (A power that holds only parts of regions others hold in the records.)
+        ...[...(context.partRows?.keys() ?? [])].filter((label) => !context.ownerRows.has(label)).map((label) => power(label, 0, false)),
         ...array(context.landless).map((label) => power(label, 0, true)),
       ]
         .filter((power) => !query || foldRegionKey(power.name).includes(query))
@@ -1201,6 +1219,10 @@ export const executeLookup = (context, name, args = {}) => {
       return {
         owner,
         ...paged(context.ownerRows.get(owner) ?? [], (row) => ({ name: row.name, ...(territoryOf.has(row.id) ? { territory: territoryOf.get(row.id) } : {}) })),
+        ...(context.partRows?.has(owner) ? {
+          partsOf: context.partRows.get(owner).slice(0, 60).map(({ row, percent }) => ({ name: row.name, holder: row.owner, percent })),
+          partsNote: "Parts of regions another holds: the region with this power's name is its part (\"region: <name>, country: <power>\").",
+        } : {}),
         ...(territories.length ? {
           territories: territories.map((territory) => ({ name: territory.name, regions: territory.rows.length })),
           note: "A territory is written \"country: <its name>\" and means every region of it this power holds.",
@@ -1248,8 +1270,11 @@ export const executeLookup = (context, name, args = {}) => {
     case "region_info": {
       const { row, error: unknownRegion } = regionOfRef(context, a.region ?? a.regionId ?? a.name, a.owner);
       if (!row) return { error: unknownRegion };
+      // Held in parts (runtime/dividedRegions.js): each holder's share, in whole percentages.
+      const division = divisionOf(context.world ?? {}, row.id, clean(context.world?.groupAreas?.[row.id]) || row.owner);
       return {
         ...regionBrief(row),
+        ...(division ? { heldInParts: division.parts.map((part) => `${part.name} ${part.percent}%`).join(", ") } : {}),
         sovereign: row.sovereign || row.owner || "unowned",
         claimants: array(context.claimants[row.id]).map(clean).filter(Boolean),
         ...groupOf(context, row.id),
@@ -1304,6 +1329,7 @@ export const executeLookup = (context, name, args = {}) => {
       return {
         name: owner,
         regions: held.length,
+        ...(context.partRows?.has(owner) ? { partsOf: context.partRows.get(owner).slice(0, 30).map(({ row, percent }) => `${row.name} ${percent}%`).join(", ") } : {}),
         ...(record?.note ? { description: clean(record.note).slice(0, 600) } : {}),
         ...(array(record?.tags).length ? { tags: array(record.tags).map(clean) } : {}),
         ...(Number.isFinite(Number(world.internationalReputation?.[owner])) ? { reputation: Number(world.internationalReputation[owner]) } : {}),
@@ -1313,7 +1339,7 @@ export const executeLookup = (context, name, args = {}) => {
         claimsAsserted: claimsBy.slice(0, 20),
         claimsAgainstIt: claimsAgainst.slice(0, 20),
         units: context.units.filter((unit) => clean(unit?.ownerCode) === owner).length,
-        ...(world.countryStats?.[owner] ? { stats: world.countryStats[owner] } : {}),
+        ...(world.countryStats?.[owner] ? { stats: world.countryStats[owner], militaryPower: militaryPower(world,owner), militaryPowerUnit: "equivalent thousands of ordinary soldiers; null means not assessed" } : {}),
         subordinations: subordinationsFor(context, (row) => sameName(row?.overlord, owner) || sameName(row?.puppet, owner)),
       };
     }

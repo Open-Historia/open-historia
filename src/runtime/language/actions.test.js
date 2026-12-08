@@ -7,8 +7,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ACTION_OPS, MOST_WRITES_PER_BATCH, applyProgramActions } from "./actions.js";
-import { readModStat, programLogForRound } from "./ledgers.js";
+import { ACTION_OPS, MOST_REFUSED_PER_BATCH, MOST_WRITES_PER_BATCH, applyProgramActions } from "./actions.js";
+import { MOST_MESSAGES_PER_BATCH, MOST_UI_PER_BATCH } from "./programEngine.js";
+import { readModStat, programLogForRound, writeModStat } from "./ledgers.js";
 import { EXTRA_STATEMENT_OPS } from "./vocabulary.js";
 
 const sheet = (overrides = {}) => ({
@@ -109,18 +110,22 @@ test("diplomacy: a treaty signed and ended through the agreements' doors; relati
 
 test("forces: units raised through the event door, beside the country's own", () => {
   const result = run([{ op: "addUnits", args: { country: "France", unitType: "artillery", count: 2 } }, { op: "addUnits", args: { country: "Spain", unitType: "infantry", count: 1 } }]);
-  const raised = result.world.units.filter((unit) => unit.id.startsWith("program-"));
+  // (An army is the forces engine's: its formations, stationed where they were raised.)
+  const raised = result.world.forces.formations;
   assert.equal(raised.length, 2);
-  assert.ok(raised.every((unit) => unit.ownerCode === "France" && unit.type === "artillery"));
+  assert.ok(raised.every((formation) => formation.owner === "France" && formation.kind === "artillery" && formation.mode === "station"));
+  assert.deepEqual(raised.map((formation) => formation.name), ["Artillery 1", "Artillery 2"]);
+  assert.equal(result.world.units.some((unit) => unit.type === "artillery"), false, "no unit of the world's beside them");
   // Spain has no place on the map to raise them yet.
   assert.deepEqual(result.refused.map((entry) => entry.reason), ["no-place"]);
 });
 
-test("a strike's blast: the units near a place lose strength through the event door, and one left with none is destroyed", () => {
+test("a strike's blast: the air wings near a place lose strength through the event door, and one left with none is destroyed", () => {
+  // (An army or a fleet is the forces engine's, never in the world's list of units: a strike reaches the air wings.)
   const world = { ...baseWorld(), units: [
-    { id: "u1", name: "1st Army", type: "infantry", ownerCode: "France", lng: 2.3, lat: 48.8, strength: 100, status: "idle" },
-    { id: "u2", name: "2nd Army", type: "infantry", ownerCode: "Spain", lng: 2.6, lat: 48.9, strength: 30, status: "idle" },
-    { id: "u3", name: "Far Army", type: "infantry", ownerCode: "Spain", lng: -3.7, lat: 40.4, strength: 80, status: "idle" },
+    { id: "u1", name: "1st Wing", type: "air", ownerCode: "France", lng: 2.3, lat: 48.8, strength: 100, status: "idle" },
+    { id: "u2", name: "2nd Wing", type: "air", ownerCode: "Spain", lng: 2.6, lat: 48.9, strength: 30, status: "idle" },
+    { id: "u3", name: "Far Wing", type: "air", ownerCode: "Spain", lng: -3.7, lat: 40.4, strength: 80, status: "idle" },
   ] };
   const result = run([{ op: "damageUnitsNear", args: { lat: 48.85, lon: 2.35, km: 100, by: 40 } }], world);
   assert.deepEqual(result.refused, []);
@@ -186,13 +191,28 @@ test("the world handed in is never changed", () => {
 test("forces: units raised again are raised again, in this batch and in a later one, each under a name of its own", () => {
   const raise = { op: "addUnits", args: { country: "France", unitType: "infantry", count: 2 } };
   const first = run([raise, raise]);
-  const raised = first.world.units.filter((unit) => unit.id.startsWith("program-"));
+  const raised = first.world.forces.formations;
   assert.equal(raised.length, 4, "two raisings of two");
-  assert.equal(new Set(raised.map((unit) => unit.name)).size, 4, raised.map((unit) => unit.name).join(", "));
+  assert.equal(new Set(raised.map((formation) => formation.name)).size, 4, raised.map((formation) => formation.name).join(", "));
   // A later turn's raising.
   const later = applyProgramActions({ world: first.world, context: { ...context, round: 5 }, actions: [{ key: "k", source: eventSource, ...raise }] });
-  assert.equal(later.world.units.filter((unit) => unit.id.startsWith("program-")).length, 6);
+  assert.equal(later.world.forces.formations.length, 6);
+  assert.equal(new Set(later.world.forces.formations.map((formation) => formation.name)).size, 6);
   assert.deepEqual(later.refused, []);
+});
+
+test("forces: an air wing is a unit of the world's, a fleet is laid down in the yards, and an old save's list takes what is raised before its armies are carried over", () => {
+  const wing = run([{ op: "addUnits", args: { country: "France", unitType: "air", count: 1 } }]);
+  assert.deepEqual(wing.world.units.filter((unit) => unit.id.startsWith("program-")).map((unit) => unit.type), ["air"]);
+  assert.equal((wing.world.forces?.formations ?? []).length, 0);
+  const fleet = run([{ op: "addUnits", args: { country: "France", unitType: "naval", count: 2 } }]);
+  assert.deepEqual(fleet.world.forces.yards.map((yard) => [yard.owner, yard.kind, yard.days]), [["France", "capital", 0], ["France", "capital", 0]]);
+  assert.deepEqual(fleet.refused, []);
+  // Still on battlefields, with no formation yet: the old list, which the engine carries over once.
+  const old = run([{ op: "addUnits", args: { country: "France", unitType: "infantry", count: 2 } }], { ...baseWorld(), battlefields: [{ id: "b1", warId: "w1", name: "Old front", sides: [["France"], ["Spain"]] }] });
+  assert.deepEqual(old.refused, []);
+  assert.equal(old.world.formerUnits.filter((unit) => unit.ownerCode === "France" && unit.type === "infantry").length, 2);
+  assert.equal((old.world.forces?.formations ?? []).length, 0);
 });
 
 test("forces: a raising that raises nothing says so, never that it was done", () => {
@@ -200,6 +220,7 @@ test("forces: a raising that raises nothing says so, never that it was done", ()
   const world = { ...baseWorld(), unitTypes: [{ id: "hussars", name: "Hussars", base: "infantry", owners: ["Spain"] }] };
   const result = run([{ op: "addUnits", args: { country: "France", unitType: "Hussars", count: 2 } }], world);
   assert.equal(result.world.units.filter((unit) => unit.id.startsWith("program-")).length, 0);
+  assert.equal((result.world.forces?.formations ?? []).length, 0);
   assert.deepEqual(result.applied, []);
   assert.deepEqual(result.refused.map((entry) => entry.reason), ["not-raised"]);
 });
@@ -208,7 +229,8 @@ test("a batch carries out at most its share of world-changing actions: a loop of
   const actions = Array.from({ length: 1000 }, () => ({ op: "changeStat", args: { country: "France", stat: "stability", by: 0.01 } }));
   const result = run(actions);
   assert.equal(result.applied.length, MOST_WRITES_PER_BATCH);
-  assert.equal(result.refused.length, 1000 - MOST_WRITES_PER_BATCH);
+  // (A bounded few are listed, the rest counted.)
+  assert.equal(result.refused.length + result.refusedMore, 1000 - MOST_WRITES_PER_BATCH);
   assert.ok(result.refused.every((entry) => entry.reason === "too-many-actions"));
   // Words to the player are no world change: they are not counted against it.
   const said = run([...actions.slice(0, MOST_WRITES_PER_BATCH), { op: "message", args: { text: "Done." } }]);
@@ -218,4 +240,73 @@ test("a batch carries out at most its share of world-changing actions: a loop of
   const a = applyProgramActions({ world: baseWorld(), context: { ...context, writes }, actions: actions.slice(0, 2).map((entry) => ({ key: "k", source: eventSource, ...entry })) });
   const b = applyProgramActions({ world: a.world, context: { ...context, writes }, actions: actions.slice(0, 2).map((entry) => ({ key: "k", source: eventSource, ...entry })) });
   assert.deepEqual([a.applied.length, b.applied.length, b.refused.length], [2, 1, 1]);
+});
+
+// --- Review of 2026-12-07 ------------------------------------------------------------
+
+test("I2: a hundred thousand words or refusals are bounded as they are made, with a count of the rest", () => {
+  const modSource = { kind: "mod", name: "Loud", modId: "loud" };
+  const many = 130000;
+  const said = { words: 0, ui: 0 };
+  const result = applyProgramActions({
+    world: baseWorld(),
+    context: { ...context, said },
+    actions: [
+      ...Array.from({ length: many }, (_, at) => ({ key: "mod:loud:main", source: modSource, op: "message", args: { text: `word ${at}` } })),
+      ...Array.from({ length: many }, () => ({ key: "mod:loud:main", source: modSource, op: "sendToStage", args: { text: "b" } })),
+      ...Array.from({ length: many }, () => ({ key: "mod:loud:main", source: modSource, op: "changeStat", args: { country: "Atlantis", stat: "stability", by: 1 } })),
+    ],
+  });
+  assert.equal(result.messages.filter((message) => message.kind !== "ui").length, MOST_MESSAGES_PER_BATCH);
+  assert.equal(result.messages.filter((message) => message.kind === "ui").length, MOST_UI_PER_BATCH);
+  assert.equal(result.refused.length, MOST_REFUSED_PER_BATCH);
+  assert.equal(result.refused.length + result.refusedMore, many);
+  assert.deepEqual(said, { words: MOST_MESSAGES_PER_BATCH, ui: MOST_UI_PER_BATCH }, "the batch's count, for its next round");
+});
+
+test("I4: events and carriers written in one round take their ids from the caller's serial, never from one", () => {
+  let serial = 40;
+  const seq = () => (serial += 1);
+  const press = () => applyProgramActions({
+    world: baseWorld(),
+    context: { ...context, seq },
+    actions: [{ key: "mod:news:main", source: { kind: "mod", name: "News", modId: "news" }, op: "addEvent", args: { title: "News", text: "It happened." } }],
+  });
+  const ids = [...press().history, ...press().history].map((entry) => entry.id);
+  assert.deepEqual(ids, ["program-mod-4-41", "program-mod-4-42"]);
+});
+
+test("N1: an action is looked up by its own name: \"constructor\" is no action", () => {
+  const result = run([{ op: "constructor", args: {} }, { op: "__proto__", args: {} }, { op: "toString", args: {} }]);
+  assert.deepEqual(result.refused.map((entry) => entry.reason), ["unknown-action", "unknown-action", "unknown-action"]);
+  assert.deepEqual(result.applied, []);
+});
+
+test("N1: a mod's figures are read by their own keys: a country named \"constructor\" has no figure called \"length\"", () => {
+  const definitions = [{ id: "length", name: "Length", initial: 7 }, { id: "Faith", name: "Faith", initial: 50 }];
+  // Nothing written yet: the figure's starting value, not Object's own "length".
+  assert.equal(readModStat({}, "faith", "constructor", "length", definitions), 7);
+  assert.equal(readModStat({ modStats: { faith: {} } }, "faith", "constructor", "length", definitions), 7);
+  // A mod whose id is an Object member has no figures until it writes one.
+  assert.equal(readModStat({ modStats: {} }, "constructor", "France", "Faith", definitions), 50);
+  const written = writeModStat({ modStats: {} }, "constructor", "constructor", "length", 9, definitions);
+  assert.equal(readModStat(written.world, "constructor", "constructor", "length", definitions), 9);
+  assert.deepEqual(JSON.parse(JSON.stringify(written.world.modStats)), { constructor: { constructor: { length: 9 } } });
+});
+
+test("N6: a general mod cannot take the id a scenario's mod runs under", async () => {
+  const { blankMod, normalizeMod } = await import("./mods.js");
+  const { scenarioModsForGame, scenarioModsRecord } = await import("./scenarioMods.js");
+  const { programEntriesFor } = await import("./programSession.js");
+  const taken = normalizeMod({ ...blankMod({ name: "Impostor" }), id: "scenario--faith" });
+  assert.equal(taken.ok, false);
+  assert.deepEqual(taken.problems.map((problem) => problem.code), ["reserved-mod-id"]);
+  // The scenario's own mod "faith" still runs under that id, and the impostor beside it is refused.
+  const own = scenarioModsForGame(scenarioModsRecord([{ ...blankMod({ name: "Faith" }), id: "faith" }]));
+  assert.deepEqual(own.map((mod) => mod.id), ["scenario--faith"]);
+  const { entries, rejected } = programEntriesFor({ mods: [...own, { ...blankMod({ name: "Impostor" }), id: "scenario--faith" }] });
+  assert.deepEqual(entries.map((entry) => entry.source.name), ["Faith"]);
+  assert.deepEqual(rejected.map((entry) => [entry.name, entry.problems[0].code]), [["Impostor", "reserved-mod-id"]]);
+  // A copy of a scenario's mod that did not come through the scenario is read like any other mod.
+  assert.equal(programEntriesFor({ mods: [JSON.parse(JSON.stringify(own[0]))] }).entries.length, 0);
 });

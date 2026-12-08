@@ -23,9 +23,9 @@
 // Pure, and loads in plain Node: the caller (runtime.js) reads and writes the
 // documents.
 
-import { gameDateDayNumber } from "../gameDates.js";
 import { LIMITS, programHash } from "./programFormat.js";
-import { StepBudgetError, readThread, releaseWait, reviewWait, runThread, startThread, stepBudget, truthy, waitMatches } from "./interpreter.js";
+import { StepBudgetError, readThread, runThread, stepBudget, waitMatches } from "./interpreter.js";
+import { createBatchBudget, createTriggerQueue, datesWatched, reviewWaitingThreads, startScripts } from "./programBatch.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -37,15 +37,14 @@ export const STATE_VERSION = 1;
 // thread. Past its share, or past the pool all of a scenario's programs share,
 // a program hears nothing more in the batch (it is named in `overBudget`); the
 // game's own achievements are not held to it, so a scenario never starves
-// them. And what a batch may put on the screen.
+// them. And what a batch may put on the screen. (The budget itself, and the
+// batch's loop, are programBatch.js's: the engine of events and mods shares them.)
 export const BATCH_LIMITS = Object.freeze({
   scenarioSteps: 250000,
   achievementSteps: 25000,
   toastsPerAchievement: 3,
   toasts: 6,
 });
-// Triggers a batch may add (achievement_unlocked, date_reached) on top of what it was given.
-const MAX_ADDED_TRIGGERS = 256;
 
 // A game's achievement state as the save keeps it, read strictly.
 //   { version, owner?, programs: { [key]: { hash, vars, progress, threads: { [script]: thread }, done, shares? } },
@@ -97,12 +96,15 @@ const initialVars = (program) => Object.fromEntries(program.variables
 // program has passed validateProgram. `profile`: the store of this device's
 // achievements (memoryProfile.js): { isUnlocked(key), unlock(key), unlockedCount(),
 // progressElsewhere(key, owner), varElsewhere(key, name, owner, { initial }),
-// publishShares(owner, { progress, vars }) }. `owner`: the game's id.
+// publishShares(owner, { progress, vars }), sharesFolded?(owner) }. `owner`: the game's id.
 export const createAchievementEngine = ({ entries = [], state = null, profile, owner = "" }) => {
   const current = normalizeEngineState(state);
   const ownerId = String(owner ?? "");
-  if (ownerId && current.owner && current.owner !== ownerId) {
-    // Another game's state (a copied save): its shares are that game's, already counted.
+  // Another game's state (a copied save): its shares are that game's, already
+  // counted. So are this game's own once the profile folded them into its
+  // count (past 2,000 games the oldest are: server/achievementProfile.js): the
+  // game counts on from nothing of its own.
+  if (ownerId && ((current.owner && current.owner !== ownerId) || profile.sharesFolded?.(ownerId))) {
     for (const programState of Object.values(current.programs)) delete programState.shares;
     for (const checkpoint of current.checkpoints ?? []) {
       for (const programState of Object.values(isRecord(checkpoint.programs) ? checkpoint.programs : {})) if (isRecord(programState)) delete programState.shares;
@@ -276,36 +278,15 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     };
   };
 
-  // What this batch has cost the scenario's programs (BATCH_LIMITS).
-  let batch = { pool: 0, used: new Map(), stopped: new Set() };
-  const held = (key) => !key.startsWith("global:");
-  const tallyOf = (key) => {
-    if (!batch.used.has(key)) batch.used.set(key, { steps: 0 });
-    return batch.used.get(key);
-  };
-  // Whether a program has spent its part of the batch; said once in `overBudget`.
-  const spent = (entry, result) => {
-    if (!held(entry.key)) return false;
-    if (batch.stopped.has(entry.key)) return true;
-    if (tallyOf(entry.key).steps < BATCH_LIMITS.achievementSteps && batch.pool < BATCH_LIMITS.scenarioSteps) return false;
-    batch.stopped.add(entry.key);
-    if (!result.overBudget.includes(entry.key)) result.overBudget.push(entry.key);
-    return true;
-  };
+  // What a batch may cost the scenario's programs (BATCH_LIMITS); the game's own are held to nothing.
+  const SCENARIO_SHARE = { pool: "scenario", poolSteps: BATCH_LIMITS.scenarioSteps, programSteps: BATCH_LIMITS.achievementSteps };
+  const budget = createBatchBudget((key) => (key.startsWith("global:") ? null : SCENARIO_SHARE));
+  const spent = (entry, result) => budget.spent(entry.key, result.overBudget);
 
   // The env a value is read in, for one achievement and one thread.
   const envFor = (entry, context, payload, result) => {
     const own = effectsFor(entry, result);
-    const perRun = stepBudget();
-    let spend = perRun;
-    if (held(entry.key)) {
-      const tally = tallyOf(entry.key);
-      spend = () => {
-        perRun();
-        tally.steps += 1;
-        batch.pool += 1;
-      };
-    }
+    const spend = budget.spendFor(entry.key, stepBudget());
     return {
       env: {
         payload: payload ?? {},
@@ -396,40 +377,27 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     }
     // A trigger meant for some programs only (game_start for the fresh ones).
     const only = Array.isArray(event.keys) ? new Set(event.keys) : null;
-    for (const { key, scriptIndex } of hatIndex.get(event.type) ?? []) {
-      if (only && !only.has(key)) continue;
-      const entry = byKey.get(key);
-      if (!entry || !live(entry) || spent(entry, result)) continue;
-      const programState = current.programs[key];
-      if (programState.threads[scriptIndex]) continue;
-      const script = entry.def.program.scripts[scriptIndex];
-      if (event.type === "date_reached" && script.when.date !== event.date) continue;
-      if (script.when.filter) {
-        const { env } = envFor(entry, context, event.payload, result);
-        let passes = false;
-        try {
-          passes = truthy(script.when.filter, env);
-        } catch (error) {
-          if (!(error instanceof StepBudgetError)) throw error;
-        }
-        if (!passes) continue;
-      }
-      run(entry, startThread(scriptIndex, event.type, event.payload), context, result);
-    }
+    startScripts(event, hatIndex.get(event.type), {
+      entryOf: (key) => {
+        if (only && !only.has(key)) return null;
+        const entry = byKey.get(key);
+        return entry && live(entry) && !spent(entry, result) ? entry : null;
+      },
+      programOf: (entry) => entry.def.program,
+      threadsOf: (entry) => current.programs[entry.key].threads,
+      envOf: (entry, payload) => envFor(entry, context, payload, result).env,
+      run: (entry, thread) => run(entry, thread, context, result),
+    });
   };
 
-  // The dates scripts wait for or start on, for a turn to say which it passed.
-  const watchedDates = () => {
-    const dates = new Set();
-    for (const entry of byKey.values()) {
-      if (!live(entry)) continue;
-      for (const script of entry.def.program.scripts) if (script.when.trigger === "date_reached") dates.add(script.when.date);
-      for (const thread of Object.values(current.programs[entry.key].threads)) {
-        if (thread.wait?.kind === "event" && thread.wait.trigger === "date_reached") dates.add(thread.wait.date);
-      }
-    }
-    return dates;
+  // The programs still looked at.
+  const liveEntries = function* liveEntries() {
+    for (const entry of byKey.values()) if (live(entry)) yield entry;
   };
+  // The dates scripts wait for or start on, for a turn to say which it passed.
+  const watchedDates = () => datesWatched((function* watched() {
+    for (const entry of liveEntries()) yield { program: entry.def.program, threads: current.programs[entry.key].threads };
+  })());
 
   return {
     // One batch: the triggers of one change of the world, then every waiting
@@ -439,66 +407,30 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
       justUnlocked.clear();
       const result = { unlocked: [], toasts: [], overBudget: [], changed: false };
       elsewhere = new Map();
-      batch = { pool: 0, used: new Map(), stopped: new Set() };
+      budget.begin();
       indexWaiting();
-      const queue = [...(Array.isArray(triggers) ? triggers : [])];
-      let added = 0;
-      const drain = (from) => {
-        for (let index = from; index < queue.length; index += 1) {
-          const event = queue[index];
-          const unlockedBefore = result.unlocked.length;
-          fire(event, context, result);
-          // A turn passes the dates it crossed.
-          if (event.type === "turn") {
-            const fromDay = gameDayOf(event.payload?.fromDate);
-            const toDay = gameDayOf(event.payload?.toDate);
-            for (const date of watchedDates()) {
-              const day = gameDayOf(date);
-              if (day === null || fromDay === null || toDay === null || !(fromDay < day && day <= toDay)) continue;
-              if (added++ < MAX_ADDED_TRIGGERS) queue.push({ type: "date_reached", date, payload: { fromDate: event.payload.fromDate, toDate: event.payload.toDate } });
-            }
-          }
-          announce(unlockedBefore);
-        }
-      };
+      const queue = createTriggerQueue(triggers, { fire: (event) => fire(event, context, result), watchedDates });
       // An unlock is itself a trigger, for the achievements about achievements.
-      const announce = (since) => {
-        for (const { key, def } of result.unlocked.slice(since)) {
-          if (added++ < MAX_ADDED_TRIGGERS) queue.push({ type: "achievement_unlocked", payload: { achievement: def.id, global: key.startsWith("global:") } });
+      let announced = 0;
+      const announce = () => {
+        for (; announced < result.unlocked.length; announced += 1) {
+          const { key, def } = result.unlocked[announced];
+          queue.add({ type: "achievement_unlocked", payload: { achievement: def.id, global: key.startsWith("global:") } });
         }
       };
-      drain(0);
+      queue.drain(announce);
       // Every waiting thread, once the world has changed.
-      const unlockedBeforeReview = result.unlocked.length;
-      for (const entry of byKey.values()) {
-        if (!live(entry)) continue;
-        const programState = current.programs[entry.key];
-        for (const thread of Object.values(programState.threads)) {
-          if (!thread.wait || programState.done || spent(entry, result)) continue;
-          const { env } = envFor(entry, context, thread.payload, result);
-          let outcome = "wait";
-          const sinceBefore = thread.wait.since;
-          try {
-            outcome = reviewWait(entry.def.program, thread, env);
-          } catch (error) {
-            if (!(error instanceof StepBudgetError)) throw error;
-            outcome = "broken";
-          }
-          if (thread.wait && thread.wait.since !== sinceBefore) result.changed = true;
-          if (outcome === "wait") continue;
-          releaseWait(entry.def.program, thread, outcome);
-          if (thread.stack.length === 0) {
-            delete programState.threads[thread.script];
-            result.changed = true;
-            continue;
-          }
-          run(entry, thread, context, result);
-        }
-      }
+      reviewWaitingThreads(liveEntries(), {
+        programOf: (entry) => entry.def.program,
+        threadsOf: (entry) => current.programs[entry.key].threads,
+        skips: (entry) => current.programs[entry.key].done || spent(entry, result),
+        envOf: (entry, thread) => envFor(entry, context, thread.payload, result).env,
+        run: (entry, thread) => run(entry, thread, context, result),
+        result,
+      });
       // Unlocks made by the review above are triggers too, heard in this batch.
-      const reviewed = queue.length;
-      announce(unlockedBeforeReview);
-      drain(reviewed);
+      announce();
+      queue.drain(announce);
       if (sharesTouched) publishShares();
       return result;
     },
@@ -511,5 +443,3 @@ export const createAchievementEngine = ({ entries = [], state = null, profile, o
     programState: (key) => current.programs[key] ?? null,
   };
 };
-
-const gameDayOf = (date) => gameDateDayNumber(date);

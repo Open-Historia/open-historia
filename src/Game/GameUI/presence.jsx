@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 
 // A surface that is conditionally rendered vanishes the instant its flag turns
 // false, which is the one thing CSS alone cannot animate. Presence keeps the
@@ -29,16 +29,18 @@ const PresenceContext = createContext(false);
 export const usePresenceLeaving = () => useContext(PresenceContext);
 
 export const Presence = ({ open, value, leaveMs = PRESENCE_LEAVE_MS, children }) => {
+  const [prevOpen, setPrevOpen] = useState(open);
   const [leaving, setLeaving] = useState(false);
-  // Derived from the flag during render (React's own pattern for state that
-  // follows a prop), so the exit starts on the very render that closed it.
-  const wasOpen = useRef(open);
-  if (wasOpen.current !== open) {
-    wasOpen.current = open;
-    if (!open) setLeaving(true);
+  const [lastValue, setLastValue] = useState(value);
+  // Derived from props using React's state-adjustment pattern (no render-time
+  // ref mutations, safe under concurrent rendering and React Compiler).
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    setLeaving(!open);
   }
-  const lastValue = useRef(value);
-  if (open) lastValue.current = value;
+  if (open && lastValue !== value) {
+    setLastValue(value);
+  }
 
   useEffect(() => {
     if (!leaving || open) return undefined;
@@ -48,7 +50,7 @@ export const Presence = ({ open, value, leaveMs = PRESENCE_LEAVE_MS, children })
 
   if (!open && !leaving) return null;
   const phase = open ? "in" : "leaving";
-  const content = typeof children === "function" ? children(open ? value : lastValue.current) : children;
+  const content = typeof children === "function" ? children(open ? value : lastValue) : children;
   return (
     <PresenceContext.Provider value={!open}>
       <div data-oh-presence={phase} style={{ display: "contents" }}>{content}</div>

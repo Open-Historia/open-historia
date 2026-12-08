@@ -57,7 +57,8 @@ test("a peace made is told as one event naming its parties, with the borders it 
   assert.notEqual(after, before);
   const [event, ...more] = landingEvents(before, after, { date: DATE });
   assert.equal(more.length, 0);
-  assert.match(event.id, /^landing-peace-treaty:war-1:/);
+  assert.match(after.peaceTreaties[0].id, /^treaty-v1:[0-9a-f]{64}$/);
+  assert.equal(event.id, "landing-peace-"+after.peaceTreaties[0].id);
   assert.equal(event.title, `Peace between ${RUSSIA} and ${LATVIA}`);
   assert.match(event.description, /^The Baltic War is over\. Each side keeps the ground it holds; nobody pays reparations\.$/);
   assert.deepEqual(event.concerns, [RUSSIA, LATVIA]);
@@ -157,4 +158,19 @@ test("the engine's one commit carries the event log, and a table's decisions are
   assert.match(told, /\}, \{ fence \}\);/, "what it tells is written through the entry's fence too");
   assert.match(told, /entry\?\.told\?\.\(fresh\);/, "its entry is told what landed");
   assert.match(engine, /return \{ unreachable: outcome\?\.generation\?\.source === "fallback", landed: list\(outcome\?\.landed\) \};/);
+});
+
+test("two separate peaces in one long-ID war produce distinct landing events",()=>{
+  const id="war-"+ "x".repeat(130)+"-r2";
+  const initial={...atWar(),wars:[{...atWar().wars[0],id,sideB:[LATVIA,ESTONIA]}]};
+  const players=[LATVIA,ESTONIA],date=DATE;
+  const settle=(world,to)=>makePeace(world,{warId:id,from:RUSSIA,to,date,round:5,players,terms:{territory:TERRITORY_AS_HELD}});
+  const first=settle(initial,LATVIA),second=settle(first,ESTONIA);
+  const a=landingEvents(initial,first,{date}),b=landingEvents(first,second,{date});
+  assert.equal(a.length,1);
+  assert.equal(b.length,1);
+  assert.notEqual(a[0].id,b[0].id);
+  assert.equal(a[0].warId,id);
+  assert.equal(b[0].warId,id);
+  assert.deepEqual(landingEvents(second,second,{date}),[]);
 });

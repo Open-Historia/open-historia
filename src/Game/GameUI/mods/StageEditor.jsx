@@ -32,6 +32,7 @@ import { readShippedLooks } from "../../../runtime/ui/partLooks.js";
 import PartLook from "../programs/PartLook.jsx";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { acceptFor } from "../../../runtime/fileAccept.js";
+import ColorPicker from "../../../runtime/ColorPicker.jsx";
 
 const ProgramEditor = lazy(() => import("../../../Editor/language/ProgramEditor.jsx"));
 const ModSprites = lazy(() => import("../programs/SpriteLayer.jsx").then((module) => ({ default: module.ModSprites })));
@@ -394,7 +395,7 @@ const CostumesTab = ({ entry, onChange, onProblem, height, isMobile }) => {
           <button disabled={full} onClick={() => add(shapePicture("button", colour), "button")} style={button} type="button">Button</button>
           <button disabled={full} onClick={() => add(shapePicture("square", colour), "square")} style={button} type="button">Square</button>
           <button disabled={full} onClick={() => add(shapePicture("circle", colour), "circle")} style={button} type="button">Circle</button>
-          <input aria-label="The shapes' colour" onChange={(event) => setColour(event.target.value)} style={{ background: "transparent", border: "none", height: "2rem", padding: 0, width: "2.4rem" }} type="color" value={colour} />
+          <ColorPicker aria-label="The shapes' colour" onChange={(next) => setColour(next)} style={{ background: "transparent", border: "none", height: "2rem", padding: 0, width: "2.4rem" }} value={colour} />
         </div>
         <div style={{ ...CHECKS, alignItems: "center", border: `1px solid ${LINE}`, borderRadius: "10px", display: "flex", flexDirection: "column", gap: "0.5rem", justifyContent: "center", minHeight: isMobile ? "14rem" : 0, overflow: "hidden", padding: "1rem" }}>
           {chosen?.picture
@@ -555,7 +556,7 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
     return (
       <div style={{ ...pane, display: "grid", gap: "0.6rem", justifyItems: "start", padding: "0.85rem" }}>
         <div style={title}>Sprites on the game's screen</div>
-        <div style={hint}>A mod can put sprites of its own on the game's screen: pictures with scripts, like a Scratch project. A button is a sprite; a menu is a sprite a button shows; a mini-game is sprites that move. Every button and menu of the game is a sprite too: move it, hide it, change its picture or change what it does.</div>
+        <div style={hint}>A mod can put sprites of its own on the game's screen: pictures with scripts. A button is a sprite; a menu is a sprite a button shows; a mini-game is sprites that move. Every button and menu of the game is a sprite too: move it, hide it, change its picture or change what it does.</div>
         <button onClick={() => set({ stage: blankStage() })} style={accentButton} type="button">Give this mod sprites</button>
       </div>
     );

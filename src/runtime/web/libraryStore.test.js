@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
+import { treasuryIntakeReviewFor } from "../../../server/treasuryIntakeReview.js";
 
 const db = new Map();
 const getAllLog = [];
@@ -339,6 +340,64 @@ test("a link keeps the checked copy it was downloaded from, and an Update gives 
 
 const newGame = async (name, body = {}) =>
   ok(await games("POST", "", { name, scenarioId: "default", setActive: true, ...body })).game.id;
+
+const treasuryScenarioSeed = async ({ dirty = false, settlement = { version: 1, receipts: [] } } = {}) => {
+  const scenarioId = ok(await scenarios("POST", "", { name: "Fiscal Source" })).scenario.id;
+  const source = db.get("scenarios").get(scenarioId);
+  const date = source.json.game.gameDate;
+  const treasury = {
+    version: 1, accountingUnit: "USD_2026_CENTS",
+    accounts: [{
+      owner: source.json.game.country, cashAsOfDate: date, liquidCashMinor: 321000,
+      source: { kind: "scenario", id: "web-fiscal-opening" },
+      monthlyCashFlows: { revenueMinor: 3000, ordinaryExpenditureMinor: 600 },
+    }],
+    settlement,
+  };
+  source.json.world = { ...source.json.world, nationalTreasury: treasury,
+    ...(dirty ? { lastJumpSummary: "previous run" } : {}) };
+  return { scenarioId, treasury, date };
+};
+
+const reviewTreasurySource = (id) => {
+  const source = db.get("scenarios").get(id);
+  return treasuryIntakeReviewFor(source.json.world, id, source.json.game.gameDate);
+};
+
+test("web clean/dirty scenarios and their fresh scenario forks retain authored cash, not historical events", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const clean = await newGame("Fiscal Clean", { scenarioId, treasuryReview: reviewTreasurySource(scenarioId) });
+  assert.deepEqual(db.get("games").get(clean).json.world.nationalTreasury, treasury);
+  db.get("scenarios").get(scenarioId).json.world.lastJumpSummary = "previous run";
+  const dirty = await newGame("Fiscal Dirty", { scenarioId, treasuryReview: reviewTreasurySource(scenarioId) });
+  assert.deepEqual(db.get("games").get(dirty).json.world.nationalTreasury, treasury);
+  const fork = ok(await scenarios("POST", "", { name: "Fiscal Fork", seedScenarioId: scenarioId })).scenario.id;
+  const fromFork = await newGame("Fiscal Fork Game", { scenarioId: fork, treasuryReview: reviewTreasurySource(fork) });
+  assert.deepEqual(db.get("games").get(fromFork).json.world.nationalTreasury, treasury);
+  assert.equal(db.get("games").get(dirty).json.world.lastJumpSummary, undefined);
+});
+
+test("web fresh games refuse to launder old fiscal receipts even from superficially clean scenarios", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed({ settlement: { version: 1, receipts: [{ id: "old" }] } });
+  const count = db.get("games").size;
+  const refused = await games("POST", "", { name: "Never Settled", scenarioId });
+  assert.equal(refused.status, 400);
+  assert.match(refused.data.error, /Treasury:.*(receipt|settlement|history)/i);
+  assert.equal(db.get("games").size, count);
+});
+
+test("web cash settlement opening must match the chosen game start date, without inventing a new baseline", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed();
+  const refused = await games("POST", "", {
+    name: "Wrong Start", scenarioId, gamePatch: { gameDate: "2016-01-02" },
+  });
+  assert.equal(refused.status, 400);
+  assert.match(refused.data.error, /Treasury:.*(opening|date|clock)/i);
+});
+
 
 test("a game export carries the campaign's own colours, flags, tags and institution logos", async () => {
   await reset();
@@ -760,10 +819,15 @@ test("a turn commit is what every runtime read then sees", async () => {
   assert.equal(entry.pendingActions, 1);
 });
 
-const turnCommit = (gameDate, extra = {}) => call(store.handleRuntimeTurnCommit, "PUT", "", {
+const transitionHashes=async()=> {
+  const {transitionBaseHashes,TRANSITION_BASE_KEYS}=await import("../../../server/runtimeActorTransition.js");
+  return transitionBaseHashes(Object.fromEntries(await Promise.all(TRANSITION_BASE_KEYS.map(async key=>[key,ok(await runtime("GET",key))]))));
+};
+const turnCommit = async (gameDate, extra = {}) => call(store.handleRuntimeTurnCommit, "PUT", "", {
   actions: [], chat: [], events: [{ id: `e-${gameDate}` }], colors: { Testland: [1, 2, 3] },
   game: { country: "Testland", gameDate, round: 2 },
   world: { ownerSchema: 4, polityOverrides: { Testland: { name: "Testland" } } },
+  ...(extra.expectedActor?{expectedTransitionBase:await transitionHashes()}:{}),
   ...extra,
 });
 
@@ -1676,4 +1740,536 @@ test("web/Android game recovery clones a 121-active Projects save without losing
   assert.equal(recovered.data.world.projectRecoveryArchive[0].project.secrecy, "covert");
   assert.deepEqual(recovered.data.world.projectRecoveryArchive[0].project.historicalEvidence, { original: 23 });
   assert.deepEqual(ok(await games("GET", `${recoveredGameId}/snapshots`)), [SNAPSHOT]);
+});
+
+test("web dirty sources without cash do not inherit the built-in scenario's later cash", async () => {
+  await reset();
+  const source = ok(await scenarios("POST", "", { name: "No Fiscal Source" })).scenario.id;
+  const record = db.get("scenarios").get(source);
+  record.json.world.lastJumpSummary = "former run";
+  const fallback = db.get("scenarios").get("default");
+  fallback.json.world.nationalTreasury = {
+    version: 1, accountingUnit: "USD_2026_CENTS",
+    accounts: [{
+      owner: fallback.json.game.country, cashAsOfDate: fallback.json.game.gameDate,
+      liquidCashMinor: 999999, source: { kind: "scenario", id: "unrelated-default" },
+      monthlyCashFlows: { revenueMinor: 100, ordinaryExpenditureMinor: 50 },
+    }],
+    settlement: { version: 1, receipts: [] },
+  };
+  const game = await newGame("Unfunded", { scenarioId: source });
+  assert.equal(Object.hasOwn(db.get("games").get(game).json.world, "nationalTreasury"), false);
+  const fork = ok(await scenarios("POST", "", { name: "No Fiscal Fork", seedScenarioId: source })).scenario.id;
+  const forkGame = await newGame("Unfunded Fork", { scenarioId: fork });
+  assert.equal(Object.hasOwn(db.get("games").get(forkGame).json.world, "nationalTreasury"), false);
+});
+
+test("web refuses a scenario fork with old fiscal receipts without storing the fork", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed({
+    dirty: true, settlement: { version: 1, receipts: [{ id: "old" }] },
+  });
+  const count = db.get("scenarios").size;
+  const refused = await scenarios("POST", "", { name: "Should Not Fork", seedScenarioId: scenarioId });
+  assert.equal(refused.status, 400);
+  assert.match(refused.data.error, /Treasury:.*(receipt|settlement|history)/i);
+  assert.equal(db.get("scenarios").size, count);
+});
+
+test("web cannot activate an authored fiscal settlement without separate player review", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed();
+  const before = db.get("games").size;
+  const response = await games("POST", "", { scenarioId, name: "Unreviewed" });
+  assert.equal(response.status, 400);
+  assert.match(response.data.error, /Treasury:.*(review|accept|authoriz)/i);
+  assert.equal(db.get("games").size, before);
+});
+
+test("web cannot activate fiscal settlement with forged review for the source", async () => {
+  await reset();
+  const { scenarioId } = await treasuryScenarioSeed();
+  const response = await games("POST", "", {
+    scenarioId, name: "Forged approval",
+    treasuryReview: { version: 1, scenarioId, digest: "0".repeat(64) },
+  });
+  assert.equal(response.status, 400);
+  assert.match(response.data.error, /Treasury:.*(review|accept|authoriz)/i);
+});
+
+test("web rejects stale scenario review after source cash changes and creates no new game", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const review = reviewTreasurySource(scenarioId);
+  const source = db.get("scenarios").get(scenarioId);
+  source.json.world.nationalTreasury = {
+    ...treasury, accounts: [{ ...treasury.accounts[0], liquidCashMinor: 321001 }],
+  };
+  const before = db.get("games").size;
+  const rejected = await games("POST", "", {
+    scenarioId, name: "Stale consent", treasuryReview: review,
+  });
+  assert.equal(rejected.status, 400);
+  assert.match(rejected.data.error, /Treasury:.*review/);
+  assert.equal(db.get("games").size, before);
+});
+
+test("web accepts an exact review only for new-game intake; save duplication retains history", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const first = await newGame("Approved fiscal", {
+    scenarioId, treasuryReview: reviewTreasurySource(scenarioId),
+  });
+  assert.deepEqual(db.get("games").get(first).json.world.nationalTreasury, treasury);
+  const copy = ok(await games("POST", "", { seedGameId: first, name: "Full save copy" })).game.id;
+  assert.deepEqual(db.get("games").get(copy).json.world.nationalTreasury, treasury);
+  assert.equal("treasuryReview" in db.get("games").get(first).meta, false);
+});
+
+test("web refuses pending runtime rate amendment intake on clean and dirty paths even with exact review", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const approved = await newGame("Approved", { scenarioId, treasuryReview: reviewTreasurySource(scenarioId) });
+  // Store-level structural fixture; canonical journal replay is tested separately.
+  const amended = { ...treasury, settlement: { version: 1, receipts: [], rateAmendments: [{ id: "pending" }] } };
+  db.get("games").get(approved).json.world.nationalTreasury = amended;
+  const copy = ok(await games("POST", "", { seedGameId: approved, name: "Full copy" })).game.id;
+  assert.deepEqual(db.get("games").get(copy).json.world.nationalTreasury, amended);
+  const source = db.get("scenarios").get(scenarioId);
+  source.json.world.nationalTreasury = amended;
+  const gameCount = db.get("games").size, scenarioCount = db.get("scenarios").size;
+  for (const dirty of [false, true]) {
+    if (dirty) source.json.world.lastJumpSummary = "prior play";
+    const refused = await games("POST", "", { scenarioId, name: "Refused", treasuryReview: reviewTreasurySource(scenarioId) });
+    assert.equal(refused.status, 400);
+    assert.match(refused.data.error, /Treasury:.*amendment/);
+    const fork = await scenarios("POST", "", { name: "Refused Fork", seedScenarioId: scenarioId });
+    assert.equal(fork.status, 400);
+    assert.match(fork.data.error, /Treasury:.*amendment/);
+  }
+  assert.equal(db.get("games").size, gameCount);
+  assert.equal(db.get("scenarios").size, scenarioCount);
+});
+
+test("campaign-fenced World writes refuse stale, empty or ambiguous game identity inside the web queue", async () => {
+  await reset();
+  const a = await newGame("Original A");
+  const b = await newGame("Active B");
+  const priorA = structuredClone(db.get("games").get(a));
+  const priorB = structuredClone(db.get("games").get(b));
+  const putWorld = (query, body, key = "world") => store.handleRuntimeJson({
+    method: "PUT", segments: ["json", key], body, query: new URLSearchParams(query),
+  });
+  for (const query of [`expectedGameId=${a}`, "expectedGameId=", `expectedGameId=${b}&expectedGameId=${a}`]) {
+    const refused = await putWorld(query, { ...priorB.json.world, notes: "wrong target" });
+    assert.equal(refused.status, 400);
+    assert.match(await refused.text(), /campaign|game/i);
+    assert.deepEqual(db.get("games").get(b), priorB);
+  }
+  assert.equal((await putWorld(`expectedGameId=${b}`, [], "events")).status, 400);
+  assert.deepEqual(db.get("games").get(b), priorB);
+  const saved = await putWorld(`expectedGameId=${b}`, { ...priorB.json.world, notes: "correct target" });
+  assert.equal(saved.status, 200);
+  assert.equal(db.get("games").get(b).json.world.notes, "correct target");
+  assert.deepEqual(db.get("games").get(b).json.game, priorB.json.game);
+  assert.deepEqual(db.get("games").get(b).json.events, priorB.json.events);
+  assert.deepEqual(db.get("games").get(a), priorA);
+});
+
+test("a fenced Web World request cannot auto-create a replacement for a removed campaign", async () => {
+  await reset();
+  const reviewed = await newGame("Reviewed");
+  for (const game of (await library()).games) ok(await games("DELETE", game.id));
+  assert.equal(db.get("games").size, 0);
+  const refused = await store.handleRuntimeJson({
+    method: "PUT", segments: ["json", "world"], body: { notes: "stale" },
+    query: new URLSearchParams({ expectedGameId: reviewed }),
+  });
+  assert.equal(refused.status, 400);
+  assert.equal(db.get("games").size, 0);
+});
+
+test("web clones runtime reviewed opening but refuses fresh intake of it", async () => {
+  await reset();
+  const { scenarioId, treasury } = await treasuryScenarioSeed();
+  const approved = await newGame("Approved", { scenarioId, treasuryReview: reviewTreasurySource(scenarioId) });
+  const opened = { ...treasury, accounts: [{ ...treasury.accounts[0],
+    source: { kind: "reviewed", id: "opening-v1:" + "a".repeat(64) },
+    openingAssessment: { version: 1, method: "reviewed-estimate" },
+  }] };
+  db.get("games").get(approved).json.world.nationalTreasury = opened;
+  const copy = ok(await games("POST", "", { seedGameId: approved, name: "Full copy" })).game.id;
+  assert.deepEqual(db.get("games").get(copy).json.world.nationalTreasury, opened);
+  const source = db.get("scenarios").get(scenarioId);
+  source.json.world.nationalTreasury = opened;
+  const gameCount = db.get("games").size, scenarioCount = db.get("scenarios").size;
+  for (const dirty of [false, true]) {
+    if (dirty) source.json.world.lastJumpSummary = "prior play";
+    const refused = await games("POST", "", { scenarioId, name: "Refused", treasuryReview: reviewTreasurySource(scenarioId) });
+    assert.equal(refused.status, 400);
+    assert.match(refused.data.error, /Treasury:.*opening assessment/i);
+    const fork = await scenarios("POST", "", { name: "Refused fork", seedScenarioId: scenarioId });
+    assert.equal(fork.status, 400);
+    assert.match(fork.data.error, /Treasury:.*opening assessment/i);
+  }
+  assert.equal(db.get("games").size, gameCount);
+  assert.equal(db.get("scenarios").size, scenarioCount);
+});
+
+test("G5L: hosted game creation freezes the same explicit relationship and invalid imports fail before creation",async()=>{
+ await reset();
+ const definition={version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"stock",label:"Stock",kind:"number",minimum:0,compoundGrowth:{rateKey:"rate",period:"month"}},{key:"rate",label:"Rate",kind:"percentage",minimum:-20,maximum:20}]}]};
+ const asset=raw=>({contentType:"application/json",data:raw,fileName:"stats.json",mode:"embedded"});
+ const bundle=scenarioBundle("Growth QA",{stats:asset(definition)});
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const first=ok(await games("POST","",{id:"growth-first",scenarioId:id,setActive:true})).game.id;
+ const before=ok(await runtime("GET","world")).customStatGrowthRules;
+ assert.equal(before[0].period,"month");
+ const changed=structuredClone(definition);changed.sections[0].stats[0].compoundGrowth.period="year";
+ ok(await scenarios("PUT",id+"/import",scenarioBundle("Growth QA",{stats:asset(changed)})));
+ assert.deepEqual(ok(await runtime("GET","world")).customStatGrowthRules,before);
+ ok(await games("POST","",{id:"growth-clone",seedGameId:first,setActive:true}));
+ assert.deepEqual(ok(await runtime("GET","world")).customStatGrowthRules,before);
+ ok(await games("POST","",{id:"growth-second",scenarioId:id,setActive:true}));
+ assert.equal(ok(await runtime("GET","world")).customStatGrowthRules[0].period,"year");
+ const bad=structuredClone(definition);bad.sections[0].stats[0].compoundGrowth.rateKey="missing";
+ const count=(await library()).scenarios.length;
+ const reply=await scenarios("POST","import",scenarioBundle("Invalid",{stats:asset(bad)}));
+ assert.ok(reply.status>=400);assert.equal((await library()).scenarios.length,count);
+});
+
+test("G5M hosted import retains explicit monthly binding and invalid projection bounds fail before creation",async()=>{
+ await reset();
+ const def={version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"monthly",label:"Monthly GDP",kind:"percentage",nativeMetric:"gdpGrowthMonthly"}]}]};
+ const asset=data=>({contentType:"application/json",data,fileName:"stats.json",mode:"embedded"});
+ const id=ok(await scenarios("POST","import",scenarioBundle("Monthly QA",{stats:asset(def)}))).scenario.id;
+ ok(await games("POST","",{scenarioId:id,setActive:true}));
+ assert.deepEqual(ok(await runtime("GET","stats")),def);
+ assert.equal(ok(await runtime("GET","world")).customStatGrowthRules,undefined);
+ const bad=structuredClone(def);bad.sections[0].stats[0].maximum=100;
+ const count=(await library()).scenarios.length;
+ const reply=await scenarios("POST","import",scenarioBundle("Invalid monthly",{stats:asset(bad)}));
+ assert.ok(reply.status>=400);assert.equal((await library()).scenarios.length,count);
+});
+
+test("web scenario opening readings seed only fresh games",async()=>{
+ await reset();
+ const {defaultCustomStatSheetDefinition,serializeStatSheet}=await import("../statIndexDefinitions.js");
+ const bundle=scenarioBundle("Baseline QA",{stats:{mode:"embedded",data:serializeStatSheet(defaultCustomStatSheetDefinition()),fileName:"stats.json"}});
+ bundle.data.world.startingStatBaselines={Testland:{customStats:{nationalStability:0},native:{totalPopulation:1800000,gdp:42000000000,budgetBalance:0}}};
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const first=ok(await games("POST","",{name:"Baseline QA",scenarioId:id})).game.id;
+ const initial=ok(await games("GET",first)).data.world;
+ assert.equal(initial.startingStatBaselines,undefined);
+ assert.equal(initial.countryStats.Testland.customStats.nationalStability,0);
+ assert.equal(initial.countryStats.Testland.economy.budgetBalance,0);
+ ok(await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{customStats:{nationalStability:50}}}}}));
+ const second=ok(await games("POST","",{name:"Second QA",scenarioId:id})).game.id;
+ assert.equal(ok(await games("GET",second)).data.world.countryStats.Testland.customStats.nationalStability,50);
+ assert.equal(ok(await games("GET",first)).data.world.countryStats.Testland.customStats.nationalStability,0);
+ const clone=ok(await games("POST","",{name:"Clone QA",seedGameId:first})).game.id;
+ assert.deepEqual(ok(await games("GET",clone)).data.world.countryStats,initial.countryStats);
+});
+
+test("reviewed scenario diplomacy transaction in the web store is scoped and stale-safe",async()=>{
+ await reset();
+ const {reviewScenarioDiplomacy,reviewScenarioDiplomacyDraft,scenarioDiplomacyScope,reviewScenarioDiplomacyUndo}=await import("../scenarioDiplomacyReview.js");
+ const {emptyScenarioPrehistory}=await import("../scenarioPrehistory.js");
+ const bundle=scenarioBundle("Diplomatic review QA");
+ bundle.data.game={country:"Testland",startDate:"2026-01-01",gameDate:"2026-01-01"};
+ const history=emptyScenarioPrehistory();
+ history.events=[{id:"history-1",ref:"e",date:"2020-01-01",title:"Past",description:"Context",kind:"world",importance:"minor",tags:[]}];
+ history.updates.canonicalUpdates=[{ref:"r",kind:"relation",a:"Testland",b:"Otherland",score:0,summary:"Explicit neutral.",sourceEventRefs:["e"]},{ref:"a",kind:"agreement",type:"trade_economic",title:"Trade",parties:["Testland","Otherland"],terms:"Trade cooperation."}];
+ Object.assign(bundle.data.world,{polityOverrides:{Testland:{name:"Testland"},Otherland:{name:"Otherland"}},relations:[],agreements:[],prehistory:history,startingTimelineText:"Preserve briefing"});
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const read=async()=>ok(await scenarios("GET",id));
+ const review=d=>reviewScenarioDiplomacy(id,d.data.world,d.data.game);
+ let details=await read();
+ const stale=review(details);assert.ok(stale.token,stale.reason);
+ const original=structuredClone(details.data.world);
+ const conflict={a:"Testland",b:"Otherland",score:80};
+ const treaty={id:"conflict",type:"trade_economic",title:"Trade",parties:["Testland","Otherland"],status:"active",terms:"Different terms."};
+ for(const body of [
+   {worldPatch:{relations:[conflict]}},
+   {world:{...original,agreements:[treaty]}},
+   {world:{...original,prehistory:emptyScenarioPrehistory()}},
+   {worldPatch:{relations:[conflict],prehistory:emptyScenarioPrehistory()}},
+   {worldPatch:{relations:[conflict]},bundleReplacement:true},
+ ]) {
+   const refused=await scenarios("PUT",id,body);
+   assert.ok(refused.status>=400);assert.match(refused.data.error,/Review reconciliation/);
+   assert.deepEqual((await read()).data.world,original);
+ }
+ ok(await scenarios("PUT",id,{worldPatch:{startingTimelineText:"Newer briefing"}}));
+ details=await read();
+ const before=details.data.world;
+ const priorGame=ok(await games("POST","",{name:"Prior game",scenarioId:id})).game.id;
+ const priorWorld=ok(await games("GET",priorGame)).data.world;
+ const bad=await scenarios("PUT",id,{reconcileStartingDiplomacy:stale.token});
+ assert.ok(bad.status>=400);assert.match(bad.data.error,/changed since/);
+ assert.deepEqual((await read()).data.world,before);
+ const current=review(details);assert.ok(current.token,current.reason);
+ const mixed=await scenarios("PUT",id,{reconcileStartingDiplomacy:current.token,worldPatch:{relations:[]}});
+ assert.ok(mixed.status>=400);assert.match(mixed.data.error,/standalone/);
+ assert.deepEqual((await read()).data.world,before);
+ const after=ok(await scenarios("PUT",id,{reconcileStartingDiplomacy:current.token})).data.world;
+ assert.deepEqual(after,{...before,...current.patch});
+ assert.equal(after.relations[0].score,0);
+ assert.deepEqual(after.relations[0].sourceEventIds,["history-1"]);
+ assert.equal(after.prehistory.updates.canonicalUpdates.length,0);
+ const repeated=await scenarios("PUT",id,{reconcileStartingDiplomacy:current.token});
+ assert.ok(repeated.status>=400);
+ assert.deepEqual((await read()).data.world,after);
+ const next=ok(await games("POST","",{name:"New game",scenarioId:id})).game.id;
+ const opened=ok(await games("GET",next)).data.world;
+ assert.equal(opened.relations[0].score,0);
+ assert.equal(opened.agreements.length,1);
+ assert.deepEqual(ok(await games("GET",priorGame)).data.world,priorWorld);
+ const badHistory=await scenarios("PUT",id,{worldPatch:{prehistory:{...after.prehistory,events:[]}}});
+ assert.ok(badHistory.status>=400);assert.match(badHistory.data.error,/linked to starting diplomacy/);
+ const badDate=await scenarios("PUT",id,{gamePatch:{startDate:"2019-01-01"}});
+ assert.ok(badDate.status>=400);assert.match(badDate.data.error,/linked to starting diplomacy/);
+ assert.deepEqual((await read()).data.world,after);
+ for(const body of [{world:{...after,prehistory:before.prehistory}},{world:{...after,prehistory:{...after.prehistory,events:[]}}}]){
+   const refused=await scenarios("PUT",id,body);
+   assert.ok(refused.status>=400);
+   assert.deepEqual((await read()).data.world,after);
+ }
+ const savedDetails=await read(),newHistory=structuredClone(after.prehistory);
+ newHistory.updates.canonicalUpdates=[{ref:"new-a",kind:"agreement",type:"friendship_consultation",title:"Friendship",parties:["Testland","Otherland"],terms:"Consultations."}];
+ const edits={prehistory:newHistory};
+ const staged=reviewScenarioDiplomacyDraft(id,after,savedDetails.data.game,edits);
+ assert.ok(staged.token,staged.reason);
+ const tampered=structuredClone(edits);tampered.prehistory.updates.canonicalUpdates[0].terms="Changed terms.";
+ const badDraft=await scenarios("PUT",id,{reconcileStartingDiplomacy:{token:staged.token,edits:tampered}});
+ assert.ok(badDraft.status>=400);assert.match(badDraft.data.error,/changed since/);
+ assert.deepEqual((await read()).data.world,after);
+ const applied=ok(await scenarios("PUT",id,{reconcileStartingDiplomacy:{token:staged.token,edits}})).data.world;
+ assert.equal(applied.agreements.length,2);
+ assert.equal(applied.prehistory.updates.canonicalUpdates.length,0);
+ const undo={before:scenarioDiplomacyScope(after),after:scenarioDiplomacyScope(applied),edits};
+ const undoReview=reviewScenarioDiplomacyUndo(id,applied,savedDetails.data.game,undo);
+ assert.ok(undoReview.ok,undoReview.reason);
+ const undoResult=ok(await scenarios("PUT",id,{reconcileStartingDiplomacy:{token:undoReview.token,restore:undoReview.restore}})).data.world;
+ assert.deepEqual(undoResult,after);
+ assert.deepEqual(ok(await games("GET",priorGame)).data.world,priorWorld);
+ const legacy=scenarioBundle("Legacy diplomatic QA");
+ legacy.data.game=bundle.data.game;
+ legacy.data.world={...applied,prehistory:structuredClone(applied.prehistory)};
+ legacy.data.world.prehistory.updates.relationUpdates=[{a:"Testland",b:"Otherland",score:40,eventIds:["history-1"],summary:"Later relations"}];
+ legacy.data.world.prehistory.updates.agreementUpdates=[{id:"legacy-treaty",op:"start",type:"non_aggression",parties:["Testland","Otherland"],title:"Legacy peace",terms:"Peace",effects:{months:24}},{id:"legacy-treaty",op:"suspend",eventIds:["history-1"]}];
+ const legacyId=ok(await scenarios("POST","import",legacy)).scenario.id;
+ const originalLegacy=ok(await scenarios("GET",legacyId));
+ const legacyReview=reviewScenarioDiplomacy(legacyId,originalLegacy.data.world,originalLegacy.data.game);
+ assert.ok(legacyReview.token,legacyReview.reason);
+ const legacyAfter=ok(await scenarios("PUT",legacyId,{reconcileStartingDiplomacy:legacyReview.token})).data.world;
+ assert.deepEqual(legacyAfter,{...originalLegacy.data.world,...legacyReview.patch});
+ assert.equal(legacyAfter.relations[0].score,40);
+ assert.equal(legacyAfter.agreements.find(a=>a.id==="legacy-treaty").status,"suspended");
+ assert.deepEqual(legacyAfter.agreements.find(a=>a.id==="legacy-treaty").effects,{months:24});
+ assert.equal(legacyAfter.prehistory.updates.agreementUpdates.length,0);
+ assert.equal(legacyAfter.prehistory.updates.relationUpdates.length,0);
+});
+
+
+test("web standard scenario native baselines persist independently of layout and seed only fresh games",async()=>{
+ await reset();
+ const {defaultCustomStatSheetDefinition,serializeStatSheet}=await import("../statIndexDefinitions.js");
+ const bundle=scenarioBundle("Native opening QA");
+ const native={Testland:{native:{totalPopulation:1900000,gdp:42000000000,budgetBalance:0,annualPopulationGrowth:-0.4,intelligenceService:0}}};
+ bundle.data.world.startingStatBaselines=native;
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const game=ok(await games("POST","",{scenarioId:id,name:"Standard opening"})).game.id;
+ const initial=ok(await games("GET",game)).data.world;
+ assert.equal(initial.countryStats.Testland.population.total,1900000);
+ assert.equal(initial.countryStats.Testland.economy.budgetBalance,0);
+ assert.equal(initial.countryStats.Testland.population.annualGrowthRate,-0.4);
+ assert.equal(initial.intelligence.Testland,0);
+ assert.equal(initial.startingStatBaselines,undefined);
+ ok(await scenarios("PUT",id,{statsDefinition:serializeStatSheet(defaultCustomStatSheetDefinition())}));
+ ok(await scenarios("PUT",id,{statsDefinition:null}));
+ assert.deepEqual(ok(await scenarios("GET",id)).data.world.startingStatBaselines,native);
+ ok(await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{native:{totalPopulation:2000000,intelligenceService:87}}}}}));
+ const fresh=ok(await games("POST","",{scenarioId:id,name:"Second opening"})).game.id;
+ assert.equal(ok(await games("GET",fresh)).data.world.countryStats.Testland.population.total,2000000);
+ assert.equal(ok(await games("GET",fresh)).data.world.intelligence.Testland,87);
+ assert.deepEqual(ok(await games("GET",game)).data.world,initial);
+ const clone=ok(await games("POST","",{name:"Clone",seedGameId:game})).game.id;
+ assert.deepEqual(ok(await games("GET",clone)).data.world.countryStats,initial.countryStats);
+ assert.equal(ok(await games("GET",clone)).data.world.intelligence.Testland,0);
+ const bad=await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{customStats:{nationalStability:20}}}}});
+ assert.ok(bad.status>=400);
+});
+
+
+test("actor transition commits both private sidecars with the active country and refuses an ABA-stale transition",async()=>{
+  await reset();
+  const id=await newGame("Actor switching");
+  const date="2016-09-01";
+  const game={country:"Testland",gameDate:date,round:2};
+  ok(await turnCommit(date,{game}));
+  const first={
+    expectedGameId:id,expectedActor:{country:"Testland",revision:0,round:2,gameDate:date},
+    game:{...game,country:"Otherland",playerControl:{version:1,revision:1,formerCountries:["Testland"]}},
+    advisor:[{role:"user",text:"Otherland cabinet"}],
+    intercepts:{Testland:{reportId:"other",exchanges:[]}},
+  };
+  const broken={...first};delete broken.intercepts;
+  const rejected=await turnCommit(date,broken);
+  assert.ok(rejected.status>=400);
+  assert.deepEqual(ok(await runtime("GET","game")),game);
+  const accepted=ok(await turnCommit(date,first));
+  assert.deepEqual(accepted.assets.advisor,first.advisor);
+  assert.deepEqual(ok(await runtime("GET","advisor")),first.advisor);
+  assert.deepEqual(ok(await runtime("GET","intercepts")),first.intercepts);
+  const back={
+    ...first,expectedActor:{country:"Otherland",revision:1,round:2,gameDate:date},
+    game:{...game,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}},
+    advisor:[{role:"user",text:"Testland cabinet"}],intercepts:{Otherland:{reportId:"back"}},
+  };
+  ok(await turnCommit(date,back));
+  assert.ok((await turnCommit(date,first)).status>=400);
+  assert.deepEqual(ok(await runtime("GET","advisor")),back.advisor);
+  assert.deepEqual(ok(await runtime("GET","intercepts")),back.intercepts);
+  assert.equal(ok(await runtime("GET","game")).playerControl.revision,2);
+});
+
+const seedActorGame=async(id,game)=>{
+  const {playerControl,...legacy}=game;
+  ok(await turnCommit(game.gameDate,{game:legacy}));
+  const other=playerControl.formerCountries[0];
+  const stamp={country:game.country,revision:0,round:game.round,gameDate:game.gameDate};
+  ok(await turnCommit(game.gameDate,{game:{...legacy,country:other,playerControl:{version:1,revision:1,formerCountries:[game.country]}},expectedGameId:id,expectedActor:stamp,advisor:[],intercepts:{}}));
+  ok(await turnCommit(game.gameDate,{game,expectedGameId:id,expectedActor:{...stamp,country:other,revision:1},advisor:[],intercepts:{}}));
+};
+test("web ordinary actor-fenced turn refuses same-country ABA",async()=>{
+  await reset();
+  const id=await newGame("Actor fenced turn");
+  const date="2016-09-01";
+  const game={country:"Testland",gameDate:date,round:2,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}};
+  await seedActorGame(id,game);
+  const intended={expectedGameId:id,expectedTurnActor:{country:"Testland",revision:0,round:2,gameDate:date},game:{...game,round:3}};
+  assert.ok((await turnCommit(date,intended)).status>=400);
+  assert.deepEqual(ok(await runtime("GET","game")),game);
+  ok(await turnCommit(date,{...intended,expectedTurnActor:{...intended.expectedTurnActor,revision:2}}));
+  assert.equal(ok(await runtime("GET","game")).round,3);
+});
+
+test("web single-document actor fence refuses stale ABA and duplicate query stamps",async()=>{
+  await reset();
+  const id=await newGame("Actor-scoped document");
+  const date="2016-09-01";
+  const game={country:"Testland",gameDate:date,round:2,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}};
+  await seedActorGame(id,game);
+  const baseline=ok(await runtime("GET","actions"));
+  const stamp={country:"Testland",revision:2,round:1,gameDate:date};
+  const query=new URLSearchParams({expectedGameId:id,expectedActor:JSON.stringify(stamp)});
+  const put=search=>store.handleRuntimeJson({method:"PUT",segments:["json","actions"],body:[],query:new URLSearchParams(search)});
+  const stale=new URLSearchParams(query);stale.set("expectedActor",JSON.stringify({...stamp,revision:0}));
+  const duplicate=new URLSearchParams(query);duplicate.append("expectedActor",JSON.stringify(stamp));
+  for(const candidate of [stale,duplicate]){
+    assert.ok((await put(candidate)).status>=400);
+    assert.deepEqual(ok(await runtime("GET","actions")),baseline);
+  }
+  assert.equal((await put(query)).status,200);
+  assert.deepEqual(ok(await runtime("GET","actions")),[]);
+});
+
+test("web paired unit transaction preserves non-unit domains and rejects stale compare-and-swap",async()=>{
+  await reset();
+  const id=await newGame("Paired unit order");
+  const date="2016-09-01",game={country:"Testland",round:2,gameDate:date,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}};
+  await seedActorGame(id,game);
+  const world=ok(await runtime("GET","world")),actions=ok(await runtime("GET","actions"));
+  const before={actions,units:world.units??[],pendingUnitOrders:world.pendingUnitOrders??[]};
+  const after={...before,actions:[...actions,{id:"unit-order",ownerCode:"Testland",text:"Deploy"}],units:[...before.units,{id:"unit",ownerCode:"Testland",name:"Unit"}]};
+  const payload={expectedGameId:id,expectedUnitActor:{country:"Testland",revision:2,round:2,gameDate:date},unitOrderMutation:{before,after}};
+  const put=body=>store.handleRuntimeTurnCommit({method:"PUT",body});
+  const accepted=await put(payload);
+  assert.equal(accepted.status,200,await accepted.clone().text());
+  const saved=ok(await runtime("GET","world"));
+  assert.deepEqual(saved.units,after.units);
+  assert.deepEqual(ok(await runtime("GET","actions")),after.actions);
+  assert.deepEqual(ok(await runtime("GET","game")),game);
+  assert.ok((await put(payload)).status>=400);
+  assert.deepEqual(ok(await runtime("GET","world")),saved);
+});
+
+test("web country switch refuses a stale base and old page after A-B-A",async()=>{
+  await reset();
+  const id=await newGame("Page epoch");
+  const date="2016-09-01",game={country:"Testland",round:2,gameDate:date,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}};
+  await seedActorGame(id,game);
+  const stamp={country:"Testland",revision:2,round:2,gameDate:date};
+  const query=revision=>new URLSearchParams({controlSession:JSON.stringify({gameId:id,revision})});
+  const put=(key,body,revision)=>store.handleRuntimeJson({method:"PUT",segments:["json",key],body,query:query(revision)});
+  const world=ok(await runtime("GET","world"));
+  assert.ok((await put("world",{...world,notes:"stale"},0)).status>=400);
+  assert.ok((await runtime("PUT","world",{...world,notes:"old client"})).status>=400);
+  assert.deepEqual(ok(await runtime("GET","world")),world);
+  const expectedTransitionBase=await transitionHashes();
+  assert.equal((await put("advisor",[{role:"user",text:"new"}],2)).status,200);
+  const proposal={expectedActor:stamp,expectedGameId:id,expectedTransitionBase,game:{...game,country:"Otherland",playerControl:{version:1,revision:3,formerCountries:["Testland"]}},world,actions:[],chat:[],events:[],colors:{},advisor:[],intercepts:{}};
+  assert.ok((await store.handleRuntimeTurnCommit({method:"PUT",body:proposal,query:query(2)})).status>=400);
+  assert.equal(ok(await runtime("GET","game")).country,"Testland");
+  assert.equal(ok(await runtime("GET","advisor"))[0].text,"new");
+});
+
+test("N023 web authored political scenario rows and applied outcome receipts survive import, export and turn commit",async()=>{
+  await reset();
+  const {normalizeWorldState,normalizeEvents,applyEventImpactsToWorld}=await import("../gameState.js");
+  const {getPoliticalProfile}=await import("../politicalActors.js");
+  const {normalizeScriptedEvents}=await import("../../../server/gameFeatures.js");
+  const {prepareNativeScriptedOutcomes,bindNativeScriptedOutcomes,verifyNativeScriptedRecords,verifyNativeScriptedOutcomes}=await import("../../Game/AI/scriptedNativeOutcomes.js");
+  const {ensureScriptedEventsWithImpacts}=await import("../../Game/AI/scriptedEventImpacts.js");
+  const {giveSegmentEventIds}=await import("../../Game/AI/ledgerPins.js");
+  const {planScriptedEvents,commitScriptedEventPlan}=await import("../../Game/AI/scriptedEventResolution.js");
+  const country="Testland",date="2016-01-02";
+  const beats=normalizeScriptedEvents([{id:"change",date,text:"Political transition",impactRows:[
+    {type:"appoint_officeholder",polity:country,office:"headOfState",leader:"New President"},
+    {type:"set_party_seats",polity:country,partyId:"civic",seats:"0"},
+    {type:"set_party_support",polity:country,partyId:"civic",percent:"0"}]}]);
+  const bundle=scenarioBundle("Political QA");
+  bundle.scenario.features={worldDirection:{scriptedEvents:beats}};
+  bundle.data.world.polityOverrides[country].status="active";
+  bundle.data.world.ownerCodes=[country];
+  bundle.data.world.politicalActors={byPolity:{[country]:{polityKey:country,government:{form:"Republic",headOfState:"Old President",legislatureSeats:100},
+    parties:[{id:"civic",name:"Civic Party",seats:60,support:{percent:55}}]}}};
+  const source=ok(await scenarios("POST","import",bundle)).scenario.id;
+  const exported=ok(await scenarios("GET",source+"/export"));
+  const cloned=ok(await scenarios("POST","import",JSON.parse(JSON.stringify(exported)))).scenario.id;
+  assert.deepEqual(ok(await scenarios("GET",cloned+"/export")).scenario.features.worldDirection.scriptedEvents,beats);
+  const gameId=ok(await games("POST","",{scenarioId:cloned,name:"Political QA",setActive:true})).game.id;
+  const world=normalizeWorldState(ok(await runtime("GET","world")));
+  const game=ok(await runtime("GET","game"));
+  const base={expectedGameId:gameId,actions:[],chat:[],colors:{},events:[],game:{...game,country,round:1,gameDate:"2016-01-01",scriptedEventState:{}},world};
+  const plan=planScriptedEvents(beats,{world,playerPolities:[country]});
+  const candidate={events:ensureScriptedEventsWithImpacts([],plan.eligible).events};
+  giveSegmentEventIds(candidate.events);
+  const bound=bindNativeScriptedOutcomes(candidate,plan.eligible,prepareNativeScriptedOutcomes(plan.eligible,world),world);
+  assert.equal(bound.length,3);
+  verifyNativeScriptedRecords(bound,candidate,world);
+  const events=normalizeEvents(candidate.events);
+  const result=applyEventImpactsToWorld({world,events,scriptedPoliticalOutcomes:bound,requirePoliticalActorOps:true});
+  verifyNativeScriptedOutcomes(bound,result.world,events,{appliedPoliticalOutcomes:result.appliedScriptedPoliticalOutcomes});
+  const receipts=commitScriptedEventPlan({},plan,{throughDate:date}).state;
+  const committed={...base,events,game:{...base.game,round:2,gameDate:date,scriptedEventState:receipts},world:result.world};
+  const commit=body=>store.handleRuntimeTurnCommit({method:"PUT",body,query:new URLSearchParams()});
+  const response=await commit(committed);
+  assert.equal(response.status,200,await response.clone().text());
+  const save=ok(await games("GET",gameId+"/export"));
+  const imported=ok(await games("POST","import",JSON.parse(JSON.stringify(save)))).game.id;
+  const restored=ok(await games("GET",imported+"/export")).data;
+  const actor=getPoliticalProfile(normalizeWorldState(restored.world),country);
+  assert.equal(actor.government.headOfState.name,"New President");
+  assert.equal(actor.parties[0].seats,0);
+  assert.equal(actor.parties[0].support.percent,0);
+  assert.equal(restored.game.scriptedEventState.change.outcome,"fired");
+  verifyNativeScriptedRecords(bound,{events:normalizeEvents(restored.events)},world);
+  assert.equal(planScriptedEvents(beats,{world:restored.world,resolvedState:restored.game.scriptedEventState}).eligible.length,0);
+  ok(await games("PUT","active",{gameId}));
+  const resetResult=await commit(base);
+  assert.equal(resetResult.status,200,await resetResult.clone().text());
+  assert.equal(getPoliticalProfile(normalizeWorldState(ok(await runtime("GET","world"))),country).parties[0].seats,60);
+  assert.deepEqual(ok(await runtime("GET","game")).scriptedEventState,{});
 });

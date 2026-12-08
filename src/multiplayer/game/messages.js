@@ -122,10 +122,15 @@ export const VIEW_PARTS = Object.freeze({ feed: Object.freeze({ of: "world", key
 const EPOCH = str(24, { min: 1, pattern: /^[0-9a-z]+$/ });
 const REV = int(0, 2 ** 40);
 
-// A flag as the "flag" request carries it: an image as a data URL, scaled as
-// the flag picker scales an upload, or nothing.
+// A flag as the "flag" request carries it: a picture as a data URL, scaled as
+// the flag picker scales an upload, or nothing. Never SVG: no player's SVG is
+// drawn on another player's device (the owner, 2026-12-03 and 2026-12-07). A
+// page draws its own SVG flag as a PNG before it asks
+// (runtime/polityFlags.js setPolityFlag), a host does the same for the flags
+// of a view (host/engineMain.js), and a page keeps only pictures from a view
+// (client/remoteRuntime.js). An older build that still sends SVG is refused here.
 export const FLAG_IMAGE_MAX = 400_000;
-const FLAG_IMAGE = /^(data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/]+=*)?$/;
+const FLAG_IMAGE = /^(data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*)?$/;
 
 // The longest a conversation's name may be (the "thread" request's `title`).
 export const THREAD_TITLE_MAX = 120;
@@ -244,6 +249,10 @@ export const PLAYER_REQUESTS = Object.freeze({
   // `chatStarter`: a conversation the order opens, its new opening line.
   reword: obj({ t: literal("reword"), id: REQUEST_ID, order: str(ORDER_ID_MAX, { min: 1 }), title: str(ORDER_TITLE_MAX), text: str(ORDER_MAX_CHARS), chatStarter: str(ORDER_MAX_CHARS) }, ["title", "text", "chatStarter"]),
   goal: obj({ t: literal("goal"), id: REQUEST_ID, text: str(600) }),
+  // One change to the player's own autopilot menu (Game/AI/advisorAutopilot.js applyAutopilotOp): the switch, a
+  // kind's switch, the mode, or their answer to a question of their war. Each player's menu is their own; the host
+  // keeps it and fights their war by it.
+  autopilot: obj({ t: literal("autopilot"), id: REQUEST_ID, op: json(3) }),
   // A post on Rostra, the social network (runtime/socialFeed.js), as the leader
   // of the seat's own country, never one the message names; `quote` the id of
   // the post it quotes ("p12"), or empty. The host checks that it is still there.
@@ -288,15 +297,12 @@ export const PLAYER_REQUESTS = Object.freeze({
   // own fields (cleanFortifyOp), builds it for the seat's country only, and on
   // ground its own map says that country holds.
   fortify: obj({ t: literal("fortify"), id: REQUEST_ID, op: json(4) }),
-  // And its fleets (runtime/naval/fleetOps.js): a posture, a place at sea to
-  // sail to or patrol, a blockade, an escort, or a standing order called off,
-  // for one of the seat's own fleets (cleanFleetOp), sent only where the
-  // host's own map says there is sea.
-  fleet: obj({ t: literal("fleet"), id: REQUEST_ID, op: json(3) }),
-  // And its air units (runtime/fronts/airStrikeOps.js): an air strike on troops
-  // on a battlefield, an enemy's structure or a city, or one called off, for
-  // one of the seat's own air units (cleanAirStrikeOp).
-  airstrike: obj({ t: literal("airstrike"), id: REQUEST_ID, op: json(3) }),
+  // And the player's army on the forces engine (runtime/forces/ops.js): an order for formations picked out, an
+  // order called off, an army made or broken up, men called up, formations stood down. Plain JSON as the war
+  // room's ops are: the host cuts it to an op's own fields (cleanForcesOp), and whose the formations are is the
+  // seat's country and nothing the op says. `general` marks an order one of the player's generals gave for him
+  // (Game/AI/armyGeneral.js): true or left out, and nothing else can be said by it.
+  forces: obj({ t: literal("forces"), id: REQUEST_ID, op: json(4), general: bool() }, ["general"]),
   // The player's agents: place one in `target`, call `spy` home, send a
   // caught one home or turn it, and say what a turned one reports.
   agent: obj({
@@ -304,10 +310,10 @@ export const PLAYER_REQUESTS = Object.freeze({
     target: str(80), spy: str(160), story: str(300),
   }),
   // A country's stat sheet, when the player's Stats pane has none to show: the
-  // host writes it on its own AI key, or answers `{ answer: "own" }` when its
-  // setting leaves it to each player's own (settings.replies). A sheet that is
-  // there stands: there is nothing to ask for to have it written again.
-  sheet: obj({ t: literal("sheet"), id: REQUEST_ID, country: COUNTRY }),
+  // host writes it on its own AI key, or grants an eligible first reading to
+  // a grantVersion 1 device when settings.replies permits it. A whole sheet
+  // stands; a partial canonical record is repaired by the host.
+  sheet: obj({ t: literal("sheet"), id: REQUEST_ID, country: COUNTRY, grantVersion: literal(1) }, ["grantVersion"]),
   // With settings.replies "own": that sheet, written on the asker's own device
   // and AI key (Game/AI/gameplayLazy.js), with the continuity it was assessed
   // under and the rating of the country's intelligence service that came in
@@ -315,8 +321,8 @@ export const PLAYER_REQUESTS = Object.freeze({
   // that still has none, as the game merges its own reading.
   ownSheet: obj({
     t: literal("ownSheet"), id: REQUEST_ID, country: COUNTRY, sheet: json(8),
-    continuity: json(5), rating: int(0, 100, { nullable: true }),
-  }, ["continuity", "rating"]),
+    grant: HEX_ID(16), continuity: json(5), rating: int(0, 100, { nullable: true }),
+  }, ["grant", "continuity", "rating"]),
   // Countries' military figures, where the player's Stats pane has none to
   // rank or show (Game/AI/militaryRating.js): rated by the host's AI, twenty
   // to a request, or left to the asker's own device and key by the same

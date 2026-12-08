@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { kmBetween } from "../../runtime/fronts/worldGrid.js";
-import { FLEET_COLOURS, LINE_COLOURS, fleetFeatures, lineColour, lineFeatures, ringAround, stillBuilding } from "./warRoomMarks.js";
+import { FLEET_COLOURS, LINE_COLOURS, fleetFeatures, lineColour, lineFeatures, stillBuilding } from "./warRoomMarks.js";
 
 const what = (collection) => collection.features.map((feature) => feature.properties.what);
 
@@ -34,26 +34,22 @@ test("a line stands once it is built, and is drawn broken until then; the line d
   assert.deepEqual(what(lineFeatures({ lines, date: "1915-01-01" })), ["line", "line"], "built by then, and nothing drawn");
 });
 
-test("a fleet has its ring, a patrol its station, and a move its arrow, the one picked out brighter", () => {
+test("a fleet has its ring and its order its arrow (a patrol no circle of a range), the one picked out brighter", () => {
   const fleets = [
-    { id: "u1", lng: 5.5, lat: 52.5, order: { kind: "patrol", toLng: 5.2, toLat: 51.6, radiusKm: 150 } },
-    { id: "u2", lng: 5.5, lat: 52.5, order: { kind: "move", toLng: -1.5, toLat: 52.5 } },
-    { id: "u3", lng: 178, lat: 10, order: { kind: "move", toLng: -178, toLat: 10 } },
+    { id: "u1", lng: 5.5, lat: 52.5, order: { kind: "patrol", to: [5.2, 51.6], state: "under-way" } },
+    { id: "u2", lng: 5.5, lat: 52.5, order: { kind: "attack", to: [-1.5, 52.5], state: "standing" } },
+    { id: "u3", lng: 178, lat: 10, order: { kind: "blockade", against: "Isla", to: [-178, 10], state: "under-way" } },
     { id: "u4", lng: 1, lat: 1, order: null },
     { id: "u5", lng: "x", lat: 1 },
+    { id: "u6", lng: 2, lat: 2, order: { kind: "sail", to: [3, 3], state: "done" } },
   ];
   const drawn = fleetFeatures({ fleets, picked: "u2" });
-  assert.deepEqual(what(drawn), ["fleet", "station", "fleet", "course", "head", "fleet", "course", "head", "fleet"]);
+  assert.deepEqual(what(drawn), ["fleet", "course", "head", "fleet", "course", "head", "fleet", "course", "head", "fleet", "fleet"]);
   const lit = drawn.features.filter((feature) => feature.properties.lit).map((feature) => feature.properties.what);
   assert.deepEqual(lit, ["fleet", "course", "head"]);
-  assert.equal(drawn.features[2].properties.colour, FLEET_COLOURS.picked);
+  assert.equal(drawn.features[3].properties.colour, FLEET_COLOURS.picked);
   assert.equal(drawn.features[0].properties.colour, FLEET_COLOURS.fleet);
-  // The station's ring lies its radius out all round.
-  const ring = drawn.features[1].geometry.coordinates;
-  assert.deepEqual(ring[0], ring.at(-1), "closed");
-  for (const [lng, lat] of ring) assert.ok(Math.abs(kmBetween(5.2, 51.6, lng, lat) - 150) < 1);
   // A course across the date line goes the short way.
-  const [from, to] = drawn.features[6].geometry.coordinates;
+  const [from, to] = drawn.features[7].geometry.coordinates;
   assert.deepEqual([from, to], [[178, 10], [182, 10]]);
-  assert.equal(ringAround(0, 0, 0)[0][0], 0);
 });

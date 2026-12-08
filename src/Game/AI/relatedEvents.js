@@ -16,7 +16,8 @@
 // the tests call it.
 
 import { cosine, eventEmbeddingText } from "../../runtime/embeddingModels.js";
-import { compareGameDates } from "../../runtime/gameDates.js";
+import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
+import { publicDatedEvent } from "../../runtime/politicalEventPressure.js";
 
 export const RELATED_EVENTS_LIMIT = 6;
 export const RELATED_EVENTS_MAX_CHARS = 2000;
@@ -32,6 +33,61 @@ export const RELATED_MIN_SCORE = 0.25;
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => (Array.isArray(value) ? value : []);
 const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).replace(/\s+\S*$/, "")}…`);
+
+// Diplomatic conversations have a short recent-event window. Retrieve a
+// few relevant public headlines from the full revealed record, including
+// folded events, with no paid call or dependency on the embedding index.
+// Match exact Unicode terms with corpus frequency weighting; do not infer
+// people, motives, or outcomes from prose. Headlines only: the narrator's
+// description/digest may contain covert facts unknown to the diplomats.
+export const DIPLOMATIC_HEADLINES_LIMIT = 6;
+export const DIPLOMATIC_HEADLINES_MAX_CHARS = 1400;
+const headlineTerms = value => new Set((clean(value).normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter(word=>word.length>=3));
+export const renderDiplomaticRelatedHeadlines = ({
+  events = [], currentDate = "", queries = [], recentText = "", unseen = new Set(),
+} = {}) => {
+  if (!isCanonicalGameDate(currentDate)) return "";
+  // Give each recent player message a lane. A lengthy founding invitation
+  // must not drown out a short subsequent reference to a historical event.
+  const queryTerms = [...new Set(list(queries).map(value=>clean(value).slice(-2000)).filter(Boolean).reverse())]
+    .slice(0,3).map(headlineTerms).filter(terms=>terms.size);
+  if (!queryTerms.length) return "";
+  const terms = new Set(queryTerms.flatMap(words=>[...words]));
+  const corpus = eventList(events).filter(event => publicDatedEvent(event) &&
+    compareGameDates(event.date,currentDate)<=0 && clean(event.id) && clean(event.title) && !unseen?.has?.(event.id))
+    .map(event=>({event,words:headlineTerms(event.title)}));
+  if (!corpus.length) return "";
+  const frequency = new Map([...terms].map(word=>[word,0]));
+  for (const {words} of corpus) for (const word of words) {
+    if (frequency.has(word)) frequency.set(word,frequency.get(word)+1);
+  }
+  const maxFrequency = Math.max(3,Math.ceil(corpus.length*0.2));
+  const recent = new Set(String(recentText??"").split("\n").map(clean));
+  const lineOf = event => "- "+event.date+": "+clean(event.title);
+  const ranked = queryTerms.map(query=>corpus.map(({event,words})=>{
+    const score = [...words].reduce((sum,word)=>{
+      const count = frequency.get(word);
+      return query.has(word)&&count>0&&count<=maxFrequency ? sum+Math.log1p(corpus.length/count) : sum;
+    },0);
+    return {event,score:score*(clean(event.importance).toLowerCase()==="major"?1.25:1)};
+  }).filter(({event,score})=>score>0&&!recent.has(lineOf(event)))
+    .sort((a,b)=>b.score-a.score||compareGameDates(b.event.date,a.event.date)||clean(a.event.id).localeCompare(clean(b.event.id))));
+  const header = "[Relevant recorded public headlines]\nEarlier public events related to this conversation. Distinguish recorded events from disputed accusations; these headlines do not establish private motives or responsibility.";
+  const selected=[],ids=new Set();
+  let length=header.length;
+  for (let round=0;selected.length<DIPLOMATIC_HEADLINES_LIMIT&&ranked.some(rows=>rows.length>round);round++) {
+    for (const rows of ranked) {
+      const event=rows[round]?.event;
+      if (!event||ids.has(event.id)) continue;
+      const line=cut(lineOf(event),250);
+      if (length+1+line.length>DIPLOMATIC_HEADLINES_MAX_CHARS) continue;
+      selected.push({event,line});ids.add(event.id);length+=1+line.length;
+      if(selected.length>=DIPLOMATIC_HEADLINES_LIMIT)break;
+    }
+  }
+  selected.sort((a,b)=>compareGameDates(a.event.date,b.event.date));
+  return selected.length?[header,...selected.map(row=>row.line)].join("\n"):"";
+};
 
 // The save's events, oldest first, as kept (an array, or keyed by round).
 export const eventList = (events) => {

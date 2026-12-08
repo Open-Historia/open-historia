@@ -7,10 +7,10 @@ import { fileURLToPath } from "node:url";
 const source = fs.readFileSync(fileURLToPath(new URL("./projects.jsx", import.meta.url)), "utf8");
 
 test("Projects panel archives closed records through the current-world canonical queue", () => {
-  assert.match(source, /mutateWorldState\(\(world\) => \{\s*const next = archiveClosedProjectsInWorld\(world, \{ date: gameDate \}\)/);
-  assert.match(source, /mutateWorldState\(\(world\) => restoreArchivedProjectInWorld\(world, \{/);
+  assert.match(source, /mutateWorldState\(\(world\) => \{[\s\S]*?const next = archiveClosedProjectsInWorld\(world, \{ date: gameDate \}\)/);
+  assert.match(source, /mutateWorldState\(\(world\) => \{[\s\S]*?return restoreArchivedProjectInWorld\(world, \{/);
   assert.match(source, /refreshRuntimeState\(\["world"\]\)/);
-  assert.match(source, /window\.confirm\(uiString\("Archive all closed projects/);
+  assert.match(source, /confirmDialog\(uiString\("Archive all closed projects/);
 });
 
 test("archival controls stay outside shared games and never expose the host-only archive", () => {

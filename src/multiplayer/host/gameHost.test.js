@@ -8,6 +8,7 @@
 // leaver's country goes to the AI and comes back with its player.
 
 import test from "node:test";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import assert from "node:assert/strict";
 
 import { createGameHost, MAX_ORDERS_PER_ROUND, VIEW_ACK_MS } from "./gameHost.js";
@@ -33,6 +34,10 @@ import { advisorOfSeat } from "../../runtime/seatAdvisors.js";
 import { PAYER_GONE_MS } from "./roundPayers.js";
 import { carriedCall, carriedRequestOf, installRoundCarrier } from "../../Game/AI/roundCarrier.js";
 import { createInstitutionDesk } from "./institutions.js";
+import { readSharedStatSheet, applySharedStatSheetToWorld, completeSharedStatSheetOf } from "../../Game/AI/sharedStatSheetAuthority.js";
+import { sharedStatSheetClaim } from "../../runtime/sharedStatSheetClaim.js";
+import { finalizeCountryStatSheet } from "../../runtime/countryStats.js";
+import { DEFAULT_STAT_INDEX_ROWS } from "../../runtime/statIndexDefinitions.js";
 
 const LATVIA = "Republic of Latvia";
 const RUSSIA = "Russian Federation";
@@ -188,20 +193,22 @@ const setup = (options = {}) => {
       if (store.docs.world.countryStats?.[info.country]) return;
       store.docs.world = { ...store.docs.world, countryStats: { ...store.docs.world.countryStats, [info.country]: { capital: "A capital", stability: 50 } } };
     },
-    hasSheet: async (country) => Boolean(store.docs.world.countryStats?.[country]),
+    hasSheet: async (country) => options.hasSheet ? options.hasSheet(country, store) : Boolean(options.partialSheet ? store.docs.world.countryStats?.[country]?.capital : store.docs.world.countryStats?.[country]),
+    sheetBasis: async (country, docs, viewer) => options.sheetBasis ? options.sheetBasis(country, docs, viewer) : docs.world.countryStats?.[country] ? null : { name: country, date: docs.game.gameDate, round: docs.game.round, polity: docs.world.polityOverrides[country] },
     // gameplay.js takeCountryStatSheet: the first sheet to come is the sheet.
     takeSheet: async (info) => {
       // (What it was handed besides: the entry's fence, which every write of it carries: withoutFence.)
       taken.push(withoutFence(info));
+      if (options.takeSheet) return options.takeSheet(info, store);
       if (!info.sheet?.capital) throw new Error("Those figures are not a whole stat sheet.");
       if (store.docs.world.countryStats?.[info.country]) return { taken: false };
       store.docs.world = { ...store.docs.world, countryStats: { ...store.docs.world.countryStats, [info.country]: info.sheet } };
       return { taken: true };
     },
     ...(options.rateMilitary ? { rateMilitary: options.rateMilitary } : {}),
+    ...(options.readProjectStatDefinition ? { readProjectStatDefinition: options.readProjectStatDefinition } : {}),
     ...(options.takeRatings ? { takeRatings: options.takeRatings } : {}),
     ...(options.readChart ? { readChart: options.readChart } : {}),
-    ...(options.readCities ? { readCities: options.readCities } : {}),
     ...(options.setFlag ? { setFlag: options.setFlag } : {}),
     // The game's parties reading (gameplay.js): filled in once; a device's reading taken only for a country with none.
     compileParties: async ({ country }) => {
@@ -322,7 +329,7 @@ test("orders the last skip left unanswered are not this round's: they do not cou
   await s.request(s.guest, { t: "order", id: id(200), text: "One more" });
   assert.match(s.ack(s.guest, id(200)).error, /At most 12 orders a round/, "this round's are still held to the limit");
   // A formation raised counts the same way (host/forces.js).
-  await s.request(s.guest, { t: "deploy", id: id(201), type: "infantry", lng: 30.3, lat: 59.9 });
+  await s.request(s.guest, { t: "deploy", id: id(201), type: "air", lng: 30.3, lat: 59.9 });
   assert.match(s.ack(s.guest, id(201)).error, /At most 12 orders a round/);
   // Withdrawn, an overdue order goes like any other.
   await s.request(s.guest, { t: "unorder", id: id(202), order: "order-ru-old-0" });
@@ -581,7 +588,7 @@ test("a player's forces: raised and stood down by the host, for the player who a
   s.host.join(s.hostPlayer);
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
-  const brigade = { type: "armor", strength: 80, name: "4th Guards", composition: "T-90 tanks", lng: 28.3, lat: 57.8 };
+  const brigade = { type: "air", strength: 80, name: "4th Guards", composition: "T-90 tanks", lng: 28.3, lat: 57.8 };
   await s.request(s.guest, { t: "deploy", id: id(2), ...brigade });
   assert.match(s.ack(s.guest, id(2)).error, /while a round is being planned/);
   await s.host.control.start();
@@ -592,7 +599,7 @@ test("a player's forces: raised and stood down by the host, for the player who a
   await s.request(s.guest, { t: "deploy", id: id(3), ...brigade });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
   const raised = s.store.docs.world.units.at(-1);
-  assert.deepEqual([raised.ownerCode, raised.status, raised.source, raised.type], [RUSSIA, "pending", "player", "armor"]);
+  assert.deepEqual([raised.ownerCode, raised.status, raised.source, raised.type], [RUSSIA, "pending", "player", "air"]);
   const request = s.store.docs.actions.find((action) => action.unitRevert?.unitId === raised.id);
   assert.equal(request.ownerCode, RUSSIA);
   // Only ordered: its owner sees the formation and the request, and nobody else sees either until the skip (the
@@ -612,7 +619,7 @@ test("a player's forces: raised and stood down by the host, for the player who a
   assert.equal(s.shown(s.hostPlayer).world.units.some((unit) => unit.id === raised.id), false);
 
   // A standing formation stood down leaves the map with an order that says so.
-  s.store.docs.world.units = [{ id: "ru-1", name: "76th Division", type: "infantry", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "ai" }];
+  s.store.docs.world.units = [{ id: "ru-1", name: "76th Division", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "ai" }];
   await s.request(s.guest, { t: "disband", id: id(6), unit: "ru-1" });
   assert.equal(s.ack(s.guest, id(6)).ok, true);
   assert.deepEqual(s.store.docs.world.units, []);
@@ -699,14 +706,17 @@ test("with each player's own AI, a missing sheet is written on the asking device
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
   await s.host.control.start();
   // No sheet: the host leaves it to the device that asked, and its own AI writes nothing.
-  await s.request(s.guest, { t: "sheet", id: id(2), country: ESTONIA });
-  assert.deepEqual([s.ack(s.guest, id(2)).ok, s.ack(s.guest, id(2)).result], [true, { answer: "own" }]);
+  await s.request(s.guest, { t: "sheet", id: id(2), country: ESTONIA, grantVersion: 1 });
+  const delegation = s.ack(s.guest, id(2)).result;
+  assert.equal(s.ack(s.guest, id(2)).ok, true);
+  assert.equal(delegation.answer, "own");
+  assert.match(delegation.grant, /^[0-9a-f]{32}$/);
   assert.deepEqual(s.sheets, []);
   // The device sends the figures it wrote: no key, figures alone. They reach everyone.
-  const figures = { country: ESTONIA, sheet: { capital: "Tallinn", stability: 62 }, continuity: { stateFingerprint: "stats-1" }, rating: 55 };
+  const figures = { country: ESTONIA, grant: delegation.grant, sheet: { capital: "Tallinn", stability: 62 }, continuity: { stateFingerprint: "stats-1" }, rating: 55 };
   await s.request(s.guest, { t: "ownSheet", id: id(3), ...figures });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
-  assert.deepEqual(s.taken, [{ country: ESTONIA, sheet: figures.sheet, continuity: figures.continuity, rating: 55 }]);
+  assert.deepEqual(s.taken, [{ country: ESTONIA, sheet: figures.sheet, continuity: figures.continuity, rating: 55, viewer: RUSSIA, expectedBasis: { name: ESTONIA, date: s.store.docs.game.gameDate, round: s.store.docs.game.round, polity: s.store.docs.world.polityOverrides[ESTONIA] } }]);
   assert.equal(s.shown(s.hostPlayer).world.countryStats[ESTONIA].capital, "Tallinn");
   // Figures nobody left to that device are not taken: any seat could send any country's, unasked, and the first
   // stood for the game (the gap audit of 2026-11-18). Nor is the same reading taken twice.
@@ -729,8 +739,8 @@ test("with each player's own AI, a missing sheet is written on the asking device
   assert.match(s.ack(s.guest, id(6)).error, /not left to your device/);
   // What is no whole sheet is refused with the reason.
   delete s.store.docs.world.countryStats[ESTONIA];
-  await s.request(s.guest, { t: "sheet", id: id(12), country: ESTONIA });
-  await s.request(s.guest, { t: "ownSheet", id: id(13), country: ESTONIA, sheet: { stability: 3 } });
+  await s.request(s.guest, { t: "sheet", id: id(12), country: ESTONIA, grantVersion: 1 });
+  await s.request(s.guest, { t: "ownSheet", id: id(13), country: ESTONIA, grant: s.ack(s.guest, id(12)).result.grant, sheet: { stability: 3 } });
   assert.match(s.ack(s.guest, id(13)).error, /not a whole stat sheet/);
   s.store.docs.world.countryStats[ESTONIA] = { capital: "Tallinn", stability: 62 };
   // Once the host's AI writes the figures again, a device's are not taken.
@@ -861,7 +871,7 @@ test("a player whose people found a country plays it from then on, with their qu
       docs.events.push({ id: "ev-ru-secret", date: "2014-04-02", title: "A mole is found in Pskov", description: "", audience: [RUSSIA] });
       docs.world = { ...docs.world, spies: [{ id: "spy-ru", owner: RUSSIA, target: ESTONIA, status: "active" }] };
       // Its army, and what it built: a fort on the ground it gave the new country, a depot on the ground it kept.
-      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "infantry", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
+      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
       docs.world.markers = [
         { id: "fort-pskov", name: "Pskov fort", kind: "fort", ownerCode: RUSSIA, lng: 28.3, lat: 57.8 },
         { id: "depot-moscow", name: "Moscow depot", kind: "depot", ownerCode: RUSSIA, lng: 37.6, lat: 55.7 },
@@ -1043,7 +1053,7 @@ test("what a player does in the war room is written for its own side, and its wa
   assert.equal(hostSees.troops[0], record().troops[0]);
 });
 
-test("the war room's fortified lines and fleets are the seat's own, held to the host's own map", async () => {
+test("the war room's fortified lines and fleets are the seat's own, a line held to the host's own map", async () => {
   // The host's chart of its map: Russia's ground west of 22°E, Latvia's east of it, and the sea north of 55°N.
   let readable = true;
   const reads = [];
@@ -1055,17 +1065,16 @@ test("the war room's fortified lines and fleets are the seat's own, held to the 
     coastOff: (country) => (fold(country) === fold(LATVIA) ? [23.5, 55.6] : null),
   };
   const s = setup({ readChart: async () => { reads.push(true); return readable ? chart : null; } });
-  s.store.docs.world.units = [
-    { id: "ru-fleet", name: "Baltic Fleet", type: "naval", ownerCode: RUSSIA, strength: 90, lng: 20.5, lat: 56.5, status: "idle", posture: "patrol" },
-    { id: "lv-fleet", name: "Latvian Navy", type: "naval", ownerCode: LATVIA, strength: 30, lng: 23.5, lat: 56.5, status: "idle", posture: "holding" },
-  ];
+  s.store.docs.world.forces = { next: 3, fleets: [
+    { id: "f1", owner: RUSSIA, kind: "battleline", strength: 90, lng: 20.5, lat: 56.5 },
+    { id: "f2", owner: LATVIA, kind: "escorts", strength: 30, lng: 23.5, lat: 56.5 },
+  ] };
   s.store.docs.world.wars = [{ id: "war-1", status: "active", sideA: [RUSSIA], sideB: [LATVIA] }];
   s.host.join(s.hostPlayer);
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
   await s.host.control.start();
   const lines = () => s.store.docs.world.fortifications ?? [];
-  const orderOf = (unitId) => (s.store.docs.world.pendingUnitOrders ?? []).find((entry) => entry.unitId === unitId) ?? null;
 
   // The guest plays Russia: a line for Latvia, or on Latvia's ground, is refused.
   await s.request(s.guest, { t: "fortify", id: id(2), op: { op: "fortify", points: [[20, 50], [20.6, 50.4]], level: 6, owner: LATVIA } });
@@ -1086,37 +1095,24 @@ test("the war room's fortified lines and fleets are the seat's own, held to the 
   assert.equal(s.shown(s.guest).world.fortifications.length, 1);
   assert.equal(s.shown(s.hostPlayer).world.fortifications.length, 0);
 
-  // A fleet: only the seat's own.
-  await s.request(s.guest, { t: "fleet", id: id(6), op: { op: "posture", unit: "lv-fleet", posture: "withdrawing" } });
-  assert.match(s.ack(s.guest, id(6)).error, /not a fleet of yours/);
-  assert.equal(s.store.docs.world.units[1].posture, "holding");
-  // Sent only to the sea.
-  await s.request(s.guest, { t: "fleet", id: id(7), op: { op: "station", unit: "ru-fleet", to: [21, 54], order: "move" } });
-  assert.match(s.ack(s.guest, id(7)).error, /not at sea/);
-  await s.request(s.guest, { t: "fleet", id: id(8), op: { op: "station", unit: "ru-fleet", to: [21, 57.5], order: "move" } });
+  // A fleet (the forces engine's, runtime/forces/ops.js): only the seat's own, and a blockade only of an enemy.
+  await s.request(s.guest, { t: "forces", id: id(6), op: { op: "fleet", fleets: ["f2"], order: { kind: "port" } } });
+  assert.match(s.ack(s.guest, id(6)).error, /None of your fleets/);
+  await s.request(s.guest, { t: "forces", id: id(7), op: { op: "fleet", fleets: ["f1"], order: { kind: "blockade", against: ESTONIA } } });
+  assert.match(s.ack(s.guest, id(7)).error, /at war with no such country/);
+  await s.request(s.guest, { t: "forces", id: id(8), op: { op: "fleet", fleets: ["f1"], order: { kind: "blockade", against: LATVIA } } });
   assert.equal(s.ack(s.guest, id(8)).ok, true);
-  assert.deepEqual([orderOf("ru-fleet").kind, orderOf("ru-fleet").toLng, orderOf("ru-fleet").toLat], ["move", 21, 57.5]);
-  // A blockade of the enemy, from the water off its coast that the host's map finds.
-  await s.request(s.guest, { t: "fleet", id: id(9), op: { op: "blockade", unit: "ru-fleet", country: LATVIA } });
-  assert.equal(s.ack(s.guest, id(9)).ok, true);
-  assert.deepEqual([s.store.docs.world.units[0].posture, orderOf("ru-fleet").toLng, orderOf("ru-fleet").toLat], ["blockade", 23.5, 55.6]);
-  // The host's own fleet is the host's to command.
-  await s.request(s.hostPlayer, { t: "fleet", id: id(10), op: { op: "posture", unit: "lv-fleet", posture: "assaulting" } });
-  assert.equal(s.ack(s.hostPlayer, id(10)).ok, true);
-  // Each sees its own fleet's standing order, and not the other's.
-  assert.deepEqual(s.shown(s.guest).world.pendingUnitOrders.map((entry) => entry.unitId), ["ru-fleet"]);
-  assert.deepEqual(s.shown(s.hostPlayer).world.pendingUnitOrders ?? [], []);
-  // A posture needs no map; a station cannot be checked when the host's map could not be read.
-  const asked = reads.length;
-  await s.request(s.guest, { t: "fleet", id: id(11), op: { op: "posture", unit: "ru-fleet", posture: "patrol" } });
-  assert.equal(reads.length, asked);
+  const fleetOf = (fleetId) => normalizeForces(s.store.docs.world.forces).fleets.find((fleet) => fleet.id === fleetId);
+  assert.deepEqual([fleetOf("f1").order.kind, fleetOf("f1").order.against, fleetOf("f1").order.by], ["blockade", LATVIA, "player"]);
+  assert.equal(fleetOf("f2").order, null);
+  // Each sees where the other's fleets are, and only its own fleets' orders.
+  assert.equal(normalizeForces(s.shown(s.hostPlayer).world.forces).fleets.find((fleet) => fleet.id === "f1").order, null);
+  assert.equal(normalizeForces(s.shown(s.guest).world.forces).fleets.find((fleet) => fleet.id === "f1").order.kind, "blockade");
   readable = false;
-  await s.request(s.guest, { t: "fleet", id: id(12), op: { op: "station", unit: "ru-fleet", to: [21, 57.5] } });
-  assert.match(s.ack(s.guest, id(12)).error, /could not be read/);
   await s.request(s.guest, { t: "fortify", id: id(13), op: { op: "fortify", points: [[20, 51], [20.6, 51.4]], level: 4 } });
   assert.match(s.ack(s.guest, id(13)).error, /could not be read/);
   // What is no op of theirs is refused in words.
-  await s.request(s.guest, { t: "fleet", id: id(14), op: { op: "sink", unit: "lv-fleet" } });
+  await s.request(s.guest, { t: "forces", id: id(14), op: { op: "sink", fleets: ["f2"] } });
   assert.match(s.ack(s.guest, id(14)).error, /Nothing was asked/);
 });
 
@@ -1290,13 +1286,14 @@ test("with each player's own AI, a reading is left once, to the first to ask, un
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
   await s.host.control.start();
-  await s.request(s.guest, { t: "sheet", id: id(2), country: ESTONIA });
-  assert.deepEqual(s.ack(s.guest, id(2)).result, { answer: "own" });
+  await s.request(s.guest, { t: "sheet", id: id(2), country: ESTONIA, grantVersion: 1 });
+  const grant = s.ack(s.guest, id(2)).result.grant;
+  assert.match(grant, /^[0-9a-f]{32}$/);
   // The host opens it a moment later: told it is being written, and nothing is left to its device.
-  await s.request(s.hostPlayer, { t: "sheet", id: id(3), country: ESTONIA });
+  await s.request(s.hostPlayer, { t: "sheet", id: id(3), country: ESTONIA, grantVersion: 1 });
   assert.equal(s.ack(s.hostPlayer, id(3)).error, "Its figures are being written on another player's device: they show here when they are done.");
   // The first's figures are taken, as ever.
-  await s.request(s.guest, { t: "ownSheet", id: id(4), country: ESTONIA, sheet: { capital: "Tallinn", stability: 60 } });
+  await s.request(s.guest, { t: "ownSheet", id: id(4), country: ESTONIA, grant, sheet: { capital: "Tallinn", stability: 60 } });
   assert.equal(s.ack(s.guest, id(4)).ok, true);
   // Parties and ratings the same way.
   await s.request(s.guest, { t: "parties", id: id(5), country: ESTONIA });
@@ -1684,44 +1681,6 @@ test("a conversation is renamed, given countries and closed for everyone in it, 
   assert.equal(s.shown(s.hostPlayer).chat.find((chat) => chat.id === thread.id)?.status ?? "closed", "closed");
   await s.request(s.guest, { t: "thread", id: id(8), op: "rename", thread: "no-such-thread", title: "x" });
   assert.match(s.ack(s.guest, id(8)).error, /not in that conversation/);
-});
-
-test("a city struck from the air is the host's own map's: how many live there is never the page's to say", async () => {
-  // A guest's page sent the people of the city it struck, and the host took the figure: fifty million "killed"
-  // in a town of thousands, as the page liked. The host now looks the city up on its own map.
-  let readable = true;
-  const cityMap = {
-    type: "FeatureCollection",
-    features: [
-      { type: "Feature", properties: { city: "Riga", population: 600000 }, geometry: { type: "Point", coordinates: [24.1, 56.95] } },
-      { type: "Feature", properties: { city: "Daugavpils", population: 80000 }, geometry: { type: "Point", coordinates: [26.5, 55.87] } },
-    ],
-  };
-  const s = setup({ readCities: async () => (readable ? cityMap : null) });
-  s.store.docs.world.units = [{ id: "ru-air", name: "6th Air Army", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle" }];
-  s.store.docs.world.wars = [{ id: "war-1", status: "active", sideA: [RUSSIA], sideB: [LATVIA] }];
-  s.host.join(s.hostPlayer);
-  s.host.join(s.guest);
-  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
-  await s.host.control.start();
-  const strike = () => (s.store.docs.world.airStrikeOrders ?? [])[0] ?? null;
-  const asked = { op: "airstrike", unit: "ru-air", kind: "city", to: [24.1, 56.95], target: "Riga", country: LATVIA, people: 50000000 };
-
-  await s.request(s.guest, { t: "airstrike", id: id(2), op: asked });
-  assert.equal(s.ack(s.guest, id(2)).ok, true);
-  assert.deepEqual([strike().target, strike().people, strike().owner], ["Riga", 600000, RUSSIA]);
-  // As many as the host's world says live there now: a figure the game set for the city stands over the map's.
-  s.store.docs.world.cityPopulations = { riga: 450000 };
-  await s.request(s.guest, { t: "airstrike", id: id(3), op: { ...asked, radius: 1.5 } });
-  assert.deepEqual([strike().people, strike().radius], [450000, 1.5]);
-  // A city the host's map does not have there is refused.
-  await s.request(s.guest, { t: "airstrike", id: id(4), op: { ...asked, target: "Atlantis" } });
-  assert.match(s.ack(s.guest, id(4)).error, /which city/);
-  // Where the host's map of cities could not be read, its people are unknown: still not the page's figure.
-  readable = false;
-  await s.request(s.guest, { t: "airstrike", id: id(5), op: asked });
-  assert.equal(s.ack(s.guest, id(5)).ok, true);
-  assert.equal(strike().people, 0);
 });
 
 test("an order given while a round is resolved waits behind it and is the next round's; one given as its events are read is taken at once", async () => {
@@ -2493,7 +2452,7 @@ test("a country gone takes its player's queued orders with it, and what they rai
   await s.request(s.guest, { t: "pick", id: id(1), country: ESTONIA });
   await s.host.control.start();
   await s.request(s.guest, { t: "order", id: id(2), text: "Fortify Narva." });
-  await s.request(s.guest, { t: "deploy", id: id(3), name: "Narva Guard", type: "infantry", strength: 20, lng: 28.2, lat: 59.4 });
+  await s.request(s.guest, { t: "deploy", id: id(3), name: "Narva Guard", type: "air", strength: 20, lng: 28.2, lat: 59.4 });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
   assert.equal(s.store.docs.actions.filter((action) => action.ownerCode === ESTONIA).length, 2);
   assert.ok(s.store.docs.world.units.some((unit) => unit.ownerCode === ESTONIA && unit.status === "pending"));
@@ -2862,7 +2821,7 @@ test("a seat the host takes back leaves the next player of that country none of 
 
 // What is only ordered stays private until the skip (decision 6), as a property of the order and its date, not of a
 // snapshot taken when a round landed or sharing began (the review of 2026-11-18, wars 5, 6; views 10).
-test("a fleet ordered, in the lobby or in a round, and a line given up are seen by the others as they stood until the skip", async () => {
+test("a line given up is seen by the others as it stood until the skip", async () => {
   const chart = { sea: (lng, lat) => lat > 55, joins: () => true, holds: (country, lng, lat) => (lat > 55 ? null : country === RUSSIA), coastOff: () => null };
   const s = setup({
     readChart: async () => chart,
@@ -2871,30 +2830,24 @@ test("a fleet ordered, in the lobby or in a round, and a line given up are seen 
       docs.game = { ...docs.game, gameDate: "2014-05-01" };
     },
   });
-  s.store.docs.world.units = [{ id: "ru-fleet", name: "Baltic Fleet", type: "naval", ownerCode: RUSSIA, strength: 90, lng: 20.5, lat: 56.5, status: "idle", posture: "patrol" }];
   s.store.docs.world.fortifications = [{ id: "built-1", name: "The Old Line", owner: RUSSIA, level: 5, points: [[20, 50], [20.6, 50.4]], building: { since: "2014-03-01", days: 90 } }];
   s.host.join(s.hostPlayer);
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
-  // In the lobby: a fleet's order was counted seen the moment the game started.
-  await s.request(s.guest, { t: "fleet", id: id(2), op: { op: "posture", unit: "ru-fleet", posture: "holding" } });
-  assert.equal(s.ack(s.guest, id(2)).ok, true);
   await s.host.control.start();
   await s.request(s.guest, { t: "fortify", id: id(3), op: { op: "unfortify", id: "built-1" } });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
   await s.request(s.hostPlayer, { t: "order", id: id(4), text: "Watch the coast" });
   const hostSees = () => s.shown(s.hostPlayer).world;
-  assert.equal(hostSees().units.find((unit) => unit.id === "ru-fleet").posture, "patrol", "the host sees the fleet as it stood");
-  assert.deepEqual(hostSees().fortifications.map((line) => line.id), ["built-1"], "and the line it had seen being built");
+  assert.deepEqual(hostSees().fortifications.map((line) => line.id), ["built-1"], "the host sees the line it had seen being built");
   assert.deepEqual(s.shown(s.guest).world.fortifications, [], "its owner gave it up");
   assert.equal(s.store.docs.world.fortifications.length, 0, "gone from the world at once, as in single player");
   // The round lands: everyone sees the world as it is.
   s.host.control.resolveNow();
   await s.clock.flush();
   await s.request(s.hostPlayer, { t: "order", id: id(5), text: "Watch the coast again" });
-  assert.equal(hostSees().units.find((unit) => unit.id === "ru-fleet").posture, "holding");
   assert.deepEqual(hostSees().fortifications, []);
-  assert.deepEqual([s.store.docs.world.seenFleetPostures, s.store.docs.world.linesGivenUp], [{}, []], "nothing kept once seen");
+  assert.deepEqual(s.store.docs.world.linesGivenUp, [], "nothing kept once seen");
 });
 
 // A hunt could name a convoy only ordered, which the hunter's view did not hold, and the smallest-number ids of the
@@ -3409,9 +3362,9 @@ test("the host refuses a request for what its game has switched off, with its re
   const before = JSON.stringify(s.store.docs.world);
   await s.request(s.guest, { t: "agent", id: id(2), op: "deploy", target: ESTONIA, spy: "", story: "" });
   assert.equal(s.ack(s.guest, id(2)).error, "This game has no espionage.");
-  await s.request(s.guest, { t: "fleet", id: id(3), op: { op: "posture", unit: "ru-fleet", posture: "withdrawing" } });
+  await s.request(s.guest, { t: "forces", id: id(3), op: { op: "fleet", fleets: ["f1"], order: { kind: "port" } } });
   assert.equal(s.ack(s.guest, id(3)).error, "This game has no navies.");
-  await s.request(s.guest, { t: "deploy", id: id(4), type: "naval", strength: 100, name: "", composition: "", lng: 20, lat: 59 });
+  await s.request(s.guest, { t: "forces", id: id(4), op: { op: "build", kind: "escorts", count: 1 } });
   assert.equal(s.ack(s.guest, id(4)).error, "This game has no navies.");
   assert.equal(JSON.stringify(s.store.docs.world), before);
   // What the game does have is taken as ever.
@@ -3601,7 +3554,7 @@ test("a player who releases part of their own land as a puppet keeps their seat 
       docs.actions.push({ id: "order-ru-puppet", status: "resolved", ownerCode: RUSSIA, text: "Release Pskov as a puppet state" });
       docs.events.push(founding({ id: "ev-pskov", from: RUSSIA, to: PSKOV, order: "order-ru-puppet" }));
       docs.world.polityOverrides[PSKOV] = { code: PSKOV, name: PSKOV, status: "active" };
-      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "infantry", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
+      docs.world.units = [{ id: "ru-army", name: "6th Army", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle", source: "player" }];
     },
   });
   s.host.join(s.hostPlayer);
@@ -4025,4 +3978,216 @@ test("the lobby names the host's mods' figures, so every player's country panel 
   assert.deepEqual(lobby.mods[1], { name: "Clock", version: "0.1", changesWorld: false, id: "clock" });
   assert.equal(validate(HOST_MESSAGES.lobby, lobby).ok, true);
   assert.equal(JSON.stringify(s.sent).includes("CANARY"), false);
+});
+
+test("G5J: a delegated sheet requires an unexpired exact grant and cannot overwrite a partial canonical record",async()=>{
+  const s=setup({settings:{replies:"own"},partialSheet:true});
+  s.host.join(s.hostPlayer);s.host.join(s.guest);
+  await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+  await s.host.control.start();
+  const ask=async n=>{
+    await s.request(s.guest,{t:"sheet",id:id(n),country:ESTONIA,grantVersion:1});
+    const result=s.ack(s.guest,id(n)).result;
+    assert.equal(result?.answer,"own");
+    assert.match(result?.grant??"",/^[0-9a-f]{32}$/);
+    return result.grant;
+  };
+  const send=async(n,grant)=>s.request(s.guest,{t:"ownSheet",id:id(n),country:ESTONIA,grant,sheet:{capital:"Tallinn",stability:60}});
+  const first=await ask(2);
+  await send(3,"0".repeat(32));
+  assert.equal(s.ack(s.guest,id(3)).ok,false);
+  assert.equal(s.taken.length,0);
+  const second=await ask(4);
+  assert.notEqual(first,second);
+  await send(5,first);
+  assert.equal(s.ack(s.guest,id(5)).ok,false);
+  s.store.docs.world.countryStats={[ESTONIA]:{stability:43}};
+  await send(6,second);
+  assert.equal(s.ack(s.guest,id(6)).ok,false);
+  assert.equal(s.taken.length,0);
+  assert.deepEqual(s.store.docs.world.countryStats[ESTONIA],{stability:43});
+});
+test("G5J: current date, round, basis, stake and expiry fence the delegated first-sheet commit",async()=>{
+  for(const change of [
+    s=>{s.store.docs.game.round++;},
+    s=>{s.store.docs.game.gameDate="2014-04-02";},
+    s=>{s.store.docs.world.wars=[{id:"war-1",status:"active",sideA:[RUSSIA],sideB:[ESTONIA]}];},
+    s=>{s.store.docs.world.polityOverrides[ESTONIA].name="Changed name";},
+    async s=>{await s.clock.advance(5*60*1000+1);}
+  ]){
+    const s=setup({settings:{replies:"own"}});
+    s.host.join(s.hostPlayer);s.host.join(s.guest);
+    await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+    await s.host.control.start();
+    await s.request(s.guest,{t:"sheet",id:id(2),country:ESTONIA,grantVersion:1});
+    const grant=s.ack(s.guest,id(2)).result?.grant;
+    assert.match(grant??"",/^[0-9a-f]{32}$/);
+    await change(s);
+    await s.request(s.guest,{t:"ownSheet",id:id(3),country:ESTONIA,grant,sheet:{capital:"Tallinn",stability:60}});
+    assert.equal(s.ack(s.guest,id(3)).ok,false);
+    assert.equal(s.taken.length,0);
+    assert.equal(s.store.docs.world.countryStats?.[ESTONIA],undefined);
+  }
+});
+test("G5J: partial sheets and legacy clients are read by the host, not delegated",async()=>{
+  const s=setup({settings:{replies:"own"},partialSheet:true});
+  s.host.join(s.hostPlayer);s.host.join(s.guest);
+  await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+  await s.host.control.start();
+  s.store.docs.world.countryStats={[ESTONIA]:{stability:43}};
+  await s.request(s.guest,{t:"sheet",id:id(2),country:ESTONIA,grantVersion:1});
+  assert.equal(s.ack(s.guest,id(2)).result,undefined);
+  assert.deepEqual(s.sheets.at(-1),{country:ESTONIA,seat:RUSSIA});
+  delete s.store.docs.world.countryStats[ESTONIA];
+  await s.request(s.guest,{t:"sheet",id:id(3),country:ESTONIA});
+  assert.equal(s.ack(s.guest,id(3)).result,undefined);
+  assert.deepEqual(s.sheets.at(-1),{country:ESTONIA,seat:RUSSIA});
+});
+
+test("G5J: the wire contract opts into grants without authorizing arbitrary rerolls or malformed tokens",()=>{
+  const ask={t:"sheet",id:id(1),country:ESTONIA};
+  const own={t:"ownSheet",id:id(2),country:ESTONIA,sheet:{capital:"Tallinn"}};
+  assert.equal(validate(PLAYER_REQUESTS.sheet,ask).ok,true);
+  assert.equal(validate(PLAYER_REQUESTS.sheet,{...ask,grantVersion:1}).ok,true);
+  for(const grantVersion of [0,2,"1",null])assert.equal(validate(PLAYER_REQUESTS.sheet,{...ask,grantVersion}).ok,false);
+  assert.equal(validate(PLAYER_REQUESTS.sheet,{...ask,grantVersion:1,fresh:true}).ok,false);
+  assert.equal(validate(PLAYER_REQUESTS.ownSheet,{...own,grant:"1".repeat(32)}).ok,true);
+  for(const grant of ["1".repeat(31),"z".repeat(32),"1".repeat(33),null])assert.equal(validate(PLAYER_REQUESTS.ownSheet,{...own,grant}).ok,false);
+});
+
+test("G5J: queued host requests use the native Stats reader and canonical writer; failed or replayed grants cannot mutate a ledger",async()=>{
+  const definition={custom:false},rows=DEFAULT_STAT_INDEX_ROWS;
+  const hasPrior=(world,country)=>Object.hasOwn(world.countryStats??{},country);
+  const s=setup({settings:{replies:"own"},
+    hasSheet:(country,store)=>Boolean(completeSharedStatSheetOf(store.docs.world,country,definition)),
+    sheetBasis:(country,docs)=>hasPrior(docs.world,country)?null:{
+      name:country,date:docs.game.gameDate,round:docs.game.round,definition,indexRows:rows,fundingMode:"gdp-proxy",
+      territory:{mode:"legal",fingerprint:"territory-native",plan:[{geography:"Estonia"}]},
+      visibleContinuity:{assessedDate:docs.game.gameDate,assessedRound:docs.game.round,territorialFingerprint:"territory-native",stateFingerprint:"stats-native",accountedEventIds:["public-event"]},
+      visibleClaim:sharedStatSheetClaim({assessedDate:docs.game.gameDate,assessedRound:docs.game.round,territorialFingerprint:"territory-native",stateFingerprint:"stats-native",accountedEventIds:["public-event"],evidenceDigest:"a".repeat(64)})
+    },
+    takeSheet:async(info,store)=>{
+      assert.equal(info.fence.live,true);
+      const r=readSharedStatSheet(info.sheet,info.continuity,info.expectedBasis);
+      if(r.error)throw new Error(r.error);
+      let taken=false;
+      await store.updateWorld(world=>{
+        taken=Boolean(applySharedStatSheetToWorld(world,info.expectedBasis,r,hasPrior));
+        return taken?world:null;
+      });
+      return {taken};
+    }
+  });
+  s.host.join(s.hostPlayer);s.host.join(s.guest);
+  await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+  await s.host.control.start();
+  const sheet=finalizeCountryStatSheet({capital:"Tallinn",continent:"Europe",government:"Republic",leader:"President",stability:70,
+    indices:Object.fromEntries(rows.map(row=>[row.key,55])),territorialScope:"mapped",
+    territorialComponents:[{geography:"Estonia",group:"core",population:1000000,gdpPerCapita:10000}],
+    population:{annualGrowthRate:1},economy:{currency:"Euro",gdpGrowth:2,inflation:2,unemployment:5,publicDebt:40,budgetBalance:0},
+    gdpBreakdown:{agriculture:30,industry:30,services:40}});
+  const claim=sharedStatSheetClaim({assessedDate:s.store.docs.game.gameDate,assessedRound:s.store.docs.game.round,
+    territorialFingerprint:"territory-native",stateFingerprint:"stats-native",accountedEventIds:["public-event"],evidenceDigest:"a".repeat(64)});
+  const ask=async n=>{
+    await s.request(s.guest,{t:"sheet",id:id(n),country:ESTONIA,grantVersion:1});
+    const ack=s.ack(s.guest,id(n));assert.equal(ack.ok,true);return ack.result.grant;
+  };
+  const send=async(n,grant,continuity=claim,figures=sheet)=>s.request(s.guest,{t:"ownSheet",id:id(n),country:ESTONIA,grant,continuity,sheet:figures});
+  const first=await ask(2);
+  await send(3,first,{...claim,evidenceDigest:"b".repeat(64)});
+  assert.equal(s.ack(s.guest,id(3)).ok,false);assert.equal(s.store.docs.world.countryStats?.[ESTONIA],undefined);
+  const second=await ask(4);
+  await send(5,second,claim,{...sheet,statAssessmentReceipts:[]});
+  assert.equal(s.ack(s.guest,id(5)).ok,false);assert.equal(s.store.docs.world.countryStats?.[ESTONIA],undefined);
+  const third=await ask(6);
+  await send(7,undefined);assert.equal(s.ack(s.guest,id(7)).ok,false);
+  await send(8,third);assert.equal(s.ack(s.guest,id(8)).ok,true);
+  const accepted=s.store.docs.world.countryStats[ESTONIA];
+  assert.equal(accepted.economy.gdp,sheet.economy.gdp);
+  assert.equal(accepted.population.total,sheet.population.total);
+  assert.deepEqual(accepted.continuity.accountedEventIds,["public-event"]);
+  assert.equal(accepted.continuity.lastProgressedDate,s.store.docs.game.gameDate);
+  assert.ok(s.store.docs.world.countryStatsHistory[ESTONIA]);
+  const frozen=structuredClone(s.store.docs.world);
+  await send(9,third);assert.equal(s.ack(s.guest,id(9)).ok,false);
+  assert.deepEqual(s.store.docs.world,frozen);
+});
+
+test("G5J: different viewer evidence cannot displace another seat's live grant",async()=>{
+ const s=setup({settings:{replies:"own"},sheetBasis:(country,docs,viewer)=>({name:country,date:docs.game.gameDate,round:docs.game.round,viewer})});
+ s.host.join(s.hostPlayer);s.host.join(s.guest);
+ await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+ await s.host.control.start();
+ await s.request(s.guest,{t:"sheet",id:id(2),country:ESTONIA,grantVersion:1});
+ const first=s.ack(s.guest,id(2)).result.grant;
+ await s.request(s.hostPlayer,{t:"sheet",id:id(3),country:ESTONIA,grantVersion:1});
+ assert.equal(s.ack(s.hostPlayer,id(3)).ok,false);
+ await s.request(s.guest,{t:"ownSheet",id:id(4),country:ESTONIA,grant:first,sheet:{capital:"Tallinn"}});
+ assert.equal(s.ack(s.guest,id(4)).ok,true);
+});
+
+test("native readiness binding admits missing readiness through the same host rating path without re-rating established zero", async () => {
+  const rated = [];
+  const figures = { quality: 50, technology: 50, land: 50, sea: 50, air: 50, spending: 50, manpowerShare: 10, cavalryShare: 0.1, siegeShare: 0.1 };
+  const s = setup({
+    readProjectStatDefinition: async () => ({ custom: true, sections: [{ stats: [{ nativeMetric: "militaryReadiness" }] }] }),
+    rateMilitary: async ({ countries }) => {
+      rated.push(...countries);
+      for (const country of countries) s.store.docs.world.countryStats[country].military.readiness = 70;
+    },
+  });
+  s.store.docs.world.countryStats = {
+    [ESTONIA]: { population: { total: 1.3e6 }, military: { ...figures } },
+    [LATVIA]: { population: { total: 1.8e6 }, military: { ...figures, readiness: 0 } },
+  };
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  await s.request(s.guest, { t: "ratings", id: id(2), countries: [ESTONIA, LATVIA] });
+  assert.equal(s.ack(s.guest, id(2)).ok, true);
+  assert.deepEqual(rated, [ESTONIA]);
+  assert.equal(s.store.docs.world.countryStats[LATVIA].military.readiness, 0);
+  await s.request(s.guest, { t: "ratings", id: id(3), countries: [ESTONIA, LATVIA] });
+  assert.deepEqual(rated, [ESTONIA]);
+});
+
+// "Multiplayer: each player's autopilot settings are their own; the host applies them" (the owner, 2026-12-07).
+test("each player's autopilot menu is their own: the host keeps it by their country, fights their war by it, and a view carries only its own", async () => {
+  const { advisedForces, pendingAdvisorQuestions, withWarAsks } = await import("../../Game/AI/advisorAutopilot.js");
+  const s = setup();
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  await s.request(s.guest, { t: "autopilot", id: id(2), op: { on: true } });
+  assert.equal(s.ack(s.guest, id(2)).ok, true);
+  await s.request(s.guest, { t: "autopilot", id: id(3), op: { mode: "ask" } });
+  await s.request(s.guest, { t: "autopilot", id: id(4), op: { kind: "navy", value: false } });
+  assert.equal(s.store.docs.game.advisorAutopilot, undefined, "the host's own menu is untouched");
+  assert.equal(s.store.docs.game.seatAutopilot[RUSSIA].on, true);
+  // The host's own, on the game itself, in full.
+  await s.request(s.hostPlayer, { t: "autopilot", id: id(5), op: { on: true } });
+  assert.deepEqual(s.store.docs.game.advisorAutopilot, { on: true });
+  // What the engine is told: each player's own country, by each player's own menu.
+  assert.deepEqual(advisedForces(s.store.docs.game, [LATVIA, RUSSIA]), { land: [LATVIA, RUSSIA], sea: [LATVIA], air: [LATVIA, RUSSIA], ask: [RUSSIA], answers: [] });
+  // A view carries the viewer's own menu as the game's, and nobody else's.
+  assert.equal(s.shown(s.guest).game.advisorAutopilot.mode, "ask");
+  assert.equal(s.shown(s.guest).game.seatAutopilot, undefined);
+  assert.deepEqual(s.shown(s.hostPlayer).game.advisorAutopilot, { on: true });
+  assert.equal(s.shown(s.hostPlayer).game.seatAutopilot, undefined);
+  // A change that changes nothing writes nothing.
+  const game = s.store.docs.game;
+  await s.request(s.guest, { t: "autopilot", id: id(6), op: { nothing: true } });
+  assert.equal(s.ack(s.guest, id(6)).ok, true);
+  assert.equal(s.store.docs.game, game);
+  // The war's question is put to the player whose war it is, and answered by them alone.
+  const ask = { owner: RUSSIA, kind: "offensive", key: "offensive|republic of estonia", foes: [ESTONIA], proposes: "attack", date: "2014-04-01" };
+  s.store.docs.game = withWarAsks(s.store.docs.game, [ask, { ...ask, owner: LATVIA }]);
+  assert.equal(pendingAdvisorQuestions(s.store.docs.game).length, 0, "the host decides nothing itself in full: it is not asked");
+  const [question] = s.store.docs.game.seatAutopilot[RUSSIA].questions;
+  assert.equal(question.owner, RUSSIA);
+  await s.request(s.guest, { t: "autopilot", id: id(7), op: { answer: { id: question.id, choice: "all-out" } } });
+  assert.deepEqual(advisedForces(s.store.docs.game, [LATVIA, RUSSIA]).answers, [{ owner: RUSSIA, key: ask.key, choice: "all-out" }]);
+  assert.deepEqual(s.store.docs.game.seatAutopilot[RUSSIA].questions, []);
 });

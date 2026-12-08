@@ -79,7 +79,7 @@ test("a name the map does not have is the same miss in every language, and never
   assert.equal(regionNamedIn("Cordoba", [{ id: "a", name: "Córdoba" }, { id: "b", name: "Cordoba" }]), null);
   assert.equal(regionNamedIn("", ukraine), null);
   // The receipt that tells the model is the same sentence in both languages.
-  assert.match(gameplay, /unresolved\.push\(\{\r?\n\s+label: normalizeString\(transfer\?\.regionName\) \|\| normalizeString\(transfer\?\.regionId\),\r?\n\s+fromCode: normalizeString\(transfer\?\.fromCode\),\r?\n\s+path,\r?\n\s+candidates: canonicalOwnerKey\(transfer\?\.fromCode\) \? regionsOwnedBy\(transfer\?\.fromCode\) : \[\],\r?\n\s+transferIndex,\r?\n\s+unmatched: true,/);
+  assert.match(gameplay, /unresolved\.push\(\{\r?\n\s+label: normalizeString\(transfer\?\.regionName\) \|\| normalizeString\(transfer\?\.regionId\),\r?\n\s+fromCode: normalizeString\(transfer\?\.fromCode\),\r?\n\s+path,\r?\n\s+candidates: canonicalOwnerKey\(transfer\?\.fromCode\) \? regionsHeldBy\(transfer\?\.fromCode\) : \[\],\r?\n\s+transferIndex,\r?\n\s+unmatched: true,/);
 });
 
 test("a name the map does not have is left out on every attempt and never costs a request", () => {

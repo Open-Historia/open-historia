@@ -141,8 +141,7 @@ const normalizeOrder = (raw) => {
 // "pocket", "siege", "taken", "destroyed", "assault", "invaded" for a
 // country a side sent its troops into, "attacked" for one it went to war with
 // by attacking, and "withdrew" and "returned" for a side that took its troops
-// off the battlefield and brought them back, and "bombed" for an air strike
-// the war room ordered: fronts/airStrike.js.)
+// off the battlefield and brought them back.)
 const normalizeOrders = (value) => {
   const kept = [];
   const count = [0, 0];
@@ -284,6 +283,20 @@ export const isWarIdName = (name, warIds = []) => {
 // leading members (engine.js nameFor), here the first of each side.
 export const plainFrontName = (sides) => clean(`${sides[0][0]} - ${sides[1][0]} front`, BATTLEFIELD_NAME_MAX);
 
+// Taken contains folded battlefield names. Reserve space before appending
+// the suffix: truncating afterwards can erase it and repeat the same name
+// forever. Distinct numbered candidates outnumber the occupied names.
+export const uniqueBattlefieldName = (base, taken) => {
+  const plain = clean(base, BATTLEFIELD_NAME_MAX);
+  if (!taken.has(foldBattlefieldName(plain))) return plain;
+  for (let count = 2; count <= taken.size + 2; count += 1) {
+    const suffix = " " + count;
+    const name = clean(plain, BATTLEFIELD_NAME_MAX - suffix.length) + suffix;
+    if (!taken.has(foldBattlefieldName(name))) return name;
+  }
+  throw new Error("Unable to allocate a unique battlefield name");
+};
+
 // A world whose battlefields were named with a war id, saved before the engine
 // refused one: each is called as a front of its sides is when nobody named it,
 // numbered past a name already taken, and what finds it by name follows (the
@@ -299,9 +312,7 @@ export const withWarIdFrontsRenamed = (world) => {
     if (!isRecord(raw) || !isWarIdName(raw.name, [raw.warId])) return raw;
     const sides = pairOf(raw.sides, memberList);
     if (sides[0].length === 0 || sides[1].length === 0) return raw;
-    const plain = plainFrontName(sides);
-    let name = plain;
-    for (let count = 2; taken.has(foldBattlefieldName(name)); count += 1) name = clean(`${plain} ${count}`, BATTLEFIELD_NAME_MAX);
+    const name = uniqueBattlefieldName(plainFrontName(sides), taken);
     taken.add(foldBattlefieldName(name));
     const key = foldBattlefieldName(raw.name);
     if (!renamed.has(key)) renamed.set(key, name);

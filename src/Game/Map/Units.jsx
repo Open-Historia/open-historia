@@ -23,6 +23,7 @@ import { resolveUnitFlagUrl, syncUnitFlagIcons, unitFlagIdentityIndex } from "./
 import { useWorldState } from "./useWorldState.js";
 import { mapRing } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
 
 export { shortUnitLabel };
@@ -118,30 +119,14 @@ const stationRing = (lng, lat, radiusKm) => {
 
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
 
+const wrapLng = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
+const deltaLng = (fromLng, toLng) => wrapLng(toLng - fromLng);
+
 const Units = () => {
   const [colorMap, setColorMap] = useState({});
   const [orders, setOrders] = useState([]);
+  const [unitList, setUnitList] = useState([]);
   const { current: map } = useMap();
-
-  // The polity label layer is added by the boundary worker once the map is up.
-  // A units layer declared before then must not name it as beforeId, or MapLibre
-  // refuses the layer; once the labels exist the layers are moved under them.
-  const [labelsReady, setLabelsReady] = useState(false);
-  useEffect(() => {
-    const mapInstance = map?.getMap?.() ?? map;
-    if (!mapInstance?.on) return undefined;
-    const check = () => {
-      try {
-        setLabelsReady(Boolean(mapInstance.style && mapInstance.getLayer?.("country-curved-labels")));
-      } catch {
-        setLabelsReady(false);
-      }
-    };
-    check();
-    mapInstance.on("styledata", check);
-    return () => mapInstance.off?.("styledata", check);
-  }, [map]);
-  const labelBeforeId = labelsReady ? "country-curved-labels" : undefined;
   // The polity records: a scenario polity's own flag, and the aliases and map
   // references a renamed or custom-era polity's flag is found through.
   const { polityOverrides } = useWorldState();
@@ -276,7 +261,7 @@ const Units = () => {
         .map((unit) => {
           const from = fromRef.current.get(unit.id);
           const to = toRef.current.get(unit.id) ?? { lng: unit.lng, lat: unit.lat };
-          const lng = from ? from.lng + (to.lng - from.lng) * progress : to.lng;
+          const lng = from ? wrapLng(from.lng + deltaLng(from.lng, to.lng) * progress) : to.lng;
           const lat = from ? from.lat + (to.lat - from.lat) * progress : to.lat;
           return {
             type: "Feature",
@@ -369,6 +354,7 @@ const Units = () => {
       // troops (FrontLayers.jsx).
       const next = getUnits().filter((unit) => !isAtTheFront(unit));
       unitsRef.current = next;
+      setUnitList(next);
       setOrders(getPendingUnitOrders());
       refreshFlagIcons();
 
@@ -387,7 +373,7 @@ const Units = () => {
           nextFrom.set(unit.id, target);
           continue;
         }
-        const jump = Math.max(Math.abs(previous.lng - target.lng), Math.abs(previous.lat - target.lat));
+        const jump = Math.max(Math.abs(deltaLng(previous.lng, target.lng)), Math.abs(previous.lat - target.lat));
         if (jump > SNAP_DISTANCE_DEG) {
           nextFrom.set(unit.id, target);
           continue;
@@ -400,8 +386,9 @@ const Units = () => {
 
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       rafRef.current = 0;
-      // Nothing to animate to, or nobody watching: paint the final state once.
-      if (!moved || typeof document === "undefined" || document.visibilityState !== "visible") {
+      // Nothing to animate to, nobody watching, or Reduce motion's Troops marching (runtime/motion.js): paint the
+      // final state once.
+      if (!moved || typeof document === "undefined" || document.visibilityState !== "visible" || motionReduced("troops")) {
         fromRef.current = new Map(nextTo);
         paint(1);
         return;
@@ -447,7 +434,7 @@ const Units = () => {
   // Heading lines and station rings. Rebuilt only when the standing orders
   // change — they are static between turns, unlike the counters themselves.
   const orderData = useMemo(() => {
-    const units = new Map(unitsRef.current.map((unit) => [unit.id, unit]));
+    const units = new Map(unitList.map((unit) => [unit.id, unit]));
     const features = [];
     for (const order of orders) {
       const unit = units.get(order.unitId);
@@ -472,7 +459,7 @@ const Units = () => {
       });
     }
     return features.length ? { type: "FeatureCollection", features } : EMPTY_FEATURE_COLLECTION;
-  }, [orders, resolveOwnerRgb]);
+  }, [orders, resolveOwnerRgb, unitList]);
 
   return (
     <>
@@ -483,7 +470,6 @@ const Units = () => {
       <Source id="units-orders-source" type="geojson" data={orderData}>
         <Layer
           id="units-heading"
-          beforeId={labelBeforeId}
           type="line"
           minzoom={3}
           filter={["==", ["get", "kind"], "heading"]}
@@ -496,7 +482,6 @@ const Units = () => {
         />
         <Layer
           id="units-station"
-          beforeId={labelBeforeId}
           type="line"
           filter={["==", ["get", "kind"], "station"]}
           paint={{
@@ -514,7 +499,6 @@ const Units = () => {
       <Source id="units-source" type="geojson" data={EMPTY_FEATURE_COLLECTION}>
         <Layer
           id="units-fill"
-          beforeId={labelBeforeId}
           type="circle"
           paint={{
             // An unconfirmed contact draws smaller as well as fainter — it reads
@@ -550,7 +534,6 @@ const Units = () => {
         />
         <Layer
           id="units-icons"
-          beforeId={labelBeforeId}
           type="symbol"
           layout={{
             "symbol-sort-key": ["-", ["get", "strength"]],
@@ -591,7 +574,6 @@ const Units = () => {
         />
         <Layer
           id="units-name"
-          beforeId={labelBeforeId}
           type="symbol"
           minzoom={3}
           layout={{

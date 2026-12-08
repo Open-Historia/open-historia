@@ -4,10 +4,13 @@ import {
   normalizePoliticalActorRecord,
   normalizePoliticalActors,
   normalizePoliticalBehavioralDisposition,
+  POLITICAL_REPRESENTATIONS,
 } from "./politicalActors.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
+import { politicalIssueEntries, politicalIssueValue } from "./politicalIssueRegistry.js";
 import { applyPoliticalActorOperations, POLITICAL_ACTOR_OPS } from "./politicalActorOps.js";
 import { canonicalPoliticalTraitKey } from "./politicalTraitRegistry.js";
+import { POLITICAL_PERCEPTION_BY_KEY, politicalPerceptionMetricKey } from "./politicalPerceptionRegistry.js";
 
 export const POLITICAL_DISPOSITION_RESULT_VERSION = 1;
 
@@ -20,7 +23,7 @@ const finite = (value) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 };
-const metricKey = (value) => clean(value).toLocaleLowerCase().replace(/[^a-z0-9]+/g, "");
+const metricKey = politicalPerceptionMetricKey;
 
 const traitMetricFromRecord = (record, canonicalKey) => {
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
@@ -54,13 +57,13 @@ const makeBuckets = () => ({
 });
 
 const pressureMagnitude = (state, key) => {
-  const issue = state?.issues?.[key];
+  const issue = politicalIssueValue(state?.issues, key);
   if (!issue) return null;
   return round1(clamp(Math.max(Number(issue.salience) || 0, Number(issue.strain) || 0), 0, 100));
 };
 
 const directionalPressure = (state, key) => {
-  const issue = state?.issues?.[key];
+  const issue = politicalIssueValue(state?.issues, key);
   if (!issue) return null;
   const salience = clamp(Number(issue.salience) || 0, 0, 100);
   const lean = clamp(Number(issue.lean) || 0, -100, 100);
@@ -68,7 +71,7 @@ const directionalPressure = (state, key) => {
 };
 
 const averagePressureStrain = (state) => {
-  const issues = Object.values(state?.issues || {});
+  const issues = politicalIssueEntries(state?.issues).map(([, issue]) => issue);
   if (!issues.length) return null;
   const weighted = issues
     .map((issue) => ({
@@ -105,6 +108,7 @@ const averageNamedPerception = (perceptions, aliases, { invert = false } = {}) =
 };
 
 const governingSupport = (actor) => {
+  if (actor?.politicalSystem?.representation !== POLITICAL_REPRESENTATIONS.ELECTORAL) return null;
   const government = actor?.government && typeof actor.government === "object" ? actor.government : {};
   const ids = new Set([
     ...(Array.isArray(government.rulingPartyIds) ? government.rulingPartyIds : []),
@@ -115,7 +119,7 @@ const governingSupport = (actor) => {
     .filter((party) => ids.has(party?.id))
     .map((party) => finite(party?.support?.percent))
     .filter((value) => value != null);
-  if (!values.length) return null;
+  if (values.length !== ids.size) return null;
   return round1(clamp(values.reduce((sum, value) => sum + value, 0), 0, 100));
 };
 
@@ -223,9 +227,9 @@ export const derivePoliticalDispositionForActor = (inputActor, { polityKey = "",
     add(buckets.regimeVulnerability, supportVulnerability, 0.25);
   }
 
-  const explicitThreat = averageNamedPerception(actor.perceptions, ["threat", "threatEstimate", "hostility", "hostilityEstimate"]);
-  const explicitOpportunity = averageNamedPerception(actor.perceptions, ["opportunity", "opportunityEstimate", "weakness", "vulnerability"]);
-  const lowCohesionOpportunity = averageNamedPerception(actor.perceptions, ["cohesionEstimate", "cohesion"], { invert: true });
+  const explicitThreat = averageNamedPerception(actor.perceptions, POLITICAL_PERCEPTION_BY_KEY.threat.aliases);
+  const explicitOpportunity = averageNamedPerception(actor.perceptions, [...POLITICAL_PERCEPTION_BY_KEY.opportunity.aliases, ...POLITICAL_PERCEPTION_BY_KEY.weakness.aliases]);
+  const lowCohesionOpportunity = averageNamedPerception(actor.perceptions, POLITICAL_PERCEPTION_BY_KEY.cohesionEstimate.aliases, { invert: true });
   add(buckets.threatPerception, explicitThreat, 0.75);
   add(buckets.opportunityPerception, explicitOpportunity, 0.75);
   add(buckets.opportunityPerception, lowCohesionOpportunity, 0.35);

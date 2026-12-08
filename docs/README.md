@@ -24,6 +24,7 @@ New to the codebase? Read **[Architecture Overview](architecture.md)** first —
 - [Modding and the one safe language](modding.md) — Achievements, scripted events and mods as programs in one language: its kinds and budgets, the text form and the blocks, the engine's doors for every action, when programs run, mods and achievements, saves, multiplayer, the hub, and Describe it. The generated [language reference](language-reference.md) lists every word.
 - [Accounts, Encrypted Sync, the Leaderboard and Public Lobbies](accounts.md) — Optional accounts (Google or email), the end-to-end encrypted vault and its recovery code, sync by content-defined chunks, stats and the leaderboard, public profiles, public lobbies on a Durable Object, reports and moderation, and the cloud Worker's routes; setting it up is cloud/SETUP.md.
 - [World State & Turn Model](world-state.md) — The `world.json`/`game.json` schema, normalizers, AI impact application, state distribution, country tags, and games-vs-scenarios storage.
+- [The forces engine replaces battlefields](adr/0010-the-forces-engine-replaces-battlefields.md) — Every army is formations on the world map (`world.forces`, `runtime/forces/`), with the fleets and the air wings in the same run; what was removed with the battlefields, what an old save is carried over by, and what the rest of the game must read.
 - [Projects Funding & Canonical Integrity](projects-funding-and-integrity.md) — Deterministic Projects clock, scenario funding modes, no-GDP policy, stable IDs, secrecy boundaries, fail-closed territory settlement, and future Statistics V2 integration.
 
 ### AI & Prompts
@@ -52,4 +53,5 @@ New to the codebase? Read **[Architecture Overview](architecture.md)** first —
 
 ### Delivery
 - [The Player Wiki](wiki.md) — Maintaining openhistoria.com/wiki/: the markdown-to-HTML generator, `npm run wiki:check` for spotting when it has gone stale, the screenshot harness, and the main-vs-beta rules.
+- [Emergency Updates](emergency-updates.md) — A release every older install must take at once, with no skip and no "open the game now": how to publish one and how to lift it, the mark in the feed, what the desktop, the website, Android and shared games do, and the rules for when it cannot be downloaded.
 - [Delivery, Deploy & Releases](delivery-and-deploy.md) — Full CI/release/deploy topology: build scripts, main/beta/alpha channels + PR-triplet, releasing beta to main without multiplayer, the release assets, the desktop, Android, site and test workflows, `build:site`, the admin-panel deploy engine, and the Workers.

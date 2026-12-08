@@ -27,7 +27,7 @@ const RUSSIA = "Russian Federation"; // a second person
 const ESTONIA = "Republic of Estonia"; // the AI's
 
 const unit = (id, ownerCode, extra = {}) => ({
-  id, name: id, type: "infantry", ownerCode, strength: 90, lng: 25, lat: 57, status: "idle", source: "ai", ...extra,
+  id, name: id, type: "air", ownerCode, strength: 90, lng: 25, lat: 57, status: "idle", source: "ai", ...extra,
 });
 
 const state = () => ({
@@ -181,6 +181,23 @@ test("every world key is public, filtered for the viewer, or the host's alone, a
   const keys = new Set([...Object.keys(WORLD_DEFAULTS), ...Object.keys(normalizeWorldState(state().world))]);
   const missing = [...keys].filter((key) => !known.has(key));
   assert.deepEqual(missing, [], "classify these world keys in projection.js");
+});
+
+test("optional national treasury cash stays host-only in multiplayer projections", () => {
+  assert.ok(HOST_ONLY_WORLD_KEYS.includes("nationalTreasury"), "new cash records must be classified as host-only");
+  const docs = state();
+  docs.world.nationalTreasury = {
+    version: 1, accountingUnit: "USD_2026_CENTS",
+    accounts: [{
+      owner: LATVIA, cashAsOfDate: "2026-01-01", liquidCashMinor: 250000,
+      source: { kind: "scenario", id: "CANARY-TREASURY-LV" },
+    }],
+  };
+  for (const seat of [LATVIA, RUSSIA]) {
+    const projected = projectForViewer(docs, seat).world;
+    assert.equal(Object.hasOwn(projected, "nationalTreasury"), false);
+    assert.equal(JSON.stringify(projected).includes("CANARY-TREASURY-LV"), false);
+  }
 });
 
 test("nothing private of the second player reaches the host's view", () => {
@@ -518,8 +535,96 @@ test("a player's advisor brings them their government's secrets, in a thread of 
   const lv = projectForViewer(docs, LATVIA);
   assert.equal(lv.chat.some((chat) => chat.source === "advisor"), false, "Latvia keeps no secret here");
   assert.deepEqual(Object.keys(lv.world.seatAdvice), [LATVIA]);
+  // What a player and its generals said is its own: kept by army, seen only by the army's country.
+  docs.world.forces = { ...(docs.world.forces ?? {}), formations: [{ id: "f-ru", owner: RUSSIA, kind: "infantry", lng: 30, lat: 57, strength: 100, army: "a-ru" }, { id: "f-lv", owner: LATVIA, kind: "infantry", lng: 24, lat: 57, strength: 100, army: "a-lv" }], armies: [{ id: "a-ru", owner: RUSSIA, name: "First Guards" }, { id: "a-lv", owner: LATVIA, name: "Zemgale" }] };
+  docs.world.generalTalks = { "a-ru": [{ who: "general", text: "CANARY-RU-GENERAL" }], "a-lv": [{ who: "general", text: "CANARY-LV-GENERAL" }] };
+  assert.deepEqual(Object.keys(projectForViewer(docs, RUSSIA).world.generalTalks ?? {}), ["a-ru"]);
+  assert.equal(JSON.stringify(projectForViewer(docs, LATVIA)).includes("CANARY-RU-GENERAL"), false);
+  // The record of ground taken in peace is the skip's, never a player's.
+  docs.world.incursions = [{ by: RUSSIA, on: LATVIA }];
+  assert.equal(projectForViewer(docs, LATVIA).world.incursions, undefined);
   assert.equal(JSON.stringify(lv).includes("CANARY-RU-ADVICE"), false);
   assert.equal(JSON.stringify(projectForViewer(docs, ESTONIA)).includes("CANARY-CAUGHT"), false);
+});
+
+// Fleets and air wings are seen as formations are: where they are, whose, how strong; what another country told them
+// (an order, a wing's mission), what a fleet carries and the ships it is building are that country's. And the old list
+// of units an old save's forces are carried over from is the host's alone.
+test("another country's fleets and air wings are seen as its formations are: never their orders, cargo, missions or yards", () => {
+  const docs = state();
+  docs.world.forces = {
+    formations: [{ id: "f1", owner: RUSSIA, kind: "infantry", lng: 30, lat: 57, strength: 100 }],
+    fleets: [
+      { id: "f2", owner: RUSSIA, kind: "transports", lng: 22, lat: 58, strength: 100, cargo: ["f1"], order: { kind: "transport", by: "player", state: "under-way", landing: "CANARY-LANDING" } },
+      { id: "f3", owner: LATVIA, kind: "escorts", lng: 21, lat: 57, strength: 100, order: { kind: "patrol", by: "player", state: "standing", to: [20, 57] } },
+    ],
+    yards: [{ owner: RUSSIA, kind: "battleline", since: "2026-01-01", days: 300 }, { owner: LATVIA, kind: "escorts", since: "2026-01-01", days: 200 }],
+  };
+  docs.world.units = [{ id: "wing-ru", type: "air", ownerCode: RUSSIA, name: "1st Air Wing", lng: 30, lat: 57, strength: 100, mission: "CANARY-MISSION" }];
+  docs.world.formerUnits = [{ id: "old", type: "naval", ownerCode: RUSSIA, name: "CANARY-FORMER", lng: 22, lat: 58, strength: 100 }];
+  const lv = projectForViewer(docs, LATVIA).world;
+  const seen = lv.forces.fleets.find((fleet) => fleet.id === "f2");
+  assert.ok(seen, "the fleet is seen");
+  assert.equal(seen.order, null);
+  assert.equal(seen.cargo, undefined);
+  assert.equal(lv.forces.fleets.find((fleet) => fleet.id === "f3").order?.kind, "patrol", "its own fleet's order it has");
+  assert.deepEqual(lv.forces.yards.map((entry) => entry.owner), [LATVIA]);
+  assert.ok(lv.units.some((unit) => unit.id === "wing-ru"), "the wing is seen");
+  assert.equal(JSON.stringify(lv).includes("CANARY-MISSION"), false);
+  assert.equal(JSON.stringify(lv).includes("CANARY-LANDING"), false);
+  assert.equal(JSON.stringify(lv).includes("CANARY-FORMER"), false);
+  const ru = projectForViewer(docs, RUSSIA).world;
+  assert.ok(ru.units.some((unit) => unit.id === "wing-ru"));
+  assert.equal(ru.forces.fleets.find((fleet) => fleet.id === "f2").order?.landing, "CANARY-LANDING");
+});
+
+// Submarines and the paths of fire: an enemy's submarine is seen only where the viewer's side found it; a path of fire
+// by the side that fired it, the side it fell on, and a side that found what fired it; and what each found is its own.
+test("an undetected enemy submarine is hidden from the other player, and a path is seen only by those who fired, were hit, or found it", () => {
+  const docs = state();
+  docs.world.forces = {
+    formations: [],
+    fleets: [
+      { id: "sub-ru", owner: RUSSIA, kind: "submarine", lng: 20, lat: 58, strength: 100, hidden: true },
+      { id: "sub-ru-2", owner: RUSSIA, kind: "submarine", lng: 21, lat: 58, strength: 100, hidden: true },
+      { id: "line-ru", owner: RUSSIA, kind: "capital", lng: 22, lat: 58, strength: 100 },
+    ],
+    sightings: { [LATVIA]: ["sub-ru-2"], [RUSSIA]: ["CANARY-SEEN"] },
+    paths: [
+      { d: 1, k: "strike", o: RUSSIA, v: ESTONIA, f: [30, 57], t: [25, 58], r: "hit", n: 1 },
+      { d: 2, k: "bombard", o: RUSSIA, v: ESTONIA, f: [22, 58], t: [24, 59], r: "hit", n: 1, w: [LATVIA] },
+    ],
+  };
+  const lv = projectForViewer(docs, LATVIA).world.forces;
+  assert.deepEqual(lv.fleets.map((fleet) => fleet.id).sort(), ["line-ru", "sub-ru-2"], "only the submarine its side found");
+  assert.deepEqual(lv.paths.map((path) => path.k), ["bombard"], "only the path of what its side found");
+  assert.deepEqual(Object.keys(lv.sightings), [LATVIA]);
+  const ru = projectForViewer(docs, RUSSIA).world.forces;
+  assert.equal(ru.fleets.length, 3, "its own submarines it sees");
+  assert.equal(ru.paths.length, 2);
+  assert.equal(JSON.stringify(projectForViewer(docs, ESTONIA).world.forces).includes("CANARY-SEEN"), false);
+  assert.equal(projectForViewer(docs, ESTONIA).world.forces.paths.length, 2, "both fell on Estonia");
+});
+
+// The same of a world as the store keeps it (normalizeWorldState): the mission a player gave its air unit is kept, for
+// the engine to fly it on, and is still its owner's alone.
+test("an air unit's mission survives the world being normalised, and is still seen by its owner only", () => {
+  const docs = state();
+  docs.world = normalizeWorldState({
+    ...docs.world,
+    units: [
+      { id: "wing-ru", type: "air", ownerCode: RUSSIA, name: "1st Air Wing", lng: 30, lat: 57, strength: 100, mission: "strike" },
+      { id: "wing-lv", type: "air", ownerCode: LATVIA, name: "Latvian Wing", lng: 24, lat: 57, strength: 100, mission: "hunt" },
+    ],
+  });
+  assert.deepEqual(docs.world.units.filter((unit) => unit.type === "air").map((unit) => [unit.id, unit.mission]), [["wing-ru", "strike"], ["wing-lv", "hunt"]]);
+  const lv = projectForViewer(docs, LATVIA).world.units;
+  assert.equal(lv.find((unit) => unit.id === "wing-ru")?.mission, undefined, "Russia's wing is seen, its mission is not");
+  assert.ok(lv.some((unit) => unit.id === "wing-ru"));
+  assert.equal(lv.find((unit) => unit.id === "wing-lv")?.mission, "hunt", "its own wing's mission it has");
+  const ru = projectForViewer(docs, RUSSIA).world.units;
+  assert.equal(ru.find((unit) => unit.id === "wing-ru")?.mission, "strike");
+  assert.equal(ru.find((unit) => unit.id === "wing-lv")?.mission, undefined);
 });
 
 // Every key the game's code reads of the world, read from the code itself:
@@ -535,6 +640,10 @@ const NOT_THE_WORLD = new Map([
   ["json", "world.json, a file name"],
   // Editor/SearchBar.jsx: a list of places.
   ["length", "the Editor's search results"],
+  // runtime/forces/testKit.js: a test world's own helpers.
+  ["army", "forces test kit"], ["begin", "forces test kit"], ["id", "forces test kit"], ["input", "forces test kit"],
+  ["order", "forces test kit"], ["place", "forces test kit"], ["region", "forces test kit"], ["run", "forces test kit"],
+  ["stand", "forces test kit"], ["fleet", "forces test kit"], ["wing", "forces test kit"],
   // Game/Map/seasonTint.js: a colour and how strongly it tints.
   ["rgb", "a season's tint"], ["strength", "a season's tint"],
 ]);
@@ -603,16 +712,6 @@ test("another country's formation raised this round is not seen until the skip; 
   // After the skip the order is no longer planned: the formation is gone for everyone.
   docs.actions = [{ ...docs.actions[0], status: "resolved" }];
   assert.equal(projectForViewer(docs, LATVIA).world.units.some((entry) => entry.id === "ru-gone"), false);
-});
-
-test("a fleet's new posture is seen by others only as it stood before it was ordered, until the skip", () => {
-  const docs = state();
-  docs.world.units = [unit("ru-fleet", RUSSIA, { type: "naval", posture: "blockade", status: "idle" })];
-  // Ordered on the game's date (host/onlyOrdered.js withFleetOrdered).
-  docs.world.seenFleetPostures = { "ru-fleet": { posture: "patrol", status: "idle", since: "2014-04-01", ordered: { posture: "blockade", status: "idle" } } };
-  assert.equal(projectForViewer(docs, LATVIA).world.units[0].posture, "patrol");
-  assert.equal(projectForViewer(docs, RUSSIA).world.units[0].posture, "blockade", "its own as ordered");
-  assert.equal("seenFleetPostures" in projectForViewer(docs, LATVIA).world, false, "the host's bookkeeping");
 });
 
 test("a convoy only ordered is its owner's, and whom a country's ships hunt is that country's own", () => {
@@ -751,4 +850,56 @@ test("the Game Master's standing reminders reach every view, so every device's A
   const whole = normalizeWorldState(docs.world).simulationReminders;
   assert.ok(Array.isArray(whole) && whole.length === 1, "the save keeps them");
   for (const viewer of [LATVIA, RUSSIA, ESTONIA]) assert.deepEqual(projectForViewer(docs, viewer).world.simulationReminders, whole);
+});
+
+test("G5F: solo assessment provenance cannot leak through public shared country sheets", () => {
+  const docs = state();
+  docs.world.countryStats[RUSSIA].statAssessmentReceipts = [{
+    version: 1, id: "stat-assessment-v1:1", date: "2014-01-01", round: 1,
+    kind: "manual-custom", shownCount: 1, evidenceRefs: [{ id: "CANARY-PRIVATE-ASSESSMENT-EVENT", digest: "a".repeat(64) }],
+    changes: [{ metric: "customStats.prestige", before: 4000, after: 4242 }],
+  }];
+  const canonical = normalizeWorldState(docs.world);
+  assert.equal(canonical.countryStats[RUSSIA].statAssessmentReceipts.length, 1);
+  for (const seat of [LATVIA, RUSSIA]) {
+    const projected = projectForViewer(docs, seat);
+    assert.equal(projected.world.countryStats[RUSSIA].statAssessmentReceipts, undefined);
+    assert.equal(projected.world.countryStats[RUSSIA].customStats.prestige, 4242);
+    assert.equal(JSON.stringify(projected).includes("CANARY-PRIVATE-ASSESSMENT-EVENT"), false);
+  }
+});
+
+test("scenario-only opening statistics never leave the host, even on an old or malformed world",()=>{
+ const docs=state();
+ docs.world.startingStatBaselines={[RUSSIA]:{customStats:{prestige:4242}}};
+ for(const viewer of [RUSSIA,LATVIA,ESTONIA])assert.equal(projectForViewer(docs,viewer).world.startingStatBaselines,undefined);
+});
+
+// A country's orders are its own; of another's, a player is sent only what its own agents carried off
+// (runtime/forces/intel.js knownPlans): Russia's agent alive in Estonia sends Estonia's plans, and Latvia's agent in
+// Russia, which Russia turned, sends nothing of Russia's real ones.
+test("other countries' plans reach a player only through its own agents", () => {
+  const docs = state();
+  docs.world.forces = {
+    formations: [
+      { id: "f-ru", owner: RUSSIA, kind: "infantry", lng: 30, lat: 57, strength: 100, order: "o-ru" },
+      { id: "f-est", owner: ESTONIA, kind: "infantry", lng: 26, lat: 58.5, strength: 100, order: "o-est" },
+      { id: "f-lv", owner: LATVIA, kind: "infantry", lng: 24, lat: 57, strength: 100 },
+    ],
+    orders: [
+      { id: "o-ru", owner: RUSSIA, by: "player", kind: "attack", units: ["f-ru"], target: "CANARY-RU-TARGET", state: "standing" },
+      { id: "o-est", owner: ESTONIA, by: "staff", kind: "attack", units: ["f-est"], target: "CANARY-EST-TARGET", to: [27.5, 57.8], state: "standing" },
+    ],
+  };
+  const ru = projectForViewer(docs, RUSSIA);
+  assert.deepEqual(ru.world.forces.orders.map((order) => order.id), ["o-ru"]);
+  assert.deepEqual(ru.world.forces.known.map((plan) => [plan.owner, plan.target]), [[ESTONIA, "CANARY-EST-TARGET"]]);
+  assert.deepEqual(ru.world.forces.known[0].ways, [[[26, 58.5], [27.5, 57.8]]]);
+  const lv = projectForViewer(docs, LATVIA);
+  assert.equal(JSON.stringify(lv).includes("CANARY-RU-TARGET"), false, "a turned agent sends no real plan");
+  assert.equal(JSON.stringify(lv).includes("CANARY-EST-TARGET"), false, "Latvia has no agent in Estonia");
+  assert.equal(lv.world.forces.known, undefined);
+  const est = projectForViewer(docs, ESTONIA);
+  assert.equal(JSON.stringify(est).includes("CANARY-RU-TARGET"), false);
+  assert.equal(est.world.forces.known, undefined);
 });

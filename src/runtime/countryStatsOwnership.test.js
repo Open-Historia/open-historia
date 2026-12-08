@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { normalizeCountryStatSheet, firstStatAssessmentBasisMatches } from "./countryStats.js";
+import { applyCountryStatPatchToWorld } from "./gameState.js";
 import {
   standardStatsMutationError,
   standardStatsPreviousSummary,
@@ -67,4 +69,47 @@ test("standard Stats previous context omits invalid sidecar without changing per
   assert.equal("customStats" in summary, false);
   assert.equal("territorialComponents" in summary, false);
   assert.deepEqual(legacy, previous, "normalizing prompt context must not mutate or repair a live save");
+});
+
+test("first national assessment can land after independent military initialization without rerolling or losing ratings",()=>{
+ const country="Latvia",patch={backend:{population:1800000,gdp:42000000000,budgetBalance:0},customStats:{nationalStability:64}};
+ for(const initial of [undefined,{population:{total:1800000}},{population:{total:1800000},military:{quality:61}}]){
+  const world={countryStats:initial?{[country]:structuredClone(initial)}:{}};
+  const previous=normalizeCountryStatSheet(world.countryStats[country]);
+  applyCountryStatPatchToWorld(world,country,{military:{technology:75,readiness:0}});
+  const now=normalizeCountryStatSheet(world.countryStats[country]);
+  assert.notDeepEqual(now,previous,"the previous whole-sheet guard would reject this first reading");
+  assert.equal(firstStatAssessmentBasisMatches(previous,now,patch,{allowMilitaryInitialization:true}),true);
+  assert.equal(firstStatAssessmentBasisMatches(previous,now,patch),false,"other assessments retain exact matching");
+  const final=applyCountryStatPatchToWorld(world,country,patch);
+  assert.equal(final.population.total,1800000);
+  assert.equal(final.economy.gdp,42000000000);
+  assert.equal(final.economy.budgetBalance,0);
+  assert.equal(final.customStats.nationalStability,64);
+  assert.equal(final.military.technology,75);
+  assert.equal(final.military.readiness,0);
+  if(initial?.military)assert.equal(final.military.quality,61);
+ }
+});
+
+test("first assessment reconciliation never accepts changed, removed, or overlapping canonical data",()=>{
+ const previous=normalizeCountryStatSheet({population:{total:1800000},economy:{gdp:42000000000},customStats:{nationalStability:64},military:{quality:61},continuity:{assessedDate:"2026-01-01"}});
+ const good=normalizeCountryStatSheet({...previous,military:{quality:61,readiness:0}});
+ const options={allowMilitaryInitialization:true};
+ assert.equal(firstStatAssessmentBasisMatches(previous,good,{economy:{inflation:7},military:{quality:61}},options),true);
+ assert.equal(firstStatAssessmentBasisMatches(previous,good,{military:{readiness:0}},options),false);
+ assert.equal(firstStatAssessmentBasisMatches(previous,good,{military:{quality:62}},options),false);
+ for(const changed of [
+   {...good,population:{total:1790000}},
+   {...good,economy:{gdp:43000000000}},
+   {...good,customStats:{nationalStability:65}},
+   {...good,continuity:{assessedDate:"2026-01-02"}},
+   {...good,military:{quality:62,readiness:0}},
+   {...good,military:{readiness:0}},
+   {...good,territorialScope:"nonterritorial"},
+ ]){
+  assert.equal(firstStatAssessmentBasisMatches(previous,normalizeCountryStatSheet(changed),{},options),false);
+ }
+ assert.equal(firstStatAssessmentBasisMatches(null,normalizeCountryStatSheet({population:{total:1800000},military:{quality:61}}),{},options),false,"an overlapping first population estimate is a genuine conflict");
+ assert.equal(firstStatAssessmentBasisMatches(previous,previous,{},options),true);
 });

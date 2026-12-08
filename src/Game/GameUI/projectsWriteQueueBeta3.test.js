@@ -10,7 +10,9 @@ const writeOps = start >= 0 && end > start ? source.slice(start, end) : "";
 
 test("all Projects panel player writes run inside the shared canonical document queue", () => {
   assert.ok(writeOps, "Projects player-write handler must exist");
-  assert.match(writeOps, /await mutateWorldState\(\(world\) => \{/);
+  assert.match(writeOps, /await mutateWorldState\(async \(world\) => \{/);
+  assert.match(writeOps, /projectOpsContainPlan\(ops\) \? await loadStatSheetDefinition\(\) : null/);
+  assert.match(writeOps, /statDefinition,/);
   assert.match(writeOps, /applyProjectOpsToWorld\(\{/);
   assert.match(writeOps, /actor: "player"/);
   assert.match(writeOps, /if \(refusedProjectIds\.length > 0\) throw new Error/);

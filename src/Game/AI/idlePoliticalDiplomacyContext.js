@@ -4,6 +4,7 @@ import { livePuppetsFor } from "../../runtime/puppets.js";
 import { compareGameDatesNewestFirst } from "../../runtime/gameDates.js";
 import { buildBoundedPoliticalDecisionContextSet, buildPoliticalDecisionContext } from "./politicalDecisionContext.js";
 import { eventPartyNames } from "./eventParties.js";
+import { incursionStakeholders, playerIncursions } from "./incursionsPrompt.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => Array.isArray(value) ? value : [];
@@ -156,12 +157,30 @@ export const rankRelevantPolities = (bundle, { event = null, candidates = null }
     if (other) note(other, row?.lastUpdatedDate || row?.startedDate);
   }
 
+  // Ground the last turn saw taken in peace by the player or from it (runtime/incursions.js): the country it touched
+  // and those bound to defend it come next, whatever else happened later in the period. An invasion is a dealing
+  // with the player like no other, and the one a note is likeliest to be about (incursionsPrompt.js
+  // incursionsOutreachBlock tells the pulse why).
+  const touched = [];
+  for (const entry of playerIncursions({ world, game: bundle?.game, players: [player] })) {
+    const names = isPlayer(entry.by) ? incursionStakeholders(world, entry) : [entry.by];
+    for (const value of names) {
+      const name = nameOf(value);
+      if (name && !first.includes(name) && !touched.includes(name)) touched.push(name);
+      note(value, entry.date, entry.round);
+    }
+  }
+
   const ranked = [...latest.entries()]
-    .filter(([name]) => !first.includes(name))
+    .filter(([name]) => !first.includes(name) && !touched.includes(name))
     .map(([name, when], order) => ({ name, when, order }))
     .sort((a, b) => newer(a.when, b.when) || a.order - b.order)
     .map(({ name, when }) => ({ name, date: when.date }));
-  return [...first.map((name) => ({ name, date: clean(event?.date) })), ...ranked];
+  return [
+    ...first.map((name) => ({ name, date: clean(event?.date) })),
+    ...touched.map((name) => ({ name, date: latest.get(name)?.date ?? "" })),
+    ...ranked,
+  ];
 };
 
 // The governments a background note may come from, as one list: the relevant
@@ -171,16 +190,18 @@ export const rankRelevantPolities = (bundle, { event = null, candidates = null }
 // read as the ones not to pick.
 export const buildIdleDiplomacyPoliticalDecisionSet = (
   bundle,
-  { event = null, maxActors = IDLE_BACKGROUND_LIMIT } = {},
+  { event = null, maxActors = IDLE_BACKGROUND_LIMIT, speaker = "" } = {},
 ) => {
   const world = bundle?.world || {};
   const player = clean(bundle?.game?.country);
   const empty = { ...buildBoundedPoliticalDecisionContextSet(world, { actorPolities: [], maxActors: 0 }), listed: [], player, fetched: new Set(), open: false };
   if (!player) return empty;
-  const names = eligiblePolities(world, player);
+  const names = eligiblePolities(world, player)
+    .filter((name) => !speaker || lower(name) === lower(speaker));
   if (!names.length) return empty;
 
-  const relevant = rankRelevantPolities(bundle, { event }).map((entry) => entry.name);
+  const relevant = rankRelevantPolities(bundle, { event }).map((entry) => entry.name)
+    .filter((name) => names.includes(name));
   const listed = [...relevant, ...names.filter((name) => !relevant.includes(name))];
   const cap = Math.max(0, Number(maxActors) || 0);
   const shown = (relevant.length ? relevant : listed).slice(0, relevant.length ? cap : Math.min(cap, QUIET_BACKGROUND_COUNT));

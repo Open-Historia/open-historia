@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { institutionLogoUrl } from "../../runtime/institutionLogos.js";
 import { INSTITUTION_KINDS } from "../../runtime/institutions.js";
 import { commitInstitutionLifecycleCommand, ensureInstitutionLifecycleNegotiationChat, institutionLifecycleCasesForPolity } from "../../runtime/institutionLifecycle.js";
@@ -25,7 +25,8 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { institutionMembershipDisplayLabel } from "./institutionMembershipPresentation.js";
-import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { compareGameDatesNewestFirst, formatGameDateReadable } from "../../runtime/gameDates.js";
+import { confirmDialog } from "../../runtime/uiDialog.js";
 import { sharedRequestsHeld, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -57,12 +58,13 @@ export const SmallPill = ({ children, tone = "neutral" }) => {
 };
 
 export const Emblem = ({ institution, size = 42 }) => {
-  const [failed, setFailed] = useState(false);
   const url = institutionLogoUrl(institution);
+  const [failedUrl, setFailedUrl] = useState("");
+  const failed = Boolean(url) && failedUrl === url;
   const raw = clean(institution?.shortName || institution?.name || institution?.id || "IN");
   const mark = raw.length <= 6 ? raw.toUpperCase() : raw.split(/\s+/).filter(Boolean).map((word) => word[0]).join("").slice(0, 5).toUpperCase();
   return <div style={{ width: size, height: size, flex: "0 0 auto", borderRadius: 11, display: "grid", placeItems: "center", overflow: "hidden", padding: url && !failed ? 4 : 0, background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)" }} title={institution?.name || institution?.id || "Institution"}>
-    {url && !failed ? <img src={url} alt="" aria-hidden="true" onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 7 }} /> : <span style={{ fontSize: ".64rem", fontWeight: 850, color: "var(--oh-grey-text)" }}>{mark || "IN"}</span>}
+    {url && !failed ? <img key={url} src={url} alt="" aria-hidden="true" onError={() => setFailedUrl(url)} style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 7 }} /> : <span style={{ fontSize: ".64rem", fontWeight: 850, color: "var(--oh-grey-text)" }}>{mark || "IN"}</span>}
   </div>;
 };
 
@@ -298,6 +300,8 @@ export const PolityMultiPicker = ({ value = "", onChange, polities = [], label =
     setQuery("");
     setOpen(multiple);
   };
+  const blurTimerRef = useRef(0);
+  useEffect(() => () => clearTimeout(blurTimerRef.current), []);
   const remove = (polity) => commitSelected(selected.filter((entry) => lower(entry) !== lower(polity)));
   const chooseFirst = () => {
     const exact = polities.find((polity) => lower(polity) === normalizedQuery);
@@ -306,32 +310,35 @@ export const PolityMultiPicker = ({ value = "", onChange, polities = [], label =
   };
 
   return <div data-polity-multi-picker="true" style={{ position: "relative" }}>
-    <div style={{ display: "flex", flexWrap: "wrap", gap: ".3rem", minHeight: "2.15rem", alignItems: "center", border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "rgba(8,8,12,.72)", padding: ".28rem .36rem" }}>
-      {selected.map((polity) => <span key={polity} data-selected-polity={polity} style={{ display: "inline-flex", alignItems: "center", gap: ".28rem", maxWidth: "15rem", border: "1px solid var(--oh-grey-border)", borderRadius: 999, background: "rgba(255,255,255,.055)", color: "var(--oh-grey-text)", padding: ".22rem .38rem .22rem .46rem", fontSize: ".6rem", fontWeight: 720 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: ".3rem", minHeight: "2.15rem", alignItems: "center", border: "1px solid var(--oh-grey-border)", borderRadius: 8, background: "var(--oh-grey-raised)", padding: ".28rem .36rem" }}>
+      {selected.map((polity) => <span key={polity} data-selected-polity={polity} style={{ display: "inline-flex", alignItems: "center", gap: ".28rem", maxWidth: "15rem", border: "1px solid var(--oh-grey-border)", borderRadius: 999, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".22rem .38rem .22rem .46rem", fontSize: ".6rem", fontWeight: 720 }}>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{polity}</span>
-        <button data-oh-part="institutions.pickRemove" className="oh-tap" type="button" aria-label={`Remove ${polity}`} onClick={() => remove(polity)} style={{ border: 0, background: "transparent", color: "rgba(255,255,255,.5)", padding: 0, cursor: "pointer", fontSize: ".7rem", lineHeight: 1 }}>×</button>
+        <button data-oh-part="institutions.pickRemove" className="oh-tap" type="button" aria-label={`Remove ${polity}`} onClick={() => remove(polity)} style={{ border: 0, background: "transparent", color: "var(--oh-grey-muted)", padding: 0, cursor: "pointer", fontSize: ".7rem", lineHeight: 1 }}>×</button>
       </span>)}
       <input data-oh-part="institutions.pickSearch"
         value={query}
         onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+        onFocus={() => { clearTimeout(blurTimerRef.current); setOpen(true); }}
+        onBlur={() => {
+          clearTimeout(blurTimerRef.current);
+          blurTimerRef.current = window.setTimeout(() => setOpen(false), 120);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") { event.preventDefault(); chooseFirst(); }
           if (event.key === "Escape") setOpen(false);
           if (event.key === "Backspace" && !query && selected.length) remove(selected[selected.length - 1]);
         }}
         placeholder={selected.length ? (multiple ? "Add another government…" : "Change government…") : label}
-        style={{ flex: "1 1 12rem", minWidth: "9rem", border: 0, outline: 0, background: "transparent", color: "rgba(255,255,255,.86)", padding: ".2rem .22rem", fontSize: ".64rem" }}
+        style={{ flex: "1 1 12rem", minWidth: "9rem", border: 0, outline: 0, background: "transparent", color: "var(--oh-grey-text)", padding: ".2rem .22rem", fontSize: ".64rem" }}
       />
     </div>
-    {open && matches.length > 0 && <div data-polity-picker-results="true" style={{ position: "absolute", zIndex: 30, left: 0, right: 0, top: "calc(100% + .28rem)", maxHeight: "12.5rem", overflowY: "auto", border: "1px solid var(--oh-grey-border)", borderRadius: 9, background: "rgba(20,20,25,.985)", boxShadow: "0 12px 30px rgba(0,0,0,.35)", padding: ".28rem" }}>
-      {matches.map((polity) => <button data-oh-part="institutions.pickOption" className="oh-tap-row" key={polity} type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => choose(polity)} style={{ width: "100%", display: "flex", alignItems: "center", gap: ".45rem", border: 0, borderRadius: 7, background: "transparent", color: "rgba(255,255,255,.82)", padding: ".42rem .48rem", textAlign: "left", cursor: "pointer", fontSize: ".62rem" }} onMouseEnter={(event) => { event.currentTarget.style.background = "rgba(255,255,255,.07)"; }} onMouseLeave={(event) => { event.currentTarget.style.background = "transparent"; }}>        <span style={{ width: ".42rem", height: ".42rem", borderRadius: 999, background: "rgba(231,231,234,.58)", flex: "0 0 auto" }} />
+    {open && matches.length > 0 && <div data-polity-picker-results="true" style={{ position: "absolute", zIndex: 30, left: 0, right: 0, top: "calc(100% + .28rem)", maxHeight: "12.5rem", overflowY: "auto", border: "1px solid var(--oh-grey-border)", borderRadius: 9, background: "var(--oh-grey-surface)", boxShadow: "0 12px 30px rgba(0,0,0,.35)", padding: ".28rem" }}>
+      {matches.map((polity) => <button data-oh-part="institutions.pickOption" className="oh-tap-row" key={polity} type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => choose(polity)} style={{ width: "100%", display: "flex", alignItems: "center", gap: ".45rem", border: 0, borderRadius: 7, background: "transparent", color: "var(--oh-grey-text)", padding: ".42rem .48rem", textAlign: "left", cursor: "pointer", fontSize: ".62rem" }} onMouseEnter={(event) => { event.currentTarget.style.background = "var(--oh-ui-hover, var(--oh-grey-raised))"; }} onMouseLeave={(event) => { event.currentTarget.style.background = "transparent"; }}>        <span style={{ width: ".42rem", height: ".42rem", borderRadius: 999, background: "var(--oh-grey-muted)", flex: "0 0 auto" }} />
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{polity}</span>
-        {notes?.[lower(polity)] && <span data-polity-picker-note="true" style={{ marginLeft: "auto", flex: "0 0 auto", border: "1px solid var(--oh-grey-border)", borderRadius: 999, color: "rgba(255,255,255,.6)", padding: ".08rem .4rem", fontSize: ".6rem", fontWeight: 720 }}>{notes[lower(polity)]}</span>}
+        {notes?.[lower(polity)] && <span data-polity-picker-note="true" style={{ marginLeft: "auto", flex: "0 0 auto", border: "1px solid var(--oh-grey-border)", borderRadius: 999, color: "var(--oh-grey-muted)", padding: ".08rem .4rem", fontSize: ".6rem", fontWeight: 720 }}>{notes[lower(polity)]}</span>}
       </button>)}
     </div>}
-    {open && query && matches.length === 0 && <div style={{ position: "absolute", zIndex: 30, left: 0, right: 0, top: "calc(100% + .28rem)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 9, background: "rgba(20,20,25,.985)", color: "rgba(255,255,255,.38)", padding: ".55rem .6rem", fontSize: ".6rem" }}>{allowUnlisted ? `No polity in this scenario matches “${query}”. Press Enter to add it as written.` : <>No canonical polity matches “{query}”.</>}</div>}
+    {open && query && matches.length === 0 && <div style={{ position: "absolute", zIndex: 30, left: 0, right: 0, top: "calc(100% + .28rem)", border: "1px solid var(--oh-grey-border)", borderRadius: 9, background: "var(--oh-grey-surface)", color: "var(--oh-grey-muted)", padding: ".55rem .6rem", fontSize: ".6rem" }}>{allowUnlisted ? `No polity in this scenario matches “${query}”. Press Enter to add it as written.` : <>No canonical polity matches “{query}”.</>}</div>}
   </div>;
 };
 
@@ -520,7 +527,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
       tone: ["joined", "accepted", "reinstated"].includes(lower(entry.action)) ? "good" : ["expelled", "withdrew", "rejected"].includes(lower(entry.action)) ? "bad" : "neutral",
     }));
     return [...formal, ...membership]
-      .sort((a, b) => b.date.localeCompare(a.date))
+      .sort((a, b) => compareGameDatesNewestFirst(a.date, b.date))
       .slice(0, 5);
   }, [selectedView?.decisionHistory, selectedHistory]);
 
@@ -703,14 +710,14 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
   // Withdrawing can end a membership at once, so it asks first, saying what the
   // charter makes of it; dissolution and expulsion only open a vote, and ask
   // more lightly.
-  const confirmed = (type, polity = "") => {
+  const confirmed = async (type, polity = "") => {
     const question = institutionLifecycleConfirmText(selectedView.institution, type, polity);
-    return !question || window.confirm(question);
+    return !question || await confirmDialog(question);
   };
-  const withdraw = () => (confirmed("withdraw")
+  const withdraw = async () => (await confirmed("withdraw")
     ? lifecycleCommand("withdraw", { type: "withdraw", polity: playerCountry, reason: clean(lifecycleReason), authority: "player" })
     : null);
-  const proposeLifecycle = (type, polity = "") => (confirmed(type, polity)
+  const proposeLifecycle = async (type, polity = "") => (await confirmed(type, polity)
     ? lifecycleCommand(`${type}:${polity}`, { type, polity, initiatedBy: playerCountry, reason: clean(lifecycleReason) })
     : null);
 

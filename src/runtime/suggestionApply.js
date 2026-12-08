@@ -14,7 +14,7 @@ import { guidanceCharLimit, normalizePackGuidance, promptCharCount, PROMPT_MODEL
 import { normalizeFeatureSettings } from "../../server/gameFeatures.js";
 import { normalizeScenarioMusic } from "../../server/scenarioMusic.js";
 import { normalizeScenarioLanguages, scenarioLanguagePack } from "../../server/scenarioLanguages.js";
-import { buildScenarioSnapshot, isDetailFieldPath, politicsEntries, POLITICS_FIELDS, POLITICS_LEDGER_KEYS, sameValue } from "./scenarioChanges.js";
+import { buildScenarioSnapshot, isDetailFieldPath, politicsEntries, POLITICS_FIELDS, POLITICS_LEDGER_KEYS, sameValue, historySetupOf } from "./scenarioChanges.js";
 import { CANON_MODEL_VERSION } from "./scenarioCanon.js";
 import { normalizeScenarioPrehistory } from "./scenarioPrehistory.js";
 
@@ -37,11 +37,11 @@ export const detailValueIn = (snapshot, change) => {
     case "politics": {
       const value = snapshot.politics?.[change.field];
       if (change.container === "value" || !change.entry) return value ?? null;
-      return politicsEntries(value, change.container, ledgerKeyOfChange(change)).get(change.entry) ?? null;
+      return politicsEntries(value, change.container, ledgerKeyOfChange(change), change.field).get(change.entry) ?? null;
     }
     case "history": {
       const history = snapshot.history ?? null;
-      if (change.part === "setup") return history ? { prompt: history.prompt, summary: history.summary, updates: history.updates } : null;
+      if (change.part === "setup") return historySetupOf(history);
       return history?.events.find((event) => event.id === change.entry) ?? null;
     }
     case "stats":
@@ -115,7 +115,7 @@ const applyPoliticsChange = (current, change) => {
   if (within) return applyLedgerChange(current, change, within);
   if (change.container === "list") {
     const list = Array.isArray(current) ? clone(current) : [];
-    const entries = [...politicsEntries(list, "list").keys()];
+    const entries = [...politicsEntries(list, "list", "", change.field).keys()];
     const index = entries.indexOf(change.entry);
     if (change.op === "remove") {
       if (index >= 0) list.splice(index, 1);
@@ -234,7 +234,7 @@ const applyHistoryChange = (current, change) => {
   const record = normalizeScenarioPrehistory(current ?? {}, { draft: true });
   if (change.part === "setup") {
     if (!isRecord(change.to)) return normalizeScenarioPrehistory({ ...record, prompt: "", summary: "", updates: {} });
-    return normalizeScenarioPrehistory({ ...record, prompt: change.to.prompt, summary: change.to.summary, updates: change.to.updates });
+    return normalizeScenarioPrehistory({ ...record, prompt: change.to.prompt, summary: change.to.summary, updates: change.to.updates, materializedDiplomacy:change.to.materializedDiplomacy??record.materializedDiplomacy });
   }
   const events = record.events.filter((event) => event.id !== change.entry);
   if (change.op !== "remove" && isRecord(change.to)) events.push({ ...clone(change.to), id: change.entry });

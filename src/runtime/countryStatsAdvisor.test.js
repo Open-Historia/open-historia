@@ -89,3 +89,38 @@ test("a single sample is not a trend", () => {
   const text = describeCountryStatsForAdvisor(ROC, { name: "Republic of China", history: [{ date: "1962-02-03", stability: 83, gdp: 433e9 }] });
   assert.doesNotMatch(text, /Recorded trend/);
 });
+
+test("authored native aliases and annual/monthly projections use dashboard reading authority",()=>{
+  const definition={custom:true,sections:[{key:"economy",label:"Economy",stats:[
+    {key:"popRate",label:"Population trend",kind:"percentage",nativeMetric:"annualPopulationGrowth",decimals:2},
+    {key:"monthly",label:"Monthly output growth",kind:"percentage",nativeMetric:"gdpGrowthMonthly",decimals:2},
+    {key:"output",label:"Output",kind:"currency",nativeMetric:"gdp",prefix:"EUR",decimals:0},
+    {key:"food",label:"Food resilience",kind:"index",nativeMetric:"foodAutonomy",decimals:0},
+    {key:"cash",label:"Cash reserves",kind:"currency",nativeMetric:"treasuryCash"},
+    {key:"missing",label:"Unassessed field",kind:"number"},
+  ]}]};
+  const text=describeCountryStatsForAdvisor({...ROC,population:{...ROC.population,annualGrowthRate:0.7}},{definition,displayCurrency:"EUR"});
+  assert.match(text,/Population trend 0.7%\/year/);
+  assert.match(text,/Monthly output growth 0.5%\/month/);
+  assert.match(text,/Output \$433,000,000,000 \(2026 USD\)/);
+  assert.match(text,/Food resilience 47\/100/);
+  assert.match(text,/Cash reserves \(see own-government financial context/);
+  assert.match(text,/Unassessed field \(not assessed\)/);
+  assert.match(text,/Player display currency \(EUR/);
+  const conflicting=describeCountryStatsForAdvisor({...ROC,customStats:{food:999}},{definition});
+  assert.match(conflicting,/Food resilience \(source review required/);
+  assert.doesNotMatch(conflicting,/Food resilience 999/);
+});
+
+test("advisors receive calculated military power without a custom power widget, including explicit zero and unknown",()=>{
+ const definition={custom:true,sections:[{label:"Realm",stats:[{key:"grain",label:"Grain",kind:"index"}]}]};
+ for(const options of [{},{definition}]){
+  assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:1234.5}),/Military power: 1,234.5 \(equivalent thousands of ordinary soldiers\)/);
+  assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:0}),/Military power: 0/);
+  assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:null}),/Military power: not assessed; do not invent a rating/);
+ }
+ const bound={custom:true,sections:[{label:"Military",stats:[{key:"power",label:"Combat power",kind:"number",nativeMetric:"militaryPower",decimals:1}]}]};
+ const text=describeCountryStatsForAdvisor(ROC,{definition:bound,militaryPower:1234.5});
+ assert.match(text,/Combat power 1,234.5 \(equivalent thousands of ordinary soldiers\)/);
+ assert.doesNotMatch(text,/Military power:/);
+});

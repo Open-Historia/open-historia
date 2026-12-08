@@ -1,14 +1,14 @@
 /*! Open Historia — war at sea: blockades © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // "Make blockades affect the economy and land war."
 //
-// A fleet could be told to blockade (the posture of that name), and the war
-// at sea fought whoever came to lift it (engine.js); but a blockade that
+// A fleet could be told to blockade, and the war
+// at sea fought whoever came to lift it (runtime/forces/naval.js); but a blockade that
 // stood did nothing to the country it was laid on. Now it does two things.
 //
-// WHAT A BLOCKADE IS. A fleet in the posture `blockade`, not beaten off,
+// WHAT A BLOCKADE IS. A fleet under an order to blockade, not beaten off,
 // lying within its reach of the coast of a country its own is at war with.
 // How hard it presses on that country, from 0 to 1, is worked out for every
-// day of a period (engine.js runNaval) from three things:
+// day of a period (runtime/forces/naval.js pressBlockades) from three things:
 //
 //   how much of the coast it closes   the country's coast is read at up to
 //                                     BLOCKADE_STATIONS_MOST places along it;
@@ -48,7 +48,7 @@
 //
 // Pure, and loads in plain Node.
 
-// The weight (a fleet's strength by what its country is, engine.js) that
+// The weight (a fleet's strength by what it is and its country, runtime/forces/naval.js) that
 // closes a place on a coast completely.
 export const BLOCKADE_CLOSES = 60;
 export const BLOCKADE_STATIONS_MOST = 48;
@@ -111,9 +111,10 @@ export const dayPressure = ({ stations = [], blockaders = [], reach = 0, km, sea
   if (stations.length === 0 || blockaders.length === 0) return { pressure: 0, covered: 0 };
   let closed = 0;
   let covered = 0;
+  let icedCount = 0;
   for (const [lng, lat] of stations) {
     if (iced && iced(lng, lat)) {
-      closed += 1;
+      icedCount += 1;
       continue;
     }
     let weight = 0;
@@ -121,6 +122,7 @@ export const dayPressure = ({ stations = [], blockaders = [], reach = 0, km, sea
     if (weight > 0) covered += 1;
     closed += Math.min(1, weight / BLOCKADE_CLOSES);
   }
+  if (covered > 0) closed += icedCount;
   return { pressure: (seaShare * closed) / stations.length, covered: covered / stations.length };
 };
 
@@ -159,7 +161,7 @@ export const normalizeBlockades = (value) => {
 // its days added to the days it had stood before; one the period no longer
 // pressed on is lifted.
 //   kept       world.blockades as the period began
-//   period     what the period's run came to (engine.js runNaval `blockades`): [{ country, by, pressure, covered, days }]
+//   period     what the period's run came to (runtime/forces/naval.js seaResult `blockades`): [{ country, by, pressure, covered, days }]
 //   fromDate   the day the period began
 export const withTurnBlockades = (kept, period, fromDate = "") => {
   const before = new Map(normalizeBlockades(kept).map((record) => [fold(record.country), record]));

@@ -2,7 +2,7 @@
 
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "./polityIdentity.js";
 import { normalizeInstitutionLogoUrl } from "./institutionLogos.js";
-import { formatGameDate, gameDateDayNumber, gameDateDaysInMonth, parseGameDate } from "./gameDates.js";
+import { compareGameDates, formatGameDate, gameDateDayNumber, gameDateDaysInMonth, parseGameDate } from "./gameDates.js";
 import { stableAsciiId } from "./stableId.js";
 
 export const INSTITUTIONS_SCHEMA_VERSION = 1;
@@ -495,16 +495,13 @@ export const normalizeInstitutionProposalConsequence = (value = {}, index = 0, w
 };
 
 const hasExactPolityKey = (world, token) => Boolean(
-  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.politicalActors?.byPolity || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.countryStats || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.powerStatus?.byPolity || {}, token)
+  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token),
 );
 
 const canonicalPolity = (value, world, identityIndex = null) => {
   const token = clean(value);
   if (!token) return "";
-  if (hasExactPolityKey(world || {}, token)) return token;
+  if (!identityIndex && hasExactPolityKey(world || {}, token)) return token;
   const identity = resolvePolityIdentity(token, world || {}, {
     allowUnknown: true,
     requireActive: false,
@@ -1114,12 +1111,13 @@ export const applyInstitutionStatusResolution = ({
   const matchingLifecycleCase = sourceProposalId
     ? Object.values(institution.lifecycleCases || {}).find((entry) => clean(entry?.proposalId) === clean(sourceProposalId)) || null
     : null;
+  const previousStatus = lower(institution.status);
   institution.status = nextStatus;
   institution.lastUpdatedDate = clean(date) || institution.lastUpdatedDate || "";
   institution.sourceProposalIds = unique([...(institution.sourceProposalIds || []), sourceProposalId], 24);
   if (matchingLifecycleCase) institution.lifecycleCases = { ...(institution.lifecycleCases || {}), [matchingLifecycleCase.id]: { ...matchingLifecycleCase, status: "resolved", resolvedDate: clean(date), updatedDate: clean(date) } };
   if (nextStatus === "dissolved") institution.dissolvedDate = clean(date) || institution.dissolvedDate || "";
-  if (nextStatus === "active" && lower(institution.status) !== "dissolved") institution.dissolvedDate = "";
+  if (nextStatus === "active" && previousStatus === "dissolved") institution.dissolvedDate = "";
   appendInstitutionMembershipHistory(institution, {
     action: nextStatus === "dissolved" ? "dissolved" : nextStatus === "active" ? "reactivated" : "role-changed",
     actor: matchingLifecycleCase?.initiatedBy || "", date: clean(date), sourceCaseId: matchingLifecycleCase?.id || "", sourceProposalId, reason: clean(note),
@@ -1278,7 +1276,7 @@ export const applyInstitutionUpdates = ({
     const id = canonicalInstitutionIdentity({ id: update.id, name: update.name, aliases: update.aliases }).id;
     const op = lower(update.op);
     const sourceEventIds = unique(update.eventIds, 24);
-    const sourceDates = sourceEventIds.map((eventId) => clean(eventById.get(eventId)?.date)).filter(Boolean).sort();
+    const sourceDates = sourceEventIds.map((eventId) => clean(eventById.get(eventId)?.date)).filter(Boolean).sort(compareGameDates);
     const updateDate = sourceDates.at(-1) || clean(stopDate);
     let institution = institutions.byId[id] || normalizeInstitutionRecord({ id, name: clean(update.name) || id, kind: update.kind || "other" }, id, world);
 
@@ -1396,7 +1394,7 @@ export const removePolityFromInstitutions = (institutionsInput, polityInput, wor
 };
 
 export const institutionsForPolity = (world, polityInput, { includeSuspended = true, includeDissolved = false, identityIndex: givenIdentityIndex = null } = {}) => {
-  const polity = canonicalPolity(polityInput, world);
+  const polity = canonicalPolity(polityInput, world, givenIdentityIndex);
   if (!polity) return [];
   const wanted = lower(polity);
   const source = world?.institutions && typeof world.institutions === "object" ? world.institutions : {};

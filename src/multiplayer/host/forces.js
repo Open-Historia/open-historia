@@ -80,7 +80,8 @@ export const deployFor = ({ world, actions }, seat, request, { orderId, unitId, 
   const owner = clean(seat);
   const type = clean(request?.type).toLowerCase();
   if (!owner) return { error: "Take a country first." };
-  if (!deployable(type, world?.allowedUnitTypes)) return { error: "This scenario does not allow that kind of unit." };
+  // (An air wing alone: armies and fleets are the forces engine's, raised in the war room. gameState.js isWorldUnit)
+  if (type !== "air" || !deployable(type, world?.allowedUnitTypes)) return { error: "This scenario does not allow that kind of unit." };
   const raised = list(world?.units).filter((unit) => same(unit?.ownerCode, owner) && clean(unit?.source) === "player" && clean(unit?.status) !== "defeated");
   if (raised.length >= MAX_UNITS_PER_PLAYER) return { error: `A player raises at most ${MAX_UNITS_PER_PLAYER} formations of their own. Stand one of them down first.` };
   const capped = orderCapRefusal(actions, owner, maxOrders);

@@ -20,7 +20,7 @@ fn input(case: &Value) -> String {
 #[test]
 fn the_rust_cleaner_writes_what_the_javascript_one_writes() {
     let cases: Vec<Value> = serde_json::from_str(CORPUS).unwrap();
-    assert!(cases.len() > 80, "{} cases", cases.len());
+    assert!(cases.len() > 140, "{} cases", cases.len());
     let mut wrong = Vec::new();
     for case in &cases {
         let name = case["name"].as_str().unwrap();
@@ -32,6 +32,29 @@ fn the_rust_cleaner_writes_what_the_javascript_one_writes() {
         }
     }
     assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+}
+
+/// The differential fuzz (`scripts/flagcraft/fuzz.mjs` writes the file: hostile inputs with the
+/// JavaScript cleaner's answer to each). Runs when `FLAGCRAFT_FUZZ_FILE` names one.
+#[test]
+fn the_rust_cleaner_agrees_on_the_fuzz_file() {
+    let Ok(file) = std::env::var("FLAGCRAFT_FUZZ_FILE") else { return };
+    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(!cases.is_empty());
+    let mut wrong = Vec::new();
+    for case in &cases {
+        let input = case["input"].as_str().unwrap();
+        let got = sanitize::document(input);
+        match (case["ok"].as_bool().unwrap(), &got) {
+            (true, Ok(svg)) if Some(svg.as_str()) == case["svg"].as_str() => {
+                assert_eq!(sanitize::document(svg).as_deref(), Ok(svg.as_str()), "cleaning twice changed {input:?}");
+            }
+            (false, Err(_)) => {}
+            _ => wrong.push(format!("{input:?}\n  JavaScript: {}\n  Rust: {got:?}", case["svg"].as_str().unwrap_or("refused"))),
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), cases.len(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
+    println!("{} fuzz inputs: the same answer as the JavaScript cleaner", cases.len());
 }
 
 #[test]

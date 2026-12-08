@@ -630,6 +630,27 @@ test("a skip's line accepting a player's offer is taken in whichever twin war th
   assert.equal(made.peaceOffers.find((entry) => entry.id === "peace:war-2:aland:3")?.status, "accepted");
 });
 
+test("a country holding only parts of regions holds land: its war is not over, and its standing counts its parts", async () => {
+  // "a war can end or territory can be taken without having full ownership of all the land in a region" (the
+  // owner, 2026-11-16): the forces engine keeps how much of a divided region each holds (world.forces.shares).
+  const { regionHoldingsFromWorld, endConqueredWars, groundReader } = await import("./warAndPeace.js");
+  const world = {
+    customRegions: true,
+    regionOwnershipOverrides: { r1: "Aland", r2: "Aland", r3: "Aland" },
+    regionSovereigntyOverrides: { r1: "Borduria" },
+    forces: { shares: { r2: { Aland: 0.7, Borduria: 0.3 } } },
+    wars: [{ id: "w1", status: "active", sideA: ["Aland"], sideB: ["Borduria"] }],
+  };
+  const held = regionHoldingsFromWorld(world);
+  assert.equal(held.get("aland"), 2.7);
+  assert.equal(held.get("borduria"), 0.3);
+  const after = endConqueredWars(world, { date: "1941-07-01", round: 3 });
+  assert.equal(after.wars.find((war) => war.id === "w1").status, "active", "Borduria still holds land");
+  // Its standing: r1 whole and seven tenths of r2, of its own regions, held by Aland.
+  const standing = groundReader(world)("w1", "Aland");
+  assert.ok(standing.taken > 0);
+});
+
 test("a treaty cession uses the map's baked donor when the old World override is sparse", () => {
   const state = world();
   delete state.regionOwnershipOverrides.b1;
@@ -645,6 +666,34 @@ test("a treaty cession uses the map's baked donor when the old World override is
   assert.equal(next.countryStats.Borduria.continuity.progressionBlocked, true,
     "the map's seed legal donor must not retain a pre-cession statistics baseline");
   assert.equal(next.countryStats.Aland.continuity.progressionBlocked, true);
+});
+
+test("a peace and a treaty's terms settle regions held in parts part by part", async () => {
+  // "fix the region-level readers" (the owner, 2026-11-24): the enemy's part of a region goes back at a peace that
+  // restores the ground, and a cession or an annexation hands over the giver's part, not the region.
+  const { peaceImpacts, termsImpacts } = await import("./warAndPeace.js");
+  const war = { id: "w1", title: "The war", status: "active", sideA: ["Aland"], sideB: ["Borduria"] };
+  const world = {
+    regionOwnershipOverrides: { r1: "Borduria", r2: "Borduria", r3: "Aland" },
+    regionSovereigntyOverrides: {},
+    forces: { shares: { r1: { Borduria: 0.6, Aland: 0.4 }, r3: { Aland: 0.8, Borduria: 0.2 } }, bases: { r1: "Borduria", r3: "Aland" } },
+  };
+  const restored = peaceImpacts(world, war, TERRITORY_RESTORED);
+  assert.deepEqual(restored.regionControlOps.map((op) => [op.regionId, op.heldBy, op.toCode]).sort(), [["r1", "Aland", "Borduria"], ["r3", "Borduria", "Aland"]]);
+  assert.deepEqual(restored.regionTransfers, []);
+  // As held: the parts are their holders' already, and stay so.
+  const held = peaceImpacts(world, war, TERRITORY_AS_HELD);
+  assert.deepEqual([held.regionTransfers, held.regionControlOps], [[], []]);
+  const regions = [{ id: "r1", name: "Klow", country: "Borduria" }, { id: "r2", name: "Wesk", country: "Borduria" }, { id: "r3", name: "Dospad", country: "Aland" }];
+  // Aland cedes its part of Klow to Borduria: that part moves, by name.
+  const ceded = termsImpacts(world, readTermsLine("as held; cede~Klow~Borduria", { from: "Aland", to: "Borduria" }), { from: "Aland", to: "Borduria", regions });
+  assert.deepEqual(ceded.impacts.regionTransfers.map((entry) => [entry.regionId, entry.heldBy, entry.toCode]), [["r1", "Aland", "Borduria"]]);
+  assert.deepEqual(ceded.ceded, [{ region: "Klow", to: "Borduria" }]);
+  // Borduria annexed: Wesk whole, and its parts of Klow and Dospad, are Aland's.
+  const annexed = termsImpacts(world, readTermsLine("annex~Borduria~Aland", { from: "Aland", to: "Borduria" }), { from: "Aland", to: "Borduria", regions });
+  const parts = annexed.impacts.regionTransfers.filter((entry) => entry.heldBy).map((entry) => [entry.regionId, entry.heldBy, entry.toCode]).sort();
+  assert.deepEqual(parts, [["r1", "Borduria", "Aland"], ["r3", "Borduria", "Aland"]]);
+  assert.ok(annexed.impacts.regionTransfers.some((entry) => entry.regionId === "r2" && !entry.heldBy && entry.toCode === "Aland"));
 });
 
 // One maker's terms to two people in one war and round had one id, and the second took the first's place without a
@@ -711,4 +760,30 @@ test("refusing a call to arms marks the broken alliance endApplied so onEnd does
   const afterTurn = turnAgreements({ world: refused, days: 30, date: "1914-05-05", round: 4, regions }).world;
   const scoreAfterTurn = afterTurn.relations.find((r) => [r.a, r.b].sort().join("|") === "Aland|Border Guard")?.score;
   assert.equal(scoreAfterTurn, 30, "onEnd did not double-fire after onBreak");
+});
+
+test("same-day separate peaces with one payer preserve both reparation obligations through World reload",()=>{
+  const id="war-"+ "x".repeat(130)+"-r2";
+  const state=world({wars:[{...WAR,id,sideA:["Aland","Cisland"],sideB:["Borduria"]}]});
+  const before=structuredClone(state),date="1915-01-10",players=["Aland","Cisland"];
+  const settle=(input,receiver)=>makePeace(input,{warId:id,from:"Borduria",to:receiver,date,round:9,players,
+    terms:{territory:TERRITORY_RESTORED,reparations:{payer:"Borduria",receiver,share:0.02,years:2}}});
+  const first=settle(state,"Aland");
+  assert.equal(first.reparations.length,1);
+  assert.equal(first.reparations[0].warId,id);
+  assert.equal(first.wars.find(row=>row.id===id).status,"active");
+  const second=settle(first,"Cisland");
+  assert.equal(second.wars.find(row=>row.id===id).status,"ended");
+  assert.equal(second.reparations.length,2);
+  assert.equal(second.peaceTreaties.length,2);
+  assert.equal(new Set(second.peaceTreaties.map(row=>row.id)).size,2);
+  assert.ok(second.peaceTreaties.every(row=>row.warId===id));
+  assert.deepEqual(second.peaceTreaties[0],first.peaceTreaties[0]);
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(second))).peaceTreaties,second.peaceTreaties);
+  assert.equal(new Set(second.reparations.map(row=>row.id)).size,2);
+  assert.deepEqual(second.reparations.map(row=>row.receiver).sort(),["Aland","Cisland"]);
+  assert.deepEqual(second.reparations[0],first.reparations[0]);
+  assert.ok(second.reparations.every(row=>row.warId===id&&row.paidDays===0));
+  assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(second))).reparations,second.reparations);
+  assert.deepEqual(state,before);
 });

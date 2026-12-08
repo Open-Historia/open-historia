@@ -44,8 +44,9 @@
 // Everything here takes a world and returns one: nothing is read or written
 // but what it is handed, so the same turn applied twice is the same world.
 
-import { TREATY_BROKEN_REPUTATION, agreementsWithout, callsForTurn, defendersOf, honoursCall, normalizeCallsToArms, reputationAfterBreaking } from "../../runtime/alliances.js";
+import { TREATY_BROKEN_REPUTATION, agreementsWithout, agreementForCallReference, callsForTurn, defendersOf, honoursCall, normalizeCallsToArms, reputationAfterBreaking } from "../../runtime/alliances.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
+import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { applyCountryStatPatchToWorld, applyEventImpactsToWorld } from "../../runtime/gameState.js";
 import {
   TERRITORY_AS_HELD,
@@ -58,6 +59,7 @@ import {
   offerFromAi,
   openOfferBetween,
   peaceOfferId,
+  peaceTreatyId,
   reparationsDue,
   reparationsOf,
   treatyFromSkip,
@@ -69,13 +71,12 @@ import { withTurnTreatyOffers } from "../../runtime/treatyOffers.js";
 import { landWeightsOf } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { normalizeWarWeariness, wearinessGoingIn, wearinessOf, withTurnWeariness } from "../../runtime/warWeariness.js";
-import { wearinessFromStrikes } from "../../runtime/fronts/airStrike.js";
 import { economyRate, withTurnResources } from "../../runtime/warResources.js";
 import { withTurnAttrition } from "../../runtime/attrition.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
-import { applyAgreementEffect } from "./agreementEngine.js";
+import { applyAgreementEffectList } from "./agreementEngine.js";
 import { normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
 import { annexationImpacts, regionOwnerNow, regionsHeldBy } from "../../runtime/gmAnnex.js";
 
@@ -97,11 +98,27 @@ const settleable = (war) => ["active", "ceasefire"].includes(fold(war?.status ||
 // in lower case to the count. Right for a map whose every region the world
 // lists (a hand-drawn one); the turn counts them from the map itself
 // (frontApply.js regionHoldingsOf).
+// A region held in parts (world.forces.shares, the forces engine's: runtime/dividedRegions.js), as long as it stands:
+// { holder: share }, or {} for one held whole.
+const splitOf = (world, regionId) => record(sharesHeld(world, regionId, clean(world?.groupAreas?.[regionId]) || clean(world?.regionOwnershipOverrides?.[regionId])));
+
 export const regionHoldingsFromWorld = (world) => {
   const held = new Map();
-  for (const holder of Object.values(record(world?.regionOwnershipOverrides))) {
-    const key = fold(holder);
-    if (key) held.set(key, (held.get(key) ?? 0) + 1);
+  // A region held in parts counts for each of its holders as much of it as each holds: a country holding parts of
+  // regions holds land.
+  const add = (name, amount) => {
+    const key = fold(name);
+    if (key && amount > 0) held.set(key, (held.get(key) ?? 0) + amount);
+  };
+  const ownership = record(world?.regionOwnershipOverrides);
+  for (const [regionId, holder] of Object.entries(ownership)) {
+    const split = splitOf(world, regionId);
+    if (Object.keys(split).length > 0) for (const [name, share] of Object.entries(split)) add(name, Number(share));
+    else add(holder, 1);
+  }
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
+    if (regionId in ownership) continue;
+    for (const [name, share] of Object.entries(splitOf(world, regionId))) add(name, Number(share));
   }
   // (`complete` where the world lists every region: a country it gives none holds no land at all.)
   return world?.customRegions === true ? Object.assign(held, { complete: true }) : held;
@@ -115,7 +132,24 @@ export const regionHoldingsFromWorld = (world) => {
 export const groundReader = (world, held = null) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
   const ownership = record(world?.regionOwnershipOverrides);
-  const occupied = Object.entries(record(world?.regionSovereigntyOverrides)).map(([regionId, sovereign]) => [fold(sovereign), fold(ownership[regionId])]).filter(([sovereign, holder]) => sovereign && holder && sovereign !== holder);
+  const sovereignty = record(world?.regionSovereigntyOverrides);
+  // [lawful owner, holder, how much]: a region held whole by another than its lawful owner, or of one held in parts
+  // what each but its lawful owner holds of it.
+  const occupied = [];
+  for (const [regionId, sovereign] of Object.entries(sovereignty)) {
+    if (Object.keys(splitOf(world, regionId)).length > 0) continue;
+    const lawful = fold(sovereign);
+    const holder = fold(ownership[regionId]);
+    if (lawful && holder && lawful !== holder) occupied.push([lawful, holder, 1]);
+  }
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
+    const lawful = fold(sovereignty[regionId] ?? ownership[regionId]);
+    if (!lawful) continue;
+    for (const [name, share] of Object.entries(splitOf(world, regionId))) {
+      const holder = fold(name);
+      if (holder && holder !== lawful && Number(share) > 0) occupied.push([lawful, holder, Number(share)]);
+    }
+  }
   const cache = new Map();
   const read = (warId) => {
     if (cache.has(warId)) return cache.get(warId);
@@ -124,12 +158,12 @@ export const groundReader = (world, held = null) => {
     const sideOf = (name) => (sides[0].has(name) ? 0 : sides[1].has(name) ? 1 : -1);
     const lost = new Map();
     const taken = new Map();
-    for (const [sovereign, holder] of occupied) {
+    for (const [sovereign, holder, amount] of occupied) {
       const from = sideOf(sovereign);
       const to = sideOf(holder);
       if (from < 0 || to < 0 || from === to) continue;
-      lost.set(sovereign, (lost.get(sovereign) ?? 0) + 1);
-      taken.set(holder, (taken.get(holder) ?? 0) + 1);
+      lost.set(sovereign, (lost.get(sovereign) ?? 0) + amount);
+      taken.set(holder, (taken.get(holder) ?? 0) + amount);
     }
     // A country's own regions: those it holds, less what it holds of others', and what others hold of its own.
     const own = (name) => Math.max(1, (holdings.get(name) ?? 0) - (taken.get(name) ?? 0) + (lost.get(name) ?? 0));
@@ -194,21 +228,26 @@ export const withReputation = (world, name, value) => {
 // AI/agreementEngine.js); an agreement with none written costs nothing more. A member of an institution
 // that will not fight keeps its seat, and its standing falls by TREATY_BROKEN_REPUTATION: an institution's
 // charter is no agreement with effects of its own.
-export const withTreatyBroken = (world, { ally, via }, { date = "", round = 0, regions = [] } = {}) => {
+export const withTreatyBroken = (world, { ally, via }, { date = "", round = 0, regions = [], onPayment } = {}) => {
   // (An agreement the story itself ended while its partner was attacked, "ended", is broken by the one bound
   // to defend: its breach is carried out here, and not again as its end, endApplied.)
-  const agreement = ["agreement", "ended"].includes(via?.kind) ? list(world?.agreements).find((entry) => clean(entry?.id) === clean(via.id)) : null;
+  const agreement = agreementForCallReference(world?.agreements,via);
+  // An unresolved old Agreement reference is not an institutional breach.
+  // Do not mutate the wrong treaty or impose an unrelated reputation penalty.
+  if(["agreement","ended"].includes(via?.kind)&&!agreement)return world;
   if (agreement) {
+    // Multiple wars may call the same ally under the same treaty. A prior
+    // departure/settled end is not a second breach; distinct remaining
+    // members of a multilateral treaty may still leave independently.
+    if(agreement.endApplied===true||!list(agreement.parties).some(party=>fold(party)===fold(ally)))return world;
     let next = { ...world, agreements: agreementsWithout(world?.agreements, { ...via, kind: "agreement" }, ally, { date, round }) };
     const effects = normalizeAgreementEffects(agreement.effects);
-    for (const effect of list(effects?.onBreak)) {
-      next = applyAgreementEffect(next, agreement, effect, { scale: "once", date, round, regions, breaker: clean(ally) });
-    }
+    next = applyAgreementEffectList(next, agreement, "onBreak", { date, round, regions, breaker: clean(ally), onPayment });
     if (effects) {
       next = {
         ...next,
         agreements: list(next.agreements).map((entry) => {
-          if (clean(entry?.id) !== clean(agreement.id)) return entry;
+          if (entry?.id !== agreement.id) return entry;
           const ended = via.kind === "ended" || fold(entry?.status) === "ended";
           return ended ? { ...entry, brokenBy: clean(ally), effectsApplied: true, endApplied: true } : entry;
         }),
@@ -229,6 +268,9 @@ export const withTreatyBroken = (world, { ally, via }, { date = "", round = 0, r
 // What a peace does to the ground: for every region one side of the war holds
 // and that is lawfully the other's, a cession to whoever holds it ("as held")
 // or its return to whose it is ("restored"). As an event's impacts.
+// Of a region held in parts (runtime/dividedRegions.js), each part the other side holds: restored, each such part
+// goes back (a control entry with `heldBy`: that part moves, gameState.js); as held, its ground is already its
+// holder's and stays so, and the title follows the part of the region's holder in the records where that is one.
 //   leaving   a separate peace's countries (leavingByPeace): only the ground
 //             between them and the side they fought is settled, and what the
 //             others hold of each other's is theirs to fight over still
@@ -237,10 +279,32 @@ export const peaceImpacts = (world, war, territory, { leaving = null } = {}) => 
   const sideOf = (name) => (sides[0].has(fold(name)) ? 0 : sides[1].has(fold(name)) ? 1 : -1);
   const leavers = leaving ? new Set(list(leaving).map(fold)) : null;
   const ownership = record(world?.regionOwnershipOverrides);
+  const sovereignty = record(world?.regionSovereigntyOverrides);
   const note = `Peace: ${clean(war?.title) || clean(war?.id)}`;
   const regionTransfers = [];
   const regionControlOps = [];
-  for (const [regionId, sovereign] of Object.entries(record(world?.regionSovereigntyOverrides))) {
+  for (const regionId of Object.keys(record(world?.forces?.shares))) {
+    const split = splitOf(world, regionId);
+    if (Object.keys(split).length === 0) continue;
+    const holder = clean(ownership[regionId]);
+    const lawful = clean(sovereignty[regionId]) || holder;
+    const from = sideOf(lawful);
+    if (!lawful || from < 0) continue;
+    for (const [name, share] of Object.entries(split)) {
+      const to = sideOf(name);
+      if (!(Number(share) > 0) || to < 0 || to === from) continue;
+      if (leavers && !leavers.has(fold(lawful)) && !leavers.has(fold(name))) continue;
+      if (territory === TERRITORY_AS_HELD) {
+        if (fold(name) === fold(holder)) regionTransfers.push({ regionId, fromCode: lawful, toCode: clean(name), heldBy: clean(name), basis: "treaty", note });
+      } else {
+        regionControlOps.push({ op: "control", regionId, fromCode: clean(name), toCode: lawful, heldBy: clean(name), basis: "treaty", note });
+        if (fold(name) === fold(holder)) regionControlOps.push({ op: "clear_contest", regionId, fromCode: lawful, claimantCode: holder, clearAll: false, note });
+      }
+    }
+  }
+  for (const [regionId, sovereign] of Object.entries(sovereignty)) {
+    // (A region held in parts is settled part by part, above.)
+    if (Object.keys(splitOf(world, regionId)).length > 0) continue;
     const holder = clean(ownership[regionId]);
     const from = sideOf(sovereign);
     const to = sideOf(holder);
@@ -284,27 +348,50 @@ export const termsImpacts = (world, terms, { from = "", to = "", regions = [], n
     if (!id || fold(holder) === fold(receiver)) return;
     moves.set(id, { id, name: clean(region?.name) || id, from: holder, to: receiver });
   };
+  // Of a region held in parts (runtime/dividedRegions.js), a giver's part moves, not the region: { id: { ... } }.
+  const parts = new Map();
+  const partOfIn = (region, name) => Number(splitOf(world, clean(region?.id))[Object.keys(splitOf(world, clean(region?.id))).find((key) => fold(key) === fold(name)) ?? ""] ?? 0);
+  const divided = (region) => Object.keys(splitOf(world, clean(region?.id))).length > 0;
+  const movePart = (region, giver, receiver) => {
+    const id = clean(region?.id);
+    const key = `${id}|${fold(giver)}`;
+    if (!id || fold(giver) === fold(receiver) || parts.has(key)) return;
+    parts.set(key, { regionId: id, regionName: clean(region?.name) || id, fromCode: clean(giver), toCode: clean(receiver), heldBy: clean(giver), basis: "treaty", ...(note ? { note } : {}) });
+  };
   for (const entry of list(read.cessions)) {
     const giver = otherOf(entry.to);
-    const gives = (region) => fold(regionOwnerNow(region, overrides)) === fold(giver) || fold(sovereignty[clean(region?.id)]) === fold(giver);
+    const gives = (region) => (divided(region)
+      ? partOfIn(region, giver) > 0
+      : fold(regionOwnerNow(region, overrides)) === fold(giver) || fold(sovereignty[clean(region?.id)]) === fold(giver));
     const region = catalog.find((candidate) => gives(candidate) && (fold(candidate?.name) === fold(entry.region) || clean(candidate?.id) === clean(entry.region)));
     if (!region) {
       missed.push(entry);
       continue;
     }
-    move(region, entry.to);
+    if (divided(region)) movePart(region, giver, entry.to);
+    else move(region, entry.to);
     ceded.push({ region: clean(region.name) || clean(region.id), to: entry.to });
   }
   if (read.annexed?.country && read.annexed.by) {
     const annexed = clean(read.annexed.country);
     for (const region of catalog) {
       const id = clean(region?.id);
+      // Its part of a region held in parts is the annexer's; the others keep theirs.
+      if (divided(region)) {
+        if (partOfIn(region, annexed) > 0) movePart(region, annexed, read.annexed.by);
+        continue;
+      }
       if (fold(regionOwnerNow(region, overrides)) === fold(annexed) || (id && fold(sovereignty[id]) === fold(annexed))) move(region, read.annexed.by);
     }
     // (A region only the world lists, handed to it by an override.)
-    for (const region of regionsHeldBy([], overrides, annexed)) if (!moves.has(region.id)) move(region, read.annexed.by);
+    for (const region of regionsHeldBy([], overrides, annexed)) if (!moves.has(region.id) && !divided(region)) move(region, read.annexed.by);
+    // (And its part of every region held in parts, whether or not the catalog lists it.)
+    for (const id of Object.keys(record(world?.forces?.shares))) {
+      const region = catalog.find((candidate) => clean(candidate?.id) === id) ?? { id, name: id };
+      if (partOfIn(region, annexed) > 0) movePart(region, annexed, read.annexed.by);
+    }
   }
-  const impacts = { regionTransfers: [], regionControlOps: [] };
+  const impacts = { regionTransfers: [...parts.values()], regionControlOps: [] };
   for (const receiver of new Set([...moves.values()].map((entry) => entry.to))) {
     const part = annexationImpacts(world, [...moves.values()].filter((entry) => entry.to === receiver), receiver, note);
     impacts.regionTransfers.push(...part.regionTransfers);
@@ -446,8 +533,8 @@ export const makePeace = (world, { warId = "", from = "", to = "", terms = null,
   }).world;
   const [sideA, sideB] = sidesOf(war);
   const treaty = {
-    id: `treaty:${clean(warId)}:${clean(date)}${leaving ? `:${leaving.map(fold).join("+")}` : ""}`,
-    warId: clean(warId),
+    id: peaceTreatyId({ warId: war.id, from, to, date, left: leaving }),
+    warId: war.id,
     title: clean(war.title) || clean(warId),
     date: clean(date),
     round: turn,
@@ -464,7 +551,7 @@ export const makePeace = (world, { warId = "", from = "", to = "", terms = null,
   const answered = (entry, ...names) => ended.has(clean(entry?.warId)) && entry.status === "open" && (!leaving || names.some((name) => leavers.has(fold(name))));
   return {
     ...next,
-    reparations: normalizeReparations([...list(next.reparations), ...reparationsOf(read, { warId, date })]),
+    reparations: normalizeReparations([...list(next.reparations), ...reparationsOf(read, { warId: war.id, date })]),
     peaceTreaties: normalizePeaceTreaties([...list(next.peaceTreaties).filter((entry) => entry?.id !== treaty.id), treaty]),
     peaceOffers: normalizePeaceOffers(list(next.peaceOffers).map((offer) => (answered(offer, offer.from, offer.to) ? { ...offer, status: "lapsed", answeredRound: turn } : offer))),
     callsToArms: normalizeCallsToArms(list(next.callsToArms).map((call) => (answered(call, call.defender, call.ally) ? { ...call, status: "lapsed", answeredRound: turn } : call))),
@@ -487,9 +574,15 @@ const twinWarsOf = (world, war) => {
 
 // A world with a period's reparations paid: on the backend of each sheet, the
 // payer owes more by what it paid and the receiver less.
-const withReparationsPaid = (world, days) => {
+const withReparationsPaid = (world, days, deferredReparationIds = []) => {
   const gdpOf = (name) => figure(record(world?.countryStats)[sheetKeyOf(world, name)]?.economy?.gdp);
-  const due = reparationsDue(world?.reparations, { days, gdpOf });
+  const deferred=new Set(deferredReparationIds);
+  const entries=normalizeReparations(world?.reparations);
+  const due = reparationsDue(deferred.size?entries.filter(entry=>!deferred.has(entry.id)):world?.reparations, { days, gdpOf });
+  if(deferred.size){
+    const remaining=new Map(due.reparations.map(entry=>[entry.id,entry]));
+    due.reparations=entries.flatMap(entry=>deferred.has(entry.id)?[entry]:remaining.has(entry.id)?[remaining.get(entry.id)]:[]);
+  }
   if (due.payments.length === 0) return list(world?.reparations).length === due.reparations.length && due.reparations.every((entry, at) => entry.paidDays === world.reparations[at]?.paidDays) ? world : { ...world, reparations: due.reparations };
   const next = { ...world, reparations: due.reparations, countryStats: { ...record(world.countryStats) } };
   const owes = (name, points) => {
@@ -518,10 +611,10 @@ const withReparationsPaid = (world, days) => {
 //               [{ from, to, terms }] (peaceTerms.js readTreatyLines), each
 //               checked before it is made
 //   onRefused   (treaty with its `reason`) => anything, for each one refused
-export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [] } = {}) => {
+export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [], deferredReparationIds = [], onPayment } = {}) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
   const turn = Math.max(0, Math.round(figure(round)));
-  let next = withReparationsPaid(world, days);
+  let next = withReparationsPaid(world, days, deferredReparationIds);
 
   // ---- alliances come due ----
   const fought = new Set(list(baseWorld?.wars).filter(active).map((war) => clean(war.id)));
@@ -566,7 +659,7 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
       limit: Infinity,
     }).world;
   }
-  for (const entry of broken) next = withTreatyBroken(next, entry, { date, round: turn, regions });
+  for (const entry of broken) next = withTreatyBroken(next, entry, { date, round: turn, regions, onPayment });
   next = { ...next, callsToArms: due.calls };
 
   // ---- weariness ----
@@ -581,8 +674,6 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
     blockades: fronts?.sea?.blockades,
     // (And what attrition took, where the scenario's wars count it: runtime/fronts/attrition.js.)
     attrition: fronts?.attrition,
-    // (And what the war room's air strikes on its cities did: runtime/fronts/airStrike.js.)
-    bombed: wearinessFromStrikes(fronts?.airStrikes),
   });
   next = { ...next, warWeariness: weariness };
   // What attrition has cost each country at war (runtime/attrition.js).
@@ -846,13 +937,13 @@ export const answerPeaceProposal = (world, { from = "", to = "", verdict = null,
 // A world with a call to arms answered.
 //   honour   true joins the war on the defender's side; false breaks the treaty
 // The same world when the call is not open.
-export const answerCallToArms = (world, callId, honour, { date = "", round = 0, regions = [] } = {}) => {
+export const answerCallToArms = (world, callId, honour, { date = "", round = 0, regions = [], onPayment } = {}) => {
   const calls = normalizeCallsToArms(world?.callsToArms);
   const call = calls.find((entry) => entry.id === clean(callId, 120));
   if (!call || call.status !== "open") return world;
   const turn = Math.max(1, Math.round(figure(round)));
   const answered = (status) => calls.map((entry) => (entry.id === call.id ? { ...entry, status, answeredRound: turn } : entry));
-  if (!honour) return { ...withTreatyBroken(world, call, { date, round: turn, regions }), callsToArms: answered("refused") };
+  if (!honour) return { ...withTreatyBroken(world, call, { date, round: turn, regions, onPayment }), callsToArms: answered("refused") };
   const war = list(world?.wars).find((entry) => clean(entry?.id) === call.warId);
   if (!war || !active(war)) return { ...world, callsToArms: answered("lapsed") };
   const side = sidesOf(war)[0].some((member) => fold(member) === fold(call.defender)) ? "join-a" : "join-b";
@@ -878,7 +969,7 @@ export const answerCallToArms = (world, callId, honour, { date = "", round = 0, 
 // nothing was done ("" when something was), `accepted` whether an offer or a
 // call was taken, `offerId` the terms a "propose" put.
 //   chatId, messageId   for "propose": the thread and the message that put the terms
-export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "", country = "", players = [], date = "", round = 0, chatId = "", messageId = "", regions = [] } = {}) => {
+export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "", country = "", players = [], date = "", round = 0, chatId = "", messageId = "", regions = [], onPayment } = {}) => {
   const who = fold(country);
   const nothing = (error) => ({ world, error, accepted: false, to: "" });
   if (!who) return nothing("nobody");
@@ -896,7 +987,7 @@ export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "
     const call = normalizeCallsToArms(world?.callsToArms).find((entry) => entry.id === clean(ref, 120));
     if (!call || call.status !== "open") return nothing("not-open");
     if (fold(call.ally) !== who) return nothing("not-yours");
-    return { world: answerCallToArms(world, call.id, op === "honour", { date, round, regions }), error: "", accepted: op === "honour", to: call.defender };
+    return { world: answerCallToArms(world, call.id, op === "honour", { date, round, regions, onPayment }), error: "", accepted: op === "honour", to: call.defender };
   }
   if (op === "propose") {
     const put = proposePeace(world, { warId: ref, from: country, to, terms, players, date, round, chatId, messageId });

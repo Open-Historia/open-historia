@@ -1,0 +1,261 @@
+/*! Open Historia — forces: the troops carried by sea and air, and caught on the way © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// "build all those things" (the owner, 2026-11-30): a formation that crosses the sea or flies is carried, and can be
+// caught on the way. (The wings themselves, their missions and the war in the air are airWar.js's.)
+//
+// SEALIFT. A formation crosses the sea only carried: its country's TRANSPORTS lift so many formations at once (fleets.js
+// liftOf), those aboard a transport told to carry them and those sailing by themselves all counted. Where the game
+// keeps no navies a country with any navy at all has its merchant shipping (runtime/unitTypeSets.js). One that comes
+// to the quay with no room left waits there. A country with no ships carries nobody by sea. A country nobody plays
+// sends nobody by sea where the enemy holds the water at the quay (naval.js seaHeld): a landing is made only where the
+// lane can be held.
+//
+// AIRLIFT. A country's wings of a type that carries troops fly its formations, so many at once (their type's `carries`
+// at their strength), straight over anything, as far as their range in a day: they land where they were sent, on an
+// enemy's ground conquering as a landing does.
+//
+// INTERCEPTION. Each day, a formation afloat (sailing by itself or aboard a transport) or flying may be caught: by the
+// enemy's wings with a weapon for ships or troops that are within their range and find it (the more for those sent
+// against shipping or submarines, HUNT), by his warships with a weapon for aircraft for a formation flying low over
+// them (naval.js cuts up those afloat itself), and less so where its own side's wings or warships are about (COVER).
+// The chance grows with what is against it and never reaches INTERCEPT_MOST; a hit costs HIT_SHARE of what it has,
+// drawn from the run's seed.
+//
+// STORY STRIKES. A strike an event tells of, on its day, is flown by the country's wing nearest the place that can reach
+// it and has a weapon for troops (storyBomb): it is given the strike, and flies it that day (airWar.js).
+//
+// Pure, the same on every machine, and runs in bare node.
+
+import { weaponOn } from "./arms.js";
+import { PLAIN_RANGE_KM, inRange, sendWings } from "./airWar.js";
+import { FULL_STRENGTH } from "./constants.js";
+import { drawFrom, kmBetween, pointBetween } from "./globe.js";
+import { seaHeld } from "./naval.js";
+import { nameKey } from "./parties.js";
+
+export const WING_CATCH = Object.freeze({ sea: 0.16, air: 0.22 });
+export const HUNT = 3;
+// What a warship's guns for aircraft of power 1 catch of troops flown low over it, a day, at no distance.
+export const SHIP_CATCH = 0.05;
+export const COVER_KM = 320;
+export const COVER = 0.3;
+export const INTERCEPT_MOST = 0.9;
+export const HIT_SHARE = Object.freeze([0.3, 0.85]);
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const clean = (value, most = 160) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most);
+const clamp01 = (value) => Math.min(1, Math.max(0, value));
+
+// The year of a date ("1944-06-06"; a year before Christ is negative), or null.
+export const yearOf = (date) => {
+  const match = clean(date).match(/^(-?\d+)/);
+  return match ? Number(match[1]) : null;
+};
+
+// What the weather lets fly over a region today, 0 to 1: the weather the land war is fought in (run.js weatherAt,
+// conditions.js skyOn: 0 in a storm, a blizzard or fog). With no weather (a scenario without it), everything flies.
+export const fliesAt = (run, region) => {
+  if (typeof run.weatherAt !== "function") return 1;
+  const air = Number(run.weatherAt(region, run.day)?.air);
+  return Number.isFinite(air) ? clamp01(air) : 1;
+};
+
+// Formations of a country flown to a place by the story or a player: those nearest it, so many (all for 0), given
+// to take it where it is the enemy's and to hold it where it is not, as they land.
+export const flyTo = (run, owner, { troops, place, by = "story" }) => {
+  const sent = airlift(run, owner, troops, place);
+  if (sent.flown.length === 0) return { done: false, reason: sent.reason };
+  const holder = run.holders.holder(place.region);
+  const enemy = run.relations.hostile(owner, holder);
+  const id = run.atlas.regions[place.region].id;
+  run.give({ owner, by, kind: enemy ? "take" : "move", units: sent.flown.map((troop) => troop.id), ...(enemy ? { regions: [id] } : { to: place.at }) });
+  return { done: true, flown: sent.flown.length };
+};
+
+// The drops a player asked for (ops.js airborne), flown on the run's first morning, each its formations to their region,
+// given to take it (flyTo). Those that cannot be flown are told as such.
+export const dropTroops = (run) => {
+  for (const drop of run.drops ?? []) {
+    const region = run.atlas.indexOf.get(drop.region);
+    if (region === undefined || region < 0) continue;
+    const wanted = new Set(drop.units);
+    const troops = run.troops.filter((troop) => !troop.gone && wanted.has(troop.id));
+    const done = flyTo(run, drop.owner, { troops, place: { region, at: drop.at }, by: "player" });
+    if (!done.done) run.say({ k: "drop refused", owner: drop.owner, at: region, why: done.reason });
+  }
+  run.drops = [];
+};
+
+// A strike the story tells of, on its day: the country's wing nearest the place that reaches it with a weapon for
+// troops or bases is sent to strike it today. False where it has none.
+//   strike   { owner, place: { at: [lng, lat] }, count, ref }
+export const storyBomb = (run, strike) => {
+  if (!strike?.place?.at || !(run.wings?.length > 0)) return false;
+  const key = nameKey(strike.owner);
+  const able = run.wings.filter((wing) => !wing.gone && wing.key === key && (weaponOn(wing.fig, "troops") || weaponOn(wing.fig, "bases")) && inRange(run, wing, strike.place.at));
+  if (able.length === 0) return false;
+  const sent = sendWings(run, strike.owner, { ids: able.map((wing) => wing.id), count: Math.max(1, Math.min(able.length, Math.round(Number(strike.count) || 1))), mission: "strike", to: strike.place.at, by: "story" });
+  return sent.length > 0;
+};
+
+// ---- sealift ----------------------------------------------------------------------------
+
+// What a country can carry by sea at once, and what it is carrying today.
+const shippingOf = (run, troop) => {
+  run.shipping = run.shipping && run.shipping.day === run.day ? run.shipping : { day: run.day, of: new Map() };
+  let entry = run.shipping.of.get(troop.key);
+  if (!entry) {
+    let lift = 0;
+    if (run.naviesKept) {
+      for (const ship of run.fleets) if (!ship.gone && ship.fig.lift > 0 && ship.key === troop.key) lift += ship.fig.lift * (ship.strength / FULL_STRENGTH);
+    } else if (run.seaWorthOf(troop.owner) > 0) lift = run.merchant.lift;
+    let used = 0;
+    for (const other of run.troops) if (!other.gone && other.key === troop.key && (other.region < 0 && !other.flight)) used += 1;
+    entry = { lift: Math.floor(lift), used };
+    run.shipping.of.set(troop.key, entry);
+  }
+  return entry;
+};
+
+// Whether a formation goes where it goes by its staff's order (or by none): not the story's, a player's or a general's.
+const staffSent = (run, troop) => {
+  if (!troop.orderId) return true;
+  const order = run.orders.find((entry) => entry.id === troop.orderId);
+  return !order || order.by === "staff";
+};
+
+// Whether a formation at the quay finds room to sail: taken where it does.
+export const mayEmbark = (run, troop) => {
+  // (A country nobody plays sails only where its side holds the water at the quay.)
+  // (Its staff's own sending, that is: one the story or a player ordered goes whatever the odds.)
+  if (run.playedSea && !run.playedSea.has(troop.key) && staffSent(run, troop) && !seaHeld(run, troop.owner, troop.lng, troop.lat)) return false;
+  const entry = shippingOf(run, troop);
+  if (entry.used >= entry.lift) return false;
+  entry.used += 1;
+  return true;
+};
+
+// ---- airlift ----------------------------------------------------------------------------
+
+// What carries a country's troops by air: its wings of a type that carries troops, fit to fly, as { km, most }: how far
+// they fly in a day (the farthest one's range) and how many formations they take at once (each its type's count at
+// its strength). null for a country with none.
+export const airliftOf = (run, owner = "") => {
+  const key = nameKey(owner);
+  let km = 0;
+  let most = 0;
+  for (const wing of run.wings ?? []) {
+    if (wing.gone || wing.key !== key || !(wing.fig.lift > 0) || wing.mission?.kind === "grounded") continue;
+    km = Math.max(km, wing.fig.range || PLAIN_RANGE_KM);
+    most += wing.fig.lift * (wing.strength / FULL_STRENGTH);
+  }
+  return most > 0 ? { km, most: Math.max(1, Math.floor(most)) } : null;
+};
+
+// How many formations a country can have in the air at once.
+export const airliftMost = (run, owner) => airliftOf(run, owner)?.most ?? 0;
+
+// Formations of a country flown to a place. Returns the formations taken up, or a reason none could be.
+//   troops   the formations to fly, nearest first; place { region, at }
+export const airlift = (run, owner, troops, place) => {
+  const carrier = airliftOf(run, owner);
+  if (!carrier) return { flown: [], reason: "it has no aircraft that carry troops" };
+  const key = nameKey(owner);
+  const most = carrier.most;
+  let aloft = 0;
+  for (const troop of run.troops) if (!troop.gone && troop.key === key && troop.flight) aloft += 1;
+  const flown = [];
+  for (const troop of troops) {
+    if (aloft >= most) break;
+    if (troop.gone || troop.flight || troop.aboard || troop.region < 0 || troop.key !== key) continue;
+    troop.flight = { to: [...place.at], region: place.region, km: carrier.km, from: troop.region };
+    troop.route = null;
+    run.say({ k: "airlifted", id: troop.id, owner: troop.owner, at: troop.region, to: place.region });
+    aloft += 1;
+    flown.push(troop);
+  }
+  return flown.length > 0 ? { flown } : { flown, reason: `it can fly no more than ${most} at once` };
+};
+
+// The day's flying: each formation aloft goes straight on, and lands where it was sent.
+export const flyTroops = (run) => {
+  for (const troop of run.troops) {
+    if (troop.gone || !troop.flight) continue;
+    const { to, region, km } = troop.flight;
+    if (troop.region >= 0) troop.region = -1;
+    const left = kmBetween(troop.lng, troop.lat, to[0], to[1], run.atlas.measure);
+    troop.fromLng = troop.lng;
+    troop.fromLat = troop.lat;
+    if (left <= km) {
+      troop.lng = to[0];
+      troop.lat = to[1];
+      troop.flight = null;
+      troop.region = region;
+      run.entered(troop, region);
+      run.say({ k: "landed", id: troop.id, owner: troop.owner, at: region, on: run.holders.holder(region), by: "air" });
+      continue;
+    }
+    const next = pointBetween(troop.lng, troop.lat, to[0], to[1], km / left, run.atlas.measure);
+    troop.lng = next[0];
+    troop.lat = next[1];
+    troop.moved = km;
+  }
+};
+
+// ---- interception -----------------------------------------------------------------------
+
+// Whether a formation afloat or flying is caught today, and by whom; a hit costs it a share of what it has.
+export const interceptCarried = (run) => {
+  const wings = (run.wings ?? []).filter((wing) => !wing.gone && wing.strength > 0 && wing.mission?.kind !== "grounded" && (weaponOn(wing.fig, "ships") || weaponOn(wing.fig, "troops")));
+  for (const troop of run.troops) {
+    if (troop.gone || troop.region >= 0) continue;
+    const medium = troop.flight ? "air" : "sea";
+    let against = 0;
+    let by = "";
+    let most = 0;
+    let cover = 0;
+    for (const wing of wings) {
+      const at = wing.aloft ? [wing.lng, wing.lat] : [wing.baseLng, wing.baseLat];
+      const far = kmBetween(at[0], at[1], troop.lng, troop.lat, run.atlas.measure);
+      if (wing.key === troop.key || run.relations.together(troop.owner, wing.owner)) {
+        if (far <= COVER_KM) cover += wing.strength / FULL_STRENGTH;
+        continue;
+      }
+      // (It catches what it finds, within its range of its base.)
+      const reach = Math.max(wing.fig.seesShips, wing.fig.seesAircraft);
+      if (!run.relations.hostile(troop.owner, wing.owner) || !(reach > 0) || far >= reach || !inRange(run, wing, [troop.lng, troop.lat])) continue;
+      const hunting = wing.mission?.kind === "ships" || wing.mission?.kind === "hunt";
+      const weight = WING_CATCH[medium] * (wing.strength / FULL_STRENGTH) * (1 - far / reach) * (hunting ? HUNT : 1) * fliesAt(run, -1);
+      against += weight;
+      if (weight > most) {
+        most = weight;
+        by = wing.owner;
+      }
+    }
+    for (const ship of run.fleets) {
+      if (ship.gone || !ship.fig.armed) continue;
+      const far = kmBetween(ship.lng, ship.lat, troop.lng, troop.lat, run.atlas.measure);
+      if (ship.key === troop.key || run.relations.together(troop.owner, ship.owner)) {
+        if (far <= COVER_KM) cover += ship.strength / FULL_STRENGTH;
+        continue;
+      }
+      // (Ships cut up troops afloat themselves: naval.js. A formation flying low over them they may shoot down.)
+      const gun = weaponOn(ship.fig, "aircraft");
+      const reach = Math.max(gun?.reach ?? 0, 5);
+      if (medium !== "air" || !gun || !run.relations.hostile(troop.owner, ship.owner) || far >= reach) continue;
+      const weight = SHIP_CATCH * gun.power * (ship.strength / FULL_STRENGTH) * (1 - far / reach);
+      against += weight;
+      if (weight > most) {
+        most = weight;
+        by = ship.owner;
+      }
+    }
+    if (!(against > 0)) continue;
+    const total = against * Math.max(1 - COVER * 2.2, 1 - COVER * cover);
+    const chance = Math.min(INTERCEPT_MOST, total / (1 + total));
+    if (drawFrom(`${run.seed}|caught|${troop.id}|${run.day}`) >= chance) continue;
+    const share = HIT_SHARE[0] + (HIT_SHARE[1] - HIT_SHARE[0]) * drawFrom(`${run.seed}|hit|${troop.id}|${run.day}`);
+    const lost = troop.strength * share;
+    run.lose(troop, lost);
+    run.say({ k: "intercepted", id: troop.id, owner: troop.owner, by, medium, lost: Math.round(lost) });
+  }
+};

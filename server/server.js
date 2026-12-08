@@ -9,6 +9,7 @@ import https from "https";
 import os from "os";
 import path from "path";
 import url from "url";
+import { StoreError, httpStatusOf } from "./storeError.js";
 import {
   createGame,
   createScenario,
@@ -63,6 +64,7 @@ import {
   writeRuntimeTurnState,
   MAP_ASSETS_DIR,
 } from "./libraryStore.js";
+import { emergencyField } from "./emergencyUpdateRule.js";
 import {
   createMapEditorDocument,
   deleteMapEditorDocument,
@@ -196,8 +198,7 @@ const readNetworkSettings = () => {
 // Merged into what is saved, so changing one setting keeps the other.
 const writeNetworkSettings = (changes) => {
   const settings = { ...readNetworkSettings(), ...changes };
-  fs.mkdirSync(path.dirname(NETWORK_SETTINGS_FILE), { recursive: true });
-  fs.writeFileSync(NETWORK_SETTINGS_FILE, `${JSON.stringify(settings, null, 2)}\n`);
+  writeFileAtomic(NETWORK_SETTINGS_FILE, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
 };
 
 // Set = the environment decides and the toggle is read-only.
@@ -226,8 +227,13 @@ const lanAddresses = () =>
 // with an embedded basemap; the hub caps those at 200 MB (HUB_MAX_BUNDLE_BYTES),
 // so 512 MB leaves room for a hand-built import several times that size while
 // still refusing a body that exists only to OOM the server.
-const jsonParser = express.json({ limit: "64mb" });
-const largeJsonParser = express.json({ limit: "512mb" });
+const recordRawBodyLength = (req, _res, buf) => { req.rawBodyLength = buf.length; };
+const jsonParser = express.json({ limit: "64mb", verify: recordRawBodyLength });
+const largeJsonParser = express.json({ limit: "512mb", verify: recordRawBodyLength });
+const localOnly = (req, res, next) => {
+  if (isLoopbackAddress(req.socket?.remoteAddress)) return next();
+  return sendError(res, 403, new Error("This action is only available on the host machine."));
+};
 const uploadParser = express.raw({ type: () => true, limit: "512mb" });
 
 // DNS rebinding: a web page that re-points its own name at 127.0.0.1 reaches
@@ -331,6 +337,7 @@ try {
 // one failure from another without reading the words (the AI relay marks an
 // endpoint it could not connect to).
 const sendError = (res, statusCode, error, extra = undefined) => {
+  const effectiveStatus = error instanceof StoreError ? httpStatusOf(error, statusCode) : statusCode;
   const message = error instanceof Error ? error.message : String(error);
   // Node hides WHAT failed behind a bare "fetch failed" / "socket hang up" and
   // puts the real cause on error.cause — which is the difference between a
@@ -346,13 +353,13 @@ const sendError = (res, statusCode, error, extra = undefined) => {
   // Single choke point for every API failure, which is what makes logging them
   // one line rather than forty.
   appendLog({
-    level: statusCode >= 500 ? "error" : "warn",
+    level: effectiveStatus >= 500 ? "error" : "warn",
     source: "server",
-    event: `http.${statusCode}`,
+    event: `http.${effectiveStatus}`,
     message: reported,
     data: error instanceof Error && error.stack ? { stack: error.stack } : undefined,
   });
-  res.status(statusCode).json({ error: reported, ...extra });
+  res.status(effectiveStatus).json({ error: reported, ...extra });
 };
 
 // An optional asset a scenario or game simply does not have — its stats sheet,
@@ -408,9 +415,20 @@ const streamBinaryFile = (req, res, sourcePath, contentType = "application/octet
   res.setHeader("Content-Type", contentType);
   res.setHeader("Cache-Control", "no-store");
 
+  const pipeStream = (stream) => {
+    stream.once("error", (error) => {
+      if (!res.headersSent) sendError(res, error?.code === "ENOENT" ? 404 : 500, error);
+      else res.destroy(error);
+    });
+    res.once("close", () => {
+      if (!stream.destroyed) stream.destroy();
+    });
+    stream.pipe(res);
+  };
+
   if (!rangeHeader) {
     res.setHeader("Content-Length", totalSize);
-    fs.createReadStream(sourcePath).pipe(res);
+    pipeStream(fs.createReadStream(sourcePath));
     return;
   }
 
@@ -424,7 +442,7 @@ const streamBinaryFile = (req, res, sourcePath, contentType = "application/octet
   res.status(206);
   res.setHeader("Content-Length", clampedEnd - clampedStart + 1);
   res.setHeader("Content-Range", `bytes ${clampedStart}-${clampedEnd}/${totalSize}`);
-  fs.createReadStream(sourcePath, { end: clampedEnd, start: clampedStart }).pipe(res);
+  pipeStream(fs.createReadStream(sourcePath, { end: clampedEnd, start: clampedStart }));
 };
 
 const INSTITUTION_LOGO_DATA_URL = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/i;
@@ -536,8 +554,7 @@ app.put("/api/lang/:code", largeJsonParser, (req, res) => {
       }
     }
     if (added > 0) {
-      fs.mkdirSync(savedLangDir, { recursive: true });
-      fs.writeFileSync(path.join(savedLangDir, `${code}.json`), JSON.stringify(saved));
+      writeFileAtomic(path.join(savedLangDir, `${code}.json`), JSON.stringify(saved), "utf8");
     }
     res.json({ saved: added, total: Object.keys(saved).length });
   } catch (error) {
@@ -558,8 +575,7 @@ app.put("/api/ui-settings", jsonParser, (req, res) => {
     // The install's counting key (hubImported.js): set once, never replaced.
     const countKey = keepHubCountKey(next[HUB_COUNT_KEY], req.body?.[HUB_COUNT_KEY]);
     if (countKey) next[HUB_COUNT_KEY] = countKey;
-    fs.mkdirSync(path.dirname(uiSettingsFile), { recursive: true });
-    fs.writeFileSync(uiSettingsFile, JSON.stringify(next, null, 2));
+    writeFileAtomic(uiSettingsFile, JSON.stringify(next, null, 2), "utf8");
     res.json(next);
   } catch (error) {
     sendError(res, 500, error);
@@ -795,6 +811,10 @@ app.get("/api/app-update", async (req, res) => {
       // Android tracks use, so they are kept as text and compared for INEQUALITY.
       buildId: String((raw && raw.build) ?? ""),
       download: desktopDownloadFor(raw),
+      // An emergency update's mark (server/emergencyUpdateRule.js), passed on
+      // as the one field it is, or left out when the feed has none or it
+      // cannot be read. The page decides with it and the running build.
+      ...emergencyField(raw),
     };
     appUpdateCache.set(track, { at: Date.now(), data });
     appUpdateReply(res, data);
@@ -808,7 +828,7 @@ app.get("/api/app-update/status", (req, res) => {
   res.json(updater ? { supported: true, ...updater.status() } : { supported: false });
 });
 
-app.post("/api/app-update/download", (req, res) => {
+app.post("/api/app-update/download", localOnly, (req, res) => {
   const updater = desktopUpdater();
   if (!updater) {
     res.status(404).json({ error: "This build cannot update itself." });
@@ -820,7 +840,7 @@ app.post("/api/app-update/download", (req, res) => {
   res.json({ started: true });
 });
 
-app.post("/api/app-update/restart", (req, res) => {
+app.post("/api/app-update/restart", localOnly, (req, res) => {
   const updater = desktopUpdater();
   if (!updater) {
     res.status(404).json({ error: "This build cannot update itself." });
@@ -832,6 +852,20 @@ app.post("/api/app-update/restart", (req, res) => {
   }
   res.json({ restarting: true });
   updater.restart();
+});
+
+// Quit, on the screen of an emergency update that could not be installed
+// (src/runtime/EmergencyUpdateCover.jsx): that screen offers trying again and
+// this, and never the game. This computer's player only: a phone playing on
+// this server over the LAN must not be able to close the app.
+app.post("/api/app-update/quit", (req, res) => {
+  const updater = desktopUpdater();
+  if (!updater?.quit || !isLoopbackAddress(req.socket?.remoteAddress)) {
+    res.status(404).json({ error: "This build cannot be closed from the page." });
+    return;
+  }
+  res.json({ quitting: true });
+  updater.quit();
 });
 
 // A shared game's hidden engine window (electron/main.cjs), desktop only: the
@@ -901,7 +935,7 @@ app.get("/api/multiplayer/engine", (req, res) => {
   res.json(engine ? { supported: true, ...engine.status() } : { supported: false });
 });
 
-app.post("/api/multiplayer/engine/open", async (req, res) => {
+app.post("/api/multiplayer/engine/open", localOnly, async (req, res) => {
   const engine = sharedGameEngine();
   if (!engine) {
     res.status(404).json({ error: "Only the desktop app can host a shared game." });
@@ -914,7 +948,7 @@ app.post("/api/multiplayer/engine/open", async (req, res) => {
   }
 });
 
-app.post("/api/multiplayer/engine/close", (req, res) => {
+app.post("/api/multiplayer/engine/close", localOnly, (req, res) => {
   const engine = sharedGameEngine();
   if (!engine) {
     res.status(404).json({ error: "Only the desktop app can host a shared game." });
@@ -1188,7 +1222,7 @@ app.get("/api/games/:gameId/snapshots", (req, res) => {
 
 app.put("/api/games/:gameId/snapshots", oneWriter((req) => ({ gameId: req.params.gameId })), largeJsonParser, (req, res) => {
   try {
-    res.json(writeGameSnapshots(req.params.gameId, req.body));
+    res.json(writeGameSnapshots(req.params.gameId, req.body, { controlSession: req.query.controlSession }));
   } catch (error) {
     sendError(res, 400, error);
   }
@@ -1207,7 +1241,7 @@ app.get("/api/games/:gameId/parked-turn", (req, res) => {
 
 app.put("/api/games/:gameId/parked-turn", oneWriter((req) => ({ gameId: req.params.gameId })), largeJsonParser, (req, res) => {
   try {
-    res.json(writeGameParkedTurn(req.params.gameId, req.body));
+    res.json(writeGameParkedTurn(req.params.gameId, req.body, { controlSession: req.query.controlSession }));
   } catch (error) {
     sendError(res, 400, error);
   }
@@ -1215,7 +1249,7 @@ app.put("/api/games/:gameId/parked-turn", oneWriter((req) => ({ gameId: req.para
 
 app.delete("/api/games/:gameId/parked-turn", oneWriter((req) => ({ gameId: req.params.gameId })), (req, res) => {
   try {
-    res.json(removeGameParkedTurn(req.params.gameId));
+    res.json(removeGameParkedTurn(req.params.gameId, { controlSession: req.query.controlSession }));
   } catch (error) {
     sendError(res, 400, error);
   }
@@ -1239,7 +1273,7 @@ app.put("/api/games/active", jsonParser, (req, res) => {
 
 app.put("/api/games/:gameId", oneWriter((req) => ({ gameId: req.params.gameId })), jsonParser, (req, res) => {
   try {
-    res.json(updateGame(req.params.gameId, req.body ?? {}));
+    res.json(updateGame(req.params.gameId, req.body ?? {}, { controlSession: req.query.controlSession }));
   } catch (error) {
     sendError(res, 400, error);
   }
@@ -1386,10 +1420,10 @@ app.get("/api/runtime/snapshots/:snapshotId", (req, res) => {
 
 app.put("/api/runtime/turn-commit", oneWriter(theOpenGame()), jsonParser, (req, res) => {
   try {
-    if (!Number(req.headers["content-length"])) {
+    if (!req.rawBodyLength && !Number(req.headers["content-length"])) {
       return sendError(res, 400, new Error("Refusing to commit turn: the request had no body."));
     }
-    const committed = writeRuntimeTurnState(req.body);
+    const committed = writeRuntimeTurnState(req.body,{controlSession:req.query.controlSession});
     res.setHeader("Cache-Control", "no-store");
     res.type("application/json");
     res.send(JSON.stringify(committed));
@@ -1412,14 +1446,16 @@ app.put("/api/runtime/json/:assetKey", oneWriter((req) => theOpenGame(req.params
     // indistinguishable from a genuine {} — and for an object-shaped asset like
     // world or game, writing that blanks the save. A real PUT always carries a
     // body, so require one rather than letting `?? {}` erase a game.
-    if (!Number(req.headers["content-length"])) {
+    if (!req.rawBodyLength && !Number(req.headers["content-length"])) {
       return sendError(res, 400, new Error(`Refusing to write ${req.params.assetKey}: the request had no body.`));
     }
     // Prefer: return=minimal (RFC 7240): the writer does not want the stored
     // record back. The rollback archive asks for this — reading it back and
     // sending all of it every turn cost this process and the page a copy each.
     const minimal = /\breturn=minimal\b/i.test(String(req.get("prefer") ?? ""));
-    const asset = writeRuntimeJsonAsset(req.params.assetKey, req.body, { readBack: !minimal });
+    const asset = writeRuntimeJsonAsset(req.params.assetKey, req.body, {
+      readBack: !minimal, expectedGameId: req.query.expectedGameId, expectedActor: req.query.expectedActor, controlSession:req.query.controlSession,
+    });
     res.setHeader("Cache-Control", "no-store");
     if (minimal) {
       res.setHeader("Preference-Applied", "return=minimal");
@@ -1890,12 +1926,16 @@ const scheduleRebind = () => {
 // desktop app both come from loopback, so the button keeps working where it was
 // most needed.
 app.post("/api/server/shutdown", (req, res) => {
-  if (!LAN_ENABLED && !isLoopbackAddress(req.socket?.remoteAddress)) {
+  const remoteAllowed = Boolean(HOST_FROM_ENV) && LAN_ENABLED && typeof globalThis.__ohShutdown !== "function";
+  if (!remoteAllowed && !isLoopbackAddress(req.socket?.remoteAddress)) {
     return sendError(res, 403, new Error("Only this machine can shut the server down."));
   }
   res.json({ ok: true });
   console.log("Shutdown requested from the UI — exiting.");
-  setTimeout(() => process.exit(0), 300);
+  setTimeout(() => {
+    if (typeof globalThis.__ohShutdown === "function") globalThis.__ohShutdown();
+    else process.exit(0);
+  }, 300);
 });
 
 // Cache fetched bundles on disk so re-importing the same scenario doesn't keep
@@ -1934,6 +1974,7 @@ const sendHubFile = (res, filePath, contentType, { removeAfter = false } = {}) =
   res.setHeader("Content-Length", size);
   const stream = fs.createReadStream(filePath);
   stream.once("error", (error) => res.destroy(error));
+  res.once("close", () => { if (!stream.destroyed) stream.destroy(); });
   if (removeAfter) stream.once("close", () => fs.rm(filePath, { force: true }, () => {}));
   stream.pipe(res);
 };
@@ -1957,6 +1998,7 @@ const openHubDownload = async (start) => {
     if (upstream.status < 300 || upstream.status >= 400) break;
     const location = upstream.headers.get("location");
     if (!location) break;
+    upstream.body?.cancel?.().catch?.(() => {});
     const next = new URL(location, current);
     if (!isHubDownloadUrl(next)) throw hubRefusal(400, "Scenario file redirected off GitHub.");
     current = next;
@@ -1983,16 +2025,24 @@ app.get("/api/hub/file", async (req, res) => {
       // A copy cached before the startup rename reached it is renamed now;
       // once that pass has left its marker, every copy carries the name.
       if (!fs.existsSync(path.join(HUB_CACHE_DIR, HUB_CACHE_NAMES_MARKER))) {
-        const cached = await renameScenarioBundleBytes(fs.readFileSync(cache.body));
-        if (cached.changed) {
-          try {
-            writeFileAtomic(cache.body, cached.bytes);
-          } catch {
-            // Served renamed either way.
-            res.setHeader("Cache-Control", "no-store");
-            setHubFileGuards(res);
-            res.setHeader("Content-Type", cachedType);
-            return res.send(cached.bytes);
+        const head = Buffer.alloc(4);
+        let headLen = 0;
+        const fd = fs.openSync(cache.body, "r");
+        try { headLen = fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+        const isZipHead = headLen >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+        const isJsonHead = headLen >= 1 && (head[0] === 0x7b || head[0] === 0x20 || head[0] === 0x09 || head[0] === 0x0a || head[0] === 0x0d || head[0] === 0xef);
+        if (isZipHead || isJsonHead) {
+          const cached = await renameScenarioBundleBytes(fs.readFileSync(cache.body));
+          if (cached.changed) {
+            try {
+              writeFileAtomic(cache.body, cached.bytes);
+            } catch {
+              // Served renamed either way.
+              res.setHeader("Cache-Control", "no-store");
+              setHubFileGuards(res);
+              res.setHeader("Content-Type", cachedType);
+              return res.send(cached.bytes);
+            }
           }
         }
       }
@@ -2016,12 +2066,27 @@ app.get("/api/hub/file", async (req, res) => {
     // import: the temp file is served and removed instead.
     fs.mkdirSync(HUB_CACHE_DIR, { recursive: true });
     const download = `${cache.body}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    await saveCappedBody(upstream.body, download, HUB_MAX_BUNDLE_BYTES);
-    // Kept and handed on under the current bundle name, whatever the post says.
-    const renamed = await renameScenarioBundleBytes(fs.readFileSync(download));
-    if (renamed.changed) fs.writeFileSync(download, renamed.bytes);
     try {
-      fs.writeFileSync(cache.type, contentType);
+      await saveCappedBody(upstream.body, download, HUB_MAX_BUNDLE_BYTES);
+      // Sniff first bytes before buffering up to 200 MB: only JSON objects or
+      // ZIP archives can carry a scenario bundle schema.
+      const head = Buffer.alloc(4);
+      let headLen = 0;
+      const fd = fs.openSync(download, "r");
+      try { headLen = fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+      const isZipHead = headLen >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+      const isJsonHead = headLen >= 1 && (head[0] === 0x7b || head[0] === 0x20 || head[0] === 0x09 || head[0] === 0x0a || head[0] === 0x0d || head[0] === 0xef);
+      if (isZipHead || isJsonHead) {
+        // Kept and handed on under the current bundle name, whatever the post says.
+        const renamed = await renameScenarioBundleBytes(fs.readFileSync(download));
+        if (renamed.changed) writeFileAtomic(download, renamed.bytes);
+      }
+    } catch (downloadError) {
+      try { fs.rmSync(download, { force: true }); } catch { /* best-effort cleanup */ }
+      throw downloadError;
+    }
+    try {
+      writeFileAtomic(cache.type, contentType, "utf8");
       fs.renameSync(download, cache.body);
     } catch (cacheError) {
       console.warn("[hub] cache write failed:", cacheError.message);
@@ -2041,7 +2106,7 @@ app.get("/api/hub/cache", (_req, res) => {
   res.json(hubCacheUsage(HUB_CACHE_DIR));
 });
 
-app.delete("/api/hub/cache", (_req, res) => {
+app.delete("/api/hub/cache", localOnly, (_req, res) => {
   res.json(clearHubCache(HUB_CACHE_DIR));
 });
 
@@ -2224,7 +2289,7 @@ const readOfficialCatalog = createOfficialCatalogReader({
   fetchHop: (url) => fetchHubHop(url),
   isAllowed: isHubDownloadUrl,
   readSaved: () => JSON.parse(fs.readFileSync(OFFICIAL_LIST_FILE, "utf8")),
-  save: (catalog) => fs.writeFileSync(OFFICIAL_LIST_FILE, JSON.stringify(catalog)),
+  save: (catalog) => writeFileAtomic(OFFICIAL_LIST_FILE, JSON.stringify(catalog), "utf8"),
   cap: TILED_BASEMAP_MAX_BYTES,
 });
 
@@ -2275,10 +2340,10 @@ app.post("/api/basemaps/official/install", jsonParser, async (req, res) => {
     if (!version) return sendError(res, 404, new Error(`Version ${asked} of that map is not on the official list.`));
     // The list was checked as it was read; checked again here, where it is used.
     if (!isOfficialReleaseUrl(version.url)) return sendError(res, 400, new Error("That map's link is not an official release."));
-    const installed = findOfficialBasemapMeta(entry.id);
     const jobId = startInstallJob({
-      key: `${entry.id}@${version.version}`,
+      key: entry.id,
       run: async ({ signal, onProgress }) => {
+        const installed = findOfficialBasemapMeta(entry.id);
         if (installed && installed.official.version >= version.version) return installed;
         const file = incomingArchivePath();
         await downloadToFile({
@@ -2527,7 +2592,9 @@ const rebindListener = (nextHost) => {
   // The new bind does not wait for close()'s callback, which only comes once
   // the last of those requests has finished; one event-loop turn is enough for
   // the old listening socket to let go of the port.
-  httpServer.close();
+  if (httpServer.listening) {
+    try { httpServer.close(); } catch { /* not running */ }
+  }
   setImmediate(() => {
     httpServer.once("error", onError);
     httpServer.once("listening", onListening);
@@ -2555,6 +2622,10 @@ httpServer.on("error", (error) => {
       return;
     }
     process.exit(1);
+  }
+  if (typeof globalThis.__ohFatal === "function") {
+    globalThis.__ohFatal(error);
+    return;
   }
   throw error;
 });

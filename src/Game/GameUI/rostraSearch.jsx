@@ -73,7 +73,7 @@ const ensureStyles = () => {
   @keyframes rostraShimmer { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
   .rostra-search-input::placeholder { color: var(--rs-ink-faint); }
   .rostra-search-hit:hover { background: var(--rs-wash); }
-  @media (prefers-reduced-motion: reduce) { .rostra-shimmer { animation: none !important; } }
+  html[data-oh-still-interface] .rostra-shimmer { animation: none !important; }
   `;
   document.head.appendChild(style);
 };

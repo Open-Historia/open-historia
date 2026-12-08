@@ -12,7 +12,8 @@
 //
 // Kept free of React so the Modding tab and the tests can both use it.
 
-import { MOD_FORMAT, modWorldChanges, normalizeMod } from "../language/mods.js";
+import { modWorldChanges } from "../language/mods.js";
+import { readModFileText } from "./modFile.js";
 import { fetchHubFile, fetchHubIndex, releaseCopyOf } from "../hubFiles.js";
 import { HUB_URL, fetchHubIssues, firstHubImage } from "../hubIssues.js";
 import { BUNDLE_LINK_PATTERN } from "../hubPosts.js";
@@ -44,17 +45,9 @@ export const exportModFile = async (mod) => {
   return { fileName };
 };
 
-// A mod file read: its text checked as a mod. → { ok, mod?, problems }
-export const readModFileText = (text) => {
-  let raw;
-  try {
-    raw = JSON.parse(String(text ?? ""));
-  } catch {
-    return { ok: false, problems: [{ path: [], code: "not-a-mod" }] };
-  }
-  if (raw?.format !== MOD_FORMAT) return { ok: false, problems: [{ path: ["format"], code: "not-a-mod" }] };
-  return normalizeMod(raw);
-};
+// A mod file read: its text checked as a mod (mods/modFile.js, the one reader:
+// the hub's gate runs the same file). → { ok, mod?, problems }
+export { readModFileText };
 
 const section = (body, heading) => {
   const match = new RegExp(`###\\s*${heading}\\s*\\n+([\\s\\S]*?)(?=\\n###\\s|$)`, "i").exec(body);

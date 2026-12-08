@@ -54,6 +54,283 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-sea-and-air",
+    kind: "major",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "seaAndAir",
+        scene: "sea",
+        title: "Navies That Fight Like Navies",
+        subtitle: "THE WAR AT SEA, REBUILT",
+        lead: "Fleets now sail from real harbours, find their enemy before they can fire on him, and shell the shore, with every shot drawn on the map.",
+        sections: [
+          {
+            heading: "Harbours and fleets",
+            icon: "ship",
+            items: [
+              "Fleets are based in harbours on real water, lakes and closed seas included, and never inland.",
+              "Fleets in harbour lie stacked on its mark; a harbour the enemy takes sends them to your nearest.",
+              "A fleet fires only on what your side has found; submarines are found only by ships and aircraft that hunt them.",
+              "The side whose weapons reach farther fires first.",
+            ],
+          },
+          {
+            heading: "Ships against the shore",
+            icon: "map",
+            items: [
+              "Order a fleet to bombard a place on the coast, and the coast's batteries fire back.",
+              "Every bombardment, strike and battery shot is drawn as a line to its target on the day it happened.",
+              "Land troops with bombardment and air cover in one order; troops ashore are supplied over the beach while you hold the water.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "seaAndAir",
+        scene: "air",
+        title: "An Air Force of Your Own",
+        subtitle: "WINGS ON AIRFIELDS AND CARRIERS",
+        lead: "Your aircraft are wings based at your airfields and on your carriers, flying the missions you give them.",
+        sections: [
+          {
+            heading: "Wings",
+            icon: "plane",
+            items: [
+              "The war room's Wings plate takes the place of Deploy Aircraft: hold the sky, support your army, strike, interdict, strike shipping, hunt submarines or scout, anywhere within reach.",
+              "Enemy fighters and anti-aircraft fire meet your aircraft before their bombs fall.",
+              "Drop troops from the air with a fighter escort, and build new aircraft in your factories.",
+              "No circles are drawn: the line to the pointer shows whether a place is within reach.",
+            ],
+          },
+          {
+            heading: "Your scenario's own ships and aircraft",
+            icon: "gear",
+            items: [
+              "Scenario makers choose what each ship and aircraft can do: its speed, range, weapons and what it can find.",
+              "Start from a set, from galleys to stealth fighters, and mix them however you like.",
+              "In the map editor, place harbours and airfields, mark water navigable or not, and put fleets in harbour and aircraft on a carrier's deck.",
+              "Older saves keep fighting with exactly what they had.",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // The forces engine, home on public alpha: every army on the world map as formations, the ground painted where
+    // they march and kept after peace, the war room's tools and generals, the war at sea and in the air fought by
+    // the same engine, countries that command their own wars, the advisor's Autopilot, and the report after a skip.
+    // It replaces the battlefields (a game played on them is moved over by its player, in the war room, once). Its
+    // own look: themes/CommandMap.jsx.
+    id: "2026-12-war-engine",
+    kind: "major",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "commandMap",
+        scene: "advance",
+        title: "The New War Engine",
+        subtitle: "Every army on the map itself",
+        lead: "War is no longer fought on separate battlefields. Every country's army now stands on the world map as formations, and the border moves wherever they march.",
+        sections: [
+          {
+            heading: "Formations",
+            icon: "swords",
+            items: [
+              "An army is made of formations you can pick out, name and gather into armies, each marching at its own pace.",
+              "Give a formation its mode: at ease, stationed, defending, attacking or conquering. Only conquering troops take ground.",
+              "Order them to move, take, attack, hold, dig in or withdraw, and call up more when you need them.",
+            ],
+          },
+          {
+            heading: "Ground",
+            icon: "map",
+            items: [
+              "Land is taken where troops actually walk, so a front can run through the middle of a region.",
+              "Surround the enemy and the ring closes: the ground inside falls, and the troops in it are cut off.",
+              "After a peace, each side keeps the ground the terms leave it, and a divided region shows what share each holds.",
+            ],
+          },
+          {
+            heading: "Conditions",
+            icon: "rain",
+            items: [
+              "Weather, terrain and supply decide how fast troops move and how hard they fight.",
+              "Supply follows the ground you hold. Troops that run short wait for it, and troops cut off from it are stuck.",
+              "A war already being fought on the old battlefields goes on there until you move its armies over in the war room.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "commandMap",
+        scene: "command",
+        title: "The War Room",
+        subtitle: "Draw the plan, then watch it march",
+        lead: "The war room is where you command: draw on the map, speak to your generals, and send the fleet and the air force with the army.",
+        sections: [
+          {
+            heading: "Tools",
+            icon: "chess",
+            items: [
+              "Drag an arrow to send the formations you picked out advancing that way, or draw a line for them to form up along.",
+              "Rehearse the days ahead before you commit, and see what you would take and what you would lose.",
+              "Draw a diversion for an enemy spy to carry home in place of your real plan.",
+            ],
+          },
+          {
+            heading: "Generals",
+            icon: "people",
+            items: [
+              "Form armies and give each a general. Speak to one general, or to all of them at once, in your own words.",
+              "A general carries out what you ask and tells you when he objects.",
+            ],
+          },
+          {
+            heading: "Sea and air",
+            icon: "ship",
+            items: [
+              "Fleets patrol, blockade, hunt convoys and escort your transports, and new ships are laid down in your shipyards.",
+              "Land troops across the sea: your transports carry them, and your fleets see them over.",
+              "Air wings fly over the fighting, and a storm, a blizzard or fog keeps them on the ground.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "commandMap",
+        scene: "staff",
+        title: "Judgement and Aftermath",
+        subtitle: "A world that fights its own wars",
+        lead: "Countries nobody plays now command their wars with judgement, your advisor can run yours for you, and every time skip ends with an account of what happened.",
+        sections: [
+          {
+            heading: "Commanders",
+            icon: "eye",
+            items: [
+              "Other countries plan their wars: they mass where the enemy is weak, defend what matters and deploy to suit the ground.",
+              "Taking ground from a country at peace no longer starts a war by itself: that country decides how to answer.",
+            ],
+          },
+          {
+            heading: "Autopilot",
+            icon: "gear",
+            items: [
+              "The advisor's Autopilot menu lets you choose what it handles for you, from the war on land, at sea and in the air to diplomacy and projects.",
+              "Choose Full auto, or have your advisor ask you about big decisions with a question card you answer when you are ready.",
+            ],
+          },
+          {
+            heading: "Reports and saves",
+            icon: "book",
+            items: [
+              "After a time skip, a report tells what each side took and lost, and the map plays back the troops' march.",
+              "Wars take less time to work out, and saved games are smaller.",
+              "When wars are fought in several places at once, each is worked out at the same time, so time skips finish sooner.",
+            ],
+          },
+        ],
+        button: "To the war room",
+      },
+    ],
+  },
+  {
+    // Statistics V1.5, the national Treasury with borrowing and project financing, the Scenario Designer, and the
+    // Political World and Advisor changes, as they reached alpha with the rest of its work. One short page in the
+    // decorated default for now: its own theme, and a page for each headline, are still to be made (the words are
+    // kept few until the language packs are regenerated: languagePacks.test.js holds them to nine tenths of the catalog).
+    id: "2026-12-statistics-treasury-designer",
+    kind: "major",
+    date: "2026-12-07",
+    channel: "alpha",
+    banners: [
+      {
+        palette: { accent: "#d9b25f", ground: "#14120d" },
+        title: "Statistics, the Treasury and the Scenario Designer",
+        lead: "A country's figures now follow its land and its story, a government can keep real cash and borrow, and scenarios are built in one designer.",
+        sections: [
+          {
+            heading: "Statistics",
+            icon: "book",
+            items: [
+              "GDP and population grow through every time skip, and land that changes hands takes its people and economy with it.",
+              "Scenario makers can lay out the Statistics screen themselves, and a figure nobody has assessed is never shown as zero.",
+            ],
+          },
+          {
+            heading: "The national Treasury",
+            icon: "lock",
+            items: [
+              "Open a Treasury for your country to follow its revenue, spending and reserves, and to borrow at home or abroad.",
+              "With a Treasury, projects are paid from the cash the government actually has. Without one, they run as before.",
+            ],
+          },
+          {
+            heading: "The Scenario Designer",
+            icon: "map",
+            items: [
+              "The scenario editor is now one designer, with a workspace each for the world, politics, the military, statistics, simulation and rules.",
+              "A scenario's Achievements and Mods are tabs of its Overview. The Map Editor is still its own tool.",
+            ],
+          },
+          {
+            heading: "Politics and advisors",
+            icon: "people",
+            items: [
+              "Elections, successions, party mergers and splits now follow events, the economy and wars.",
+              "Ask your advisor for an Action, a Project, a public statement or a diplomatic draft. Nothing takes effect until you approve it.",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // Two rounds of review of the achievements, accounts, flag creator and modding work before it reached players
+    // (2026-12-03 and 2026-12-07): what a player would notice of the fixes.
+    id: "2026-12-review-fixes",
+    kind: "minor",
+    date: "2026-12-07",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Fixes from two reviews",
+        items: [
+          "Undoing a turn can no longer unlock an achievement, count twice toward one, or make a mod or a scripted event react to the turn backwards.",
+          "Renaming your country no longer counts as conquering it.",
+          "A flag from another player in a shared game, a lobby or the Community tab is always a picture now, and a flag can no longer be a web address.",
+          "On Android, Back works again on the main menu and closes the page the Open Historia mark opens.",
+          "Cancelling a Google sign-in no longer leaves the sign-in form locked.",
+          "A mod or a scenario's own achievements can no longer hold up a turn: each has a fixed share of time.",
+          "The Community tab's switch between Scenarios, Flags and Mods is plainer, and each page slides in as you change it.",
+        ],
+      },
+    ],
+  },
+  {
+    // "add 'emergency updates' where it updates the instant it detects the update without being skipable, and there
+    // is no option to 'open game anyway' when opening the game" (the owner, 2026-12-07): a release marked as one in
+    // its feed (electron/emergencyUpdate.cjs), taken at launch and while the game is open (runtime/emergencyUpdate.js).
+    id: "2026-12-emergency-updates",
+    kind: "minor",
+    date: "2026-12-07",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Emergency updates",
+        items: [
+          "An update that fixes a serious problem, such as a security flaw or a bug that could damage saved games, now installs right away and cannot be skipped or put off.",
+          "If one arrives while you are playing, the turn in progress finishes and your game is saved before the game updates and restarts.",
+          "If it cannot be downloaded, the game says why and keeps trying. With no internet connection the game opens as it always did.",
+          "Ordinary updates are unchanged: you can still open the game now and let them install later.",
+        ],
+      },
+    ],
+  },
+  {
     // "make this a theme preset called darkborn" (the owner, 2026-12-01): black background, a deep brown surface and
     // a burnt orange accent, beside the other presets in Settings (runtime/uiTheme.js).
     id: "2026-12-darkborn-theme",
@@ -154,14 +431,14 @@ const NEW_UPDATES = [
         scene: "stage",
         title: "Make Anything",
         subtitle: "Sprites on the game's own screen",
-        lead: "A mod can now put sprites on the game's screen: pictures with their own scripts, like a Scratch project. A button is a sprite, a menu is a sprite a button shows, and a mini-game is sprites that move.",
+        lead: "A mod can now put sprites on the game's screen: pictures with their own scripts, played frame by frame. A button is a sprite, a menu is a sprite a button shows, and a mini-game is sprites that move.",
         sections: [
           {
             heading: "Sprites",
             icon: "star",
             items: [
               "Costumes from your own pictures, sounds from your own files, and scripts for each sprite, in blocks or text.",
-              "The editor is laid out like Scratch: Code, Costumes and Sounds for the sprite you chose, the game's screen beside them, and every sprite as a tile under it. Drag a sprite into place and run it right there.",
+              "The editor has Code, Costumes and Sounds for the sprite you chose, the game's screen beside them, and every sprite as a tile under it. Drag a sprite into place and run it right there.",
               "Move, glide, turn, bounce, copy, show and hide; keys, clicks, the mouse, what touches what, and a timer.",
               "Make a block of your own from steps you use often, and keep it in My blocks for your other programs.",
               "Copy and paste blocks: a block with everything under it, into another script, sprite, program or mod, even after closing the game. Ctrl+C and Ctrl+V, the right-click menu, or the Copy and Paste buttons.",
@@ -308,7 +585,8 @@ const NEW_UPDATES = [
   },
   {
     // Optional accounts, as the owner asked: sign in with Google or an email and a password (account/session.js); every
-    // one of a player's things synced across their devices, end-to-end encrypted (account/sync/); a leaderboard of turns
+    // one of a player's things synced across their devices when they press Sync (never by itself: the owner's decision,
+    // 2026-12-07), end-to-end encrypted (account/sync/); a leaderboard of turns
     // played, output tokens and imports of the scenarios a player posted, whose players open into public profiles with all
     // their achievements; and public multiplayer lobbies, which need an account, with reports and moderators who can warn,
     // mute or ban. Without an account the game is exactly what it was. Its own look: themes/Accounts.jsx.
@@ -322,7 +600,7 @@ const NEW_UPDATES = [
         scene: "pass",
         title: "Accounts",
         subtitle: "Sign in with Google or an email, if you want to",
-        lead: "You can now make an Open Historia account. Signing in is optional: everything works without one. With an account, your things sync between your devices, end-to-end encrypted so that only you can read them.",
+        lead: "You can now make an Open Historia account. Signing in is optional: everything works without one. With an account, you can sync your things between your devices, end-to-end encrypted so that only you can read them.",
         sections: [
           {
             heading: "Signing in",
@@ -348,16 +626,26 @@ const NEW_UPDATES = [
         theme: "accounts",
         scene: "sync",
         title: "Sync",
-        subtitle: "Your things on every device, sealed on the way",
-        lead: "Sign in on your computer and your phone, and your games follow you. Everything is encrypted on your device before it leaves it: nobody else can read it, not even Open Historia.",
+        subtitle: "Your things on every device, when you press Sync",
+        lead: "Sign in on your computer and your phone, press Sync on each, and your games are on both. Everything is encrypted on your device before it leaves it: nobody else can read it, not even Open Historia.",
         sections: [
+          {
+            heading: "Sync is a button",
+            icon: "gear",
+            items: [
+              "Sync runs when you press Sync: beside your name in the main menu once you are signed in, and on the Account page. Nothing is sent or received by itself.",
+              "A dot on the button tells you this device has something that is not synced yet, and the button says what.",
+              "Each sync says what it did: what was received, what was sent and what was kept as a copy, and when you last synced.",
+              "If the game you have open was changed on another device, nothing is written over it: open another game, then press Sync again.",
+            ],
+          },
           {
             heading: "What syncs",
             icon: "phone",
             items: [
               "Your games, scenarios, Workshop maps, settings, AI connections and keys, and achievements.",
               "Restore points and downloaded maps stay on each device.",
-              "A game you are playing syncs when you go back to the main menu.",
+              "A scenario you got from the Community tab and did not change is not uploaded: your other devices download it from the community again, and that never counts as an import.",
               "When a game, scenario or Workshop map was changed on two devices, both copies are kept.",
             ],
           },
@@ -368,7 +656,7 @@ const NEW_UPDATES = [
               "Everything you sync is encrypted on your device before it leaves it. Nobody else can read it, not even Open Historia.",
               "Keep the recovery code you are given when your account is made: if you forget your password, only it can open what you synced.",
               "With a Google account, a new device opens your synced things with your recovery code or a passphrase you set.",
-              "Account shows when you last synced and how much of your space is used, and you can sync at any time.",
+              "Account shows when you last synced and how much of your space is used.",
             ],
           },
         ],
@@ -385,7 +673,7 @@ const NEW_UPDATES = [
             icon: "star",
             items: [
               "Three boards: turns played, output tokens your AI has written, and imports of the scenarios you posted to the community.",
-              "The boards are updated every hour, and count only what you play while signed in.",
+              "Your numbers are sent once a day at most, so a row can be up to a day behind. Each row says when it was last updated. Only what you play while signed in counts.",
               "You appear under your display name. To leave the board, turn off Show me on the leaderboard in Account.",
             ],
           },
@@ -565,7 +853,7 @@ const NEW_UPDATES = [
     id: "2026-11-player-reports-fixed",
     kind: "minor",
     date: "2026-11-26",
-    channel: "beta",
+    channel: "alpha",
     banners: [
       {
         title: "Fixes from your reports",
@@ -576,6 +864,254 @@ const NEW_UPDATES = [
           "Structures built in a time skip no longer vanish from the map when one detail of how they were written is off.",
           "A group that is defeated or dissolved is gone everywhere: its forces, its area, its wars and its talks.",
         ],
+      },
+    ],
+  },
+  {
+    // Orbital beams: runtime/strikes.js "orbital beam" (BEAM_WEAPONS), drawn by Map/strikeScene.js planBeam/beamItemsAt; the story is
+    // told it in Game/AI/gameplay.js, and writes it by its name like every other weapon.
+    id: "2026-11-orbital-beams",
+    kind: "minor",
+    date: "2026-11-26",
+    channel: "beta",
+    banners: [
+      {
+        title: "Beams from orbit on the map",
+        items: [
+          "An ion cannon, an orbital laser or any other beam from the sky is now played on the map when an event tells of one.",
+          "The beam gathers high above, comes down onto its target and burns there, leaving a scorch that glows on after it.",
+          "A beam that is deflected stops on a shield above its target, which ripples where it meets it.",
+        ],
+      },
+    ],
+  },
+  {
+    "id": "2026-11-interactive-event-history",
+    "kind": "major",
+    "date": "2026-11-21",
+    "channel": "beta",
+    "banners": [
+      {
+        "theme": "campaignRecords",
+        "scene": "history",
+        "title": "Your decisions, remembered",
+        "subtitle": "THE CAMPAIGN ARCHIVE",
+        "lead": "The history you make is now easier to revisit, preserve and share.",
+        "sections": [
+          {
+            "heading": "Interactive Events",
+            "icon": "book",
+            "items": [
+              "Play interactive scenes in a roomier dedicated window.",
+              "Reopen completed new scenes to read the original choices, your decisions and the responses.",
+              "Same-day scenes are grouped with the preceding time skip in Events."
+            ]
+          },
+          {
+            "heading": "Campaign Lore",
+            "icon": "note",
+            "items": [
+              "Open Campaign Lore in the Game menu to select world or player-focused history by date.",
+              "Export or copy retained history as Markdown or JSON without an AI request.",
+              "Choose whether to include private conversations, Actions, and interactive scene transcripts.",
+              "Request an AI-written chronicle with references to actual recorded events."
+            ]
+          },
+          {
+            "heading": "Earlier events",
+            "icon": "eye",
+            "items": [
+              "Browse earlier recorded events beyond the recent-turn picker, with search and category filters.",
+              "Open older event records directly without rewinding your campaign."
+            ]
+          }
+        ]
+      },
+      {
+        "theme": "campaignRecords",
+        "scene": "speech",
+        "title": "Words that reach the world",
+        "subtitle": "OFFICIAL PUBLIC COMMUNICATIONS",
+        "lead": "Ask your advisors to help you address the public, then decide exactly what your government says.",
+        "sections": [
+          {
+            "heading": "Draft and publish",
+            "icon": "phone",
+            "items": [
+              "Ask your chief advisor or a domestic minister to draft an official statement in a single-player campaign.",
+              "Review and edit the issuer, audience, title and wording before explicitly publishing.",
+              "Address your own people, foreign populations, the international community or an institution."
+            ]
+          },
+          {
+            "heading": "A public record",
+            "icon": "people",
+            "items": [
+              "Published statements enter campaign history and can shape the next time skip.",
+              "Discuss or cancel drafts, and withdraw published statements before time advances.",
+              "Advisors can discuss relevant public Rostra posts when social media is enabled."
+            ]
+          }
+        ]
+      },
+      {
+        "theme": "campaignRecords",
+        "scene": "finance",
+        "title": "Finance your projects",
+        "subtitle": "FROM AGREEMENT TO INVESTMENT",
+        "lead": "Turn recorded government loans into real project financing, with separate approval and disbursement.",
+        "sections": [
+          {
+            "heading": "Review the terms",
+            "icon": "book",
+            "items": [
+              "Review signed loan terms and actual disbursements from recorded campaign events.",
+              "Use optional AI-assisted extraction, then confirm the amounts, accounting equivalent and existing debt treatment yourself.",
+              "Available in single-player monetary campaigns; negotiated promises alone do not create funds."
+            ]
+          },
+          {
+            "heading": "Fund and repay",
+            "icon": "gear",
+            "items": [
+              "Earmark finite cash or supplier payments for eligible projects, with interest, repayments and arrears tracked separately.",
+              "Return unused funds and track outstanding loan principal in national debt.",
+              "Project funding and completion estimates account for financing commitments."
+            ]
+          }
+        ]
+      },
+      {
+        "theme": "campaignRecords",
+        "scene": "scenario",
+        "title": "More control over history",
+        "subtitle": "SCENARIO RULES AND EVERYDAY IMPROVEMENTS",
+        "lead": "Give scenario authors more precise starting conditions and make the everyday campaign easier to use.",
+        "sections": [
+          {
+            "heading": "Scripted events",
+            "icon": "flag",
+            "items": [
+              "Require a country to be human-controlled or not human-controlled before an event fires.",
+              "Author actual war declarations, subordinate-state arrangements and capital relocations, including in weighted outcomes.",
+              "Native validation checks these outcomes before accepting a turn."
+            ]
+          },
+          {
+            "heading": "Scenario creation",
+            "icon": "map",
+            "items": [
+              "Create up to 256 Day-one facts instead of 32.",
+              "Manage starting diplomatic scores and descriptions from Scenario Politics, using search and country filters.",
+              "Political World, Institutions and diplomatic relations managers now follow the selected interface theme.",
+              "Opt eligible custom characters into reading authored simulation rules; access is off by default."
+            ]
+          },
+          {
+            "heading": "Map and presence",
+            "icon": "gear",
+            "items": [
+              "Adjust when polity names disappear as you zoom in under Settings, Map, Labels.",
+              "Select units, cities and appropriate structures even on non-interactable territory; water placement rules still apply.",
+              "Discord Rich Presence follows the current campaign date and distinguishes saves with identical names."
+            ]
+          }
+        ],
+        "button": "Return to your world"
+      }
+    ]
+  },
+  {
+    // Beta Map Editor V2 (N022): one player-facing major notice for the
+    // verified P12-P19B creator workflow. Date is the preview's staging date,
+    // to be rechecked against the actual distribution day before publication.
+    id: "2026-11-map-editor-v2",
+    kind: "major",
+    date: "2026-11-21",
+    channel: "beta",
+    banners: [
+      {
+        theme: "mapEditorV2",
+        scene: "draft",
+        title: "A World of Your Making",
+        subtitle: "THE MAP EDITOR, REIMAGINED",
+        lead: "A new cartographer's workshop puts the shape of the world, its borders and its places at your fingertips.",
+        sections: [
+          {
+            heading: "Shape the map",
+            icon: "map",
+            items: [
+              "Draw, split and repaint regions with clearer tools and precise close-up controls.",
+              "Find and select territory across large maps from a dedicated region workspace.",
+              "Cut regions with Scissors and undo the split in one step.",
+              "Zoom from Z1 to Z24 with finer close-up steps and compact mobile controls.",
+            ],
+          },
+          {
+            heading: "Find your tools",
+            icon: "gear",
+            items: [
+              "Dedicated workspaces bring together polities, territory, places, groups and war geography.",
+              "Search and edit from the map or the accompanying lists without hunting through scattered controls.",
+              "View a temporary OpenStreetMap street reference when tracing modern geography.",
+              "Use Hand to pan even while adjusting a reference image; switch to Select to move or resize it.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "mapEditorV2",
+        scene: "polities",
+        title: "Give Every Country a Name",
+        subtitle: "IDENTITY IS MORE THAN A BORDER",
+        lead: "Build countries that are more than coloured land: their identities, governments and place in the world matter.",
+        sections: [
+          {
+            heading: "Polity identities",
+            icon: "flag",
+            items: [
+              "Rename polities, manage their alternative names and keep their identities distinct.",
+              "Create countries before giving them territory, or preserve a polity that has no land.",
+              "Create a polity with selected regions and keep its country roster visible when opening detailed information.",
+            ],
+          },
+          {
+            heading: "Starting politics",
+            icon: "people",
+            items: [
+              "Edit government details and starting relations for the scenario's Political World.",
+              "Review the changes to your scenario separately from the map's working copy.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "mapEditorV2",
+        scene: "publish",
+        title: "Make History. Keep History.",
+        subtitle: "YOUR OLD WORLD STAYS YOURS",
+        lead: "Bring an entirely new world to life without sacrificing the scenario you were already building.",
+        sections: [
+          {
+            heading: "Create another world",
+            icon: "star",
+            items: [
+              "Generate a new world and publish it as its own scenario instead of replacing established historical politics.",
+              "Regions, cities and polity colours are saved with the new scenario.",
+              "Custom worlds retain only their own polity colours, while ordinary stock maps keep the colours they need.",
+            ],
+          },
+          {
+            heading: "Recover and play",
+            icon: "book",
+            items: [
+              "Verified recovery maps give you a way back before major world replacements.",
+              "Save the working map, apply changes to a scenario or start a game from the world you made.",
+              "Paste regions and their newly imported records together, then undo or redo the whole paste in one step.",
+            ],
+          },
+        ],
+        button: "Enter the Workshop",
       },
     ],
   },

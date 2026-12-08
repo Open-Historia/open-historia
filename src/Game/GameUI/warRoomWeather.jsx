@@ -16,7 +16,7 @@ const Glyph = ({ children }) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
 // A picture a weather: what is plain to see of it, drawn in lines.
-const GLYPHS = {
+export const GLYPHS = {
   clear: <Glyph><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" /></Glyph>,
   rain: <Glyph><path d="M7 14.5a4.5 4.5 0 1 1 1.1-8.9A5.5 5.5 0 0 1 18.5 8a3.3 3.3 0 0 1 .2 6.5H7z" /><path d="M8.5 17.5l-1 3M12.5 17.5l-1 3M16.5 17.5l-1 3" /></Glyph>,
   storm: <Glyph><path d="M7 14a4.5 4.5 0 1 1 1.1-8.9A5.5 5.5 0 0 1 18.5 7.5a3.3 3.3 0 0 1 .2 6.5" /><path d="M12.8 11.5L9.8 16.5h4l-2.6 5" /></Glyph>,
@@ -43,7 +43,7 @@ export const WeatherWord = ({ state }) => {
 };
 
 // What a weather does to an army, from its figures (weather.js WEATHER): the advance, attacks, aircraft, the cold.
-const WeatherDoes = ({ state }) => {
+export const WeatherDoes = ({ state }) => {
   const effects = WEATHER[state];
   if (!effects) return null;
   const said = [];

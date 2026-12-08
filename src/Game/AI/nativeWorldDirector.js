@@ -15,6 +15,7 @@ import {
 import { addGameDays, compareGameDates, gameDateDayNumber, gameDateYear } from "../../runtime/gameDates.js";
 import { boardEntriesConcernedByEvent, isProjectOpen } from "../../runtime/projects.js";
 import { DEFENSIVE_AGREEMENT_TYPES, GUARANTEE_TYPE } from "../../runtime/alliances.js";
+import { incursionsToTell } from "../../runtime/incursions.js";
 import {
   CONFLICT_STORYLINE_KINDS,
   NEUTRAL_STORYLINE_KIND,
@@ -235,7 +236,17 @@ export const deriveWorldConflictRiskPosture = ({
     .map((unit) => normalizeString(unit?.ownerCode || unit?.owner).toLowerCase())
     .filter(Boolean)).size;
 
+  // Ground taken by troops from a country at peace with their own (runtime/incursions.js): the last turn's, still
+  // with no war between the two. Troops fighting inside a country nobody is at war with are the threshold shock the
+  // posture's own guidance speaks of; with one the risk is at least elevated. The skip's own period is counted too
+  // where the forces engine fought it before the story was asked (gameplay.js puts its incursions on the world the
+  // director reads).
+  const groundTakenInPeace = new Set(incursionsToTell(world, { round: bundle?.game?.round })
+    .filter((entry) => entry.how === "troops")
+    .map((entry) => `${normalizeString(entry.by).toLowerCase()}|${normalizeString(entry.on).toLowerCase()}`)).size;
+
   const structural =
+    Math.min(45, groundTakenInPeace * 40) +
     Math.min(18, activeWars.length * 8) +
     Math.min(24, crisisPressure) +
     Math.min(8, highMomentumProcesses * 3) +
@@ -245,6 +256,9 @@ export const deriveWorldConflictRiskPosture = ({
     Math.min(15, escalationSignals * 3);
 
   const score = Math.max(0, Math.min(100, Math.round(18 + structural + eraAdjustment)));
+  // Even at the lowest, a power's own decision to strike for a motive the record gives it is a crossing: the skip's
+  // [Directing the War] tells the story any country nobody plays may strike first, the player included, and the
+  // low posture once read as "exceptional", which said the opposite.
   const posture = score >= 70
     ? {
         id: "acute",
@@ -266,7 +280,7 @@ export const deriveWorldConflictRiskPosture = ({
         : {
             id: "low",
             label: "low systemic conflict risk",
-            guidance: "new interstate war should be exceptional without a threshold shock; political, economic, constitutional, separatist, diplomatic and security crises can still form and develop with real consequences",
+            guidance: "new interstate war is rare without a threshold shock, and a power's own decision to strike, for a motive the record already gives it (a claim, a grievance, an ally to stand by, an opening), is one, whoever its target; political, economic, constitutional, separatist, diplomatic and security crises can still form and develop with real consequences",
           };
 
   return {
@@ -276,6 +290,7 @@ export const deriveWorldConflictRiskPosture = ({
     eraAdjustment,
     eraLabel,
     drivers: {
+      groundTakenInPeace,
       activeWars: activeWars.length,
       hostileRelations,
       defenseCoupling,
@@ -296,13 +311,15 @@ const linkedRecordTouchesEvent = (records, eventIndex, eventId = "") =>
     || normalizeArray(entry?.eventIndexes).some((value) => Number(value) === eventIndex)
   );
 
-const eventCanonicalConsequenceChannels = (candidate, eventIndex) => {
+const eventCanonicalConsequenceChannels = (candidate, eventIndex, fiscalConsequenceIds) => {
   const event = normalizeArray(candidate?.events)[eventIndex];
   if (!event || typeof event !== "object") return [];
   const eventId = normalizeString(event?.id);
 
   const impacts = event?.impacts && typeof event.impacts === "object" ? event.impacts : {};
   const channels = [];
+  // Only native provisional admission may supply this channel.
+  if(fiscalConsequenceIds?.has(eventId))channels.push("fiscal");
 
   for (const field of [
     "regionTransfers",
@@ -348,17 +365,17 @@ const eventLooksStrategicallyMajor = (event) => {
 // A crisis that runs on is a Storyline by definition, and the skip is told to
 // open one for it (jumpSegments.js STORYLINE_INSTRUCTION): an event tied to one
 // has a consequence of its own here. Its words no longer make it a crisis.
-const eventRestsOnBoardConsequence = (candidate, index, board, playerCountry) => {
+const eventRestsOnBoardConsequence = (candidate, index, board, playerCountry, fiscalConsequenceIds) => {
   const event = normalizeArray(candidate?.events)[index];
   if (!eventLooksStrategicallyMajor(event)) return false;
-  if (eventCanonicalConsequenceChannels(candidate, index).length) return false;
+  if (eventCanonicalConsequenceChannels(candidate, index, fiscalConsequenceIds).length) return false;
   return boardEntriesConcernedByEvent(event, board, { playerCountry }).length > 0;
 };
 
-export const boardProvisionalConsequenceIndexes = (candidate, { board = [], playerCountry = "" } = {}) =>
+export const boardProvisionalConsequenceIndexes = (candidate, { board = [], playerCountry = "", fiscalConsequenceIds } = {}) =>
   normalizeArray(candidate?.events)
     .map((_, index) => index)
-    .filter((index) => eventRestsOnBoardConsequence(candidate, index, board, playerCountry));
+    .filter((index) => eventRestsOnBoardConsequence(candidate, index, board, playerCountry, fiscalConsequenceIds));
 
 // A strict pass's one consequence rule: an event the model rated major or
 // notable changes something on record. A pass "dominated by administrative
@@ -371,6 +388,7 @@ export const validateWorldEventConsequencePayload = (
     strict = true,
     board = [],
     playerCountry = "",
+    fiscalConsequenceIds,
   } = {},
 ) => {
   if (!strict) return "";
@@ -378,12 +396,12 @@ export const validateWorldEventConsequencePayload = (
 
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index];
-    const channels = eventCanonicalConsequenceChannels(candidate, index);
+    const channels = eventCanonicalConsequenceChannels(candidate, index, fiscalConsequenceIds);
 
     if (
       eventLooksStrategicallyMajor(event) &&
       channels.length === 0 &&
-      !eventRestsOnBoardConsequence(candidate, index, board, playerCountry)
+      !eventRestsOnBoardConsequence(candidate, index, board, playerCountry, fiscalConsequenceIds)
     ) {
       const boardOwner = normalizeArray(board).some(isProjectOpen) ? ", a Board entry named exactly as the Board names it" : "";
       return `Strategically major event ${index + 1} ("${normalizeString(event?.title)}") has no canonical consequence at all. Keep the event only if something materially changes in an existing owner (storyline, Stats, relations, agreements, units, war, territory/control, polity metadata, markers${boardOwner}, or a created diplomatic chat); otherwise downgrade/drop the card instead of narrating a consequence-free crisis.`;
@@ -2444,6 +2462,19 @@ export const validateWorldStorylinePayload = (
   return "";
 };
 
+// Use the original storyline validator, but retain the preceding valid rows
+// when a later row is malformed. The previous native storyline remains intact.
+export const settleGeneratedStorylineUpdates = (candidate,options) => {
+  const kept=[],refused=[];
+  for(const update of decodeWorldStorylineUpdates(candidate?.storylineUpdates)){
+    const error=validateWorldStorylinePayload({...candidate,storylineUpdates:[...kept,update]},options);
+    if(error)refused.push({id:update.id,error});
+    else kept.push(update);
+  }
+  candidate.storylineUpdates=kept;
+  return refused;
+};
+
 export const applyWorldStorylineUpdates = ({
   world,
   updates,
@@ -3153,7 +3184,10 @@ export const buildWorldInitiativeContext = (
     `Conflict risk in this world right now: ${conflictRiskPosture.label}. ${conflictRiskPosture.guidance}.`,
     // The breadth repair is told this too, but it is its own request and is
     // skipped while requests are saved; this line reaches every skip for free.
-    ...(consequenceSignal.level === "low"
+    // Not while troops are taking ground inside a country at peace: that is an
+    // outcome of the first order, if no event's records count it, and "do not
+    // invent drama" would tell the story to look away from it.
+    ...(consequenceSignal.level === "low" && !(conflictRiskPosture.drivers?.groundTakenInPeace > 0)
       ? [`Recent history is busy but thin on real outcomes: ${consequenceSignal.consequentialCount} of the last ${consequenceSignal.eventCount} events in about ${consequenceSignal.lookbackDays} days changed what anyone can do next. Check first whether a pressure already in the record has matured into a real outcome (a vote, a resignation or appointment, a strike settled, a capability completed, an escalation or a climb-down); where none has, write ordinary history and do not invent drama.`]
       : []),
     "",
@@ -3166,9 +3200,9 @@ export const buildWorldInitiativeContext = (
     diplomaticAttention.text,
     "",
     "[Storyline Records]",
-    "storylineUpdates is ONE string: one record per line, at most 16, fields separated by ~ (never inside a field):",
+    "Put storylineUpdates on the event that moves the process, one record per line, at most 16 in the answer, fields separated by ~ (never inside a field):",
     "id~status~pressure~momentum~startedDate~kind~title~participantsCSV~eventNumbersCSV~state",
-    `status is active, dormant or resolved. kind is one of ${STORYLINE_KIND_LIST_TEXT}. pressure (how much is at stake) and momentum (how fast it is changing) run 0-100. startedDate is YYYY-MM-DD for a new storyline; an existing one may leave kind, title and participants blank; eventNumbersCSV names the events that move it; state says what is true on the stop date. Open a new storyline when an event starts something that will run over several turns — a crisis, an insurgency, a standoff, a war — never for a one-off announcement, and never for an effort on the Projects board.`,
+    `status is active, dormant or resolved. kind is one of ${STORYLINE_KIND_LIST_TEXT}. pressure (how much is at stake) and momentum (how fast it is changing) run 0-100. startedDate is YYYY-MM-DD for a new storyline; an existing one may leave kind, title and participants blank; Leave eventNumbersCSV empty; native code binds the enclosing event. One update per storyline ID on the latest causal event. Quiet updates with no causal event may go at answer level, also with a blank event slot. State says what is true on the stop date. Open a new storyline when an event starts something that will run over several turns — a crisis, an insurgency, a standoff, a war — never for a one-off announcement, and never for an effort on the Projects board.`,
     `An active war or high-pressure storyline with no visible development for ${STAGNATION_BACKSTOP_DAYS} days may not stand still: it must ${describeAntiStasisObjectiveRule()}.`,
   ].join("\n");
 
