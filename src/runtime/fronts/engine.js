@@ -2354,10 +2354,7 @@ const departTransport = (run, index, day) => {
   }
   let raisedMen = 0;
   if (!boarding && load.length === 0) {
-    if (run.mech.military && landWorth(run.militaryOf(transport.owner)) === 0) return refuse("no-troops");
-    const count = Math.min(most, Math.max(1, transport.raise || 1), formationsLeft(run, transport.owner));
-    if (count <= 0) return refuse("no-troops");
-    load = kindsFor(count, run.era, run.mech.military ? mixOf(run.militaryOf(transport.owner)) : null).map((kind) => [100, kind]);
+    load = kindsFor(Math.min(most, Math.max(1, transport.raise || 1)), run.era, run.mech.military ? mixOf(run.militaryOf(transport.owner)) : null).map((kind) => [100, kind]);
     raisedMen = load.length * menOf(run, transport.owner);
     if (origins.length === 0) origins = originsOf(run, grid, war, transport);
   }

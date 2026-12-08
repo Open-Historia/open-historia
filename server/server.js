@@ -1195,7 +1195,7 @@ app.put("/api/games/:gameId/assets/:assetKey", oneWriter((req) => ({ gameId: req
   }
 });
 
-app.delete("/api/games/:gameId", oneWriter((req) => ({ gameId: req.params.gameId })), (req, res) => {
+app.delete("/api/games/:gameId", (req, res) => {
   try {
     res.json(deleteGame(req.params.gameId));
   } catch (error) {

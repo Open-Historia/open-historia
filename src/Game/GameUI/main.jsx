@@ -550,17 +550,17 @@ const Main = ({
   // AI → AI requests); on, the background daily cap does not stop it
   // (AI/requestBudget.js UNCAPPED_BACKGROUND_TASKS).
   const idleDiplomacyOn = useMapSettingDefaultOn(MAP_SETTING_KEYS.idleDiplomacy);
-  const idleDiplomacyOnRef = useRef(idleDiplomacyOn);
-  useLayoutEffect(() => {
-    idleDiplomacyOnRef.current = idleDiplomacyOn;
-  }, [idleDiplomacyOn]);
   useEffect(() => {
     // The main menu owns Scenario Workshop / Map Editor as overlays while the
-    // previously active campaign may still exist underneath. Idle diplomacy and
-    // spy reports are gameplay activity, not background app activity, so do not
-    // run them while browsing/editing outside the campaign or before a game is
-    // entered.
+    // previously active campaign may still exist underneath. Idle diplomacy is
+    // gameplay activity, not background app activity, so do not let a country
+    // message the player while they are browsing/editing outside the campaign.
+    // Nor for a game that has not been opened: the menu is closed for a moment
+    // while the page's first game is on its way, and the active game is still
+    // the one last played.
     if (hasNoGames || mainMenuOpen || !gameEntered) return undefined;
+    // The player's switch is off: no pulse is scheduled.
+    if (!idleDiplomacyOn) return undefined;
     const activity = createPlayerActivity();
     const listenerOptions = { capture: true, passive: true };
     for (const type of PLAYER_ACTIVITY_EVENTS) window.addEventListener(type, activity.note, listenerOptions);
@@ -569,10 +569,34 @@ const Main = ({
       if (document.visibilityState !== "visible" || inSharedGame()) return;
       if (!activity.isPresent()) return;
       import("../AI/gameplay.js")
-        .then(({ maybeSendIdleDiplomacy, maybeGatherIntelligence }) => {
-          if (idleDiplomacyOnRef.current) maybeSendIdleDiplomacy();
-          maybeGatherIntelligence();
-        })
+        .then(({ maybeSendIdleDiplomacy }) => maybeSendIdleDiplomacy())
+        .catch(() => {});
+    }, 60000);
+    return () => {
+      clearInterval(iv);
+      for (const type of PLAYER_ACTIVITY_EVENTS) window.removeEventListener(type, activity.note, listenerOptions);
+    };
+  }, [idleDiplomacyOn, hasNoGames, mainMenuOpen, gameEntered]);
+
+  // Spy reports, on the same rhythm and with the same guards: a roll each
+  // minute the tab is visible, at odds that work out to roughly one report
+  // every twenty minutes per deployed agent. Agents also report with time
+  // skips (agentReports.js: in the skip's own answer, never a request of their
+  // own); this is what makes
+  // them tick while the player is simply playing, and it is why there is no
+  // Gather button — an agent is a trickle of intelligence, not a thing to farm.
+  // Not in the main menu or the Workshop: each report is an AI request, spent
+  // on a campaign the player has not entered.
+  useEffect(() => {
+    if (hasNoGames || mainMenuOpen || !gameEntered) return undefined;
+    const activity = createPlayerActivity();
+    const listenerOptions = { capture: true, passive: true };
+    for (const type of PLAYER_ACTIVITY_EVENTS) window.addEventListener(type, activity.note, listenerOptions);
+    const iv = setInterval(() => {
+      if (document.visibilityState !== "visible" || inSharedGame()) return;
+      if (!activity.isPresent()) return;
+      import("../AI/gameplay.js")
+        .then(({ maybeGatherIntelligence }) => maybeGatherIntelligence())
         .catch(() => {});
     }, 60000);
     return () => {

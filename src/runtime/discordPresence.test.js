@@ -171,5 +171,5 @@ test("library editor visibility drives the existing HUD reporter; standalone map
   assert.doesNotMatch(library,/useDiscordPresence\(/);
   assert.match(runtime,/const presence = editorScene \? \{ scene: editorScene \} : basePresence;/);
   assert.match(app,/function StandaloneMapEditor\(\) \{\s*useDiscordPresence\(\{ scene: "map-editor" \}\)/);
-  assert.match(app,/if \(params.has\("editor"\)\) \{\s*return <StandaloneMapEditor \/>;/);
+  assert.match(app,/if \(params.has\("editor"\)\) \{\s*return \(\s*<ErrorBoundary>\s*<StandaloneMapEditor \/>/);
 });
