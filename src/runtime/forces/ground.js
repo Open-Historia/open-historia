@@ -1263,9 +1263,10 @@ export const createGround = (atlas, holders, stored = {}) => {
     }
     return found;
   };
-  // A room's leaves given to the one who closed it (taking.js closeRings), in the regions `may(region)` lets him take, and
-  // of the leaves beside them a border runs through, their ground of those regions that was the room's holder's side's
-  // (`fromSide(name)`): no sliver of it left along a border. { regions: [region, ...], cells: Map region -> [code, depth,
+  // A room's leaves given to the one who closed it (taking.js closeRings), in the regions `may(region)` lets him take:
+  // each leaf's own region's ground, and of a leaf a border runs through, its ground of the regions across it that was
+  // the room's holder's side's (`fromSide(name)`); and of the leaves beside them a border runs through, their ground of
+  // those regions that was the room's holder's side's: no sliver of it left along a border, inside the room or round it. { regions: [region, ...], cells: Map region -> [code, depth,
   // ...] }, or null for nothing taken.
   const fillRoom = (to, leaves, may, fromSide) => {
     const name = clean(to);
@@ -1277,10 +1278,27 @@ export const createGround = (atlas, holders, stored = {}) => {
       const each = cells.get(region) ?? cells.set(region, []).get(region);
       each.push(codeOf(s.t, n), s.t.depth[n]);
     };
-    for (const n of leaves) {
-      const region = s.t.reg[n];
-      if (region === SEA || !may(region)) continue;
-      giveTo(n, region);
+    // (Each leaf of the room gives every region's ground it holds: its own region's, and of a leaf a border runs through,
+    // the region's across it that was the room's holder's side's. The regions it reaches cut first, as every region
+    // given ground is: what of them is whose is measured on their own leaves.)
+    const reached = new Set();
+    for (const n of leaves) for (const region of regionsOf(n)) if (may(region)) reached.add(region);
+    for (const region of [...reached].sort((one, other) => one - other)) ready(region);
+    const leavesUnder = (n, out) => {
+      if (s.t.kid[n] < 0) out.push(n);
+      else {
+        leavesUnder(s.t.kid[n], out);
+        leavesUnder(s.t.kid[n] + 1, out);
+      }
+      return out;
+    };
+    for (const first of leaves) {
+      for (const n of leavesUnder(first, [])) {
+        for (const region of regionsOf(n)) {
+          if (!may(region) || (region !== s.t.reg[n] && !fromSide(nameIn(n, region)))) continue;
+          giveTo(n, region);
+        }
+      }
     }
     const inRoom = new Set(leaves);
     for (const n of leaves) {

@@ -517,3 +517,50 @@ test("a region handed over whole in the records since its ground was painted is 
   assert.equal(again.shares[id], undefined);
   assert.equal(savedGround(kit.atlas, after, again).holderAt(lng, lat), "Cland");
 });
+
+// "A room's leaves that a region border runs through are given only their own region's ground; the old holder keeps a
+// sliver of the other region inside the closed room" (review, 2026-12-08).
+test("a room closed round a border falls whole: of its leaves a border runs through, the ground across the border falls too", async () => {
+  const { MIXED, cornersOf, forEachLeafOf, regionsIn } = await import("./tree/bintree.js");
+  const { toLat, toLng } = await import("./tree/project.js");
+  const kit = worldOf({ layout: ["BB"], legend, step: 1 });
+  const holders = holdersOf(kit.atlas, kit.input());
+  const [west, east] = [kit.region(0, 0), kit.region(0, 1)];
+  const made = (may) => {
+    const ground = createGround(kit.atlas, holders, { daily: true });
+    // (Both regions cut as the war reaches them.)
+    ground.claim("Aland", kit.place(0, 0), kit.place(0, 0), 0.001, [west, east]);
+    const t = ground.tree();
+    // A leaf the border between them runs through, with a place of it in each region.
+    let leaf = -1;
+    let places = null;
+    const v = new Float64Array(6);
+    forEachLeafOf(t, ground.map, west, (n) => {
+      if (leaf >= 0 || !(t.flag[n] & MIXED) || !regionsIn(t, ground.map, n).includes(east)) return;
+      cornersOf(t, n, v);
+      const found = {};
+      for (let i = 1; i < 20; i += 1) {
+        for (let j = 1; i + j < 20; j += 1) {
+          const place = [toLng(v[0] + (i / 20) * (v[2] - v[0]) + (j / 20) * (v[4] - v[0])), toLat(v[1] + (i / 20) * (v[3] - v[1]) + (j / 20) * (v[5] - v[1]))];
+          found[kit.atlas.regionAt(...place)] ??= place;
+        }
+      }
+      if (found[west] && found[east]) {
+        leaf = n;
+        places = found;
+      }
+    }, true);
+    assert.ok(leaf >= 0, "(a leaf the border runs through)");
+    const own = t.reg[leaf];
+    const fell = ground.fillRoom("Aland", [leaf], may(own), (name) => name === "Borduria");
+    return { ground, fell, own: places[own], across: places[own === west ? east : west] };
+  };
+  const all = made(() => () => true);
+  assert.deepEqual(all.fell.regions, [west, east]);
+  assert.equal(all.ground.holderAt(...all.own), "Aland");
+  assert.equal(all.ground.holderAt(...all.across), "Aland", "no sliver of the room left the old holder's across the border");
+  // Only where he may take it.
+  const some = made((own) => (region) => region === own);
+  assert.equal(some.ground.holderAt(...some.own), "Aland");
+  assert.equal(some.ground.holderAt(...some.across), "Borduria");
+});
