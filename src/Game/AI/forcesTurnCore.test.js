@@ -203,7 +203,8 @@ test("the war fought in the worker, sent as data, is the war fought on the page;
   await answerTurn(structuredClone({ kind: "apply", id: 3, key: "kit", args: data(applied(kit, { events })) }), ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done");
-  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  // (Gone on with from the forecast too, whichever morning: which mornings are checkpointed is timed as it goes.)
+  assert.ok(appliedAway.value.resumedFrom > 0 && (appliedHere.resumedFrom > 0) === (appliedAway.value.resumedFrom > 0));
   assert.equal(same(appliedAway.value.result), same(appliedHere.result));
   // Called off: stopped at the end of its day.
   state.aborted.add(4);
@@ -267,7 +268,8 @@ test("with the difficulty, standing postures, a Board's operation and a player's
   await answerTurn({ kind: "apply", id: 2, key: "kit", args: data(applied(kit, { ...common, events, orderOwners: owners })) }, ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done", appliedAway.error);
-  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  // (Gone on with from the forecast too, whichever morning: which mornings are checkpointed is timed as it goes.)
+  assert.ok(appliedAway.value.resumedFrom > 0 && (appliedHere.resumedFrom > 0) === (appliedAway.value.resumedFrom > 0));
   assert.equal(same(appliedAway.value.result), same(appliedHere.result));
 
   // The difficulty, or the Boards' operations, other than the forecast's: nothing is gone on with.
@@ -398,7 +400,8 @@ test("with fleets, a recorded blockade and air wings in play, the war fought in 
   await answerTurn({ kind: "apply", id: 2, key: "sea-kit", args: data(seaApplied(setup, { events })) }, ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done", appliedAway.error);
-  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  // (Gone on with from the forecast too, whichever morning: which mornings are checkpointed is timed as it goes.)
+  assert.ok(appliedAway.value.resumedFrom > 0 && (appliedHere.resumedFrom > 0) === (appliedAway.value.resumedFrom > 0));
   assert.equal(same(appliedAway.value.result), same(appliedHere.result));
 });
 
@@ -482,7 +485,8 @@ test("with the weather, a pocket, tiredness, fleets and air wings all in play, t
   await answerTurn({ kind: "apply", id: 2, key: "winter-kit", args: data(winterApplied(setup, { events })) }, ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done", appliedAway.error);
-  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  // (Gone on with from the forecast too, whichever morning: which mornings are checkpointed is timed as it goes.)
+  assert.ok(appliedAway.value.resumedFrom > 0 && (appliedHere.resumedFrom > 0) === (appliedAway.value.resumedFrom > 0));
   assert.equal(same(appliedAway.value.result), same(appliedHere.result));
   // Another campaign's weather is another war: nothing of the forecast is gone on with.
   forgetForecast();
