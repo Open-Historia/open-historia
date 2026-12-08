@@ -262,3 +262,23 @@ test("a fleet sent to hunt goes after the enemy's troops at sea, and cuts them u
   };
   assert.ok(voyage(true) > voyage(false));
 });
+
+test("the designer's airfields: one added where there is no town, a town's taken away, and an air unit put on a ship's deck goes aboard its carrier", async () => {
+  const { airfieldsOf, wingsFromUnits } = await import("./airForces.js");
+  const { withFleets } = await import("./state.js");
+  const world = worldOf({ layout: land(), legend, step: 1 });
+  const holderOf = (region) => world.map.owners.get(world.atlas.regions[region].id);
+  const cities = [{ name: "Westport", lng: 20.3, lat: 51.6, population: 9 }, { name: "Midtown", lng: 22.5, lat: 51.5, population: 5 }];
+  const marks = [{ lng: 21.5, lat: 50.5 }, { lng: 22.5, lat: 51.5, off: true }];
+  const fields = airfieldsOf(world.atlas, "Aland", { cities, holderOf, marks });
+  assert.deepEqual(fields, [[21.5, 50.5], [20.3, 51.6]], "the designer's field first, Westport's, and none at Midtown");
+  // An air unit on a ship's deck, carried over onto the carrier that ship is now.
+  const [forces] = withFleets(world.forces, [{ owner: "Aland", kind: "carrier", unitType: id("Carrier"), lng: 19.5, lat: 50.5, port: [19.5, 50.5] }]);
+  const units = [{ id: "ship", type: "naval", ownerCode: "Aland", lng: 19.6, lat: 50.5, strength: 100 }, { id: "group", type: "air", ownerCode: "Aland", unitType: id("Deck strike"), lng: 19.6, lat: 50.5, strength: 80, deck: "ship", name: "Deck group" }];
+  const [next, count] = wingsFromUnits(forces, { atlas: world.atlas, units, cities, holderOf, unitTypes: types, marks });
+  assert.equal(count, 1);
+  assert.equal(next.wings[0].deck, next.fleets[0].id, "aboard the carrier");
+  // In a run the designer's marks are the airfields too: a wing whose field is taken goes to the added one.
+  const run = world.begin({ ...input({ players: ["Aland", "Borduria"] }), airfields: marks });
+  assert.deepEqual((await import("./airWar.js")).nearestAirfield(run, "Aland", [21.4, 50.4]), [21.5, 50.5]);
+});

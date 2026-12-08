@@ -37,6 +37,7 @@ import { storyBomb } from "../../runtime/forces/air.js";
 import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
+import { airfieldsOf } from "../../runtime/warSettings.js";
 import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION, STARVING_LOSS, TRIAL_FIDELITY } from "../../runtime/forces/constants.js";
 import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
@@ -349,6 +350,7 @@ export const forcesInput = ({ advised = null, world = {}, atlas, cities = [], re
     // The war in the air (forces/airWar.js): the wings are the forces' own (forces/wings.js); what each country's
     // aircraft are worth. A game without aircraft flies none of them.
     shipping: arms.shipping,
+    airfields: airfieldsOf(world),
     airOf: (owner) => (military ? airWorth(militaryOf(owner)) || 1 : 1),
     fortifications: world.fortifications,
     terrainAreas,

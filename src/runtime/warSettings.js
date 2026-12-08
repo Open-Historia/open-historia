@@ -100,6 +100,24 @@ export const normalizeSeaMarks = (value) => {
 };
 export const seaMarksOf = (world) => normalizeSeaMarks(world?.warSettings?.seaMarks);
 
+// The designer's word on airfields (runtime/forces/airWar.js, airForces.js): every town on ground a country holds is one
+// of its airfields, and these add one where `off` is not set (a field with no town) and take away every town's within
+// AIRFIELD_OFF_KM where it is ([{ lng, lat, off?, name? }]). At most AIRFIELDS_MOST.
+export const AIRFIELDS_MOST = 300;
+export const AIRFIELD_OFF_KM = 25;
+export const normalizeAirfields = (value) => {
+  const fields = [];
+  for (const entry of Array.isArray(value) ? value : []) {
+    const lng = numberIn(entry?.lng, -540, 540);
+    const lat = numberIn(entry?.lat, -90, 90);
+    if (lng === null || lat === null || fields.length >= AIRFIELDS_MOST) continue;
+    const name = typeof entry?.name === "string" ? entry.name.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+    fields.push({ lng: Math.round(lng * 1e4) / 1e4, lat: Math.round(lat * 1e4) / 1e4, ...(entry?.off === true ? { off: true } : {}), ...(name ? { name } : {}) });
+  }
+  return fields;
+};
+export const airfieldsOf = (world) => normalizeAirfields(world?.warSettings?.airfields);
+
 // The settings as they are kept: null where a scenario set nothing at all.
 export const normalizeWarSettings = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -110,6 +128,7 @@ export const normalizeWarSettings = (value) => {
   const weight = numberIn(value.technologyWeight, 0, TECHNOLOGY_WEIGHT_MOST);
   const outcomes = normalizeWarOutcomes(value.outcomes);
   const seaMarks = normalizeSeaMarks(value.seaMarks);
+  const airfields = normalizeAirfields(value.airfields);
   return {
     mechanics,
     era: normalizeEra(value.era),
@@ -119,6 +138,7 @@ export const normalizeWarSettings = (value) => {
     muster: normalizeMusterPoints(value.muster),
     ...(outcomes.length > 0 ? { outcomes } : {}),
     ...(seaMarks.length > 0 ? { seaMarks } : {}),
+    ...(airfields.length > 0 ? { airfields } : {}),
     // (Where its sea and air unit types came from, and its merchant shipping: runtime/unitTypeSets.js.)
     ...(typeof value.arms === "string" && value.arms.trim() ? { arms: value.arms.trim().slice(0, 60) } : {}),
     ...(normalizeShipping(value.shipping) ? { shipping: normalizeShipping(value.shipping) } : {}),

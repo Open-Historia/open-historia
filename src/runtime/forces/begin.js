@@ -31,6 +31,7 @@ import { projectorOf } from "../fronts/frame.js";
 import { FIELD_WORKS_MOST, FLEETS_PER_POINT, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, NAVY_MOST, SPREAD_KM, STOCK_DAYS } from "./constants.js";
 import { armsReader, navyOf } from "./arms.js";
 import { raiseStandingAir, wingsFromUnits } from "./airForces.js";
+import { airfieldsOf } from "../warSettings.js";
 import { offshoreOf, opensOnSea } from "./naval.js";
 import { atOpenSea, coastsOf, harbourNearest, harboursOf, seesOpenSea } from "./sealanes.js";
 import { homeLng, kmBetween } from "./globe.js";
@@ -531,10 +532,10 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
     // this takes them off its list of units, Game/AI/forcesApply.js withTurnForces.)
     if (list(world.units).some((unit) => unit?.type === "air")) {
       let wings = 0;
-      [forces, wings] = wingsFromUnits(forces, { atlas, units: world.units, cities, holderOf, unitTypes: types });
+      [forces, wings] = wingsFromUnits(forces, { atlas, units: world.units, cities, holderOf, unitTypes: types, marks: airfieldsOf(world) });
       carried = { ...carried, wings };
     }
-    forces = raiseStandingAir(forces, { atlas, cities, holderOf, weightOf, airWorthOf, unitTypes: types });
+    forces = raiseStandingAir(forces, { atlas, cities, holderOf, weightOf, airWorthOf, unitTypes: types, marks: airfieldsOf(world) });
   }
   const before = forces.formations.length;
   forces = raiseStandingArmies(forces, { atlas, cities, holderOf, weightOf, weighed, mixOf, menOf, era, unitTypes: world.unitTypes, players, wars: world.wars });

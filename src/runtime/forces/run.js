@@ -462,7 +462,7 @@ export const createForcesRun = (input = {}, from = null) => {
   run.drops = list(stored.drops);
   // (The minefields on the sea lanes: mines.js.)
   run.mines = list(stored.mines).map((field) => ({ ...field }));
-  enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince });
+  enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince, airfields: input.airfields });
   // The parts of formations that wait to step off (deploy.js), each on the day of this run its date falls on.
   // What each staff last did (staff.js), by its country's name as compared: { owner, looked, foes, struck, mobilised },
   // each date as the run's day it was (below its first day for one before the run; -Infinity where the date cannot be

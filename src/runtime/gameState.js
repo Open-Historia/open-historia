@@ -1468,6 +1468,9 @@ export const normalizeUnitEntry = (entry, index = 0) => {
     // (AI/forcesTurn.js wingsOf). Its owner's alone in a shared game (multiplayer/host/projection.js). Absent on an
     // air unit given none, and where it names no mission there is.
     ...(UNIT_AIR_MISSIONS.includes(mission) ? { mission } : {}),
+    // An air unit a scenario's designer put on a ship's deck: the id of that ship (a unit of type naval), for the forces
+    // engine to carry over onto the carrier it becomes (runtime/forces/airForces.js wingsFromUnits).
+    ...(type === "air" && normalizeOptionalString(entry.deck) ? { deck: normalizeOptionalString(entry.deck) } : {}),
     source: UNIT_SOURCE_SET.has(source) ? source : "scenario",
     orderId: normalizeOptionalString(entry.orderId),
     createdAt: normalizeOptionalString(entry.createdAt) || timestamp,

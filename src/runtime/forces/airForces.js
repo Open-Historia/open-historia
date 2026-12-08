@@ -21,6 +21,7 @@ import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { normalizeForces, withWings } from "./state.js";
 import { WING_MISSIONS } from "./wings.js";
+import { AIRFIELD_OFF_KM } from "../warSettings.js";
 
 export const WINGS_PER_POINT = 0.6;
 export const AIR_MOST = 24;
@@ -32,18 +33,26 @@ const FIELDS_MOST = 4;
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
-// A country's airfields: the towns on ground it holds, the bigger first. [[lng, lat]...]
+// A country's airfields: the towns on ground it holds, the bigger first, less those the designer took away and with
+// those the designer added (runtime/warSettings.js airfieldsOf: `marks`). [[lng, lat]...]
 //   holderOf   (region index) => who holds it
-export const airfieldsOf = (atlas, owner, { cities = [], holderOf } = {}) => {
+export const airfieldsOf = (atlas, owner, { cities = [], holderOf, marks = [] } = {}) => {
   const key = nameKey(owner);
   const fields = [];
+  const off = list(marks).filter((mark) => mark.off);
   for (const city of list(cities)) {
     const lng = Number(city?.lng);
     const lat = Number(city?.lat);
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
     const region = atlas.regionAt(lng, lat);
     if (region < 0 || nameKey(holderOf(region)) !== key) continue;
+    if (off.some((mark) => kmBetween(mark.lng, mark.lat, lng, lat, atlas.measure) <= AIRFIELD_OFF_KM)) continue;
     fields.push({ at: [lng, lat], weight: (Number(city.population) || 0) + (city.capital ? 1e12 : 0), name: clean(city.name) });
+  }
+  for (const mark of list(marks)) {
+    if (mark.off) continue;
+    const region = atlas.regionAt(mark.lng, mark.lat);
+    if (region >= 0 && nameKey(holderOf(region)) === key) fields.push({ at: [mark.lng, mark.lat], weight: 1e13, name: mark.name ?? "" });
   }
   // (A country with no town has the middle of its biggest region.)
   if (fields.length === 0) {
@@ -89,7 +98,7 @@ const dealt = (mix, count) => {
 //   weightOf    (name) => its weight
 //   airWorthOf  (name) => what its aircraft are worth (1 an ordinary country's; 0 for none)
 //   unitTypes   the scenario's unit types
-export const raiseStandingAir = (forces, { atlas, cities = [], holderOf, weightOf, airWorthOf = null, unitTypes = [] } = {}) => {
+export const raiseStandingAir = (forces, { atlas, cities = [], holderOf, weightOf, airWorthOf = null, unitTypes = [], marks = [] } = {}) => {
   const arms = armsReader(unitTypes);
   const all = normalizeForces(forces);
   if (!arms.hasAir) return all;
@@ -113,7 +122,7 @@ export const raiseStandingAir = (forces, { atlas, cities = [], holderOf, weightO
     if (mix.length === 0) continue;
     const weight = typeof weightOf === "function" ? Number(weightOf(owner)) || 0 : 1;
     const count = Math.max(1, Math.min(AIR_MOST, Math.round(weight * WINGS_PER_POINT * worth)));
-    const fields = airfieldsOf(atlas, owner, { cities, holderOf }).slice(0, FIELDS_MOST);
+    const fields = airfieldsOf(atlas, owner, { cities, holderOf, marks }).slice(0, FIELDS_MOST);
     if (fields.length === 0) continue;
     // (Room on its carriers' decks.)
     const decks = all.fleets.filter((fleet) => nameKey(fleet.owner) === key).map((fleet) => ({ fleet, room: arms.ship(fleet)?.deck ?? 0 })).filter((entry) => entry.room > 0);
@@ -138,7 +147,8 @@ export const raiseStandingAir = (forces, { atlas, cities = [], holderOf, weightO
 // The forces with an old save's air units carried over as wings, once: each at its country's airfield nearest where it
 // stood, of the scenario's air type it was of, else of its country's fighters, its name, strength and mission kept.
 // [forces, how many]
-export const wingsFromUnits = (forces, { atlas, units = [], cities = [], holderOf, unitTypes = [] } = {}) => {
+//   (An air unit the designer put on a ship's deck goes aboard its country's carrier nearest that ship.)
+export const wingsFromUnits = (forces, { atlas, units = [], cities = [], holderOf, unitTypes = [], marks = [] } = {}) => {
   const arms = armsReader(unitTypes);
   const all = normalizeForces(forces);
   const seeds = [];
@@ -150,7 +160,18 @@ export const wingsFromUnits = (forces, { atlas, units = [], cities = [], holderO
     const type = arms.of(clean(unit.unitType));
     const figures = type?.base === "air" ? type : arms.airRole("fighter", owner) ?? arms.air(owner)[0] ?? null;
     if (!figures) continue;
-    const fields = airfieldsOf(atlas, owner, { cities, holderOf });
+    if (clean(unit.deck)) {
+      const ship = list(units).find((other) => other?.id === unit.deck);
+      const near = ship ? [Number(ship.lng), Number(ship.lat)] : [lng, lat];
+      const carrier = all.fleets.filter((fleet) => nameKey(fleet.owner) === nameKey(owner) && (arms.ship(fleet)?.deck ?? 0) > 0)
+        .map((fleet) => ({ fleet, km: kmBetween(fleet.lng, fleet.lat, near[0], near[1], atlas.measure) }))
+        .sort((one, other) => one.km - other.km || (one.fleet.id < other.fleet.id ? -1 : 1))[0]?.fleet;
+      if (carrier) {
+        seeds.push({ owner, kind: figures.role || "strike", unitType: figures.id, name: clean(unit.name), base: [carrier.lng, carrier.lat], deck: carrier.id, strength: Math.min(FULL_STRENGTH, Number(unit.strength)) });
+        continue;
+      }
+    }
+    const fields = airfieldsOf(atlas, owner, { cities, holderOf, marks });
     if (fields.length === 0) continue;
     let best = fields[0];
     let least = Infinity;

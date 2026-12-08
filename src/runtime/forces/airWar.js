@@ -33,6 +33,7 @@
 
 import { weaponOn } from "./arms.js";
 import { FULL_STRENGTH } from "./constants.js";
+import { AIRFIELD_OFF_KM } from "../warSettings.js";
 import { drawFrom, kmBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
@@ -83,7 +84,9 @@ export const fliesOver = (run, region) => {
 
 // The run's wings from the forces kept (wings.js records), with what each can do (its type's figures, arms.js).
 //   qualityOf   (owner) => what its aircraft are worth against an ordinary country's (1)
-export const enlistAir = (run, stored, { qualityOf = null, daysSince = null } = {}) => {
+//   airfields   the designer's word on airfields (runtime/warSettings.js airfieldsOf)
+export const enlistAir = (run, stored, { qualityOf = null, daysSince = null, airfields = [] } = {}) => {
+  run.airfieldMarks = list(airfields);
   run.wings = [];
   run.wingById = new Map();
   run.airPaths = [];
@@ -457,12 +460,27 @@ export const nearestAirfield = (run, owner, at) => {
     const holder = run.holders.holder(region);
     return Boolean(holder) && (nameKey(holder) === nameKey(owner) || run.relations.together(owner, holder));
   };
+  // (The designer's word: fields added, and towns' taken away. runtime/warSettings.js airfieldsOf)
+  const marks = list(run.airfieldMarks);
+  const off = marks.filter((mark) => mark.off);
+  const closed = (field) => off.some((mark) => km(run, [mark.lng, mark.lat], field) <= AIRFIELD_OFF_KM);
+  let added = null;
+  let addedKm = Infinity;
+  for (const mark of marks) {
+    if (mark.off) continue;
+    const region = run.atlas.regionAt(mark.lng, mark.lat);
+    const far = km(run, [mark.lng, mark.lat], at);
+    if (region >= 0 && ours(region) && far < addedKm) {
+      added = [mark.lng, mark.lat];
+      addedKm = far;
+    }
+  }
   for (const towns of [true, false]) {
-    let best = null;
-    let least = Infinity;
+    let best = added;
+    let least = addedKm;
     for (let region = 0; region < run.atlas.regions.length; region += 1) {
       const field = towns ? run.townOf?.[region] : run.atlas.regions[region].at;
-      if (!field || !ours(region)) continue;
+      if (!field || !ours(region) || closed(field)) continue;
       const far = km(run, field, at);
       if (far < least) {
         least = far;
