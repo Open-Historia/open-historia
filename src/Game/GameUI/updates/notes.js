@@ -110,6 +110,7 @@ const NEW_UPDATES = [
             items: [
               "Scenario makers choose what each ship and aircraft can do: its speed, range, weapons and what it can find.",
               "Start from a set, from galleys to stealth fighters, and mix them however you like.",
+              "In the map editor, place harbours and airfields, mark water navigable or not, and put fleets in harbour and aircraft on a carrier's deck.",
               "Older saves keep fighting with exactly what they had.",
             ],
           },

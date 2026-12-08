@@ -17,7 +17,7 @@ import { mergeCityMarkers } from "./cityMarkers.js";
 import { mergePolityRoster } from "./polityRoster.js";
 import { withoutPolities } from "./scenarioPuppets.js";
 import { mergeStartingRelationEdit, rekeyStartingRelations, settleStartingRelationEdits, withoutStartingRelations } from "./scenarioStartingRelations.js";
-import { warGeographyOf } from "./warGeographyDoc.js";
+import { withSeaAirList, warGeographyOf } from "./warGeographyDoc.js";
 import {
   stageGovernmentEdit, rekeyGovernmentEdits, removeGovernmentEdits,
   settleGovernmentEditRows,
@@ -135,6 +135,10 @@ export const createDocument = ({ name = "Untitled Map", kind = "import-world" } 
     fortifications: [],
     climateZones: [],
     freezingRegions: [],
+    // The scenario's war settings as its world keeps them, null for none
+    // (warGeographyDoc.js): the Sea and air tab's harbour, water and airfield
+    // marks are kept in them.
+    warSettings: null,
   };
 };
 
@@ -497,6 +501,16 @@ export const useMapDocument = (initial) => {
     setDoc((d) => ({ ...d, freezingRegions: typeof updater === "function" ? updater(d.freezingRegions || []) : (updater || []) }));
     setSaveStatus("dirty");
   }, [setSaveStatus]);
+  // The sea and air marks, each list a value or an updater, kept in the war
+  // settings (warGeographyDoc.js withSeaAirList).
+  const setSeaMarks = useCallback((updater) => {
+    setDoc((d) => ({ ...d, warSettings: withSeaAirList(d.warSettings, "seaMarks", updater) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  const setAirfields = useCallback((updater) => {
+    setDoc((d) => ({ ...d, warSettings: withSeaAirList(d.warSettings, "airfields", updater) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
 
   const paintColors = useMemo(() => ({ ...colors, ...(doc.colorOverrides || {}) }), [colors, doc.colorOverrides]);
 
@@ -552,6 +566,11 @@ export const useMapDocument = (initial) => {
     setClimateZones,
     freezingRegions: doc.freezingRegions || NO_ROWS,
     setFreezingRegions,
+    warSettings: doc.warSettings ?? null,
+    seaMarks: Array.isArray(doc.warSettings?.seaMarks) ? doc.warSettings.seaMarks : NO_ROWS,
+    setSeaMarks,
+    airfields: Array.isArray(doc.warSettings?.airfields) ? doc.warSettings.airfields : NO_ROWS,
+    setAirfields,
     metadata: doc.metadata,
     basemap: doc.metadata.basemap,
     setBasemap,

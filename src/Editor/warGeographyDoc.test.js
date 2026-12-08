@@ -145,7 +145,7 @@ test("every step of the round is wired: the document's fields, the save, the sce
 test("a map with none of it saves none, and a scenario saved before it existed opens with none", () => {
   const seed = buildGameSeed(createDocument(), { type: "FeatureCollection", features: [] }, {});
   for (const key of WAR_KEYS) assert.deepEqual(seed.world[key], [], key);
-  assert.deepEqual(warGeographyOf({}), { terrainAreas: [], fortifications: [], climateZones: [], freezingRegions: [] });
+  assert.deepEqual(warGeographyOf({}), { terrainAreas: [], fortifications: [], climateZones: [], freezingRegions: [], warSettings: null });
   assert.deepEqual(warGeographyWorldPatch({ terrainAreas: [] }), { terrainAreas: [] }, "only what the save carries");
   assert.deepEqual(warGeographyWorldPatch(null), {});
 });

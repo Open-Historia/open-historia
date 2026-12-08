@@ -4506,6 +4506,9 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         // What it draws on its map for war, opened with the world's own and so
         // handed back whole (warGeographyDoc.js).
         ...warGeographyWorldPatch(seed.world),
+        // (Of its war settings the Workshop edits only the designer's marks on its waters and airfields: the rest as the
+        // scenario has them now.)
+        ...(seed.world?.warSettings && typeof seed.world.warSettings === "object" ? { warSettings: { ...(reconciledWorld.warSettings ?? {}), seaMarks: seed.world.warSettings.seaMarks ?? [], airfields: seed.world.warSettings.airfields ?? [] } } : {}),
       },
       game: {
         ...currentGame,
