@@ -58,8 +58,8 @@ import { getLibraryState } from "../../runtime/library.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { TURN_RUNNING_NOTE, assertNoTurnRunning, isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame, isSharedMultiplayerSession, requestFromHost, sharedAdvisorRefusal, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
-import { advisorAsksFirst, advisorAutopilotDue, advisorAutopilotKinds, advisorAutopilotMode, advisorAutopilotNotes, advisorAutopilotOn, advisorAutopilotRound, advisorAutopilotTurnText, advisorDecisionLine, advisorKindsOfReply, advisorOwnAnswerOrder, askOfPeace, claimAdvisorAutopilotRound, readAdvisorAskBlock, withAdvisorQuestions, withAutopilotOp } from "../AI/advisorAutopilot.js";
-import { AdvisorDecidedCard, AdvisorQuestionCard, AutopilotMenu, autopilotKindsShown, peaceQuestionWords, questionWords, usePendingAdvisorQuestions } from "./advisorQuestions.jsx";
+import { advisorAsksFirst, advisorAutopilotDue, advisorAutopilotKinds, advisorAutopilotMode, advisorAutopilotNotes, advisorAutopilotOn, advisorAutopilotRound, advisorAutopilotTurnText, advisorDecisionLine, advisorKindsOfReply, advisorOwnAnswerOrder, advisorProjectsOfReply, askOfOperation, askOfPeace, claimAdvisorAutopilotRound, operationNameOf, readAdvisorAskBlock, withAdvisorQuestions, withAutopilotOp } from "../AI/advisorAutopilot.js";
+import { AdvisorDecidedCard, AdvisorQuestionCard, AutopilotMenu, autopilotKindsShown, operationQuestionWords, peaceQuestionWords, questionWords, usePendingAdvisorQuestions } from "./advisorQuestions.jsx";
 import { airOn, forcesAllowed, naviesOn } from "../AI/frontsGate.js";
 import { carryOutAdvisorDeeds, readCarryOutBlock } from "../AI/advisorCarryOut.js";
 import { postAdvisorLetter, proposeAdvisorDeal } from "../AI/gameplayLazy.js";
@@ -2021,7 +2021,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // The questions it puts to the player: its ```ask block's, and each peace it would
             // have offered. No request: they came in this reply.
             const askedQuestions = asksFirst ? [
-                ...readAdvisorAskBlock(askRaw, { idOf: (at) => `${replyId}:ask:${at}`, asked: String(gameDate || ""), round: gameRound, peace: handedKinds.diplomacy, plans: handedKinds.plans }).questions,
+                ...readAdvisorAskBlock(askRaw, { idOf: (at) => `${replyId}:ask:${at}`, asked: String(gameDate || ""), round: gameRound, peace: handedKinds.diplomacy, plans: handedKinds.plans, army: handedKinds.army }).questions,
                 ...handed.peace.map((deed, at) => askOfPeace(deed, { id: `${replyId}:peace:${at}`, asked: String(gameDate || ""), round: gameRound, words: peaceQuestionWords(deed.to[0]) })),
             ].filter(Boolean) : [];
             // Its orders join the proposals, after the ```actions block's own,
@@ -2060,13 +2060,22 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 } catch(error) { budgetReviewProblem=String(error.message||error); }
             }
             const canApplyProjects = !typedRequest && canAdvisorApplyProjectOps(threadId, recipient) && !budgetBlockPresent && stillRunning && (!autopilot || handedKinds.plans === true);
+            // On its own turn an operation it opens sends the player's troops: the Army switch
+            // decides. Kept in the player's hands, none is opened; handed over with the large
+            // decisions the player's, each is put to them (advisorAutopilot.js advisorProjectsOfReply).
+            const projectsHanded = autopilot && canApplyProjects && Array.isArray(projectsProposal)
+                ? advisorProjectsOfReply(projectsProposal, { kinds: handedKinds, ask: asksFirst })
+                : null;
+            const projectsToApply = projectsHanded ? projectsHanded.ops : projectsProposal;
+            const operationQuestions = projectsHanded ? projectsHanded.operations.map((op, at) => askOfOperation(op, { id: `${replyId}:operation:${at}`, asked: String(gameDate || ""), round: gameRound, words: operationQuestionWords(operationNameOf(op)) })).filter(Boolean) : [];
+            for (const op of projectsHanded?.refused ?? []) carryOutProblems.push(uiString("The operation {{name}} was not opened: you keep the army in your own hands.", { name: operationNameOf(op) || uiString("Operation") }));
             // In a shared game the host's refusal, in its words: it was told as
             // a reply whose entries named no project on the board.
             let projectsRefusal = "";
             const projectPlanIssues = [];
             const projectsSummary = canApplyProjects
                 ? await applyAdvisorProjectProposal({
-                    proposal: projectsProposal,
+                    proposal: projectsToApply,
                     gameDate,
                     round: gameRound,
                     playerCountry,
@@ -2087,7 +2096,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // plainly tried and nothing landed, say so and offer the retry.
             // "Some of it landed" is its own outcome, and the most common one now
             // that a single malformed entry no longer costs the batch.
-            const projectsProblem = !canApplyProjects ? ""
+            const projectsProblem = !canApplyProjects || (projectsHanded && !projectsHanded.ops.length) ? ""
                 : projectsRefusal ? "refused"
                 : projectsSummary
                     ? (projectPlanIssues.length ? "partial" : projectsTruncated ? "truncated" : projectsDropped > 0 ? "partial" : "")
@@ -2149,8 +2158,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             });
             await saveMessages(next, threadId);
             const advisorOrders = actionProposals.filter((proposal) => proposal.byAdvisor === true);
-            if (askedQuestions.length && !leftCampaign()) {
-                await mutateGameData((game) => (advisorAsksFirst(game) ? withAdvisorQuestions(game, askedQuestions) : game));
+            if ((askedQuestions.length || operationQuestions.length) && !leftCampaign()) {
+                await mutateGameData((game) => (advisorAsksFirst(game) ? withAdvisorQuestions(game, [...askedQuestions, ...operationQuestions]) : game));
             }
             if (advisorOrders.length || handed.deeds.length) {
                 await carryOutReply({ threadId, replyId, proposals: advisorOrders, deeds: handed.deeds, round: gameRound, leftCampaign });
