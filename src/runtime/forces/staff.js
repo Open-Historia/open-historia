@@ -23,9 +23,9 @@
 // were to wait (a wedge's wings, a main thrust behind its feint) step off.
 //
 // The commander countries are really led by (planner.js) reads the war the
-// same way and weighs several plans against each other before it gives one;
-// the plain way is the habit it measures itself against, and what a country
-// falls back on.
+// same way and gives the plan its network puts first for what it reads; the
+// plain way is the habit it measures itself against, and what a country falls
+// back on.
 //
 // In peace a staff does nothing: an army stays in its towns, at ease. A country
 // at peace that another makes an incursion on (parties.js) defends itself as
@@ -431,20 +431,13 @@ export const judgedPosture = (run, owner) => {
 // the war (judgedPosture). What the story told stands is kept with the world's forces once, as its postures (state.js
 // `postures`: the turn reads them into `postureOf` and keeps what it is told: Game/AI/forcesTurn.js); the scenario's
 // stance is read from the scenario each time. A country at peace that an incursion is made on defends itself.
-// A command that looks in two halves (planner.js createCommander with a search: `command.prepare`) has every
-// country that looks that day read its war first, as the morning left it, with the copies of the war it would try
-// its plans on; then the copies are tried, all of them, and each country gives its orders in turn, by its name.
-// So what one country gives that morning is not what another's copies are made of, and where the copies are tried,
-// here one after another (`staff(run, day)`) or on other cores together (`staff.async(run, day)`, with the
-// command's `pool`: trialPool.js), the war is the same war.
+// Each country that looks that day looks in turn, by its name, and gives its orders before the next looks.
 //   forewarn    (run, owner) => void: what a country does, once it has given its orders, about what its agents have
 //               carried off of its enemies' plans (intel.js forewarnStaff): none where nobody spies
 export const createStaff = ({ players = [], advised = null, every = STAFF_EVERY_DAYS, postureOf = null, stanceOf = null, command = plainStaff, forewarn = null } = {}) => {
   const played = leftAlone(players, advised, "land");
   const advice = createAdvice(advised);
-  const halves = typeof command.prepare === "function";
-  // The day's looks: each country that looks today, in the order of its name, as it looks (a command in one go), or
-  // its first half (a command in two). When each staff last looked, whom it fought then and who was making an
+  // The day's looks: each country that looks today, in the order of its name. When each staff last looked, whom it fought then and who was making an
   // incursion on it are the world's (run.staffs: kept from turn to turn, state.js), so that a turn's run does not begin
   // with every staff looking again on its first day: what one had decided a day before the turn ended (a withdrawal, a
   // line to hold) stands its days like any other. One looks again when its days are up, or the day the wars it fights
@@ -453,7 +446,6 @@ export const createStaff = ({ players = [], advised = null, every = STAFF_EVERY_
     const memory = run.staffs ?? (run.staffs = new Map());
     const owners = new Map();
     for (const troop of run.troops) if (!troop.gone && !played.has(troop.key) && !owners.has(troop.key)) owners.set(troop.key, troop.owner);
-    const prepared = [];
     for (const key of [...owners.keys()].sort()) {
       const owner = owners.get(key);
       // A country at peace that an incursion is made on (run.js markIncursions) defends itself, as it would its
@@ -483,40 +475,15 @@ export const createStaff = ({ players = [], advised = null, every = STAFF_EVERY_
         : told || postureWord(typeof stanceOf === "function" ? stanceOf(owner) : "") || judgedPosture(run, owner);
       // (Outmatched, it asks for a fortified line behind its most threatened border.)
       if (atWar) askForLine(run, owner);
-      if (!halves) {
-        command(run, owner, posture);
-        warned(run, owner);
-        continue;
-      }
-      const half = command.prepare(run, owner, posture);
-      if (half) prepared.push({ half, owner });
-      else warned(run, owner);
+      command(run, owner, posture);
+      warned(run, owner);
     }
-    return prepared;
   };
   // (What it learnt of its enemies' plans is acted on once its own orders are given, with what they left free.)
   const warned = (run, owner) => {
     if (typeof forewarn === "function") forewarn(run, owner);
   };
-  const staff = (run, day) => {
-    for (const { half, owner } of look(run, day)) {
-      half.finish(half.jobs.map(half.tryHere));
-      warned(run, owner);
-    }
-  };
-  // The same, its copies tried on the command's pool of cores together where it has one (each job a core could not
-  // try is tried here).
-  staff.async = async (run, day) => {
-    const prepared = look(run, day);
-    const all = prepared.flatMap(({ half }) => half.jobs.map((job) => ({ packet: half.packet, job })));
-    const pool = halves ? command.pool : null;
-    const afters = pool && all.length > 0 ? await pool.trials(all) : [];
-    let at = 0;
-    for (const { half, owner } of prepared) {
-      half.finish(half.jobs.map((job) => afters[at++] ?? half.tryHere(job)));
-      warned(run, owner);
-    }
-  };
+  const staff = (run, day) => look(run, day);
   // What a checkpoint of a run keeps of its staff (run.js), and the same put back on a staff of a run that goes on
   // from it: what its command keeps. (When each country last looked, whom it fought and who was making an incursion
   // on it then are the run's own, run.staffs, kept with the rest of the run.)

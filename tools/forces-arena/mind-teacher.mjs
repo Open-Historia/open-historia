@@ -3,7 +3,7 @@
 //
 //   node tools/forces-arena/mind-teacher.mjs [--theatres 8] [--days 60] [--workers 6] [--tag name] [--look-days 8]
 //
-// The network of src/runtime/forces/mind.js learns from a teacher that tries whole plans (planner.js PLANS), by
+// The network of tools/forces-arena/mind.js learns from a teacher that tries whole plans (planner.js PLANS), by
 // being told which of a formation's candidates is what the best plan has that formation do. That only teaches
 // what the plans are worth if the candidates can say what the plans order. So the same wars are fought twice
 // here, the teacher leading both times: once giving its best plan whole, as planner.js gives it, and once giving

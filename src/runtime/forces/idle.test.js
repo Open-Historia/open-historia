@@ -1,6 +1,7 @@
-// Run: node --test src/runtime/forces/trials.test.js
-// A war in seconds (the owner, 2026-11-28): the commanders' copies of the war worked out coarsely, tried on other
-// cores together, and formations with nothing to do given a light day.
+// Run: node --test src/runtime/forces/idle.test.js
+// A war in seconds (the owner, 2026-11-28): formations with nothing to do given a light day, and the training
+// commander's copies of the war (tools/forces-arena: the search and the teacher) worked out coarsely. A game tries no
+// copies (Game/AI/forcesTurn.js gameCommander).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -8,7 +9,6 @@ import { FULL_FIDELITY, IDLE_WAKE_OF_SEEK, SEEK_KM, TRIAL_FIDELITY } from "./con
 import { fightDay } from "./combat.js";
 import { copyOf, createCommander, forgetTryouts } from "./planner.js";
 import { createStaff } from "./staff.js";
-import { createNodeTrialPool } from "./trialPoolNode.js";
 import { war, worldOf } from "./testKit.js";
 import { FRONT_DEPTH } from "./tree/bintree.js";
 import { readCells } from "./tree/painted.js";
@@ -71,47 +71,21 @@ const twoStaffs = () => {
   }
   return { kit, cities };
 };
-const fought = async (days, pool = null) => {
+const fought = (days) => {
   forgetTryouts();
   const { kit, cities } = twoStaffs();
-  const command = createCommander({ search: { shortlist: 3, days: 2 }, pool });
-  assert.equal(typeof command.prepare, "function", "the commander searches");
+  const command = createCommander({ search: { shortlist: 3, days: 2 } });
   const run = kit.begin({ cities, staff: createStaff({ command }) });
   const states = [];
   for (let day = 0; day < days; day += 1) {
-    if (pool) await run.stepAsync();
-    else run.step();
+    run.step();
     states.push(stateOf(run));
   }
   return { days: states, result: hashOf(run.result()) };
 };
 
-test("the commanders' copies tried on other cores come to the very same war as tried here, on any number of cores", async () => {
-  const serial = await fought(8);
-  assert.deepEqual(await fought(8), serial, "the same war twice, here");
-  const regions = twoStaffs().kit.map.regions;
-  for (const size of [1, 3]) {
-    const cores = createNodeTrialPool({ size, regions });
-    let had = 0;
-    const pool = { trials: async (entries) => {
-      const afters = await cores.trials(entries);
-      had += afters.filter(Boolean).length;
-      return afters;
-    } };
-    try {
-      const parallel = await fought(8, pool);
-      assert.ok(had > 0, "the copies were tried on the pool's cores");
-      assert.deepEqual(parallel, serial, `the same war on ${size} core${size > 1 ? "s" : ""}`);
-    } finally {
-      cores.close();
-    }
-  }
-});
-
-test("a pool that cannot try a copy leaves it to the run's own core, and the war is the same", async () => {
-  const serial = await fought(6);
-  const broken = { trials: async (entries) => entries.map(() => null) };
-  assert.deepEqual(await fought(6, broken), serial);
+test("the training commander's search comes to the very same war twice: its copies are the war's, not luck", () => {
+  assert.deepEqual(fought(8), fought(8));
 });
 
 // Aland and Borduria, each with a formation, `apart` squares from each other; both played, so nobody orders anything.

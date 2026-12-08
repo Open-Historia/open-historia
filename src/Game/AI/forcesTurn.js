@@ -38,7 +38,7 @@ import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
 import { airfieldsOf } from "../../runtime/warSettings.js";
-import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION, STARVING_LOSS, TRIAL_FIDELITY } from "../../runtime/forces/constants.js";
+import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION, STARVING_LOSS } from "../../runtime/forces/constants.js";
 import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { forcesEdgeOf } from "../../runtime/forces/edge.js";
@@ -334,7 +334,6 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //             (runtime/forces/ground.js fill) for the map
 //   recordTracks  whether the way each formation goes is kept with its forces, for the map's arrows
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
-//   fidelity  how finely its ground is worked out (constants.js; groundFidelityOf a turn's days, for the game)
 //   spies     the world's agents, where the game has espionage: a country nobody plays digs in against the attacks
 //             its agents carry off (runtime/forces/intel.js forewarnStaff). [] where it has none
 //   difficulty  the game's difficulty (runtime/difficulty.js): the edge the countries that fight a person are given
@@ -352,7 +351,7 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //   within   one theatre of a war fought in theatres (runtime/forces/theatres.js: { keys | rest, not }): what happens on
 //            the period's days to its own countries alone (momentWithin), and what the story told their staffs. The
 //            run's input is restricted to it besides (theatres.js restrictInput: runTurnTheatre)
-export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, fidelity = FULL_FIDELITY, navies = false, air = false } = {}) => {
+export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   // (The ships and aircraft the war is fought with are the scenario's unit types, an old save's carried-over set among
   // them, and its merchant shipping: runtime/unitTypeSets.js.)
@@ -422,7 +421,8 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     forces: world.forces,
     wars: warsOf(world.wars),
     drawFills: drawFills === true,
-    fidelity: fidelity === TRIAL_FIDELITY ? TRIAL_FIDELITY : FULL_FIDELITY,
+    // (A turn's war is worked out in full, always: the coarse way is a training copy's alone, planner.js.)
+    fidelity: FULL_FIDELITY,
     recordTracks: recordTracks === true,
     days: span.days,
     date: fromDate,

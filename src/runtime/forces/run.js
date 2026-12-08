@@ -1072,8 +1072,7 @@ export const createForcesRun = (input = {}, from = null) => {
 
   const direct = createDirector({ script: input.script, players: input.players, settled: input.settled });
 
-  // A day is its morning, the staffs' looks, and the rest of it. `step` works the day out at once; `stepAsync` the
-  // same day, with the staffs' copies of the war tried on other cores while this one waits (staff.js `async`).
+  // A day is its morning, the staffs' looks, and the rest of it (`step`).
   const morning = () => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);
     index();
@@ -1087,12 +1086,6 @@ export const createForcesRun = (input = {}, from = null) => {
   run.step = () => {
     morning();
     if (typeof input.staff === "function") input.staff(run, run.day);
-    rest();
-  };
-  run.stepAsync = async () => {
-    morning();
-    if (typeof input.staff?.async === "function") await input.staff.async(run, run.day);
-    else if (typeof input.staff === "function") input.staff(run, run.day);
     rest();
   };
   // (The fleets and the wings of a played country whose advisor commands them are ordered as a country's nobody
