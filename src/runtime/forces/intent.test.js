@@ -202,6 +202,10 @@ test("only a formation closing a ring may stray past its corridor, and only unti
     return { kit, run: kit.begin({ players: ["Aland"] }) };
   };
   const corridor = corridorKm(ERA);
+  // (Out to its corridor's edge, or past it: a place past the edge is drawn back to it, and where it then stands is a
+  // hair either side of the edge. Its outer parts alone painting as it goes, taking.js PARTS, the closer that walks
+  // out to it stood 4e-6 km short of it.)
+  const EDGE_KM = 1e-3;
   // Followed day by day: those sent to close a ring, whether one went past its corridor on that errand (and the day it
   // was), and how each errand ended.
   const { run } = make();
@@ -213,7 +217,7 @@ test("only a formation closing a ring may stray past its corridor, and only unti
     for (const troop of run.troops) {
       if (strays(troop)) {
         closing.add(troop);
-        if (sentOn < 0 && nearestOnWay(run.atlas.measure, troop.detour.way, troop.lng, troop.lat).km > corridor) sentOn = run.day;
+        if (sentOn < 0 && nearestOnWay(run.atlas.measure, troop.detour.way, troop.lng, troop.lat).km > corridor - EDGE_KM) sentOn = run.day;
       } else if (closing.has(troop)) done.add(troop);
     }
   }
@@ -225,7 +229,7 @@ test("only a formation closing a ring may stray past its corridor, and only unti
   // morning; the closer's own, still walking and the ring not sealed, is not.
   const { kit, run: again } = make();
   while (again.day < sentOn) again.step();
-  const troop = again.troops.find((each) => strays(each) && nearestOnWay(again.atlas.measure, each.detour.way, each.lng, each.lat).km > corridor);
+  const troop = again.troops.find((each) => strays(each) && nearestOnWay(again.atlas.measure, each.detour.way, each.lng, each.lat).km > corridor - EDGE_KM);
   assert.ok(troop);
   const ring = troop.detour;
   const far = offsetBy(troop.lng, troop.lat, 0, corridor + 15, again.atlas.measure);

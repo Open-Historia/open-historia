@@ -475,6 +475,11 @@ export const claimGround = (run) => {
       const from = ends?.[part] ?? placeOf(start, asideOf(run.day - 1), leadOf(run.day - 1));
       const to = placeOf(here, asideOf(run.day), leadOf(run.day));
       troop.partEnds.push(to);
+      // (Going, only its outer parts paint: "fewer painters per formation" (the owner's list, 2026-12-08). Its inner
+      // parts' bands lay in the middle of what the outer two all but covered; the ground between the two is held by
+      // the web between them where they wander apart (webBetween), as it was between each two abreast. Where each
+      // inner part is going is kept all the same: it goes on from there tomorrow, and stands there if it halts.)
+      if (part > 0 && part < PARTS - 1) continue;
       const reach = km * (PART_REACH_LEAST + PART_REACH_MORE * chance(troop, part, run.day, "reach"));
       // Its way through the day is its own: it wanders to one side and the other of the straight way, the more
       // the farther it goes, bending at a place or a few (nobody marches a ruled line).
@@ -490,13 +495,13 @@ export const claimGround = (run) => {
         }
         // (Of a formation going, the bands of its outer parts are the edges of what it took today: what they closed
         // round is looked for from them.)
-        lay(troop, way[way.length - 1], next, reach, part > 0 && part < PARTS - 1, part === 0 ? -1 : 1);
+        lay(troop, way[way.length - 1], next, reach, false, part === 0 ? -1 : 1);
         way.push(next);
       }
       ways.push({ way, reach });
     }
     // Two parts abreast that wandered so far apart that their bands no longer meet hold the ground between them
-    // all the same: they are one body of men (webBetween).
+    // all the same: they are one body of men (webBetween). (Going, the two are its outer parts.)
     for (let part = 0; part + 1 < ways.length; part += 1) webBetween(troop, ways[part], ways[part + 1], lay, measure);
     painter.ways = ways;
   }
