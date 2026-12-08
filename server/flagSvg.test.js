@@ -13,6 +13,7 @@ import {
   dataUrlParts,
   flagValueForDisplay,
   flagValueForStorage,
+  isFlagSvgId,
   isSvgFlagValue,
   sanitizeFlagSvg,
   svgFlagDataUrl,
@@ -114,7 +115,7 @@ const corpusInput = (c) => c.input ?? `${c.build.before}${c.build.open.repeat(c.
 
 test("the shared corpus is current, and this cleaner writes it", () => {
   assert.equal(fs.readFileSync(CORPUS_JSON, "utf8"), corpusText(), "run node scripts/flagcraft/write-corpus.mjs");
-  assert.ok(CORPUS.length > 80);
+  assert.ok(CORPUS.length > 140);
   for (const c of CORPUS) {
     const r = sanitizeFlagSvg(corpusInput(c));
     assert.equal(r.ok, c.ok, `${c.name}: ${r.error}`);
@@ -122,13 +123,53 @@ test("the shared corpus is current, and this cleaner writes it", () => {
   }
 });
 
-test("cleaning twice changes nothing", () => {
-  for (const c of CORPUS.filter((x) => x.ok)) assert.equal(clean(c.svg), c.svg, c.name);
+test("cleaning twice changes nothing: every accepted file of the corpus, and its output, is a fixed point", () => {
+  for (const c of CORPUS) {
+    const once = sanitizeFlagSvg(corpusInput(c));
+    assert.notEqual(once.code, "unstable", `${c.name}: one pass of the cleaner is not a fixed point`);
+    if (!once.ok) continue;
+    const twice = sanitizeFlagSvg(once.svg);
+    assert.equal(twice.ok, true, `${c.name}: its own output is refused (${twice.error})`);
+    assert.equal(twice.svg, once.svg, c.name);
+  }
   const dir = path.join(ROOT, "public/flags");
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".svg")).slice(0, 60)) {
     const once = clean(fs.readFileSync(path.join(dir, file), "utf8"));
     assert.equal(clean(once), once, file);
   }
+});
+
+test("round two: a reference reads one way only, so what is counted is what is drawn", () => {
+  const ns = `xmlns="http://www.w3.org/2000/svg"`;
+  // C1: %61 is "a" to a browser. The 30-level chain spelled that way keeps no reference at all.
+  const percent = CORPUS.find((c) => c.name.startsWith("use_bomb_percent"));
+  assert.equal(percent.ok, true);
+  assert.ok(!percent.svg.includes("%") && !percent.svg.includes("href"), "no reference survives");
+  assert.equal(clean(`<svg ${ns}><g id="a"><use href="#%61"/></g></svg>`), `<svg ${ns}><g id="a"><use/></g></svg>`);
+  // C2: a control character the writer drops is dropped before the references are counted.
+  for (const hidden of ["\u007F", "\u0085", "&#127;", "&#x9F;"]) {
+    const r = sanitizeFlagSvg(`<svg ${ns}><g id="a${hidden}"><use href="#a"/></g></svg>`);
+    assert.equal(r.ok, false, JSON.stringify(hidden));
+    assert.match(r.error, /refers to itself/);
+  }
+  const del = CORPUS.find((c) => c.name.startsWith("use_bomb_del"));
+  assert.equal(del.ok, false);
+  assert.equal(flagValueForDisplay(svgFlagDataUrl(corpusInput(del))), null, "never handed out to be drawn");
+  assert.equal(flagValueForDisplay(svgFlagDataUrl(corpusInput(percent))), svgFlagDataUrl(percent.svg));
+  for (const id of ["a", "a0-g", "oh-flag", "_x.1"]) assert.equal(isFlagSvgId(id), true, id);
+  for (const id of ["", "1a", "%61", "a b", "a:b", "é", "a\u007F", "a#b"]) assert.equal(isFlagSvgId(id), false, id);
+});
+
+test("the reader takes nothing from Object.prototype, and many attributes are read in linear time", () => {
+  const ns = `xmlns="http://www.w3.org/2000/svg"`;
+  for (const bad of [`<svg ${ns}><constructor:rect/></svg>`, `<svg ${ns}><text>&constructor;</text></svg>`, `<svg ${ns}><text>&toString;</text></svg>`, `<svg ${ns}><rect __proto__:a="1"/></svg>`]) {
+    assert.equal(sanitizeFlagSvg(bad).ok, false, bad);
+  }
+  let attrs = "";
+  for (let i = 0; i < 60000; i += 1) attrs += ` a${i}=""`;
+  const started = Date.now();
+  assert.equal(clean(`<svg ${ns}><rect${attrs} width="1"/></svg>`), `<svg ${ns}><rect width="1"/></svg>`);
+  assert.ok(Date.now() - started < 5000, `${Date.now() - started} ms for 60,000 attributes`);
 });
 
 test("a data: URL is read as a browser reads it: every spelling of SVG is cleaned", () => {

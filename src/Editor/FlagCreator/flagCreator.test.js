@@ -13,6 +13,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { initSync, FlagEditor, catalog, sanitizeSvg, templatePreview } from "./wasm/flagcraft.js";
+import { fuzzCases } from "../../../scripts/flagcraft/fuzz.mjs";
 import { designedFlagSvg, sanitizeFlagSvg, svgFlagDataUrl } from "../../../server/flagSvg.js";
 import { SYMBOL_CATEGORIES, SYMBOL_NAMES, TEMPLATE_NAMES, layerLabel } from "./flagCreatorText.js";
 
@@ -115,6 +116,26 @@ test("the JavaScript and Rust sanitisers accept, refuse and write the same SVG",
     assert.equal(js.ok, true, js.error);
     assert.equal(js.svg, sanitizeSvg(sample), sample.slice(0, 80));
   }
+});
+
+// The differential fuzz (scripts/flagcraft/fuzz.mjs): hostile inputs, seeded, so every run and
+// every machine sees the same ones. Both cleaners must accept and refuse the same files and
+// write the same bytes, and what either writes must clean to itself. (The tests workflow runs
+// a larger file of them through the native build of the Rust cleaner.)
+test("differential fuzz: the JavaScript cleaner and the shipped WebAssembly agree on 4,000 hostile inputs", () => {
+  const cases = fuzzCases(4000, 20261207);
+  let accepted = 0;
+  for (const c of cases) {
+    let rust = null;
+    try { rust = sanitizeSvg(c.input); } catch { rust = null; }
+    assert.notEqual(c.code, "unstable", `one pass of the cleaner is not a fixed point for ${JSON.stringify(c.input)}`);
+    assert.equal(rust !== null, c.ok, `accepted by one cleaner only: ${JSON.stringify(c.input)}`);
+    if (!c.ok) continue;
+    accepted += 1;
+    assert.equal(rust, c.svg, JSON.stringify(c.input));
+    assert.equal(sanitizeSvg(rust), rust, `cleaning twice changed ${JSON.stringify(c.input)}`);
+  }
+  assert.ok(accepted > 500, `${accepted} accepted: the fuzz has to get past the reader to test the cleaning`);
 });
 
 test("every template, symbol and category the core offers has its name, and no name is left over", () => {

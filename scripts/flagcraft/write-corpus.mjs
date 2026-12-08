@@ -28,6 +28,13 @@ const useChain = (levels) => {
   for (let i = 1; i <= levels; i += 1) s += `<g id="a${i}"><use href="#a${i - 1}"/><use href="#a${i - 1}" x="1"/></g>`;
   return `${s}</defs><use href="#a${levels}"/></svg>`;
 };
+// A chain of patterns, each filling two rects with the one before; `ref` is how a level is named
+// in url(#…) ("a", or a spelling a browser reads as "a").
+const patternChain = (levels, ref) => {
+  let s = `<svg ${NS}><defs><pattern id="a0" width="1" height="1"><rect width="1" height="1"/></pattern>`;
+  for (let i = 1; i <= levels; i += 1) s += `<pattern id="a${i}" width="1" height="1"><rect width="1" height="1" fill="url(#${ref}${i - 1})"/><rect width="1" height="1" fill="url(#${ref}${i - 1})"/></pattern>`;
+  return `${s}</defs><rect width="9" height="9" fill="url(#a${levels})"/></svg>`;
+};
 const deep = (n, inner = "") => ({ before: `<svg ${NS}>`, open: "<g>", close: "</g>", count: n, after: `${inner}</svg>` });
 
 // expect: "ok" | "refused"; absent / present: substrings of the output.
@@ -49,6 +56,70 @@ const CASES = [
   { name: "a reference to a missing id is harmless", input: svg('<use href="#nowhere"/><rect fill="url(#none)"/>'), expect: "ok" },
   { name: "the first of two equal ids is the one named", input: svg('<rect id="a"/><g id="a"><use href="#b"/></g><use id="b" href="#a"/>'), expect: "ok" },
   { name: "many references to one gradient", input: svg(`<defs><linearGradient id="g"><stop offset="0" stop-color="red"/></linearGradient></defs>${'<rect fill="url(#g)"/>'.repeat(500)}`), expect: "ok" },
+
+  // Round two (review of 2026-12-07). C1: a reference a browser decodes (%61 is "a") named what
+  // the cleaner did not count. Ids and references are held to one small alphabet (the policy's
+  // idFirst and idRest), so the cleaner's reading of a reference is the only one there is.
+  { name: "use_bomb_percent (round two C1: %61 names a)", input: useChain(30).replace(/href="#a/g, 'href="#%61'), expect: "ok", absent: ["%61", "<use href"] },
+  { name: "pattern_bomb_percent (round two C1: url(#%61N) in a pattern chain)", input: patternChain(30, "%61"), expect: "ok", absent: ["%61", "#a29"] },
+  { name: "a pattern chain with plain ids", input: patternChain(30, "a"), expect: "refused" },
+  { name: "use_self_percent (round two C1)", input: svg('<g id="a"><use href="#%61"/></g>'), expect: "ok", absent: ["%61", "<use href"] },
+  { name: "a percent sign in an id", input: svg('<rect id="%61"/><rect id="a%62"/><use href="#a%62"/>'), expect: "ok", absent: ["%", "id=", "href"] },
+  // C2: characters the writer used to drop only after the references were counted.
+  { name: "use_bomb_del (round two C2: U+007F after every id)", input: useChain(30).replace(/id="(a\d+)"/g, 'id="$1\u007F"'), expect: "refused" },
+  { name: "use_bomb_del by reference (&#127; after every id)", input: useChain(30).replace(/id="(a\d+)"/g, 'id="$1&#127;"'), expect: "refused" },
+  { name: "use_self_del (round two C2)", input: svg('<g id="a\u007F"><use href="#a"/></g>'), expect: "refused" },
+  { name: "use_self_c1 (round two C2: U+0085 in the id)", input: svg('<g id="a\u0085"><use href="#a"/></g>'), expect: "refused" },
+  { name: "use_self with the control character in the reference", input: svg('<g id="a"><use href="#a&#x9F;"/></g>'), expect: "refused" },
+  { name: "a self-reference through url() with a control character", input: svg('<mask id="m"><rect mask="url(#m&#1;)"/></mask>'), expect: "refused" },
+  { name: "a control character inside the word url", input: svg('<mask id="m"><rect mask="u&#1;rl(#m)"/></mask>'), expect: "refused" },
+  { name: "ids outside the alphabet are dropped, and what names them", input: svg('<rect id="é"/><rect id="1a"/><rect id="a b"/><rect id="a#b"/><rect id="a:b"/><rect id="ok_1.x-y"/><use href="#é"/><use href="#1a"/><rect fill="url(#é)" stroke="red"/><use href="#ok_1.x-y"/>'), expect: "ok", absent: ["é", "1a", "a b", "a#b", "a:b"], present: ['<rect id="ok_1.x-y"/>', '<rect stroke="red"/>', '<use href="#ok_1.x-y"/>'] },
+  { name: "the second of two equal ids loses its id", input: svg('<rect id="a" width="1"/><rect id="a" width="2"/>'), expect: "ok", present: ['<rect id="a" width="1"/><rect width="2"/>'] },
+  { name: "a chain whose levels come after plain shapes of the same ids", input: (() => {
+    let s = `<svg ${NS}><defs>`;
+    for (let i = 0; i <= 30; i += 1) s += `<rect id="a${i}"/>`;
+    for (let i = 1; i <= 30; i += 1) s += `<g id="a${i}"><use href="#a${i - 1}"/><use href="#a${i - 1}"/></g>`;
+    return `${s}</defs><use href="#a30"/></svg>`;
+  })(), expect: "ok", absent: ["<g id="] },
+  // N5: a style cut inside a quoted value.
+  { name: "a style declaration cut inside a quote is dropped (round two N5)", input: svg(`<text style="font-family:'a;b:c';fill:red">x</text><text style='font-family:"Arial";fill:blue'>y</text>`), expect: "ok", absent: ["'a"], present: ['style="fill:red"', "font-family:&quot;Arial&quot;;fill:blue"] },
+  // M1: where the two readers parted ways in round two, and what the JavaScript reader took
+  // from Object.prototype.
+  { name: "a reference, then a lone CR, at the end of a text (round two M1)", input: svg("<text>&#65;\r</text>"), expect: "ok", present: ["<text>A\n</text>"] },
+  { name: "CR LF and CR in text read as one line break", input: svg("<text>a\r\nb\rc&#13;d</text>"), expect: "ok", present: ["<text>a\nb\ncd</text>"] },
+  { name: "the design metadata is named by a plain id, not a prefixed one", input: svg('<metadata q:id="oh-flag">1</metadata><metadata id="oh-flag">3</metadata>', 'xmlns:q="http://example.com/q"'), expect: "ok", present: ['<metadata id="oh-flag">3</metadata>'], absent: [">1<"] },
+  { name: "a character reference above U+10FFFF", input: svg("<text>&#x110000;</text>"), expect: "refused" },
+  { name: "a character reference with hundreds of digits", input: svg(`<text>&#x${"F".repeat(400)};&#${"9".repeat(400)};</text>`), expect: "refused" },
+  { name: "<?a??>", input: svg("<?a??><rect/>"), expect: "refused" },
+  { name: "<?XML x?>", input: svg("<?XML x?><rect/>"), expect: "refused" },
+  { name: "<?a:b x?>", input: svg("<?a:b x?><rect/>"), expect: "refused" },
+  { name: "<?a+b?>", input: svg("<?a+b?><rect/>"), expect: "refused" },
+  { name: "an XML declaration of version 2.0", input: `<?xml version="2.0"?>${svg("<rect/>")}`, expect: "refused" },
+  { name: "an empty XML declaration", input: `<?xml?>${svg("<rect/>")}`, expect: "refused" },
+  { name: "an XML declaration with standalone=maybe", input: `<?xml version="1.0" standalone="maybe"?>${svg("<rect/>")}`, expect: "refused" },
+  { name: "an XML declaration with a bad encoding name", input: `<?xml version="1.0" encoding="1x"?>${svg("<rect/>")}`, expect: "refused" },
+  { name: "an XML declaration of version 1.1 with everything", input: `<?xml  version = '1.1'  encoding = "UTF-8"  standalone = 'yes' ?>${svg("<rect/>")}`, expect: "ok" },
+  { name: "<:rect/>", input: svg("<:rect/>"), expect: "refused" },
+  { name: "an attribute named :a", input: svg('<rect :a="1"/>'), expect: "refused" },
+  { name: "xmlns:xmlns declared", input: `<svg ${NS} xmlns:xmlns="http://www.w3.org/1999/xhtml"/>`, expect: "refused" },
+  { name: "the xml prefix on an element (declared already: not SVG, dropped)", input: svg('<xml:rect/><rect width="1"/>'), expect: "ok", present: ['<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/></svg>'] },
+  { name: "a digit after an attribute's prefix", input: svg('<rect a:0="1"/>', 'xmlns:a="http://example.com/a"'), expect: "refused" },
+  { name: "a digit after an element's prefix", input: svg("<a:0/>", 'xmlns:a="http://example.com/a"'), expect: "refused" },
+  { name: "xml:xmlns on the root", input: `<svg ${NS} xml:xmlns="http://www.w3.org/2000/xmlns/"><rect/></svg>`, expect: "ok" },
+  { name: "</:svg> closing <svg>", input: `<svg ${NS}></:svg>`, expect: "refused" },
+  { name: "a prefix named like something every JavaScript object has", input: svg("<constructor:rect/><toString:g/>"), expect: "refused" },
+  { name: "an attribute prefix named __proto__", input: svg('<rect __proto__:a="1"/>'), expect: "refused" },
+  { name: "an entity named like something every JavaScript object has", input: svg("<text>&constructor;</text>"), expect: "refused" },
+  { name: "&toString; in an attribute", input: svg('<rect id="&toString;"/>'), expect: "refused" },
+  { name: "the xml namespace under another prefix", input: svg("<rect/>", 'xmlns:x="http://www.w3.org/XML/1998/namespace"'), expect: "refused" },
+  { name: "the xml prefix bound to something else", input: svg("<rect/>", 'xmlns:xml="http://example.com/x"'), expect: "refused" },
+  { name: "an end tag with attributes", input: `<svg ${NS}><g></g a="1"></svg>`, expect: "refused" },
+  { name: "an attribute value closed by the other quote", input: svg(`<rect id="a'/>`), expect: "refused" },
+  { name: "a processing instruction that never closes", input: svg("<?a <rect/>"), expect: "refused" },
+  { name: "a comment that never closes", input: svg("<!-- a <rect/>"), expect: "refused" },
+  { name: "a tab, a line feed and a carriage return in an attribute, raw and by reference", input: svg('<path d="M0\t0\r\nL1&#9;1&#13;&#10;Z"/>'), expect: "ok", present: ['d="M0 0 L1 1  Z"'] },
+  { name: "a no-break space is not trimmed from a reference", input: svg('<rect id="a"/><use href=" #a"/><rect fill="url( #a)"/>'), expect: "ok", absent: ["href", "url"] },
+  { name: "an upper-case XML target", input: svg("<?Xml-stylesheet x?><rect/>"), expect: "ok" },
 
   // I2: nesting.
   { name: "nested 64 deep (the limit)", build: deep(63, "<rect/>"), expect: "ok" },
@@ -133,7 +204,7 @@ const CASES = [
   { name: "attributes run together", input: svg('<rect width="1"height="2"/>'), expect: "refused" },
   { name: "a repeated attribute", input: svg('<rect width="1" width="2"/>'), expect: "refused" },
   { name: "< in an attribute", input: svg('<rect id="a<b"/>'), expect: "refused" },
-  { name: "line breaks in an attribute read as spaces", input: svg('<path d="M0 0\nL1 1\tZ" id="a&#10;b"/>'), expect: "ok", present: ['d="M0 0 L1 1 Z"', 'id="a b"'] },
+  { name: "line breaks in an attribute read as spaces", input: svg('<path d="M0 0\nL1 1\tZ" points="1&#10;2"/>'), expect: "ok", present: ['d="M0 0 L1 1 Z"', 'points="1 2"'] },
   { name: "an empty file", input: "", expect: "refused" },
   { name: "not XML", input: "not xml", expect: "refused" },
 
