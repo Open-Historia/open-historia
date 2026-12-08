@@ -48,9 +48,9 @@ const SyncGlyph = ({ size, turning }) => (
 
 // One kind of thing that is waiting to be sent.
 const ToSendRow = ({ kind, count }) => {
-  if (kind === "game") return count === 1 ? <span>1 game</span> : <span>{count} games</span>;
-  if (kind === "scenario") return count === 1 ? <span>1 scenario</span> : <span>{count} scenarios</span>;
-  if (kind === "workshop") return count === 1 ? <span>1 Workshop map</span> : <span>{count} Workshop maps</span>;
+  if (kind === "game") return <span>Games: {count}</span>;
+  if (kind === "scenario") return <span>Scenarios: {count}</span>;
+  if (kind === "workshop") return <span>Workshop maps: {count}</span>;
   if (kind === "settings") return <span>Settings</span>;
   if (kind === "keys") return <span>AI connections and keys</span>;
   if (kind === "achievements") return <span>Achievements</span>;
