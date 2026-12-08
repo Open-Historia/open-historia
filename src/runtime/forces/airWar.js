@@ -500,6 +500,8 @@ export const nearestAirfield = (run, owner, at) => {
 export const wingsEvening = (run) => {
   for (const wing of run.wings) {
     if (wing.gone) continue;
+    // (A mission of one day, an event's strike, is over: the wing is its staff's again.)
+    if (wing.mission?.once && wing.mission.state === "standing") wing.mission = { ...wing.mission, state: "done" };
     if (!(wing.strength >= 1)) {
       wing.gone = true;
       run.say({ k: "wing lost", id: wing.id, owner: wing.owner });
@@ -533,8 +535,9 @@ export const wingsEvening = (run) => {
 
 // A country's wings given a mission: those named (by id), or so many of its own nearest the place that may reach it.
 // Returns the wings that took it.
-export const sendWings = (run, owner, { ids = null, count = 0, mission = "support", to = null, place = "", by = "story", type = "" } = {}) => {
-  const given = wingMissionOf({ kind: mission, to, place, by, issued: run.dateOf(run.day), state: "standing" });
+//   once   a mission of that one day (an event's strike): done in the evening (wingsEvening)
+export const sendWings = (run, owner, { ids = null, count = 0, mission = "support", to = null, place = "", by = "story", type = "", once = false } = {}) => {
+  const given = wingMissionOf({ kind: mission, to, place, by, issued: run.dateOf(run.day), state: "standing", once });
   if (!given) return [];
   const key = nameKey(owner);
   let mine = run.wings.filter((wing) => !wing.gone && wing.key === key && (!ids || ids.includes(wing.id)) && (!type || wing.fig.id === type || nameKey(wing.fig.name) === nameKey(type)));

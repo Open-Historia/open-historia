@@ -107,7 +107,7 @@ wing moving base, an airlift and a fleet sailing draw none, and nothing is drawn
 | `world.forces` key | Meaning |
 | --- | --- |
 | `fleets` | `{ id, owner, kind (role), unitType, name, lng, lat, strength, port, refit, cargo, order, state }`. Fleet orders: sail, patrol, blockade, attack, escort, transport, port, hunt, `bombard` (shell a place from the water off it), `home` (make the harbour nearest a place its home port). |
-| `wings` | `{ id, owner, kind (role), unitType, name, base, deck, strength, ready, mission }`. Missions: `patrol` (hold the sky), `support`, `strike`, `interdict`, `ships`, `hunt`, `scout`, `grounded`. |
+| `wings` | `{ id, owner, kind (role), unitType, name, base, deck, strength, ready, mission }`. Missions: `patrol` (hold the sky), `support`, `strike`, `interdict`, `ships`, `hunt`, `scout`, `grounded`. A mission with `once` lasts one day. |
 | `navies`, `airs` | The countries that have already been given a peacetime navy or air force. |
 | `yards`, `hangars` | Ships and aircraft being built. |
 | `drops` | Airborne drops a player ordered, flown on the next run's first morning. |
@@ -186,7 +186,8 @@ These map to ops in `ops.js`: `fleet`, `landing` (with `at`, `bombard`, `cover`)
 - `air~Country~n~place~aim~type`. Aims: patrol, support, strike, interdict, ships, hunt, scout, grounded, `base` (move to the nearest airfield).
 - `raise~Country~n~place~type`. A sea type lays down ships and an air type lays down aircraft.
 - `land~` and `airlift~` are unchanged.
-- An event's strikes by aircraft are flown by the country's nearest wing that can reach the target (`air.js storyBomb`).
+- An event's strikes by aircraft are flown by the country's nearest wing that can reach the target (`air.js storyBomb`),
+  on that day only: the mission (`once`) is done that evening and the wing goes back to its staff.
 
 ## Removed
 

@@ -21,7 +21,8 @@
 // drawn from the run's seed.
 //
 // STORY STRIKES. A strike an event tells of, on its day, is flown by the country's wing nearest the place that can reach
-// it and has a weapon for troops (storyBomb): it is given the strike, and flies it that day (airWar.js).
+// it and has a weapon for troops (storyBomb): it is given the strike for that one day, flies it (airWar.js), and that
+// evening the mission is done and the wing is its staff's again.
 //
 // Pure, the same on every machine, and runs in bare node.
 
@@ -86,14 +87,14 @@ export const dropTroops = (run) => {
 };
 
 // A strike the story tells of, on its day: the country's wing nearest the place that reaches it with a weapon for
-// troops or bases is sent to strike it today. False where it has none.
+// troops or bases is sent to strike it today, and today only. False where it has none.
 //   strike   { owner, place: { at: [lng, lat] }, count, ref }
 export const storyBomb = (run, strike) => {
   if (!strike?.place?.at || !(run.wings?.length > 0)) return false;
   const key = nameKey(strike.owner);
   const able = run.wings.filter((wing) => !wing.gone && wing.key === key && (weaponOn(wing.fig, "troops") || weaponOn(wing.fig, "bases")) && inRange(run, wing, strike.place.at));
   if (able.length === 0) return false;
-  const sent = sendWings(run, strike.owner, { ids: able.map((wing) => wing.id), count: Math.max(1, Math.min(able.length, Math.round(Number(strike.count) || 1))), mission: "strike", to: strike.place.at, by: "story" });
+  const sent = sendWings(run, strike.owner, { ids: able.map((wing) => wing.id), count: Math.max(1, Math.min(able.length, Math.round(Number(strike.count) || 1))), mission: "strike", to: strike.place.at, by: "story", once: true });
   return sent.length > 0;
 };
 

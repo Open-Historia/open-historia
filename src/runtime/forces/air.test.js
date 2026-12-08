@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { AIR_INTERDICT, AIR_SUPPORT } from "./airWar.js";
-import { airlift, airliftMost, yearOf } from "./air.js";
+import { airlift, airliftMost, storyBomb, yearOf } from "./air.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
 import { forceOrderLine, readForceOrder } from "../forceOrders.js";
 import { normalizeUnitTypes } from "../unitTypes.js";
@@ -296,4 +296,25 @@ test("the designer's airfields: one added where there is no town, a town's taken
   // In a run the designer's marks are the airfields too: a wing whose field is taken goes to the added one.
   const run = world.begin({ ...input({ players: ["Aland", "Borduria"] }), airfields: marks });
   assert.deepEqual((await import("./airWar.js")).nearestAirfield(run, "Aland", [21.4, 50.4]), [21.5, 50.5]);
+});
+
+test("an event's strike is flown that day only: the mission is done that evening and the wing is its staff's again", () => {
+  const world = worldOf({ layout: ["AAABBB", "AAABBB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const wing = world.wing("Aland", 0, 0, { unitType: id("Bomber"), kind: "bomber" });
+  for (let at = 0; at < 4; at += 1) world.stand("Borduria", at % 2, 4 + (at % 2));
+  const run = world.begin(input({ players: ["Aland", "Borduria"] }));
+  assert.equal(storyBomb(run, { owner: "Aland", place: { at: world.place(0, 4) }, count: 1 }), true);
+  const flown = [];
+  for (let day = 0; day < 6; day += 1) {
+    run.step();
+    const now = run.wings.find((entry) => entry.id === wing.id);
+    if (now.flew) flown.push(day);
+    assert.notEqual(now.mission?.state, "standing", `day ${day}: the strike stands no more`);
+  }
+  assert.deepEqual(flown, [0], "flown on its day");
+  const result = run.result();
+  assert.deepEqual((result.forces.paths ?? []).filter((path) => path.k === "strike").map((path) => path.d), [0]);
+  const kept = result.forces.wings.find((entry) => entry.id === wing.id);
+  assert.equal(kept.mission.state, "done");
+  assert.ok(kept.ready > 90, `rested since: ${kept.ready}`);
 });
