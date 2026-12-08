@@ -129,6 +129,41 @@ const afloatAt = (run, ship, place) => {
   return waterNear(run.atlas, place, water) ?? place;
 };
 
+// THE RANGE OF A SHIP. A type with a `range` (a galley that keeps to the coast) goes no farther than that from a harbour
+// its side holds: a course with a place along it beyond that is not sailed. 0 means anywhere. Its side's harbours are
+// filed once a day.
+const RANGE_LOOK_KM = 25;
+const friendlyHarbours = (run, owner) => {
+  const memo = run.friendlyHarbours && run.friendlyHarbours.day === run.day ? run.friendlyHarbours : (run.friendlyHarbours = { day: run.day, of: new Map() });
+  const key = nameKey(owner);
+  let sheet = memo.of.get(key);
+  if (!sheet) {
+    sheet = sheetOf(run.atlas.measure, null, 1);
+    const sea = harboursOf(run.atlas);
+    for (const [region, nodes] of sea.byRegion) {
+      const holder = run.holders.holder(region);
+      if (!holder || !(nameKey(holder) === key || run.relations.together(owner, holder))) continue;
+      for (const at of nodes) sheet.add({ lng: sea.nodes[at].off[0], lat: sea.nodes[at].off[1] });
+    }
+    memo.of.set(key, sheet);
+  }
+  return sheet;
+};
+export const keepsInRange = (run, ship, course) => {
+  const range = ship.fig.range;
+  if (!(range > 0) || !Array.isArray(course)) return true;
+  const sheet = friendlyHarbours(run, ship.owner);
+  const { measure } = run.atlas;
+  const near = (place) => sheet.near(place[0], place[1], range).some((harbour) => kmBetween(harbour.lng, harbour.lat, place[0], place[1], measure) <= range);
+  for (let leg = 0; leg + 1 < course.length; leg += 1) {
+    const [from, to] = [course[leg], course[leg + 1]];
+    const km = kmBetween(from[0], from[1], to[0], to[1], measure);
+    const looks = Math.max(1, Math.ceil(km / Math.min(RANGE_LOOK_KM, range / 4)));
+    for (let look = leg === 0 ? 0 : 1; look <= looks; look += 1) if (!near(look === 0 ? from : look === looks ? to : pointBetween(from[0], from[1], to[0], to[1], look / looks, measure))) return false;
+  }
+  return true;
+};
+
 // Whether a fleet at a place reaches another by sea not far round: by a way no longer than SEA_DETOUR times the
 // straight one and SEA_DETOUR_KM (never round a continent to a coast on another sea).
 export const withinReach = (run, from, to) => {
@@ -685,6 +720,16 @@ export const sailFleets = (run) => {
       ship.course = fleetCourse(run.atlas, [ship.lng, ship.lat], goal);
       ship.courseGoal = goal;
       ship.leg = 0;
+      // (Beyond its range from its side's harbours it does not go: a fleet going home always may.)
+      if (ship.course && ship.order.kind !== "port" && !keepsInRange(run, ship, ship.course)) {
+        ship.course = null;
+        if (ship.cargo.length > 0) turnBack(run, ship, "the beach lies beyond its range from a friendly harbour");
+        else {
+          ship.order.state = "stopped";
+          ship.order.reason = "it would go farther from a friendly harbour than it can";
+        }
+        continue;
+      }
       if (!ship.course) {
         if (ship.cargo.length > 0 && ship.order.kind !== "port") {
           turnBack(run, ship, "no sea leads to the beach from where it is");

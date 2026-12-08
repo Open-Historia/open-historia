@@ -40,7 +40,7 @@ import { weaponOn } from "./arms.js";
 import { inRange } from "./airWar.js";
 import { SEA_DETOUR, SEA_DETOUR_KM, STAFF_EVERY_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
-import { harboursHeldBy, offshoreOf, orderFleets, portOf, withinReach } from "./naval.js";
+import { fleetCourse, harboursHeldBy, keepsInRange, offshoreOf, orderFleets, portOf, withinReach } from "./naval.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { harboursOf } from "./sealanes.js";
@@ -214,8 +214,10 @@ const seaOrdersFrom = (run, owner, mine, home, from, posture) => {
   const foes = namesOf(run, foeKeys);
   let given = 0;
   const free = mine.filter((ship) => !(ship.order && LIVE.has(ship.order.state) && (ship.order.by === "story" || ship.order.by === "player")));
+  // (A ship of a type that keeps near its harbours is not sent beyond its range from them: naval.js keepsInRange.)
+  const mayGo = (ship, to) => !(ship.fig.range > 0) || keepsInRange(run, ship, fleetCourse(run.atlas, [ship.lng, ship.lat], to));
   const give = (ships, order) => {
-    const fresh = ships.filter((ship) => !sameOrder(ship.order, order));
+    const fresh = ships.filter((ship) => !sameOrder(ship.order, order) && (!order.to || mayGo(ship, order.to)));
     if (fresh.length === 0) return;
     given += orderFleets(run, owner, fresh.map((ship) => ship.id), { ...order, by: "staff" }).length;
   };

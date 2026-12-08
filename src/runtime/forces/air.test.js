@@ -340,3 +340,21 @@ test("an airlift takes up only formations within reach of a transport wing's bas
   assert.ok(flown.ready < 100, `the wing flew a sortie: ready ${flown.ready}`);
   assert.equal(run.troops.find((troop) => troop.id === near.id).region, world.region(0, 5));
 });
+
+test("an aircraft type based anywhere lies where it is sent on its side's own ground; one based at airfields at the field nearest", () => {
+  const drones = normalizeUnitTypes([
+    { name: "Drone", base: "air", role: "strike", range: 600, basing: "anywhere", weapons: [hit("troops", 0.5)] },
+    { name: "Plane", base: "air", role: "strike", range: 600, weapons: [hit("troops", 0.5)] },
+  ]);
+  const world = worldOf({ layout: ["AAAABBBB"], legend, step: 1, wars: [war("Aland", "Borduria")], cities: [{ name: "Town", lng: 20.5, lat: 51.5, population: 50000, capital: true }] });
+  const drone = world.wing("Aland", 0, 0, { unitType: drones[0].id, kind: "strike" });
+  const plane = world.wing("Aland", 0, 0, { unitType: drones[1].id, kind: "strike" });
+  const run = world.begin({ arms: false, unitTypes: drones, players: ["Aland", "Borduria"] });
+  const field = world.place(0, 3, 0.3, 0.2);
+  assert.equal(run.rebaseWing(run.wings.find((wing) => wing.id === drone.id), { to: field }), true);
+  assert.deepEqual([run.wings.find((wing) => wing.id === drone.id).baseLng, run.wings.find((wing) => wing.id === drone.id).baseLat], field);
+  assert.equal(run.rebaseWing(run.wings.find((wing) => wing.id === plane.id), { to: field }), true);
+  assert.notDeepEqual([run.wings.find((wing) => wing.id === plane.id).baseLng, run.wings.find((wing) => wing.id === plane.id).baseLat], field, "the plane goes to an airfield");
+  assert.equal(run.rebaseWing(run.wings.find((wing) => wing.id === drone.id), { to: world.place(0, 6) }), true);
+  assert.ok(run.wings.find((wing) => wing.id === drone.id).baseLng < world.place(0, 4)[0], "never on the enemy's ground");
+});

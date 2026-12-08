@@ -458,13 +458,16 @@ export const addPath = (run, { kind, owner, victim = "", from, to, result, by = 
 
 // ---- the evening ---------------------------------------------------------------------------
 
+// Whether a region is its side's own ground.
+const ownGround = (run, owner, region) => {
+  const holder = run.holders.holder(region);
+  return Boolean(holder) && (nameKey(holder) === nameKey(owner) || run.relations.together(owner, holder));
+};
 // The nearest airfield a country holds to a place: the main town of a region its side holds (the middle of the region,
-// where its side holds no town at all: airForces.js airfieldsOf). null for none.
-export const nearestAirfield = (run, owner, at) => {
-  const ours = (region) => {
-    const holder = run.holders.holder(region);
-    return Boolean(holder) && (nameKey(holder) === nameKey(owner) || run.relations.together(owner, holder));
-  };
+// where its side holds no town at all: airForces.js airfieldsOf). null for none. For a type based `anywhere`, which
+// needs no airfield, the middle of its side's own ground nearest.
+export const nearestAirfield = (run, owner, at, { anywhere = false } = {}) => {
+  const ours = (region) => ownGround(run, owner, region);
   // (The designer's word: fields added, and towns' taken away. runtime/warSettings.js airfieldsOf)
   const marks = list(run.airfieldMarks);
   const off = marks.filter((mark) => mark.off);
@@ -480,9 +483,9 @@ export const nearestAirfield = (run, owner, at) => {
       addedKm = far;
     }
   }
-  for (const towns of [true, false]) {
-    let best = added;
-    let least = addedKm;
+  for (const towns of anywhere ? [false] : [true, false]) {
+    let best = anywhere ? null : added;
+    let least = anywhere ? Infinity : addedKm;
     for (let region = 0; region < run.atlas.regions.length; region += 1) {
       const field = towns ? run.townOf?.[region] : run.atlas.regions[region].at;
       if (!field || !ours(region) || closed(field)) continue;
@@ -520,7 +523,7 @@ export const wingsEvening = (run) => {
       const holder = region >= 0 ? run.holders.holder(region) : "";
       if (holder && (nameKey(holder) === wing.key || run.relations.together(wing.owner, holder))) continue;
     }
-    const field = nearestAirfield(run, wing.owner, [wing.baseLng, wing.baseLat]);
+    const field = nearestAirfield(run, wing.owner, [wing.baseLng, wing.baseLat], { anywhere: wing.fig.basing === "anywhere" });
     if (!field) {
       wing.gone = true;
       run.say({ k: "wing lost", id: wing.id, owner: wing.owner, why: "no airfield" });
@@ -559,7 +562,10 @@ export const rebaseWing = (run, wing, { to = null, deck = "" } = {}) => {
     return true;
   }
   if (!to) return false;
-  const field = nearestAirfield(run, wing.owner, to);
+  // (A type based `anywhere` lies wherever it is sent on its side's own ground; any other at its side's airfield
+  // nearest there.)
+  const region = run.atlas.regionAt(to[0], to[1]);
+  const field = wing.fig.basing === "anywhere" && region >= 0 && ownGround(run, wing.owner, region) ? [to[0], to[1]] : nearestAirfield(run, wing.owner, to, { anywhere: wing.fig.basing === "anywhere" });
   if (!field) return false;
   wing.deck = "";
   [wing.baseLng, wing.baseLat] = field;

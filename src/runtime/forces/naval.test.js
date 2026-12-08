@@ -9,6 +9,7 @@ import { fleetCourse } from "./naval.js";
 import { harboursOf } from "./sealanes.js";
 import { seaMoved } from "./supply.js";
 import { normalizeWorldState } from "../gameState.js";
+import { normalizeUnitTypes } from "../unitTypes.js";
 import { beginForces } from "./begin.js";
 import { applyForcesOp, atWarWith } from "./ops.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
@@ -409,4 +410,22 @@ test("a transport lands on the beach the sea leads to from where it is, and one 
   const formation = after.troops.find((entry) => entry.id === aboard.id);
   assert.ok(!formation.aboard && formation.region >= 0, `ashore again in its port (${formation.region}, aboard ${formation.aboard})`);
   assert.equal(after.fleets.find((entry) => entry.id === laden.id).cargo.length, 0);
+});
+
+test("a ship of a type with a range keeps within it of a harbour its side holds: a galley does not cross an ocean", () => {
+  const galleys = normalizeUnitTypes([{ name: "Galley", base: "naval", role: "capital", pace: 200, range: 200, share: 1, weapons: [{ hits: "ships", power: 1, reach: 1 }], sees: { ships: 30 } }]);
+  const sail = (col) => {
+    const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+    const fleet = world.fleet("Aland", 1, 2, { unitType: galleys[0].id, kind: "capital", port: world.place(1, 2) });
+    world.forces.fleets.find((entry) => entry.id === fleet.id).order = { kind: "sail", to: world.place(1, col), by: "player", state: "standing" };
+    const run = world.begin({ arms: false, unitTypes: galleys, players: ["Aland", "Isla"] });
+    for (let day = 0; day < 4; day += 1) run.step();
+    return run.fleets.find((entry) => entry.id === fleet.id);
+  };
+  const across = sail(8);
+  assert.equal(across.order.state, "stopped", "400 km out from its own coast is beyond its range");
+  assert.match(across.order.reason, /friendly harbour/);
+  assert.ok(across.lng < 23.5, `it stayed by its coast: ${across.lng}`);
+  const along = sail(3);
+  assert.notEqual(along.order.state, "stopped", along.order.reason ?? "");
 });
