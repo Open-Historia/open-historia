@@ -279,6 +279,47 @@ export const reclaims = (troop) => !troop.gone && !troop.out && troop.region >= 
 
 // The least breadth of ground that is taken at all, in kilometres.
 const HOLD_LEAST_KM = 2;
+
+// Quiet ground (ground.js): the box of the map everything within `km` of a way from one place to another lies in, and
+// a little more ([west, south, east, north] in degrees), or null across the 180th meridian, where nothing is said to
+// be quiet. And whether two such boxes meet.
+const QUIET_SLACK = 1.1;
+const boxRound = (from, to, km, measure) => {
+  const west = Math.min(from[0], to[0]);
+  const east = Math.max(from[0], to[0]);
+  const south = Math.min(from[1], to[1]);
+  const north = Math.max(from[1], to[1]);
+  const far = km * QUIET_SLACK;
+  if (!(east - west < 90) || !(far > 0)) return null;
+  const low = offsetBy(west, south, -far, -far, measure);
+  const high = offsetBy(east, north, far, far, measure);
+  const lowNorth = offsetBy(west, north, -far, 0, measure);
+  const highSouth = offsetBy(east, south, far, 0, measure);
+  const box = [Math.min(low[0], lowNorth[0]), low[1], Math.max(high[0], highSouth[0]), high[1]];
+  return box[0] >= -180 && box[2] <= 180 && box[0] <= west && box[2] >= east && box[1] <= south && box[3] >= north ? box : null;
+};
+const boxesMeet = (one, other) => !(one[2] < other[0] || one[0] > other[2] || one[3] < other[1] || one[1] > other[3]);
+// Who is hostile to a country, asked of each name once (while the relations stand: a step of an evening).
+const foesOfIn = (run) => {
+  const kept = new Map();
+  return (owner) => {
+    const key = nameKey(owner);
+    let known = kept.get(key);
+    if (!known) {
+      const each = new Map();
+      known = (name) => {
+        let hostile = each.get(name);
+        if (hostile === undefined) {
+          hostile = run.relations.hostile(owner, name);
+          each.set(name, hostile);
+        }
+        return hostile;
+      };
+      kept.set(key, known);
+    }
+    return known;
+  };
+};
 // A formation paints as so many parts of it, abreast across its front.
 export const PARTS = 4;
 // How far apart its parts go across its front, and how far each strays from its place there, as shares of its
@@ -315,6 +356,7 @@ export const claimGround = (run) => {
   const trial = run.fidelity === TRIAL_FIDELITY;
   // (The bands laid today, for the narrow ground they close round to be looked for: closeNarrow.)
   run.laidToday = [];
+  ground.quietLook();
   // How broad a formation's brush is: TAKE_KM, the front a formation of its time can hold, where it is alone;
   // crowded by its own side's abreast of it, about half the way to the nearest of them across its way (so that a
   // line of them paints its whole front and no more, and two that go abreast leave no strip between them), and
@@ -749,14 +791,32 @@ const bridgeGaps = (run, mayPaint, { lay, contact }) => {
   const step = base * NARROW_OF_TAKE;
   const most = Math.ceil((bridge + base) / step);
   const looks = [];
+  // (Quiet ground, ground.js: a band with none of its enemy's ground within reach of its looks out, the farthest a
+  // look goes from its edge, bridges nothing: a look opens only on ground of the enemy's. Asked as its first look is
+  // made, of the ground as the necks laid before it left it; the looks of a band follow one another, and a neck of
+  // its own between them gives its enemy nothing.)
+  ground.quietLook();
+  const foesOf = foesOfIn(run);
+  const reachOut = (most + 1) * step;
+  const quietBands = new Map();
+  const quietBand = (band) => {
+    let quiet = quietBands.get(band);
+    if (quiet === undefined) {
+      const box = boxRound(band.from, band.to, band.km + reachOut, measure);
+      quiet = Boolean(box) && ground.noneHeld(box[0], box[1], box[2], box[3], foesOf(band.troop.owner));
+      quietBands.set(band, quiet);
+    }
+    return quiet;
+  };
   // (Looks along one edge, in turn: two beside each other that both bridge are webbed, below.)
   let edge = 0;
-  for (const { troop, from, to, km, side, kind } of run.laidToday ?? []) {
+  for (const band of run.laidToday ?? []) {
+    const { troop, from, to, km, side, kind } = band;
     // (A line's places lie between two formations of it: its edges are theirs. A neck is not looked out from.)
     if (kind) continue;
     if (!side) {
       edge += 1;
-      for (const [dx, dy] of AROUND) looks.push({ troop, edge, at: offsetBy(from[0], from[1], dx * km, dy * km, measure), dx, dy });
+      for (const [dx, dy] of AROUND) looks.push({ troop, edge, band, far: km, dx, dy });
       continue;
     }
     const [ex, ey] = localKm(to[0], to[1], from[0], from[1], measure);
@@ -765,20 +825,22 @@ const bridgeGaps = (run, mayPaint, { lay, contact }) => {
     const ay = (-side * ex) / length;
     const pieces = Math.ceil(length / (2 * step));
     edge += 1;
-    for (let piece = 0; piece <= pieces; piece += 1) {
-      const along = pointBetween(from[0], from[1], to[0], to[1], piece / pieces, measure);
-      looks.push({ troop, edge, at: offsetBy(along[0], along[1], ax * km, ay * km, measure), dx: ax, dy: ay });
-    }
+    // (Where each look begins is worked out as it is made: `share` of the way along the band, `far` out from it.)
+    for (let piece = 0; piece <= pieces; piece += 1) looks.push({ troop, edge, band, share: piece / pieces, far: km, dx: ax, dy: ay });
     for (const [ahead, aside] of [[1, 0], [0.71, 0.71]]) {
       const dx = (ahead * ex) / length + aside * ax;
       const dy = (ahead * ey) / length + aside * ay;
-      looks.push({ troop, edge, at: offsetBy(to[0], to[1], dx * km, dy * km, measure), dx, dy });
+      looks.push({ troop, edge, band, share: 1, end: true, far: km, dx, dy });
     }
   }
   let before = null;
-  for (const { troop, edge: along, at, dx, dy } of looks) {
+  for (const { troop, edge: along, band, share, end, far, dx, dy } of looks) {
     const last = before;
     before = null;
+    if (quietBand(band)) continue;
+    const { from, to } = band;
+    const begin = share === undefined ? from : end ? to : pointBetween(from[0], from[1], to[0], to[1], share, measure);
+    const at = offsetBy(begin[0], begin[1], dx * far, dy * far, measure);
     const ours = (name) => Boolean(name) && relations.together(troop.owner, name);
     // Out from the edge a step at a time: over its side's ground, then across the enemy's, to its side's beyond.
     let opened = -1;
@@ -1385,6 +1447,47 @@ const narrowReader = (run) => {
     return cell;
   };
   const floods = [];
+  // Quiet ground (ground.js). A band laid with none of its enemy's ground within reach of its looks is not looked
+  // from (`quiet`): each of its looks would find the point of the net nearest it, and the place itself, none of his,
+  // and do nothing. All it would have done is read those points of the net, which are kept as they were first read
+  // until the nets are made again (cellOf): so before any ground falls here, the bands left out near it have theirs
+  // read (`falling`: `waiting`), as they would have been before it fell; and round ground that fell since the nets
+  // were made, where a point may be kept as it was before, no band is left out (`fellRound`).
+  const foesOf = foesOfIn(run);
+  const fellRound = [];
+  const waiting = [];
+  const quiet = (owner, from, to, km) => {
+    const box = boxRound(from, to, km, measure);
+    if (!box || fellRound.some((other) => boxesMeet(other, box))) return null;
+    return ground.noneHeld(box[0], box[1], box[2], box[3], foesOf(owner)) ? box : null;
+  };
+  const leaveOut = (box, read) => waiting.push({ box, read, done: false });
+  const readPoint = (lng, lat) => {
+    const grid = netFor(lat);
+    cellOf(grid, Math.round(lng / grid.stepX), Math.round(lat / grid.stepY));
+  };
+  // (Ground is about to fall at these points of a net, or places: no farther from them than a few steps of the net.)
+  const FALL_ROUND_OF_NET = 6;
+  const falling = (cells) => {
+    let west = Infinity;
+    let east = -Infinity;
+    let south = Infinity;
+    let north = -Infinity;
+    for (const cell of cells) {
+      if (cell.lng < west) west = cell.lng;
+      if (cell.lng > east) east = cell.lng;
+      if (cell.lat < south) south = cell.lat;
+      if (cell.lat > north) north = cell.lat;
+    }
+    // (Across the 180th meridian nothing was left out: boxRound.)
+    const box = boxRound([west, south], [east, north], FALL_ROUND_OF_NET * net, measure) ?? [-180, -90, 180, 90];
+    for (const entry of waiting) {
+      if (entry.done || !boxesMeet(entry.box, box)) continue;
+      entry.done = true;
+      entry.read(readPoint);
+    }
+    fellRound.push(box);
+  };
   const conquering = run.troops.filter((troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode === "conquer");
   // What a side holds in all, in square kilometres, as the ground has it (a region half taken counts half).
   const lands = new Map();
@@ -1516,6 +1619,7 @@ const narrowReader = (run) => {
   // It falls: in each region it lies in, as one fill.
   const fall = (found, to) => {
     found.fell = true;
+    falling(found.cells);
     const fallen = { at: run.dateOf(run.day), from: found.side, to, regions: [], whole: [] };
     const inside = within(found);
     const byRegion = new Map();
@@ -1665,6 +1769,7 @@ const narrowReader = (run) => {
     const regions = [...new Set(cells.map((cell) => cell.region))];
     const to = fallsAs(side, round, regions, [lng, lat], Math.sqrt(cells.length) * step, inside, owner);
     if (!to) return;
+    falling(cells);
     const fallen = { at: run.dateOf(run.day), from: side, to, regions: [], whole: [] };
     for (const region of regions.sort((one, other) => one - other)) {
       // (Of its enemies' ground alone: fillSurrounded.)
@@ -1714,9 +1819,12 @@ const narrowReader = (run) => {
     const to = fallsTo(found);
     if (to) fall(found, to);
   };
-  // (Ground changed by the regions' reading since: asked again.)
-  const forget = () => nets.clear();
-  return { look, lookAt, edgeOf, decide, forget, net };
+  // (Ground changed by the regions' reading since: asked again. No point is kept as it was before any ground fell.)
+  const forget = () => {
+    nets.clear();
+    fellRound.length = 0;
+  };
+  return { look, lookAt, edgeOf, decide, forget, net, quiet, leaveOut };
 };
 
 // The narrow ground a band laid today closed round (narrowReader): looked for all round each band laid today that
@@ -1732,12 +1840,14 @@ const narrowReader = (run) => {
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.71, 0.71], [0.71, -0.71], [-0.71, 0.71], [-0.71, -0.71]];
 const LOOK_OUT = [0.05, 0.5, 1.5];
 const LOOK_FINE = [true, false, false];
+// How far beyond the outermost ring a look reads: the point of the net nearest it, in steps of the net.
+const LOOK_NEAREST = 2;
 const closeNarrow = (run, narrow) => {
   const { measure } = run.atlas;
   const { net, look, lookAt } = narrow;
-  for (const { owner, from, to, km } of run.laidToday ?? []) {
-    // (And the ground it lies in: an island of it, its side gone on, is a pocket too.)
-    lookAt(...pointBetween(from[0], from[1], to[0], to[1], 0.5, measure));
+  run.ground.quietLook();
+  // The places round a band that are looked at, each told to `visit(lng, lat, fine)`, in their order.
+  const eachLook = (from, to, km, visit) => {
     const [ex, ey] = localKm(to[0], to[1], from[0], from[1], measure);
     const length = Math.sqrt(ex * ex + ey * ey);
     // (The places along it a step of the net apart, the same for every ring.)
@@ -1748,15 +1858,33 @@ const closeNarrow = (run, narrow) => {
       const out = km + LOOK_OUT[ring] * net;
       const fine = LOOK_FINE[ring];
       for (const end of length > 0 ? [from, to] : [from]) {
-        for (const [dx, dy] of AROUND) look(owner, ...offsetBy(end[0], end[1], dx * out, dy * out, measure), fine);
+        for (const [dx, dy] of AROUND) {
+          const place = offsetBy(end[0], end[1], dx * out, dy * out, measure);
+          visit(place[0], place[1], fine);
+        }
       }
       if (!(length > 0)) continue;
       const ax = ey / length;
       const ay = -ex / length;
       for (const along of alongs) {
-        for (const side of [1, -1]) look(owner, ...offsetBy(along[0], along[1], side * ax * out, side * ay * out, measure), fine);
+        for (const side of [1, -1]) {
+          const place = offsetBy(along[0], along[1], side * ax * out, side * ay * out, measure);
+          visit(place[0], place[1], fine);
+        }
       }
     }
+  };
+  const outMost = (LOOK_OUT[LOOK_OUT.length - 1] + LOOK_NEAREST) * net;
+  for (const { owner, from, to, km } of run.laidToday ?? []) {
+    // (And the ground it lies in: an island of it, its side gone on, is a pocket too.)
+    lookAt(...pointBetween(from[0], from[1], to[0], to[1], 0.5, measure));
+    // (Quiet ground: none of its enemy's within reach of its looks, they find nothing, and are not made. narrowReader)
+    const box = narrow.quiet(owner, from, to, km + outMost);
+    if (box) {
+      narrow.leaveOut(box, (read) => eachLook(from, to, km, read));
+      continue;
+    }
+    eachLook(from, to, km, (lng, lat, fine) => look(owner, lng, lat, fine));
   }
 };
 
