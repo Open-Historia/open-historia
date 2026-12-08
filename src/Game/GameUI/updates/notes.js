@@ -413,7 +413,7 @@ const NEW_UPDATES = [
             icon: "star",
             items: [
               "Three boards: turns played, output tokens your AI has written, and imports of the scenarios you posted to the community.",
-              "The boards are updated every hour, and count only what you play while signed in.",
+              "Your numbers are sent once a day at most, so a row can be up to a day behind. Each row says when it was last updated. Only what you play while signed in counts.",
               "You appear under your display name. To leave the board, turn off Show me on the leaderboard in Account.",
             ],
           },

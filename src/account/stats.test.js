@@ -18,92 +18,148 @@ const { cloudFetch, fakeCtx, fakeEnv } = await import("../../cloud/test/fakeClou
 const session = await import("./session.js");
 const stats = await import("./stats.js");
 
-test("M2: a batch whose answer was lost is sent again as the same batch, and counted once", async () => {
-  memory.set(session.CLOUD_URL_KEY, "https://api.example.test");
-  const env = fakeEnv();
-  const worker = cloudFetch(handleRequest, env, fakeCtx());
-  let loseNext = false;
-  session.__setAccountTestHooks({
-    fetch: async (input, init) => {
-      const response = await worker(input, init);
-      if (loseNext && String(input).endsWith("/v1/stats")) {
-        loseNext = false;
-        throw new TypeError("the answer was lost");
-      }
-      return response;
-    },
-    lock: (name, task) => task(),
-  });
-  session.__resetAccountForTests();
-  await session.signUp({ email: "lu@example.test", password: "a password", displayName: "Luca" });
-  for (let index = 0; index < 4; index += 1) stats.countTurn();
-  loseNext = true;
-  await stats.flushStats();
-  // Counted on the server, but this device never heard: it sends it again.
-  stats.countTurn();
-  await stats.flushStats();
-  await stats.flushStats();
-  const account = session.getAccountState().account.id;
-  assert.equal(await env.DB.prepare("SELECT turns FROM stats WHERE account_id = ?").bind(account).first("turns"), 5);
-});
-
-test("counts wait on the device and go up as one batch at most every four hours; sooner only when the player asks", async () => {
+// A signed-in device on the real Worker, a clock the test moves, and a list
+// of the reports it sent.
+const signedInDevice = async ({ email, name }) => {
   memory.clear();
   memory.set(session.CLOUD_URL_KEY, "https://api.example.test");
   const env = fakeEnv();
   const worker = cloudFetch(handleRequest, env, fakeCtx());
-  const sent = [];
+  const net = { sent: [], lose: 0, bodies: [] };
   session.__setAccountTestHooks({
     fetch: async (input, init) => {
-      if (/\/v1\/(stats|profile\/achievements)$/.test(String(input))) sent.push(String(input).split("/v1/")[1]);
-      return worker(input, init);
+      const path = String(input).split("/v1/")[1] || "";
+      const report = path === "stats" || path === "profile/achievements";
+      if (report) {
+        net.sent.push(path);
+        net.bodies.push(JSON.parse(init.body));
+      }
+      const response = await worker(input, init);
+      if (report && net.lose > 0) {
+        net.lose -= 1;
+        throw new TypeError("the answer was lost");
+      }
+      return response;
     },
-    lock: (name, task) => task(),
+    lock: (lockName, task) => task(),
   });
   session.__resetAccountForTests();
-  await session.signUp({ email: "mo@example.test", password: "a password", displayName: "Moana" });
+  await session.signUp({ email, password: "a password", displayName: name });
   const account = session.getAccountState().account.id;
-  const turnsOnServer = async () => (await env.DB.prepare("SELECT turns FROM stats WHERE account_id = ?").bind(account).first("turns")) ?? 0;
-  let clock = Date.UTC(2026, 11, 7, 9, 0);
-  stats.__setStatsTestHooks({ now: () => clock });
-  const idle = () => new Promise((resolve) => setTimeout(resolve, 20));
-  // The first turn of the device's first session goes up (nothing was ever sent).
+  const state = { clock: Date.now(), achievements: { unlocked: [], progress: [], globalTotal: 40 } };
+  stats.__setStatsTestHooks({ now: () => state.clock, achievements: async () => state.achievements });
+  const onServer = () => ({ ...env.DB.sqlite.prepare("SELECT turns, output_tokens FROM stats WHERE account_id = ?").get(account) });
+  // The server's clock is the real one: a day passes there too.
+  const dayPasses = () => {
+    state.clock += 24 * 3600_000 + 60_000;
+    env.DB.sqlite.prepare("UPDATE stats SET reported_at = reported_at - 86460 WHERE account_id = ?").run(account);
+  };
+  return { env, net, account, state, onServer, dayPasses };
+};
+const HOUR = 3600_000;
+
+test("the leaderboard is updated once in 24 hours: turns, the Sync button's time, restarts and midnight in between send nothing, and lose nothing", async () => {
+  const { net, state, onServer, dayPasses } = await signedInDevice({ email: "mo@example.test", name: "Moana" });
+  // The device's first report (nothing was ever sent).
   stats.countTurn();
-  await idle();
-  assert.deepEqual(sent, ["stats"]);
-  assert.equal(await turnsOnServer(), 1);
-  // Two hours of play: thirty turns, the game put away a dozen times. Nothing is sent.
-  for (let index = 0; index < 30; index += 1) {
-    clock += 4 * 60_000;
+  stats.countOutputTokens(500);
+  await stats.sendStats();
+  assert.deepEqual(net.sent, ["stats"]);
+  assert.deepEqual(onServer(), { turns: 1, output_tokens: 500 }, "what was counted by then");
+  assert.equal(stats.reportTimes().lastAt, state.clock);
+  // A long day of play: sixty turns, the game put away and started again, and
+  // midnight UTC in between. Nothing is sent.
+  for (let index = 0; index < 60; index += 1) {
+    state.clock += 20 * 60_000;
     stats.countTurn();
     stats.countOutputTokens(900);
-    if (index % 3 === 0) await stats.sendStats();
+    if (index % 5 === 0) await stats.sendStats();
   }
-  await idle();
-  assert.deepEqual(sent, ["stats"], "one request in two hours of play");
-  assert.equal(await turnsOnServer(), 1);
-  // Past four hours, the next turn takes everything that waited, as one batch.
-  clock += 3 * 3600_000;
-  stats.countTurn();
-  await idle();
-  assert.deepEqual(sent, ["stats", "stats"]);
-  assert.equal(await turnsOnServer(), 32);
-  assert.equal(await env.DB.prepare("SELECT output_tokens FROM stats WHERE account_id = ?").bind(account).first("output_tokens"), 27_000);
-  // The player presses Sync or opens the leaderboard a minute later: not yet
-  // (ten minutes); a quarter of an hour later: sent, though four hours have not passed.
-  stats.countTurn();
-  clock += 60_000;
-  await stats.sendStats({ asked: true });
-  assert.equal(sent.length, 2);
-  clock += 15 * 60_000;
-  await stats.sendStats({ asked: true });
-  assert.deepEqual(sent, ["stats", "stats", "stats"]);
-  assert.equal(await turnsOnServer(), 33);
-  // With nothing waiting, asking sends nothing.
-  clock += 5 * 3600_000;
-  await stats.sendStats({ asked: true });
+  assert.deepEqual(net.sent, ["stats"], "one request in twenty hours of play");
+  assert.deepEqual(stats.pendingCounts(), { turns: 60, outputTokens: 54_000 }, "kept on the device meanwhile");
+  assert.equal(stats.sendDue(), false);
+  // Twenty-four hours after the first: the next trigger takes everything that waited, as one report.
+  dayPasses();
   await stats.sendStats();
-  assert.equal(sent.length, 3);
+  assert.deepEqual(net.sent, ["stats", "stats"]);
+  assert.deepEqual(onServer(), { turns: 61, output_tokens: 54_500 });
+  assert.deepEqual(stats.pendingCounts(), { turns: 0, outputTokens: 0 });
+  // With nothing counted and nothing changed, a due day sends nothing.
+  dayPasses();
+  await stats.sendStats();
+  assert.equal(net.sent.length, 2);
+  stats.__setStatsTestHooks();
+});
+
+test("the achievements ride in the same daily report, only when they changed; none are sent by themselves inside the day", async () => {
+  const { net, state, env, account, dayPasses } = await signedInDevice({ email: "ka@example.test", name: "Kai" });
+  stats.countTurn();
+  await stats.sendStats();
+  assert.equal(net.bodies[0].achievements, undefined, "a new account's empty list is not sent");
+  // Unlocked an hour later: it waits for tomorrow's report.
+  state.clock += HOUR;
+  state.achievements = { unlocked: [{ key: "global:first-skip", title: "Time Marches On", description: "Complete your first time skip.", icon: "hourglass", at: "2026-12-07T10:00:00.000Z" }], progress: [], globalTotal: 40 };
+  await stats.sendStats();
+  assert.deepEqual(net.sent, ["stats"]);
+  dayPasses();
+  await stats.sendStats();
+  assert.deepEqual(net.sent, ["stats", "stats"], "one request, with no counts to send, for the achievement");
+  assert.equal(net.bodies[1].achievements.unlocked[0].title, "Time Marches On");
+  assert.match(env.DB.sqlite.prepare("SELECT achievements FROM profiles WHERE account_id = ?").get(account).achievements, /Time Marches On/);
+  // Unchanged the day after: not sent again.
+  dayPasses();
+  stats.countTurn();
+  await stats.sendStats();
+  assert.equal(net.bodies[2].achievements, undefined);
+  assert.ok(!net.sent.includes("profile/achievements"), "never a request of their own");
+  stats.__setStatsTestHooks();
+});
+
+test("M2: a report whose answer was lost is sent again as the same batch, and counted once", async () => {
+  const { net, state, onServer, dayPasses } = await signedInDevice({ email: "lu@example.test", name: "Luca" });
+  for (let index = 0; index < 4; index += 1) stats.countTurn();
+  net.lose = 1;
+  await stats.sendStats();
+  // Counted on the server, but this device never heard. It does not hammer:
+  // the next try waits an hour.
+  stats.countTurn();
+  state.clock += 10 * 60_000;
+  await stats.sendStats();
+  assert.equal(net.sent.length, 1);
+  state.clock += HOUR;
+  await stats.sendStats();
+  assert.equal(net.sent.length, 2);
+  assert.equal(net.bodies[1].batch, net.bodies[0].batch, "the same batch");
+  assert.deepEqual(onServer(), { turns: 4, output_tokens: 0 }, "counted once");
+  // The fifth turn goes with the next day's report.
+  assert.deepEqual(stats.pendingCounts(), { turns: 1, outputTokens: 0 });
+  dayPasses();
+  await stats.sendStats();
+  assert.deepEqual(onServer(), { turns: 5, output_tokens: 0 });
+  stats.__setStatsTestHooks();
+});
+
+test("another device of the account reported today: this one is told when, waits for that, and keeps its counts", async () => {
+  const { net, state, env, account, onServer } = await signedInDevice({ email: "no@example.test", name: "Noor" });
+  // The account's other device reported twenty hours ago (the server knows; this device does not).
+  const reported = Math.floor(Date.now() / 1000) - 20 * 3600;
+  env.DB.sqlite.prepare("INSERT INTO stats (account_id, turns, updated_at, reported_at) VALUES (?, 7, ?, ?)").run(account, reported, reported);
+  for (let index = 0; index < 3; index += 1) stats.countTurn();
+  await stats.sendStats();
+  assert.equal(net.sent.length, 1, "it tried once");
+  assert.deepEqual(onServer(), { turns: 7, output_tokens: 0 }, "and was refused");
+  assert.ok(Math.abs(stats.reportTimes().nextAt - (reported + 86_400) * 1000) < 5000, "told when the next is taken");
+  // Two hours on (past the hour a failed try waits): still not sent, the cloud said when.
+  state.clock += 2 * HOUR;
+  stats.countTurn();
+  await stats.sendStats();
+  assert.equal(net.sent.length, 1);
+  assert.deepEqual(stats.pendingCounts(), { turns: 4, outputTokens: 0 });
+  // Past that time, everything goes.
+  state.clock = (reported + 86_400) * 1000 + 60_000;
+  env.DB.sqlite.prepare("UPDATE stats SET reported_at = reported_at - 14460 WHERE account_id = ?").run(account);
+  await stats.sendStats();
+  assert.deepEqual(onServer(), { turns: 11, output_tokens: 0 });
   stats.__setStatsTestHooks();
 });
 

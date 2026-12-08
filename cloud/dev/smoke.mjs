@@ -54,9 +54,10 @@ ok(`a change synced (${fourth.pushed})`, fourth.pushed === 1);
 // Stats, the cron, the leaderboard.
 const token = await session.getAccessToken();
 const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
-const kept = await post("/v1/stats", { turns: 7, outputTokens: 1234 });
+// One report a day: the counts and the achievements together (a second inside 24 hours is refused).
+const kept = await post("/v1/stats", { turns: 7, outputTokens: 1234, achievements: { unlocked: [{ key: "global:first-skip", title: "Time Marches On", description: "Complete your first time skip.", icon: "hourglass", at: new Date().toISOString() }], progress: [], globalTotal: 50 } });
 ok("stats kept", kept.kept?.turns === 7);
-await post("/v1/profile/achievements", { unlocked: [{ key: "global:first-skip", title: "Time Marches On", description: "Complete your first time skip.", icon: "hourglass", at: new Date().toISOString() }], progress: [], globalTotal: 50 });
+ok("a second report the same day is refused", (await post("/v1/stats", { turns: 1 })).error === "report-daily");
 const cron = await fetch(`${base}/cdn-cgi/handler/scheduled?cron=0+*+*+*+*`);
 ok(`cron ran (${cron.status})`, cron.ok);
 const board = await fetch(`${base}/v1/leaderboard`).then((r) => r.json());

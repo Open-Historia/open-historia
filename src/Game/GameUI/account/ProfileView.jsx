@@ -112,7 +112,8 @@ export const ProfileView = ({ id, version = 0, name = "", onBack }) => {
 
   useEffect(() => {
     let live = true;
-    fetchProfile(id, version).then(
+    // Read when a profile is opened, and by nothing else (account/public.js).
+    fetchProfile(id, version, { again: attempt > 0 }).then(
       (value) => {
         if (live) setProfile(value);
       },

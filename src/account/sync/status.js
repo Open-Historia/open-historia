@@ -38,7 +38,6 @@
 import { useSyncExternalStore } from "react";
 import { getLibraryState, refreshLibraryCatalog, subscribeToLibraryState } from "../../runtime/library.js";
 import { ACCOUNT_CHANGED_EVENT, CloudError, accountsOffered, deviceLabel, getAccountState, openVault } from "../session.js";
-import { sendStats } from "../stats.js";
 // The engine, its sources and the crypto load with the first press or the
 // first look at what changed, not with the menu.
 import { QuotaError } from "./errors.js";
@@ -397,12 +396,9 @@ const runSync = async ({ reason = "", retryFailed = false } = {}) => {
   return running;
 };
 
-// The Sync button. Also tries again what an earlier sync could not read, and
-// sends the leaderboard's counts that waited (stats.js: the player asked).
-export const syncNow = () => {
-  if (!hooks.engine) void sendStats({ asked: true });
-  return runSync({ reason: "the Sync button", retryFailed: true });
-};
+// The Sync button. Also tries again what an earlier sync could not read.
+// (It does not report to the leaderboard: that goes once in 24 hours, stats.js.)
+export const syncNow = () => runSync({ reason: "the Sync button", retryFailed: true });
 
 // The player's answer on the Account page: Sync now, or Not now.
 export const answerUploadQuestion = (yes) => {

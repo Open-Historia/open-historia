@@ -97,8 +97,7 @@ test("with sync storage full, everything that is not an upload keeps working", a
   const resent = await putPack(env, ada.token, 1, [1], { size: 200_000 });
   assert.deepEqual([resent.status, resent.data.stored], [200, 0]);
   // Stats, achievements, the leaderboard, a profile, the account and the lobby listing.
-  assert.equal((await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 3, outputTokens: 900 } })).data.kept.turns, 3);
-  assert.equal((await call(env, "POST", "/v1/profile/achievements", { token: ada.token, body: { unlocked: [{ key: "global:first", title: "First steps", at: "2026-12-07T10:00:00Z" }], progress: [], globalTotal: 30 } })).status, 200);
+  assert.equal((await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 3, outputTokens: 900, achievements: { unlocked: [{ key: "global:first", title: "First steps", at: "2026-12-07T10:00:00Z" }], progress: [], globalTotal: 30 } } })).data.kept.turns, 3);
   assert.equal((await call(env, "PATCH", "/v1/account", { token: ada.token, body: { listed: true } })).status, 200);
   await runScheduled(env);
   const board = await call(env, "GET", "/v1/leaderboard");

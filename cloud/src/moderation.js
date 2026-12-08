@@ -243,10 +243,7 @@ export const moderate = async (request, env, config, auth, ctx) => {
     case "reset-stats":
       reason = needReason(body);
       detail.before = await db.prepare("SELECT turns, output_tokens, imports FROM stats WHERE account_id = ?").bind(target.id).first();
-      await db.batch([
-        db.prepare("UPDATE stats SET turns = 0, output_tokens = 0, updated_at = ? WHERE account_id = ?").bind(nowSeconds(), target.id),
-        db.prepare("DELETE FROM stats_daily WHERE account_id = ?").bind(target.id),
-      ]);
+      await db.prepare("UPDATE stats SET turns = 0, output_tokens = 0, updated_at = ? WHERE account_id = ?").bind(nowSeconds(), target.id).run();
       ctx?.waitUntil?.(writeProfileLogged(env, target.id, { now: true }));
       break;
     case "rename": {
