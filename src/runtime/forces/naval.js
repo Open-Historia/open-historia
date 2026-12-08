@@ -309,6 +309,52 @@ export const commandSea = (run) => {
   };
 };
 
+// THE SEA CONTROL TABLE (the day's step 5): whether a country's side holds the water at a place today: its enemies'
+// warships within what they find ships from of it weigh no more than its own side's there, or less than COMMAND_LEAST.
+// Asked only where somebody asks (a landing's lane, a staff's reading), and kept for the day.
+export const seaHeld = (run, owner, lng, lat) => {
+  const sheet = run.seaSheet;
+  if (!sheet || !(run.seaReach > 0)) return true;
+  let foes = 0;
+  let friends = 0;
+  for (const ship of sheet.near(lng, lat, run.seaReach)) {
+    if (ship.gone || kmBetween(lng, lat, ship.lng, ship.lat, run.atlas.measure) > holdsKm(ship)) continue;
+    if (run.relations.hostile(owner, ship.owner)) foes += commandOf(ship);
+    else if (run.relations.together(owner, ship.owner)) friends += commandOf(ship);
+  }
+  return foes < COMMAND_LEAST || foes <= friends;
+};
+// Whether a side holds every place of a way by sea ([[lng, lat]...]): looked at every LANE_STEP_KM along it.
+const LANE_STEP_KM = 150;
+export const laneHeld = (run, owner, points) => {
+  const way = list(points);
+  for (let at = 0; at < way.length; at += 1) {
+    if (!seaHeld(run, owner, way[at][0], way[at][1])) return false;
+    const next = way[at + 1];
+    if (!next) break;
+    const far = kmBetween(way[at][0], way[at][1], next[0], next[1], run.atlas.measure);
+    for (let step = LANE_STEP_KM; step < far; step += LANE_STEP_KM) {
+      const place = pointBetween(way[at][0], way[at][1], next[0], next[1], step / far, run.atlas.measure);
+      if (!seaHeld(run, owner, place[0], place[1])) return false;
+    }
+  }
+  return true;
+};
+
+// A fleet given a new home: the harbour its side holds nearest the place asked for, where the sea leads from where it
+// is; it makes for it. Where there is none, the order is given up.
+const rehome = (run, ship) => {
+  const home = homePortOf(run, ship.owner, ship.order.to);
+  if (!home || !run.courseKnown([ship.lng, ship.lat], home)) {
+    ship.order.state = "stopped";
+    ship.order.reason = "your side holds no harbour there that the sea leads to";
+    return;
+  }
+  ship.port = home;
+  ship.order = { kind: "port", by: ship.order.by, issued: ship.order.issued, state: "standing" };
+  ship.course = null;
+};
+
 // ---- sailing --------------------------------------------------------------------------------
 
 // Where a fleet's order sends it today: a place at sea, or null to lie where it is.
@@ -373,6 +419,14 @@ const goalOf = (run, ship) => {
     for (const troop of run.troops) if (!troop.gone && troop.region < 0 && !troop.aboard && !troop.flight) consider(troop.lng, troop.lat, troop.owner);
     for (const other of run.fleets) if (!other.gone && other.cargo.length > 0) consider(other.lng, other.lat, other.owner);
     return prey ?? order.to ?? null;
+  }
+  if (order.kind === "bombard") {
+    // Its station: off the coast nearest the place it is to shell (fires.js fires once its guns reach it).
+    if (!order.station) {
+      const harbour = nearestHarbour(run.atlas, order.to[0], order.to[1]);
+      order.station = harbour ? offshoreOf(run.atlas, harbour) : null;
+    }
+    return order.station ?? null;
   }
   if (order.kind === "escort") {
     // The middle of what it covers that is still afloat or still to sail.
@@ -476,6 +530,8 @@ export const sailFleets = (run) => {
     ship.fromLng = ship.lng;
     ship.fromLat = ship.lat;
     ship.fought = false;
+    // (A new home harbour: its side's harbour nearest the place asked for, if the sea leads there; then it makes for it.)
+    if (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "home") rehome(run, ship);
     if (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport") {
       // (A landing the war room ordered says only who is carried and where to: where they go aboard is found now.)
       if (!ship.order.sailed && !ship.order.to) gather(run, ship);
@@ -613,7 +669,7 @@ const powerOn = (ship, other) => {
   return weapon.power * (ship.fig.hidden && !other.fig.armed ? PREYS_ON_UNARMED : 1);
 };
 const weightOf = (ship, against) => {
-  let match = weaponOn(ship.fig, "ships")?.power ?? 0;
+  let match = 0;
   if (against.length > 0) {
     let sum = 0;
     for (const other of against) sum += powerOn(ship, other);
@@ -623,6 +679,11 @@ const weightOf = (ship, against) => {
 };
 // From how far a fleet may bring another to battle: its weapon's reach on that kind of ship.
 const contactKm = (ship, other) => weaponOn(ship.fig, other.fig.target)?.reach ?? 0;
+// Whether the side of `ship` has found `other` today (sight.js). A run that has made no table finds everything.
+const found = (run, ship, other) => (typeof run.found === "function" ? run.found(ship.owner, other) : true);
+// How much more the side whose weapons reach the farther weighs, its first volley fired before the other can reply,
+// at no reach at all for the other side.
+export const STANDOFF = 0.5;
 const keenOf = (ship) => (ship.order && LIVE.has(ship.order.state) ? KEEN[ship.order.kind] ?? 0.4 : KEEN.sail);
 const nameOf = (run, ship) => ship.name || `${ship.owner} ${(ship.fig.name || ship.kind).toLowerCase()}`;
 
@@ -694,7 +755,8 @@ export const fightAtSea = (run) => {
     for (const two of near(one.lng, one.lat, reach + 2 * travelled)) {
       if (two === one || two.id < one.id || !run.relations.hostile(one.owner, two.owner)) continue;
       // (Two with nothing to fight each other with do not meet: each within reach of a weapon the other has for it.)
-      const within = Math.max(contactKm(one, two), contactKm(two, one));
+      // (And one must have found the other: what is not found cannot be aimed at, sight.js.)
+      const within = Math.max(found(run, one, two) ? contactKm(one, two) : 0, found(run, two, one) ? contactKm(two, one) : 0);
       if (!(within > 0)) continue;
       const met = closest(run, one, two);
       if (met.km <= within) pairs.push({ one, two, ...met });
@@ -725,7 +787,13 @@ export const fightAtSea = (run) => {
       if (withOne) sides[0].push(ship);
       else if (withTwo) sides[1].push(ship);
     }
-    const weights = sides.map((side, index) => side.reduce((sum, ship) => sum + weightOf(ship, sides[1 - index]), 0)
+    // (Each fires only on those its side has found; the side whose weapons reach the farther fires first, and the
+    // more so the shorter the other's reach: STANDOFF.)
+    const aimed = sides.map((side, index) => sides[1 - index].filter((other) => side.some((ship) => found(run, ship, other))));
+    const reaches = sides.map((side, index) => side.reduce((most, ship) => Math.max(most, ...aimed[index].map((other) => contactKm(ship, other))), 0));
+    const first = reaches[0] > reaches[1] ? 0 : reaches[1] > reaches[0] ? 1 : -1;
+    const weights = sides.map((side, index) => side.reduce((sum, ship) => sum + weightOf(ship, aimed[index]), 0)
+      * (first === index ? 1 + STANDOFF * (1 - reaches[1 - index] / reaches[index]) : 1)
       * (0.85 + 0.3 * drawFrom(`${run.seed}|sea-luck|${run.day}|${one.id}|${two.id}|${index}`)));
     const total = weights[0] + weights[1];
     if (!(total > 0)) continue;
@@ -736,7 +804,8 @@ export const fightAtSea = (run) => {
       const loss = (SEA_BATTLE_LOSS * hard * (1 - mine) * 2) / Math.sqrt(side.length);
       return side.map((ship) => {
         const before = ship.strength;
-        const lost = Math.min(ship.strength, Math.max(1, loss) / ship.toughness);
+        // (A side nobody could fire on, for nobody found it, loses nothing.)
+        const lost = weights[1 - index] > 0 ? Math.min(ship.strength, Math.max(1, loss) / ship.toughness) : 0;
         ship.strength -= lost;
         ship.fought = true;
         ship.refit = REFIT_DAYS;
@@ -764,6 +833,7 @@ export const fightAtSea = (run) => {
         sides: sides.map((side) => [...new Set(side.map((ship) => ship.owner))]),
         fleets: told,
         winner: share >= 1 - LOST_UNDER ? 0 : share <= LOST_UNDER ? 1 : -1,
+        ...(first >= 0 ? { first } : {}),
       });
     }
   }
@@ -871,7 +941,34 @@ export const pressBlockades = (run) => {
 export const fleetEvening = (run) => {
   for (const ship of run.fleets) {
     if (ship.gone) continue;
+    // (One worn to nothing by fire from the air or the shore goes down: fires.js, airWar.js.)
+    if (ship.strength <= SUNK_AT) {
+      ship.strength = 0;
+      sink(run, ship);
+      continue;
+    }
     if (ship.refit > 0) ship.refit -= 1;
+    // A harbour the enemy has taken is no home: its fleets are put out to their side's nearest, and one lying in it
+    // with none to go to is lost.
+    if (ship.port && !run.relations.together(ship.owner, portHolder(run, ship.port))) {
+      const home = homePortOf(run, ship.owner, ship.port);
+      const lay = kmBetween(ship.lng, ship.lat, ship.port[0], ship.port[1], run.atlas.measure) <= PORT_KM;
+      if (home && run.courseKnown(home, [ship.lng, ship.lat])) {
+        ship.port = home;
+        if (lay) {
+          ship.order = { kind: "port", by: "staff", issued: run.dateOf(run.day), state: "standing", reason: "its harbour was taken" };
+          ship.course = null;
+        }
+        run.say({ k: "rehomed", id: ship.id, owner: ship.owner });
+      } else if (lay) {
+        ship.strength = 0;
+        sink(run, ship);
+        ship.fate = "taken";
+        continue;
+      } else {
+        ship.port = null;
+      }
+    }
     const port = ship.port;
     const inPort = port && kmBetween(ship.lng, ship.lat, port[0], port[1], run.atlas.measure) <= PORT_KM && run.relations.together(ship.owner, portHolder(run, port));
     if (inPort && ship.strength < FULL_STRENGTH && !ship.fought) ship.strength = Math.min(FULL_STRENGTH, ship.strength + DOCKYARD_PER_DAY);
@@ -880,9 +977,13 @@ export const fleetEvening = (run) => {
     ship.state = ship.fought ? "fighting" : inPort ? "in-port" : ship.refit > 0 ? "refitting" : "at-sea";
   }
 };
+// (Which harbour a port is, found once a run a port; who holds it, asked each time.)
 const portHolder = (run, port) => {
-  const harbour = nearestHarbour(run.atlas, port[0], port[1]);
-  return harbour ? run.holders.holder(harbour.region) : "";
+  const ports = run.portRegions ?? (run.portRegions = new Map());
+  const key = `${port[0]}|${port[1]}`;
+  if (!ports.has(key)) ports.set(key, nearestHarbour(run.atlas, port[0], port[1])?.region ?? -1);
+  const region = ports.get(key);
+  return region >= 0 ? run.holders.holder(region) : "";
 };
 
 // ---- what the run keeps -------------------------------------------------------------------

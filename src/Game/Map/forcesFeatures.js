@@ -26,6 +26,7 @@
 import { kmBetween } from "../../runtime/forces/globe.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { modeOf } from "../../runtime/forces/state.js";
+import { portStacks } from "./seaAirFeatures.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -72,12 +73,18 @@ export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)"
       },
     });
   }
-  // The fleets (runtime/forces/fleets.js), with the same counters' properties, marked as fleets.
+  // The fleets (runtime/forces/fleets.js), with the same counters' properties, marked as fleets. Those in port lie on
+  // their harbour's mark, one counter a harbour with how many are stacked there (seaAirFeatures.js portStacks).
+  const stacked = new Map();
+  for (const stack of portStacks(forces?.fleets)) stack.ids.forEach((id, at) => stacked.set(id, at === 0 ? stack : null));
   for (const fleet of list(forces?.fleets)) {
     if (!Number.isFinite(fleet?.lng) || !Number.isFinite(fleet?.lat)) continue;
+    const stack = stacked.get(fleet.id);
+    if (stack === null) continue;
+    const at = stack ? stack.port : [fleet.lng, fleet.lat];
     features.push({
       type: "Feature",
-      geometry: { type: "Point", coordinates: [fleet.lng, fleet.lat] },
+      geometry: { type: "Point", coordinates: [at[0], at[1]] },
       properties: {
         id: fleet.id,
         army: "",
@@ -90,8 +97,9 @@ export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)"
         mode: "ease",
         dug: false,
         dry: false,
-        named: Boolean(fleet.name),
-        label: fleet.name || "",
+        named: Boolean(fleet.name) || (stack?.ids.length ?? 0) > 1,
+        label: stack && stack.ids.length > 1 ? `${stack.ids.length}` : fleet.name || "",
+        ...(stack ? { stack: stack.ids.length, stacked: stack.ids.join(",") } : {}),
         glyph: FLEET_GLYPH[fleet.kind] ?? "B",
         // (What it is doing, for the ring a fleet of the player's wears: runtime/forces/fleets.js orders.)
         task: fleet.order?.kind ?? "",

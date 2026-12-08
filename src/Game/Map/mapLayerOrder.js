@@ -152,6 +152,15 @@ export const MAP_LAYER_ORDER = [
   "forces-arrows-shadow",
   "forces-arrows-edge",
   "forces-arrows",
+  // The day's fire between ships, shore and air, the harbours and airfields in use, and the wings at them
+  // (SeaAirMarks.jsx): over the arrows, under the counters and every label.
+  "sea-air-paths-casing",
+  "sea-air-paths-line",
+  "sea-air-paths-head",
+  "sea-air-paths-result",
+  "sea-air-bases-square",
+  "sea-air-wings-counter",
+  "sea-air-wings-count",
   // The lines from the focus country's capital, over everything drawn on the
   // land and under every name.
   "diplomatic-lines-casing",

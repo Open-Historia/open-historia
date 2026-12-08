@@ -43,7 +43,9 @@ import { FLEETS_MOST, FULL_STRENGTH } from "./constants.js";
 import { pointOf } from "./state.js";
 
 // (`hunt`: after the enemy's troops at sea, sailing by themselves or in his laden transports: naval.js goalOf.)
-export const FLEET_ORDERS = Object.freeze(["sail", "patrol", "blockade", "attack", "escort", "transport", "port", "hunt"]);
+// (`bombard`: lie off the coast nearest a place and shell it, fires.js. `home`: make the harbour its side holds nearest a
+// place its home, and put into it.)
+export const FLEET_ORDERS = Object.freeze(["sail", "patrol", "blockade", "attack", "escort", "transport", "port", "hunt", "bombard", "home"]);
 export const FLEET_ORDER_STATES = Object.freeze(["standing", "under-way", "done", "stopped"]);
 export const FLEET_GIVERS = Object.freeze(["player", "staff", "story"]);
 export const FLEET_STATES = Object.freeze(["in-port", "at-sea", "fighting", "refitting"]);
@@ -74,7 +76,7 @@ export const fleetOrderOf = (value) => {
   const landing = clean(value.landing, 80);
   const carry = ids(value.carry, CARGO_MOST);
   // (An order that cannot be carried out for want of what it names is none.)
-  if ((value.kind === "sail" || value.kind === "patrol") && !to) return null;
+  if ((value.kind === "sail" || value.kind === "patrol" || value.kind === "bombard" || value.kind === "home") && !to) return null;
   if (value.kind === "blockade" && !against) return null;
   if (value.kind === "escort" && cover.length === 0) return null;
   if (value.kind === "transport" && !landing) return null;
@@ -84,6 +86,7 @@ export const fleetOrderOf = (value) => {
     by: FLEET_GIVERS.includes(value.by) ? value.by : "player",
     issued: clean(value.issued, 40),
     ...(to ? { to } : {}),
+    ...(pointOf(value.station) ? { station: pointOf(value.station) } : {}),
     ...(clean(value.sea, 80) ? { sea: clean(value.sea, 80) } : {}),
     ...(against ? { against } : {}),
     ...(cover.length > 0 ? { cover } : {}),

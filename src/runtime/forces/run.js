@@ -59,6 +59,7 @@ import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, makeupOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
 import { keepRunApart } from "./separation.js";
+import { seeDay } from "./sight.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { copier, mapParts } from "./copy.js";
@@ -1072,6 +1073,8 @@ export const createForcesRun = (input = {}, from = null) => {
     markIdle();
     drawLines(run);
     markDanger(run);
+    // (What each side has found of the other's ships and aircraft this morning: what is not found is not aimed at.)
+    seeDay(run);
     // (Who commands the water this morning: what comes in by sea comes through a coast its side keeps open.)
     commandSea(run);
     // (Who holds the sky over each area this morning, and the bombs that fall today.)
@@ -1315,7 +1318,7 @@ export const createForcesRun = (input = {}, from = null) => {
 // whose ways of asking point at the run it was made in; nor which relations the admiralty last read, which is told
 // as whether they are the run's own: naval.js, admiralty.js. Nor the ground's going and the weather, read from the input
 // alone and made again with it, the day's weather worked out again from the date: conditions.js.)
-const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "ice", "groundPace", "groundDefence", "barred"]);
+const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "seen", "found", "skyOver", "portRegions", "ice", "groundPace", "groundDefence", "barred"]);
 
 // A checkpoint copied for a run that goes on from it: the copy points where the checkpoint pointed, at its own copies.
 const resumedFrom = (from, atlas) => {

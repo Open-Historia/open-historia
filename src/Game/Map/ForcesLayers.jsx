@@ -58,6 +58,7 @@ import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundAt, groundJobs } from "./forcesGroundJobs.js";
+import SeaAirMarks from "./SeaAirMarks.jsx";
 import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { savedGround } from "../../runtime/forces/tree/saved.js";
@@ -634,6 +635,8 @@ const ForcesLayers = () => {
         />
       </Source>
       <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
+      {/* Harbours, airfields, wings and the day's fire between ships, shore and air (SeaAirMarks.jsx). */}
+      <SeaAirMarks forces={begun ? forces : null} colorOf={colors.counter} player={player} beforeId={lineBefore} />
       <Source id="forces-orders-source" type="geojson" data={orderData}>
         <Layer
           id="forces-orders-casing"
