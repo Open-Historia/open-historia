@@ -22,6 +22,7 @@ New to the codebase? Read **[Architecture Overview](architecture.md)** first —
 - [Update Notices & History](update-notices.md) — The banners behind the vault door after an update, and the timeline under the menu's logo: when to write one (every player-facing change, unprompted), the entry format, themed banners, the kit, the house rules.
 - [World State & Turn Model](world-state.md) — The `world.json`/`game.json` schema, normalizers, AI impact application, state distribution, country tags, and games-vs-scenarios storage.
 - [Projects Funding & Canonical Integrity](projects-funding-and-integrity.md) — Deterministic Projects clock, scenario funding modes, no-GDP policy, stable IDs, secrecy boundaries, fail-closed territory settlement, and future Statistics V2 integration.
+- [The Forces Engine's Core in Rust](forces-rust-core.md) — One war engine for every version: the `forces-core` crate (WebAssembly in the web, desktop and Android builds, native in the Godot app), the JS↔Rust boundary, bit-for-bit equality on recorded runs, the staged port with measured speed-ups, and the seam for wiring the ground step.
 
 ### AI & Prompts
 - [Advisor Group Chat: Participation, Memory & Action Continuity](advisor-group-participation.md) - Native Group Chat ownership, individual versus shared-batch participation, strict pass and memory contracts, stable Action review, and scoped 2026-11-11 live acceptance evidence.

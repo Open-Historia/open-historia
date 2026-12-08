@@ -82,3 +82,8 @@ dist-wiki-preview/
 
 # What the forces arena writes while it trains (tools/forces-arena): logs, and each round's weights.
 /tools/forces-arena/runs/
+
+# The forces engine core in Rust (crates/forces-core): what cargo builds, and the
+# WebAssembly module scripts/forces-core/build.mjs leaves for the tests.
+/crates/target/
+/crates/forces-core/pkg/

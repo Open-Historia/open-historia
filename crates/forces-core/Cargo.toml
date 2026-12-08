@@ -1,0 +1,21 @@
+[package]
+name = "forces-core"
+description = "Open Historia: the forces war engine's core, the same code in every version of the game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# cdylib: the WebAssembly module (and a C library for any host that wants one).
+# rlib: linked into the Godot app's GDExtension, the arena and the tests.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# No dependencies, on purpose: nothing to license, nothing to audit, nothing whose arithmetic
+# could differ between machines.
+[dependencies]
+
+[[bin]]
+name = "fc-replay"
+path = "src/bin/fc_replay.rs"

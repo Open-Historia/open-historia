@@ -1,0 +1,5 @@
+# The same toolchain as the native app's engine (native/engine on the `native` branch), so the
+# web and native builds of the shared crates agree.
+[toolchain]
+channel = "1.99.1"
+targets = ["wasm32-unknown-unknown"]

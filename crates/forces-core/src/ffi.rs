@@ -1,0 +1,584 @@
+/*! Open Historia — forces core: the door other languages come in by © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Plain C functions over numbers and blocks of numbers: what the WebAssembly module exports
+// (src/runtime/forces/core/forcesCore.js reads them), and what any host that is not Rust
+// would link. (Rust itself, the Godot app's extension and the arena, uses the crate's own
+// types and needs none of this.)
+//
+// A list is handed over as a place in the module's memory and a length; the caller asks for
+// the room (fc_alloc) and gives it back (fc_free). A list handed back is kept by the map or
+// the ground it was asked of until the next one is (fc_world_out, fc_out). Calls that are made
+// very often have a form that takes many at once (…_batch, fc_run_ops): a call across the
+// door costs more than most of these sums do.
+//
+// One caller at a time: a map and its grounds are for one thread.
+
+#![allow(clippy::missing_safety_doc)]
+
+use crate::bintree::{Tree, World, code_at, corners_of_code};
+use crate::globe::{self, Measure};
+use crate::ground::Ground;
+use crate::project;
+use crate::record;
+use std::slice;
+
+pub struct WorldHandle {
+    world: World,
+    out: Vec<i32>,
+    offsets: Vec<i32>,
+}
+
+pub struct Session {
+    world: *mut WorldHandle,
+    ground: Ground,
+    takes: Vec<Vec<u8>>,
+    out: Vec<i32>,
+    hash: [u32; 2],
+}
+
+unsafe fn list<'a, T>(at: *const T, length: usize) -> &'a [T] {
+    if at.is_null() || length == 0 { &[] } else { unsafe { slice::from_raw_parts(at, length) } }
+}
+
+unsafe fn list_mut<'a, T>(at: *mut T, length: usize) -> &'a mut [T] {
+    if at.is_null() || length == 0 { &mut [] } else { unsafe { slice::from_raw_parts_mut(at, length) } }
+}
+
+/// The door's number: raised when what it takes or gives changes.
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_version() -> u32 {
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_alloc(bytes: usize) -> *mut u8 {
+    let mut room: Vec<f64> = Vec::with_capacity(bytes.div_ceil(8).max(1));
+    let at = room.as_mut_ptr() as *mut u8;
+    std::mem::forget(room);
+    at
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_free(at: *mut u8, bytes: usize) {
+    if !at.is_null() {
+        drop(unsafe { Vec::from_raw_parts(at as *mut f64, 0, bytes.div_ceil(8).max(1)) });
+    }
+}
+
+// ---- the globe ---------------------------------------------------------------------------------------------------
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_sine(angle: f64) -> f64 {
+    globe::sine(angle)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_cosine(angle: f64) -> f64 {
+    globe::cosine(angle)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_arc_tan2(y: f64, x: f64) -> f64 {
+    globe::arc_tan2(y, x)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_plane_y(lat: f64) -> f64 {
+    globe::plane_y(lat)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_km_between(lng_a: f64, lat_a: f64, lng_b: f64, lat_b: f64, flat: i32, scale: f64, factor: f64) -> f64 {
+    globe::km_between(lng_a, lat_a, lng_b, lat_b, &Measure::new(flat != 0, scale, factor))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_bearing_of(lng_a: f64, lat_a: f64, lng_b: f64, lat_b: f64, flat: i32, scale: f64, factor: f64) -> f64 {
+    globe::bearing_of(lng_a, lat_a, lng_b, lat_b, &Measure::new(flat != 0, scale, factor))
+}
+
+/// `out` [lng, lat].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_offset_by(lng: f64, lat: f64, east_km: f64, north_km: f64, flat: i32, scale: f64, factor: f64, out: *mut f64) {
+    let made = globe::offset_by(lng, lat, east_km, north_km, &Measure::new(flat != 0, scale, factor));
+    unsafe { list_mut(out, 2) }.copy_from_slice(&made);
+}
+
+/// `places` [lngA, latA, lngB, latB] each; `out` one each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_km_between_batch(places: *const f64, count: usize, out: *mut f64, flat: i32, scale: f64, factor: f64) {
+    let measure = Measure::new(flat != 0, scale, factor);
+    let (places, out) = unsafe { (list(places, count * 4), list_mut(out, count)) };
+    for at in 0..count {
+        out[at] = globe::km_between(places[at * 4], places[at * 4 + 1], places[at * 4 + 2], places[at * 4 + 3], &measure);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_bearing_of_batch(places: *const f64, count: usize, out: *mut f64, flat: i32, scale: f64, factor: f64) {
+    let measure = Measure::new(flat != 0, scale, factor);
+    let (places, out) = unsafe { (list(places, count * 4), list_mut(out, count)) };
+    for at in 0..count {
+        out[at] = globe::bearing_of(places[at * 4], places[at * 4 + 1], places[at * 4 + 2], places[at * 4 + 3], &measure);
+    }
+}
+
+/// `pairs` [y, x] each; `out` one each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_arc_tan2_batch(pairs: *const f64, count: usize, out: *mut f64) {
+    let (pairs, out) = unsafe { (list(pairs, count * 2), list_mut(out, count)) };
+    for at in 0..count {
+        out[at] = globe::arc_tan2(pairs[at * 2], pairs[at * 2 + 1]);
+    }
+}
+
+/// `places` [lng, lat, eastKm, northKm] each; `out` [lng, lat] each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_offset_by_batch(places: *const f64, count: usize, out: *mut f64, flat: i32, scale: f64, factor: f64) {
+    let measure = Measure::new(flat != 0, scale, factor);
+    let (places, out) = unsafe { (list(places, count * 4), list_mut(out, count * 2)) };
+    for at in 0..count {
+        let made = globe::offset_by(places[at * 4], places[at * 4 + 1], places[at * 4 + 2], places[at * 4 + 3], &measure);
+        out[at * 2] = made[0];
+        out[at * 2 + 1] = made[1];
+    }
+}
+
+// ---- the flat world ------------------------------------------------------------------------------------------------
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_to_x(lng: f64) -> f64 {
+    project::to_x(lng)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_to_y(lat: f64) -> f64 {
+    project::to_y(lat)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_to_lng(x: f64) -> f64 {
+    project::to_lng(x)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_to_lat(y: f64) -> f64 {
+    project::to_lat(y)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_code_at(x: f64, y: f64) -> f64 {
+    code_at(x, y)
+}
+
+/// The code of the place at a longitude and latitude (painted.js codeOfPlace), many at once: `places` [lng, lat] each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_code_of_place_batch(places: *const f64, count: usize, out: *mut f64) {
+    let (places, out) = unsafe { (list(places, count * 2), list_mut(out, count)) };
+    for at in 0..count {
+        out[at] = code_at(project::to_x(globe::home_lng(places[at * 2])), project::to_y(places[at * 2 + 1]));
+    }
+}
+
+/// `out` [ax, ay, lx, ly, rx, ry].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_corners_of_code(code: f64, depth: u32, out: *mut f64) {
+    unsafe { list_mut(out, 6) }.copy_from_slice(&corners_of_code(code, depth as u8));
+}
+
+// ---- the map -----------------------------------------------------------------------------------------------------
+
+/// A map made from its numbers (record.rs WORLD).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_world_new(numbers: *const f64, length: usize) -> *mut WorldHandle {
+    let world = record::world_of(unsafe { list(numbers, length) });
+    Box::into_raw(Box::new(WorldHandle { world, out: Vec::new(), offsets: Vec::new() }))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_world_free(world: *mut WorldHandle) {
+    if !world.is_null() {
+        drop(unsafe { Box::from_raw(world) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_world_out(world: *mut WorldHandle) -> *const i32 {
+    unsafe { &*world }.out.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_world_offsets(world: *mut WorldHandle) -> *const i32 {
+    unsafe { &*world }.offsets.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_region_at(world: *mut WorldHandle, lng: f64, lat: f64) -> i32 {
+    unsafe { &mut *world }.world.places.region_at(lng, lat)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_square_at(world: *mut WorldHandle, lng: f64, lat: f64) -> i32 {
+    unsafe { &mut *world }.world.places.square_at(lng, lat)
+}
+
+/// `places` [lng, lat] each; `out` a region each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_region_at_batch(world: *mut WorldHandle, places: *const f64, count: usize, out: *mut i32) {
+    let handle = unsafe { &mut *world };
+    let (places, out) = unsafe { (list(places, count * 2), list_mut(out, count)) };
+    for at in 0..count {
+        out[at] = handle.world.places.region_at(places[at * 2], places[at * 2 + 1]);
+    }
+}
+
+/// How many regions' boxes come within `km` of a place: they are fc_world_out.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_regions_near(world: *mut WorldHandle, lng: f64, lat: f64, km: f64) -> usize {
+    let handle = unsafe { &mut *world };
+    handle.world.places.regions_near(lng, lat, km, &mut handle.out);
+    handle.out.len()
+}
+
+/// The same of many places, `asked` [lng, lat, km] each: all their regions are fc_world_out one after another, and
+/// fc_world_offsets says where each place's begin (one more than there are places). Returns how many regions in all.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_regions_near_batch(world: *mut WorldHandle, asked: *const f64, count: usize) -> usize {
+    let handle = unsafe { &mut *world };
+    let asked = unsafe { list(asked, count * 3) };
+    let mut seen = Vec::new();
+    handle.out.clear();
+    handle.offsets.clear();
+    for at in 0..count {
+        handle.offsets.push(handle.out.len() as i32);
+        handle.world.places.regions_near(asked[at * 3], asked[at * 3 + 1], asked[at * 3 + 2], &mut seen);
+        handle.out.extend_from_slice(&seen);
+    }
+    handle.offsets.push(handle.out.len() as i32);
+    handle.out.len()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_map_edge_count(world: *mut WorldHandle) -> usize {
+    unsafe { &*world }.world.edge_count
+}
+
+/// The map's borders as the tree reads them: 0 x0, 1 y0, 2 x1, 3 y1 (doubles), 4 a, 5 b (16 bits each).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_map_edges(world: *mut WorldHandle, which: u32) -> *const u8 {
+    let world = &unsafe { &*world }.world;
+    match which {
+        0 => world.x0.as_ptr() as *const u8,
+        1 => world.y0.as_ptr() as *const u8,
+        2 => world.x1.as_ptr() as *const u8,
+        3 => world.y1.as_ptr() as *const u8,
+        4 => world.a.as_ptr() as *const u8,
+        _ => world.b.as_ptr() as *const u8,
+    }
+}
+
+// ---- a ground ----------------------------------------------------------------------------------------------------
+
+/// A ground of a map as nobody has painted it. `base`: who holds each region in the records, an owner's number each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ground_new(world: *mut WorldHandle, base: *const u32, regions: usize, trial: i32) -> *mut Session {
+    let handle = unsafe { &mut *world };
+    let ground = Ground::new(&mut handle.world, unsafe { list(base, regions) }.to_vec(), trial != 0);
+    Box::into_raw(Box::new(Session { world, ground, takes: Vec::new(), out: Vec::new(), hash: [0, 0] }))
+}
+
+/// A ground copied as it stands (a copy of the war to try a plan on, a checkpoint).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ground_clone(session: *mut Session) -> *mut Session {
+    let from = unsafe { &*session };
+    Box::into_raw(Box::new(Session { world: from.world, ground: from.ground.clone(), takes: from.takes.clone(), out: Vec::new(), hash: [0, 0] }))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ground_free(session: *mut Session) {
+    if !session.is_null() {
+        drop(unsafe { Box::from_raw(session) });
+    }
+}
+
+macro_rules! parts {
+    ($session:expr) => {{
+        let session = unsafe { &mut *$session };
+        let world = &mut unsafe { &mut *session.world }.world;
+        (session, world)
+    }};
+}
+
+/// A list of whose ground a painter may take (a 1 or 0 for each owner's number): its number, for fc_claim.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_takes_add(session: *mut Session, may: *const u8, length: usize) -> i32 {
+    let session = unsafe { &mut *session };
+    session.takes.push(unsafe { list(may, length) }.to_vec());
+    session.takes.len() as i32 - 1
+}
+
+/// A band taken (ground.rs claim). Returns how many leaves it painted: they are fc_out, and the regions it changed
+/// fc_changed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_claim(session: *mut Session, owner: u32, from_lng: f64, from_lat: f64, to_lng: f64, to_lat: f64, breadth: f64, regions: *const i32, region_count: usize, more: *const f64, more_count: usize, takes: i32) -> usize {
+    let (session, world) = parts!(session);
+    let may = if takes >= 0 { session.takes.get(takes as usize).map(|each| each.as_slice()) } else { None };
+    session.ground.claim(world, owner, [from_lng, from_lat], [to_lng, to_lat], breadth, unsafe { list(regions, region_count) }, unsafe { list(more, more_count) }, may);
+    session.ground.painted.len()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_painted(session: *mut Session) -> *const i32 {
+    unsafe { &*session }.ground.painted.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_changed(session: *mut Session) -> *const i32 {
+    unsafe { &*session }.ground.changed.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_changed_count(session: *mut Session) -> usize {
+    unsafe { &*session }.ground.changed.len()
+}
+
+/// The evening (ground.rs tick). Returns how many halves were joined.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_tick(session: *mut Session) -> usize {
+    let (session, world) = parts!(session);
+    session.ground.tick(world)
+}
+
+/// Many claims and evenings at once, as a recording writes them (record.rs OPS). Returns how many claims.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_run_ops(session: *mut Session, ops: *const f64, length: usize) -> usize {
+    let (session, world) = parts!(session);
+    record::run_ops(&mut session.ground, world, &session.takes, unsafe { list(ops, length) }, |_, _| {})
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_out(session: *mut Session) -> *const i32 {
+    unsafe { &*session }.out.as_ptr()
+}
+
+// ---- its tree ----------------------------------------------------------------------------------------------------
+
+fn tree_of<'a>(session: *mut Session) -> &'a mut Tree {
+    &mut unsafe { &mut *session }.ground.tree
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_tree_size(session: *mut Session) -> usize {
+    tree_of(session).size
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_tree_leaves(session: *mut Session) -> usize {
+    tree_of(session).leaves()
+}
+
+/// The tree's arrays, as the JavaScript names them: 0 kid, 1 up, 2 nb (three a node), 3 ax, 4 ay (32 bits each),
+/// 5 dir, 6 depth, 9 flag (8 bits), 7 reg, 8 hold (16 bits), 10 the pairs of halves let go (32 bits).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_tree_field(session: *mut Session, which: u32) -> *const u8 {
+    let t = tree_of(session);
+    match which {
+        0 => t.kid.as_ptr() as *const u8,
+        1 => t.up.as_ptr() as *const u8,
+        2 => t.nb.as_ptr() as *const u8,
+        3 => t.ax.as_ptr() as *const u8,
+        4 => t.ay.as_ptr() as *const u8,
+        5 => t.dir.as_ptr(),
+        6 => t.depth.as_ptr(),
+        7 => t.reg.as_ptr() as *const u8,
+        8 => t.hold.as_ptr() as *const u8,
+        9 => t.flag.as_ptr(),
+        _ => t.free.as_ptr() as *const u8,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_tree_free_count(session: *mut Session) -> usize {
+    tree_of(session).free.len()
+}
+
+/// The first of the tree's two numbers (bintree.rs hash); fc_tree_hash_b gives the second, of the same look.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_tree_hash(session: *mut Session) -> u32 {
+    let session = unsafe { &mut *session };
+    session.hash = session.ground.tree.hash();
+    session.hash[0]
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_tree_hash_b(session: *mut Session) -> u32 {
+    unsafe { &*session }.hash[1]
+}
+
+/// The owner each hold of the tree stands for (0 first, for the holder in the records).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_names(session: *mut Session) -> *const u32 {
+    unsafe { &*session }.ground.names.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_names_count(session: *mut Session) -> usize {
+    unsafe { &*session }.ground.names.len()
+}
+
+/// Of a region, each holder but the one in the records and the finest triangles he holds, in the order they came
+/// to hold any: fc_out is [hold, cells low, cells high, ...]. Returns how many holders.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_held(session: *mut Session, region: u32) -> usize {
+    let session = unsafe { &mut *session };
+    session.out.clear();
+    let Some(each) = session.ground.tree.held.get(region as usize) else { return 0 };
+    for (hold, cells) in each {
+        session.out.push(*hold as i32);
+        session.out.push(*cells as u64 as u32 as i32);
+        session.out.push((*cells as u64 >> 32) as u32 as i32);
+    }
+    each.len()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_region_cells(session: *mut Session, region: u32) -> f64 {
+    tree_of(session).region_cells.get(region as usize).copied().unwrap_or(0) as f64
+}
+
+/// The leaves holding painted ground of a region not their own: fc_out is [leaf, region, hold, ...], leaf by leaf
+/// and of each leaf in the order its regions came to be held. Returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sides(session: *mut Session) -> usize {
+    let session = unsafe { &mut *session };
+    session.out.clear();
+    let t = &session.ground.tree;
+    let mut sided: Vec<&i32> = t.side.keys().collect();
+    sided.sort_unstable();
+    for n in sided {
+        for (region, hold) in &t.side[n] {
+            session.out.extend_from_slice(&[*n, *region as i32, *hold as i32]);
+        }
+    }
+    session.out.len() / 3
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_leaf_at(session: *mut Session, lng: f64, lat: f64) -> i32 {
+    unsafe { &*session }.ground.leaf_at(lng, lat)
+}
+
+/// `places` [lng, lat] each; `out` a leaf each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_leaf_at_batch(session: *mut Session, places: *const f64, count: usize, out: *mut i32) {
+    let ground = &unsafe { &*session }.ground;
+    let (places, out) = unsafe { (list(places, count * 2), list_mut(out, count)) };
+    for at in 0..count {
+        out[at] = ground.leaf_at(places[at * 2], places[at * 2 + 1]);
+    }
+}
+
+/// Who holds a place, an owner's number (0 nobody).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_holder_at(session: *mut Session, lng: f64, lat: f64) -> u32 {
+    let (session, world) = parts!(session);
+    session.ground.holder_at(world, lng, lat)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_holder_at_batch(session: *mut Session, places: *const f64, count: usize, out: *mut u32) {
+    let (session, world) = parts!(session);
+    let (places, out) = unsafe { (list(places, count * 2), list_mut(out, count)) };
+    for at in 0..count {
+        out[at] = session.ground.holder_at(world, places[at * 2], places[at * 2 + 1]);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_locate(session: *mut Session, x: f64, y: f64) -> i32 {
+    tree_of(session).locate(x, y)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_node_holding(session: *mut Session, west: f64, south: f64, east: f64, north: f64) -> i32 {
+    tree_of(session).node_holding(west, south, east, north)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_code_of(session: *mut Session, n: i32) -> f64 {
+    tree_of(session).code_of(n)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_code_of_batch(session: *mut Session, nodes: *const i32, count: usize, out: *mut f64) {
+    let t = tree_of(session);
+    let (nodes, out) = unsafe { (list(nodes, count), list_mut(out, count)) };
+    for at in 0..count {
+        out[at] = t.code_of(nodes[at]);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_split(session: *mut Session, n: i32) {
+    let (session, world) = parts!(session);
+    session.ground.tree.split(world, n, false);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ensure(session: *mut Session, code: f64, depth: u32) -> i32 {
+    let (session, world) = parts!(session);
+    session.ground.tree.ensure(world, code, depth as u8, false)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_cut_region(session: *mut Session, region: i32) {
+    let (session, world) = parts!(session);
+    session.ground.tree.cut_region(world, region);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_hold_in(session: *mut Session, n: i32, region: u32) -> u32 {
+    tree_of(session).hold_in(n, region as u16) as u32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_set_hold_in(session: *mut Session, n: i32, region: u32, hold: u32) {
+    tree_of(session).set_hold_in(n, region as u16, hold as u16);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_merge_all(session: *mut Session, nodes: *const i32, count: usize) -> usize {
+    let (session, world) = parts!(session);
+    session.ground.tree.merge_all(world, unsafe { list(nodes, count) })
+}
+
+/// The leaves joined to some first ones across their edges through those of a region and a hold (-1: any), in the
+/// order they were reached: fc_out. Returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_flood(session: *mut Session, starts: *const i32, count: usize, region: i32, hold: i32) -> usize {
+    let session = unsafe { &mut *session };
+    let mut out = std::mem::take(&mut session.out);
+    session.ground.tree.flood(unsafe { list(starts, count) }, |t, n| (region < 0 || t.reg[n as usize] as i32 == region) && (hold < 0 || t.hold[n as usize] as i32 == hold), &mut out);
+    session.out = out;
+    session.out.len()
+}
+
+/// Every leaf whose triangle meets a box (in units), in the tree's order: fc_out. Returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_leaves_in(session: *mut Session, west: f64, south: f64, east: f64, north: f64) -> usize {
+    let session = unsafe { &mut *session };
+    let mut out = std::mem::take(&mut session.out);
+    session.ground.tree.leaves_in(west, south, east, north, &mut out);
+    session.out = out;
+    session.out.len()
+}
+
+/// The regions a leaf reaches into: fc_out. Returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_regions_in(session: *mut Session, n: i32) -> usize {
+    let (session, world) = parts!(session);
+    let mut found = Vec::new();
+    session.ground.tree.regions_in(world, n, &mut found);
+    session.out.clear();
+    session.out.extend(found.iter().map(|region| *region as i32));
+    session.out.len()
+}
