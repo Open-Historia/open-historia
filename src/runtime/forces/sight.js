@@ -84,8 +84,10 @@ export const seeDay = (run) => {
     const most = Math.max(Number(fig.seesShips) || 0, Number(fig.seesSubmarines) || 0, Number(fig.seesAircraft) || 0);
     if (!(most > 0)) return;
     if (most > farthest) farthest = most;
+    const mine = seen.get(nameKey(owner));
     for (const target of sheet.near(lng, lat, most)) {
-      if (target.thing.owner === owner || !run.relations.hostile(owner, target.thing.owner)) continue;
+      // (What its own country already found today is not looked for again.)
+      if (mine?.has(target.thing.id) || target.thing.owner === owner || !run.relations.hostile(owner, target.thing.owner)) continue;
       const from = findsFrom(fig, target.fig);
       if (from > 0 && kmBetween(lng, lat, target.lng, target.lat, measure) <= from) note(owner, target.thing);
     }

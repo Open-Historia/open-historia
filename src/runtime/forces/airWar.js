@@ -269,7 +269,8 @@ const shipTarget = (run, wing) => {
   if (!weaponOn(wing.fig, kind)) return null;
   let best = null;
   let least = Infinity;
-  for (const ship of run.fleets ?? []) {
+  // (Of the fleets filed by place this afternoon, those within its range of its base.)
+  for (const ship of run.fleetSheet?.near(wing.baseLng, wing.baseLat, rangeOf(wing)) ?? []) {
     if (ship.gone || ship.fig.target !== kind || !run.relations.hostile(wing.owner, ship.owner) || !run.found?.(wing.owner, ship)) continue;
     if (!inRange(run, wing, [ship.lng, ship.lat])) continue;
     const far = km(run, [wing.lng, wing.lat], [ship.lng, ship.lat]);
@@ -286,6 +287,12 @@ export const airMissions = (run) => {
   const aloft = run.wings.filter((wing) => !wing.gone && wing.aloft && wing.strength > 0);
   if (aloft.length === 0) return;
   const { measure } = run.atlas;
+  // (The fleets where they are now, filed by place once for every wing that goes after one.)
+  run.fleetSheet = null;
+  if (aloft.some((wing) => wing.mission.kind === "ships" || wing.mission.kind === "hunt")) {
+    run.fleetSheet = sheetOf(measure);
+    for (const ship of run.fleets ?? []) if (!ship.gone) run.fleetSheet.add(ship);
+  }
   const sheet = sheetOf(measure);
   let seesMost = AIR_MEET_KM;
   for (const wing of aloft) {

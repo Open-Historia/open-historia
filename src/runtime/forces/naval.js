@@ -758,6 +758,8 @@ const placeAt = (run, thing, share) => (share >= 1 ? [thing.lng, thing.lat] : po
 // How near two came to each other during the day, and when: { km, share }. Two fleets that crossed each other's
 // course in the night met, whatever lies between where each began and ended the day.
 const closest = (run, one, two) => {
+  // (Two that lay still all day were as near all day as they are now.)
+  if (one.sailedKm === 0 && two.sailedKm === 0) return { km: kmBetween(one.lng, one.lat, two.lng, two.lat, run.atlas.measure), share: 0 };
   let best = { km: Infinity, share: 1 };
   for (const share of SHARES) {
     const a = placeAt(run, one, share);
@@ -781,7 +783,8 @@ export const fightAtSea = (run) => {
   for (const ship of live) {
     for (const kind of ["ships", "submarines"]) if ((ship.fig.weapons[kind]?.reach ?? 0) > reach) reach = ship.fig.weapons[kind].reach;
     sheet.add(ship);
-    travelled = Math.max(travelled, kmBetween(ship.fromLng, ship.fromLat, ship.lng, ship.lat, measure));
+    ship.sailedKm = ship.fromLng === ship.lng && ship.fromLat === ship.lat ? 0 : kmBetween(ship.fromLng, ship.fromLat, ship.lng, ship.lat, measure);
+    travelled = Math.max(travelled, ship.sailedKm);
   }
   const near = (lng, lat, km) => sheet.near(lng, lat, km).filter((ship) => !ship.gone && kmBetween(lng, lat, ship.lng, ship.lat, measure) <= km);
   // Every pair that came within contact, nearest first, each looked at once.
@@ -793,6 +796,8 @@ export const fightAtSea = (run) => {
       // (And one must have found the other: what is not found cannot be aimed at, sight.js.)
       const within = Math.max(found(run, one, two) ? contactKm(one, two) : 0, found(run, two, one) ? contactKm(two, one) : 0);
       if (!(within > 0)) continue;
+      // (Never nearer in the day than where they stand now less the way each came: no need to look closer.)
+      if (kmBetween(one.lng, one.lat, two.lng, two.lat, measure) - one.sailedKm - two.sailedKm > within) continue;
       const met = closest(run, one, two);
       if (met.km <= within) pairs.push({ one, two, ...met });
     }
