@@ -165,6 +165,8 @@ export const BLOCK_TEXT = Object.freeze({
   volume: { blockLabel: "the volume" },
   param: { blockLabel: "my block's input {{name}}" },
   screenWidth: { blockLabel: "the screen's width" },
+  themeColor: { blockLabel: "the theme's {{colour}} colour" },
+  themeName: { blockLabel: "the theme's name" },
   screenHeight: { blockLabel: "the screen's height" },
   typedAnswer: { blockLabel: "what the player typed" },
   mod: { blockLabel: "{{a}} mod {{b}}" },
@@ -254,6 +256,8 @@ export const BLOCK_TEXT = Object.freeze({
   setEffect: { blockLabel: "set the {{effect}} effect of {{sprite}} to {{to}}" },
   changeEffect: { blockLabel: "change the {{effect}} effect of {{sprite}} by {{by}}" },
   clearEffects: { blockLabel: "clear the effects of {{sprite}}" },
+  setColor: { blockLabel: "set the colour of {{sprite}} to {{colour}}" },
+  clearColor: { blockLabel: "clear the colour of {{sprite}}" },
   goToBack: { blockLabel: "send {{sprite}} to the back" },
   changeLayer: { blockLabel: "move {{sprite}} forward {{by}} layers" },
   cloneMyself: { blockLabel: "make a copy of myself" },
@@ -321,6 +325,7 @@ export const TRIGGER_TEXT = Object.freeze({
   panel_button: { hatLabel: "when a button of this mod is pressed", optionLabel: "a button to be pressed" },
   stage_message: { hatLabel: "when this mod's sprites send a message", optionLabel: "the sprites to send a message" },
   green_flag: { hatLabel: "when the game opens", optionLabel: "the game to open" },
+  theme_changed: { hatLabel: "when the theme changes", optionLabel: "the theme to change" },
   this_sprite_clicked: { hatLabel: "when this sprite is clicked", optionLabel: "this sprite to be clicked" },
   frame: { hatLabel: "every frame", optionLabel: "the next frame" },
   key_pressed: { hatLabel: "when a key is pressed", optionLabel: "a key to be pressed" },
@@ -455,6 +460,7 @@ export const OPTION_TEXT = Object.freeze({
   spriteExtra: [{ value: "edge", optionLabel: "the edge" }, { value: "mouse", optionLabel: "the mouse pointer" }, { value: "random", optionLabel: "a random place" }],
   rotationStyle: [{ value: "all around", optionLabel: "all around" }, { value: "left-right", optionLabel: "left and right" }, { value: "don't rotate", optionLabel: "not at all" }],
   effect: [{ value: "ghost", optionLabel: "ghost" }, { value: "brightness", optionLabel: "brightness" }],
+  themeColor: [{ value: "accent", optionLabel: "accent" }, { value: "background", optionLabel: "background" }, { value: "surface", optionLabel: "surface" }, { value: "text", optionLabel: "text" }],
 });
 
 // The editor's own few words.
@@ -504,7 +510,7 @@ const FAMILY_OF_VALUE = Object.freeze({
   spriteX: "motion", spriteY: "motion", spriteDirection: "motion", distanceTo: "sensing",
   spriteSize: "looks", spriteCostume: "looks", spriteShown: "looks", spriteExists: "looks", backdropName: "looks",
   touching: "sensing", touchingColor: "sensing", keyDown: "sensing", mouseX: "sensing", mouseY: "sensing", mouseDown: "sensing", timer: "sensing",
-  volume: "sound", param: "myBlocks", costumeNumber: "looks", screenWidth: "sensing", screenHeight: "sensing", typedAnswer: "sensing",
+  volume: "sound", param: "myBlocks", costumeNumber: "looks", screenWidth: "sensing", screenHeight: "sensing", themeColor: "looks", themeName: "looks", typedAnswer: "sensing",
   mod: "math", power: "math", sqrt: "math", floor: "math", ceiling: "math", sin: "math", cos: "math", tan: "math", ln: "math",
   letterOf: "values", textLength: "math", textContains: "logic",
 });
@@ -519,7 +525,7 @@ const FAMILY_OF_STATEMENT = Object.freeze({
   sendToStage: "messages", runBlock: "myBlocks",
   playSound: "sound", playSoundUntilDone: "sound", stopAllSounds: "sound", setVolume: "sound", changeVolume: "sound",
   setX: "motion", setY: "motion", changeX: "motion", changeY: "motion", goToSprite: "motion", glide: "motion", bounceOnEdge: "motion", setRotationStyle: "motion",
-  sayFor: "looks", setEffect: "looks", changeEffect: "looks", clearEffects: "looks", goToBack: "looks", changeLayer: "looks",
+  sayFor: "looks", setEffect: "looks", changeEffect: "looks", clearEffects: "looks", setColor: "looks", clearColor: "looks", goToBack: "looks", changeLayer: "looks",
   cloneMyself: "control", broadcastAndWait: "control", askAndWait: "sensing", stopAll: "control", stopOtherScripts: "control", doNormalJob: "actions",
   goTo: "motion", moveBy: "motion", moveSteps: "motion", pointIn: "motion", turn: "motion", pointTowards: "motion",
   setCostume: "looks", nextCostume: "looks", setSpriteSize: "looks", changeSpriteSize: "looks", show: "looks", hide: "looks",

@@ -23,6 +23,7 @@ import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
 import { PROGRAM_MESSAGE_EVENT, PROGRAM_UI_EVENT, sendStageMessageToGame, stageWorldContext } from "../../../runtime/language/programRuntime.js";
 import { ACHIEVEMENT_UNLOCKED_EVENT } from "../../../runtime/achievements/events.js";
 import { applyParts, partRect, pressPart, rememberLayout, watchPartClicks } from "../../../runtime/ui/uiParts.js";
+import { subscribeUiTheme, uiThemeForMods } from "../../../runtime/uiTheme.js";
 
 const STEP = 1 / 30;
 const MOST_DECODED_PIXELS = 4_000_000;
@@ -100,7 +101,34 @@ export const createSoundBox = (stage) => {
 const typing = (target) => Boolean(target?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor"));
 
 // One sprite as the page draws it.
-const SpriteImage = ({ sprite, width, height, layer }) => (
+// A tinted sprite is its picture multiplied by the colour, cut to the picture's own outline
+// (white becomes the colour, shades keep their shading, what was see-through stays so).
+const SpriteImage = ({ sprite, width, height, layer, info = null }) => (sprite.tint && info ? (
+  <div
+    data-oh-sprite={sprite.name}
+    style={{
+      backgroundBlendMode: "multiply",
+      backgroundColor: sprite.tint,
+      backgroundImage: `url("${sprite.picture}")`,
+      backgroundSize: "100% 100%",
+      filter: sprite.brightness ? `brightness(${Math.max(0, 100 + sprite.brightness)}%)` : undefined,
+      height: info.height,
+      left: width / 2 + sprite.x,
+      maskImage: `url("${sprite.picture}")`,
+      maskSize: "100% 100%",
+      opacity: (100 - sprite.ghost) / 100,
+      pointerEvents: "auto",
+      position: "absolute",
+      top: height / 2 - sprite.y,
+      transform: `translate(-50%, -50%) rotate(${sprite.angle}deg) scale(${(sprite.mirrored ? -1 : 1) * (sprite.size / 100)}, ${sprite.size / 100})`,
+      userSelect: "none",
+      WebkitMaskImage: `url("${sprite.picture}")`,
+      WebkitMaskSize: "100% 100%",
+      width: info.width,
+      zIndex: layer,
+    }}
+  />
+) : (
   <img
     alt=""
     data-oh-sprite={sprite.name}
@@ -118,7 +146,7 @@ const SpriteImage = ({ sprite, width, height, layer }) => (
       zIndex: layer,
     }}
   />
-);
+));
 
 const bubble = { background: "#ffffff", border: "1.5px solid #5a5a62", borderRadius: "9px", color: "#111114", fontSize: "0.8rem", fontWeight: 600, maxWidth: "14rem", padding: "0.3rem 0.55rem", pointerEvents: "none", position: "absolute", transform: "translate(-50%, -100%)", zIndex: 9000 };
 
@@ -183,6 +211,7 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
       reader: () => world()?.reader ?? null,
       context: () => ({ player: world()?.player ?? "", game: world()?.game ?? {} }),
       sounds,
+      theme: () => uiThemeForMods(),
       onSound: (event) => (event.action === "play" ? sounds.play(event.sound, event.volume) : event.action === "stop" ? sounds.stop() : sounds.volume(event.volume)),
       onToGame: (text) => (callbacks.current.onToGame ? callbacks.current.onToGame(text) : live && sendStageMessageToGame(mod.id, text)),
       onMessage: (text) => (callbacks.current.onMessage ? callbacks.current.onMessage(text) : window.dispatchEvent(new CustomEvent(PROGRAM_MESSAGE_EVENT, { detail: { kind: "toast", title: "", text, source: { kind: "mod", name: mod.name } } }))),
@@ -226,7 +255,10 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     const stopInbox = inbox?.subscribe?.((text) => engine.receive(text));
     const onUnlocked = (event) => live && event.detail?.id && engine.hear("achievement_unlocked", { achievement: String(event.detail.id), global: event.detail.scenario !== true });
     window.addEventListener(ACHIEVEMENT_UNLOCKED_EVENT, onUnlocked);
+    // The player put on another theme: sprites that dress to it hear so.
+    const stopTheme = subscribeUiTheme(() => engine.hear("theme_changed", {}));
     return () => {
+      stopTheme();
       cancelAnimationFrame(frame);
       window.removeEventListener(ACHIEVEMENT_UNLOCKED_EVENT, onUnlocked);
       stopInbox?.();
@@ -305,7 +337,7 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
   const sprites = shot?.sprites ?? [];
   return (
     <div onClick={through} ref={boxRef} style={{ inset: 0, outline: "none", overflow: "hidden", pointerEvents: "none", position: "absolute" }} tabIndex={keysFrom === "self" ? 0 : undefined}>
-      {sprites.map((sprite, layer) => (sprite.shown && sprite.picture ? <SpriteImage height={screen.height} key={sprite.name} layer={layer + 1} sprite={sprite} width={screen.width} /> : null))}
+      {sprites.map((sprite, layer) => (sprite.shown && sprite.picture ? <SpriteImage height={screen.height} info={decoded?.get(sprite.picture)} key={sprite.name} layer={layer + 1} sprite={sprite} width={screen.width} /> : null))}
       {sprites.filter((sprite) => sprite.shown && sprite.say).map((sprite) => {
         const info = decoded?.get(sprite.picture);
         return <div data-no-translate="" key={`say-${sprite.name}`} style={{ ...bubble, left: screen.width / 2 + sprite.x, top: screen.height / 2 - sprite.y - ((info?.height ?? 0) * sprite.size) / 200 - 6 }}>{sprite.say}</div>;

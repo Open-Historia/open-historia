@@ -94,7 +94,7 @@ export const anchorPoint = (anchor, width, height) => {
 
 // Every value the engine answers (the rest are the world's).
 const STAGE_VALUES = new Set(["spriteX", "spriteY", "spriteSize", "spriteDirection", "spriteCostume", "costumeNumber", "spriteShown", "spriteExists",
-  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "screenWidth", "screenHeight", "typedAnswer", "volume"]);
+  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "screenWidth", "screenHeight", "typedAnswer", "volume", "themeColor", "themeName"]);
 
 // A key as the sprites name it: "space", "left", "right", "up", "down", "enter", or a letter or digit.
 export const keyName = (key) => {
@@ -119,7 +119,7 @@ export const keyName = (key) => {
  * `onSound({ action: "play" | "stop" | "volume", sound?, volume })`: what the page plays;
  * `sounds.duration(sound)`: how many seconds a sound lasts (for "play until done").
  */
-export const createStageEngine = ({ stage = {}, programs = null, pictures = { info: () => null }, parts = null, reader = null, context = {}, sounds = null, onSound = () => {}, random = Math.random, width: firstWidth = STAGE_WIDTH, height: firstHeight = STAGE_HEIGHT, onToGame = () => {}, onMessage = () => {} } = {}) => {
+export const createStageEngine = ({ stage = {}, programs = null, pictures = { info: () => null }, parts = null, reader = null, context = {}, sounds = null, theme = null, onSound = () => {}, random = Math.random, width: firstWidth = STAGE_WIDTH, height: firstHeight = STAGE_HEIGHT, onToGame = () => {}, onMessage = () => {} } = {}) => {
   let width = clamp(Math.round(finite(firstWidth, STAGE_WIDTH)), 120, 10000);
   let height = clamp(Math.round(finite(firstHeight, STAGE_HEIGHT)), 90, 10000);
   const originals = (Array.isArray(stage.sprites) ? stage.sprites : []).filter((entry) => isRecord(entry) && clean(entry.name));
@@ -242,6 +242,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       rotation: "all around",
       shown: raw.shown !== false,
       ghost: 0,
+      tint: "",
       brightness: 0,
       say: "",
     };
@@ -264,6 +265,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     rotation: "all around",
     shown: raw.shown !== false,
     ghost: 0,
+    tint: "",
     brightness: 0,
     say: "",
   });
@@ -431,6 +433,8 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         case "timer": return Math.max(0, clock - timerFrom);
         case "screenWidth": return width;
         case "screenHeight": return height;
+        case "themeColor": return colourOf(theme?.()?.[fold(args.colour)]) || colourOf(theme?.()?.accent) || "#2BC1F3";
+        case "themeName": return clean(theme?.()?.name, 60);
         case "typedAnswer": return typed;
         case "volume": return volume;
         default: return null;
@@ -572,7 +576,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       case "clearEffects":
         sprite.ghost = 0;
         sprite.brightness = 0;
+        sprite.tint = "";
         break;
+      case "setColor": sprite.tint = colourOf(args.colour) || sprite.tint; break;
+      case "clearColor": sprite.tint = ""; break;
       case "show": sprite.shown = true; break;
       case "hide": sprite.shown = false; break;
       case "goToFront":
@@ -856,6 +863,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     ghost: sprite.ghost,
     brightness: sprite.brightness,
     picture: costumeOf(sprite)?.picture ?? "",
+    ...(sprite.tint ? { tint: sprite.tint } : {}),
   }));
 
   return {
@@ -973,7 +981,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     },
     // Something the page heard for the sprites (an achievement unlocked): its scripts start.
     hear(type, payload) {
-      if (running && type === "achievement_unlocked") queue(type, payload ?? {});
+      if (running && (type === "achievement_unlocked" || type === "theme_changed")) queue(type, payload ?? {});
     },
     // The question the player is asked now ({ id, question }), and their answer to it.
     asking: () => asks[0] ?? null,
@@ -1007,6 +1015,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
           shown: sprite.shown,
           ghost: sprite.ghost,
           brightness: sprite.brightness,
+          tint: sprite.tint,
           say: sprite.say,
           clone: sprite.clone,
         })),
@@ -1023,6 +1032,14 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
 // What a picture holds, for an engine with no browser to look (tests): every
 // pixel opaque, of the size given.
 export const solidPictures = (sizes) => ({ info: (picture) => sizes[picture] ?? null });
+
+// A colour as a sprite may wear it: "#RRGGBB", or "" (so nothing but a colour ever reaches the page's styles).
+export function colourOf(value) {
+  const text = String(value ?? "").trim();
+  if (/^#[\da-f]{6}$/i.test(text)) return text.toUpperCase();
+  if (/^#[\da-f]{3}$/i.test(text)) return `#${[...text.slice(1)].map((ch) => ch + ch).join("")}`.toUpperCase();
+  return "";
+}
 
 // The name of a game button's first costume: the look the game gave it.
 export const GAME_LOOK = "original";

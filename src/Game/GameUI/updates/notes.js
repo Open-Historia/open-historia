@@ -171,7 +171,8 @@ const NEW_UPDATES = [
             icon: "gear",
             items: [
               "Every button, window, list and text box of the game is a sprite in the same list as your own: the main screen, and everything inside Diplomacy, Actions, Rostra, the Advisor, the time skip, events, the country panel and the game menu.",
-              "Move, resize, turn or hide one, or give it a new look by adding a costume: its first costume is the look the game gave it. Each can be given scripts. Left alone, it does what it always has.",
+              "In the editor each one looks exactly as it does in your game. Move, resize, turn or hide one, or give it a new look by adding a costume: its first costume is the look the game gave it. Each can be given scripts. Left alone, it does what it always has.",
+              "Sprites work with themes: a script can read your theme's colours, tint a sprite with one, and hear when you change theme.",
               "Sprites can read the game and tell the mod what happened, so the mod can change the world from them.",
               "Still the same safe blocks and text, never code: pictures are only ever pictures.",
             ],

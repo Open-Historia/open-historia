@@ -599,6 +599,7 @@ RULES:
 TRIGGERS (when <words> / wait for <words>), each with its details:
   achievement unlocked — when an achievement is unlocked. Details: achievement (achievement name), global (yes/no)
   green flag — when the game opens. Details: none
+  theme changed — when the theme changes. Details: none
   frame — every frame. Details: frame (number), seconds (number)
   key pressed — when a key is pressed. Details: key (key name)
   sprite clicked — when a sprite is clicked. Details: sprite (sprite name), x (number), y (number)
@@ -678,6 +679,8 @@ VALUES (read the world; usable in conditions and arguments):
   volume() → number: the volume
   screenWidth() → number: the screen's width
   screenHeight() → number: the screen's height
+  themeColor(colour: themeColor name) → text: the theme's colour colour
+  themeName() → text: the theme's name
   typedAnswer() → text: what the player typed
   mod(a: number, b: number) → number: a mod b
   power(a: number, b: number) → number: a to the power b
@@ -727,6 +730,8 @@ ACTIONS (steps written as calls):
   setEffect(sprite: sprite name, effect: effect name, to: number): set the effect effect of sprite to to
   changeEffect(sprite: sprite name, effect: effect name, by: number): change the effect effect of sprite by by
   clearEffects(sprite: sprite name): clear the effects of sprite
+  setColor(sprite: sprite name, colour: text): set the colour of sprite to colour
+  clearColor(sprite: sprite name): clear the colour of sprite
   goToBack(sprite: sprite name): send sprite to the back
   changeLayer(sprite: sprite name, by: number): move sprite forward by layers
   cloneMyself(): make a copy of myself

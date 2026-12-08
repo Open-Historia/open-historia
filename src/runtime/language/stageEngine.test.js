@@ -584,3 +584,24 @@ test("a game button is a sprite like any other: its first costume is the game's 
   const kept = normalizeMod({ ...blankMod({ name: "Looks" }), stage: { parts: [{ part: "hud.rostra", costume: 9, costumes: [] }], sprites: [] } });
   assert.equal(kept.mod.stage.parts[0].costume, 1, "a costume it does not have is its first");
 });
+
+test("sprites dress to the theme: its colours read, a sprite tinted, and the change of theme heard", () => {
+  let theme = { name: "Default", accent: "#2BC1F3", background: "#0E0E10", surface: "#1F1F23", text: "#F4F4F5" };
+  const dress = 'when green flag {\n  setColor("myself", themeColor("accent"))\n}\nwhen theme changed {\n  setColor("myself", themeColor("accent"))\n}\nwhen this sprite clicked {\n  clearColor("myself")\n}';
+  const engine = createStageEngine({
+    stage: { sprites: [{ name: "Badge", x: 0, y: 0, costumes: costume("B"), program: spriteProgram(dress) }], parts: [{ part: "hud.rostra", name: "Rostra button", program: spriteProgram('when green flag {\n  setColor("myself", "not a colour")\n  setColor("myself", "#abc")\n}') }] },
+    pictures: solidPictures({ B: { width: 40, height: 20 } }),
+    parts: { rect: () => ({ x: 300, y: 0, width: 50, height: 50 }), press: () => {} },
+    theme: () => theme,
+  });
+  engine.start();
+  engine.tick();
+  assert.equal(engine.snapshot().sprites[0].tint, "#2BC1F3", "the accent of the theme the player has on");
+  assert.equal(engine.snapshot().parts[0].tint, "#AABBCC", "only a colour is ever taken as a colour");
+  theme = { ...theme, name: "Forest", accent: "#78C8A1" };
+  engine.hear("theme_changed", {});
+  engine.tick();
+  assert.equal(engine.snapshot().sprites[0].tint, "#78C8A1", "the sprite follows the new theme");
+  engine.tick({ clicks: [{ x: 0, y: 0 }] });
+  assert.equal(engine.snapshot().sprites[0].tint, "");
+});

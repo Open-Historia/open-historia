@@ -27,6 +27,8 @@
 // 1280 by 720), as the desktop game lays them out. The page notes the real
 // places while a game is open (rememberLayout), and the editor shows those
 // once it has them.
+import { onScreen, rememberLooks, storedLooks } from "./partLooks.js";
+
 export const UI_PARTS = Object.freeze([
   { id: "hud.gameMenu", name: "Game menu button", group: "The game's screen", box: [12, 12, 44, 44] },
   { id: "hud.date", name: "Date bar", group: "The game's screen", box: [1000, 12, 268, 52] },
@@ -658,6 +660,8 @@ const ruleFor = (part) => {
   if (part.ghost) filters.push(`opacity(${Math.max(0, 100 - part.ghost)}%)`);
   if (part.brightness) filters.push(`brightness(${Math.max(0, 100 + part.brightness)}%)`);
   if (filters.length) own.push(`filter: ${filters.join(" ")}`);
+  // Given a colour (setColor): its ground is that colour.
+  if (/^#[0-9A-F]{6}$/.test(part.tint ?? "")) own.push(`background-color: ${part.tint} !important`);
   let rules = "";
   // Re-dressed: the picture in the button's own box, in place of what it showed.
   if (part.picture && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(part.picture)) {
@@ -717,9 +721,11 @@ export const rememberLayout = () => {
     const id = element.getAttribute(ATTRIBUTE);
     if (!BY_ID.has(id) || boxes[id] || applied.has(id)) continue;
     const box = element.getBoundingClientRect();
-    if (box.width && box.height) boxes[id] = [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)];
+    if (onScreen(box, width, height)) boxes[id] = [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)];
   }
   if (!Object.keys(boxes).length) return;
+  // And how each looks, a few at a time: the editor draws the game's parts as the game does.
+  rememberLooks({ known: (id) => BY_ID.has(id), skip: (id) => applied.has(id) });
   try {
     const before = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
     const same = before && before.width === width && before.height === height;
@@ -729,8 +735,11 @@ export const rememberLayout = () => {
   }
 };
 
-// The board's parts: [{ id, name, group, box: [left, top, width, height] }] on a board of { width, height }.
-export const boardLayout = () => {
+// The board's parts: [{ id, name, group, box: [left, top, width, height], look }] on a board of
+// { width, height }. Each part is where, and as, this device's game last showed it; one this
+// device has not seen is as the look the game ships with (`shipped`: readShippedLooks) shows it;
+// one in neither keeps its usual place and has no look.
+export const boardLayout = (shipped = null) => {
   let seen = null;
   try {
     seen = JSON.parse(globalThis.localStorage?.getItem(LAYOUT_KEY) || "null");
@@ -738,18 +747,23 @@ export const boardLayout = () => {
     seen = null;
   }
   const real = seen && Number(seen.width) >= 900 && Number(seen.height) >= 500 && seen.boxes && typeof seen.boxes === "object";
-  const width = real ? Number(seen.width) : 1280;
-  const height = real ? Number(seen.height) : 720;
+  const width = real ? Number(seen.width) : shipped?.width ?? 1280;
+  const height = real ? Number(seen.height) : shipped?.height ?? 720;
+  const own = real ? storedLooks() : null;
+  const ownLooks = own && own.width === width && own.height === height ? own.looks : {};
+  // A place noted on another size of screen, measured from the nearest corner of this one.
+  const carried = ([left, top, w, h], fromWidth, fromHeight) => [left + w / 2 > fromWidth / 2 ? width - (fromWidth - left) : left, top + h / 2 > fromHeight / 2 ? height - (fromHeight - top) : top, w, h];
   return {
     width,
     height,
     measured: Boolean(real),
     parts: UI_PARTS.map((part) => {
       const box = real && Array.isArray(seen.boxes[part.id]) && seen.boxes[part.id].length === 4 ? seen.boxes[part.id].map(Number) : null;
-      // A part not seen yet keeps its usual place, measured from the nearest corner.
-      const [left, top, w, h] = part.box;
-      const fallback = [left > 640 ? width - (1280 - left) : left, top > 360 ? height - (720 - top) : top, w, h];
-      return { ...part, box: box ?? fallback, seen: Boolean(box) };
+      if (box) return { ...part, box, seen: true, look: ownLooks[part.id] ?? null };
+      const usual = shipped?.boxes?.[part.id];
+      const look = shipped?.looks?.[part.id] ?? null;
+      if (usual) return { ...part, box: carried(usual, shipped.width, shipped.height), seen: true, look };
+      return { ...part, box: carried(part.box, 1280, 720), seen: false, look: null };
     }),
   };
 };

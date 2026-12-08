@@ -243,6 +243,22 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   dragged into place, the flag runs it there); under it the chosen sprite's name, x, y, show, size and
   direction, and every sprite as a tile, the mod's and the game's in one list (found by name or by
   menu); beside them the Screen, for scripts of no sprite. No panel is special to the game's parts.
+- **The parts' real looks** (`runtime/ui/partLooks.js`, drawn by `programs/PartLook.jsx`; the owner,
+  2026-12-07: "the default sprites be the same as the ones in game ... the exact same opacity and
+  everything"). Nothing of the game is drawn a second time: while a game is open each part on the
+  screen is noted as what the browser computed for it (every box inside it with its place, colours,
+  borders, corners, shadow, opacity and lettering; its words, pictures and icon shapes; a part inside
+  it left out), a few each four seconds, only on the screen and once it has stopped moving or fading,
+  kept on the device per theme. `readLook` lets through only boxes, words, raster or same-site
+  pictures and plain icon shapes. The stage, the tiles and a part's `original` costume draw that
+  note. `runtime/ui/defaultPartLooks.json` is the same note made from a real game (default theme,
+  1280 by 720) and shipped, for what this device has not shown yet; a part in neither is a plate
+  with its name. Blurred glass is noted too, but in the editor it has the stage behind it, not the map.
+- **Themes**: `themeColor("accent" | "background" | "surface" | "text")` and `themeName()` read the
+  theme the player has on (`uiThemeForMods`); `setColor(sprite, "#RRGGBB")` tints a sprite (its
+  picture multiplied by the colour within its own outline; one of the game's own takes it as its
+  ground) and `clearColor` undoes it; the trigger `theme changed` fires when the player changes theme.
+  The game's own parts follow the theme by themselves: they are the game's elements.
 - Pictures are PNG, JPEG, GIF or WebP by their bytes; sounds MP3, WAV or Ogg by theirs. Never SVG.
 - A mod may read the device's achievements (`achievementUnlocked`, `achievementsUnlocked`) and hear
   `achievement unlocked`.

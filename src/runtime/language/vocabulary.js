@@ -273,6 +273,10 @@ export const EXTRA_VALUE_OPS = Object.freeze({
   // The width and height of the game's screen, in the sprites' own measure.
   screenWidth: { args: {}, returns: "number", kinds: STAGE_ONLY },
   screenHeight: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  // The colours of the theme the player has on ("accent", "background", "surface" or "text"), as
+  // "#RRGGBB", and the theme's name: so a sprite can dress to match (setColor).
+  themeColor: { args: { colour: arg("text", { pick: "themeColor" }) }, returns: "text", kinds: STAGE_ONLY },
+  themeName: { args: {}, returns: "text", kinds: STAGE_ONLY },
   // What the player typed for the last askAndWait.
   typedAnswer: { args: {}, returns: "text", kinds: STAGE_ONLY },
   // More arithmetic and text, as Scratch has them.
@@ -377,6 +381,10 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   setEffect: { args: { sprite: SPRITE, effect: arg("text", { pick: "effect" }), to: NUM }, lists: [], kinds: STAGE_ONLY },
   changeEffect: { args: { sprite: SPRITE, effect: arg("text", { pick: "effect" }), by: NUM }, lists: [], kinds: STAGE_ONLY },
   clearEffects: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // The sprite's picture tinted with a colour ("#RRGGBB", as themeColor gives): white becomes the
+  // colour, shades keep their shading. One of the game's own takes it as its ground. clearColor undoes it.
+  setColor: { args: { sprite: SPRITE, colour: TXT }, lists: [], kinds: STAGE_ONLY },
+  clearColor: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
   goToBack: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
   changeLayer: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
   // A copy of the sprite whose script this is, under a name the game gives it.
@@ -432,6 +440,8 @@ export const EXTRA_TRIGGERS = Object.freeze({
   // --- A stage's ---
   // The stage started (its green flag).
   green_flag: { fields: {} },
+  // The player put on another theme, or changed a colour of their own one.
+  theme_changed: { fields: {} },
   // Every frame (some 30 a second): how many so far, and the seconds since the last.
   frame: { fields: { frame: tf("number"), seconds: tf("number") } },
   key_pressed: { fields: { key: tf("text", "key") } },
@@ -445,7 +455,7 @@ export const EXTRA_TRIGGERS = Object.freeze({
   game_message: { fields: { text: tf("text") } },
 });
 // The triggers only a stage hears.
-export const STAGE_TRIGGERS = Object.freeze(["green_flag", "frame", "key_pressed", "sprite_clicked", "this_sprite_clicked", "stage_clicked", "message_received", "clone_started", "game_message"]);
+export const STAGE_TRIGGERS = Object.freeze(["green_flag", "frame", "key_pressed", "sprite_clicked", "this_sprite_clicked", "stage_clicked", "message_received", "clone_started", "game_message", "theme_changed"]);
 export const ALL_TRIGGERS = Object.freeze({ ...TRIGGERS, ...EXTRA_TRIGGERS });
 export const ALL_TRIGGER_IDS = Object.freeze(Object.keys(ALL_TRIGGERS));
 export const triggerFieldType = (trigger, name) => ALL_TRIGGERS[trigger]?.fields?.[name]?.type ?? "any";

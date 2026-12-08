@@ -28,6 +28,8 @@ import { checkProgram } from "../../../runtime/language/check.js";
 import { MOD_LIMITS, modPictureOf, modSoundOf } from "../../../runtime/language/mods.js";
 import { ANCHORS, DEFAULT_PART_PROGRAM, GAME_LOOK, anchorPoint, partCostumes, startCostume } from "../../../runtime/language/stageEngine.js";
 import { UI_PARTS, boardLayout, uiPart } from "../../../runtime/ui/uiParts.js";
+import { readShippedLooks } from "../../../runtime/ui/partLooks.js";
+import PartLook from "../programs/PartLook.jsx";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { acceptFor } from "../../../runtime/fileAccept.js";
 
@@ -137,10 +139,13 @@ const GameLook = ({ name, style }) => (
     {shortName(name).replace(/ button$/, "")}
   </div>
 );
-const Thumb = ({ picture, name, size = "3.4rem" }) => (
+// A sprite's picture in a square: its costume, or a game part as the game shows it.
+const Thumb = ({ picture, name, look = null, size = 48 }) => (
   picture
     ? <img alt="" draggable={false} src={picture} style={{ height: size, objectFit: "contain", width: size }} />
-    : <GameLook name={name} style={{ height: `calc(${size} * 0.72)`, width: size }} />
+    : look
+      ? <PartLook fit={{ height: size, width: size }} look={look} />
+      : <GameLook name={name} style={{ height: size * 0.72, width: size }} />
 );
 
 // A sprite's name without the menu it is in ("Diplomacy: send" is "send" among Diplomacy's).
@@ -230,7 +235,9 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
     drag.current = null;
   };
   // The board shows one of the game's screens at a time: the main screen, or the menu being worked on.
-  const onBoard = (part) => part.group === shownGroup || kept.has(part.id) || (selected?.kind === "part" && selected.key === part.id);
+  // Of a screen the game has shown, only what it showed is drawn in place: the rest has no place yet, and is in the list.
+  const known = layout.parts.some((part) => part.group === shownGroup && part.seen);
+  const onBoard = (part) => (part.group === shownGroup && (part.seen || !known)) || kept.has(part.id) || (selected?.kind === "part" && selected.key === part.id);
 
   return (
     <div
@@ -283,10 +290,12 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
                 top: part.box[1] - (state?.y ?? 0),
                 transform: `rotate(${(state?.direction ?? 90) - 90}deg) scale(${(state?.size ?? 100) / 100})`,
                 width: part.box[2],
+                // Drawn as the game draws it: nothing of the board's own over it but the mark of being chosen.
+                ...(part.look && !picture ? { background: "none", borderWidth: 0, display: "block", outline: chosen ? `${2 / scale}px solid ${ACCENT}` : "none", overflow: "visible", padding: 0 } : {}),
               }}
               title={part.name}
             >
-              {picture ? "" : part.name.replace(/ button$/, "").replace(/^[^:]+: /, "")}
+              {picture ? "" : part.look ? <PartLook look={part.look} tint={now?.tint ?? ""} /> : part.name.replace(/ button$/, "").replace(/^[^:]+: /, "")}
             </div>
           );
         })}
@@ -355,7 +364,7 @@ const CostumesTab = ({ entry, onChange, onProblem, height, isMobile }) => {
           <div key={`${row.name}-${index}`} style={{ flex: "0 0 auto", position: "relative" }}>
             <button aria-label={`Costume ${index + 1}: ${row.name}`} aria-pressed={index === current} onClick={() => write(list, index)} style={sideTile(index === current)} type="button">
               <span style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.6rem", fontWeight: 700, left: "0.3rem", position: "absolute", top: "0.15rem" }}>{index + 1}</span>
-              <Thumb name={entry.name} picture={row.picture} size="3rem" />
+              <Thumb look={entry.look} name={entry.name} picture={row.picture} />
               <span data-no-translate="" style={tileName(index === current)}>{row.name}</span>
             </button>
             {index === current && !fixed(index) && list.length - lead > (entry.kind === "part" ? 0 : 1) ? (
@@ -384,7 +393,7 @@ const CostumesTab = ({ entry, onChange, onProblem, height, isMobile }) => {
           {chosen?.picture
             ? <img alt={chosen.name} src={chosen.picture} style={{ maxHeight: "100%", maxWidth: "100%", minHeight: 0, objectFit: "contain" }} />
             : chosen
-              ? <><GameLook name={entry.name} style={{ fontSize: "0.9rem", height: "5rem", width: "11rem" }} /><div style={{ ...hint, textAlign: "center" }}>The look the game gives it. Replace the picture to give it one of yours.</div></>
+              ? <>{entry.look ? <PartLook fit={{ height: 260, most: 2, width: 520 }} look={entry.look} style={{ maxWidth: "100%" }} /> : <GameLook name={entry.name} style={{ fontSize: "0.9rem", height: "5rem", width: "11rem" }} />}<div style={{ ...hint, textAlign: "center" }}>The look the game gives it. Replace the picture to give it one of yours.</div></>
               : <div style={hint}>No costume yet.</div>}
           {chosen?.picture && sizes[chosen.picture] ? <div data-no-translate="" style={hint}>{sizes[chosen.picture]}</div> : null}
         </div>
@@ -515,7 +524,17 @@ const numberBox = { ...input, padding: "0.3rem 0.5rem", textAlign: "center", wid
 export const StageSection = ({ mod, set, scenarioNames }) => {
   const isMobile = useIsMobile();
   const stage = mod.stage ?? null;
-  const layout = useMemo(() => boardLayout(), []);
+  // The look the game ships with, for what this device's own game has not shown yet.
+  const [shipped, setShipped] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    void import("../../../runtime/ui/defaultPartLooks.json").then((module) => alive && setShipped(readShippedLooks(module.default)), () => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const layout = useMemo(() => boardLayout(shipped), [shipped]);
+  const placed = useMemo(() => new Map(layout.parts.map((part) => [part.id, part])), [layout]);
   const [selected, setSelected] = useState({ kind: "sprite", key: 0 });
   const [tab, setTab] = useState("code");
   const [group, setGroup] = useState(SCREEN_GROUP);
@@ -546,7 +565,7 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
 
   // Every sprite, read alike: the mod's own, then the game's.
   const spriteEntry = (row, index) => ({ kind: "sprite", key: index, name: row.name, row });
-  const partEntry = (part) => ({ kind: "part", key: part.id, name: part.name, group: part.group, box: layout.parts.find((placed) => placed.id === part.id)?.box ?? part.box, row: parts.find((row) => row.part === part.id) ?? null });
+  const partEntry = (part) => ({ kind: "part", key: part.id, name: part.name, group: part.group, box: placed.get(part.id)?.box ?? part.box, look: placed.get(part.id)?.look ?? null, row: parts.find((row) => row.part === part.id) ?? null });
   const entry = selected.kind === "sprite"
     ? (sprites[selected.key] ? spriteEntry(sprites[selected.key], selected.key) : null)
     : selected.kind === "part" && uiPart(selected.key) ? partEntry(uiPart(selected.key)) : null;
@@ -684,7 +703,7 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
           {listed.map((row) => (
             <div key={`${row.kind}-${row.key}`} style={{ position: "relative" }}>
               <button aria-pressed={isChosen(row)} onClick={() => pick(row)} style={spriteTile(isChosen(row))} title={row.name} type="button">
-                <Thumb name={shortName(row.name)} picture={pictureOf(row)} size="3rem" />
+                <Thumb look={row.look} name={shortName(row.name)} picture={pictureOf(row)} />
                 <span data-no-translate="" style={tileName(isChosen(row))}>{shortName(row.name)}</span>
               </button>
               {isChosen(row) && (row.kind === "sprite" || row.row) ? (

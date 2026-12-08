@@ -42,6 +42,15 @@ the look the game gave it, and the costume you leave chosen is the one it starts
 starts as "when this sprite is clicked, it does its normal job", so anything you leave alone works as
 it always has. (The War Room is not included.)
 
+In the editor, the game's buttons and menus are drawn exactly as your game shows them. The game notes
+how each one looks while you play, so a menu you have opened in a game appears in the editor as it
+really is; until then the editor shows the game's usual look for it.
+
+**Themes.** The game's own buttons and menus follow your theme as always. Your sprites can too:
+"the theme's accent colour" (also background, surface and text) gives the colour of the theme that is
+on, "set the colour of this sprite to …" tints the sprite with it, and "when the theme changes" runs
+when the player picks another theme.
+
 **Make a block**: in any program of an event, a mod or a sprite, the **My blocks** menu has a "define
 the block" hat. Give the block a name and inputs, put steps under it, and use "run my block" wherever
 you need them. **Save to my blocks** keeps it on this device for your other programs.
