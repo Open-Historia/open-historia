@@ -35,6 +35,7 @@ import { PLAIN_RANGE_KM, READY_LEAST, inRange, sendWings } from "./airWar.js";
 import { FULL_STRENGTH } from "./constants.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { seaHeld } from "./naval.js";
+import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 import { nameKey } from "./parties.js";
 
 export const WING_CATCH = Object.freeze({ sea: 0.16, air: 0.22 });
@@ -180,11 +181,11 @@ export const airliftMost = (run, owner) => airliftOf(run, owner)?.most ?? 0;
 // it (the wings nearest it first): the wing flies the sortie, and is worn by it as by any (flyTroops).
 export const airlift = (run, owner, troops, place) => {
   const lifters = liftersOf(run, owner);
-  if (lifters.length === 0) return { flown: [], reason: "it has no aircraft that carry troops fit to fly" };
+  if (lifters.length === 0) return { flown: [], reason: ORDER_REASON_TEXTS.noAirlift };
   const key = nameKey(owner);
   const measure = run.atlas.measure;
   const reaches = lifters.filter((lifter) => inRange(run, lifter.wing, place.at));
-  if (reaches.length === 0) return { flown: [], reason: "none of its aircraft that carry troops is based within reach of there" };
+  if (reaches.length === 0) return { flown: [], reason: ORDER_REASON_TEXTS.airliftOutOfReach };
   const flown = [];
   let near = false;
   for (const troop of troops) {
@@ -202,7 +203,7 @@ export const airlift = (run, owner, troops, place) => {
   }
   if (flown.length > 0) return { flown };
   const most = reaches.reduce((sum, lifter) => sum + Math.max(0, lifter.room), 0);
-  return { flown, reason: near || most === 0 ? `it can fly no more than ${airliftMost(run, owner)} at once` : "its aircraft that carry troops are based too far from those formations" };
+  return { flown, reason: near || most === 0 ? orderWords(ORDER_REASON_TEXTS.airliftFull, { most: airliftMost(run, owner) }) : ORDER_REASON_TEXTS.airliftTooFar };
 };
 
 // The day's flying: each formation aloft goes straight on, as far as the wing that carries it flies in a day, and

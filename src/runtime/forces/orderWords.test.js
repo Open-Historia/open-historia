@@ -20,13 +20,16 @@ test("an order's reasons and notes are sentences of the tables the language pack
   const read = new Set([...exact.keys(), ...patterns.keys()]);
   for (const text of [...Object.values(ORDER_REASON_TEXTS), ...Object.values(ORDER_NOTE_TEXTS)].filter((entry) => entry.includes(" "))) assert.ok(read.has(text), text);
   // No order's reason or note is written as an English literal in the engine any more.
-  for (const file of ["./tasks.js", "./front.js", "./run.js", "./ops.js", "./operations.js", "./state.js", "./march.js", "./intent.js"]) {
+  for (const file of ["./tasks.js", "./front.js", "./run.js", "./ops.js", "./operations.js", "./state.js", "./march.js", "./intent.js", "./naval.js", "./fires.js", "./air.js"]) {
     const code = source(file);
     assert.doesNotMatch(code, /close\(run, order, "(?:stopped|done)", ["`]/, file);
     assert.doesNotMatch(code, /(?:order|other)\.reason = ["`]/, file);
     assert.doesNotMatch(code, /reason: "[a-z]/, file);
     assert.doesNotMatch(code, /troop\.stuck = "[a-z]/, file);
     assert.doesNotMatch(code, /note\(run, order, `/, file);
+    // (A fleet's order, and an airlift's refusal: naval.js, fires.js, air.js.)
+    assert.doesNotMatch(code, /turnBack\(run, ship, ["`]/, file);
+    assert.doesNotMatch(code, /reason: `/, file);
   }
   // The war room shows them where the translator reads them.
   const room = source("../../Game/GameUI/forcesRoom.jsx");
