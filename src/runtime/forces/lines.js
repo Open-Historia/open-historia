@@ -238,7 +238,8 @@ export const hullOf = (places, measure) => {
 // either end, each region's found the first time it is asked of: (region) => [link...]. A front's every formation
 // asks after the enemy's lines near it, and most of the lines near are its own side's.
 const NO_LINKS = Object.freeze([]);
-// (Each look's number, kept on a line it has measured: a line met again in another region is not measured again.)
+// (Each look's number, for the regions it marks: regionMarks. A number of the whole program's, never given twice, so
+// that what one look marked is never read as another's.)
 let looks = 0;
 const foeLinkViews = new WeakMap();
 const foeLinksOf = (run, view, foe) => {
@@ -353,6 +354,10 @@ export const enemyNearShape = (run, owner, corners, reach, among = null) => {
   }
   looks += 1;
   const stamp = looks;
+  // (The lines measured in this look: one met again in another region is not measured again. Kept here, not on the
+  // line: a mark on the line outlived the look, went into a checkpoint with it, and a run gone on with in another
+  // program, counting its looks from nothing, came to the very number again and passed the line over unmeasured.)
+  const measured = new Set();
   // The enemy's lines that pass near the regions round the shape (run.linksBy), and of those only the ones that may
   // reach the shape: those filed along their way in the squares round it (foeSpansOf), each kept where it passes near
   // one of those regions. One filed nowhere near lies farther than `reach` all along, and never comes nearer.
@@ -365,8 +370,8 @@ export const enemyNearShape = (run, owner, corners, reach, among = null) => {
     }
     for (const region of regions) marks[region] = stamp;
     for (const link of spans.near(middle[0], middle[1], around)) {
-      if (link.looked === stamp) continue;
-      link.looked = stamp;
+      if (measured.has(link)) continue;
+      measured.add(link);
       let passes = false;
       for (const region of link.regions) {
         if (marks[region] === stamp) {
@@ -388,8 +393,8 @@ export const enemyNearShape = (run, owner, corners, reach, among = null) => {
   for (const region of regions) {
     // (A line is the enemy's all along it: its quarter places stand for it.)
     for (const link of linksIn(region)) {
-      if (link.looked === stamp) continue;
-      link.looked = stamp;
+      if (measured.has(link)) continue;
+      measured.add(link);
       if (link.a.gone || link.b.gone || link.a.out || link.b.out) continue;
       const [ax, ay] = from(link.a.lng, link.a.lat);
       const [bx, by] = from(link.b.lng, link.b.lat);
