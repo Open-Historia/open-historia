@@ -1575,7 +1575,7 @@ const WorldMap = ({ isGlobe = false }) => {
       // The regions with ground taken inside them, which the forces engine's own layers draw with the borders
       // round and inside them (ForcesLayers.jsx): the map leaves every border that touches one out of its own.
       const forcesRegions = [...getForcesGroundIds()];
-      // ...and the pieces each holder has of them (forcesGroundShapes.js), for the countries' names to lie on.
+      // ...and the pieces each holder has of them (forcesTreeShapes.js), for the countries' names to lie on.
       const forcesParts = getForcesGround().map(({ id, key, shapes }) => ({
         id,
         key,

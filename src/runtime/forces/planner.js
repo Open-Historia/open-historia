@@ -408,7 +408,6 @@ const theatreOf = (run, owner) => {
 const copyDataOf = (run, theatre) => {
   const { atlas, holders } = run;
   const base = run.day;
-  const kept = run.ground.write();
   const live = run.troops.filter((troop) => !troop.gone && theatre.has(troop.key));
   const forces = {
     v: 1,
@@ -417,8 +416,7 @@ const copyDataOf = (run, theatre) => {
     armies: [],
     orders: run.orders.filter((order) => (order.state === "standing" || order.state === "under-way") && theatre.has(nameKey(order.owner))).map((order) => ({ ...order, troops: undefined, units: order.troops.filter((troop) => !troop.gone).map((troop) => troop.id) })),
     lines: writeLevels(atlas, run.level),
-    clock: kept.clock,
-    claims: kept.claims,
+    clock: run.ground.clock(),
     callups: run.callups.filter((callup) => theatre.has(nameKey(callup.owner))).map((callup) => ({ owner: callup.owner, since: callup.since, want: callup.want, raised: callup.raised, ...(callup.unitType ? { unitType: callup.unitType } : {}) })),
     // (And their fleets, which hold the sea lanes the copy's armies overseas are supplied by: naval.js.)
     fleets: (run.fleets ?? []).filter((ship) => !ship.gone && theatre.has(ship.key)).map((ship) => ({ id: ship.id, owner: ship.owner, kind: ship.kind, unitType: ship.unitType, lng: ship.lng, lat: ship.lat, strength: ship.strength, port: ship.port, refit: ship.refit, cargo: ship.cargo, order: ship.order, state: ship.state })),
@@ -569,7 +567,8 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     base: data.base,
     forces: data.forces,
     wars: run.wars,
-    marks: run.ground.marks(),
+    // (The ground goes with the copy as the tree itself, copied once: ground.js snapshot.)
+    groundState: run.ground.snapshot(),
     placed: data.live.map((troop) => [troop.id, troop.region]),
     midst: data.midst,
     script: data.script,
@@ -601,7 +600,7 @@ export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) 
     atlas,
     forces: packet.forces,
     wars: packet.wars,
-    marks: packet.marks,
+    groundState: packet.groundState ?? null,
     placed: new Map(packet.placed),
     seed,
     era: setting.era,

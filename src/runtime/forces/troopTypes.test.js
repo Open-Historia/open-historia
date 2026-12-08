@@ -34,7 +34,9 @@ const TYPES = [GUARDS, SAPPERS, GUNS, LEVY, DRAGON];
 // (Squares `step` degrees a side:
 // a patch of no more than CLEAR_SHARE of its region is forgotten, constants.js, and a broad one must fit inside it.)
 const standingPaint = (unitType, step = 1) => {
-  const kit = worldOf({ layout: ["AB"], legend, step, wars: atWar, era: ERA });
+  // (Borduria's land runs on past the region measured: in a region half a degree across, a formation standing in its
+  // middle all but cuts it in two between Aland's border and the sea, and a half of it with nobody in it falls: rings.test.js.)
+  const kit = worldOf({ layout: ["ABB"], legend, step, wars: atWar, era: ERA });
   const [lng, lat] = kit.place(0, 1);
   kit.stand("Aland", 0, 1, { mode: "conquer", ...(unitType ? { unitType } : {}) });
   const run = kit.begin({ unitTypes: TYPES });
@@ -82,7 +84,8 @@ test("the ground a troop type takes is as broad as its type says: twice as broad
   // (Half as broad is a quarter of the area: measured in a smaller region, against an ordinary formation in one.)
   const small = standingPaint("", 0.5);
   const narrow = standingPaint("sappers", 0.5);
-  assert.equal(small.reach, plain.reach);
+  // (The same within a front leaf of the ground tree, 0.9 km, whose leaves lie otherwise over a smaller region.)
+  assert.ok(Math.abs(small.reach - plain.reach) <= 1, `${small.reach} against ${plain.reach}`);
   assert.ok(plain.reach > 0.3 * TAKE_KM[ERA], `an ordinary formation takes ground round it: ${plain.reach} km`);
   assert.equal(levy.reach, plain.reach, "a type of ordinary breadth takes what an ordinary formation does");
   assert.equal(levy.share, plain.share);

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { createTrackRecorder, tracksOf, writeTracks } from "../../runtime/forces/tracks.js";
 import { waysOf } from "./forcesMarchReplay.js";
 import { arrive, dayOf, endPlaying, groundDayOf, noteGameOpened, noteShown, paceOf, playingOf, playLength, steer, stepLength, STEP_MS_LEAST, STEP_MS_MOST } from "./forcesPlay.js";
-import { basesAsOf, claimsAsOf, getForcesReveal, pocketsDue, revealTarget, sameRunStart, setForcesReveal } from "./forcesReveal.js";
+import { getForcesReveal, revealTarget, sameRunStart, setForcesReveal } from "./forcesReveal.js";
+import { groundAt } from "./forcesGroundJobs.js";
 
 const open = () => () => false;
 
@@ -217,68 +218,23 @@ test("where the player is not going through the events, the run is played out to
   assert.equal(steer("opened", { start: 0, end: 30, pace, target: 30, stepping: false, now: 0, reduce: false }), null);
 });
 
-test("the ground taken is drawn as it stood on the clock's day: each row by the day it was laid", () => {
+test("the ground taken is drawn as it stood on the clock's day: the run's days played over the ground it began on", () => {
   const tracks = runOf();
-  // The engine's clock stood at 100 when the run of thirty days began, 130 when it ended.
-  const claims = {
-    a: [["Germany", 0, 50, 1, 50, 10, 90], ["Germany", 1, 50, 2, 50, 10, 104]],
-    b: [["Germany", "fill", 112, ["Poland"], [1, 50]]],
-    c: [["Poland", "part", 80, [[[[0, 0], [1, 0], [1, 1], [0, 0]]]]]],
-  };
-  assert.equal(claimsAsOf(claims, { clock: 130, tracks, day: 30 }), claims, "at the run's end: as it stands, the same claims");
-  assert.equal(claimsAsOf(claims, { clock: 130, tracks, day: Infinity }), claims);
-  assert.deepEqual(Object.keys(claimsAsOf(claims, { clock: 130, tracks, day: 0 })), ["a", "c"], "before the run: what was held before it");
-  assert.equal(claimsAsOf(claims, { clock: 130, tracks, day: 0 }).a.length, 1);
-  assert.equal(claimsAsOf(claims, { clock: 130, tracks, day: 0 }).c, claims.c, "a region untouched keeps its rows as they are");
-  assert.equal(claimsAsOf(claims, { clock: 130, tracks, day: 5 }).a.length, 2, "the band laid on its fifth day (day 4) is there that evening");
-  assert.equal(claimsAsOf(claims, { clock: 130, tracks, day: 4 }).a.length, 1, "and not the evening before");
-  assert.equal(claimsAsOf(claims, { clock: 130, tracks, day: 12 }).b, undefined);
-  assert.equal(claimsAsOf(claims, { clock: 130, tracks, day: 13 }).b.length, 1, "the fill, on its own day");
-  assert.equal(claimsAsOf(null, { clock: 130, tracks, day: 3 }), null);
-  // The pockets fallen in the run close in as the reveal reaches them.
-  const filled = [{ at: "1941-06-05", to: "Germany" }, { at: "1941-06-20", to: "Germany" }];
-  assert.equal(pocketsDue(filled, { tracks, day: 30 }), filled);
-  assert.deepEqual(pocketsDue(filled, { tracks, day: 5 }).map((entry) => entry.at), ["1941-06-05"]);
-  assert.deepEqual(pocketsDue(filled, { tracks, day: 4 }), []);
-});
-
-test("a region the run let go of is drawn, for the days before it went, from what it let go, over the holder it then had", () => {
-  const tracks = runOf();
-  // Clock 100 to 130. Region a was taken whole on day 110 (its ground let go: it is the taker's in the records now,
-  // and has no rows); region b was settled on day 120, and Poland keeps a part of it; region c was handed from
-  // Germany to Slovakia on the morning of day 115, its old row standing renamed since.
-  const day = (owner, on) => [owner, "day", on, [[[0, 0, 100, 0, 0, 100]]], [], []];
-  const part = (owner, on) => [owner, "part", on, [[[[0, 0], [1, 0], [1, 1], [0, 0]]]]];
-  const claims = {
-    b: [part("Poland", 120)],
-    c: [["Slovakia", 0, 50, 1, 50, 10, 104], day("Slovakia", 118)],
-  };
-  const gone = {
-    a: [[110, "Poland", [[90, ["Germany", 0, 50, 1, 50, 10, 90]], [104, day("Germany", 104)], [110, day("Germany", 110)]]]],
-    b: [[120, "Poland", [[101, day("Germany", 101)], [119, day("Germany", 119)], [120, day("Germany", 120)]]]],
-    c: [[115, "Poland", [[104, ["Germany", 0, 50, 1, 50, 10, 104]]]]],
-  };
-  const at = (on) => claimsAsOf(claims, { clock: 130, tracks, day: on - 100, gone });
-  const days = (rows) => (rows ?? []).map((row) => `${row[0]} ${row[1] === "day" || row[1] === "part" ? row[2] : row[6]}`);
-  // Before the run: a's ground as it was handed; b and c held nothing then.
-  assert.deepEqual(days(at(100).a), ["Germany 90"]);
-  assert.equal(at(100).b, undefined);
-  assert.equal(at(100).c, undefined);
-  // Each evening a's ground stood as it was laid, until it went; from its evening it has none (all the taker's).
-  assert.deepEqual(days(at(105).a), ["Germany 90", "Germany 104"]);
-  assert.deepEqual(days(at(110).a), ["Germany 90", "Germany 104"]);
-  assert.equal(at(111).a, undefined);
-  // b: Germany's days, and from the evening it was settled the part Poland keeps.
-  assert.deepEqual(days(at(120).b), ["Germany 101", "Germany 119"]);
-  assert.deepEqual(days(at(121).b), ["Poland 120"]);
-  // c: Germany's row until the morning it was handed over, Slovakia's since, and its own day after.
-  assert.deepEqual(days(at(115).c), ["Germany 104"]);
-  assert.deepEqual(days(at(116).c), ["Slovakia 104"]);
-  assert.deepEqual(days(at(119).c), ["Slovakia 104", "Slovakia 118"]);
-  // At the run's end: the claims as they stand.
-  assert.equal(claimsAsOf(claims, { clock: 130, tracks, day: 30, gone }), claims);
-  // Laid over the holder in the records it then had.
-  assert.deepEqual([...basesAsOf(gone, { clock: 130, tracks, day: 5 })], [["a", "Poland"], ["b", "Poland"], ["c", "Poland"]]);
-  assert.deepEqual([...basesAsOf(gone, { clock: 130, tracks, day: 15 })], [["b", "Poland"], ["c", "Poland"]]);
-  assert.deepEqual([...basesAsOf(gone, { clock: 130, tracks, day: 25 })], []);
+  // A run of thirty days: region a held a leaf of Aland's before it (code 0), took another on its fifth day (1024);
+  // region b was Poland's, its leaf 2048 Aland's, and on its thirteenth day was handed to Aland whole in the records;
+  // region c the run never touched.
+  const tree = { v: 1, names: ["Aland"], regions: { a: { c: [0, 20, 0, 20], h: [0, 2] }, c: { c: [4096, 20], h: [0, 1] } } };
+  const d = Array.from({ length: 30 }, () => ({}));
+  d[4] = { a: { c: [1024, 20], h: [1, 1] } };
+  d[12] = { b: { b: 1, c: [2048, 20], h: [1, 1] } };
+  const days = { v: 1, first: 0, names: ["Poland", "Aland"], from: { a: { b: 0, c: [0, 20], h: [1, 1] }, b: { b: 0, c: [2048, 20], h: [1, 1] } }, d };
+  const at = (day) => groundAt({ tree, days, tracks, day });
+  assert.deepEqual(at(Infinity).get("a").cells.codes, [0, 1024], "at the run's end: as it stands");
+  assert.equal(at(30).get("b"), undefined, "a region all its holder's in the records: no ground of it");
+  assert.deepEqual(at(0).get("a").cells.codes, [0], "before the run: what was held before it");
+  assert.deepEqual(at(4).get("a").cells.codes, [0], "and not the evening before the day it was taken");
+  assert.deepEqual(at(5).get("a").cells.codes, [0, 1024], "taken on its fifth day (day 4): there that evening");
+  assert.equal(at(5).get("b").base, "Poland", "over the holder in the records it then had");
+  assert.equal(at(13).get("b").base, "Aland");
+  assert.deepEqual(at(5).get("c").cells.codes, [4096], "a region the run never touched is as it stands");
 });

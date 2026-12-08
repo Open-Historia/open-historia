@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeWorldState } from "../gameState.js";
 import { emptyForces, forcesForViewer, normalizeForces, renameInForces, viaOf, withArmy, withFormation, withFormations, withOrder, withoutPolityInForces } from "./state.js";
+import { readCells } from "./tree/painted.js";
 
 const build = () => {
   let forces = emptyForces();
@@ -36,10 +37,15 @@ test("what a world keeps of its forces is read through its bounds, and read once
   assert.equal(orphan.formations.find((formation) => formation.id === first.id).order, "");
   assert.ok(orphan.next > Number(order.id.slice(1)));
   assert.deepEqual(normalizeForces(null), emptyForces());
-  // The ground taken is kept as bands, a region's oldest first, with the day the engine has reached; what cannot be a band is dropped.
-  const ground = normalizeForces({ ...kept, clock: 41.2, claims: { "B0-1": [["Aland", 20.61234567, 51.5, 20.8, 51.5, 12.345, 3], ["", 1, 1, 1, 1, 5, 2], ["Aland", 1, 95, 1, 1, 5, 2], ["Aland", 1, 1, 1, 1, 0, 2], "junk"], "": [["Aland", 1, 1, 1, 1, 5, 2]] } });
+  // The ground taken is kept as the ground tree's painted leaves, with the day the engine has reached; what cannot be
+  // read is dropped: a region of no id, a leaf's code not a whole number, a row that is not one.
+  const ground = normalizeForces({ ...kept, clock: 41.2, tree: { v: 1, names: ["Aland"], regions: { "B0-1": { c: [0, 20, 1024, 20], h: [0, 2] }, "": { c: [0, 20], h: [0, 1] }, "B0-2": { c: [0.5, 20], h: [0, 1] }, "B0-3": "junk" } } });
   assert.equal(ground.clock, 41);
-  assert.deepEqual(ground.claims, { "B0-1": [["Aland", 20.61235, 51.5, 20.8, 51.5, 12.35, 3]] });
+  assert.deepEqual(ground.tree.regions, { "B0-1": { c: [0, 20, 1024, 20], h: [0, 2] } });
+  // (A world written before the tree keeps its records as they are, until they are read into it.)
+  const old = normalizeForces({ ...kept, claims: { "B0-1": [["Aland", 20.6, 51.5, 20.8, 51.5, 12, 3], "junk"] } });
+  assert.deepEqual(old.claims, { "B0-1": [["Aland", 20.6, 51.5, 20.8, 51.5, 12, 3]] });
+  assert.equal(normalizeForces({ ...kept, tree: ground.tree, claims: old.claims }).claims, undefined, "once read into the tree, they are let go");
 });
 
 test("many formations are added at once for a new game's armies", () => {
@@ -73,12 +79,12 @@ test("in a shared game everybody sees every formation, and only its owner its or
 
 test("a country renamed keeps its army", () => {
   const { forces } = build();
-  const renamed = renameInForces({ ...forces, claims: { "B0-1": [["Aland", 20.6, 51.5, 20.8, 51.5, 12, 3], ["Borduria", 20.9, 51.5, 20.9, 51.6, 8, 4]] } }, "Aland", "Greater Aland");
+  const renamed = renameInForces({ ...forces, tree: { v: 1, names: ["Aland", "Borduria"], regions: { "B0-1": { c: [0, 20, 0, 20], h: [0, 1, 1, 1] } } } }, "Aland", "Greater Aland");
   assert.ok(renamed.formations.filter((formation) => formation.owner === "Greater Aland").length === 2);
   assert.ok(renamed.formations.every((formation) => formation.owner !== "Aland"));
   assert.equal(renamed.armies[0].owner, "Greater Aland");
   assert.equal(renamed.orders.find((order) => order.kind === "take").owner, "Greater Aland");
-  assert.deepEqual(renamed.claims["B0-1"].map((band) => band[0]), ["Greater Aland", "Borduria"], "and the ground its troops have taken");
+  assert.deepEqual(renamed.tree.names, ["Greater Aland", "Borduria"], "and the ground its troops have taken");
   assert.equal(renamed.orders.find((order) => order.kind === "hold").owner, "Borduria");
 });
 
@@ -138,57 +144,31 @@ test("a world's ground is read whole, its newest rows and later regions with it"
   assert.ok(Object.values(read.claims).every((rows) => rows.length === 2700 && rows.at(-1)[6] === 2699), "the newest row of every region kept");
 });
 
-// An outline past what a world keeps of one (constants.js SHAPE_MOST) was let go whole as the world was read: a
-// settled part of a region, a day's taking, all of it. It is made simpler, and its smallest pieces let go.
-test("an outline past what a world keeps of one is made simpler and kept, never let go whole", () => {
-  // A part 20 km across drawn with 30,000 corners, and a day's taking of 300 little squares and one large one.
-  const ring = [];
-  for (let at = 0; at < 30000; at += 1) {
-    const turn = (at / 30000) * 2 * Math.PI;
-    ring.push([20.5 + 0.14 * Math.cos(turn) + 1e-5 * (at % 3), 50.5 + 0.09 * Math.sin(turn)]);
-  }
-  ring.push(ring[0]);
+// A pocket's shape as the map draws it (Game/Map/forcesFillShapes.js) is kept rounded to a metre, within its bounds:
+// what lies past them is left out, never the whole of it.
+test("a pocket's shape is kept rounded, and what lies past its bounds is left out, not all of it", () => {
   const square = (west, south, size) => [[[west, south], [west + size, south], [west + size, south + size], [west, south + size], [west, south]]];
-  const many = [...Array.from({ length: 300 }, (_, at) => square(21 + at * 0.002, 50, 0.001)), square(22, 50, 0.3)];
-  const packed = many.map((polygon) => polygon.map((one) => {
-    const numbers = [];
-    let x = 0;
-    let y = 0;
-    for (const [lng, lat] of one.slice(0, -1)) {
-      numbers.push(Math.round(lng * 1e5) - x, Math.round(lat * 1e5) - y);
-      x = Math.round(lng * 1e5);
-      y = Math.round(lat * 1e5);
-    }
-    return numbers;
-  }));
-  const read = normalizeForces({
-    claims: { R1: [["Cisland", "part", 3, [[ring]]], ["Aland", "day", 4, packed, [], []]] },
-    bases: { R1: "Borduria" },
-  });
-  const [part, day] = read.claims.R1;
-  assert.equal(part?.[1], "part", "the part is kept");
-  const corners = part[3].flat(1).reduce((sum, one) => sum + one.length, 0);
-  assert.ok(corners <= 12000 && corners > 50, `made simpler: ${corners} corners`);
-  assert.equal(day?.[1], "day", "the day's taking is kept");
-  assert.ok(day[3].length <= 200, `${day[3].length} polygons`);
-  assert.ok(day[3].some((polygon) => polygon[0].length === 8 && Math.abs(polygon[0][2]) === 30000), "the largest of them among those kept");
+  const read = normalizeForces({ filled: [{ at: "d1", from: "Borduria", to: "Aland", regions: ["R1"], shape: [square(20.123456789, 50, 0.1), ...Array.from({ length: 400 }, (_, at) => square(21 + at * 0.002, 50, 0.001))] }] });
+  const [pocket] = read.filled;
+  assert.deepEqual(pocket.shape[0][0][0], [20.12346, 50], "rounded to about a metre");
+  assert.ok(pocket.shape.length > 1 && pocket.shape.length <= 200, `${pocket.shape.length} polygons kept`);
 });
 
-// A country dissolved with no heir in a region: its ground there is the region's holder's. A row lies over the older
-// rows of its region, so it is kept as the holder's, not let go: let go, ground it had taken from a third country would
-// show through it as that country's again.
-test("a dissolved country's ground in another's region is that region's holder's, over what it had taken from a third", () => {
-  const part = (owner, west) => [owner, "part", 3, [[[[west, 50], [11, 50], [11, 51], [west, 51], [west, 50]]]]];
+// A country dissolved with no heir in a region: its ground there is the region's holder's. A leaf holds one holder,
+// so ground it had taken from a third country is the holder's now, and the third's is its own still.
+test("a dissolved country's ground in another's region is that region's holder's, and a third's stays its own", () => {
   const forces = normalizeForces({
-    claims: { R2: [part("Cisland", 10), part("Ruritania", 10.5)] },
+    tree: { v: 1, names: ["Cisland", "Ruritania"], regions: { R2: { c: [0, 20, 0, 20], h: [0, 1, 1, 1] } } },
     bases: { R2: "Borduria" },
     shares: { R2: { Borduria: 0.5, Cisland: 0.25, Ruritania: 0.25 } },
   });
   const after = withoutPolityInForces(forces, "Ruritania", { holderOf: () => "Borduria" });
-  assert.deepEqual(after.claims.R2.map((row) => row[0]), ["Cisland", "Borduria"], "its row is the holder's, laid over Cisland's as it was");
-  assert.deepEqual(after.claims.R2[1][3], forces.claims.R2[1][3]);
+  const left = readCells(after.tree.regions.R2, after.tree.names);
+  assert.deepEqual([left.codes, left.depths, left.names], [[0], [20], ["Cisland"]], "its leaf is the holder's: the region's own again");
+  assert.deepEqual(after.tree.names, ["Cisland"]);
   assert.deepEqual(after.shares.R2, { Borduria: 0.75, Cisland: 0.25 });
   // With nothing but its own ground there, the region is all its holder's: nothing is kept of it.
-  const alone = withoutPolityInForces(normalizeForces({ claims: { R3: [part("Ruritania", 10)] }, bases: { R3: "Borduria" }, shares: { R3: { Borduria: 0.5, Ruritania: 0.5 } } }), "Ruritania", { holderOf: () => "Borduria" });
-  assert.equal(alone.claims.R3, undefined);
+  const alone = withoutPolityInForces(normalizeForces({ tree: { v: 1, names: ["Ruritania"], regions: { R3: { c: [0, 20], h: [0, 1] } } }, bases: { R3: "Borduria" }, shares: { R3: { Borduria: 0.5, Ruritania: 0.5 } } }), "Ruritania", { holderOf: () => "Borduria" });
+  assert.equal(alone.tree.regions.R3, undefined);
+  assert.equal(alone.shares.R3, undefined);
 });

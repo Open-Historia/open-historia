@@ -10,6 +10,8 @@ import { copyOf, createCommander, forgetTryouts } from "./planner.js";
 import { createStaff } from "./staff.js";
 import { createNodeTrialPool } from "./trialPoolNode.js";
 import { war, worldOf } from "./testKit.js";
+import { FRONT_DEPTH } from "./tree/bintree.js";
+import { readCells } from "./tree/painted.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const hashOf = (value) => createHash("sha1").update(JSON.stringify(value)).digest("hex");
@@ -34,14 +36,13 @@ test("a run works its ground out in full, and a commander's copy of the war coar
   const trial = kit.begin({ fidelity: TRIAL_FIDELITY });
   assert.equal(trial.fidelity, TRIAL_FIDELITY);
   for (let day = 0; day < 3; day += 1) {
-    const before = new Map(trial.ground.regions().map((region) => [region, (trial.ground.write().claims[kit.atlas.regions[region].id] ?? []).length]));
     trial.step();
     assert.deepEqual(trial.laidToday, [], "a copy keeps no edges: nothing narrow is looked for round them");
-    // (Each formation one band at most in a region a day, and a band between two abreast: no parts, webs or droplets.)
-    const claims = trial.ground.write().claims;
-    for (const [id, rows] of Object.entries(claims)) {
-      const region = kit.atlas.indexOf.get(id);
-      assert.ok(rows.length - (before.get(region) ?? 0) <= 2 * trial.troops.length, `${rows.length} bands in ${id}`);
+    // (Its ground painted four halvings coarser than a real day's: ground.js, constants.js TRIAL_FIDELITY.)
+    const { tree } = trial.ground.write();
+    for (const row of Object.values(tree.regions)) {
+      const cells = readCells(row, tree.names);
+      assert.ok(cells.depths.every((depth) => depth <= FRONT_DEPTH - 4), `no leaf finer than a copy paints: ${Math.max(...cells.depths)}`);
     }
   }
   assert.equal(kit.atlas.netRegions, undefined, "no net was ever laid to look for narrow ground on");

@@ -392,12 +392,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   }, [open, allowed, world, onBattlefields, forces, game]);
 
   // The ground as the engine reads it: who holds each place, with what troops have taken inside the regions.
+  const tree = forces?.tree ?? null;
+  const groundBases = forces?.bases ?? null;
+  const groundShares = forces?.shares ?? null;
   const claims = forces?.claims ?? null;
-  const clock = forces?.clock ?? 0;
   const ground = useMemo(() => {
     if (!open || !view?.atlas) return null;
-    return readGround({ atlas: view.atlas, cities: view.cities, capitalOf: view.capitalOf, forces: { claims, clock }, controllerOf: view.landOf, sovereignOf: view.sovereignOf, groupOf: view.groupOf, isGroup: view.isGroup });
-  }, [open, view, claims, clock]);
+    return readGround({ atlas: view.atlas, cities: view.cities, capitalOf: view.capitalOf, forces: { tree, bases: groundBases, shares: groundShares, claims }, controllerOf: view.landOf, sovereignOf: view.sovereignOf, groupOf: view.groupOf, isGroup: view.isGroup });
+  }, [open, view, tree, groundBases, groundShares, claims]);
   const pickedBody = useMemo(() => pickedOwn.map((id) => mineById.get(id)), [pickedOwn, mineById]);
   const report = useMemo(
     () => (ground && pickedBody.length > 0 ? bodyReport(ground, pickedBody, { forces, wars: world?.wars, era }) : null),
@@ -960,7 +962,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       const found = await forcesRehearse({ days: REHEARSAL_DAYS });
       // The ground the player would gain and lose by its end, shaded on the map (Map/forcesShade.js), with its km².
       const shaded = found && ground
-        ? rehearsalShade({ atlas: ground.atlas, holders: ground.holders, before: { clock: forces?.clock, claims: forces?.claims, bases: forces?.bases }, after: found.result.forces ?? {}, flips: found.result.flips, player })
+        ? rehearsalShade({ atlas: ground.atlas, holders: ground.holders, before: forces ?? {}, after: found.result.forces ?? {}, flips: found.result.flips, player })
         : null;
       setWarRoom({ rehearsalShade: shaded?.shade.features.length > 0 ? shaded.shade : null });
       setRehearsal(found

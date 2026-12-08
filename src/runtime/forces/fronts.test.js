@@ -297,7 +297,7 @@ test("the same front, necks and fills on every machine", () => {
   const once = () => {
     const { run } = abreast({ count: 6, days: 4 });
     const result = run.result();
-    return { claims: JSON.parse(JSON.stringify(result.forces.claims)), log: JSON.parse(JSON.stringify(result.log)) };
+    return { claims: JSON.parse(JSON.stringify([result.forces.tree, result.forces.days])), log: JSON.parse(JSON.stringify(result.log)) };
   };
   const one = once();
   const other = once();

@@ -15,29 +15,25 @@
 //     lines       { regionId: 0..1 }: how far its holder's supply line is laid
 //                 through a region, for every region where it is not laid in full
 //     clock       the day the engine has reached in all, counted from its first
-//     claims      { regionId: [[owner, lngA, latA, lngB, latB, km, day, ...], ...] }:
-//                 the ground taken inside each region, as bands (ground.js): the
-//                 way a formation went on a day, how far to each side of it it
-//                 took, whose it is and the day; where a line of formations swept
-//                 ground, the further corners of what it swept follow the day
-//                 (lng, lat each). Ground a ring closed round is a fill:
-//                 [taker, "fill", day, [taken from...], [lng, lat, ...the places
-//                 it took], shape?], the shape as the map draws it, a
-//                 MultiPolygon's coordinates (forcesFillShapes.js). A region
-//                 settled (taking.js settleRegion) keeps each holder's ground
-//                 but its holder's in the records as a part: [owner, "part",
-//                 day, shape]. A war's run lays each day's strokes down as what
-//                 they came to, a day's taking a holder (ground.js layDown):
-//                 [holder, "day", day, shape, odd, ways], `odd` the region's
-//                 places (their indices, atlas.js samplesOf) it holds outside
-//                 its outline or does not hold inside it, `ways` [lng, lat, ...]
-//                 places of the ways its strokes went. The newest that holds a
-//                 place holds it
+//     tree        the ground troops have taken, as the ground tree's painted
+//                 leaves (ground.js writeTree, tree/painted.js): { v, names,
+//                 regions: { regionId: { c, h, s } } }, each region's leaves in
+//                 the tree's order, each a code and a depth, run by run a holder
+//                 (an index into `names`), `s` the region's ground in the leaves
+//                 of the regions beside it its border runs through. Where no
+//                 leaf lies, the region's holder in the records holds it
+//     days        the last run's days for the map (ground.js writeDays): the ground
+//                 of each region it changed as its first day kept began, and each
+//                 day the leaves whose holder changed (daysOf below)
+//     claims      only a world written before the ground tree: its ground as
+//                 the records it was then kept as (oldGround.js), read into the
+//                 tree once when the game is next entered (Game/AI/forcesApply.js
+//                 treeWorldForces) and let go
 //     bases       { regionId: holder }: the holder in the records each region's
-//                 claims were laid over; a region handed over whole since is
+//                 ground was laid over; a region handed over whole since is
 //                 all its new holder's (ground.js)
 //     shares      { regionId: { holder: share } }: how much of each region with
-//                 claims each holds, written with them: what the rest of the
+//                 ground taken in it each holds, written with it: what the rest of the
 //                 game reads who owns how much of a divided region from
 //     spots       { regionId: { holder: [[lng, lat], ...] } }: of a region held
 //                 in parts, a few places deep inside each holder's ground,
@@ -64,9 +60,6 @@
 //     seated      SEATED once its formations have been kept apart (separation.js): a save from before they
 //                 were, whose bases may stand many on one place, is re-seated once, its works kept; 0 until then
 //     filled      what fell in the last run for being surrounded (filledOf below)
-//     gone        what the last run let go of a region's ground while it ran, for the map to play the days before
-//                 from: { regionId: [[to, base, [[since, row], ...]], ...] } (goneOf below; null where the run that
-//                 wrote the forces kept no such record)
 //     tracks      the way each formation went in the last run, made small (tracks.js), for the map's arrows
 //     postures    [{ owner, posture, since }]: how a country's staff fights (defend, attack, all-out), standing from
 //                 that date until an event changes it: the story leaning on it (Game/AI/forcesTurn.js), or a front
@@ -148,11 +141,10 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, GONE_ROOM_SHARE, GROUND_ROOM_MOST, LAND_KINDS, NAVAL_KINDS, ORDERS_MOST, SHAPE_MOST, SHAPE_POINTS_MOST, SHAPE_POLYGONS_MOST, SHAPE_RINGS_MOST } from "./constants.js";
-import { KM_PER_DEGREE, cosineOfDegrees } from "./globe.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, NAVAL_KINDS, ORDERS_MOST } from "./constants.js";
 import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
-import { outlineWithin, packOutline, unpackOutline } from "./outline.js";
+import { readCells, writeCells } from "./tree/painted.js";
 import { fleetRecord, fleetsOf } from "./fleets.js";
 import { emptyTracks, tracksOf } from "./tracks.js";
 
@@ -340,7 +332,7 @@ function writtenDown() {
 export const SEATED = 1;
 // (Forces with no formations have nobody to keep apart.)
 const seatedOf = (value, formations) => (formations.length === 0 || Number(value) >= SEATED ? SEATED : 0);
-export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, claims: {}, bases: {}, shares: {}, spots: {}, callups: [], parts: [], staffs: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], gone: null, tracks: emptyTracks(), returned: [], postures: [], holdOff: [], fleets: [], navies: [], yards: [], seas: null, skies: null });
+export const emptyForces = () => read({ v: FORCES_VERSION, next: 1, formations: [], armies: [], orders: [], lines: {}, clock: 0, bases: {}, shares: {}, spots: {}, callups: [], parts: [], staffs: [], mustered: [], guessed: [], perPoint: FORMATIONS_PER_POINT, seated: SEATED, filled: [], tracks: emptyTracks(), returned: [], postures: [], holdOff: [], fleets: [], navies: [], yards: [], seas: null, skies: null });
 
 // What the story has told the staffs and stands until it says otherwise (`postures`, `holdOff`).
 const STANDING_MOST = 2000;
@@ -500,171 +492,131 @@ const linesOf = (value) => {
   return out;
 };
 
-// The bands of ground taken, a region's oldest first (ground.js reads them): what cannot be one is dropped. A war's
-// run keeps what it writes of the ground within a room (constants.js GROUND_ROOM_*, ground.js keepWithin), laying its
-// oldest days down together past it: what a world keeps is read whole. Past this many numbers in all (four times the
-// most a run keeps: a world no run wrote), a region is left out whole, never cut inside: cut at a count of rows, a long
-// war's newest ground was let go, and every region after it.
-const CLAIMS_NUMBERS_MOST = 4 * GROUND_ROOM_MOST;
-// How many corners a band may have beyond its first two.
-const CLAIM_CORNERS_MORE = 30;
-// A fill: how many of a region's places it may have taken (a region is measured at 300 at most), and the names it
-// was taken from.
-const FILL_PLACES_MOST = 400;
-const FILL_FROM_MOST = 8;
-// A shape as the map draws it (a MultiPolygon's coordinates): its points in all, its polygons, a polygon's rings
-// (constants.js SHAPE_MOST). One past them is made simpler, and its smallest pieces let go, never the whole of it
-// (outline.js outlineWithin): let go, a settled part of a region, or a day's taking, went with it. Read no further than
-// this many times them (a world no run wrote).
-const SHAPE_READ_TIMES = 16;
-// Kilometres to a degree across and up about an outline, for making it simpler (globe.js, no trigonometry).
-const scaleOf = (shape) => {
-  let lat = 0;
-  let count = 0;
-  for (const polygon of shape) for (const point of polygon[0] ?? []) {
-    lat += point[1];
-    count += 1;
-  }
-  const ky = KM_PER_DEGREE;
-  return { kx: Math.max(0.05, cosineOfDegrees(count > 0 ? lat / count : 0)) * ky, ky };
+// The ground as the tree's painted leaves (ground.js writeTree): what cannot be read is dropped. Past this many
+// numbers in all, a region is left out whole, never cut inside.
+const TREE_NUMBERS_MOST = 8000000;
+const NAMES_MOST = 4000;
+const wholeNumbers = (value, most = Infinity) => {
+  const numbers = list(value).slice(0, most).map(Number);
+  return numbers.every((number) => Number.isInteger(number) && number >= 0) && numbers.length % 2 === 0 ? numbers : null;
 };
-const fitted = (shape) => outlineWithin(shape, SHAPE_MOST, scaleOf(shape));
-// A drawn shape kept whole and rounded (to about a metre), or null where it cannot be one. An empty one is kept
-// as []: worked out, and nothing to draw.
+// A list of leaves as a world keeps it ({ c, h }: `c` made small, letters of a URL's Base64, or the numbers
+// themselves: tree/painted.js packCells), or null.
+const PACKED = /^[A-Za-z0-9_-]+$/;
+const cellsRowOf = (row) => {
+  const c = typeof row?.c === "string" ? (PACKED.test(row.c) ? row.c : null) : wholeNumbers(row?.c);
+  const h = wholeNumbers(row?.h);
+  return c && h && c.length > 0 && h.length > 0 ? { c, h } : null;
+};
+const treeOf = (value) => {
+  if (!isRecord(value) || !isRecord(value.regions)) return null;
+  const names = list(value.names).slice(0, NAMES_MOST).map((name) => clean(name));
+  const regions = {};
+  let kept = 0;
+  for (const [region, row] of Object.entries(value.regions)) {
+    const id = clean(region, 80);
+    if (!id || !isRecord(row)) continue;
+    const own = cellsRowOf(row);
+    const side = isRecord(row.s) ? cellsRowOf(row.s) : null;
+    if (!own && !side) continue;
+    const numbers = (own ? own.c.length + own.h.length : 0) + (side ? side.c.length + side.h.length : 0);
+    if (kept + numbers > TREE_NUMBERS_MOST) continue;
+    kept += numbers;
+    regions[id] = { ...(own ?? {}), ...(side ? { s: side } : {}) };
+  }
+  return { v: 1, names, regions };
+};
+// The last run's days (ground.js writeDays): { v, first, names, from: { regionId: { b, c, h } }, d: [{ regionId: { b?,
+// c, h, f? } }, ...] }, or null. Kept within twice the most a run writes; past it, none.
+const daysOf = (value) => {
+  if (!isRecord(value) || !isRecord(value.from) || !Array.isArray(value.d)) return null;
+  const names = list(value.names).slice(0, NAMES_MOST).map((name) => clean(name));
+  let kept = 0;
+  const from = {};
+  for (const [region, row] of Object.entries(value.from)) {
+    const id = clean(region, 80);
+    const b = Math.round(Number(row?.b));
+    if (!id || !(b >= 0)) continue;
+    const cells = cellsRowOf(row);
+    kept += cells ? cells.c.length + cells.h.length : 0;
+    from[id] = { b, ...(cells ?? {}) };
+  }
+  const d = value.d.slice(0, 3660).map((day) => {
+    const out = {};
+    for (const [region, row] of Object.entries(isRecord(day) ? day : {})) {
+      const id = clean(region, 80);
+      if (!id || !from[id]) continue;
+      const b = row?.b === undefined || row?.b === null ? -1 : Math.round(Number(row.b));
+      const cells = cellsRowOf(row);
+      const f = wholeNumbers(row?.f);
+      if (!cells && !(b >= 0)) continue;
+      kept += cells ? cells.c.length + cells.h.length : 0;
+      out[id] = { ...(b >= 0 ? { b } : {}), ...(cells ?? {}), ...(f && cells ? { f } : {}) };
+    }
+    return out;
+  });
+  if (kept > 2 * DAYS_NUMBERS_MOST) return null;
+  return { v: 1, first: Math.max(0, Math.round(Number(value.first) || 0)), names, from, d };
+};
+// Of a world written before the ground tree, its ground as it kept it then (oldGround.js reads it): each region's rows
+// as they are, numbers and names, for the tree to read once. Past this many numbers in all, a region is left out
+// whole.
+const CLAIMS_NUMBERS_MOST = 8000000;
+const plainOf = (value, depth = 0) => {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string") return clean(value);
+  if (Array.isArray(value) && depth < 6) return value.map((entry) => plainOf(entry, depth + 1));
+  return null;
+};
+const countOf = (value) => (Array.isArray(value) ? value.reduce((sum, entry) => sum + countOf(entry), 0) : 1);
+const claimsOf = (value) => {
+  const out = {};
+  let kept = 0;
+  for (const [region, rows] of Object.entries(isRecord(value) ? value : {})) {
+    const id = clean(region, 80);
+    if (!id || !Array.isArray(rows)) continue;
+    const plain = rows.filter((row) => Array.isArray(row) && clean(row[0])).map((row) => plainOf(row));
+    const numbers = countOf(plain);
+    if (plain.length === 0 || kept + numbers > CLAIMS_NUMBERS_MOST) continue;
+    kept += numbers;
+    out[id] = plain;
+  }
+  return out;
+};
+// A pocket's shape as the map draws it (a MultiPolygon's coordinates, Game/Map/forcesFillShapes.js), rounded to about
+// a metre and kept within so many corners, polygons and rings: what lies past them is left out. null where it
+// cannot be one; an empty one is kept as [] (worked out, and nothing to draw).
+const SHAPE_POINTS_MOST = 12000;
+const SHAPE_POLYGONS_MOST = 200;
+const SHAPE_RINGS_MOST = 64;
 export const shapeOf = (value) => {
   if (!Array.isArray(value)) return null;
   const out = [];
-  for (const polygon of value.slice(0, SHAPE_READ_TIMES * SHAPE_POLYGONS_MOST)) {
+  let points = 0;
+  for (const polygon of value.slice(0, SHAPE_POLYGONS_MOST)) {
     const rings = [];
-    for (const ring of list(polygon).slice(0, SHAPE_READ_TIMES * SHAPE_RINGS_MOST)) {
+    for (const ring of list(polygon).slice(0, SHAPE_RINGS_MOST)) {
       const kept = [];
-      for (const point of list(ring).slice(0, SHAPE_READ_TIMES * SHAPE_POINTS_MOST)) {
+      for (const point of list(ring)) {
         const lng = Number(point?.[0]);
         const lat = Number(point?.[1]);
         if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90) continue;
         kept.push([round(lng, 1e5), round(lat, 1e5)]);
       }
-      if (kept.length < 4) {
+      if (kept.length < 4 || points + kept.length > SHAPE_POINTS_MOST) {
         if (rings.length === 0) break;
         continue;
       }
+      points += kept.length;
       rings.push(kept);
     }
     if (rings.length > 0) out.push(rings);
   }
-  const fit = fitted(out);
-  return fit === out ? out : fit.map((polygon) => polygon.map((ring) => ring.map(([lng, lat]) => [round(lng, 1e5), round(lat, 1e5)])));
-};
-const fillRowOf = (owner, row) => {
-  const from = [...new Set(list(row?.[3]).map((name) => clean(name)).filter(Boolean))].slice(0, FILL_FROM_MOST);
-  const at = list(row?.[4]).slice(0, 2 * FILL_PLACES_MOST).map(Number);
-  const places = [];
-  for (let index = 0; index + 1 < at.length; index += 2) {
-    if (Number.isFinite(at[index]) && Number.isFinite(at[index + 1]) && Math.abs(at[index + 1]) <= 90) places.push(round(at[index], 1e5), round(at[index + 1], 1e5));
-  }
-  const shape = row?.length > 5 ? shapeOf(row[5]) : null;
-  // (Narrow ground may hold none of its region's places: its outline holds it. taking.js closeNarrow)
-  if (!owner || from.length === 0 || (places.length === 0 && !(shape?.length > 0))) return null;
-  return [owner, "fill", Math.max(0, Math.round(Number(row?.[2]) || 0)), from, places, ...(shape ? [shape] : [])];
-};
-// A day's taking (ground.js DAY): its outline made small (outline.js packOutline: whole numbers, a ring of them each),
-// the places it holds the other way about from it (a region is measured at 300 at most), and places of the ways its
-// strokes went, made small the same way.
-const DAY_ODD_MOST = 400;
-const DAY_WAYS_MOST = 4000;
-const wholeNumbers = (value, most) => {
-  const numbers = list(value).slice(0, most).map(Number);
-  return numbers.every(Number.isInteger) && numbers.length % 2 === 0 ? numbers : null;
-};
-const packedOf = (value) => {
-  // (Kept as it is where it is whole: the engine reads it once for all the copies of a war made from it, ground.js.)
-  if (Array.isArray(value) && value.length <= SHAPE_POLYGONS_MOST) {
-    let points = 0;
-    const whole = value.every((polygon) => Array.isArray(polygon) && polygon.length > 0 && polygon.length <= SHAPE_RINGS_MOST && polygon.every((ring) => {
-      points += Array.isArray(ring) ? ring.length / 2 : 0;
-      return Array.isArray(ring) && ring.length >= 6 && ring.length % 2 === 0 && ring.every(Number.isInteger);
-    }));
-    if (whole && points <= SHAPE_POINTS_MOST) return value;
-  }
-  const out = [];
-  let points = 0;
-  for (const polygon of list(value).slice(0, SHAPE_READ_TIMES * SHAPE_POLYGONS_MOST)) {
-    const rings = [];
-    for (const ring of list(polygon).slice(0, SHAPE_READ_TIMES * SHAPE_RINGS_MOST)) {
-      const numbers = wholeNumbers(ring, 2 * SHAPE_READ_TIMES * SHAPE_POINTS_MOST);
-      if (!numbers || numbers.length < 6) {
-        if (rings.length === 0) break;
-        continue;
-      }
-      points += numbers.length / 2;
-      rings.push(numbers);
-    }
-    if (rings.length > 0) out.push(rings);
-  }
-  if (out.length <= SHAPE_POLYGONS_MOST && out.every((polygon) => polygon.length <= SHAPE_RINGS_MOST) && points <= SHAPE_POINTS_MOST) return out;
-  // (Past the most, written out, kept within it and made small again. A run keeps its days' takings within it: this is
-  // a world no run wrote, and the places such a one holds by its outline may be read a little otherwise near its edge.)
-  return packOutline(fitted(unpackOutline(out)));
-};
-const dayRowOf = (owner, row) => {
-  const shape = packedOf(row?.[3]);
-  const odd = [...new Set(list(row?.[4]).map(Number).filter((place) => Number.isInteger(place) && place >= 0 && place < 100000))].slice(0, DAY_ODD_MOST);
-  if (!owner || !shape || (shape.length === 0 && odd.length === 0)) return null;
-  return [owner, "day", Math.max(0, Math.round(Number(row?.[2]) || 0)), shape, odd, wholeNumbers(row?.[5], 2 * DAY_WAYS_MOST) ?? []];
-};
-// A row of a region's ground (claimsOf), or null where it cannot be one.
-const claimRowOf = (row) => claimsOf({ one: [row] }, Infinity).one?.[0] ?? null;
-// How many numbers a world keeps of a row as claimsOf reads it (ground.js costOf).
-const pointsIn = (shape) => list(shape).reduce((sum, polygon) => sum + list(polygon).reduce((count, ring) => count + list(ring).length, 0), 0);
-const numbersOfRow = (row) => (row[1] === "part"
-  ? 2 * pointsIn(row[3])
-  : row[1] === "fill"
-    ? row[3].length + row[4].length + 2 * pointsIn(row[5])
-    : row[1] === "day"
-      ? pointsIn(row[3]) + row[4].length + row[5].length
-      : row.length - 1);
-const claimsOf = (value, most = CLAIMS_NUMBERS_MOST) => {
-  const out = {};
-  let kept = 0;
-  for (const [region, rows] of Object.entries(isRecord(value) ? value : {})) {
-    const id = clean(region);
-    if (!id) continue;
-    const bands = [];
-    for (const row of list(rows)) {
-      const owner = clean(row?.[0]);
-      if (row?.[1] === "part") {
-        const shape = shapeOf(row?.[3]);
-        if (owner && shape && shape.length > 0) bands.push([owner, "part", Math.max(0, Math.round(Number(row?.[2]) || 0)), shape]);
-        continue;
-      }
-      if (row?.[1] === "fill") {
-        const made = fillRowOf(owner, row);
-        if (made) bands.push(made);
-        continue;
-      }
-      if (row?.[1] === "day") {
-        const made = dayRowOf(owner, row);
-        if (made) bands.push(made);
-        continue;
-      }
-      const numbers = list(row).slice(1, 7).map(Number);
-      if (!owner || numbers.length < 6 || !numbers.every(Number.isFinite) || !(numbers[4] > 0) || Math.abs(numbers[1]) > 90 || Math.abs(numbers[3]) > 90) continue;
-      // (The further corners of a band that has more than two: whole pairs, a few at most.)
-      const more = list(row).slice(7, 7 + 2 * CLAIM_CORNERS_MORE).map(Number);
-      const corners = more.length >= 2 && more.length % 2 === 0 && more.every((value, at) => Number.isFinite(value) && (at % 2 === 0 || Math.abs(value) <= 90)) ? more.map((value) => round(value, 1e5)) : [];
-      bands.push([owner, round(numbers[0], 1e5), round(numbers[1], 1e5), round(numbers[2], 1e5), round(numbers[3], 1e5), round(numbers[4], 100), Math.max(0, Math.round(numbers[5])), ...corners]);
-    }
-    if (bands.length === 0) continue;
-    const numbers = bands.reduce((sum, row) => sum + numbersOfRow(row), 0);
-    if (kept + numbers > most) continue;
-    kept += numbers;
-    out[id] = bands;
-  }
   return out;
 };
 
-// Each region's holder in the records its claims were laid over, and how much of it each holds: only for regions
-// with claims.
+// Each region's holder in the records its ground was laid over, and how much of it each holds: only for regions
+// with ground taken in them.
 const basesOf = (value, claims) => {
   const out = {};
   for (const [region, holder] of Object.entries(isRecord(value) ? value : {})) {
@@ -723,42 +675,6 @@ const callupsOf = (value) => {
     // (Where the story said they are to form up: its towns nearest there first. run.js callUp.)
     const near = pointOf(entry?.near);
     out.push({ owner, since: clean(entry?.since, 40), want, raised, ...(near ? { near } : {}), ...(unitType ? { unitType } : {}) });
-  }
-  return out;
-};
-
-// What the last run let go of a region's ground while it ran (ground.js gone), for the map to play the days before
-// it went from: { regionId: [[to, base, [[since, row], ...]], ...] }, each the region's rows as they stood when they
-// went, the day they went, the holder in the records they were laid over, and the day each had stood as it was since.
-// null where none was kept (forces written before runs kept it): the map then plays the run from the claims alone.
-// A run keeps what it lets go within a room too (ground.js keepGone); past four times that in all, a region's eras are
-// left out whole, never cut inside one.
-const GONE_NUMBERS_MOST = 4 * GONE_ROOM_SHARE * GROUND_ROOM_MOST;
-const goneOf = (value) => {
-  if (!isRecord(value)) return null;
-  const out = {};
-  let kept = 0;
-  for (const [region, entries] of Object.entries(value)) {
-    const id = clean(region, 80);
-    if (!id) continue;
-    const eras = [];
-    let numbers = 0;
-    for (const entry of list(entries)) {
-      const to = Math.round(Number(entry?.[0]));
-      if (!Number.isFinite(to) || to < 0) continue;
-      const rows = [];
-      for (const pair of list(entry?.[2])) {
-        const since = Math.round(Number(pair?.[0]));
-        const row = claimRowOf(pair?.[1]);
-        if (!Number.isFinite(since) || !row) continue;
-        rows.push([since, row]);
-        numbers += numbersOfRow(row);
-      }
-      eras.push([to, clean(entry?.[1]), rows]);
-    }
-    if (eras.length === 0 || kept + numbers > GONE_NUMBERS_MOST) continue;
-    kept += numbers;
-    out[id] = eras;
   }
   return out;
 };
@@ -931,7 +847,11 @@ const readForces = (value) => {
     const number = Number(/(\d+)$/.exec(fleet.id)?.[1]);
     if (Number.isFinite(number) && number >= next) next = number + 1;
   }
-  const claims = claimsOf(value.claims);
+  // (The ground as the tree keeps it; a world written before keeps its records until they are read into the tree.)
+  const tree = treeOf(value.tree);
+  const claims = tree ? {} : claimsOf(value.claims);
+  const days = tree ? daysOf(value.days) : null;
+  const ofGround = tree ? Object.fromEntries(Object.keys(tree.regions).map((id) => [id, true])) : claims;
   const mustered = musteredOf(value.mustered);
   const guessed = musteredOf(value.guessed);
   const known = knownOf(value.known);
@@ -943,7 +863,7 @@ const readForces = (value) => {
   }
   // (The ways of the fleets are kept with those of the formations.)
   const tracked = new Set([...seen, ...fleets.map((fleet) => fleet.id)]);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), claims, bases: basesOf(value.bases, claims), shares: sharesOf(value.shares, claims), spots: spotsOf(value.spots, claims), callups: callupsOf(value.callups), parts: partsOf(value.parts), staffs: staffsOf(value.staffs), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), gone: goneOf(value.gone), tracks: tracksOf(value.tracks, tracked), returned: returnedOf(value.returned), postures: posturesOf([...stancesOf(value.stances), ...staffStancesOf(value.staffs), ...list(value.postures)]), holdOff: holdOffOf(value.holdOff), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas), skies: skiesOf(value.skies), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), ...(tree ? { tree } : {}), ...(Object.keys(claims).length > 0 ? { claims } : {}), ...(days ? { days } : {}), bases: basesOf(value.bases, ofGround), shares: sharesOf(value.shares, ofGround), spots: spotsOf(value.spots, ofGround), callups: callupsOf(value.callups), parts: partsOf(value.parts), staffs: staffsOf(value.staffs), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), tracks: tracksOf(value.tracks, tracked), returned: returnedOf(value.returned), postures: posturesOf([...stancesOf(value.stances), ...staffStancesOf(value.staffs), ...list(value.postures)]), holdOff: holdOffOf(value.holdOff), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas), skies: skiesOf(value.skies), ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
 };
 // The Board's operations kept as sent: as many as the Boards hold.
 const SENT_MOST = 240;
@@ -1197,6 +1117,37 @@ export const forcesForViewer = (forces, viewer) => {
   });
 };
 
+// A world's tree with each region's leaves run through `change(regionId, cells)` (cells as tree/painted.js reads them,
+// { codes, depths, names }), which gives them back changed, or null to leave the region out: written again.
+const treeChanged = (tree, change) => {
+  if (!tree) return { tree: null, regions: new Set() };
+  const names = [];
+  const table = new Map();
+  const regions = {};
+  for (const [id, row] of Object.entries(tree.regions)) {
+    const own = change(id, readCells(row, tree.names), true);
+    const side = row.s ? change(id, readCells(row.s, tree.names), false) : null;
+    const ownRow = own ? writeCells(own, table, names) : null;
+    const sideRow = side ? writeCells(side, table, names) : null;
+    if (ownRow || sideRow) regions[id] = { ...(ownRow ?? {}), ...(sideRow ? { s: sideRow } : {}) };
+  }
+  return { tree: { v: 1, names, regions }, regions: new Set(Object.keys(regions)) };
+};
+// Leaves named again (`to(name)`: the new name, or "" to let the leaf go), and those of `holder` let go (its ground
+// is the region's holder in the records').
+const renamedCells = (cells, to, holder = "") => {
+  const out = { codes: [], depths: [], names: [] };
+  const base = clean(holder).toLowerCase();
+  for (let at = 0; at < cells.codes.length; at += 1) {
+    const name = clean(to(cells.names[at]));
+    if (!name || (base && name.toLowerCase() === base)) continue;
+    out.codes.push(cells.codes[at]);
+    out.depths.push(cells.depths[at]);
+    out.names.push(name);
+  }
+  return out.codes.length > 0 ? out : null;
+};
+
 // The forces with a country or a group renamed: everything of the old name's is the new name's.
 export const renameInForces = (forces, from, to) => {
   const all = normalizeForces(forces);
@@ -1220,11 +1171,12 @@ export const renameInForces = (forces, from, to) => {
   const renamed = (band) => {
     const owned = is(band[0]) ? [name, ...band.slice(1)] : band;
     // (A fill names those it was taken from as well.)
-    return owned[1] === "fill" && owned[3].some(is) ? [...owned.slice(0, 3), [...new Set(owned[3].map((other) => (is(other) ? name : other)))], ...owned.slice(4)] : owned;
+    return owned[1] === "fill" && Array.isArray(owned[3]) && owned[3].some(is) ? [...owned.slice(0, 3), [...new Set(owned[3].map((other) => (is(other) ? name : other)))], ...owned.slice(4)] : owned;
   };
-  for (const [region, bands] of Object.entries(all.claims)) claims[region] = bands.map(renamed);
-  // (And what the last run let go, which the map plays its days before from.)
-  const gone = all.gone ? Object.fromEntries(Object.entries(all.gone).map(([region, eras]) => [region, eras.map(([to, base, rows]) => [to, is(base) ? name : base, rows.map(([since, row]) => [since, renamed(row)])])])) : all.gone;
+  for (const [region, bands] of Object.entries(all.claims ?? {})) claims[region] = bands.map(renamed);
+  // (The tree's and the days' holders are names in their tables: renamed there.)
+  const tree = all.tree ? { ...all.tree, names: all.tree.names.map((entry) => (is(entry) ? name : entry)) } : null;
+  const days = all.days ? { ...all.days, names: all.days.names.map((entry) => (is(entry) ? name : entry)) } : null;
   return read({
     ...all,
     formations: all.formations.map((formation) => swap(formation)),
@@ -1233,8 +1185,9 @@ export const renameInForces = (forces, from, to) => {
     callups: all.callups.map((callup) => swap(callup)),
     parts: all.parts.map((part) => ({ ...swap(part), order: swap(part.order, "target") })),
     staffs: all.staffs.map((entry) => swap(entry)),
-    claims,
-    gone,
+    ...(tree ? { tree } : {}),
+    ...(days ? { days } : {}),
+    ...(Object.keys(claims).length > 0 ? { claims } : {}),
     bases,
     shares,
     spots,
@@ -1264,25 +1217,19 @@ export const withoutPolityInForces = (forces, code, { heirOf = () => "", holderO
   const gone = clean(code).toLowerCase();
   if (!gone) return all;
   const is = (owner) => clean(owner).toLowerCase() === gone;
-  const claims = {};
   const bases = {};
   const shares = {};
   const spots = {};
-  for (const [region, rows] of Object.entries(all.claims)) {
+  // Its own ground: its heir's, or the region's holder's (where nobody is named at all, there is nobody for it to be).
+  // Kept as that one's: ground of the region's holder in the records is the region's own again.
+  const { tree, regions } = treeChanged(all.tree, (region, cells) => {
     const holder = clean(holderOf(region));
     const to = clean(heirOf(region)) || holder;
-    const kept = [];
-    for (const row of rows) {
-      // Its own ground: its heir's, or the region's holder's. Kept as that one's, not let go: a row lies over the older
-      // rows of the region, and let go, a third holder's ground it had taken would show through it again as that
-      // holder's. (Where nobody is named at all, there is nobody for it to be.)
-      if (is(row[0]) && !to) continue;
-      const owned = is(row[0]) ? [to, ...row.slice(1)] : row;
-      // (A fill names those it was taken from as well.)
-      kept.push(owned[1] === "fill" && owned[3].some(is) ? [...owned.slice(0, 3), [...new Set(owned[3].map((other) => (is(other) ? to || holder : other)).filter(Boolean))], ...owned.slice(4)] : owned);
-    }
-    if (kept.length === 0 || kept.every((row) => holder && clean(row[0]).toLowerCase() === holder.toLowerCase())) continue;
-    claims[region] = kept;
+    return renamedCells(cells, (owner) => (is(owner) ? to : owner), holder);
+  });
+  for (const region of regions) {
+    const holder = clean(holderOf(region));
+    const to = clean(heirOf(region)) || holder;
     bases[region] = is(all.bases[region]) ? holder : all.bases[region];
     if (all.shares[region]) {
       shares[region] = {};
@@ -1309,7 +1256,7 @@ export const withoutPolityInForces = (forces, code, { heirOf = () => "", holderO
     callups: all.callups.filter((callup) => !is(callup.owner)),
     parts: all.parts.filter((part) => !is(part.owner)),
     staffs: all.staffs.filter((entry) => !is(entry.owner)),
-    claims,
+    ...(tree ? { tree } : {}),
     bases,
     shares,
     spots,
@@ -1332,28 +1279,22 @@ export const withPartHandedOver = (forces, regionId, from, to, { holder = "" } =
   const region = clean(regionId);
   const giver = clean(from).toLowerCase();
   const name = clean(to);
-  const rows = all.claims[region];
-  if (!region || !giver || !name || giver === name.toLowerCase() || !Array.isArray(rows)) return all;
+  if (!region || !giver || !name || giver === name.toLowerCase() || !all.tree?.regions?.[region]) return all;
   const is = (owner) => clean(owner).toLowerCase() === giver;
-  if (!rows.some((row) => is(row[0])) && !(all.shares[region] && Object.keys(all.shares[region]).some(is))) return all;
-  const kept = rows.map((row) => {
-    const owned = is(row[0]) ? [name, ...row.slice(1)] : row;
-    // (A fill names those it was taken from as well.)
-    return owned[1] === "fill" && owned[3].some(is) ? [...owned.slice(0, 3), [...new Set(owned[3].map((other) => (is(other) ? name : other)))], ...owned.slice(4)] : owned;
-  });
-  const claims = { ...all.claims };
+  const row = all.tree.regions[region];
+  const held = [...readCells(row, all.tree.names).names, ...readCells(row.s, all.tree.names).names];
+  if (!held.some(is) && !(all.shares[region] && Object.keys(all.shares[region]).some(is))) return all;
+  const now = clean(holder) || clean(all.bases[region]);
+  const { tree, regions } = treeChanged(all.tree, (id, cells) => (id === region ? renamedCells(cells, (owner) => (is(owner) ? name : owner), now) : cells));
   const bases = { ...all.bases };
   const shares = { ...all.shares };
   const spots = { ...all.spots };
-  const now = clean(holder) || clean(all.bases[region]);
-  if (now && kept.every((row) => clean(row[0]).toLowerCase() === now.toLowerCase())) {
-    delete claims[region];
+  if (!regions.has(region)) {
     delete bases[region];
     delete shares[region];
     delete spots[region];
-    return read({ ...all, claims, bases, shares, spots });
+    return read({ ...all, tree, bases, shares, spots });
   }
-  claims[region] = kept;
   if (now) bases[region] = now;
   if (all.shares[region]) {
     shares[region] = {};
@@ -1369,7 +1310,7 @@ export const withPartHandedOver = (forces, regionId, from, to, { holder = "" } =
       spots[region][into] = [...(spots[region][into] ?? []), ...points];
     }
   }
-  return read({ ...all, claims, bases, shares, spots });
+  return read({ ...all, tree, bases, shares, spots });
 };
 
 // A country's formations, and those of one of its armies.

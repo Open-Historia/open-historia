@@ -5,11 +5,13 @@ import assert from "node:assert/strict";
 import { emptyForces, withFormations, withOrder } from "../../runtime/forces/state.js";
 import { readFileSync } from "node:fs";
 import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, armyFeatures, formationFeatures, groundFeatures, orderFeatures, skyFeatures, supplyFeatures } from "./forcesFeatures.js";
-import { getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
+import { forcesGroundSettled, getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { getForcesGroundIds, getGroundWantedIds, resetFrontGroundForTest, setForcesGroundIds, setGroundWantedIds, subscribeForcesGroundIds } from "./frontGround.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
-import { groundJobs } from "./forcesGroundJobs.js";
+import { groundAt, groundJobs } from "./forcesGroundJobs.js";
 import { worldOf } from "../../runtime/forces/testKit.js";
+import { createGround } from "../../runtime/forces/ground.js";
+import { holdersOf } from "../../runtime/forces/parties.js";
 
 const army = () => {
   const [forces, made] = withFormations(emptyForces(), [
@@ -165,29 +167,38 @@ test("the regions drawn here are told to the political map beside the battlefiel
   const kit = worldOf({ layout: ["AB"], legend: { A: "Aland", B: "Borduria" }, step: 2 });
   const id = kit.id(0, 1);
   const [lng, lat] = kit.place(0, 1);
-  const jobs = (bands) => groundJobs({ atlas: kit.atlas, claims: { [id]: bands }, landOf: (region) => kit.map.owners.get(region) ?? "" });
+  const landOf = (region) => kit.map.owners.get(region) ?? "";
+  // (The ground as the engine paints it: tree/painted.js leaves, as the world keeps them.)
+  const jobs = (bands) => {
+    const ground = createGround(kit.atlas, holdersOf(kit.atlas, kit.input()));
+    for (const [from, to] of bands) ground.claim("Aland", from, to, 10, [kit.region(0, 1)]);
+    return groundJobs({ atlas: kit.atlas, ground: groundAt({ tree: ground.write().tree }), landOf });
+  };
+  const map = { key: "test", atlas: kit.atlas };
   const shown = [];
   const unsubscribe = subscribeForcesGround((regions) => shown.push(regions.map((region) => region.key)));
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 150));
-  setForcesGroundJobs(jobs([["Aland", lng, lat, lng + 0.3, lat, 10, 1]]));
+  const settled = async () => {
+    for (let tries = 0; tries < 400 && !forcesGroundSettled(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+  setForcesGroundJobs(jobs([[[lng, lat], [lng + 0.3, lat]]]), Infinity, map);
   assert.equal(getForcesGround().length, 0, "nothing is drawn of a region until its shapes are in");
   await settled();
   assert.equal(getForcesGround().length, 1);
   assert.deepEqual(getForcesGround()[0].shapes.fills.map((fill) => fill.land).sort(), ["Aland", "Borduria"]);
   const first = getForcesGround()[0];
   assert.equal(first.day, Infinity, "drawn as the ground stands where no day of a run is asked for");
-  setForcesGroundJobs(jobs([["Aland", lng, lat, lng + 0.3, lat, 10, 1]]));
+  setForcesGroundJobs(jobs([[[lng, lat], [lng + 0.3, lat]]]), Infinity, map);
   await settled();
   assert.equal(getForcesGround()[0], first, "the same ground is not worked out again");
-  setForcesGroundJobs(jobs([["Aland", lng, lat, lng + 0.3, lat, 10, 1], ["Aland", lng, lat, lng, lat + 0.3, 10, 2]]), 4);
+  setForcesGroundJobs(jobs([[[lng, lat], [lng + 0.3, lat]], [[lng, lat], [lng, lat + 0.3]]]), 4, map);
   assert.equal(getForcesGround()[0], first, "it goes on being drawn as it was until its new shapes are in");
   await settled();
   assert.notEqual(getForcesGround()[0].key, first.key);
   assert.equal(getForcesGround()[0].day, 4, "the shapes carry the day of the run they were drawn as of");
   // A region the run takes ground in later is drawn here from the first, whole, with nothing taken in it yet.
-  const later = groundJobs({ atlas: kit.atlas, claims: {}, landOf: (region) => kit.map.owners.get(region) ?? "", also: new Set([id]) });
-  assert.deepEqual(later.map((entry) => [entry.id, entry.job.bands.length]), [[id, 0]]);
-  assert.equal(groundJobs({ atlas: kit.atlas, claims: {}, landOf: (region) => kit.map.owners.get(region) ?? "" }).length, 0);
+  const later = groundJobs({ atlas: kit.atlas, ground: new Map(), landOf, also: new Set([id]) });
+  assert.deepEqual(later.map((entry) => [entry.id, entry.job.painted.codes.length]), [[id, 0]]);
+  assert.equal(groundJobs({ atlas: kit.atlas, ground: new Map(), landOf }).length, 0);
   setForcesGroundJobs([]);
   assert.equal(getForcesGround().length, 0, "a region with no ground taken in it any more is let go at once");
   assert.equal(shown.length, 3);

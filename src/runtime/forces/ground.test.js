@@ -2,11 +2,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { samplesOf } from "./atlas.js";
-import { CLAIMS_PER_REGION_MOST, CONTACT_KM, FINISH_SHARE, LINE_GAP, MOP_UP_DAYS, STOCK_DAYS, TAKE_KM } from "./constants.js";
+import { CONTACT_KM, FINISH_SHARE, LINE_GAP, MOP_UP_DAYS, STOCK_DAYS, TAKE_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { SPOTS_MOST, createGround } from "./ground.js";
 import { holdersOf } from "./parties.js";
 import { war, worldOf } from "./testKit.js";
+import { readCells } from "./tree/painted.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 const atWar = [war("Aland", "Borduria")];
@@ -16,7 +17,7 @@ const steps = (run, days) => {
 };
 const share = (run, region, name) => run.ground.sharesOf(region).get(name.toLowerCase())?.share ?? 0;
 
-test("the ground itself: a place is held by the newest band over it, else by its region's holder in the records", () => {
+test("the ground itself: a place is held by the leaf it lies in, painted by the newest band over it, else by its region's holder in the records", () => {
   const kit = worldOf({ layout: ["AB"], legend, step: 2 });
   const holders = holdersOf(kit.atlas, kit.input());
   const ground = createGround(kit.atlas, holders);
@@ -32,7 +33,7 @@ test("the ground itself: a place is held by the newest band over it, else by its
   assert.equal(ground.holderAt(lng, lat + 0.3), "Borduria", "thirty-three is not");
   assert.equal(ground.holderAt(lng + 0.7, lat), "Aland", "round its end as far as it is broad");
   assert.equal(ground.holderAt(lng + 0.9, lat), "Borduria");
-  // How much of the region each holds is measured at places spread through it, and adds up to all of it.
+  // How much of the region each holds is the area of its leaves, and adds up to all of it.
   const shares = ground.sharesOf(region);
   const aland = shares.get("aland").share;
   assert.ok(aland > 0.1 && aland < 0.4, `${aland}`);
@@ -43,14 +44,19 @@ test("the ground itself: a place is held by the newest band over it, else by its
   ground.claim("Borduria", [lng, lat - 0.3], [lng, lat + 0.3], 10, [region]);
   assert.equal(ground.holderAt(lng, lat), "Borduria");
   assert.equal(ground.holderAt(lng - 0.4, lat), "Aland");
-  // A band wholly under a newer one is let go; its own holder's band on untouched ground is never kept.
+  // Painted over, the ground under a newer band is the newer's, leaf by leaf, and what lay there is gone; the halves of
+  // a holder's ground alike are joined again in the evening. Its own holder's ground painted is no ground taken.
   ground.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 60, [region]);
-  assert.equal(ground.write().claims[kit.id(0, 1)].length, 1);
+  const leaves = () => readCells(ground.write().tree.regions[kit.id(0, 1)], ground.write().tree.names);
+  const painted = leaves().codes.length;
+  ground.tick();
+  assert.ok(leaves().codes.length < painted, `joined in the evening: ${leaves().codes.length} leaves of ${painted}`);
+  assert.deepEqual([...new Set(leaves().names)], ["Aland"]);
   ground.claim("Aland", kit.place(0, 0), kit.place(0, 0), 20, [kit.region(0, 0)]);
   assert.equal(ground.has(kit.region(0, 0)), false);
   // Kept by a world and read again, it is the same ground.
   const kept = ground.write();
-  assert.equal(kept.clock, 1);
+  assert.equal(kept.clock, 2);
   const again = createGround(kit.atlas, holders, JSON.parse(JSON.stringify(kept)));
   assert.equal(again.holderAt(lng, lat), "Aland");
   assert.deepEqual(again.write(), kept);
@@ -112,7 +118,7 @@ test("a border moves with the troops, inside a region: what they have covered is
   assert.ok(taken > 0.03 && taken < 0.6, `it holds part of the region (${taken})`);
   // The world keeps it.
   const kept = run.result().forces;
-  assert.ok(kept.claims[kit.id(0, 1)].length > 0);
+  assert.ok(kept.tree.regions[kit.id(0, 1)]?.c.length > 0);
   assert.equal(kept.clock, 6);
   // And a turn later it goes on from there: the border is where it was left.
   kit.forces = kept;
@@ -271,7 +277,7 @@ test("troops sent to fight without taking ground are supplied close to their own
   assert.equal(troopOf(run, near).stock, STOCK_DAYS[2]);
   assert.equal(troopOf(run, deep).feed, 0, "a hundred kilometres in, on ground nobody has taken, it is not");
   assert.ok(troopOf(run, deep).stock < STOCK_DAYS[2] / 2);
-  assert.deepEqual(run.result().forces.claims, {}, "and neither took anything: they were only told to move");
+  assert.deepEqual(run.result().forces.tree.regions, {}, "and neither took anything: they were only told to move");
 });
 
 test("a base in a country that gives leave is fed by its host; with no leave it is not", () => {
@@ -327,20 +333,16 @@ test("a war ends with the ground as the troops left it: settled, owned, and read
   run.step();
   assert.equal(run.ground.holderAt(...west), "Aland", "what Aland's troops took is Aland's");
   assert.equal(run.ground.holderAt(...east), "Borduria", "and what they did not, Borduria's");
-  // Settled: the records follow the most of it, and the rest is kept as a part, traced from the strokes.
+  // Settled: the records follow the most of it, and its leaves are kept as they are: Aland's are the region's own in the
+  // records now, Borduria's are Borduria's.
   assert.equal(run.holders.holder(region), "Aland", "the region is Aland's in the records: it holds the most of it");
   const forces = run.result().forces;
-  assert.ok(forces.claims[id].every((row) => row[1] === "part"), "kept as parts, not strokes");
-  assert.deepEqual(forces.claims[id].map((row) => row[0]), ["Borduria"]);
-  // (Made simpler as a day's taking is: where it runs on past the region's border, its corners are let go, and every
-  // place of the region is held as it was.)
-  const corners = (shape) => shape.flat(1).reduce((sum, ring) => sum + ring.length, 0);
-  assert.ok(corners(forces.claims[id][0][3]) < corners(run.ground.trace(region, "Borduria")) / 2, `${corners(forces.claims[id][0][3])} corners against ${corners(run.ground.trace(region, "Borduria"))} traced`);
+  assert.deepEqual([...new Set(readCells(forces.tree.regions[id], forces.tree.names).names)], ["Borduria"], "kept as the leaves it holds");
   assert.equal(forces.bases[id], "Aland");
   assert.ok(forces.shares[id].Aland > 0.5 && forces.shares[id].Borduria > 0.2, JSON.stringify(forces.shares[id]));
   // Another evening changes nothing: settled ground stays as it is.
   run.step();
-  assert.deepEqual(run.result().forces.claims[id], forces.claims[id]);
+  assert.deepEqual(run.result().forces.tree.regions[id], forces.tree.regions[id]);
   // The next turn, the world's records as this one left them: the same border.
   const next = worldOf({ layout: ["AB"], legend, step: 2, control: { [id]: "Aland" } });
   next.forces = forces;
@@ -421,31 +423,4 @@ test("the story hands one holder's part of a region to another, and the rest sta
   assert.equal(other.ground.holderAt(...east, region), "Borduria", "Borduria's part stays Borduria's");
   const shares = other.result().forces.shares[id];
   assert.ok(shares.Neutralia > 0.5 && shares.Borduria > 0.2, JSON.stringify(shares));
-});
-
-test("a region with more bands than are kept folds them into the ground they come to: nothing taken is forgotten", () => {
-  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
-  const holders = holdersOf(kit.atlas, kit.input());
-  const ground = createGround(kit.atlas, holders);
-  const region = kit.region(0, 1);
-  const [lng, lat] = kit.place(0, 1);
-  // Aland's first band, long ago, through the west of the region; then short strokes up and down its east, never
-  // wholly over one another, until there are as many as are kept.
-  ground.claim("Aland", [lng - 0.6, lat - 0.3], [lng - 0.6, lat + 0.3], 15, [region]);
-  const first = [lng - 0.6, lat];
-  for (let at = 0; at < CLAIMS_PER_REGION_MOST - 1; at += 1) {
-    const y = lat - 0.8 + ((at * 0.6180339887) % 1) * 1.6;
-    const x = lng + 0.3 + ((at * 0.41421356) % 1) * 0.4;
-    ground.claim(at % 3 === 0 ? "Borduria" : "Aland", [x, y], [x + 0.001, y + 0.001], 2, [region]);
-  }
-  const before = ground.shareOf(region, (name) => name === "Aland");
-  assert.equal(ground.write().claims[kit.id(0, 1)].length, CLAIMS_PER_REGION_MOST);
-  // One more: past the most kept.
-  ground.claim("Borduria", [lng + 0.9, lat], [lng + 0.9, lat + 0.001], 2, [region]);
-  const kept = ground.write().claims[kit.id(0, 1)];
-  assert.ok(kept.length <= 3, `${kept.length} records: Aland's ground and Borduria's beyond the records' own, and the newest band over them`);
-  assert.equal(ground.holderAt(...first, region), "Aland", "the first ground taken is Aland's still");
-  assert.equal(ground.settled(region), false, "a region folded is not settled: it is still fought over");
-  const after = ground.shareOf(region, (name) => name === "Aland");
-  assert.ok(Math.abs(after - before) < 0.05, `Aland held ${before.toFixed(3)} and holds ${after.toFixed(3)}`);
 });

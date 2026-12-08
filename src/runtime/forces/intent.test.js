@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { buildBriefing } from "./briefing.js";
 import { CONTACT_KM, LINK_KM, TRIAL_FIDELITY } from "./constants.js";
 import { offsetBy } from "./globe.js";
-import { corridorKm, detourKm, keepToIntent, nearestOnWay, ringClosed } from "./intent.js";
+import { corridorKm, detourKm, intentMorning, keepToIntent, nearestOnWay, ringClosed, strays } from "./intent.js";
 import { war, worldOf } from "./testKit.js";
 
 // "make troop movements work more like in the old war engine where they can work together coherently and the path
@@ -188,6 +188,56 @@ test("a group conquering past ground it has nearly surrounded closes the ring, a
   const order = intent.run.orders.find((entry) => entry.id === intent.order.id);
   assert.ok(order.notes.some((entry) => entry.text.startsWith("Closing the ring round")), `told (${order.notes.map((entry) => entry.text)})`);
   assert.equal(order.state, "done", "and the order still ends where it ends");
+});
+
+test("only a formation closing a ring may stray past its corridor, and only until the ring is sealed or its errand ends", () => {
+  // The ring of the test before: Aland's group conquering east some 60 km below its top row.
+  const make = () => {
+    const kit = worldOf({ layout: ["AAAAAAAAAA", "ABBBBBBBBB", "ABBBBBBBBB", "ABBBBBBBBB"], legend, wars: atWar, north: NORTH, era: ERA });
+    const m = kit.atlas.measure;
+    const [sx] = kit.place(1, 0);
+    const y = offsetBy(sx, 9.5, 0, -60, m)[1];
+    const group = [0, 1, 2, 3].map((index) => kit.stand("Aland", 1, 0, { lng: sx, lat: offsetBy(sx, y, 0, (index - 1.5) * 6, m)[1], mode: "conquer" }));
+    kit.order({ owner: "Aland", by: "player", kind: "move", units: group.map((troop) => troop.id), to: [kit.place(1, 4)[0], y] });
+    return { kit, run: kit.begin({ players: ["Aland"] }) };
+  };
+  const corridor = corridorKm(ERA);
+  // Followed day by day: those sent to close a ring, whether one went past its corridor on that errand (and the day it
+  // was), and how each errand ended.
+  const { run } = make();
+  const closing = new Set();
+  const done = new Set();
+  let sentOn = -1;
+  for (let day = 0; day < 22; day += 1) {
+    run.step();
+    for (const troop of run.troops) {
+      if (strays(troop)) {
+        closing.add(troop);
+        if (sentOn < 0 && nearestOnWay(run.atlas.measure, troop.detour.way, troop.lng, troop.lat).km > corridor) sentOn = run.day;
+      } else if (closing.has(troop)) done.add(troop);
+    }
+  }
+  assert.ok(closing.size > 0, "some are sent to close the ring");
+  assert.ok(sentOn >= 0, "one walks past its corridor to seal it");
+  assert.equal(done.size, closing.size, "and once the ring is sealed or its errand ends, none is let stray any more");
+  for (const troop of closing) assert.equal(strays(troop), false);
+  // The same war again to the day one was past its corridor: any other errand that far off its way is given up the next
+  // morning; the closer's own, still walking and the ring not sealed, is not.
+  const { kit, run: again } = make();
+  while (again.day < sentOn) again.step();
+  const troop = again.troops.find((each) => strays(each) && nearestOnWay(again.atlas.measure, each.detour.way, each.lng, each.lat).km > corridor);
+  assert.ok(troop);
+  const ring = troop.detour;
+  const far = offsetBy(troop.lng, troop.lat, 0, corridor + 15, again.atlas.measure);
+  [troop.lng, troop.lat] = far;
+  troop.moved = 10;
+  troop.detour = { ...ring, kind: "aid", crossing: undefined };
+  intentMorning(again);
+  assert.equal(troop.detour, null, "an errand past its corridor is given up");
+  // (Its way across still Borduria's: not sealed.)
+  troop.detour = { ...ring, day: again.day, crossing: [kit.place(2, 6), kit.place(2, 7)] };
+  intentMorning(again);
+  assert.equal(troop.detour?.kind, "ring", "a ring still being closed is not");
 });
 
 test("its formations go to the help of one of their own that the enemy attacks", () => {

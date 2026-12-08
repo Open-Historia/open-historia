@@ -68,7 +68,7 @@ import { eventPartyNames } from "./eventParties.js";
 export const SEARCH_BUDGET = 16000;
 export const COMMANDER_SEARCH = Object.freeze({ shortlist: 3, days: 4, budget: SEARCH_BUDGET });
 // And the ground: a war's day works out the ground its troops take in full (every stroke, line and neck, the narrow
-// ground closed, each evening's taking laid down and traced, regions settled into parts: runtime/forces/taking.js),
+// ground closed, each day painted into the ground tree at its finest, regions settled: runtime/forces/taking.js, ground.js),
 // for every skip, whatever its length: the forecast and the applied run alike (the owner, 2026-12-01: every skip in
 // full detail). Only the commanders' copies of the war, trying their plans, work it out coarsely (constants.js
 // TRIAL_FIDELITY: planner.js). (A skip of more than a fortnight was once worked out as coarsely as those copies, to be
@@ -307,8 +307,8 @@ export const wingsOf = (world) => list(world?.units)
 //   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
 //   command   who leads the countries nobody plays, as a staff's `command` (runtime/forces/staff.js): the
 //             commander, by what it has learnt, where none is given
-//   drawFills whether what falls for being surrounded is to be drawn: the run traces each fill's outline
-//             (runtime/forces/ground.js traceFill) for the map
+//   drawFills whether what falls for being surrounded is to be drawn: the run hands out the leaves each fill took
+//             (runtime/forces/ground.js fill) for the map
 //   recordTracks  whether the way each formation goes is kept with its forces, for the map's arrows
 //             (runtime/forces/tracks.js): for a turn's run, whose forces the world keeps
 //   fidelity  how finely its ground is worked out (constants.js; groundFidelityOf a turn's days, for the game)

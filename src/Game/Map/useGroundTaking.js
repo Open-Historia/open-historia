@@ -2,10 +2,10 @@
 // While a skip's war is played on the map (forcesPlay.js: the events stepped through, or the run played out), the
 // ground taken grows behind the troops in the frames the counters and the arrows are drawn in, for the same moment
 // (frameOf). The ground's whole shapes are worked out off the page as they stood at the last evening passed
-// (forcesGround.js, a day at a time, and they may come in a little later); the rows laid since the evening the
-// shapes of a region were drawn as of are drawn here over them: the days gone by whole, the day under way as far as
-// each formation has got (forcesTaking.js). As each region's newer shapes are drawn on the map, what they hold is no
-// longer drawn here.
+// (forcesGround.js, a day at a time, and they may come in a little later); the days' takings since the evening the
+// shapes of a region were drawn as of are drawn here over them: the days gone by whole, the day under way as the
+// troops have passed its places (forcesTaking.js). As each region's newer shapes are drawn on the map, what they hold
+// is no longer drawn here.
 //
 // Drawn as the old engine drew its ground (FrontLayers.jsx, frontPaint.js): a picture laid over the map, each
 // holder's colour painted in it solid and the whole of it laid on at the strength the map gives a country's land.
@@ -14,19 +14,15 @@
 // drawing of those regions' ground is left out while the picture holds them (the feature state `taking` of the
 // ground's source, ForcesLayers.jsx). The borders stay the map's, as last worked out.
 //
-// A day's taking (the day's strokes of a region as the engine laid them down that evening: forcesTaking.js) is
-// painted over its own day as the troops of its holder passed its places that day; and so, in a world written before
-// the engine kept its days, a part it folded a region's rows into during the run, from the run's first morning. The
-// moment each place was passed is read on a grid over the shape on the picture, once for each laying out of the
-// picture, and each frame the shape is painted through a mask of the places passed by then.
+// A day's taking (the leaves of a region whose holder changed that day, a holder's together: forcesTaking.js) is
+// painted over its own day as the troops of its holder passed its places that day. The moment each place was passed
+// is read on a grid over the shape on the picture, once for each laying out of the picture, and each frame the shape
+// is painted through a mask of the places passed by then.
 //
 // Kept quick: the picture covers only the regions being drawn, as far round the view as is seen; their shapes and
 // the days gone by are painted once (each day, or as the shapes come in) and kept, and each frame only the day
 // under way is cut and painted over them. With "Troops marching" reduced the clock jumps (forcesPlay.js steer) and
-// so does this: it draws the ground as it stood on the day the clock stands at, the day's whole shapes and a part
-// the engine folded as far as the troops had passed it by then, and nothing moves. (It drew nothing at all with the
-// motion reduced, and stood at an event dated before a fold, the map showed none of the ground taken in that region,
-// the month before's with it.)
+// so does this: it draws the ground as it stood on the day the clock stands at, and nothing moves.
 
 import { useEffect, useRef } from "react";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
@@ -281,13 +277,6 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
         path.closePath();
       }
     };
-    // A band's ring, always gone round the same way: the bands of one run of a holder's are one path, filled by
-    // "nonzero", where two that overlap are one ground only if they turn the same way.
-    const traceBand = (path, ring) => {
-      let twice = 0;
-      for (let at = 0, before = ring.length - 1; at < ring.length; before = at, at += 1) twice += ring[before][0] * ring[at][1] - ring[at][0] * ring[before][1];
-      traceRings(path, [twice < 0 ? [...ring].reverse() : ring]);
-    };
     const regionPath = (id) => {
       let path = layout.paths.get(id);
       if (!path) {
@@ -387,42 +376,20 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
       context.save();
       context.clip(regionPath(id), "evenodd");
       shiftFor(id);
-      // (Painted a run of one holder's at a time, each run as one path: the newest over the older.)
-      let path = null;
-      let colour = "";
-      const flush = () => {
-        if (!path) return;
-        context.fillStyle = colour;
-        context.fill(path, "nonzero");
-        path = null;
-      };
+      // (Each taking by itself, the newest over the older; its own holes are its own.)
       for (const entry of entries) {
-        const piece = at === null ? entry : shownOf(entry, at);
-        const drawn = ringOf(piece, region.kx, region.ky);
+        const drawn = ringOf(at === null ? entry : shownOf(entry, at));
         if (!drawn) continue;
-        const next = colourRef.current(entry.owner, id);
-        if (next !== colour) {
-          flush();
-          colour = next;
-        }
-        path ??= new Path2D();
-        if (drawn.ring) traceBand(path, drawn.ring);
-        else if (drawn.rings) for (const ring of drawn.rings) traceBand(path, ring);
-        else if (drawn.reveal) {
-          flush();
-          paintRevealed(context, id, entry, drawn.at, colour);
-        } else {
-          // (A part's own holes are its own: painted by itself.)
-          flush();
-          path = new Path2D();
+        const colour = colourRef.current(entry.owner, id);
+        if (drawn.reveal) paintRevealed(context, id, entry, drawn.at, colour);
+        else {
+          const path = new Path2D();
           for (const polygon of drawn.polygons ?? []) traceRings(path, polygon);
           context.fillStyle = colour;
           context.fill(path, "evenodd");
-          path = null;
         }
         rows += 1;
       }
-      flush();
       context.restore();
       return rows;
     };

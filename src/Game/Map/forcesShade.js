@@ -1,7 +1,7 @@
 /*! Open Historia — the war room's shading of the ground on the forces engine © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // What the war room shades on the map (WarRoomLayers.jsx warroom-shade-fill), read from the forces engine's own
-// ground (runtime/forces/ground.js): who holds a place is asked of it, place by place, as everything that asks who
-// holds a place asks it.
+// ground as a world keeps it (runtime/forces/tree/saved.js): who holds a place is asked of it, place by place, as
+// everything that asks who holds a place asks it.
 //
 //   rehearsalShade   the days ahead rehearsed (AI/forcesApply.js rehearseForces): the ground the player would gain
 //                    (green) and lose (red) by the end of them, against the ground as it stands now. "show the
@@ -13,16 +13,29 @@
 //
 // Pure, and runs in bare node.
 
-import { createGround } from "../../runtime/forces/ground.js";
+import { savedGround } from "../../runtime/forces/tree/saved.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { acrossLink } from "../../runtime/forces/atlas.js";
 import { arrivesAt, networkOf, readLevels } from "../../runtime/forces/supply.js";
 import { commandSea } from "../../runtime/forces/naval.js";
 import { regionPolygons } from "./forcesGroundJobs.js";
-import { insideOf } from "./forcesGroundShapes.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const list = (value) => (Array.isArray(value) ? value : []);
+// Whether a place lies inside some polygons (a MultiPolygon's coordinates, holes and all): (lng, lat) => boolean.
+const insideOf = (polygons) => (lng, lat) => {
+  let inside = false;
+  for (const polygon of polygons) {
+    for (const ring of polygon) {
+      for (let at = 0, before = ring.length - 1; at < ring.length; before = at, at += 1) {
+        const [ax, ay] = ring[before];
+        const [bx, by] = ring[at];
+        if ((ay > lat) !== (by > lat) && lng < ((bx - ax) * (lat - ay)) / (by - ay) + ax) inside = !inside;
+      }
+    }
+  }
+  return inside;
+};
 // A region is read across in this many rows over its longer side.
 export const SHADE_ROWS = 40;
 
@@ -203,7 +216,7 @@ export const supplyShade = ({ atlas, holders, ground, relations, lines = null, c
 // A rehearsal's gains and losses for the player. { shade: FeatureCollection of { kind: "gained" | "lost" }, km2:
 // { gained, lost } }.
 //   atlas, holders   the map, and who holds each region by the records now (runtime/forces/report.js readGround)
-//   before           the forces as they stand: { clock, claims, bases }
+//   before           the forces as they stand (their `tree`, `bases`, `shares`)
 //   after            the forces at the end of the rehearsal (its result's `forces`)
 //   flips            the regions handed over whole in it ([{ regionId, to }], in the order they fell)
 export const rehearsalShade = ({ atlas, holders, before = {}, after = {}, flips = [], player = "" } = {}) => {
@@ -216,15 +229,9 @@ export const rehearsalShade = ({ atlas, holders, before = {}, after = {}, flips 
     if (index !== undefined && flip.to) handed.set(index, flip.to);
   }
   const holdersAfter = { ...holders, holder: (index) => (handed.has(index) ? handed.get(index) : holders.holder(index)) };
-  const then = createGround(atlas, holders, { clock: before.clock, claims: before.claims, bases: before.bases });
-  const later = createGround(atlas, holdersAfter, { clock: after.clock, claims: after.claims, bases: after.bases });
-  const regions = new Set(handed.keys());
-  for (const claims of [before.claims, after.claims]) {
-    for (const id of Object.keys(claims && typeof claims === "object" ? claims : {})) {
-      const index = atlas.indexOf.get(id);
-      if (index !== undefined) regions.add(index);
-    }
-  }
+  const then = savedGround(atlas, holders, before);
+  const later = savedGround(atlas, holdersAfter, after);
+  const regions = new Set([...handed.keys(), ...then.regions(), ...later.regions()]);
   const shaded = [...regions].sort((one, other) => one - other).map((index) => shadeRegion(atlas, index, (lng, lat) => {
     const was = nameKey(then.holderAt(lng, lat, index)) === own;
     const will = nameKey(later.holderAt(lng, lat, index)) === own;

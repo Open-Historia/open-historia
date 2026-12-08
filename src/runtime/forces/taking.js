@@ -105,7 +105,7 @@
 import { forceGroupName } from "../groups.js";
 import { acrossLink, inRegion, linkPlace, samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
-import { cosine, drawFrom, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
+import { cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { enemyNearShape } from "./lines.js";
 import { foesNear, sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
@@ -168,8 +168,9 @@ const captorOf = (run, taker, region) => {
 
 // A region is handed over in the world's records. Tells the run each change as
 // the game applies them (a `control` of the land, a `groupTake` or
-// `groupRelease` of an area), and lets the region's bands go: all of it is its
-// new holder's.
+// `groupRelease` of an area), and lets the ground its sides painted in it go:
+// all of it is its new holder's. (Settled, the ground stays as the war left it,
+// owned: settleRegion.)
 //   how   "taken" (its taker held nearly all of it), "fell" (it was cut off and empty), "surrounded" (its
 //         enemy closed a ring round it with nobody of its side in it: fillSurrounded) or "settled" (no longer
 //         fought over, and the most of it another's: settleRegion)
@@ -209,8 +210,9 @@ const changeHands = (run, region, taker, by, how) => {
   }
   const after = holders.holder(region);
   if (nameKey(after) === nameKey(before)) return false;
-  // (What its sides held of it goes with it; a part of a country outside it is that country's still.)
-  ground.drop(region, bystanderTo(relations, [before, after, taker]));
+  // (What its sides held of it goes with it; a part of a country outside it is that country's still. Settled, all of
+  // it stays as the war left it.)
+  if (how !== "settled") ground.drop(region, bystanderTo(relations, [before, after, taker]));
   ground.touch(region);
   // Its new holder lays its own line through it from nothing, and the lines of the one who lost it are cut.
   run.level[region] = 0;
@@ -220,21 +222,22 @@ const changeHands = (run, region, taker, by, how) => {
   return true;
 };
 
-// A region no longer fought over is settled: what each holds of it is its own, as the war left it. Each holder's
-// ground in it is traced into one outline (ground.js trace) in place of the strokes it was painted with, before
-// anything changes; the records follow whoever holds the most of it (a change of hands, "settled"); and every
-// holder but the one the records then name keeps its ground as a part (ground.settle). So the border stays where
-// the war left it, wherever that is, and is the border of the game from then on, not a picture of a war.
+// A region no longer fought over is settled: what each holds of it is its own, as the war left it. The records
+// follow whoever holds the most of it (a change of hands, "settled"), and every leaf of the ground stays as it is
+// (ground.settle): the border stays where the war left it, wherever that is, and is the border of the game from then
+// on, not a picture of a war.
 const settleRegion = (run, region, present) => {
   const { ground, holders } = run;
   const holder = holders.holder(region);
   const first = (one, other) => other.share - one.share
     || (nameKey(one.owner) === nameKey(holder) ? -1 : nameKey(other.owner) === nameKey(holder) ? 1 : nameKey(one.owner) < nameKey(other.owner) ? -1 : 1);
   const [most] = [...present].sort(first);
-  const parts = present.map((entry) => ({ owner: entry.owner, shape: ground.trace(region, entry.owner) }));
-  if (nameKey(most.owner) !== nameKey(holder)) changeHands(run, region, most.owner, [], "settled");
-  const now = holders.holder(region);
-  ground.settle(region, parts.filter((part) => nameKey(part.owner) !== nameKey(now)));
+  // (The ground its holder in the records holds is its own still, as it is: named so before the records change.)
+  if (nameKey(most.owner) !== nameKey(holder)) {
+    ground.pin(region);
+    changeHands(run, region, most.owner, [], "settled");
+  }
+  ground.settle(region);
 };
 
 // Whether a region is joined to its holder's country: reached by its laid lines (supply.js networkOf), or joined
@@ -819,6 +822,62 @@ const CROSSING_NEAR_KM = 30;
 // Ground of one side joined over more than this many pieces and regions is no pocket: it is a country.
 const SURROUNDED_MOST = 40;
 
+// Rings all but closed: "if you surround an area and there are no enemy troops in it it just fills it in" (the owner).
+// Ground of the enemy's beside what was taken today that a formation's brush, going through, would take from side to
+// side wherever it leads out (ground.js roomsClosed: narrower than TAKE_KM between the ground taken round it and the
+// enemy's own, the sea, or a country nobody may cross), so that it is cut off from the country behind it, falls to the
+// one whose taking closed it, flooded through its holder's ground, where nobody of its holder's side stands in it and
+// it does not hold his seat. A way out as broad as a brush, or broader, leaves it open.
+// (A room is at least this many times the square of a brush's breadth: a disc two brushes across.)
+const ROOM_LEAST = 3.14;
+// ...and at most this many: what is bigger and surrounded whole is fillSurrounded's (a ring all but closed is looked for
+// no farther than that from the ground taken today).
+const ROOM_MOST = 15;
+const closeRings = (run) => {
+  const { atlas, ground, relations, holders, era } = run;
+  const sides = {
+    together: (one, other) => relations.together(one, other),
+    hostile: (one, other) => relations.hostile(one, other),
+    lets: (holder, other) => relations.feeds(holder, other),
+  };
+  for (const room of ground.roomsClosed(sides, TAKE_KM[era], ROOM_MOST * TAKE_KM[era] * TAKE_KM[era])) {
+    // (Ground no broader than a few brushes is narrow ground, not a room: closeNarrow's.)
+    if (room.km2 < ROOM_LEAST * TAKE_KM[era] * TAKE_KM[era]) continue;
+    const inRoom = new Set(room.leaves);
+    if (run.troops.some((troop) => !troop.gone && !troop.out && troop.region >= 0 && relations.together(troop.owner, room.holder) && inRoom.has(ground.leafAt(troop.lng, troop.lat)))) continue;
+    // Not its country itself: ground that holds its seat, or, with none known, the most of its land (fillSurrounded).
+    // (A seat it has lost is no seat: then what it holds most of is.)
+    const known = run.capitalRegionOf(room.holder);
+    const town = known >= 0 ? run.townsIn(known).find((entry) => entry.capital) ?? null : null;
+    const seated = known >= 0 && relations.together(holders.holder(known), room.holder) && (!town || relations.together(ground.holderAt(town.lng, town.lat, known), room.holder));
+    if (seated && (town ? inRoom.has(ground.leafAt(town.lng, town.lat)) : room.leaves.some((n) => ground.tree().reg[n] === known))) continue;
+    if (!seated) {
+      const ours = (name) => Boolean(name) && relations.together(name, room.holder);
+      let all = 0;
+      for (let other = 0; other < atlas.regions.length; other += 1) all += atlas.regions[other].areaKm2 * (ground.has(other) ? ground.shareOf(other, ours) : ours(holders.holder(other)) ? 1 : 0);
+      if (room.km2 >= 0.5 * all) continue;
+    }
+    // Its own land given back needs nobody to march for it; anything else needs one of his conquering near it.
+    const homecoming = room.leaves.every((n) => relations.together(room.to, holders.sovereign(ground.tree().reg[n])));
+    const reach = LINK_KM[era] + TAKE_KM[era];
+    const [west, south, east, north] = room.box;
+    const near = (troop) => {
+      const lng = west + homeLng(troop.lng - west);
+      return kmBetween(troop.lng, troop.lat, Math.min(east, Math.max(west, lng)), Math.min(north, Math.max(south, troop.lat)), atlas.measure) <= reach;
+    };
+    if (!homecoming && !run.troops.some((troop) => !troop.gone && !troop.out && troop.mode === "conquer" && relations.together(troop.owner, room.to) && near(troop))) continue;
+    // (Of the regions the story has said who they go to, only what goes to him.)
+    const may = (region) => takeable(run, room.to, region) && !(run.driven.get(region) && !relations.together(room.to, run.driven.get(region).to));
+    const made = ground.fillRoom(room.to, room.leaves, may, (name) => Boolean(name) && relations.together(name, room.holder));
+    if (!made) continue;
+    const ids = made.regions.map((region) => atlas.regions[region].id);
+    if (run.drawFills) for (const region of made.regions) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, cells: made.cells.get(region) });
+    run.filled.push({ at: run.dateOf(run.day), from: room.holder, to: room.to, regions: ids, whole: [] });
+    const first = atlas.regions[made.regions[0]];
+    run.say({ k: "pocket", region: first.id, name: first.name, from: room.holder, to: room.to, regions: ids });
+  }
+};
+
 // Ground surrounded. "make it so if you surround an area and there are no
 // enemy troops in it it just fills it in with a nice animation in conqour
 // mode" (the owner, 2026-11-15). Ground of one side, of any size and in as
@@ -847,10 +906,10 @@ const SURROUNDED_MOST = 40;
 // It falls to the enemy that holds the most of what lies round it. A region
 // that was wholly within it is his in the records that day; of a region it
 // was a part of, what it held there falls as one fill (ground.js): the places
-// it held, and the ground between them as far as the strokes round it. No
-// shape is made up for it ("why is it using circles like that at all", the
-// owner, 2026-11-15): where the run is to be drawn its outline is traced by
-// the ground's own rule (ground.js traceFill). The whole of it is noted in
+// it held, and the ground between them as far as the strokes round it, leaf by
+// leaf of the ground tree. No shape is made up for it ("why is it using
+// circles like that at all", the owner, 2026-11-15): where the run is to be
+// drawn the leaves it took are handed out (fillsMade). The whole of it is noted in
 // run.filled as one, for the map to show its border closing in
 // (Game/Map/forcesFillShapes.js, ForcesLayers.jsx).
 //
@@ -1214,13 +1273,13 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
         parts.set(node.region, part);
       }
       for (const [region, part] of [...parts].sort((one, other) => one[0] - other[0])) {
-        // (Its outline traced for the map where the run is to be drawn, forcesApply.js: ground.js traceFill.)
-        const made = ground.fill(to, region, part.places, [...part.from], { outline: run.drawFills });
+        // (Its leaves kept for the map where the run is to be drawn, forcesApply.js: ground.js fill. Its outline, for what
+        // it left at its edge narrower than the net to fall after it: narrowReader edgeOf.)
+        const made = ground.fill(to, region, part.places, [...part.from], { outline: Boolean(narrow) });
         if (!made) continue;
         fallen.regions.push(atlas.regions[region].id);
-        if (made.shape?.length > 0) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, shape: made.shape });
-        // (What it left at its edge narrower than the net falls after it: narrowReader edgeOf.)
-        if (made.shape?.length > 0) narrow?.edgeOf(to, made.shape);
+        if (run.drawFills) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, cells: made.cells });
+        if (made.shape.length > 0) narrow?.edgeOf(to, made.shape);
       }
       if (fallen.regions.length > 0) run.filled.push(fallen);
       narrow?.forget();
@@ -1279,10 +1338,9 @@ const NET_REGIONS_MOST = 1 << 21;
 //   mode         (or its enemy's own land given back)
 //
 // What falls, falls as a fill in each region it lies in (ground.js fill): the
-// places of the region's own that lie in it, if any, and its outline TRACED
-// over the ground it held (outline.js, by ground.js's own rule), within a step
-// of the net of the points found. No shape is made up for it: the outline is
-// the edge of the strokes round it. Noted in run.filled as one, as a pocket is.
+// leaves of the ground it held joined to the points of the net found, within
+// what was found closed round. No shape is made up for it: its edge is the
+// edge of the strokes round it. Noted in run.filled as one, as a pocket is.
 // One reading an evening: { look(owner, lng, lat), decide(side, [[lng, lat]...]) }.
 const narrowReader = (run) => {
   const { atlas, ground, relations, holders, era } = run;
@@ -1481,14 +1539,13 @@ const narrowReader = (run) => {
         const holder = ground.holderAt(lng, lat, region);
         if (relations.together(holder, found.side) && relations.hostile(to, holder)) places.push(place);
       }
-      // (Its outline traced where the run is to be drawn, as a pocket's is; and always where it holds none of the
-      // region's places, as narrow ground may not: its outline is then all it holds.)
-      const traced = run.drawFills || places.length === 0;
-      const made = ground.fill(to, region, places, [...entry.from], traced ? { outline: true, starts: entry.starts, within: inside, areaKm2: entry.starts.length * net * net, step: net * FINE_OF_NET } : {});
+      // (It falls by what was found closed round, `inside`, from the places of the net it was found at; its outline, for
+      // what it left at its edge narrower than the net.)
+      const made = ground.fill(to, region, places, [...entry.from], { outline: true, starts: entry.starts, within: inside });
       if (!made) continue;
       fallen.regions.push(atlas.regions[region].id);
-      if (run.drawFills && made.shape?.length > 0) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, shape: made.shape });
-      if (made.shape?.length > 0) shapes.push(made.shape);
+      if (run.drawFills) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, cells: made.cells });
+      if (made.shape.length > 0) shapes.push(made.shape);
     }
     if (fallen.regions.length === 0) return;
     run.filled.push(fallen);
@@ -1614,10 +1671,10 @@ const narrowReader = (run) => {
       const here = cells.filter((cell) => cell.region === region && relations.hostile(to, cell.holder));
       if (here.length === 0) continue;
       const from = [...new Set(here.map((cell) => cell.holder))];
-      const made = ground.fill(to, region, [], from, { outline: true, starts: here.map((cell) => [cell.lng, cell.lat]), within: inside, areaKm2: here.length * step * step, step });
+      const made = ground.fill(to, region, [], from, { starts: here.map((cell) => [cell.lng, cell.lat]), within: inside });
       if (!made) continue;
       fallen.regions.push(atlas.regions[region].id);
-      if (run.drawFills && made.shape?.length > 0) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, shape: made.shape });
+      if (run.drawFills) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, cells: made.cells });
     }
     // (A sliver is no news: it falls without a word, as part of the ground round it.)
     if (fallen.regions.length > 0) run.filled.push(fallen);
@@ -1808,6 +1865,7 @@ export const settleGround = (run) => {
   const narrow = run.fidelity === TRIAL_FIDELITY ? null : narrowReader(run);
   fillSurrounded(run, painted, narrow);
   if (narrow) closeNarrow(run, narrow);
+  if (run.fidelity !== TRIAL_FIDELITY) closeRings(run);
 
   const changed = ground.changed();
   if (changed.length === 0) return;

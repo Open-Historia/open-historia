@@ -22,7 +22,7 @@ import { kmOnMap } from "../../runtime/unitMotion.js";
 import { regionOwnerName } from "./regionVocab.js";
 import { landShares } from "../../runtime/dividedRegions.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
-import { unpackOutline } from "../../runtime/forces/outline.js";
+import { cellAt, codeOfPlace, outlineOfCells, readCells } from "../../runtime/forces/tree/painted.js";
 
 const norm = (value) => String(value ?? "").trim();
 const lower = (value) => norm(value).toLowerCase();
@@ -377,7 +377,7 @@ export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
     );
     if (!owner) continue;
     const shares = divided.get(norm(id));
-    const ground = shares ? shapedGround(world?.forces?.claims?.[norm(id)]) : null;
+    const ground = shares ? groundIn(world?.forces?.tree, norm(id)) : null;
     land.push({
       owner,
       rings: outline.rings,
@@ -385,7 +385,7 @@ export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
       ...(shares ? { parts: shares.filter((part) => part.percent > 0), ground } : {}),
     });
     border(owner, outline.rings);
-    if (ground) for (const piece of ground) border(piece.owner, piece.rings);
+    if (ground) for (const piece of ground.pieces) border(piece.owner, piece.rings);
   }
   if (land.length === 0) return null;
 
@@ -406,9 +406,9 @@ export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
         if (rings.some((ring) => ringContains(ring, lng, lat))) {
           inside = owner;
           if (ground) {
-            // The newest piece that holds the point holds it.
-            const piece = ground.findLast((candidate) => shapeContains(candidate.rings, lng, lat));
-            if (piece) inside = piece.owner;
+            // The leaf of the ground the point lies in holds it (runtime/forces/tree/painted.js), else the region's holder.
+            const at = cellAt(ground.cells, codeOfPlace(lng, lat));
+            if (at >= 0) inside = toCountryName(norm(ground.cells.names[at])) || norm(ground.cells.names[at]);
           } else if (held && held.length > 1) {
             parts = held.map((part) => ({ name: toCountryName(norm(part.name)) || norm(part.name), percent: part.percent }));
           }
@@ -443,24 +443,20 @@ export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
   };
 };
 
-// The ground taken in one region as pieces with outlines, oldest first: [{ owner, rings }], or null where some of it
-// has none (a band of the fighting, a fill kept without its shape), which only the forces engine can answer
-// (runtime/forces/ground.js): a part, [owner, "part", day, shape], a fill, [taker, "fill", day, from, places,
-// shape?], each shape a MultiPolygon's coordinates (runtime/forces/state.js), and a day's taking, [holder, "day", day,
-// shape, ...], its shape made small (runtime/forces/outline.js packOutline). (A day's taking holds a few of its
-// region's places the other way about from its outline, `odd`: pieces are an outline's reading.)
-const shapedGround = (rows) => {
-  if (!Array.isArray(rows) || rows.length === 0) return null;
-  const pieces = [];
-  for (const row of rows) {
-    const shape = row?.[1] === "part" ? row[3] : row?.[1] === "fill" ? row[5] : row?.[1] === "day" ? unpackOutline(row[3]) : null;
-    if (!Array.isArray(shape) || !norm(row[0])) return null;
-    const rings = shape.flatMap((polygon) => (Array.isArray(polygon) ? polygon : [])).filter((ring) => Array.isArray(ring) && ring.length >= 3);
-    if (rings.length === 0) return null;
-    pieces.push({ owner: toCountryName(norm(row[0])) || norm(row[0]), rings });
-  }
-  return pieces;
+// The ground taken in one region (world.forces.tree: the ground tree's painted leaves, runtime/forces/tree/painted.js):
+// { cells, pieces: [{ owner, rings }] }, its leaves in order (its own and its side of those across its border), and
+// each holder's ground as the rings of its outline; null where none of it is taken.
+const groundIn = (tree, id) => {
+  const row = tree?.regions?.[id];
+  if (!row) return null;
+  const names = Array.isArray(tree.names) ? tree.names : [];
+  const own = readCells(row, names);
+  const side = readCells(row.s, names);
+  const all = [...own.codes.map((code, at) => [code, own.depths[at], own.names[at]]), ...side.codes.map((code, at) => [code, side.depths[at], side.names[at]])].sort((one, other) => one[0] - other[0]);
+  if (all.length === 0) return null;
+  const cells = { codes: all.map((cell) => cell[0]), depths: all.map((cell) => cell[1]), names: all.map((cell) => cell[2]) };
+  const byOwner = new Map();
+  for (const [code, depth, name] of all) (byOwner.get(name) ?? byOwner.set(name, []).get(name)).push(code, depth);
+  const pieces = [...byOwner].map(([owner, list]) => ({ owner: toCountryName(norm(owner)) || norm(owner), rings: outlineOfCells(list).flat() }));
+  return { cells, pieces };
 };
-
-// Inside a shape by its rings together, so a hole in it is not inside.
-const shapeContains = (rings, lng, lat) => rings.reduce((inside, ring) => (ringContains(ring, lng, lat) ? !inside : inside), false);

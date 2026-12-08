@@ -233,7 +233,8 @@ test("the same map gives the same atlas and the same ways, whatever order it is 
 test("the engine's files use only the arithmetic every machine works out alike", () => {
   const folder = fileURLToPath(new URL(".", import.meta.url));
   const banned = /Math\.(?:sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|exp|expm1|log|log2|log10|log1p|pow|cbrt|hypot|random)\b|\*\*|Date\.now|new Date\b|performance\.now/;
-  for (const name of readdirSync(folder)) {
+  // (And the ground tree's, tree/.)
+  for (const name of [...readdirSync(folder), ...readdirSync(`${folder}/tree`).map((file) => `tree/${file}`)]) {
     if (!name.endsWith(".js") || name.endsWith(".test.js")) continue;
     const lines = readFileSync(`${folder}/${name}`, "utf8").replace(/\r\n/g, "\n").split("\n");
     lines.forEach((line, at) => {

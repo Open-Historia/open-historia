@@ -2,18 +2,31 @@
 // Run: node --test src/Game/Map/forcesGround.test.js
 //
 // Under plain node there is no worker: the shapes are worked out on the page (forcesGround.js workHere), one request
-// at a time, as the worker works them out.
+// at a time, on the page's own map, as the worker works them out.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { createGround } from "../../runtime/forces/ground.js";
+import { holdersOf } from "../../runtime/forces/parties.js";
+import { worldOf } from "../../runtime/forces/testKit.js";
 import { forcesGroundSettled, getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
+import { groundAt, groundJobs } from "./forcesGroundJobs.js";
 
-const job = (id, key) => ({ id, key, job: { id, polygons: [] } });
+const kit = worldOf({ layout: ["ABB"], legend: { A: "Aland", B: "Borduria" }, step: 2 });
+const holders = holdersOf(kit.atlas, kit.input());
+const landOf = (id) => kit.map.owners.get(id) ?? "";
+// The jobs for ground Aland painted with some bands ([[col, east, north, km], ...]), as the map is told them.
+const jobsOf = (bands) => {
+  const ground = createGround(kit.atlas, holders);
+  for (const [col, east, north, km] of bands) ground.claim("Aland", kit.place(0, col, -0.45, north), kit.place(0, col, east, north), km, [kit.region(0, col)]);
+  return groundJobs({ atlas: kit.atlas, ground: groundAt({ tree: ground.write().tree }), landOf });
+};
+const map = { key: "test", atlas: kit.atlas };
 const until = async (done) => {
-  for (let tries = 0; tries < 400; tries += 1) {
+  for (let tries = 0; tries < 2000; tries += 1) {
     if (done()) return;
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error("never came");
 };
@@ -23,37 +36,30 @@ test("an answer that comes after the ground has changed again is drawn all the s
   const drawn = [];
   subscribeForcesGround((shown) => drawn.push(shown.map((entry) => [entry.key, entry.day])));
   // The first evening is asked for; before its answer is in, the next evening is wanted.
-  setForcesGroundJobs([job("r1", "r1@1")], 1);
-  setForcesGroundJobs([job("r1", "r1@2")], 2);
-  await until(() => forcesGroundSettled() && getForcesGround()[0]?.key === "r1@2");
-  // The first answer was out of date as it landed: it was thrown away, and the region stood undrawn until the clock
-  // stopped. It is drawn, as of the day it was asked for, and then the newer one takes its place.
-  assert.deepEqual(drawn, [[["r1@1", 1]], [["r1@2", 2]]]);
+  const one = jobsOf([[1, 0, 0, 10]]);
+  const two = jobsOf([[1, 0.2, 0, 10]]);
+  setForcesGroundJobs(one, 1, map);
+  setForcesGroundJobs(two, 2, map);
+  await until(() => forcesGroundSettled() && getForcesGround()[0]?.key === two[0].key);
+  // The first answer was out of date as it landed: it is drawn, as of the day it was asked for, and then the newer one
+  // takes its place.
+  assert.deepEqual(drawn, [[[one[0].key, 1]], [[two[0].key, 2]]]);
   resetForcesGroundForTest();
 });
 
-test("a region's piece of work is known by its rows: the same rows the same key, a row more or another row a new one", async () => {
-  const { worldOf } = await import("../../runtime/forces/testKit.js");
-  const { groundJobs } = await import("./forcesGroundJobs.js");
-  const kit = worldOf({ layout: ["AB"], legend: { A: "Aland", B: "Borduria" }, step: 2 });
-  const landOf = (id) => kit.map.owners.get(id) ?? "";
-  const id = kit.id(0, 1);
-  const [lng, lat] = kit.place(0, 1);
-  const first = ["Aland", lng - 0.5, lat, lng, lat, 20, 3];
-  const second = ["Aland", lng, lat, lng + 0.5, lat, 20, 4];
-  const keyOf = (rows) => groundJobs({ atlas: kit.atlas, claims: { [id]: rows }, landOf }).find((entry) => entry.id === id).key;
-  assert.equal(keyOf([first, second]), keyOf([first, second]), "the same rows, as another evening's list of them");
-  assert.equal(keyOf([first, second]), keyOf([[...first], [...second]]), "rows written alike are alike");
-  assert.notEqual(keyOf([first]), keyOf([first, second]), "a row more");
-  assert.notEqual(keyOf([first, second]), keyOf([second, first]), "in their order");
-  assert.notEqual(keyOf([first]), keyOf([["Aland", lng - 0.5, lat, lng, lat, 25, 3]]), "another row");
+test("a region's piece of work is known by its leaves: the same leaves the same key, others a new one", () => {
+  const keyOf = (bands) => jobsOf(bands).find((entry) => entry.id === kit.id(0, 1)).key;
+  assert.equal(keyOf([[1, 0, 0, 10]]), keyOf([[1, 0, 0, 10]]), "the same ground, as another evening's");
+  assert.notEqual(keyOf([[1, 0, 0, 10]]), keyOf([[1, 0, 0, 10], [1, 0, 0.3, 10]]), "more of it");
+  assert.notEqual(keyOf([[1, 0, 0, 10]]), keyOf([[1, 0, 0, 14]]), "other ground");
 });
 
 test("a region no longer wanted is let go, and an answer for it that comes late is not drawn", async () => {
   resetForcesGroundForTest();
-  setForcesGroundJobs([job("r1", "r1@1"), job("r2", "r2@1")], 1);
-  setForcesGroundJobs([job("r2", "r2@1")], 1);
+  const both = jobsOf([[1, 0, 0, 10], [2, 0, 0, 10]]);
+  setForcesGroundJobs(both, 1, map);
+  setForcesGroundJobs(both.filter((entry) => entry.id === kit.id(0, 2)), 1, map);
   await until(() => forcesGroundSettled() && getForcesGround().length > 0);
-  assert.deepEqual(getForcesGround().map((entry) => entry.id), ["r2"]);
+  assert.deepEqual(getForcesGround().map((entry) => entry.id), [kit.id(0, 2)]);
   resetForcesGroundForTest();
 });

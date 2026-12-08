@@ -178,7 +178,7 @@ test("formations advance each along its own arrow, by itself, to its end: in con
       const end = way[way.length - 1];
       assert.ok(kmBetween(now.lng, now.lat, end[0], end[1], kit.atlas.measure) < 0.3 * TAKE_KM[2] + 2 * ARRIVED_KM, `${unit} ended at its own arrow's end`);
     }
-    const taken = Object.keys(result.forces.claims ?? {}).length;
+    const taken = Object.keys(result.forces.tree.regions).length;
     if (mode === "conquer") assert.ok(taken > 0, "conquering, they took the ground they went over");
     else assert.equal(taken, 0, "at ease, moving is not taking");
   }

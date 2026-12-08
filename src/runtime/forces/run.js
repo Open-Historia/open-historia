@@ -214,9 +214,8 @@ export const createForcesRun = (input = {}, from = null) => {
     terrain: terrainOf(atlas, input.terrainAreas),
     cutOff: new Map(),
     // What fell this run for being surrounded (taking.js fillSurrounded), for the map to show closing in: a
-    // pocket each. With `drawFills` each fill's outline is traced (ground.js traceFill), and handed out in
-    // fillsMade with its pocket's place in `filled`, for the turn to join a pocket's into one
-    // (Game/Map/forcesFillShapes.js).
+    // pocket each. With `drawFills` the leaves each fill took (ground.js fill) are handed out in fillsMade with its
+    // pocket's place in `filled`, for the turn to make a pocket's one shape (Game/Map/forcesFillShapes.js).
     filled: [],
     drawFills: input.drawFills === true,
     // Where each formation is at the end of every day, with `recordTracks` (tracks.js): its result's forces keep it.
@@ -314,10 +313,10 @@ export const createForcesRun = (input = {}, from = null) => {
 
   // The ground: who holds each region in the records, with what has been taken inside them (ground.js).
   if (was) run.holders.resume(was.holders);
-  // (`input.room`: the room what the run keeps of the ground is kept within, where it is not constants.js's.)
+  // (A copy of the war trying a plan is made on the war's tree as it stands, `input.groundState`: planner.js.)
   run.ground = was
-    ? createGround(atlas, run.holders, { resume: was.ground, bases: stored.bases, daily: run.fidelity !== TRIAL_FIDELITY, room: input.room })
-    : createGround(atlas, run.holders, { clock: stored.clock, claims: stored.claims, bases: stored.bases, marks: input.marks, daily: run.fidelity !== TRIAL_FIDELITY, room: input.room });
+    ? createGround(atlas, run.holders, { resume: was.ground, daily: run.fidelity !== TRIAL_FIDELITY })
+    : createGround(atlas, run.holders, { clock: stored.clock, tree: stored.tree, claims: stored.claims, bases: stored.bases, state: input.groundState ?? null, daily: run.fidelity !== TRIAL_FIDELITY });
   // Each town with who holds the ground it stands on, to tell the day that changes.
   for (const [region, found] of towns) for (const town of found) town.holder = run.ground.holderAt(town.lng, town.lat, region);
   run.townsIn = (region) => towns.get(region) ?? [];
@@ -1103,9 +1102,7 @@ export const createForcesRun = (input = {}, from = null) => {
     wearPockets(run);
     // (Orders that come to nothing given up, and those nobody gave again in months lapsed: front.js.)
     watchStalls(run);
-    // (The day's strokes laid down as what they came to, a row or two a region: ground.js layDown. A copy of the war
-    // trying a plan keeps its few as they are.)
-    if (run.fidelity !== TRIAL_FIDELITY) run.ground.layDown();
+    // (The evening: what the day changed of the ground kept for the map, and the halves alike joined again: ground.js.)
     run.ground.tick();
     run.day += 1;
   };
@@ -1141,7 +1138,8 @@ export const createForcesRun = (input = {}, from = null) => {
       orders: run.orders.map(({ troops: _troops, ...order }) => order),
       lines: writeLevels(atlas, run.level),
       clock: kept.clock,
-      claims: kept.claims,
+      tree: kept.tree,
+      ...(kept.days ? { days: kept.days } : {}),
       bases: kept.bases,
       shares: kept.shares,
       spots: run.ground.spots(),
@@ -1163,8 +1161,6 @@ export const createForcesRun = (input = {}, from = null) => {
       // (Kept apart as the run began, and at the end of every day of it.)
       seated: SEATED,
       filled: run.filled,
-      // (What the run let go of a region's ground while it ran, for the map to play the days before from: ground.js.)
-      gone: run.ground.gone(),
       tracks: writeTracks(run.tracker, { days: run.day, from: input.date, ids: new Set([...formations.map((formation) => formation.id), ...fleets.map((fleet) => fleet.id)]) }),
       fleets,
       navies: stored.navies,

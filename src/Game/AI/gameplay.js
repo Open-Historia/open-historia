@@ -272,7 +272,7 @@ import { buildStaffLines } from "../../runtime/forces/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
 import { foretoldOf } from "./forcesTurn.js";
-import { applyTurnForces, forcesAllowed, forcesForecastBetween, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
+import { applyTurnForces, forcesAllowed, forcesForecastBetween, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, treeWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
 import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
@@ -13810,6 +13810,22 @@ export const maybeBeginForces = async ({ move = false } = {}) => {
         if (!sameGame() || !unseated(current) || normalizeForces(current.forces).formations.length !== normalizeForces(world.forces).formations.length) return null;
         written = true;
         return { ...current, forces: seated };
+      });
+      return written ? true : null;
+    }
+    // A game played before the ground was kept in the ground tree has its ground read into the tree once
+    // (runtime/forces/ground.js convertRecords), faithfully: who held each place holds it still.
+    const unconverted = (candidate) => begun(candidate) && Object.keys(normalizeForces(candidate.forces).claims ?? {}).length > 0;
+    if (unconverted(world)) {
+      const converted = await treeWorldForces({ world, game: bundle.game, campaignId, loadRegions: createRenderedRegionsReader() });
+      if (!converted) return "later";
+      if (!sameGame()) return null;
+      let written = false;
+      await mutateWorldState((current) => {
+        // (Converted already by another page of this game, or fought since.)
+        if (!sameGame() || !unconverted(current) || normalizeForces(current.forces).formations.length !== normalizeForces(world.forces).formations.length) return null;
+        written = true;
+        return { ...current, forces: { ...converted, formations: normalizeForces(current.forces).formations } };
       });
       return written ? true : null;
     }

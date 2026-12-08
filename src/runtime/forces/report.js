@@ -30,7 +30,7 @@
 
 import { CLEAR_SHARE, CONTACT_KM, STOCK_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
-import { createGround } from "./ground.js";
+import { savedGround } from "./tree/saved.js";
 import { holdersOf, nameKey, relationsOf } from "./parties.js";
 
 // A town counts as within reach of a body of troops when one of them is this near it.
@@ -44,12 +44,12 @@ const list = (value) => (Array.isArray(value) ? value : []);
 
 // The world as this file reads it: the ground, where each town is and who holds it.
 //   atlas, controllerOf, sovereignOf, groupOf, isGroup   as a run takes them (run.js)
-//   forces      the world's forces, for the ground troops have taken (its `claims`)
+//   forces      the world's forces, for the ground troops have taken (its `tree`: tree/saved.js)
 //   cities      [{ name, lng, lat, population, capital }]
 //   capitalOf   (owner) => the name of its capital, where the game knows it (else a town marked `capital` on its lawful land)
 export const readGround = ({ atlas, cities = [], capitalOf = null, forces = null, ...holding } = {}) => {
   const holders = holdersOf(atlas, holding);
-  const ground = createGround(atlas, holders, { clock: forces?.clock, claims: forces?.claims, bases: forces?.bases });
+  const ground = savedGround(atlas, holders, forces);
   const towns = [];
   for (const city of list(cities)) {
     const name = clean(city?.name);

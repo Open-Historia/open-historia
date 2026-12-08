@@ -234,7 +234,7 @@ export const intentMorning = (run) => {
     // (Its days are up, unless it is at grips with the one it went for: nobody breaks off a fight on the calendar.)
     const atGrips = Boolean(prey) && !prey.gone && troop.fought && kmBetween(troop.lng, troop.lat, prey.lng, prey.lat, measure) <= CONTACT_KM[era];
     let over = !order || troop.orderId !== errand.order || troop.out || troop.region < 0 || !keen(troop) || troop.strength < ATTACK_STOP || !(troop.stock > 0)
-      || (run.day - errand.day >= DETOUR_DAYS_MOST && !atGrips) || errand.km >= budget - 1e-9 || offWay(measure, errand.way, [troop.lng, troop.lat]) > corridor;
+      || (run.day - errand.day >= DETOUR_DAYS_MOST && !atGrips) || errand.km >= budget - 1e-9 || (!strays(troop) && offWay(measure, errand.way, [troop.lng, troop.lat]) > corridor);
     if (prey?.gone) {
       if (order && (troop.fought || kmBetween(troop.lng, troop.lat, prey.lng, prey.lat, measure) <= 2 * CONTACT_KM[era])) {
         note(run, order, `${prey.fate === "surrendered" ? "Took the surrender of" : "Destroyed"} ${prey.owner}'s formation${near(placeName(run, prey.lng, prey.lat))}`);
@@ -243,6 +243,10 @@ export const intentMorning = (run) => {
     } else if (!over && prey && (prey.region < 0 || offWay(measure, errand.way, [prey.lng, prey.lat]) > corridor - CONTACT_KM[era])) over = true;
     if (!over && errand.town && run.relations.together(troop.owner, run.ground.holderAt(errand.town.lng, errand.town.lat))) over = true;
     if (!over && errand.end && kmBetween(troop.lng, troop.lat, errand.end[0], errand.end[1], measure) <= ARRIVED_KM) over = true;
+    // (A ring closer that went nowhere yesterday has gone as far as it can: let stray only while it walks.)
+    if (!over && strays(troop) && run.day > errand.day + 1 && !(troop.moved > ERRAND_MOVED_LEAST_KM)) over = true;
+    // (A ring sealed: the whole of the way across it is its side's.)
+    if (!over && errand.kind === "ring" && Array.isArray(errand.crossing) && crossingHeld(run, troop.owner, errand.crossing)) over = true;
     if (!over) continue;
     troop.detour = null;
     if (order) rejoin(run, order, troop);
@@ -418,29 +422,48 @@ const groupDay = (run, order, named) => {
       if (!ring) continue;
       for (const gap of ring.gaps) {
         if (left <= 0) break;
-        const middle = pointBetween(gap.from[0], gap.from[1], gap.to[0], gap.to[1], 0.5, measure);
+        const cross = { from: gap.from, to: gap.to, km: gap.km, middle: pointBetween(gap.from[0], gap.from[1], gap.to[0], gap.to[1], 0.5, measure) };
+        const { middle } = cross;
         // (One of its own closing it already.)
         if (keenOnes.some((troop) => troop.detour?.kind === "ring" && kmBetween(troop.detour.middle[0], troop.detour.middle[1], middle[0], middle[1], measure) <= LINE_GAP * TAKE_KM[era])) continue;
-        if (!walkable(run, probe, gap.from, gap.to)) continue;
-        // One closes a narrow gap from its nearer side; two a wide one, each from its own side to the middle.
-        const pair = gap.km > 2 * LINE_GAP * TAKE_KM[era] && left >= 2;
-        const ends = pair ? [[gap.from, middle], [gap.to, middle]] : [[gap.from, gap.to], [gap.to, gap.from]];
+        if (!walkable(run, probe, cross.from, cross.to)) continue;
+        // One closes a narrow gap from its nearer side; two a wide one, each from its own side to the middle, and one
+        // alone the whole of it. (Whoever goes starts within its corridor; the far side may lie beyond it: an errand
+        // closing a ring is the one let stray farther, while it lasts. intentMorning)
         const chosen = [];
-        for (const [start, finish] of pair ? ends : [ends[0]]) {
-          const length = kmBetween(start[0], start[1], finish[0], finish[1], measure);
-          const fits = (troop) => troop.mode === "conquer" && !chosen.includes(troop) && offWay(measure, ways.get(troop), finish) <= corridor
-            && kmBetween(troop.lng, troop.lat, start[0], start[1], measure) + length <= budget;
-          let found = takers(start, corridor, fits, budget)[0] ?? null;
-          let way = [start, finish];
-          if (!pair && !found) {
-            // (From the other side, where one is nearer that.)
-            found = takers(gap.to, corridor, (troop) => troop.mode === "conquer" && offWay(measure, ways.get(troop), gap.from) <= corridor && kmBetween(troop.lng, troop.lat, gap.to[0], gap.to[1], measure) + gap.km <= budget, budget)[0] ?? null;
-            way = [gap.to, gap.from];
+        let crossing = [cross.from, cross.to];
+        // (And only round enemy ground beside its own way: the ring is its business, not one past its way's end.)
+        const fits = (start, length) => (troop) => troop.mode === "conquer" && !chosen.some(([other]) => other === troop) && offWay(measure, ways.get(troop), start) <= corridor
+          && offWay(measure, ways.get(troop), spot.place) <= corridor
+          && kmBetween(troop.lng, troop.lat, start[0], start[1], measure) + length <= budget;
+        const sides = [[cross.from, cross.to], [cross.to, cross.from]];
+        if (cross.km > 2 * LINE_GAP * TAKE_KM[era] && left >= 2) {
+          for (const [start] of sides) {
+            const found = takers(start, corridor, fits(start, cross.km / 2), budget)[0] ?? null;
+            if (found) chosen.push([found, [start, middle]]);
           }
-          if (found) chosen.push([found, way]);
+          // (One alone walks on across it where the way out is narrowest, as the ground and the troops on it now stand,
+          // to its side's ground beyond: crossingOf. Half a gap walked shuts nothing.)
+          if (chosen.length === 1) {
+            const [troop, [start]] = chosen[0];
+            const narrow = crossingOf(run, owner, gap);
+            const [near, far] = kmBetween(start[0], start[1], narrow.from[0], narrow.from[1], measure) <= kmBetween(start[0], start[1], narrow.to[0], narrow.to[1], measure) ? [narrow.from, narrow.to] : [narrow.to, narrow.from];
+            const walk = kmBetween(troop.lng, troop.lat, start[0], start[1], measure) + kmBetween(start[0], start[1], near[0], near[1], measure) + narrow.km;
+            if (walk <= budget && walkable(run, probe, near, far)) {
+              chosen[0] = [troop, [start, near, far]];
+              crossing = [near, far];
+            }
+          }
+        } else {
+          for (const [start, far] of sides) {
+            const found = takers(start, corridor, fits(start, cross.km), budget)[0] ?? null;
+            if (!found) continue;
+            chosen.push([found, [start, far]]);
+            break;
+          }
         }
         if (chosen.length === 0) continue;
-        for (const [troop, way] of chosen) send(troop, { kind: "ring", places: way, end: way[way.length - 1], middle });
+        for (const [troop, way] of chosen) send(troop, { kind: "ring", places: way, end: way[way.length - 1], middle, crossing });
         note(run, order, `Closing the ring round ${spot.name || "the enemy beside its way"}`);
       }
     }
@@ -584,6 +607,83 @@ const nearestTo = (measure, troops, lng, lat) => {
 // none is open. Where nearly all are closed (RING_CLOSED_LEAST, and RING_OURS_LEAST of them by its own side's
 // ground) and the open ones lie together in no more than two gaps, each gap is told: { from, to, km }, the places
 // where its side's ground (or the sea) begins on either hand of it. null where there is nothing to close.
+// Whether a formation is let stray past its corridor (corridorKm) from its own way: only one on an errand closing a ring
+// (the owner, 2026-12-03: "it may walk the whole gap, so it actually seals the ring"), and only while that errand lasts.
+// Every other errand is given up past its corridor.
+export const strays = (troop) => troop?.detour?.kind === "ring";
+// A ring closer that walked less than this in a day is walking no more.
+const ERRAND_MOVED_LEAST_KM = 0.5;
+
+// Whether the way across a gap ([one side, other side]) is all its owner's side's, half a breadth at a time: sealed.
+export const crossingHeld = (run, owner, [from, to]) => {
+  const { atlas, ground, relations, era } = run;
+  const km = kmBetween(from[0], from[1], to[0], to[1], atlas.measure);
+  const steps = Math.max(1, Math.ceil(km / (TAKE_KM[era] / 2)));
+  for (let step = 0; step <= steps; step += 1) {
+    const place = pointBetween(from[0], from[1], to[0], to[1], step / steps, atlas.measure);
+    const region = atlas.regionAt(place[0], place[1]);
+    if (region < 0) continue;
+    const holder = ground.holderAt(place[0], place[1], region);
+    if (!holder || !relations.together(owner, holder)) return false;
+  }
+  return true;
+};
+
+// The ground of an owner's side nearest a place, looked for along RING_RAYS ways out of it a quarter of a breadth at a
+// time, no farther than `most` km; with `away`, only along ways that lead from that place's side (the other side of a
+// gap). [lng, lat], or null.
+const nearestOwn = (run, owner, place, most, away = null) => {
+  const { atlas, ground, relations, era } = run;
+  const { measure } = atlas;
+  const step = TAKE_KM[era] / 4;
+  const [ax, ay] = away ? localKm(away[0], away[1], place[0], place[1], measure) : [0, 0];
+  let best = null;
+  let least = Infinity;
+  for (let ray = 0; ray < RING_RAYS; ray += 1) {
+    const turn = (ray * 360 * RAD) / RING_RAYS;
+    const east = sine(turn);
+    const north = cosine(turn);
+    if (away && east * ax + north * ay >= 0) continue;
+    for (let km = step; km <= most + 1e-9 && km < least; km += step) {
+      const at = offsetBy(place[0], place[1], east * km, north * km, measure);
+      const region = atlas.regionAt(at[0], at[1]);
+      if (region < 0) break;
+      const holder = ground.holderAt(at[0], at[1], region);
+      if (holder && relations.together(owner, holder)) {
+        best = at;
+        least = km;
+        break;
+      }
+    }
+  }
+  return best;
+};
+
+// Where a gap of a ring is narrowest, as the ground stands: from places along the gap (its middle first), the owner's
+// side's ground nearest each and the nearest on the other side of it, and again from between those two, till the way
+// across grows no shorter. { from, to, km, middle }: the way across, from one side's ground to the other's. (The gap as
+// the rays found it where nothing narrower is found.)
+const CROSSING_TRIES = [0.5, 0.3, 0.7, 0.15, 0.85];
+const crossingOf = (run, owner, gap) => {
+  const { measure } = run.atlas;
+  let best = { from: gap.from, to: gap.to, km: gap.km, middle: pointBetween(gap.from[0], gap.from[1], gap.to[0], gap.to[1], 0.5, measure) };
+  for (const share of CROSSING_TRIES) {
+    let at = pointBetween(gap.from[0], gap.from[1], gap.to[0], gap.to[1], share, measure);
+    for (let pass = 0; pass < 3; pass += 1) {
+      const one = nearestOwn(run, owner, at, gap.km);
+      if (!one) break;
+      const other = nearestOwn(run, owner, at, gap.km, one);
+      if (!other) break;
+      const km = kmBetween(one[0], one[1], other[0], other[1], measure);
+      const middle = pointBetween(one[0], one[1], other[0], other[1], 0.5, measure);
+      if (km < best.km - 1e-9) best = { from: one, to: other, km, middle };
+      if (kmBetween(middle[0], middle[1], at[0], at[1], measure) < TAKE_KM[run.era] / 8) break;
+      at = middle;
+    }
+  }
+  return best;
+};
+
 export const ringOf = (run, owner, centre) => {
   const read = raysRound(run, owner, centre);
   if (!read) return null;

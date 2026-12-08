@@ -3,20 +3,20 @@
 // the borders move inward until the area is under full control" (the owner,
 // 2026-11-15). What fell for being surrounded in a turn is a pocket each
 // (runtime/forces/taking.js fillSurrounded): the regions that fell whole, and
-// in the regions it was a part of, a fill each, whose outline the engine has
-// traced by its own rule of what the fill holds (runtime/forces/ground.js
-// traceFill; nothing is made up for it, and the map draws it there). Here,
-// when the turn is brought back (Game/AI/forcesApply.js), each pocket is made
-// one shape, all of it together: its fills' outlines and the regions it took
-// whole, joined, so that the map closes it in as one, with one border going
-// in (forcesFilling.js) and nothing laid twice.
+// in the regions it was a part of, the leaves of the ground tree it took
+// (runtime/forces/ground.js fill: nothing is made up for it, and the map draws
+// those leaves). Here, when the turn is brought back (Game/AI/forcesApply.js),
+// each pocket is made one shape, all of it together: its leaves' outline made
+// smooth as the ground is drawn (forcesTreeShapes.js smoothOutline), cut by each
+// region's border, and the regions it took whole, joined, so that the map closes
+// it in as one, with one border going in (forcesFilling.js) and nothing laid
+// twice.
 //
 // Pure, and runs in bare node: polygon-clipping is handed in.
 
-import { inRegion } from "../../runtime/forces/atlas.js";
 import { shapeOf } from "../../runtime/forces/state.js";
 import { regionPolygons } from "./forcesGroundJobs.js";
-import { clipped } from "./forcesGroundShapes.js";
+import { anchorOf, smoothOutline } from "./forcesTreeShapes.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -26,16 +26,7 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const POCKET_POINTS_MOST = 8000;
 const SIMPLER_KM = 0.05;
 const SIMPLER_KM_MOST = 20;
-// A pocket smaller than this the map never showed apart from the strokes round it (forcesGroundShapes.js paintLike
-// fills such a hole in a side's paint): it is not closed in.
-export const POCKET_SHOWN_KM2 = 40;
-
 const pointsOf = (shape) => shape.reduce((sum, polygon) => sum + polygon.reduce((count, ring) => count + ring.length, 0), 0);
-const areaKm2Of = (shape, kx, ky) => shape.reduce((sum, polygon) => sum + polygon.reduce((inner, ring, at) => {
-  let twice = 0;
-  for (let one = 1; one < ring.length; one += 1) twice += ring[one - 1][0] * kx * ring[one][1] * ky - ring[one][0] * kx * ring[one - 1][1] * ky;
-  return inner + (at === 0 ? 1 : -1) * (Math.abs(twice) / 2);
-}, 0), 0);
 
 // Douglas-Peucker on a closed ring, in kilometres: null where too little of it is left to be a ring.
 const simplerRing = (ring, tolerance, kx, ky) => {
@@ -117,43 +108,42 @@ export const joinedShape = (clip, shapes, { kx = 70, ky = 111 } = {}) => {
   return shapeOf(shape) ?? [];
 };
 
-// A fill's outline cut by its region's border, as the ground layer cuts every holder's ground in a region
-// (forcesGroundShapes.js): it is traced a step of the engine's net past that border (runtime/forces/outline.js
-// `beyond`), and what it holds is cut by the border there; drawn uncut, it stood out over the region next door while
-// its border closed in. One that lies wholly in its region is drawn as traced; one that cannot be cut, likewise.
-const withinRegion = (clip, shape, atlas, id) => {
+// A region's leaves of a pocket as drawn: their outline made smooth, cut by the region's border (a leaf the border runs
+// through reaches over it), as the ground layer cuts every holder's ground in a region.
+const fallenIn = (clip, atlas, id, cells) => {
   const index = atlas.indexOf.get(id);
-  if (index === undefined || shape.every((polygon) => polygon.every((ring) => ring.every(([lng, lat]) => inRegion(atlas, index, lng, lat))))) return shape;
+  if (index === undefined) return [];
+  const shape = smoothOutline(cells, anchorOf(atlas.regions[index]));
   const region = regionPolygons(atlas, id);
-  if (!region || region.length === 0) return shape;
+  if (shape.length === 0 || !region?.length) return shape;
   try {
-    return clipped(clip, "intersection", [shape, region]);
+    return clip.intersection(shape, region);
   } catch {
     return shape;
   }
 };
 
-// A turn's run with each pocket made one shape (runTurnForces with drawFills; forcesApply.js): its fills' outlines
-// (fillsMade, each cut by its region's border) and the regions it took whole, joined, in forces.filled. Changes
-// `result` and gives it back; the outlines handed out with it are let go.
+// A turn's run with each pocket made one shape (runTurnForces with drawFills; forcesApply.js): the leaves it took
+// (fillsMade, a region each), and the regions it took whole, joined, in forces.filled. Changes `result` and gives it
+// back; the leaves handed out with it are let go.
 //   atlas   the map (runtime/forces/atlas.js)
 export const drawPockets = (clip, { result, atlas } = {}) => {
   const forces = result?.forces;
   if (!forces || !atlas?.regions) return result;
   const byPocket = new Map();
   for (const made of list(result?.fillsMade)) {
-    if (list(made?.shape).length === 0) continue;
-    const shapes = byPocket.get(made.pocket) ?? [];
-    shapes.push(withinRegion(clip, made.shape, atlas, clean(made.region)));
-    byPocket.set(made.pocket, shapes);
+    if (list(made?.cells).length === 0) continue;
+    const regions = byPocket.get(made.pocket) ?? byPocket.set(made.pocket, new Map()).get(made.pocket);
+    const id = clean(made.region);
+    regions.set(id, [...(regions.get(id) ?? []), ...made.cells]);
   }
   forces.filled = list(forces.filled).map((pocket, at) => {
     const first = atlas.indexOf.get(clean(pocket?.regions?.[0]));
     const scale = first === undefined ? { kx: 70, ky: 111 } : atlas.regions[first];
-    const shapes = [...(byPocket.get(at) ?? [])];
+    const shapes = [...(byPocket.get(at) ?? new Map())].map(([id, cells]) => fallenIn(clip, atlas, id, cells));
     for (const id of list(pocket?.whole)) shapes.push(regionPolygons(atlas, clean(id)) ?? []);
     const shape = joinedShape(clip, shapes, scale);
-    return shape.length > 0 && areaKm2Of(shape, scale.kx, scale.ky) >= POCKET_SHOWN_KM2 ? { ...pocket, shape } : pocket;
+    return shape.length > 0 ? { ...pocket, shape } : pocket;
   });
   result.fillsMade = [];
   return result;

@@ -9,6 +9,8 @@
 //                       an army at home for everybody without one (forces/begin.js)
 //   seatedWorldForces   a save's forces from before no two formations stood on one
 //                       place, re-seated once (forces/separation.js)
+//   treeWorldForces     a save's forces from before the ground tree, its ground
+//                       read into the tree once (forces/ground.js)
 //   forecastTurnForces  a turn about to be asked for: the period is fought under
 //                       the orders that stand, so that its story is written
 //                       knowing how the war went. No request is made
@@ -32,7 +34,10 @@ import { warSettingsOf } from "../../runtime/warSettings.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { TRIAL_CORES_MOST, createTrialPool, trialCoresOf } from "../../runtime/forces/trialPool.js";
 import { seatForces } from "../../runtime/forces/separation.js";
+import { createGround } from "../../runtime/forces/ground.js";
+import { holdersOf } from "../../runtime/forces/parties.js";
 import { readGround } from "../../runtime/forces/report.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import { readOperations } from "../../runtime/forces/operations.js";
 import { scenarioFrontsOnForces } from "../../runtime/forces/scenarioFronts.js";
 import { normalizeScenarioFronts } from "../../runtime/fronts/scenarioFronts.js";
@@ -158,13 +163,32 @@ export const seatedWorldForces = async ({ world = {}, game = {}, campaignId = ""
   return seatForces(world.forces, { atlas: setting.atlas, holderOf: setting.holderOf, era: setting.era });
 };
 
+// A world's forces from before the ground tree with its ground read into the tree, once (forces/ground.js
+// convertRecords: who held each place then holds it now, leaf by leaf): its tree, bases, shares and places in each
+// part in place of its records. null where the map cannot be read.
+export const treeWorldForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
+  const setting = await settingOf({ world, game, campaignId, loadRegions });
+  if (!setting) return null;
+  const forces = normalizeForces(world.forces);
+  const holders = holdersOf(setting.atlas, {
+    controllerOf: setting.readers.controllerOf,
+    sovereignOf: setting.readers.sovereignOf,
+    groupOf: (id) => clean(setting.readers.groupAreas?.[id]),
+    isGroup: setting.readers.isGroup,
+  });
+  const ground = createGround(setting.atlas, holders, { clock: forces.clock, claims: forces.claims, bases: forces.bases });
+  const kept = ground.write();
+  const { claims: _claims, ...rest } = forces;
+  return normalizeForces({ ...rest, tree: kept.tree, bases: kept.bases, shares: kept.shares, spots: ground.spots() });
+};
+
 // Who holds a place as the engine paints it, (lng, lat) => holder ("" off the map), for those that ask of a place
 // rather than of a region (the chart fortified lines are held to: frontApply.js warRoomChartFor). null where no
 // ground has been taken inside a region, or the map cannot be read: then a region's holder in the records is all
 // there is to go by.
 export const forcesGroundAt = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
-  const claims = world?.forces?.claims;
-  if (!claims || typeof claims !== "object" || Object.keys(claims).length === 0) return null;
+  const painted = Object.keys(world?.forces?.tree?.regions ?? {}).length > 0 || Object.keys(world?.forces?.claims ?? {}).length > 0;
+  if (!painted) return null;
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
   const { ground, atlas } = readGround({
