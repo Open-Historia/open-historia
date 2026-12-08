@@ -9,10 +9,17 @@
 //                                               { kind: "done", id, value } or { kind: "failed", id, error, aborted, map }
 //                                               (`map`: the map was not here: send it, and the war again)
 //   { kind: "abort", id }                       the war stops at the end of its day
+//   { kind: "theatre", id, what, key, args, job, token, from }
+//                                               one theatre of a turn's war (runtime/forces/theatres.js) on a core of
+//                                               its own (forcesTurnCore.js theatreTurn), answered { kind: "day", id,
+//                                               record } each day and then { kind: "done", id, value: its part } or
+//                                               { kind: "failed", ... }
+//   { kind: "forget" }                          the last forecast's theatres' checkpoints let go
 //
-// `ports`: { state, buildAtlas, post(reply) }.
+// `ports`: { state, buildAtlas, post(reply), theatres }: `theatres(atlas)`, where a turn's war fought in theatres may
+// be fought on cores of their own, the pool of them for that map (runtime/forces/theatrePool.js), or null.
 
-import { applyTurn, forecastTurn, rehearseTurn } from "./forcesTurnCore.js";
+import { applyTurn, forecastTurn, rehearseTurn, theatreTurn } from "./forcesTurnCore.js";
 
 const ATLASES_KEPT = 2;
 
@@ -31,7 +38,7 @@ const sendable = (value) => {
   return { ...value, ...(value.result ? { result: strip(value.result) } : {}) };
 };
 
-export const answerTurn = async (message, { state, buildAtlas, post }) => {
+export const answerTurn = async (message, { state, buildAtlas, post, theatres = null }) => {
   if (message?.kind === "map") {
     try {
       const atlas = buildAtlas(message.regions, message.options ?? {});
@@ -47,8 +54,12 @@ export const answerTurn = async (message, { state, buildAtlas, post }) => {
     state.aborted.add(message.id);
     return;
   }
-  const doing = DOINGS[message?.kind];
-  if (!doing) return;
+  if (message?.kind === "forget") {
+    state.theatreKept = null;
+    return;
+  }
+  const doing = message?.kind === "theatre" ? null : DOINGS[message?.kind];
+  if (!doing && message?.kind !== "theatre") return;
   const { id } = message;
   const atlas = state.atlases.get(message.key);
   if (!atlas) {
@@ -64,7 +75,13 @@ export const answerTurn = async (message, { state, buildAtlas, post }) => {
     }
   };
   try {
-    const value = await doing({ ...message.args, atlas, pause, onDay: (day, days) => post({ kind: "day", id, day, days }) });
+    if (!doing) {
+      const part = await theatreTurn(message.what, { ...message.args, atlas }, message.job, { onDay: (record) => post({ kind: "day", id, record }), pause, from: message.from ?? null, token: message.token, state });
+      post({ kind: "done", id, value: part });
+      return;
+    }
+    const pool = typeof theatres === "function" ? theatres(atlas) : null;
+    const value = await doing({ ...message.args, atlas, pause, onDay: (day, days) => post({ kind: "day", id, day, days }), pool, data: pool ? message.args : null, key: message.key });
     post({ kind: "done", id, value: sendable(value) });
   } catch (error) {
     post({ kind: "failed", id, aborted: error?.aborted === true, error: String(error?.stack ?? error?.message ?? error) });

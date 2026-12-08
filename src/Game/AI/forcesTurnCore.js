@@ -55,7 +55,8 @@ import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js"
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { frontWorldReaders } from "./frontTurn.js";
 import { seasForMap } from "./placement.js";
-import { facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, resumeDayOf, runTurnForces } from "./forcesTurn.js";
+import { facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, regionHoldersOf, resumeDayOf, runTurnForces, runTurnTheatre } from "./forcesTurn.js";
+import { theatreName } from "../../runtime/forces/theatres.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 import { advisedForces } from "./advisorAutopilot.js";
 
@@ -357,9 +358,10 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
 //   pause     () => Promise, between days: where an abort is heard, and the page given way to
 //   onDay     (day, days) => void, as each day is done
 //   espionage, operations, orderOwners   as extrasOf
-export const fightTurn = async ({ world, setting, campaignId = "", fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null }) => {
+//   theatres  how a war fought in theatres is fought (forcesTurn.js runTurnForces): in this thread where none is given
+export const fightTurn = async ({ world, setting, campaignId = "", fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null, theatres = {} }) => {
   const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
-  return runTurnForces(runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, pause, onDay }));
+  return runTurnForces({ ...runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, pause, onDay }), theatres });
 };
 
 // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
@@ -378,8 +380,11 @@ const drawn = async (result, atlas) => {
 };
 
 // The forecast kept for the applied run of the same turn: its checkpoints, what it was told on which day, and the
-// print of the world it was fought on. One (the last forecast made): each checkpoint is the whole war.
+// print of the world it was fought on. One (the last forecast made): each checkpoint is the whole war, or, for a war
+// fought in theatres (runtime/forces/theatres.js), each theatre's checkpoints are kept with what that theatre was told
+// (`theatres`: where its core keeps them, `at`, or the checkpoints themselves where it was fought in this thread).
 let kept = null;
+let forecasts = 0;
 export const forgetForecast = () => {
   kept = null;
 };
@@ -390,6 +395,102 @@ export const forgetForecast = () => {
 // command is no checkpoint of the applied war.)
 const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) => JSON.stringify([clean(campaignId), round, fromDate, setting.players, setting.advised, setting.era, setting.military, clean(mapKey), groups !== false, setting.navies, setting.air, hashOf(JSON.stringify(setting.weather ?? null))]);
 
+// A turn's run as forecastTurn, applyTurn and rehearseTurn fight it, from what each is asked with (all of it data, as a
+// worker is sent it): { runArgs, setting, extras, plan, ... }. The one making: a core fighting a theatre of the turn
+// (theatreTurn) makes the same run of it.
+const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round = null, days = 30, front, atlas, players = [], groups = true, navies = false, air = false, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null } = {}) => {
+  const fromDate = clean(game?.gameDate);
+  if (what === "rehearse") {
+    const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
+    const extras = extrasOf(world, setting, { espionage, operations });
+    return { setting, extras, fromDate, runArgs: runArgsOf({ world, setting, extras, campaignId, round: (Number(game?.round) || 1) + 1, fromDate, toDate: "", requestedDays: days }) };
+  }
+  if (what === "forecast") {
+    const target = clean(toDate) || fromDate;
+    const next = (Number(game?.round) || 1) + 1;
+    const watched = watchedWorld(world);
+    const setting = settingFrom({ world: watched.world, game, campaignId, front, atlas, players, groups, navies, air });
+    const extras = extrasOf(watched.world, setting, { espionage, operations });
+    const plan = forcesPlanOf({ fromDate, toDate: target, requestedDays, events: [], warsBefore: world?.wars, fixed: extras.fixed });
+    return {
+      setting, extras, plan, watched, fromDate, target, round: next,
+      runArgs: runArgsOf({ world: watched.world, setting, extras, campaignId, round: next, fromDate, toDate: target, requestedDays, fidelity: groundFidelityOf(plan.days) }),
+      checkpointEvery: checkpointEveryOf(plan.days),
+      checkpointBytes: checkpointBytesOf(),
+    };
+  }
+  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
+  const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
+  const plan = forcesPlanOf({ fromDate, toDate, requestedDays, events, warsBefore: world?.wars, warsAfter, postures, orderOwners: extras.orderOwners, fixed: extras.fixed });
+  return { setting, extras, plan, fromDate, round, runArgs: runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, fidelity: groundFidelityOf(plan.days) }) };
+};
+
+// What a theatre of a turn was told of its days (forcesTurn.js forcesPlanOf `within`), as the forecast and the applied
+// run of it are laid side by side (resumeDayOf).
+const theatrePlanOf = (what, args, made, theatre) => forcesPlanOf({
+  fromDate: made.fromDate,
+  toDate: what === "forecast" ? made.target : args.toDate,
+  requestedDays: args.requestedDays,
+  events: what === "forecast" ? [] : args.events,
+  warsBefore: args.world?.wars,
+  warsAfter: what === "forecast" ? null : args.warsAfter,
+  postures: what === "forecast" ? [] : args.postures,
+  orderOwners: made.extras.orderOwners,
+  fixed: made.extras.fixed,
+  within: theatre,
+  regionHolders: regionHoldersOf(made.setting.readers),
+});
+
+// How a turn's theatres are fought (forcesTurn.js runTurnForces `theatres`): on the turn worker's cores (`pool`,
+// theatrePool.js, sent { kind: "theatre", what, key, args, job, token, from } and fought there by theatreTurn), else in
+// this thread. `from`: Map(theatre's name => where its forecast's checkpoint is: { at, day, token } on a core, or what
+// runTurnTheatre goes on from, here).
+const theatresOf = ({ pool = null, what, args, key = "", token = 0, from = null, links = [] }) => {
+  if (!pool || !args) return { links, from: from ? (name) => from.get(name) ?? null : null };
+  return {
+    links,
+    execute: (job, { onDay }) => {
+      const resume = from?.get(theatreName(job)) ?? null;
+      const started = pool.start({ kind: "theatre", what, key, args, job, token, from: resume ? { token: resume.token, day: resume.day } : null }, { at: resume?.at ?? null, onDay: (data) => onDay(data.record) });
+      return {
+        done: started.done.then(({ value, at }) => {
+          if (value?.extra?.kept) value.extra.kept.at = at;
+          return value;
+        }),
+        abort: started.abort,
+      };
+    },
+  };
+};
+
+// One theatre of a turn fought on a core of its own (forcesTurnWorkerCore.js, { kind: "theatre" }): the turn made as
+// the turn worker made it (turnOf), and the theatre's run of it (forcesTurn.js runTurnTheatre). A forecast's
+// checkpoints are kept here (`state.theatreKept`, of the forecast `token`), and the part says only which days they are
+// of; an applied theatre goes on from the one of the day it is told (`from`), where it is still here.
+export const theatreTurn = async (what, args, job, { onDay = null, pause = null, from = null, token = 0, state = {} } = {}) => {
+  const made = turnOf(what, args);
+  const name = theatreName(job);
+  const kept = from && state.theatreKept?.token === from.token ? state.theatreKept.byName.get(name) : null;
+  const checkpoint = kept?.checkpoints?.find((entry) => entry.day === from.day) ?? null;
+  const part = await runTurnTheatre(made.runArgs, job, {
+    onDay,
+    pause,
+    pauseEvery: 1,
+    checkpointEvery: made.checkpointEvery ?? 0,
+    checkpointBytes: made.checkpointBytes ? made.checkpointBytes / Math.max(1, Number(job.step) || 1) : Infinity,
+    from: checkpoint ? { before: kept.before, checkpoint } : null,
+  });
+  if (what === "forecast") {
+    if (state.theatreKept?.token !== token) state.theatreKept = { token, byName: new Map() };
+    if (part.extra?.kept) {
+      state.theatreKept.byName.set(name, part.extra.kept);
+      part.extra.kept = { days: part.extra.kept.checkpoints.map((entry) => entry.day), token };
+    }
+    part.extra.read = [...made.watched.read];
+  }
+  return part;
+};
+
 // The period a turn is ABOUT to cover, fought under the orders that stand, and kept for the applied run.
 // { fromDate, toDate, days, result, news, block, reading } or null where there is no whole day to run.
 //   front, atlas, players, groups    as settingFrom
@@ -397,30 +498,42 @@ const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) =>
 //   player    the game's country; posts: whether Rostra's posts are written (the [Forces] block)
 //   espionage, operations             as extrasOf
 //   navies, air                       as settingFrom
+//   pool, data, key   the turn worker's cores, what it was asked with and its map's key: where a war fought in theatres
+//                     is fought (theatresOf). None: in this thread
 // `reading`: what the [Forces] block reads of the map, as data (readingOf), for the page to make it again for some of
 // the period's days (forcesApply.js forcesForecastBetween) where the map is not.
-export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, front, atlas, mapKey = "", players = [], groups = true, navies = false, air = false, player = "", posts = false, espionage = false, operations = null, pause = null, onDay = null }) => {
-  const fromDate = clean(game?.gameDate);
-  const target = clean(toDate) || fromDate;
-  const round = (Number(game?.round) || 1) + 1;
+export const forecastTurn = async ({ pool = null, data = null, key = "", pause = null, onDay = null, ...args }) => {
+  const { world = {}, campaignId = "", atlas, mapKey = "", groups = true, player = "", posts = false } = args;
   // (The last forecast's checkpoints let go before this one makes its own: never two wars' worth held at once.)
   kept = null;
-  const watched = watchedWorld(world);
-  const setting = settingFrom({ world: watched.world, game, campaignId, front, atlas, players, groups, navies, air });
-  const extras = extrasOf(watched.world, setting, { espionage, operations });
-  const plan = forcesPlanOf({ fromDate, toDate: target, requestedDays, events: [], warsBefore: world?.wars, fixed: extras.fixed });
+  forecasts += 1;
+  const token = forecasts;
+  pool?.post({ kind: "forget" });
+  const made = turnOf("forecast", args);
+  const { setting, plan, watched, fromDate, target, round } = made;
   const result = await runTurnForces({
-    ...runArgsOf({ world: watched.world, setting, extras, campaignId, round, fromDate, toDate: target, requestedDays, fidelity: groundFidelityOf(plan.days), pause, onDay }),
-    checkpointEvery: checkpointEveryOf(plan.days),
-    checkpointBytes: checkpointBytesOf(),
+    ...made.runArgs,
+    pause,
+    onDay,
+    checkpointEvery: made.checkpointEvery,
+    checkpointBytes: made.checkpointBytes,
+    theatres: theatresOf({ pool, what: "forecast", args: data, key, token }),
   });
-  const { checkpoints = [], peak: _peak, ...fought } = result;
+  const { checkpoints = [], peak: _peak, theatres = null, joined: _joined, ...fought } = result;
+  // (What the theatres' cores read of the world too: the applied run's world must be the same in it.)
+  const fields = new Set(watched.read);
+  for (const entry of theatres ?? []) for (const field of list(entry.read)) fields.add(field);
   kept = {
     nonWorld: nonWorldOf({ campaignId, round, fromDate, setting, mapKey, groups }),
-    fields: new Set(watched.read),
-    print: worldPrintOf(world, watched.read),
+    fields,
+    print: worldPrintOf(world, fields),
     plan,
     checkpoints,
+    ...(theatres ? {
+      theatres: theatres.map((entry) => ({ ...entry, plan: theatrePlanOf("forecast", args, made, entry.theatre) })),
+      // (The countries fought together, as the forecast found them: the applied run begins with them together.)
+      links: theatres.filter((entry) => !entry.theatre.rest).map((entry) => entry.theatre.keys),
+    } : {}),
   };
   await drawn(fought, atlas);
   if (!(fought.days > 0)) return null;
@@ -435,39 +548,64 @@ export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toD
 
 // A turn being applied: the period fought with what its story and its war ledger put on their days, gone on with
 // from the forecast where it is the same war up to a day. { result, players, resumedFrom, days } where `resumedFrom`
-// is the morning it went on from (null: fought whole) and `days` the days fought here.
+// is the morning it went on from (null: fought whole) and `days` the days fought here (of a war fought in theatres, of
+// the theatre that went on from the earliest morning; `theatres`, each theatre's countries and the morning it went on
+// from).
 //   events       the turn's events, as the run is to be told them (forcesApply.js strips and converts them)
 //   warsAfter    the wars as the ledger leaves them, or null
 //   espionage, operations, orderOwners   as extrasOf: what differs from the forecast's (a player's own command on an
 //                event's day, other operations, other agents, another difficulty) is a change from the day it takes
 //                effect (forcesTurn.js forcesPlanOf, resumeDayOf)
-export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round, front, atlas, mapKey = "", players = [], groups = true, navies = false, air = false, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null }) => {
-  const fromDate = clean(game?.gameDate);
-  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
-  const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
-  const plan = forcesPlanOf({ fromDate, toDate, requestedDays, events, warsBefore: world?.wars, warsAfter, postures, orderOwners: extras.orderOwners, fixed: extras.fixed });
+//   pool, data, key   as forecastTurn
+export const applyTurn = async ({ pool = null, data = null, key = "", pause = null, onDay = null, ...args }) => {
+  const { world = {}, campaignId = "", atlas, mapKey = "", groups = true, round } = args;
+  const made = turnOf("apply", args);
+  const { setting, plan, fromDate } = made;
   // The forecast of this very turn, of this very world: gone on with from its last checkpoint before the story first
-  // changes anything.
+  // changes anything (of a war fought in theatres, each theatre from its own: before the story first changes anything
+  // of its countries).
   let from = null;
-  if (kept && kept.nonWorld === nonWorldOf({ campaignId, round, fromDate, setting, mapKey, groups }) && kept.print === worldPrintOf(world, kept.fields) && groundFidelityOf(kept.plan.days) === groundFidelityOf(plan.days)) {
+  let fromTheatres = null;
+  const same = kept && kept.nonWorld === nonWorldOf({ campaignId, round, fromDate, setting, mapKey, groups }) && kept.print === worldPrintOf(world, kept.fields) && groundFidelityOf(kept.plan.days) === groundFidelityOf(plan.days);
+  if (same && kept.theatres) {
+    fromTheatres = new Map();
+    for (const entry of kept.theatres) {
+      if (!entry.kept) continue;
+      const upTo = resumeDayOf(entry.plan, theatrePlanOf("apply", args, made, entry.theatre));
+      if (Array.isArray(entry.kept.checkpoints)) {
+        let best = null;
+        for (const checkpoint of entry.kept.checkpoints) if (checkpoint.day <= upTo && (!best || checkpoint.day > best.day)) best = checkpoint;
+        if (best) fromTheatres.set(entry.name, { before: entry.kept.before, checkpoint: best });
+      } else {
+        const day = Math.max(-1, ...list(entry.kept.days).filter((at) => at <= upTo));
+        if (day >= 0) fromTheatres.set(entry.name, { at: entry.kept.at ?? null, day, token: entry.kept.token });
+      }
+    }
+  } else if (same) {
     const upTo = resumeDayOf(kept.plan, plan);
     for (const entry of kept.checkpoints) if (entry.day <= upTo && (!from || entry.day > from.day)) from = entry;
   }
   const result = await runTurnForces({
-    ...runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, fidelity: groundFidelityOf(plan.days), pause, onDay }),
+    ...made.runArgs,
+    pause,
+    onDay,
     from: from?.checkpoint ?? null,
+    theatres: theatresOf({ pool, what: "apply", args: data, key, from: fromTheatres, links: same ? list(kept.links) : [] }),
   });
-  await drawn(result, atlas);
-  return { result, players: setting.players, resumedFrom: from ? from.day : null, days: result.days - (from ? from.day : 0) };
+  const { theatres = null, joined: _joined, ...fought } = result;
+  await drawn(fought, atlas);
+  const resumed = theatres ? theatres.map((entry) => entry.resumed) : [from ? from.day : null];
+  const earliest = resumed.some((day) => day === null) ? null : Math.min(...resumed);
+  return { result: fought, players: setting.players, resumedFrom: earliest, days: fought.days - (earliest ?? 0), ...(theatres ? { theatres: theatres.map((entry) => ({ keys: entry.theatre.keys, rest: entry.theatre.rest === true, resumedFrom: entry.resumed })) } : {}) };
 };
 
 // The war room's rehearsal: the days ahead under the orders that stand, nothing kept.
-export const rehearseTurn = async ({ world = {}, game = {}, campaignId = "", days = 30, front, atlas, players = [], groups = true, navies = false, air = false, espionage = false, operations = null, pause = null }) => {
-  const fromDate = clean(game?.gameDate);
-  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
-  const result = await fightTurn({ world, setting, campaignId, fromDate, toDate: "", requestedDays: days, round: (Number(game?.round) || 1) + 1, espionage, operations, pause });
-  await drawn(result, atlas);
-  return { fromDate, days: result.days, result };
+//   pool, data, key   as forecastTurn
+export const rehearseTurn = async ({ pool = null, data = null, key = "", pause = null, ...args }) => {
+  const made = turnOf("rehearse", args);
+  const { theatres: _theatres, joined: _joined, ...result } = await runTurnForces({ ...made.runArgs, pause, theatres: theatresOf({ pool, what: "rehearse", args: data, key }) });
+  await drawn(result, args.atlas);
+  return { fromDate: made.fromDate, days: result.days, result };
 };
 
 // The most the [Forces] block holds, in characters: about the old [Fronts] block's room (frontPrompt.js
