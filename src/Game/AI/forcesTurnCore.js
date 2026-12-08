@@ -491,7 +491,7 @@ export const theatreTurn = async (what, args, job, { onDay = null, pause = null,
 // The period a turn is ABOUT to cover, fought under the orders that stand, and kept for the applied run.
 // { fromDate, toDate, days, result, news, block, reading } or null where there is no whole day to run.
 //   front, atlas, players, groups    as settingFrom
-//   mapKey    the map's own key (frontApply.js readFrontMap)
+//   mapKey    the map's key as the engine reads it: the map's own and its waters' (forcesApply.js forcesMapKeyOf)
 //   player    the game's country; posts: whether Rostra's posts are written (the [Forces] block)
 //   espionage, operations             as extrasOf
 //   navies, air                       as settingFrom
