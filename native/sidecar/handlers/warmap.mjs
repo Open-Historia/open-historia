@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { diplomaticViewOf } from "./diplomap.mjs";
-import { flagFileBytes } from "./flagFiles.mjs";
+import { flagFileOf as flagDoor } from "./flagFiles.mjs";
 
 const WORLD = 4096;
 const RAD = Math.PI / 180;
@@ -153,38 +153,12 @@ export const register = (ctx) => {
     }
   };
 
+  // Through the app's one door for a flag (flagFiles.mjs), remembered by value.
   const flagFileOf = (url) => {
     const raw = clean(url);
     if (!raw) return "";
-    if (state.flagFiles.has(raw)) return state.flagFiles.get(raw);
-    let file = "";
-    const cdn = /^https?:\/\/flagcdn\.com\/(?:(?:[wh]\d+|\d+x\d+)\/)?([a-z]{2}(?:-[a-z]{2,3})?)\.(?:svg|png|webp|jpe?g)(?:[?#].*)?$/i.exec(raw);
-    const local = /^(?:\.?\/)?(?:[^?#]*\/)?flags\/([a-z]{2}(?:-[a-z]{2,3})?)\.svg$/i.exec(raw);
-    const code = (cdn?.[1] || local?.[1] || "").toLowerCase();
-    if (code) {
-      const candidate = path.join(ctx.repo, "public", "flags", `${code}.svg`);
-      file = fs.existsSync(candidate) ? candidate : "";
-    } else {
-      const data = /^data:image\/(svg\+xml|png|jpeg|jpg|webp)(;base64)?,([\s\S]*)$/i.exec(raw);
-      if (data) {
-        const kind = data[1].toLowerCase();
-        const ext = kind.startsWith("svg") ? "svg" : kind === "jpeg" || kind === "jpg" ? "jpg" : kind;
-        try {
-          const body = flagFileBytes(engine, ext, data[2] ? Buffer.from(data[3], "base64") : Buffer.from(decodeURIComponent(data[3]), "utf8"));
-          if (!body) throw new Error("not a flag that can be drawn");
-          const hash = crypto.createHash("sha1").update(body).digest("hex").slice(0, 24);
-          file = path.join(ctx.cacheDir, "flags", `${hash}.${ext}`);
-          if (!fs.existsSync(file)) {
-            fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(file, body);
-          }
-        } catch {
-          file = "";
-        }
-      }
-    }
-    state.flagFiles.set(raw, file);
-    return file;
+    if (!state.flagFiles.has(raw)) state.flagFiles.set(raw, flagDoor(ctx, raw));
+    return state.flagFiles.get(raw);
   };
 
   const readLive = async () => {

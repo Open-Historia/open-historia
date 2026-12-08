@@ -1,10 +1,6 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { flagFileBytes } from "./flagFiles.mjs";
+import { flagFileOf } from "./flagFiles.mjs";
 
-const FLAGCDN_URL = /^https?:\/\/flagcdn\.com\/(?:(?:[wh]\d+|\d+x\d+)\/)?([a-z]{2}(?:-[a-z]{2,3})?)\.(svg|png|webp|jpe?g)(?:[?#].*)?$/i;
-const RASTER_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg" };
 const TAG_SEARCH_FROM = 12;
 const STAT_LABELS = {
   stability: "Stability",
@@ -149,38 +145,14 @@ export const register = (ctx) => {
     state.loaded = true;
   };
 
-  const bundledFlagFile = (url) => {
-    const match = FLAGCDN_URL.exec(clean(url));
-    if (!match) return "";
-    const file = path.join(repo, "public", "flags", `${match[1].toLowerCase()}.svg`);
-    return fs.existsSync(file) ? file : "";
-  };
-
-  const cachedFlagFile = async (url) => {
+  // Through the app's one door for a flag (flagFiles.mjs): a built-in flag's
+  // file, or a picture or a cleaned SVG written from a data: URL. Nothing is
+  // fetched for a flag: an address that is not a built-in flag's draws nothing.
+  const cachedFlagFile = (url) => {
     const source = clean(url);
     if (!source) return "";
-    if (state.flagFiles.has(source)) return state.flagFiles.get(source);
-    let file = bundledFlagFile(source);
-    if (!file) {
-      try {
-        const response = await fetch(source);
-        if (response.ok) {
-          const type = clean(response.headers.get("content-type")).split(";")[0].toLowerCase();
-          const extension = RASTER_TYPES[type] || (source.toLowerCase().endsWith(".svg") ? "svg" : "");
-          const bytes = extension ? flagFileBytes(engine, extension, Buffer.from(await response.arrayBuffer())) : null;
-          if (bytes) {
-            const target = path.join(cacheDir, "flags", `${crypto.createHash("sha256").update(bytes).digest("hex")}.${extension}`);
-            fs.mkdirSync(path.dirname(target), { recursive: true });
-            fs.writeFileSync(target, bytes);
-            file = target;
-          }
-        }
-      } catch {
-        file = "";
-      }
-    }
-    state.flagFiles.set(source, file);
-    return file;
+    if (!state.flagFiles.has(source)) state.flagFiles.set(source, flagFileOf({ engine, repo, cacheDir }, source));
+    return state.flagFiles.get(source);
   };
 
   const ownerFlagUrl = (ownerKey, mine) => {
@@ -292,7 +264,7 @@ export const register = (ctx) => {
       ownerKey,
       ownerLabel,
       initials: engine.nameKey.nameInitials(ownerLabel),
-      flag: ownerKey ? await cachedFlagFile(ownerFlagUrl(ownerKey, mine)) : "",
+      flag: ownerKey ? cachedFlagFile(ownerFlagUrl(ownerKey, mine)) : "",
       summary: clean(project.summary),
       tags: list(project.tags).map(clean).filter(Boolean),
       progress: Math.floor(Number(project.progress) || 0),

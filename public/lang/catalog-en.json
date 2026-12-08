@@ -14484,6 +14484,8 @@
  "That file is not a scenario suggestion.",
  "That file isn't a game export. Pick the .zip you saved with Export.",
  "That file isn't an image the browser can read.",
+ "That flag could not be made into a picture for the other players.",
+ "That flag is a web address, and the game only uses flags it holds itself. Save the picture and choose the file.",
  "That flag is too large ({{round}} KB; the limit is {{value}} KB).",
  "That fleet is fighting on a battlefield.",
  "That fleet is not in your order of battle yet: it is confirmed when time next passes.",

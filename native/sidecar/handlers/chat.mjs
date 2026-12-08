@@ -1,7 +1,4 @@
-import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { flagFileBytes } from "./flagFiles.mjs";
+import { flagFileOf } from "./flagFiles.mjs";
 
 const SEEN_KEY = "oh:chat-seen";
 const CURSOR_KEY = "oh:chat-notification-cursors-v2";
@@ -9,7 +6,6 @@ const SOUND_KEY = "oh:chat-notification-sound-v1";
 const ACTIVE_REPLY_GRACE_MS = 15000;
 const ACCENTS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#3b82f6", "#94a3b8", "#ec4899"];
 const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const FLAGCDN_URL = /^https?:\/\/flagcdn\.com\/(?:(?:[wh]\d+|\d+x\d+)\/)?([a-z]{2}(?:-[a-z]{2,3})?)\.(svg|png|webp|jpe?g)(?:[?#].*)?$/i;
 
 export const register = (ctx) => {
   const { engine, emit, storage, clean, list, repo, cacheDir, addStandIn, standIn } = ctx;
@@ -68,42 +64,8 @@ export const register = (ctx) => {
     return true;
   };
 
-  const flagsDir = path.join(repo, "public", "flags");
-  const flagCache = path.join(cacheDir, "chat-flags");
-
-  const fileForImage = (url) => {
-    const address = clean(url);
-    if (!address) return "";
-    const stock = FLAGCDN_URL.exec(address);
-    if (stock) {
-      const file = path.join(flagsDir, `${stock[1].toLowerCase()}.svg`);
-      return fs.existsSync(file) ? file : "";
-    }
-    const local = /^\/?flags\/([a-z]{2}(?:-[a-z]{2,3})?)\.svg$/i.exec(address);
-    if (local) {
-      const file = path.join(flagsDir, `${local[1].toLowerCase()}.svg`);
-      return fs.existsSync(file) ? file : "";
-    }
-    const data = /^data:image\/(png|svg\+xml|jpeg|jpg|webp)(?:;(?!base64)[^;,]*)*(;base64)?,(.*)$/is.exec(address);
-    if (!data) return "";
-    const kind = data[1].toLowerCase();
-    const extension = kind === "svg+xml" ? "svg" : kind === "jpg" ? "jpeg" : kind;
-    let bytes;
-    try {
-      bytes = flagFileBytes(engine, extension, data[2] ? Buffer.from(data[3], "base64") : Buffer.from(decodeURIComponent(data[3]), "utf8"));
-    } catch {
-      bytes = null;
-    }
-    if (!bytes) return "";
-    const sha = crypto.createHash("sha1").update(bytes).digest("hex");
-    const file = path.join(flagCache, `${sha}.${extension}`);
-    if (!fs.existsSync(file)) {
-      fs.mkdirSync(flagCache, { recursive: true });
-      fs.writeFileSync(`${file}.tmp`, bytes);
-      fs.renameSync(`${file}.tmp`, file);
-    }
-    return file;
-  };
+  // Through the app's one door for a flag (flagFiles.mjs).
+  const fileForImage = (url) => flagFileOf({ engine, repo, cacheDir }, url);
 
   const resolveFlagUrl = ({ name, code }, world, flags) => {
     try {

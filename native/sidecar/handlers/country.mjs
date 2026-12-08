@@ -1,7 +1,4 @@
-import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { flagFileBytes } from "./flagFiles.mjs";
+import { flagFileOf } from "./flagFiles.mjs";
 
 const EXTRA_MODULES = Object.freeze({
   politicalKnowledge: "ctPoliticalKnowledge",
@@ -128,35 +125,8 @@ export const cssHex = (value, fallback = "#a1a1aaff") => {
   return fallback;
 };
 
-export const flagFile = (ctx, url) => {
-  const raw = cleanText(url);
-  if (!raw) return "";
-  const cdn = /^https?:\/\/flagcdn\.com\/(?:(?:[wh]\d+|\d+x\d+)\/)?([a-z]{2}(?:-[a-z]{2,3})?)\.(?:svg|png|webp|jpe?g)(?:[?#].*)?$/i.exec(raw);
-  const local = /^(?:\.?\/)?(?:[^?#]*\/)?flags\/([a-z]{2}(?:-[a-z]{2,3})?)\.svg$/i.exec(raw);
-  const code = (cdn?.[1] || local?.[1] || "").toLowerCase();
-  if (code) {
-    const file = path.join(ctx.repo, "public", "flags", `${code}.svg`);
-    return fs.existsSync(file) ? file : "";
-  }
-  const data = /^data:image\/(svg\+xml|png|jpeg|jpg|webp)(;base64)?,([\s\S]*)$/i.exec(raw);
-  if (!data) return "";
-  const kind = data[1].toLowerCase();
-  const ext = kind.startsWith("svg") ? "svg" : kind === "jpeg" || kind === "jpg" ? "jpg" : kind;
-  let body;
-  try {
-    body = flagFileBytes(ctx.engine, ext, data[2] ? Buffer.from(data[3], "base64") : Buffer.from(decodeURIComponent(data[3]), "utf8"));
-  } catch {
-    return "";
-  }
-  if (!body) return "";
-  const hash = crypto.createHash("sha1").update(body).digest("hex").slice(0, 24);
-  const file = path.join(ctx.cacheDir, "flags", `${hash}.${ext}`);
-  if (!fs.existsSync(file)) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, body);
-  }
-  return file;
-};
+// The file a flag is drawn from: the app's one door for a flag (flagFiles.mjs).
+export const flagFile = (ctx, url) => flagFileOf(ctx, url);
 
 export const storableFlag = (ctx, value) => {
   const flagSvg = ctx.engine.fcFlagSvg;

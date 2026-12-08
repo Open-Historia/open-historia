@@ -69,9 +69,70 @@ test("a flag file the app draws holds the cleaned SVG, and none is written for o
   }
 });
 
-test("every sidecar handler that writes a flag file takes its bytes from flagFileBytes", () => {
+// Round two of the flag review (2026-12-07): four handlers each turned a flag value into a file
+// their own way, and Projects fetched whatever address a flag was. One door now (flagFiles.mjs).
+test("every sidecar handler that shows a flag takes its file from the one door", () => {
   for (const name of ["country.mjs", "chat.mjs", "warmap.mjs", "projects.mjs"]) {
     const source = fs.readFileSync(path.join(here, "..", "handlers", name), "utf8");
-    assert.match(source, /flagFileBytes\(/, name);
+    assert.match(source, /import \{ flagFileOf(?: as flagDoor)? \} from "\.\/flagFiles\.mjs";/, name);
+    assert.doesNotMatch(source, /flagFileBytes\(|data:image\\\/|flagcdn/, `${name} reads a flag value itself`);
+  }
+  const projects = fs.readFileSync(path.join(here, "..", "handlers", "projects.mjs"), "utf8");
+  assert.doesNotMatch(projects, /fetch\(source\)/, "nothing is fetched for a flag");
+});
+
+test("the door draws a built-in flag from the file that shipped, and no other address at all", async () => {
+  const { flagFileOf } = await import(pathToFileURL(path.join(here, "..", "handlers", "flagFiles.mjs")).href);
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "oh-flag-door-"));
+  const door = { ...ctx, repo, cacheDir };
+  const fetched = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    throw new Error("no fetch");
+  };
+  try {
+    const france = path.join(repo, "public", "flags", "fr.svg");
+    for (const value of ["https://flagcdn.com/fr.svg", "https://flagcdn.com/w160/fr.png", " https://flagcdn.com/fr.svg ", "/flags/fr.svg", "flags/fr.svg"]) assert.equal(flagFileOf(door, value), france, value);
+    for (const value of [
+      "https://e.example/x.svg", "http://127.0.0.1:8080/x.png", "//e.example/x.svg", "file:///c:/x.svg", "javascript:alert(1)", "https://e.example/flags/fr.svg",
+      "https://flagcdn.com/zz.svg", "https://flagcdn.com/fr.svg?x=1", "data:text/html,<p>x</p>", "data:image/gif;base64,R0lG", "", null,
+    ]) assert.equal(flagFileOf(door, value), "", String(value));
+    assert.deepEqual(fetched, [], "nothing was fetched");
+    assert.equal(fs.existsSync(path.join(cacheDir, "flags")), false, "and nothing was written");
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const file = flagFileOf(door, png);
+    assert.ok(file.endsWith(".png"));
+    assert.deepEqual(fs.readFileSync(file), Buffer.from(png.slice(png.indexOf(",") + 1), "base64"));
+    assert.equal(flagFileOf({ engine: {}, repo, cacheDir }, png), "", "an engine without the cleaner draws nothing");
+  } finally {
+    globalThis.fetch = realFetch;
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
+
+test("round two: neither spelling of the bomb is ever written for ThorVG to draw", async () => {
+  const { flagFileOf } = await import(pathToFileURL(path.join(here, "..", "handlers", "flagFiles.mjs")).href);
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "oh-flag-bombs-"));
+  const door = { ...ctx, repo, cacheDir };
+  const chain = (id, ref) => {
+    let s = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 600'><defs><rect id='" + id(0) + "' width='1' height='1'/>";
+    for (let i = 1; i <= 30; i += 1) s += `<g id='${id(i)}'><use href='#${ref(i - 1)}'/><use href='#${ref(i - 1)}' x='1'/></g>`;
+    return `${s}</defs><use href='#a30'/></svg>`;
+  };
+  try {
+    // C2: a control character after every id. The first clean used to write a live 30-level chain.
+    assert.equal(flagFileOf(door, svgValue(chain((i) => `a${i}\u007F`, (i) => `a${i}`))), "");
+    assert.equal(flagFileOf(door, svgValue(chain((i) => `a${i}&#127;`, (i) => `a${i}`))), "");
+    assert.equal(fs.existsSync(path.join(cacheDir, "flags")), false);
+    // C1: %61 for a. Written, with not one of those references in it.
+    const written = flagFileOf(door, svgValue(chain((i) => `a${i}`, (i) => `%61${i}`)));
+    assert.ok(written.endsWith(".svg"));
+    const text = fs.readFileSync(written, "utf8");
+    assert.ok(!text.includes("%61"), "no percent-encoded reference");
+    assert.equal(text.split("href=").length - 1, 1, "only the plain reference at the end, to a group of empty <use>");
+    assert.equal(fcFlagSvg.sanitizeFlagSvg(text).svg, text, "and cleaning the file again changes nothing");
+  } finally {
+    fs.rmSync(cacheDir, { recursive: true, force: true });
   }
 });

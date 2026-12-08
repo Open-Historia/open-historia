@@ -13,6 +13,7 @@ import { flagImageUrlFromGid } from "./countryFlags.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity, resolveStockCountryCode } from "./polityIdentity.js";
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
 import { flagValueForDisplay, flagValueForStorage } from "../../server/flagSvg.js";
+import { flagForPlayers } from "./flagPicture.js";
 
 const str = (value) => String(value ?? "").trim();
 const norm = (value) => str(value).toLowerCase();
@@ -259,7 +260,10 @@ export const resolveWritablePolityKey = (polity, world) => {
 // flag creator, an upload, a community flag, and a shared game's guest (whose
 // request the host applies through this same function, also when the native
 // app's engine hosts) all arrive cleaned.
-export const setPolityFlag = async ({ polity, world, dataUrl: rawDataUrl, fence = null }) => {
+//
+// `draw`: how an SVG flag is drawn as a PNG for a shared game ((cleaned svg
+// text, width) -> PNG data URL), where the caller has a way to draw one.
+export const setPolityFlag = async ({ polity, world, dataUrl: rawDataUrl, fence = null, draw = null }) => {
   const key = resolveWritablePolityKey(polity, world);
   if (!key) throw new Error("Cannot change a flag without a resolvable polity identity.");
   const dataUrl = flagValueForStorage(str(rawDataUrl));
@@ -269,8 +273,13 @@ export const setPolityFlag = async ({ polity, world, dataUrl: rawDataUrl, fence 
   // country, or for a country the AI plays when the asker is the host (the
   // owner, 2026-11-16), and the next view brings it. A page's own write was
   // answered "saved" and dropped. Resolves with the flags as they will stand.
+  //
+  // What goes to the host is a picture, never SVG (runtime/flagPicture.js): a
+  // flag made on this device is sent as a PNG drawn of it, and is not sent at
+  // all where nothing can draw one.
   if (inSharedGame()) {
-    const image = str(dataUrl);
+    const image = str(dataUrl) ? await flagForPlayers(str(dataUrl), { draw }) : "";
+    if (str(dataUrl) && !image) throw new Error("That flag could not be made into a picture for the other players.");
     const answer = await requestFromHost("flag", { country: key, image });
     if (!answer.ok) throw new Error(answer.error || "The host did not take that flag.");
     const held = canonicalizeFlagMap(await readJson(JSON_URLS.flags, { defaultValue: {} }).catch(() => ({})), world);

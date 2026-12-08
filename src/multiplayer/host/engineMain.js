@@ -49,6 +49,7 @@ import { probeNetwork } from "../transport/peer.js";
 import { createInvite, parseInvite } from "../invite.js";
 import { loadDeviceIdentity } from "../identity.js";
 import { PLAYER_REQUESTS, SHARED_GAME_VERSION } from "../game/messages.js";
+import { flagsForPlayers } from "../../runtime/flagPicture.js";
 import { relayChannelFactory, usesCustomRelays } from "../signaling/relays.js";
 import { describeClock, offsetClock, readSignalingClock } from "../client/clock.js";
 import { createGameHost } from "./gameHost.js";
@@ -137,7 +138,10 @@ const store = {
       actions: bundle.actions,
       intercepts,
       colors,
-      flags,
+      // As they cross to the other players (runtime/flagPicture.js): pictures
+      // and built-in flags. No SVG is ever sent; an SVG flag of this device's
+      // own is left out where nothing here can draw it as a PNG.
+      flags: await flagsForPlayers(flags),
       advisor,
     };
   },
