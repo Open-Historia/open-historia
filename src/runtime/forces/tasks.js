@@ -1043,6 +1043,14 @@ export const assignTasks = (run) => {
       close(run, order, "stopped", "none of the formations it was given to is left under it");
       continue;
     }
+    // A take whose formations take no ground (a troop type of the scenario's of ground 0: troopTypes.js), whoever
+    // gave it and whenever it came to be so, is what they can do of it: an attack on the enemy in those regions. (Taken
+    // as given, it was never over: nothing it named was ever taken.) Among others that take ground they go with them.
+    if (order.kind === "take" && order.troops.every((troop) => !(troop.brush > 0))) {
+      order.kind = "attack";
+      for (const troop of order.troops) troop.mode = "attack";
+      run.say({ k: "order", order: order.id, owner: order.owner, state: order.state, reason: "its formations take no ground: they attack the enemy there", what: order.kind });
+    }
     // On the day it is given, each of its formations sets off when it is ready: not all at once.
     if (order.troops.length > 1 && order.issued === today) for (const troop of order.troops) troop.wait = WAIT_MOST * drawFrom(`${run.seed}|${order.id}|${troop.id}|wait`);
     if (order.kind === "take") taskOfTake(run, order);

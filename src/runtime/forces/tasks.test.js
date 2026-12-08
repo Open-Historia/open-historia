@@ -311,3 +311,22 @@ test("a place drawn over the water is taken at the nearest land: a way across a 
     assert.equal(out.run.troops.filter((troop) => troop.stuck).length, 0, "nobody stuck at the shore");
   }
 });
+
+test("a take given to formations that take no ground is what they can do of it: an attack on the enemy there, which ends", () => {
+  const unitTypes = [{ id: "raiders", name: "Raiders", base: "infantry", ground: 0 }];
+  const kit = worldOf({ layout: ["AAB"], legend, wars: atWar });
+  const raiders = [0, 1].map((at) => kit.stand("Aland", 0, 1, { north: (at - 0.5) * 0.1, unitType: "raiders", mode: "conquer" }));
+  const enemy = kit.stand("Borduria", 0, 2, { mode: "defend" });
+  const order = kit.order({ owner: "Aland", kind: "take", units: raiders.map((troop) => troop.id), regions: [kit.id(0, 2)] });
+  const run = kit.begin({ unitTypes });
+  run.step();
+  const given = run.orders.find((entry) => entry.id === order.id);
+  assert.equal(given.kind, "attack");
+  assert.ok(run.troops.filter((troop) => troop.owner === "Aland").every((troop) => troop.mode === "attack" && troop.task.prey?.id === enemy.id), "they go for the enemy there");
+  // With nobody of the enemy's there, it is over.
+  const empty = worldOf({ layout: ["AAB"], legend, wars: atWar });
+  const alone = [0, 1].map((at) => empty.stand("Aland", 0, 1, { north: (at - 0.5) * 0.1, unitType: "raiders", mode: "conquer" }));
+  const sent = empty.order({ owner: "Aland", kind: "take", units: alone.map((troop) => troop.id), regions: [empty.id(0, 2)] });
+  const result = empty.run(5, { unitTypes });
+  assert.equal(result.order(sent.id).state, "done");
+});
