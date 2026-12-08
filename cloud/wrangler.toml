@@ -46,9 +46,11 @@ name = "AUTH_LIMITER"
 namespace_id = "2611"
 simple = { limit = 10, period = 60 }
 
-# Signed-in writes (sync uploads and commits, stats, achievements, scenario
-# claims, reports): 120 a minute per account, enough for a full first sync.
-# Free, like AUTH_LIMITER. Counted per Cloudflare location, not worldwide.
+# Signed-in writes (sync uploads, downloads and commits, stats, achievements,
+# the account's own settings, scenario claims, reports): 120 a minute per
+# account, enough for a full first sync. Free, like AUTH_LIMITER. Counted per
+# Cloudflare location, not worldwide. What an account may do in a DAY is the
+# budget's (src/budget.js), not this.
 [[ratelimits]]
 name = "WRITE_LIMITER"
 namespace_id = "2612"
@@ -62,10 +64,14 @@ simple = { limit = 120, period = 60 }
 # binding = "IMPORT_COUNTER"
 # service = "oh-import-counter"
 
-# Once an hour: the leaderboard is made into one JSON file, imports of posted
-# scenarios are counted, sync garbage is collected, old sessions are dropped.
+# Once an hour (minute 7): the leaderboard is made into one JSON file, imports
+# of posted scenarios are counted, sync garbage is collected, the profiles that
+# changed are written, old sessions are dropped. At minutes 27 and 47: sync
+# garbage only. Three runs because the free plan allows a run 50 database
+# queries (src/index.js runScheduled). Keep the first one's text as it is: the
+# Worker tells the hourly run by it.
 [triggers]
-crons = ["7 * * * *"]
+crons = ["7 * * * *", "27,47 * * * *"]
 
 [vars]
 # Where the API is reached from the outside (used for the Google redirect and
@@ -92,10 +98,26 @@ OH_MAIL_PROVIDER = ""
 # Sync limits, per account (MB). R2's free tier is 10 GB in all.
 OH_SYNC_QUOTA_MB = "100"
 OH_SYNC_MAX_ITEM_MB = "64"
-# Chunk uploads (R2 writes) per UTC day: per account, and for everyone
-# together. R2 bills writes past 1,000,000 a month; 30,000 a day stays under it.
-OH_SYNC_PUTS_PER_DAY = "4000"
-OH_SYNC_PUTS_PER_DAY_TOTAL = "30000"
+# What else one account may hold: chunks in R2, and KB of rows in D1.
+OH_SYNC_MAX_CHUNKS = "12000"
+OH_SYNC_MAX_INDEX_KB = "1024"
+# The day's budget (src/budget.js; SETUP.md "The day's budget"), per UTC day,
+# for one account and for everyone together. A network address gets two
+# accounts' worth; past half of a total, an account keeps a fifth of its share.
+#   PUTS   R2 class A operations (a chunk stored, a page of a listing): R2
+#          bills them past 1,000,000 a month; 25,000 a day with the cron's own
+#          stays under it
+#   READS  R2 class B operations (a HEAD, a downloaded chunk): 10,000,000 a month free
+#   ROWS   D1 rows the sync store writes: D1 allows 100,000 a day in all
+OH_SYNC_PUTS_PER_DAY = "1500"
+OH_SYNC_PUTS_PER_DAY_TOTAL = "25000"
+OH_SYNC_READS_PER_DAY = "10000"
+OH_SYNC_READS_PER_DAY_TOTAL = "200000"
+OH_SYNC_ROWS_PER_DAY = "3000"
+OH_SYNC_ROWS_PER_DAY_TOTAL = "60000"
+# An account's other signed-in writes per UTC day (stats, achievements, its
+# name, the leaderboard switch, claims, reports).
+OH_CHANGES_PER_DAY = "300"
 # "on": public lobbies only for accounts signed in with Google (a verified
 # identity), so a ban costs more than a made-up address. "off" by default.
 OH_LOBBY_VERIFIED_ONLY = "off"

@@ -30,7 +30,7 @@
 // banned player would keep playing until the token expired.
 
 import { accountsEnabled, readConfig } from "./config.js";
-import { clientAddress, corsHeaders, json, originAllowed } from "./http.js";
+import { SECURITY, clientAddress, corsHeaders, json, originAllowed } from "./http.js";
 import { LOBBY_PROTOCOL, bearerOf, inForce, socketBearerOf, verifyJwt } from "./tokens.js";
 import { lobbyShard } from "./lobby/LobbyDO.js";
 import { listingQueryString, parseListingQuery } from "./lobby/schemas.js";
@@ -42,7 +42,6 @@ const LISTINGS_KEPT = 64;
 
 const stubOf = (env) => env.LOBBY.get(env.LOBBY.idFromName(lobbyShard()));
 
-const SECURITY = Object.freeze({ "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" });
 
 // Who is asking: the token's claims, or the answer that turns them away.
 const authenticate = async (token, config, cors) => {

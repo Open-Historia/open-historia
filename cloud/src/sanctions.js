@@ -15,9 +15,17 @@
 //     who typed someone else's Gmail must not ban that person's Google).
 // Lifting the ban or mute lifts it here too. The cron forgets a sanction
 // once it has run out, and after the moderation log's retention at most.
+//
+// An address typed into a password sign-up is checked by nobody, so a ban
+// earned on someone else's address falls on that person when they sign up.
+// It still has to (the other way round, a banned player would only type the
+// address again), but it is SAID: the account is marked (sanction_inherited),
+// the moderation log gets a line, and both the player's ban notice and the
+// moderator's view of the account say the ban came with the address. A
+// moderator who lifts it settles the appeal in one look.
 
-import { nowSeconds } from "./accounts.js";
-import { hmac, inForce, toBase64Url } from "./tokens.js";
+import { SANCTION_BIT, nowSeconds } from "./accounts.js";
+import { hmac, inForce, newId, toBase64Url } from "./tokens.js";
 
 const RETENTION_SECONDS = 730 * 86_400;
 
@@ -69,17 +77,31 @@ export const applySanctions = async (db, config, row) => {
   const identities = await identitiesToMatch(config, row);
   if (!identities.length) return row;
   const { results } = await db.prepare(
-    "SELECT kind, until_at, reason FROM sanctions WHERE identity IN (SELECT value FROM json_each(?)) ORDER BY until_at DESC",
+    "SELECT identity, kind, until_at, reason FROM sanctions WHERE identity IN (SELECT value FROM json_each(?)) ORDER BY until_at DESC",
   ).bind(JSON.stringify(identities)).all();
   const now = nowSeconds();
+  // The one identity nobody verified: an address typed into a password sign-up.
+  const unverified = row.google_sub || !row.email ? "" : await identityOf(config, "email", String(row.email).toLowerCase());
   let out = row;
+  let inherited = 0;
+  const statements = [];
   for (const kind of ["ban", "mute"]) {
     const found = (results || []).find((entry) => entry.kind === kind && inForce(entry.until_at, now));
     if (!found) continue;
     const [untilColumn, reasonColumn] = COLUMNS[kind];
-    await db.prepare(`UPDATE accounts SET ${untilColumn} = ?, ${reasonColumn} = ? WHERE id = ?`).bind(found.until_at, found.reason || null, row.id).run();
+    statements.push(db.prepare(`UPDATE accounts SET ${untilColumn} = ?, ${reasonColumn} = ? WHERE id = ?`).bind(found.until_at, found.reason || null, row.id));
     out = { ...out, [untilColumn]: found.until_at, [reasonColumn]: found.reason || null };
+    if (found.identity !== unverified) continue;
+    inherited |= SANCTION_BIT[kind];
+    statements.push(db.prepare(
+      "INSERT INTO mod_actions (id, moderator_id, moderator_name, account_id, account_name, action, reason, detail, created_at) VALUES (?, 'server', 'The server', ?, ?, 'sanction-inherited', ?, ?, ?)",
+    ).bind(newId("m"), row.id, row.display_name, found.reason || null, JSON.stringify({ kind, until: found.until_at, from: "an earlier account with this unverified email address" }), now));
   }
+  if (inherited) {
+    statements.push(db.prepare("UPDATE accounts SET sanction_inherited = ? WHERE id = ?").bind(inherited, row.id));
+    out = { ...out, sanction_inherited: inherited };
+  }
+  if (statements.length) await db.batch(statements);
   return out;
 };
 

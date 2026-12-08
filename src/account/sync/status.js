@@ -13,10 +13,17 @@
 //     or the loaded one is left.
 // One at a time: a trigger during a sync asks for one more after it.
 //
-// The AI keys: a device that has AI connections, meeting an account for the
-// first time (a shared computer, someone else's account), does not put them
-// in that account by itself. It asks once (keysQuestion), and leaves them out
-// until the player says yes; the answer is kept per account on the device.
+// A device's own things never go to an account by themselves the first time
+// (a shared computer, a family's, someone else's account signed in on it).
+// The first sync of a device with an account only RECEIVES, and looks at what
+// the device has of its own: games, scenarios, Workshop maps, mods,
+// achievements, AI connections. With none, it goes on to sync both ways (a
+// new device has nothing to ask about). With any, the Account page asks once
+// (uploadQuestion: Sync now / Not now), and until the answer is yes the
+// device only receives. The answer is kept per account on the device.
+//
+// The AI keys have a question of their own, asked after that one
+// (keysQuestion): a yes to the library is not a yes to the keys.
 
 import { useSyncExternalStore } from "react";
 import { getLibraryState, refreshLibraryCatalog, subscribeToLibraryState } from "../../runtime/library.js";
@@ -43,6 +50,10 @@ const INITIAL = Object.freeze({
   // The device has AI keys and this account has not been told yet whether
   // they may sync to it (the Account page asks: answerKeysQuestion).
   keysQuestion: false,
+  // "ask": this device has things of its own and has not been told yet
+  // whether they may go to this account (answerUploadQuestion); "later": the
+  // player said not now, and the device only receives; "": it syncs both ways.
+  uploadQuestion: "",
 });
 
 let status = INITIAL;
@@ -94,6 +105,7 @@ const describe = (error) => {
 // --- The AI keys' question -----------------------------------------------------------
 
 const KEYS_CHOICE_PREFIX = "oh:sync:keys:v1:";
+const UPLOAD_CHOICE_PREFIX = "oh:sync:upload:v1:";
 const localStore = () => {
   try {
     return globalThis.localStorage ?? null;
@@ -101,20 +113,22 @@ const localStore = () => {
     return null;
   }
 };
-const readKeysChoice = (accountId) => {
+const readChoice = (prefix, accountId) => {
   try {
-    return localStore()?.getItem(`${KEYS_CHOICE_PREFIX}${accountId}`) || "";
+    return localStore()?.getItem(`${prefix}${accountId}`) || "";
   } catch {
     return "";
   }
 };
-const writeKeysChoice = (accountId, choice) => {
+const writeChoice = (prefix, accountId, choice) => {
   try {
-    localStore()?.setItem(`${KEYS_CHOICE_PREFIX}${accountId}`, choice);
+    localStore()?.setItem(`${prefix}${accountId}`, choice);
   } catch {
     // asked again next time
   }
 };
+const readKeysChoice = (accountId) => readChoice(KEYS_CHOICE_PREFIX, accountId);
+const writeKeysChoice = (accountId, choice) => writeChoice(KEYS_CHOICE_PREFIX, accountId, choice);
 const deviceHasKeys = () => {
   try {
     const list = JSON.parse(localStore()?.getItem("ai_connections") || "[]");
@@ -132,6 +146,34 @@ export const keysChoiceFor = ({ choice, firstSync, hasKeys }) => {
   if (choice === "yes" || choice === "no") return choice;
   if (choice === "ask" || (firstSync && hasKeys)) return "ask";
   return "yes";
+};
+
+// --- The first upload's question ------------------------------------------------------
+
+// What a device has of its own, from a run that only received (engine.js
+// `own`: per kind, what is here and not in the account). Its settings do not
+// count: every device has some, and they merge setting by setting.
+export const hasOwnThings = (own) => Object.entries(own ?? {}).some(([kind, count]) => kind !== "settings" && count > 0);
+
+// Whether this run may upload. "yes"/"no": the player's answer ("no" is "not
+// now": the device only receives). None yet: a device that already synced
+// this account goes on; one meeting it for the first time looks first
+// ("look": a run that only receives, which says what the device has), and
+// then asks if it has anything of its own ("ask" until answered).
+export const uploadChoiceFor = ({ choice, firstSync, own = null, hasKeys = false }) => {
+  if (choice === "yes" || choice === "no" || choice === "ask") return choice;
+  if (choice !== "look" && !firstSync) return "yes";
+  if (!own) return "look";
+  return hasOwnThings(own) || hasKeys ? "ask" : "yes";
+};
+
+// The player's answer on the Account page: Sync now, or Not now.
+export const answerUploadQuestion = (yes) => {
+  const account = getAccountState().account;
+  if (!account?.id) return;
+  writeChoice(UPLOAD_CHOICE_PREFIX, account.id, yes ? "yes" : "no");
+  set({ uploadQuestion: yes ? "" : "later" });
+  if (yes) void runSync({ reason: "first upload" });
 };
 
 // The player's answer on the Account page.
@@ -174,7 +216,14 @@ export const runSync = async ({ reason = "", retryFailed = false } = {}) => {
       }
       const keysChoice = keysChoiceFor({ choice: readKeysChoice(account.id), firstSync, hasKeys: deviceHasKeys() });
       if (keysChoice !== readKeysChoice(account.id)) writeKeysChoice(account.id, keysChoice);
-      set({ keysQuestion: keysChoice === "ask" });
+      // Written down before the run: a look cut short is a look again, never an upload.
+      let upload = uploadChoiceFor({ choice: readChoice(UPLOAD_CHOICE_PREFIX, account.id), firstSync });
+      const noteUpload = () => {
+        if (upload !== readChoice(UPLOAD_CHOICE_PREFIX, account.id)) writeChoice(UPLOAD_CHOICE_PREFIX, account.id, upload);
+        // The keys are asked about once the library's question is settled.
+        set({ uploadQuestion: upload === "ask" ? "ask" : upload === "no" ? "later" : "", keysQuestion: keysChoice === "ask" && upload === "yes" });
+      };
+      noteUpload();
       const engine = createSyncEngine({
         sources: createSources({
           gameLoaded: () => environment.gameLoaded(),
@@ -182,6 +231,8 @@ export const runSync = async ({ reason = "", retryFailed = false } = {}) => {
           openGameId: () => environment.openGameId(),
           openScenarioId: () => environment.openScenarioId(),
           editorOpen: (kind, id) => environment.editorOpen(kind, id),
+          // A run that only receives uploads nothing, so the keys source may be
+          // there for it: what the account holds arrives either way.
           include: { keys: keysChoice === "yes" },
           hub: {
             download: async (pointer) => (await import("../../runtime/hubPosts.js")).downloadHubScenario(pointer),
@@ -195,7 +246,16 @@ export const runSync = async ({ reason = "", retryFailed = false } = {}) => {
         stateKey,
         onProgress: (progress) => set({ phase: progress.phase, progress }),
       });
-      const outcome = await engine.run({ retryFailed });
+      let outcome = await engine.run({ retryFailed, push: upload === "yes" });
+      if (upload === "look") {
+        upload = uploadChoiceFor({ choice: "look", firstSync, own: outcome.own ?? {}, hasKeys: deviceHasKeys() });
+        noteUpload();
+        // Nothing of its own: a new device, which syncs both ways from now on.
+        if (upload === "yes") {
+          const pushed = await engine.run({ retryFailed });
+          outcome = { ...pushed, applied: outcome.applied + pushed.applied, notes: [...outcome.notes, ...pushed.notes] };
+        }
+      }
       if (outcome.applied) await refreshLibraryCatalog({ force: true }).catch(() => {});
       set({
         state: "idle",

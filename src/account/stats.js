@@ -143,6 +143,22 @@ export const publicAchievementsOf = (profile, globals) => {
   return { unlocked, progress, globalTotal: globals.length };
 };
 
+// The server takes a report of 128 KB (cloud/src/stats.js: the free plan
+// gives a request little processor time). A profile with more than fits
+// sends its newest unlocks: the list is newest first, so the oldest go.
+export const PUBLIC_ACHIEVEMENTS_BYTES = 120 * 1024;
+export const fitPublicAchievements = (summary, limit = PUBLIC_ACHIEVEMENTS_BYTES) => {
+  const size = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+  if (size(summary) <= limit) return summary;
+  const out = { ...summary, unlocked: [...summary.unlocked], progress: [...summary.progress] };
+  while (size(out) > limit && (out.unlocked.length || out.progress.length)) {
+    // Halve what is over, then one at a time: a few passes whatever the size.
+    const list = out.unlocked.length ? out.unlocked : out.progress;
+    list.length = size(out) > limit * 2 ? Math.floor(list.length / 2) : list.length - 1;
+  }
+  return out;
+};
+
 let publishing = null;
 export const publishAchievements = async () => {
   if (publishing || !signedIn()) return publishing;
@@ -153,7 +169,7 @@ export const publishAchievements = async () => {
         import("../runtime/achievements/globalAchievements.js"),
       ]);
       await loadAchievementProfile();
-      const summary = publicAchievementsOf(getAchievementProfile(), GLOBAL_ACHIEVEMENTS);
+      const summary = fitPublicAchievements(publicAchievementsOf(getAchievementProfile(), GLOBAL_ACHIEVEMENTS));
       const text = JSON.stringify(summary);
       const stamp = `${getAccountState().account?.id}:${text.length}:${simpleHash(text)}`;
       if (storage()?.getItem(SENT_PROFILE_KEY) === stamp) return;

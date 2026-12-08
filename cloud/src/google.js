@@ -20,7 +20,7 @@
 // endpoint over TLS; its signature is checked anyway (Google's keys, kept an
 // hour), then its issuer, audience, expiry and that Google verified the email.
 
-import { fail, html } from "./http.js";
+import { fail, html, originAllowed } from "./http.js";
 import { fromBase64Url } from "./tokens.js";
 
 const AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -46,14 +46,9 @@ export const returnAllowed = (target, config) => {
   if (APP_SCHEMES.includes(url.protocol.slice(0, -1))) return url.hostname === "oauth" || url.pathname.replace(/^\/+/, "") === "oauth";
   if (url.username || url.password) return false;
   const origin = url.origin;
-  for (const pattern of config.appOrigins) {
-    if (pattern === origin) return true;
-    if (pattern.endsWith(":*") && origin.startsWith(`${pattern.slice(0, -2)}:`)) {
-      // The desktop app's own server: only its landing route.
-      return url.pathname === "/api/oauth/landing";
-    }
-  }
-  return false;
+  if (config.appOrigins.includes(origin)) return true;
+  // The desktop app's own server (an "http://localhost:*" origin): only its landing route.
+  return originAllowed(origin, config.appOrigins) && url.pathname === "/api/oauth/landing";
 };
 
 export const returnTargetOf = (state) => {

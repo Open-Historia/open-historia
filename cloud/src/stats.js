@@ -11,11 +11,18 @@
 // account's stats. No heavier anti-cheat, by design.
 //
 // Reading costs almost nothing: the hourly cron makes the leaderboard into one
-// JSON file in R2, and each public profile is one JSON file written when it
-// changes; both are served through the edge cache (on a custom domain) and an
-// in-isolate copy. No read of the leaderboard or a profile touches D1.
+// JSON file in R2, and each public profile is one JSON file; both are served
+// through the edge cache (on a custom domain) and an in-isolate copy. No read
+// of the leaderboard or a profile touches D1.
+//
+// Writing a profile's file is an R2 write, which the free plan counts, so a
+// player's requests never make one after the first: a change marks the profile
+// stale (one row, once), and the hourly cron writes the stale ones, a bounded
+// number each run (PROFILES_A_RUN). What a moderator does, and unlisting,
+// hiding or deleting (which removes the file), take effect at once.
 
 import { nowSeconds } from "./accounts.js";
+import { utcDay } from "./budget.js";
 import { fail, json, readJson } from "./http.js";
 import { sha256Hex } from "./tokens.js";
 
@@ -27,7 +34,6 @@ const MEMORY_TTL_MS = 60_000;
 export const LEADERBOARD_KEY = "public/leaderboard.json";
 export const profileKey = (id) => `public/profiles/${id}.json`;
 
-const utcDay = (seconds = nowSeconds()) => new Date(seconds * 1000).toISOString().slice(0, 10);
 const whole = (value) => {
   const number = Math.trunc(Number(value));
   return Number.isFinite(number) && number > 0 ? number : 0;
@@ -91,10 +97,16 @@ export const reportStats = async (request, env, config, auth, ctx) => {
 
 // --- Public achievements ------------------------------------------------------------------
 
+// Accounts whose import count the cron writes in one run.
+const IMPORTS_A_RUN = 5;
+
 const KEY = /^(global|scenario):\S{1,300}$/;
 const text = (value, max) => String(value ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().slice(0, max);
 const MAX_UNLOCKED = 2000;
 const MAX_PROGRESS = 500;
+// The whole report. The free plan gives a request 10 ms of processor time,
+// and every row is cleaned: 128 KB is some 400 achievements with their words.
+const ACHIEVEMENTS_BYTES = 128 * 1024;
 
 const cleanAchievement = (row, { withProgress = false } = {}) => {
   if (!row || typeof row !== "object" || typeof row.key !== "string" || !KEY.test(row.key)) return null;
@@ -119,30 +131,38 @@ const cleanAchievement = (row, { withProgress = false } = {}) => {
 // The player's unlocks are public by design (they are what a profile shows);
 // nothing else about their games is.
 export const reportAchievements = async (request, env, config, auth, ctx) => {
-  const body = await readJson(request, 512 * 1024);
+  const body = await readJson(request, ACHIEVEMENTS_BYTES);
   const unlocked = (Array.isArray(body.unlocked) ? body.unlocked : []).slice(0, MAX_UNLOCKED).map((row) => cleanAchievement(row)).filter(Boolean);
   const progress = (Array.isArray(body.progress) ? body.progress : []).slice(0, MAX_PROGRESS).map((row) => cleanAchievement(row, { withProgress: true })).filter(Boolean);
   const value = JSON.stringify({ unlocked, progress, globalTotal: Math.min(whole(body.globalTotal), 10_000) });
   const now = nowSeconds();
-  await env.DB.prepare(
+  // The same report again (the game sends one at every start) writes nothing.
+  const written = await env.DB.prepare(
     `INSERT INTO profiles (account_id, version, achievements, updated_at) VALUES (?, 1, ?, ?)
-     ON CONFLICT(account_id) DO UPDATE SET achievements = excluded.achievements, updated_at = excluded.updated_at`,
+     ON CONFLICT(account_id) DO UPDATE SET achievements = excluded.achievements, updated_at = excluded.updated_at
+       WHERE achievements IS NOT excluded.achievements`,
   ).bind(auth.sub, value, now).run();
-  ctx?.waitUntil?.(writeProfileLogged(env, auth.sub));
+  if (written?.meta?.changes) ctx?.waitUntil?.(writeProfileLogged(env, auth.sub));
   return json({ ok: true, unlocked: unlocked.length, progress: progress.length });
 };
 
 // The public profile's JSON, written to R2 (or removed: a hidden, unlisted or
 // deleted account has none). Its version goes up with each write, and every
 // link carries it, so no cache serves an old copy for long.
-// writeProfile for work that runs after the answer (ctx.waitUntil): a failure
-// there would otherwise vanish without a trace.
-export const writeProfileLogged = (env, accountId) => writeProfile(env, accountId).catch((error) => {
+//   - `now` (a moderator's action, the cron): written at once.
+//   - otherwise (a player's own request): written at once only if it never
+//     was; else marked stale for the cron, so no number of requests makes
+//     more R2 writes than the cron's bounded few.
+// writeProfileLogged for work that runs after the answer (ctx.waitUntil): a
+// failure there would otherwise vanish without a trace.
+export const PROFILES_A_RUN = 100;
+
+export const writeProfileLogged = (env, accountId, options) => writeProfile(env, accountId, options).catch((error) => {
   console.error(`cloud: the public profile of ${accountId} was not written`, error?.message || error);
   return null;
 });
 
-export const writeProfile = async (env, accountId) => {
+export const writeProfile = async (env, accountId, { now: atOnce = false } = {}) => {
   const db = env.DB;
   const account = await db.prepare("SELECT id, display_name, listed, hidden, created_at FROM accounts WHERE id = ?").bind(accountId).first();
   if (!account || !account.listed || account.hidden) {
@@ -151,26 +171,72 @@ export const writeProfile = async (env, accountId) => {
   }
   const stats = await db.prepare("SELECT turns, output_tokens, imports FROM stats WHERE account_id = ?").bind(accountId).first();
   const bumped = await db.prepare(
-    `INSERT INTO profiles (account_id, version, achievements, updated_at) VALUES (?, 1, '{}', ?)
-     ON CONFLICT(account_id) DO UPDATE SET version = version + 1 RETURNING version, achievements`,
-  ).bind(accountId, nowSeconds()).first();
+    `INSERT INTO profiles (account_id, version, achievements, updated_at, written_at) VALUES (?1, 1, '{}', ?2, ?2)
+     ON CONFLICT(account_id) DO UPDATE SET version = version + 1, written_at = ?2, stale = 0 WHERE ?3 OR written_at = 0
+     RETURNING version, achievements`,
+  ).bind(accountId, nowSeconds(), atOnce ? 1 : 0).first();
+  if (!bumped) {
+    await db.prepare("UPDATE profiles SET stale = 1 WHERE account_id = ? AND stale = 0").bind(accountId).run();
+    return null;
+  }
+  const profile = profileOf(account, stats, bumped.achievements, bumped.version);
+  await env.BLOBS.put(profileKey(accountId), JSON.stringify(profile), { httpMetadata: { contentType: "application/json" } });
+  return profile;
+};
+
+// What a public profile's file says.
+const profileOf = (account, stats, achievementsText, version) => {
   let achievements = { unlocked: [], progress: [], globalTotal: 0 };
   try {
-    achievements = { ...achievements, ...JSON.parse(bumped?.achievements || "{}") };
+    achievements = { ...achievements, ...JSON.parse(achievementsText || "{}") };
   } catch {
     // a damaged row shows no achievements rather than failing the profile
   }
-  const profile = {
+  return {
     id: account.id,
     name: account.display_name,
-    version: Number(bumped?.version || 1),
+    version: Number(version || 1),
     joined: utcDay(account.created_at).slice(0, 7),
     stats: { turns: Number(stats?.turns || 0), outputTokens: Number(stats?.output_tokens || 0), imports: Number(stats?.imports || 0) },
     achievements,
     updatedAt: new Date().toISOString(),
   };
-  await env.BLOBS.put(profileKey(accountId), JSON.stringify(profile), { httpMetadata: { contentType: "application/json" } });
-  return profile;
+};
+
+// The cron: the profiles that changed since they were last written. Two
+// queries however many profiles (the free plan allows a run 50), and one R2
+// write each.
+export const writeStaleProfiles = async (env, { profiles = PROFILES_A_RUN } = {}) => {
+  const db = env.DB;
+  const { results } = await db.prepare(
+    `SELECT p.account_id, p.version, p.achievements, a.id, a.display_name, a.listed, a.hidden, a.created_at, s.turns, s.output_tokens, s.imports
+     FROM profiles p LEFT JOIN accounts a ON a.id = p.account_id LEFT JOIN stats s ON s.account_id = p.account_id
+     WHERE p.stale = 1 LIMIT ?`,
+  ).bind(profiles).all();
+  if (!results?.length) return 0;
+  const written = [];
+  const settled = [];
+  for (const row of results) {
+    try {
+      // Unlisted, hidden or gone meanwhile: no file, and no longer stale.
+      if (!row.id || !row.listed || row.hidden) await env.BLOBS.delete(profileKey(row.account_id));
+      else {
+        await env.BLOBS.put(profileKey(row.account_id), JSON.stringify(profileOf(row, row, row.achievements, Number(row.version) + 1)), { httpMetadata: { contentType: "application/json" } });
+        written.push(row.account_id);
+      }
+      settled.push(row.account_id);
+    } catch (error) {
+      console.error(`cloud: the public profile of ${row.account_id} was not written`, error?.message || error);
+    }
+  }
+  if (settled.length) {
+    await db.prepare(
+      `UPDATE profiles SET stale = 0, written_at = ?1,
+         version = version + (CASE WHEN account_id IN (SELECT value FROM json_each(?2)) THEN 1 ELSE 0 END)
+       WHERE account_id IN (SELECT value FROM json_each(?3))`,
+    ).bind(nowSeconds(), JSON.stringify(written), JSON.stringify(settled)).run();
+  }
+  return written.length;
 };
 
 // --- Serving the public JSON -----------------------------------------------------------------
@@ -312,16 +378,25 @@ export const countImports = async (env, { fetchImpl = fetch } = {}) => {
     const count = whole(counts?.[String(post.number)]?.count);
     totals.set(claim.account_id, (totals.get(claim.account_id) || 0) + count);
   }
-  let changed = 0;
-  for (const [account, imports] of totals) {
-    const current = await env.DB.prepare("SELECT imports FROM stats WHERE account_id = ?").bind(account).first();
-    if (Number(current?.imports || 0) === imports) continue;
-    await env.DB.prepare(
+  // What each of those accounts has now, in one read; then the few that
+  // changed (IMPORTS_A_RUN a run: the rest follow at the next), each one
+  // statement, and their profiles marked for the cron's writing.
+  const { results: stored } = await env.DB.prepare("SELECT account_id, imports FROM stats WHERE account_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify([...totals.keys()])).all();
+  const now = new Map((stored || []).map((row) => [row.account_id, Number(row.imports || 0)]));
+  const changed = [...totals].filter(([account, imports]) => (now.get(account) ?? 0) !== imports).slice(0, IMPORTS_A_RUN);
+  if (!changed.length) return 0;
+  const at = nowSeconds();
+  await env.DB.batch([
+    ...changed.map(([account, imports]) => env.DB.prepare(
       `INSERT INTO stats (account_id, imports, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(account_id) DO UPDATE SET imports = excluded.imports, updated_at = excluded.updated_at`,
-    ).bind(account, imports, nowSeconds()).run();
-    await writeProfile(env, account);
-    changed += 1;
-  }
-  return changed;
+    ).bind(account, imports, at)),
+    env.DB.prepare(
+      `INSERT INTO profiles (account_id, version, achievements, updated_at, stale)
+       SELECT value, 1, '{}', ?1, 1 FROM json_each(?2) WHERE true
+       ON CONFLICT(account_id) DO UPDATE SET stale = 1`,
+    ).bind(at, JSON.stringify(changed.map(([account]) => account))),
+  ]);
+  return changed.length;
 };

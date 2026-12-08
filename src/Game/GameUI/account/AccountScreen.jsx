@@ -40,7 +40,7 @@ import {
 import { platformOf, startGoogleSignIn } from "../../../account/google.js";
 import { sanctionInForce } from "../../../account/sanctions.js";
 import { moderationPageUrl } from "../../../account/public.js";
-import { answerKeysQuestion, syncNow, useSyncStatus } from "../../../account/sync/status.js";
+import { answerKeysQuestion, answerUploadQuestion, syncNow, useSyncStatus } from "../../../account/sync/status.js";
 import { readReplacedBackups } from "../../../account/sync/engine.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { clearGoogleError, recoveryCodeSaved, showRecoveryCode, useAccountNotices } from "./accountNotices.js";
@@ -663,6 +663,24 @@ const SyncCard = ({ account, vault, config }) => {
       {sync.state === "error" && sync.message ? <p style={{ ...note, marginTop: "0.35rem" }}>{sync.message}</p> : null}
       {sync.state === "quota" && <p style={{ ...note, marginTop: "0.35rem" }}>Delete some old games or scenarios to make room, then sync again.</p>}
       {vault === "none" && <p style={{ ...note, marginTop: "0.35rem" }}>Sign out, then sign in again with Google to set it up.</p>}
+      {sync.uploadQuestion === "ask" && (
+        <div style={{ ...notice, display: "flex", flexDirection: "column", gap: "0.7rem", marginTop: "0.8rem" }}>
+          <span>This device has games, scenarios, maps, mods or achievements of its own that are not in this account. Sync them to this account?</span>
+          <span style={note}>They are encrypted on this device before they are uploaded, so only you can read them. Until you choose, this device only receives what your other devices synced, and nothing of its own is uploaded.</span>
+          <div style={row}>
+            <button className="oh-tap-row" onClick={() => answerUploadQuestion(true)} style={primary} type="button">Sync now</button>
+            <button className="oh-tap-row" onClick={() => answerUploadQuestion(false)} style={button} type="button">Not now</button>
+          </div>
+        </div>
+      )}
+      {sync.uploadQuestion === "later" && (
+        <div style={{ ...notice, display: "flex", flexDirection: "column", gap: "0.7rem", marginTop: "0.8rem" }}>
+          <span>This device only receives what your other devices synced. Its own games, scenarios, maps, settings and mods are not uploaded to this account.</span>
+          <div style={row}>
+            <button className="oh-tap-row" onClick={() => answerUploadQuestion(true)} style={button} type="button">Sync this device too</button>
+          </div>
+        </div>
+      )}
       {sync.keysQuestion && (
         <div style={{ ...notice, display: "flex", flexDirection: "column", gap: "0.7rem", marginTop: "0.8rem" }}>
           <span>This device has AI connections and keys that are not in this account. Sync them to this account?</span>
@@ -689,7 +707,7 @@ const SyncCard = ({ account, vault, config }) => {
       <div style={{ marginTop: "1rem" }}>
         <div style={subheading}>What syncs</div>
         <p style={{ ...lead, margin: 0 }}>
-          Your games, scenarios, Workshop maps, settings, AI connections and keys, and achievements. Restore points and downloaded maps stay on each device.
+          Your games, scenarios, Workshop maps, settings, installed mods, AI connections and keys, and achievements. Restore points and downloaded maps stay on each device.
         </p>
       </div>
       <EndToEndLine />
@@ -909,6 +927,7 @@ const DevicesCard = () => {
     <Card>
       <h3 style={heading}>Devices</h3>
       <p style={lead}>Where your account is signed in. A device stays signed in until you sign it out here or on the device itself.</p>
+      <p style={{ ...note, marginTop: 0 }}>A device you sign out here can read nothing new from your account, but it keeps what it had already synced, and the key that opens it.</p>
       {!devices && !error && <RowOutlines count={2}>Loading your devices…</RowOutlines>}
       {devices && devices.length === 0 && <p style={note}>No devices are signed in.</p>}
       {devices && devices.length > 0 && (

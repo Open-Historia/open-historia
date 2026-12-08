@@ -79,12 +79,13 @@ test("N1: a moderator cannot ban, mute or rename another moderator; an administr
   const boss = await makeAccount(env, { email: "boss@example.test", name: "Boss", fill: 17 });
   await asRole(env, mira.id, "mod");
   await asRole(env, mo.id, "mod");
-  await asRole(env, boss.id, "admin");
   for (const action of ["ban", "mute", "rename", "hide-profile", "reset-stats"]) {
     const answer = await call(env, "POST", "/v1/mod/actions", { token: mira.token, body: { account: mo.id, action, reason: "Testing", days: 1 } });
     assert.equal(answer.status, 403, action);
   }
-  assert.equal((await call(env, "POST", "/v1/mod/actions", { token: boss.token, body: { account: mo.id, action: "mute", reason: "Testing", days: 1 } })).status, 200);
+  // An administrator is one by the server's settings, and by nothing else.
+  const named = fakeEnv({ DB: env.DB, BLOBS: env.BLOBS, OH_ADMIN_ACCOUNTS: boss.id });
+  assert.equal((await call(named, "POST", "/v1/mod/actions", { token: boss.token, body: { account: mo.id, action: "mute", reason: "Testing", days: 1 } })).status, 200);
 });
 
 // --- I3: the per-email limit never locks the owner out -------------------------------------

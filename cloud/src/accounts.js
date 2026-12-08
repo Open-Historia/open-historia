@@ -160,16 +160,23 @@ export const accountView = (row, config, extra = {}) => {
     hidden: Boolean(row.hidden),
     createdAt: row.created_at,
     vault: { exists: Boolean(row.vault_recovery), passphrase: Boolean(row.vault_passphrase) },
-    ban: inForce(row.mp_ban_until, now)
-      ? { until: Number(row.mp_ban_until), forGood: Number(row.mp_ban_until) >= PERMANENT, reason: row.mp_ban_reason || "", appeal: config.appealContact }
-      : null,
-    mute: inForce(row.mp_mute_until, now)
-      ? { until: Number(row.mp_mute_until), forGood: Number(row.mp_mute_until) >= PERMANENT, reason: row.mp_mute_reason || "" }
-      : null,
+    ban: sanctionView(row, "ban", now, { appeal: config.appealContact }),
+    mute: sanctionView(row, "mute", now),
     warning: row.warning ? { text: row.warning, at: row.warning_at } : null,
     ...extra,
   };
 };
+
+// A ban or mute in force, as the player and the moderator are shown it.
+// `inherited`: it came at sign-up with an address nobody had verified
+// (sanctions.js), not from anything this account did.
+export function sanctionView(row, kind, now = nowSeconds(), extra = {}) {
+  const until = Number(row[`mp_${kind}_until`]);
+  if (!inForce(until, now)) return null;
+  return { until, forGood: until >= PERMANENT, reason: row[`mp_${kind}_reason`] || "", inherited: Boolean(Number(row.sanction_inherited) & SANCTION_BIT[kind]), ...extra };
+}
+// accounts.sanction_inherited: which of the two came with the address.
+export const SANCTION_BIT = Object.freeze({ ban: 1, mute: 2 });
 
 export const loadAccount = (db, id) => db.prepare("SELECT * FROM accounts WHERE id = ?").bind(id).first();
 export const requireAccount = async (db, id) => {
@@ -215,7 +222,6 @@ export const accessClaims = (row, config, sessionId) => {
     sub: row.id,
     name: row.display_name,
     role: row.role,
-    tv: row.token_version,
     sid: sessionId,
     // A verified identity: Google's, or an email proved by a sender.
     ...(row.google_sub || row.email_verified ? { vi: 1 } : {}),
@@ -226,7 +232,8 @@ export const accessClaims = (row, config, sessionId) => {
   };
 };
 
-const cleanDevice = (device) => String(device ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 60) || "A device";
+// A device's label as it is kept: a session's, and the one a commit is stamped with.
+export const cleanDevice = (device, fallback = "A device") => String(device ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 60) || fallback;
 
 // A new session for a device: its refresh token (returned once) and an access token.
 export const openSession = async (env, config, row, device) => {
@@ -257,7 +264,10 @@ export const RENEW_GRACE_SECONDS = 60;
 
 // The next refresh token for a session. A token presented again after it was
 // replaced (past the grace) was copied: the session is ended, and both copies
-// stop working.
+// stop working. Within the grace a copy cannot be told from a retry, so the
+// token a retry replaces is remembered too (grace_hash): a lost answer's token
+// is never seen again, and one that IS presented later means two parties hold
+// tokens of this session, which ends it the same way.
 export const rotateSession = async (env, config, refresh) => {
   if (typeof refresh !== "string" || refresh.length < 20 || refresh.length > 200) fail(401, "bad-refresh", "Sign in again.");
   const hash = await sha256Hex(refresh);
@@ -272,7 +282,8 @@ export const rotateSession = async (env, config, refresh) => {
       session = replaced;
       presented = replaced.token_hash;
     } else {
-      if (replaced) await db.prepare("DELETE FROM sessions WHERE id = ?").bind(replaced.id).run();
+      const orphaned = replaced ?? await db.prepare("SELECT id FROM sessions WHERE grace_hash = ?").bind(hash).first();
+      if (orphaned) await db.prepare("DELETE FROM sessions WHERE id = ?").bind(orphaned.id).run();
       fail(401, "bad-refresh", "Your session ended. Sign in again.");
     }
   }
@@ -290,10 +301,10 @@ export const rotateSession = async (env, config, refresh) => {
   // Only the row still holding the token it was read with moves: two
   // renewals racing with one token cannot both succeed. A retry within the
   // grace keeps the replaced token as the one that marks a copy.
-  const previous = presented === hash ? hash : session.prev_hash;
+  const retry = presented !== hash;
   const moved = await db.prepare(
-    "UPDATE sessions SET token_hash = ?, prev_hash = ?, last_used_at = ?, expires_at = ? WHERE id = ? AND token_hash = ?",
-  ).bind(await sha256Hex(next), previous, now, now + config.refreshTtlSeconds, session.id, presented).run();
+    "UPDATE sessions SET token_hash = ?, prev_hash = ?, grace_hash = ?, last_used_at = ?, expires_at = ? WHERE id = ? AND token_hash = ?",
+  ).bind(await sha256Hex(next), retry ? session.prev_hash : hash, retry ? presented : null, now, now + config.refreshTtlSeconds, session.id, presented).run();
   if (!moved?.meta?.changes) fail(401, "bad-refresh", "Your session ended. Sign in again.");
   return issueTokens(config, row, session.id, next);
 };

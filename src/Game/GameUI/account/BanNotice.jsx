@@ -7,7 +7,12 @@
 // moderator wrote it, and who to write to if they think it is wrong. Nothing
 // else of the game is touched by it: single player and invite-code games go on.
 //
-// `ban`: { until (unix seconds, or null for good), forGood?, reason, appeal? },
+// A ban that came with the email address (`inherited`: an earlier account
+// that used the address was banned, and nobody checks who owns an address
+// typed at sign-up) says so: the person reading may not be the one it was
+// given to, and should know what to tell the moderators.
+//
+// `ban`: { until (unix seconds, or null for good), forGood?, reason, appeal?, inherited? },
 // as the account (account/session.js `account.ban`), the listing
 // (signaling/lobbyServer.js listPublicLobbies) or the lobby's socket states it.
 // With no appeal contact on the ban, the cloud's own (cloudConfig().appeal) is
@@ -68,6 +73,7 @@ export default function BanNotice({ ban, style = null }) {
           <p data-no-translate="" style={reasonText}>{reason}</p>
         </>
       ) : null}
+      {ban.inherited ? <p style={small}>This ban was given to an earlier account that used this email address. If that account was not yours, tell the moderators: they can lift it.</p> : null}
       {appeal ? <p style={small}>To appeal, contact {appeal}.</p> : null}
       <p style={small}>Single-player games and games with an invite code are not affected.</p>
     </div>

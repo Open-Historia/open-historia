@@ -416,7 +416,10 @@ export const createSources = (env) => {
     async (value) => {
       await api(fetchImpl, "/api/achievements", { method: "PUT", body: value ?? {} });
       await env.onAchievementsChanged?.();
-    });
+    },
+    // Nothing unlocked or counted yet: not the account's first copy, and not
+    // something of this device's own to ask about (status.js).
+    { isEmpty: (value) => !["unlocked", "progress", "shares"].some((part) => Object.keys(value?.[part] ?? {}).length) });
 
   // Merged on the way in: the other device's mods join this one's (server/modLibrary.js).
   const mods = single("mods", "merge",
@@ -426,7 +429,7 @@ export const createSources = (env) => {
       await api(fetchImpl, "/api/mods", { method: "PUT", body: mergeModLibraries(here, value ?? {}) });
       await env.onModsChanged?.();
     },
-    { writeBusy: gameInPlay });
+    { isEmpty: (value) => !Object.keys(value?.mods ?? {}).length, writeBusy: gameInPlay });
 
   // The AI keys stay out until the player has said they may go to this
   // account (status.js: a device that has keys, meeting an account for the

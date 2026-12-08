@@ -41,24 +41,33 @@ test("I2: a chunk the account already holds is neither written again nor counted
   assert.equal(again.status, 200);
   assert.equal(env.BLOBS.ops.a - writes, 1, "only the new chunk was written");
   assert.equal(again.data.used, 300);
-  assert.ok(env.DB.writes - d1Writes <= 2, `an upload costs at most two D1 rows, not one per chunk (${env.DB.writes - d1Writes})`);
+  // Three rows for the day's count, three to give back what the held chunks were charged.
+  assert.ok(env.DB.writes - d1Writes <= 6, `an upload costs a fixed few D1 rows, not one per chunk (${env.DB.writes - d1Writes})`);
+  const fresh = env.DB.writes;
+  await upload(env, ada.token, [4, 5, 6, 7, 8]);
+  assert.equal(env.DB.writes - fresh, 3, "three when every chunk is new");
 });
 
 test("I2: R2 writes are bounded per account and for everyone, per day", async () => {
-  const env = fakeEnv({ OH_SYNC_PUTS_PER_DAY: "64", OH_SYNC_PUTS_PER_DAY_TOTAL: "100" });
+  const env = fakeEnv({ OH_SYNC_PUTS_PER_DAY: "64", OH_SYNC_PUTS_PER_DAY_TOTAL: "200" });
   const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
   const bo = await makeAccount(env, { email: "bo@example.test", name: "Bob", fill: 9 });
   assert.equal((await upload(env, ada.token, Array.from({ length: 60 }, (_, index) => index + 1), 70)).status, 200);
   const over = await upload(env, ada.token, [61, 62, 63, 64, 65], 70);
   assert.equal(over.status, 429);
   assert.equal(over.data.error, "sync-daily-limit");
-  // Bob has his own 64, but everyone together has 100.
-  assert.equal((await upload(env, bo.token, Array.from({ length: 30 }, (_, index) => 200 + index), 70)).status, 200);
-  const full = await upload(env, bo.token, Array.from({ length: 20 }, (_, index) => 300 + index), 70);
+  // Bob has his own 64, but everyone together has 200 (budget.test.js has the rest).
+  assert.equal((await upload(env, bo.token, Array.from({ length: 10 }, (_, index) => 200 + index), 70)).status, 200);
+  await env.DB.prepare("UPDATE cloud_spend SET puts = 198 WHERE scope = 'all'").run();
+  const full = await call(env, "POST", "/v1/sync/chunks", {
+    token: bo.token,
+    headers: { "CF-Connecting-IP": "198.51.100.77" },
+    body: encodeFrames([300, 301, 302].map((n) => ({ id: chunkId(n), bytes: bytes(70, n) }))),
+  });
   assert.equal(full.status, 503);
   assert.equal(full.data.error, "sync-busy");
   // Refused uploads wrote nothing and counted nothing.
-  assert.equal([...env.BLOBS.objects.keys()].filter((key) => key.startsWith(`u/${bo.id}/c/`)).length, 30);
+  assert.equal([...env.BLOBS.objects.keys()].filter((key) => key.startsWith(`u/${bo.id}/c/`)).length, 10);
 });
 
 test("I2: signed-in writes are limited per account", async () => {
