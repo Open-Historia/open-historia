@@ -9,7 +9,7 @@ import { readOldGround } from "../oldGround.js";
 import { holdersOf } from "../parties.js";
 import { createForcesRun } from "../run.js";
 import { war, worldOf } from "../testKit.js";
-import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, mapOf, mergeAll, regionBox, split, stampOf } from "./bintree.js";
+import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, forEachLeafOf, mapOf, mergeAll, regionBox, split, stampOf } from "./bintree.js";
 import { COS_TRUE, X_MOST, kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
@@ -348,4 +348,38 @@ test("whenever what is painted of a region is counted otherwise, by a stroke of 
     check(before, `evening ${step}`);
   }
   assert.ok(moved > 10, `${moved} changes looked at`);
+});
+
+// "a 4°x2° region in two polygons at 176-180 and -180 to -176 gets a box from 0.000 to 1.000 of the world's width ... one
+// walk of that region's leaves visits 40,881 leaves to find its own 4,500" (review, 2026-12-08).
+test("a region a file cuts in two at the 180th meridian has one box across it, not one round the whole world", () => {
+  const square = (x1, x2, y1, y2) => [[[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]]];
+  const atlas = buildAtlas([
+    { id: "C", geometry: { type: "MultiPolygon", coordinates: [square(176, 180, 64, 66), square(-180, -176, 64, 66)] } },
+    { id: "R", geometry: { type: "Polygon", coordinates: square(30, 40, 60, 70) } },
+  ]);
+  const holders = holdersOf(atlas, { controllerOf: (id) => (id === "C" ? "Rusland" : "Esland") });
+  const ground = createGround(atlas, holders);
+  const [C, R] = [atlas.indexOf.get("C"), atlas.indexOf.get("R")];
+  // Ground painted far off in the same band of latitude, and over the meridian in C.
+  for (let k = 0; k < 40; k += 1) ground.claim("Esland", [30.5 + k * 0.2, 61 + (k % 8)], [30.7 + k * 0.2, 61.4 + (k % 8)], 4, [R]);
+  ground.claim("Esland", [178, 65], [-178, 65], 5, [C]);
+  const [west, , east] = regionBox(ground.map, C);
+  assert.ok((east - west) / X_MOST < 0.03, `C's box is ${(((east - west) / X_MOST) * 100).toFixed(1)}% of the world across`);
+  const t = ground.tree();
+  let own = 0;
+  forEachLeaf(t, (n) => {
+    if (t.reg[n] === C) own += 1;
+  });
+  let walked = 0;
+  let found = 0;
+  forEachLeafOf(t, ground.map, C, (n, mine) => {
+    walked += 1;
+    if (mine) found += 1;
+  }, true);
+  assert.equal(found, own, "every leaf of C is walked, both sides of the meridian");
+  assert.ok(walked < own * 1.2, `${walked} leaves walked for C's ${own}`);
+  assert.equal(ground.holderAt(179.5, 65), "Esland");
+  assert.equal(ground.holderAt(-179.5, 65), "Esland");
+  assert.equal(ground.holderAt(177, 65.9), "Rusland");
 });

@@ -308,6 +308,17 @@ export const createGround = (atlas, holders, stored = {}) => {
   const q = new Float64Array(6);
   // The squares a box of the flat world meets marked as changed now (`moves`).
   const markBox = (west, south, east, north) => {
+    // (A box past an edge of the world, a region's across the 180th meridian, is its two pieces either side of it.)
+    if (east - west < X_TURN && west < 0 && east >= 0) {
+      markBox(west + X_TURN, south, X_TURN, north);
+      markBox(0, south, east, north);
+      return;
+    }
+    if (east - west < X_TURN && east > X_TURN && west <= X_TURN) {
+      markBox(west, south, X_TURN, north);
+      markBox(0, south, east - X_TURN, north);
+      return;
+    }
     if (!(west >= 0) || !(east <= X_TURN) || !(south >= 0)) {
       allMoved = moves;
       return;

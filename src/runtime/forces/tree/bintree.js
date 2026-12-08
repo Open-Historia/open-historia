@@ -852,7 +852,9 @@ export const countOf = (t) => {
 };
 
 // A region's box on the flat world, in units, kept with the map: [west, south, east, north], in the region's own turn
-// of the world (a region across the 180th meridian reaches past one edge of it).
+// of the world (a region across the 180th meridian reaches past one edge of it). Its shapes are taken in one turn round
+// its largest, as atlas.js regionAt takes them near that meridian: a region a file cuts in two at it (Chukotka, the
+// Aleutians, Fiji: a shape each side) is one box across it, not one round the whole world.
 export const regionBox = (map, region) => {
   let box = map.box.get(region);
   if (box) return box;
@@ -860,9 +862,14 @@ export const regionBox = (map, region) => {
   let east = -Infinity;
   let south = Infinity;
   let north = -Infinity;
-  for (const shape of map.atlas.regions[region].shapes) {
-    west = Math.min(west, toX(shape.west));
-    east = Math.max(east, toX(shape.east));
+  const { shapes } = map.atlas.regions[region];
+  let largest = shapes[0];
+  for (const shape of shapes) if ((shape.areaKm2 ?? 0) > (largest.areaKm2 ?? 0)) largest = shape;
+  const around = (largest.west + largest.east) / 2;
+  for (const shape of shapes) {
+    const turn = map.flat ? 0 : 360 * Math.round(((shape.west + shape.east) / 2 - around) / 360);
+    west = Math.min(west, toX(shape.west - turn));
+    east = Math.max(east, toX(shape.east - turn));
     south = Math.min(south, toY(shape.south));
     north = Math.max(north, toY(shape.north));
   }
