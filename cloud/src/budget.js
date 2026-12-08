@@ -6,8 +6,8 @@
 // together. Three of them a signed-in player can spend, so all three are
 // counted per UTC day, before the operation is made (a refused request costs
 // nothing but one read):
-//   puts   R2 class A operations: a chunk stored, a page of a listing
-//   reads  R2 class B operations: a HEAD, a downloaded chunk
+//   puts   R2 class A operations: a pack of chunks stored, a page of a listing
+//   reads  R2 class B operations: a HEAD, a downloaded pack
 //   rows   D1 rows the sync store writes
 // Each is held to three bounds at once:
 //   - the ACCOUNT's share of the day (OH_SYNC_PUTS_PER_DAY, …_READS_…, …_ROWS_…);
@@ -21,7 +21,17 @@
 // fifth of their share for that day (RESERVE_SHARE). The second half then goes
 // round in portions the size of an ordinary day's play, and a first sync of a
 // large library goes on the next day. cloud/SETUP.md has the numbers, and how
-// many addresses it takes to reach the total.
+// many addresses it takes to reach the total. A refusal says when the day
+// turns (`retryAt`): sync is a button now, and the player is told when to
+// press it again.
+//
+// And one bound that does not pass with the day: what sync stores in R2 for
+// EVERYONE together (OH_SYNC_TOTAL_GB, under R2's free 10 GB). The hourly cron
+// counts it (countStored); between counts the day's uploads are added to the
+// last count, so the ceiling is passed by no more than requests in flight
+// together. Past it an upload is refused (507 "storage-full") and nothing
+// else is: commits that add nothing, downloads, stats, the leaderboard and
+// the lobbies do not store sync data.
 //
 // An account's other signed-in writes (stats, achievements, its name, the
 // leaderboard switch, scenario claims, reports, the vault) are counted as
@@ -42,14 +52,23 @@ export const ADDRESS_SHARE = 2;
 export const RESERVE_AT = 0.5;
 export const RESERVE_SHARE = 0.2;
 const TOTAL = "all";
+const STORED = "stored";
 const RESOURCES = Object.freeze(["puts", "reads", "rows"]);
 const COLUMN = Object.freeze({ puts: "puts", reads: "reads", rows: "row_writes" });
 // Rows a spend itself writes: the account's, the address's, the total's.
 export const SPEND_ROWS = 3;
-// Each attempt is six queries; a request may make 50 (the free plan).
+// Each attempt is seven queries; a request may make 50 (the free plan).
 const ATTEMPTS = 3;
 
 export const utcDay = (seconds = Math.floor(Date.now() / 1000)) => new Date(seconds * 1000).toISOString().slice(0, 10);
+
+// When the day's counts start again: the next 00:00 UTC, in seconds.
+export const nextUtcDay = (seconds = Math.floor(Date.now() / 1000)) => (Math.floor(seconds / 86_400) + 1) * 86_400;
+
+// What sync stores for everyone, as far as the Worker knows without asking
+// R2: the cron's last count, and what was uploaded since.
+export const storedEstimate = (stored, allBytesToday, day) =>
+  Number(stored?.value || 0) + Math.max(0, Number(allBytesToday || 0) - (stored?.day === day ? Number(stored?.mark || 0) : 0));
 
 // What an address is counted under for one day. IPv6 by its /64 (one home is
 // handed a whole /64); nothing here can be turned back into the address.
@@ -86,10 +105,11 @@ export const spend = async (env, config, request, account, costOf) => {
   const day = utcDay();
   const scope = await addressScope(config, request, day);
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
-    const [userAnswer, totalAnswer, addressAnswer] = await db.batch([
+    const [userAnswer, totalAnswer, addressAnswer, storedAnswer] = await db.batch([
       db.prepare("SELECT * FROM sync_users WHERE account_id = ?").bind(account),
-      db.prepare("SELECT puts, reads, row_writes FROM cloud_spend WHERE day = ? AND scope = ?").bind(day, TOTAL),
+      db.prepare("SELECT puts, reads, row_writes, bytes FROM cloud_spend WHERE day = ? AND scope = ?").bind(day, TOTAL),
       db.prepare("SELECT puts, reads, row_writes FROM cloud_spend WHERE day = ? AND scope = ?").bind(day, scope),
+      db.prepare("SELECT value, day, mark FROM cloud_totals WHERE name = ?").bind(STORED),
     ]);
     const user = userAnswer?.results?.[0];
     if (!user) {
@@ -110,17 +130,24 @@ export const spend = async (env, config, request, account, costOf) => {
     if (cost.bytes > 0 && used + cost.bytes > config.syncQuotaBytes) {
       fail(413, "quota", "Your synced things have reached the space your account has.", { used, quota: config.syncQuotaBytes });
     }
-    if (cost.chunks > 0 && Number(user.chunks || 0) + cost.chunks > config.syncMaxChunks) fail(413, "too-many-items", "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.");
+    // What everyone holds together: the ceiling that keeps R2's storage free.
+    if (cost.bytes > 0) {
+      const stored = storedEstimate(storedAnswer?.results?.[0], totalAnswer?.results?.[0]?.bytes, day);
+      if (stored + cost.bytes > config.syncTotalBytes) {
+        fail(507, "storage-full", "The space Open Historia has for synced things is full for now, for everyone. Nothing on this device is lost, and what you already synced stays.", { stored, ceiling: config.syncTotalBytes });
+      }
+    }
+    if (cost.chunks > 0 && Number(user.chunks || 0) + cost.chunks > config.syncMaxPacks) fail(413, "too-many-items", "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.");
     if (cost.index > 0 && Number(user.index_bytes || 0) + cost.index > config.syncMaxIndexBytes) fail(413, "too-many-items", "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.");
-    if (cost.changes > 0 && mine.changes + cost.changes > config.budget.changes) fail(429, "daily-limit", "This account has made as many changes as it can today. Try again tomorrow.");
+    if (cost.changes > 0 && mine.changes + cost.changes > config.budget.changes) fail(429, "daily-limit", "This account has made as many changes as it can today. Try again tomorrow.", { retryAt: nextUtcDay() });
     for (const resource of counted) {
-      if (mine[resource] + cost[resource] > allowance(config, resource, all[resource])) fail(429, "sync-daily-limit", "This account has synced as much as it can today. Sync goes on by itself tomorrow; nothing on this device is lost.");
+      if (mine[resource] + cost[resource] > allowance(config, resource, all[resource])) fail(429, "sync-daily-limit", "This account has synced as much as it can today. Nothing on this device is lost.", { retryAt: nextUtcDay() });
     }
     for (const resource of counted) {
-      if (here[resource] + cost[resource] > allowance(config, resource, all[resource], { address: true })) fail(429, "sync-daily-limit-network", "This network has synced as much as it can today. Sync goes on by itself tomorrow; nothing on this device is lost.");
+      if (here[resource] + cost[resource] > allowance(config, resource, all[resource], { address: true })) fail(429, "sync-daily-limit-network", "This network has synced as much as it can today. Nothing on this device is lost.", { retryAt: nextUtcDay() });
     }
     for (const resource of counted) {
-      if (all[resource] + cost[resource] > config.budget.total[resource]) fail(503, "sync-busy", "Sync has done all it can for today. It goes on by itself tomorrow; nothing on this device is lost.");
+      if (all[resource] + cost[resource] > config.budget.total[resource]) fail(503, "sync-busy", "Sync has done all it can for today, for everyone. Nothing on this device is lost.", { retryAt: nextUtcDay() });
     }
 
     const tag = randomToken(9);
@@ -143,7 +170,7 @@ export const spend = async (env, config, request, account, costOf) => {
       ).bind(
         account, day, cost.puts, cost.reads, cost.rows, cost.changes,
         cost.bytes, cost.chunks, cost.index, cost.gcDue ? 1 : 0, cost.undoom, tag,
-        config.syncQuotaBytes, config.syncMaxChunks,
+        config.syncQuotaBytes, config.syncMaxPacks,
         ...RESOURCES.map((resource) => (cost[resource] > 0 ? allowance(config, resource, all[resource]) : Number.MAX_SAFE_INTEGER)),
         config.syncMaxIndexBytes, cost.changes > 0 ? config.budget.changes : Number.MAX_SAFE_INTEGER,
       ),
@@ -151,10 +178,10 @@ export const spend = async (env, config, request, account, costOf) => {
     if (counted.length) {
       for (const where of [TOTAL, scope]) {
         statements.push(db.prepare(
-          `INSERT INTO cloud_spend (day, scope, puts, reads, row_writes)
-           SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT spend_tag FROM sync_users WHERE account_id = ?6) IS ?7
-           ON CONFLICT(day, scope) DO UPDATE SET puts = puts + excluded.puts, reads = reads + excluded.reads, row_writes = row_writes + excluded.row_writes`,
-        ).bind(day, where, cost.puts, cost.reads, cost.rows, account, tag));
+          `INSERT INTO cloud_spend (day, scope, puts, reads, row_writes, bytes)
+           SELECT ?1, ?2, ?3, ?4, ?5, ?8 WHERE (SELECT spend_tag FROM sync_users WHERE account_id = ?6) IS ?7
+           ON CONFLICT(day, scope) DO UPDATE SET puts = puts + excluded.puts, reads = reads + excluded.reads, row_writes = row_writes + excluded.row_writes, bytes = bytes + excluded.bytes`,
+        ).bind(day, where, cost.puts, cost.reads, cost.rows, account, tag, where === TOTAL ? Math.max(0, cost.bytes) : 0));
       }
     }
     const outcomes = await db.batch(statements);
@@ -179,9 +206,9 @@ export const refund = async (env, receipt, back) => {
        WHERE account_id = ?1`,
     ).bind(receipt.account, receipt.day, puts, bytes, chunks, index),
   ];
-  if (puts) {
+  if (puts || bytes > 0) {
     for (const where of [TOTAL, receipt.scope]) {
-      statements.push(db.prepare("UPDATE cloud_spend SET puts = MAX(0, puts - ?1) WHERE day = ?2 AND scope = ?3").bind(puts, receipt.day, where));
+      statements.push(db.prepare("UPDATE cloud_spend SET puts = MAX(0, puts - ?1), bytes = MAX(0, bytes - ?4) WHERE day = ?2 AND scope = ?3").bind(puts, receipt.day, where, where === TOTAL ? Math.max(0, bytes) : 0));
     }
   }
   await db.batch(statements);
@@ -204,6 +231,15 @@ export const noteCronPages = (db, now, used) => db.prepare(
   `INSERT INTO cloud_spend (day, scope, puts) VALUES (?1, 'cron', ?2)
    ON CONFLICT(day, scope) DO UPDATE SET puts = puts + excluded.puts`,
 ).bind(utcDay(now), used).run();
+
+// The cron, hourly: what sync stores for everyone, counted again from the
+// accounts (whose own counts the cron renews from R2), with the day's uploads
+// as they stand now. One query: every account's row read, one row written.
+export const countStored = (db, now) => db.prepare(
+  `INSERT INTO cloud_totals (name, value, day, mark)
+   VALUES (?1, (SELECT COALESCE(SUM(used_bytes), 0) FROM sync_users), ?2, COALESCE((SELECT bytes FROM cloud_spend WHERE day = ?2 AND scope = ?3), 0))
+   ON CONFLICT(name) DO UPDATE SET value = excluded.value, day = excluded.day, mark = excluded.mark`,
+).bind(STORED, utcDay(now), TOTAL).run();
 
 // The cron: counts of days gone by.
 export const pruneSpend = (db, now) => db.prepare("DELETE FROM cloud_spend WHERE day < ?").bind(utcDay(now - 2 * 86_400)).run();

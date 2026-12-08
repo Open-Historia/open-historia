@@ -44,17 +44,18 @@ test("a change re-uploads only the chunks it touched", async () => {
   const world = bigWorld();
   a.save("habsburg", "Habsburg Ascendant", world);
   await engineFor(a).run();
-  const firstUpload = log.filter((entry) => entry.path === "/v1/sync/chunks").reduce((sum, entry) => sum + entry.bytes, 0);
+  const firstUpload = log.reduce((sum, entry) => sum + entry.pack, 0);
   log.length = 0;
   const changed = structuredClone(world);
   changed.polities[1234].treasury = 999_999;
   a.save("habsburg", "Habsburg Ascendant", changed);
   await engineFor(a).run();
-  const secondUpload = log.filter((entry) => entry.path === "/v1/sync/chunks").reduce((sum, entry) => sum + entry.bytes, 0);
+  const secondUpload = log.reduce((sum, entry) => sum + entry.pack, 0);
   assert.ok(firstUpload > 0);
   assert.ok(secondUpload > 0 && secondUpload < firstUpload / 5, `a one-number change uploaded ${secondUpload} of ${firstUpload} bytes`);
-  // Each sync is a handful of requests, whatever it carries.
-  assert.ok(log.length <= 4, `${log.length} requests`);
+  // A sync is two requests, whatever it carries: the index, and the commit
+  // with its pack.
+  assert.deepEqual(log.map((entry) => entry.path.split("?")[0]), ["/v1/sync/index", "/v1/sync/commit"]);
 });
 
 test("both devices changed the same game: both copies are kept", async () => {

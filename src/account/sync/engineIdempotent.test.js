@@ -24,7 +24,7 @@ const lossyDevice = async (name = "Desktop", overrides = {}) => {
   const request = async (path, options) => {
     const answer = await base(path, options);
     if (path === "/v1/sync/commit") {
-      net.commits.push(options.body.items);
+      net.commits.push(world.log.at(-1).body.items);
       if (net.dropCommitAnswer > 0) {
         net.dropCommitAnswer -= 1;
         throw new TypeError("the network dropped the answer");
@@ -128,34 +128,51 @@ test("I4: an item deleted on the server so long ago that its row is gone is push
 });
 
 test("I2/M4: a first sync of a large library goes up in several commits, each small enough for one request", async () => {
-  const { device, net, engine, engineFor } = await lossyDevice();
+  const world = await lossyDevice();
+  const { device, net, engine, engineFor } = world;
   // Text that does not repeat, so each game is a few dozen chunks.
   for (let index = 0; index < 12; index += 1) device.save(`g${index}`, `Game ${index}`, { turn: index, notes: randomBytes(150_000).toString("hex") });
-  const outcome = await engine({ commitChunks: 30 }).run();
+  const outcome = await engine({ commitItems: 4, packBytes: 400_000 }).run();
   assert.equal(outcome.pushed, 13);
   assert.ok(net.commits.length >= 3, `${net.commits.length} commits`);
   for (const items of net.commits) {
-    const chunks = items.reduce((sum, item) => sum + (item.chunks?.length ?? 0), 0);
-    assert.ok(items.length === 1 || chunks <= 30, `a commit of ${items.length} items names ${chunks} chunks`);
+    assert.ok(items.length <= 4, `a commit of ${items.length} items`);
     assert.ok(JSON.stringify({ items }).length <= 512 * 1024);
   }
+  // And in several packs, each a bounded request.
+  const packs = world.log.filter((entry) => entry.pack > 0);
+  assert.ok(packs.length >= 6, `${packs.length} packs`);
+  for (const entry of packs) assert.ok(entry.pack <= 700_000, `a pack of ${entry.pack} bytes`);
   const other = makeDevice("Phone");
   await engineFor(other).run();
   assert.equal(other.games.size, 12);
 });
 
 test("I2: a first sync stopped by the day's limit keeps what it committed, and goes on from there", async () => {
-  const { env, device, engine, log } = await lossyDevice("Desktop", { OH_SYNC_PUTS_PER_DAY: "64" });
+  const { env, device, engine, log } = await lossyDevice("Desktop", { OH_SYNC_PUTS_PER_DAY: "8" });
   for (let index = 0; index < 8; index += 1) device.save(`g${index}`, `Game ${index}`, { turn: index, notes: randomBytes(150_000).toString("hex") });
-  await assert.rejects(engine({ commitChunks: 20 }).run(), (error) => error.code === "sync-daily-limit");
+  const limits = { commitItems: 1, packBytes: 100_000 };
+  await assert.rejects(engine(limits).run(), (error) => error.code === "sync-daily-limit" && error.extra.retryAt > Date.now() / 1000);
   const committed = rowsOf(env).length;
   assert.ok(committed >= 2, `${committed} items were committed before the limit`);
-  // The next day: what is already there is not uploaded again.
-  env.DB.sqlite.prepare("UPDATE sync_users SET put_day = '2000-01-01'").run();
-  env.DB.sqlite.prepare("DELETE FROM cloud_spend").run();
+  const stored = new Set([...env.BLOBS.objects.keys()].map((key) => key.split("/").pop()));
+  // The next day: what is already there is not uploaded again, the packs
+  // that went up before their commit among it.
   log.length = 0;
-  await engine({ commitChunks: 20 }).run();
+  let days = 0;
+  for (let done = false; !done; days += 1) {
+    assert.ok(days < 8, "the library goes up within a week of such days");
+    env.DB.sqlite.prepare("UPDATE sync_users SET put_day = '2000-01-01'").run();
+    env.DB.sqlite.prepare("DELETE FROM cloud_spend").run();
+    done = await engine(limits).run().then(() => true, (error) => {
+      assert.equal(error.code, "sync-daily-limit");
+      return false;
+    });
+  }
   assert.equal(rowsOf(env).length, 9, "the rest went up: eight games and the settings");
+  for (const entry of log.filter((sent) => sent.path.startsWith("/v1/sync/pack/"))) {
+    assert.ok(!stored.has(entry.path.split("/").pop()), "a pack already stored is not sent again");
+  }
   const resent = log.filter((entry) => entry.path === "/v1/sync/commit").flatMap((entry) => entry.body.items).filter((item) => item.baseRev > 0);
   assert.equal(resent.length, 0, "nothing committed the day before is committed again");
 });
@@ -171,7 +188,7 @@ test("M5: a run that only receives uploads nothing, and says what this device ha
   const outcome = await engine().run({ push: false });
   assert.deepEqual(names(device), ["Rome", "Sibling's game"], "what the account holds arrives");
   assert.equal(rowsOf(env).length, rows, "nothing of this device's went up");
-  assert.ok(!log.some((entry) => entry.path === "/v1/sync/chunks" || entry.path === "/v1/sync/commit"));
+  assert.ok(!log.some((entry) => entry.path.startsWith("/v1/sync/pack/") || entry.path === "/v1/sync/commit"));
   assert.equal(outcome.pushed, 0);
   assert.equal(outcome.own.game, 1, "one game here is not in the account");
   // Once allowed, it goes.

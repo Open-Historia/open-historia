@@ -124,7 +124,7 @@ test("the access token is renewed when it runs out, and a copied refresh token e
   const first = await session.getAccessToken();
   assert.ok(first);
   const storedBefore = JSON.parse(memory.get(session.ACCOUNT_STORE_KEY));
-  clock += 31 * 60_000;
+  clock += 241 * 60_000;
   const second = await session.getAccessToken();
   assert.ok(second, "a fresh access token");
   const storedAfter = JSON.parse(memory.get(session.ACCOUNT_STORE_KEY));
@@ -134,7 +134,7 @@ test("the access token is renewed when it runs out, and a copied refresh token e
   await env.DB.prepare("UPDATE sessions SET last_used_at = last_used_at - 120").run();
   const stolen = await handleRequest(new Request("https://api.example.test/v1/auth/refresh", { method: "POST", body: JSON.stringify({ refresh: storedBefore.refresh }), headers: { "Content-Type": "application/json" } }), env, fakeCtx());
   assert.equal(stolen.status, 401);
-  clock += 31 * 60_000;
+  clock += 241 * 60_000;
   assert.equal(await session.getAccessToken(), "", "the real device is signed out too");
   assert.equal(session.getAccountState().signedIn, false);
 });
@@ -174,7 +174,7 @@ test("M4: a session ended by the server keeps this device's vault key for the sa
   memory.set("oh:sync:replaced:v1", JSON.stringify([{ kind: "keys", value: { ai_connections: "[]" } }]));
   // Revoked elsewhere: the next renewal is refused, and this device is signed out...
   await env.DB.prepare("DELETE FROM sessions").run();
-  clock += 31 * 60_000;
+  clock += 241 * 60_000;
   assert.equal(await session.getAccessToken(), "");
   assert.equal(session.getAccountState().signedIn, false);
   // ...but the vault key stays, bound to that account: signing back into it opens it again.

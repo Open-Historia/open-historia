@@ -41,13 +41,18 @@ export const readConfig = (env = {}) => {
     appealContact: String(env.OH_APPEAL_CONTACT || "").slice(0, 300),
     emailVerification: env.OH_EMAIL_VERIFY === "on" && Boolean(env.OH_MAIL_PROVIDER),
     mailProvider: String(env.OH_MAIL_PROVIDER || ""),
-    syncQuotaBytes: number(env.OH_SYNC_QUOTA_MB, 100, { min: 1, max: 100_000 }) * MB,
+    // What ONE account may store (25 MB: R2's free 10 GB is for everyone), and
+    // what ALL accounts may store together: past it uploads are refused, so
+    // R2's storage is never billed by surprise. Both are the owner's to raise.
+    syncQuotaBytes: number(env.OH_SYNC_QUOTA_MB, 25, { min: 1, max: 100_000 }) * MB,
+    syncTotalBytes: Math.floor(number(env.OH_SYNC_TOTAL_GB, 8, { min: 0.0001, max: 1_000_000 }) * 1024 * MB),
     syncMaxItemBytes: number(env.OH_SYNC_MAX_ITEM_MB, 64, { min: 1, max: 10_000 }) * MB,
     maxTurnsPerDay: number(env.OH_MAX_TURNS_PER_DAY, 600, { min: 1 }),
     maxTokensPerDay: number(env.OH_MAX_TOKENS_PER_DAY, 30_000_000, { min: 1 }),
-    // What an account may hold besides its bytes: chunks in R2 (a listing of
-    // them is at most this many thousand pages) and what its rows take in D1.
-    syncMaxChunks: number(env.OH_SYNC_MAX_CHUNKS, 12_000, { min: 1_000, max: 100_000 }),
+    // What an account may hold besides its bytes: packs of chunks in R2 (a
+    // listing of them is at most this many thousand pages) and what its rows
+    // take in D1.
+    syncMaxPacks: number(env.OH_SYNC_MAX_PACKS, 2_000, { min: 16, max: 100_000 }),
     syncMaxIndexBytes: number(env.OH_SYNC_MAX_INDEX_KB, 1_024, { min: 64, max: 65_536 }) * 1024,
     // The day's budget (budget.js; SETUP.md has what each number is made of):
     // R2 class A operations, R2 class B operations and D1 rows written by the
@@ -55,8 +60,8 @@ export const readConfig = (env = {}) => {
     // account's other signed-in writes.
     budget: Object.freeze({
       account: Object.freeze({
-        puts: number(env.OH_SYNC_PUTS_PER_DAY, 1_500, { min: 64 }),
-        reads: number(env.OH_SYNC_READS_PER_DAY, 10_000, { min: 64 }),
+        puts: number(env.OH_SYNC_PUTS_PER_DAY, 200, { min: 4 }),
+        reads: number(env.OH_SYNC_READS_PER_DAY, 2_000, { min: 4 }),
         rows: number(env.OH_SYNC_ROWS_PER_DAY, 3_000, { min: 100 }),
       }),
       total: Object.freeze({
@@ -84,7 +89,7 @@ export const readConfig = (env = {}) => {
     // Token lifetimes. The access token is what the lobby reads a ban from, so
     // a ban reaches a connection already open through the Durable Object's
     // own list (lobby), and everything else within this long.
-    accessTtlSeconds: number(env.OH_ACCESS_TTL_SECONDS, 30 * 60, { min: 60, max: 24 * 3600 }),
+    accessTtlSeconds: number(env.OH_ACCESS_TTL_SECONDS, 4 * 3600, { min: 60, max: 24 * 3600 }),
     refreshTtlSeconds: number(env.OH_REFRESH_TTL_SECONDS, 60 * 24 * 3600, { min: 3600 }),
   });
   if (env && typeof env === "object") cache.set(env, config);
