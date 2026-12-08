@@ -389,7 +389,8 @@ export const buildAtlas = (regionList, { water = null, map = null, seaMarks = nu
     regions.push({
       index,
       id,
-      name: clean(source?.name) || id,
+      // (Its own name only: one the map gives none of has none here, and is never told by its id: regionNamer.)
+      name: clean(source?.name),
       typeId: clean(source?.typeId),
       shapes,
       areaKm2,
@@ -847,6 +848,28 @@ export const samplesOf = (atlas, region) => {
   if (places.length === 0) places.push(record.at[0], record.at[1]);
   record.samples = Float64Array.from(places);
   return record.samples;
+};
+
+// What a region is called wherever anybody is told of it (the model and the player see names, never ids), as
+// (region) => name: its own name; where the map gives it none (a hand-drawn map), the largest town in it
+// (`townIn(region)`: its name, or ""); else the name of the country whose land it is (`landOf(region)`), with its
+// place among that country's regions that have neither ("Borduria 2"). Counted once, as it is made: the lands as
+// they stand then. "" for a region of nobody's land with no name and no town.
+export const regionNamer = (atlas, { townIn = () => "", landOf = () => "" } = {}) => {
+  const unnamed = new Map();
+  const counted = new Map();
+  for (const record of atlas.regions) {
+    if (record.name || clean(townIn(record.index))) continue;
+    const land = clean(landOf(record.index));
+    const number = (counted.get(land) ?? 0) + 1;
+    counted.set(land, number);
+    unnamed.set(record.index, land ? `${land} ${number}` : "");
+  }
+  return (region) => {
+    const record = region >= 0 ? atlas.regions[region] : null;
+    if (!record) return "";
+    return record.name || clean(townIn(region)) || unnamed.get(region) || "";
+  };
 };
 
 // The region across a link from one of its two.

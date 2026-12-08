@@ -39,6 +39,7 @@
 //
 // Pure, and runs in bare node.
 
+import { regionNamer } from "./atlas.js";
 import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
 import { PLAIN_SHIPPING, normalizeShipping } from "../unitTypeSets.js";
@@ -336,6 +337,9 @@ export const createForcesRun = (input = {}, from = null) => {
   });
   run.townsOf = (region) => (towns.get(region) ?? []).slice(0, 3).map((town) => town.name);
   run.capitalIn = (region) => (towns.get(region) ?? []).some((town) => town.capital);
+  // What a region is called wherever anybody is told of it (atlas.js regionNamer): never its id. Its lands are those of
+  // the world's records as the period begins, the same for a run gone on with from a checkpoint.
+  run.regionName = regionNamer(atlas, { townIn: (region) => towns.get(region)?.[0]?.name ?? "", landOf: (region) => run.holders.land(region) || run.holders.holder(region) });
 
   // The ground: who holds each region in the records, with what has been taken inside them (ground.js).
   if (was) run.holders.resume(was.holders);
@@ -663,7 +667,7 @@ export const createForcesRun = (input = {}, from = null) => {
       const entry = found.get(key) ?? found.set(key, { owner, name, regions: new Set() }).get(key);
       for (const region of regions) entry.regions.add(region);
     };
-    const reading = (owner) => ({ owner, relations: run.warRelations, atlas, holders: run.holders, holderAt });
+    const reading = (owner) => ({ owner, relations: run.warRelations, atlas, holders: run.holders, holderAt, nameOf: run.regionName });
     const pressingUnder = new Set();
     for (const troop of run.troops) {
       if (troop.gone || troop.out || !pressingModes([troop.mode])) continue;
@@ -960,7 +964,7 @@ export const createForcesRun = (input = {}, from = null) => {
     const region = pair.aWants && !pair.bWants ? pair.b.region : pair.bWants && !pair.aWants ? pair.a.region : pair.b.region;
     let battle = run.openBattles.get(region);
     if (!battle || battle.to < run.day - 1) {
-      battle = { region, regionId: atlas.regions[region]?.id ?? "", name: atlas.regions[region]?.name ?? "", towns: region >= 0 ? run.townsOf(region) : [], from: run.day, to: run.day, fromDate: dateOf(run.day), toDate: dateOf(run.day), sides: new Map() };
+      battle = { region, regionId: atlas.regions[region]?.id ?? "", name: run.regionName(region), towns: region >= 0 ? run.townsOf(region) : [], from: run.day, to: run.day, fromDate: dateOf(run.day), toDate: dateOf(run.day), sides: new Map() };
       run.openBattles.set(region, battle);
       run.battles.push(battle);
     }

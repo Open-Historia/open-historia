@@ -196,8 +196,7 @@ const placeName = (run, lng, lat) => {
   }
   if (best) return best;
   const region = atlas.regionAt(lng, lat);
-  const record = region >= 0 ? atlas.regions[region] : null;
-  return record && record.name && record.name !== record.id ? record.name : "";
+  return run.regionName(region);
 };
 const near = (name) => (name ? ` near ${name}` : " beside its way");
 

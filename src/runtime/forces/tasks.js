@@ -391,8 +391,8 @@ const taskOfTake = (run, order) => {
     const holder = barred.length > 0 ? run.holders.holder(barred[0]) : "";
     // (A region the story has settled on the enemy stands as it left it for the rest of the period: director.js.)
     if (barred.length > 0 && run.driven.get(barred[0])?.settled && (run.relations.hostile(order.owner, holder) || run.relations.hostile(order.owner, run.holders.land(barred[0])))) {
-      close(run, order, "stopped", `${atlas.regions[barred[0]].name} is ${holder}'s by what has just happened there, and is not to be taken for now`);
-    } else if (barred.length > 0) close(run, order, "stopped", `not at war with ${holder}, who holds ${atlas.regions[barred[0]].name}`);
+      close(run, order, "stopped", `${run.regionName(barred[0])} is ${holder}'s by what has just happened there, and is not to be taken for now`);
+    } else if (barred.length > 0) close(run, order, "stopped", `not at war with ${holder}, who holds ${run.regionName(barred[0])}`);
     else close(run, order, "done", "every region named is held");
     return;
   }

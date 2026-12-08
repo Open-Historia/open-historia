@@ -10,6 +10,7 @@ import { ATTACKING_KINDS, DEFENDING_KINDS, FORMATION_KINDS, FORMATION_WORDS } fr
 import { createStaff } from "./staff.js";
 import { carryOutStoryOrder, placeOf } from "./storyOrders.js";
 import { war, worldOf } from "./testKit.js";
+import { squareMap } from "./testMap.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const kitOf = () => {
@@ -123,6 +124,24 @@ test("an order that moves troops over the ground is refused a place at sea, with
   assert.equal(live(run, "Aland").length, 0);
   // (Given as parts, with no place, a ground order says so: nothing is read off a place that is not there.)
   assert.deepEqual(carryOutStoryOrder(run, { op: "send", country: "Aland", count: 1, aim: "take" }), { done: false, reason: "no place said for its troops" });
+});
+
+test("on a map whose regions have no names, what the engine tells of a region names it by names, never by its id", () => {
+  const map = squareMap({ layout: ["AABB"], legend, step: 1 });
+  for (const region of map.regions) delete region.name;
+  const kit = worldOf({ map, layout: ["AABB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
+  kit.stand("Aland", 0, 1, { north: 0.1 });
+  kit.stand("Aland", 0, 1, { north: -0.1 });
+  const cities = [{ name: "Brod", lng: kit.place(0, 3)[0], lat: kit.place(0, 3)[1], population: 500000, capital: true }];
+  const run = kit.begin({ cities });
+  assert.equal(run.regionName(kit.region(0, 2)), "Borduria 1");
+  assert.equal(run.regionName(kit.region(0, 3)), "Brod");
+  assert.equal(carryOutStoryOrder(run, `send~Aland~all~${kit.id(0, 2)}~take`).done, true);
+  for (let day = 0; day < 40 && run.flips.length === 0; day += 1) run.step();
+  assert.ok(run.flips.length > 0, "the region was taken");
+  const ids = new Set(map.regions.map((region) => region.id));
+  for (const flip of run.flips) assert.ok(flip.name && !ids.has(flip.name), `told by a name: ${flip.name}`);
+  assert.equal(run.flips[0].name, "Borduria 1");
 });
 
 test("a scripted event's map pick is found by its key, and is told by its name", () => {
