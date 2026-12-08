@@ -152,6 +152,16 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+// One of the story's lines carried out by itself: what it does, or, where the engine fails at it, what `failed` says.
+// The failure stays with that line (it is told in the console for whoever looks), never with the whole period's war.
+const alone = (doing, failed) => {
+  try {
+    return doing();
+  } catch (error) {
+    console.warn("[forces] a story line could not be carried out:", error);
+    return failed();
+  }
+};
 
 // How many days a turn's run covers, the date of each of its days, and the day an event falls on: runtime/forces/span.js,
 // where the map reads them back from too.
@@ -373,8 +383,10 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     if (posture !== "defend") for (const key of [...holdOff.keys()]) if (key.startsWith(`${nameKey(owner)}|`)) holdOff.delete(key);
   };
   // A story order carried out for a country, and what stands of it: the posture it gives, and the region a withdraw
-  // pulled its troops out of (held off) or a send sent them to (no longer held off).
-  const carry = (run, day, order, commander = "") => {
+  // pulled its troops out of (held off) or a send sent them to (no longer held off). Each order stands or fails by
+  // itself: one the engine cannot carry out is told as not done, and the period's war goes on (`alone`).
+  const carry = (run, day, order, commander = "") => alone(() => carryOne(run, day, order, commander), () => ({ done: false, reason: "the order could not be carried out" }));
+  const carryOne = (run, day, order, commander) => {
     const came = carryOutStoryOrder(run, order, { played, commander });
     if (came.posture) lean(run, order.country, came.posture, day);
     const placed = came.done && order.place && (order.op === "withdraw" || order.op === "send") ? placeOf(run, order.place, order.country) : null;
@@ -500,8 +512,10 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
         if (moment.posture) lean(run, moment.posture.owner, moment.posture.posture, day);
         if (moment.bomb) {
-          const place = placeOf(run, moment.bomb.target, moment.bomb.owner);
-          storyBomb(run, { ...moment.bomb, place });
+          alone(() => {
+            const place = placeOf(run, moment.bomb.target, moment.bomb.owner);
+            storyBomb(run, { ...moment.bomb, place });
+          }, () => null);
         }
         if (moment.order) {
           const came = carry(run, day, moment.order, moment.commander ?? "");

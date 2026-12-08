@@ -109,6 +109,22 @@ test("a country somebody plays is commanded by its player: the story orders none
   assert.equal(carryOutStoryOrder(run, "lose~Aland~1", { played }).done, true);
 });
 
+test("an order that moves troops over the ground is refused a place at sea, with a reason, and moves nobody", () => {
+  const { kit, cities } = kitOf();
+  kit.stand("Aland", 0, 1);
+  const sea = { name: "North Sea", aliases: [], point: [kit.place(0, 0)[0], kit.place(0, 0)[1] + 3] };
+  const run = kit.begin({ cities, seas: [sea] });
+  assert.equal(placeOf(run, "sea: North Sea").region, -1);
+  for (const line of ["send~Aland~1~sea: North Sea~take", "send~Aland~1~sea: North Sea~take~pincer", "send~Aland~1~North Sea~hold", "send~Aland~1~sea: North Sea~hold~hedgehog", "send~Aland~1~sea: North Sea~attack", "withdraw~Aland~sea: North Sea", "land~Aland~1~sea: North Sea", "airlift~Aland~1~sea: North Sea"]) {
+    const came = carryOutStoryOrder(run, line);
+    assert.equal(came.done, false, line);
+    assert.match(came.reason, /sea/, line);
+  }
+  assert.equal(live(run, "Aland").length, 0);
+  // (Given as parts, with no place, a ground order says so: nothing is read off a place that is not there.)
+  assert.deepEqual(carryOutStoryOrder(run, { op: "send", country: "Aland", count: 1, aim: "take" }), { done: false, reason: "no place said for its troops" });
+});
+
 test("a scripted event's map pick is found by its key, and is told by its name", () => {
   const { kit, cities } = kitOf();
   const run = kit.begin({ cities });
