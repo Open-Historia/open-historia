@@ -109,7 +109,7 @@ export const AccountEntry = ({ layout = "rail", size = 22 }) => {
   const text = !signedIn
     ? <span>Sign in</span>
     : name
-      ? <span className={compact ? "oh-visually-hidden" : undefined} data-no-translate="" style={compact ? undefined : { maxWidth: "4.9rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
+      ? <span className={compact ? "oh-visually-hidden" : undefined} data-no-translate="" style={compact ? undefined : { maxWidth: "3.3rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
       : <span className={compact ? "oh-visually-hidden" : undefined}>Account</span>;
   return (
     <>

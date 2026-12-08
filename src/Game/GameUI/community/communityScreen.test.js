@@ -30,7 +30,7 @@ test("three views in the owner's order, remembered on the device, anything else 
   assert.equal(communityView(), "flags");
 });
 
-test("the switcher is one tab list with the accent on the open tab, grey otherwise, no gradient", () => {
+test("the switcher is one tab list: a pill slides to the open tab, the accent on its icon, grey otherwise, no gradient", () => {
   assert.match(screen, /role="tablist"/);
   assert.match(screen, /role="tab"/);
   assert.match(screen, /aria-selected=\{active\}/);
@@ -38,6 +38,13 @@ test("the switcher is one tab list with the accent on the open tab, grey otherwi
   assert.match(screen, /ArrowRight/);
   assert.match(screen, /const ACCENT = "#2bc1f3";/);
   assert.match(screen, /var\(--oh-grey-selected/);
+  // No underline and no boxed tab (the owner, 2026-12-07): the pill is the only mark, and it moves.
+  assert.doesNotMatch(screen, /boxShadow/);
+  assert.match(screen, /transform: `translateX\(\$\{pill\.left\}px\)`/);
+  assert.match(screen, /still \? "none" : "transform 240ms/);
+  // The open view slides in from the side its tab is on; Reduce motion leaves it still.
+  assert.match(screen, /className=\{still \? undefined : VIEW_IN\[from\]\}/);
+  assert.match(screen, /key=\{view\}/);
   for (const source of [screen, flags, mods]) assert.doesNotMatch(source, /gradient/i);
   // As wide as its tabs on a desktop, the whole width on a phone.
   assert.match(screen, /width: isMobile \? "100%" : "fit-content"/);

@@ -497,6 +497,20 @@ const railButtonStyle = (active) => ({
   width: "5.4rem",
 });
 
+// The account's button on the rail (Sign in, or the player's mark and name once
+// signed in) is half a page button's height, its mark beside its words (the
+// owner, 2026-12-07).
+const railAccountStyle = (active) => ({
+  ...railButtonStyle(active),
+  borderRadius: "13px",
+  flexDirection: "row",
+  gap: "0.4rem",
+  height: "2.55rem",
+  minHeight: "2.55rem",
+  padding: "0 0.4rem",
+  position: "relative",
+});
+
 // The rail down the left of the main menu, on a screen wide enough for it: the
 // mark and the name, a rounded square for each page, and at its foot the
 // Account (the player's initial and name, or "Sign in", with the sync dot:
@@ -557,10 +571,10 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenMark }) => (
         className="oh-tap-row"
         data-oh-theme-nav=""
         onClick={() => onTab("account")}
-        style={{ ...railButtonStyle(activeTab === "account"), position: "relative" }}
+        style={railAccountStyle(activeTab === "account")}
         type="button"
       >
-        <AccountEntry layout="rail" size={MENU_RAIL_ICON + 4} />
+        <AccountEntry layout="rail" size={18} />
       </button>
     )}
     {/* Nothing when signed out, or in a build with no cloud (SyncControl decides). */}

@@ -15663,6 +15663,7 @@
  "The Community tab can show only the scenarios that begin between two dates, and publishing says when a scenario's file is too large for GitHub.",
  "The Community tab lists scenarios in one quick request and downloads only copies the hub has checked.",
  "The Community tab's start and end date filters now find scenarios by the date they begin. Before, any date range showed nothing.",
+ "The Community tab's switch between Scenarios, Flags and Mods is plainer, and each page slides in as you change it.",
  "The Community tab's switcher: Scenarios, Flags and Mods",
  "The Council could not be opened.",
  "The Country panel shows whether a country is a Major, Regional or Minor power.",

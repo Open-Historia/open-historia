@@ -863,3 +863,21 @@ button:active:not(:disabled) {
   .oh-scenario-relation-list { border-right: 0; border-bottom: 1px solid var(--oh-grey-border); }
   .oh-scenario-relation-detail { padding: 0.72rem; }
 }
+
+/* The Community tab (community/CommunityScreen.jsx): a view slides in from the
+   side its tab is on, and a tab that is not open lightens under the pointer. */
+@keyframes oh-community-from-right {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes oh-community-from-left {
+  from { opacity: 0; transform: translateX(-28px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.oh-community-view-from-left, .oh-community-view-from-right { animation-duration: 260ms; animation-fill-mode: backwards; animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); }
+.oh-community-view-from-right { animation-name: oh-community-from-right; }
+.oh-community-view-from-left { animation-name: oh-community-from-left; }
+@media (hover: hover) {
+  .oh-community-tab[aria-selected="false"]:hover { color: #ffffff !important; }
+}
+.oh-community-tab:focus-visible { outline: 2px solid #2bc1f3; outline-offset: 2px; }

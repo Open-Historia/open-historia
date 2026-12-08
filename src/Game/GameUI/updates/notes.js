@@ -70,6 +70,7 @@ const NEW_UPDATES = [
           "On Android, Back works again on the main menu and closes the page the Open Historia mark opens.",
           "Cancelling a Google sign-in no longer leaves the sign-in form locked.",
           "A mod or a scenario's own achievements can no longer hold up a turn: each has a fixed share of time.",
+          "The Community tab's switch between Scenarios, Flags and Mods is plainer, and each page slides in as you change it.",
         ],
       },
     ],
