@@ -95,6 +95,7 @@ import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
 import { ALARM, BONE, BONE_FAINT, BONE_SOFT, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 import { useTurnRunning } from "./useTurnRunning.js";
+import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 
 const WAR_ROOM_WIDTH = "min(20rem, calc(100vw - 1rem))";
 // The days a rehearsal fights ahead.
@@ -1589,13 +1590,18 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                   {orders.standing.length === 0 && <div style={{ ...softText, marginTop: "0.35rem" }}>None. Your formations stand where they are.</div>}
                   {orders.standing.map((order) => {
                     const home = goingHome(order, homeTowns, view?.atlas?.measure);
+                    // An order the staff gave for the player's own country is their advisor's (the war on
+                    // autopilot: runtime/forces/advised.js), shown in its colour as its Actions are.
+                    const advisors = order.by === "staff";
                     return (
                     <div
                       key={order.id}
                       data-oh-war-room-order={order.id}
+                      {...(advisors ? { "data-oh-war-room-order-advisor": "" } : {})}
                       onPointerEnter={() => setWarRoom({ pointedOrder: order.id })}
-                      style={{ ...trayStyle(pointedOrder === order.id), marginTop: "0.3rem", padding: "0.45rem 0.55rem" }}
+                      style={{ ...trayStyle(pointedOrder === order.id), marginTop: "0.3rem", padding: "0.45rem 0.55rem", ...(advisors ? { background: ADVISOR_DONE_TINT, border: `1px solid ${ADVISOR_DONE_EDGE}` } : null) }}
                     >
+                      {advisors && <div style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.66rem", fontWeight: 700, marginBottom: "0.15rem" }}>Your advisor's order</div>}
                       <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><OrderWords order={order} names={names} home={home} /></div>
                       {order.shape && <div data-oh-war-room-order-formation="" style={softText}><FormationWords kind={order.shape} place={order.shapeAt} /></div>}
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>

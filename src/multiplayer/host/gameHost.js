@@ -46,6 +46,7 @@ import { livePuppetsFor } from "../../runtime/puppets.js";
 import { validate } from "../protocol/validate.js";
 import { digestText } from "../protocol/digest.js";
 import { withGoalProgress, withPlayerGoal } from "../../runtime/playerGoal.js";
+import { withAutopilotOp } from "../../Game/AI/advisorAutopilot.js";
 import { normalizeSocialFeed, withPlayerPost } from "../../runtime/socialFeed.js";
 import { applyProjectOpsToWorld, normalizeProjects } from "../../runtime/gameState.js";
 import { opsPlaceStructures, seatProjectOps } from "./seatProjects.js";
@@ -1870,6 +1871,17 @@ export const createGameHost = ({
         return clean(failure?.message || failure).slice(0, 300) || "Your advisor's conversation could not be saved.";
       }
       return refusal;
+    },
+    // A player's own autopilot menu (Game/AI/advisorAutopilot.js): what their advisor handles for them, in which
+    // mode, and what they decided of their war. Theirs alone: kept by their country (the host's own on the game
+    // itself), and the war of the next skip is fought by it (forcesTurnCore.js settingFrom). A change that changes
+    // nothing writes nothing.
+    autopilot: async (connection, { op }, seat, { store }) => {
+      await store.updateGame((game) => {
+        const next = withAutopilotOp(game, op, seat.country);
+        return next === game ? null : next;
+      });
+      return "";
     },
     goal: async (connection, { text }, seat, { store }) => {
       // The game's own rule for a standing goal (runtime/playerGoal.js): the

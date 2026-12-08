@@ -15,6 +15,7 @@ import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
 import { stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
 import { CARRY_OUT_FENCE } from "../AI/advisorCarryOut.js";
+import { ADVISOR_ASK_FENCE } from "../AI/advisorAutopilot.js";
 
 // A ```chart or ```publicstatement fence that never closed (the reply ran out)
 // is not matched by extractFencedJson and would print its JSON into the bubble.
@@ -95,7 +96,10 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   // What the reply carries out for the player (AI/advisorCarryOut.js): read
   // here so it never shows as raw JSON; done once, when the reply arrives
   // (advisor.jsx askAdvisor), never on a render.
-  const { rest, json: carryOutRaw, reason: carryOutReason } = extractFencedJson(afterProjects, CARRY_OUT_FENCE, { streaming });
+  const { rest: afterCarryOut, json: carryOutRaw, reason: carryOutReason } = extractFencedJson(afterProjects, CARRY_OUT_FENCE, { streaming });
+  // The large decisions the advisor puts to the player on its own turn (AI/advisorAutopilot.js readAdvisorAskBlock):
+  // read here so the block never shows as raw JSON; put to the player once, when the reply arrives.
+  const { rest, json: askRaw } = extractFencedJson(afterCarryOut, ADVISOR_ASK_FENCE, { streaming });
 
   const draftProblems = blockProblems(draftsRaw, draftsReason);
   const messageDrafts = Array.isArray(draftsRaw) ? buildMessageDrafts(draftsRaw, afterPublic, draftProblems) : null;
@@ -121,6 +125,8 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
     // The block as written (any JSON value: readCarryOutBlock judges it), or
     // null with none; and why a block that was there could not be read.
     carryOut: carryOutRaw ?? null,
+    // The questions block as written, or null with none.
+    ask: askRaw ?? null,
     carryOutProblems: carryOutReason ? [`The carry-out block was ${carryOutReason}, so nothing in it was done.`] : [],
     draftProblems,
     institutionDraftProblems,

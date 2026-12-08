@@ -3964,3 +3964,43 @@ test("what the engine writes for a request is handed that request's fence, open 
   assert.equal(s.ack(s.guest, id(2))?.ok, true);
   assert.deepEqual(seen, [true]);
 });
+
+// "Multiplayer: each player's autopilot settings are their own; the host applies them" (the owner, 2026-12-07).
+test("each player's autopilot menu is their own: the host keeps it by their country, fights their war by it, and a view carries only its own", async () => {
+  const { advisedForces, pendingAdvisorQuestions, withWarAsks } = await import("../../Game/AI/advisorAutopilot.js");
+  const s = setup();
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  await s.request(s.guest, { t: "autopilot", id: id(2), op: { on: true } });
+  assert.equal(s.ack(s.guest, id(2)).ok, true);
+  await s.request(s.guest, { t: "autopilot", id: id(3), op: { mode: "ask" } });
+  await s.request(s.guest, { t: "autopilot", id: id(4), op: { kind: "navy", value: false } });
+  assert.equal(s.store.docs.game.advisorAutopilot, undefined, "the host's own menu is untouched");
+  assert.equal(s.store.docs.game.seatAutopilot[RUSSIA].on, true);
+  // The host's own, on the game itself, in full.
+  await s.request(s.hostPlayer, { t: "autopilot", id: id(5), op: { on: true } });
+  assert.deepEqual(s.store.docs.game.advisorAutopilot, { on: true });
+  // What the engine is told: each player's own country, by each player's own menu.
+  assert.deepEqual(advisedForces(s.store.docs.game, [LATVIA, RUSSIA]), { land: [LATVIA, RUSSIA], sea: [LATVIA], air: [LATVIA, RUSSIA], ask: [RUSSIA], answers: [] });
+  // A view carries the viewer's own menu as the game's, and nobody else's.
+  assert.equal(s.shown(s.guest).game.advisorAutopilot.mode, "ask");
+  assert.equal(s.shown(s.guest).game.seatAutopilot, undefined);
+  assert.deepEqual(s.shown(s.hostPlayer).game.advisorAutopilot, { on: true });
+  assert.equal(s.shown(s.hostPlayer).game.seatAutopilot, undefined);
+  // A change that changes nothing writes nothing.
+  const game = s.store.docs.game;
+  await s.request(s.guest, { t: "autopilot", id: id(6), op: { nothing: true } });
+  assert.equal(s.ack(s.guest, id(6)).ok, true);
+  assert.equal(s.store.docs.game, game);
+  // The war's question is put to the player whose war it is, and answered by them alone.
+  const ask = { owner: RUSSIA, kind: "offensive", key: "offensive|republic of estonia", foes: [ESTONIA], proposes: "attack", date: "2014-04-01" };
+  s.store.docs.game = withWarAsks(s.store.docs.game, [ask, { ...ask, owner: LATVIA }]);
+  assert.equal(pendingAdvisorQuestions(s.store.docs.game).length, 0, "the host decides nothing itself in full: it is not asked");
+  const [question] = s.store.docs.game.seatAutopilot[RUSSIA].questions;
+  assert.equal(question.owner, RUSSIA);
+  await s.request(s.guest, { t: "autopilot", id: id(7), op: { answer: { id: question.id, choice: "all-out" } } });
+  assert.deepEqual(advisedForces(s.store.docs.game, [LATVIA, RUSSIA]).answers, [{ owner: RUSSIA, key: ask.key, choice: "all-out" }]);
+  assert.deepEqual(s.store.docs.game.seatAutopilot[RUSSIA].questions, []);
+});

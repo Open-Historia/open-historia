@@ -49,6 +49,7 @@ import { watchStalls } from "./front.js";
 import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { admiralty } from "./admiralty.js";
+import { leftAlone } from "./advised.js";
 import { airResult, airStaff, enlistWings, flyTo, flyTroops, interceptCarried, sendWings, skiesFrom, skyDay, wearWings } from "./air.js";
 import { commandSea, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
@@ -1052,13 +1053,16 @@ export const createForcesRun = (input = {}, from = null) => {
     else if (typeof input.staff === "function") input.staff(run, run.day);
     rest();
   };
-  const played = new Set(list(input.players).map(nameKey));
+  // (The fleets and the wings of a played country whose advisor commands them are ordered as a country's nobody
+  // plays: advised.js.)
+  const playedAtSea = leftAlone(input.players, input.advised, "sea");
+  const playedInAir = leftAlone(input.players, input.advised, "air");
   const rest = () => {
     muster();
     // (Ships done in the yards put to sea, and the admiralties of the countries nobody plays order their fleets.)
     launchFleets(run);
-    admiralty(run, { played });
-    airStaff(run, { played });
+    admiralty(run, { played: playedAtSea });
+    airStaff(run, { played: playedInAir });
     index();
     markIdle();
     drawLines(run);
@@ -1210,6 +1214,9 @@ export const createForcesRun = (input = {}, from = null) => {
       air: airResult(run),
       // (Not kept in the world: the fortified lines staffs asked to have built, for the turn to build: forces/engineer.js.)
       fortify: run.fortifyAsked ?? [],
+      // (Not kept in the world: the large things the commander of an advised country proposes and its player has not
+      // decided, for the turn to ask them: advised.js.)
+      asks: run.asks ?? [],
     };
   };
 

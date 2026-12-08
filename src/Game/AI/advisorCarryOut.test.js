@@ -185,7 +185,7 @@ test("the panel sends each kind through the door the player would have used", ()
   const doors = advisorSource.slice(advisorSource.indexOf("const carryOutDoors = {"), advisorSource.indexOf("const carryOutReply = async"));
   assert.ok(doors.length > 100);
   // A letter as the advisor's, with no reply asked for.
-  assert.match(doors, /letter: \(\{ to, text \}\) => postAdvisorLetter\(\{ countryNames: to, text \}\)/);
+  assert.match(doors, /letter: \(\{ to, text, own \}\) => postAdvisorLetter\(\{ countryNames: to, text, byAdvisor: own !== true \}\)/);
   // Peace: the war between the two, the game's terms form read, a letter, and
   // the chat's own peace door.
   assert.match(doors, /warBetween\(/);
@@ -202,7 +202,7 @@ test("the panel sends each kind through the door the player would have used", ()
   assert.match(reply, /await approveAdvisorAction\(\{[\s\S]*?byAdvisor: true,/);
   assert.match(reply, /carryOutAdvisorDeeds\(deeds, carryOutDoors, \{ threadId, replyId \}\)/);
   // The orders join the proposals after the actions block's own, marked.
-  assert.match(advisorSource, /const reviewedOps = actionsProposal === null && !carryOut\.orders\.length \? null : \[\.\.\.proposedOps, \.\.\.carryOut\.orders\];/);
+  assert.match(advisorSource, /const reviewedOps = actionsProposal === null && !handed\.orders\.length \? null : \[\.\.\.proposedOps, \.\.\.handed\.orders\];/);
   assert.match(advisorSource, />= proposedOps\.length \? \{ \.\.\.proposal, byAdvisor: true \} : proposal/);
 });
 

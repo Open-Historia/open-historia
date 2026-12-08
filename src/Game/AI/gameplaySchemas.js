@@ -27,7 +27,7 @@ import { SOCIAL_POST_REACH } from "../../runtime/socialFeed.js";
 import { MARKER_FAMILIES, SAID_MARKER_FAMILIES } from "../../runtime/markerFamily.js";
 import { markerOpKind } from "../../runtime/markerOps.js";
 import { GENERAL_GIVES, GENERAL_MODES, GENERAL_STANCES, GENERAL_WHATS } from "./armyGeneral.js";
-import { ADVISOR_REPLY_FIELD, ADVISOR_REPLY_SCHEMA, withAdvisorReplyField } from "./advisorAutopilot.js";
+import { ADVISOR_QUESTION_FIELD, ADVISOR_QUESTION_SCHEMA, ADVISOR_REPLY_FIELD, ADVISOR_REPLY_SCHEMA, withAdvisorReplyField } from "./advisorAutopilot.js";
 import { AGREEMENT_EFFECTS_SCHEMA } from "../../runtime/agreementEffects.js";
 import { GROUP_DEAL_TYPES } from "../../runtime/groupParties.js";
 const textSchema = (description) => ({
@@ -2010,6 +2010,10 @@ export const IDLE_DIPLOMACY_SCHEMA = {
     // the same request when "Advisor runs my country" is on (advisorAutopilot.js).
     // Accepted here; sent only then (IDLE_DIPLOMACY_TOOL leaves it out).
     [ADVISOR_REPLY_FIELD]: ADVISOR_REPLY_SCHEMA,
+    // The decision the note puts to the player's country, where their advisor judges it large and the large
+    // decisions are the player's own: put to them as a question, a reply written for each answer. Accepted here;
+    // sent only then.
+    [ADVISOR_QUESTION_FIELD]: ADVISOR_QUESTION_SCHEMA,
   },
   // Only chat is required, so an answer in the old shape still validates.
   required: ["chat"],

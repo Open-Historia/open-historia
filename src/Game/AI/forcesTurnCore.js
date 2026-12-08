@@ -53,6 +53,7 @@ import { frontWorldReaders } from "./frontTurn.js";
 import { seasForMap } from "./placement.js";
 import { COMMANDER_OF_DIFFICULTY, COMMANDER_PLAINER, COMMANDER_THOROUGH, facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, resumeDayOf, runTurnForces } from "./forcesTurn.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
+import { advisedForces } from "./advisorAutopilot.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -173,6 +174,9 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     era,
     military,
     players: list(players),
+    // Of them, those whose player has handed the war to the advisor, each arm by itself, and what each has decided
+    // of its large things (advisorAutopilot.js advisedForces): data, read of the game wherever the war is fought.
+    advised: advisedForces(game, list(players), { navies: navies === true, air: air === true }),
     // The game's difficulty and the scenario's wars meant to end one way: what the countries that fight a person are
     // given, and who leads them (forcesTurn.js forcesInput).
     difficulty: normalizeDifficulty(game?.difficulty),
@@ -298,6 +302,7 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   seed,
   era: setting.era,
   players: setting.players,
+  advised: setting.advised,
   events,
   warsAfter,
   postures,
@@ -369,7 +374,9 @@ export const forgetForecast = () => {
 
 // (Everything a run reads that is not of the world: the turn, the map, the parts of war the game has, and the weather it
 // is fought in: a forecast fought in other weather is no checkpoint of the applied war.)
-const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) => JSON.stringify([clean(campaignId), round, fromDate, setting.players, setting.era, setting.military, clean(mapKey), groups !== false, setting.navies, setting.air, hashOf(JSON.stringify(setting.weather ?? null))]);
+// (And who commands the played countries' wars, with what their players have decided: a forecast fought under another
+// command is no checkpoint of the applied war.)
+const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) => JSON.stringify([clean(campaignId), round, fromDate, setting.players, setting.advised, setting.era, setting.military, clean(mapKey), groups !== false, setting.navies, setting.air, hashOf(JSON.stringify(setting.weather ?? null))]);
 
 // The period a turn is ABOUT to cover, fought under the orders that stand, and kept for the applied run.
 // { fromDate, toDate, days, result, news, block, reading } or null where there is no whole day to run.

@@ -56,6 +56,7 @@ import { sharedLetterOf } from "../../Game/AI/sharedLetters.js";
 import { VIEW_PARTS } from "../game/messages.js";
 import { isOwnOrder, linesGivenUpSeenBy, transportSeenBy } from "./onlyOrdered.js";
 import { withoutLedger } from "./requestLedger.js";
+import { autopilotSeenBy } from "../../Game/AI/advisorAutopilot.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLocaleLowerCase();
@@ -720,7 +721,8 @@ export const projectForViewer = ({ world, game, events, chat, actions, intercept
     ...parts,
     world: seenWorld,
     // (Without the host's marks of the requests it applied: host/requestLedger.js.)
-    game: copy({ ...(isRecord(game) ? withoutLedger(game) : {}), country: seat }),
+    // (And with the viewer's own autopilot menu as the game's, nobody else's: advisorAutopilot.js autopilotSeenBy.)
+    game: copy({ ...(isRecord(game) ? autopilotSeenBy(withoutLedger(game), seat) : {}), country: seat }),
     events: copy(seenEvents),
     // Their advisor's conversation, with the secrets their government keeps
     // (advisorDesk.js): made for this view, never stored.
