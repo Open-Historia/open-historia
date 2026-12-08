@@ -10,8 +10,12 @@
 //      ids and put together.
 //   3. Push: every item whose stamp (its updatedAt, or its content for the
 //      one-of-a-kind ones) moved since the last sync is read, cut into chunks,
-//      and only the chunks the account does not hold yet are uploaded; then
-//      one commit points the items at their new chunk lists.
+//      and only the chunks the account does not hold yet are uploaded; then a
+//      commit points the items at their new chunk lists. Commits are sent as
+//      the push goes, each small enough for one request of the server's
+//      (items, new chunks, bytes), so a library met for the first time goes
+//      up in steps: what a step committed is kept whatever stops the next
+//      (the account's day of uploads, a dropped connection).
 //
 // Nothing is ever lost silently. Each commit says which revision it builds
 // on; when another device got there first, or both changed the same thing:
@@ -32,19 +36,34 @@
 //
 // Nothing is repeated or wedged when part of a run fails: what was applied is
 // recorded at once and kept whatever happens, so a run that fails partway
-// never makes the same games again; a row this device cannot read (its
+// never makes the same games again. That holds for a commit too, whatever
+// was lost on the way:
+//   - what a commit is about to send is written down first (`sent`), so when
+//     the server applied it and only its answer was lost, the next pull
+//     recognises the row as this device's own (same chunk list) and records
+//     it, instead of taking it for another device's change;
+//   - a new item's key is chosen once and kept (`keys`) until its commit is
+//     answered, so a commit sent again names the same item, never a second;
+//   - and a commit answered "someone changed it first" whose current row
+//     holds exactly what was sent WAS the earlier attempt.
+// A row this device cannot read (its
 // description or chunks) is set aside and the run goes on past it (Sync now
 // tries it again); a kind whose store cannot be listed sits the run out
 // instead of looking empty. A commit the server refuses for missing chunks
 // (the cron collected them meanwhile) uploads them and commits again.
 //
 // What this device remembers (localStorage, per account and vault): the last
-// revision it pulled, and for each item its kind, local id, revision, stamp
-// and chunk list. The chunk lists are also how it knows which chunks the
-// account already has.
+// revision it pulled, for each item its kind, local id, revision, stamp
+// and chunk list (the chunk lists are also how it knows which chunks the
+// account already has), and what it sent that was not answered yet.
+//
+// `run({ push: false })` only receives (steps 1 and 2), and says what this
+// device has of its own (`own`): status.js asks before a device's things
+// first go up to an account.
 
 import { itemIdFor, openMeta, randomBytes, sealMeta, toHex } from "../crypto.js";
 import { cutItem, joinItem, openDownloaded, sealForUpload } from "./chunks.js";
+import { SYNC_BACKUPS_KEY } from "../session.js";
 import { QuotaError } from "./errors.js";
 
 export { QuotaError };
@@ -53,16 +72,22 @@ const STATE_VERSION = 1;
 const UPLOAD_BATCH_BYTES = 8 * 1024 * 1024;
 const UPLOAD_BATCH_CHUNKS = 64;
 const DOWNLOAD_BATCH = 64;
-const COMMIT_BATCH_BYTES = 4 * 1024 * 1024;
-const COMMIT_BATCH_ITEMS = 150;
-const BACKUPS_KEY = "oh:sync:replaced:v1";
+// One commit: well inside what the server takes (cloud/src/sync.js: 100
+// items, 2,048 new chunks, 1 MB) and what its free plan's processor time
+// allows. An item larger than this goes in a commit of its own.
+const COMMIT_BATCH_BYTES = 512 * 1024;
+const COMMIT_BATCH_ITEMS = 40;
+const COMMIT_BATCH_CHUNKS = 500;
+// (Its storage key is session.js's, which forgets the copies on signing out.)
+const BACKUPS_KEY = SYNC_BACKUPS_KEY;
 const BACKUPS_PER_KIND = 3;
 
 export const syncStateKey = (accountId, vaultCheck) => `oh:sync:v1:${accountId}:${vaultCheck}`;
 
 const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, index) => value === b[index]);
 
-export const createSyncEngine = ({ sources, remote, keys, device = "", storage = globalThis.localStorage, stateKey, now = () => Date.now(), onProgress = () => {} }) => {
+export const createSyncEngine = ({ sources, remote, keys, device = "", storage = globalThis.localStorage, stateKey, now = () => Date.now(), onProgress = () => {}, limits = {} }) => {
+  const commitLimits = { items: limits.commitItems ?? COMMIT_BATCH_ITEMS, chunks: limits.commitChunks ?? COMMIT_BATCH_CHUNKS, bytes: limits.commitBytes ?? COMMIT_BATCH_BYTES };
   const byKind = new Map(sources.map((source) => [source.kind, source]));
   const order = sources.map((source) => source.kind);
 
@@ -73,7 +98,7 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
     } catch {
       // a damaged state starts afresh: everything is compared again, nothing lost
     }
-    return { v: STATE_VERSION, rev: 0, items: {}, pending: {}, failed: {} };
+    return { v: STATE_VERSION, rev: 0, items: {}, pending: {}, failed: {}, sent: {}, keys: {} };
   };
   const persist = (state) => {
     try {
@@ -101,12 +126,15 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
   };
 
   // `retryFailed` (Sync now): the rows set aside as unreadable are tried again.
-  const run = async ({ retryFailed = false } = {}) => {
+  // `push: false`: only receive; nothing of this device's goes up.
+  const run = async ({ retryFailed = false, push = true } = {}) => {
     const state = load();
     state.pending ??= {};
     state.failed ??= {};
+    state.sent ??= {};
+    state.keys ??= {};
     try {
-      return await runWith(state, { retryFailed });
+      return await runWith(state, { retryFailed, push });
     } finally {
       // Whatever happened, what was applied and committed stays recorded:
       // a run that failed partway never repeats it.
@@ -114,7 +142,7 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
     }
   };
 
-  const runWith = async (state, { retryFailed }) => {
+  const runWith = async (state, { retryFailed, push }) => {
     const notes = [];
     const report = (phase, extra = {}) => onProgress({ phase, ...extra });
     const stampOf = (source, value) => (source?.stampOf ? source.stampOf(value) : JSON.stringify(value));
@@ -238,10 +266,31 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       if (!(state.failed[row.id]?.rev > row.rev)) delete state.failed[row.id];
     };
     const incoming = [];
+    // Whether a row is what this device itself sent (the same chunk list, or
+    // the same deletion): its own commit, applied by the server.
+    const isOwn = (sent, row) => Boolean(sent) && (sent.deleted ? Boolean(row.deleted) : !row.deleted && sameList(row.chunks, sent.chunks));
+    const recordOwn = (sent, row) => {
+      if (sent.deleted) delete state.items[row.id];
+      else state.items[row.id] = { ...sent.local, rev: row.rev };
+      if (sent.local) delete state.keys[`${sent.local.kind}\n${sent.local.localId}`];
+      delete state.sent[row.id];
+    };
     for (const row of rows.values()) {
       if (state.items[row.id]?.rev >= row.rev) {
         settled(row);
         continue;
+      }
+      // A commit of this device's whose answer never came: nothing to
+      // download, nothing to merge, and no copy. Anything else under that id
+      // means the commit did not stand as sent, and is handled as incoming.
+      const sent = state.sent[row.id];
+      if (sent) {
+        if (isOwn(sent, row)) {
+          recordOwn(sent, row);
+          settled(row);
+          continue;
+        }
+        delete state.sent[row.id];
       }
       if (row.deleted) {
         incoming.push({ row, meta: null });
@@ -249,6 +298,17 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       }
       try {
         const meta = openMeta(keys, row.id, row.meta);
+        // A new item this device was committing (its key is still kept) and
+        // has no note of having sent: its own all the same. Its stamp is left
+        // open, so the push below compares its content.
+        const mine = state.items[row.id] ? null : Object.entries(state.keys).find(([, key]) => key === meta.key && itemIdFor(keys, meta.kind, key) === row.id);
+        if (mine) {
+          const [localKey] = mine;
+          record(row.id, { kind: meta.kind, key: meta.key, localId: localKey.slice(localKey.indexOf("\n") + 1), rev: row.rev, chunks: row.chunks, stamp: "" });
+          delete state.keys[localKey];
+          settled(row);
+          continue;
+        }
         incoming.push({ row: { ...row, kindHint: meta.kind }, meta });
       } catch (error) {
         setAside(row, error, { unreadable: true });
@@ -326,6 +386,20 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
         return;
       }
       if (known && local && localChanged) {
+        // The same content on both sides is no conflict, however it came
+        // about (this device's own commit, come back without its note).
+        if (!source.single && !(source.readBusy ? source.readBusy(local.localId) : false)) {
+          let mine = null;
+          try {
+            mine = [...cutItem((await source.read(local)).parts, keys).chunks.keys()];
+          } catch {
+            mine = null;
+          }
+          if (mine && sameList(mine, row.chunks)) {
+            record(row.id, { rev: row.rev, chunks: row.chunks, stamp: local.stamp, key: meta.key });
+            return;
+          }
+        }
         if (source.policy === "copy") {
           // Both changed: the other device's copy arrives beside this one,
           // under a name that says where it came from, and goes back up as an
@@ -387,11 +461,29 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       }
     }
 
+    // What this device has that the account does not (a run that only
+    // receives says so, and stops here).
+    if (!push) {
+      const own = {};
+      const known = knownByLocal();
+      for (const source of sources) {
+        if (unavailable.has(source.kind)) continue;
+        for (const entry of lists.get(source.kind)?.values() ?? []) {
+          if (known.has(`${source.kind}\n${entry.localId}`)) continue;
+          if (source.single && source.isEmpty?.(entry.value)) continue;
+          own[source.kind] = (own[source.kind] ?? 0) + 1;
+        }
+      }
+      persist(state);
+      report("done", { applied, pushed: 0 });
+      return { applied, pushed: 0, own, notes, usage, waiting: Object.keys(state.pending).length, failed: Object.keys(state.failed).length };
+    }
+
     // --- 3. Push ---
     report("checking-local");
     const held = new Set();
     for (const item of Object.values(state.items)) for (const id of item.chunks ?? []) held.add(id);
-    const staged = [];
+    let pushed = 0;
     const known = knownByLocal();
     const seenLocal = new Set();
     let queue = [];
@@ -404,6 +496,55 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       const answer = await remote.upload(await Promise.all(batch.map(async ({ id, plain }) => ({ id, bytes: await sealForUpload(keys, id, plain) }))));
       if (answer?.quota !== undefined) usage = { ...usage, used: answer.used, quota: answer.quota };
       for (const { id } of batch) held.add(id);
+    };
+
+    // Commits, sent as the push goes. What is about to be sent is written
+    // down first, and what the server answered is recorded at once.
+    const conflicts = [];
+    const missing = [];
+    const localKeyOf = (entry) => (entry.local ? `${entry.local.kind}\n${entry.local.localId}` : "");
+    const settle = (entry, result) => {
+      // Answered: it was applied, or it was not. Either way no longer in doubt.
+      delete state.sent[entry.item.id];
+      if (result.ok) {
+        if (entry.item.deleted) delete state.items[entry.item.id];
+        else state.items[entry.item.id] = { ...entry.local, rev: result.rev };
+        if (entry.local) delete state.keys[localKeyOf(entry)];
+      } else if (result.conflict) conflicts.push({ entry, current: result.current });
+      else if (Array.isArray(result.missing)) missing.push({ entry, ids: result.missing });
+    };
+    const commit = async (entries) => {
+      for (const entry of entries) {
+        state.sent[entry.item.id] = { deleted: Boolean(entry.item.deleted), chunks: entry.item.chunks ?? [], local: entry.local ?? null };
+      }
+      persist(state);
+      const answer = await remote.commit(entries.map((entry) => entry.item), device);
+      for (const [index, result] of (answer.results ?? []).entries()) if (entries[index]) settle(entries[index], result ?? {});
+      persist(state);
+      return answer;
+    };
+    let batch = [];
+    let batchBytes = 0;
+    let batchChunks = 0;
+    const flushCommit = async () => {
+      if (!batch.length) return;
+      // A commit only names chunks the account holds.
+      await flushUploads();
+      const sending = batch;
+      batch = [];
+      batchBytes = 0;
+      batchChunks = 0;
+      await commit(sending);
+    };
+    // `adds`: the chunks the item's row does not point at yet.
+    const stage = async (entry, adds = 0) => {
+      const bytes = JSON.stringify(entry.item).length;
+      if (batch.length && (batch.length >= commitLimits.items || batchBytes + bytes > commitLimits.bytes || batchChunks + adds > commitLimits.chunks)) await flushCommit();
+      batch.push(entry);
+      batchBytes += bytes;
+      batchChunks += adds;
+      pushed += 1;
+      report("uploading", { staged: pushed });
     };
 
     for (const kind of order) {
@@ -434,7 +575,10 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
           notes.push({ kind, name: meta.name, tooLarge: true, size });
           continue;
         }
-        const key = item?.key ?? (source.single ? kind : toHex(randomBytes(16)));
+        // A new item's key is chosen once and kept until its commit is
+        // answered: sent again, it is the same item.
+        const localKey = `${kind}\n${entry.localId}`;
+        const key = item?.key ?? (source.single ? kind : (state.keys[localKey] ??= toHex(randomBytes(16))));
         const id = itemId ?? itemIdFor(keys, kind, key);
         for (const [chunkId, plain] of cut.chunks) {
           if (held.has(chunkId)) continue;
@@ -451,15 +595,14 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
           parts: cut.manifest,
           ...(kind === "game" ? { scenarioKey: scenarioKeyOf(meta.scenarioId), scenarioId: meta.scenarioId } : {}),
         };
-        staged.push({
+        const has = new Set(item?.revive ? [] : item?.chunks ?? []);
+        await stage({
           item: { id, baseRev: item?.rev ?? 0, size, chunks: chunkIds, meta: sealMeta(keys, id, description) },
           local: { kind, key, localId: entry.localId, stamp: entry.stamp, chunks: chunkIds },
           entry,
-        });
-        report("uploading", { staged: staged.length });
+        }, chunkIds.filter((chunkId) => !has.has(chunkId)).length);
       }
     }
-    await flushUploads();
     // Gone from this device since the last sync: gone everywhere (each device
     // keeps a deleted game a while under Recently deleted, as it always has).
     // A store that suddenly lists none or few of what it had is far likelier
@@ -477,34 +620,7 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
         notes.push({ kind, deletionsHeld: ids.length });
         continue;
       }
-      for (const id of ids) staged.push({ item: { id, baseRev: state.items[id].rev ?? 0, deleted: true }, local: null });
-    }
-
-    // Commits in batches small enough for one request each.
-    const conflicts = [];
-    const missing = [];
-    let batch = [];
-    let batchBytes = 0;
-    const settle = (entry, result) => {
-      if (result.ok) {
-        if (entry.item.deleted) delete state.items[entry.item.id];
-        else state.items[entry.item.id] = { ...entry.local, rev: result.rev };
-      } else if (result.conflict) conflicts.push({ entry, current: result.current });
-      else if (Array.isArray(result.missing)) missing.push({ entry, ids: result.missing });
-    };
-    const flushCommit = async () => {
-      if (!batch.length) return;
-      const sending = batch;
-      batch = [];
-      batchBytes = 0;
-      const answer = await remote.commit(sending.map((entry) => entry.item), device);
-      for (const [index, result] of answer.results.entries()) settle(sending[index], result);
-    };
-    for (const entry of staged) {
-      const bytes = JSON.stringify(entry.item).length;
-      if (batch.length >= COMMIT_BATCH_ITEMS || batchBytes + bytes > COMMIT_BATCH_BYTES) await flushCommit();
-      batch.push(entry);
-      batchBytes += bytes;
+      for (const id of ids) await stage({ item: { id, baseRev: state.items[id].rev ?? 0, deleted: true }, local: null });
     }
     await flushCommit();
 
@@ -518,16 +634,29 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       const wanted = new Set(ids);
       for (const [chunkId, plain] of cut.chunks) if (wanted.has(chunkId)) queue.push({ id: chunkId, plain });
       await flushUploads();
-      const answer = await remote.commit([entry.item], device);
-      const result = answer.results[0] ?? {};
-      if (result.missing) notes.push({ kind: entry.local.kind, name: "", missing: result.missing.length });
-      else settle(entry, result);
+      const before = missing.length;
+      await commit([entry]);
+      // Missing again: said, and left for the next sync.
+      if (missing.length > before) notes.push({ kind: entry.local.kind, name: "", missing: missing.pop().ids.length });
     }
 
     // Someone else got there first: settle it as an incoming change (both
     // copies kept, or the newer one), then push this device's once more.
-    for (const { entry, current } of conflicts) {
-      if (!current) continue;
+    for (const { entry, current } of [...conflicts]) {
+      const id = entry.item.id;
+      if (!current) {
+        // Changed here, and the server no longer has its row at all (deleted
+        // elsewhere so long ago that the row was cleared): forgotten as that
+        // item, so the next sync pushes this device's copy as a new one.
+        if (entry.local && entry.item.baseRev > 0) delete state.items[id];
+        continue;
+      }
+      // The row holds exactly what this commit sent: an earlier attempt of
+      // it was applied and never answered.
+      if (isOwn({ deleted: Boolean(entry.item.deleted), chunks: entry.item.chunks ?? [] }, current)) {
+        recordOwn({ deleted: Boolean(entry.item.deleted), local: entry.local }, current);
+        continue;
+      }
       let meta = null;
       try {
         meta = current.deleted ? null : openMeta(keys, current.id, current.meta);
@@ -540,13 +669,14 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
       // Only a copy-keeping kind pushes its own again: settings and keys
       // merged here, and achievements, go up next time.
       if (entry.item.deleted || byKind.get(entry.local?.kind)?.policy !== "copy") continue;
-      const retry = await remote.commit([{ ...entry.item, baseRev: current.rev }], device);
-      const result = retry.results[0];
-      if (result?.ok) state.items[entry.item.id] = { ...entry.local, rev: result.rev };
+      // (A second conflict here is left for the next sync.)
+      await commit([{ ...entry, item: { ...entry.item, baseRev: current.rev } }]);
     }
+    // Every commit of this run was answered: nothing is in doubt any more.
+    state.sent = {};
 
-    report("done", { applied, pushed: staged.length });
-    return { applied, pushed: staged.length, notes, usage, waiting: Object.keys(state.pending).length, failed: Object.keys(state.failed).length };
+    report("done", { applied, pushed });
+    return { applied, pushed, notes, usage, waiting: Object.keys(state.pending).length, failed: Object.keys(state.failed).length };
   };
 
   return { run, load };

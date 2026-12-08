@@ -306,7 +306,7 @@ const adopt = (answer, { keepVault = true } = {}) => {
 // What this device kept for the signed-in account's sync, forgotten when the
 // player signs out or deletes the account (sync/engine.js keeps a copy of
 // settings and AI keys another device's replaced here).
-const SYNC_BACKUPS_KEY = "oh:sync:replaced:v1";
+export const SYNC_BACKUPS_KEY = "oh:sync:replaced:v1";
 
 // The session is over: this device forgets it. Saved games are never touched.
 //   - On purpose (signing out, deleting the account): the vault key and the

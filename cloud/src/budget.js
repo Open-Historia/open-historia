@@ -62,11 +62,6 @@ export const allowance = (config, resource, spentByAll, { address = false } = {}
   return spentByAll >= config.budget.total[resource] * RESERVE_AT ? Math.ceil(share * RESERVE_SHARE) : share;
 };
 
-const DAILY = "This account has synced as much as it can today. Sync goes on by itself tomorrow; nothing on this device is lost.";
-const DAILY_NETWORK = "This network has synced as much as it can today. Sync goes on by itself tomorrow; nothing on this device is lost.";
-const BUSY = "Sync has done all it can for today. It goes on by itself tomorrow; nothing on this device is lost.";
-const FULL = "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.";
-const CHANGES = "This account has made as many changes as it can today. Try again tomorrow.";
 
 // The account's row of counters, made at its first counted request, and only
 // for an account that exists: a deleted account's other devices cannot bring
@@ -114,17 +109,17 @@ export const spend = async (env, config, request, account, costOf) => {
     if (cost.bytes > 0 && used + cost.bytes > config.syncQuotaBytes) {
       fail(413, "quota", "Your synced things have reached the space your account has.", { used, quota: config.syncQuotaBytes });
     }
-    if (cost.chunks > 0 && Number(user.chunks || 0) + cost.chunks > config.syncMaxChunks) fail(413, "too-many-items", FULL);
-    if (cost.index > 0 && Number(user.index_bytes || 0) + cost.index > config.syncMaxIndexBytes) fail(413, "too-many-items", FULL);
-    if (cost.changes > 0 && mine.changes + cost.changes > config.budget.changes) fail(429, "daily-limit", CHANGES);
+    if (cost.chunks > 0 && Number(user.chunks || 0) + cost.chunks > config.syncMaxChunks) fail(413, "too-many-items", "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.");
+    if (cost.index > 0 && Number(user.index_bytes || 0) + cost.index > config.syncMaxIndexBytes) fail(413, "too-many-items", "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.");
+    if (cost.changes > 0 && mine.changes + cost.changes > config.budget.changes) fail(429, "daily-limit", "This account has made as many changes as it can today. Try again tomorrow.");
     for (const resource of counted) {
-      if (mine[resource] + cost[resource] > allowance(config, resource, all[resource])) fail(429, "sync-daily-limit", DAILY);
+      if (mine[resource] + cost[resource] > allowance(config, resource, all[resource])) fail(429, "sync-daily-limit", "This account has synced as much as it can today. Sync goes on by itself tomorrow; nothing on this device is lost.");
     }
     for (const resource of counted) {
-      if (here[resource] + cost[resource] > allowance(config, resource, all[resource], { address: true })) fail(429, "sync-daily-limit-network", DAILY_NETWORK);
+      if (here[resource] + cost[resource] > allowance(config, resource, all[resource], { address: true })) fail(429, "sync-daily-limit-network", "This network has synced as much as it can today. Sync goes on by itself tomorrow; nothing on this device is lost.");
     }
     for (const resource of counted) {
-      if (all[resource] + cost[resource] > config.budget.total[resource]) fail(503, "sync-busy", BUSY);
+      if (all[resource] + cost[resource] > config.budget.total[resource]) fail(503, "sync-busy", "Sync has done all it can for today. It goes on by itself tomorrow; nothing on this device is lost.");
     }
 
     const tag = randomToken(9);
