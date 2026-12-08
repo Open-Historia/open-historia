@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {blankScenarioFront,normalizeScenarioFronts,scenarioFrontWars,scenarioFrontOrders} from "../../runtime/fronts/scenarioFronts.js";
 import {normalizeUnitTypes} from "../../runtime/unitTypes.js";
 import {deploymentMapIntent,startingUnitStrength,startingUnitMovePatch,startingUnitTypePatch,startingUnitEdit} from "../../runtime/startingUnitAuthoring.js";
@@ -115,4 +116,23 @@ test("mini-map creation and relocation are explicit scoped draft operations",()=
  const relocated=applyDeploymentPlacement(deploymentDraft(prior.units),{mode:"move",id:unit.id,point:{lng:24,lat:56}},prior);
  assert.deepEqual(planDeploymentDraftSave(prior,prior.units,relocated.draft).worldPatch.units[0],{...unit,regionId:"",lng:24,lat:56});
 
+});
+
+test("an air unit of a deck-based type is put on one of its owner's ships in the deployment, as in the map editor's popup",()=>{
+ const decked=normalizeUnitTypes([{id:"air-group",name:"Air group",base:"air",basing:"deck"},{id:"carrier",name:"Carrier",base:"naval",carries:{what:"aircraft",count:2}}]);
+ const ship={id:"ship-1",name:"Lexington",ownerCode:"A",type:"naval",unitType:"carrier",strength:100,lng:10,lat:40,source:"scenario"};
+ const wing={id:"wing-1",name:"Air group 1",ownerCode:"A",type:"air",unitType:"air-group",strength:100,lng:10,lat:41,source:"scenario"};
+ const countries=[{code:"A"},{code:"B"}];
+ const on=startingUnitEdit(wing,{deck:"ship-1"},decked,countries);
+ assert.equal(on.unit.deck,"ship-1");
+ assert.equal(Object.hasOwn(startingUnitEdit(on.unit,{deck:""},decked,countries).unit,"deck"),false,"taken off, it keeps no deck");
+ const moved=startingUnitEdit(on.unit,{ownerCode:"B",deck:""},decked,countries);
+ assert.ok(!moved.error&&!moved.unit.deck,"an owner changed leaves the deck behind");
+ // Saved with the rest of the deployment.
+ const at={ownerCodes:["A","B"],polityOverrides:{A:{name:"A"},B:{name:"B"}},unitTypes:decked,units:[ship,wing]};
+ assert.equal(planDeploymentSave(at,at.units,[ship,on.unit]).worldPatch.units[1].deck,"ship-1");
+ const page=readFileSync(new URL("./DesignerDeployment.jsx",import.meta.url),"utf8");
+ assert.match(page,/const deck=String\(unit\.deck\|\|""\),onDeck=unit\.type==="air"&&custom\?\.basing==="deck";/);
+ assert.match(page,/<select aria-label="Where the unit is based" value=\{deck\} disabled=\{blocked\} onChange=\{e=>update\(\{deck:e\.target\.value\}\)\}>/);
+ assert.match(page,/<FormationInspector key=\{selectedId\} unit=\{chosen\} units=\{draft\}/);
 });
