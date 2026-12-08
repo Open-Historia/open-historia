@@ -87,7 +87,10 @@ These are the sea and air steps, in their place among the land steps of `run.js`
     along the last of its way. An enemy ship whose day's way passes within 10 km of a field strikes it and loses up to
     12 strength (less for a tough ship); an enemy escort within 30 km sweeps it instead. A field struck or swept to
     nothing is gone. Only its layer sees a field.
-12. Landings and airborne drops come ashore. A landing's bombardment and air cover (orders carrying `landing`) wait
+12. Landings and airborne drops come ashore. A transport lands on the beach of the landing region nearest it that the
+    sea leads to from where it is (never the region's lake shore when it is on the ocean). One whose landing cannot go
+    on turns back: it makes for its port on its own water and puts those aboard ashore there, or on its side's
+    nearest coast. Troops are never left aboard for good. A landing's bombardment and air cover (orders carrying `landing`) wait
     until the day before its laden transports reach the beach, or its troops fly in (`naval.js landingDue`), and go on
     while they stand ashore.
 13. Ground is taken. Airfields and harbours on taken ground change hands with it.

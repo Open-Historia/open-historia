@@ -570,23 +570,46 @@ const goalOf = (run, ship) => {
   return null;
 };
 
-// The beach a transport puts its cargo ashore on: its landing region's harbour nearest it, as a place a little off it.
+// The beach a transport puts its cargo ashore on: of its landing region's harbours, the nearest it that the sea leads
+// to from where it is (shoreNear's own test: a region with a coast on a lake and one on the sea is landed on from the
+// water the transport is on), as a place a little off it. null where none is.
 const beachOf = (run, ship) => {
   const region = run.atlas.indexOf.get(ship.order.landing);
   if (region === undefined) return null;
   const sea = harboursOf(run.atlas);
-  const nodes = (sea.byRegion.get(region) ?? []).filter((at) => opensOnSea(run.atlas, at));
-  let best = null;
-  let least = Infinity;
-  for (const at of nodes) {
-    const node = sea.nodes[at];
-    const km = kmBetween(node.lng, node.lat, ship.lng, ship.lat, run.atlas.measure);
-    if (km < least) {
-      least = km;
-      best = node;
-    }
+  const here = [ship.lng, ship.lat];
+  const nodes = (sea.byRegion.get(region) ?? []).filter((at) => opensOnSea(run.atlas, at)).map((at) => sea.nodes[at])
+    .map((node) => ({ node, far: kmBetween(node.lng, node.lat, ship.lng, ship.lat, run.atlas.measure) }))
+    .sort((one, other) => one.far - other.far || one.node.at - other.node.at);
+  for (const { node } of nodes) {
+    const at = offshoreOf(run.atlas, node);
+    if (run.courseKnown(here, at)) return { region, node, at };
   }
-  return best ? { region, node: best, at: offshoreOf(run.atlas, best) } : null;
+  return null;
+};
+
+// A laden transport whose landing cannot go on (no beach the sea leads to, no way to it) turns back: it makes for its
+// port on the water it is on and puts those aboard ashore there (landCargo). With no port of its side's on that
+// water, it lands them on its side's coast nearest it that the sea leads to. Troops are never left aboard for good.
+const turnBack = (run, ship, reason) => {
+  const was = ship.order;
+  ship.course = null;
+  const port = portOf(run, ship);
+  if (port && run.courseKnown([ship.lng, ship.lat], port)) {
+    ship.port = port;
+    ship.order = { kind: "port", by: was?.by ?? "staff", issued: run.dateOf(run.day), state: "standing", reason };
+    return;
+  }
+  const harbour = nearestHarbour(run.atlas, ship.lng, ship.lat, (region) => run.relations.together(ship.owner, run.holders.holder(region)));
+  if (harbour) {
+    putAshore(run, ship, harbour.region, [ship.lng, ship.lat]);
+    ship.order = { kind: "port", by: was?.by ?? "staff", issued: run.dateOf(run.day), state: "done", reason };
+    return;
+  }
+  if (was) {
+    was.state = "stopped";
+    was.reason = reason;
+  }
 };
 
 // A transport's day before it sails: those it is to carry that are come to it go aboard, as many as it lifts; it
@@ -616,9 +639,8 @@ const embark = (run, ship) => {
   if (ship.cargo.length > 0 && (full || waiting.length === 0 || ship.waited > EMBARK_WAIT_DAYS)) {
     const beach = beachOf(run, ship);
     if (!beach) {
-      order.state = "stopped";
-      order.reason = "there is no coast to land on there";
       carryOn(run, ship);
+      turnBack(run, ship, "there is no coast to land on there that the sea leads to");
       return;
     }
     order.to = beach.at;
@@ -652,6 +674,8 @@ export const sailFleets = (run) => {
       if (!ship.order.sailed && !ship.order.to) gather(run, ship);
       if (LIVE.has(ship.order.state)) embark(run, ship);
     }
+    // (Troops are never left at sea aboard a ship with nowhere to go: one laden with no order standing turns back.)
+    if (ship.cargo.length > 0 && !(ship.order && LIVE.has(ship.order.state))) turnBack(run, ship, "its landing came to nothing");
     const goal = goalOf(run, ship);
     if (!goal) continue;
     if (ship.order?.state === "standing") ship.order.state = "under-way";
@@ -660,6 +684,10 @@ export const sailFleets = (run) => {
       ship.courseGoal = goal;
       ship.leg = 0;
       if (!ship.course) {
+        if (ship.cargo.length > 0 && ship.order.kind !== "port") {
+          turnBack(run, ship, "no sea leads to the beach from where it is");
+          continue;
+        }
         ship.order.state = "stopped";
         ship.order.reason = "no sea leads there from where it is";
         if (ship.order.kind === "transport" && !ship.order.sailed) carryOn(run, ship);

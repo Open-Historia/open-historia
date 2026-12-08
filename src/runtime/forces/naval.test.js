@@ -380,3 +380,33 @@ test("an old save's land units and fleets are carried over once: the units as fo
   // Without navies none is made.
   assert.equal(beginForces({ world: saved, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2 }).forces.fleets.length, 0);
 });
+
+test("a transport lands on the beach the sea leads to from where it is, and one laden with nowhere to go turns back and lands them in port", () => {
+  // Borduria's south-eastern region has a shore on the lake and one on the ocean; Aland's transport is on the ocean.
+  const lake = ["~~~~~~~~~~~~", "~AAAAABBBBB~", "~AA~~~~~~BB~", "~AA~~~~~~BB~", "~AAAAABBBBB~", "~~~~~~~~~~~~"];
+  const world = worldOf({ layout: lake, legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const ship = world.fleet("Aland", 0, 1, { kind: "transport" });
+  const troop = world.stand("Aland", 1, 1);
+  const run = world.begin();
+  run.landTroops("Aland", { troops: [run.troops.find((entry) => entry.id === troop.id)], region: world.region(4, 6), by: "player", escorts: 0 });
+  let landed = -1;
+  for (let day = 0; day < 12 && landed < 0; day += 1) {
+    run.step();
+    const formation = run.troops.find((entry) => entry.id === troop.id);
+    if (!formation.aboard && formation.region >= 0 && run.fleets.find((entry) => entry.id === ship.id).order?.kind === "port") landed = day;
+  }
+  assert.ok(landed >= 0, "landed from the ocean, not left aboard off the lake shore");
+  // A save's transport stopped at sea with troops aboard: it makes for its port and puts them ashore there.
+  const stuck = worldOf({ layout: lake, legend, step: 1 });
+  const port = stuck.place(0, 2);
+  const laden = stuck.fleet("Aland", 0, 6, { kind: "transport", port });
+  const aboard = stuck.stand("Aland", 1, 1);
+  const kept = stuck.forces.fleets.find((entry) => entry.id === laden.id);
+  kept.cargo = [aboard.id];
+  kept.order = { kind: "transport", by: "player", landing: stuck.id(4, 6), carry: [aboard.id], sailed: true, to: stuck.place(3, 4), state: "stopped", reason: "no sea leads there from where it is" };
+  const after = stuck.begin();
+  for (let day = 0; day < 12; day += 1) after.step();
+  const formation = after.troops.find((entry) => entry.id === aboard.id);
+  assert.ok(!formation.aboard && formation.region >= 0, `ashore again in its port (${formation.region}, aboard ${formation.aboard})`);
+  assert.equal(after.fleets.find((entry) => entry.id === laden.id).cargo.length, 0);
+});
