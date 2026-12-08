@@ -159,7 +159,9 @@ export const enlistFleets = (run, stored, { unitTypes = [], qualityOf, daysSince
       fromLat: fleet.lat,
       fought: false,
       out: false,
-      waited: 0,
+      // (The days a transport has waited for those it is to carry: counted from its order's day, so that a wait goes on
+      // across turns and not from nought each one.)
+      waited: fleet.order?.kind === "transport" && !fleet.order.sailed && fleet.order.issued && typeof daysSince === "function" ? Math.max(0, Number(daysSince(fleet.order.issued)) || 0) : 0,
     };
     run.fleets.push(ship);
     run.fleetById.set(ship.id, ship);
