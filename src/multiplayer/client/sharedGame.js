@@ -6,7 +6,9 @@
 //     settings, and from then on plays it over the loopback like any player;
 //   joining: the page opens a WebRTC session with an invite token, makes (or
 //     reuses) a local game of the host's scenario to draw the map from, and
-//     plays the host's game through it.
+//     plays the host's game through it. A game in the public lobbies is joined
+//     from its listing row (joinPublicLobby): the token is made from the row
+//     (publicRoom.js), and the lobby carries the signaling in the relays' place.
 //
 // Either way the page then reads only its view (client/remoteRuntime.js) and
 // sends requests (client/gameClient.js); it never writes the game. What the
@@ -14,7 +16,8 @@
 // to change (client/seatWrites.js): those are asked of the host or kept on this
 // device, and the rest of the save changes nothing.
 //
-// The signaling relays are signaling/relays.js's (a local one for tests).
+// The signaling relays are signaling/relays.js's (a local one for tests); a
+// public game's lobby is signaling/lobbyServer.js's, for a signed-in account.
 
 import { useSyncExternalStore } from "react";
 import { JSON_URLS, publishJsonWriteBatch } from "../../runtime/assets.js";
@@ -27,14 +30,20 @@ import { GENERATION_COMPLETE_EVENT, adoptStoredAiRecord } from "../../Game/AI/te
 import { UNROUTED_NOTICE, planGameWrite, planWorldWrite, revealedTurnOf, suggestionsOutlived, unroutedChanges, unroutedRefusal } from "./seatWrites.js";
 import { createGameClient } from "./gameClient.js";
 import { remoteRuntimeActive, startRemoteRuntime, stopRemoteRuntime } from "./remoteRuntime.js";
-import { setSharedAdvisorRefusal, setSharedGamePeople, setSharedGameRole, setSharedGameSeats, setSharedGameSettings, setSharedNotices, setSharedRequester, setSharedRequestsHeld, setSharedRoundBase, setSharedRoundDays, setSharedRoundPhase, SHARED_ROUND_LANDED } from "./sharedGameBridge.js";
+import { setSharedAdvisorRefusal, setSharedGamePeople, setSharedGameRole, setSharedGameSeats, setSharedGameSettings, setSharedNotices, setSharedReportRoom, setSharedRequester, setSharedRequestsHeld, setSharedRoundBase, setSharedRoundDays, setSharedRoundPhase, sharedGameRole, sharedRoundPhase, SHARED_ROUND_LANDED } from "./sharedGameBridge.js";
+import { registerUpdateGuard } from "../../runtime/emergencyUpdate.js";
+import { reportRoomOf } from "./reportTargets.js";
 import { roundBaseOf } from "./roundBase.js";
 import { createRoundPayer } from "./roundPayer.js";
 import { createLoopbackScreenSide } from "../transport/loopback.js";
 import { createClientSession } from "../session/client.js";
 import { PLAYER_MESSAGE_MAX_CHARS } from "../protocol/codec.js";
 import { probeNetwork } from "../transport/peer.js";
-import { hostingHere, scenarioDiffers, scenarioMissing, scenarioUnchecked, unreadableFromHost } from "./joinProgress.js";
+import { hostingHere, joinFailure, scenarioDiffers, scenarioMissing, scenarioUnchecked, unreadableFromHost } from "./joinProgress.js";
+import { createLobbyConnection, lobbyJoinChannel, lobbyPeerFactory, lobbyProblemWords, publicLobbyRefusal } from "../signaling/lobbyServer.js";
+import { LISTING_ROW } from "../signaling/publicServers.js";
+import { publicInviteFor, publicJoinFailure } from "../publicRoom.js";
+import { validate } from "../protocol/validate.js";
 import { chooseStandInScenario } from "./standIn.js";
 import { setSharedGameFeatures } from "../../runtime/gameFeatures.js";
 import { setWorldLanguage } from "../../runtime/i18n.js";
@@ -44,7 +53,7 @@ import { loadDeviceIdentity } from "../identity.js";
 import { parseInvite } from "../invite.js";
 import { HOST_MESSAGES, SHARED_GAME_VERSION } from "../game/messages.js";
 import { advisorChangesOf } from "../game/advisorChanges.js";
-import { cutOffAfter, cutOffRefusal, endedWords, keepEndedNotice, takeEndedNotice } from "./hostGone.js";
+import { cutOffAfter, cutOffRefusal, endedWords, keepEndedNotice, keptBan, takeEndedRecord } from "./hostGone.js";
 
 const IDLE = Object.freeze({
   mode: "off", // off | opening | lobby | playing | ended
@@ -73,7 +82,15 @@ const IDLE = Object.freeze({
   // When the player last opened the host's notices (under Players): those
   // since are marked new.
   noticesReadAt: 0,
+  // A guest's game from the public lobbies: its room's id, which a report of
+  // a player names with the lobby's name (ui/SharedGameOverlay.jsx); "" for
+  // an invite code's game. The host's is its engine's (engine.publicLobby).
+  publicRoom: "",
   error: "",
+  // The ban that ended this page's game ({ until, reason, appeal }), when the
+  // public lobbies banned this account: the ended box says when it ends and
+  // why (Game/GameUI/account/BanNotice.jsx). Null for any other end.
+  ban: null,
   // A shared game that ended for this page, while the page is taken out of it
   // (endForThisPage): its box says why, with nothing to press.
   leaving: false,
@@ -81,12 +98,16 @@ const IDLE = Object.freeze({
 
 // A shared game that ended for the page before this one, which was taken out
 // of it (endForThisPage): the menu says why, once (client/hostGone.js). Nothing
-// else of it is kept: the page opens the menu, never the dead game.
-const endedBefore = typeof sessionStorage === "undefined" ? "" : takeEndedNotice(sessionStorage);
-let state = endedBefore ? { ...IDLE, mode: "ended", error: endedBefore } : IDLE;
+// else of it is kept: the page opens the menu, never the dead game. A ban that
+// ended it is kept with it, so the menu can say when the ban ends and why.
+const endedBefore = typeof sessionStorage === "undefined" ? null : takeEndedRecord(sessionStorage);
+let state = endedBefore ? { ...IDLE, mode: "ended", error: endedBefore.text, ban: endedBefore.ban } : IDLE;
 const listeners = new Set();
 const set = (patch) => {
   state = { ...state, ...patch };
+  // The public game a report from the game menu's Players names: the host's
+  // once its engine lists the game, a guest's as it joined; none otherwise.
+  setSharedReportRoom(reportRoomOf(state));
   for (const listener of [...listeners]) listener(state);
 };
 
@@ -294,7 +315,7 @@ const applyToRuntime = (view) => {
     }
     owner.turnKey = turn?.key ?? owner.turnKey ?? "";
   }
-  const outcome = owner.runtime.apply(view);
+  const outcome = owner.runtime.apply(view, verdict);
   reportView(owner, view, outcome);
   const applied = outcome.ok;
   if (applied && owner.gameId && game && typeof game === "object") {
@@ -364,8 +385,16 @@ const startViews = () => {
 // `resuming`: this page comes back to a game its engine window already runs
 // (resumeHosting). Whatever goes wrong then leaves that game running: only a
 // first opening is undone, since nothing else holds the engine window open.
+// With settings.visibility "public" the engine lists the game in the public
+// lobbies (host/engineMain.js), which needs this device signed in to an account
+// that is not banned from them: refused here first, before anything opens.
 export const hostSharedGame = async ({ settings, name, resuming = false } = {}) => {
   if (sharedGameActive()) throw new Error("A shared game is already open.");
+  if (getLibraryState().activeGame?.controlRevision>0) throw new Error("Campaigns with a country-control history cannot be hosted as shared games.");
+  if (settings?.visibility === "public") {
+    const refused = publicLobbyRefusal();
+    if (refused) throw new Error(refused);
+  }
   const probe = await fetch("/api/multiplayer/engine").then((response) => response.json()).catch(() => ({ supported: false }));
   // On the development server only, a developer may open /engine.html in
   // another tab of the same origin and host from this one, without the desktop
@@ -577,6 +606,38 @@ let joinStarting = false;
 export const joinSharedGame = async ({ token, name } = {}) => {
   if (sharedGameActive() || joinStarting) throw new Error("A shared game is already open.");
   const invite = parseInvite(String(token ?? "").trim()); // throws a readable InviteError
+  return joinWithInvite({ invite, name });
+};
+
+// A game in the public lobbies, joined from its listing row
+// (signaling/lobbyServer.js listPublicLobbies): the invite is made from the row
+// (publicRoom.js publicInviteFor, the password with it for a game that has
+// one), and the lobby carries the signaling in place of the relays. The rest
+// is joinSharedGame's. Refused at once, in words, when this device is signed
+// out or its account is banned from public lobbies, and when the row does not
+// check out (its id not derived from its host's key) or is another version's.
+export const joinPublicLobby = async ({ room, name, password = "" } = {}) => {
+  if (sharedGameActive() || joinStarting) throw new Error("A shared game is already open.");
+  const refused = publicLobbyRefusal();
+  if (refused) throw new Error(refused);
+  const row = validate(LISTING_ROW, room ?? null);
+  if (!row.ok) throw new Error("This game's listing could not be read. Refresh the list, then join again.");
+  const listed = row.value;
+  if (listed.version !== SHARED_GAME_VERSION) throw new Error(joinFailure({ connection: "rejected", reason: "version" }));
+  if (listed.password && !String(password ?? "").trim()) throw new Error("This game has a password. Ask its host for it.");
+  let invite;
+  try {
+    invite = publicInviteFor({ roomId: listed.roomId, hostKey: listed.hostKey, nonce: listed.nonce, password: listed.password ? password : "" });
+  } catch {
+    throw new Error("This game's listing does not check out. Refresh the list, then join again.");
+  }
+  return joinWithInvite({ invite, name, publicRoom: { roomId: listed.roomId, password: listed.password } });
+};
+
+// `publicRoom`: joining a game of the public lobbies ({ roomId, password }),
+// whose signaling goes through the lobby, each connection with a TURN
+// credential of its own (lobbyServer.js); null for an invite code's game.
+const joinWithInvite = async ({ invite, name, publicRoom = null }) => {
   // A page served by a computer that is hosting cannot join: the game it
   // would open to draw the map from would take the place of the hosted one
   // (the server refuses that too: server.js HOSTING_HOLDS_THE_GAME). A second
@@ -600,23 +661,53 @@ export const joinSharedGame = async ({ token, name } = {}) => {
     joinStarting = false;
   }
   if (sharedGameActive()) throw new Error("A shared game is already open.");
-  set({ ...IDLE, mode: "opening", role: "guest", token: invite.token });
+  // A public game's token is made from its listing and reaches the host only
+  // through the lobby: it is no invite code to pass on, so none is shown.
+  set({ ...IDLE, mode: "opening", role: "guest", token: publicRoom ? "" : invite.token, publicRoom: publicRoom ? publicRoom.roomId : "" });
   setSharedGameRole("guest");
   current = { pendingViews: [], runtime: null, gameId: "", preparing: null };
   const joining = current;
-  logDebugEvent("shared game", "joining a shared game with an invite code");
+  logDebugEvent("shared game", publicRoom ? "joining a shared game from the public lobbies" : "joining a shared game with an invite code");
   // What this device's own network is, for the words a failure is told in.
   void probeNetwork().then((network) => {
     logDebugEvent("shared game", `this device's network, by its own candidates: ${network}`);
     if (current === joining) set({ network });
   });
-  const session = createClientSession({
+  // The public lobby, for a public game: its socket closes with the session's
+  // channel (closeLobby), and with the page's leaving in any case.
+  let session = null;
+  let lobbyParts = {};
+  if (publicRoom) {
+    const lobby = createLobbyConnection({ log: (text) => logDebugEvent("shared game", `public lobbies: ${text}`) });
+    joining.lobby = lobby;
+    // What the lobby refused that ends the joining: a ban on the account, and
+    // before this device was in, the game gone from the listing or an account
+    // signed out. A player who was in is otherwise left to the session's own
+    // reconnecting: its host may only be coming back to the lobby.
+    const onProblem = (error) => {
+      if (current !== joining || !session) return;
+      const wasIn = Boolean(session.player);
+      const ends = error?.code === "banned" || (!wasIn && ["unknown-room", "signed-out", "off"].includes(error?.code));
+      if (!ends) return logDebugEvent("shared game", `the public lobbies refused a message (${error?.code || "error"})`);
+      logDebugEvent("shared game", `joining ended: the public lobbies said ${error.code}`, undefined, { problem: true });
+      const words = error.code === "unknown-room" ? publicJoinFailure({ connection: "lost", reason: "room-gone" }) : lobbyProblemWords(error);
+      session.leave();
+      // A ban is told with its end, its reason and who to appeal to.
+      void endForThisPage(words, { wasIn, ban: error.code === "banned" ? keptBan(error) : null });
+    };
+    lobbyParts = {
+      channelFactory: lobbyJoinChannel({ lobby, roomId: publicRoom.roomId, onProblem, closeLobby: true }),
+      peerFactory: lobbyPeerFactory({ lobby, roomId: publicRoom.roomId, onProblem }),
+    };
+  }
+  session = createClientSession({
     token: invite.token,
     device: deviceIdentity(),
     name: String(name || "Player").slice(0, 40),
     version: SHARED_GAME_VERSION,
     appMessages: HOST_MESSAGES,
     channelFactory: relayChannelFactory,
+    ...lobbyParts,
     now: offsetClock(clock.offsetMs),
     // Every step of the joining goes in the diagnostics log: which of them
     // never came is the whole of what a report of "it will not connect" needs.
@@ -644,6 +735,10 @@ export const joinSharedGame = async ({ token, name } = {}) => {
       // host banned was left in the game's screens under an "ended" box until
       // they pressed it; one whose host was gone, "reconnecting" for good.
       const wasIn = Boolean(session.player);
+      // A public game's own words first (a wrong password, a game no longer
+      // listed), where an invite code's would speak of the code.
+      const publicWords = publicRoom ? publicJoinFailure({ connection, reason: detail.reason, password: publicRoom.password, wasIn }) : "";
+      if (publicWords) return void endForThisPage(publicWords, { wasIn });
       void endForThisPage(endedWords({ wasIn, connection, reason: detail.reason, message: detail.message, network: state.network }), { wasIn });
     },
     // Dropped by the session, and said here: a lobby that cannot be read
@@ -755,22 +850,40 @@ export const sharedRemainingMs = () => current?.client?.remainingMs() ?? 0;
 // to the menu (a reload, as Leave does: every cache is this device's own game
 // again), which says why, once (keepEndedNotice). One still joining had
 // nothing of the game yet: it is told why where it asked to join.
-const endForThisPage = async (words, { wasIn = true } = {}) => {
-  if (wasIn) keepEndedNotice(typeof sessionStorage === "undefined" ? null : sessionStorage, words);
+// `ban`: the public lobbies' ban that ended it, kept with the words.
+const endForThisPage = async (words, { wasIn = true, ban = null } = {}) => {
+  if (wasIn) keepEndedNotice(typeof sessionStorage === "undefined" ? null : sessionStorage, words, ban);
   try {
-    await leaveSharedGame({ endedWith: words, reloading: wasIn });
+    await leaveSharedGame({ endedWith: words, reloading: wasIn, ban });
   } finally {
     if (wasIn && typeof window !== "undefined") window.location.reload();
   }
 };
 
 // `endedWith`: the game ended for this page (endForThisPage); its box says
-// why while the page is taken out, and after, unless the page is `reloading`.
+// why while the page is taken out, and after, unless the page is `reloading`;
+// `ban` is the public lobbies' ban that ended it (BanNotice.jsx says it).
 // Serialized through `leavingPromise` so a concurrent leave (e.g. card menu click
 // while endForThisPage is already cleaning up a stand-in) waits for cleanup
 // instead of reloading prematurely.
 let leavingPromise = null;
-export const leaveSharedGame = async ({ stopHosting = true, endedWith = "", reloading = false } = {}) => {
+
+// An emergency update in a shared game (runtime/emergencyUpdate.js). The host
+// lets the round being resolved land first: its engine window is where that
+// turn is written, and closing it mid-round would lose it for every player.
+// Then the app restarts, which closes the engine window with its farewell
+// (electron/main.cjs closeEngineWindow), so the guests are told the game is
+// closed, as when the host quits; the host can resume it afterwards. A guest
+// leaves its table as the Leave button does, so the host sees it go at once
+// rather than waiting on a silent connection.
+registerUpdateGuard({
+  busy: () => sharedGameRole() === "host" && sharedRoundPhase() === "resolving",
+  save: async () => {
+    if (sharedGameRole() === "guest") await leaveSharedGame();
+  },
+});
+
+export const leaveSharedGame = async ({ stopHosting = true, endedWith = "", reloading = false, ban = null } = {}) => {
   if (leavingPromise) return leavingPromise;
   const leaving = current;
   // An engine window that never answered this page, or stopped answering it,
@@ -778,7 +891,7 @@ export const leaveSharedGame = async ({ stopHosting = true, endedWith = "", relo
   const unanswered = Boolean(leaving?.screen) && (leaving.engineGone || !state.engine?.open);
   current = null;
   // The game's screens and round bar go at once; the box says why meanwhile.
-  if (endedWith) set({ mode: "ended", error: endedWith, leaving: true });
+  if (endedWith) set({ mode: "ended", error: endedWith, leaving: true, ban: keptBan(ban) });
   let finishLeave = () => {};
   leavingPromise = new Promise((resolve) => { finishLeave = resolve; });
   try {
@@ -797,7 +910,10 @@ export const leaveSharedGame = async ({ stopHosting = true, endedWith = "", relo
       if (stopHosting && unanswered) await fetch("/api/multiplayer/engine/close", { method: "POST" }).catch(() => {});
     }
     leaving?.session?.leave();
-    set(endedWith ? { ...IDLE, mode: "ended", error: endedWith, leaving: reloading } : { ...IDLE });
+    // A public game's lobby socket, closed with its session's channel, and here
+    // in any case (a session that never opened one).
+    leaving?.lobby?.close();
+    set(endedWith ? { ...IDLE, mode: "ended", error: endedWith, leaving: reloading, ban: keptBan(ban) } : { ...IDLE });
     setSharedGameRole("");
     setSharedGamePeople([]);
     setSharedGameSeats([]);

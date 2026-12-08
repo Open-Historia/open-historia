@@ -3,6 +3,8 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "rea
 import { createPortal } from "react-dom";
 import { compileImpactRows } from "../../../server/scriptedImpacts.js";
 import ScriptedImpactsEditor from "./ScriptedImpactsEditor.jsx";
+import { eventToProgram, programTriggerOf, simpleTriggerOf } from "../../runtime/language/eventPrograms.js";
+import { loadScenarioRegionNames } from "./scenarioNames.js";
 import { INSTITUTION_MEMBER_STATUSES } from "../../runtime/institutions.js";
 import { PUPPET_KINDS, puppetKindLabel } from "../../runtime/puppets.js";
 import { troopTypesOf } from "../../runtime/forces/troopTypes.js";
@@ -15,7 +17,12 @@ import {
   scriptedEventPolityOptions,
 } from "./scriptedEventAuthoring.js";
 
+import {groupTimelineRows,sortTimelineRows,timelineDateRange} from "./worldTimeline.js";
+
+const EventSection=({inline,title,count,children})=>inline?<details className="oh-world-fold"><summary>{title} <small>{count}</small></summary>{children}</details>:children;
 const ScriptedRegionPicker = lazy(() => import("./ScriptedRegionPicker.jsx"));
+// An event decided by its program: blocks or text, with Describe it (Editor/language/ProgramEditor.jsx).
+const ProgramEditor = lazy(() => import("../../Editor/language/ProgramEditor.jsx"));
 
 const clean = (value) => String(value ?? "").trim();
 const array = (value) => Array.isArray(value) ? value : [];
@@ -89,6 +96,16 @@ const titleCase = (value) => clean(value).replace(/_/g, " ").replace(/\b\w/g, (c
 const rulesFromTrigger = (triggerInput) => {
   const trigger = triggerInput && typeof triggerInput === "object" && !Array.isArray(triggerInput) ? triggerInput : {};
   const mode = clean(trigger.mode).toLowerCase() || "always";
+  // An event decided by its program keeps its conditions for the program to read (rulesHold()).
+  if (mode === "program") {
+    return {
+      mode: "program",
+      operator: ["all", "any", "at_least"].includes(trigger.operator) ? trigger.operator : "all",
+      requiredCount: Number.isFinite(Number(trigger.requiredCount)) ? Math.trunc(Number(trigger.requiredCount)) : 1,
+      conditions: array(trigger.conditions),
+      percent: 100,
+    };
+  }
   if (mode === "rules") {
     return {
       mode: "rules",
@@ -144,6 +161,7 @@ const eventRuleSummary = (event) => {
   const conditions = array(rules.conditions);
   const percent = Math.max(0, Math.min(100, Number(rules.percent) || 0));
   const wording = textModeOf(event) === "exact" ? " · EXACT WORDING" : "";
+  if (rules.mode === "program") return conditions.length ? `PROGRAM · ${conditions.length} CONDITION${conditions.length === 1 ? "" : "S"}${wording}` : `PROGRAM${wording}`;
   if (!conditions.length) return `NO CONDITIONS · ${percent}%${wording}`;
   if (rules.operator === "any") return `ANY · ${conditions.length} CONDITION${conditions.length === 1 ? "" : "S"} · ${percent}%${wording}`;
   if (rules.operator === "at_least") {
@@ -204,6 +222,10 @@ const ScriptedEventsEditor = ({
   onUseScenarioDefault,
   onStartOverride,
   styles,
+  onManagerOpenChange,
+  inline = false,
+  worldDirectionEnabled = true,
+  onWorldDirectionChange,
 }) => {
   const events = array(value);
   const polityOptions = useMemo(() => scriptedEventPolityOptions(world), [world]);
@@ -211,12 +233,39 @@ const ScriptedEventsEditor = ({
   const unitTypeOptions = useMemo(() => troopTypesOf(world?.unitTypes).map((type) => type.name), [world]);
   const institutionOptions = useMemo(() => scriptedEventInstitutionOptions(world), [world]);
   const [managerOpen, setManagerOpen] = useState(false);
+  useEffect(()=>()=>onManagerOpenChange?.(false),[onManagerOpenChange]);
   const [expandedKey, setExpandedKey] = useState("");
   const [query, setQuery] = useState("");
   const [sortDirection, setSortDirection] = useState("asc");
   const [filterMode, setFilterMode] = useState("all");
   const [regionPicker, setRegionPicker] = useState(null);
+  const [regionNames, setRegionNames] = useState([]);
+  useEffect(() => {
+    let live = true;
+    // Open as a window, or laid into the designer (inline), where it is always shown.
+    if (!managerOpen && !inline) return undefined;
+    loadScenarioRegionNames(scenarioId, world).then((names) => { if (live) setRegionNames(names); }).catch(() => {});
+    return () => { live = false; };
+  }, [managerOpen, inline, scenarioId, world]);
+  // The names a program offers (never ids): the scenario's countries, regions and events.
+  const programNames = useMemo(() => ({
+    countries: polityOptions.map((option) => option.label || option.id).filter(Boolean),
+    regions: regionNames,
+    groups: Object.keys(world?.groups && typeof world.groups === "object" ? world.groups : {}),
+    scriptedEvents: events.map((event) => clean(event?.title)).filter(Boolean),
+  }), [polityOptions, regionNames, world, events]);
+  useEffect(()=>{onManagerOpenChange?.(inline?Boolean(regionPicker):managerOpen);},[inline,regionPicker,managerOpen,onManagerOpenChange]);
   const textAreas = useRef({});
+  const authoringPane = useRef(null);
+  const timelineList = useRef(null);
+  useEffect(()=>{
+    if(!inline)return;
+    const list=timelineList.current;
+    const item=list?.querySelector('button[aria-pressed="true"]');
+    if(!item)return;
+    const view=list.getBoundingClientRect(),row=item.getBoundingClientRect();
+    if(row.top<view.top||row.bottom>view.bottom)list.scrollTop+=row.top-view.top-(view.height-row.height)/2;
+  },[inline,expandedKey,value,query,sortDirection,filterMode]);
   const pickerSource = useMemo(() => ({
     scenarioId: clean(scenarioId),
     customRegions: Boolean(world?.customRegions),
@@ -253,7 +302,26 @@ const ScriptedEventsEditor = ({
   const patchEvent = (index, patch) => replaceAt(index, { ...events[index], ...patch });
   const patchRules = (index, patch) => {
     const rules = rulesFromTrigger(events[index]?.trigger);
+    // An event decided by its program stays one: its conditions are edited here, its chance is its program's.
+    if (rules.mode === "program") {
+      const { percent: _percent, ...kept } = { ...rules, ...patch };
+      patchEvent(index, { trigger: { ...kept, mode: "program" } });
+      return;
+    }
     patchEvent(index, { trigger: { ...rules, ...patch, mode: "rules" } });
+  };
+  // Opened as blocks: the program its simple form is (runtime/language/eventPrograms.js).
+  const openAsProgram = (index) => {
+    const event = events[index];
+    const program = eventToProgram(event);
+    if (!program) return;
+    patchEvent(index, { trigger: programTriggerOf(rulesFromTrigger(event?.trigger)), program });
+  };
+  // Back to the simple form: the program is dropped, the conditions kept.
+  const backToSimple = (index) => {
+    if (!window.confirm("Go back to the simple form? This event's program is removed; its date, conditions, chance and outcomes decide it again.")) return;
+    const { program: _program, ...event } = events[index] ?? {};
+    replaceAt(index, { ...event, trigger: simpleTriggerOf(event.trigger) });
   };
   const patchCondition = (eventIndex, conditionIndex, patch) => {
     const rules = rulesFromTrigger(events[eventIndex]?.trigger);
@@ -358,7 +426,7 @@ const ScriptedEventsEditor = ({
   );
 
   const datedEvents = events.map((event, index) => ({ event, index, key: eventKey(event, index) }));
-  const sortedEvents = [...datedEvents].sort((a, b) => {
+  const sortedEvents = inline?sortTimelineRows(datedEvents,row=>row.event?.date,sortDirection==="desc"):[...datedEvents].sort((a, b) => {
     const aDate = clean(a.event?.date);
     const bDate = clean(b.event?.date);
     const comparison = aDate.localeCompare(bDate) || a.index - b.index;
@@ -375,12 +443,66 @@ const ScriptedEventsEditor = ({
     return `${event?.date || ""} ${event?.text || ""} ${eventRuleSummary(event)}`.toLocaleLowerCase().includes(normalizedQuery);
   });
 
-  const validDates = events.map((event) => clean(event?.date)).filter(Boolean).sort();
+  const validDates = inline?timelineDateRange(events,event=>clean(event?.date)):events.map((event) => clean(event?.date)).filter(Boolean).sort();
   const rangeText = validDates.length === 0
     ? "No dates set"
     : validDates.length === 1
       ? validDates[0]
       : `${validDates[0]} → ${validDates[validDates.length - 1]}`;
+
+  const renderChance = (event,index) => {
+    const rules=rulesFromTrigger(event?.trigger);
+    return (
+        <section className={inline?"oh-world-chance":undefined} style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", padding: "0.65rem" }}>
+          <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
+            <div>
+              {!inline&&<div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>Chance after conditions pass</div>}
+              <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.66rem", marginTop: "0.16rem" }}>Rolled once when due, then persisted. No save/reload rerolls.</div>
+            </div>
+            <div style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>
+              <input
+                aria-label="Event chance percent"
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                style={{ ...styles.inputStyle, boxSizing: "border-box", minWidth: 0, textAlign: "right", width: "5.5rem" }}
+                value={rules.percent}
+                onChange={(e) => patchRules(index, { percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
+              />
+              <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.76rem" }}>%</span>
+            </div>
+          </div>
+          <input
+            aria-label="Event chance slider"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            style={{ accentColor: "#a1a1aa", cursor: "pointer", marginTop: "0.65rem", width: "100%" }}
+            value={rules.percent}
+            onChange={(e) => patchRules(index, { percent: Number(e.target.value) })}
+          />
+        </section>
+    );
+  };
+
+  const renderImpacts = (event,index) => (
+        <section data-scripted-event-impacts="true" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", minWidth: 0, padding: "0.65rem" }}>
+          <div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>Impacts</div>
+          <ScriptedImpactsEditor
+            idPrefix={`scripted-${event?.id || index}`}
+            rows={event?.impactRows}
+            polityOptions={polityOptions}
+            world={world}
+            unitTypeOptions={unitTypeOptions}
+            citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
+            styles={styles}
+            onChange={(rows) => patchEvent(index, impactPatch(rows))}
+            onPickRegions={(rowIndex) => setRegionPicker({ kind: "impact", eventIndex: index, outcomeIndex: null, rowIndex })}
+          />
+        </section>
+  );
 
   const renderEventEditor = (event, index) => {
     const rules = rulesFromTrigger(event?.trigger);
@@ -403,14 +525,14 @@ const ScriptedEventsEditor = ({
               onChange={(e) => patchEvent(index, { date: e.target.value })}
             />
           </div>
-          <div style={{ display: "flex", flex: "1 1 auto", flexWrap: "wrap", gap: "0.4rem", justifyContent: "flex-end", marginLeft: "auto" }}>
+          {!inline&&<div style={{ display: "flex", flex: "1 1 auto", flexWrap: "wrap", gap: "0.4rem", justifyContent: "flex-end", marginLeft: "auto" }}>
             <button type="button" className="oh-tap-row" style={buttonStyle(styles)} onClick={() => duplicateEvent(index)}>
               Duplicate
             </button>
             <button type="button" className="oh-tap-row" style={buttonStyle(styles, { color: "#fecaca" })} onClick={() => removeEvent(index)}>
               Remove
             </button>
-          </div>
+          </div>}
         </div>
 
         <div style={{ marginTop: "0.55rem" }}>
@@ -449,20 +571,9 @@ const ScriptedEventsEditor = ({
           </div>
         </section>
 
-        <section data-scripted-event-impacts="true" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", minWidth: 0, padding: "0.65rem" }}>
-          <div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>Impacts</div>
-          <ScriptedImpactsEditor
-            idPrefix={`scripted-${event?.id || index}`}
-            rows={event?.impactRows}
-            polityOptions={polityOptions}
-            unitTypeOptions={unitTypeOptions}
-            citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
-            styles={styles}
-            onChange={(rows) => patchEvent(index, impactPatch(rows))}
-            onPickRegions={(rowIndex) => setRegionPicker({ kind: "impact", eventIndex: index, outcomeIndex: null, rowIndex })}
-          />
-        </section>
 
+
+        {!inline&&renderImpacts(event,index)}
         <section style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", minWidth: 0, padding: "0.65rem" }}>
           <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", minWidth: 0 }}>
             <span style={{ color: "rgba(255,255,255,0.64)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>Conditions</span>
@@ -606,7 +717,8 @@ const ScriptedEventsEditor = ({
           )}
         </section>
 
-        <section data-scripted-event-outcomes="true" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", padding: "0.65rem" }}>
+        {inline&&<details className="oh-world-fold"><summary>Impacts <small>{array(event?.impactRows).length}</small></summary>{renderImpacts(event,index)}</details>}
+        <EventSection inline={inline} title="Possible outcomes - choose one" count={array(event?.outcomes).length}><section data-scripted-event-outcomes="true" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", padding: "0.65rem" }}>
           <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
             <div style={{ maxWidth: "48rem" }}>
               <div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, textTransform: "uppercase" }}>Possible outcomes - choose one</div>
@@ -650,6 +762,7 @@ const ScriptedEventsEditor = ({
                       idPrefix={`scripted-${event?.id || index}-${outcome.id || outcomeIndex}`}
                       rows={outcome?.impactRows}
                       polityOptions={polityOptions}
+                      world={world}
                       unitTypeOptions={unitTypeOptions}
                       citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
                       styles={styles}
@@ -663,41 +776,87 @@ const ScriptedEventsEditor = ({
           </div> : null}
         </section>
 
-        <section style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", padding: "0.65rem" }}>
-          <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
+        </EventSection>
+
+        <section data-scripted-event-program="true" style={{ background: "rgba(255,255,255,0.025)", border: `1px solid ${rules.mode === "program" ? "rgba(43,193,243,0.35)" : "rgba(255,255,255,0.07)"}`, borderRadius: "12px", marginTop: "0.65rem", padding: "0.65rem" }}>
+          <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
             <div>
-              <div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>Chance after conditions pass</div>
-              <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.66rem", marginTop: "0.16rem" }}>Rolled once when due, then persisted. No save/reload rerolls.</div>
+              <div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>{rules.mode === "program" ? "Its program" : "Blocks and text"}</div>
+              <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.66rem", marginTop: "0.16rem", lineHeight: 1.45 }}>
+                {rules.mode === "program"
+                  ? "The program decides when this event happens and what it does. Its conditions above are read by \"this event's conditions hold\". It happens once the time skip has landed, and the next one is told."
+                  : "Decide when it happens and what it does with blocks or text: waits, chance, questions to the player, other events, and changes to the world."}
+              </div>
             </div>
-            <div style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>
-              <input
-                aria-label="Event chance percent"
-                type="number"
-                min="0"
-                max="100"
-                step="1"
-                style={{ ...styles.inputStyle, boxSizing: "border-box", minWidth: 0, textAlign: "right", width: "5.5rem" }}
-                value={rules.percent}
-                onChange={(e) => patchRules(index, { percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
-              />
-              <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.76rem" }}>%</span>
-            </div>
+            {rules.mode === "program" ? (
+              <button type="button" className="oh-tap-row" style={buttonStyle(styles)} onClick={() => backToSimple(index)}>Back to the simple form</button>
+            ) : (
+              <button type="button" className="oh-tap-row" style={buttonStyle(styles)} onClick={() => openAsProgram(index)}>Open as blocks</button>
+            )}
           </div>
-          <input
-            aria-label="Event chance slider"
-            type="range"
-            min="0"
-            max="100"
-            step="1"
-            style={{ accentColor: "#a1a1aa", cursor: "pointer", marginTop: "0.65rem", width: "100%" }}
-            value={rules.percent}
-            onChange={(e) => patchRules(index, { percent: Number(e.target.value) })}
-          />
+          {rules.mode === "program" && event?.program ? (
+            <div style={{ marginTop: "0.6rem" }}>
+              <Suspense fallback={<div style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.72rem" }}>Opening the editor…</div>}>
+                <ProgramEditor
+                  height="26rem"
+                  key={clean(event?.id) || index}
+                  kind="event"
+                  names={{ ...programNames, outcomes: array(event?.outcomes).map((outcome) => clean(outcome?.title)).filter(Boolean) }}
+                  onChange={(report) => patchEvent(index, { program: report.program })}
+                  program={event.program}
+                />
+              </Suspense>
+            </div>
+          ) : null}
         </section>
+        {rules.mode !== "program" && !inline && renderChance(event,index)}
       </div>
     );
   };
 
+  const picker = regionPicker && (
+    <Suspense fallback={null}>
+      <ScriptedRegionPicker mapSource={pickerSource} initialSelected={pickerInitial}
+        single={regionPicker.kind === "condition"} onDone={finishRegionPicker} onClose={()=>setRegionPicker(null)}/>
+    </Suspense>
+  );
+  if(inline){
+    const selected=datedEvents.find(row=>row.key===expandedKey)??visibleEvents[0];
+    const rules=selected?rulesFromTrigger(selected.event?.trigger):null;
+    const choose=key=>{setExpandedKey(key);if(authoringPane.current)authoringPane.current.scrollTop=0;};
+    const hidden=selected&&!visibleEvents.some(row=>row.key===selected.key);
+    return <div className="oh-ad-scripted oh-world-timeline" data-no-translate>
+      <aside className="oh-ad-event-list oh-world-timeline-list">
+        <header><div><h2>Event timeline</h2><small>{events.length} scripted events</small></div><button type="button" className="oh-ad-primary" onClick={()=>{addEvent();if(authoringPane.current)authoringPane.current.scrollTop=0;}}>+ Add event</button></header>
+        <div className="oh-ad-event-filters">
+          <input aria-label="Search scripted events" placeholder="Search date or event text..." value={query} onChange={e=>setQuery(e.target.value)}/>
+          <select aria-label="Filter scripted events" value={filterMode} onChange={e=>setFilterMode(e.target.value)}>
+            <option style={optionStyle} value="all">All events</option><option style={optionStyle} value="unconditional">No conditions</option><option style={optionStyle} value="conditional">Has conditions</option><option style={optionStyle} value="chance">Chance below 100%</option>
+          </select>
+          <select aria-label="Sort scripted events" value={sortDirection} onChange={e=>setSortDirection(e.target.value)}>
+            <option style={optionStyle} value="asc">Date ascending</option><option style={optionStyle} value="desc">Date descending</option>
+          </select>
+        </div>
+        <div ref={timelineList} className="oh-ad-event-rows">
+          {groupTimelineRows(visibleEvents,row=>row.event?.date).map((group,i)=><div className="oh-world-month" key={group.label+":"+i}><h3>{group.label}</h3>{group.rows.map(({event,key})=><button type="button" key={key} aria-pressed={selected?.key===key} onClick={()=>choose(key)}><small>{clean(event.date)||"No date"}</small><strong>{eventTitle(event)}</strong><span>{eventRuleSummary(event)}</span></button>)}</div>)}
+          {!visibleEvents.length&&<p>{events.length?"No scripted events match this view.":"No scripted events yet."}</p>}
+        </div>
+        <footer><small>{rangeText}</small><small>{visibleEvents.length}/{events.length}</small></footer>
+      </aside>
+      <section ref={authoringPane} className="oh-ad-event-inspector oh-world-event-centre">
+        {selected?<React.Fragment key={selected.key}><header><div><h2>{eventTitle(selected.event)}</h2><p>{eventRuleSummary(selected.event)}</p>{hidden&&<p role="status">Selected event is outside the current filter.</p>}</div></header>{renderEventEditor(selected.event,selected.index)}</React.Fragment>:<div className="oh-ad-event-empty"><h2>Scripted events</h2><p>Select an event or add a new one.</p></div>}
+      </section>
+      <aside className="oh-world-event-details">
+        <header><strong>Event details</strong></header>
+        {selected&&<>{/* An event decided by its program has no chance of its own: the program rolls it. */}
+          {rules.mode!=="program"&&<><div className="oh-world-chance-summary"><small>Chance after conditions pass</small><strong>{rules.percent}%</strong><span className="oh-ad-meter"><i style={{width:rules.percent+"%",background:"var(--oh-ui-accent)"}}/></span></div>{renderChance(selected.event,selected.index)}</>}
+          <dl><dt>Conditions</dt><dd>{array(rules.conditions).length?rules.operator==="at_least"?`At least ${Math.max(1,Math.min(array(rules.conditions).length,rules.requiredCount))}/${array(rules.conditions).length}`:`${rules.operator==="any"?"Any":"All"} of ${array(rules.conditions).length}`:"No conditions"}</dd><dt>Possible outcomes</dt><dd>{array(selected.event.outcomes).length}</dd><dt>Impacts</dt><dd>{array(selected.event.impactRows).length}</dd></dl></>}
+        <section className="oh-world-tools"><strong>World direction</strong><p>World direction must be enabled for scripted events to run.</p><div className="oh-ad-world-toggle"><button type="button" aria-pressed={worldDirectionEnabled} onClick={()=>onWorldDirectionChange?.(true)}>On</button><button type="button" aria-pressed={!worldDirectionEnabled} onClick={()=>onWorldDirectionChange?.(false)}>Off</button></div></section>
+        {selected&&<section className="oh-world-tools"><strong>Event tools</strong>{pickRegionsButton(()=>openTextPicker(selected.index))}<button type="button" className="oh-ad-back" onClick={()=>{duplicateEvent(selected.index);if(authoringPane.current)authoringPane.current.scrollTop=0;}}>Duplicate</button><button type="button" className="oh-ad-back oh-ad-danger" onClick={()=>removeEvent(selected.index)}>Remove</button></section>}
+      </aside>
+      {picker}
+    </div>;
+  }
   const manager = managerOpen && typeof document !== "undefined" ? createPortal(
     <div
       role="dialog"
@@ -773,17 +932,7 @@ const ScriptedEventsEditor = ({
           )}
         </div>
       </div>
-      {regionPicker && (
-        <Suspense fallback={null}>
-          <ScriptedRegionPicker
-            mapSource={pickerSource}
-            initialSelected={pickerInitial}
-            single={regionPicker.kind === "condition"}
-            onDone={finishRegionPicker}
-            onClose={() => setRegionPicker(null)}
-          />
-        </Suspense>
-      )}
+      {picker}
     </div>,
     document.body,
   ) : null;

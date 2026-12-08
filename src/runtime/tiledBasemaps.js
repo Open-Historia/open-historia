@@ -78,8 +78,8 @@ export const startOfficialBasemapInstall = async ({ id, version } = {}) => {
   return (await response.json()).jobId;
 };
 
-export const getTiledBasemapInstall = async (jobId) => {
-  const response = await fetch(`${API}/tiled/install/${encodeURIComponent(jobId)}`, { cache: "no-store" });
+export const getTiledBasemapInstall = async (jobId, { signal } = {}) => {
+  const response = await fetch(`${API}/tiled/install/${encodeURIComponent(jobId)}`, { cache: "no-store", ...(signal ? { signal } : {}) });
   if (!response.ok) throw new Error(await readError(response));
   return response.json();
 };
@@ -113,12 +113,21 @@ export const setTiledBasemapFallback = async (id, geojson) => {
 // Runs an install to the end, reporting progress; resolves to the new library
 // entry. `signal` cancels the download on the server too.
 export const installOfficialBasemap = async ({ id, version, onProgress, signal, pollMs = 500 } = {}) => {
+  if (signal?.aborted) throw Object.assign(new Error("Cancelled."), { name: "AbortError" });
   const jobId = await startOfficialBasemapInstall({ id, version });
   const cancel = () => cancelTiledBasemapInstall(jobId);
+  if (signal?.aborted) {
+    void cancel();
+    throw Object.assign(new Error("Cancelled."), { name: "AbortError" });
+  }
   signal?.addEventListener("abort", cancel, { once: true });
   try {
     for (;;) {
-      const job = await getTiledBasemapInstall(jobId);
+      if (signal?.aborted) {
+        void cancel();
+        throw Object.assign(new Error("Cancelled."), { name: "AbortError" });
+      }
+      const job = await getTiledBasemapInstall(jobId, { signal });
       onProgress?.({ received: job.received || 0, total: job.total || null });
       if (job.status === "done") {
         listCache = null;
@@ -127,7 +136,15 @@ export const installOfficialBasemap = async ({ id, version, onProgress, signal, 
       }
       if (job.status === "failed") throw new Error(job.error || "The download failed.");
       if (job.status === "cancelled") throw Object.assign(new Error("Cancelled."), { name: "AbortError" });
-      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      await new Promise((resolve) => {
+        if (signal?.aborted) { resolve(); return; }
+        const onAbort = () => { clearTimeout(timer); resolve(); };
+        const timer = setTimeout(() => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        }, pollMs);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
     }
   } finally {
     signal?.removeEventListener("abort", cancel);
@@ -213,10 +230,12 @@ const tileY = (lat, n) => {
   const rad = (Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI) / 180;
   return Math.min(n - 1, Math.max(0, Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n)));
 };
-const middleSpan = (from, to) => {
-  const count = Math.min(PREVIEW_MAX_TILES, to - from + 1);
-  const start = from + Math.floor((to - from + 1 - count) / 2);
-  return Array.from({ length: count }, (_, i) => start + i);
+const middleSpan = (from, to, wrap = 0) => {
+  const span = wrap > 0 && to < from ? (wrap - from) + to + 1 : to - from + 1;
+  if (span <= 0) return [];
+  const count = Math.min(PREVIEW_MAX_TILES, span);
+  const start = from + Math.floor((span - count) / 2);
+  return Array.from({ length: count }, (_, i) => (wrap > 0 ? (start + i) % wrap : start + i));
 };
 
 export const renderTiledBasemapPreview = async (id) => {
@@ -226,7 +245,7 @@ export const renderTiledBasemapPreview = async (id) => {
   if (!mime) throw new Error("This map's tiles are not pictures.");
   const z = header.minZoom;
   const n = 2 ** z;
-  const xs = middleSpan(tileX(header.minLon, n), tileX(header.maxLon, n));
+  const xs = middleSpan(tileX(header.minLon, n), tileX(header.maxLon, n), n);
   const ys = middleSpan(tileY(header.maxLat, n), tileY(header.minLat, n));
   const tiles = await Promise.all(ys.flatMap((y, row) => xs.map(async (x, col) => {
     const tile = await archive.getZxy(z, x, y).catch(() => null);

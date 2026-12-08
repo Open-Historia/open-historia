@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_STAT_INDEX_KEYS,
+  MAX_STAT_DESCRIPTION_CHARS,
+  MAX_STAT_INFLUENCE_CHARS,
+  assertCustomStatsAsset,
+  describeStatSheetDefinition,
   MAX_STAT_INDICES,
   normalizeCustomStatValues,
   readCustomStatNumber,
@@ -196,4 +200,54 @@ test("a partial scenario sheet is displayable without declaring it complete", ()
   assert.equal(hasRecordedCustomStatValues({ unrelated: 12 }, definition), false);
   assert.equal(hasRecordedCustomStatValues({ treasury: " " }, definition), false);
   assert.equal(hasRecordedCustomStatValues(undefined, definition), false);
+});
+
+test("both authored AI guidance fields preserve their expanded limits for scalar and composition rows",()=>{
+ const description="d".repeat(MAX_STAT_DESCRIPTION_CHARS);
+ const simulationInfluence="i".repeat(MAX_STAT_INFLUENCE_CHARS);
+ assert.equal(MAX_STAT_DESCRIPTION_CHARS,450);
+ assert.equal(MAX_STAT_INFLUENCE_CHARS,450);
+ const raw={sections:[{key:"test",label:"Test",stats:[
+  {key:"scalar",label:"Scalar",kind:"number",description,simulationInfluence},
+  {key:"mix",label:"Mix",kind:"composition",composition:{categories:[{key:"a",label:"A",color:"#60a5fa"},{key:"b",label:"B",color:"#f97316"}]},description,simulationInfluence}
+ ]}]};
+ const normalized=normalizeStatSheetDefinition(raw);
+ for(const row of normalized.sections[0].stats){
+  assert.equal(row.description,description);
+  assert.equal(row.simulationInfluence,simulationInfluence);
+ }
+ assert.deepEqual(normalizeStatSheetDefinition(serializeStatSheet(normalized)),normalized);
+ assert.ok(describeStatSheetDefinition(normalized).includes(description));
+ for(const index of [0,1]){
+  const over=structuredClone(raw);
+  over.sections[0].stats[index].description+="x";
+  assert.equal(normalizeStatSheetDefinition(over).sections[0].stats[index].description,description);
+  over.sections[0].stats[index].simulationInfluence+="x";
+  assert.throws(()=>assertCustomStatsAsset(over),/simulation influence/);
+ }
+});
+
+test("qualitative influence round trips separately from the measurement description",()=>{
+ const raw={sections:[{key:"wildlife",label:"Wildlife",stats:[
+  {key:"lynxGrowth",label:"Lynx growth",kind:"percentage",description:"Monthly rate",simulationInfluence:"  Wolves become territorial.  "},
+  {key:"species",label:"Species",kind:"composition",composition:{categories:[{key:"lynx",label:"Lynx",color:"#60a5fa"},{key:"wolves",label:"Wolves",color:"#f97316"}]},simulationInfluence:"Competition"},
+  {key:"gdp",label:"GDP",kind:"currency",nativeMetric:"gdp",simulationInfluence:"Dormant guidance"},
+  {key:"empty",label:"Empty",kind:"number",simulationInfluence:" "},
+ ]}]};
+ const d=normalizeStatSheetDefinition(raw);
+ assert.equal(d.sections[0].stats[0].simulationInfluence,"Wolves become territorial.");
+ assert.equal(d.sections[0].stats[0].description,"Monthly rate");
+ assert.equal(d.sections[0].stats[1].simulationInfluence,"Competition");
+ assert.equal(d.sections[0].stats[2].simulationInfluence,"Dormant guidance");
+ assert.ok(!Object.hasOwn(d.sections[0].stats[3],"simulationInfluence"));
+ assert.deepEqual(normalizeStatSheetDefinition(serializeStatSheet(d)),d);
+ assert.doesNotThrow(()=>assertCustomStatsAsset(raw));
+ assert.doesNotMatch(describeStatSheetDefinition(d),/Wolves become territorial|Dormant guidance|Competition/);
+ assert.deepEqual(statSheetKeys(d),["lynxGrowth","species","empty"]);
+ for(const value of [42,null,{}, "a".repeat(MAX_STAT_INFLUENCE_CHARS+1)]) {
+  const bad=structuredClone(raw);bad.sections[0].stats[0].simulationInfluence=value;
+  assert.throws(()=>assertCustomStatsAsset(bad),/simulation influence/);
+ }
+ const legacy={indices:[{key:"trust",label:"Trust",description:"Trust",simulationInfluence:"Low trust raises friction"}]};
+ assert.equal(normalizeStatSheetDefinition(legacy).sections[0].stats[0].simulationInfluence,"Low trust raises friction");
 });

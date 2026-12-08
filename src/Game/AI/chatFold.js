@@ -59,7 +59,9 @@ export const logGeneratedChat = (built, outcome) => {
 // The lifecycle code may hand back a negotiation it already had (an accession
 // hearing reopened on a new case) as the SAME chat, old messages included: that
 // one replaces its stored copy rather than joining another.
+const sameOwner = (left,right) => participantNameKey(left?.player)===participantNameKey(right?.player);
 const sameNegotiation = (chat, built) => {
+  if (!sameOwner(chat,built)) return false;
   if (chat?.status === "closed" || !isLifecycleNegotiationChat(chat)) return false;
   if (clean(chat.lifecycleInstitutionId) !== clean(built.lifecycleInstitutionId)) return false;
   const cases = new Set(asArray(chat.lifecycleCaseIds).map(clean).filter(Boolean));
@@ -139,6 +141,7 @@ export const foldGeneratedChatsIntoStorage = (storageChats, builtChats, { stampT
     if (isLifecycleNegotiationChat(built)) {
       const sameIdIdx = clean(built.id) ? chats.findIndex((chat) => clean(chat?.id) === clean(built.id)) : -1;
       if (sameIdIdx !== -1) {
+        if (!sameOwner(chats[sameIdIdx],built)) throw new Error("Diplomacy: lifecycle thread identity belongs to another government");
         logGeneratedChat(built, "updated its negotiation");
         touchExisting(sameIdIdx, withCases(
           { ...chats[sameIdIdx], ...built, messages: chats[sameIdIdx].messages },

@@ -147,6 +147,7 @@ export const approveAdvisorAction = async ({
   readActions = null,
   requestFromHost = null,
   assertReady = () => {},
+  assertFiscalAvailable = null,
   // The advisor carrying out the player's task (AI/advisorCarryOut.js): the
   // same approval, made by the reply rather than the Proceed button, and the
   // order marked as the advisor's.
@@ -160,6 +161,11 @@ export const approveAdvisorAction = async ({
   const previous = message.actionReceipts?.[proposalId];
   if (previous && previous.status !== "cancelled") return previous;
 
+  if(proposal.fiscalIntent!==undefined){
+    if(sharedGame||typeof assertFiscalAvailable!=="function")throw new Error("Native fiscal Actions require an available solo government Treasury.");
+    await assertFiscalAvailable();
+    assertReady();
+  }
   const planned = await changeQueue(
     { sharedGame, readActions, requestFromHost, mutateActionsState, assertReady },
     (current) => planApprovedAdvisorAction(current, proposal, normalizeAction, { repeatOf, byAdvisor }),

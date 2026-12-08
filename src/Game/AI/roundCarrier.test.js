@@ -131,7 +131,7 @@ test("the paying device asks its own AI with the request as built, adding no lan
   const heard = () => {};
   assert.equal(payerCallOf(call, { onRequest: heard }).opts.onRequest, heard);
   assert.equal(payerCallOf(call, {}).opts.lookups, undefined, "with nobody to answer them, no lookups are offered");
-  assert.equal("spender" in opts || "agentKind" in opts, false, "nothing that would let another of the device's entries answer for it");
+  assert.equal("spender" in opts, false, "the host's own skip budget stays the host's");
   // The difficulty's line the host's callAI led the prompt with is kept, and the
   // device's callAI, reading its own view's level, adds none of its own.
   const led = withDifficultyPriority({ systemPrompt: "The world.", taskKey: "jumpForward", difficulty: "hard" }).systemPrompt;
@@ -337,7 +337,8 @@ test("callAI carries the round's calls once its prompt is whole, the engine inst
   const main = fs.readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
   const directive = main.indexOf("systemPrompt = `${systemPrompt}\\n\\n${directive}`;");
   const carried = main.indexOf("const carried = carriedCall({ systemPrompt, history, opts: providerOpts, lookups, spender, onRequest: observeRequest, debugSink });");
-  const providers = main.indexOf("const { entries, preferredEntryId } = resolveTaskFallbackEntries(providerOpts.taskKey);", directive);
+  const providers = main.indexOf("const routing = resolveTaskFallbackEntries(providerOpts.taskKey);", directive);
+  assert.match(main, /const \{ entries, preferredEntryId \} = pinnedModel \? resolvePinnedModelEntries\(routing.entries, pinnedModel\) : routing;/);
   assert.ok(directive > 0 && carried > directive && providers > carried, "after the language directive, before the Fallback list");
   assert.match(main, /export async function carryRoundRequest\(call, \{ execute = null, signal = null, onRequest = null, onActivity = null, onRound = null \} = \{\}\) \{[\s\S]*?payerCallOf\(call, \{ execute, signal, onRequest, onActivity, onRound, limits \}\);[\s\S]*?return answerOf\(result, \{ sink, carry \}\);[\s\S]*?failed\.payFailure = failureOf\(error\);/);
   const engine = fs.readFileSync(new URL("../../multiplayer/host/engineMain.js", import.meta.url), "utf8");
@@ -348,7 +349,9 @@ test("callAI carries the round's calls once its prompt is whole, the engine inst
   assert.doesNotMatch(requests, /unlimitedRequests\(\)|savingRequests\(\)/, "the budget's cap is the payer's");
   assert.equal(gameplay.match(/getMapSetting\(MAP_SETTING_KEYS\.chunkLongJumps\)/g)?.length, 1, "segments read once, in skipRules");
   assert.match(gameplay, /lookupRoundLimit\(\{ unlimited: skipRules\(\)\.unlimited \}\)/);
-  assert.match(gameplay, /buildTaskLookups\(segmentBundle, \{ enabled: skipRules\(\)\.lookups \}\)/);
+  assert.match(gameplay, /const spending = skipRules\(\);\s+const baseSegmentLookups = withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\)/);
+  assert.match(gameplay, /const richSegmentLookups = withPoliticalWorldLookups\(baseSegmentLookups, \{\s*world: ledgerWorld, audience: SIMULATION_AUDIENCE, enabled: spending\.lookups,/);
+  assert.match(gameplay, /lookups: segmentLookups,/);
   assert.match(gameplay, /spending\.declares \?\? geminiDeclaresTaskFunction\(/);
   // (After its taskKey: contextDemand.test.js scans each call's options up to its first bracket.)
   assert.match(gameplay, /taskKey: mode === "auto" \? "autoJumpForward" : "jumpForward",\s+\/\/[^\n]*\n\s+spending: skipRules\(\),/);

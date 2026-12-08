@@ -23,7 +23,7 @@ test("idle diplomacy schema carries an optional shared-institution route", () =>
 
 test("idle diplomacy runtime prefers a valid Council route without giving speech legal authority", () => {
   const gameplay = read("./gameplay.js");
-  assert.match(gameplay, /buildIdleInstitutionRoutingContext\(bundle\.world, bundle\.game\.country\)/);
+  assert.match(gameplay, /buildIdleInstitutionRoutingContext\(scopedBundle\.world, bundle\.game\.country\)/);
   assert.match(gameplay, /resolveIdleInstitutionRoute/);
   assert.match(gameplay, /commitInstitutionalDiplomaticReply/);
   assert.match(gameplay, /Idle diplomacy routed .* Council instead of Contacts/);

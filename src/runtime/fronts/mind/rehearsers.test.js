@@ -165,3 +165,77 @@ test("how many cores: two are left to the page and the run, none on a machine of
   assert.equal(rehearserCount(3), 0);
   assert.equal(rehearserCount(undefined), 0);
 });
+
+test("readiness-scaled mobilization is identical with worker rehearsals", async () => {
+  const levy = { table: Array.from({ length: 91 }, (_, i) => i / 90), head: 21 };
+  const setup = () => war({
+    days: 8, gameBegan: "2024-01-01",
+    wars: [{ id: "war-1", title: "aland-war", status: "active", sideA: ["Aland"], sideB: ["Borduria"], startedDate: "2024-03-01" }],
+    musterOf: name => ({ ...levy, readinessDuration: name === "Aland" ? 150 : 250 }),
+    staffPolicy: createPlanner({ ahead: 2 }),
+  });
+  const alone = runFronts(setup());
+  assert.ok(alone.battlefields.some(b => b.brief.carry.levy?.flat().some(row => row[4] === 150 || row[4] === 250)));
+  const pool = createRehearsers({ size: 2, spawn: () => testCore(), idleMs: 0 });
+  try {
+    const { result, waits } = await fightWaiting({ ...setup(), rehearsers: pool });
+    assert.ok(waits > 0);
+    assert.deepEqual(result, alone);
+  } finally { pool.close(); }
+});
+
+test("cancelling a stalled active look frees the next run without counting core failures", async () => {
+  const controller = new AbortController();
+  let spawned = 0;
+  const pool = createRehearsers({ size: 1, idleMs: 0, spawn: () => {
+    const first = ++spawned === 1;
+    const core = { postMessage(m) {
+      if (!first && m.kind === "job") queueMicrotask(() => core.onmessage({data:{kind:"value",id:m.id,at:m.at,value:m.job.value}}));
+    }, terminate() {} };
+    return core;
+  }});
+  try {
+    const stalled = pool.weigh({}, [{value:1}], { signal: controller.signal });
+    const next = pool.weigh({}, [{value:2}]);
+    const rejected = assert.rejects(stalled, {name:"AbortError"});
+    controller.abort();
+    await rejected;
+    assert.deepEqual(await next, [2]);
+    assert.equal(spawned, 2);
+  } finally { pool.close(); }
+});
+
+test("cancelled queued look is removed without disturbing the active look", async () => {
+  let core, job;
+  const pool = createRehearsers({ size:1, idleMs:0, spawn: () => core = {
+    postMessage(m) { if (m.kind === "job") job = m; }, terminate() {}
+  }});
+  const controller = new AbortController();
+  try {
+    const active = pool.weigh({}, [{value:1}]);
+    const queued = pool.weigh({}, [{value:2}], {signal:controller.signal});
+    const rejected = assert.rejects(queued, {name:"AbortError"});
+    controller.abort();
+    await rejected;
+    core.onmessage({data:{kind:"value",id:job.id,at:job.at,value:1}});
+    assert.deepEqual(await active,[1]);
+    assert.equal(job.job.value,1);
+  } finally { pool.close(); }
+});
+
+test("a silent rehearsal core falls back rather than holding subsequent looks indefinitely", async () => {
+  let spawned = 0;
+  const pool = createRehearsers({size:1,idleMs:0,jobTimeoutMs:20,spawn:()=>{
+    const first=++spawned===1;
+    const core={postMessage(m){
+      if(!first&&m.kind==="job")queueMicrotask(()=>core.onmessage({data:{kind:"value",id:m.id,at:m.at,value:m.job.value}}));
+    },terminate(){}};
+    return core;
+  }});
+  try {
+    const first=pool.weigh({},[{value:1},{value:2}]);
+    const next=pool.weigh({},[{value:3}]);
+    assert.deepEqual(await first,[null,null]);
+    assert.deepEqual(await next,[3]);
+  } finally {pool.close();}
+});

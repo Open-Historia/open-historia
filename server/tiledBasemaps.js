@@ -15,6 +15,7 @@ import path from "path";
 import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
 import { PMTiles } from "pmtiles";
+import { renameSyncWithRetry } from "./fsAtomic.js";
 
 const STALL_MS = 60_000;
 
@@ -34,9 +35,9 @@ const writeToFile = async (streams, dest, signal) => {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   try {
     await pipeline(...streams, fs.createWriteStream(tmp), ...(signal ? [{ signal }] : []));
-    fs.renameSync(tmp, dest);
+    renameSyncWithRetry(tmp, dest);
   } catch (error) {
-    fs.rmSync(tmp, { force: true });
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best-effort cleanup */ }
     throw error;
   }
 };
@@ -46,6 +47,9 @@ const writeToFile = async (streams, dest, signal) => {
 // request with redirects off. On any failure the partial file is removed.
 export const downloadToFile = async ({ url, dest, cap, isAllowed, fetchHop, onProgress, signal }) => {
   let current = new URL(url);
+  if (typeof isAllowed === "function" && !isAllowed(current)) {
+    throw Object.assign(new Error("The file redirected off GitHub."), { status: 400 });
+  }
   let response;
   for (let hop = 0; ; hop += 1) {
     if (hop > 5) throw new Error("Too many redirects fetching the file.");
@@ -54,8 +58,8 @@ export const downloadToFile = async ({ url, dest, cap, isAllowed, fetchHop, onPr
     const location = response.headers.get("location");
     if (!location) break;
     const next = new URL(location, current);
+    response.body?.cancel?.().catch?.(() => {});
     if (!isAllowed(next)) {
-      response.body?.cancel?.().catch?.(() => {});
       throw Object.assign(new Error("The file redirected off GitHub."), { status: 400 });
     }
     current = next;
@@ -70,23 +74,32 @@ export const downloadToFile = async ({ url, dest, cap, isAllowed, fetchHop, onPr
   }
 
   let received = 0;
-  const counted = Readable.fromWeb(response.body);
+  const source = Readable.fromWeb(response.body);
   // A body that stops arriving is abandoned rather than waited on for ever (the
   // request's own timeout only covered the wait for its headers).
   let idle = null;
   const armIdle = () => {
     clearTimeout(idle);
-    idle = setTimeout(() => counted.destroy(new Error("The download stalled.")), STALL_MS);
+    idle = setTimeout(() => source.destroy(new Error("The download stalled.")), STALL_MS);
   };
   armIdle();
-  counted.on("data", (chunk) => {
-    armIdle();
-    received += chunk.length;
-    if (received > cap) counted.destroy(new TooLargeError(cap));
-    else onProgress?.({ received, total });
+  const counter = new Transform({
+    transform(chunk, _encoding, callback) {
+      armIdle();
+      received += chunk.length;
+      if (received > cap) {
+        callback(new TooLargeError(cap));
+        return;
+      }
+      onProgress?.({ received, total });
+      callback(null, chunk);
+    },
   });
-  counted.on("close", () => clearTimeout(idle));
-  await writeToFile([counted], dest, signal);
+  try {
+    await writeToFile([source, counter], dest, signal);
+  } finally {
+    clearTimeout(idle);
+  }
   return { bytes: received, total, contentType: response.headers.get("content-type") || "application/octet-stream" };
 };
 
@@ -169,7 +182,8 @@ export const inspectTiledArchive = async (file) => {
   if (!(header.minZoom <= header.maxZoom)) throw new Error("This PMTiles archive has no valid zoom range.");
 
   // Probe: the tile covering the archive's centre at its lowest zoom must exist.
-  const lon = (header.minLon + header.maxLon) / 2, lat = (header.minLat + header.maxLat) / 2;
+  const lon = (header.minLon + header.maxLon) / 2;
+  const lat = Math.max(-85.051129, Math.min(85.051129, (header.minLat + header.maxLat) / 2));
   const z = header.minZoom;
   const n = 2 ** z;
   const x = Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360) * n)));

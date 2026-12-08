@@ -144,6 +144,7 @@ test("the tasks that decide nothing for the player are told nothing of the diffi
     "armyGeneral",
     // A scenario's language packs, made in the Workshop.
     "scenarioTranslation",
+    "scenarioPromptWriting",
     // A chronicle describes recorded history without deciding outcomes.
     "campaignChronicle",
     "projectFinanceReview",

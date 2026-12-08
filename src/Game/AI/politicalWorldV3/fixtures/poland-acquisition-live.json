@@ -1,0 +1,159 @@
+{
+  "sourceReportSha256": "83bf8b845da3e323b0086473fcc677047eedb9960801b09eaa7c145a8c5f3a4b",
+  "sourceHash": "a47cf5456a445a90c3ad788d2ff3adeaf3d07d7c8d1ec10d0e14660fbd8aade4",
+  "description": "Actual provisional Poland acquisition, deterministic reference-routing replay; not historical certification. Tests use synthetic corrections.",
+  "options": {
+    "proposal": {
+      "schemaVersion": 1,
+      "polityKey": "Republic of Poland",
+      "scenarioDate": "2026-01-01",
+      "depth": "minimal",
+      "provenance": {
+        "source": "generated",
+        "confidence": "unknown"
+      },
+      "referenceDates": [
+        "2023-10-15",
+        "2025-08-06"
+      ],
+      "actorPatch": {
+        "politicalSystem": {
+          "type": "parliamentary_republic",
+          "representation": "electoral",
+          "regimeCharacter": "democratic"
+        },
+        "government": {
+          "legislature": "Sejm and Senate",
+          "legislatureSeats": 460,
+          "form": "Parliamentary democracy with a bicameral legislature (Sejm 460 seats; Senate 100 seats)",
+          "headOfState": {
+            "name": "Karol Nawrocki",
+            "title": "President"
+          },
+          "headOfGovernment": {
+            "name": "Donald Tusk",
+            "title": "Prime Minister"
+          },
+          "rulingPartyIds": [
+            "party-koalicja-obywatelska",
+            "party-trzecia-droga",
+            "party-lewica"
+          ],
+          "coalitionPartyIds": [
+            "party-koalicja-obywatelska",
+            "party-trzecia-droga",
+            "party-lewica"
+          ]
+        },
+        "leader": {
+          "name": "Donald Tusk",
+          "title": "Prime Minister"
+        },
+        "parties": [
+          {
+            "id": "party-koalicja-obywatelska",
+            "name": "Koalicja Obywatelska",
+            "aliases": [
+              "Civic Coalition",
+              "KO"
+            ],
+            "nameNative": "Koalicja Obywatelska",
+            "role": "governing",
+            "seats": 157,
+            "support": {
+              "percent": 30,
+              "basis": "generated-estimate"
+            }
+          },
+          {
+            "id": "party-trzecia-droga",
+            "name": "Trzecia Droga",
+            "aliases": [
+              "Third Way",
+              "Polska 2050 – PSL",
+              "TD"
+            ],
+            "nameNative": "Trzecia Droga",
+            "role": "governing",
+            "seats": 65,
+            "support": {
+              "percent": 9,
+              "basis": "generated-estimate"
+            }
+          },
+          {
+            "id": "party-lewica",
+            "name": "Lewica",
+            "aliases": [
+              "The Left",
+              "New Left"
+            ],
+            "nameNative": "Lewica",
+            "role": "governing",
+            "seats": 26,
+            "support": {
+              "percent": 8,
+              "basis": "generated-estimate"
+            }
+          },
+          {
+            "id": "party-prawo-i-sprawiedliwosc",
+            "name": "Prawo i Sprawiedliwość",
+            "aliases": [
+              "Law and Justice",
+              "PiS"
+            ],
+            "nameNative": "Prawo i Sprawiedliwość",
+            "role": "opposition",
+            "seats": 194,
+            "support": {
+              "percent": 32,
+              "basis": "generated-estimate"
+            }
+          },
+          {
+            "id": "party-konfederacja",
+            "name": "Konfederacja",
+            "aliases": [
+              "Confederation",
+              "Konfederacja Wolność i Niepodległość"
+            ],
+            "nameNative": "Konfederacja Wolność i Niepodległość",
+            "role": "opposition",
+            "seats": 18,
+            "support": {
+              "percent": 13,
+              "basis": "generated-estimate"
+            }
+          }
+        ]
+      }
+    },
+    "sourceActor": null,
+    "polityKey": "Republic of Poland",
+    "scenarioDate": "2026-01-01",
+    "historyAuthority": {
+      "canonInitialized": true,
+      "referenceAuthority": "round-zero-only",
+      "referenceAllowed": true,
+      "cutoffDate": "2026-01-01",
+      "cutoffInclusive": true,
+      "referenceHorizonDate": "2026-01-01",
+      "divergenceDate": "",
+      "scenarioStartDate": "2026-01-01",
+      "universeId": "",
+      "universeType": "custom"
+    },
+    "scenarioContext": "[ROUND-ZERO CANON — AUTHORITATIVE]\nTARGET START-WORLD DATE: 2026-01-01\nREFERENCE AUTHORITY: External/reference canon is admissible through 2026-01-01. Anything after 2026-01-01 must come from scenario-authored or campaign canon.\n\nAUTHORITATIVE WORLD BEFORE ROUND ONE:\nIt has been 35 years since the end of the Cold War, yet the geopolitical order established in its wake seems more unstable than ever. What seemed like Fukuyuma's thesis on the 'End of History' becoming true has now been turned on its head. Neoliberalism status' as an unquestionable political ideal has been shattered ever since the failings of the Global Recession of 2008, a failure to uphold living standards, various failed internationalist interventions in the Middle East and the rise of authoritarianism and more extremist ideologies across the globe. Unresolved conflicts dating all the way from the 20th century are beginning to flare up as the world burns.\nThe hegemon of the west, U.S.A, the hegemon of the west, finds itself led by another senile man, Donald Trump (the previous 45th and current 47th president), whose mental faculties have been called into question. Currently Trump's tenure has been marked by constant aggravating statements against Europe, threats to take over Greenland/Canada or other territory, flip-flopping over pulling and putting extortionate tariffs on everyone and other strange remarks. A combination of other factors, including European states lessening their reliance on America and its nonsensical foreign policy is heavily costing them international prestige while their status as the world police is waning significantly. The hegemon of the east, People's Republic of China under the Xi Jinping leadership, remains steady if cautious. Focusing on internal stability and securing their sphere of influence even further, they wait for any opportunities that come to their way to stabilise their position and realise their dream of a 'Chinese Century'\nIn Europe, 2026 marks the fourth year of the Russo-Ukrainian war. Ukraine finds itself desperate and clinging for survival, continent on mostly European aid which they still seem to get. On the other hand, the war has seen very little gain for Russia as it has managed to capture only 20% of all Ukrainian land and not even most of the Donbas. The war has completely mobilised the Russian economy to serve the war despite all the sanctions against them and turned Russia into a de-facto kleptocratic big tent autocracy. On the ground, it seems like there is no hope for Ukraine or Russia unless something drastic is done. Majority of the European nations all suffer the effects of the war in the form of a lack of energy deals but they cope with their circumstances as best as they can while beginning to rely more and more on themselves and their neighbours on the European continent.\nMost of the Middle East is still on fire, the Yemeni civil war is ongoing, the Gaza war is not fully over yet, the Palestinian question has still not been actually resolved despite the Camp David Accords and even then, there are murmurs of some kind of a renewed intervention against Iran by Israel and the U.S following no aims being achieved with the conclusion of the Twelve-Day War in 2025; these murmurs have grown louder as the Islamic Republic of Iran has started to face its largest anti-governmental protests in history since late December 2025. Syria still remains fractured despite the overthrow of Bashar…\nThese scenario-authored facts remain canon on and after the divergence. External/reference canon after the divergence has no authority to correct, replace, or autocomplete them.\n\nScenario: Modern Day - 2026\nScenario description: A year of uncertainty and geopolitical chaos unravels, how will you shape geopolitics in this current day and age?\n\nA refined template based on the Modern Day base template, with the 1st January 2026 start date.\nScenario premise: A year of uncertainty and geopolitical chaos unravels, how will you shape geopolitics in this current day and age?\n\nSCENARIO SIMULATION RULES (constraints, not historical facts):\n--- General Simulation Rules ---\n1) Make technology and innovation within this period sane, do not go for ultra-futuristic projects like war combat robots, fully AI controlled-cities, unmanned security turrets firing lasers and similar unless prompted by ${PLAYER_POLITY}, even then keep those technologies within ${PLAYER_POLITY} unless the player controlling ${PLAYER_POLITY} says otherwise.\n2) Every polity that does not have the Rebels country tag is a nation-state.\n4) Rebels and separatists can become actual nation-states if they fully achieve their goals or are recognised by their government they went against. However, when they turn into nation-states they all have limited diplomatic recognition, separatists will find it easier and faster to be diplomatically recognised.\n5) Former rebels and separatists that achieve nation-hood will also change their flag and name when they achieve their nation-hood status to historically plausible names that tie to their goals and aims.\n6) All regions that have the type 'Land' do not have access to the sea. That means they can't be navally invaded or be involved in any kind of maritime activity as it would be completely illogical. On the other hand, all regions that are of the 'Coastal' type can be navally invaded and be involved in any kind of maritime activity.\n7) Countries that only have regions that are of the 'Land' type should not be engaged in any kind of maritime activity whatsoever as they are effectively landlocked countries.\n8) Recognised polities change their name and flag following an EXTREMELY radical change in their regi…\n\nWORLD BEFORE ROUND ONE is authoritative scenario canon. The explicit Scenario Editor start-world state is the destination. Reference canon may supplement only inside the configured authority boundary; never invent post-cutoff source history to fill gaps.",
+    "contextByPolity": {
+      "Republic of Poland": {
+        "name": "Republic of Poland",
+        "aliases": [
+          "Republic of Poland",
+          "Poland"
+        ],
+        "status": "active"
+      }
+    }
+  }
+}

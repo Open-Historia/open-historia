@@ -1,6 +1,6 @@
 /*! Open Historia — who plays which country in a shared game, for the game's own screens © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The host's lobby lists every seat (host/gameHost.js lobbyFor: country, name,
-// status, held, you). The
+// status, held, you, and in a public game the player's account). The
 // game's screens outside the round bar read it too: the map stars the label of
 // a country a person plays, the region card says who plays it, and the game
 // menu's Players lists them all. They read it through sharedGameBridge.js, so
@@ -9,6 +9,8 @@
 // A country is matched by its name as the host keys it, compared without case
 // or spare spaces (as sharedGameBridge.js playedByPerson does): the seat's
 // `country` is a structured field, not text read for words.
+
+import { accountOf } from "./reportTargets.js";
 
 const clean = (value, max = 80) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -22,20 +24,27 @@ const NOBODY = Object.freeze([]);
 export const rosterOf = (seats) => {
   const rows = (Array.isArray(seats) ? seats : [])
     .filter((seat) => seat && typeof seat === "object" && clean(seat.country))
-    .map((seat) => Object.freeze({
-      country: clean(seat.country, 200),
-      name: clean(seat.name, 40),
-      status: clean(seat.status, 20),
-      held: seat.held === true,
-      you: seat.you === true,
-    }));
+    .map((seat) => {
+      const account = accountOf(seat.account);
+      return Object.freeze({
+        country: clean(seat.country, 200),
+        name: clean(seat.name, 40),
+        status: clean(seat.status, 20),
+        held: seat.held === true,
+        you: seat.you === true,
+        // The account of a player who came in through a public lobby, else
+        // null: whom the game menu's Players reports (client/reportTargets.js).
+        account: account ? Object.freeze(account) : null,
+      });
+    });
   return rows.length ? Object.freeze(rows) : NOBODY;
 };
 
 export const sameRoster = (a, b) => a.length === b.length && a.every((row, at) => {
   const other = b[at];
   return row.country === other.country && row.name === other.name && row.status === other.status
-    && row.held === other.held && row.you === other.you;
+    && row.held === other.held && row.you === other.you
+    && (row.account?.id ?? "") === (other.account?.id ?? "") && (row.account?.name ?? "") === (other.account?.name ?? "");
 });
 
 // A seat a person plays: one their device holds, whoever minds it now (the AI

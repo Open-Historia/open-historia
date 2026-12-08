@@ -29,8 +29,6 @@
 export const REQUEST_WAITING = "waiting";
 export const REQUEST_THINKING = "thinking";
 export const REQUEST_WRITING = "writing";
-// Handed to the player's own Agent (ADR 0008): it waits on the player's `/skip`.
-export const REQUEST_AGENT = "agent";
 
 // How long a request is open before the row adds that this is normal.
 export const STILL_WORKING_AFTER_MS = 60000;
@@ -63,17 +61,19 @@ export const createRequestActivity = ({ now = () => Date.now() } = {}) => {
             chunks: request.chunks,
             reasoningChars: request.reasoningChars,
             answerChars: request.answerChars,
-            stillWorking: request.state !== REQUEST_AGENT && openMs >= STILL_WORKING_AFTER_MS,
+            stillWorking: openMs >= STILL_WORKING_AFTER_MS,
         };
     };
 
     return {
         // A request is about to be made. The handle is how the request path
         // reports on it; every method is safe to call after close().
-        open({ label = "" } = {}) {
+        open({ label = "", taskKey = "" } = {}) {
             const request = {
                 id: (lastId += 1),
                 label: clean(label),
+                taskKey: clean(taskKey),
+                lastChunkAt: null,
                 sentAt: now(),
                 receivedAt: null,
                 state: REQUEST_WAITING,
@@ -92,6 +92,7 @@ export const createRequestActivity = ({ now = () => Date.now() } = {}) => {
                     if (!open.has(request.id)) return;
                     request.sentAt = now();
                     request.receivedAt = null;
+                    request.lastChunkAt = null;
                     request.state = REQUEST_WAITING;
                     request.chunks = 0;
                     request.reasoningChars = 0;
@@ -106,6 +107,7 @@ export const createRequestActivity = ({ now = () => Date.now() } = {}) => {
                     const reasoning = count(reasoningChars);
                     const answer = count(answerChars);
                     request.chunks += 1;
+                    request.lastChunkAt = now();
                     if (!reasoning && !answer) return;
                     request.reasoningChars += reasoning;
                     request.answerChars += answer;
@@ -116,12 +118,6 @@ export const createRequestActivity = ({ now = () => Date.now() } = {}) => {
                     request.state = state;
                     tell();
                 },
-                // In the Agent queue, waiting for the player to type /skip.
-                agentWaiting() {
-                    if (!open.has(request.id) || request.state === REQUEST_AGENT) return;
-                    request.state = REQUEST_AGENT;
-                    tell();
-                },
                 close() {
                     if (open.delete(request.id)) tell();
                 },
@@ -130,9 +126,10 @@ export const createRequestActivity = ({ now = () => Date.now() } = {}) => {
         // The request to show: with several open, the one that last received
         // something, else the one that went out last. Null when none is open
         // (the skip is doing its own work).
-        current() {
+        current({ taskKeys = null } = {}) {
             let shown = null;
             for (const request of open.values()) {
+                if (Array.isArray(taskKeys) && !taskKeys.includes(request.taskKey)) continue;
                 if (!shown) {
                     shown = request;
                 } else if (request.receivedAt !== null || shown.receivedAt !== null) {
@@ -141,7 +138,10 @@ export const createRequestActivity = ({ now = () => Date.now() } = {}) => {
                     shown = request;
                 }
             }
-            return shown ? snapshotOf(shown, now()) : null;
+            if (!shown) return null;
+            const at = now();
+            const snapshot = snapshotOf(shown, at);
+            return Array.isArray(taskKeys) ? { ...snapshot, taskKey: shown.taskKey, lastDataMs: shown.lastChunkAt === null ? null : Math.max(0,at-shown.lastChunkAt) } : snapshot;
         },
         subscribe(listener) {
             if (typeof listener !== "function") return () => {};
@@ -172,7 +172,6 @@ export const describeRequestActivity = (snapshot) => {
     if (!snapshot) return "no request was open";
     const open = `open ${seconds(snapshot.openMs)}`;
     const which = `the open request (${snapshot.label ? `${snapshot.label}, ` : ""}${open})`;
-    if (snapshot.state === REQUEST_AGENT) return `${which} was waiting for the player's Agent to answer it`;
     const reasoning = count(snapshot.reasoningChars);
     const answer = count(snapshot.answerChars);
     if (answer) {

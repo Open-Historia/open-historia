@@ -4,8 +4,9 @@
 // and the content hash is RECOMPUTED locally with the exact canonicalization the
 // server uses (basemapStore.js hashPayload) so local + community dedup agree.
 
-import { STORES, idbGet, idbGetAll, idbPut, idbDelete, kvGet, kvUpdate } from "./idb.js";
+import { STORES, idbGet, idbGetAll, idbTransaction, kvGet } from "./idb.js";
 import { cloneJson, nowIso, normalizeId, ensureUniqueId, sha256Hex, jsonResponse, errorResponse } from "./util.js";
+import { serializeByKey } from "./writeQueue.js";
 
 const MANIFEST_KEY = "basemaps-manifest";
 const SUPPORTED_KINDS = new Set(["image", "vector"]);
@@ -56,7 +57,7 @@ const listBasemaps = async () => {
   return ordered;
 };
 
-const createBasemap = async (body = {}) => {
+const createBasemap = (body = {}) => serializeByKey("basemaps", async () => {
   const kind = SUPPORTED_KINDS.has(body.kind) ? body.kind : "image";
   const payload = body.payload;
   validatePayload(kind, payload);
@@ -88,17 +89,26 @@ const createBasemap = async (body = {}) => {
     updatedAt: timestamp,
   };
 
-  await idbPut(STORES.basemapMeta, meta);
-  await idbPut(STORES.basemapPayload, { id, payload: cloneJson(payload) });
-  await kvUpdate(MANIFEST_KEY, (current) => {
-    const base = current && typeof current === "object" ? current : { version: 1, order: [], byHash: {} };
-    const order = Array.isArray(base.order) ? base.order.filter((entry) => entry !== id) : [];
-    const byHash = { ...(base.byHash || {}), [contentHash]: id };
-    return { version: 1, order: [id, ...order], byHash };
-  }, { version: 1, order: [], byHash: {} });
+  await idbTransaction([STORES.basemapMeta, STORES.basemapPayload, STORES.kv], async (tx) => {
+    const manifestRow = await tx.get(STORES.kv, MANIFEST_KEY);
+    const currentManifest = manifestRow?.value && typeof manifestRow.value === "object"
+      ? manifestRow.value
+      : { version: 1, order: [], byHash: {} };
+    const order = Array.isArray(currentManifest.order) ? currentManifest.order.filter((entry) => entry !== id) : [];
+    const nextManifest = {
+      version: 1,
+      order: [id, ...order],
+      byHash: { ...(currentManifest.byHash || {}), [contentHash]: id },
+    };
+    await Promise.all([
+      tx.put(STORES.basemapMeta, meta),
+      tx.put(STORES.basemapPayload, { id, payload: cloneJson(payload) }),
+      tx.put(STORES.kv, { key: MANIFEST_KEY, value: nextManifest }),
+    ]);
+  });
 
   return meta;
-};
+});
 
 const getPayload = async (id) => {
   const record = await idbGet(STORES.basemapPayload, id);
@@ -106,19 +116,27 @@ const getPayload = async (id) => {
   return record.payload;
 };
 
-const deleteBasemap = async (id) => {
-  const meta = await idbGet(STORES.basemapMeta, id);
-  await idbDelete(STORES.basemapMeta, id);
-  await idbDelete(STORES.basemapPayload, id);
-  await kvUpdate(MANIFEST_KEY, (current) => {
-    const base = current && typeof current === "object" ? current : { version: 1, order: [], byHash: {} };
-    const order = Array.isArray(base.order) ? base.order.filter((entry) => entry !== id) : [];
-    const byHash = { ...(base.byHash || {}) };
+const deleteBasemap = (id) => serializeByKey("basemaps", async () => {
+  await idbTransaction([STORES.basemapMeta, STORES.basemapPayload, STORES.kv], async (tx) => {
+    const [meta, manifestRow] = await Promise.all([
+      tx.get(STORES.basemapMeta, id),
+      tx.get(STORES.kv, MANIFEST_KEY),
+    ]);
+    const manifest = manifestRow?.value && typeof manifestRow.value === "object"
+      ? manifestRow.value
+      : { version: 1, order: [], byHash: {} };
+    const order = Array.isArray(manifest.order) ? manifest.order.filter((entry) => entry !== id) : [];
+    const byHash = { ...(manifest.byHash || {}) };
     if (meta && byHash[meta.contentHash] === id) delete byHash[meta.contentHash];
-    return { version: 1, order, byHash };
-  }, { version: 1, order: [], byHash: {} });
+    const nextManifest = { version: 1, order, byHash };
+    await Promise.all([
+      tx.delete(STORES.basemapMeta, id),
+      tx.delete(STORES.basemapPayload, id),
+      tx.put(STORES.kv, { key: MANIFEST_KEY, value: nextManifest }),
+    ]);
+  });
   return { id, deleted: true };
-};
+});
 
 // segments are path parts after "/api/basemaps". Returns a Response or null.
 export const handleBasemaps = async ({ method, segments, body }) => {

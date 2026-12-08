@@ -34,6 +34,10 @@ import { advisorOfSeat } from "../../runtime/seatAdvisors.js";
 import { PAYER_GONE_MS } from "./roundPayers.js";
 import { carriedCall, carriedRequestOf, installRoundCarrier } from "../../Game/AI/roundCarrier.js";
 import { createInstitutionDesk } from "./institutions.js";
+import { readSharedStatSheet, applySharedStatSheetToWorld, completeSharedStatSheetOf } from "../../Game/AI/sharedStatSheetAuthority.js";
+import { sharedStatSheetClaim } from "../../runtime/sharedStatSheetClaim.js";
+import { finalizeCountryStatSheet } from "../../runtime/countryStats.js";
+import { DEFAULT_STAT_INDEX_ROWS } from "../../runtime/statIndexDefinitions.js";
 
 const LATVIA = "Republic of Latvia";
 const RUSSIA = "Russian Federation";
@@ -189,17 +193,20 @@ const setup = (options = {}) => {
       if (store.docs.world.countryStats?.[info.country]) return;
       store.docs.world = { ...store.docs.world, countryStats: { ...store.docs.world.countryStats, [info.country]: { capital: "A capital", stability: 50 } } };
     },
-    hasSheet: async (country) => Boolean(store.docs.world.countryStats?.[country]),
+    hasSheet: async (country) => options.hasSheet ? options.hasSheet(country, store) : Boolean(options.partialSheet ? store.docs.world.countryStats?.[country]?.capital : store.docs.world.countryStats?.[country]),
+    sheetBasis: async (country, docs, viewer) => options.sheetBasis ? options.sheetBasis(country, docs, viewer) : docs.world.countryStats?.[country] ? null : { name: country, date: docs.game.gameDate, round: docs.game.round, polity: docs.world.polityOverrides[country] },
     // gameplay.js takeCountryStatSheet: the first sheet to come is the sheet.
     takeSheet: async (info) => {
       // (What it was handed besides: the entry's fence, which every write of it carries: withoutFence.)
       taken.push(withoutFence(info));
+      if (options.takeSheet) return options.takeSheet(info, store);
       if (!info.sheet?.capital) throw new Error("Those figures are not a whole stat sheet.");
       if (store.docs.world.countryStats?.[info.country]) return { taken: false };
       store.docs.world = { ...store.docs.world, countryStats: { ...store.docs.world.countryStats, [info.country]: info.sheet } };
       return { taken: true };
     },
     ...(options.rateMilitary ? { rateMilitary: options.rateMilitary } : {}),
+    ...(options.readProjectStatDefinition ? { readProjectStatDefinition: options.readProjectStatDefinition } : {}),
     ...(options.takeRatings ? { takeRatings: options.takeRatings } : {}),
     ...(options.readChart ? { readChart: options.readChart } : {}),
     ...(options.readCities ? { readCities: options.readCities } : {}),
@@ -224,6 +231,7 @@ const setup = (options = {}) => {
     campaign: options.campaign ?? "",
     ...(options.features ? { features: options.features } : {}),
     ...(options.rules ? { rules: options.rules } : {}),
+    ...(options.mods ? { mods: options.mods } : {}),
     restored: options.restored ?? null,
     now: clock.now,
     timers: clock.timers,
@@ -699,14 +707,17 @@ test("with each player's own AI, a missing sheet is written on the asking device
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
   await s.host.control.start();
   // No sheet: the host leaves it to the device that asked, and its own AI writes nothing.
-  await s.request(s.guest, { t: "sheet", id: id(2), country: ESTONIA });
-  assert.deepEqual([s.ack(s.guest, id(2)).ok, s.ack(s.guest, id(2)).result], [true, { answer: "own" }]);
+  await s.request(s.guest, { t: "sheet", id: id(2), country: ESTONIA, grantVersion: 1 });
+  const delegation = s.ack(s.guest, id(2)).result;
+  assert.equal(s.ack(s.guest, id(2)).ok, true);
+  assert.equal(delegation.answer, "own");
+  assert.match(delegation.grant, /^[0-9a-f]{32}$/);
   assert.deepEqual(s.sheets, []);
   // The device sends the figures it wrote: no key, figures alone. They reach everyone.
-  const figures = { country: ESTONIA, sheet: { capital: "Tallinn", stability: 62 }, continuity: { stateFingerprint: "stats-1" }, rating: 55 };
+  const figures = { country: ESTONIA, grant: delegation.grant, sheet: { capital: "Tallinn", stability: 62 }, continuity: { stateFingerprint: "stats-1" }, rating: 55 };
   await s.request(s.guest, { t: "ownSheet", id: id(3), ...figures });
   assert.equal(s.ack(s.guest, id(3)).ok, true);
-  assert.deepEqual(s.taken, [{ country: ESTONIA, sheet: figures.sheet, continuity: figures.continuity, rating: 55 }]);
+  assert.deepEqual(s.taken, [{ country: ESTONIA, sheet: figures.sheet, continuity: figures.continuity, rating: 55, viewer: RUSSIA, expectedBasis: { name: ESTONIA, date: s.store.docs.game.gameDate, round: s.store.docs.game.round, polity: s.store.docs.world.polityOverrides[ESTONIA] } }]);
   assert.equal(s.shown(s.hostPlayer).world.countryStats[ESTONIA].capital, "Tallinn");
   // Figures nobody left to that device are not taken: any seat could send any country's, unasked, and the first
   // stood for the game (the gap audit of 2026-11-18). Nor is the same reading taken twice.
@@ -729,8 +740,8 @@ test("with each player's own AI, a missing sheet is written on the asking device
   assert.match(s.ack(s.guest, id(6)).error, /not left to your device/);
   // What is no whole sheet is refused with the reason.
   delete s.store.docs.world.countryStats[ESTONIA];
-  await s.request(s.guest, { t: "sheet", id: id(12), country: ESTONIA });
-  await s.request(s.guest, { t: "ownSheet", id: id(13), country: ESTONIA, sheet: { stability: 3 } });
+  await s.request(s.guest, { t: "sheet", id: id(12), country: ESTONIA, grantVersion: 1 });
+  await s.request(s.guest, { t: "ownSheet", id: id(13), country: ESTONIA, grant: s.ack(s.guest, id(12)).result.grant, sheet: { stability: 3 } });
   assert.match(s.ack(s.guest, id(13)).error, /not a whole stat sheet/);
   s.store.docs.world.countryStats[ESTONIA] = { capital: "Tallinn", stability: 62 };
   // Once the host's AI writes the figures again, a device's are not taken.
@@ -1276,13 +1287,14 @@ test("with each player's own AI, a reading is left once, to the first to ask, un
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
   await s.host.control.start();
-  await s.request(s.guest, { t: "sheet", id: id(2), country: ESTONIA });
-  assert.deepEqual(s.ack(s.guest, id(2)).result, { answer: "own" });
+  await s.request(s.guest, { t: "sheet", id: id(2), country: ESTONIA, grantVersion: 1 });
+  const grant = s.ack(s.guest, id(2)).result.grant;
+  assert.match(grant, /^[0-9a-f]{32}$/);
   // The host opens it a moment later: told it is being written, and nothing is left to its device.
-  await s.request(s.hostPlayer, { t: "sheet", id: id(3), country: ESTONIA });
+  await s.request(s.hostPlayer, { t: "sheet", id: id(3), country: ESTONIA, grantVersion: 1 });
   assert.equal(s.ack(s.hostPlayer, id(3)).error, "Its figures are being written on another player's device: they show here when they are done.");
   // The first's figures are taken, as ever.
-  await s.request(s.guest, { t: "ownSheet", id: id(4), country: ESTONIA, sheet: { capital: "Tallinn", stability: 60 } });
+  await s.request(s.guest, { t: "ownSheet", id: id(4), country: ESTONIA, grant, sheet: { capital: "Tallinn", stability: 60 } });
   assert.equal(s.ack(s.guest, id(4)).ok, true);
   // Parties and ratings the same way.
   await s.request(s.guest, { t: "parties", id: id(5), country: ESTONIA });
@@ -3963,6 +3975,220 @@ test("what the engine writes for a request is handed that request's fence, open 
   await s.request(s.guest, { t: "flag", id: id(2), country: RUSSIA, image: "" });
   assert.equal(s.ack(s.guest, id(2))?.ok, true);
   assert.deepEqual(seen, [true]);
+});
+
+// The host's mods run on the host alone (runtime/language/programRuntime.js);
+// every player is told which, by name and version, before taking a seat, and
+// nothing of a mod's programs, nor any key, goes out with it.
+test("the lobby names the host's mods, by name and version only, before a seat is taken", async () => {
+  const s = setup({ mods: [
+    { name: "Faith and Crowns", version: "1.2", changesWorld: true, programs: [{ secret: "CANARY-PROGRAM" }], apiKey: "CANARY-KEY" },
+    { name: "Clock", version: "0.1" },
+    { name: "Scenario Rules", version: "2", changesWorld: false, fromScenario: true },
+  ] });
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.clock.flush();
+  const lobby = s.to(s.guest, "lobby").at(-1);
+  assert.deepEqual(lobby.mods, [{ name: "Faith and Crowns", version: "1.2", changesWorld: true }, { name: "Clock", version: "0.1", changesWorld: false }, { name: "Scenario Rules", version: "2", changesWorld: false, fromScenario: true }]);
+  assert.equal(validate(HOST_MESSAGES.lobby, lobby).ok, true);
+  const wire = JSON.stringify(s.sent);
+  for (const canary of ["CANARY-PROGRAM", "CANARY-KEY", "apiKey"]) assert.equal(wire.includes(canary), false, canary);
+  // A game without mods says nothing of them.
+  const plain = setup();
+  plain.host.join(plain.hostPlayer);
+  await plain.clock.flush();
+  assert.equal("mods" in plain.to(plain.hostPlayer, "lobby").at(-1), false);
+});
+
+// The figures a host's mod keeps for each country reach every player's
+// country panel: the lobby names them (never a program), by the id the
+// world's ledger keeps them under.
+test("the lobby names the host's mods' figures, so every player's country panel can show them", async () => {
+  const s = setup({ mods: [
+    { name: "Faith and Crowns", version: "1.2", changesWorld: false, id: "faith", stats: [{ id: "Faith", name: "Faith", initial: 50, min: 0, max: 100, format: "percent", program: "CANARY" }] },
+    { name: "Clock", version: "0.1", id: "clock" },
+  ] });
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.clock.flush();
+  const lobby = s.to(s.guest, "lobby").at(-1);
+  assert.deepEqual(lobby.mods[0], { name: "Faith and Crowns", version: "1.2", changesWorld: false, id: "faith", stats: [{ id: "Faith", name: "Faith", initial: 50, min: 0, max: 100, format: "percent" }] });
+  assert.deepEqual(lobby.mods[1], { name: "Clock", version: "0.1", changesWorld: false, id: "clock" });
+  assert.equal(validate(HOST_MESSAGES.lobby, lobby).ok, true);
+  assert.equal(JSON.stringify(s.sent).includes("CANARY"), false);
+});
+
+test("G5J: a delegated sheet requires an unexpired exact grant and cannot overwrite a partial canonical record",async()=>{
+  const s=setup({settings:{replies:"own"},partialSheet:true});
+  s.host.join(s.hostPlayer);s.host.join(s.guest);
+  await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+  await s.host.control.start();
+  const ask=async n=>{
+    await s.request(s.guest,{t:"sheet",id:id(n),country:ESTONIA,grantVersion:1});
+    const result=s.ack(s.guest,id(n)).result;
+    assert.equal(result?.answer,"own");
+    assert.match(result?.grant??"",/^[0-9a-f]{32}$/);
+    return result.grant;
+  };
+  const send=async(n,grant)=>s.request(s.guest,{t:"ownSheet",id:id(n),country:ESTONIA,grant,sheet:{capital:"Tallinn",stability:60}});
+  const first=await ask(2);
+  await send(3,"0".repeat(32));
+  assert.equal(s.ack(s.guest,id(3)).ok,false);
+  assert.equal(s.taken.length,0);
+  const second=await ask(4);
+  assert.notEqual(first,second);
+  await send(5,first);
+  assert.equal(s.ack(s.guest,id(5)).ok,false);
+  s.store.docs.world.countryStats={[ESTONIA]:{stability:43}};
+  await send(6,second);
+  assert.equal(s.ack(s.guest,id(6)).ok,false);
+  assert.equal(s.taken.length,0);
+  assert.deepEqual(s.store.docs.world.countryStats[ESTONIA],{stability:43});
+});
+test("G5J: current date, round, basis, stake and expiry fence the delegated first-sheet commit",async()=>{
+  for(const change of [
+    s=>{s.store.docs.game.round++;},
+    s=>{s.store.docs.game.gameDate="2014-04-02";},
+    s=>{s.store.docs.world.wars=[{id:"war-1",status:"active",sideA:[RUSSIA],sideB:[ESTONIA]}];},
+    s=>{s.store.docs.world.polityOverrides[ESTONIA].name="Changed name";},
+    async s=>{await s.clock.advance(5*60*1000+1);}
+  ]){
+    const s=setup({settings:{replies:"own"}});
+    s.host.join(s.hostPlayer);s.host.join(s.guest);
+    await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+    await s.host.control.start();
+    await s.request(s.guest,{t:"sheet",id:id(2),country:ESTONIA,grantVersion:1});
+    const grant=s.ack(s.guest,id(2)).result?.grant;
+    assert.match(grant??"",/^[0-9a-f]{32}$/);
+    await change(s);
+    await s.request(s.guest,{t:"ownSheet",id:id(3),country:ESTONIA,grant,sheet:{capital:"Tallinn",stability:60}});
+    assert.equal(s.ack(s.guest,id(3)).ok,false);
+    assert.equal(s.taken.length,0);
+    assert.equal(s.store.docs.world.countryStats?.[ESTONIA],undefined);
+  }
+});
+test("G5J: partial sheets and legacy clients are read by the host, not delegated",async()=>{
+  const s=setup({settings:{replies:"own"},partialSheet:true});
+  s.host.join(s.hostPlayer);s.host.join(s.guest);
+  await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+  await s.host.control.start();
+  s.store.docs.world.countryStats={[ESTONIA]:{stability:43}};
+  await s.request(s.guest,{t:"sheet",id:id(2),country:ESTONIA,grantVersion:1});
+  assert.equal(s.ack(s.guest,id(2)).result,undefined);
+  assert.deepEqual(s.sheets.at(-1),{country:ESTONIA,seat:RUSSIA});
+  delete s.store.docs.world.countryStats[ESTONIA];
+  await s.request(s.guest,{t:"sheet",id:id(3),country:ESTONIA});
+  assert.equal(s.ack(s.guest,id(3)).result,undefined);
+  assert.deepEqual(s.sheets.at(-1),{country:ESTONIA,seat:RUSSIA});
+});
+
+test("G5J: the wire contract opts into grants without authorizing arbitrary rerolls or malformed tokens",()=>{
+  const ask={t:"sheet",id:id(1),country:ESTONIA};
+  const own={t:"ownSheet",id:id(2),country:ESTONIA,sheet:{capital:"Tallinn"}};
+  assert.equal(validate(PLAYER_REQUESTS.sheet,ask).ok,true);
+  assert.equal(validate(PLAYER_REQUESTS.sheet,{...ask,grantVersion:1}).ok,true);
+  for(const grantVersion of [0,2,"1",null])assert.equal(validate(PLAYER_REQUESTS.sheet,{...ask,grantVersion}).ok,false);
+  assert.equal(validate(PLAYER_REQUESTS.sheet,{...ask,grantVersion:1,fresh:true}).ok,false);
+  assert.equal(validate(PLAYER_REQUESTS.ownSheet,{...own,grant:"1".repeat(32)}).ok,true);
+  for(const grant of ["1".repeat(31),"z".repeat(32),"1".repeat(33),null])assert.equal(validate(PLAYER_REQUESTS.ownSheet,{...own,grant}).ok,false);
+});
+
+test("G5J: queued host requests use the native Stats reader and canonical writer; failed or replayed grants cannot mutate a ledger",async()=>{
+  const definition={custom:false},rows=DEFAULT_STAT_INDEX_ROWS;
+  const hasPrior=(world,country)=>Object.hasOwn(world.countryStats??{},country);
+  const s=setup({settings:{replies:"own"},
+    hasSheet:(country,store)=>Boolean(completeSharedStatSheetOf(store.docs.world,country,definition)),
+    sheetBasis:(country,docs)=>hasPrior(docs.world,country)?null:{
+      name:country,date:docs.game.gameDate,round:docs.game.round,definition,indexRows:rows,fundingMode:"gdp-proxy",
+      territory:{mode:"legal",fingerprint:"territory-native",plan:[{geography:"Estonia"}]},
+      visibleContinuity:{assessedDate:docs.game.gameDate,assessedRound:docs.game.round,territorialFingerprint:"territory-native",stateFingerprint:"stats-native",accountedEventIds:["public-event"]},
+      visibleClaim:sharedStatSheetClaim({assessedDate:docs.game.gameDate,assessedRound:docs.game.round,territorialFingerprint:"territory-native",stateFingerprint:"stats-native",accountedEventIds:["public-event"],evidenceDigest:"a".repeat(64)})
+    },
+    takeSheet:async(info,store)=>{
+      assert.equal(info.fence.live,true);
+      const r=readSharedStatSheet(info.sheet,info.continuity,info.expectedBasis);
+      if(r.error)throw new Error(r.error);
+      let taken=false;
+      await store.updateWorld(world=>{
+        taken=Boolean(applySharedStatSheetToWorld(world,info.expectedBasis,r,hasPrior));
+        return taken?world:null;
+      });
+      return {taken};
+    }
+  });
+  s.host.join(s.hostPlayer);s.host.join(s.guest);
+  await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+  await s.host.control.start();
+  const sheet=finalizeCountryStatSheet({capital:"Tallinn",continent:"Europe",government:"Republic",leader:"President",stability:70,
+    indices:Object.fromEntries(rows.map(row=>[row.key,55])),territorialScope:"mapped",
+    territorialComponents:[{geography:"Estonia",group:"core",population:1000000,gdpPerCapita:10000}],
+    population:{annualGrowthRate:1},economy:{currency:"Euro",gdpGrowth:2,inflation:2,unemployment:5,publicDebt:40,budgetBalance:0},
+    gdpBreakdown:{agriculture:30,industry:30,services:40}});
+  const claim=sharedStatSheetClaim({assessedDate:s.store.docs.game.gameDate,assessedRound:s.store.docs.game.round,
+    territorialFingerprint:"territory-native",stateFingerprint:"stats-native",accountedEventIds:["public-event"],evidenceDigest:"a".repeat(64)});
+  const ask=async n=>{
+    await s.request(s.guest,{t:"sheet",id:id(n),country:ESTONIA,grantVersion:1});
+    const ack=s.ack(s.guest,id(n));assert.equal(ack.ok,true);return ack.result.grant;
+  };
+  const send=async(n,grant,continuity=claim,figures=sheet)=>s.request(s.guest,{t:"ownSheet",id:id(n),country:ESTONIA,grant,continuity,sheet:figures});
+  const first=await ask(2);
+  await send(3,first,{...claim,evidenceDigest:"b".repeat(64)});
+  assert.equal(s.ack(s.guest,id(3)).ok,false);assert.equal(s.store.docs.world.countryStats?.[ESTONIA],undefined);
+  const second=await ask(4);
+  await send(5,second,claim,{...sheet,statAssessmentReceipts:[]});
+  assert.equal(s.ack(s.guest,id(5)).ok,false);assert.equal(s.store.docs.world.countryStats?.[ESTONIA],undefined);
+  const third=await ask(6);
+  await send(7,undefined);assert.equal(s.ack(s.guest,id(7)).ok,false);
+  await send(8,third);assert.equal(s.ack(s.guest,id(8)).ok,true);
+  const accepted=s.store.docs.world.countryStats[ESTONIA];
+  assert.equal(accepted.economy.gdp,sheet.economy.gdp);
+  assert.equal(accepted.population.total,sheet.population.total);
+  assert.deepEqual(accepted.continuity.accountedEventIds,["public-event"]);
+  assert.equal(accepted.continuity.lastProgressedDate,s.store.docs.game.gameDate);
+  assert.ok(s.store.docs.world.countryStatsHistory[ESTONIA]);
+  const frozen=structuredClone(s.store.docs.world);
+  await send(9,third);assert.equal(s.ack(s.guest,id(9)).ok,false);
+  assert.deepEqual(s.store.docs.world,frozen);
+});
+
+test("G5J: different viewer evidence cannot displace another seat's live grant",async()=>{
+ const s=setup({settings:{replies:"own"},sheetBasis:(country,docs,viewer)=>({name:country,date:docs.game.gameDate,round:docs.game.round,viewer})});
+ s.host.join(s.hostPlayer);s.host.join(s.guest);
+ await s.request(s.guest,{t:"pick",id:id(1),country:RUSSIA});
+ await s.host.control.start();
+ await s.request(s.guest,{t:"sheet",id:id(2),country:ESTONIA,grantVersion:1});
+ const first=s.ack(s.guest,id(2)).result.grant;
+ await s.request(s.hostPlayer,{t:"sheet",id:id(3),country:ESTONIA,grantVersion:1});
+ assert.equal(s.ack(s.hostPlayer,id(3)).ok,false);
+ await s.request(s.guest,{t:"ownSheet",id:id(4),country:ESTONIA,grant:first,sheet:{capital:"Tallinn"}});
+ assert.equal(s.ack(s.guest,id(4)).ok,true);
+});
+
+test("native readiness binding admits missing readiness through the same host rating path without re-rating established zero", async () => {
+  const rated = [];
+  const figures = { quality: 50, technology: 50, land: 50, sea: 50, air: 50, spending: 50, manpowerShare: 10, cavalryShare: 0.1, siegeShare: 0.1 };
+  const s = setup({
+    readProjectStatDefinition: async () => ({ custom: true, sections: [{ stats: [{ nativeMetric: "militaryReadiness" }] }] }),
+    rateMilitary: async ({ countries }) => {
+      rated.push(...countries);
+      for (const country of countries) s.store.docs.world.countryStats[country].military.readiness = 70;
+    },
+  });
+  s.store.docs.world.countryStats = {
+    [ESTONIA]: { population: { total: 1.3e6 }, military: { ...figures } },
+    [LATVIA]: { population: { total: 1.8e6 }, military: { ...figures, readiness: 0 } },
+  };
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  await s.request(s.guest, { t: "ratings", id: id(2), countries: [ESTONIA, LATVIA] });
+  assert.equal(s.ack(s.guest, id(2)).ok, true);
+  assert.deepEqual(rated, [ESTONIA]);
+  assert.equal(s.store.docs.world.countryStats[LATVIA].military.readiness, 0);
+  await s.request(s.guest, { t: "ratings", id: id(3), countries: [ESTONIA, LATVIA] });
+  assert.deepEqual(rated, [ESTONIA]);
 });
 
 // "Multiplayer: each player's autopilot settings are their own; the host applies them" (the owner, 2026-12-07).

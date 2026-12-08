@@ -1,0 +1,20 @@
+# The flag creator's Rust code (docs/flag-creator.md). `flagcraft` is the editor core shared by
+# the web build (through `flagcraft-wasm`, compiled to WebAssembly) and the native app (linked
+# into its GDExtension). The VectorCraft crates it builds on are vendored under third_party/.
+[workspace]
+resolver = "3"
+members = ["flagcraft", "flagcraft-wasm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+rust-version = "1.95"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = "debuginfo"

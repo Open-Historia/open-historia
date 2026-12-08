@@ -6,6 +6,8 @@ import {
   POLITICAL_GENERATION_NEEDS,
   POLITICAL_GENERATED_ELECTORAL_NAMED_COVERAGE_MIN,
   assessPoliticalGenerationNeeds,
+  assessPoliticalLegislativeCoverage,
+  politicalPublicContextTargets,
   assessPoliticalRepresentationCoverage,
   buildPoliticalGenerationPlan,
   comparePoliticalGenerationAuthority,
@@ -699,4 +701,123 @@ test("a BC proposal keeps to its scenario-date boundary by the calendar", () => 
   assert.ok(!before.errors.some((error) => /scenario start date|scenarioDate|boundary/.test(error)), before.errors.join("\n"));
   const after = validate(["-0217-06-21"]);
   assert.ok(after.errors.some((error) => error.includes("reference date -0217-06-21 crosses the scenario-date boundary")));
+});
+
+test("B3 existing mixed electoral rosters require independent bloc baseline and response coverage",()=>{
+  const actor={
+    polityKey:"Mixed", politicalSystem:{type:"parliamentary_republic",representation:"electoral"}, government:{form:"Republic"},
+    parties:[{id:"p",name:"Party",support:{percent:60},politicalResponse:{issues:{security:{position:80}}}}],
+    powerBlocs:[{id:"a",name:"Army",influence:{percent:90}},{id:"b",name:"Bureaucracy"}],
+  };
+  assert.ok(assessPoliticalGenerationNeeds(actor,"standard").includes(POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE));
+  assert.ok(assessPoliticalGenerationNeeds(actor,"rich").includes(POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES));
+  const result=completeGeneratedPoliticalLandscapePatch(actor,{powerBlocs:[{id:"b",influence:{percent:85,basis:"generated-estimate"}}]});
+  assert.equal(result.patch.powerBlocs[0].influence.percent,85);
+  assert.equal(result.patch.parties,undefined);
+});
+
+test("B3 independent generated bloc strengths may total above 100 and fallback does not consume other blocs' capacity",()=>{
+  const actor={polityKey:"Court",politicalSystem:{type:"absolute_monarchy",representation:"court_factions"},government:{form:"Monarchy"},
+    powerBlocs:[{id:"a",name:"Army",influence:{percent:95}},{id:"b",name:"Court"},{id:"c",name:"Church",status:"strong"}]};
+  const result=completeGeneratedPoliticalLandscapePatch(actor,{powerBlocs:[{id:"b",influence:{percent:90,basis:"generated-estimate"}}]});
+  assert.equal(result.patch.powerBlocs.find(b=>b.id==="b").influence.percent,90);
+  assert.ok(result.patch.powerBlocs.find(b=>b.id==="c").influence.percent>5);
+  assert.equal(result.patch.powerBlocs.find(b=>b.id==="c").influence.basis,"native-fallback-estimate");
+});
+
+test("B3 null and boolean estimates are missing, while explicit zero survives competitive normalization",()=>{
+  const existing={polityKey:"Republic",politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic"},
+    parties:[{id:"a",name:"A",support:{percent:60}},{id:"b",name:"B"},{id:"c",name:"C"},{id:"d",name:"D",support:{percent:null}}]};
+  assert.ok(assessPoliticalGenerationNeeds(existing,"standard").includes(POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE));
+  const result=completeGeneratedPoliticalLandscapePatch(existing,{parties:[{id:"b",support:{percent:0,basis:"generated-estimate"}},{id:"c",support:{percent:70,basis:"generated-estimate"}}]});
+  assert.equal(result.patch.parties.find(p=>p.id==="b").support.percent,0);
+  assert.equal(result.patch.parties.find(p=>p.id==="c").support.percent,40);
+});
+
+test("PW-G2 additive V2 depths cover each named party and independent bloc without touching legacy depth contracts", () => {
+  const actor={politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",ideology:"Pragmatic",rulingPartyIds:["a"]},
+    parties:[{id:"a",name:"Party A",support:{percent:90},ideology:"Agrarian",goals:["Defend rural schools"],politicalResponse:{issues:{reform:{position:30}}}}],
+    powerBlocs:[{id:"b",name:"Civil service",influence:{percent:70},politicalResponse:{issues:{reform:{position:-20}}}}],
+    traits:{pragmatism:60},goals:["Secure energy"],fears:["Isolation"],ambitions:["Trade"],perceptions:{B:{threat:25}},domesticPressures:["Prices"]};
+  const flags={behaviorallyCompleteStandard:true,requireRepresentationCoverage:true};
+  const need=POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT;
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"standard",flags),[]);
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"rich",flags),[need]);
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"full",flags),[need]);
+  assert.ok(!assessPoliticalGenerationNeeds(actor,"full").includes(need));
+  for (const entity of [...actor.parties,...actor.powerBlocs]) {
+    entity.publicDescription="Existing authored description";
+    entity.publicPriorities=["Protect existing rural services"];
+  }
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"rich",flags),[]);
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"full",flags),[need]);
+  for (const entity of [...actor.parties,...actor.powerBlocs]) entity.publicForeignPolicy=["No independent external mandate is established in the scenario."];
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"full",flags),[]);
+  assert.ok(assessPoliticalGenerationNeeds(null,"full",flags).includes(need));
+});
+
+test("PW-G2 public context targets exclude residual rows, never named minority forces",()=>{
+  const actor={parties:[{id:"other",name:"Other",residual:true},{id:"minor",name:"Minor party",publicDescription:"Party",publicPriorities:["Domestic issue"]}],powerBlocs:[{id:"army",name:"Military"}]};
+  assert.deepEqual(politicalPublicContextTargets(actor,"rich"),[{collection:"powerBlocs",id:"army",fields:["publicDescription","publicPriorities"]}]);
+  assert.deepEqual(politicalPublicContextTargets(actor,"full"),[{collection:"parties",id:"minor",fields:["publicForeignPolicy"]},{collection:"powerBlocs",id:"army",fields:["publicDescription","publicPriorities","publicForeignPolicy"]}]);
+});
+
+test("PW-G2 generated non-text public fields cannot pass via normalizer string coercion",()=>{
+  const existingActor={polityKey:"A",politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic"},parties:[{id:"a",name:"Party A"}]};
+  for(const patch of [{publicDescription:{}},{publicPriorities:[false]},{publicForeignPolicy:42},{publicForeignPolicy:[{}]}]){
+    const result=validatePoliticalGenerationProposal({schemaVersion:1,polityKey:"A",scenarioDate:"2026-01-01",depth:"full",provenance:{source:"generated",confidence:"high"},actorPatch:{parties:[{id:"a",...patch}]}},{polityKey:"A",scenarioDate:"2026-01-01",depth:"full",existingActor});
+    assert.equal(result.ok,false);
+    assert.ok(result.errors.some(error=>error.includes(Object.keys(patch)[0])),JSON.stringify(result.errors));
+  }
+});
+
+test("PW-G3 seat accounting is independent of polling, preserves zero and reports unknown allocations",()=>{
+  const actor={government:{legislatureSeats:100},parties:[{id:"a",seats:73,support:{percent:90}},{id:"b",seats:0,support:{percent:8}},{id:"c",seats:null}]};
+  assert.deepEqual(assessPoliticalLegislativeCoverage(actor),{status:"unaccounted",capacity:100,recorded:73,unaccounted:27,unknownPartyIds:["c"]});
+  actor.parties[2].seats=27;
+  assert.equal(assessPoliticalLegislativeCoverage(actor).status,"accounted");
+  actor.parties[2].seats=28;
+  assert.equal(assessPoliticalLegislativeCoverage(actor).status,"overallocated");
+  delete actor.government.legislatureSeats;
+  assert.equal(assessPoliticalLegislativeCoverage(actor).status,"unknown");
+});
+
+test("PW-G3 generator rejects malformed seats and new over-allocation, preserves authored partial state",()=>{
+  const existingActor={polityKey:"A",politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",legislatureSeats:100},parties:[{id:"a",name:"Party A",seats:73,support:{percent:90}}]};
+  const run=patch=>validatePoliticalGenerationProposal({schemaVersion:1,polityKey:"A",scenarioDate:"2026-01-01",depth:"full",provenance:{source:"generated",confidence:"high"},actorPatch:patch},{polityKey:"A",scenarioDate:"2026-01-01",depth:"full",existingActor,allowEntityExpansion:true});
+  for(const seats of [28,27.5,false,null,"",{}])assert.equal(run({parties:[{id:"b",name:"Party B",seats}]}).ok,false,String(seats));
+  const result=run({parties:[{id:"b",name:"Party B",seats:27}]});
+  assert.equal(result.ok,true,JSON.stringify(result.errors));
+  assert.equal(result.actor.parties[0].seats,73);
+  assert.equal(result.actor.parties[0].support.percent,90);
+  assert.equal(assessPoliticalLegislativeCoverage(result.actor).status,"accounted");
+  const unrelated=run({parties:[{id:"a",publicDescription:"Existing party"}]});
+  assert.equal(unrelated.ok,true);
+  assert.ok(unrelated.warnings.some(w=>w.includes("27 legislature seats unaccounted")));
+});
+
+test("PW-G3 an authorized legislative review reopens a sufficient polling roster and requests new-entity profiles",()=>{
+  const actor={politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",legislatureSeats:100,ideology:"Pragmatic",rulingPartyIds:["a"]},parties:[{id:"a",name:"Party A",seats:73,support:{percent:90},ideology:"Agrarian",publicDescription:"Party A",publicPriorities:["Defend rural schools"],publicForeignPolicy:["Regional trade"],politicalResponse:{issues:{reform:{position:30}}}}],traits:{pragmatism:60},goals:["Energy"],fears:["Isolation"],ambitions:["Trade"],perceptions:{B:{threat:25}},domesticPressures:["Prices"]};
+  const flags={behaviorallyCompleteStandard:true,requireRepresentationCoverage:true};
+  assert.deepEqual(assessPoliticalGenerationNeeds(actor,"full",flags),[]);
+  const needs=assessPoliticalGenerationNeeds(actor,"full",{...flags,reviewLegislativeCoverage:true});
+  for(const need of [POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES,POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE,POLITICAL_GENERATION_NEEDS.RESPONSE_PROFILES,POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT])assert.ok(needs.includes(need),need);
+});
+
+test("PW-G3 generated competitive allocation never exceeds the remaining capacity through rounding",()=>{
+  const existing={polityKey:"A",politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic"},parties:[{id:"fixed",name:"Fixed",support:{percent:90}},...Array.from({length:18},(_,i)=>({id:"p"+i,name:"Party "+i}))]};
+  const result=completeGeneratedPoliticalLandscapePatch(existing,{parties:existing.parties.slice(1).map(p=>({id:p.id,support:{percent:5,basis:"generated-estimate"}}))});
+  const units=result.patch.parties.reduce((sum,p)=>sum+Math.round(p.support.percent*10),0);
+  assert.equal(units,100);
+  assert.equal(existing.parties[0].support.percent,90);
+});
+
+test("PW-G3 generation cannot introduce or increase an overfull competitive roster",()=>{
+  const existingActor={polityKey:"A",politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic"},parties:[{id:"a",name:"Party A",support:{percent:90}}]};
+  const run=patch=>validatePoliticalGenerationProposal({schemaVersion:1,polityKey:"A",scenarioDate:"2026-01-01",depth:"full",provenance:{source:"generated",confidence:"high"},actorPatch:patch},{polityKey:"A",scenarioDate:"2026-01-01",depth:"full",existingActor,allowEntityExpansion:true});
+  assert.equal(run({parties:[{id:"b",name:"Party B",support:{percent:15}}]}).ok,false);
+  assert.equal(run({parties:[{id:"b",name:"Party B",support:{percent:10}}]}).ok,true);
+  existingActor.parties.push({id:"legacy",name:"Legacy party",support:{percent:20}});
+  assert.equal(run({parties:[{id:"a",publicDescription:"Authored legacy shares preserved"}]}).ok,true);
+  assert.equal(run({parties:[{id:"b",name:"Party B",support:{percent:1}}]}).ok,false);
 });

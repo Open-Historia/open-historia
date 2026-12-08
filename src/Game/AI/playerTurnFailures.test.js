@@ -165,7 +165,8 @@ test("the hold comes before anything is written, and before the board is asked",
     const apply = section("const applySimulationResult = async", "\nexport const ");
     const hold = apply.indexOf("throw playerEventsHeldError(playerFailures)");
     assert.ok(hold > 0, "the apply holds on the player's failures");
-    assert.ok(hold > apply.indexOf("settleOrders("), "once the orders are settled");
+    const settlement = apply.indexOf("settleActorActions(");
+    assert.ok(settlement >= 0 && hold > settlement, "once the controlling government orders are settled");
     assert.ok(hold < apply.indexOf("const { ops, skipped } = reviewedProjectOps("), "before the board");
     assert.ok(hold < apply.indexOf("await runProjectsEngine("), "and before the projects engine");
     assert.ok(hold < apply.indexOf("await writeCanonicalTurnState("), "before the write");

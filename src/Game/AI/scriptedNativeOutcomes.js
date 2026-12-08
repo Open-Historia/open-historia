@@ -1,7 +1,12 @@
 /*! Open Historia - authoritative authored native ledger outcomes. AGPL-3.0-or-later. */
 // Authored rows are scenario data, not additional writable event-impact families.
 // Receipts are ephemeral until the ordinary atomic turn commit succeeds.
-import { impactRowProblems, nativeScriptedImpactRows } from "../../../server/scriptedImpacts.js";
+import { impactRowProblems, isScriptedOfficeImpact, isScriptedPartyImpact, isScriptedPoliticalImpact, nativeScriptedImpactRows, scriptedPoliticalRowsConflict } from "../../../server/scriptedImpacts.js";
+import { applyPoliticalActorOperation, validatePoliticalActorOperationShape } from "../../runtime/politicalActorOps.js";
+import { getPoliticalProfile, resolvePoliticalParty } from "../../runtime/politicalActors.js";
+import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
+import { settleGeneratedPoliticalEvent } from "./politicalClaimRepair.js";
+import { exactScriptedParty, scriptedPoliticalOperation, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, sameScriptedPoliticalReceipt } from "../../runtime/scriptedPoliticalOutcomes.js";
 import { resolveScriptedPolityIdentity } from "./scriptedEventResolution.js";
 import { beatIsWritten } from "./worldDirection.js";
 import { applyWarUpdates, decodeWarUpdates } from "./nativeWarLedger.js";
@@ -15,6 +20,7 @@ import {
   verifyCapitalRelocation,
 } from "./scriptedCapitalRelocation.js";
 import { compareGameDates } from "../../runtime/gameDates.js";
+import { sortTimelineEventsChronologically } from "../../runtime/timelineOrder.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").trim();
@@ -36,10 +42,15 @@ const activePuppets = (world) => list(world?.puppets).filter((row) => row.status
 // Coverage is checked against the actual committed date window, including
 // fallback/non-validator paths. A missing or duplicated requirement is fatal.
 export const verifyNativeScriptedCoverage = (beats, requirements) => {
-  const expected = list(beats).flatMap((beat) => nativeScriptedImpactRows(beat).map(({ row, key }) => ({ beat, key, type: row.type })));
+  const expected = list(beats).flatMap((beat) => nativeScriptedImpactRows(beat).map(({ row, key }) => ({ beat, key, type: row.type, row })));
   const actual = list(requirements);
-  for (const { beat, key, type } of expected) {
-    if (actual.filter((req) => req.beatId === beat.id && req.key === key && req.type === type && req.date === beat.date).length !== 1) {
+  for (const { beat, key, type, row } of expected) {
+    if (actual.filter((req) => req.beatId === beat.id && req.key === key && req.type === type && req.date === beat.date
+      && (!isScriptedPoliticalImpact(type) || (req.office === row.office && req.authoredPolity === row.polity
+        && req.leader === (type === "appoint_officeholder" ? row.leader : undefined)
+        && req.partyId === row.partyId
+        && req.seats === (type === "set_party_seats" ? Number(row.seats) : undefined)
+        && req.percent === (type === "set_party_support" ? Number(row.percent) : undefined)))).length !== 1) {
       fail(beat, "The accepted segment is missing an exact native outcome receipt.");
     }
   }
@@ -58,6 +69,16 @@ export const hasNativeScriptedOutcomes = (beats) => list(beats).some(
 
 // Description from authored rows only. No request spent to interpret a row.
 export const describeNativeScriptedOutcomes = (beat) => nativeScriptedImpactRows(beat).map(({ row }) => {
+  if (isScriptedPartyImpact(row.type)) {
+    const subject = `${row.polity}'s party (ID: ${row.partyId})`;
+    if (row.type === "set_party_seats") return `${subject} receives ${row.seats} legislative seats`;
+    if (row.type === "set_party_support") return `${subject} has ${row.percent}% popular support`;
+    return `${subject} is dissolved`;
+  }
+  if (isScriptedOfficeImpact(row.type)) {
+    const office = row.office === "headOfState" ? "head of state" : "head of government";
+    return row.type === "appoint_officeholder" ? `${row.leader} becomes ${row.polity}'s ${office}` : `${row.polity}'s ${office} office becomes vacant`;
+  }
   if (row.type === "start_war") {
     return `${row.actor || "(missing country)"} declares war on ${row.opponent || "(missing country)"}`;
   }
@@ -90,8 +111,41 @@ const puppetRecord = (req, eventId) => ({
   note: "Authored scenario subordination.",
 });
 
-const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regionCatalog = [], cityContext = null } = {}) => {
+const holdPoliticalOutcome = (beat, reason) => {
+  const error = new Error(`Scripted event "${beat.title || beat.id}" (${beat.date}): ${reason}`);
+  error.holdPoliticalOutcome = true;
+  throw error;
+};
+
+// Authoring errors must hold, not be mistaken for a campaign drifting away
+// from a valid scenario. Conflicting writes on one event are ambiguous.
+const validateAuthoredPoliticalRows = (beat, rows, world, priorLifecycle = []) => {
+  const occupied = [];
+  const selected = list(beat.outcomes).find(outcome => outcome.id === beat.selectedOutcomeId);
+  const changes = [...list(beat.impacts?.polityChanges), ...list(selected?.impacts?.polityChanges)];
+  const legacyLeadership = changes.filter(change => clean(change.stats?.leader));
+  for (const {row} of rows.filter(entry => isScriptedPoliticalImpact(entry.row.type))) {
+    const missing = impactRowProblems(row);
+    if (missing.length) holdPoliticalOutcome(beat, `Incomplete or invalid political fields: ${missing.join(", ")}.`);
+    if (isScriptedOfficeImpact(row.type) && legacyLeadership.some(change => samePolity(world, change.code, row.polity) || clean(change.code) === row.polity)) {
+      holdPoliticalOutcome(beat, "An exact office outcome cannot be combined with a legacy generic leader change for the same polity.");
+    }
+    const polity = identity(world, row.polity) || row.polity;
+    if ([...priorLifecycle, ...changes].some(change =>
+      ["create", "restore", "dissolve"].includes(clean(change.operation).toLowerCase())
+      && (samePolity(world, change.code, row.polity) || clean(change.code) === row.polity))) {
+      holdPoliticalOutcome(beat, "An authored political outcome requires an already-established active polity; same-turn founding, restoration or dissolution must be settled first.");
+    }
+    if (occupied.some(other => other.polity === polity && scriptedPoliticalRowsConflict(other.row, row))) {
+      holdPoliticalOutcome(beat, "Conflicting authored office or party outcomes on one event.");
+    }
+    occupied.push({polity, row});
+  }
+};
+
+const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regionCatalog = [], cityContext = null, priorLifecycle = [] } = {}) => {
   const rows = nativeScriptedImpactRows(beat);
+  validateAuthoredPoliticalRows(beat, rows, startPreview, priorLifecycle);
   if (rows.filter(({ row }) => row.type === "start_war").length > 1) {
     fail(beat, "Only one war declaration may be attached to one event.");
   }
@@ -100,6 +154,29 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
   for (const { row, key } of rows) {
     const missing = impactRowProblems(row);
     if (missing.length) fail(beat, `Incomplete or invalid ${row.type} fields: ${missing.join(", ")}.`);
+
+    if (isScriptedPoliticalImpact(row.type)) {
+      const a = identity(preview, row.polity);
+      if (!a) fail(beat, "The selected polity is not active in this campaign.");
+      if (isScriptedPartyImpact(row.type) && !exactScriptedParty(preview, a, row.partyId)) {
+        holdPoliticalOutcome(beat, `No exact party ID "${row.partyId}" exists in ${a}.`);
+      }
+      const req = {type: row.type, beatId: beat.id, title: beat.title, date: beat.date, key, a,
+        authoredPolity: row.polity,
+        ...(isScriptedOfficeImpact(row.type) ? {office: row.office} : {partyId: row.partyId}),
+        ...(row.type === "appoint_officeholder" ? {leader: row.leader} : {}),
+        ...(row.type === "set_party_seats" ? {seats: Number(row.seats)} : {}),
+        ...(row.type === "set_party_support" ? {percent: Number(row.percent)} : {})};
+      const packed = scriptedPoliticalOperation(req);
+      const next = {...preview, politicalActors: structuredClone(preview.politicalActors)};
+      const result = applyPoliticalActorOperation(next, {...JSON.parse(packed.argsJson), op: packed.op, polityKey: packed.polityKey});
+      if (!result.applied) holdPoliticalOutcome(beat, result.error || "Native political mutation refused the outcome.");
+      try { verifyScriptedPoliticalState(req, next); }
+      catch (error) { holdPoliticalOutcome(beat, error.message); }
+      preview = next;
+      beatRequirements.push(req);
+      continue;
+    }
 
     if (row.type === "relocate_capital") {
       const req = prepareCapitalRelocation(
@@ -181,16 +258,24 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
   return { preview, requirements: beatRequirements };
 };
 
+const authoredLifecycle = beat => {
+  const branch = list(beat?.outcomes).find(outcome => outcome.id === beat.selectedOutcomeId);
+  return [...list(beat?.impacts?.polityChanges), ...list(branch?.impacts?.polityChanges)]
+    .filter(change => ["create", "restore", "dissolve"].includes(clean(change.operation).toLowerCase()));
+};
+
 // The editor may retain incomplete rows while an author is working. An eligible
 // beat with such a row must never silently turn into prose-only history.
 export const prepareNativeScriptedOutcomes = (beats, world, options = {}) => {
   const priorRequirements = list(options.priorRequirements);
   const requirements = [];
+  const priorLifecycle = [];
   let preview = world;
   for (const beat of [...list(beats)].sort((left, right) => compareGameDates(left.date, right.date))) {
-    const result = prepareSingleBeatOutcomes(beat, preview, [...priorRequirements, ...requirements], options);
+    const result = prepareSingleBeatOutcomes(beat, preview, [...priorRequirements, ...requirements], {...options, priorLifecycle});
     preview = result.preview;
     requirements.push(...result.requirements);
+    priorLifecycle.push(...authoredLifecycle(beat));
   }
   return requirements;
 };
@@ -203,29 +288,111 @@ export const partitionPreparedNativeScriptedOutcomes = (beats, world, options = 
   const requirements = [];
   const eligibleBeats = [];
   const skippedBeats = [];
+  const priorLifecycle = [];
   let preview = world;
 
   for (const beat of [...list(beats)].sort((left, right) => compareGameDates(left.date, right.date))) {
     const rows = nativeScriptedImpactRows(beat);
     if (!rows.length) {
       eligibleBeats.push(beat);
+      priorLifecycle.push(...authoredLifecycle(beat));
       continue;
     }
     try {
-      const result = prepareSingleBeatOutcomes(beat, preview, [...priorRequirements, ...requirements], options);
+      const result = prepareSingleBeatOutcomes(beat, preview, [...priorRequirements, ...requirements], {...options, priorLifecycle});
       preview = result.preview;
       requirements.push(...result.requirements);
       eligibleBeats.push(beat);
+      priorLifecycle.push(...authoredLifecycle(beat));
     } catch (error) {
+      if (error?.holdPoliticalOutcome) throw error;
       skippedBeats.push({ beat, reason: error?.message || "Native scripted outcome preconditions were not met." });
     }
   }
   return { requirements, eligibleBeats, skippedBeats };
 };
 
+// The author owns only the named office on the bound event. Preserve all
+// unrelated model effects, including other fields of a mixed government patch.
+const bindPoliticalOffice = (event, req, world) => {
+  const a = identity(world, req.a);
+  if (!a) fail(req, "The authored office polity cannot be resolved at its event.");
+  const bound = {...req, a, eventId: event.id};
+  const impacts = event.impacts || (event.impacts = {});
+  const kept = [];
+  for (const entry of list(impacts.politicalActorOps)) {
+    if (identity(world, entry?.polityKey) !== a || !["replace-leader", "set-government"].includes(entry.op)) {
+      kept.push(entry);
+      continue;
+    }
+    let args;
+    try { args = JSON.parse(entry.argsJson); } catch { fail(req, "A competing office operation contains invalid JSON."); }
+    if (!args || typeof args !== "object" || Array.isArray(args)) fail(req, "A competing office operation has invalid arguments.");
+    const error = validatePoliticalActorOperationShape({...args, op: entry.op, polityKey: entry.polityKey}, {allowNativeDerived: false});
+    if (error) fail(req, error);
+    if (entry.op === "replace-leader") {
+      if (args.office !== req.office) kept.push(entry);
+      continue;
+    }
+    const patch = {...args.patch};
+    delete patch[req.office];
+    delete patch[req.office + "Id"];
+    if (Object.keys(patch).length) kept.push({...entry, argsJson: JSON.stringify({...args, patch})});
+  }
+  impacts.politicalActorOps = [...kept, scriptedPoliticalOperation(bound)];
+  return bound;
+};
+
+// Party field ownership is independent of government membership and of other
+// party fields. Destruction/recreation conflicts require a coherent new answer.
+const bindPoliticalParty = (event, req, world) => {
+  const a = identity(world, req.a);
+  if (!a || !exactScriptedParty(world, a, req.partyId)) fail(req, "The authored exact party ID is missing at its event.");
+  const bound = {...req, a, eventId: event.id};
+  const actor = getPoliticalProfile(world, a);
+  const impacts = event.impacts || (event.impacts = {});
+  const kept = [];
+  for (const entry of list(impacts.politicalActorOps)) {
+    if (identity(world, entry?.polityKey) !== a || !["update-party", "set-party-support", "dissolve-party", "create-party"].includes(entry.op)) {
+      kept.push(entry);
+      continue;
+    }
+    let args;
+    try { args = JSON.parse(entry.argsJson); } catch { fail(req, "A competing party operation contains invalid JSON."); }
+    if (!args || typeof args !== "object" || Array.isArray(args)) fail(req, "A competing party operation has invalid arguments.");
+    const error = validatePoliticalActorOperationShape({...args, op: entry.op, polityKey: entry.polityKey}, {allowNativeDerived: false});
+    if (error) fail(req, error);
+    if (entry.op === "create-party") {
+      if ([args.party?.id, args.party?.name].some(token => resolvePoliticalParty(actor, token)?.id === req.partyId)) {
+        fail(req, "A generated party creation conflicts with the authored existing party outcome.");
+      }
+      kept.push(entry);
+      continue;
+    }
+    if (resolvePoliticalParty(actor, args.partyId || args.party)?.id !== req.partyId) {
+      kept.push(entry);
+      continue;
+    }
+    if (entry.op === "dissolve-party") {
+      if (req.type !== "dissolve_party") fail(req, "A generated dissolution conflicts with the authored party reading.");
+      continue;
+    }
+    if (entry.op === "set-party-support" && req.type === "set_party_support") continue;
+    if (entry.op === "update-party" && req.type !== "dissolve_party") {
+      const patch = {...args.patch};
+      delete patch[req.type === "set_party_seats" ? "seats" : "support"];
+      if (Object.keys(patch).length) kept.push({...entry, argsJson: JSON.stringify({...args, patch})});
+      continue;
+    }
+    kept.push(entry);
+  }
+  impacts.politicalActorOps = [...kept, scriptedPoliticalOperation(bound)];
+  return bound;
+};
+
 // The candidate already has its model ledger links pinned by ID. Author rows
 // replace duplicate model starts, not independent declarations elsewhere.
-export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world) => {
+export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world, { onPoliticalRefused = null } = {}) => {
   const events = list(candidate.events);
   const bound = [];
   const authoredWars = [];
@@ -244,6 +411,10 @@ export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world
     // Date is a native authoring contract for this outcome, even in generated text mode.
     event.date = req.date;
 
+    if (isScriptedPoliticalImpact(req.type)) {
+      bound.push({...req, eventId});
+      continue;
+    }
     if (req.type === "start_war") {
       const duplicates = wars.filter(
         (war) => war.op === "start" && (opposingInWar(world, war, req.a, req.b) || list(war.eventIds).includes(eventId)),
@@ -277,6 +448,37 @@ export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world
     bound.push({ ...req, eventId });
   }
 
+  // Bind political outcomes against the same chronological identity view as
+  // segment validation. All authored dates are pinned before this pass.
+  if (bound.some(req => isScriptedPoliticalImpact(req.type))) {
+    const ordered = {events: [...events]};
+    sortTimelineEventsChronologically(ordered);
+    let politicalWorld = world;
+    const partyEventIds = new Set(bound.filter(req => isScriptedPartyImpact(req.type)).map(req => req.eventId));
+    const lastPartyIndex = ordered.events.findLastIndex(event => partyEventIds.has(event.id));
+    for (const [index, event] of ordered.events.entries()) {
+      politicalWorld = previewPoliticalRenames(politicalWorld, event);
+      for (let i = 0; i < bound.length; i++) {
+        const req = bound[i];
+        if (isScriptedPoliticalImpact(req.type) && req.eventId === event.id) {
+          bound[i] = isScriptedPartyImpact(req.type) ? bindPoliticalParty(event, req, politicalWorld) : bindPoliticalOffice(event, req, politicalWorld);
+        }
+      }
+      // Only earlier operations are needed to resolve later party references.
+      // Renames for this event were already applied above.
+        if (index < lastPartyIndex) {
+          if (typeof onPoliticalRefused === "function") {
+            const settled=settleGeneratedPoliticalEvent(politicalWorld,event,{scriptedNativeOutcomes:bound});
+            politicalWorld=settled.world;
+            if(event.impacts&&(Array.isArray(event.impacts.politicalActorOps)||settled.operations.length))event.impacts.politicalActorOps=settled.operations;
+            for(const refusal of settled.refused)onPoliticalRefused(event,refusal);
+          } else politicalWorld = advancePoliticalActorPreview(politicalWorld, [
+            {...event, impacts: {...event.impacts, polityChanges: []}},
+          ]);
+        }
+    }
+  }
+
   if (bound.some((req) => req.type === "start_war")) candidate.warUpdates = [...authoredWars, ...wars];
   if (bound.some((req) => req.type === "install_puppet")) candidate.puppetUpdates = [...authoredPuppets, ...puppets];
   return bound;
@@ -285,10 +487,15 @@ export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world
 // Prove the author row survived the ordinary ledger settlement/limits, before
 // segment acceptance. Do not trust a count of applied records alone.
 export const verifyNativeScriptedRecords = (requirements, candidate, world) => {
+  if (list(requirements).some(req => isScriptedPoliticalImpact(req.type))) {
+    advancePoliticalActorPreview(world, candidate.events, {scriptedNativeOutcomes: requirements});
+  }
   for (const req of list(requirements)) {
     const events = list(candidate.events).filter((event) => event.id === req.eventId && event.date === req.date);
     if (events.length !== 1) fail(req, "The authored source event was removed or changed.");
-    if (req.type === "start_war") {
+    if (isScriptedPoliticalImpact(req.type)) {
+      verifyScriptedPoliticalRecord(req, events[0]);
+    } else if (req.type === "start_war") {
       const records = list(candidate.warUpdates).filter(
         (war) => war.id === req.warId && war.op === "start" && list(war.eventIds).includes(req.eventId),
       );
@@ -329,11 +536,16 @@ export const remapNativeScriptedOutcomes = (requirements, idMap) => list(require
 
 // The last gate is on actual canonical ledgers and timeline, not the proposal.
 // An author may not receive a successful one-time receipt for an absent effect.
-export const verifyNativeScriptedOutcomes = (requirements, world, events, { checkEventWar = true } = {}) => {
+export const verifyNativeScriptedOutcomes = (requirements, world, events, { checkEventWar = true, appliedPoliticalOutcomes = [] } = {}) => {
   for (const req of list(requirements)) {
     const matching = list(events).filter((event) => event.id === req.eventId && event.date === req.date);
     if (matching.length !== 1) fail(req, "The authored event is missing from the canonical timeline.");
-    if (req.type === "start_war") {
+    if (isScriptedPoliticalImpact(req.type)) {
+      verifyScriptedPoliticalRecord(req, matching[0]);
+      if (list(appliedPoliticalOutcomes).filter(receipt => sameScriptedPoliticalReceipt(receipt, req)).length !== 1) {
+        fail(req, "The authored political outcome lacks an exact applied receipt.");
+      }
+    } else if (req.type === "start_war") {
       const war = list(world.wars).find((entry) => entry.id === req.warId);
       if (
         !war

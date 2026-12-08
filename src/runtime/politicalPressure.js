@@ -2,31 +2,9 @@
 
 export const POLITICAL_PRESSURE_STATE_VERSION = 1;
 
-// Known axes are documentation and editor affordances, not an exhaustive allow-list.
-// Scenarios may define additional sparse issue keys. Positive/negative describe the
-// direction encoded by `lean`; salience/strain are independent magnitudes.
-export const POLITICAL_PRESSURE_AXES = Object.freeze({
-  immigration: Object.freeze({ negative: "more open", positive: "more restrictive" }),
-  sovereignty: Object.freeze({ negative: "deeper integration", positive: "greater national sovereignty" }),
-  security: Object.freeze({ negative: "restraint/de-escalation", positive: "hardline/security-first" }),
-  national_identity: Object.freeze({ negative: "cosmopolitan/pluralist", positive: "nationalist/identity-first" }),
-  social_order: Object.freeze({ negative: "social liberalisation", positive: "traditional/order-first" }),
-  economic_intervention: Object.freeze({ negative: "market-oriented", positive: "state intervention/redistribution" }),
-  inequality: Object.freeze({ negative: "accept existing distribution", positive: "redistribution/economic equality" }),
-  corruption: Object.freeze({ negative: "status quo tolerance", positive: "anti-corruption/reform demand" }),
-  institutional_trust: Object.freeze({ negative: "institutional confidence", positive: "institutional distrust" }),
-  regionalism: Object.freeze({ negative: "centralisation", positive: "regional autonomy/devolution" }),
-  religion: Object.freeze({ negative: "secularisation", positive: "greater religious/traditional role" }),
-  environment: Object.freeze({ negative: "growth/resource priority", positive: "environmental protection" }),
-  authoritarianism: Object.freeze({ negative: "liberal checks/pluralism", positive: "strong executive/order" }),
-  reform: Object.freeze({ negative: "institutional continuity", positive: "institutional reform/change" }),
-  war_weariness: Object.freeze({ negative: "continued mobilisation/escalation", positive: "peace/de-escalation demand" }),
-  economic_stress: Object.freeze({ negative: "economic confidence", positive: "economic anxiety/distress" }),
-  cost_of_living: Object.freeze({ negative: "price stability", positive: "cost-of-living pressure" }),
-  unemployment: Object.freeze({ negative: "labour-market confidence", positive: "employment insecurity" }),
-});
+import { normalizePoliticalIssueKey, canonicalPoliticalIssueKey, politicalIssueEntries } from "./politicalIssueRegistry.js";
+export { POLITICAL_PRESSURE_AXES } from "./politicalIssueRegistry.js";
 
-const ISSUE_KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const MAX_ISSUES = 24;
 const MAX_RECENT_SOURCES = 4;
 const DEFAULT_PERSISTENCE = 0.72;
@@ -46,11 +24,6 @@ const clampLean = (value, fallback = 0) => {
 const clampPersistence = (value, fallback = DEFAULT_PERSISTENCE) => {
   const number = Number(value);
   return Number.isFinite(number) ? Math.round(clamp(number, 0, 1) * 1000) / 1000 : fallback;
-};
-
-const normalizeIssueKey = (value) => {
-  const key = clean(value).toLocaleLowerCase().replace(/[\s.]+/g, "_");
-  return ISSUE_KEY_PATTERN.test(key) ? key : "";
 };
 
 const normalizeSource = (value) => {
@@ -104,7 +77,7 @@ export const normalizePoliticalPressureState = (value) => {
     : {};
   const issues = {};
   for (const [rawKey, rawIssue] of Object.entries(sourceIssues).slice(0, MAX_ISSUES)) {
-    const key = normalizeIssueKey(rawKey);
+    const key = normalizePoliticalIssueKey(rawKey);
     if (!key) continue;
     const issue = normalizePoliticalPressureIssue(rawIssue);
     if (issue.salience <= DROP_EPSILON && issue.strain <= DROP_EPSILON && Math.abs(issue.lean) <= DROP_EPSILON) continue;
@@ -120,7 +93,7 @@ export const normalizePoliticalPressureState = (value) => {
 
 export const normalizePoliticalPressureSignal = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const issue = normalizeIssueKey(value.issue || value.key);
+  const issue = canonicalPoliticalIssueKey(value.issue || value.key);
   if (!issue) return null;
 
   const salience = clampPercent(value.salience ?? value.salienceDelta ?? value.intensity, 0);
@@ -207,7 +180,7 @@ export const advancePoliticalPressureState = (
   const current = normalizePoliticalPressureState(inputState);
   const nextIssues = {};
 
-  for (const [key, issue] of Object.entries(current.issues)) {
+  for (const [key, issue] of politicalIssueEntries(current.issues)) {
     const decayed = decayIssue(issue, Math.max(0, Number(months) || 0));
     if (decayed.salience > DROP_EPSILON || decayed.strain > DROP_EPSILON || Math.abs(decayed.lean) > DROP_EPSILON) {
       nextIssues[key] = decayed;

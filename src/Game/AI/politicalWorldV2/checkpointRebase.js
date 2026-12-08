@@ -50,6 +50,7 @@ const activePolityKeys = (polities = []) => array(polities)
   .filter(Boolean);
 
 export const canSafelyRebasePoliticalWorldV2ReferenceCanon = (checkpoint, inputs) => {
+  if(Object.keys(checkpoint?.factDraftsByPolity||{}).length)return null;
   const freshWorld = inputs?.world || {};
   const freshCanon = readScenarioCanon(freshWorld);
   if (!freshCanon.initialized || activeReferencePackIds(freshCanon.canonContext).length === 0) return false;

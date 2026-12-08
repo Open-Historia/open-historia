@@ -28,16 +28,17 @@ test("the request asks for the four figures of every country at once, in one uni
     known: [{ name: "France", backend: { population: 39600000, gdp: 1.38e11, budgetBalance: -1, publicDebt: 66 } }],
   });
   assert.deepEqual(asked, ["German Empire", "Austria-Hungary", "Belgium"]);
-  assert.match(systemPrompt, /gdp: the size of its economy in a year, in ONE unit that you use for every polity of this world \(the unit of the polities already known, where some are shown\)\./);
-  assert.match(systemPrompt, /\{"countries":\[\{"country":"the exact name you were given","population":0,"gdp":0,"budgetBalance":0,"publicDebt":0\}\]\}/);
+  assert.match(systemPrompt, /full absolute annual nominal output in constant 2026 USD, not PPP/);
+  assert.match(systemPrompt, /\{"countries":\[\{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40\}\]\}/);
+  assert.doesNotMatch(systemPrompt, /"gdp":0/, "the first-reading example must not train the provider to use zero GDP");
   assert.match(systemPrompt, /One entry for every polity asked of, in the order given, each under the exact name given\./);
   // Who is asked of, with what its scenario's author gave; what is known already, for the unit and the scale.
   assert.ok(userMessage.includes("Game date: 1914-08-01"));
   assert.ok(userMessage.includes("ESTIMATE THESE:\n- German Empire\n- Austria-Hungary (its scenario gives its people as 51000000)\n- Belgium"));
   assert.ok(userMessage.includes('ALREADY KNOWN (for the unit and the scale; do not return these):\n- France: {"population":39600000,"gdp":138000000000,"budgetBalance":-1,"publicDebt":66}'));
   assert.ok(userMessage.includes("ERA & WORLD RULES:\nThe Great War"));
-  // With nothing known it is told to choose one unit; and never more than the most at once.
-  assert.ok(conflictBackendsRequest({ countries: [{ name: "X" }] }).userMessage.includes("No polity's figures are known yet: choose one unit for gdp and use it for all of these."));
+  // With nothing known the native unit is still fixed, as a plain count; never more than the most at once.
+  assert.ok(conflictBackendsRequest({ countries: [{ name: "X" }] }).userMessage.includes("No comparable backend is supplied: use the native constant 2026 USD accounting unit for all GDP estimates, as a plain count (not thousands, millions or billions)."));
   assert.equal(conflictBackendsRequest({ countries: Array.from({ length: 20 }, (_, index) => ({ name: `Country ${index}` })) }).asked.length, CONFLICT_BACKENDS_MOST);
   assert.equal(CONFLICT_BACKENDS_MOST, 8);
   // Nothing in it is an id.
@@ -79,9 +80,10 @@ test("it is one request, asked as a first reading is, and it overwrites nobody",
   assert.ok(body.includes('return firstReading("backends", "the countries in conflict", reason, async () => {'), "background AI, one at a time a campaign");
   assert.ok(body.includes("requestKind: BACKGROUND_REQUEST,"));
   assert.ok(body.includes("await waitForSimulationIdle();"));
-  // Asked only of those still without, and written only where there is still none.
-  assert.ok(body.includes("const wanted = names.filter((name) => !hasStatsBackend(sheetOf(world, name)));"));
-  assert.ok(body.includes("if (hasStatsBackend(latest.countryStats?.[key])) continue;"));
+  // Asked only of countries missing manpower or GDP-proxy economic readiness;
+  // existing canonical people and custom readings remain protected.
+  assert.ok(body.includes("const wanted = names.filter((name) => !hasConflictStatsBackend(sheetOf(world, name), fundingMode));"));
+  assert.ok(body.includes("if (hasConflictStatsBackend(latest.countryStats?.[key], fundingMode)) continue;"));
   // And no country in a conflict is asked for a whole sheet any more.
   assert.equal(turn.includes('void ensureCountryStatSheet(name, { reason: "in conflict with the player"'), false);
 });
@@ -100,7 +102,8 @@ test("in a scenario with a sheet of its own the one request writes both layers: 
   assert.match(systemPrompt, /The two layers are written TOGETHER, in this one answer\./);
   assert.match(systemPrompt, /For a polity marked `and its sheet`: after its four figures, write every value of the scenario's sheet in customStats, under the exact keys, so that the sheet says the same thing as the figures/);
   assert.match(systemPrompt, /For a polity whose sheet is shown: its sheet stands as it is\. Return its four figures only, agreeing with that sheet\./);
-  assert.match(systemPrompt, /\{"countries":\[\{"country":"the exact name you were given","population":0,"gdp":0,"budgetBalance":0,"publicDebt":0,"customStats":\{"legions":0\}\}\]\}/);
+  assert.match(systemPrompt, /\{"countries":\[\{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40,"customStats":\{"legions":0\}\}\]\}/);
+  assert.doesNotMatch(systemPrompt, /"gdp":0/, "custom scenario must not teach abbreviated or zero hidden GDP");
   assert.ok(userMessage.includes("THE SCENARIO'S OWN SHEET:\nlegions (Legions, 0 to 60): standing legions."));
   assert.ok(userMessage.includes('ESTIMATE THESE:\n- Parthia; and its sheet\n- Armenia; its sheet: {"legions":3,"grain":40}\n- Dacia (its scenario gives its people as 900000); and its sheet'));
   // An ordinary scenario is asked for nothing of the kind: its backend is part of the sheet it shows.
@@ -118,9 +121,10 @@ test("in a scenario with a sheet of its own the one request writes both layers: 
 
   // And it is kept as a whole sheet with both layers, dated as a first reading is; a sheet that was there is not written again.
   const turn = read("gameplay.js");
-  assert.ok(turn.includes("sheet: definition.custom ? { description: describeStatSheetDefinition(definition), keys } : null,"));
-  assert.ok(turn.includes("const values = definition.custom && customStats && !ownSheet(latest, name) ? normalizeCustomStatValues(customStats, definition) : null;"));
-  assert.ok(turn.includes("applyCountryStatPatchToWorld(latest, key, { ...(whole ? { customStats: values } : {}), ...statsBackendPatch(backend), ...rated }, whole"));
+  assert.ok(turn.includes("sheet: definition.custom ? { description: describeStatSheetDefinition(definition), keys, compositions: flattenStatSheetRows(definition)"));
+  assert.ok(turn.includes("const values = definition.custom && !hasCanonicalPopulation && customStats && !ownSheet(latest, name)"));
+  assert.ok(turn.includes("const missing = missingConflictBackendPatch(latest.countryStats?.[key], backend);"));
+  assert.ok(turn.includes("applyCountryStatPatchToWorld(latest, key, { ...(whole ? { customStats: values } : {}), ...missing, ...rated }, whole"));
 });
 
 test("weighing countries' military figures, the same request rates those of a country that has none, and they are kept on its sheet", () => {
@@ -146,5 +150,6 @@ test("weighing countries' military figures, the same request rates those of a co
   // In the game: rated only where the scenario weighs military figures and the country has none.
   const gameplay = fs.readFileSync(path.join(here, "gameplay.js"), "utf8");
   assert.ok(gameplay.includes("const rateMilitary = warSettingsOf(world).mechanics.military;"));
-  assert.ok(gameplay.includes("const rated = rateMilitary && military && !militaryLookup(latest)(name) ? { military } : {};"));
+  assert.ok(gameplay.includes("rated: hasMilitaryFigures(figuresOf(name))"));
+  assert.ok(gameplay.includes("const initialMilitary = rateMilitary ? missingInitialMilitaryFigures(military, militaryLookup(latest)(name)) : null;"));
 });

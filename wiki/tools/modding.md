@@ -1,0 +1,135 @@
+Mods add rules, figures, panels and events to every game you start with them turned on. They are
+written in the game's own small language, as **blocks** or as **text**: never as code, so a mod
+can never run anything on your device. The same language writes scenario
+[achievements](/wiki/achievements/) and scripted events.
+
+<p class="beta-note"><b>New on the alpha channel.</b> Mods arrive on the beta build when it next
+updates.</p>
+
+## The Modding tab
+
+Open **Modding** from the rail of the main menu. It lists every mod on this device. Each card shows
+the mod's icon, name, version, author and description, and a switch to turn it **on** or **off**.
+The arrows put mods in order: mods run in that order. A badge says whether the mod **changes the
+world** or only shows and counts (see below).
+
+**New mod** opens the mod editor on a fresh mod; **Import a mod file** installs a `.ohmod.json`
+file someone sent you. **Find mods in the Community tab** opens the **Mods** of the
+[Community tab](/wiki/community-hub/), where mods other players shared are installed and updated.
+
+## A stage, and buttons of its own
+
+A mod can have a **stage**: a window of sprites it plays frame by frame, with the keys and the mouse,
+like a Scratch project. In the mod editor, **Stage** gives the mod one: add sprites with costumes
+(your own PNG, JPEG, GIF or WebP pictures, or quick squares and circles), backdrops, and the stage's
+programs, in blocks or text. **Try it** plays the stage right there: press ▶, click the stage and use
+the keys.
+
+A stage's programs move, turn, size, show and hide sprites, change their costumes, copy them, write
+on the stage, and check what touches what, which colour a sprite stands on, the keys, the mouse and
+a timer. `forever` and `repeat until` take one round a frame; `wait 2 seconds` waits on the stage's
+own clock. A stage can read the game, but changes nothing itself: **tell the game** sends the mod a
+message, and the mod's programs may change the world from it.
+
+**Interface** gives the mod buttons and menus on the game's screen. Pressing one runs the mod's
+"when this mod's button on the game's screen is pressed" scripts, or opens the stage. The mod's
+programs can open the stage, send it messages, and show, hide or relabel the buttons. On a phone the
+stage shows arrow and space keys to hold.
+
+## Mods in scenarios
+
+A scenario can come with mods of its own. In the Workshop, a scenario's **Mods** tab (in **Rules and
+AI**, beside **Achievements**) lists them: **Add a mod** makes one, **Import a mod file** adds one,
+and **Edit** opens it in the mod editor. Save the scenario to keep them.
+
+They travel with the scenario wherever it goes, the community hub included, and run in every game
+started from it, before the mods you turned on yourself. The new game's last step lists them, marked
+as the scenario's. If one of them changes the world, games of that scenario earn only its own
+achievements, and both the Mods tab and the new game say so.
+
+## Starting a game with mods
+
+When you start a new game, the last step (the difficulty) lists the mods that will apply: the
+scenario's own first, then the ones turned on now, in their order. The game keeps that list in its save. Turning a mod off later does not
+change games already made; they keep their own.
+
+When you open a game and one of its mods is missing on this device, or is not the copy the game was
+made with, the game says so and carries on: without the missing one, and with the copy installed now.
+
+## What a mod can do
+
+* **Its own figures**: a number for every country, such as *Faith* or *Prestige*, with a starting
+  value and bounds. They show in the [country panel](/wiki/statistics/) under the mod's name.
+* **AI rules**: sentences added to the AI's instructions in every game using the mod, as rules of
+  that game. At most 8 rules and 2,000 letters a mod; all the mods of one game together add at most
+  4,000.
+* **Panels**: a **Mods** button in the game opens them. A panel shows words, the player's figures of
+  the mod, counts its programs keep, and **buttons** that run the mod.
+* **Programs**: what the mod does. A program starts on a **trigger** (time passing, a war starting, a
+  treaty signed, a region changing hands, a button pressed, a date…), reads the world, waits, rolls
+  chances, asks the player questions, shows messages, and can change the world: figures, regions,
+  wars, treaties, relations and units, an event written into the history, a line the AI is told.
+
+Everything a program does to the world goes through the same rules the game uses for its own
+changes. The AI is told what happened and writes what follows; it never decides whether it happens.
+A program that would run forever is stopped at its budget, and a mod that cannot be read is refused
+with its reasons and never runs: a mod can never break a turn.
+
+## Mods and achievements
+
+A mod that **changes the world** (any program that changes figures, the map, wars, treaties, units
+or the history, or any AI rule) means a game using it earns **only its scenario's achievements**,
+never the game's own, for good. The Modding tab and the new-game step say so before you start. A
+mod that only shows things (messages, notices, questions, panels, its own figures and counts) leaves
+every achievement as it was.
+
+## Writing a program
+
+Every program can be edited as **Blocks** or as **Text**, and you can switch at any time. Nothing is
+lost either way: comments you write in the text are kept as notes in the blocks.
+
+The text view is a small scripting language:
+
+```
+// Faith rises in peace and falls in war.
+when turn (time) {
+  if atWar(player) {
+    changeModStat(player, "Faith", -2)
+  } else {
+    changeModStat(player, "Faith", 1)
+  }
+}
+
+when panel button (press) if press.button == "Pray" {
+  changeModStat(player, "Faith", 5)
+}
+```
+
+It colours what you write, offers the scenario's countries, regions and events by name as you type,
+and marks a mistake where it is, in plain words. Text with a mistake keeps the blocks closed until
+it is fixed.
+
+**Test** runs the mod against one of your scenarios: fire a trigger, press its buttons, answer its
+questions and move time on, and see what it did and why anything was refused. Nothing in the
+scenario changes.
+
+## Describe it
+
+**Describe it** writes a program from your words: "every country has a Faith figure that rises in
+peace". It sends **one request** to your own AI connection, or two if the first answer needs fixing,
+and shows which connection and model will answer before anything is sent. The result opens as
+blocks for you to check: **Save** it or discard it. Nothing is kept on its own. **Change it with
+words** sends your current program with the change you ask for, and gives the whole program back.
+
+## Sharing mods
+
+* **Save as a file** saves the mod as a `.ohmod.json` file to send anyone.
+* **Publish to the community** saves the file and opens the hub's form, with the mod's details
+  filled in: drag the file in and post. The hub checks the file before anyone can install it.
+
+## Mods in shared games
+
+In a shared game the **host's** mods run, on the host's device, for the whole
+game. Every player sees the list of mods in the lobby before taking a seat. Nothing of a mod's
+programs, and no key, is ever sent to other players. A question a mod asks is answered with its
+first answer there.

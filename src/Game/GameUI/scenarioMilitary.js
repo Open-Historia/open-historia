@@ -20,13 +20,29 @@
 // Pure, and loads in plain Node: who to ask of next, and what an answer writes.
 
 import { collectScenarioPoliticalPolities } from "../../runtime/scenarioPolities.js";
+import { normalizeCountryStatSheet } from "../../runtime/countryStats.js";
 import { normalizeMilitaryStats } from "../../runtime/militaryStats.js";
-import { populationFigureOf } from "../../runtime/populationFigure.js";
+import { POPULATION_FIGURE_MOST, populationFigureOf } from "../../runtime/populationFigure.js";
 import { MILITARY_BATCH_MOST, ratedScaleOf, wantsRating } from "../AI/militaryRating.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+// Statistics is the opening population authority when authored. Keep legacy
+// values intact for older scenarios and group-specific demographics.
+export function scenarioMilitaryPopulation(world,key,group=false){
+ const legacyPopulation=populationFigureOf(world?.[group?"groups":"polityOverrides"]?.[key]);
+ const native=group?null:world?.startingStatBaselines?.[key]?.native;
+ if(Object.hasOwn(native??{},"totalPopulation")){
+  const value=native.totalPopulation;
+  if(!Number.isSafeInteger(value)||value<1||value>POPULATION_FIGURE_MOST)return {population:0,populationSource:"invalid",legacyPopulation,populationConflict:false};
+  return {population:value,populationSource:"statistics",legacyPopulation,populationConflict:legacyPopulation>0&&legacyPopulation!==value};
+ }
+ const existing=group?0:normalizeCountryStatSheet(world?.countryStats?.[key])?.population?.total;
+ if(Number.isSafeInteger(existing)&&existing>0)return {population:existing,populationSource:"statistics",legacyPopulation,populationConflict:legacyPopulation>0&&legacyPopulation!==existing};
+ return {population:legacyPopulation,populationSource:legacyPopulation?(group?"group":"legacy"):"missing",legacyPopulation,populationConflict:false};
+}
 
 // Every country and group of a scenario: [{ key, name, group, population, military, note }], the countries first,
 // each name once.
@@ -40,30 +56,30 @@ export const scenarioMilitaryRoster = (world = {}) => {
     const name = clean(record.name) || entry.polityKey;
     if (!name || seen.has(fold(name))) continue;
     seen.add(fold(name));
-    out.push({ key: entry.polityKey, name, group: false, population: populationFigureOf(record), military: normalizeMilitaryStats(record.military), note: clean(record.note) });
+    out.push({ key: entry.polityKey, name, group: false, ...scenarioMilitaryPopulation(world,entry.polityKey), military: normalizeMilitaryStats(record.military), note: clean(record.note) });
   }
   for (const [key, record] of Object.entries(isRecord(world?.groups) ? world.groups : {})) {
     const name = clean(record?.name) || key;
     if (!name || seen.has(fold(name))) continue;
     seen.add(fold(name));
-    out.push({ key, name, group: true, population: populationFigureOf(record), military: normalizeMilitaryStats(record?.military), note: clean(record?.description) });
+    out.push({ key, name, group: true, ...scenarioMilitaryPopulation(world,key,true), military: normalizeMilitaryStats(record?.military), note: clean(record?.description) });
   }
   return out;
 };
 
 // Whether a polity of the roster wants rating: a figure the AI rates that it lacks, or its people.
-export const wantsMilitaryRating = (entry) => wantsRating(entry?.military) || !(Number(entry?.population) > 0);
+export const wantsMilitaryRating = (entry, { includeReadiness = false } = {}) => wantsRating(entry?.military, { includeReadiness: includeReadiness && !entry?.group }) || !(Number(entry?.population) > 0);
 
 // The next request of a run: { polities } (up to MILITARY_BATCH_MOST to rate) or, nobody rated yet and more to rate
 // than one request takes, { pickFrom } (the strongest of them first); with `rated`, the scale, and `wanted`, the
 // roster's entries asked of. null when nothing is left.
 //   tried   the keys asked of already in this run: each is asked of once
 //   again   every polity rated afresh, those rated before the run too: the scale is then only those rated in it
-export const nextMilitaryRequest = (roster = [], { tried = new Set(), again = false } = {}) => {
-  const wanted = roster.filter((entry) => !tried.has(entry.key) && (again || wantsMilitaryRating(entry)));
+export const nextMilitaryRequest = (roster = [], { tried = new Set(), again = false, includeReadiness = false } = {}) => {
+  const wanted = roster.filter((entry) => !tried.has(entry.key) && (again || wantsMilitaryRating(entry, { includeReadiness })));
   if (wanted.length === 0) return null;
   const rated = ratedScaleOf(again ? roster.filter((entry) => tried.has(entry.key)) : roster, wanted.map((entry) => entry.name));
-  const asking = (entries) => entries.map(({ name, note, population }) => ({ name, note, population }));
+  const asking = (entries) => entries.map(({ name, note, population, group }) => ({ name, note, population, ...(includeReadiness && group ? { group: true } : {}) }));
   if (rated.length === 0 && wanted.length > MILITARY_BATCH_MOST) return { pickFrom: asking(wanted), rated, wanted };
   const batch = wanted.slice(0, MILITARY_BATCH_MOST);
   return { polities: asking(batch), rated, wanted: batch };
@@ -81,6 +97,7 @@ export const withMilitaryRatings = (world = {}, roster = [], ratings = [], { aga
   const byName = new Map(roster.map((entry) => [fold(entry.name), entry]));
   const polities = { ...(isRecord(world?.polityOverrides) ? world.polityOverrides : {}) };
   const groups = { ...(isRecord(world?.groups) ? world.groups : {}) };
+  let baselines=world.startingStatBaselines;
   const written = [];
   for (const rating of Array.isArray(ratings) ? ratings : []) {
     const entry = byName.get(fold(rating?.name));
@@ -91,12 +108,18 @@ export const withMilitaryRatings = (world = {}, roster = [], ratings = [], { aga
     const rated = rating.military ?? {};
     const military = normalizeMilitaryStats(again ? { ...had, ...rated } : { ...rated, ...had });
     if (military) record.military = military;
-    if (!(populationFigureOf(record) > 0) && Number(rating.population) > 0) record.population = Math.round(Number(rating.population));
+    if (scenarioMilitaryPopulation(world,entry.key,entry.group).populationSource==="missing" && Number.isSafeInteger(rating.population) && rating.population>=1 && rating.population<=POPULATION_FIGURE_MOST) {
+      if(entry.group)record.population=rating.population;
+      else {
+        const prior=baselines?.[entry.key]??{};
+        baselines={...baselines,[entry.key]:{...prior,native:{...prior.native,totalPopulation:rating.population}}};
+      }
+    }
     store[entry.key] = record;
     written.push(entry.key);
   }
   return {
-    world: { ...world, polityOverrides: polities, ...(isRecord(world?.groups) || Object.keys(groups).length > 0 ? { groups } : {}) },
+    world: { ...world, ...(baselines===undefined?{}:{startingStatBaselines:baselines}), polityOverrides: polities, ...(isRecord(world?.groups) || Object.keys(groups).length > 0 ? { groups } : {}) },
     written,
   };
 };

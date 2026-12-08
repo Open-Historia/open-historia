@@ -25,6 +25,7 @@ import { MILITARY_BATCH_MOST } from "../../Game/AI/militaryRating.js";
 import { POLL_LABEL_MAX_CHARS, POLL_OPTION_LIMIT, POLL_QUESTION_MAX_CHARS } from "../../runtime/chatThreads.js";
 import { DIFFICULTY_LEVELS } from "../../runtime/difficulty.js";
 import { PAY_FAILURE_KINDS, REASONING_SENT_MAX } from "../../Game/AI/roundCarrier.js";
+import { ACCOUNT_ID, ACCOUNT_NAME } from "../signaling/publicServers.js";
 
 const DIFFICULTY_IDS = Object.freeze(DIFFICULTY_LEVELS.map((level) => level.id));
 
@@ -96,7 +97,12 @@ const DIFFICULTY_IDS = Object.freeze(DIFFICULTY_LEVELS.map((level) => level.id))
 // Version 18: a player edits a queued order of their own in the Actions panel,
 // through "reword", which may give an order that opens a conversation a new
 // opening line (`chatStarter`).
-export const SHARED_GAME_VERSION = "18";
+// Version 19: public lobbies. The lobby's settings may say how players find
+// the game (`visibility`), and a seat whose player came in through a public
+// lobby names that player's account (`account`: its id and display name, as
+// the lobby stated them), so every screen can offer to report them. A screen
+// from before would refuse every lobby of such a game.
+export const SHARED_GAME_VERSION = "19";
 
 // The documents a player's view holds: the game itself first (a screen that
 // asks for one before the first view arrives waits for it), then the three a
@@ -116,10 +122,15 @@ export const VIEW_PARTS = Object.freeze({ feed: Object.freeze({ of: "world", key
 const EPOCH = str(24, { min: 1, pattern: /^[0-9a-z]+$/ });
 const REV = int(0, 2 ** 40);
 
-// A flag as the "flag" request carries it: an image as a data URL, scaled as
-// the flag picker scales an upload, or nothing.
+// A flag as the "flag" request carries it: a picture as a data URL, scaled as
+// the flag picker scales an upload, or nothing. Never SVG: no player's SVG is
+// drawn on another player's device (the owner, 2026-12-03 and 2026-12-07). A
+// page draws its own SVG flag as a PNG before it asks
+// (runtime/polityFlags.js setPolityFlag), a host does the same for the flags
+// of a view (host/engineMain.js), and a page keeps only pictures from a view
+// (client/remoteRuntime.js). An older build that still sends SVG is refused here.
 export const FLAG_IMAGE_MAX = 400_000;
-const FLAG_IMAGE = /^(data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/]+=*)?$/;
+const FLAG_IMAGE = /^(data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*)?$/;
 
 // The longest a conversation's name may be (the "thread" request's `title`).
 export const THREAD_TITLE_MAX = 120;
@@ -303,10 +314,10 @@ export const PLAYER_REQUESTS = Object.freeze({
     target: str(80), spy: str(160), story: str(300),
   }),
   // A country's stat sheet, when the player's Stats pane has none to show: the
-  // host writes it on its own AI key, or answers `{ answer: "own" }` when its
-  // setting leaves it to each player's own (settings.replies). A sheet that is
-  // there stands: there is nothing to ask for to have it written again.
-  sheet: obj({ t: literal("sheet"), id: REQUEST_ID, country: COUNTRY }),
+  // host writes it on its own AI key, or grants an eligible first reading to
+  // a grantVersion 1 device when settings.replies permits it. A whole sheet
+  // stands; a partial canonical record is repaired by the host.
+  sheet: obj({ t: literal("sheet"), id: REQUEST_ID, country: COUNTRY, grantVersion: literal(1) }, ["grantVersion"]),
   // With settings.replies "own": that sheet, written on the asker's own device
   // and AI key (Game/AI/gameplayLazy.js), with the continuity it was assessed
   // under and the rating of the country's intelligence service that came in
@@ -314,8 +325,8 @@ export const PLAYER_REQUESTS = Object.freeze({
   // that still has none, as the game merges its own reading.
   ownSheet: obj({
     t: literal("ownSheet"), id: REQUEST_ID, country: COUNTRY, sheet: json(8),
-    continuity: json(5), rating: int(0, 100, { nullable: true }),
-  }, ["continuity", "rating"]),
+    grant: HEX_ID(16), continuity: json(5), rating: int(0, 100, { nullable: true }),
+  }, ["grant", "continuity", "rating"]),
   // Countries' military figures, where the player's Stats pane has none to
   // rank or show (Game/AI/militaryRating.js): rated by the host's AI, twenty
   // to a request, or left to the asker's own device and key by the same
@@ -462,6 +473,12 @@ export const PLAYER_REQUESTS = Object.freeze({
   viewed: obj({ t: literal("viewed"), epoch: EPOCH, rev: REV, ok: bool() }),
 });
 
+// The account a player came in with through a public lobby, as the lobby
+// stamped it on their offer (session/host.js): its public id, which a report
+// names, and its display name. Whether the account is muted stays with the
+// host: it is nobody else's business. Private games have no accounts.
+export const SEAT_ACCOUNT = obj({ id: ACCOUNT_ID, name: ACCOUNT_NAME });
+
 const SEAT = obj({
   country: COUNTRY,
   name: str(40),
@@ -474,7 +491,9 @@ const SEAT = obj({
   // With settings.payment "cycle": its device has said it can pay for a round
   // (the "canPay" request), so it takes its turn.
   pays: bool(),
-}, ["pays"]);
+  // The player's account, in a game of the public lobbies.
+  account: SEAT_ACCOUNT,
+}, ["pays", "account"]);
 
 export const HOST_MESSAGES = Object.freeze({
   lobby: obj({
@@ -501,7 +520,20 @@ export const HOST_MESSAGES = Object.freeze({
     }, ["quietMinutes"]),
     // What the Game Master changed in this game, newest last (decision 8).
     gameMaster: list(GAME_MASTER_ENTRY, GAME_MASTER_LOG_MAX),
-  }, ["changes", "features", "rules", "gameMaster"]),
+    // The mods the host's game runs, on the host (runtime/language/programRuntime.js):
+    // every player sees them before taking a seat. Names and versions, and the
+    // names and bounds of the figures each keeps (world.modStats, by `id`), for
+    // every country panel: a mod's programs never leave the host. The
+    // scenario's own mods come first (fromScenario), then the host's general ones.
+    mods: list(obj({
+      name: str(80),
+      version: str(24),
+      changesWorld: bool(),
+      fromScenario: bool(),
+      id: str(48),
+      stats: list(obj({ id: str(40), name: str(40), initial: num(-1e9, 1e9), min: num(-1e9, 1e9), max: num(-1e9, 1e9), format: str(8, { enum: ["percent"] }) }, ["min", "max", "format"]), 16),
+    }, ["fromScenario", "id", "stats"]), 32),
+  }, ["changes", "features", "rules", "gameMaster", "mods"]),
   round: obj({
     t: literal("round"),
     phase: str(12, { enum: ["lobby", "planning", "countdown", "resolving", "revealing"] }),

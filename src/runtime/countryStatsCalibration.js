@@ -33,9 +33,9 @@ export const shouldPreserveLegacyStartStatsBaseline = ({
   previousComplete = false, atScenarioStartState = false,
   hasAuthoritativeTerritorialFingerprint = false, territorialCoverageMatches = false,
   previousStateFingerprint = "", unaccountedEconomicEvents = null,
-  forceReassess = false,
+  forceReassess = false, progressionBlocked = false, indexContractMatches = true,
 } = {}) => Boolean(
-  previousComplete && atScenarioStartState &&
+  previousComplete && atScenarioStartState && !progressionBlocked && indexContractMatches &&
   hasAuthoritativeTerritorialFingerprint && territorialCoverageMatches &&
   !normalizeString(previousStateFingerprint) && !forceReassess &&
   Number(unaccountedEconomicEvents) === 0 && unaccountedEconomicEvents !== null &&
@@ -165,7 +165,7 @@ export const normalizeNearBoundaryHistoricalNominalScale = ({ calibration, compo
   const factor = targetRatio / scaleRatio;
   const adjustedComponents = rows.map((component) => ({
     ...component,
-    gdpPerCapita: Math.max(1, Math.round((Number(component?.gdpPerCapita) || 0) * factor * 100) / 100),
+    gdpPerCapita: Number(component?.population) === 0 ? component.gdpPerCapita : Math.max(0.01, Math.round((Number(component?.gdpPerCapita) || 0) * factor * 100) / 100),
   }));
   return {
     components: adjustedComponents,

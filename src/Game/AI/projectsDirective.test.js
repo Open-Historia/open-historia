@@ -1,6 +1,6 @@
 // Run: node --test src/Game/AI/projectsDirective.test.js
 //
-// Runs without node_modules: projectsDirective.js is import-free.
+// Runs without node_modules: projectsDirective.js imports only pure modules.
 //
 // The promise: the engine runs the board (runtime/projectEngine.js), and a time
 // skip is told what it decided for the period, to tell on its dates; what is
@@ -70,7 +70,7 @@ test("the rules: the engine runs the clock; the model tells what was decided, pl
 });
 
 test("the effects are numbers on the game's own systems, every one of them named", () => {
-  for (const system of ["stat", "relation", "structure", "unitType", "territory", "stability", "indices.<key>", "military.<quality|technology|land|sea|air|spending>", "population.total", "customStats.<key>", "yields"]) {
+  for (const system of ["stat", "relation", "structure", "unitType", "territory", "stability", "indices.<key>", "military.<quality|technology|land|sea|air|spending|readiness>", "population.total", "customStats.<key>", "yields"]) {
     assert.ok(PROJECT_EFFECTS_RULE.includes(system), system);
   }
 });

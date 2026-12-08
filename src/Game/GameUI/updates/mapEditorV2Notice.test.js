@@ -21,16 +21,20 @@ test("Map Editor V2 has exactly one newly dated major Beta notice, with three th
   assert.deepEqual(noticePages([update]).map(({key})=>key),[0,1,2].map(i=>UPDATE_ID+"#"+i));
 });
 test("a returning beta player sees Map Editor V2 at login, but a previous dismissal and preview keep the established contracts",()=>{
-  const previous=NOTICE_UPDATES.find(entry=>entry.id==="2026-11-shared-game-replies");
+  // On the alpha branch the alpha-only updates stand above these: the order asked of here is the Beta updates' own.
+  const BETA=NOTICE_UPDATES.filter(entry=>entry.channel!=="alpha");
+  const previous=BETA.find(entry=>entry.id==="2026-11-shared-game-replies");
   assert.ok(previous,"keep historical notices");
-  const due=pendingUpdates({seen:previous.id,keeps:true});
+  const due=pendingUpdates({updates:BETA,seen:previous.id,keeps:true});
   const newerId = "2026-11-interactive-event-history";
-  assert.deepEqual(due.map(entry=>entry.id),[newerId,UPDATE_ID,"2026-11-project-currency-clarity","2026-11-gm-one-change"]);
+  const latestId = "2026-11-orbital-beams";
+  assert.deepEqual(due.map(entry=>entry.id),[latestId,newerId,UPDATE_ID,"2026-11-project-currency-clarity"]);
   assert.deepEqual(noticePages(due).slice(0,7).map(page=>page.update.id),[...Array(4).fill(newerId),...Array(3).fill(UPDATE_ID)],"both staged major notices appear before the minor upstream notices");
-  assert.deepEqual(pendingUpdates({seen:UPDATE_ID,keeps:true}).map(entry=>entry.id),[newerId]);
-  assert.deepEqual(pendingUpdates({seen:newerId,keeps:true}),[]);
+  assert.deepEqual(pendingUpdates({updates:BETA,seen:UPDATE_ID,keeps:true}).map(entry=>entry.id),[latestId,newerId]);
+  assert.deepEqual(pendingUpdates({updates:BETA,seen:newerId,keeps:true}).map(entry=>entry.id),[latestId]);
+  assert.deepEqual(pendingUpdates({updates:BETA,seen:latestId,keeps:true}),[]);
   assert.equal(previewedUpdates("?updateNotice="+UPDATE_ID)[0].id,UPDATE_ID);
-  assert.equal(previewedUpdates("?updateNotice=latest")[0].id,newerId);
+  assert.equal(previewedUpdates("?updateNotice=latest",BETA)[0].id,latestId);
 });
 
 

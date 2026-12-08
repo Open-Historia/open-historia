@@ -59,9 +59,9 @@ box, in the prompt and in Settings, shows or hides what you pasted.</p>
 Most third-party services fall under **OpenAI Compatible**. If a service tells you its base URL
 ends in `/v1` and it takes an `Authorization: Bearer` header, that is the one to pick.
 
-<p class="beta-note"><b>On beta the desktop app has a sixth: Your own Agent.</b> Your own Claude
-Code, Codex, OpenCode or Antigravity CLI answers, on your own subscription and with no API key.
-See <a href="#your-own-agent">your own Agent</a> below.</p>
+<p class="beta-note"><b>On beta the desktop app has a sixth: Coding agent.</b> A coding agent you
+are signed in to, such as Claude Code, Codex, OpenCode or Gemini CLI, answers on your own
+subscription with no API key. See <a href="#coding-agents">coding agents</a> below.</p>
 
 ### A note on browser restrictions
 
@@ -315,33 +315,36 @@ serious or repeated breaches. Open Historia never spreads requests across keys t
 Note that Gemini's [limits count per project](https://ai.google.dev/gemini-api/docs/rate-limits),
 not per key, so several keys in one project share the same allowance.
 
-## Your own Agent
+## Coding agents
 
-<p class="beta-note"><b>Beta channel only, and the desktop app only:</b> the Agent waits on the
-desktop app's own local server, so the website and the Android app do not offer it.</p>
+<p class="beta-note"><b>Beta channel only, and the desktop app only:</b> the desktop app's own
+local server runs the agent, so the website and the Android app do not offer it.</p>
 
-If you pay for Claude Code, Codex, OpenCode or Antigravity CLI, it can answer Open Historia for
-you, on your own subscription, with no API key. In **☰ → Settings → AI**, add an entry to the
-list (or open one) and choose the provider **Your own Agent**, under *Your subscription*. Keep it
-at the top, with an entry that has a key below it. It is not offered in the first-run prompt.
+If you have a coding agent installed and signed in to your account, it can answer Open Historia
+on your own subscription, with no API key. **☰ → Settings → AI → Coding agents** lists every
+agent the game knows, each with whether it is installed, its version and whether it is signed in:
 
-The Agent's settings show the **Agent folder**, with **Open the Agent folder** and a **Copy the
-command for …** button for each Agent. Open a terminal in that folder, start your Agent there,
-signed in with your own account, and type **/answer** whenever something is waiting. One /answer
-answers all of it, a whole time skip included. The first /answer asks which models to use for
-Open Historia; `/answer models` asks again. The game never starts your Agent and never reads its
-sign-in.
+- **Claude Code**, **Codex** and **OpenCode**, each spoken to in its own way;
+- any agent that speaks the Agent Client Protocol: **Gemini CLI**, **Antigravity**, **Cursor
+  CLI**, **GitHub Copilot CLI**, **Qwen Code**, **Amp**, **goose**, **Kiro CLI**, **Kimi CLI**,
+  **Kilo**, **Cline**, **Factory Droid**, **Devin**, **Mistral Vibe** and **Auggie CLI**;
+- a **Custom command**: any other agent that speaks the Agent Client Protocol, named by its program
+  and arguments in the file `harness-custom.json` in the game's data folder (**Open the file**).
 
-- **What it answers** is what you start, one switch each: **Time skips**, **Advisor**,
-  **Diplomacy** (replies to your messages), **Game Master** and **Interactive events**. All are
-  on when you add it.
-- **Everything else goes to the entry below it**: anything switched off, and what the game
-  starts by itself, such as background diplomacy, idle chats and automatic stat tracking. With
-  nothing below it, those don't run, so keep a free Gemini key under it.
-- **Pause my Agent** sends everything to the entry below, for when you are away from your
-  terminal. In a shared game the Agent sits out the same way.
-- **While a skip waits**, the time panel says *Waiting for your Agent*, and **Use API key** sends
-  the rest of that skip on to the next entry instead.
+**Sign in** runs the agent's own sign-in, in a terminal window or your browser. **Test** sends a
+one-line question and shows the reply. **Add to my list** puts it in your list like any model;
+in its entry, choose the model and the effort from the agent's own list, or leave them blank for
+its defaults.
+
+Once it is in your list it answers every call the game makes, time skips included, by itself:
+nothing waits for you. The game runs the agent for each call in an empty folder of its own, with
+its tools, files, MCP servers and web access switched off and every permission refused, and
+nothing it says is kept by the agent. A time skip is still one request. When the agent cannot
+answer (not signed in, its plan's limit reached, or it stops with an error), its own message
+shows in Settings and the call goes on to the next entry in your list.
+
+Whether a plan may be used this way is for its provider's terms to say, and they change; check
+them before you rely on it.
 
 ## Worth knowing
 

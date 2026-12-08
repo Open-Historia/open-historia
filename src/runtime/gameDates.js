@@ -33,12 +33,29 @@ export const gameDateDaysInMonth = (year, month) => {
   return lengths[month - 1] ?? 0;
 };
 
-const utcMillis = ({ year, month, day }) => {
-  const date = new Date(0);
-  // setUTCFullYear, not Date.UTC: the latter reads 0-99 as 1900-1999.
-  date.setUTCFullYear(astronomicalYear(year), month - 1, day);
-  date.setUTCHours(0, 0, 0, 0);
-  return date.getTime();
+// Pure integer proleptic-Gregorian civil-day arithmetic (Howard Hinnant's
+// algorithm), exact across the full ±MAX_ABS_YEAR range without JS Date overflow.
+const daysFromCivil = ({ year, month, day }) => {
+  const y = astronomicalYear(year) - (month <= 2 ? 1 : 0);
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+};
+
+const civilFromDays = (dayNumber) => {
+  const z = Math.round(dayNumber) + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const y = yoe + era * 400;
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const month = mp + (mp < 10 ? 3 : -9);
+  const year = calendarYear(y + (month <= 2 ? 1 : 0));
+  return { year, month, day };
 };
 
 // { year, month, day } (calendar year, signed, never 0) or null.
@@ -91,13 +108,10 @@ export const isCanonicalGameDate = (value) => {
 // Days since 1970-01-01, or null.
 export const gameDateDayNumber = (value) => {
   const parts = parseGameDate(value);
-  return parts ? Math.round(utcMillis(parts) / DAY_MS) : null;
+  return parts ? daysFromCivil(parts) : null;
 };
 
-export const gameDateFromDayNumber = (dayNumber) => {
-  const date = new Date(Math.round(dayNumber) * DAY_MS);
-  return { year: calendarYear(date.getUTCFullYear()), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
-};
+export const gameDateFromDayNumber = (dayNumber) => civilFromDays(dayNumber);
 
 // The date `days` whole days on (fractions of a day are dropped: the game
 // clock has no time of day), or "" when the input is not a game date.
@@ -114,6 +128,7 @@ export const addGameMonths = (value, months) => {
   if (!parts || !Number.isFinite(months)) return "";
   const index = parts.month - 1 + Math.trunc(months);
   const year = shiftGameYear(parts.year, Math.floor(index / 12));
+  if (Math.abs(year) > MAX_ABS_YEAR) return "";
   const month = ((index % 12) + 12) % 12 + 1;
   return formatGameDate({ year, month, day: Math.min(parts.day, gameDateDaysInMonth(year, month)) });
 };

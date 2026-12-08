@@ -1,0 +1,53 @@
+name: Mod
+description: Share a mod others can install from the Modding tab.
+title: "[Mod] "
+labels: ["mod"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing a mod! **Drag your mod file (.ohmod.json) into the "Mod file" box below.** The game saved it for you when you pressed Publish.
+
+        A mod is written in the game's own safe language: it is never run as code. The hub checks the file before anyone can install it.
+
+        The lines under **Technical info** are filled in for you. Please don't edit them.
+  - type: input
+    id: name
+    attributes:
+      label: Mod name
+      placeholder: e.g. Faith and Crowns
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: Author / credit
+      placeholder: Your name (optional)
+    validations:
+      required: false
+  - type: textarea
+    id: description
+    attributes:
+      label: What it does
+      description: A few sentences a player reads before installing it.
+    validations:
+      required: false
+  - type: textarea
+    id: file
+    attributes:
+      label: Mod file
+      description: Drag your .ohmod.json file here.
+      placeholder: Drop your mod file here…
+    validations:
+      required: true
+  - type: textarea
+    id: technical
+    attributes:
+      label: Technical info (do not edit)
+      description: Auto-filled. Lets the game find this mod and say whether it changes the world.
+      value: |
+        Mod-Id:
+        Mod-Version:
+        Mod-Changes-World:
+    validations:
+      required: true

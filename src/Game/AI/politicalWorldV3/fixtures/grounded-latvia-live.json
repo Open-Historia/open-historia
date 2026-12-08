@@ -1,0 +1,1408 @@
+{
+  "sourceReportSha256": "7ee79e422055cc1751c3a2eda7a9a6373e04226aeec600fecf53330ef1fd31c6",
+  "evidenceHash": "a0726b3131862d5d6c2bb19b2eeb557866af8f414e1b4cbd687e7f200d9aa1f5",
+  "description": "Actual accepted live GLM generated actor and protected seed; historical review in tests is mocked, not factual certification.",
+  "options": {
+    "proposal": {
+      "schemaVersion": 1,
+      "polityKey": "Republic of Latvia",
+      "scenarioDate": "2026-01-01",
+      "depth": "full",
+      "provenance": {
+        "source": "generated",
+        "confidence": "unknown"
+      },
+      "referenceDates": [
+        "2022-10-01",
+        "2023-09-15",
+        "2023-07-08",
+        "2025-12-03",
+        "2025-10-15",
+        "2025-12-29",
+        "2025-12-11",
+        "2025-02-09",
+        "2025-11-21"
+      ],
+      "actorPatch": {
+        "politicalSystem": {
+          "type": "parliamentary_republic",
+          "representation": "electoral",
+          "regimeCharacter": "democratic"
+        },
+        "government": {
+          "legislature": "Saeima",
+          "legislatureSeats": 100,
+          "form": "Parliamentary republic",
+          "headOfState": {
+            "name": "Edgars Rinkēvičs",
+            "title": "President"
+          },
+          "headOfGovernment": {
+            "name": "Evika Siliņa",
+            "title": "Prime Minister"
+          },
+          "nextElection": {
+            "status": "scheduled",
+            "kind": "legislative",
+            "earliestDate": "2026-10-03",
+            "latestDate": "2026-10-03"
+          },
+          "legislatureVacancies": 1,
+          "legislatureIndependentSeats": 9,
+          "rulingPartyIds": [
+            "party-jauna-vienotiba"
+          ],
+          "coalitionPartyIds": [
+            "party-jauna-vienotiba",
+            "party-zalo-un-zemnieku-savieniba",
+            "party-progresivie"
+          ],
+          "approval": 38,
+          "ideology": "Democratic parliamentary republic anchored in NATO and EU membership; a liberal market economy with a strong security-first consensus, combining Atlanticist foreign policy, European integration and defence of Latvian national identity and language",
+          "stability": 65
+        },
+        "leader": {
+          "name": "Evika Siliņa",
+          "title": "Prime Minister"
+        },
+        "parties": [
+          {
+            "id": "party-jauna-vienotiba",
+            "name": "Jaunā Vienotība",
+            "shortName": "JV",
+            "role": "governing",
+            "seats": 25,
+            "support": {
+              "percent": 14.6,
+              "basis": "generated-estimate"
+            },
+            "ideology": "Liberal conservatism; market-oriented reformism combined with Atlanticist, pro-European national security liberalism",
+            "publicDescription": "The senior governing party and PM Evika Siliņa's platform, a liberal-conservative force combining market-economy orientation with a strongly Atlanticist and pro-EU posture. It has carried the defence-first agenda since 2022, oversees record defence budgets and the February 2025 grid synchronisation with continental Europe, and anchors the three-party coalition ahead of the 3 October 2026 Saeima election.",
+            "publicPriorities": [
+              "Maintaining governing stability through the October 2026 Saeima election",
+              "Delivering on defence financing and military modernisation commitments",
+              "Advancing energy resilience following the completed synchronisation of the Baltic grid with continental Europe",
+              "Supporting Ukrainian victory while managing domestic cost-of-living grievances",
+              "Retaining its position as the dominant force of the pro-Western centre-right"
+            ],
+            "publicForeignPolicy": [
+              "Unconditional military, financial and diplomatic support for Ukraine against Russia",
+              "Sustained high national defence spending and rapid build-up of combat capability on NATO's eastern flank",
+              "Deepening EU integration, including defence-industrial cooperation and continued accession vigilance on the eastern border",
+              "Strengthening Baltic cooperation with Estonia and Lithuania and hosting allied multinational battlegroups",
+              "Vigilance against Russian hybrid actions, sabotage and disinformation targeting Baltic societies"
+            ],
+            "politicalResponse": {
+              "issues": {
+                "security": {
+                  "position": 70,
+                  "sensitivity": 85,
+                  "strainResponse": -40
+                },
+                "sovereignty": {
+                  "position": -40,
+                  "sensitivity": 45,
+                  "strainResponse": -20
+                },
+                "immigration": {
+                  "position": -20,
+                  "sensitivity": 45,
+                  "strainResponse": -10
+                },
+                "national_identity": {
+                  "position": -25,
+                  "sensitivity": 40,
+                  "strainResponse": -10
+                },
+                "social_order": {
+                  "position": -20,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                },
+                "economic_intervention": {
+                  "position": -50,
+                  "sensitivity": 35,
+                  "strainResponse": -10
+                },
+                "inequality": {
+                  "position": -25,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                },
+                "corruption": {
+                  "position": 20,
+                  "sensitivity": 35,
+                  "strainResponse": -20
+                },
+                "institutional_trust": {
+                  "position": -40,
+                  "sensitivity": 40,
+                  "strainResponse": -20
+                },
+                "regionalism": {
+                  "position": -15,
+                  "sensitivity": 25,
+                  "strainResponse": 0
+                },
+                "religion": {
+                  "position": -45,
+                  "sensitivity": 25,
+                  "strainResponse": 0
+                },
+                "environment": {
+                  "position": 25,
+                  "sensitivity": 35,
+                  "strainResponse": -10
+                },
+                "authoritarianism": {
+                  "position": -60,
+                  "sensitivity": 55,
+                  "strainResponse": -20
+                },
+                "reform": {
+                  "position": 30,
+                  "sensitivity": 35,
+                  "strainResponse": -10
+                },
+                "war_weariness": {
+                  "position": -70,
+                  "sensitivity": 70,
+                  "strainResponse": -40
+                },
+                "economic_stress": {
+                  "position": -20,
+                  "sensitivity": 35,
+                  "strainResponse": -20
+                },
+                "cost_of_living": {
+                  "position": 15,
+                  "sensitivity": 50,
+                  "strainResponse": -30
+                },
+                "unemployment": {
+                  "position": -20,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                }
+              }
+            }
+          },
+          {
+            "id": "party-zalo-un-zemnieku-savieniba",
+            "name": "Zaļo un Zemnieku savienība",
+            "shortName": "ZZS",
+            "role": "coalition",
+            "seats": 16,
+            "support": {
+              "percent": 9.8,
+              "basis": "generated-estimate"
+            },
+            "ideology": "Agrarianism and green conservatism; rural-centric economic interventionism within a pro-European framework",
+            "publicDescription": "The agrarian green alliance governing as the coalition's junior partner, rooted in farming regions and smaller towns. Historically a long-standing parliamentary fixture, ZZS balances its pro-NATO position with acute sensitivity to rural economic strain, farm subsidies and centralisation grievances, often sitting between the market-liberal JV and the urban-left Progresīvie.",
+            "publicPriorities": [
+              "Protecting farmer incomes, subsidies and agricultural market access",
+              "Defending rural and regional development budgets against centralisation",
+              "Advancing green transition in a way compatible with Latvian agriculture and forestry",
+              "Consolidating its coalition role while rebuilding support in its traditional rural strongholds",
+              "Positioning for the October 2026 election after years of support erosion"
+            ],
+            "publicForeignPolicy": [
+              "Loyal but lower-key NATO and EU membership, prioritising national-farm interests in EU policy",
+              "Support for Ukraine alongside scepticism about economic costs landing on Latvian agriculture",
+              "Guarding the EU's Common Agricultural Policy and biofuel/land-use interests in EU negotiations",
+              "Regional Baltic and Nordic agricultural cooperation"
+            ],
+            "politicalResponse": {
+              "issues": {
+                "security": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": -20
+                },
+                "sovereignty": {
+                  "position": -20,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                },
+                "immigration": {
+                  "position": 10,
+                  "sensitivity": 35,
+                  "strainResponse": 0
+                },
+                "national_identity": {
+                  "position": 20,
+                  "sensitivity": 35,
+                  "strainResponse": 0
+                },
+                "social_order": {
+                  "position": 25,
+                  "sensitivity": 30,
+                  "strainResponse": 0
+                },
+                "economic_intervention": {
+                  "position": 40,
+                  "sensitivity": 55,
+                  "strainResponse": -20
+                },
+                "inequality": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": -10
+                },
+                "corruption": {
+                  "position": 10,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                },
+                "institutional_trust": {
+                  "position": 10,
+                  "sensitivity": 35,
+                  "strainResponse": -10
+                },
+                "regionalism": {
+                  "position": 50,
+                  "sensitivity": 60,
+                  "strainResponse": -20
+                },
+                "religion": {
+                  "position": 20,
+                  "sensitivity": 30,
+                  "strainResponse": 0
+                },
+                "environment": {
+                  "position": 65,
+                  "sensitivity": 60,
+                  "strainResponse": -20
+                },
+                "authoritarianism": {
+                  "position": -25,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                },
+                "reform": {
+                  "position": 10,
+                  "sensitivity": 25,
+                  "strainResponse": 0
+                },
+                "war_weariness": {
+                  "position": 25,
+                  "sensitivity": 50,
+                  "strainResponse": -20
+                },
+                "economic_stress": {
+                  "position": 25,
+                  "sensitivity": 50,
+                  "strainResponse": -20
+                },
+                "cost_of_living": {
+                  "position": 30,
+                  "sensitivity": 55,
+                  "strainResponse": -25
+                },
+                "unemployment": {
+                  "position": 20,
+                  "sensitivity": 40,
+                  "strainResponse": -10
+                }
+              }
+            }
+          },
+          {
+            "id": "party-progresivie",
+            "name": "Progresīvie",
+            "shortName": "PRO",
+            "role": "coalition",
+            "seats": 8,
+            "support": {
+              "percent": 11.6,
+              "basis": "generated-estimate"
+            },
+            "ideology": "Progressive social liberalism; left-liberal politics emphasising pluralism, transparency and European civic values",
+            "publicDescription": "The urban progressive party, a left-liberal social force born out of civic protest and one of the coalition partners. Progresīvie represents the liberalising, transparency-focused wing of Latvian politics with strong Riga-centred support, championing social liberalism, anti-corruption and modern public services while defending the pro-Western consensus.",
+            "publicPriorities": [
+              "Anti-corruption reform and transparency in public procurement and party financing",
+              "Social policy modernisation: healthcare, education and public service delivery",
+              "Advancing a credible green transition compatible with Baltic energy security",
+              "Consolidating its governing role and expanding beyond its urban base before October 2026",
+              "Defending civil-liberal positions against nationalist and populist challengers"
+            ],
+            "publicForeignPolicy": [
+              "Firm support for Ukraine and accountability for Russian aggression",
+              "EU-level rule-of-law, anti-corruption and human-rights agendas",
+              "Deepening European cooperation including defence procurement done with transparency",
+              "Protecting civil society, independent media and refugees' rights within the Baltic security context"
+            ],
+            "politicalResponse": {
+              "issues": {
+                "security": {
+                  "position": 40,
+                  "sensitivity": 55,
+                  "strainResponse": -30
+                },
+                "sovereignty": {
+                  "position": -60,
+                  "sensitivity": 40,
+                  "strainResponse": -15
+                },
+                "immigration": {
+                  "position": -70,
+                  "sensitivity": 65,
+                  "strainResponse": -20
+                },
+                "national_identity": {
+                  "position": -60,
+                  "sensitivity": 55,
+                  "strainResponse": -15
+                },
+                "social_order": {
+                  "position": -60,
+                  "sensitivity": 60,
+                  "strainResponse": -15
+                },
+                "economic_intervention": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": -10
+                },
+                "inequality": {
+                  "position": 60,
+                  "sensitivity": 55,
+                  "strainResponse": -15
+                },
+                "corruption": {
+                  "position": 45,
+                  "sensitivity": 60,
+                  "strainResponse": -25
+                },
+                "institutional_trust": {
+                  "position": -30,
+                  "sensitivity": 35,
+                  "strainResponse": -10
+                },
+                "regionalism": {
+                  "position": 15,
+                  "sensitivity": 30,
+                  "strainResponse": 0
+                },
+                "religion": {
+                  "position": -70,
+                  "sensitivity": 55,
+                  "strainResponse": -10
+                },
+                "environment": {
+                  "position": 60,
+                  "sensitivity": 55,
+                  "strainResponse": -15
+                },
+                "authoritarianism": {
+                  "position": -70,
+                  "sensitivity": 60,
+                  "strainResponse": -20
+                },
+                "reform": {
+                  "position": 60,
+                  "sensitivity": 55,
+                  "strainResponse": -20
+                },
+                "war_weariness": {
+                  "position": -50,
+                  "sensitivity": 55,
+                  "strainResponse": -30
+                },
+                "economic_stress": {
+                  "position": 10,
+                  "sensitivity": 40,
+                  "strainResponse": -15
+                },
+                "cost_of_living": {
+                  "position": 30,
+                  "sensitivity": 50,
+                  "strainResponse": -25
+                },
+                "unemployment": {
+                  "position": 15,
+                  "sensitivity": 35,
+                  "strainResponse": -10
+                }
+              }
+            }
+          },
+          {
+            "id": "party-apvienotais-saraksts",
+            "name": "Apvienotais saraksts",
+            "shortName": "AS",
+            "role": "opposition",
+            "seats": 13,
+            "support": {
+              "percent": 9.8,
+              "basis": "generated-estimate"
+            },
+            "publicDescription": "A centrist opposition party built on regionalist rhetoric and administrative efficiency, campaigning against perceived over-centralisation of state functions in Riga. Apvienotais saraksts sits in the pro-Western opposition, criticising coalition governance while broadly accepting NATO and EU membership and courting voters disillusioned with both establishment camps.",
+            "publicPriorities": [
+              "Devolution of state functions and budgets to regional level",
+              "Administrative efficiency and reduced bureaucratic overhead",
+              "Presenting a respectable centrist alternative to both the coalition and radical opposition",
+              "Regional economic development, especially outside the capital",
+              "Rebuilding parliamentary presence at the October 2026 election"
+            ],
+            "publicForeignPolicy": [
+              "Pro-NATO and pro-EU but with an efficiency-focused, cost-conscious critique of defence spending",
+              "Support for Ukraine tied to visible national benefit and burden-sharing",
+              "Decentralising governance so that regional administrations carry more EU policy implementation",
+              "Stronger regional cooperation frameworks for Latvian border regions"
+            ],
+            "politicalResponse": {
+              "issues": {
+                "security": {
+                  "position": 50,
+                  "sensitivity": 60,
+                  "strainResponse": -25
+                },
+                "sovereignty": {
+                  "position": -10,
+                  "sensitivity": 35,
+                  "strainResponse": -10
+                },
+                "immigration": {
+                  "position": 10,
+                  "sensitivity": 40,
+                  "strainResponse": 0
+                },
+                "national_identity": {
+                  "position": 25,
+                  "sensitivity": 40,
+                  "strainResponse": -10
+                },
+                "social_order": {
+                  "position": 30,
+                  "sensitivity": 35,
+                  "strainResponse": -10
+                },
+                "economic_intervention": {
+                  "position": -25,
+                  "sensitivity": 40,
+                  "strainResponse": -10
+                },
+                "inequality": {
+                  "position": 20,
+                  "sensitivity": 40,
+                  "strainResponse": -15
+                },
+                "corruption": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": -20
+                },
+                "institutional_trust": {
+                  "position": 25,
+                  "sensitivity": 45,
+                  "strainResponse": -15
+                },
+                "regionalism": {
+                  "position": 55,
+                  "sensitivity": 70,
+                  "strainResponse": -25
+                },
+                "religion": {
+                  "position": 15,
+                  "sensitivity": 30,
+                  "strainResponse": 0
+                },
+                "environment": {
+                  "position": 10,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                },
+                "authoritarianism": {
+                  "position": -35,
+                  "sensitivity": 40,
+                  "strainResponse": -15
+                },
+                "reform": {
+                  "position": 45,
+                  "sensitivity": 55,
+                  "strainResponse": -20
+                },
+                "war_weariness": {
+                  "position": 20,
+                  "sensitivity": 50,
+                  "strainResponse": -20
+                },
+                "economic_stress": {
+                  "position": 25,
+                  "sensitivity": 50,
+                  "strainResponse": -20
+                },
+                "cost_of_living": {
+                  "position": 30,
+                  "sensitivity": 55,
+                  "strainResponse": -25
+                },
+                "unemployment": {
+                  "position": 20,
+                  "sensitivity": 40,
+                  "strainResponse": -10
+                }
+              }
+            }
+          },
+          {
+            "id": "party-nacionala-apvieniba",
+            "name": "Nacionālā apvienība",
+            "shortName": "NA",
+            "role": "opposition",
+            "seats": 12,
+            "support": {
+              "percent": 9.8,
+              "basis": "generated-estimate"
+            },
+            "publicDescription": "The nationalist-conservative opposition force, the most hawkish pro-Western party on defence and identity. Nacionālā apvienība campaigns on national-language dominance, restrictive migration, traditional values and uncompromising deterrence against Russia, while criticising both the coalition's softness and populist accommodations.",
+            "publicPriorities": [
+              "Latvian language and identity primacy in public life and education",
+              "Hardline border security, including continued barrier construction on the eastern borders",
+              "Maximal national defence investment and citizen military preparedness",
+              "Blocking liberal social policy and EU migration directives",
+              "Unifying the nationalist-conservative electorate ahead of October 2026"
+            ],
+            "publicForeignPolicy": [
+              "Maximal deterrence against Russia: full war-footing readiness, expanded defence spending and universal military training",
+              "Total support for Ukraine without negotiation ambiguity",
+              "Strict resistance to any EU-imposed migration quotas or relocation schemes",
+              "Ending reliance on foreign energy and supply chains that leave Baltic vulnerabilities",
+              "Sceptical watchfulness toward the United States' commitment under the current American administration"
+            ],
+            "politicalResponse": {
+              "issues": {
+                "security": {
+                  "position": 85,
+                  "sensitivity": 90,
+                  "strainResponse": -35
+                },
+                "sovereignty": {
+                  "position": 25,
+                  "sensitivity": 60,
+                  "strainResponse": -15
+                },
+                "immigration": {
+                  "position": 90,
+                  "sensitivity": 85,
+                  "strainResponse": -20
+                },
+                "national_identity": {
+                  "position": 90,
+                  "sensitivity": 90,
+                  "strainResponse": -25
+                },
+                "social_order": {
+                  "position": 70,
+                  "sensitivity": 70,
+                  "strainResponse": -20
+                },
+                "economic_intervention": {
+                  "position": -20,
+                  "sensitivity": 35,
+                  "strainResponse": -10
+                },
+                "inequality": {
+                  "position": -20,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                },
+                "corruption": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": -20
+                },
+                "institutional_trust": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": -15
+                },
+                "regionalism": {
+                  "position": -10,
+                  "sensitivity": 25,
+                  "strainResponse": 0
+                },
+                "religion": {
+                  "position": 40,
+                  "sensitivity": 55,
+                  "strainResponse": -10
+                },
+                "environment": {
+                  "position": -10,
+                  "sensitivity": 25,
+                  "strainResponse": 0
+                },
+                "authoritarianism": {
+                  "position": 20,
+                  "sensitivity": 45,
+                  "strainResponse": -10
+                },
+                "reform": {
+                  "position": 10,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                },
+                "war_weariness": {
+                  "position": -60,
+                  "sensitivity": 75,
+                  "strainResponse": -35
+                },
+                "economic_stress": {
+                  "position": 15,
+                  "sensitivity": 40,
+                  "strainResponse": -20
+                },
+                "cost_of_living": {
+                  "position": 25,
+                  "sensitivity": 45,
+                  "strainResponse": -25
+                },
+                "unemployment": {
+                  "position": 10,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                }
+              }
+            }
+          },
+          {
+            "id": "party-latvija-pirmaja-vieta",
+            "name": "Latvija pirmajā vietā",
+            "shortName": "LPV",
+            "role": "opposition",
+            "seats": 8,
+            "support": {
+              "percent": 15.1,
+              "basis": "generated-estimate"
+            },
+            "publicDescription": "The leading populist anti-establishment party, polling near the top of the field though holding limited parliamentary weight. Latvija pirmajā vietā channels economic grievance, distrust of elites and demands to cut aid and spending, combining harsh rhetoric with a calculated, deal-oriented style, and positions itself as a kingmaker for the next coalition.",
+            "publicPriorities": [
+              "Cutting waste and redirecting spending toward household relief and pensions",
+              "Capitalising on elite distrust and cost-of-living anger to convert polling lead into seats",
+              "Positioning as indispensable coalition broker after the October 2026 election",
+              "Restricting migration and tightening social-order policy",
+              "Defending Latvia's sovereignty against external and EU overreach"
+            ],
+            "publicForeignPolicy": [
+              "Drastic reduction of military and Ukraine-related spending redirected to domestic needs",
+              "Negotiation-first de-escalation posture toward Russia instead of open-ended confrontation",
+              "Sovereigntist redefinition of EU commitments, opposing deep integration mandates",
+              "Clampdown on migration and stricter border management with a transactional tone toward neighbours"
+            ],
+            "politicalResponse": {
+              "issues": {
+                "security": {
+                  "position": -20,
+                  "sensitivity": 50,
+                  "strainResponse": 15
+                },
+                "sovereignty": {
+                  "position": 50,
+                  "sensitivity": 55,
+                  "strainResponse": 20
+                },
+                "immigration": {
+                  "position": 70,
+                  "sensitivity": 65,
+                  "strainResponse": 15
+                },
+                "national_identity": {
+                  "position": 70,
+                  "sensitivity": 65,
+                  "strainResponse": 15
+                },
+                "social_order": {
+                  "position": 40,
+                  "sensitivity": 50,
+                  "strainResponse": 10
+                },
+                "economic_intervention": {
+                  "position": 30,
+                  "sensitivity": 55,
+                  "strainResponse": 20
+                },
+                "inequality": {
+                  "position": 45,
+                  "sensitivity": 55,
+                  "strainResponse": 20
+                },
+                "corruption": {
+                  "position": 60,
+                  "sensitivity": 70,
+                  "strainResponse": 30
+                },
+                "institutional_trust": {
+                  "position": 70,
+                  "sensitivity": 80,
+                  "strainResponse": 35
+                },
+                "regionalism": {
+                  "position": 20,
+                  "sensitivity": 40,
+                  "strainResponse": 10
+                },
+                "religion": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": 10
+                },
+                "environment": {
+                  "position": -20,
+                  "sensitivity": 35,
+                  "strainResponse": 5
+                },
+                "authoritarianism": {
+                  "position": 10,
+                  "sensitivity": 40,
+                  "strainResponse": 10
+                },
+                "reform": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": 15
+                },
+                "war_weariness": {
+                  "position": 80,
+                  "sensitivity": 80,
+                  "strainResponse": 40
+                },
+                "economic_stress": {
+                  "position": 70,
+                  "sensitivity": 75,
+                  "strainResponse": 40
+                },
+                "cost_of_living": {
+                  "position": 70,
+                  "sensitivity": 75,
+                  "strainResponse": 40
+                },
+                "unemployment": {
+                  "position": 50,
+                  "sensitivity": 60,
+                  "strainResponse": 25
+                }
+              }
+            }
+          },
+          {
+            "id": "party-stabilitatei",
+            "name": "Stabilitātei!",
+            "shortName": "ST",
+            "role": "opposition",
+            "seats": 8,
+            "support": {
+              "percent": 6.7,
+              "basis": "generated-estimate"
+            },
+            "publicDescription": "A splinter populist outfit founded by a former Latvia-first MP, campaigning on order and stability with a combative, headline-seeking style. Stabilitātei! courts voters angry at prices, taxes and elite complacency, combining radical rhetoric with a professed preference for quiet, careful politics; it remains a small parliamentary actor vulnerable to fragmentation.",
+            "publicPriorities": [
+              "Price relief for households: energy, food and utility costs",
+              "Law-and-order messaging and tougher sentencing",
+              "Parliamentary accountability theatre against government waste",
+              "Surviving the October 2026 election against better-resourced populist rivals",
+              "Expanding appeal beyond its base among economically stressed voters"
+            ],
+            "publicForeignPolicy": [
+              "Reducing foreign-policy spending and aid commitments in favour of domestic stability",
+              "Cautious neutrality-leaning rhetoric on the Russo-Ukrainian war, stressing negotiation over escalation",
+              "Tougher border and migration controls",
+              "Sceptical oversight of EU commitments that impose costs on Latvian households"
+            ],
+            "politicalResponse": {
+              "issues": {
+                "security": {
+                  "position": 10,
+                  "sensitivity": 40,
+                  "strainResponse": 10
+                },
+                "sovereignty": {
+                  "position": 35,
+                  "sensitivity": 45,
+                  "strainResponse": 15
+                },
+                "immigration": {
+                  "position": 40,
+                  "sensitivity": 50,
+                  "strainResponse": 10
+                },
+                "national_identity": {
+                  "position": 40,
+                  "sensitivity": 50,
+                  "strainResponse": 10
+                },
+                "social_order": {
+                  "position": 50,
+                  "sensitivity": 55,
+                  "strainResponse": 15
+                },
+                "economic_intervention": {
+                  "position": 35,
+                  "sensitivity": 55,
+                  "strainResponse": 20
+                },
+                "inequality": {
+                  "position": 40,
+                  "sensitivity": 55,
+                  "strainResponse": 20
+                },
+                "corruption": {
+                  "position": 50,
+                  "sensitivity": 65,
+                  "strainResponse": 25
+                },
+                "institutional_trust": {
+                  "position": 40,
+                  "sensitivity": 60,
+                  "strainResponse": 25
+                },
+                "regionalism": {
+                  "position": 15,
+                  "sensitivity": 35,
+                  "strainResponse": 10
+                },
+                "religion": {
+                  "position": 20,
+                  "sensitivity": 40,
+                  "strainResponse": 10
+                },
+                "environment": {
+                  "position": -15,
+                  "sensitivity": 30,
+                  "strainResponse": 5
+                },
+                "authoritarianism": {
+                  "position": 15,
+                  "sensitivity": 40,
+                  "strainResponse": 10
+                },
+                "reform": {
+                  "position": 20,
+                  "sensitivity": 35,
+                  "strainResponse": 10
+                },
+                "war_weariness": {
+                  "position": 60,
+                  "sensitivity": 70,
+                  "strainResponse": 30
+                },
+                "economic_stress": {
+                  "position": 60,
+                  "sensitivity": 70,
+                  "strainResponse": 35
+                },
+                "cost_of_living": {
+                  "position": 60,
+                  "sensitivity": 75,
+                  "strainResponse": 35
+                },
+                "unemployment": {
+                  "position": 40,
+                  "sensitivity": 55,
+                  "strainResponse": 20
+                }
+              }
+            }
+          },
+          {
+            "id": "party-suverena-vara",
+            "name": "Suverēnā vara",
+            "shortName": "SV",
+            "role": "extraParliamentary",
+            "seats": 0,
+            "support": {
+              "percent": 8.4,
+              "basis": "generated-estimate"
+            },
+            "publicDescription": "An extra-parliamentary sovereigntist movement whose support in preference polls substantially exceeds its organisational footprint. Suverēnā vara campaigns on exiting entangling commitments, hostile framing of the current government and Western alliance structure, and draws on pro-Russian, anti-NATO and anti-EU networks; it lacks parliamentary representation and tested institutions.",
+            "publicPriorities": [
+              "Translating high raw support into actual parliamentary presence at October 2026",
+              "Mobilising voters alienated from all mainstream parties",
+              "Campaigning for referendum-style sovereignty questions",
+              "Exploiting any Western alliance turbulence to validate its narrative",
+              "Building durable local organisation to match its preference-poll numbers"
+            ],
+            "publicForeignPolicy": [
+              "Renegotiating or exiting deep NATO and EU commitments seen as subordinating Latvian sovereignty",
+              "Peace and normalised relations with Russia, rejecting the confrontation framework",
+              "Ending military and financial support to Ukraine",
+              "Resisting any foreign troop presence or foreign-directed defence integration"
+            ],
+            "politicalResponse": {
+              "issues": {
+                "security": {
+                  "position": -40,
+                  "sensitivity": 60,
+                  "strainResponse": 25
+                },
+                "sovereignty": {
+                  "position": 90,
+                  "sensitivity": 85,
+                  "strainResponse": 35
+                },
+                "immigration": {
+                  "position": 60,
+                  "sensitivity": 55,
+                  "strainResponse": 20
+                },
+                "national_identity": {
+                  "position": 60,
+                  "sensitivity": 60,
+                  "strainResponse": 20
+                },
+                "social_order": {
+                  "position": 60,
+                  "sensitivity": 55,
+                  "strainResponse": 20
+                },
+                "economic_intervention": {
+                  "position": 30,
+                  "sensitivity": 50,
+                  "strainResponse": 20
+                },
+                "inequality": {
+                  "position": 35,
+                  "sensitivity": 50,
+                  "strainResponse": 20
+                },
+                "corruption": {
+                  "position": 60,
+                  "sensitivity": 70,
+                  "strainResponse": 30
+                },
+                "institutional_trust": {
+                  "position": 80,
+                  "sensitivity": 85,
+                  "strainResponse": 40
+                },
+                "regionalism": {
+                  "position": 10,
+                  "sensitivity": 35,
+                  "strainResponse": 10
+                },
+                "religion": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": 10
+                },
+                "environment": {
+                  "position": -25,
+                  "sensitivity": 30,
+                  "strainResponse": 5
+                },
+                "authoritarianism": {
+                  "position": 30,
+                  "sensitivity": 45,
+                  "strainResponse": 15
+                },
+                "reform": {
+                  "position": 40,
+                  "sensitivity": 50,
+                  "strainResponse": 20
+                },
+                "war_weariness": {
+                  "position": 90,
+                  "sensitivity": 90,
+                  "strainResponse": 45
+                },
+                "economic_stress": {
+                  "position": 60,
+                  "sensitivity": 70,
+                  "strainResponse": 35
+                },
+                "cost_of_living": {
+                  "position": 60,
+                  "sensitivity": 70,
+                  "strainResponse": 35
+                },
+                "unemployment": {
+                  "position": 45,
+                  "sensitivity": 55,
+                  "strainResponse": 25
+                }
+              }
+            }
+          },
+          {
+            "id": "party-saskana",
+            "name": "Saskaņa",
+            "shortName": "SDPS",
+            "role": "extraParliamentary",
+            "seats": 0,
+            "support": {
+              "percent": 3,
+              "basis": "generated-estimate"
+            },
+            "publicDescription": "The long-dominant social democratic party of the Russian-speaking community, now without parliamentary representation after the 2022 collapse of its vote. Saskaņa retains pockets of loyalty among urban Russian-speaking and left-leaning voters, faces pressure from newer populist competitors for the same electorate, and struggles with a question of relevance in a security-first political climate.",
+            "publicPriorities": [
+              "Rebuilding a foothold among Russian-speaking urban voters before October 2026",
+              "Welfare-first agenda: pensions, wages and public services",
+              "Preventing further erosion of its electorate to LPV, Stabilitātei! and Suverēnā vara",
+              "Social reconciliation and minority inclusion narratives",
+              "Crossing the electoral threshold to return to the Saeima"
+            ],
+            "publicForeignPolicy": [
+              "Non-confrontational approach to Russia and early settlement of the war in Ukraine",
+              "Social-dockcriticism of high defence spending at the expense of welfare",
+              "Constructive but cautious EU membership emphasising social cohesion",
+              "Protecting minority rights and language rights of the Russian-speaking community"
+            ],
+            "politicalResponse": {
+              "issues": {
+                "security": {
+                  "position": -10,
+                  "sensitivity": 40,
+                  "strainResponse": 10
+                },
+                "sovereignty": {
+                  "position": -20,
+                  "sensitivity": 30,
+                  "strainResponse": -10
+                },
+                "immigration": {
+                  "position": -10,
+                  "sensitivity": 30,
+                  "strainResponse": 0
+                },
+                "national_identity": {
+                  "position": -10,
+                  "sensitivity": 45,
+                  "strainResponse": 5
+                },
+                "social_order": {
+                  "position": 20,
+                  "sensitivity": 35,
+                  "strainResponse": 5
+                },
+                "economic_intervention": {
+                  "position": 50,
+                  "sensitivity": 60,
+                  "strainResponse": 20
+                },
+                "inequality": {
+                  "position": 50,
+                  "sensitivity": 60,
+                  "strainResponse": 20
+                },
+                "corruption": {
+                  "position": 20,
+                  "sensitivity": 40,
+                  "strainResponse": 10
+                },
+                "institutional_trust": {
+                  "position": 30,
+                  "sensitivity": 50,
+                  "strainResponse": 15
+                },
+                "regionalism": {
+                  "position": 20,
+                  "sensitivity": 40,
+                  "strainResponse": 10
+                },
+                "religion": {
+                  "position": 10,
+                  "sensitivity": 30,
+                  "strainResponse": 0
+                },
+                "environment": {
+                  "position": 20,
+                  "sensitivity": 35,
+                  "strainResponse": 5
+                },
+                "authoritarianism": {
+                  "position": -30,
+                  "sensitivity": 40,
+                  "strainResponse": -10
+                },
+                "reform": {
+                  "position": 20,
+                  "sensitivity": 35,
+                  "strainResponse": 10
+                },
+                "war_weariness": {
+                  "position": 70,
+                  "sensitivity": 75,
+                  "strainResponse": 30
+                },
+                "economic_stress": {
+                  "position": 50,
+                  "sensitivity": 65,
+                  "strainResponse": 25
+                },
+                "cost_of_living": {
+                  "position": 50,
+                  "sensitivity": 65,
+                  "strainResponse": 25
+                },
+                "unemployment": {
+                  "position": 60,
+                  "sensitivity": 70,
+                  "strainResponse": 30
+                }
+              }
+            }
+          }
+        ],
+        "ambitions": [
+          "Positioning Latvia as a recognised security contributor and voice within NATO's eastern flank planning",
+          "Becoming a regional energy-transit and storage node serving the Baltic wider region",
+          "Raising Latvia's weight in EU policy debates on defence and Eastern partnership",
+          "Reversing demographic decline and drawing diaspora back",
+          "Modernising into a competitive digital and logistics economy bridging Nordic and Eastern European markets"
+        ],
+        "domesticPressures": [
+          "Persistent cost-of-living and energy price grievances since the loss of Russian energy dependence",
+          "Intense competition ahead of the 3 October 2026 Saeima election, with populist challengers polling at or above governing forces",
+          "Coalition friction between the market-liberal, agrarian and progressive partners of the ruling triad",
+          "Russian-origin disinformation and hybrid incidents fuelling societal tension and ethnic polarisation",
+          "Public fatigue over the scale of defence and Ukraine-related spending amid welfare demands",
+          "Demographic decline, emigration of the young and regional depopulation stressing public services"
+        ],
+        "fears": [
+          "Direct or hybrid Russian aggression against Latvia or Baltic infrastructure",
+          "Abandonment by the United States or a weakening of NATO's mutual-defence credibility under the current American administration",
+          "Domestic pro-Russian and populist forces exploiting grievances to break the pro-Western consensus",
+          "Ethno-linguistic polarisation being weaponised to destabilise internal cohesion",
+          "Being isolated on the alliance's eastern flank while Western attention shifts elsewhere",
+          "Brain drain and demographic decline hollowing out the state's long-term capacity"
+        ],
+        "goals": [
+          "Sustain unconditional support for Ukraine and keep the war from ending on Russian terms",
+          "Continue building credible national defence: spending levels, conscription-linked training, border fortification and allied force presence",
+          "Complete energy-security consolidation after the accomplished February 2025 synchronisation of the Baltic grid with continental Europe",
+          "Hold together the JV/ZZS/Progresīvie coalition through the scheduled 3 October 2026 parliamentary election and preserve the pro-Western governing camp",
+          "Counter Russian hybrid operations, sabotage and disinformation while protecting social cohesion",
+          "Ease cost-of-living pressure on households without derailing defence and fiscal discipline"
+        ],
+        "perceptions": {
+          "Russian Federation": {
+            "cohesionEstimate": 45,
+            "opportunity": 5,
+            "threat": 90,
+            "weakness": 35
+          },
+          "Republic of Belarus": {
+            "cohesionEstimate": 45,
+            "opportunity": 5,
+            "threat": 60,
+            "weakness": 55
+          },
+          "United States of America": {
+            "cohesionEstimate": 60,
+            "opportunity": 25,
+            "threat": 25,
+            "weakness": 25
+          },
+          "Ukraine": {
+            "cohesionEstimate": 55,
+            "opportunity": 35,
+            "threat": 5,
+            "weakness": 60
+          },
+          "Republic of Estonia": {
+            "cohesionEstimate": 88,
+            "opportunity": 30,
+            "threat": 2,
+            "weakness": 5
+          },
+          "Republic of Lithuania": {
+            "cohesionEstimate": 85,
+            "opportunity": 30,
+            "threat": 2,
+            "weakness": 8
+          },
+          "Federal Republic of Germany": {
+            "cohesionEstimate": 70,
+            "opportunity": 45,
+            "threat": 5,
+            "weakness": 15
+          },
+          "Republic of Poland": {
+            "cohesionEstimate": 80,
+            "opportunity": 35,
+            "threat": 5,
+            "weakness": 12
+          },
+          "People's Republic of China": {
+            "cohesionEstimate": 75,
+            "opportunity": 15,
+            "threat": 20,
+            "weakness": 10
+          }
+        },
+        "traits": {
+          "caution": 75,
+          "conciliatory": 50,
+          "consensusDriven": 60,
+          "militarism": 30,
+          "opportunism": 40,
+          "paranoia": 45,
+          "pragmatism": 70,
+          "recklessness": 15,
+          "riskTolerance": 30,
+          "vindictiveness": 20
+        }
+      }
+    },
+    "protectedPatch": {
+      "politicalSystem": {
+        "type": "parliamentary_republic",
+        "representation": "electoral",
+        "regimeCharacter": "democratic"
+      },
+      "government": {
+        "legislature": "Saeima",
+        "legislatureSeats": 100,
+        "form": "Parliamentary republic",
+        "headOfState": {
+          "name": "Edgars Rinkēvičs",
+          "title": "President"
+        },
+        "headOfGovernment": {
+          "name": "Evika Siliņa",
+          "title": "Prime Minister"
+        },
+        "nextElection": {
+          "status": "scheduled",
+          "kind": "legislative",
+          "earliestDate": "2026-10-03",
+          "latestDate": "2026-10-03"
+        },
+        "legislatureVacancies": 1,
+        "legislatureIndependentSeats": 9,
+        "rulingPartyIds": [
+          "party-jauna-vienotiba"
+        ],
+        "coalitionPartyIds": [
+          "party-jauna-vienotiba",
+          "party-zalo-un-zemnieku-savieniba",
+          "party-progresivie"
+        ]
+      },
+      "leader": {
+        "name": "Evika Siliņa",
+        "title": "Prime Minister"
+      },
+      "parties": [
+        {
+          "id": "party-jauna-vienotiba",
+          "name": "Jaunā Vienotība",
+          "shortName": "JV",
+          "role": "governing",
+          "seats": 25,
+          "support": {
+            "percent": 14.6,
+            "basis": "generated-estimate"
+          }
+        },
+        {
+          "id": "party-zalo-un-zemnieku-savieniba",
+          "name": "Zaļo un Zemnieku savienība",
+          "shortName": "ZZS",
+          "role": "coalition",
+          "seats": 16,
+          "support": {
+            "percent": 9.8,
+            "basis": "generated-estimate"
+          }
+        },
+        {
+          "id": "party-progresivie",
+          "name": "Progresīvie",
+          "shortName": "PRO",
+          "role": "coalition",
+          "seats": 8,
+          "support": {
+            "percent": 11.6,
+            "basis": "generated-estimate"
+          }
+        },
+        {
+          "id": "party-apvienotais-saraksts",
+          "name": "Apvienotais saraksts",
+          "shortName": "AS",
+          "role": "opposition",
+          "seats": 13,
+          "support": {
+            "percent": 9.8,
+            "basis": "generated-estimate"
+          }
+        },
+        {
+          "id": "party-nacionala-apvieniba",
+          "name": "Nacionālā apvienība",
+          "shortName": "NA",
+          "role": "opposition",
+          "seats": 12,
+          "support": {
+            "percent": 9.8,
+            "basis": "generated-estimate"
+          }
+        },
+        {
+          "id": "party-latvija-pirmaja-vieta",
+          "name": "Latvija pirmajā vietā",
+          "shortName": "LPV",
+          "role": "opposition",
+          "seats": 8,
+          "support": {
+            "percent": 15.1,
+            "basis": "generated-estimate"
+          }
+        },
+        {
+          "id": "party-stabilitatei",
+          "name": "Stabilitātei!",
+          "shortName": "ST",
+          "role": "opposition",
+          "seats": 8,
+          "support": {
+            "percent": 6.7,
+            "basis": "generated-estimate"
+          }
+        },
+        {
+          "id": "party-suverena-vara",
+          "name": "Suverēnā vara",
+          "shortName": "SV",
+          "role": "extraParliamentary",
+          "seats": 0,
+          "support": {
+            "percent": 8.4,
+            "basis": "generated-estimate"
+          }
+        },
+        {
+          "id": "party-saskana",
+          "name": "Saskaņa",
+          "shortName": "SDPS",
+          "role": "extraParliamentary",
+          "seats": 0,
+          "support": {
+            "percent": 3,
+            "basis": "generated-estimate"
+          }
+        }
+      ]
+    },
+    "polityKey": "Republic of Latvia",
+    "scenarioDate": "2026-01-01",
+    "depth": "full",
+    "historyAuthority": {
+      "canonInitialized": true,
+      "referenceAuthority": "round-zero-only",
+      "referenceAllowed": true,
+      "cutoffDate": "2026-01-01",
+      "cutoffInclusive": true,
+      "referenceHorizonDate": "2026-01-01",
+      "divergenceDate": "",
+      "scenarioStartDate": "2026-01-01",
+      "universeId": "",
+      "universeType": "custom"
+    },
+    "scenarioContext": "[ROUND-ZERO CANON — AUTHORITATIVE]\nTARGET START-WORLD DATE: 2026-01-01\nREFERENCE AUTHORITY: External/reference canon is admissible through 2026-01-01. Anything after 2026-01-01 must come from scenario-authored or campaign canon.\n\nAUTHORITATIVE WORLD BEFORE ROUND ONE:\nIt has been 35 years since the end of the Cold War, yet the geopolitical order established in its wake seems more unstable than ever. What seemed like Fukuyuma's thesis on the 'End of History' becoming true has now been turned on its head. Neoliberalism status' as an unquestionable political ideal has been shattered ever since the failings of the Global Recession of 2008, a failure to uphold living standards, various failed internationalist interventions in the Middle East and the rise of authoritarianism and more extremist ideologies across the globe. Unresolved conflicts dating all the way from the 20th century are beginning to flare up as the world burns.\nThe hegemon of the west, U.S.A, the hegemon of the west, finds itself led by another senile man, Donald Trump (the previous 45th and current 47th president), whose mental faculties have been called into question. Currently Trump's tenure has been marked by constant aggravating statements against Europe, threats to take over Greenland/Canada or other territory, flip-flopping over pulling and putting extortionate tariffs on everyone and other strange remarks. A combination of other factors, including European states lessening their reliance on America and its nonsensical foreign policy is heavily costing them international prestige while their status as the world police is waning significantly. The hegemon of the east, People's Republic of China under the Xi Jinping leadership, remains steady if cautious. Focusing on internal stability and securing their sphere of influence even further, they wait for any opportunities that come to their way to stabilise their position and realise their dream of a 'Chinese Century'\nIn Europe, 2026 marks the fourth year of the Russo-Ukrainian war. Ukraine finds itself desperate and clinging for survival, continent on mostly European aid which they still seem to get. On the other hand, the war has seen very little gain for Russia as it has managed to capture only 20% of all Ukrainian land and not even most of the Donbas. The war has completely mobilised the Russian economy to serve the war despite all the sanctions against them and turned Russia into a de-facto kleptocratic big tent autocracy. On the ground, it seems like there is no hope for Ukraine or Russia unless something drastic is done. Majority of the European nations all suffer the effects of the war in the form of a lack of energy deals but they cope with their circumstances as best as they can while beginning to rely more and more on themselves and their neighbours on the European continent.\nMost of the Middle East is still on fire, the Yemeni civil war is ongoing, the Gaza war is not fully over yet, the Palestinian question has still not been actually resolved despite the Camp David Accords and even then, there are murmurs of some kind of a renewed intervention against Iran by Israel and the U.S following no aims being achieved with the conclusion of the Twelve-Day War in 2025; these murmurs have grown louder as the Islamic Republic of Iran has started to face its largest anti-governmental protests in history since late December 2025. Syria still remains fractured despite the overthrow of Bashar…\nThese scenario-authored facts remain canon on and after the divergence. External/reference canon after the divergence has no authority to correct, replace, or autocomplete them.\n\nScenario: Modern Day - 2026\nScenario description: A year of uncertainty and geopolitical chaos unravels, how will you shape geopolitics in this current day and age?\n\nA refined template based on the Modern Day base template, with the 1st January 2026 start date.\nScenario premise: A year of uncertainty and geopolitical chaos unravels, how will you shape geopolitics in this current day and age?\n\nSCENARIO SIMULATION RULES (constraints, not historical facts):\n--- General Simulation Rules ---\n1) Make technology and innovation within this period sane, do not go for ultra-futuristic projects like war combat robots, fully AI controlled-cities, unmanned security turrets firing lasers and similar unless prompted by ${PLAYER_POLITY}, even then keep those technologies within ${PLAYER_POLITY} unless the player controlling ${PLAYER_POLITY} says otherwise.\n2) Every polity that does not have the Rebels country tag is a nation-state.\n4) Rebels and separatists can become actual nation-states if they fully achieve their goals or are recognised by their government they went against. However, when they turn into nation-states they all have limited diplomatic recognition, separatists will find it easier and faster to be diplomatically recognised.\n5) Former rebels and separatists that achieve nation-hood will also change their flag and name when they achieve their nation-hood status to historically plausible names that tie to their goals and aims.\n6) All regions that have the type 'Land' do not have access to the sea. That means they can't be navally invaded or be involved in any kind of maritime activity as it would be completely illogical. On the other hand, all regions that are of the 'Coastal' type can be navally invaded and be involved in any kind of maritime activity.\n7) Countries that only have regions that are of the 'Land' type should not be engaged in any kind of maritime activity whatsoever as they are effectively landlocked countries.\n8) Recognised polities change their name and flag following an EXTREMELY radical change in their regi…\n\nWORLD BEFORE ROUND ONE is authoritative scenario canon. The explicit Scenario Editor start-world state is the destination. Reference canon may supplement only inside the configured authority boundary; never invent post-cutoff source history to fill gaps.",
+    "contextByPolity": {
+      "Republic of Latvia": "{\"name\":\"Republic of Latvia\",\"aliases\":[\"Republic of Latvia\",\"Latvia\"],\"status\":\"active\",\"boundedHistoricalEvidence\":{\"asOf\":\"2026-01-01\",\"notes\":[\"The parliamentary seat ledger is separate from survey support. The governing coalition is JV/ZZS/PRO; some unaffiliated MPs vote with the coalition but do not become faction members or coalition parties.\",\"The selected nine parties account for the major part of expressed party preferences, not all respondents. Support values in currentState are rounded simulation estimates derived by conditioning on expressed party preference; the undecided and nonvoters are not political parties. Do not copy seat percentages into support or treat estimates as published polling.\",\"The next ordinary parliamentary election is scheduled for 3 October 2026 under the constitutional calendar, not a future outcome.\",\"Latvia's electricity grid was synchronized with continental Europe in February 2025; describe this as an accomplished event.\"],\"supportMeaning\":\"Derived competitive preference estimates; original survey denominator retained in the evidence record.\"}}"
+    }
+  }
+}

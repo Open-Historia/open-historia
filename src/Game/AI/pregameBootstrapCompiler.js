@@ -325,7 +325,7 @@ const omittedFact = (fact, reason) => ({
   reason,
 });
 
-const reject = (candidate, receipt, fact, error) => {
+const reject = (candidate, receipt, fact, error, relationConflict = null) => {
   const rejectedRef = clean(fact?.ref);
   const priorFacts = rejectedRef
     ? receipt.facts.filter((entry) => clean(entry?.ref) !== rejectedRef)
@@ -333,6 +333,7 @@ const reject = (candidate, receipt, fact, error) => {
   return {
     ok: false,
     error,
+    ...(relationConflict ? { relationConflict } : {}),
     contractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION,
     compiled: null,
     projectedWorld: null,
@@ -622,7 +623,9 @@ export const compilePregameBootstrapCandidate = ({
         });
         if (incoming.error) return reject(candidate, receipt, raw, factError(index, incoming.error));
         const merged = mergePregameRelationBaselineRecord({ existing: matched.match, incoming: incoming.record });
-        if (merged.error) return reject(candidate, receipt, raw, factError(index, merged.error));
+        if (merged.error) return reject(candidate, receipt, raw, factError(index, merged.error),
+          merged.relationConflict ? {...merged.relationConflict, factRef: clean(raw.ref),
+            origin: compiled.relations.some(row => row.id === matched.match.id) ? "earlier-fact" : "native-baseline"} : null);
         relationRecord = merged.record;
         outcome = "merged";
       } else {

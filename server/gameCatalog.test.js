@@ -63,7 +63,7 @@ const probe = (root) => {
     const store = await import(${JSON.stringify(STORE_URL)});
     const catalog = store.getGameCatalog();
     const written = store.writeRuntimeJsonAsset("snapshots", [{ id: "probe" }]);
-    process.stdout.write(JSON.stringify({
+    process.stdout.write("\\n" + JSON.stringify({
       activeGameId: catalog.activeGameId,
       listed: catalog.games.map((game) => game.id),
       wroteTo: written.sourcePath,
@@ -73,7 +73,8 @@ const probe = (root) => {
     encoding: "utf-8",
     env: { ...process.env, OH_DATA_DIR: root },
   });
-  return JSON.parse(out);
+  // (The answer is the last line: what the store says of its own work while it loads comes before it.)
+  return JSON.parse(out.trim().split("\n").at(-1));
 };
 
 const manifestOf = (root) => JSON.parse(readFileSync(path.join(root, "game-manifest.json"), "utf-8"));
@@ -130,7 +131,7 @@ const probeEditor = (root, gameId) => {
     const listed = store.getGameCatalog().games.map((game) => game.id);
     const details = store.getGameDetails(${JSON.stringify(gameId)});
     const saved = store.updateGame(${JSON.stringify(gameId)}, { name: "Renamed" });
-    process.stdout.write(JSON.stringify({
+    process.stdout.write("\\n" + JSON.stringify({
       listed,
       scenarioId: details.game.scenarioId,
       scenarioMissing: details.scenario?.missing === true,
@@ -143,7 +144,8 @@ const probeEditor = (root, gameId) => {
     encoding: "utf-8",
     env: { ...process.env, OH_DATA_DIR: root },
   });
-  return JSON.parse(out);
+  // (The answer is the last line: what the store says of its own work while it loads comes before it.)
+  return JSON.parse(out.trim().split("\n").at(-1));
 };
 
 // A save is its game.json, not its scenario. getGameDetails used to hard-throw
@@ -184,13 +186,14 @@ const probeGeometryWrite = (root) => {
     }
     const first = store.getGameDetails("game-alpha").scenario.cacheToken;
     const second = store.getGameDetails("game-alpha").scenario.cacheToken;
-    process.stdout.write(JSON.stringify({ error, first, second }));
+    process.stdout.write("\\n" + JSON.stringify({ error, first, second }));
   `;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
     encoding: "utf-8",
     env: { ...process.env, OH_DATA_DIR: root },
   });
-  return JSON.parse(out);
+  // (The answer is the last line: what the store says of its own work while it loads comes before it.)
+  return JSON.parse(out.trim().split("\n").at(-1));
 };
 
 describe("game catalog: a game whose scenario is gone, on the write side", () => {
@@ -223,13 +226,14 @@ const probeRelink = (root, scenarioId) => {
       error = String(caught?.message || caught);
     }
     const game = store.getGameCatalog().games.find((entry) => entry.id === "game-alpha");
-    process.stdout.write(JSON.stringify({ error, scenarioId: game.scenarioId, scenarioMissing: game.scenarioMissing }));
+    process.stdout.write("\\n" + JSON.stringify({ error, scenarioId: game.scenarioId, scenarioMissing: game.scenarioMissing }));
   `;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
     encoding: "utf-8",
     env: { ...process.env, OH_DATA_DIR: root },
   });
-  return JSON.parse(out);
+  // (The answer is the last line: what the store says of its own work while it loads comes before it.)
+  return JSON.parse(out.trim().split("\n").at(-1));
 };
 
 describe("game catalog: Import & play relinks the game to the map it fetched", () => {

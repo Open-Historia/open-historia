@@ -80,3 +80,19 @@ test("a flag named in another script has an id of its own, the same on both buil
     assert.notEqual(one, "flag", first);
   }
 });
+
+test("both libraries keep an SVG flag only as the cleaner writes it, and refuse one it refuses", async () => {
+  const raw = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+  const svgOf = (value) => Buffer.from(value.slice(value.indexOf(",") + 1), "base64").toString("utf8");
+  const hostile = raw('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><script>alert(1)</script><rect width="3" height="2" fill="#123456" onclick="x()"/></svg>');
+  const clean = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><rect width="3" height="2" fill="#123456"/></svg>';
+  assert.equal(svgOf(desktop.createFlag({ name: "Clean me", dataUrl: hostile }).dataUrl), clean);
+  const response = await handleFlags({ method: "POST", segments: [], body: { name: "Clean me", dataUrl: hostile } });
+  assert.equal(response.status, 201);
+  assert.equal(svgOf((await response.json()).dataUrl), clean);
+  let bomb = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600"><defs><rect id="a0" width="1" height="1"/>';
+  for (let i = 1; i <= 30; i += 1) bomb += `<g id="a${i}"><use href="#a${i - 1}"/><use href="#a${i - 1}" x="1"/></g>`;
+  bomb += '</defs><use href="#a30"/></svg>';
+  assert.equal(onDesktop(raw(bomb)).kept, false);
+  assert.equal((await onWeb(raw(bomb))).kept, false);
+});

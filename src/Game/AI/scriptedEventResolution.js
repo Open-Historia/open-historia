@@ -1,6 +1,7 @@
 /*! Open Historia — native eligibility and exactly-once resolution for scenario scripted events © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 
-import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
+import { resolvePolityIdentity, resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
+export { resolveScriptedPolityIdentity };
 
 const text = (value) => String(value ?? "").trim();
 const lower = (value) => text(value).toLowerCase();
@@ -137,24 +138,6 @@ export const normalizeScriptedEventState = (value) => {
   return out;
 };
 
-// Resolve both the target and actual human seats through the canonical identity
-// registry. Ambiguous/missing identities cannot satisfy either predicate.
-export const resolveScriptedPolityIdentity = (world, value) => {
-  if (typeof value !== "string" || !value.trim()) return "";
-  const result = resolvePolityIdentity(value, world, {
-    allowUnknown: false, requireActive: true, allowStockBase: !world?.customRegions,
-  });
-  if (result.resolved) {
-    return lower(world?.polityOverrides?.[result.resolved]?.status) === "dissolved" ? "" : result.resolved;
-  }
-  // Legacy custom maps can have an exact owner key but no declared identity.
-  // Never override a declared-but-inactive or ambiguous identity with it.
-  if (result.status !== "unresolved" || result.candidates.length) return "";
-  const key = text(value);
-  if (Object.hasOwn(record(world?.polityOverrides), key)) return "";
-  const owners = new Set([...array(world?.ownerCodes), ...Object.values(record(world?.regionOwnershipOverrides))]);
-  return owners.has(key) ? key : "";
-};
 export const evaluateScriptedEventCondition = (conditionInput, world = {}, { scriptedEventState = {}, playerPolities = null } = {}) => {
   const condition = record(conditionInput);
   const type = lower(condition.type);

@@ -107,7 +107,7 @@ test("the Actions panel edits the order in place, through the host's reword in a
   assert.match(handler, /requestFromHost\("reword", request\)/);
   // On this device: by its id, on the queue as stored when written, never a
   // whole list saved from what the panel drew (the review of 2026-11-19).
-  assert.match(handler, /commitActions\(\(stored\) => rewordOrderIn\(stored, id, fields, \{ turnRunning: isSimulationBusy\(\) \}\)\)/);
+  assert.match(handler, /commitActions\(\(stored\) => rewordOrderIn\(stored, id, fields, \{ turnRunning: isSimulationBusy\(\) \}\),writeOptions\(\)\)/);
   assert.doesNotMatch(handler, /actions\.map\(/);
   // Never withdrawn and queued again.
   assert.doesNotMatch(handler, /"unorder"|"order"|\.filter\(|\[\.\.\.actions,/);
@@ -157,7 +157,7 @@ test("removing takes that order out of the queue as stored, and says what it is 
 test("the Actions panel writes the queue only through one-order changes on what is stored", () => {
   const panel = readFileSync(new URL("../Game/GameUI/actions.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.doesNotMatch(panel, /writeActionsState/);
-  assert.match(panel, /mutateActionsState\(\(stored\) =>/);
+  assert.match(panel, /mutatePlayerActionsState\(\(stored\) =>/);
   assert.match(panel, /persistChange\(\(stored\) => queueOrderIn\(stored, nextAction\)\)/);
   assert.match(panel, /persistChange\(\(stored\) => queueOrderIn\(stored, queuedAction\)\)/);
   assert.match(panel, /removeOrderFrom\(stored, removed\?\.id\)/);

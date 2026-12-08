@@ -53,7 +53,7 @@ test("the page keeps the base when a round lands, and the Events panel stages on
   // sharedGame.js and time.jsx load the page's runtime: their wiring is read.
   const page = fs.readFileSync(new URL("./sharedGame.js", import.meta.url), "utf8");
   const landing = page.slice(page.indexOf("const applyToRuntime"), page.indexOf("const makeClient"));
-  assert.ok(landing.indexOf("roundBaseOf({") > 0 && landing.indexOf("roundBaseOf({") < landing.indexOf("owner.runtime.apply(view)"), "read before the landing view replaces it");
+  assert.ok(landing.indexOf("roundBaseOf({") > 0 && landing.indexOf("roundBaseOf({") < landing.indexOf("owner.runtime.apply(view"), "read before the landing view replaces it");
   assert.match(landing, /setSharedRoundBase\(/);
   const time = fs.readFileSync(new URL("../../Game/GameUI/time.jsx", import.meta.url), "utf8");
   const landedBase = time.slice(time.indexOf("const landedBaseFor = (record)"), time.indexOf("// The land war of a turn being written"));

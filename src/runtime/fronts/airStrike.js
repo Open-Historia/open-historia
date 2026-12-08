@@ -404,13 +404,12 @@ export const resolveAirStrikes = ({ orders = [], units = [], wars = [], seed = "
     const enemies = enemiesIn(wars, owner);
     const rising = [...air.values()]
       .filter((entry) => entry !== flier && entry.strength >= 1 && enemies.has(fold(entry.unit.ownerCode)) && worthOfEntry(entry) > 0)
-      .map((entry) => ({ entry, km: far(entry.unit.lng, entry.unit.lat, order.lng, order.lat) }))
-      .filter((item) => item.km <= reach)
+      .map((entry) => ({ entry, km: far(entry.unit.lng, entry.unit.lat, order.lng, order.lat), fighters: entry.strength * fightersShareOf(entry.unit) }))
+      .filter((item) => item.km <= reach && item.fighters > 0)
       .sort((x, y) => x.km - y.km || (clean(x.entry.unit.id) < clean(y.entry.unit.id) ? -1 : 1))
       .filter((item) => roll(order.id, "find", clean(item.entry.unit.id)) < find)
       .slice(0, INTERCEPTORS_MOST)
-      .map((item) => ({ entry: item.entry, fighters: item.entry.strength * fightersShareOf(item.entry.unit) }))
-      .filter((item) => item.fighters > 0);
+      .map((item) => ({ entry: item.entry, fighters: item.fighters }));
     // 2. The air battle. (Each side's fighters deal their type's attack times as much, and take its toughness times less.)
     const share = fightersShareOf(flier.unit);
     const wA = flier.own && !(worthOf(owner) > 0) ? 1 : worthOf(owner);

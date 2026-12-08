@@ -113,12 +113,13 @@ public class MainActivity extends BridgeActivity {
             });
             ViewCompat.requestApplyInsets(webView);
         }
-        // Back closes the panel on top. Capacitor leaves the Back button to its
-        // App plugin, which this app does not ship, so without this every Back
-        // left the game, whatever was open. Each panel the page opens adds a
-        // step to its history (src/runtime/backToClose.js) and stepping back
-        // closes it; with nothing open there is no step to take, and Back does
-        // what it always did.
+        // Back closes the panel on top. Each panel the page opens adds a step to
+        // its history (src/runtime/backToClose.js) and stepping back closes it;
+        // with nothing open there is no step to take, and Back goes to the
+        // system, which leaves the app. Capacitor's App plugin ships for Google
+        // sign-in's appUrlOpen only: its own Back handler, which would swallow
+        // that last Back, is switched off in capacitor.config.json
+        // (plugins.App.disableBackButtonHandler).
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {

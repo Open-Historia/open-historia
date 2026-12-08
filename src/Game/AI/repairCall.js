@@ -62,10 +62,12 @@ export const runBoundedRepairCall = async (call, {
   idle.start();
   try {
     // A provider's busy-retry must not sleep past whichever limit comes first.
-    const deadlines = [idle.deadline, hardDeadline].filter((value) => Number.isFinite(value));
     const result = await call({
       signal: controller.signal,
-      deadline: deadlines.length ? Math.min(...deadlines) : null,
+      deadline: () => {
+        const deadlines = [idle.deadline, hardDeadline].filter((value) => Number.isFinite(value));
+        return deadlines.length ? Math.min(...deadlines) : null;
+      },
       onActivity: idle.note,
     });
     // Stopped is stopped, even when a provider answers the abort with whatever

@@ -86,3 +86,47 @@ test("an orphaned imported campaign may fall back to its frozen game Stats defin
   `);
   assert.deepEqual(result.runtime, frozen);
 });
+
+test("G5L: new desktop campaigns freeze explicit compound rules; edits and clones do not rewrite them",()=>{
+ const definition={version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"stock",label:"Stock",kind:"number",minimum:0,compoundGrowth:{rateKey:"rate",period:"month"}},{key:"rate",label:"Rate",kind:"percentage",minimum:-20,maximum:20}]}]};
+ const result=run([
+ 'const d='+JSON.stringify(definition)+';',
+ 'store.createScenario({id:"growth",name:"Growth",setActive:true});',
+ 'store.uploadScenarioAsset("growth","stats",Buffer.from(JSON.stringify(d)),"application/json");',
+ 'store.createGame({id:"growth-first",scenarioId:"growth",setActive:true});',
+ 'const first=store.readRuntimeJsonAsset("world").data.customStatGrowthRules;',
+ 'const invalid=structuredClone(d);invalid.sections[0].stats[0].compoundGrowth.rateKey="unknown";',
+ 'let refused=false;try{store.uploadScenarioAsset("growth","stats",Buffer.from(JSON.stringify(invalid)),"application/json")}catch{refused=true}',
+ 'const afterReject=store.readRuntimeJsonAsset("stats").data;',
+ 'd.sections[0].stats[0].compoundGrowth.period="year";',
+ 'store.uploadScenarioAsset("growth","stats",Buffer.from(JSON.stringify(d)),"application/json");',
+ 'const after=store.readRuntimeJsonAsset("world").data.customStatGrowthRules;',
+ 'store.createGame({id:"growth-clone",seedGameId:"growth-first",setActive:true});',
+ 'const clone=store.readRuntimeJsonAsset("world").data.customStatGrowthRules;',
+ 'store.createGame({id:"growth-second",scenarioId:"growth",setActive:true});',
+ 'const second=store.readRuntimeJsonAsset("world").data.customStatGrowthRules;',
+ report("({first,after,clone,second,refused,afterReject})")
+ ].join("\n"));
+ assert.equal(result.first[0].period,"month");
+ assert.deepEqual(result.after,result.first);assert.deepEqual(result.clone,result.first);
+ assert.equal(result.second[0].period,"year");assert.equal(result.refused,true);
+ assert.deepEqual(result.afterReject,definition);
+});
+
+test("G5M desktop authoring accepts explicit monthly projection and refuses invalid bounds before overwrite",()=>{
+ const def={version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"monthly",label:"Monthly GDP",kind:"percentage",nativeMetric:"gdpGrowthMonthly"}]}]};
+ const result=run([
+  'const d='+JSON.stringify(def)+';',
+  'store.createScenario({id:"monthly",name:"Monthly",setActive:true});',
+  'store.uploadScenarioAsset("monthly","stats",Buffer.from(JSON.stringify(d)),"application/json");',
+  'store.createGame({id:"monthly-qa",scenarioId:"monthly",setActive:true});',
+  'const before=store.readRuntimeJsonAsset("stats").data;',
+  'd.sections[0].stats[0].maximum=100;let refused=false;',
+  'try{store.uploadScenarioAsset("monthly","stats",Buffer.from(JSON.stringify(d)),"application/json")}catch{refused=true}',
+  'const after=store.readRuntimeJsonAsset("stats").data;',
+  'const world=store.readRuntimeJsonAsset("world").data;',
+  report("({before,after,refused,world})")
+ ].join("\n"));
+ assert.deepEqual(result.before,def);assert.deepEqual(result.after,def);assert.equal(result.refused,true);
+ assert.equal(result.world.customStatGrowthRules,undefined);
+});

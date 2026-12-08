@@ -105,6 +105,7 @@ test("both stores seed a fresh game from the same scenario world keys", () => {
     TEMPLATE_WORLD_OVERRIDE_KEYS,
     "a key on one side only means a fresh game silently stops inheriting it on that platform",
   );
+  assert.ok(TEMPLATE_WORLD_OVERRIDE_KEYS.includes("relations"),"native starting diplomacy must survive template fallback");
   assert.equal(
     new Set(TEMPLATE_WORLD_OVERRIDE_KEYS).size,
     TEMPLATE_WORLD_OVERRIDE_KEYS.length,

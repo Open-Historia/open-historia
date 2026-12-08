@@ -229,8 +229,9 @@ export const puppetSummaryFor = (world, viewer, countryName) => {
   // ones, so a country released by one Overlord and taken by another would
   // otherwise be found by its ended row first, and show nothing.
   const rows = livePuppetsFor(world, viewer);
-  const row = rows.find((entry) => entry.puppet === name)
-    || rows.find((entry) => entry.overlord === name && entry.role === "puppet");
+  const same = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+  const row = rows.find((entry) => same(entry.puppet, name))
+    || rows.find((entry) => same(entry.overlord, name) && entry.role === "puppet");
   if (!row) return null;
 
   const label = puppetKindLabel(row.kind);

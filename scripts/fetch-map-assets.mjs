@@ -162,7 +162,7 @@ export const syncMapAssets = async ({
     const url = `${base}/${asset.asset}`;
     const mb = (asset.bytes / 1e6).toFixed(asset.bytes >= 1e7 ? 0 : 1);
     log(`  downloading ${asset.asset} (${mb} MB)...`);
-    const tmp = `${dst}.download`;
+    const tmp = `${dst}.${process.pid}.${Date.now()}.download`;
     // --progress: the desktop setup window turns these lines into its bar
     // (electron/main.cjs), at most one every progressEveryMs plus the first and
     // the last, so a slow link still moves it and a fast one does not flood it.
@@ -174,13 +174,23 @@ export const syncMapAssets = async ({
       lastReport = at;
       log(`@progress ${JSON.stringify({ asset: asset.asset, received, total: asset.bytes })}`);
     };
+    const controller = new AbortController();
+    let stallTimer = null;
+    const armTimeout = () => {
+      if (stallTimer) clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => controller.abort(new Error("download timed out")), 60_000);
+    };
     try {
-      const res = await fetchImpl(url, { redirect: "follow" });
+      armTimeout();
+      const res = await fetchImpl(url, { redirect: "follow", signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (!res.body) throw new Error("empty response");
       await mkdir(path.dirname(dst), { recursive: true });
       report(0, true);
-      const got = await streamToFile(res.body, tmp, report);
+      const got = await streamToFile(res.body, tmp, (received) => {
+        armTimeout();
+        report(received);
+      });
       if (got !== asset.sha256) throw new Error("checksum mismatch");
       await rename(tmp, dst);
       report(asset.bytes, true);
@@ -195,6 +205,8 @@ export const syncMapAssets = async ({
       warn(`  [warn] could not download ${asset.asset} (${error.message}); the map may not display.`);
       await unlink(tmp).catch(() => {});
       failed += 1;
+    } finally {
+      if (stallTimer) clearTimeout(stallTimer);
     }
   }
 

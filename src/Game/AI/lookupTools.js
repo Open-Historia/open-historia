@@ -21,6 +21,7 @@ import { eventPartyNames } from "./eventParties.js";
 import { readEventPlace } from "./eventPlaces.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
+import { militaryPower } from "../../runtime/militaryPower.js";
 import { buildPoliticalKnowledgeView, POLITICAL_KNOWLEDGE_LEVELS } from "../../runtime/politicalKnowledge.js";
 import { normalizeInstitutions } from "../../runtime/institutions.js";
 import { isBelief, isProjectOpen } from "../../runtime/projects.js";
@@ -133,7 +134,7 @@ export const LOOKUP_TOOLS = Object.freeze([
     name: "power_info",
     description:
       "One power's situation: regions held, wars it is in, its relations ledger, claims it asserts and claims "
-      + "against it, who directs it or whom it directs (subordinations), reputation, intelligence rating, tags, its authored description, and unit count. "
+      + "against it, who directs it or whom it directs (subordinations), reputation, intelligence rating, tags, its authored description, unit count, and recorded statistics including calculated military power when available. "
       + "Use the exact name from list_powers.",
     schema: object("Which power.", { name: text("The power's exact name.") }, ["name"]),
   },
@@ -340,7 +341,7 @@ export const LOOKUP_DIRECTIVE = [
   "The prompt above carries the powers with their region counts, the last few events, a short view of the chats and the main contested regions. Region names, older events, full conversations, the rest of the contested map, the board and the ledgers are behind the functions.",
   "Rules:",
   "1. Before you write ANY regionTransfers, regionControlOps or regionClaims entry, look the region up (find_region or list_regions) and copy its exact name into the entry, as \"region: <name>\". Never guess a region name, and never write an id. And the reverse holds: an event that narrates a capture, occupation, liberation or cession MUST carry that entry, with the name you looked up — narration alone never moves the map.",
-  "2. Every owner field (fromCode, toCode, ownerCode, claimantCode, actorCode) must be a power's exact name as returned by list_powers or power_info. A short form, a translation or a code names nobody.",
+  "2. Every owner field (fromCode, toCode, ownerCode, claimantCode, actorCode) must use a power's exact name from the live map briefing above or a lookup result. Reuse an exact name already supplied; for an unfamiliar power use list_powers with a targeted query or power_info. A short form, a translation or a code names nobody.",
   "3. Who owns what around a place comes from map_around (one region and its surroundings, grouped by owner) and border_between (where two powers' regions touch); region_info for one region's neighbours; find_city when you know the city but not the region. Never ask for a whole power's regions just to see a front.",
   "4. What is already in motion is on the ledgers: storylines, list_projects, war_ledger, relations_between, spy_network. Continue those rather than restarting them. A polity's politics (government, factions, goals) is political_actor; an institution's members and open business are list_institutions and institution_info.",
   "5. You have at most THREE lookup rounds, and the first is the one that counts: call every function you will need in the same turn (every region you will name, every power you will check, the front you will move on) rather than one per turn.",
@@ -1338,7 +1339,7 @@ export const executeLookup = (context, name, args = {}) => {
         claimsAsserted: claimsBy.slice(0, 20),
         claimsAgainstIt: claimsAgainst.slice(0, 20),
         units: context.units.filter((unit) => clean(unit?.ownerCode) === owner).length,
-        ...(world.countryStats?.[owner] ? { stats: world.countryStats[owner] } : {}),
+        ...(world.countryStats?.[owner] ? { stats: world.countryStats[owner], militaryPower: militaryPower(world,owner), militaryPowerUnit: "equivalent thousands of ordinary soldiers; null means not assessed" } : {}),
         subordinations: subordinationsFor(context, (row) => sameName(row?.overlord, owner) || sameName(row?.puppet, owner)),
       };
     }

@@ -17,12 +17,13 @@ const TYPE_LABELS = { infantry: "Infantry", armor: "Armour", air: "Air", naval: 
 const UnitsPanel = ({
   units = [], unitTypes = [], polityName = (key) => key,
   activeTool, setActiveTool, onLocate, onEdit, onRemove, onRemoveAll, onClose,
+  initialFocused="", movingId="", moveError="", onMove, onCancelMove,
 }) => {
   const [query, setQuery] = useState("");
   const [owner, setOwner] = useState("*");
   const [kind, setKind] = useState("*");
   const [shown, setShown] = useState(WORKSPACE_PAGE_SIZE);
-  const [focused, setFocused] = useState("");
+  const [focused, setFocused] = useState(initialFocused);
   const confirmingRef = useRef(false);
 
   const filtered = useMemo(() => filterUnitsForWorkspace(units, {
@@ -35,7 +36,7 @@ const UnitsPanel = ({
     .filter(Boolean).sort(), [units]);
   const uniqueOwners = ownerKeys.filter(Boolean).length;
   const focusedUnit = units.find((u) => u.id === focused);
-  const placing = activeTool === "unit";
+  const placing = activeTool === "unit"&&!movingId;
 
   const labelOf = (u) => {
     const custom = unitTypes.find((t) => t.id === u.unitType);
@@ -60,6 +61,7 @@ const UnitsPanel = ({
             <button
               type="button"
               style={{ ...pillButton(false), color: "#f87171" }}
+              disabled={Boolean(movingId)}
               onClick={() => onRemoveAll?.()}
             >
               Delete all…
@@ -79,11 +81,12 @@ const UnitsPanel = ({
       ]} />
       <button
         type="button"
-        onClick={() => setActiveTool?.(placing ? "select" : "unit")}
+        onClick={() => movingId?onCancelMove?.():setActiveTool?.(placing ? "select" : "unit")}
         style={{ ...pillButton(placing), padding: 10, textAlign: "left" }}
       >
-        {placing ? "✓ Placement active — click the map to add a unit; click here to stop" : "+ Place a starting unit on the map"}
+        {movingId?"Cancel repositioning":placing ? "✓ Placement active — click the map to add a unit; click here to stop" : "+ Place a starting unit on the map"}
       </button>
+      {movingId&&<section style={{...workspaceCard,display:"grid",gap:6}}><strong>Repositioning formation</strong><span style={workspaceMuted}>Click an empty point on the map. Only the position changes. Undo restores the previous location.</span>{moveError&&<span role="alert" style={{color:"#f87171"}}>{moveError}</span>}</section>}
       <div style={workspaceMuted}>
         The native unit editor lets you choose its owner, infantry/armour/air/naval/artillery/garrison type, strength, name, composition and orders. This list shows units already placed, not estimated national armed forces.
       </div>
@@ -116,6 +119,7 @@ const UnitsPanel = ({
               <div role="listitem" key={u.id}>
                 <button
                   type="button"
+                  disabled={Boolean(movingId)}
                   onClick={() => { setFocused(u.id); onLocate?.(u); }}
                   style={{ ...workspaceRow(focused === u.id), width: "100%", cursor: "pointer", color: "var(--oh-ui-text, white)", textAlign: "left", display: "flex", gap: 8, alignItems: "center" }}
                 >
@@ -143,13 +147,14 @@ const UnitsPanel = ({
             {focusedUnit.note && <div>Orders: {focusedUnit.note}</div>}
           </div>
           <WorkspaceActions>
-            <button type="button" style={pillButton(true)} onClick={() => onEdit?.(focusedUnit.id)}>Edit formation</button>
-            <button type="button" style={pillButton(false)} onClick={() => onLocate?.(focusedUnit)}>Locate on map</button>
+            <button type="button" style={pillButton(true)} disabled={Boolean(movingId)} onClick={() => onEdit?.(focusedUnit.id)}>Edit formation</button>
+              {onMove&&<button type="button" style={pillButton(false)} disabled={Boolean(movingId)} onClick={()=>onMove(focusedUnit.id)}>Reposition on map</button>}
+            <button type="button" style={pillButton(false)} disabled={Boolean(movingId)} onClick={() => onLocate?.(focusedUnit)}>Locate on map</button>
             <button
               type="button"
               style={{ ...pillButton(false), color: "#f87171", marginLeft: "auto" }}
               onClick={async () => {
-                if (confirmingRef.current) return;
+                if (confirmingRef.current||movingId) return;
                 confirmingRef.current = true;
                 try {
                   if (await confirmDialog(`Delete "${focusedUnit.name || focusedUnit.id}" from this scenario's starting units?`, { danger: true, confirmLabel: "Delete" })) {

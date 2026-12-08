@@ -9,10 +9,11 @@
 // wired to the document state hook. Kept isolated from the game (its own React
 // tree, its own map instance) so it can't disturb the game's MapLibre map.
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import "ol/ol.css";
 import OlMap from "./OlMap.jsx";
+import { editorShortcutKey,editorShortcutBlocked,isEditorTextInput } from "../runtime/editorShortcutKey.js";
 import EditorSidebar, { SIDEBAR_WIDTH } from "./EditorSidebar.jsx";
 import EditorToolDock from "./EditorToolDock.jsx";
 import { selectedCountryFromMap } from "./selectedCountryFromMap.js";
@@ -31,6 +32,7 @@ import ReferencePanel from "./ReferencePanel.jsx";
 import FeatureManager from "./FeatureManager.jsx";
 import UnitsPanel from "./UnitsPanel.jsx";
 import UnitPopup from "./UnitPopup.jsx";
+import { startingUnitMovePatch } from "../runtime/startingUnitAuthoring.js";
 import ClipboardPanel from "./ClipboardPanel.jsx";
 import {
   buildClipboardPayload,
@@ -79,6 +81,7 @@ import FmgPanel from "./fmg/FmgPanel.jsx";
 import SuggestionReviewPanel, { useSuggestionMarkup, useSuggestionReview } from "./SuggestionReviewPanel.jsx";
 import { checkFmgAvailable, generateFmgWorld } from "./fmg/fmgDriver.js";
 import { fmgToEditorSeed } from "./fmg/fmgImport.js";
+import { noteOpenEditor } from "../account/sync/openEditors.js";
 import { planGeneratedMapReplacement } from "./fmgReplacementPlan.js";
 import { generatedWorldReplacementId, settleGeneratedWorldReplacement } from "./scenarioWorldReplacement.js";
 import {
@@ -222,6 +225,10 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const [hydrated, setHydrated] = useState(false);
   const hydratedRef = useRef(false);
   const [cityPopup, setCityPopup] = useState(null); // {id, x, y, isNew} — inline city editor
+  const deploymentHandled=useRef(false);
+  const [deploymentFocus,setDeploymentFocus]=useState("");
+  const [movingUnitId,setMovingUnitId]=useState("");
+  const [unitMoveError,setUnitMoveError]=useState("");
   const [unitPopup, setUnitPopup] = useState(null); // {id, x, y, isNew} — inline unit editor
   const [featureSelection, setFeatureSelection] = useState([]); // feature ids ticked in the Features panel or box-selected on the map
   const [customBg, setCustomBg] = useState(null); // live background applied to the map
@@ -269,7 +276,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   // where the suggestion says. Nothing is drawn again, so it happens at once,
   // and taking it back is the same call the other way round.
   const customBgRef = useRef(null);
-  customBgRef.current = customBg;
+  useLayoutEffect(() => {
+    customBgRef.current = customBg;
+  });
   // The war geography's terrain areas, fortified lines and climate zones move
   // with the regions, as the cities and units do (projectionConvert.js).
   const moveWarGeography = (from, to) => {
@@ -333,6 +342,32 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   useEffect(() => {
     if (hydrated && reviewSource) setOpenPanel("suggestions");
   }, [hydrated, reviewSource]);
+  const {units:deploymentUnits,setActiveTool:setDeploymentTool,activeTool:deploymentTool}=d;
+  useEffect(()=>{
+    const intent=initialMap?.deploymentIntent;
+    if(!hydrated||!api||!intent||reviewSource||deploymentHandled.current)return;
+    deploymentHandled.current=true;
+    setOpenPanel("units");
+    api.setLayerVisibility?.("units",true);
+    if(intent.mode==="place"){setDeploymentTool("unit");return;}
+    const unit=deploymentUnits.find(u=>u.id===intent.id);
+    if(!unit)return;
+    setDeploymentFocus(unit.id);
+    api.locateFeature?.([unit.lng,unit.lat]);
+    if(intent.mode==="move"){setMovingUnitId(unit.id);setDeploymentTool("unit");}
+  },[hydrated,api,initialMap,reviewSource,deploymentUnits,setDeploymentTool]);
+  useEffect(()=>{
+    if(movingUnitId&&(deploymentTool!=="unit"||openPanel!=="units")){
+      setMovingUnitId("");setUnitMoveError("");
+      if(deploymentTool==="unit")setDeploymentTool("select");
+    }
+  },[movingUnitId,deploymentTool,openPanel,setDeploymentTool]);
+  const startUnitMove=id=>{
+    if(!d.units.some(u=>u.id===id))return;
+    setUnitPopup(null);setMovingUnitId(id);setUnitMoveError("");d.setActiveTool("unit");
+    api?.setLayerVisibility?.("units",true);
+  };
+  const cancelUnitMove=()=>{setMovingUnitId("");setUnitMoveError("");d.setActiveTool("select");};
 
   // ---- the region clipboard: pieces of one map pasted into another ----------
   // The clipboard lives in regionClipboard.js (IndexedDB behind a module
@@ -355,7 +390,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const pastingClipboardRef = useRef(false);
   const removingAllUnitsRef = useRef(false);
   const liveClipboardContextRef = useRef({ api, d, pasteSimplified });
-  liveClipboardContextRef.current = { api, d, pasteSimplified };
+  useLayoutEffect(() => {
+    liveClipboardContextRef.current = { api, d, pasteSimplified };
+  });
   const pasteClipboard = async () => {
     if (pastingClipboardRef.current) return false;
     const confirmedClipboard = getRegionClipboard() || clipboard;
@@ -410,21 +447,22 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   };
   const clipboardKeysRef = useRef({ copy: copySelectionToClipboard, paste: pasteClipboard, canPaste: () => false });
-  clipboardKeysRef.current = {
-    copy: copySelectionToClipboard,
-    paste: pasteClipboard,
-    canPaste: () => Boolean(api && !pastingClipboardRef.current && (getRegionClipboard()?.regions?.features?.length || clipboardCount) > 0),
-  };
+  useLayoutEffect(() => {
+    clipboardKeysRef.current = {
+      copy: copySelectionToClipboard,
+      paste: pasteClipboard,
+      canPaste: () => Boolean(api && !pastingClipboardRef.current && (getRegionClipboard()?.regions?.features?.length || clipboardCount) > 0),
+    };
+  });
   useEffect(() => {
     // Ctrl/Cmd+C copies the selected regions, Ctrl/Cmd+V pastes — unless the
     // author is typing in a field, a modal dialog is open, or text is selected.
     const onKeyDown = (e) => {
-      if (hasOpenUiDialog()) return;
+      if (hasOpenUiDialog() || editorShortcutBlocked(e)) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      const key = e.key.toLowerCase();
+      const key = editorShortcutKey(e);
       if (key !== "c" && key !== "v") return;
-      const active = document.activeElement;
-      if (active && (/^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName) || active.isContentEditable)) return;
+      if (isEditorTextInput(e.target) || isEditorTextInput(document.activeElement)) return;
       if (key === "c") {
         if (String(window.getSelection?.()?.toString() || "").length) return;
         if (clipboardKeysRef.current.copy()) e.preventDefault();
@@ -990,6 +1028,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     const note = await cleanBorders({ mode });
     let canonicalSaved = false;
     try {
+      const d = dRef.current;
       const authoringOps = polityAuthoringOpsRef.current.slice();
       const startingRelationEdits = d.relationEdits.slice();
       const actorGovernmentEdits = d.actorGovernmentEdits.slice();
@@ -1099,6 +1138,11 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     docIdRef.current = id;
     setDocId(id);
   };
+  // Sync never writes under the map open here (account/sync/openEditors.js).
+  useEffect(() => {
+    noteOpenEditor("workshop", docId);
+    return () => noteOpenEditor("workshop", null);
+  }, [docId]);
   // d.editCount() when the document last matched what is stored.
   const savedEditsRef = useRef(0);
   // Why the last save failed (the store's own words), for the "Save failed"
@@ -1144,17 +1188,19 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   };
   const attemptSaveRef = useRef(attemptSave);
-  attemptSaveRef.current = attemptSave;
   const runSaveRef = useRef(null);
-  if (!runSaveRef.current) runSaveRef.current = createSaveRunner(() => attemptSaveRef.current());
   const saveNow = () => runSaveRef.current();
 
   // The unload/visibility listeners below are registered once, so a closure would
   // freeze whatever the document was at that moment and flush THAT on the way out
   // — the same stale-closure bug the autosave effect above documents, except its
-  // victim is the user's last edits. Refs re-point every render instead.
+  // victim is the user's last edits. Refs re-point after every commit instead.
   const dRef = useRef(d);
-  dRef.current = d;
+  useLayoutEffect(() => {
+    attemptSaveRef.current = attemptSave;
+    if (!runSaveRef.current) runSaveRef.current = createSaveRunner(() => attemptSaveRef.current());
+    dRef.current = d;
+  });
 
   // Country creation/rename is a single authoring transaction across the
   // canonical document and the native region source. Every prospective
@@ -1282,7 +1328,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   };
   const saveNowRef = useRef(saveNow);
-  saveNowRef.current = saveNow;
+  useLayoutEffect(() => {
+    saveNowRef.current = saveNow;
+  });
 
   // The two files the Documents menu writes: the document, map and all, and
   // the game's seed. The id is read from the ref because a first autosave can
@@ -1379,7 +1427,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       confirm: (text) => confirmDialog(text, { danger: true, confirmLabel: "Continue" }),
       question,
     });
-    if (ok) await runSaveRef.current.idle();
+    if (ok) await runSaveRef.current?.idle();
     return ok;
   };
 
@@ -1976,11 +2024,22 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           return step;
         }}
         onUnitCreate={({ pixel, ...partial }) => {
+          if(movingUnitId){
+            const patch=startingUnitMovePatch(partial.lng,partial.lat);
+            if(!patch){setUnitMoveError("Choose a valid map position.");return;}
+            const step=patchRowStep(d.units,d.setUnits,movingUnitId,patch);
+            if(step)api?.pushStep?.(step);
+            cancelUnitMove();
+            return;
+          }
           const id = newId("unit");
           d.setUnits((list) => [...list, { id, name: "New unit", type: "infantry", strength: 100, composition: "", note: "", ...partial }]);
           setUnitPopup({ id, x: pixel?.[0] ?? 80, y: pixel?.[1] ?? 80, isNew: true });
         }}
-        onUnitEdit={({ id, pixel }) => setUnitPopup({ id, x: pixel[0], y: pixel[1], isNew: false })}
+        onUnitEdit={({ id, pixel }) => {
+          if(movingUnitId){setUnitMoveError("Choose an empty point on the map for the new position.");return;}
+          setUnitPopup({ id, x: pixel[0], y: pixel[1], isNew: false });
+        }}
         onUnitRemove={(id) => {
           const step = removeRowStep(d.units, d.setUnits, id);
           setUnitPopup((p) => (p?.id === id ? null : p));
@@ -2227,6 +2286,11 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         <UnitsPanel
           units={d.units}
           unitTypes={initialMap?.unitTypes ?? []}
+          initialFocused={deploymentFocus}
+          movingId={movingUnitId}
+          moveError={unitMoveError}
+          onMove={startUnitMove}
+          onCancelMove={cancelUnitMove}
           polityName={(key) => String(d.polities?.[key]?.name || key || "")}
           activeTool={d.activeTool}
           setActiveTool={d.setActiveTool}
@@ -2477,7 +2541,10 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         open={basemapPickerOpen}
         onClose={() => setBasemapPickerOpen(false)}
         onUpload={uploadBasemap}
-        currentVectorGeojson={normalizeBackground(customBg)?.kind === "vector" ? normalizeBackground(customBg).geojson : null}
+        currentVectorGeojson={basemapPickerOpen ? (() => {
+          const normalized = normalizeBackground(customBg);
+          return normalized?.kind === "vector" ? normalized.geojson : null;
+        })() : null}
         maps={scenarioMapList}
         onAddBuiltin={addBuiltinToMaps}
         onAddLibrary={addLibraryToMaps}

@@ -31,7 +31,7 @@ import { ADVANCE_KM_PER_DAY, OVERLAND_KM_PER_DAY, eraOf, yearInEra } from "../un
 import { arenaFor } from "./arena.js";
 import { dawn } from "./dawn.js";
 import { anyMechanic, readMechanics } from "./mechanics.js";
-import { levyOwed, musterShare } from "./muster.js";
+import { levyOwed, musterDurationOf, musterElapsedDay, MUSTER_DURATION_NEUTRAL, musterShare } from "./muster.js";
 import { DEPLOY_USUAL, DEPLOY_WHY, deployCells } from "./deploy.js";
 import { CALL_UP_FULL_DAYS, marchKmOf, marchOn, marchesFor, sendInland, walkRoute } from "./march.js";
 import { liveOrder } from "./closing.js";
@@ -91,7 +91,7 @@ import { createFrame, pointInFrame, projectorOf } from "./frame.js";
 import { landWithin, othersOnWay } from "./invade.js";
 import { draw, formationsLeft, manpowerReport, menOf, menPerFormation, partLeft, sendHome } from "./manpower.js";
 import { applyOrder, assignOrder, fallBackOverland, giveWay, landCarried, putAshore, readSieges, setStandingOrder, standingOf } from "./orders.js";
-import { foldBattlefieldName, isWarIdName, normalizeBattlefields } from "./record.js";
+import { foldBattlefieldName, isWarIdName, normalizeBattlefields, uniqueBattlefieldName } from "./record.js";
 import { authoredName } from "./scenarioFronts.js";
 import { breakthroughAnswer, callUpNeed, sideIsPlayed, staffDecision, staffMayOrder, staffStanding } from "./staff.js";
 import { findPockets } from "./supply.js";
@@ -325,7 +325,8 @@ const nameFor = (run, battle) => {
     for (let index = 1; index < cells.length; index += 1) if (cells[index] > cells[best]) best = index;
     return battle.sides[side][best];
   });
-  const taken = (name) => run.battles.some((other) => other !== battle && foldBattlefieldName(other.name) === foldBattlefieldName(name));
+  const occupied = new Set(run.battles.filter((other) => other !== battle).map((other) => foldBattlefieldName(other.name)));
+  const taken = (name) => occupied.has(foldBattlefieldName(name));
   // A front its scenario's author named is called that (scenarioFronts.js).
   const authored = clean(authoredName(run.input?.authored, battle.sides), BATTLEFIELD_NAME_MAX);
   if (authored && !taken(authored)) return authored;
@@ -342,10 +343,7 @@ const nameFor = (run, battle) => {
   }
   const named = city ? clean(`${lead[0]} - ${lead[1]} front, ${city.name}`, BATTLEFIELD_NAME_MAX) : "";
   if (named && !taken(named)) return named;
-  for (let count = 2; ; count += 1) {
-    const numbered = clean(`${plain} ${count}`, BATTLEFIELD_NAME_MAX);
-    if (!taken(numbered)) return numbered;
-  }
+  return uniqueBattlefieldName(plain, occupied);
 };
 
 // The name an order gives a battlefield, as it may be kept: none when it is a
@@ -596,7 +594,7 @@ const musterDay = (run, battle, day) => {
       const member = battle.sides[side][entry.o];
       if (entry.r >= entry.t || !member || battle.gone[side].has(entry.o)) continue;
       const days = diffGameDays(entry.f, run.dateOf(day));
-      const share = days === null ? 1 : musterShare(run, member, days);
+      const share = days === null ? 1 : musterShare(run, member, days, entry.d);
       const military = run.mech.military;
       const whole = formationsLeft(run, member);
       const part = military ? partLeft(run, member) : 0;
@@ -1233,7 +1231,7 @@ export const callUpSize = (run, battle, side, member) => {
   const usual = Math.max(troopsLeast(run.troops), Math.round(troopsWanted(memberWeights(battle, run, side)[owner] ?? 0, battle.effort[side], run.troops)));
   const days = Math.max(1, run.days);
   const table = run.musterOf(member)?.table;
-  const called = Array.isArray(table) && table.length > 0 ? table[Math.min(table.length - 1, days)] : Math.min(1, days / CALL_UP_FULL_DAYS);
+  const called = Array.isArray(table) && table.length > 0 ? table[Math.min(table.length - 1, musterElapsedDay(days, musterDurationOf(run, member)))] : Math.min(1, days / CALL_UP_FULL_DAYS);
   return Math.max(1, Math.floor(usual * called * (1 - run.shortageOf(member))));
 };
 
@@ -1490,7 +1488,10 @@ const callUpAtHome = (run, battle, moment, day) => {
   const before = battle.troops[HOLDER_SIDE_A].length;
   reinforceOnFront(run, battle, { ...moment, battlefield: battle.name, sector: "all", given: true, deployed: true, count: now }, day);
   const came = battle.troops[HOLDER_SIDE_A].length - before;
-  if (mustering && came > 0 && count > came) battle.levy[HOLDER_SIDE_A].push({ o: 0, t: count, r: came, f: date });
+  if (mustering && came > 0 && count > came) {
+    const d = musterDurationOf(run, member);
+    battle.levy[HOLDER_SIDE_A].push({ o: 0, t: count, r: came, f: date, ...(d !== MUSTER_DURATION_NEUTRAL ? { d } : {}) });
+  }
   battle.calledOn = date;
 };
 
@@ -2350,9 +2351,11 @@ const departTransport = (run, index, day) => {
     origins = [{ lng, lat, name: cityNear(run, lng, lat, 150) }];
     load = picked.map((at) => [Math.round(battle.troops[side][at].strength), battle.troops[side][at].kind]);
     boarding = { battle, side, picked };
-  } else if (load.length === 0) {
+  }
+  let raisedMen = 0;
+  if (!boarding && load.length === 0) {
     load = kindsFor(Math.min(most, Math.max(1, transport.raise || 1)), run.era, run.mech.military ? mixOf(run.militaryOf(transport.owner)) : null).map((kind) => [100, kind]);
-    draw(run, transport.owner, load.length * menOf(run, transport.owner));
+    raisedMen = load.length * menOf(run, transport.owner);
     if (origins.length === 0) origins = originsOf(run, grid, war, transport);
   }
   if (origins.length === 0) return refuse("no-origin");
@@ -2390,6 +2393,7 @@ const departTransport = (run, index, day) => {
   const holder = holderAtPoint(run, grid, war, out.landing[0], out.landing[1]);
   if (surprise) out = { ...out, attacks: [holder && fold(holder) !== fold(transport.owner) ? holder : surprise] };
   else if (holder && warSide(war, holder) < 0) out = { ...out, attacks: [holder] };
+  if (raisedMen > 0) draw(run, transport.owner, raisedMen);
   if (boarding) {
     for (const at of boarding.picked) {
       boarding.battle.troops[boarding.side][at].strength = 0;

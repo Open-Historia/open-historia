@@ -13,6 +13,10 @@ test("latest Beta applies native PWv2 background motion after settled turn impac
   assert.ok(settled > 0);
   assert.ok(politics > settled, "political background must see settled impacts");
   assert.ok(statsHistory > politics, "Stats history must snapshot the world after native political evolution");
+  assert.match(gameplay.slice(politics, statsHistory), /previousWorld: baseWorld,/);
+  assert.match(gameplay.slice(politics, statsHistory), /events: dedupeEventLog\(nextEvents\),/);
+  assert.match(gameplay.slice(politics, statsHistory), /regionCatalog: primedPoliticalCatalog\?\.length/);
+  assert.doesNotMatch(gameplay.slice(politics, statsHistory), /await (?:loadRegionCatalog|loadScenarioRegionCatalog|ensureStatsRegionCatalog)\(/);
 });
 
 test("political background is CPU-only and preserves canonical state if its worker is unavailable", () => {

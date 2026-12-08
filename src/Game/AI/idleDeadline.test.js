@@ -5,7 +5,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AI_FIRST_BYTE_TIMEOUT_MS, AI_IDLE_TIMEOUT_MS, createIdleDeadline, runWithIdleDeadline } from "./idleDeadline.js";
+import { AI_FIRST_BYTE_TIMEOUT_MS, AI_IDLE_TIMEOUT_MS, createIdleDeadline, resolveDeadline, runWithIdleDeadline } from "./idleDeadline.js";
 
 // Mock timers, because every case here is about when something fires and the
 // windows are minutes long.
@@ -178,7 +178,7 @@ test("a direct call that never answers is stopped at the first-byte window, with
   const timeoutError = new Error("stalled");
   const seen = {};
   const pending = runWithIdleDeadline(hangingCall(seen), { idleMs: AI_IDLE_TIMEOUT_MS, firstByteMs: AI_FIRST_BYTE_TIMEOUT_MS, timeoutError });
-  assert.equal(seen.deadline, Date.now() + AI_FIRST_BYTE_TIMEOUT_MS);
+  assert.equal(resolveDeadline(seen.deadline), Date.now() + AI_FIRST_BYTE_TIMEOUT_MS);
   timers.tick(AI_FIRST_BYTE_TIMEOUT_MS - 1);
   assert.equal(seen.signal.aborted, false);
   timers.tick(1);
@@ -204,7 +204,7 @@ test("the setting off: no window, the call waits as long as it takes", async (t)
   timers.tick(AI_FIRST_BYTE_TIMEOUT_MS * 4);
   await Promise.resolve();
   assert.equal(settled, false);
-  assert.equal(seen.deadline, null);
+  assert.equal(resolveDeadline(seen.deadline), null);
   assert.equal(seen.signal.aborted, false);
 });
 

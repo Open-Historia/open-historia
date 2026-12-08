@@ -13,6 +13,7 @@
 // never by a folded or matched name, and the key is what regions own.
 
 import { normalizeTagList } from "../runtime/countryTags.js";
+import { isFlagForPlayers } from "../../server/flagSvg.js";
 import { normalizeMilitaryStats } from "../runtime/militaryStats.js";
 
 const clean = (value) => String(value ?? "").trim();
@@ -108,13 +109,18 @@ export const normalizeRosterRows = (rows) => {
   return normalized;
 };
 
-const EMPTY_SUMMARY = Object.freeze({ count: 0, created: 0, updated: 0, colors: 0, flags: 0, tags: 0, firstKey: "" });
+const EMPTY_SUMMARY = Object.freeze({ count: 0, created: 0, updated: 0, colors: 0, flags: 0, flagsRefused: 0, tags: 0, firstKey: "" });
 
 // Merges roster rows into a document in one pass. Returns the next document and
-// the summary the panels report ({ count, created, updated, colors, flags, tags,
-// firstKey }). An existing polity keeps its code, and its status and note where
-// the row has none; its old name stays on as an alias. Territory ownership is
-// not touched.
+// the summary the panels report ({ count, created, updated, colors, flags,
+// flagsRefused, tags, firstKey }). An existing polity keeps its code, and its
+// status and note where the row has none; its old name stays on as an alias.
+// Territory ownership is not touched.
+//
+// A roster is a file from someone else, so a flag in it is taken only as a
+// flag may cross between players (server/flagSvg.js isFlagForPlayers): a PNG,
+// JPEG, WebP or GIF held as a data: URL, or a built-in flag's address. An SVG
+// flag and any other address are left out and counted in `flagsRefused`.
 export const mergePolityRoster = (doc, rows) => {
   const normalized = normalizeRosterRows(rows);
   if (!normalized.length) return { doc, summary: { ...EMPTY_SUMMARY } };
@@ -125,7 +131,8 @@ export const mergePolityRoster = (doc, rows) => {
     created: normalized.filter((row) => !existingBefore.has(row.key)).length,
     updated: normalized.filter((row) => existingBefore.has(row.key)).length,
     colors: normalized.filter((row) => row.color).length,
-    flags: normalized.filter((row) => row.flag).length,
+    flags: normalized.filter((row) => row.flag && isFlagForPlayers(row.flag)).length,
+    flagsRefused: normalized.filter((row) => row.flag && !isFlagForPlayers(row.flag)).length,
     tags: normalized.filter((row) => row.tags.length).length,
     firstKey: normalized[0]?.key || "",
   };
@@ -155,7 +162,7 @@ export const mergePolityRoster = (doc, rows) => {
     };
 
     if (row.color) colorOverrides[row.key] = row.color;
-    if (row.flag) flags[row.key] = row.flag;
+    if (row.flag && isFlagForPlayers(row.flag)) flags[row.key] = row.flag;
     if (row.tags.length) tags[row.key] = row.tags;
   }
 

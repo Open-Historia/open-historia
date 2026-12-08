@@ -68,6 +68,7 @@ export const applyBoardCarriers = ({
   hiddenEvents = [],
   provisionalIndexes = new Set(),
   regionCatalog = null,
+  statDefinition = null,
   date = "",
   round = 0,
 } = {}) => {
@@ -89,6 +90,7 @@ export const applyBoardCarriers = ({
     events: [{ id: event.id, date: event.date || date, title: event.title, description: "", impacts: { projectOps: carrier.fallback ? carrier.ops : withEventFocus(carrier.ops, event, before?.projects) } }],
     world: before,
     regionCatalog,
+    statDefinition,
     motion: null,
     round,
     boardOnlyEventIds: stamped ? [] : [event.id],

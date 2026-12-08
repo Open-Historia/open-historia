@@ -88,17 +88,19 @@ const EVENT = obj({
 const eventId = ({ pubkey, created_at: createdAt, kind, tags, content }) =>
   toHex(sha256(utf8(JSON.stringify([0, pubkey, createdAt, kind, tags, content]))));
 
-const seal = (key, topic, payload) => {
+const seal = (key, aad, payload) => {
   const nonce = randomBytes(24);
-  const sealed = xchacha20poly1305(key, nonce, utf8(topic)).encrypt(utf8(JSON.stringify(payload)));
+  const sealed = xchacha20poly1305(key, nonce, utf8(aad)).encrypt(utf8(JSON.stringify(payload)));
   return toBase64Url(concatBytes(nonce, sealed));
 };
 
-const open = (key, topic, content) => {
+const open = (key, aad, content) => {
   const bytes = fromBase64Url(content);
   if (bytes.length < 24 + 16) throw new Error("too short");
-  return fromUtf8(xchacha20poly1305(key, bytes.subarray(0, 24), utf8(topic)).decrypt(bytes.subarray(24)));
+  return fromUtf8(xchacha20poly1305(key, bytes.subarray(0, 24), utf8(aad)).decrypt(bytes.subarray(24)));
 };
+
+const envelopeAad = (topic, pubkey, createdAt) => `${topic}\n${pubkey}\n${createdAt}`;
 
 // A relay pool listening on one room's topic.
 //   onPayload(payload, { relay, at })   a sealed body that opened, parsed but
@@ -165,23 +167,42 @@ export const createNostrChannel = ({
     // checked when it first came. Not counted as a burst, or a full lobby's
     // offers, five relays over, crowd out the answer a joiner is waiting for.
     if (typeof event?.id === "string" && seen.has(event.id)) return;
-    // Bursts from a relay (or from someone who holds the token) are cut here,
-    // before anything costly is done with them.
+    // Bursts from one relay are rate-limited per relay so a single noisy relay
+    // cannot starve legitimate signaling from other relays.
     const second = Math.floor(now() / 1000);
-    if (second !== windowStart) {
-      windowStart = second;
-      windowCount = 0;
+    const relayEntry = sockets.get(url);
+    if (relayEntry) {
+      if (second !== relayEntry.windowStart) {
+        relayEntry.windowStart = second;
+        relayEntry.windowCount = 0;
+      }
+      relayEntry.windowCount += 1;
+      if (relayEntry.windowCount > maxEventsPerSecond) return;
+    } else {
+      if (second !== windowStart) {
+        windowStart = second;
+        windowCount = 0;
+      }
+      windowCount += 1;
+      if (windowCount > maxEventsPerSecond) return;
     }
-    windowCount += 1;
-    if (windowCount > maxEventsPerSecond) return;
 
     const checked = validate(EVENT, event);
     if (!checked.ok) return log(`relay ${url}: a malformed event (${checked.error})`);
     const value = checked.value;
     if (value.kind !== SIGNAL_KIND) return;
-    if (!value.tags.some((tag) => tag[0] === TOPIC_TAG && tag[1] === topic)) return;
+    if (value.tags.length !== 1 || value.tags[0].length !== 2 || value.tags[0][0] !== TOPIC_TAG || value.tags[0][1] !== topic) return;
     if (value.pubkey === pubkey || seen.has(value.id)) return;
     if (eventId(value) !== value.id) return log(`relay ${url}: an event whose id does not match it`);
+    // Decrypt before Schnorr-verifying: AEAD open() binds topic, pubkey, and
+    // created_at and authenticates the room key ~100x faster than pure-JS
+    // secp256k1 verification, stopping non-holders from re-wrapping ciphertexts.
+    let text;
+    try {
+      text = open(key, envelopeAad(topic, value.pubkey, value.created_at), value.content);
+    } catch {
+      return; // not sealed with this room's key
+    }
     let valid = false;
     try {
       valid = schnorr.verify(fromHex(value.sig), fromHex(value.id), fromHex(value.pubkey));
@@ -190,12 +211,6 @@ export const createNostrChannel = ({
     }
     if (!valid) return log(`relay ${url}: an event with a bad signature`);
     remember(value.id);
-    let text;
-    try {
-      text = open(key, topic, value.content);
-    } catch {
-      return; // not sealed with this room's key
-    }
     const parsed = safeParse(text, { maxLength: PAYLOAD_LIMIT, maxDepth: 8 });
     if (!parsed.ok) return log(`relay ${url}: an unreadable body (${parsed.error})`);
     onPayload(parsed.value, { relay: url, at: value.created_at });
@@ -217,12 +232,16 @@ export const createNostrChannel = ({
       if (closed) return socket.close();
       entry.open = true;
       entry.attempts = 0;
-      socket.send(JSON.stringify(["REQ", subscription, {
-        kinds: [SIGNAL_KIND],
-        [`#${TOPIC_TAG}`]: [topic],
-        since: Math.floor(now() / 1000) - reachBackSeconds,
-      }]));
-      for (const frame of entry.queue.splice(0)) socket.send(frame);
+      try {
+        socket.send(JSON.stringify(["REQ", subscription, {
+          kinds: [SIGNAL_KIND],
+          [`#${TOPIC_TAG}`]: [topic],
+          since: Math.floor(now() / 1000) - reachBackSeconds,
+        }]));
+        for (const frame of entry.queue.splice(0)) socket.send(frame);
+      } catch {
+        // Socket closed mid-open; onclose will retry.
+      }
       report();
     };
     socket.onmessage = (message) => {
@@ -264,12 +283,13 @@ export const createNostrChannel = ({
   // Returns how many relays it went to directly.
   const publish = (payload) => {
     if (closed) return 0;
+    const createdAt = Math.floor(now() / 1000);
     const event = {
       pubkey,
-      created_at: Math.floor(now() / 1000),
+      created_at: createdAt,
       kind: SIGNAL_KIND,
       tags: [[TOPIC_TAG, topic]],
-      content: seal(key, topic, payload),
+      content: seal(key, envelopeAad(topic, pubkey, createdAt), payload),
     };
     event.id = eventId(event);
     event.sig = toHex(schnorr.sign(fromHex(event.id), secret));
@@ -283,8 +303,12 @@ export const createNostrChannel = ({
     for (const entry of sockets.values()) {
       if (quiet(entry) && !allQuiet) continue;
       if (entry.open && entry.socket) {
-        entry.socket.send(frame);
-        sent += 1;
+        try {
+          entry.socket.send(frame);
+          sent += 1;
+        } catch {
+          if (entry.queue.length < 20) entry.queue.push(frame);
+        }
       } else if (entry.queue.length < 20) {
         entry.queue.push(frame);
       }

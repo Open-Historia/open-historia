@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import {
   AUTHORABLE_DAY_ONE_KINDS, DAY_ONE_AGREEMENT_TYPES, MAX_SEMANTIC_DAY_ONE_FACTS,
   changeManualAccessReciprocal, changeManualAgreementType, dayOneEditorProblems,
-  insertManualDayOneFact, updateDayOneFact,
+  insertManualDayOneFact, updateDayOneFact, resolveDayOneRelationConflict,
 } from "./scenarioPrehistoryDayOne.js";
 import { normalizeScenarioPrehistory, prehistoryPayload } from "./scenarioPrehistory.js";
+import { planScenarioDiplomacyReconciliation } from "./scenarioDiplomacyReconciliation.js";
 
 const WORLD = { ownerCodes: ["France", "Germany", "Belgium", "United Kingdom", "Italy"] };
 const START = "1930-01-01";
@@ -159,4 +160,53 @@ test("malformed edits to older lifecycle facts are blocked without altering the 
   assert.ok(check(edited).some((item) => item.family === "storylineUpdates"));
   assert.equal(original.updates.relationUpdates[0].score, -20);
   assert.deepEqual(original.updates.agreementUpdates[0].parties, ["France", "Italy"]);
+});
+
+test("N050: explicit baseline choice resolves score conflict without dropping unrelated authored treaty",()=>{
+ const world={...WORLD,relations:[{id:"relation-117",a:"Germany",b:"France",score:0,summary:"Neutral.",sourceEventIds:[]}]};
+ let draft=add({}, "agreement", sampleTreaty);
+ draft=add(draft,"relation",{...sampleRelation,score:30});
+ const before=JSON.stringify(draft),worldBefore=JSON.stringify(world);
+ const [p]=check(draft,{world,verifyWorld:true});
+ assert.match(p.problem,/relation-117 conflicts on absolute score/);
+ assert.equal(p.index,1);assert.equal(p.relationConflict.origin,"native-baseline");
+ assert.equal(p.relationConflict.existingScore,0);assert.equal(p.relationConflict.incomingScore,30);
+ const opts={world,startDate:START,index:p.index,conflict:p.relationConflict};
+ const fixed=resolveDayOneRelationConflict(draft,{...opts,choice:"keep-baseline"});
+ assert.deepEqual(check(fixed,{world,verifyWorld:true}),[]);
+ assert.equal(fixed.updates.canonicalUpdates[1].score,0);
+ assert.equal(fixed.updates.canonicalUpdates[1].summary,"Neutral.");
+ assert.deepEqual(fixed.updates.canonicalUpdates[0],draft.updates.canonicalUpdates[0]);
+ assert.equal(JSON.stringify(draft),before);assert.equal(JSON.stringify(world),worldBefore);
+ const removed=resolveDayOneRelationConflict(draft,{...opts,choice:"remove"});
+ assert.deepEqual(removed.updates.canonicalUpdates,[draft.updates.canonicalUpdates[0]]);
+ assert.deepEqual(check(removed,{world,verifyWorld:true}),[]);
+ assert.throws(()=>resolveDayOneRelationConflict(draft,{...opts,world:{...world,relations:[{...world.relations[0],score:5}]},choice:"keep-baseline"}),/changed/);
+});
+test("N050: earlier-fact conflict is not silently reconciled to an existing native score",()=>{
+ let draft=add({},"relation",sampleRelation);draft=add(draft,"relation",{...sampleRelation,a:"Germany",b:"France",score:-30});
+ const [p]=check(draft,{verifyWorld:true});assert.equal(p.relationConflict.origin,"earlier-fact");
+ const opts={world:WORLD,startDate:START,index:p.index,conflict:p.relationConflict};
+ assert.throws(()=>resolveDayOneRelationConflict(draft,{...opts,choice:"keep-baseline"}),/supported/);
+ const fixed=resolveDayOneRelationConflict(draft,{...opts,choice:"remove"});
+ assert.deepEqual(check(fixed,{verifyWorld:true}),[]);
+ assert.deepEqual(fixed.updates.canonicalUpdates,[draft.updates.canonicalUpdates[0]]);
+});
+
+test("N050: reviewed resolution materializes the unrelated treaty and conserves native relation ID and provenance",()=>{
+ const world={...WORLD,relations:[{id:"relation-117",a:"Germany",b:"France",score:0,summary:"Neutral.",sourceEventIds:[],extra:"preserved"}],agreements:[]};
+ let draft=normalizeScenarioPrehistory({events:[{ref:"e1",id:"ev-1",date:"1929-01-01",title:"A meeting",description:"A meeting",kind:"world",importance:"minor",tags:[]}]},{draft:true});
+ draft=add(draft,"agreement",sampleTreaty);
+ draft=add(draft,"relation",{...sampleRelation,sourceEventRefs:["e1"]});
+ const [p]=check(draft,{world,verifyWorld:true});
+ const rejected=planScenarioDiplomacyReconciliation({world:{...world,prehistory:draft},startDate:START});
+ assert.equal(rejected.ok,false);assert.equal(rejected.patch,null);
+ const fixed=resolveDayOneRelationConflict(draft,{world,startDate:START,index:p.index,conflict:p.relationConflict,choice:"keep-baseline"});
+ const review=planScenarioDiplomacyReconciliation({world:{...world,prehistory:fixed},startDate:START});
+ assert.equal(review.ok,true,review.reason);
+ assert.equal(review.patch.relations.length,1);assert.equal(review.patch.relations[0].id,"relation-117");
+ assert.equal(review.patch.relations[0].score,0);assert.equal(review.patch.relations[0].extra,"preserved");
+ assert.deepEqual(review.patch.relations[0].sourceEventIds,["ev-1"]);
+ assert.equal(review.patch.agreements.length,1);assert.equal(review.patch.agreements[0].title,sampleTreaty.title);
+ assert.deepEqual(review.patch.prehistory.updates.canonicalUpdates,[]);
 });

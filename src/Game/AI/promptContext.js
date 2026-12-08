@@ -1,3 +1,4 @@
+import { fiscalActionPrompt } from "../../runtime/fiscalAction.js";
 import dayjs from "dayjs";
 import { JSON_URLS, getNationTags, loadRegionCatalog, loadScenarioRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
 import { resolveAllCountryTags, resolveCountryTags } from "../../runtime/countryTags.js";
@@ -12,6 +13,7 @@ import {
   normalizeEvents,
   normalizeWorldState,
 } from "../../runtime/gameState.js";
+import { filterToRenderedRegions } from "../../runtime/renderedRegions.js";
 import { buildRegionOwnershipText, buildUnruledBordersText, hasUnruledLand, ownerRoster, regionOwnerName, regionTouchingMapSliced } from "./regionVocab.js";
 import { buildPromptSnapshot, changedSinceSnapshot, neighbourPowers, splitInView, storylinePowers } from "./promptFocus.js";
 import { IDLE_BACKGROUND_LIMIT, rankRelevantPolities } from "./idlePoliticalDiplomacyContext.js";
@@ -19,13 +21,14 @@ import { HISTORY_TIERS, hasHistoryTiers, renderCanonFacts, renderHistoryTiers } 
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { describeUnitTypesForPrompt, normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
 import { isPendingAction, selectFocusPowers } from "./regionFocus.js";
-import { filterChatsVisibleTo } from "./chatVisibility.js";
+import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
+import { hasActorControl, scopedActionBundle } from "../../runtime/playerControlActions.js";
 import { buildForcePostureText } from "./forcePosture.js";
 import { regionNamer, unitHandles } from "./nameRefs.js";
 import { describePlayerGroupForPrompt } from "../../runtime/groups.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { deriveProjectFlags, isBelief, isPlayerProject, isProjectOpen } from "../../runtime/projects.js";
-import { describeEffects, estimateProjectFinish } from "../../runtime/projectEngine.js";
+import { describeEffects, estimateProjectFinish, hasSettledProjectTreasury, projectOwnerOf } from "../../runtime/projectEngine.js";
 import { readableFigure } from "../../runtime/statsBackend.js";
 import { buildTerritoryIndex } from "./territoryOutlines.js";
 import { compareGameDates, compareGameDatesNewestFirst, diffGameDays, formatGameDateReadable, isGameDate } from "../../runtime/gameDates.js";
@@ -320,6 +323,8 @@ export const buildEventHistoryText = (
       const date = normalizeString(event.date) || "undated";
       const description = inFull(event) ? normalizeString(event.description) : eventDigestOf(event);
       const impactNotes = [];
+      if (event.fiscalEffectIncomplete === true) impactNotes.push("Fiscal outcome incomplete: proposed monetary consequence was not settled; canonical Treasury prevails.");
+      if (event.politicalOutcomeIncomplete === true) impactNotes.push("Political outcome incomplete: the narrative is not proof of unapplied political changes; current canonical Political World prevails.");
 
       if (event.impacts.regionTransfers.length > 0) {
         impactNotes.push(
@@ -375,7 +380,7 @@ export const buildEventHistoryText = (
   for (const event of others.slice().reverse()) {
     if (lines.length >= alsoListed) break;
     const digest = normalizeString(event.digest);
-    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}`;
+    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}${event.politicalOutcomeIncomplete===true ? " [Political outcome incomplete; canonical state prevails.]" : ""}`;
     if (line.length + 1 > room) break;
     room -= line.length + 1;
     lines.unshift(line);
@@ -501,6 +506,13 @@ const joinConsolidatedCoverageWithinCharBudget = (rows, { maxChars = 0 } = {}) =
   // Repeatedly take the candidate furthest from anything already selected. This
   // creates even temporal coverage without semantic guessing, language assumptions,
   // or turning compressed summaries into a new source of truth.
+  const minDist = new Int32Array(normalizedRows.length).fill(normalizedRows.length);
+  for (const selectedIndex of selected) {
+    for (let i = 0; i < normalizedRows.length; i += 1) {
+      const d = Math.abs(i - selectedIndex);
+      if (d < minDist[i]) minDist[i] = d;
+    }
+  }
   while (true) {
     const candidates = fitCandidates();
     if (candidates.length === 0) break;
@@ -508,15 +520,17 @@ const joinConsolidatedCoverageWithinCharBudget = (rows, { maxChars = 0 } = {}) =
     let bestIndex = -1;
     let bestDistance = -1;
     for (const index of candidates) {
-      const distance = selected.size === 0
-        ? normalizedRows.length
-        : Math.min(...[...selected].map((selectedIndex) => Math.abs(index - selectedIndex)));
+      const distance = selected.size === 0 ? normalizedRows.length : minDist[index];
       if (distance > bestDistance || (distance === bestDistance && index > bestIndex)) {
         bestIndex = index;
         bestDistance = distance;
       }
     }
     if (bestIndex < 0 || !tryAdd(bestIndex)) break;
+    for (let i = 0; i < normalizedRows.length; i += 1) {
+      const d = Math.abs(i - bestIndex);
+      if (d < minDist[i]) minDist[i] = d;
+    }
   }
 
   // If uneven block sizes leave a little capacity, spend it on the newest remaining
@@ -569,39 +583,46 @@ export const buildConsolidatedHistoryText = (
   // never fades, then the eras and the years, each within its own share of
   // `maxChars` (all of their budgets when there is none).
   const budget = Math.max(0, Math.trunc(Number(maxChars) || 0));
-  const scale = budget ? budget / (HISTORY_TIERS.canonChars + HISTORY_TIERS.eraChars + HISTORY_TIERS.yearChars) : 1;
-  const canon = renderCanonFacts(normalizedWorld.canonFacts, { maxChars: Math.max(600, HISTORY_TIERS.canonChars * Math.min(1, scale)) });
+  const scale = budget ? Math.min(1, budget / (HISTORY_TIERS.canonChars + HISTORY_TIERS.eraChars + HISTORY_TIERS.yearChars)) : 1;
+  const canon = renderCanonFacts(normalizedWorld.canonFacts, { maxChars: Math.max(600, HISTORY_TIERS.canonChars * scale) });
   const withCanon = (text) => (canon ? `${canon}\n\n${text}` : text);
+  const remainingBudget = budget && canon ? Math.max(1, budget - canon.length) : maxChars;
   const document = normalizedWorld.historyDocument;
   if (hasHistoryTiers(document)) {
-    const notes = normalizeString(document.text);
+    const rawNotes = normalizeString(document.text);
+    const tiered = renderHistoryTiers(document, { scale });
+    const header = `History (maintained across consolidations${document.throughDate ? `, through ${document.throughDate}` : ""}):`;
+    const notesLimit = budget ? Math.max(0, remainingBudget - header.length - tiered.length - 16) : 0;
+    const notes = rawNotes && (!budget || notesLimit > 0)
+      ? (notesLimit > 0 && rawNotes.length > notesLimit ? rawNotes.slice(0, notesLimit).trimEnd() : rawNotes)
+      : "";
     return withCanon([
-      `History (maintained across consolidations${document.throughDate ? `, through ${document.throughDate}` : ""}):`,
-      renderHistoryTiers(document, { scale }),
+      header,
+      tiered,
       ...(notes ? ["", `Since then:\n${notes}`] : []),
     ].join("\n"));
   }
   // Once the document exists it IS the older history; the pass ledger behind
   // it is bookkeeping, and rendering both would tell the story twice.
   if (document?.text) {
-    return withCanon(fitHistoryDocumentWithinCharBudget(document, { maxChars: budget && canon ? Math.max(1, budget - canon.length) : maxChars }));
+    return withCanon(fitHistoryDocumentWithinCharBudget(document, { maxChars: remainingBudget }));
   }
   const entries = normalizedWorld.consolidatedHistory;
-  if (entries.length === 0) return "No earlier campaign history has been consolidated yet.";
+  if (entries.length === 0) return withCanon("No earlier campaign history has been consolidated yet.");
 
   const rendered = entries.map(renderConsolidatedHistoryEntry);
   if (selection === "coverage") {
-    return joinConsolidatedCoverageWithinCharBudget(rendered, { maxChars });
+    return withCanon(joinConsolidatedCoverageWithinCharBudget(rendered, { maxChars: remainingBudget }));
   }
 
-  return joinWithinCharBudget(rendered, {
-    maxChars,
+  return withCanon(joinWithinCharBudget(rendered, {
+    maxChars: remainingBudget,
     separator: "\n\n",
     take: "tail",
     omissionMarker:
       "[${count} older consolidated-history block(s) omitted from this task context; "
       + "their canonical source history remains in the save.]",
-  });
+  }));
 };
 
 const compactHistoricalAnchorText = (value, maxChars = 260) => {
@@ -1077,7 +1098,7 @@ export const buildActionHistoryText = (actions, { includeResolved = false, inclu
     const kindLabel = `${action.kind === "chat" ? "chat" : "action"}${action.ownerCode ? `, ${action.ownerCode}` : ""}`;
     const statusLabel = action.status !== "planned" ? ` [${action.status}]` : "";
     const id = ids && action.status === "planned" && action.id ? `[${action.id}] ` : "";
-    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}`;
+    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`;
   };
 
   if (!includeResolved) {
@@ -1478,7 +1499,7 @@ export const buildPlannedActionsWithIdsText = (actions) => {
   const planned = normalizeActions(actions).filter((action) => action.status === "planned");
   if (planned.length === 0) return "No planned actions are currently queued.";
   return planned
-    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}`)
+    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`)
     .join("\n");
 };
 
@@ -1533,7 +1554,8 @@ export const buildProjectsSummaryText = (world, game, { compact = false, closedL
     const status = normalizeString(project.status);
     if (status === "complete") return `done ${normalizeString(project.completedAt) || ""}`.trim();
     if (!isProjectOpen(project)) return "";
-    const date = normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
+    const date = hasSettledProjectTreasury(world, projectOwnerOf(project, player))
+      ? "" : normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
     return date ? `done ~${date}` : "no finish in sight";
   };
   const row = (project) => {
@@ -1748,23 +1770,9 @@ export const promptRegionNamer = async (worldLike, catalog = null) => {
   return regionNamer(filterToRenderedRegions(rows, world), { countries });
 };
 
-const STOCK_REGION_ID = /^[A-Z]{3}\.\d+(?:_\d+)?$/;
-const isStockRegionId = (id) => STOCK_REGION_ID.test(String(id ?? ""));
-
 // A scenario that renders its own geometry shows the model ONLY the regions on
-// that map. loadRegionCatalog merges the stock GADM index with the scenario's
-// own regions; on a hand-drawn world the stock rows are not land here — the
-// fill paints them neutral and the transfer resolver ignores them — but they
-// still reached the prompt as province names and ids that exist nowhere, and
-// inflated every power's region count. Stock rows the world DOES list (a
-// hybrid map, a re-ownership preset) stay.
-export const filterToRenderedRegions = (regions, world) => {
-  const list = normalizeArray(regions);
-  if (!world?.customRegions) return list;
-  const overrides = world.regionOwnershipOverrides ?? {};
-  if (!list.some((region) => !isStockRegionId(region?.id))) return list;
-  return list.filter((region) => !isStockRegionId(region?.id) || region?.custom === true || overrides[String(region?.id)] !== undefined);
-};
+// that map (runtime/renderedRegions.js, where the rule lives).
+export { filterToRenderedRegions };
 
 const recentEventList = (events, count = 12) => {
   const list = Array.isArray(events) ? events : Object.values(events ?? {}).flat();
@@ -2068,7 +2076,12 @@ const regionBordersOnThisThread = async (url) => {
 const regionBordersOfThisMap = () => {
   const url = JSON_URLS.regionsGeojson;
   if (regionBorders.url === url && regionBorders.work) return regionBorders.work;
-  const work = regionBordersInWorker(url).catch(() => regionBordersOnThisThread(url));
+  const work = regionBordersInWorker(url)
+    .catch(() => regionBordersOnThisThread(url))
+    .catch((error) => {
+      if (regionBorders.work === work) regionBorders = { url: "", work: null };
+      throw error;
+    });
   regionBorders = { url, work };
   return work;
 };
@@ -2624,6 +2637,8 @@ export const buildPromptContext = async (bundle, {
   targetDate = "",
   taskKey = "",
 } = {}) => {
+  bundle = scopedActionBundle(bundle);
+  if (conversation && hasActorControl(bundle.game) && !chatVisibleTo) chatVisibleTo = bundle.game.country;
   // Phase 9.5B: the save still remembers everything, but each task should only pay
   // to CONSTRUCT context it can actually see. A null requiredKeys set is the
   // compatibility path and preserves the legacy "build everything" behavior.
@@ -2877,7 +2892,9 @@ export const buildPromptContext = async (bundle, {
     }));
     promptChats = split.active;
     archivedChats = split.archived;
-    currentChat = normalizedChat ?? promptChats[0] ?? null;
+    const directChat = normalizedChat && hasActorControl(bundle.game) && chatVisibleTo
+      && !isChatVisibleTo(normalizedChat,chatVisibleTo) ? null : normalizedChat;
+    currentChat = directChat ?? promptChats[0] ?? null;
   }
 
   if (wants("chat")) result.chat = JSON.stringify(promptChats);

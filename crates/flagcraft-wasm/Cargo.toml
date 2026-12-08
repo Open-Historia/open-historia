@@ -1,0 +1,15 @@
+[package]
+name = "flagcraft-wasm"
+description = "The flag creator core for the browser (wasm-bindgen)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+flagcraft = { path = "../flagcraft" }
+wasm-bindgen = "=0.2.130"

@@ -81,6 +81,11 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://openhistoria.com/wiki/achievements/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://openhistoria.com/wiki/diplomacy/</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
@@ -152,6 +157,11 @@
   </url>
   <url>
     <loc>https://openhistoria.com/wiki/saves/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openhistoria.com/wiki/modding/</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
