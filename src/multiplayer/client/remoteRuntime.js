@@ -125,7 +125,12 @@ const waitForKey = (session, key, timeoutMs) => new Promise((resolve) => {
     session.waiters.delete(check);
     resolve(false);
   }, timeoutMs);
-  const check = () => {
+  const check = (stopped = false) => {
+    if (stopped) {
+      clearTimeout(timer);
+      resolve(false);
+      return true;
+    }
     if (!session.docs.has(key)) return false;
     clearTimeout(timer);
     resolve(true);
@@ -247,14 +252,14 @@ export const startRemoteRuntime = ({ publish, urlFor, onWrite } = {}) => {
   return {
     check: (view) => {
       const verdict = check(view);
-      return verdict.ok ? { ok: true } : verdict;
+      return verdict.ok ? { ok: true, sums: verdict.sums } : verdict;
     },
     // A view from the host: the documents that changed since the view it
     // follows, whole, or every one. Shown only if it passes `check`; returns
     // the verdict. A document the view sends as null is one the player does
     // not hold (an optional one falls back to this device's own again).
-    apply(view) {
-      const verdict = check(view);
+    apply(view, prechecked = null) {
+      const verdict = prechecked?.ok && prechecked.sums instanceof Map ? prechecked : check(view);
       if (!verdict.ok) return verdict;
       const { docs } = view;
       const arrived = [];
@@ -317,7 +322,12 @@ export const startRemoteRuntime = ({ publish, urlFor, onWrite } = {}) => {
 };
 
 export const stopRemoteRuntime = () => {
+  const prev = current;
   current = null;
+  if (prev?.waiters) {
+    for (const waiter of [...prev.waiters]) waiter(true);
+    prev.waiters.clear();
+  }
 };
 
 export const remoteRuntimeActive = () => current !== null;

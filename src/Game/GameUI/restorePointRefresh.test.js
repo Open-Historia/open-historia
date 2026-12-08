@@ -26,7 +26,7 @@ test("the Rollback count and the Intervene check both re-read on it", () => {
     // Both read the newest restore point, so both go through the reading that
     // listens for it.
     assert.match(time, /addEventListener\("oh:restore-point-saved", refresh\)/);
-    assert.match(time, /useRestorePointReading\(loadRollbackSnapshotCount, 0, \[gameData\?\.round\]\)/);
+    assert.match(time, /useRestorePointReading\(loadRollbackSnapshotCount, 0, \[gameData\?\.round,gameData\?\.playerControl\?\.revision,gameData\?\.country\]\)/);
     assert.match(time, /useRestorePointReading\(\s*async \(\) => Boolean\(await canInterveneInLastTurn\(\)\)/);
 });
 

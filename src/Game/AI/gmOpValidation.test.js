@@ -162,11 +162,26 @@ test("an event field the schema refuses is not cut either: only an operation may
   assert.match(result.error, /notable/);
 });
 
+test("scoped Stats still use the shared salvage door, with the entire assessment protected from field deletion", () => {
+  const payload = { patch: { stability: 50, unauthorized: 9 } };
+  const validate = candidate => Object.hasOwn(candidate.patch, "unauthorized")
+    ? { valid: false, error: "$.patch.unauthorized is not allowed." }
+    : { valid: true, error: "" };
+  const rejected = salvageTaskAnswer("countryStatSheet", structuredClone(payload), validate, { atomic: true });
+  assert.equal(rejected.valid, false);
+  assert.deepEqual(rejected.value, payload);
+  assert.deepEqual(rejected.removed, []);
+  const ordinary = salvageTaskAnswer("countryStatSheet", structuredClone(payload), validate);
+  assert.equal(ordinary.valid, true);
+  assert.deepEqual(ordinary.value, { patch: { stability: 50 } });
+});
+
 test("the task runner reads every answer through these doors, the Game Master's included", () => {
   const gameplay = readFileSync(new URL("./gameplay.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(gameplay, /const markerOpsLeftOut = settleMarkerOps\(parsed\);/);
   assert.match(gameplay, /if \(!validation\.valid && parsed && lastChance && !transportDecodeError\) \{/);
-  assert.match(gameplay, /salvageTaskAnswer\(taskKey, cloneValue\(parsed\), checkAnswer\)/);
+  assert.match(gameplay, /salvageTaskAnswer\(taskKey, cloneValue\(parsed\), checkAnswer, \{ atomic: scopedAssessment \}\)/);
+  assert.match(gameplay, /const scopedAssessment = scopedStandard \|\| Boolean\(statContract\.customAssessment\)/);
   assert.doesNotMatch(gameplay, /lastChance && taskKey !== "gameMaster"/, "no task is kept from salvage");
   // An operation the world cannot carry (a unit or structure it does not name, a
   // project not on the board) is left out of the Game Master's last answer, said.

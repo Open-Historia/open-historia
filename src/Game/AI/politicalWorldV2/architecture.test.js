@@ -79,7 +79,7 @@ test("provider/executor throws pause the deterministic session instead of penali
 });
 
 test("v2 owns retries at the checkpoint boundary so one work item can spend only one provider call", () => {
-  assert.match(runner, /taskProviderCallCeiling = \(\) => 1/);
+  assert.match(runner, /taskProviderCallCeiling = \(task,checkpoint\) => checkpoint.actorGenerationContract===FACT_ACTOR_CONTRACT/);
   assert.match(runner, /callsRemaining < taskCallCeiling/);
   assert.match(runner, /retryContext/);
   assert.match(runner, /actorFailureErrors/);
@@ -87,7 +87,9 @@ test("v2 owns retries at the checkpoint boundary so one work item can spend only
   assert.match(executor, /boundedCallModel/);
   assert.match(executor, /const taskProviderCallCeiling = \(\) => 1/);
   assert.match(executor, /maxAttempts: 1/);
-  assert.match(executor, /retryErrorsByPolity: checkpoint\?\.retryContext\?\.politicalActor/);
+  assert.match(executor, /retryErrorsByPolity: stageFeedback \|\| checkpoint\?\.retryContext\?\.politicalActor/);
+  assert.match(executor, /actorStageAttemptKey\(polity,stagedWorkByPolity\[polity\]\.stage,u\.id\)/);
+  assert.match(runner, /updateStagedActorAttempts/);
   assert.match(executor, /politicalSystemLocksByPolity: checkpoint\?\.retryContext\?\.politicalSystemLocks/);
   assert.match(runner, /retryBucket\(checkpoint, "politicalSystemLocks"\)/);
   assert.match(runner, /politicalSystemLocksByPolity/);
@@ -109,7 +111,8 @@ test("PWV2 party coverage is a political-actor Canonical Gate invariant without 
   assert.match(executor, /requireRepresentationCoverage: true/);
   assert.match(executor, /allowEntityExpansion === true \|\| !authoredActors\?\.\[polity\]/);
   assert.match(executor, /allowEntityExpansionByPolity\?\.\[polityKey\] === true/);
-  assert.match(executor, /applyPoliticalGenerationToWorld\(stagedWorld, result\.generation, scenarioDate, \{[\s\S]{0,180}allowEntityExpansionByPolity/);
+  assert.match(executor, /const generation = \{ \.\.\.result\.generation, proposals: \[\.\.\.array\(result\.generation\?\.proposals\), \.\.\.array\(result\.generation\?\.partialProposals\)\] \};/);
+  assert.match(executor, /applyPoliticalGenerationToWorld\(stagedWorld, generation, scenarioDate, \{[\s\S]{0,180}allowEntityExpansionByPolity/);
   assert.match(executor, /generatePoliticalGoverningAlignmentRepair/);
   assert.doesNotMatch(executor, /missingCoalitionEntities/);
 });

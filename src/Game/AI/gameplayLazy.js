@@ -17,7 +17,8 @@
 
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { RATINGS_ASKED_MOST } from "../../multiplayer/game/messages.js";
-import { readWorldStateView } from "../../runtime/gameState.js";
+import { readGameData, readWorldStateView } from "../../runtime/gameState.js";
+import { sharedStatSheetClaim } from "../../runtime/sharedStatSheetClaim.js";
 
 let modulePromise = null;
 
@@ -190,7 +191,13 @@ export const readOpenedIntercepts = async (...args) => (await gameplay()).readOp
 // answer is waited for however long it takes, as every request's is
 // (client/gameClient.js): one asked while a round is resolved waits for it.
 const aborted = () => new DOMException("Stats panel/selection changed.", "AbortError");
-const sheetOnOwnKey = async (country, signal) => {
+const sheetOnOwnKey = async (country, signal, delegation) => {
+  const { grant, date, round } = delegation ?? {};
+  if (typeof grant !== "string" || !/^[0-9a-f]{32}$/.test(grant) || typeof date !== "string" || !date || !Number.isInteger(round)) {
+    throw new Error("The host did not provide a supported Stats reading grant. Both players need the same game version.");
+  }
+  const game = await readGameData({ force: true });
+  if ((game?.gameDate || game?.startDate) !== date || game?.round !== round) throw new Error("The Stats reading grant is no longer current. Open the country again.");
   let assessment = null;
   const view = await readWorldStateView({ force: true }).catch(() => null);
   const rated = Number.isFinite(Number(view?.intelligence?.[country]));
@@ -200,13 +207,18 @@ const sheetOnOwnKey = async (country, signal) => {
     signal,
     // The service's first rating comes in the same request, as on the host.
     ...(rated ? {} : { rateIntelligence: true, onIntelligenceRating: (value) => { assessment = value; } }),
-    commit: async ({ sheet, continuity }) => {
+    commit: async ({ sheet, continuity, claim }) => {
       if (signal?.aborted) throw aborted();
+      if (continuity?.assessedDate !== date || continuity?.assessedRound !== round) throw new Error("The campaign changed during the Stats reading. Open the country again.");
       const rating = Number(assessment?.intelligence);
+      // The host constructs its own continuity from the verified grant basis.
+      // Guest numeric estimates carry no cursor, carry, provenance or archive.
+      const { continuity: _localContinuity, ...numericSheet } = sheet;
       const sent = await requestFromHost("ownSheet", {
         country,
-        sheet,
-        continuity: continuity ?? null,
+        grant,
+        sheet: numericSheet,
+        continuity: sharedStatSheetClaim(claim),
         rating: Number.isFinite(rating) ? Math.max(0, Math.min(100, Math.round(rating))) : null,
       });
       if (!sent.ok) throw new Error(sent.error || "The host did not take the stat sheet.");
@@ -216,10 +228,10 @@ const sheetOnOwnKey = async (country, signal) => {
 };
 const sheetFromHost = async ({ code, name, signal } = {}) => {
   const country = String(code || name || "").trim();
-  const answer = await requestFromHost("sheet", { country });
+  const answer = await requestFromHost("sheet", { country, grantVersion: 1 });
   if (signal?.aborted) throw aborted();
   if (!answer.ok) throw new Error(answer.error || "The host did not write the stat sheet.");
-  if (answer.result?.answer === "own") await sheetOnOwnKey(country, signal);
+  if (answer.result?.answer === "own") await sheetOnOwnKey(country, signal, answer.result);
   // The sheet comes with the view the host sends right after its answer.
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const world = await readWorldStateView({ force: true }).catch(() => null);
@@ -234,6 +246,8 @@ export const generateCountryStatSheet = async (...args) => (inSharedGame()
   : (await gameplay()).generateCountryStatSheet(...args));
 // Settles with that reading's sheet (or null), or at once with null when none is running.
 export const pendingCountryStatSheet = async (...args) => (await gameplay()).pendingCountryStatSheet(...args);
+export const proposeNativeStatsCalibration = hostOnly(async (...args) => (await gameplay()).proposeNativeStatsCalibration(...args));
+export const confirmNativeStatsCalibration = hostOnly(async (...args) => (await gameplay()).confirmNativeStatsCalibration(...args));
 // A country's parties filled in, kept in its Political World record. In a
 // shared game the record is the host's: the page asks ("parties"), and the
 // host fills them in on its AI or leaves them to this device's own key, as a
@@ -294,6 +308,8 @@ const goalReadingForHost = (reading) => {
   };
 };
 export const generateCountryStats = async (...args) => (await gameplay()).generateCountryStats(...args);
+export const assessTreasuryOpening = hostOnly(async (...args) => (await gameplay()).assessTreasuryOpening(...args));
+export const assessTreasuryBudget = hostOnly(async (...args) => (await gameplay()).assessTreasuryBudget(...args));
 // Rostra's empty feed: one request for its first posts, written into the
 // feed (gameplay.js generateRostraPosts).
 export const generateRostraPosts = async (...args) => (await gameplay()).generateRostraPosts(...args);

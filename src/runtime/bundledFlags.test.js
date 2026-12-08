@@ -115,6 +115,11 @@ test("every flag the interface draws goes through bundledFlagUrl", () => {
     "src/Editor/FlagPicker.jsx": "src={bundledFlagUrl(imageUrl)}",
     "src/Game/GameUI/GameFlagPicker.jsx": "src={bundledFlagUrl(imageUrl)}",
     "src/Game/GameUI/chat.jsx": "src={bundledFlagUrl(url)}",
+    "src/Game/GameUI/DesignerPoliticsPrimitives.jsx": "src={bundledFlagUrl(url)}",
+    "src/Game/GameUI/StartingConditionsWorkspace.jsx": "src={bundledFlagUrl(url)}",
+    "src/Game/GameUI/HistoricalContextWorkspace.jsx": "src={bundledFlagUrl(flag)}",
+    "src/Game/GameUI/PrehistoryPanel.jsx": "src={bundledFlagUrl(url)}",
+    "src/Game/GameUI/StatsBaselinesWorkspace.jsx": "src={bundledFlagUrl(url)}",
     // An SVG flag is first made a PNG (runtime/flagRaster.js svgFlagAsPng); what comes out is drawn as ever.
     "src/Game/Map/unitFlagIcons.js": "const drawn = bundledFlagUrl(source, { raster: true });",
   };

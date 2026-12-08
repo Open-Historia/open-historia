@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import DesignerInstitutionProfile from "./DesignerInstitutionProfile.jsx";
+import {useDesignerDraftNavigation,DesignerDraftNavigationDialog} from "./useDesignerDraftNavigation.jsx";
+import {PoliticsFlag,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import { authoringCardStyle, authoringCardRow, authoringCardCopy, authoringTitleStyle, authoringDescriptionStyle, authoringMetaStyle, authoringButtonStyle, authoringInputStyle, authoringOptionStyle, authoringLabelStyle, authoringSectionStyle, authoringShellStyle, authoringHeaderStyle, authoringCloseStyle, authoringEyebrowStyle, authoringHeadingStyle, authoringSubheadingStyle } from "./scenarioAuthoringStyles.js";
 
 import {
@@ -81,7 +84,7 @@ const InstitutionLogoPreview = ({ draft, previewUrl = "", size = "4.2rem" }) => 
 
 const EMPTY_DRAFT = institutionAuthoringDraft(null);
 
-export default function InstitutionAuthoringPanel({ details, onDetailsChange }) {
+export default function InstitutionAuthoringPanel({ details, onDetailsChange, designer=false,parentBusy=false,onDomainState,navigationRef }) {
   const isMobile = useIsMobile();
   const world = useMemo(() => details?.data?.world || {}, [details?.data?.world]);
   const rows = useMemo(() => institutionAuthoringRows(world), [world]);
@@ -92,6 +95,11 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [section,setSection]=useState("identity");
+  const flagFor=useDesignerScenarioFlags(details,designer);
+  usePoliticsDomain(onDomainState,busy,dirty,designer);
+  const blocked=busy||parentBusy;
+  const navigation=useDesignerDraftNavigation({designer,dirty,blocked,navigationRef,save:()=>save(),discard:()=>discard()});
   // Whether the note under the buttons is good news: said where it is written, never read from its words.
   const [messageOk, setMessageOk] = useState(false);
   const say = (text, ok = false) => {
@@ -155,8 +163,12 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
   };
 
   const chooseInstitution = (institution) => {
-    if (institution?.id === selectedId && draft.id) return;
+    if (blocked || (institution?.id === selectedId && draft.id)) return;
+    if(designer){navigation.requestNavigation(()=>chooseInstitutionNow(institution));return;}
     if (dirty && !window.confirm("Discard unsaved institution edits?")) return;
+    chooseInstitutionNow(institution);
+  };
+  const chooseInstitutionNow=institution=>{
     setSelectedId(institution?.id || "");
     setDraft(institutionAuthoringDraft(institution));
     setPendingLogoDataUrl("");
@@ -165,7 +177,12 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
   };
 
   const createNew = () => {
+    if(blocked)return;
+    if(designer){navigation.requestNavigation(createNewNow);return;}
     if (dirty && !window.confirm("Discard unsaved institution edits?")) return;
+    createNewNow();
+  };
+  const createNewNow=()=>{
     setSelectedId("");
     setDraft(institutionAuthoringDraft(null));
     setPendingLogoDataUrl("");
@@ -189,7 +206,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
   };
 
   const save = async () => {
-    if (!details?.scenario?.id || busy) return;
+    if (!details?.scenario?.id || blocked) return false;
     setBusy(true);
     setMessage("");
     try {
@@ -221,8 +238,10 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
       setPendingLogoDataUrl("");
       setDirty(false);
       say("Institution saved to scenario canon.", true);
+      return true;
     } catch (error) {
       say(error?.message || "Could not save institution.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -231,7 +250,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
   const selectedInstitution = rows.find((entry) => entry.id === selectedId) || null;
 
   const deleteInstitution = async () => {
-    if (!details?.scenario?.id || busy || !selectedInstitution) return;
+    if (!details?.scenario?.id || blocked || !selectedInstitution) return;
     const label = selectedInstitution.name || selectedInstitution.id;
     if (!window.confirm(`Delete ${label} from this scenario? Its members, history and logo go with it.`)) return;
     setBusy(true);
@@ -281,6 +300,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
     }
   };
 
+  const setLogo=patch=>{setPendingLogoDataUrl("");setDirty(true);setMessage("");setDraft(current=>({...current,...patch}));};
   const storedLogoPreview = draft.logoAsset === true && draft.id && details?.scenario?.id
     ? `/api/scenarios/${encodeURIComponent(details.scenario.id)}/institution-logo/${encodeURIComponent(draft.id)}`
     : "";
@@ -318,31 +338,21 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
   const displayName = clean(draft.name) || "New institution";
   const displaySubtitle = clean(draft.shortName) || (selectedIsNew ? "Unsaved institution" : "Choose an institution to edit");
 
-  const manager = managerOpen && typeof document !== "undefined" ? createPortal(
-    <div
-      aria-label="Institution authoring manager"
-      aria-modal="true"
-      role="dialog"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) closeManager();
-      }}
-      style={{ alignItems: "center", background: "rgba(6,6,7,0.8)", backdropFilter: "blur(14px)", display: "flex", inset: 0, justifyContent: "center", padding: "clamp(0.5rem, 1.8vw, 1.2rem)", position: "fixed", zIndex: 2147483200 }}
-    >
-      <div data-institution-authoring-manager="true" style={{ ...authoringShellStyle }}>
-        <header style={authoringHeaderStyle}>
-          <div style={{ minWidth: 0 }}>
-            <div style={authoringEyebrowStyle}>Scenario authoring</div>
-            <div style={authoringHeadingStyle}>Institutions</div>
-            <div style={authoringSubheadingStyle}>{rows.length} institution{rows.length === 1 ? "" : "s"} · {totalMembers} starting membership record{totalMembers === 1 ? "" : "s"}</div>
-          </div>
-          <button aria-label="Close Institutions manager" className="oh-tap" onClick={closeManager} style={authoringCloseStyle} type="button">×</button>
-        </header>
-
-        <div style={{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(16rem, 0.78fr) minmax(0, 2.22fr)", gridTemplateRows: isMobile ? "minmax(11rem, 16rem) minmax(0, 1fr)" : undefined, minHeight: 0 }}>
-          <aside style={{ borderBottom: isMobile ? "1px solid var(--oh-grey-border)" : undefined, borderRight: isMobile ? undefined : "1px solid var(--oh-grey-border)", display: "flex", flexDirection: "column", minHeight: 0 }}>
+  const actions=designer?<div className="oh-pwp-save-actions">{dirty&&<strong role="status" className="oh-pwp-dirty-notice">Unsaved changes</strong>}<button className="oh-pwp-save-primary" type="button" disabled={!dirty||blocked} onClick={save}>{busy?"Saving...":"Save institution"}</button><button type="button" disabled={!dirty||blocked} onClick={discard}>Discard</button>{selectedInstitution&&<button type="button" className="oh-pwp-delete-profile" disabled={blocked} onClick={deleteInstitution}>Delete institution</button>}</div>:(              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                {selectedInstitution && (
+                  <button disabled={blocked} onClick={deleteInstitution} style={{ ...actionButtonStyle, background: "rgba(248,113,113,0.08)", borderColor: "rgba(248,113,113,0.3)", color: "#fecaca" }} type="button">
+                    Delete institution
+                  </button>
+                )}
+                <button disabled={!dirty || blocked} onClick={discard} style={{ ...actionButtonStyle, opacity: !dirty || blocked ? 0.45 : 1 }} type="button">Discard</button>
+                <button disabled={!dirty || blocked} onClick={save} style={{ ...actionButtonStyle, background: "var(--oh-grey-raised)", borderColor: "var(--oh-grey-border-strong)", opacity: !dirty || blocked ? 0.5 : 1 }} type="button">{busy ? "Saving..." : "Save institution"}</button>
+              </div>);
+  const layout=(
+        <div className={designer?"oh-politics-workbench":undefined} style={designer?undefined:{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(16rem, 0.78fr) minmax(0, 2.22fr)", gridTemplateRows: isMobile ? "minmax(11rem, 16rem) minmax(0, 1fr)" : undefined, minHeight: 0 }}>
+          <aside className={designer?"oh-politics-roster":undefined} style={{ borderBottom: isMobile ? "1px solid var(--oh-grey-border)" : undefined, borderRight: isMobile ? undefined : "1px solid var(--oh-grey-border)", display: "flex", flexDirection: "column", minHeight: 0 }}>
             <div style={{ borderBottom: "1px solid var(--oh-grey-border)", display: "grid", gap: "0.45rem", padding: "0.72rem" }}>
-              <input aria-label="Search institutions" onChange={(event) => setQuery(event.target.value)} placeholder="Search institutions..." style={inputStyle} value={query} />
-              <button onClick={createNew} style={{ ...actionButtonStyle, background: "var(--oh-grey-raised)", borderColor: "var(--oh-grey-border-strong)", width: "100%" }} type="button">+ Create institution</button>
+              {designer&&<header className="oh-politics-pane-header"><strong>Institutions</strong><small>{rows.length}</small></header>}<input aria-label="Search institutions" onChange={(event) => setQuery(event.target.value)} placeholder="Search institutions..." style={inputStyle} value={query} />
+              <button disabled={blocked} onClick={createNew} style={{ ...actionButtonStyle, background: "var(--oh-grey-raised)", borderColor: "var(--oh-grey-border-strong)", width: "100%" }} type="button">+ Create institution</button>
             </div>
             <div style={{ flex: 1, overflowY: "auto", padding: "0.45rem" }}>
               {selectedIsNew && (
@@ -361,11 +371,11 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
                   <button
                     className="oh-tap-row"
                     key={institution.id}
-                    onClick={() => chooseInstitution(institution)}
+                    onClick={() => chooseInstitution(institution)} disabled={blocked} aria-pressed={selected}
                     style={{ alignItems: "center", background: selected ? "var(--oh-ui-active, var(--oh-grey-selected))" : "transparent", border: `1px solid ${selected ? "var(--oh-ui-accent, var(--oh-grey-border-strong))" : "transparent"}`, borderRadius: "10px", color: "var(--oh-grey-text)", cursor: "pointer", display: "flex", gap: "0.55rem", justifyContent: "space-between", marginBottom: "0.22rem", padding: "0.55rem 0.6rem", textAlign: "left", width: "100%" }}
                     type="button"
                   >
-                    <span style={{ minWidth: 0 }}>
+                    {designer&&<InstitutionLogoPreview draft={institution} previewUrl={institution.logoAsset===true&&details?.scenario?.id?`/api/scenarios/${encodeURIComponent(details.scenario.id)}/institution-logo/${encodeURIComponent(institution.id)}`:""} size="2.1rem"/>}<span style={{ minWidth: 0,flex:1 }}>
                       <span style={{ display: "block", fontSize: "0.76rem", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{institution.shortName || institution.name}</span>
                       <span style={{ color: "var(--oh-grey-muted)", display: "block", fontSize: "0.59rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{institution.name}</span>
                     </span>
@@ -376,8 +386,8 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
             </div>
           </aside>
 
-          <main style={{ minHeight: 0, overflowY: "auto", padding: "0.85rem 1rem 1rem" }}>
-            <div style={{ alignItems: "flex-start", background: "var(--oh-grey-bg)", borderBottom: "1px solid var(--oh-grey-border)", display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", margin: "-0.85rem -1rem 0.75rem", padding: "0.85rem 1rem 0.72rem", position: "sticky", top: "-0.85rem", zIndex: 3 }}>
+          <main className={designer?"oh-politics-main":undefined} style={{ minHeight: 0, overflowY: "auto", padding: "0.85rem 1rem 1rem" }}>
+            {!designer&&<div style={{ alignItems: "flex-start", background: "var(--oh-grey-bg)", borderBottom: "1px solid var(--oh-grey-border)", display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", margin: "-0.85rem -1rem 0.75rem", padding: "0.85rem 1rem 0.72rem", position: "sticky", top: "-0.85rem", zIndex: 3 }}>
               <div style={{ alignItems: "center", display: "flex", gap: "0.7rem", minWidth: 0 }}>
                 <InstitutionLogoPreview draft={draft} previewUrl={previewUrl} size="3.4rem" />
                 <div style={{ minWidth: 0 }}>
@@ -389,16 +399,8 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
                   <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.66rem", lineHeight: 1.4, marginTop: "0.3rem", maxWidth: "48rem" }}>Create institutions that already exist when the scenario begins. Political World may enrich them later while preserving the authored canonical identity, membership and visual assets.</div>
                 </div>
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-                {selectedInstitution && (
-                  <button disabled={busy} onClick={deleteInstitution} style={{ ...actionButtonStyle, background: "rgba(248,113,113,0.08)", borderColor: "rgba(248,113,113,0.3)", color: "#fecaca" }} type="button">
-                    Delete institution
-                  </button>
-                )}
-                <button disabled={!dirty || busy} onClick={discard} style={{ ...actionButtonStyle, opacity: !dirty || busy ? 0.45 : 1 }} type="button">Discard</button>
-                <button disabled={!dirty || busy} onClick={save} style={{ ...actionButtonStyle, background: "var(--oh-grey-raised)", borderColor: "var(--oh-grey-border-strong)", opacity: !dirty || busy ? 0.5 : 1 }} type="button">{busy ? "Saving..." : "Save institution"}</button>
-              </div>
-            </div>
+              {actions}
+            </div>}
 
             {message && (
               <div style={{ background: messageOk ? "rgba(34,197,94,0.08)" : "rgba(248,113,113,0.08)", border: `1px solid ${messageOk ? "rgba(34,197,94,0.2)" : "rgba(248,113,113,0.22)"}`, borderRadius: "10px", color: messageOk ? "#bbf7d0" : "#fecaca", fontSize: "0.68rem", lineHeight: 1.45, marginBottom: "0.7rem", padding: "0.55rem 0.65rem" }}>
@@ -406,8 +408,8 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
               </div>
             )}
 
-            <div style={{ display: "grid", gap: "0.7rem" }}>
-              <details open style={sectionStyle}>
+            {designer?<DesignerInstitutionProfile {...{draft,edit,section,setSection,blocked,previewUrl,selectedIsNew,displayName,memberNames,pickable,unmatched,resolvePolityOption,flagFor,addMember,removeMember,selectedInstitution,setLogo,fileRef,uploadLogo}} Logo={InstitutionLogoPreview}/>:<fieldset disabled={blocked} className="oh-politics-fields" style={{ display: "grid", gap: "0.7rem",border:0,padding:0,margin:0,minWidth:0 }}>
+              <details style={sectionStyle} data-politics-section={designer?"identity":undefined} hidden={designer&&section!=="identity"} open={true}>
                 <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Identity & lifecycle</summary>
                 <div style={{ display: "grid", gap: "0.62rem", gridTemplateColumns: "repeat(auto-fit, minmax(13rem, 1fr))", marginTop: "0.7rem" }}>
                   <div style={{ gridColumn: "1 / -1" }}>
@@ -435,7 +437,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
                 </div>
               </details>
 
-              <details open style={sectionStyle}>
+              <details style={sectionStyle} data-politics-section={designer?"members":undefined} hidden={designer&&section!=="members"} open={true}>
                 <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Starting membership ({memberNames.length})</summary>
                 <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.64rem", lineHeight: 1.45, marginTop: "0.35rem" }}>Add the polities that belong to this institution when the scenario begins. Existing member roles and statuses are preserved for members that remain in the list.</div>
                 <div style={{ marginTop: "0.6rem" }}>
@@ -451,6 +453,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
                       const label = option?.label || name;
                       return (
                         <span key={name.toLocaleLowerCase()} title={flagged ? "Not a polity in this scenario" : option?.polityKey || name} style={{ alignItems: "center", background: flagged ? "rgba(245,158,11,0.1)" : "rgba(255,255,255,0.05)", border: `1px solid ${flagged ? "rgba(245,158,11,0.38)" : "var(--oh-grey-border)"}`, borderRadius: "999px", color: flagged ? "#fde68a" : undefined, display: "inline-flex", fontSize: "0.66rem", gap: "0.35rem", padding: "0.3rem 0.35rem 0.3rem 0.55rem" }}>
+                          {designer&&option&&<PoliticsFlag url={flagFor(option.polityKey)}/>}
                           {flagged && <span aria-hidden="true">⚠</span>}
                           {label}
                           <button aria-label={`Remove ${label}`} onClick={() => removeMember(name)} style={{ background: "transparent", border: 0, color: "var(--oh-grey-muted)", cursor: "pointer", fontSize: "0.8rem", lineHeight: 1, padding: "0 0.15rem" }} type="button">×</button>
@@ -474,7 +477,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
                 )}
               </details>
 
-              <details style={sectionStyle}>
+              <details style={sectionStyle} data-politics-section={designer?"visual":undefined} hidden={designer&&section!=="visual"} open={designer?true:undefined}>
                 <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Visual identity</summary>
                 <div style={{ alignItems: "flex-start", display: "grid", gap: "0.8rem", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "auto minmax(0, 1fr)", marginTop: "0.7rem" }}>
                   <InstitutionLogoPreview draft={draft} previewUrl={previewUrl} size="5rem" />
@@ -509,7 +512,7 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
                 </div>
               </details>
 
-              <details style={sectionStyle}>
+              <details style={sectionStyle} data-politics-section={designer?"advanced":undefined} hidden={designer&&section!=="advanced"} open={designer?true:undefined}>
                 <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Advanced details</summary>
                 <div style={{ display: "grid", gap: "0.55rem", marginTop: "0.65rem" }}>
                   <div>
@@ -523,14 +526,44 @@ export default function InstitutionAuthoringPanel({ details, onDetailsChange }) 
                   {draft.id && <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.61rem" }}>Canonical id: <code>{draft.id}</code></div>}
                 </div>
               </details>
-            </div>
+            </fieldset>}
           </main>
+          {designer&&<aside className="oh-politics-inspector">
+            <header className="oh-politics-pane-header"><strong>Institutions</strong>{dirty&&<small className="oh-pwp-dirty-notice">Unsaved changes</small>}</header>
+            <div className="oh-politics-inspector-scroll"><div className="oh-politics-identity"><InstitutionLogoPreview draft={draft} previewUrl={previewUrl} size="4.2rem"/><strong data-no-translate>{displayName}</strong><small data-no-translate>{draft.id}</small></div>
+            <PoliticsFacts items={[["Type",kindLabel(draft.kind)],["Institution status",kindLabel(draft.status)],["Founded",draft.foundedDate],["Dissolved",draft.dissolvedDate],["Members",memberNames.length],["Decision rule",kindLabel(draft.charter.votingRule.type.replace(/-/g," "))]]}/>
+            <section className="oh-politics-block"><strong>Members</strong><div className="oh-politics-member-preview">{memberNames.slice(0,8).map(name=>{const option=unmatched.has(name)?null:resolvePolityOption(name);return <div key={name}>{option&&<PoliticsFlag url={flagFor(option.polityKey)}/>}<span data-no-translate>{option?.label||name}</span></div>;})}{memberNames.length>8&&<small data-no-translate>+{memberNames.length-8}</small>}</div><button className="oh-ad-back" type="button" onClick={()=>setSection("members")} disabled={blocked}>Members <span aria-hidden="true">&#8594;</span></button></section>
+            </div><div className="oh-politics-save">{actions}</div>
+          </aside>}
         </div>
+  );
+  const manager = !designer && managerOpen && typeof document !== "undefined" ? createPortal(
+    <div
+      aria-label="Institution authoring manager"
+      aria-modal="true"
+      role="dialog"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) closeManager();
+      }}
+      style={{ alignItems: "center", background: "rgba(6,6,7,0.8)", backdropFilter: "blur(14px)", display: "flex", inset: 0, justifyContent: "center", padding: "clamp(0.5rem, 1.8vw, 1.2rem)", position: "fixed", zIndex: 2147483200 }}
+    >
+      <div data-institution-authoring-manager="true" style={{ ...authoringShellStyle }}>
+        <header style={authoringHeaderStyle}>
+          <div style={{ minWidth: 0 }}>
+            <div style={authoringEyebrowStyle}>Scenario authoring</div>
+            <div style={authoringHeadingStyle}>Institutions</div>
+            <div style={authoringSubheadingStyle}>{rows.length} institution{rows.length === 1 ? "" : "s"} · {totalMembers} starting membership record{totalMembers === 1 ? "" : "s"}</div>
+          </div>
+          <button aria-label="Close Institutions manager" className="oh-tap" onClick={closeManager} style={authoringCloseStyle} type="button">×</button>
+        </header>
+
+        {layout}
       </div>
     </div>,
     document.body,
   ) : null;
 
+  if(designer)return <div className="oh-politics-host" data-institution-authoring-manager="true">{layout}<DesignerDraftNavigationDialog navigation={navigation} blocked={blocked} name={displayName} message={message} messageOk={messageOk}/></div>;
   return (
     <div style={authoringCardStyle}>
       <div style={authoringCardRow}>

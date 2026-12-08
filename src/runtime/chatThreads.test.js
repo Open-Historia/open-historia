@@ -270,3 +270,18 @@ test("player-created poll validation is fail-closed and de-duplicates option lab
     const event = createPlayerPollEvent({ player: "Latvia", question: "Vote?", options: ["Yes", " yes ", "No"], idFor });
     assert.deepEqual(event.options.map((option) => option.label), ["Yes", "No"]);
 });
+
+test("rejoining after another participant leaves drops the departed participant from projected membership", () => {
+    const events = [
+        { id: "e0", kind: "chat_created", time: "1940-01-01", by: "France", title: "Initial" },
+        { id: "e1", kind: "member_joined", time: "1940-01-01", by: "France", member: { name: "France" } },
+        { id: "e2", kind: "member_joined", time: "1940-01-01", by: "France", member: { name: "Poland" } },
+        { id: "e3", kind: "member_left", time: "1940-02-01", by: "Poland", member: { name: "Poland" } },
+        { id: "e4", kind: "member_left", time: "1940-03-01", by: "France", member: { name: "France" } },
+        { id: "e5", kind: "title_changed", time: "1940-03-15", by: "System", title: "Renamed" },
+        { id: "e6", kind: "member_joined", time: "1940-04-01", by: "Poland", member: { name: "Poland" } },
+    ];
+    const seen = threadAsSeenBy(events, "Poland");
+    assert.deepEqual(seen.countries.map((member) => member.name), ["Poland"]);
+    assert.equal(seen.title, "Renamed");
+});

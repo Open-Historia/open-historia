@@ -362,6 +362,16 @@ export const transitionInstitutionProposal = ({
   proposal.status = nextStatus;
   proposal.lastUpdatedDate = clean(date) || proposal.lastUpdatedDate || "";
   institution.proposals = { ...proposalMap(institution), [proposal.id]: proposal };
+  if (nextStatus === "withdrawn" && institution.lifecycleCases && typeof institution.lifecycleCases === "object") {
+    for (const [caseId, entry] of Object.entries(institution.lifecycleCases)) {
+      if (clean(entry?.proposalId) === clean(proposal.id) && ["pending", "negotiating", "pending-approval"].includes(lower(entry?.status))) {
+        institution.lifecycleCases = {
+          ...institution.lifecycleCases,
+          [caseId]: { ...entry, status: "withdrawn", resolvedDate: proposal.lastUpdatedDate, updatedDate: proposal.lastUpdatedDate },
+        };
+      }
+    }
+  }
   institution.lastUpdatedDate = proposal.lastUpdatedDate || institution.lastUpdatedDate || "";
   commitInstitution(world, institutions, institution);
   return { world, institution, proposal };
@@ -1136,7 +1146,20 @@ export const commitInstitutionalPlayerProposal = async ({
   institutionId = "", playerCountry = "", date = "", expectedGameId = "", proposal = {}, fence = null,
 } = {}) => {
   // In a shared game the host does this, for this player (sharedInstitutions.js).
-  if (institutionsGoToHost()) return askHostForInstitution("proposal", { institutionId, proposal: { type: proposal?.type, title: proposal?.title, summary: proposal?.summary } });
+  if (institutionsGoToHost()) {
+    return askHostForInstitution("proposal", {
+      institutionId,
+      proposal: {
+        ...(proposal?.id ? { id: proposal.id } : {}),
+        type: proposal?.type,
+        title: proposal?.title,
+        summary: proposal?.summary,
+        ...(proposal?.note ? { note: proposal.note } : {}),
+        ...(Array.isArray(proposal?.sponsorPolities) ? { sponsorPolities: proposal.sponsorPolities } : {}),
+        ...(proposal?.consequences ? { consequences: proposal.consequences } : {}),
+      },
+    });
+  }
   let result = null;
   const committed = await mutateCanonicalTurnState(({ world, chats, events, game }) => {
     const player = clean(playerCountry || game?.country);

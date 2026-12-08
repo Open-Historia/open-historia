@@ -1,0 +1,205 @@
+{
+  "baseline": {
+    "population": {
+      "total": 1530000,
+      "annualGrowthRate": -0.8
+    },
+    "economy": {
+      "gdp": 36000000000,
+      "gdpPerCapita": 23529.41,
+      "gdpGrowth": -3,
+      "inflation": 3,
+      "unemployment": 7,
+      "publicDebt": 45,
+      "budgetBalance": -3
+    }
+  },
+  "evidence": [
+    {
+      "id": "event-manual-gm-mww6odro-fa9b1b092dde-1",
+      "date": "2026-01-01",
+      "title": "Indian migration wave to Latvia",
+      "description": "A large-scale wave of labour migration from India to Latvia gathers pace through early 2026, with roughly one hundred thousand Indian nationals arriving over the course of the year. Drawn by Latvia's acute wartime-era labour shortages, comparatively low living costs within the EU and active recruitment by Latvian employers in construction, logistics, manufacturing and services, the arrivals concentrate in Riga and the industrial corridors around it, with smaller communities forming in Liepaja, Ventspils and Jelgava. The influx \u2014 equal to over five per cent of Latvia's total population \u2014 becomes a major political topic in Riga, energising both pro-growth business circles and nationalist opposition voices, and is watched with unease in Tallinn and Vilnius as a sign of how far the Baltic labour markets are being reshaped."
+    }
+  ],
+  "responses": [
+    {
+      "seq": 4424,
+      "payload": {
+        "backend": {
+          "population": 1630000
+        },
+        "metricEvidence": [
+          {
+            "events": [
+              1
+            ],
+            "metric": "population.total"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "population.annualPopulationGrowth"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "economy.unemployment"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "economy.gdpGrowth"
+          }
+        ],
+        "nativeReadings": {
+          "annualPopulationGrowth": 6.5,
+          "gdpGrowth": -1.5,
+          "unemployment": 6
+        }
+      }
+    },
+    {
+      "seq": 4430,
+      "payload": {
+        "backend": {
+          "population": 1630000
+        },
+        "metricEvidence": [
+          {
+            "events": [
+              1
+            ],
+            "metric": "population.total"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "nativeReadings.annualPopulationGrowth"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "nativeReadings.unemployment"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "nativeReadings.gdpGrowth"
+          }
+        ],
+        "nativeReadings": {
+          "annualPopulationGrowth": 6.5,
+          "gdpGrowth": -1.5,
+          "unemployment": 6
+        }
+      }
+    },
+    {
+      "seq": 4433,
+      "payload": {
+        "backend": {
+          "population": 1845000
+        },
+        "metricEvidence": [
+          {
+            "events": [
+              1
+            ],
+            "metric": "population"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "annualPopulationGrowth"
+          }
+        ],
+        "nativeReadings": {
+          "annualPopulationGrowth": 2.5
+        }
+      }
+    },
+    {
+      "seq": 4442,
+      "payload": {
+        "backend": {
+          "population": 1845000
+        },
+        "metricEvidence": [
+          {
+            "events": [
+              1
+            ],
+            "metric": "population.total"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "annualPopulationGrowth"
+          }
+        ],
+        "nativeReadings": {
+          "annualPopulationGrowth": 2.5
+        }
+      }
+    },
+    {
+      "seq": 4453,
+      "payload": {
+        "backend": {
+          "population": 1580000
+        },
+        "metricEvidence": [
+          {
+            "events": [
+              1
+            ],
+            "metric": "population.total"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "population.annualPopulationGrowth"
+          }
+        ],
+        "nativeReadings": {
+          "annualPopulationGrowth": 3
+        }
+      }
+    },
+    {
+      "seq": 4459,
+      "payload": {
+        "backend": {
+          "population": 1580000
+        },
+        "metricEvidence": [
+          {
+            "events": [
+              1
+            ],
+            "metric": "backend.population"
+          },
+          {
+            "events": [
+              1
+            ],
+            "metric": "nativeReadings.annualPopulationGrowth"
+          }
+        ],
+        "nativeReadings": {
+          "annualPopulationGrowth": 3
+        }
+      }
+    }
+  ]
+}

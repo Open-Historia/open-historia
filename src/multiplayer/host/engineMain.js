@@ -24,6 +24,7 @@
 // not banned; the game's password, if it has one, never leaves this window.
 
 import { getLibraryState, refreshLibraryCatalog } from "../../runtime/library.js";
+import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { setPolityFlag } from "../../runtime/polityFlags.js";
 import { flagsForPlayers } from "../../runtime/flagPicture.js";
@@ -52,7 +53,7 @@ import { setHostingSharedGame } from "../../runtime/humanPolities.js";
 import { beginSimulation, discardHeldTurns, endSimulation } from "../../Game/AI/simulationStatus.js";
 import { getDebugLogEntries, logDebugEvent, setDebugLogPersistence, subscribeToDebugLog } from "../../runtime/debugLog.js";
 import { GENERATION_COMPLETE_EVENT } from "../../Game/AI/telemetry.js";
-import { applyGameMasterPreview, assessPoliticalLandscape, checkDemandReply, declineInteractiveOffer, ensureMilitaryFigures, hasCompiledParties, hasCountryStatSheet, maybeGeneratePregameHistory, maybeOpenScenarioFronts, previewGameMasterCommand, readCountryForPlayer, runChatActionBatch, setAsideActiveInteractive, simulateTimelineJump, takeCountryStatSheet, takeMilitaryRatings, takePoliticalLandscape, warRoomChart } from "../../Game/AI/gameplay.js";
+import { applyGameMasterPreview, assessPoliticalLandscape, buildSharedStatSheetBasis, checkDemandReply, declineInteractiveOffer, ensureMilitaryFigures, hasCompiledParties, hasCountryStatSheet, maybeGeneratePregameHistory, maybeOpenScenarioFronts, previewGameMasterCommand, readCountryForPlayer, runChatActionBatch, setAsideActiveInteractive, simulateTimelineJump, takeCountryStatSheet, takeMilitaryRatings, takePoliticalLandscape, warRoomChart } from "../../Game/AI/gameplay.js";
 import { finishGameStart } from "./gameStart.js";
 import { installRoundCarrier } from "../../Game/AI/roundCarrier.js";
 import { createLoopbackEngineSide } from "../transport/loopback.js";
@@ -85,6 +86,7 @@ import { credentialFromAddress, installWriteCredential } from "../../runtime/wri
 import { sessionFromRecord } from "./sessionRecord.js";
 import { roundRulesOf } from "./hostRules.js";
 import { STAND_IN_NOT_SHARED, standInOf } from "../../runtime/standInGames.js";
+import { nationalTreasurySettlementEnabled } from "../../runtime/nationalTreasury.js";
 import { getResolvedFallbackList, sharedRoundRefusal } from "../../Game/AI/providerConfig.js";
 import { backgroundAiAllowance, requestSettings } from "../../Game/AI/requestBudget.js";
 import { setHostReadsFigures, setReadingsOrder } from "../../runtime/sharedReadings.js";
@@ -524,6 +526,8 @@ const boot = async () => {
     // (runtime/standInGames.js), whatever it is called.
     if (standInOf(docs.game)) throw new Error(STAND_IN_NOT_SHARED);
     if (docs.world?.projectFinance?.receipts?.length) throw new Error("Campaigns with Project Finance records cannot be hosted yet; financing requires single-player authority.");
+    if (nationalTreasurySettlementEnabled(docs.world)) throw new Error("Campaigns with live national treasury settlement cannot be hosted yet; fiscal cash requires single-player authority.");
+    if (docs.game?.playerControl !== undefined) throw new Error("Campaigns with a country-control history cannot be hosted as shared games.");
     // Every round is asked of this computer's AI: a list that cannot answer a
     // round is refused now, not after everyone has joined a lobby whose every
     // round fails.
@@ -683,10 +687,11 @@ const boot = async () => {
         await readCountryForPlayer(await countryOfGame(country));
       },
       hasSheet: async (country) => hasCountryStatSheet(await countryOfGame(country)),
+      sheetBasis: (country, docs, viewer) => buildSharedStatSheetBasis(country, docs, viewer),
       // The sheet a player's own device wrote, on its own AI key.
       // (In the request's own entry of the host's queue: the queue is the lock,
       // and every write goes through the entry's fence.)
-      takeSheet: async ({ country, sheet, continuity, rating, fence }) => takeCountryStatSheet({ name: await countryOfGame(country), sheet, continuity, rating, inEntry: true, fence }),
+      takeSheet: async ({ country, sheet, continuity, rating, expectedBasis, viewer, fence }) => takeCountryStatSheet({ name: await countryOfGame(country), sheet, continuity, rating, expectedBasis, viewer, inEntry: true, fence }),
       // Countries' military figures a player's Stats pane wants, rated on the
       // host's AI: each request's figures written in the host's one order, so
       // every view follows as they come. And those a player's own device
@@ -706,6 +711,7 @@ const boot = async () => {
       takeRatings: (ratings, { fence = null } = {}) => takeMilitaryRatings(ratings, { inEntry: true, fence }),
       // The map as this game's own engine reads it, for the war room's lines and fleets.
       readChart: () => warRoomChart(),
+      readProjectStatDefinition: () => loadStatSheetDefinition(),
       // Its cities, for a city struck from the air: the host's own, never a page's.
       readCities: () => readJson(JSON_URLS.citiesGeojson, { defaultValue: null }),
       // A country's parties filled in on the host's AI, when they are not.

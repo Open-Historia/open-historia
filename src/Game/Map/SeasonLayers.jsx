@@ -13,7 +13,7 @@
 // and the scenario fights its wars with seasons and weather
 // (runtime/warSettings.js).
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { MAP_SETTING_KEYS, useMapSettingDefaultOn } from "../../runtime/mapSettings.js";
@@ -61,17 +61,27 @@ const SeasonLayers = ({ isGlobe = false }) => {
     return made;
   }, [width, height]);
   // The picture for the date, drawn onto the canvas the map reads.
-  const drawn = useMemo(() => {
-    if (!shown || !canvas) return null;
+  const [drawn, setDrawn] = useState(null);
+  useEffect(() => {
+    if (!shown || !canvas) {
+      setDrawn(null);
+      return;
+    }
     const field = seasonTintField({ zones, date, width, height, topLat });
-    if (!field) return null;
+    if (!field) {
+      setDrawn(null);
+      return;
+    }
     const context = canvas.getContext("2d");
-    if (!context) return null;
+    if (!context) {
+      setDrawn(null);
+      return;
+    }
     const pixels = context.createImageData(width, height);
     pixels.data.set(field.data);
     context.putImageData(pixels, 0, 0);
     // (Each picture is tiles of its own: a new number in their address.)
-    return { number: setSeasonTintPicture(canvas, topLat) };
+    setDrawn({ number: setSeasonTintPicture(canvas, topLat) });
   }, [shown, canvas, zones, date, width, height, topLat]);
 
   useLayerOrder(map, LAYERS, Boolean(drawn));

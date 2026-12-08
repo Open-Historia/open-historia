@@ -92,7 +92,7 @@ test("a minister's authorized group Project uses the same native world mutation 
   let world = { projects: [] };
   const run = () => route(text, {
     mutateWorldState: async (mutator) => {
-      const updated = mutator(world);
+      const updated = await mutator(world);
       if (updated) { world = updated; mutations++; }
     },
     applyProjectOpsToWorld: ({ world: previous }) => ({
@@ -214,4 +214,28 @@ test("a naming revision cannot overwrite another minister's queued Action withou
   assert.equal(actions[0].title, wrongRevision.title);
   assert.equal(actionWrites, 1);
   assert.equal(receiptWrites, 1);
+});
+
+test("lossless repaired compact project batch does not invite a second model request", async () => {
+  const text = ["```projects", '[{"op":"cancel","name":"Old"},{"op":"create","name":"New"}', "```"].join("\n");
+  let world = { projects: [{ id:"old", name:"Old", status:"active", updatedAt:"2029-07-22" }] };
+  let mutations = 0;
+  const message = await route(text, {
+    mutateWorldState: async (mutator) => {
+      const updated = await mutator(world);
+      if (updated) { world = updated; mutations++; }
+    },
+    applyProjectOpsToWorld: ({ world: previous, ops }) => {
+      assert.deepEqual(ops, [{op:"cancel",name:"Old"},{op:"create",name:"New"}]);
+      return { world: { ...previous, projects: [
+        {...previous.projects[0], status:"cancelled", updatedAt:"2029-07-23"},
+        {id:"new",name:"New",status:"active",updatedAt:"2029-07-23"}
+      ] } };
+    },
+  });
+  assert.equal(mutations, 1);
+  assert.deepEqual(message.projectsSummary, [{change:"closed",title:"Old"},{change:"opened",title:"New"}]);
+  assert.equal(message.projectsProblem, undefined);
+  assert.equal(message.projectsDetail, undefined);
+  assert.equal(message.projectsExcerpt, undefined);
 });

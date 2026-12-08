@@ -426,7 +426,7 @@ export const describeElectionsDue = (politicalActors, { date = "" } = {}) => {
   if (!lines.length) return "";
   return [
     "[Elections Due]",
-    "The Political World keeps when each government's next election falls. An election held in this answer is an event with its result, and politicalActorOps for it: update-party with each party's new seats (patch.seats), and set-party-support with its share of the vote, for every party that gained or lost; form-coalition for the government it makes; set-government with patch.nextElection, the election after it.",
+    "The Political World keeps when each government's next election falls. An election held in this answer is an event with its result, and politicalActorOps for it: update-party with each party's new seats (patch.seats), and set-party-support with its share of the vote, for every party that gained or lost; form-coalition only if a governing coalition is actually established; set-government with patch.nextElection for the next scheduled election. An executive election instead records its exact officeholder, not a fictional legislative result.",
     ...lines,
   ].join("\n");
 };

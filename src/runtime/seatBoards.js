@@ -300,8 +300,11 @@ const asOwn = ({ knownBy: _knownBy, lentFrom: _lentFrom, belief: _belief, believ
 // anyone else knows. Events the viewer is not shown are left out of its record.
 const asForeign = (row, owner, viewer, hiddenEventIds) => {
   const known = knowledgeOf(row, viewer);
+  // A foreign board can reveal plans, not precise historical readings from
+  // another government's native benefit results.
+  const { benefitReceipts: _benefitReceipts, ...visible } = asOwn(row);
   return {
-    ...asOwn(row),
+    ...visible,
     ownerCode: clean(owner),
     linkedSpyIds: known?.spyIds ?? [],
     verification: known?.verification ?? "",

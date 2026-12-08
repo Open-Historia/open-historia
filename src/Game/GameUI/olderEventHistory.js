@@ -1,5 +1,6 @@
 /*! Open Historia - read-only historical event browsing. AGPL-3.0-or-later. */
 import { compareGameDatesNewestFirst } from "../../runtime/gameDates.js";
+import { eventMatchesSearch } from "./eventsWorkspace.js";
 
 export const OLDER_EVENT_PAGE_SIZE = 15;
 
@@ -22,9 +23,8 @@ export const uniqueLedgerEvent = (events, id) => {
 };
 
 export const filterOlderEvents = (events, query = "", category = "") => {
-    const needle = String(query).trim().toLocaleLowerCase();
     return events.filter(event => (!category || (Array.isArray(event.tags) && event.tags.includes(category))) &&
-        (!needle || [event.title, event.date].some(value => String(value ?? "").toLocaleLowerCase().includes(needle))));
+        eventMatchesSearch(event, query));
 };
 
 export const olderEventPage = (events, index = 0) => {

@@ -25,10 +25,9 @@ test("Anthropic pins the shared part, the rest of the prefix, and the tail of a 
 
 test("a time skip's prefix is kept an hour on Anthropic's own API, and not sent the field through a proxy", () => {
   assert.match(main, /const HOUR_CACHED_TASKS = new Set\(\["jumpForward", "autoJumpForward"\]\);/);
-  assert.match(main, /ttl: HOUR_CACHED_TASKS\.has\(taskKey\) \? "1h" : "",/);
-  const compatible = main.slice(main.indexOf("async function callAnthropicCompatible("), main.indexOf("function dispatchToProvider("));
-  assert.match(compatible, /buildAnthropicSystemContent\(requestSystemPrompt, staticPrefixEnd, \{ followUp, sharedPrefixEnd \}\)/);
-  assert.equal(compatible.includes("ttl:"), false);
+  assert.match(main, /\.\.\.\(compatible \? \{\} : \{ ttl: HOUR_CACHED_TASKS\.has\(taskKey\) \? "1h" : "" \}\),/);
+  assert.match(main, /function callAnthropic\([\s\S]*?callAnthropicTransport\([\s\S]*?\{ compatible: false \}\)/);
+  assert.match(main, /function callAnthropicCompatible\([\s\S]*?callAnthropicTransport\([\s\S]*?\{ compatible: true \}\)/);
 });
 
 test("a batched request is cached like any other", () => {

@@ -141,13 +141,15 @@ const assignWings = (run, day) => {
     run.airOver.get(best.battle)[best.side].push(wing);
   }
   if (!(reach > 0) || run.input?.airArms !== true) return;
-  // The air arms of the countries with no wings of their own.
-  const winged = new Set(units.map((unit) => fold(unit.ownerCode ?? unit.owner)));
+  // The air arms of the countries with no wings of their own in range of this battle.
   for (const battle of run.battles) {
     if (battle.status !== "active") continue;
+    const assigned = run.airOver.get(battle);
     for (const side of [0, 1]) {
+      const sideWings = assigned?.[side] ?? [];
+      const wingedHere = new Set(sideWings.filter((wing) => !wing.arm).map((wing) => fold(wing.owner)));
       battle.sides[side].forEach((member, at) => {
-        if (battle.gone[side].has(at) || winged.has(fold(member)) || airWorth(run.militaryOf(member)) === 0) return;
+        if (battle.gone[side].has(at) || wingedHere.has(fold(member)) || airWorth(run.militaryOf(member)) === 0) return;
         let troops = 0;
         for (const troop of battle.troops[side]) if (isLive(troop) && troop.owner === at) troops += 1;
         const count = Math.ceil(troops / AIR_ARM_TROOPS);

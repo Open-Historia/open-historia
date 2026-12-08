@@ -100,12 +100,35 @@ export const servingOf = (run, name) => {
   return (strength / 100) * menOf(run, name);
 };
 
+const mendedOf = (run, name) => {
+  const wanted = fold(name);
+  let strength = 0;
+  for (const battle of run.battles) {
+    if (!battle.mendedBy) continue;
+    for (const side of [HOLDER_SIDE_A, HOLDER_SIDE_B]) {
+      const owner = battle.sides[side].findIndex((member) => fold(member) === wanted);
+      if (owner < 0) continue;
+      const pts = Number(battle.mendedBy[side]?.[owner]);
+      if (pts > 0) strength += pts;
+    }
+  }
+  return (strength / 100) * menOf(run, name);
+};
+
+// Men currently committed or already lost during this run: never less than the
+// net men drawn plus reserves spent mending so far.
+const committedOf = (run, name) => {
+  const entry = run.manpower?.get(fold(name));
+  const netDrawn = entry ? Math.max(0, entry.drawn - entry.returned) : 0;
+  return Math.max(servingOf(run, name), netDrawn + mendedOf(run, name));
+};
+
 // How many formations a country can still raise: Infinity where nothing holds it.
 export const formationsLeft = (run, name) => {
   if (!levies(run)) return Infinity;
   const people = peopleOf(run, name);
   if (people === 0) return Infinity;
-  return Math.max(0, Math.floor((shareOf(run, name) * people - servingOf(run, name)) / menOf(run, name)));
+  return Math.max(0, Math.floor((shareOf(run, name) * people - committedOf(run, name)) / menOf(run, name)));
 };
 
 // What is left of a country's men after its whole counters, as a part of one
@@ -117,7 +140,7 @@ export const partLeft = (run, name) => {
   if (!run.mech?.military || !levies(run)) return 0;
   const people = peopleOf(run, name);
   if (people === 0) return 0;
-  const men = shareOf(run, name) * people - servingOf(run, name);
+  const men = shareOf(run, name) * people - committedOf(run, name);
   if (!(men > 0)) return 0;
   const counters = men / menOf(run, name);
   const part = counters - Math.floor(counters);

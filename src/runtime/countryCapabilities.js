@@ -9,6 +9,7 @@ import { normalizeWarResources, resourcesOf } from "./warResources.js";
 import { normalizeWarWeariness } from "./warWeariness.js";
 
 const MILITARY_FIELDS = Object.freeze([
+  { key: "readiness", label: "Military readiness", minimum: 0, maximum: 100, step: 1 },
   { key: "quality", label: "Troop quality", minimum: 0, maximum: 100, step: 1 },
   { key: "technology", label: "Technology", minimum: 0, maximum: 100, step: 1 },
   { key: "spending", label: "Spending", minimum: 0, maximum: 100, step: 1 },

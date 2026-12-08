@@ -2,6 +2,7 @@
  * Open Historia Map Editor - non-sovereign group management workspace.
  * Native world.groups / groupAreas remain distinct from sovereign ownership.
  */
+import ColorPicker from "../runtime/ColorPicker.jsx";
 import { useMemo, useRef, useState } from "react";
 import Panel from "./Panel.jsx";
 import { inputStyle, labelDim, pillButton } from "./editorStyles.js";
@@ -255,7 +256,7 @@ const GroupsPanel = ({
             placeholder="What this organization is, wants and does in the scenario."/>
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: 8, ...workspaceMuted }}>
-          <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)}/> Map tint
+          <ColorPicker aria-label="Map tint" style={{width:48,flex:"0 0 48px"}} value={newColor} onChange={nextColor => setNewColor(nextColor)}/> Map tint
         </label>
         {selection.length > 0 && <label style={{ display: "flex", alignItems: "center", gap: 7, ...workspaceMuted }}>
           <input type="checkbox" checked={assignSelection} onChange={(e) => setAssignSelection(e.target.checked)}/>
@@ -390,8 +391,8 @@ const GroupsPanel = ({
               border: normalizeGroupColor(record.color) === color ? "3px solid var(--oh-ui-text, white)" : "1px solid var(--oh-ui-line, #444)" }}/>)}
         </div>
         <label style={{ ...workspaceMuted, display: "flex", alignItems: "center", gap: 9 }}>
-          <input type="color" aria-label="Custom group tint" value={normalizeGroupColor(record.color) || GROUP_PALETTE[0]}
-            onChange={(e) => patchRecord(current, { color: e.target.value })}/> Custom tint
+          <ColorPicker aria-label="Custom group tint" style={{width:48,flex:"0 0 48px"}} value={normalizeGroupColor(record.color) || GROUP_PALETTE[0]}
+            onChange={nextColor => patchRecord(current, { color: nextColor })}/> Custom tint
         </label>
       </div>}
 

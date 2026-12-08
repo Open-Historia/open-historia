@@ -19,6 +19,7 @@ import {
   setCheckpointQuality,
 } from "./checkpoint.js";
 import { runSimplePoliticalWorldV2 } from "./simpleRunner.js";
+import { FACT_ACTOR_CONTRACT } from "../politicalWorldV3/factActorTask.js";
 import { derivePoliticalWorldV2MembershipSurface, summarizePoliticalWorldV2Worklist } from "./simpleWorklist.js";
 import {
   clearPoliticalWorldV2Checkpoint,
@@ -79,7 +80,7 @@ const requireMatchingGenerationSelection = (checkpoint, currentSelection) => {
   }
 };
 
-const temporalVerificationRequiredFor = (world, scenarioDate) => {
+export const temporalVerificationRequiredFor = (world, scenarioDate) => {
   const authority = resolveScenarioHistoryAuthority({ world, scenarioDate });
   if (!authority.canonInitialized || !authority.referenceAllowed) return false;
 
@@ -186,6 +187,11 @@ export const resetDeferredPoliticalWorldV2Attempts = (checkpoint, inputs) => {
     const target = clean(entry?.target || "global");
     if (!kind || !target) continue;
     const key = `${kind}:${target}`;
+    if(kind==="political-actor"&&next.factDraftsByPolity?.[target]?.evidenceGap){
+      // Only explicit continuation reopens a declared evidence gap.
+      delete next.factDraftsByPolity[target].evidenceGap;
+      resetCount += 1;
+    }
     if (!Object.prototype.hasOwnProperty.call(next.attempts, key)) continue;
     delete next.attempts[key];
     resetCount += 1;
@@ -250,16 +256,19 @@ const runPoliticalWorldV2 = async ({
   qualityMode = "canonical",
   maxModelCalls = 20,
   allowEntityExpansion = false,
+  actorEvidencePolicy = "strict",
   retryDeferred = false,
   callModel,
   signal = null,
   onProgress = null,
+  onPhase = null,
 } = {}) => {
   const id = clean(scenarioId);
   const scenarioDate = clean(inputs?.scenarioDate);
   if (!id) throw new Error("Political World v2 requires a scenario id.");
   if (!isCanonicalGameDate(scenarioDate)) throw new Error("Political World v2 requires the canonical saved scenario date.");
   const generationSelection = requestedGenerationSelection(inputs);
+  if(!["strict","simulation"].includes(actorEvidencePolicy))throw new Error("Unsupported political evidence policy");
 
   const inputFingerprint = buildPoliticalWorldInputFingerprint({
     scenarioId: id,
@@ -269,7 +278,11 @@ const runPoliticalWorldV2 = async ({
   });
   const verificationRequired = temporalVerificationRequiredFor(inputs?.world || {}, scenarioDate);
 
-  let checkpoint = await loadPoliticalWorldV2Checkpoint(id, { scenarioDate });
+  // Same-date workspaces are not identity evidence. Cross-scenario recovery
+  // remains an explicit checkpoint import, never an implicit generation resume.
+  let checkpoint = await loadPoliticalWorldV2Checkpoint(id);
+  if (checkpoint?.actorReviewOnly === true) throw new Error("Actor review cannot resume as whole-world generation.");
+  if(checkpoint&&(checkpoint.actorEvidencePolicy||"strict")!==actorEvidencePolicy)throw new Error("Saved Political World progress belongs to a different evidence policy.");
   if (checkpoint && !checkpointMatchesInput(checkpoint, inputFingerprint)) {
     const rebased = rebasePoliticalWorldV2ReferenceCanon(checkpoint, inputs, inputFingerprint);
     if (rebased) {
@@ -281,7 +294,10 @@ const runPoliticalWorldV2 = async ({
     requireMatchingGenerationSelection(checkpoint, generationSelection);
     inputs = withPartialApplyDepths(inputs, checkpoint);
   }
-  if (!checkpoint || !checkpointMatchesInput(checkpoint, inputFingerprint)) {
+  if (checkpoint && !checkpointMatchesInput(checkpoint, inputFingerprint)) {
+    throw new Error("Saved Political World progress belongs to earlier scenario canon. Export or explicitly discard the checkpoint before starting a new run.");
+  }
+  if (!checkpoint) {
     const bootstrapped = bootstrapPoliticalWorldV2StagedWorld({ inputs });
     checkpoint = createPoliticalWorldV2Checkpoint({
       scenarioId: id,
@@ -291,9 +307,11 @@ const runPoliticalWorldV2 = async ({
       sourceRoundZeroContext: inputs?.roundZeroContext || null,
       maxModelCalls,
     });
+    checkpoint.actorGenerationContract = FACT_ACTOR_CONTRACT;
     checkpoint.qualityMode = qualityMode;
     checkpoint.generationSelection = generationSelection;
     checkpoint.allowEntityExpansion = allowEntityExpansion === true;
+    checkpoint.actorEvidencePolicy=actorEvidencePolicy;
     checkpoint.historicalVerificationRequired = verificationRequired;
     checkpoint.bootstrap = {
       activeReferencePackIds: bootstrapped.activeReferencePackIds,
@@ -329,9 +347,21 @@ const runPoliticalWorldV2 = async ({
     }
   }
 
+  // Accumulate wall time once per active run, never sum concurrent provider
+  // timings or infer elapsed time from checkpoint timestamps (which include pauses).
+  const previousTiming = checkpoint.generationTiming;
+  const priorTimeUnknown = previousTiming?.priorTimeUnknown ?? checkpoint.modelCalls > 0;
+  const previousElapsedMs = previousTiming?.totalElapsedMs ?? 0;
+  const runStartedAt = performance.now();
+  const recordRunTiming = next => {
+    const lastRunElapsedMs = Math.max(0, Math.round(performance.now() - runStartedAt));
+    next.generationTiming = { totalElapsedMs: previousElapsedMs + lastRunElapsedMs, lastRunElapsedMs, priorTimeUnknown };
+  };
+
   // Returns the save's persistence marker, which the runner checks before
   // spending another call; the panel warns when the save was not durable.
   const persistAndReport = async (next, summary = null) => {
+    recordRunTiming(next);
     const saved = await savePoliticalWorldV2Checkpoint(next);
     const resolvedSummary = summary || summarizePoliticalWorldV2Worklist({ checkpoint: next, inputs });
     onProgress?.({
@@ -353,6 +383,7 @@ const runPoliticalWorldV2 = async ({
     signal,
     reconcileDeterministic: reconcileDeterministicV2State,
     onCheckpoint: persistAndReport,
+    onPhase,
   });
 
   checkpoint = reconcileDeterministicV2State(checkpoint, inputs);
@@ -367,6 +398,7 @@ const runPoliticalWorldV2 = async ({
     checkpoint.pauseReason = "";
     checkpoint.currentTask = null;
   }
+  recordRunTiming(checkpoint);
   const saved = await savePoliticalWorldV2Checkpoint(checkpoint);
   onProgress?.({
     checkpoint: clone(checkpoint),
@@ -394,6 +426,7 @@ const assertCheckpointMatchesScenario = ({ checkpoint, freshWorld, freshRoundZer
 };
 
 const assertCheckpointForScenario = (checkpoint, scenarioId, scenarioDate) => {
+  if (checkpoint?.actorReviewOnly === true) throw new Error("Actor review cannot be applied as a whole Political World.");
   if (!checkpoint || checkpoint.kind !== "political-world-checkpoint-v2") throw new Error("Political World v2 checkpoint is required.");
   if (clean(checkpoint.scenarioId) !== clean(scenarioId)) throw new Error("Political World v2 checkpoint belongs to a different scenario.");
   if (clean(checkpoint.scenarioDate) !== clean(scenarioDate)) throw new Error("Political World v2 scenario date changed; regenerate or resume against the new canon.");
@@ -426,7 +459,7 @@ export const discardPoliticalWorldV2Checkpoint = (scenarioId) => clearPoliticalW
 
 // The way out of a run paused at its lifetime ceiling: raise it one bounded,
 // recorded step and save, so Resume continues the paid work.
-export const grantPoliticalWorldV2Calls = (checkpoint) => savePoliticalWorldV2Checkpoint(grantPoliticalWorldV2ModelCalls(checkpoint));
+export const grantPoliticalWorldV2Calls = (checkpoint, options) => savePoliticalWorldV2Checkpoint(grantPoliticalWorldV2ModelCalls(checkpoint, options));
 
 // The other way out of that ceiling: hand over what is already finished.
 // A polity is finished when its Political Actor, governing alignment and power
@@ -582,6 +615,8 @@ export const buildPoliticalWorldV2Diagnostic = ({ checkpoint, scenario = {} } = 
     partialApplications: clone(checkpoint?.partialApplications || []),
     modelCallsByType: clone(checkpoint?.modelCallsByType || {}),
     modelCallsByStage: clone(checkpoint?.modelCallsByStage || {}),
+    modelCallMetrics: clone(checkpoint?.modelCallMetrics || []),
+    callsWithoutRetainedMetrics: Math.max(0, (Number(checkpoint?.modelCalls) || 0) - (checkpoint?.modelCallMetrics?.length || 0)),
     qualityMode: clean(checkpoint?.qualityMode),
     createdAt: clean(checkpoint?.createdAt),
     updatedAt: clean(checkpoint?.updatedAt),
@@ -593,6 +628,10 @@ export const buildPoliticalWorldV2Diagnostic = ({ checkpoint, scenario = {} } = 
   plan: clone(checkpoint?.plan || {}),
   worklist: {
     currentTask: clone(checkpoint?.currentTask || null),
+    actorGenerationContract:checkpoint?.actorGenerationContract||"legacy",
+    factDraftsByPolity:clone(checkpoint?.factDraftsByPolity||{}),
+    actorStageDiagnostics:clone(checkpoint?.actorStageDiagnostics||[]),
+    actorStageFeedback:clone(checkpoint?.actorStageFeedback||{}),
     attempts: clone(checkpoint?.attempts || {}),
     retryContext: clone(checkpoint?.retryContext || {}),
     membership: clone(checkpoint?.membership || {}),

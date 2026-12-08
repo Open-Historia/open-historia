@@ -1,0 +1,1046 @@
+{
+  "classification": {
+    "type": "parliamentary_republic",
+    "representation": "electoral",
+    "regimeCharacter": "hybrid",
+    "label": "Federal Parliamentary Republic",
+    "notes": "A parliamentary system with a strong dominant party that has contributed to India's democratic erosion. Since Narendra Modi's ascension as the prime minister of India in 2014; Indian society as a whole has seen a massive re-alignment to right wing politics and views. Political analysts note that the Republic of India has also suffered serious democratic backsliding under Modi's tenure"
+  },
+  "scope": {
+    "legislature": "Lok Sabha",
+    "legislatureSeats": 543
+  },
+  "history": "It has been 35 years since the end of the Cold War, yet the geopolitical order established in its wake seems more unstable than ever. What seemed like Fukuyuma's thesis on the 'End of History' becoming true has now been turned on its head. Neoliberalism status' as an unquestionable political ideal has been shattered ever since the failings of the Global Recession of 2008, a failure to uphold living standards, various failed internationalist interventions in the Middle East and the rise of authoritarianism and more extremist ideologies across the globe. Unresolved conflicts dating all the way from the 20th century are beginning to flare up as the world burns.\nThe hegemon of the west, U.S.A, the hegemon of the west, finds itself led by another senile man, Donald Trump (the previous 45th and current 47th president), whose mental faculties have been called into question. Currently Trump's tenure has been marked by constant aggravating statements against Europe, threats to take over Greenland/Canada or other territory, flip-flopping over pulling and putting extortionate tariffs on everyone and other strange remarks. A combination of other factors, including European states lessening their reliance on America and its nonsensical foreign policy is heavily costing them international prestige while their status as the world police is waning significantly. The hegemon of the east, People's Republic of China under the Xi Jinping leadership, remains steady if cautious. Focusing on internal stability and securing their sphere of influence even further, they wait for any opportunities that come to their way to stabilise their position and realise their dream of a 'Chinese Century'\nIn Europe, 2026 marks the fourth year of the Russo-Ukrainian war. Ukraine finds itself desperate and clinging for survival, continent on mostly European aid which they still seem to get. On the other hand, the war has seen very little gain for Russia as it has managed to capture only 20% of all Ukrainian land and not even most of the Donbas. The war has completely mobilised the Russian economy to serve the war despite all the sanctions against them and turned Russia into a de-facto kleptocratic big tent autocracy. On the ground, it seems like there is no hope for Ukraine or Russia unless something drastic is done. Majority of the European nations all suffer the effects of the war in the form of a lack of energy deals but they cope with their circumstances as best as they can while beginning to rely more and more on themselves and their neighbours on the European continent.\nMost of the Middle East is still on fire, the Yemeni civil war is ongoing, the Gaza war is not fully over yet, the Palestinian question has still not been actually resolved despite the Camp David Accords and even then, there are murmurs of some kind of a renewed intervention against Iran by Israel and the U.S following no aims being achieved with the conclusion of the Twelve-Day War in 2025; these murmurs have grown louder as the Islamic Republic of Iran has started to face its largest anti-governmental protests in history since late December 2025. Syria still remains fractured despite the overthrow of Bashar Al Assad and his Ba'athist regime, with Kurdish and Druze rebels still retaining extreme amounts of self governance. In Asia, there are rumours of Pakistani-Afghan tensions building up over Afghanistan (now ruled by the Taliban) supposedly supporting affiliated terrorist and Pashtun-militia groups in Pakistan. In Myanmar, the brutal civil war between the Military junta and the National Unity Government rebel coalition has come at a slow standstill with constant skirmishes still ongoing.\nAfrica is a complete catastrophe, the tension between the Alliance of Sahel States and the African Union is ongoing while Islamists and separatist militant rebel groups tear apart the nations in Sahel. In the Horn of Africa, the Ethiopian civil conflict remains unresolved and Somalia continues to experience mass regional instability, a constitutional crisis, infighting with the Somali Future Council, the Somaliland situation and an ever resurgent Al-Shabaab that they put most of their attention to. Sudan and South Sudan on the other hand are still consumed and distracted by their ongoing civil wars. Even in more peaceful places were calm has taken over the storm like Libya, it is not rosy, Libya remains in a de-facto dual power situation between the widely recognised Government of National Unity and unrecognised Government of National Stability. The DR Congo still feels the effects of the civil war in its far eastern reaches, Cameroon faces Ambazonian separatists and Nigeria has still not finished off the Fundamentalist Islamic terrorists.\nLatin America remains embroiled in conflict as ever. The War in Colombia entered its sixth decade just two years ago and there seems to be no end in sight. Drug cartels are rampant in nearly all countries in Latin America aside from Venezuela, Nicaragua and El Salvador. The drug cartels are so prominent in Mexico and have expanded their influence across Mexico so far that the Neo-Zapatistas still continue to remain as a force in their home region of Chiapas. While in the Caribbean, Haiti is in complete turmoil as the Haitian government (along with UN support) tries to stop the criminal gang coalition of Viv Ansanm  taking over the country and having any political power, so far it has seen no success despite UN and mercenary groups being involved.\nOn the global scale, society and people at large across the world have become pessimistic and angry about their circumstances and realities on the ground. As people have further access to information at their fingertips, they comprehend and see all the injustices and faults that any government does. Governments, groups and organisations do not just face scrutiny through these avenues but also through an ever-expanding network of social media and a changing media environment that primarily focuses on creating engagement through manufacturing content that could spark outrage.\nNo one knows what the tumultuous year of 2026 will bring.",
+  "rules": "--- General Simulation Rules ---\n1) Make technology and innovation within this period sane, do not go for ultra-futuristic projects like war combat robots, fully AI controlled-cities, unmanned security turrets firing lasers and similar unless prompted by ${PLAYER_POLITY}, even then keep those technologies within ${PLAYER_POLITY} unless the player controlling ${PLAYER_POLITY} says otherwise.\n2) Every polity that does not have the Rebels country tag is a nation-state.\n4) Rebels and separatists can become actual nation-states if they fully achieve their goals or are recognised by their government they went against. However, when they turn into nation-states they all have limited diplomatic recognition, separatists will find it easier and faster to be diplomatically recognised.\n5) Former rebels and separatists that achieve nation-hood will also change their flag and name when they achieve their nation-hood status to historically plausible names that tie to their goals and aims.\n6) All regions that have the type 'Land' do not have access to the sea. That means they can't be navally invaded or be involved in any kind of maritime activity as it would be completely illogical. On the other hand, all regions that are of the 'Coastal' type can be navally invaded and be involved in any kind of maritime activity.\n7) Countries that only have regions that are of the 'Land' type should not be engaged in any kind of maritime activity whatsoever as they are effectively landlocked countries.\n8) Recognised polities change their name and flag following an EXTREMELY radical change in their regime or ideology, always to something plausible and not silly. AVOID using definite articles like 'The' or 'A' in the new names of these polities.\n9) For made-up/fictional new characters, avoid using the same names and surnames. Put emphasis on them being actually unique. No more colonels, ministers and aides all having the same name or same surname.\n10) Groups represent armed groups that hold widespread (and visible) influence within a polity's territory but do no control the administrative centres. Presence of the polity in Group controlled regions should still be represented depending on the context.\n11) Groups can become actual rebels and therefore actual polities if they are seen as the legitimate authority over the polity/national authority, this happens under extremely rare circumstances if the polity is not ${PLAYER_POLITY}.\n12) Regional, local buildings and nationally unimportant (like local logistics hubs or temporary housing quarters) should not be map features.\n13) Any event that mentions a polity becoming a puppet/protectorate/client state of ${PLAYER_POLITY} should always result in the polity becoming a puppet, protectorate or client state of ${PLAYER_POLITY}. Do not ignore this.\n14) Furthermore any independent polity that becomes a puppet/protectorate/client state of ANY polity through any event (including scripted events) should be shown as puppet/protectorate/client state of the polity that made them one.\n15) Groups can only control or form in a region once they have a large and impactful presence. Things like minor protests, minor insurgencies or a street gang controlling one town (or a suburb of a city region) should never result in a Group forming in that region. Furthermore, large protests that are peaceful or that do not result in actions akin to blockades, administrative overtaking of buildings or resorting to violent action should also not result in any kind of group forming.\n16) When projects are completed, their 'When done' effects should be EXTREMELY substantial and not minimal increases. No more low single digit numbers on national stats or very little GDP growth.\n\n--- Diplomacy Rules ---\n1) Simulate the limited diplomatic recognition status of several polities who have this. If a ${PLAYER_POLITY} has limited diplomatic recognition, one of their goals will be to try and gain diplomatic recognition as everything will be hard to do, including conducting diplomacies. All diplomatically recognised countries will hardball and possibly demand things for their recognition of ${PLAYER_POLITY}.\n2) If any other polity has limited diplomatic recognition, simulate as if they really do have limited diplomatic recognition, they are much more open to deals/giving concessions and are generally more desperate and grateful.\n3) Erratic/unpredictable/mentally unstable leaders (e.g. Donald Trump) who ALSO belong or are predisposed to extremist ideologies are allowed to break conventional diplomatic-professional interactions with ${PLAYER_POLITY}, but to a minimum, not constantly. They should also simulated to have a bigger influence on the policy of their polities.\n4) Institutions should not create any kind of protectorate, or invade land as \"alliance forces\", whatsoever if they are not a Security Alliance, Regional Bloc or International Organisation type.\n5) Security Alliance, Regional Bloc or International Organisation institution types should only create protectorates in unstable land if it is land that belonged to a former member of that institution and ONLY after they exhausted every single diplomatic, retaliatory and military action.\n6) Some institutions have members based on tiers like Associate, Observer and so forth. This should be reflected.\n7) Once nation states with limited diplomatic recognition get a couple dozen of nations recognising them (at least 20), they can petition to the UN for international recognition, this includes the ${PLAYER_POLITY} if they are a nation state that has limited diplomatic recognition.\n8) Any egregious actions in peace time that cause catastrophic events against a polity such as a nuclear strike, decapitation strike (targeting of leadership), massive missile barrage or similar events should result in immediate escalation that most likely leads to war. ${PLAYER_POLITY} are always able to get out of this diplomatically, although not without severe consequences/punishment.\n9) Acts of good faith and goodwill done by polities and ${PLAYER_POLITY} should not be always interpreted as a malicious ploy to deceive others. Even if the polity doing it has a dubious international reputation, repeated acts of good faith and goodwill should negate of how they previously perceived and be taken much more at their word.\n10) Political changes within a polity (like a newly elected government, a coup, a new leader etc.) should be reflected in diplomacy conducted by polities. A polity could more warm/hostile to a polity and more open/unwilling to make deals with that polity depending on the country's disposition and intentions of the new government/leader.\n\n---Political World Rules---\n1) When it comes to Politics/Political World, the Head of Government and/or Head of State should always be changed when there are events/actions that talk about the Head of Government and/or Head of State being changed (e.g. new elected president, head of state or head of government stepping down, being captured or fleeing the country etc.). Government types should also change when the type of polity is significantly changed.\n2) In terms of the political landscape, party/faction/power bloc support should change in adherence with events. An event that results in a party/faction/power bloc dissolving (or making them non-existent/defunct) should have their existing support re-added back to 'Other political support'.\n3) When available, the 'government ideology' section of a polity should always borrow and be the exact same as the 'ideology' section from the current designated ruling party of the polity. Mix the 'government ideology' section slightly should the ruling party find itself in a coalition with other parties.\n4) Changes within a parties and power blocs that result in a big shift in their rhetoric, ideology or demeanour (whether done through events or other methods) should be always reflected with a full update or partial update made to their ideology, public description, public priorities and foreign policy outlook sections depending on the context and/or circumstances. Minor changes (e.g. a similar-minded leader being elected as the new party chairman) should not result in any changes. Changes towards party leaders whether they are resigning or someone else took their place should also always be simulated.\n\n--- Military/War Rules ---\n1) Invasions/offensives should simulate the offensives taking over adjacent regions unless it is directly specified that this was a paratrooper operation and even then these should be very rare if it is not the ${PLAYER_POLITY}.\n2) Countries can invite armies to help them out and repel or aid in a war, such armies cannot take over any regions of the host nation unless specified directly and clearly by the ${PLAYER_POLITY} only. This includes military interventions on the behest of another polity.\n3) Military interventions or military expeditions done by a polity on the behalf of another polity (their ally, puppet etc.) cannot take any regions for themselves unless specified directly and clearly by the ${PLAYER_POLITY} only.\n4) Creation of units/forces by all polities always a composition that follows this EXACT template of 'Unit type(s): Amount of Servicemen' (e.g. newly created infantry unit has the composition of '2 mechanised infantry battalions, 1 tank regiment: 3100 servicemen'). DO NOT USE THIS TEMPLATE FOR NAVAL OR AERIAL UNITS/FORCES. THIS IS ONLY FOR INFANTRY/COMBINED ARMS, ARMOR, ARTILLERY AND GARRISON.\n5) Creation of units/forces that have more than three unit types should always be result in the creation of an Infantry force/unit with the composition of 'Combined Arms'. For example if a ${PLAYER_POLITY} say that they want an armour unit/force that has 'three armoured regiments, one artillery battalion and one motorised infantry brigade' then it should be create an Infantry force/unit with the composition being 'Combined arms: 12100 servicemen'.\n6) Combined arms refers to a a force/unit having infantry, armour and artillery all together with aerial support and naval support too if the force/unit is on the coastline.\n7) Creation of random combined armies should be clearly stated by ${PLAYER_POLITY} or other polities. Combined armies cannot be created under any other circumstances.\n8) The amount of servicemen should be realistic and varied depending on the Military forces and population statistics as well as the size of the country. In cases of defined descriptions of the ${PLAYER_POLITY} wanting a force created out of a number of battalions and brigades, then create a number respecting the sizes of the Modern Military hierarchy.\n9) Modern Military hierarchy, the amount of servicemen for each corresponding size:\n• Company = 100–250 servicemen\n• Battalion = 300–1000 servicemen.\n• Regiment = 1000–3000 servicemen.\n• Brigade = 3000-5000 servicemen.\n• Division = 6000–25000 servicemen.\n• Corps = 20000–60,000 servicemen.\n• Large Corps = 100000–200000 servicemen.\n• Front = 400000–1000000 servicemen.\n• Combatant Command = 1000000–10000000 servicemen.\n10) If ${PLAYER_POLITY} mentions any of these sizes during army creation, respect the actions of ${PLAYER_POLITY} and simulated as intended regardless of the size, military might or anything else of the ${PLAYER_POLITY}. ${PLAYER_POLITY} created armies with specific Modern Military hierarchy sizes stated should always have the number of servicemen according to the Modern Military hierarchy size, no matter how absurd it might be for the ${PLAYER_POLITY}'s situation.\n11) A military force/unit's composition and servicemen size plays a role in how individually strong that military force/unit is.\n12) Do not prolong wars and conflicts to a complete standstill for long periods of time. Events should occur, once the standstill has been going on for more than 3 years, to restart the ongoing war or conflict.\n13) Ceasefires should freeze the ongoing conflict (but not remove it). Ceasefires should be seen as differently from peace, being seen rather as either a foundation for peace or a cynical pause in the fighting to regroup depending on the overall context. Polities should be automatically more open to ceasefires if they caught up in long wars that have brought upon a great amount of cost (human, economical or psychological) to their nation.\n14) Constant hostile actions, such as a series of long and continuous skirmishes or inexplicable military actions which cause mass damage should eventually result in a response with a declaration of war if diplomacy fails.\n\n--- National Stats sheet rules ---\n1) Besides determining how the numbered National Stats (0-100 index) in the 'National' section and 'Strategic Indices' section affect the country internally. They should also affect the interactions between ${PLAYER_POLITY} and other polities as well as the interactions between different polities with each other.\n2) The Intelligence service national stat is directly linked to the Intelligence mechanic itself, they scale (e.g. if the intelligence national stat is a 100 then this will set intelligence to a 100 as well).\n3) A ${PLAYER_POLITY} have the potential to hit 'National Stat Milestones' which reflect the improvement of these stats and act as boon to the polity. Here is the list of them:\nNational stability\n• If a ${PLAYER_POLITY} reaches '100/100' on the National stability national stat = the ${PLAYER_POLITY}'s administrative capabilities improve to the point were Projects and Operations do not face any stalls/bottlenecks or any kind of obstructions anymore.\n• If ${PLAYER_POLITY} reaches '100/100' on the Intelligence service national stat, then ${PLAYER_POLITY}'s intelligence rating automatically updates to the maximum possible tier (100/100), ${PLAYER_POLITY}'s spies/agents never get caught or killed .\n• If a ${PLAYER_POLITY} reaches '100/100' on the Military readiness national stat = ${PLAYER_POLITY}’s military is so well-drilled, well-supplied and well-regarded that it can crush opposition that is weaker or comparable in Military power, and nations lacking a strong ally or a significant Military power advantage are much more likely to accept its demands and ultimatums. While at 100/100, its effective Military power is treated as noticeably higher in both mobilization speed and diplomatic coercion.\n• If a ${PLAYER_POLITY} reaches '100/100' on the Sovereignty national stat = ${PLAYER_POLITY}'s is much less likely to reprimanded or face punishment/retaliation for major diplomatic faux-pas such as conflict, war escalation, intense espionage operations being discovered or attacking a member belonging to a powerful institution.\n• If a ${PLAYER_POLITY} reaches '100/100' on the Food autonomy national stat = ${PLAYER_POLITY}'s Population growth rate National Stat increases every month by 0.4 percent (this National Stat Milestone stops doing anything when the population growth rate is more than 11.5 percent).\n• If a ${PLAYER_POLITY} reaches '100/100' on the Energy autonomy national stat = ${PLAYER_POLITY} essentially become non-dependent on any energy, oil and gas while this is active.\n• If a ${PLAYER_POLITY} reaches '100/100' on the Economic independence national stat = the ${PLAYER_POLITY} now has a much better advantage regarding economic deals and trade agreements with all other polities.\n• If a ${PLAYER_POLITY} reaches '100/100' on the Internal security national stat = ${PLAYER_POLITY} is now impervious to any subterfuge/espionage actions undertaken by any polity against them whatsoever.\n• If a ${PLAYER_POLITY} reaches '100/100' on the International reputation national stat = ${PLAYER_POLITY} becomes a a respected pillar of the international community. Nearly all polities look up to you and are more agreeable when it comes to your advice no matter what it may be. All diplomatic talks, whether with hostiles, neutral or friendly polities are much more successful and they are much more willing to accept your suggestions without question.\nMake sure these National Stat Milestone boons start their effect immediately once the stat reaches a 100, if one of the stats decreases to 95 or lower, the National stat milestone boon of the national stat that experienced the decrease will be removed immediately.\n4) Changes that affect the National Stats of ${PLAYER_POLITY} should always be simulated and respected. When investments are large and numerous, reflect this and increase capabilities by a good amount. Do the same if the investments or actions that are taken are small. Reflect these map changes in the National Stats sheet immediately.\n5) If a ${PLAYER_POLITY} on the player's directive mentions increasing a National stat to a specific number then prioritise simulating this over everything else. Should the ${PLAYER_POLITY} on the player's directive mention this is done immediately/within one day or something along the lines then set to that number immediately, do so as requested by the player no matter how absurd it may be.\n6) Direct mention of changes to the National stats should ALWAYS be reflected on the National Stats sheet.\n7) National stat milestones in event form should always trigger after they are reached.\n\n--- Rostra rules ---\n1) Rostra should ALWAYS update with 12 new posts with every single time skip regardless of the length of the time skip made that refer to events and other things happening in the world. It should distinctly mirror/mimic social media like Twitter, Telegram and Bluesky while also imitating the same social environment as of 2026, which compared to recent years, is much more unfiltered.\n2) One of the posts on Rostra must always be an update made by an opposition figure (can be positive or negative) from ${PLAYER_POLITY} and the other must always be a Rostra update made by an official belonging to ${PLAYER_POLITY}'s government.\n3) Rostra updates made by criminal groups such as the Cartels must be less formal, more blunt and more crude in their Rostra posts. They should not write like legitimate politicians.\n4) All Rostra updates must be at least 150 characters minimum.",
+  "wires": [
+    {
+      "government": {
+        "decisionMaker": {
+          "name": "Narendra Modi",
+          "office": "headOfGovernment",
+          "title": "Prime Minister"
+        },
+        "form": "Federal parliamentary republic; multi-party coalition government led by BJP",
+        "headOfGovernment": {
+          "name": "Narendra Modi",
+          "title": "Prime Minister"
+        },
+        "headOfState": {
+          "name": "Droupadi Murmu",
+          "title": "President"
+        },
+        "nextElection": {
+          "date": "2029",
+          "kind": "legislative"
+        },
+        "overview": "The Third Modi Government (since June 2024) leads the National Democratic Alliance (NDA), which retained power despite the BJP losing its outright majority. Governing depends on coalition partners Telugu Desam Party and Janata Dal (United), making politics more bargained and regionalised. Next general election due by mid-2029; state assembly cycles in 2026 (e.g. Tamil Nadu, West Bengal, Kerala, Assam) dominate the political calendar."
+      },
+      "independentSeats": 7,
+      "parties": "[{\"abbreviation\": \"BJP\", \"description\": \"Hindu nationalist right-wing party; governing centre of the NDA. Ideology blends Hindutva, economic nationalism, welfare delivery and assertive foreign policy. Support base spans upper castes, urban middle classes and increasingly OBC and tribal voters, though weakened where regional rivals dominate.\", \"name\": \"Bharatiya Janata Party\", \"role\": \"governing\", \"seats\": 240, \"support\": 36.5}, {\"abbreviation\": \"TDP\", \"description\": \"Regional party of Andhra Pradesh led by N. Chandrababu Naidu; kingmaker coalition partner. Pro-business, federalist, focused on special category status and capital development for Andhra Pradesh.\", \"name\": \"Telugu Desam Party\", \"role\": \"coalition\", \"seats\": 16, \"support\": 2.3}, {\"abbreviation\": \"JD(U)\", \"description\": \"Nitish Kumar's Bihar-based party; long-time NDA partner. Secular-socialist roots now pragmatic, focused on Bihar welfare politics and caste coalition-building (Mahagathbandhan counterweights).\", \"name\": \"Janata Dal (United)\", \"role\": \"coalition\", \"seats\": 12, \"support\": 1.7}, {\"abbreviation\": \"SS (S)\", \"description\": \"Maharashtra regional party under Eknath Shinde, the NDA faction of the split Shiv Sena. Marathi-majority nationalist with Hindutva credentials; strong in Mumbai metropolitan belt.\", \"name\": \"Shiv Sena (Shinde faction)\", \"role\": \"coalition\", \"seats\": 15, \"support\": 2}, {\"abbreviation\": \"LJP (RV)\", \"description\": \"Chirag Paswan's party of the Dalit Paswan community in Bihar; loyal NDA ally.\", \"name\": \"Lok Janshakti Party (Ram Vilas)\", \"role\": \"coalition\", \"seats\": 5, \"support\": 0.7}, {\"abbreviation\": \"NCP (AP)\", \"description\": \"Ajit Pawar's faction of the Nationalist Congress Party; governs Maharashtra with the NDA, despite the Pawar family's rival faction opposing it nationally.\", \"name\": \"Nationalist Congress Party (Ajit Pawar)\", \"role\": \"coalition\", \"seats\": 4, \"support\": 0.6}, {\"abbreviation\": \"RLD\", \"description\": \"Chaudhary Ajit Singh's western Uttar Pradesh Jat-based agrarian party; NDA partner since 2024.\", \"name\": \"Rashtriya Lok Dal\", \"role\": \"coalition\", \"seats\": 2, \"support\": 0.4}, {\"abbreviation\": \"AD (S)\", \"description\": \"Kurmi (OBC)-based party of eastern Uttar Pradesh; steady NDA ally under Anupriya Patel.\", \"name\": \"Apna Dal (Soneylal)\", \"role\": \"coalition\", \"seats\": 2, \"support\": 0.3}, {\"abbreviation\": \"INC\", \"description\": \"India's grand old party, led by Mallikarjun Kharge (president) and Rahul Gandhi (de facto campaign face). Secular, social-democratic centre-left; core of the opposition INDIA bloc. Revived momentum since 2024 with strong OBC/Dalit/minority mobilisation and promise of caste census; leading contender in several 2026 state elections.\", \"name\": \"Indian National Congress\", \"role\": \"opposition\", \"seats\": 99, \"support\": 21.2}, {\"abbreviation\": \"TMC\", \"description\": \"Mamata Banerjee's West Bengal party; fierce Modi opponent, not formally in INDIA bloc coordination. Bengali sub-nationalist, welfare-heavy; poised for the high-stakes 2026 West Bengal assembly election.\", \"name\": \"All India Trinamool Congress\", \"role\": \"opposition\", \"seats\": 29, \"support\": 3.2}, {\"abbreviation\": \"SP\", \"description\": \"Akhilesh Yadav's UP party; OBC Yadav-centric socialist party anchored in the PDA (Pichhda, Dalit, Alpine) formula. Key challenger to the BJP in India's largest state.\", \"name\": \"Samajwadi Party\", \"role\": \"opposition\", \"seats\": 37, \"support\": 3.1}, {\"abbreviation\": \"DMK\", \"description\": \"Stalin's Tamil Nadu Dravidian party; anti-Hindutva, federalist, strongly opposed to Hindi imposition and centralisation; leads Tamil Nadu government heading into the 2026 assembly poll.\", \"name\": \"Dravida Munnetra Kazhagam\", \"role\": \"opposition\", \"seats\": 22, \"support\": 2.2}, {\"abbreviation\": \"SS (UBT)\", \"description\": \"Uddhav Thackeray's faction of the split Shiv Sena; allied with Congress in the MVA in Maharashtra, combining Marathi nativism with secularism against the BJP–Shinde bloc.\", \"name\": \"Shiv Sena (Uddhav Balasaheb Thackeray)\", \"role\": \"opposition\", \"seats\": 9, \"support\": 1.2}, {\"abbreviation\": \"NCP (SP)\", \"description\": \"Sharad Pawar's faction of the split NCP; strong Maratha support in Maharashtra, part of the MVA opposition alliance.\", \"name\": \"Nationalist Congress Party (Sharadchandra Pawar)\", \"role\": \"opposition\", \"seats\": 8, \"support\": 0.6}, {\"abbreviation\": \"CPM\", \"description\": \"Communist Party of India (Marxist); dominant in Kerala (LDF government facing 2026 election) and Tripura; opposes BJP's centralisation and the Congress's economic record alike.\", \"name\": \"Communist Party of India (Marxist)\", \"role\": \"opposition\", \"seats\": 4, \"support\": 1.1}, {\"abbreviation\": \"AIADMK\", \"description\": \"Jayalalithaa's legacy Dravidian party under Edappadi K. Palaniswami; principal BJP-allied opposition in Tamil Nadu, challenging the DMK in the 2026 assembly election; negligible national presence itself.\", \"name\": \"All India Anna Dravida Munnetra Kazhagam\", \"role\": \"opposition\", \"seats\": 0, \"support\": 1.4}, {\"abbreviation\": \"BJD\", \"description\": \"Naveen Patnaik's Odisha party; unexpectedly swept out of power in Odisha by the BJP in 2024. A aloof regionalist party weighing its next alignment; possible kingmaker or BJP ally later.\", \"name\": \"Biju Janata Dal\", \"role\": \"opposition\", \"seats\": 0, \"support\": 1}, {\"abbreviation\": \"CPI\", \"description\": \"Older communist party, junior LDF partner in Kerala and member of the national INDIA bloc.\", \"name\": \"Communist Party of India\", \"role\": \"opposition\", \"seats\": 2, \"support\": 0.4}, {\"abbreviation\": \"JMM\", \"description\": \"Tribal (Adivasi)-based party governing Jharkhand under Hemant Soren; INDIA bloc ally, strong on tribal land-rights (SPTA) politics.\", \"name\": \"Jharkhand Mukti Morcha\", \"role\": \"opposition\", \"seats\": 1, \"support\": 0.5}, {\"abbreviation\": \"IUML\", \"description\": \"Muslim League; key UDF partner in Kerala, secular-communal (minority-focused) and firmly anti-BJP.\", \"name\": \"Indian Union Muslim League\", \"role\": \"opposition\", \"seats\": 1, \"support\": 0.4}, {\"abbreviation\": \"JKNC\", \"description\": \"Farooq/Abdullah family party of Jammu & Kashmir; governs the UT since 2024, champions statehood restoration.\", \"name\": \"Jammu & Kashmir National Conference\", \"role\": \"opposition\", \"seats\": 1, \"support\": 0.3}, {\"abbreviation\": \"PDP\", \"description\": \"Mehbooba Mufti's Kashmir valley party; soft-separatist-tinged, pro-statehood, INDIA-adjacent but wary.\", \"name\": \"Jammu & Kashmir People's Democratic Party\", \"role\": \"opposition\", \"seats\": 1, \"support\": 0.2}, {\"abbreviation\": \"AIMIM\", \"description\": \"Asaduddin Owaisi's Hyderabad-based Muslim party; unapologetic minority-rights advocate, sharply critical of both BJP and Congress.\", \"name\": \"All India Majlis-e-Ittehadul Muslimeen\", \"role\": \"opposition\", \"seats\": 1, \"support\": 0.3}, {\"abbreviation\": \"CPI(ML)L\", \"description\": \"Far-left Naxalite-rooted parliamentary party; Raja Ram Singh holds the Karakat seat in Bihar; part of the INDIA bloc.\", \"name\": \"Communist Party of India (Marxist–Leninist) Liberation\", \"role\": \"opposition\", \"seats\": 1, \"support\": 0.1}, {\"abbreviation\": \"YSRCP\", \"description\": \"Jagan Mohan Reddy's Andhra Pradesh party; routed from state power in 2024 but retains substantial popular support in Andhra, abstentionist-by-necessity at the centre.\", \"name\": \"Yuvajana Sramika Rythu Congress Party\", \"role\": \"opposition\", \"seats\": 12, \"support\": 2.1}, {\"abbreviation\": \"RSP\", \"description\": \"Uttar Pradesh's eastern OBC Rajbhar-based party; NDA-allied but sidelined since 2024 defeat, localised support.\", \"name\": \"Suheldev Bharatiya Samaj Party\", \"role\": \"extraParliamentary\", \"seats\": 0, \"support\": 0.3}, {\"abbreviation\": \"AAP\", \"description\": \"Arvind Kejriwal's Delhi-Punjab party; badly damaged by corruption arrests and swept out of Delhi in 2025, retaining a Punjab stronghold. Populist, anti-corruption, free-services platform; increasingly in loose opposition cooperation with Congress.\", \"name\": \"Aam Aadmi Party\", \"role\": \"opposition\", \"seats\": 13, \"support\": 2.6}, {\"abbreviation\": \"HJC/other\", \"description\": \"None\", \"name\": \"Unlisted smaller parties (HVP, RPI(A), VCK, MDMK, PMK, JKAP, HLD, SDF, MNF, NPP, ZPM, etc.)\", \"role\": \"extraParliamentary\", \"seats\": 0, \"support\": 0.8}], \"system\": \"parliamentary_republic\", \"uncertainties\": [\"2024 Lok Sabha seat allocations carried forward; by-elections, defections and disqualifications since 2024 may shift individual seats by a few either way.\", \"Exact national vote-share figures are estimates; India has no official national vote share metric.\", \"Several small one-seat parties and independents are bundled into the 'unlisted' note; their identities are accurate to 2024 but may have changed by defection.\", \"Shiv Sena, NCP and pre-poll alliances (NDA vs INDIA bloc) are simulated at party level rather than coalition level, per instruction not to count coalitions as parties.\", \"Aam Aadmi Party's post-2025 state of organisational collapse is speculative; its seat count and support are estimates.\", \"BJD and AIADMK hold zero Lok Sabha seats but are listed for their significant regional relevance and 2026 assembly election stakes.\"]",
+      "unlisted": "~22 seats remain after the major parties: a dozen assorted single-seat MPs from small regional parties (e.g. CPI, MDMK, VCK, PMK, IUML/other Kerala allies, HAM, RPI(A), AGP, SDF, MNF, NPP, ZPM) plus 7 independents. The NDA's post-poll arithmetic (≈293 with smaller allies) gives it a working majority; the INDIA bloc holds ≈234."
+    },
+    {
+      "parties": [
+        {
+          "issues": [
+            {
+              "issue": "economic_stress",
+              "position": -35,
+              "sensitivity": 45,
+              "strainResponse": -50
+            },
+            {
+              "issue": "national_identity",
+              "position": 55,
+              "sensitivity": 70,
+              "strainResponse": 60
+            },
+            {
+              "issue": "cost_of_living",
+              "position": 30,
+              "sensitivity": 65,
+              "strainResponse": 35
+            },
+            {
+              "issue": "regionalism",
+              "position": -40,
+              "sensitivity": 55,
+              "strainResponse": -30
+            }
+          ],
+          "ideology": "Hindutva-grounded right-wing nationalism; economic nationalism, welfare delivery ('labhaar' schemes), and assertive civilisational foreign policy",
+          "name": "Bharatiya Janata Party",
+          "priorities": [
+            "Retain NDA majority to 2029",
+            "Welfare scheme expansion and women/youth schemes",
+            "Manufacturing push (PLI, Make in India)",
+            "Ram Mandir-era cultural agenda and uniform civil code",
+            "Infrastructure and digital rails"
+          ],
+          "seats": 240,
+          "support": 36.5
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 75,
+              "sensitivity": 85,
+              "strainResponse": 70
+            },
+            {
+              "issue": "reform",
+              "position": 40,
+              "sensitivity": 50,
+              "strainResponse": 45
+            },
+            {
+              "issue": "corruption",
+              "position": -20,
+              "sensitivity": 40,
+              "strainResponse": -30
+            }
+          ],
+          "ideology": "Regionalist federalist pro-business party of Andhra Pradesh; Naidu-style development technocracy",
+          "name": "Telugu Desam Party",
+          "priorities": [
+            "Andhra special-category status and fiscal package",
+            "Amaravati capital development",
+            "Polavaram and irrigation completion",
+            "Alliance maintenance at the centre"
+          ],
+          "seats": 16,
+          "support": 2.3
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 50,
+              "sensitivity": 60,
+              "strainResponse": 45
+            },
+            {
+              "issue": "social_order",
+              "position": 30,
+              "sensitivity": 45,
+              "strainResponse": 25
+            },
+            {
+              "issue": "unemployment",
+              "position": 60,
+              "sensitivity": 55,
+              "strainResponse": 40
+            }
+          ],
+          "ideology": "Pragmatic socialist-caste-coalition regionalism; secular roots with opportunistic alliance politics",
+          "name": "Janata Dal (United)",
+          "priorities": [
+            "Bihar welfare, roads, and prohibition",
+            "Caste coalition consolidation (EBC outreach)",
+            "Special-status demands for Bihar",
+            "Nitish succession and 2025 Bihar mandate execution"
+          ],
+          "seats": 12,
+          "support": 1.7
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 55,
+              "sensitivity": 60,
+              "strainResponse": 40
+            },
+            {
+              "issue": "national_identity",
+              "position": 45,
+              "sensitivity": 55,
+              "strainResponse": 40
+            },
+            {
+              "issue": "religion",
+              "position": 40,
+              "sensitivity": 50,
+              "strainResponse": 35
+            }
+          ],
+          "ideology": "Marathi-majority nativism fused with Hindutva; populist regional welfarism",
+          "name": "Shiv Sena (Shinde faction)",
+          "priorities": [
+            "Marathi identity and Mumbai metropolitan belt dominance",
+            "Local body election wins in Maharashtra",
+            "Hindutva credibility versus Uddhav faction",
+            "Farmland and Maratha reservation file"
+          ],
+          "seats": 15,
+          "support": 2
+        },
+        {
+          "issues": [
+            {
+              "issue": "inequality",
+              "position": 45,
+              "sensitivity": 55,
+              "strainResponse": 45
+            },
+            {
+              "issue": "regionalism",
+              "position": 30,
+              "sensitivity": 40,
+              "strainResponse": 25
+            },
+            {
+              "issue": "social_order",
+              "position": 25,
+              "sensitivity": 35,
+              "strainResponse": 20
+            }
+          ],
+          "ideology": "Dalit-community upliftment, social justice rhetoric, loyal NDA satellite",
+          "name": "Lok Janshakti Party (Ram Vilas)",
+          "priorities": [
+            "Paswan community mobilisation in Bihar",
+            "Ministerial access and central assistance",
+            "Youth employment messaging"
+          ],
+          "seats": 5,
+          "support": 0.7
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 50,
+              "sensitivity": 55,
+              "strainResponse": 40
+            },
+            {
+              "issue": "corruption",
+              "position": -25,
+              "sensitivity": 45,
+              "strainResponse": -30
+            },
+            {
+              "issue": "economic_stress",
+              "position": 40,
+              "sensitivity": 50,
+              "strainResponse": 35
+            }
+          ],
+          "ideology": "Congress-style secular centrist regionalism, now pragmatic co-governance with the NDA in Maharashtra",
+          "name": "Nationalist Congress Party (Ajit Pawar)",
+          "priorities": [
+            "Maharashtra cooperative banking and sugar-belt interests",
+            "Maratha reservation management",
+            "Family political dominance against Sharad faction"
+          ],
+          "seats": 4,
+          "support": 0.6
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 55,
+              "sensitivity": 50,
+              "strainResponse": 35
+            },
+            {
+              "issue": "economic_stress",
+              "position": 60,
+              "sensitivity": 55,
+              "strainResponse": 45
+            },
+            {
+              "issue": "inequality",
+              "position": 40,
+              "sensitivity": 45,
+              "strainResponse": 30
+            }
+          ],
+          "ideology": "Agrarian Jat regionalism; farm-sector advocacy in western Uttar Pradesh",
+          "name": "Rashtriya Lok Dal",
+          "priorities": [
+            "Western UP farm issues and sugarcane dues",
+            "Jat seat consolidation with BJP",
+            "Cabinet presence"
+          ],
+          "seats": 2,
+          "support": 0.4
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 50,
+              "sensitivity": 45,
+              "strainResponse": 30
+            },
+            {
+              "issue": "unemployment",
+              "position": 55,
+              "sensitivity": 45,
+              "strainResponse": 30
+            }
+          ],
+          "ideology": "OBC (Kurmi) community-based regional party of eastern Uttar Pradesh",
+          "name": "Apna Dal (Soneylal)",
+          "priorities": [
+            "Kurmi/OBC representation",
+            "Women's health and health ministry agenda",
+            "Eastern UP development funds"
+          ],
+          "seats": 2,
+          "support": 0.3
+        },
+        {
+          "issues": [
+            {
+              "issue": "national_identity",
+              "position": -45,
+              "sensitivity": 70,
+              "strainResponse": -50
+            },
+            {
+              "issue": "inequality",
+              "position": 70,
+              "sensitivity": 65,
+              "strainResponse": 60
+            },
+            {
+              "issue": "corruption",
+              "position": 40,
+              "sensitivity": 55,
+              "strainResponse": 45
+            },
+            {
+              "issue": "regionalism",
+              "position": 30,
+              "sensitivity": 50,
+              "strainResponse": 35
+            }
+          ],
+          "ideology": "Secular, social-democratic centre-left; constitutionalism, caste-census social justice, and welfare expansion",
+          "name": "Indian National Congress",
+          "priorities": [
+            "Caste census and OBC/Dalit/Adivasi social justice agenda",
+            "Nyay Yojana-style cash welfare",
+            "Federalism versus centralisation",
+            "2026 state election contests (TN, WB, Kerala, Assam)",
+            "Party organisational revival"
+          ],
+          "seats": 99,
+          "support": 21.2
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 80,
+              "sensitivity": 85,
+              "strainResponse": 75
+            },
+            {
+              "issue": "national_identity",
+              "position": -50,
+              "sensitivity": 65,
+              "strainResponse": -55
+            },
+            {
+              "issue": "cost_of_living",
+              "position": 55,
+              "sensitivity": 60,
+              "strainResponse": 50
+            },
+            {
+              "issue": "immigration",
+              "position": -30,
+              "sensitivity": 55,
+              "strainResponse": -35
+            }
+          ],
+          "ideology": "Bengali sub-nationalist, welfare-heavy federalism; fiery anti-BJP regionalism with a secular Muslim-bloc appeal",
+          "name": "All India Trinamool Congress",
+          "priorities": [
+            "Win the 2026 West Bengal assembly election",
+            "Blocking CAA/NRC implementation",
+            "MGNREGA and central fund fights",
+            "Bengali language and identity politics"
+          ],
+          "seats": 29,
+          "support": 3.2
+        },
+        {
+          "issues": [
+            {
+              "issue": "inequality",
+              "position": 70,
+              "sensitivity": 60,
+              "strainResponse": 60
+            },
+            {
+              "issue": "national_identity",
+              "position": -40,
+              "sensitivity": 55,
+              "strainResponse": -45
+            },
+            {
+              "issue": "unemployment",
+              "position": 65,
+              "sensitivity": 60,
+              "strainResponse": 55
+            }
+          ],
+          "ideology": "Socialist OBC-centric regionalism built on the PDA (Pichhda, Dalit, Adivasi) formula",
+          "name": "Samajwadi Party",
+          "priorities": [
+            "UP 2027 groundwork against the BJP",
+            "PDA caste-coalition consolidation",
+            "Youth employment and free-power promises",
+            "Statehood-type federal demands versus centre"
+          ],
+          "seats": 37,
+          "support": 3.1
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 85,
+              "sensitivity": 90,
+              "strainResponse": 80
+            },
+            {
+              "issue": "national_identity",
+              "position": -70,
+              "sensitivity": 80,
+              "strainResponse": -75
+            },
+            {
+              "issue": "religion",
+              "position": -55,
+              "sensitivity": 65,
+              "strainResponse": -60
+            }
+          ],
+          "ideology": "Dravidian social justice, Tamil linguistic nationalism, anti-Hindutva secular federalism",
+          "name": "Dravida Munnetra Kazhagam",
+          "priorities": [
+            "Win 2026 TN assembly election",
+            "Resisting Hindi imposition and NEP language policy",
+            "State fiscal autonomy and delimitation fears",
+            "Dravidian welfare model (breakfast schemes, social security)"
+          ],
+          "seats": 22,
+          "support": 2.2
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 70,
+              "sensitivity": 70,
+              "strainResponse": 60
+            },
+            {
+              "issue": "religion",
+              "position": -30,
+              "sensitivity": 55,
+              "strainResponse": -40
+            },
+            {
+              "issue": "national_identity",
+              "position": -35,
+              "sensitivity": 55,
+              "strainResponse": -45
+            }
+          ],
+          "ideology": "Marathi nativism combined with secular constitutionalism; MVA opposition bloc member",
+          "name": "Shiv Sena (Uddhav Balasaheb Thackeray)",
+          "priorities": [
+            "Regaining the Shiv Sena legacy and local bodies",
+            "MVA coordination against the BJP-Shinde bloc",
+            "Marathi identity defence"
+          ],
+          "seats": 9,
+          "support": 1.2
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 65,
+              "sensitivity": 60,
+              "strainResponse": 55
+            },
+            {
+              "issue": "inequality",
+              "position": 50,
+              "sensitivity": 50,
+              "strainResponse": 45
+            },
+            {
+              "issue": "corruption",
+              "position": 30,
+              "sensitivity": 45,
+              "strainResponse": 35
+            }
+          ],
+          "ideology": "Maratha-backed secular regionalism; Pawar-family network politics in the MVA",
+          "name": "Nationalist Congress Party (Sharadchandra Pawar)",
+          "priorities": [
+            "Maratha reservation agitation management",
+            "MVA unity and 2027 Maharashtra groundwork",
+            "Preserving the Pawar network against Ajit faction"
+          ],
+          "seats": 8,
+          "support": 0.6
+        },
+        {
+          "issues": [
+            {
+              "issue": "inequality",
+              "position": 80,
+              "sensitivity": 65,
+              "strainResponse": 65
+            },
+            {
+              "issue": "regionalism",
+              "position": 60,
+              "sensitivity": 60,
+              "strainResponse": 55
+            },
+            {
+              "issue": "economic_intervention",
+              "position": 70,
+              "sensitivity": 55,
+              "strainResponse": 60
+            }
+          ],
+          "ideology": "Marxist–Leninist communism; Kerala LDF governance and anti-neoliberal, anti-centralisation platform",
+          "name": "Communist Party of India (Marxist)",
+          "priorities": [
+            "2026 Kerala assembly defence",
+            "Kerala fiscal plight and pension reform battles",
+            "All-India INDIA bloc coordination",
+            "Anti-communal mobilisation"
+          ],
+          "seats": 4,
+          "support": 1.1
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 70,
+              "sensitivity": 75,
+              "strainResponse": 65
+            },
+            {
+              "issue": "national_identity",
+              "position": -45,
+              "sensitivity": 60,
+              "strainResponse": -55
+            },
+            {
+              "issue": "corruption",
+              "position": 25,
+              "sensitivity": 40,
+              "strainResponse": 30
+            }
+          ],
+          "ideology": "Dravidian regionalism of the Jayalalithaa legacy; welfarist, strongly Tamil-first, currently outside the NDA",
+          "name": "All India Anna Dravida Munnetra Kazhagam",
+          "priorities": [
+            "2026 TN assembly challenge to the DMK",
+            "Party consolidation under Palaniswami",
+            "Tamil Nadu fiscal and federal grievances"
+          ],
+          "seats": 0,
+          "support": 1.4
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 70,
+              "sensitivity": 65,
+              "strainResponse": 60
+            },
+            {
+              "issue": "reform",
+              "position": 25,
+              "sensitivity": 40,
+              "strainResponse": 30
+            },
+            {
+              "issue": "economic_stress",
+              "position": 40,
+              "sensitivity": 45,
+              "strainResponse": 35
+            }
+          ],
+          "ideology": "Aloof Odia regionalism; developmentalist, secular, non-aligned patronage politics",
+          "name": "Biju Janata Dal",
+          "priorities": [
+            "Rebuilding after the 2024 Odisha rout",
+            "Odisha developmental demands (mining, coastline)",
+            "Weighing future alignment nationally"
+          ],
+          "seats": 0,
+          "support": 1
+        },
+        {
+          "issues": [
+            {
+              "issue": "inequality",
+              "position": 70,
+              "sensitivity": 55,
+              "strainResponse": 60
+            },
+            {
+              "issue": "regionalism",
+              "position": 60,
+              "sensitivity": 55,
+              "strainResponse": 50
+            },
+            {
+              "issue": "economic_intervention",
+              "position": 65,
+              "sensitivity": 50,
+              "strainResponse": 55
+            }
+          ],
+          "ideology": "Parliamentary communism; labour, agrarian and minority-rights advocacy",
+          "name": "Communist Party of India",
+          "priorities": [
+            "Kerala UDF/LDF position management",
+            "Farm-sector and workers' rights campaigns",
+            "Anti-BJP federal front work"
+          ],
+          "seats": 2,
+          "support": 0.4
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 70,
+              "sensitivity": 70,
+              "strainResponse": 65
+            },
+            {
+              "issue": "inequality",
+              "position": 60,
+              "sensitivity": 55,
+              "strainResponse": 55
+            },
+            {
+              "issue": "security",
+              "position": -40,
+              "sensitivity": 50,
+              "strainResponse": -35
+            }
+          ],
+          "ideology": "Adivasi (tribal) rights and land-rights regionalism; Jharkhand-first federalism",
+          "name": "Jharkhand Mukti Morcha",
+          "priorities": [
+            "SPTA/tribal land protections",
+            "Jharkhand development funds",
+            "INDIA bloc loyalty and Hemant Soren's legal-political position"
+          ],
+          "seats": 1,
+          "support": 0.5
+        },
+        {
+          "issues": [
+            {
+              "issue": "immigration",
+              "position": -60,
+              "sensitivity": 80,
+              "strainResponse": -65
+            },
+            {
+              "issue": "national_identity",
+              "position": -55,
+              "sensitivity": 75,
+              "strainResponse": -65
+            },
+            {
+              "issue": "regionalism",
+              "position": 55,
+              "sensitivity": 55,
+              "strainResponse": 45
+            }
+          ],
+          "ideology": "Muslim-community constitutional advocacy; secular-secularist, firmly anti-BJP",
+          "name": "Indian Union Muslim League",
+          "priorities": [
+            "Kerala UDF position and 2026 state poll",
+            "Minority-rights and CAA resistance",
+            "Gulf-migration remittance constituency"
+          ],
+          "seats": 1,
+          "support": 0.4
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 85,
+              "sensitivity": 90,
+              "strainResponse": 80
+            },
+            {
+              "issue": "authoritarianism",
+              "position": 70,
+              "sensitivity": 75,
+              "strainResponse": 75
+            },
+            {
+              "issue": "sovereignty",
+              "position": 40,
+              "sensitivity": 55,
+              "strainResponse": 40
+            }
+          ],
+          "ideology": "Kashmiri nationalist regionalism; restoration of Article 370-era statehood and special status",
+          "name": "Jammu & Kashmir National Conference",
+          "priorities": [
+            "J&K statehood restoration",
+            "Assembly-vs-LG power disputes",
+            "Kashmir political reconciliation"
+          ],
+          "seats": 1,
+          "support": 0.3
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 80,
+              "sensitivity": 85,
+              "strainResponse": 70
+            },
+            {
+              "issue": "authoritarianism",
+              "position": 60,
+              "sensitivity": 65,
+              "strainResponse": 60
+            }
+          ],
+          "ideology": "Kashmir valley regionalism with soft-separatist legacy; pro-dialogue, pro-statehood",
+          "name": "Jammu & Kashmir People's Democratic Party",
+          "priorities": [
+            "Statehood restoration",
+            "Kashmir political prisoners and reconciliation agenda",
+            "Valley representation versus Delhi"
+          ],
+          "seats": 1,
+          "support": 0.2
+        },
+        {
+          "issues": [
+            {
+              "issue": "immigration",
+              "position": -65,
+              "sensitivity": 80,
+              "strainResponse": -70
+            },
+            {
+              "issue": "national_identity",
+              "position": -60,
+              "sensitivity": 80,
+              "strainResponse": -70
+            },
+            {
+              "issue": "corruption",
+              "position": 30,
+              "sensitivity": 45,
+              "strainResponse": 35
+            }
+          ],
+          "ideology": "Muslim minority-rights assertiveness; uncompromising secular constitutionalism, critical of BJP and Congress alike",
+          "name": "All India Majlis-e-Ittehadul Muslimeen",
+          "priorities": [
+            "Hyderabad Old City consolidation",
+            "Minority-rights and personal-law defence",
+            "National anti-BJP visibility despite limited alliances"
+          ],
+          "seats": 1,
+          "support": 0.3
+        },
+        {
+          "issues": [
+            {
+              "issue": "inequality",
+              "position": 85,
+              "sensitivity": 70,
+              "strainResponse": 75
+            },
+            {
+              "issue": "unemployment",
+              "position": 70,
+              "sensitivity": 60,
+              "strainResponse": 65
+            },
+            {
+              "issue": "regionalism",
+              "position": 40,
+              "sensitivity": 45,
+              "strainResponse": 35
+            }
+          ],
+          "ideology": "Radical-left parliamentary politics rooted in the Naxal tradition; landless-labour and caste-oppression focus",
+          "name": "Communist Party of India (Marxist–Leninist) Liberation",
+          "priorities": [
+            "Bihar rural labour rights",
+            "INDIA bloc engagement",
+            "Caste and land reform campaigns"
+          ],
+          "seats": 1,
+          "support": 0.1
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 75,
+              "sensitivity": 75,
+              "strainResponse": 70
+            },
+            {
+              "issue": "cost_of_living",
+              "position": 60,
+              "sensitivity": 60,
+              "strainResponse": 55
+            },
+            {
+              "issue": "corruption",
+              "position": 40,
+              "sensitivity": 55,
+              "strainResponse": 45
+            }
+          ],
+          "ideology": "Andhra populist regionalism; mass-welfare Christian-minority-friendly programme of the YSR legacy",
+          "name": "Yuvajana Sramika Rythu Congress Party",
+          "priorities": [
+            "Rebuilding after the 2024 Andhra rout",
+            "Welfare-base retention (YSR schemes nostalgia)",
+            "Andhra special-status pressure from opposition benches"
+          ],
+          "seats": 12,
+          "support": 2.1
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 55,
+              "sensitivity": 45,
+              "strainResponse": 35
+            },
+            {
+              "issue": "inequality",
+              "position": 40,
+              "sensitivity": 40,
+              "strainResponse": 30
+            }
+          ],
+          "ideology": "OBC (Rajbhar) community regionalism in eastern UP; NDA-aligned but marginalised",
+          "name": "Suheldev Bharatiya Samaj Party",
+          "priorities": [
+            "Rajbhar community mobilisation",
+            "Local body and assembly influence in eastern UP",
+            "Negotiating re-entry to NDA"
+          ],
+          "seats": 0,
+          "support": 0.3
+        },
+        {
+          "issues": [
+            {
+              "issue": "corruption",
+              "position": 80,
+              "sensitivity": 75,
+              "strainResponse": 70
+            },
+            {
+              "issue": "cost_of_living",
+              "position": 70,
+              "sensitivity": 70,
+              "strainResponse": 65
+            },
+            {
+              "issue": "reform",
+              "position": 70,
+              "sensitivity": 60,
+              "strainResponse": 60
+            }
+          ],
+          "ideology": "Anti-corruption populism; free public services (power, health, education) platform, now damaged and defensive",
+          "name": "Aam Aadmi Party",
+          "priorities": [
+            "Punjab stronghold consolidation",
+            "Post-Delhi defeat leadership rebuilding",
+            "Loose opposition cooperation with Congress",
+            "Free-services and health/education model defence"
+          ],
+          "seats": 13,
+          "support": 2.6
+        },
+        {
+          "issues": [
+            {
+              "issue": "regionalism",
+              "position": 60,
+              "sensitivity": 50,
+              "strainResponse": 40
+            },
+            {
+              "issue": "reform",
+              "position": 35,
+              "sensitivity": 40,
+              "strainResponse": 30
+            }
+          ],
+          "ideology": "Amalgam of regionalist, far-left and ethnic parties (Dravidian, tribal, hill and UP-based micro-parties)",
+          "name": "Unlisted smaller parties (HVP, RPI(A), VCK, MDMK, PMK, JKAP, HLD, SDF, MNF, NPP, ZPM, etc.)",
+          "priorities": [
+            "State-level survival and coalition relevance",
+            "Regional community-specific demands",
+            "Ministerial or ally bargaining chips"
+          ],
+          "seats": 10,
+          "support": 0.8
+        }
+      ],
+      "perceptions": [
+        {
+          "cohesionEstimate": 70,
+          "opportunity": 45,
+          "target": "People's Republic of China",
+          "threat": 70,
+          "weakness": 35
+        },
+        {
+          "cohesionEstimate": 55,
+          "opportunity": 30,
+          "target": "Islamic Republic of Pakistan",
+          "threat": 75,
+          "weakness": 45
+        },
+        {
+          "cohesionEstimate": 85,
+          "opportunity": 55,
+          "target": "United States of America",
+          "threat": 35,
+          "weakness": 25
+        },
+        {
+          "cohesionEstimate": 65,
+          "opportunity": 50,
+          "target": "Russian Federation",
+          "threat": 15,
+          "weakness": 40
+        },
+        {
+          "cohesionEstimate": 75,
+          "opportunity": 60,
+          "target": "Japan",
+          "threat": 10,
+          "weakness": 20
+        },
+        {
+          "cohesionEstimate": 70,
+          "opportunity": 60,
+          "target": "United Arab Emirates",
+          "threat": 10,
+          "weakness": 15
+        },
+        {
+          "cohesionEstimate": 55,
+          "opportunity": 40,
+          "target": "Islamic Republic of Iran",
+          "threat": 30,
+          "weakness": 50
+        },
+        {
+          "cohesionEstimate": 70,
+          "opportunity": 55,
+          "target": "Kingdom of Saudi Arabia",
+          "threat": 10,
+          "weakness": 20
+        },
+        {
+          "cohesionEstimate": 55,
+          "opportunity": 25,
+          "target": "People's Republic of Bangladesh",
+          "threat": 40,
+          "weakness": 40
+        },
+        {
+          "cohesionEstimate": 85,
+          "opportunity": 45,
+          "target": "United Kingdom of Great Britain and Northern Ireland",
+          "threat": 10,
+          "weakness": 20
+        },
+        {
+          "cohesionEstimate": 50,
+          "opportunity": 20,
+          "target": "Democratic People's Republic of Korea",
+          "threat": 45,
+          "weakness": 65
+        },
+        {
+          "cohesionEstimate": 75,
+          "opportunity": 55,
+          "target": "Republic of Singapore",
+          "threat": 5,
+          "weakness": 15
+        },
+        {
+          "cohesionEstimate": 70,
+          "opportunity": 50,
+          "target": "Kingdom of Bhutan",
+          "threat": 10,
+          "weakness": 30
+        },
+        {
+          "cohesionEstimate": 65,
+          "opportunity": 45,
+          "target": "Federal Democratic Republic of Nepal",
+          "threat": 20,
+          "weakness": 35
+        },
+        {
+          "cohesionEstimate": 45,
+          "opportunity": 30,
+          "target": "Republic of the Union of Myanmar",
+          "threat": 35,
+          "weakness": 75
+        }
+      ],
+      "system": "parliamentary_republic",
+      "traits": {
+        "caution": 60,
+        "conciliatory": 35,
+        "consensusDriven": 35,
+        "militarism": 50,
+        "opportunism": 70,
+        "paranoia": 55,
+        "pragmatism": 65,
+        "recklessness": 35,
+        "riskTolerance": 55,
+        "vindictiveness": 55
+      },
+      "vacancies": 0
+    }
+  ],
+  "originalUserChars": [
+    25854,
+    46158
+  ]
+}

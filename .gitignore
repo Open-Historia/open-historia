@@ -87,3 +87,5 @@ cloud/.wrangler/
 # The flag creator's Rust build output (scripts/flagcraft/build-wasm.mjs writes the
 # WebAssembly it ships into src/Editor/FlagCreator/wasm/, which is committed).
 /crates/target/
+# Temporary desktop-packaging bundle (scripts/package-desktop.mjs)
+server/scenarioDiplomacyReview.generated.mjs

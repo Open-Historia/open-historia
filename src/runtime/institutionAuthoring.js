@@ -2,12 +2,17 @@
 
 import {
   INSTITUTION_KINDS,
+  INSTITUTION_STATUSES,
+  INSTITUTION_MEMBER_STATUSES,
+  INSTITUTION_MEMBER_ROLES,
+  normalizeInstitutionCharter,
   normalizeInstitutionRecord,
   normalizeInstitutions,
 } from "./institutions.js";
 import { normalizeInstitutionLogoUrl } from "./institutionLogos.js";
 import { collectScenarioPoliticalPolities, createScenarioPolityResolver } from "./scenarioPolities.js";
 import { stableAsciiId } from "./stableId.js";
+import { validateInstitutionCharterDraft } from "./institutionCharterAuthoring.js";
 
 const clean = (value) => String(value ?? "").trim();
 const lower = (value) => clean(value).toLocaleLowerCase();
@@ -79,6 +84,7 @@ export const institutionAuthoringDraft = (institution = null) => {
     name: clean(source.name),
     shortName: clean(source.shortName),
     kind: INSTITUTION_KINDS.includes(source.kind) ? source.kind : "other",
+    status: INSTITUTION_STATUSES.includes(source.status) ? source.status : "active",
     foundedDate: clean(source.foundedDate),
     dissolvedDate: clean(source.dissolvedDate),
     badgeKey: clean(source.badgeKey),
@@ -89,6 +95,9 @@ export const institutionAuthoringDraft = (institution = null) => {
       ? source.members.map((member) => clean(member?.polity)).filter(Boolean).join("\n")
       : "",
     note: clean(source.note),
+    // Native charter shape, not a second designer-specific law schema.
+    charter: normalizeInstitutionCharter(source.charter || source.governance || {}),
+    memberEdits: [],
   };
 };
 
@@ -112,6 +121,17 @@ export const validateInstitutionAuthoringDraft = (draft = {}, world = {}) => {
   const existing = institutions.byId?.[normalizedId];
   if (existing && !clean(draft.id)) {
     return `Institution id ${normalizedId} is already in use. Select the existing institution to edit it.`;
+  }
+  if (draft.status !== undefined && !INSTITUTION_STATUSES.includes(draft.status)) return "Invalid institution status.";
+  const charterError = validateInstitutionCharterDraft(draft.charter, existing?.charter);
+  if (charterError) return charterError;
+  if (draft.memberEdits !== undefined && !Array.isArray(draft.memberEdits)) return "Invalid member edits.";
+  for (const edit of draft.memberEdits || []) {
+    if (!edit || typeof edit.polity !== "string" || !clean(edit.polity)
+      || (edit.status !== undefined && !INSTITUTION_MEMBER_STATUSES.includes(edit.status))
+      || (edit.role !== undefined && !INSTITUTION_MEMBER_ROLES.includes(edit.role))
+      || (edit.sinceDate !== undefined && typeof edit.sinceDate !== "string")
+      || (edit.note !== undefined && (typeof edit.note !== "string" || edit.note.length > 600))) return "Invalid institution member edit.";
   }
   return "";
 };
@@ -145,9 +165,23 @@ export const upsertScenarioInstitution = (world = {}, draft = {}) => {
   const resolvePolity = createScenarioPolityResolver(world);
   const canonicalizePolity = (value) => (polityRows.length ? resolvePolity(value) : "") || clean(value);
   const existingMembers = new Map((existing?.members || []).map((member) => [lower(canonicalizePolity(member?.polity)), member]));
-  const members = institutionMemberNames(draft.membersText).map((polity) => preserveMember(existingMembers, canonicalizePolity(polity)));
+  const memberEdits = new Map((draft.memberEdits || []).map(edit => [lower(canonicalizePolity(edit.polity)), edit]));
+  const members = institutionMemberNames(draft.membersText).map((polity) => {
+    const key = canonicalizePolity(polity);
+    const member = preserveMember(existingMembers, key);
+    const edit = memberEdits.get(lower(key));
+    if (!edit) return member;
+    // Only explicit authoring fields may change; preserve provenance and timestamps.
+    for (const field of ["status", "role", "sinceDate", "note"]) {
+      if (edit[field] !== undefined) member[field] = edit[field];
+    }
+    return member;
+  });
   const memberKeys = new Set(members.map((member) => lower(member.polity)));
-  const leaders = (existing?.leaders || []).filter((polity) => memberKeys.has(lower(polity)));
+  const leaders = (existing?.leaders || []).filter((polity) => {
+    const key = lower(canonicalizePolity(polity));
+    return memberKeys.has(key) && memberEdits.get(key)?.role !== "member";
+  });
 
   const candidate = {
     ...(existing || {}),
@@ -155,6 +189,7 @@ export const upsertScenarioInstitution = (world = {}, draft = {}) => {
     name: clean(draft.name),
     shortName: clean(draft.shortName),
     kind: INSTITUTION_KINDS.includes(draft.kind) ? draft.kind : "other",
+    ...(draft.status !== undefined ? { status: draft.status } : {}),
     foundedDate: clean(draft.foundedDate),
     dissolvedDate: clean(draft.dissolvedDate),
     badgeKey: clean(draft.badgeKey),
@@ -163,6 +198,7 @@ export const upsertScenarioInstitution = (world = {}, draft = {}) => {
     aliases: uniqueText(draft.aliasesText),
     members,
     leaders,
+    ...(draft.charter !== undefined ? { charter: draft.charter } : {}),
     note: clean(draft.note).slice(0, 1000),
   };
 

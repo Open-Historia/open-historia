@@ -33,11 +33,16 @@ import "./styles.css";
 const registerServiceWorker = () => {
     if (import.meta.env.VITE_OH_NATIVE) return;
     if (!import.meta.env.DEV && "serviceWorker" in navigator) {
-        window.addEventListener("load", () => {
+        const register = () => {
             navigator.serviceWorker.register("/sw.js").catch((error) => {
                 console.warn("Service worker registration failed:", error);
             });
-        });
+        };
+        if (document.readyState === "complete") {
+            register();
+        } else {
+            window.addEventListener("load", register, { once: true });
+        }
     }
 };
 

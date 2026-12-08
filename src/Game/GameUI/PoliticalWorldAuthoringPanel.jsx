@@ -1,9 +1,17 @@
 /*! Open Historia - scenario Political World manual authoring */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import {useDesignerDraftNavigation,DesignerDraftNavigationDialog} from "./useDesignerDraftNavigation.jsx";
+import DesignerPoliticalProfile from "./DesignerPoliticalProfile.jsx";
+import {politicalReviewDisplayDraft,politicalPartyDisplayColour} from "./designerPoliticalSeatDiagram.js";
+import {politicalReviewNavigation} from "./politicalReviewNavigation.js";
+import {PoliticsFlag,PoliticsSections,PoliticsMeter,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import { authoringCardStyle, authoringCardRow, authoringCardCopy, authoringTitleStyle, authoringDescriptionStyle, authoringMetaStyle, authoringButtonStyle, authoringInputStyle, authoringOptionStyle, authoringLabelStyle, authoringSectionStyle, authoringShellStyle, authoringHeaderStyle, authoringCloseStyle, authoringEyebrowStyle, authoringHeadingStyle, authoringSubheadingStyle } from "./scenarioAuthoringStyles.js";
 
-import { saveScenario } from "../../runtime/library.js";
+import { saveScenario, loadScenarioDetails } from "../../runtime/library.js";
+import { uiString } from "../../runtime/translator.js";
+import { samePoliticalAuthoringValue } from "../../runtime/politicalAuthoringReview.js";
+import PoliticalElectionAuthoring from "./PoliticalElectionAuthoring.jsx";
 import {
   POLITICAL_REGIME_CHARACTERS,
   POLITICAL_REPRESENTATIONS,
@@ -13,7 +21,7 @@ import {
   canonicalPoliticalTraitKey,
   normalizePoliticalTraitValue,
 } from "../../runtime/politicalTraitRegistry.js";
-import { PARTY_ROLE_LABELS } from "../../runtime/politics.js";
+import { IDEOLOGIES, PARTY_ROLE_LABELS } from "../../runtime/politics.js";
 import { collectScenarioPoliticalPolities } from "../../runtime/scenarioPolities.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { removePoliticalActorFromWorld } from "../../../server/polityRename.js";
@@ -101,24 +109,34 @@ const actorLabel = (world, polityKey) => clean(world?.polityOverrides?.[polityKe
 
 const representationLabel = (value) => clean(value).replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 
-export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange }) {
+export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange, designer=false, parentBusy=false, onDomainState, initialPolity="", onSelectPolity, onOpenDiplomacy, onOpenInstitutions, navigationRef, detachedReview=null }) {
   const isMobile = useIsMobile();
-  const world = details?.data?.world || {};
+  const world = useMemo(()=>details?.data?.world||{},[details?.data?.world]);
   const scenarioId = details?.scenario?.id || "";
-  const rows = useMemo(() => collectScenarioPoliticalPolities(world).map((entry) => ({
+  const rows = useMemo(() => (detachedReview?detachedReview.keys.map(polityKey=>({polityKey})):collectScenarioPoliticalPolities(world)).map((entry) => ({
     ...entry,
     label: actorLabel(world, entry.polityKey),
-    hasActor: Boolean(world?.politicalActors?.byPolity?.[entry.polityKey]),
-  })).sort((a, b) => a.label.localeCompare(b.label)), [world]);
+    hasActor: Boolean(detachedReview?detachedReview.actors[entry.polityKey]:world?.politicalActors?.byPolity?.[entry.polityKey]),
+    reviewed: Boolean(detachedReview?.status(entry.polityKey)?.saved?.accepted&&!detachedReview?.status(entry.polityKey)?.stale),
+  })).sort((a, b) => a.label.localeCompare(b.label)), [world,detachedReview]);
 
   const actorCount = Object.keys(world?.politicalActors?.byPolity || {}).length;
   const [managerOpen, setManagerOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [selectedKey, setSelectedKey] = useState("");
+  const [selectedKey, setSelectedKey] = useState(initialPolity);
+  const [section,setSection]=useState("government"),[profileFilter,setProfileFilter]=useState("all");
+  const [reviewJump,setReviewJump]=useState(null);
+  const changeSection=key=>{setReviewJump(null);setSection(key);};
   const [draft, setDraft] = useState(() => politicalActorToEditorState(null));
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const flagFor=useDesignerScenarioFlags(details,designer);
+  usePoliticsDomain(onDomainState,busy,dirty,designer);
+  const blocked=busy||parentBusy;
+  const loadDraft=useCallback(key=>detachedReview?detachedReview.editor(key)||politicalActorToEditorState(null):politicalActorToEditorState(key?world?.politicalActors?.byPolity?.[key]||null:null),[detachedReview,world]);
+  const navigation=useDesignerDraftNavigation({designer,dirty,blocked,navigationRef,save:()=>save(),discard:()=>discard()});
+  const {requestNavigation}=navigation;
 
   useEffect(() => {
     if (!managerOpen) return undefined;
@@ -134,31 +152,40 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
     const first = rows.find((row) => row.polityKey === selectedKey) || rows[0] || null;
     const key = first?.polityKey || "";
     if (key !== selectedKey) setSelectedKey(key);
-    setDraft(politicalActorToEditorState(key ? world?.politicalActors?.byPolity?.[key] || null : null));
-  }, [rows, selectedKey, world, dirty]);
+    setDraft(loadDraft(key));
+    detachedReview?.start(key);
+  }, [rows, selectedKey, world, dirty, loadDraft, detachedReview]);
 
   const filteredRows = useMemo(() => {
     const needle = clean(query).toLocaleLowerCase();
-    if (!needle) return rows;
-    return rows.filter((row) => `${row.label} ${row.polityKey}`.toLocaleLowerCase().includes(needle));
-  }, [rows, query]);
+    return rows.filter(row=>(!needle||`${row.label} ${row.polityKey}`.toLocaleLowerCase().includes(needle))&&(!designer||profileFilter==="all"||(profileFilter==="configured")===(detachedReview?row.reviewed:row.hasActor)));
+  }, [rows, query,designer,profileFilter,detachedReview]);
 
   const selectPolity = (key) => {
-    if (key === selectedKey) return;
+    if (blocked || key === selectedKey) return;
+    if(designer&&dirty){requestNavigation(()=>selectPolityNow(key));return;}
     if (dirty && !window.confirm("Discard unsaved Political World edits for this polity?")) return;
+    selectPolityNow(key);
+  };
+  const selectPolityNow=key=>{
     setSelectedKey(key);
-    setDraft(politicalActorToEditorState(world?.politicalActors?.byPolity?.[key] || null));
+    setReviewJump(null);
+    if(designer)onSelectPolity?.(key);
+    setDraft(loadDraft(key));
+    detachedReview?.start(key);
     setDirty(false);
     setMessage("");
   };
 
   const edit = (field, value) => {
+    if(detachedReview&&draft._reviewLocked?.includes(field))return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({ ...current, [field]: value }));
   };
 
   const editTrait = (key, value) => {
+    if(detachedReview&&draft._reviewTraitLocks?.includes(key))return;
     setDirty(true);
     setMessage("");
     setDraft((current) => {
@@ -204,6 +231,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
   };
 
   const editParty = (index, field, value) => {
+    if(detachedReview&&draft.parties[index]?._reviewLocked?.includes(field))return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({
@@ -217,6 +245,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
   };
 
   const editBloc = (index, field, value) => {
+    if(detachedReview&&draft.powerBlocs[index]?._reviewLocked?.includes(field))return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({
@@ -226,17 +255,24 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
   };
 
   const discard = () => {
-    setDraft(politicalActorToEditorState(selectedKey ? world?.politicalActors?.byPolity?.[selectedKey] || null : null));
+    setDraft(loadDraft(selectedKey));
     setDirty(false);
     setMessage("");
   };
 
-  const save = async () => {
-    if (!scenarioId || !selectedKey || busy) return;
+  const save = async (accepted=false,discardSaved=false) => {
+    if (!scenarioId || !selectedKey || blocked) return false;
     setBusy(true);
     setMessage("");
     try {
-      const nextWorld = clone(world) || {};
+      if(detachedReview){
+        await detachedReview.save(selectedKey,draft,accepted===true,discardSaved===true);
+        setDirty(false);setMessage("Review saved");return true;
+      }
+      const fresh = await loadScenarioDetails(scenarioId);
+      const freshWorld = fresh?.data?.world;
+      if (!freshWorld || !samePoliticalAuthoringValue(freshWorld.politicalActors?.byPolity?.[selectedKey], world.politicalActors?.byPolity?.[selectedKey])) throw new Error("This political profile changed since it was opened. Reload it before saving.");
+      const nextWorld = clone(freshWorld) || {};
       const actor = applyPoliticalEditorStateToWorld(nextWorld, selectedKey, draft);
       const nextDetails = await saveScenario(scenarioId, {
         worldPatch: { politicalActors: nextWorld.politicalActors },
@@ -245,19 +281,27 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
       setDraft(politicalActorToEditorState(actor));
       setDirty(false);
       setMessage("Political World saved.");
+      return true;
     } catch (error) {
       setMessage(error?.message || "Could not save Political World.");
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
+
+
   const addParty = () => {
     setDirty(true);
     setMessage("");
-    setDraft((current) => ({ ...current, parties: [...(current.parties || []), emptyParty()] }));
+    const party = emptyParty();
+    if(detachedReview){party._reviewLocked=["id","influenceLabel"];party._reviewCanRemove=true;party._reviewIssues={};}
+    setDraft((current) => ({ ...current, parties: [...(current.parties || []), party] }));
+    return party._editorKey;
   };
   const removeParty = (index) => {
+    if(detachedReview&&draft.parties[index]?._reviewCanRemove===false)return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({ ...current, parties: (current.parties || []).filter((_, row) => row !== index) }));
@@ -265,9 +309,13 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
   const addBloc = () => {
     setDirty(true);
     setMessage("");
-    setDraft((current) => ({ ...current, powerBlocs: [...(current.powerBlocs || []), emptyBloc()] }));
+    const bloc = emptyBloc();
+    if(detachedReview){bloc._reviewLocked=["id","influenceLabel"];bloc._reviewCanRemove=true;bloc._reviewIssues={};}
+    setDraft((current) => ({ ...current, powerBlocs: [...(current.powerBlocs || []), bloc] }));
+    return bloc._editorKey;
   };
   const removeBloc = (index) => {
+    if(detachedReview&&draft.powerBlocs[index]?._reviewCanRemove===false)return;
     setDirty(true);
     setMessage("");
     setDraft((current) => ({ ...current, powerBlocs: (current.powerBlocs || []).filter((_, row) => row !== index) }));
@@ -294,23 +342,36 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
     </div>
   );
 
-  const selectedActor = selectedKey ? world?.politicalActors?.byPolity?.[selectedKey] || null : null;
+  const selectedActor = selectedKey ? (detachedReview?detachedReview.actors[selectedKey]:world?.politicalActors?.byPolity?.[selectedKey]) || null : null;
   const composition = useMemo(() => {
     try { return { ...politicalEditorComposition(draft, { asRecorded: selectedActor ? politicalActorToEditorState(selectedActor) : null }), error: "" }; }
     catch (error) { return { error: error?.message || "Invalid political landscape." }; }
   }, [draft, selectedActor]);
-  const debugSnapshot = selectedKey ? politicalDebugSnapshotFromWorld(world, selectedKey) : null;
-  const messageIsSuccess = message === "Political World saved." || message === "Political World profile deleted.";
+  const debugSnapshot = selectedKey ? detachedReview?{actor:selectedActor}:politicalDebugSnapshotFromWorld(world, selectedKey) : null;
+  const messageIsSuccess = message === "Political World saved." || message === "Political World profile deleted." || message==="Review saved";
+  const reviewResult=useMemo(()=>detachedReview&&selectedKey?detachedReview.assess(selectedKey,draft):null,[detachedReview,selectedKey,draft]);
+  const reviewStatus=detachedReview?.status(selectedKey);
+  const reviewGroups=useMemo(()=>detachedReview?politicalReviewNavigation(reviewResult,draft):[],[detachedReview,reviewResult,draft]);
+  const jumpToReview=route=>{
+    if(blocked||!route)return;
+    setSection(route.section);
+    setReviewJump(old=>({...route,polityKey:selectedKey,sequence:(old?.sequence||0)+1}));
+  };
+  const displayDraft=useMemo(()=>detachedReview?politicalReviewDisplayDraft(draft):draft,[draft,detachedReview]);
 
   const deletePoliticalWorldProfile = async () => {
-    if (!scenarioId || !selectedKey || !selectedActor || busy) return;
+    if (detachedReview || !scenarioId || !selectedKey || !selectedActor || blocked) return;
     const label = actorLabel(world, selectedKey);
     const unsaved = dirty ? "\n\nAny unsaved edits to this profile will also be discarded." : "";
     if (!window.confirm(`Delete the Political World profile for "${label}"?\n\nThis does not delete the polity or its map territory.${unsaved}`)) return;
+    if (!window.confirm(uiString("Are you ABSOLUTELY SURE? This cannot be undone. There is no Ctrl+Z in geopolitics."))) return;
     setBusy(true);
     setMessage("");
     try {
-      const removed = removePoliticalActorFromWorld(clone(world) || {}, selectedKey);
+      const fresh = await loadScenarioDetails(scenarioId);
+      const freshWorld = fresh?.data?.world;
+      if (!freshWorld || !samePoliticalAuthoringValue(freshWorld.politicalActors?.byPolity?.[selectedKey], selectedActor)) throw new Error("This political profile changed since it was opened. Reload it before saving.");
+      const removed = removePoliticalActorFromWorld(clone(freshWorld), selectedKey);
       if (!removed.removedKey) {
         setMessage("This polity has no Political World profile to delete.");
         return;
@@ -329,30 +390,33 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
     }
   };
 
-  const manager = managerOpen && typeof document !== "undefined" ? createPortal(
-    <div
-      aria-label="Political World authoring manager"
-      aria-modal="true"
-      role="dialog"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) closeManager();
-      }}
-      style={{ alignItems: "center", background: "rgba(6,6,7,0.8)", backdropFilter: "blur(14px)", display: "flex", inset: 0, justifyContent: "center", padding: "clamp(0.5rem, 1.8vw, 1.2rem)", position: "fixed", zIndex: 2147483200 }}
-    >
-      <div style={{ ...authoringShellStyle }}>
-        <header style={authoringHeaderStyle}>
-          <div style={{ minWidth: 0 }}>
-            <div style={authoringEyebrowStyle}>Scenario authoring</div>
-            <div style={authoringHeadingStyle}>Political World</div>
-            <div style={authoringSubheadingStyle}>{actorCount} Political World profile{actorCount === 1 ? "" : "s"} · {rows.length} scenario polities</div>
-          </div>
-          <button aria-label="Close Political World manager" className="oh-tap" onClick={closeManager} style={authoringCloseStyle} type="button">×</button>
-        </header>
-
-        <div style={{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(15rem, 0.72fr) minmax(0, 2.28fr)", gridTemplateRows: isMobile ? "minmax(10rem, 15rem) minmax(0, 1fr)" : undefined, minHeight: 0 }}>
-          <aside style={{ borderBottom: isMobile ? "1px solid var(--oh-grey-border)" : undefined, borderRight: isMobile ? undefined : "1px solid var(--oh-grey-border)", display: "flex", flexDirection: "column", minHeight: 0 }}>
+  const actions=detachedReview?<div className="oh-pwp-save-actions">
+    {dirty&&<strong role="status" className="oh-pwp-dirty-notice">Unsaved changes</strong>}
+    <button className="oh-pwp-save-primary" type="button" disabled={!dirty||blocked||!reviewResult?.valid||reviewStatus?.stale} onClick={()=>save()}>{busy?"Saving...":"Save review"}</button>
+    <button className={!dirty?"oh-pwp-save-primary":undefined} type="button" disabled={blocked||!reviewResult?.nativeComplete||reviewStatus?.stale} onClick={()=>save(true)}>Accept review</button>
+    <button type="button" disabled={!dirty||blocked} onClick={discard}>Discard changes</button>
+    <div className="oh-pwp-review-secondary-actions">
+      <button type="button" disabled={!selectedActor||blocked} onClick={()=>detachedReview.export(selectedKey,draft)}>Export review</button>
+      <button type="button" disabled={blocked} onClick={()=>requestNavigation(detachedReview.onClose)}>Back to generation</button>
+    </div>
+    {reviewStatus?.saved&&<button className="oh-pwp-delete-profile" type="button" disabled={dirty||blocked} onClick={()=>save(false,true)}>Discard saved review</button>}
+  </div>:designer?<div className="oh-pwp-save-actions">
+    {dirty&&<strong role="status" className="oh-pwp-dirty-notice">Unsaved changes</strong>}
+    <button className="oh-pwp-save-primary" type="button" disabled={!dirty||blocked} onClick={save}>{busy?"Saving...":"Save Political World"}</button>
+    <button type="button" disabled={!dirty||blocked} onClick={discard}>Discard</button>
+    <button className="oh-pwp-delete-profile" type="button" disabled={!selectedActor||blocked} onClick={deletePoliticalWorldProfile}>Delete Political World profile</button>
+  </div>:(                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                    <button disabled={!selectedActor || blocked} onClick={deletePoliticalWorldProfile} style={{ ...buttonStyle, borderColor: "rgba(239,68,68,0.28)", color: "#fca5a5", opacity: !selectedActor || blocked ? 0.45 : 1 }} type="button">Delete Political World profile</button>
+                    <button disabled={!dirty || blocked} onClick={discard} style={{ ...buttonStyle, opacity: !dirty || blocked ? 0.45 : 1 }} type="button">Discard</button>
+                    <button disabled={!dirty || blocked} onClick={save} style={{ ...buttonStyle, background: "var(--oh-grey-raised)", borderColor: "var(--oh-grey-border-strong)", opacity: !dirty || blocked ? 0.5 : 1 }} type="button">{busy ? "Saving..." : "Save Political World"}</button>
+                  </div>);
+  const layout=(
+        <div className={designer?"oh-politics-workbench":undefined} style={designer?undefined:{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(15rem, 0.72fr) minmax(0, 2.28fr)", gridTemplateRows: isMobile ? "minmax(10rem, 15rem) minmax(0, 1fr)" : undefined, minHeight: 0 }}>
+          <aside className={designer?"oh-politics-roster":undefined} style={{ borderBottom: isMobile ? "1px solid var(--oh-grey-border)" : undefined, borderRight: isMobile ? undefined : "1px solid var(--oh-grey-border)", display: "flex", flexDirection: "column", minHeight: 0 }}>
             <div style={{ borderBottom: "1px solid var(--oh-grey-border)", padding: "0.72rem" }}>
+              {designer&&<header className="oh-politics-pane-header"><strong>{detachedReview?"Detached proposals":"Polities"}</strong><small data-no-translate>{rows.filter(row=>detachedReview?row.reviewed:row.hasActor).length}/{rows.length}</small></header>}
               <input aria-label="Search scenario polities" placeholder="Search polity..." style={inputStyle} value={query} onChange={(event) => setQuery(event.target.value)} />
+              {designer&&<PoliticsSections sections={detachedReview?[["all","All"],["configured","Author reviewed"],["missing","Needs review"]]:[["all","All"],["configured","Political World configured"],["missing","No Political World profile yet"]]} value={profileFilter} onChange={setProfileFilter} disabled={blocked}/>}
             </div>
             <div style={{ flex: 1, overflowY: "auto", padding: "0.45rem" }}>
               {filteredRows.length ? filteredRows.map((row) => {
@@ -361,46 +425,43 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                   <button
                     className="oh-tap-row"
                     key={row.polityKey}
-                    onClick={() => selectPolity(row.polityKey)}
+                    onClick={() => selectPolity(row.polityKey)} disabled={blocked} aria-pressed={selected}
                     style={{ alignItems: "center", background: selected ? "var(--oh-ui-active, var(--oh-grey-selected))" : "transparent", border: `1px solid ${selected ? "var(--oh-ui-accent, var(--oh-grey-border-strong))" : "transparent"}`, borderRadius: "10px", color: "var(--oh-grey-text)", cursor: "pointer", display: "flex", gap: "0.55rem", justifyContent: "space-between", marginBottom: "0.22rem", padding: "0.55rem 0.6rem", textAlign: "left", width: "100%" }}
                     type="button"
                   >
-                    <span style={{ minWidth: 0 }}>
+                    {designer&&<PoliticsFlag url={flagFor(row.polityKey)}/>}
+                    <span style={{ minWidth: 0,flex:1 }}>
                       <span style={{ display: "block", fontSize: "0.76rem", fontWeight: 750, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.label}</span>
                       <code style={{ color: "var(--oh-grey-muted)", display: "block", fontSize: "0.57rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.polityKey}</code>
                     </span>
-                    <span title={row.hasActor ? "Political World configured" : "No Political World profile yet"} style={{ background: row.hasActor ? "rgba(34,197,94,0.15)" : "rgba(245,158,11,0.12)", border: `1px solid ${row.hasActor ? "rgba(34,197,94,0.26)" : "rgba(245,158,11,0.24)"}`, borderRadius: 999, color: row.hasActor ? "#86efac" : "#fbbf24", flex: "0 0 auto", fontSize: "0.55rem", fontWeight: 900, padding: "0.1rem 0.35rem" }}>{row.hasActor ? "SET" : "+"}</span>
+                    <span title={detachedReview?(row.reviewed?"Author reviewed":"Needs review"):row.hasActor ? "Political World configured" : "No Political World profile yet"} style={{ background: (detachedReview?row.reviewed:row.hasActor) ? "rgba(34,197,94,0.15)" : detachedReview ? "rgba(239,68,68,0.16)" : "rgba(245,158,11,0.12)", border: `1px solid ${(detachedReview?row.reviewed:row.hasActor) ? "rgba(34,197,94,0.26)" : detachedReview ? "rgba(239,68,68,0.45)" : "rgba(245,158,11,0.24)"}`, borderRadius: 999, color: (detachedReview?row.reviewed:row.hasActor) ? "#86efac" : detachedReview ? "#ff646e" : "#fbbf24", flex: "0 0 auto", fontSize: "0.55rem", fontWeight: 900, padding: "0.1rem 0.35rem" }}>{detachedReview?(row.reviewed?"OK":"REVIEW"):row.hasActor ? "SET" : "+"}</span>
                   </button>
                 );
               }) : <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.72rem", padding: "1rem 0.5rem", textAlign: "center" }}>No polities match this search.</div>}
             </div>
           </aside>
 
-          <main style={{ minHeight: 0, overflowY: "auto", padding: "0.85rem 1rem 1rem" }}>
+          <main className={designer?"oh-politics-main":undefined} style={{ minHeight: 0, overflowY: "auto", padding: "0.85rem 1rem 1rem" }}>
             {!selectedKey ? (
               <div style={{ color: "var(--oh-grey-muted)", padding: "3rem 1rem", textAlign: "center" }}>This scenario has no editable polity roster yet.</div>
             ) : (
               <>
-                <div style={{ alignItems: "flex-start", background: "var(--oh-grey-bg)", borderBottom: "1px solid var(--oh-grey-border)", display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", margin: "-0.85rem -1rem 0.75rem", padding: "0.85rem 1rem 0.72rem", position: "sticky", top: "-0.85rem", zIndex: 3 }}>
+                {!designer&&<div style={{ alignItems: "flex-start", background: "var(--oh-grey-bg)", borderBottom: "1px solid var(--oh-grey-border)", display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", margin: "-0.85rem -1rem 0.75rem", padding: "0.85rem 1rem 0.72rem", position: "sticky", top: "-0.85rem", zIndex: 3 }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-                      <div style={{ fontSize: "1.05rem", fontWeight: 850 }}>{actorLabel(world, selectedKey)}</div>
+                      {designer&&<PoliticsFlag url={flagFor(selectedKey)} large/>}<div style={{ fontSize: "1.05rem", fontWeight: 850 }}>{actorLabel(world, selectedKey)}</div>
                       <span style={{ background: selectedActor ? "rgba(34,197,94,0.12)" : "rgba(245,158,11,0.12)", border: `1px solid ${selectedActor ? "rgba(34,197,94,0.26)" : "rgba(245,158,11,0.24)"}`, borderRadius: 999, color: selectedActor ? "#86efac" : "#fbbf24", fontSize: "0.56rem", fontWeight: 900, padding: "0.12rem 0.38rem", textTransform: "uppercase" }}>{selectedActor ? "Political World configured" : "Creates Political World profile on save"}</span>
                     </div>
                     <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.63rem", marginTop: "0.18rem" }}>Stable polity key: <code>{selectedKey}</code></div>
                     <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.67rem", lineHeight: 1.45, marginTop: "0.35rem", maxWidth: "52rem" }}>These are the scenario's starting political facts. Blank trait values stay unset rather than becoming 0, and Political World data this editor does not show is preserved.</div>
                   </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-                    <button disabled={!selectedActor || busy} onClick={deletePoliticalWorldProfile} style={{ ...buttonStyle, borderColor: "rgba(239,68,68,0.28)", color: "#fca5a5", opacity: !selectedActor || busy ? 0.45 : 1 }} type="button">Delete Political World profile</button>
-                    <button disabled={!dirty || busy} onClick={discard} style={{ ...buttonStyle, opacity: !dirty || busy ? 0.45 : 1 }} type="button">Discard</button>
-                    <button disabled={!dirty || busy} onClick={save} style={{ ...buttonStyle, background: "var(--oh-grey-raised)", borderColor: "var(--oh-grey-border-strong)", opacity: !dirty || busy ? 0.5 : 1 }} type="button">{busy ? "Saving..." : "Save Political World"}</button>
-                  </div>
-                </div>
+                  {!designer&&actions}
+                </div>}
 
                 {message ? <div style={{ background: messageIsSuccess ? "rgba(34,197,94,0.08)" : "rgba(239,68,68,0.09)", border: `1px solid ${messageIsSuccess ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.24)"}`, borderRadius: "10px", color: messageIsSuccess ? "#bbf7d0" : "#fecaca", fontSize: "0.7rem", marginBottom: "0.7rem", padding: "0.5rem 0.65rem" }}>{message}</div> : null}
 
-                <div style={{ display: "grid", gap: "0.7rem" }}>
-                  <details open style={sectionStyle}>
+                {designer?<DesignerPoliticalProfile {...{selectedKey,section,composition,debugSnapshot,edit,editTrait,editTraitsJson,editParty,editBloc,addParty,removeParty,addBloc,removeBloc}} draft={displayDraft} blocked={blocked||Boolean(reviewStatus?.stale)} label={actorLabel(world,selectedKey)} flag={flagFor(selectedKey)} configured={Boolean(selectedActor)} review={detachedReview?{label:reviewStatus?.stale?"Source changed":reviewStatus?.saved?.accepted&&!dirty?"Author reviewed":reviewResult?.nativeComplete?"Native complete":"Needs review",groups:reviewGroups,jump:reviewJump?.polityKey===selectedKey?reviewJump:null}:null} onSection={changeSection} {...{world,rows,flagFor,scenarioId}}/>:<fieldset disabled={blocked} className="oh-politics-fields" style={{ display: "grid", gap: "0.7rem",border:0,padding:0,margin:0,minWidth:0 }}>
+                  <details style={sectionStyle} data-politics-section={designer?"government":undefined} hidden={designer&&section!=="government"} open>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Government & political system</summary>
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(13rem, 1fr))", marginTop: "0.7rem" }}>
                       {renderInput("Government form", "governmentForm")}
@@ -412,7 +473,9 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                       {renderInput("Coalition / cabinet name", "coalitionName")}
                       {renderInput("Legislature", "legislature")}
                       {renderInput("Legislature seats", "legislatureSeats", { type: "number", min: "0", max: "100000", step: "1" })}
-                      {renderInput("Next election", "nextElection")}
+                      {renderInput("Vacant seats", "legislatureVacancies", { type: "number", min: "0", max: "100000", step: "1" })}
+                      {renderInput("Independent seats not represented by parties", "legislatureIndependentSeats", { type: "number", min: "0", max: "100000", step: "1" })}
+                      <PoliticalElectionAuthoring {...{draft,edit}}/>
                       {renderInput("Political system type", "politicalSystemType")}
                       <div style={{ minWidth: 0 }}>
                         <label style={labelStyle}>Representation model</label>
@@ -435,7 +498,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                     <div style={{ marginTop: "0.55rem" }}>{renderTextarea("Political-system notes", "politicalSystemNotes")}</div>
                   </details>
 
-                  <details style={sectionStyle}>
+                  <details style={sectionStyle} data-politics-section={designer?"strategy":undefined} hidden={designer&&section!=="strategy"} open={designer?true:undefined}>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Strategic outlook</summary>
                     <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.64rem", lineHeight: 1.45, marginTop: "0.35rem" }}>One item per line. These are canonical causal inputs, not flavor text.</div>
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(16rem, 1fr))", marginTop: "0.65rem" }}>
@@ -446,7 +509,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                     </div>
                   </details>
 
-                  <details style={sectionStyle}>
+                  <details style={sectionStyle} data-politics-section={designer?"parties":undefined} hidden={designer&&section!=="parties"} open={designer?true:undefined}>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Parties / political entities ({draft.parties?.length || 0})</summary>
                     <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.35rem" }}>Party roles update the government's actual party IDs. Support (%) and legislature seats are separate measures; blank seats mean unknown, while 0 means no seats.</div>
                     <div role={composition.error ? "alert" : "status"} style={{ color: composition.error ? "#fca5a5" : "var(--oh-grey-muted)", fontSize: "0.67rem", lineHeight: 1.5, marginTop: "0.4rem" }}>
@@ -469,7 +532,10 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                           <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(12rem, 1fr))", marginTop: "0.6rem" }}>
                             {[["Name", "name"], ["Short name", "shortName"], ["Native name", "nameNative"], ["Native abbreviation", "shortNameNative"], ["Leader", "leader"], ["Ideology", "ideology"], ["Political position", "politicalPosition"], ["Founded", "founded"], ["Party colour (hex)", "color"], ["Influence label", "influenceLabel"]].map(([label, field]) => <div key={field}><label style={labelStyle}>{label}</label><input style={inputStyle} value={party[field] ?? ""} onChange={(event) => editParty(index, field, event.target.value)} /></div>)}
                             <div>
-                              <label style={labelStyle}>Party role</label>
+                                <label style={labelStyle}>Ideology family</label>
+                                <select aria-label="Ideology family" style={inputStyle} value={party.ideologyFamily ?? ""} onChange={(event) => editParty(index, "ideologyFamily", event.target.value)}><option style={optionStyle} value="">Not set</option>{IDEOLOGIES.map(({id,name})=><option style={optionStyle} key={id} value={id}>{name}</option>)}</select>
+                              </div><div>
+                                <label style={labelStyle}>Party role</label>
                               <select style={inputStyle} value={party.ruling ? "governing" : party.coalition ? "coalition" : party.role || "opposition"} onChange={(event) => editParty(index, "role", event.target.value)}>
                                 {Object.entries(PARTY_ROLE_LABELS).map(([role, label]) => <option key={role} style={optionStyle} value={role}>{label}</option>)}
                               </select>
@@ -494,7 +560,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                     <button onClick={addParty} style={{ ...buttonStyle, marginTop: "0.6rem" }} type="button">+ Add political entity</button>
                   </details>
 
-                  <details style={sectionStyle}>
+                  <details style={sectionStyle} data-politics-section={designer?"blocs":undefined} hidden={designer&&section!=="blocs"} open={designer?true:undefined}>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Power blocs / non-party actors ({draft.powerBlocs?.length || 0})</summary>
                     <div style={{ display: "grid", gap: "0.5rem", marginTop: "0.6rem" }}>
                       {(draft.powerBlocs || []).map((bloc, index) => (
@@ -520,7 +586,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                     <button onClick={addBloc} style={{ ...buttonStyle, marginTop: "0.6rem" }} type="button">+ Add power bloc</button>
                   </details>
 
-                  <details data-political-trait-catalog="true" style={sectionStyle}>
+                  <details data-political-trait-catalog="true" style={sectionStyle} data-politics-section={designer?"traits":undefined} hidden={designer&&section!=="traits"} open={designer?true:undefined}>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Political traits · full supported catalog ({POLITICAL_TRAIT_REGISTRY.length})</summary>
                     <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.64rem", lineHeight: 1.45, marginTop: "0.35rem" }}>Every supported trait is shown. Blank means <strong>not specified</strong>, not 0. Values run from 0 to 100.</div>
                     <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(13.5rem, 1fr))", marginTop: "0.65rem" }}>
@@ -545,7 +611,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                     </div>
                   </details>
 
-                  <details data-political-structured-json="true" style={sectionStyle}>
+                  <details data-political-structured-json="true" style={sectionStyle} data-politics-section={designer?"advanced":undefined} hidden={designer&&section!=="advanced"} open={designer?true:undefined}>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Advanced structured traits & perceptions</summary>
                     <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.64rem", lineHeight: 1.45, marginTop: "0.35rem" }}>Raw JSON remains available for legacy or extension traits and structured perceptions. Registered traits stay synchronized with the controls above while this JSON is valid.</div>
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(20rem, 1fr))", marginTop: "0.65rem" }}>
@@ -554,7 +620,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                     </div>
                   </details>
 
-                  <details data-political-debug="true" style={sectionStyle}>
+                  <details data-political-debug="true" style={sectionStyle} data-politics-section={designer?"advanced":undefined} hidden={designer&&section!=="advanced"} open={designer?true:undefined}>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Advanced saved state · read-only</summary>
                     <div style={{ color: "var(--oh-grey-muted)", fontSize: "0.64rem", lineHeight: 1.45, marginTop: "0.35rem" }}>This shows exactly what the scenario currently stores. Values calculated by the game are read-only here.</div>
                     <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(18rem, 1fr))", marginTop: "0.65rem" }}>
@@ -563,16 +629,75 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange 
                     </div>
                     <div style={{ marginTop: "0.55rem" }}><label style={labelStyle}>Full saved Political World JSON</label><pre style={{ ...inputStyle, maxHeight: "22rem", overflow: "auto", whiteSpace: "pre-wrap" }}>{JSON.stringify(debugSnapshot?.actor ?? null, null, 2)}</pre></div>
                   </details>
-                </div>
+                </fieldset>}
               </>
             )}
           </main>
+          {designer&&<aside className="oh-politics-inspector">
+            <header className="oh-politics-pane-header"><strong>{detachedReview?"Detached political review":"Political World"}</strong>{dirty&&<small className="oh-pwp-dirty-notice">Unsaved changes</small>}</header>
+            {selectedKey&&<><div className="oh-politics-inspector-scroll"><div className="oh-politics-identity"><PoliticsFlag url={flagFor(selectedKey)} large/><strong data-no-translate>{actorLabel(world,selectedKey)}</strong><small data-no-translate>{selectedKey}</small></div>
+            <PoliticsMeter label="Government approval / 100" value={draft.approval}/>
+            <PoliticsMeter label="Political stability / 100" value={draft.politicalStability}/>
+            <section className="oh-politics-block"><strong>Legislature</strong>
+              {composition.error?<p role="alert">{composition.error}</p>:<><PoliticsFacts items={[["Legislature seats",composition.totalSeats],["Seats held",composition.assignedSeats]]}/>
+              {composition.totalSeats>0&&composition.unlistedSeats>=0&&<div className="oh-politics-seat-bar" aria-hidden="true">{(displayDraft.parties??[]).filter(p=>p.seats!==""&&Number(p.seats)>0).map((p,i)=><i key={i} title={p.name+": "+p.seats} style={{flex:Number(p.seats),background:detachedReview?politicalPartyDisplayColour(p):/^#[0-9a-f]{6}$/i.test(p.color??"")?p.color:"var(--oh-ui-accent)"}}/>)}{detachedReview&&composition.independentSeats>0&&<i title="Independent seats" style={{flex:composition.independentSeats,background:"var(--oh-grey-muted)"}}/>}{detachedReview&&composition.vacantSeats>0&&<i title="Vacant seats" style={{flex:composition.vacantSeats,background:"var(--oh-grey-raised)"}}/>}{composition.unlistedSeats>0&&<i style={{flex:composition.unlistedSeats,background:"var(--oh-grey-border)"}}/>}</div>}</>}
+              {detachedReview&&reviewResult?.chamber&&<PoliticsFacts items={[["Unaccounted seats",reviewResult.chamber.unaccounted],["Independent seats",reviewResult.chamber.independentSeats],["Vacant seats",reviewResult.chamber.vacantSeats]]}/>}
+              <PoliticsFacts items={[["Political parties",draft.parties?.length??0],["Power blocs",draft.powerBlocs?.length??0]]}/>
+            </section>
+            {detachedReview&&<section className="oh-politics-block oh-pwp-review-inspector">
+              <strong>Review status</strong>
+              <span className="oh-pwp-state">{reviewStatus?.stale?"Source changed":reviewStatus?.saved?.accepted&&!dirty?"Author reviewed":reviewResult?.nativeComplete?"Native complete":"Needs review"}</span>
+              {reviewStatus?.stale&&<p role="alert">Source changed. Export or discard the old review before editing the new proposal.</p>}
+              {reviewResult?.errors?.length>0&&<ul className="oh-pwp-review-errors">{reviewResult.errors.map((e,i)=><li key={i} data-no-translate>{e}</li>)}</ul>}
+              {reviewGroups.length>0&&<div className="oh-pwp-review-navigation">
+                <small className="oh-pwp-review-heading">{uiString("Needs attention")} <span data-no-translate>({reviewGroups.length})</span></small>
+                {reviewGroups.map(group=><div key={group.key} className="oh-pwp-review-group">
+                  <button type="button" className="oh-pwp-review-link" disabled={blocked||!group.route} onClick={()=>jumpToReview(group.route)}>
+                    <span className="oh-pwp-review-dot" aria-hidden="true"/><span><strong>{uiString(group.label)}</strong>{group.detail&&<small>{uiString(group.detail.label)}: <span data-no-translate>{group.detail.value}</span></small>}</span><span aria-hidden="true">&#8250;</span>
+                  </button>
+                  {group.items.length>0&&<details className="oh-pwp-review-targets"><summary>{uiString("Affected fields")} <span data-no-translate>({group.items.length})</span></summary>
+                    {Object.entries(group.items.reduce((all,t)=>{(all[t.collection+":"+t.entityId]||=[]).push(t);return all;},{})).map(([key,items])=><div className="oh-pwp-review-entity" key={key}>
+                      <strong data-no-translate>{items[0].name}</strong>
+                      {items.map(item=><button type="button" key={item.field} disabled={blocked} className="oh-pwp-review-field-link" onClick={()=>jumpToReview(item)}>{uiString(item.label)} <span aria-hidden="true">&#8250;</span></button>)}
+                    </div>)}
+                  </details>}
+                </div>)}
+              </div>}
+              {reviewResult?.alignmentRequired&&<p>Governing alignment remains unresolved.</p>}
+              <small>Canonical application is unavailable for detached benchmark drafts.</small>
+            </section>}
+            {!detachedReview?<section className="oh-politics-block"><button className="oh-ad-back" type="button" disabled={blocked} onClick={()=>onOpenDiplomacy?.(selectedKey)}>Diplomacy <span aria-hidden="true">&#8594;</span></button><button className="oh-ad-back" type="button" disabled={blocked} onClick={onOpenInstitutions}>Institutions <span aria-hidden="true">&#8594;</span></button></section>:null}
+            </div><div className="oh-politics-save">{actions}</div></>}
+          </aside>}
         </div>
+  );
+  const manager = !designer && managerOpen && typeof document !== "undefined" ? createPortal(
+    <div
+      aria-label="Political World authoring manager"
+      aria-modal="true"
+      role="dialog"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) closeManager();
+      }}
+      style={{ alignItems: "center", background: "rgba(6,6,7,0.8)", backdropFilter: "blur(14px)", display: "flex", inset: 0, justifyContent: "center", padding: "clamp(0.5rem, 1.8vw, 1.2rem)", position: "fixed", zIndex: 2147483200 }}
+    >
+      <div style={{ ...authoringShellStyle }}>
+        <header style={authoringHeaderStyle}>
+          <div style={{ minWidth: 0 }}>
+            <div style={authoringEyebrowStyle}>Scenario authoring</div>
+            <div style={authoringHeadingStyle}>Political World</div>
+            <div style={authoringSubheadingStyle}>{actorCount} Political World profile{actorCount === 1 ? "" : "s"} · {rows.length} scenario polities</div>
+          </div>
+          <button aria-label="Close Political World manager" className="oh-tap" onClick={closeManager} style={authoringCloseStyle} type="button">×</button>
+        </header>
+
+        {layout}
       </div>
     </div>,
     document.body,
   ) : null;
 
+  if(designer)return <>{layout}<DesignerDraftNavigationDialog navigation={navigation} blocked={blocked} name={actorLabel(world,selectedKey)} message={message} messageOk={messageIsSuccess} description="Save your changes before leaving this political profile?"/></>;
   return (
     <div style={panelStyle}>
       <div style={authoringCardRow}>

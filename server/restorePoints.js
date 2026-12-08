@@ -9,7 +9,15 @@
 //
 // Pure, with no node imports: the web build bundles it too.
 
-// What the index keeps of a restore point: everything but its `state`.
+// Include the actor epoch in the lean index, without opening the whole
+// world on every Undo count. Old snapshots without an actor remain legacy.
+const restoreActor = snap => {
+  const game=snap?.state?.game;
+  if (game?.playerControl!==undefined) return {country:game.country,revision:game.playerControl?.revision};
+  return snap?.actor;
+};
+
+// What the index keeps of a restore point: everything but its state.
 export const restorePointIndexEntry = (snap) => ({
   id: snap?.id ?? "",
   round: snap?.round ?? null,
@@ -18,6 +26,7 @@ export const restorePointIndexEntry = (snap) => ({
   capturedAt: snap?.capturedAt ?? "",
   // The start of a shared game's round (src/runtime/turnCommit.js restorePointProblem).
   ...(snap?.shared === true ? { shared: true } : {}),
+  ...(restoreActor(snap)!==undefined?{actor:restoreActor(snap)}:{}),
 });
 
 // A restore point never changes once captured: every writer passes the older

@@ -62,9 +62,8 @@ const sliceForFrames = (text) => {
 
 // The frames one message travels as.
 export const encodeMessage = (message) => {
-  const whole = JSON.stringify({ f: "m", d: message });
-  if (whole.length <= FRAME_LIMIT) return [whole];
   const text = JSON.stringify(message);
+  if (text.length + 14 <= FRAME_LIMIT) return [`{"f":"m","d":${text}}`];
   if (text.length > MESSAGE_LIMIT) throw new RangeError(`A ${text.length}-character message is over the ${MESSAGE_LIMIT} limit.`);
   const id = toHex(randomBytes(6));
   const slices = sliceForFrames(text);

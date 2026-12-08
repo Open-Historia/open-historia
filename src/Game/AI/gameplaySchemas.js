@@ -1,6 +1,11 @@
 import { DEMAND_CHECK_OUTCOMES } from "../../runtime/demandCheck.js";
+import { validReadinessShift } from "../../runtime/militaryStats.js";
 import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
-import { STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
+import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
+import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, compositionValueSchema, readCompositionValue, illustrativeComposition, compositionContractDescription } from "../../runtime/statIndexDefinitions.js";
+import { MAX_STAT_METRIC_EVIDENCE } from "../../runtime/statAssessmentReceipts.js";
+import { decodeFlatCustomAssessment } from "./statAssessmentTransport.js";
+import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
 import { PROCESS_STORYLINE_KINDS, STORYLINE_KINDS } from "../../runtime/storylineKinds.js";
 import { normalizeEventPresentation } from "../../runtime/eventQuote.js";
@@ -11,13 +16,15 @@ import {
 } from "../../runtime/territoryBasis.js";
 import { INSTITUTION_LIFECYCLE_DECISIONS } from "../../runtime/institutions.js";
 import { INSTITUTION_CHAT_ACTION_KINDS } from "./institutionChatActions.js";
-import { extractJsonArray } from "./jsonSalvage.js";
+import { pollVoteOptionReference } from "./chatActions.js";
+import { decodeCompleteJumpEventArray, decodeSpilledJumpEnvelope, extractJsonArray } from "./jsonSalvage.js";
 import { PLACE_FEED_MAX_TRENDS } from "../../runtime/placeFeed.js";
 import { AIR_ROLES, OPERATION_APPROACHES, WAR_ROOM_ORDERS, WAR_ROOM_STANCES } from "../../runtime/fronts/constants.js";
 import { FRONT_ORDERS_FIELD } from "./nativeFrontLedger.js";
 import { SEAT_ADVICE_ANSWER_SCHEMA, SEAT_ADVICE_FIELD } from "./seatAdvice.js";
 import { PARTY_ROLES } from "../../runtime/politics.js";
 import { POLITICAL_SYSTEM_TYPES } from "../../runtime/politicalActors.js";
+import { EVENT_PRESSURE_ISSUES, EVENT_PRESSURE_DIRECTIONS, EVENT_PRESSURE_INTENSITIES, MAX_EVENT_PRESSURE_ROWS } from "../../runtime/politicalEventPressure.js";
 import { WAR_FIGURES_FIELD } from "./warFiguresPrompt.js";
 import { OCCUPATION_OUTCOMES, OCCUPATION_SETTLEMENTS_FIELD } from "../../runtime/occupationSettlements.js";
 import { WAR_ENDINGS_FIELD, warOutcomeChoices } from "../../runtime/warEndings.js";
@@ -167,6 +174,10 @@ const regionClaimSchema = {
 // Only fields that CHANGED this period are sent; everything else persists. Absolute
 // values, not deltas. Kept self-contained (no percentageSchema dep, which is defined
 // later). LIVE via the tool schema, so it reaches existing frozen-prompt games.
+// Preserve the stock provider contract and prompt budget. The checked answer
+// permits a complete tagged distribution only at this precise custom reading
+// seam; the live scenario schema and native mutation contract validate IDs.
+const customReadingTransportSchema = {type:"number"};
 const statPct = (description) => ({ type: "integer", minimum: 0, maximum: 100, description });
 const statsUpdateSchema = {
   type: "object",
@@ -198,7 +209,7 @@ const statsUpdateSchema = {
       type: "object",
       description: "The scenario's own stats that changed, by the keys and ranges declared here.",
       maxProperties: 60,
-      additionalProperties: { type: "number" },
+      additionalProperties: customReadingTransportSchema,
     },
     // Numbers in base units, as the sheet keeps them (runtime/countryStats.js
     // parseStatNumber): "1.2 trillion" or "1,2 billion" was read by English
@@ -704,6 +715,7 @@ const projectPlanSchema = {
   type: "object",
   description: "The plan: what it takes and costs, its checkpoints, and what it does to the world.",
   properties: {
+    benefitVersion: { type: "integer", enum: [2], description: "2 for size-priced new plans with assessed targets." },
     durationDays: { type: "integer", description: "Days of work at normal funding, 14-3650." },
     monthlyCost: { type: "number", description: "Monthly cost at normal funding in canonical constant 2026 USD, not the polity's domestic or the player's display currency. Zero for non-monetary scenarios." },
     ongoing: { type: "boolean", description: "A programme that runs on once set up, paying its yields every month." },
@@ -868,7 +880,7 @@ const politicalActorImpactOpSchema = {
     op: {
       type: "string",
       enum: [
-        "create-party", "update-party", "dissolve-party", "set-party-support", "set-party-influence", "set-party-leader",
+        "create-party", "update-party", "dissolve-party", "transfer-party-seats", "set-party-support", "set-party-influence", "set-party-leader",
         "create-power-bloc", "update-power-bloc", "set-power-bloc-influence",
         "set-political-system", "set-government", "form-coalition", "leave-coalition",
         "replace-leader", "set-strategy", "set-traits", "set-perceptions", "remove-perception",
@@ -1030,6 +1042,9 @@ const compactJumpImpactSchema = (schema) => ({
 });
 
 const JUMP_COMPACT_IMPACT_DESCRIPTIONS = new Set([
+  // Region claim fields are already explained in JUMP_LEVERS. Preserve their
+  // checked shape and root description while staying within the folded budget.
+  "regionClaims",
   "markerOps",
   "institutionLifecycleOps",
   "groupOps",
@@ -1050,16 +1065,46 @@ const sentUnitOpsSchema = (schema) => ({
   },
 });
 
+const eventPressureRowSchema = {
+  description: "New public political issue evidence; exact polity in concerns. No structural pressure duplicates.",
+  type: "object",
+  properties: {
+    polityKey: { type: "string", minLength: 1, maxLength: 120 },
+    issue: { type: "string", enum: EVENT_PRESSURE_ISSUES },
+    direction: { type: "string", enum: EVENT_PRESSURE_DIRECTIONS },
+    intensity: { type: "string", enum: EVENT_PRESSURE_INTENSITIES },
+    contentious: { type: "boolean" },
+  },
+  required: ["polityKey", "issue", "direction", "intensity", "contentious"],
+  additionalProperties: false,
+};
+
+// The sent contract is deliberately small; the native reader checks all five
+// slots, enum values, identity and duplicates before accepting canonical rows.
+const eventPressureLineSchema = { type: "string", minLength: 1, maxLength: 200 };
+const sentEventPressureSchema = {
+  type: "array", maxItems: MAX_EVENT_PRESSURE_ROWS,
+  description: "Public evidence: polity~issue~direction~intensity~contentious; [] if none.",
+  items: eventPressureLineSchema,
+};
+const eventPressureEvidenceSchema = {
+  ...sentEventPressureSchema,
+  items: { anyOf: [eventPressureLineSchema, eventPressureRowSchema] },
+};
+
 const jumpImpactsSchema = {
   ...impactsSchema,
-  properties: Object.fromEntries(
-    Object.entries(impactsSchema.properties)
-      .filter(([key]) => key !== "projectOps")
-      .map(([key, schema]) => [
-        key,
-        JUMP_COMPACT_IMPACT_DESCRIPTIONS.has(key) ? compactJumpImpactSchema(schema) : key === "unitOps" ? sentUnitOpsSchema(schema) : schema,
-      ]),
-  ),
+  properties: {
+    ...Object.fromEntries(
+      Object.entries(impactsSchema.properties)
+        .filter(([key]) => key !== "projectOps")
+        .map(([key, schema]) => [
+          key,
+          JUMP_COMPACT_IMPACT_DESCRIPTIONS.has(key) ? compactJumpImpactSchema(schema) : key === "unitOps" ? sentUnitOpsSchema(schema) : schema,
+        ]),
+    ),
+    politicalPressureSignals: sentEventPressureSchema,
+  },
 };
 
 // ---- The folded time skip -------------------------------------------------------
@@ -1104,6 +1149,7 @@ const foldedEffectSchema = {
 const foldedPlanSchema = {
   ...projectPlanSchema,
   properties: {
+    benefitVersion: projectPlanSchema.properties.benefitVersion,
     durationDays: projectPlanSchema.properties.durationDays,
     monthlyCost: projectPlanSchema.properties.monthlyCost,
     milestones: projectPlanSchema.properties.milestones,
@@ -1159,6 +1205,7 @@ const jumpAnswerImpactsSchema = {
   ...jumpImpactsSchema,
   properties: {
     ...jumpImpactsSchema.properties,
+    politicalPressureSignals: eventPressureEvidenceSchema,
     projectOps: impactsSchema.properties.projectOps,
     unitOps: impactsSchema.properties.unitOps,
     markerOps: withMarkerDrawingEverywhere(jumpImpactsSchema.properties.markerOps),
@@ -1342,7 +1389,7 @@ const eventSchema = {
     // list of a polity's events and each player's own events in a shared game,
     // in place of reading its words for a name. After the fields the map moves
     // by, and optional.
-    concerns: { type: "array", description: "Polities it is about, exact names.", items: { type: "string" } },
+    concerns: { type: "array", description: "Subject polities, exact names; include each independently concerned political pressure target. [] if none.", items: { type: "string" } },
   },
   required: ["date", "title", "description"],
   additionalProperties: false,
@@ -1361,7 +1408,7 @@ const leanJumpEventSchema = {
 // period's [Scripted events this period] block gives it (worldDirection.js
 // buildScriptedEventsInstruction). A beat is matched to the event that tells it
 // by this id alone (worldDirection.js beatIsWritten), never by shared words;
-// one that no event names is written by the engine. Optional, and placed after
+// coverage is checked against the eligible plan before application. Optional in the canonical decoder, placed after
 // the load-bearing warId, combatants and impacts. Every skip's answer may carry
 // it (JUMP_FORWARD_SCHEMA); it is SENT only to a game whose scenario has
 // scripted events (withScriptedBeat), since every request pays for a field,
@@ -1369,13 +1416,27 @@ const leanJumpEventSchema = {
 export const SCRIPTED_BEAT_FIELD = "scriptedBeat";
 const SCRIPTED_BEAT_SCHEMA = {
   type: "string",
-  description: "Only on the event that tells a scripted event: that entry's id.",
+  description: "Eligible scripted event ID, once per beat; empty string on other events.",
 };
 const withScriptedBeatProperty = (event) => ({
   ...event,
   properties: { ...event.properties, [SCRIPTED_BEAT_FIELD]: SCRIPTED_BEAT_SCHEMA },
 });
-const jumpAnswerEventSchema = withScriptedBeatProperty(eventSchema);
+const fiscalOutcomeSchema={
+  type:"object",description:"Realized result of one approved fiscal Action cited in actionIds.",
+  properties:{actionId:{type:"string"},deltaMinor:{type:"string"},effectiveDate:{type:"string"}},
+  required:["actionId","deltaMinor","effectiveDate"],additionalProperties:false,
+};
+export const ordinaryFiscalEffectSchema={
+  type:"object",description:"Realized domestic fiscal effect from an ordinary Action or non-sovereign consequence, not reviewed fiscalOutcome.",
+  properties:{actionId:{type:"string",description:"Exact ordinary Action ID or empty for a non-sovereign consequence."},policyEventId:{type:"string",description:"Prior accepted policy event ID for delegated-routine follow-through only."},policyBasis:{type:"string",description:"Exact excerpt of that prior policy mandate; required together with policyEventId."},effectiveDate:{type:"string"},revenueDeltaMinor:{type:"string"},ordinaryExpenditureDeltaMinor:{type:"string"},cashDeltaMinor:{type:"string"},basis:{type:"string"}},
+  required:["actionId","effectiveDate","revenueDeltaMinor","ordinaryExpenditureDeltaMinor","cashDeltaMinor","basis"],additionalProperties:false,
+};
+const fiscalClaimSchema={type:"object",description:"A realized quantified fiscal assertion requiring a structured effect; not a forecast or authorization.",
+ properties:{lane:{type:"string",enum:["rates","cash"]},basis:{type:"string"}},required:["lane","basis"],additionalProperties:false};
+const jumpAnswerEventSchema = withScriptedBeatProperty({
+  ...eventSchema,properties:{...eventSchema.properties,fiscalOutcome:fiscalOutcomeSchema,fiscalEffect:ordinaryFiscalEffectSchema,fiscalClaim:fiscalClaimSchema,fiscalEffectIncomplete:{type:"boolean"}},
+});
 
 const interactiveSchema = {
   type: "object",
@@ -1594,13 +1655,24 @@ const JUMP_FORWARD_LEAN_SCHEMA = (() => {
     [SEAT_ADVICE_FIELD]: _seatAdvice,
     [SOCIAL_POSTS_FIELD]: _socialPosts,
     [POLL_RESULTS_FIELD]: _pollResults,
+    puppetUpdates: _puppetUpdates,
+    politicalClaims: _politicalClaims,
     ...properties
   } = JUMP_FORWARD_SCHEMA.properties;
   return {
     ...JUMP_FORWARD_SCHEMA,
     properties: {
       ...properties,
-      events: { ...properties.events, items: leanJumpEventSchema },
+      events: { ...properties.events, items: {
+        ...leanJumpEventSchema,
+        properties: {
+          ...leanJumpEventSchema.properties,
+          politicalClaims: { type: "string", description: "Event-local polity~effectsCSV for completed changes; empty for campaigning." },
+          puppetUpdates: { type: "string", description: "Client state." },
+          storylineUpdates: { type: "string", description: "Storylines." },
+        },
+      } },
+      storylineUpdates: { type: "string", description: "Quiet only." },
       [SOCIAL_POSTS_FIELD]: SOCIAL_POSTS_SENT_SCHEMA,
     },
   };
@@ -2012,6 +2084,7 @@ export const DESCRIPTION_TO_ACTION_SCHEMA = {
     kind: textSchema('Command kind: "action" unless the player explicitly asked to open a diplomatic chat.'),
     invitees: stringArraySchema("Exact polity names invited to a chat; empty for a normal action."),
     chatStarter: textSchema("Opening message for a chat; empty for a normal action."),
+    fiscalIntent:{type:"object",description:"Optional explicitly fiscal draft for player review, only where authorized.",properties:{metric:{type:"string",enum:["revenueMinor","ordinaryExpenditureMinor","cashDeltaMinor"]},maxDeltaMinor:{type:"string",description:"Signed exact modeled USD-2026 cents, recurring per 30 days or one-off cash."}},required:["metric","maxDeltaMinor"],additionalProperties:false},
   },
   required: ["title", "text", "kind"],
   additionalProperties: false,
@@ -2374,6 +2447,7 @@ const gmCountryStatPatchSchema = {
           type: "object",
           description: "Live military capability ratings; Military Power is derived, not independently stored.",
           properties: {
+            readiness: { type: "integer", minimum: 0, maximum: 100, description: "Assessed preparedness of existing forces for deployment; not relative military strength." },
             quality: { type: "integer", minimum: 0, maximum: 100 },
             technology: { type: "integer", minimum: 0, maximum: 100 },
             spending: { type: "integer", minimum: 0, maximum: 100 },
@@ -2409,9 +2483,9 @@ const gmCountryStatPatchSchema = {
         },
         customStats: {
           type: "object",
-          description: "Scenario-defined full-sheet numeric Stats corrections. Live tool declaration supplies the exact allowed keys and ranges.",
+          description: "Scenario-defined full-sheet Stats corrections. Live tool declaration supplies the exact allowed keys and ranges.",
           maxProperties: 60,
-          additionalProperties: { type: "number" },
+          additionalProperties: customReadingTransportSchema,
         },
         economy: {
           type: "object",
@@ -3214,6 +3288,11 @@ export const COUNTRY_STAT_GENERATION_SCHEMA = {
       maxProperties: 12,
       additionalProperties: percentageSchema("A scenario-defined strategic index value (0-100)."),
     },
+    population: {
+      type: "object",
+      properties: { annualGrowthRate: statNumberSchema("Optional evidence-supported annual net population change in percent, including migration.", { minimum: -20, maximum: 20 }) },
+      additionalProperties: false,
+    },
     populationCalibration: {
       type: "object",
       description:
@@ -3323,8 +3402,8 @@ export const COUNTRY_STAT_GENERATION_SCHEMA = {
         currency: nonEmptyTextSchema("Current domestic currency or dominant medium of exchange."),
         inflation: statNumberSchema("Annual inflation estimate in percent; negative is deflation.", { minimum: -100, maximum: 1000 }),
         unemployment: statNumberSchema("Unemployment estimate in percent.", { minimum: 0, maximum: 100 }),
-        publicDebt: statNumberSchema("Public debt as percent of GDP.", { minimum: 0, maximum: 1000 }),
-        budgetBalance: statNumberSchema("Budget balance as percent of GDP; negative is deficit, positive is surplus.", { minimum: -1000, maximum: 1000 }),
+        publicDebt: statNumberSchema(PUBLIC_DEBT_DEFINITION, { minimum: 0, maximum: 1000 }),
+        budgetBalance: statNumberSchema(BUDGET_BALANCE_DEFINITION, { minimum: -1000, maximum: 1000 }),
       },
       required: ["gdpGrowth", "currency", "inflation", "unemployment", "publicDebt", "budgetBalance"],
       additionalProperties: false,
@@ -3376,6 +3455,41 @@ export const COUNTRY_STAT_SHEET_SCHEMA = {
         progressionBlocked: { type: "boolean", description: "Native hold after a legal territory change until a map-backed reassessment restores consistent geographical components." },
         stateFingerprint: nonEmptyTextSchema("Native fingerprint of the assessed simulation/economic state."),
         territorialFingerprint: nonEmptyTextSchema("Native fingerprint of the assessed legal territorial basis."),
+        territorialMembership: {
+          type: "array",
+          description: "Exact native region membership; not authored by the model.",
+          items: {
+            type: "object",
+            properties: {
+              geography: nonEmptyTextSchema("Component geography."),
+              regionIds: { type: "array", minItems: 1, items: nonEmptyTextSchema("Stable map region ID.") },
+            },
+            required: ["geography", "regionIds"],
+            additionalProperties: false,
+          },
+        },
+        territorialPendingRegionIds: {
+          type: "array", description: "Native legal region IDs awaiting valuation; not authored by the model.",
+          items: nonEmptyTextSchema("Stable map region ID."),
+        },
+        territorialScopeReview: {
+          type: "object",
+          description: "Native provenance of the last explicitly source-reviewed territorial scope operation.",
+          properties: {
+            date: nonEmptyTextSchema("Date of reviewed scope."),
+            round: {type:"integer",minimum:0},
+            source: {type:"string",minLength:1,maxLength:1200},
+            digest: {type:"string",pattern:"^[0-9a-f]{64}$"},
+            additionSources: {type:"array",items:{
+              type:"object",properties:{
+                regionIds:{type:"array",minItems:1,items:nonEmptyTextSchema("Stable map region ID.")},
+                source:{type:"string",minLength:1,maxLength:1200},
+              },required:["regionIds","source"],additionalProperties:false,
+            }},
+          },
+          required:["date","round","source","digest","additionSources"],
+          additionalProperties:false,
+        },
         populationCalibrationVersion: {
           type: "integer",
           minimum: 1,
@@ -3478,8 +3592,8 @@ export const COUNTRY_STAT_SHEET_SCHEMA = {
         currency: nonEmptyTextSchema("Current domestic currency or dominant medium of exchange."),
         inflation: statNumberSchema("Annual inflation estimate in percent; negative is deflation.", { minimum: -1000, maximum: 1000 }),
         unemployment: statNumberSchema("Unemployment estimate in percent.", { minimum: 0, maximum: 100 }),
-        publicDebt: statNumberSchema("Public debt as percent of GDP.", { minimum: 0, maximum: 1000 }),
-        budgetBalance: statNumberSchema("Budget balance as percent of GDP; negative is deficit, positive is surplus.", { minimum: -1000, maximum: 1000 }),
+        publicDebt: statNumberSchema(PUBLIC_DEBT_DEFINITION, { minimum: 0, maximum: 1000 }),
+        budgetBalance: statNumberSchema(BUDGET_BALANCE_DEFINITION, { minimum: -1000, maximum: 1000 }),
       },
       required: ["gdpGrowth", "currency", "inflation", "unemployment", "publicDebt", "budgetBalance"],
       additionalProperties: false,
@@ -3842,7 +3956,10 @@ export const withScriptedBeat = (tool) => {
     ...tool,
     schema: {
       ...tool.schema,
-      properties: { ...tool.schema.properties, events: { ...events, items: withScriptedBeatProperty(events.items) } },
+      properties: { ...tool.schema.properties, events: { ...events, items: {
+        ...withScriptedBeatProperty(events.items),
+        required: [...(events.items.required || []), SCRIPTED_BEAT_FIELD],
+      } } },
     },
   };
 };
@@ -3868,6 +3985,21 @@ export const withEventActors = (tool, sent = true) => {
       },
     },
   };
+};
+
+// Fiscal results are needed only by skips carrying a reviewed fiscal Action.
+export const withFiscalActionOutcomes = (tool, enabled = false) => {
+  const events=tool?.schema?.properties?.events,event=events?.items;
+  if(!enabled||!tool?.schema?.properties?.stopDate||!event?.properties?.impacts||event.properties.fiscalOutcome)return tool;
+  return {...tool,schema:{...tool.schema,properties:{...tool.schema.properties,
+    events:{...events,items:{...event,properties:{...event.properties,fiscalOutcome:fiscalOutcomeSchema}}}}}};
+};
+
+export const withOrdinaryFiscalEffects=(tool,enabled=false)=>{
+  const events=tool?.schema?.properties?.events,event=events?.items;
+  if(!enabled||!tool?.schema?.properties?.stopDate||!event?.properties?.impacts||event.properties.fiscalEffect)return tool;
+  return {...tool,schema:{...tool.schema,properties:{...tool.schema.properties,
+    events:{...events,items:{...event,properties:{...event.properties,fiscalEffect:ordinaryFiscalEffectSchema,fiscalClaim:fiscalClaimSchema}}}}}};
 };
 
 export const INTELLIGENCE_RATING_FIELD = "intelligenceService";
@@ -4100,19 +4232,27 @@ export const withWarEndings = (tool, entries = []) => {
 //
 // And its one-line digest, for the same reason: optional, a small model leaves
 // it off, and a later skip then shows that event's history as a cut of its
-// story instead (promptContext.js). Both stay optional in a save.
+// story instead (promptContext.js). Political claims and the two small native
+// consequence arrays must also be explicitly considered, including empty
+// values. This affects the SENT contract only, not the saved answer schema.
 export const withEventImpacts = (tool) => {
   const event = tool?.schema?.properties?.events?.items;
   if (!tool?.schema?.properties?.stopDate || !event?.properties?.impacts) return tool;
   const required = Array.isArray(event.required) ? event.required : [];
-  const asked = ["impacts", ...(event.properties.digest ? ["digest"] : [])].filter((name) => !required.includes(name));
-  if (!asked.length) return tool;
+  const asked = ["impacts", "digest", "politicalClaims", "concerns"].filter(name => event.properties[name] && !required.includes(name));
+  const impacts = event.properties.impacts;
+  const impactRequired = Array.isArray(impacts.required) ? impacts.required : [];
+  const impactAsked = ["actionIds", "politicalActorOps", "politicalPressureSignals"].filter(name => impacts.properties?.[name] && !impactRequired.includes(name));
+  if (!asked.length && !impactAsked.length) return tool;
   const events = tool.schema.properties.events;
   return {
     ...tool,
     schema: {
       ...tool.schema,
-      properties: { ...tool.schema.properties, events: { ...events, items: { ...event, required: [...required, ...asked] } } },
+      properties: { ...tool.schema.properties, events: { ...events, items: {
+        ...event, required: [...required, ...asked],
+        properties: { ...event.properties, impacts: { ...impacts, required: [...impactRequired, ...impactAsked] } },
+      } } },
     },
   };
 };
@@ -4366,6 +4506,41 @@ export const COUNTRY_STAT_SHEET_TOOL = makeTool(
   COUNTRY_STAT_GENERATION_SCHEMA,
 );
 
+// Ordinary same-map reassessment uses the canonical field schema, but the
+// model cannot author component rows, derived totals, continuity or calibration.
+// Required patch envelope distinguishes an explicit no-change from no answer.
+export const withStatMetricEvidence = (tool, evidence) => {
+  if (!tool?.schema || !Array.isArray(evidence) || !evidence.length) return tool;
+  return { ...tool, schema: { ...tool.schema, properties: { ...tool.schema.properties,
+    metricEvidence: { type: "array", maxItems: MAX_STAT_METRIC_EVIDENCE,
+      description: "Optional source citations for changed established readings. Use the assessment identifiers listed in the request, not display labels. Numbered shown development lines only. Omit unsupported citations.",
+      items: { type: "object", properties: {
+        metric: { type: "string", description: "Exact listed assessment identifier (standard sheets use canonical paths)." },
+        events: { type: "array", minItems: 1, maxItems: evidence.length, items: { type: "integer", minimum: 1, maximum: evidence.length } },
+      }, required: ["metric", "events"], additionalProperties: false },
+    },
+  } } };
+};
+export const getStandardStatsAssessmentTool = (rows, previous) => {
+  const base = COUNTRY_STAT_SHEET_SCHEMA.properties;
+  const partial = properties => ({ type: "object", properties, additionalProperties: false });
+  const economy = Object.fromEntries(["gdp", "gdpGrowth", "inflation", "unemployment", "publicDebt", "budgetBalance", "currency"]
+    .filter(key => key !== "gdp" || previous?.economy?.gdp > 0 && !previous?.continuity?.territorialPendingRegionIds?.length).map(key => [key, base.economy.properties[key]]));
+  const population = { annualGrowthRate: base.population.properties.annualGrowthRate,
+    ...(previous?.population?.total > 0 && !previous?.continuity?.territorialPendingRegionIds?.length ? { total: { ...base.population.properties.total, minimum: 1, maximum: Number.MAX_SAFE_INTEGER } } : {}) };
+  const indices = Object.fromEntries((Array.isArray(rows) ? rows : []).map(row => [String(row.key), {
+    type: "integer", minimum: 0, maximum: 100, description: String(row.description || row.label || row.key),
+  }]));
+  const patch = {
+    ...(previous?.capitalMap?.current ? {} : { capital: base.capital }),
+    continent: base.continent, government: base.government, leader: base.leader, stability: base.stability,
+    indices: partial(indices), population: partial(population), economy: partial(economy), gdpBreakdown: base.gdpBreakdown,
+  };
+  return makeTool(COUNTRY_STAT_SHEET_TOOL.name,
+    "Assess changed national readings in the established ledger. Return patch:{} for no justified change. Never replace territorial components or independently author derived readings.",
+    { type: "object", properties: { patch: partial(patch) }, required: ["patch"], additionalProperties: false });
+};
+
 export const IDLE_DIPLOMACY_TOOL = makeTool(
   "submit_idle_diplomacy",
   "Submit the quiet-moment world pulse: at most one short unprompted diplomatic note, "
@@ -4537,6 +4712,10 @@ export const getGameplayToolForStatIndices = (taskKey, rows, { custom = false } 
 };
 
 const statSchemaForDefinition = (row) => {
+  if(row?.kind==="composition"){
+    const schema=compositionValueSchema(row.composition);
+    return {...schema,description:schema.description+" "+String(row.label??"")+(row.description?" - "+row.description:"")};
+  }
   const kind = String(row?.kind || "number").trim().toLowerCase();
   const schema = {
     type: kind === "index" && Number(row?.decimals || 0) === 0 ? "integer" : "number",
@@ -4557,9 +4736,9 @@ export const STATS_BACKEND_SCHEMA = Object.freeze({
   description: "Hidden engine figures the player never sees: what this polity's armies are raised from and paid with. Worked out first; the scenario's own values then say the same thing.",
   properties: {
     population: { type: "number", description: "Its people, as a plain count; 0 for a polity with no people of its own." },
-    gdp: { type: "number", description: "The size of its economy in a year, in the one unit used for every polity of this world (constant 2026 US dollars as a plain count where none is known yet)." },
-    budgetBalance: { type: "number", description: "Its treasury's balance for the year as a percentage of that economy: above 0 a surplus, below 0 a deficit." },
-    publicDebt: { type: "number", description: "What its treasury owes, as a percentage of that economy." },
+    gdp: { type: "number", maximum: 1e18, description: "Annual NOMINAL GDP as a full absolute number in the native ledger's constant 2026-USD accounting unit, not PPP, international dollars, domestic currency, or shorthand in millions/billions. No invented conversion of preexisting saved GDP." },
+    budgetBalance: { type: "number", description: BUDGET_BALANCE_DEFINITION },
+    publicDebt: { type: "number", description: PUBLIC_DEBT_DEFINITION },
   },
   required: [...STATS_BACKEND_KEYS],
   additionalProperties: false,
@@ -4569,7 +4748,10 @@ export const STATS_BACKEND_SCHEMA = Object.freeze({
 export const STATS_BACKEND_PATCH_SCHEMA = Object.freeze({
   type: "object",
   description: "The hidden backend under this polity's sheet, moved in the same patch when what happened also moved its people or its economy: only the figures that changed, as absolute values.",
-  properties: STATS_BACKEND_SCHEMA.properties,
+  properties: Object.fromEntries(Object.entries(STATS_BACKEND_SCHEMA.properties).map(([key, schema]) => {
+    const [minimum, maximum] = STATS_BACKEND_BOUNDS[key];
+    return [key, { ...schema, minimum, maximum }];
+  })),
   additionalProperties: false,
 });
 
@@ -4584,17 +4766,164 @@ const looksLikeStatsUpdateSchema = (schema) => Boolean(
   && schema.properties && (schema.properties.indices || schema.properties.economy || schema.properties.stability)
 );
 
+// The native-bound layout exposes only its selected canonical scalar owners.
+// The four backend stocks/ratios retain the existing backend transport; derived
+// readings (GDP per capita, military power, treasury) never become writable.
+const customTurnTask = taskKey => taskKey === "jumpForward" || taskKey === "autoJumpForward";
+const customTurnNativeProperties = rows => {
+  const keys = new Set(rows.map(row => nativeStatOwnerMetric(row.nativeMetric)));
+  const properties = {};
+  for (const key of CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS) {
+    if (!keys.has(key)) continue;
+    const metric = NATIONAL_NATIVE_METRICS[key];
+    const [root, field] = metric.path;
+    const value = {type:metric.kind === "index" ? "integer" : "number", minimum:metric.minimum, maximum:metric.maximum,
+      description:(metric.label || key) + ". Absolute changed reading; use the canonical unit, not a display alias."};
+    if (!field) properties[root] = value;
+    else {
+      properties[root] ??= {type:"object",properties:{},additionalProperties:false};
+      properties[root].properties[field] = value;
+    }
+  }
+  return properties;
+};
+// Shared by the advertised schema, checked wire envelope and native contract
+// validation. Keep the existing permissive custom reading transport in the
+// checked envelope; validateStatContract still normalizes the exact custom keys.
+const customTurnStatsSchema = (schema, rows, customSchema) => ({
+  ...schema,
+  properties:{
+    ...Object.fromEntries(["capital","continent","government","leader"].filter(key=>schema.properties[key]).map(key=>[key,schema.properties[key]])),
+    ...customTurnNativeProperties(rows),
+    ...(customSchema ? {customStats:customSchema} : {}),
+    [STATS_BACKEND_FIELD]:STATS_BACKEND_PATCH_SCHEMA,
+  },
+  additionalProperties:false,
+});
+const checkedCustomReadingSchema = rows => {
+  const base = statsUpdateSchema.properties.customStats;
+  const keys = Object.keys(customStatsProperties(rows.filter(row=>!row.nativeMetric)));
+  return {...base,properties:Object.fromEntries(keys.map(key=>[key,base.additionalProperties])),additionalProperties:false,maxProperties:keys.length};
+};
+const checkedCustomTurnSchema = (schema, rows) => {
+  const visit = (value, key = "") => {
+    if (Array.isArray(value)) return value.map(entry=>visit(entry));
+    if (!value || typeof value !== "object") return value;
+    if (key === "stats" && looksLikeStatsUpdateSchema(value)) return customTurnStatsSchema(value,rows,checkedCustomReadingSchema(rows));
+    return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,visit(v,k)]));
+  };
+  return visit(schema);
+};
+// Relocate explicitly declared scalar readings from the wrong wire shelf.
+// The selected layout, not a guessed name or a global alias, owns each value.
+// All moved values still pass the original destination schema. Contradictions
+// stay visible for operation-level salvage; no value is overwritten or clamped.
+export const rehomeCustomTurnReadings = (payload, rows) => {
+  if (!Array.isArray(rows) || !Array.isArray(payload?.events)) return {payload,moved:[]};
+  const moved=[];
+  const nativeProperties=customTurnNativeProperties(rows);
+  const owners=[];
+  for(const row of rows){
+    if(row?.kind==="composition"||!row?.key)continue;
+    const owner=nativeStatOwnerMetric(row.nativeMetric);
+    if(row.nativeMetric){
+      if(!CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS.includes(owner))continue;
+      const path=NATIONAL_NATIVE_METRICS[owner].path;
+      const schema=path.length===1?nativeProperties[path[0]]:nativeProperties[path[0]]?.properties?.[path[1]];
+      if(schema)owners.push({path,aliases:new Set([row.key,owner,path.at(-1)]),schema});
+    }else{
+      owners.push({path:["customStats",row.key],aliases:new Set([row.key]),schema:statSchemaForDefinition(row)});
+    }
+  }
+  const samePath=(a,b)=>a.length===b.length&&a.every((key,index)=>key===b[index]);
+  const events=payload.events.map((event,eventIndex)=>{
+    if(!Array.isArray(event?.impacts?.polityChanges))return event;
+    let changed=false;
+    const polityChanges=event.impacts.polityChanges.map((change,changeIndex)=>{
+      if(!isPlainRecord(change?.stats))return change;
+      const stats=change.stats;
+      const fields=Object.entries(stats).filter(([,v])=>typeof v==="number").map(([key,value])=>({path:[key],value}));
+      for(const root of ["customStats","indices","economy"]){
+        if(!isPlainRecord(stats[root]))continue;
+        for(const [key,value] of Object.entries(stats[root]))fields.push({path:[root,key],value});
+      }
+      let next=stats;
+      for(const field of fields){
+        const {path,value}=field;
+        if(typeof value!=="number"||!Number.isFinite(value)||owners.some(owner=>samePath(owner.path,path)))continue;
+        const matching=owners.filter(owner=>owner.aliases.has(path.at(-1)));
+        if(matching.length!==1)continue;
+        const owner=matching[0],destination=owner.path;
+        if(validateAgainstSchema(owner.schema,value,"reading"))continue;
+        const conflicts=fields.filter(other=>other!==field &&
+          (samePath(other.path,destination)||(!owners.some(entry=>samePath(entry.path,other.path))&&owner.aliases.has(other.path.at(-1)))));
+        if(conflicts.length)continue;
+        const parent=destination.length===1?stats:stats[destination[0]];
+        if(parent!==undefined&&(!isPlainRecord(parent)||Object.hasOwn(parent,destination.at(-1))))continue;
+        if(next===stats)next=structuredClone(stats);
+        const source=path.length===1?next:next[path[0]];
+        delete source[path.at(-1)];
+        if(path.length>1&&!Object.keys(source).length)delete next[path[0]];
+        if(destination.length===1)next[destination[0]]=value;
+        else (next[destination[0]]??={})[destination[1]]=value;
+        moved.push({event:eventIndex,field:"impacts.polityChanges["+changeIndex+"].stats."+path.join("."),to:"stats."+destination.join(".")});
+      }
+      if(next===stats)return change;
+      changed=true;
+      return {...change,stats:next};
+    });
+    return changed?{...event,impacts:{...event.impacts,polityChanges}}:event;
+  });
+  return {payload:moved.length?{...payload,events}:payload,moved};
+};
+
+export const validateCustomTurnStatsPatch = (stats, rows, path) =>
+  validateAgainstSchema(customTurnStatsSchema(statsUpdateSchema,rows,checkedCustomReadingSchema(rows)),stats,path);
+
 // Full custom sheets are intentionally distinct from the standard modern Stats
-// schema. They expose only generic numeric values defined by the scenario, so a
+// schema. They expose scenario-defined values and explicitly bound native owners, so a
 // medieval/custom setting is not forced to generate GDP, unemployment, debt, or
 // any other modern field merely because those exist in the stock UI.
-export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = false } = {}) => {
+export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = false, assessment = null } = {}) => {
   const tool = getGameplayTool(taskKey);
-  if (!tool || !custom || !Array.isArray(rows) || !rows.length) return tool;
+  if (!tool || !custom || !Array.isArray(rows)) return tool;
 
-  const properties = customStatsProperties(rows);
+  // A native-bound presentation row is never a writable customStats schema
+  // property, including when a caller accidentally supplies the full layout.
+  const properties = customStatsProperties(rows.filter((row) => !row.nativeMetric));
   const keys = Object.keys(properties);
-  if (!keys.length) return tool;
+
+  if (taskKey === "countryStatSheet" && assessment) {
+    const select = (source, allowed) => Object.fromEntries(Object.entries(source).filter(([key]) => allowed.includes(key)));
+    const customProperties = select(properties, assessment.customKeys);
+    const backendProperties = Object.fromEntries(Object.entries(select(STATS_BACKEND_SCHEMA.properties, assessment.backendKeys)).map(([key, schema]) => {
+      const [minimum, maximum] = STATS_BACKEND_BOUNDS[key];
+      // This assessment's reader takes a headcount of 1 or more only
+      // (customStatsAssessment.js), so its schema does not offer the 0 the
+      // shared description speaks of.
+      return [key, { ...schema, ...(key === "population" ? { description: "Its people, as a plain count." } : {}), minimum, maximum }];
+    }));
+    const fields = {};
+    const required = [];
+    const field = (key, properties, requiredKeys, description) => {
+      if (!Object.keys(properties).length) return;
+      const needed = requiredKeys.filter((name) => Object.hasOwn(properties, name));
+      fields[key] = { type: "object", description, properties, required: needed, additionalProperties: false };
+      if (needed.length) required.push(key);
+    };
+    field("customStats", customProperties, assessment.requiredCustomKeys, "Only authorized independent values: fill required missing readings; otherwise changed values only.");
+    field(STATS_BACKEND_FIELD, backendProperties, assessment.requiredBackendKeys, "Only authorized native backend fields. Required fields complete an absent baseline; optional fields are supported changes, never a second independent ledger.");
+    const nativeProperties = Object.fromEntries(CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS.filter(key => assessment.nativeReadingKeys?.includes(key)).map(key => {
+      const metric = NATIONAL_NATIVE_METRICS[key];
+      return [key, { type: "number", minimum: metric.minimum, maximum: metric.maximum, description: metric.label ?? key }];
+    }));
+    field("nativeReadings", nativeProperties, assessment.requiredNativeReadingKeys ?? [], "Authorized native metrics. Required missing applicable scenario-bound readings are estimates; optional readings require support. Do not invent zero.");
+    return {
+      ...tool,
+      description: "Submit the authorized scenario Stats assessment patch. Preserve every omitted canonical reading.",
+      schema: { type: "object", properties: fields, required, additionalProperties: false },
+    };
+  }
 
   if (taskKey === "countryStatSheet") {
     return {
@@ -4603,20 +4932,20 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
       schema: {
         type: "object",
         properties: {
-          customStats: {
+          ...(keys.length ? { customStats: {
             type: "object",
-            description: "Complete scenario-defined Stats values using exactly the supplied machine keys.",
+            description: "Complete independently AI-authored scenario Stats values using exactly the supplied machine keys. Never include native-bound display cards.",
             properties,
             required: keys,
             minProperties: keys.length,
             maxProperties: keys.length,
             additionalProperties: false,
-          },
-          // What the game's own arithmetic reads, which this scenario's player
-          // never sees (runtime/statsBackend.js): worked out with the sheet.
+          } } : {}),
+          // Native-only presentation sheets still require a canonical backend,
+          // not the stock modern stats tool or a fictional customStats object.
           [STATS_BACKEND_FIELD]: STATS_BACKEND_SCHEMA,
         },
-        required: ["customStats", STATS_BACKEND_FIELD],
+        required: keys.length ? ["customStats", STATS_BACKEND_FIELD] : [STATS_BACKEND_FIELD],
         additionalProperties: false,
       },
     };
@@ -4628,22 +4957,49 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
   // impacts.polityChanges[].stats. Put the live scenario contract on those string
   // fields themselves so providers see the exact custom machine keys before they
   // author the JSON text. Native validation still owns the decoded transaction.
+  if (taskKey === "gameMaster" && keys.length === 0) {
+    // A native-only custom layout has no writable customStats. The Game Master
+    // may still submit an explicitly supported backend transaction, but the
+    // default modern index/economy fields are not scenario custom values.
+    return {
+      ...tool,
+      description: `${tool.description} This scenario's display cards are all native-backed; never author customStats aliases.`,
+      schema: {
+        ...tool.schema,
+        properties: {
+          ...tool.schema.properties,
+          countryStatPatchesJson: {
+            ...tool.schema.properties?.countryStatPatchesJson,
+            description: `JSON array text of canonical country patches. This native-backed custom layout has NO independently AI-authored customStats keys. Only supported patch.${STATS_BACKEND_FIELD} fields (population, gdp, budgetBalance, publicDebt) may change; avoid hidden duplicate display values. Use [] when none.`,
+          },
+          eventsJson: {
+            ...tool.schema.properties?.eventsJson,
+            description: `JSON array text of canonical events. No independently writable customStats exist in this scenario. Event impacts may use only the separately authorized canonical backend; ${GM_EVENTS_POSTURE_NOTE}`,
+          },
+        },
+      },
+    };
+  }
   if (taskKey === "gameMaster") {
     const keyList = keys.join(", ");
     const sampleKey = keys[0];
+    const compositionRows=rows.filter(row=>row.kind==="composition"&&!row.nativeMetric);
+    const compositionNote=compositionRows.length?" "+compositionRows.map(row=>row.key+": "+compositionContractDescription(row.composition)+(row.description?" "+row.description:"")).join(" "):"";
+    const sampleReading=compositionRows.find(row=>row.key===sampleKey);
+    const sampleValue=sampleReading?JSON.stringify(illustrativeComposition(sampleReading.composition)):"1";
     const patchDescription =
       `JSON array text for authoritative country Stats patches in this custom-sheet scenario. `
-      + `Numeric Stats MUST be written only as patch.customStats using these exact machine keys: ${keyList}. `
+      + `${compositionRows.length?"Scenario-defined":"Numeric"} Stats MUST be written only as patch.customStats using these exact machine keys: ${keyList}. `
       + `Do not use population, economy, indices, stability, or gdpBreakdown. `
       + `Live capabilities are separate and allowed: patch.intelligence (0..100), patch.military (quality, technology, spending, manpowerShare, land, sea, air), patch.warWeariness and patch.warResources (0..100). These do not invent customStats or a total Military Power figure. `
-      + `The hidden backend the game's own arithmetic reads may be corrected in the same patch, as patch.${STATS_BACKEND_FIELD}: {"population":0,"gdp":0,"budgetBalance":0,"publicDebt":0}, any of the four. `
-      + `Example: [{"country":"Full Polity Name","patch":{"customStats":{"${sampleKey}":1}},"eventIndexes":[],"reason":""}]. `
-      + "Use only the requested customStats keys; values are absolute, not deltas.";
+      + `The hidden backend the game's own arithmetic reads may be corrected in the same patch, as patch.${STATS_BACKEND_FIELD}, with any subset of population (whole people count), gdp (full absolute annual nominal output in constant 2026 USD), budgetBalance (% of GDP), and publicDebt (% of GDP). Only submit a backend correction justified by the approved edit. `
+      + `Example: [{"country":"Full Polity Name","patch":{"customStats":{"${sampleKey}":${sampleValue}}},"eventIndexes":[],"reason":""}]. `
+      + "Use only the requested customStats keys; values are absolute, not deltas."+compositionNote;
     const eventDescription =
       `JSON array text for canonical event objects. This scenario uses a custom National Stats sheet. `
-      + `If an event changes Stats through impacts.polityChanges[].stats, numeric Stats MUST be under customStats `
+      + `If an event changes Stats through impacts.polityChanges[].stats, ${compositionRows.length?"scenario-defined":"numeric"} Stats MUST be under customStats `
       + `using only these exact machine keys: ${keyList}. Do not use population, economy, indices, stability, or gdpBreakdown. `
-      + `${GM_EVENTS_POSTURE_NOTE} Use [] when there are no events.`;
+      + `${GM_EVENTS_POSTURE_NOTE} Use [] when there are no events.`+compositionNote;
 
     return {
       ...tool,
@@ -4695,6 +5051,7 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
         maxProperties: keys.length,
       };
       // The layer under them, moved in the same patch (runtime/statsBackend.js).
+      if (customTurnTask(taskKey)) return customTurnStatsSchema(value,rows,keep.customStats);
       keep[STATS_BACKEND_FIELD] = STATS_BACKEND_PATCH_SCHEMA;
       return { ...value, properties: keep, additionalProperties: false };
     }
@@ -4746,7 +5103,8 @@ const discriminatorOf = (branches) => {
 // errors is the one that says where the fault is.
 const errorDepth = (error) => (String(error).match(/^\$[^\s]*/)?.[0].match(/\.[A-Za-z_$][A-Za-z0-9_$]*|\[[^\]]*\]/g) ?? []).length;
 
-const validateAgainstSchema = (schema, value, path) => {
+export const validateAgainstSchema = (schema, value, path) => {
+  if (schema===customReadingTransportSchema&&typeof value==="object")return readCompositionValue(value)?"":path+" must be a valid complete composition reading.";
   if (Array.isArray(schema.anyOf)) {
     // An op that says which it is (its "op") is checked against that branch
     // alone, and its fault is reported where it sits: "…markerOps[0].marker.status
@@ -5044,6 +5402,7 @@ const PAYLOAD_IMPACT_ARRAYS = [
   "createdChats",
   "polityChanges",
   "politicalActorOps",
+  "politicalPressureSignals",
   "regionTransfers",
   "regionControlOps",
   "regionClaims",
@@ -5113,6 +5472,14 @@ const normalizeEventShape = (entry) => {
       const aliasValue = firstDefinedKey(impacts, fieldAliases);
       if (impacts[field] === undefined && aliasValue !== undefined) impacts[field] = aliasValue;
       for (const alias of fieldAliases) delete impacts[alias];
+    }
+    if (Array.isArray(impacts.regionControlOps)) {
+      impacts.regionControlOps=impacts.regionControlOps.map(op=>{
+        // A control write already names its new controller; an identical
+        // attacking actor is redundant, never a competing authority.
+        if(!isPlainRecord(op)||op.op!=="control"||typeof op.toCode!=="string"||!op.toCode.trim()||op.actorCode!==op.toCode)return op;
+        const {actorCode,...rest}=op;return rest;
+      });
     }
     if (Array.isArray(impacts.markerOps)) {
       impacts.markerOps = impacts.markerOps.map(normalizeMarkerOperationShape);
@@ -5230,6 +5597,12 @@ const normalizeChatActionsShape = (value) => {
     if (canonicalType === "institution_vote" && action.voteChoice === undefined) {
       action.voteChoice = action.vote ?? action.choice ?? action.optionRef;
     }
+    if (canonicalType === "poll_vote") {
+      const optionRef = pollVoteOptionReference(action);
+      if (optionRef) action.optionRef = optionRef;
+      else delete action.optionRef;
+      delete action.voteChoice;
+    }
     delete action.action;
     delete action.op;
     delete action.actor;
@@ -5320,6 +5693,41 @@ const normalizePlaceFeedShape = (value) => {
       ? { trends: trends.map((entry) => String(entry ?? "").trim()).filter(Boolean).slice(0, PLACE_FEED_MAX_TRENDS) }
       : {}),
   };
+};
+
+// Scoped assessments have a native target. A redundant provider envelope is
+// lossless if it names that exact target or directly contains the scoped
+// assessment sections, with no competing fields. Preserve optional sibling
+// evidence only if the wrapper does not contain another copy of it.
+export const prepareScopedCountryAssessment = (value, { targets = [], allowIntelligence = false, customAssessment = null } = {}) => {
+  let payload = value, unwrapped = false, intelligenceOmitted = false;
+  if (isPlainRecord(value) && isPlainRecord(value.countryStatSheet)) {
+    const inner = value.countryStatSheet;
+    const entries = Object.entries(inner);
+    const outer = Object.keys(value);
+    const hasTarget = targets.some(target => typeof target === "string" && target);
+    if (outer.length === 1 && entries.length === 1 && targets.some(target => typeof target === "string" && target && target === entries[0][0]) && isPlainRecord(entries[0][1])) {
+      payload = entries[0][1];
+      unwrapped = true;
+    } else if (hasTarget && outer.every(key => key === "countryStatSheet" || key === "metricEvidence")
+        && entries.length > 0 && entries.every(([key]) => ["customStats", "backend", "nativeReadings", "patch", "metricEvidence", "intelligenceService"].includes(key))
+        && !(Object.hasOwn(value, "metricEvidence") && Object.hasOwn(inner, "metricEvidence"))) {
+      payload = { ...inner, ...(Object.hasOwn(value, "metricEvidence") ? { metricEvidence: value.metricEvidence } : {}) };
+      unwrapped = true;
+    }
+  }
+  const normalized = decodeFlatCustomAssessment(payload, customAssessment, { allowIntelligence });
+  const customFlattened = normalized !== payload;
+  payload = normalized;
+  // A separately owned optional intelligence rating is not a custom metric.
+  // Never invent a rationale for a malformed independent scalar.
+  if (allowIntelligence && isPlainRecord(payload) && Object.hasOwn(payload, "intelligenceService")
+      && !isPlainRecord(payload.intelligenceService)) {
+    const { intelligenceService: _invalid, ...stats } = payload;
+    payload = stats;
+    intelligenceOmitted = true;
+  }
+  return { payload, unwrapped, intelligenceOmitted, ...(customFlattened ? { customFlattened: true } : {}) };
 };
 
 const normalizeCountryStatSheetShape = (value) => {
@@ -5420,7 +5828,13 @@ export const normalizeGameplayPayload = (taskKey, value) => {
     }
   }
 
-  const candidate = { ...source };
+  const candidate = decodeSpilledJumpEnvelope(source) || { ...source };
+  // Decode the complete event array, including the bounded sibling-delimiter
+  // recovery. Invalid or incomplete transport remains visible to validation.
+  if (typeof candidate.events === "string") {
+    const events = decodeCompleteJumpEventArray(candidate.events);
+    if (events) candidate.events = events;
+  }
   const eventAlias = firstDefinedKey(candidate, ["timeline", "newEvents", "generatedEvents"]);
   if (!Array.isArray(candidate.events) && Array.isArray(eventAlias)) candidate.events = eventAlias;
   if (!Array.isArray(candidate.events) && isPlainRecord(candidate.event)) candidate.events = [candidate.event];
@@ -5450,12 +5864,62 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   delete candidate.clear_actions;
   delete candidate.actionsResolved;
 
-  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(normalizeEventShape);
+  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(entry=>{
+    const event=normalizeEventShape(entry);
+    if(!isPlainRecord(event))return event;
+    // Keep an unambiguous misplaced fiscal assertion visible to native review.
+    // Contradictory or structurally unreadable submissions authorize nothing.
+    for(const [key,schema] of [["fiscalEffect",ordinaryFiscalEffectSchema],["fiscalClaim",fiscalClaimSchema]]){
+      if(isPlainRecord(event.impacts)&&Object.hasOwn(event.impacts,key)){
+        const {[key]:nested,...rest}=event.impacts;
+        event.impacts=rest;
+        if(!Object.hasOwn(event,key))event[key]=nested;
+        else if(JSON.stringify(event[key])!==JSON.stringify(nested)){
+          delete event[key];event.fiscalEffectIncomplete=true;
+        }
+      }
+      if(Object.hasOwn(event,key)&&validateAgainstSchema(schema,event[key],key)){
+        delete event[key];event.fiscalEffectIncomplete=true;
+      }
+    }
+    return event;
+  });
+  // A custom reading belongs to the same polity change, not a second owner.
+  // Move an unambiguous misplaced object only; conflicting or malformed
+  // envelopes remain visible to the existing schema and native validators.
+  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(event => {
+    if (!Array.isArray(event?.impacts?.polityChanges)) return event;
+    const polityChanges = event.impacts.polityChanges.map(change => {
+      if (!isPlainRecord(change) || (change.stats !== undefined && !isPlainRecord(change.stats))) return change;
+      let next = change;
+      if (isPlainRecord(change.customStats) && !Object.hasOwn(change.stats || {}, "customStats")) {
+        const {customStats, ...rest} = next;
+        next = {...rest, stats:{...next.stats,customStats}};
+      }
+      const backend = next.backend;
+      const stats = next.stats || {};
+      if (isPlainRecord(backend) && Object.keys(backend).length && !Object.hasOwn(stats,"backend")
+        && !validateAgainstSchema(STATS_BACKEND_PATCH_SCHEMA,backend,"backend")
+        && !Object.keys(backend).some(key => key === "population"
+          ? Object.hasOwn(stats.population || {},"total") : Object.hasOwn(stats.economy || {},key))) {
+        const {backend, ...rest} = next;
+        next = {...rest, stats:{...stats,backend}};
+      }
+      return next;
+    });
+    return {...event, impacts:{...event.impacts,polityChanges}};
+  });
   // An event's board ops named by name alone, as the board's own (above).
   if (Array.isArray(candidate.events)) {
     candidate.events = candidate.events.map((event) => (isPlainRecord(event) && isPlainRecord(event.impacts) && Array.isArray(event.impacts.projectOps)
       ? { ...event, impacts: { ...event.impacts, projectOps: withoutProjectIds(event.impacts.projectOps) } }
       : event));
+  }
+  // An explicit empty string is the provider's empty outreach list. Never
+  // interpret nonempty prose as silence or discard malformed contacts.
+  if (typeof candidate.diplomaticOutreach === "string") {
+    if (!candidate.diplomaticOutreach.trim()) candidate.diplomaticOutreach = [];
+    else {try {const rows=JSON.parse(candidate.diplomaticOutreach);if(Array.isArray(rows))candidate.diplomaticOutreach=rows;}catch{/* strict schema rejects */}}
   }
   if (Array.isArray(candidate.diplomaticOutreach)) candidate.diplomaticOutreach = normalizeChatList(candidate.diplomaticOutreach);
   // A letter offering peace is the skip's own outreach (peacePrompt.js). One
@@ -5474,8 +5938,9 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   return candidate;
 };
 
-export const validateGameplayPayload = (taskKey, value) => {
-  const schema = GAMEPLAY_SCHEMAS[taskKey];
+export const validateGameplayPayload = (taskKey, value, { customTurnRows = null } = {}) => {
+  const baseSchema = GAMEPLAY_SCHEMAS[taskKey];
+  const schema = baseSchema && customTurnTask(taskKey) && Array.isArray(customTurnRows) ? checkedCustomTurnSchema(baseSchema,customTurnRows) : baseSchema;
   if (!schema) {
     return {
       valid: false,
@@ -5486,6 +5951,19 @@ export const validateGameplayPayload = (taskKey, value) => {
   const error = validateAgainstSchema(schema, value, "$");
   if (error) {
     return { valid: false, error };
+  }
+
+  // The compact military transport already accepts numeric deltas. Apply
+  // the narrower readiness contract locally without expanding the sent schema.
+  const readinessContainers = Array.isArray(value.events)
+    ? value.events.map((event, index) => ({ impacts: event?.impacts, path: "$.events[" + index + "].impacts" }))
+    : [{ impacts: value.impacts, path: "$.impacts" }];
+  for (const { impacts, path } of readinessContainers) {
+    for (const [index, change] of (Array.isArray(impacts?.polityChanges) ? impacts.polityChanges : []).entries()) {
+      if (Object.hasOwn(change?.military ?? {}, "readiness") && !validReadinessShift(change.military.readiness)) {
+        return { valid: false, error: path + ".polityChanges[" + index + "].military.readiness must be an integer between -40 and 40." };
+      }
+    }
   }
 
   if (taskKey === "jumpForward" || taskKey === "autoJumpForward") {

@@ -16,7 +16,7 @@
 // every game carries its own frozen copy of the task prompts; a directive added
 // here is the only way it reaches campaigns that already exist.
 
-import { STAT_PATH_GRAMMAR } from "../../runtime/statPaths.js";
+import { PROJECT_STAT_PATH_GRAMMAR } from "../../runtime/statPaths.js";
 
 export const JUMP_PROJECTS_DIRECTIVE_HEADER = "[Projects & Operations]";
 
@@ -36,9 +36,10 @@ const BOARD_ENTRY_NOT_STORYLINE =
 // Which figures is the model's to choose, all of them; the engine holds only
 // each change's size, by the kind of figure (runtime/statPaths.js).
 export const PROJECT_EFFECTS_RULE =
-  "Effects are numbers on the game's own systems, and the engine caps the size of each: "
-  + `stat (the owner's figure unless country names another; ANY figure of the sheet, by its path: ${STAT_PATH_GRAMMAR}, as its figures are listed; `
-  + "change in points on a 0-100 scale, in per cent for economy.gdp and population.total, in percentage points for the economy's rates, a share of the value for a large custom figure); "
+  "Effects are numbers on the game's own systems, and the engine caps the size of each. New assessed plans may set benefitVersion:2 for size-priced completion stats (at most 15% GDP, 10 annual growth points, 40 scale points, 5% population once). These are ceilings, not targets. Larger benefits cost more; monthly limits stay unchanged. "
+  + `stat (the owner's figure unless country names another; ANY figure of the sheet, by its path: ${PROJECT_STAT_PATH_GRAMMAR}, as its figures are listed; `
+  + "change in points on a 0-100 scale, in per cent for economy.gdp and population.total, in percentage points for the economy's rates (GDP growth is annual); "
+  + "Readiness requires an assessed native baseline: whole completion points, paid fractional monthly yields carried natively. Do not duplicate a settled readiness benefit in an event delta. customStats effects are additive in the exact independently authored metric's units, held to a share of the value for a large figure. Never target a native-bound display card as customStats; use its canonical path once); "
   + "relation (country, change in points); structure (name, kind, lng, lat); unitType (name, base, attack/toughness/speed against an ordinary unit's 1); "
   + "territory (region by its map name, country, claim). Give it every effect it would really have, on whichever figures those are, not only the most obvious one: "
   + "a sustainability programme may move energy autonomy, the economy, stability and reputation alike; a research programme technology and the economy; "

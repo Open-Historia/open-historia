@@ -4,7 +4,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { builtinModules } from "node:module";
 import test from "node:test";
-import { RUNTIME_DEPENDENCIES, packagedManifest } from "../scripts/package-desktop.mjs";
+import { RUNTIME_DEPENDENCIES, packagedManifest, buildScenarioDiplomacyServerBundle } from "../scripts/package-desktop.mjs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { reviewScenarioDiplomacy } from "../src/runtime/scenarioDiplomacyReview.js";
+import { emptyScenarioPrehistory } from "../src/runtime/scenarioPrehistory.js";
 
 const read = (relative) => fs.readFileSync(new URL(`../${relative}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const packageJson = JSON.parse(read("package.json"));
@@ -77,4 +82,26 @@ test("every build goes through the packing step", () => {
     assert.match(text, /run: node scripts\/package-desktop\.mjs \$\{\{ matrix\.args \}\}/, workflow);
     assert.doesNotMatch(text, /npx electron-builder/, workflow);
   }
+});
+
+test("packaged scenario diplomacy uses the same native contract without the renderer source tree",t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"oh-packaged-diplomacy-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const server=path.join(dir,"server");
+  fs.mkdirSync(server);
+  fs.writeFileSync(path.join(dir,"package.json"),JSON.stringify({type:"module"}));
+  fs.writeFileSync(path.join(server,"scenarioDiplomacyReview.js"),read("server/scenarioDiplomacyReview.js"));
+  buildScenarioDiplomacyServerBundle(path.join(server,"scenarioDiplomacyReview.generated.mjs"));
+  assert.equal(fs.existsSync(path.join(dir,"src")),false);
+  const prehistory=emptyScenarioPrehistory();
+  prehistory.updates.canonicalUpdates=[{ref:"r",kind:"relation",a:"Latvia",b:"Estonia",score:-85,summary:"Native history."}];
+  const world={ownerCodes:["Latvia","Estonia"],relations:[],agreements:[],prehistory};
+  const game={startDate:"2026-01-01"};
+  const reviewed=reviewScenarioDiplomacy("fixture",world,game);
+  assert.ok(reviewed.token,reviewed.reason);
+  fs.writeFileSync(path.join(dir,"input.json"),JSON.stringify({world,game,token:reviewed.token}));
+  const program='import fs from "node:fs"; import {applyReviewedScenarioDiplomacy} from "./server/scenarioDiplomacyReview.js"; const {world,game,token}=JSON.parse(fs.readFileSync("input.json","utf8")); console.log(JSON.stringify(applyReviewedScenarioDiplomacy("fixture",world,game,{reconcileStartingDiplomacy:token})));';
+  const run=spawnSync(process.execPath,["--input-type=module","-e",program],{cwd:dir,encoding:"utf8"});
+  assert.equal(run.status,0,run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout),{...world,...reviewed.patch});
 });

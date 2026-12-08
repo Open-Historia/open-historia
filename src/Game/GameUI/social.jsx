@@ -57,6 +57,7 @@ import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { buildPolityIdentityIndex } from "../../runtime/polityIdentity.js";
 import { getWorldStateSnapshot } from "../Map/useWorldState.js";
 import RostraSearch from "./rostraSearch.jsx";
+import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
 import { onRostraPlace, takeRostraPlace } from "./rostraOpen.js";
 import EmptyFeedRefresh from "./rostraRefresh.jsx";
 import { RS, rostraFrame, rostraLookVars } from "./rostraLooks.js";
@@ -852,9 +853,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                   <PollIcon />
                   <span>Poll</span>
                 </button>
-                <span data-no-translate style={{ color: tooLong ? WARN : INK_FAINT, fontSize: "0.7rem" }}>
-                  {length}/{SOCIAL_POST_MAX_CHARS}
-                </span>
+                <CharacterLimitCounter length={length} limit={SOCIAL_POST_MAX_CHARS} warningColor={WARN} mutedColor={INK_FAINT}/>
                 <button
                   type="button"
                   className="oh-tap-row"

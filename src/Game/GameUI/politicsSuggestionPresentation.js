@@ -34,6 +34,8 @@ const LABELS = Object.freeze({
   politicalResponse: "Political response",
   powerStatus: "Power status",
   institutions: "Institutions",
+  score: "Relationship score (-100 to +100)",
+  summary: "Diplomatic description",
   ideology: "Ideology",
   status: "Status",
   leader: "Leader",

@@ -1,0 +1,10 @@
+/* Shared World / Rules document navigation. No changes to the authored text. */
+.oh-document-outline{flex-shrink:0;min-width:0;border:1px solid var(--oh-grey-border);border-radius:6px;background:var(--oh-grey-surface);overflow:hidden}
+.oh-document-outline-toggle{display:flex;align-items:center;gap:.45rem;width:100%;padding:.4rem .65rem;background:transparent;border:0;text-align:left;font-size:.76rem}
+.oh-document-outline-toggle small{margin-left:auto;color:var(--oh-grey-muted)}
+.oh-document-outline nav{display:grid;gap:2px;max-height:7rem;overflow:auto;padding:.2rem .35rem .35rem;scrollbar-width:thin;scrollbar-color:var(--oh-grey-border-strong) transparent}
+.oh-document-heading-link{min-width:0;display:block;text-align:left;padding:.3rem .55rem .3rem calc(.55rem + var(--heading-depth,0)*.75rem);border:1px solid transparent;border-radius:4px;background:transparent;color:var(--oh-grey-text);font-size:.76rem;overflow-wrap:anywhere;white-space:normal}
+.oh-document-heading-link:hover,.oh-document-heading-link:focus-visible{border-color:var(--oh-grey-border);background:var(--oh-ui-active);color:var(--oh-ui-accent)}
+.oh-document-reading-heading{font-weight:700;color:var(--oh-ui-accent)}
+.oh-rules-scope select{width:100%;min-width:0;background:var(--oh-grey-bg);color:var(--oh-grey-text);border:1px solid var(--oh-grey-border);border-radius:5px;padding:.45rem;font:inherit}
+@media(max-width:850px){.oh-document-outline nav{max-height:5rem}}

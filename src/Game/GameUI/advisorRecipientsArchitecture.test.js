@@ -23,7 +23,7 @@ test("Advisor runs each recipient using isolated AI conversation state and persi
   assert.match(ui, /sendMessage\(text, \{ threadId, recipient,/);
   assert.match(main, /createAdvisorSessionRegistry\(\)/);
   assert.match(main, /advisorState\(threadId\)/);
-  assert.match(main, /buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage \}\)/);
+  assert.match(main, /buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage, requestMode \}\)/);
   assert.match(main, /recipient\.personality/);
   assert.match(main, /loadHistory\(savedMessages, threadId = "chief", \{ character = false \} = \{\}\)/);
   assert.match(main, /compactConversationHistory\(character \? restoredHistory : sanitizeAdvisorModelHistory\(restoredHistory\)\)/);
@@ -43,7 +43,7 @@ test("Chief and minister Actions require player review while both can auto-apply
   assert.match(ui, /await applyAdvisorProjectProposal\(/);
   assert.match(ui, /mutateWorldState,/);
   assert.doesNotMatch(ui, /applyAdvisorProjects\(/);
-  assert.match(ui, /mutateAdvisorState\(\(stored\) => replaceAdvisorThread/);
+  assert.match(ui, /mutatePlayerAdvisorState\(\(stored\) => replaceAdvisorThread/);
   assert.match(ui, /recipientLocked/);
 });
 

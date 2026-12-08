@@ -82,7 +82,7 @@ test("ruling 2: every marking writer marks once its write lands, and a failed wr
 test("ruling 2: the Cheats panel writes only through the marking writers", () => {
   const text = source("src/Game/GameUI/cheats.jsx");
   // Every writer it imports is imported under an Unmarked name...
-  for (const name of ["writeWorldState", "mutateWorldState", "writeEventsState", "writeGameData", "writeJson", "applyGameMasterPreview"]) {
+  for (const name of ["writeWorldState", "mutateWorldState", "writeEventsState", "writeGameData", "writeJson", "applyGameMasterPreview", "rollBackToSnapshot", "switchPlayerControl"]) {
     assert.match(text, new RegExp(`${name} as ${name}Unmarked`), `${name} is imported unmarked`);
     // ...used nowhere but in the one markingWriters call.
     const uses = text.split(`${name}Unmarked`).length - 1;

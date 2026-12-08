@@ -189,8 +189,11 @@ test("a refused folded skip no longer turns folding off for the session", () => 
   // skip is asked with, where Gemini is asked for a call of the function (a
   // player's log, 2026-11-10: refused at 28,894 with 25 of them beside it).
   // Whose Gemini it is, and whether the lookups are on, are whoever pays for the skip's (skipRules).
-  assert.match(body, /const declaredBeside = \(spending\.declares \?\? geminiDeclaresTaskFunction\(skipTaskKey, \{ watched: Boolean\(showEvents\) \}\)\)\s*\n\s*\? normalizeArray\(withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\), frontOrderCall\(context\)\)\?\.tools\)\s*\n\s*: \[\];/);
-  assert.match(body, /lookups: withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: skipRules\(\)\.lookups \}\), frontOrderCall\(context\)\),/);
+  assert.match(body, /const baseSegmentLookups = withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\), frontOrderCall\(context\)\);/);
+  assert.match(body, /const declaresLookupsBeside = spending\.declares \?\? geminiDeclaresTaskFunction\(skipTaskKey, \{ watched: Boolean\(showEvents\) \}\);/);
+  assert.match(body, /const declaredBeside = declaresLookupsBeside \? normalizeArray\(segmentLookups\?\.tools\) : \[\];/);
+  assert.match(body, /measure: \(tools\) => skipDeclaredChars\(foldJumpTool\(baseTool, baselineFit\.riders\), tools\),/);
+  assert.match(body, /lookups: segmentLookups,/);
   assert.match(gameplaySource, /const skipDeclaredChars = \(tool, beside = \[\]\) => geminiDeclaredChars\(\[tool, \.\.\.beside\]\);/);
   assert.match(functionBody("runJsonTask"), /const ratedTool = taskToolFor\(taskKey, statContract, variables\);/);
   // And the prompt asks for nothing the function leaves out.

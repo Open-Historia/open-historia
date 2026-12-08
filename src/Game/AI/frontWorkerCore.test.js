@@ -206,3 +206,37 @@ test("a file that cannot be read away from the page has the page read the shapes
     served.restore();
   }
 });
+
+test("aborting a worker waiting for page map data settles the run; a late answer cannot resume it", async () => {
+  const prior = globalThis.self;
+  const messages = [];
+  const fake = { navigator: { hardwareConcurrency: 1 }, postMessage: m => messages.push(m) };
+  globalThis.self = fake;
+  try {
+    await import("./frontWorker.js");
+    const map = sheet();
+    const { args } = turnArgs(map, worldOn(map));
+    const input = awayInputOf(args);
+    const first = fake.onmessage({data:{kind:"run",id:1,data:input}});
+    const ask = messages.find(m=>m.kind==="ask"&&m.run===1);
+    assert.ok(ask);
+    await fake.onmessage({data:{kind:"abort",id:1}});
+    // Do not send an answer: the cancelled run must settle on its own.
+    const marker = Symbol("still pending");
+    let timer;
+    const settled = await Promise.race([first.then(()=>true),new Promise(resolve=>{timer=setTimeout(()=>resolve(marker),100)})]);
+    clearTimeout(timer);
+    assert.equal(settled,true);
+    assert.ok(messages.some(m=>m.kind==="failed"&&m.id===1&&m.aborted));
+    await fake.onmessage({data:{kind:"answer",id:ask.id,value:null}});
+    assert.ok(!messages.some(m=>m.kind==="done"&&m.id===1));
+    // A new run uses the same worker and still receives its own map answers.
+    const page = pageAnswersOf(args);
+    fake.postMessage = m => {
+      messages.push(m);
+      if(m.kind==="ask"&&m.run===2) queueMicrotask(async()=>fake.onmessage({data:{kind:"answer",id:m.id,value:await page(m.name,m.value)}}));
+    };
+    await fake.onmessage({data:{kind:"run",id:2,data:input}});
+    assert.ok(messages.some(m=>m.kind==="done"&&m.id===2));
+  } finally { if(prior===undefined) delete globalThis.self; else globalThis.self=prior; }
+});

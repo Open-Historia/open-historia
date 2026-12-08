@@ -16,7 +16,7 @@
 // The website's demo picks no theme (runtime/websiteBuild.js): its setup is the
 // language page alone, and gives onto the menu.
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { rememberFirstSetup } from "../../runtime/firstSetupDue.js";
 import { isWebsiteBuild } from "../../runtime/websiteBuild.js";
 import { GREETINGS } from "../../runtime/greetings.js";
@@ -156,14 +156,19 @@ export default function FirstSetup({ onDone, withTheme = !isWebsiteBuild(import.
   const [step, setStep] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const still = useMemo(() => stillWanted(), []);
+  const doneRef = useRef(false);
+  const timerRef = useRef(0);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
   const finish = () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
     rememberFirstSetup();
     if (still) {
       onDone?.();
       return;
     }
     setLeaving(true);
-    setTimeout(() => onDone?.(), 320);
+    timerRef.current = setTimeout(() => onDone?.(), 320);
   };
   return (
     <div className="oh-setup" data-leaving={leaving || undefined} data-still={still || undefined} role="region" aria-label="First-time setup">

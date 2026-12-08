@@ -7,6 +7,8 @@ import {
   normalizePoliticalActors,
 } from "../../runtime/politicalActors.js";
 import { derivePoliticalDispositionForActor } from "../../runtime/politicalDisposition.js";
+import { electionScheduleLabel, normalizeElectionSchedule } from "../../runtime/electionSchedule.js";
+import { reconcilePoliticalAuthoringProvenance, samePoliticalAuthoringValue } from "../../runtime/politicalAuthoringReview.js";
 import {
   POLITICAL_TRAIT_REGISTRY,
   canonicalPoliticalTraitKey,
@@ -127,7 +129,11 @@ export const politicalActorToEditorState = (actor) => {
     coalitionName: clean(government.coalitionName),
     legislature: clean(government.legislature),
     legislatureSeats: government.legislatureSeats == null || government.legislatureSeats === "" ? "" : String(government.legislatureSeats),
-    nextElection: clean(government.nextElection),
+    legislatureVacancies: government.legislatureVacancies == null ? "" : String(government.legislatureVacancies),
+    legislatureIndependentSeats: government.legislatureIndependentSeats == null ? "" : String(government.legislatureIndependentSeats),
+    nextElection: electionScheduleLabel(government.nextElection),
+    nextElectionSchedule: typeof government.nextElection === "object" && government.nextElection !== null ? clone(government.nextElection) : null,
+    nextElectionKind: clean(government.nextElectionKind),
     headOfState: officeholderName(government.headOfState),
     headOfGovernment: officeholderName(government.headOfGovernment),
     politicalLeader: officeholderName(source.leader),
@@ -198,7 +204,9 @@ const compositionTotals = (editor) => {
     assignedSeats += optionalSeatCount(party.seats, `Seats held by ${clean(party.name)}`) ?? 0;
     mappedSupport += optionalSupportShare(party.supportPercent, `Support for ${clean(party.name)}`) ?? 0;
   }
-  return { totalSeats, assignedSeats, mappedSupport };
+  const vacantSeats = optionalSeatCount(editor?.legislatureVacancies, "Vacant seats");
+  const independentSeats = optionalSeatCount(editor?.legislatureIndependentSeats, "Independent seats not represented by parties");
+  return { totalSeats, assignedSeats, mappedSupport, vacantSeats, independentSeats, recordedSeats: assignedSeats + (vacantSeats ?? 0) + (independentSeats ?? 0) };
 };
 
 // Validates author-entered electoral data without guessing missing parties,
@@ -207,14 +215,18 @@ const compositionTotals = (editor) => {
 // or support than its totals (an older AI compile, a turn's edits) does not stop every other edit to the country
 // from saving; only an edit that makes it worse, or changes the legislature's size, is refused.
 export const politicalEditorComposition = (editor, { asRecorded = null } = {}) => {
-  const { totalSeats, assignedSeats, mappedSupport } = compositionTotals(editor);
+  // Older editor callers can omit the newly exposed fields; those fields are
+  // preserved on save, so they must also participate in the capacity check.
+  const draft = { ...editor };
+  for (const key of ["legislatureVacancies","legislatureIndependentSeats"]) if (!Object.hasOwn(draft,key) && asRecorded && Object.hasOwn(asRecorded,key)) draft[key]=asRecorded[key];
+  const { totalSeats, assignedSeats, mappedSupport, vacantSeats, independentSeats, recordedSeats } = compositionTotals(draft);
   let before = null;
   try { before = asRecorded ? compositionTotals(asRecorded) : null; } catch { before = null; }
-  const seatsAsRecorded = Boolean(before) && before.totalSeats === totalSeats && assignedSeats <= before.assignedSeats;
+  const seatsAsRecorded = Boolean(before) && before.totalSeats === totalSeats && recordedSeats <= before.recordedSeats;
   const supportAsRecorded = Boolean(before) && mappedSupport <= before.mappedSupport + 0.000001;
 
-  if (totalSeats !== null && assignedSeats > totalSeats && !seatsAsRecorded) {
-    throw new Error(`Parties hold ${assignedSeats} seats, exceeding the legislature's ${totalSeats} seats.`);
+  if (totalSeats !== null && recordedSeats > totalSeats && !seatsAsRecorded) {
+    throw new Error(`Recorded allocations total ${recordedSeats} seats, exceeding the legislature's ${totalSeats} seats.`);
   }
   const representation = clean(editor?.politicalRepresentation);
   if ((!representation || representation === "electoral") && mappedSupport > 100.000001 && !supportAsRecorded) {
@@ -224,7 +236,8 @@ export const politicalEditorComposition = (editor, { asRecorded = null } = {}) =
   return {
     totalSeats,
     assignedSeats,
-    unlistedSeats: totalSeats === null ? null : totalSeats - assignedSeats,
+    unlistedSeats: totalSeats === null ? null : totalSeats - recordedSeats,
+    ...(vacantSeats !== null || independentSeats !== null ? { vacantSeats, independentSeats, recordedSeats } : {}),
     mappedSupport: Math.round(mappedSupport * 10) / 10,
     otherSupport: Math.max(0, Math.round((100 - mappedSupport) * 10) / 10),
   };
@@ -265,7 +278,10 @@ const applyPartyEditor = (draft, base = {}) => {
   if (Object.prototype.hasOwnProperty.call(draft, "role")) {
     const role = draft.ruling === true ? "governing" : draft.coalition === true ? "coalition"
       : (draft.role === "governing" || draft.role === "coalition" ? "opposition" : draft.role);
-    replaceText(next, "role", role);
+    const priorRole = base?.ruling === true ? "governing" : base?.coalition === true ? "coalition" : clean(base?.role) || "opposition";
+    // The editor displays a derived role for old records. Do not materialize
+    // that display default on an unrelated edit or retire its provenance.
+    if (!base?.id || role !== priorRole) replaceText(next, "role", role);
   }
   if (Object.prototype.hasOwnProperty.call(draft, "seats")) {
     const seats = optionalSeatCount(draft.seats, `Seats held by ${clean(draft.name)}`);
@@ -283,22 +299,26 @@ const applyPartyEditor = (draft, base = {}) => {
   replaceText(next, "publicDescription", draft.publicDescription);
   const priorityField = draft.priorityField === "goals" ? "goals" : "publicPriorities";
   replaceList(next, priorityField, draft.publicPrioritiesText, 16);
-  if (priorityField === "goals") delete next.publicPriorities;
-  else delete next.goals;
+  // The other list can contain independent authored strategy. Editing the
+  // displayed list must not delete its hidden sibling.
   replaceList(next, "publicForeignPolicy", draft.publicForeignPolicyText, 16);
 
   const support = optionalNumber(draft.supportPercent);
   if (support == null) delete next.support;
   else next.support = { ...(next.support && typeof next.support === "object" ? next.support : {}), percent: support };
+  if (next.support && support !== base?.support?.percent && ["generated-estimate", "native-fallback-estimate"].includes(next.support.basis)) next.support.basis = "authored";
 
   const influence = optionalNumber(draft.influencePercent);
   const influenceLabel = clean(draft.influenceLabel);
   if (influence == null && !influenceLabel) delete next.influence;
-  else next.influence = {
-    ...(next.influence && typeof next.influence === "object" ? next.influence : {}),
-    ...(influence == null ? {} : { percent: influence }),
-    ...(influenceLabel ? { label: influenceLabel } : {}),
-  };
+  else {
+    next.influence = { ...(next.influence && typeof next.influence === "object" ? next.influence : {}) };
+    if (influence == null) delete next.influence.percent;
+    else next.influence.percent = influence;
+    if (!influenceLabel) delete next.influence.label;
+    else next.influence.label = influenceLabel;
+    if (influence !== (base?.influence?.percent ?? null) && ["generated-estimate", "native-fallback-estimate"].includes(next.influence.basis)) next.influence.basis = "authored";
+  }
 
   // Government membership is canonical on government.rulingPartyIds /
   // coalitionPartyIds. Flags are re-derived by normalizePoliticalActorRecord.
@@ -316,18 +336,20 @@ const applyBlocEditor = (draft, base = {}) => {
   if (leader) next.leader = leader; else delete next.leader;
   const priorityField = draft.priorityField === "goals" ? "goals" : "publicPriorities";
   replaceList(next, priorityField, draft.publicPrioritiesText, 16);
-  if (priorityField === "goals") delete next.publicPriorities;
-  else delete next.goals;
+  // Preserve any separate authored strategy or public-priority list.
   replaceList(next, "publicForeignPolicy", draft.publicForeignPolicyText, 16);
 
   const influence = optionalNumber(draft.influencePercent);
   const influenceLabel = clean(draft.influenceLabel);
   if (influence == null && !influenceLabel) delete next.influence;
-  else next.influence = {
-    ...(next.influence && typeof next.influence === "object" ? next.influence : {}),
-    ...(influence == null ? {} : { percent: influence }),
-    ...(influenceLabel ? { label: influenceLabel } : {}),
-  };
+  else {
+    next.influence = { ...(next.influence && typeof next.influence === "object" ? next.influence : {}) };
+    if (influence == null) delete next.influence.percent;
+    else next.influence.percent = influence;
+    if (!influenceLabel) delete next.influence.label;
+    else next.influence.label = influenceLabel;
+    if (influence !== (base?.influence?.percent ?? null) && ["generated-estimate", "native-fallback-estimate"].includes(next.influence.basis)) next.influence.basis = "authored";
+  }
   return next;
 };
 
@@ -369,11 +391,27 @@ export const applyPoliticalEditorStateToWorld = (world, polityKey, editor) => {
   replaceText(government, "status", editor?.governmentStatus);
   replaceText(government, "coalitionName", editor?.coalitionName);
   if (Object.prototype.hasOwnProperty.call(editor || {}, "legislature")) replaceText(government, "legislature", editor.legislature);
-  if (Object.prototype.hasOwnProperty.call(editor || {}, "nextElection")) replaceText(government, "nextElection", editor.nextElection);
+  const oldTypedSchedule = government.nextElection && typeof government.nextElection === "object" ? government.nextElection : null;
+  if (Object.hasOwn(editor || {}, "nextElectionSchedule") && !samePoliticalAuthoringValue(editor.nextElectionSchedule, oldTypedSchedule)) {
+    if (editor.nextElectionSchedule !== null) {
+      const schedule = normalizeElectionSchedule(editor.nextElectionSchedule);
+      if (!schedule || typeof schedule !== "object") throw new Error("Election schedule requires a valid date window or a reason for its status.");
+      government.nextElection = schedule;
+    } else replaceText(government, "nextElection", editor.nextElection);
+    delete government.nextElectionKind;
+  } else if (Object.prototype.hasOwnProperty.call(editor || {}, "nextElection") && clean(editor.nextElection) !== electionScheduleLabel(government.nextElection)) {
+    replaceText(government, "nextElection", editor.nextElection);
+    delete government.nextElectionKind;
+  }
   if (Object.prototype.hasOwnProperty.call(editor || {}, "legislatureSeats")) {
     const seats = optionalSeatCount(editor.legislatureSeats, "Legislature seats");
     if (seats === null || seats === 0) delete government.legislatureSeats;
     else government.legislatureSeats = seats;
+  }
+  for (const [key,label] of [["legislatureVacancies","Vacant seats"],["legislatureIndependentSeats","Independent seats not represented by parties"]]) {
+    if (!Object.hasOwn(editor || {}, key)) continue;
+    const count = optionalSeatCount(editor[key], label);
+    if (count === null) delete government[key]; else government[key] = count;
   }
   const hos = preserveOfficeholder(existing?.government?.headOfState, editor?.headOfState);
   const hog = preserveOfficeholder(existing?.government?.headOfGovernment, editor?.headOfGovernment);
@@ -433,7 +471,7 @@ export const applyPoliticalEditorStateToWorld = (world, polityKey, editor) => {
   if (Object.keys(perceptions).length) draftActor.perceptions = perceptions;
   else delete draftActor.perceptions;
 
-  const normalized = normalizePoliticalActorRecord(draftActor, existingKey);
+  const normalized = reconcilePoliticalAuthoringProvenance(normalizePoliticalActorRecord(existingActor, existingKey), normalizePoliticalActorRecord(draftActor, existingKey));
   const actors = normalizePoliticalActors(world.politicalActors);
   actors.byPolity[existingKey] = normalized;
   world.politicalActors = actors;

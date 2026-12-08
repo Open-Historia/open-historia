@@ -1,6 +1,7 @@
 /*! Open Historia — portions (standalone map-editor mode) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import UI from "./Game/GameUI/main.jsx";
+import { useDiscordPresence } from "./runtime/discordPresence.js";
 import { enterActiveGameFromOutside } from "./Game/GameUI/libraryBar.jsx";
 
 // Lazy so OpenLayers is only fetched when the editor is actually opened.
@@ -118,6 +119,14 @@ function GameApp() {
     holdMusicBehindDoor(true);
     return "deciding";
   });
+  const [parting, setParting] = useState(false);
+  useEffect(() => {
+    if (door === "deciding" || (door === "shut" && !parting)) {
+      holdMusicBehindDoor(true);
+      return () => holdMusicBehindDoor(false);
+    }
+    return undefined;
+  }, [door, parting]);
   // The first-time setup (GameUI/FirstSetup.jsx) comes before the door, once a
   // device: on a new install and the first time a build with it runs. The door
   // shuts behind it whatever the build, so the setup always gives onto it.
@@ -153,7 +162,6 @@ function GameApp() {
     if (asked) return { updates: asked, preview: true };
     return { updates: buildShowsUpdateNotices(import.meta.env) ? pendingUpdates() : [], preview: false };
   });
-  const [parting, setParting] = useState(false);
   const closeNotice = useCallback(() => setNotice((now) => ({ updates: [], preview: now.preview })), []);
   const letMusicIn = useCallback(() => {
     setParting(true);
@@ -170,12 +178,20 @@ function GameApp() {
     doorGone();
   }, [doorGone]);
   const [isGlobeEnabled, setIsGlobeEnabled] = useState(() => {
-    const saved = localStorage.getItem("Globe");
-    return saved !== null ? JSON.parse(saved) : false;
+    try {
+      const saved = localStorage.getItem("Globe");
+      return saved !== null ? Boolean(JSON.parse(saved)) : false;
+    } catch {
+      return false;
+    }
   });
   const [isTerrainEnabled, setIsTerrainEnabled] = useState(() => {
-    const saved = localStorage.getItem("Terrain");
-    if (saved !== null) return JSON.parse(saved);
+    try {
+      const saved = localStorage.getItem("Terrain");
+      if (saved !== null) return Boolean(JSON.parse(saved));
+    } catch {
+      /* ignore corrupt storage */
+    }
     // Terrain is the map's most memory-hungry option: off to start with on the
     // devices the rest of the map treats as short of memory (deviceProfile.js).
     return !isConstrainedDevice();
@@ -204,11 +220,11 @@ function GameApp() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("Globe", JSON.stringify(isGlobeEnabled));
+    try { localStorage.setItem("Globe", JSON.stringify(isGlobeEnabled)); } catch { /* ignore */ }
   }, [isGlobeEnabled]);
 
   useEffect(() => {
-    localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled));
+    try { localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled)); } catch { /* ignore */ }
   }, [isTerrainEnabled]);
 
   // The startup screen ends when the main menu has what it needs, which is the
@@ -321,6 +337,16 @@ function GameApp() {
   );
 }
 
+// The standalone route has no game HUD to publish its activity.
+function StandaloneMapEditor() {
+  useDiscordPresence({ scene: "map-editor" });
+  return (
+    <Suspense fallback={<div style={{ position: "fixed", inset: 0, background: "#111113" }} />}>
+      <MapEditor />
+    </Suspense>
+  );
+}
+
 // Standalone modes are isolated behind URL flags so the real game is untouched:
 //   ?editor=1  -> the OpenLayers map editor (author custom maps)
 // Flags are read once at render time, so hook order stays consistent.
@@ -331,9 +357,9 @@ function App() {
       : new URLSearchParams();
   if (params.has("editor")) {
     return (
-      <Suspense fallback={<div style={{ position: "fixed", inset: 0, background: "#111113" }} />}>
-        <MapEditor />
-      </Suspense>
+      <ErrorBoundary>
+        <StandaloneMapEditor />
+      </ErrorBoundary>
     );
   }
   // Wrap the game view (not the editor route, which has its own Suspense fallback)
