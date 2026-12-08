@@ -45,7 +45,8 @@ export const PROGRAM_MESSAGE_EVENT = "oh:program-message";
 // A program's questions changed (asked, answered): the questions are in the world.
 export const PROGRAM_ASKS_EVENT = "oh:program-asks";
 // A message from a mod's game side to its sprites: { modId, action: "sendToStage", text }
-// (programs/SpriteLayer.jsx hands it on).
+// (programs/SpriteLayer.jsx hands it on); and one from a mod's game side to the
+// other mods' sprites: { modId (the sender's), action: "modMessage", from (its name), text }.
 export const PROGRAM_UI_EVENT = "oh:program-ui";
 
 const BATCH_DELAY_MS = 400;
@@ -83,6 +84,7 @@ export const startProgramRuntime = (game = {}) => {
   let running = false;
   let again = false;
   let catalog = [];
+  let modNames = new Map();
   const unsubscribers = [];
 
   const readings = () => ({
@@ -192,6 +194,7 @@ export const startProgramRuntime = (game = {}) => {
     // The scenario's own mods first, then the general ones in their order.
     const mods = [...scenarioModsForGame(docs.world?.scenarioMods), ...gameModsFrom(docs.game?.mods)];
     setActiveGameMods(mods);
+    modNames = new Map(mods.map((mod) => [String(mod.id), clean(mod.name, 80)]));
     // Which of its scenario's mods the game runs, kept in its save beside its general ones.
     const records = scenarioModRecords(docs.world?.scenarioMods);
     if (JSON.stringify(records) !== JSON.stringify(docs.game?.scenarioMods ?? [])) {
@@ -261,6 +264,14 @@ export const startProgramRuntime = (game = {}) => {
       schedule();
       return true;
     },
+    // A mod's sprites told the other mods something (sendToMods): their game sides hear it with
+    // the next batch (their sprites heard it on the page already).
+    fromStageToMods: (modId, text) => {
+      if (!session || !modNames.has(String(modId))) return false;
+      session.modMessage(modId, modNames.get(String(modId)), text);
+      schedule();
+      return true;
+    },
     stageContext: (modId) => {
       if (!session) return null;
       const docs = readings();
@@ -287,5 +298,7 @@ export const answerProgramQuestion = (ask, choice) => Boolean(active?.answer(ask
 export const pressModPanelButton = (modId, panel, button) => Boolean(active?.press(modId, panel, button));
 // A mod's stage sent its game side a message (sendToGame).
 export const sendStageMessageToGame = (modId, text) => Boolean(active?.fromStage(modId, text));
+// A mod's sprites sent the game's other mods a message (sendToMods): to their game sides.
+export const sendStageMessageToMods = (modId, text) => Boolean(active?.fromStageToMods(modId, text));
 // What a mod's stage reads of the world: { player, game, reader }, or null with no game running.
 export const stageWorldContext = (modId) => active?.stageContext(modId) ?? null;

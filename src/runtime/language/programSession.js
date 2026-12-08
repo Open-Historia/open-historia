@@ -19,7 +19,10 @@
 // Bounded: a program's own changes are triggers too (it may answer a region it
 // moved), but a run of changes nobody else made stops after CASCADE_MOST
 // writes until time passes again, and each batch carries at most
-// CASCADE_ROUNDS rounds of the triggers its own actions raise.
+// CASCADE_ROUNDS rounds of the triggers its own actions raise. A message from
+// one mod to the others (sendToMods) is such a trigger: it is heard in the
+// next round, never in the one that sent it, so mods answering each other go
+// CASCADE_ROUNDS deep in a batch and no further.
 //
 // Pure, and loads in plain Node.
 
@@ -172,6 +175,13 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     pressButton: (modId, panel, button) => queueFor(modId, { type: "panel_button", targetMod: String(modId), payload: { panel: String(panel), button: String(button) } }),
     // A message from a mod's sprites (sendToGame).
     stageMessage: (modId, text) => queueFor(modId, { type: "stage_message", targetMod: String(modId), payload: { text: String(text).slice(0, 600) } }),
+    // A message from a mod's sprites to the game's other mods (sendToMods): their game sides hear it.
+    modMessage(modId, name, text) {
+      const from = String(modId);
+      if (queued.filter((entry) => entry.type === "mod_message" && entry.fromMod === from).length >= MOST_QUEUED_PER_MOD) return false;
+      queued.push({ type: "mod_message", fromMod: from, payload: { from: clean(name, 80), text: clean(text, 600) } });
+      return true;
+    },
     // What a mod's stage reads of the world now: { player, game, reader }.
     stageContext(docs, modId) {
       const facts = factsOf(docs);

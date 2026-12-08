@@ -14,13 +14,19 @@
 // whose doNormalJob presses the button for real. Nothing a mod carries runs
 // as code here.
 //
+// A sprite attached to another (attachTo, scrollWith) comes with the box it is
+// cut to (`clip`): it is drawn inside a box of that place and size that hides
+// what spills out, its speech bubble too. A mod's message to the other mods
+// (sendToMods) is handed to every other mod's sprites here, and to their game
+// sides through programRuntime.js; nothing new goes over the network.
+//
 // With no mod that has sprites or changes a button, this draws nothing,
 // watches nothing and leaves the game's style alone.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createStageEngine, keyName } from "../../../runtime/language/stageEngine.js";
 import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
-import { PROGRAM_MESSAGE_EVENT, PROGRAM_UI_EVENT, sendStageMessageToGame, stageWorldContext } from "../../../runtime/language/programRuntime.js";
+import { PROGRAM_MESSAGE_EVENT, PROGRAM_UI_EVENT, sendStageMessageToGame, sendStageMessageToMods, stageWorldContext } from "../../../runtime/language/programRuntime.js";
 import { ACHIEVEMENT_UNLOCKED_EVENT } from "../../../runtime/achievements/events.js";
 import { applyParts, partRect, pressPart, rememberLayout, watchPartClicks } from "../../../runtime/ui/uiParts.js";
 import { subscribeUiTheme, uiThemeForMods } from "../../../runtime/uiTheme.js";
@@ -103,7 +109,8 @@ const typing = (target) => Boolean(target?.closest?.("input, textarea, select, [
 // One sprite as the page draws it.
 // A tinted sprite is its picture multiplied by the colour, cut to the picture's own outline
 // (white becomes the colour, shades keep their shading, what was see-through stays so).
-const SpriteImage = ({ sprite, width, height, layer, info = null }) => (sprite.tint && info ? (
+// `shift`: the corner of the box it is drawn in (a sprite cut to a box is drawn inside that box).
+const SpriteImage = ({ sprite, width, height, layer, info = null, shift = NO_SHIFT }) => (sprite.tint && info ? (
   <div
     data-oh-sprite={sprite.name}
     style={{
@@ -113,13 +120,13 @@ const SpriteImage = ({ sprite, width, height, layer, info = null }) => (sprite.t
       backgroundSize: "100% 100%",
       filter: sprite.brightness ? `brightness(${Math.max(0, 100 + sprite.brightness)}%)` : undefined,
       height: info.height,
-      left: width / 2 + sprite.x,
+      left: width / 2 + sprite.x - shift.left,
       maskImage: `url("${sprite.picture}")`,
       maskSize: "100% 100%",
       opacity: (100 - sprite.ghost) / 100,
       pointerEvents: "auto",
       position: "absolute",
-      top: height / 2 - sprite.y,
+      top: height / 2 - sprite.y - shift.top,
       transform: `translate(-50%, -50%) rotate(${sprite.angle}deg) scale(${(sprite.mirrored ? -1 : 1) * (sprite.size / 100)}, ${sprite.size / 100})`,
       userSelect: "none",
       WebkitMaskImage: `url("${sprite.picture}")`,
@@ -136,17 +143,37 @@ const SpriteImage = ({ sprite, width, height, layer, info = null }) => (sprite.t
     src={sprite.picture}
     style={{
       filter: sprite.brightness ? `brightness(${Math.max(0, 100 + sprite.brightness)}%)` : undefined,
-      left: width / 2 + sprite.x,
+      left: width / 2 + sprite.x - shift.left,
       opacity: (100 - sprite.ghost) / 100,
       pointerEvents: "auto",
       position: "absolute",
-      top: height / 2 - sprite.y,
+      top: height / 2 - sprite.y - shift.top,
       transform: `translate(-50%, -50%) rotate(${sprite.angle}deg) scale(${(sprite.mirrored ? -1 : 1) * (sprite.size / 100)}, ${sprite.size / 100})`,
       userSelect: "none",
       zIndex: layer,
     }}
   />
 ));
+
+const NO_SHIFT = Object.freeze({ left: 0, top: 0 });
+// The box an attached sprite is cut to, on the page: { left, top, width, height } in pixels of the
+// sprites' own box. (The engine gives its middle and size, y up.)
+export const clipFrame = (clip, width, height) => ({
+  left: width / 2 + clip.x - clip.width / 2,
+  top: height / 2 - clip.y - clip.height / 2,
+  width: Math.max(0, clip.width),
+  height: Math.max(0, clip.height),
+});
+// What is drawn of a sprite cut to a box: only what lies inside the box.
+const Clipped = ({ clip, width, height, layer, children }) => {
+  if (!clip) return children(NO_SHIFT);
+  const frame = clipFrame(clip, width, height);
+  return (
+    <div style={{ height: frame.height, left: frame.left, overflow: "hidden", pointerEvents: "none", position: "absolute", top: frame.top, width: frame.width, zIndex: layer }}>
+      {children(frame)}
+    </div>
+  );
+};
 
 const bubble = { background: "#ffffff", border: "1.5px solid #5a5a62", borderRadius: "9px", color: "#111114", fontSize: "0.8rem", fontWeight: 600, maxWidth: "14rem", padding: "0.3rem 0.55rem", pointerEvents: "none", position: "absolute", transform: "translate(-50%, -100%)", zIndex: 9000 };
 
@@ -157,7 +184,7 @@ const bubble = { background: "#ffffff", border: "1.5px solid #5a5a62", borderRad
  * `live` (reads the world, sends to the game: a game is open); `onLog(lines)`;
  * `onToGame(text)`, `onMessage(text)`; `keysFrom` ("window" or "self").
  */
-export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = null, onMessage = null, onParts = null, onLog = null, keysFrom = "window", inbox = null, clickSink = null }) => {
+export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = null, onMessage = null, onToMods = null, onParts = null, onLog = null, keysFrom = "window", inbox = null, clickSink = null }) => {
   const stage = mod?.stage ?? null;
   const [decoded, setDecoded] = useState(null);
   const [shot, setShot] = useState(null);
@@ -168,7 +195,7 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
   const input = useRef({ keysDown: new Set(), pressed: [], clicks: [], mouse: { x: 0, y: 0, down: false } });
   const pictures = useMemo(() => picturesOfStage(stage), [stage]);
   const callbacks = useRef({});
-  callbacks.current = { onToGame, onMessage, onParts, onLog, parts };
+  callbacks.current = { onToGame, onMessage, onToMods, onParts, onLog, parts };
   // Clicks from outside (on one of the game's buttons) are handed in here.
   useEffect(() => {
     if (!clickSink) return undefined;
@@ -214,6 +241,7 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
       theme: () => uiThemeForMods(),
       onSound: (event) => (event.action === "play" ? sounds.play(event.sound, event.volume) : event.action === "stop" ? sounds.stop() : sounds.volume(event.volume)),
       onToGame: (text) => (callbacks.current.onToGame ? callbacks.current.onToGame(text) : live && sendStageMessageToGame(mod.id, text)),
+      onToMods: (text) => callbacks.current.onToMods?.(text),
       onMessage: (text) => (callbacks.current.onMessage ? callbacks.current.onMessage(text) : window.dispatchEvent(new CustomEvent(PROGRAM_MESSAGE_EVENT, { detail: { kind: "toast", title: "", text, source: { kind: "mod", name: mod.name } } }))),
     });
     engineRef.current = engine;
@@ -252,7 +280,8 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
-    const stopInbox = inbox?.subscribe?.((text) => engine.receive(text));
+    // From the mod's own game side (a text alone), or from another mod (with its name).
+    const stopInbox = inbox?.subscribe?.((text, from) => (from === undefined ? engine.receive(text) : engine.hear("mod_message", { from, text })));
     const onUnlocked = (event) => live && event.detail?.id && engine.hear("achievement_unlocked", { achievement: String(event.detail.id), global: event.detail.scenario !== true });
     window.addEventListener(ACHIEVEMENT_UNLOCKED_EVENT, onUnlocked);
     // The player put on another theme: sprites that dress to it hear so.
@@ -337,10 +366,18 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
   const sprites = shot?.sprites ?? [];
   return (
     <div onClick={through} ref={boxRef} style={{ inset: 0, outline: "none", overflow: "hidden", pointerEvents: "none", position: "absolute" }} tabIndex={keysFrom === "self" ? 0 : undefined}>
-      {sprites.map((sprite, layer) => (sprite.shown && sprite.picture ? <SpriteImage height={screen.height} info={decoded?.get(sprite.picture)} key={sprite.name} layer={layer + 1} sprite={sprite} width={screen.width} /> : null))}
+      {sprites.map((sprite, layer) => (sprite.shown && sprite.picture ? (
+        <Clipped clip={sprite.clip} height={screen.height} key={sprite.name} layer={layer + 1} width={screen.width}>
+          {(shift) => <SpriteImage height={screen.height} info={decoded?.get(sprite.picture)} layer={layer + 1} shift={shift} sprite={sprite} width={screen.width} />}
+        </Clipped>
+      ) : null))}
       {sprites.filter((sprite) => sprite.shown && sprite.say).map((sprite) => {
         const info = decoded?.get(sprite.picture);
-        return <div data-no-translate="" key={`say-${sprite.name}`} style={{ ...bubble, left: screen.width / 2 + sprite.x, top: screen.height / 2 - sprite.y - ((info?.height ?? 0) * sprite.size) / 200 - 6 }}>{sprite.say}</div>;
+        return (
+          <Clipped clip={sprite.clip} height={screen.height} key={`say-${sprite.name}`} layer={bubble.zIndex} width={screen.width}>
+            {(shift) => <div data-no-translate="" style={{ ...bubble, left: screen.width / 2 + sprite.x - shift.left, top: screen.height / 2 - sprite.y - ((info?.height ?? 0) * sprite.size) / 200 - 6 - shift.top }}>{sprite.say}</div>}
+          </Clipped>
+        );
       })}
       {(shot?.texts ?? []).map((entry) => (
         <div data-no-translate="" key={`text-${entry.label}`} style={{ color: "#ffffff", fontSize: "1rem", fontWeight: 750, left: screen.width / 2 + entry.x, pointerEvents: "none", position: "absolute", textShadow: "0 0 3px rgba(0,0,0,0.9), 0 1px 2px rgba(0,0,0,0.9)", top: screen.height / 2 - entry.y, transform: "translate(-50%, -50%)", whiteSpace: "nowrap", zIndex: 9001 }}>{entry.text}</div>
@@ -390,6 +427,10 @@ const SpriteLayer = ({ hidden = false }) => {
   useEffect(() => {
     const onUi = (event) => {
       if (event.detail?.action === "sendToStage") inboxes.current.get(event.detail.modId)?.forEach((listener) => listener(event.detail.text));
+      // A mod's game side told the other mods something: every other mod's sprites hear it.
+      if (event.detail?.action === "modMessage") {
+        for (const [modId, listeners] of inboxes.current) if (modId !== event.detail.modId) listeners.forEach((listener) => listener(event.detail.text, String(event.detail.from ?? "")));
+      }
     };
     window.addEventListener(PROGRAM_UI_EVENT, onUi);
     return () => window.removeEventListener(PROGRAM_UI_EVENT, onUi);
@@ -417,10 +458,15 @@ const SpriteLayer = ({ hidden = false }) => {
     for (const mod of withSprites) for (const part of changed.current.get(mod.id) ?? []) merged.set(part.part, part);
     applyParts([...merged.values()]);
   };
+  // A mod's sprites told the other mods something: their sprites hear it here, their game sides through the runtime.
+  const onToMods = (mod, text) => {
+    for (const [modId, listeners] of inboxes.current) if (modId !== mod.id) listeners.forEach((listener) => listener(text, String(mod.name ?? "")));
+    sendStageMessageToMods(mod.id, text);
+  };
   return (
     <div style={{ inset: 0, pointerEvents: "none", position: "fixed", zIndex: LAYER_Z }}>
       {withSprites.map((mod) => (
-        <GameModSprites engines={engines} inboxes={inboxes} key={mod.id} mod={mod} onParts={onParts} screen={screen} />
+        <GameModSprites engines={engines} inboxes={inboxes} key={mod.id} mod={mod} onParts={onParts} onToMods={onToMods} screen={screen} />
       ))}
     </div>
   );
@@ -428,7 +474,7 @@ const SpriteLayer = ({ hidden = false }) => {
 
 const PAGE_PARTS = { rect: partRect, press: pressPart };
 // One mod's sprites in the game: its inbox from its game side, its clicks on the game's buttons, achievements heard.
-const GameModSprites = ({ mod, screen, onParts, inboxes, engines }) => {
+const GameModSprites = ({ mod, screen, onParts, onToMods, inboxes, engines }) => {
   const sink = useRef(null);
   const inbox = useMemo(() => {
     const listeners = new Set();
@@ -444,7 +490,7 @@ const GameModSprites = ({ mod, screen, onParts, inboxes, engines }) => {
       all.delete(mod.id);
     };
   }, [mod.id, inbox, inboxes, engines]);
-  return <ModSprites inbox={inbox} mod={mod} onParts={onParts} clickSink={sink} parts={PAGE_PARTS} screen={screen} />;
+  return <ModSprites inbox={inbox} mod={mod} onParts={onParts} onToMods={(text) => onToMods(mod, text)} clickSink={sink} parts={PAGE_PARTS} screen={screen} />;
 };
 
 export default SpriteLayer;

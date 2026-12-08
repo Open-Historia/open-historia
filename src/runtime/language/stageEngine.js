@@ -26,7 +26,17 @@
 //     touch, whether a sprite lies on a colour of the sprites under it;
 //   - messages among sprites (broadcast), and to and from the mod's game side
 //     (sendToGame / "when game message"), whose programs may change the
-//     world. Sprites only read it.
+//     world. Sprites only read it;
+//   - following: a sprite attached to another (attachTo, scrollWith) is placed
+//     from the other's middle, is drawn only while the other is on the screen,
+//     and is cut to the other's box (snapshot's `clip`), so a mod's page inside
+//     one of the game's panels moves, shows and hides with the panel;
+//   - coming and going: "sprite appeared" and "sprite gone" when a sprite, or a
+//     game part the stage names, comes onto the screen or leaves it. The parts
+//     watched are those in the mod's own list (stage.parts) and those a script
+//     names as a plain text (walked once, at the start; WATCHED_PARTS at most):
+//     a name worked out as the script runs is not watched;
+//   - messages to the other mods of the game (sendToMods / "when mod message").
 //
 // Bounded: each run of a script has its budget of steps, a frame has its own,
 // and sprites, clones, threads and texts are counted. A collision or a colour
@@ -40,6 +50,7 @@
 
 import { StepBudgetError, releaseWait, reviewWait, runThread, startThread, stepBudget, truthy } from "../achievements/interpreter.js";
 import { KINDS, STAGE_LIMITS } from "./vocabulary.js";
+import { uiPart, uiPartByName } from "../ui/uiParts.js";
 
 // The screen a mod is laid out on in the editor (the sprites' own measure is the real screen's).
 export const STAGE_WIDTH = 1280;
@@ -52,6 +63,12 @@ export const FRAME_STEPS = 120000;
 // Rounds of messages answered within one frame (a broadcast heard, which broadcasts...).
 const MESSAGE_ROUNDS = 8;
 const MAX_TO_GAME_PER_FRAME = 8;
+// Messages one mod's sprites send the other mods in one frame; the rest are dropped, and the log says so.
+export const MAX_TO_MODS_PER_FRAME = 40;
+// How many sprites deep one may follow another (a follows b follows c ...).
+const FOLLOW_DEPTH = 8;
+// The game parts a stage watches for coming and going, beyond those it lists as its own.
+export const WATCHED_PARTS = 100;
 // Pixels a collision or colour test looks at for one step of its script's budget.
 export const PIXELS_PER_STEP = 16;
 // The lines the log keeps (its latest).
@@ -94,7 +111,7 @@ export const anchorPoint = (anchor, width, height) => {
 
 // Every value the engine answers (the rest are the world's).
 const STAGE_VALUES = new Set(["spriteX", "spriteY", "spriteSize", "spriteDirection", "spriteCostume", "costumeNumber", "spriteShown", "spriteExists",
-  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "screenWidth", "screenHeight", "typedAnswer", "volume", "themeColor", "themeName"]);
+  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "screenWidth", "screenHeight", "typedAnswer", "volume", "themeColor", "themeName", "attachedTo"]);
 
 // A key as the sprites name it: "space", "left", "right", "up", "down", "enter", or a letter or digit.
 export const keyName = (key) => {
@@ -115,11 +132,11 @@ export const keyName = (key) => {
  * sprites' measure), press(id) } for the game's own buttons.
  * `reader`: the world's reads ({ has, read }), or null; `context`: { player, game }.
  * Each may be a function, asked again every frame, so the sprites read the world as it is now.
- * `onToGame(text)`, `onMessage(text)`: what the sprites send out.
+ * `onToGame(text)`, `onMessage(text)`, `onToMods(text)`: what the sprites send out.
  * `onSound({ action: "play" | "stop" | "volume", sound?, volume })`: what the page plays;
  * `sounds.duration(sound)`: how many seconds a sound lasts (for "play until done").
  */
-export const createStageEngine = ({ stage = {}, programs = null, pictures = { info: () => null }, parts = null, reader = null, context = {}, sounds = null, theme = null, onSound = () => {}, random = Math.random, width: firstWidth = STAGE_WIDTH, height: firstHeight = STAGE_HEIGHT, onToGame = () => {}, onMessage = () => {} } = {}) => {
+export const createStageEngine = ({ stage = {}, programs = null, pictures = { info: () => null }, parts = null, reader = null, context = {}, sounds = null, theme = null, onSound = () => {}, random = Math.random, width: firstWidth = STAGE_WIDTH, height: firstHeight = STAGE_HEIGHT, onToGame = () => {}, onMessage = () => {}, onToMods = () => {} } = {}) => {
   let width = clamp(Math.round(finite(firstWidth, STAGE_WIDTH)), 120, 10000);
   let height = clamp(Math.round(finite(firstHeight, STAGE_HEIGHT)), 90, 10000);
   const originals = (Array.isArray(stage.sprites) ? stage.sprites : []).filter((entry) => isRecord(entry) && clean(entry.name));
@@ -151,7 +168,12 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
   // Triggers a busy frame left for the next one.
   let carried = [];
   let toGameThisFrame = 0;
+  let toModsThisFrame = 0;
   let current = null;
+  // Where the game's parts are, asked once a frame while a frame runs.
+  let rects = null;
+  // What was on the screen at the last look: name -> true.
+  let onScreenBefore = new Map();
   let cloneCount = 0;
   let volume = 100;
   // A sound by its name: the script's own sprite's first, then any sprite's.
@@ -245,6 +267,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       tint: "",
       brightness: 0,
       say: "",
+      follow: null,
     };
   };
   // One of the game's own buttons: where the game puts it, moved by (x, y) from
@@ -268,14 +291,62 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     tint: "",
     brightness: 0,
     say: "",
+    follow: null,
   });
 
   // --- geometry -------------------------------------------------------------------
 
-  const homeOf = (sprite) => (sprite.part ? parts?.rect?.(sprite.part) ?? null : null);
-  const xOf = (sprite) => (sprite.part ? (homeOf(sprite)?.x ?? 0) + sprite.dx : sprite.x);
-  const yOf = (sprite) => (sprite.part ? (homeOf(sprite)?.y ?? 0) + sprite.dy : sprite.y);
+  const rectOf = (id) => {
+    if (!rects) return parts?.rect?.(id) ?? null;
+    if (!rects.has(id)) rects.set(id, parts?.rect?.(id) ?? null);
+    return rects.get(id);
+  };
+  const homeOf = (sprite) => (sprite.part ? rectOf(sprite.part) : null);
+  // What a sprite follows: one of the stage's sprites, or a game part the stage does not list.
+  const followed = (sprite) => {
+    const follow = sprite.follow;
+    if (!follow) return null;
+    if (follow.part) {
+      const listed = [...sprites.values()].find((other) => other.part === follow.part);
+      return listed ? { sprite: listed } : { part: follow.part };
+    }
+    const other = sprites.get(follow.to);
+    return other && other !== sprite ? { sprite: other } : { gone: true };
+  };
+  // Where the followed one's middle is ({ x, y }), and how far it has scrolled since the sprite was
+  // attached; while it is away, where it last was.
+  const anchorOf = (sprite, depth = 0) => {
+    const follow = sprite.follow;
+    if (!follow) return { x: 0, y: 0 };
+    const target = depth < FOLLOW_DEPTH ? followed(sprite) : null;
+    let at = null;
+    let home = null;
+    if (target?.sprite) {
+      home = target.sprite.part ? homeOf(target.sprite) : null;
+      if (!target.sprite.part || home) at = { x: xOf(target.sprite, depth + 1), y: yOf(target.sprite, depth + 1) };
+    } else if (target?.part) {
+      home = rectOf(target.part);
+      if (home) at = { x: home.x, y: home.y };
+    }
+    if (at && follow.scroll && home) {
+      // The part's content moved up by its scrollTop (y is up here), and left by its scrollLeft.
+      at = { x: at.x - (finite(home.scrollX) - follow.scrollX), y: at.y + (finite(home.scrollY) - follow.scrollY) };
+    }
+    if (at) follow.last = at;
+    return follow.last ?? { x: 0, y: 0 };
+  };
+  const xOf = (sprite, depth = 0) => (sprite.part ? (homeOf(sprite)?.x ?? 0) + sprite.dx : sprite.follow ? anchorOf(sprite, depth).x + sprite.x : sprite.x);
+  const yOf = (sprite, depth = 0) => (sprite.part ? (homeOf(sprite)?.y ?? 0) + sprite.dy : sprite.follow ? anchorOf(sprite, depth).y + sprite.y : sprite.y);
   const present = (sprite) => Boolean(sprite) && (!sprite.part || Boolean(homeOf(sprite)));
+  // On the screen: there, shown, and (attached) what it follows on the screen too.
+  const onScreen = (sprite, depth = 0) => {
+    if (!present(sprite) || !sprite.shown) return false;
+    if (!sprite.follow) return true;
+    if (depth >= FOLLOW_DEPTH) return false;
+    const target = followed(sprite);
+    if (target?.sprite) return onScreen(target.sprite, depth + 1);
+    return Boolean(target?.part) && Boolean(rectOf(target.part));
+  };
   const place = (sprite, x, y) => {
     const nx = clamp(finite(x), -20000, 20000);
     const ny = clamp(finite(y), -20000, 20000);
@@ -283,6 +354,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       const home = homeOf(sprite);
       sprite.dx = nx - (home?.x ?? 0);
       sprite.dy = ny - (home?.y ?? 0);
+    } else if (sprite.follow) {
+      const anchor = anchorOf(sprite);
+      sprite.x = nx - anchor.x;
+      sprite.y = ny - anchor.y;
     } else {
       sprite.x = nx;
       sprite.y = ny;
@@ -344,6 +419,37 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     const y = yOf(sprite);
     return { left: x - rx, right: x + rx, bottom: y - ry, top: y + ry };
   };
+  // The box an attached sprite is cut to: what it follows, and what that one is cut to in turn.
+  // { left, right, bottom, top }, or null for a sprite that is cut to nothing.
+  const clipOf = (sprite, depth = 0) => {
+    if (!sprite.follow || sprite.part || depth >= FOLLOW_DEPTH) return null;
+    const target = followed(sprite);
+    let box = null;
+    if (target?.sprite) {
+      if (!present(target.sprite)) return null;
+      const own = boxOf(target.sprite);
+      const outer = clipOf(target.sprite, depth + 1);
+      box = outer ? { left: Math.max(own.left, outer.left), right: Math.min(own.right, outer.right), bottom: Math.max(own.bottom, outer.bottom), top: Math.min(own.top, outer.top) } : own;
+    } else if (target?.part) {
+      const home = rectOf(target.part);
+      if (!home) return null;
+      box = { left: home.x - home.width / 2, right: home.x + home.width / 2, bottom: home.y - home.height / 2, top: home.y + home.height / 2 };
+    }
+    return box;
+  };
+  const insideClip = (sprite, px, py) => {
+    const clip = clipOf(sprite);
+    return !clip || (px >= clip.left && px <= clip.right && py >= clip.bottom && py <= clip.top);
+  };
+  // The sprite's opaque pixel at a point of the screen, where it is drawn (not cut away).
+  const solidAt = (sprite, info, px, py) => insideClip(sprite, px, py) && opaqueAt(sprite, info, px, py);
+  // The name a script reads for what a sprite follows.
+  const followName = (sprite) => {
+    const target = sprite?.follow ? followed(sprite) : null;
+    if (target?.sprite) return target.sprite.name;
+    if (target?.part) return uiPart(target.part)?.name ?? "";
+    return "";
+  };
   // Points over a box, at most SAMPLES of them.
   const samplesOver = (box, visit) => {
     const w = box.right - box.left;
@@ -359,7 +465,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
   const underneath = (px, py, except) => {
     for (let at = order.length - 1; at >= 0; at -= 1) {
       const sprite = sprites.get(order[at]);
-      if (!sprite || sprite === except || !sprite.shown || sprite.part) continue;
+      if (!sprite || sprite === except || sprite.part || !onScreen(sprite) || !insideClip(sprite, px, py)) continue;
       const color = colorAt(sprite, infoOf(sprite), px, py);
       if (color) return color;
     }
@@ -368,29 +474,29 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
 
   const touching = (name, otherName) => {
     const sprite = spriteOf(name);
-    if (!present(sprite) || !sprite.shown) return false;
+    if (!onScreen(sprite)) return false;
     const info = infoOf(sprite);
     const other = fold(otherName);
     if (other === "edge") {
       const box = boxOf(sprite, info);
       return box.left <= -width / 2 || box.right >= width / 2 || box.bottom <= -height / 2 || box.top >= height / 2;
     }
-    if (other === "mouse") return opaqueAt(sprite, info, mouse.x, mouse.y);
+    if (other === "mouse") return solidAt(sprite, info, mouse.x, mouse.y);
     const target = spriteOf(otherName);
-    if (!present(target) || target === sprite || !target.shown) return false;
+    if (target === sprite || !onScreen(target)) return false;
     const targetInfo = infoOf(target);
     const a = boxOf(sprite, info);
     const b = boxOf(target, targetInfo);
     const box = { left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), bottom: Math.max(a.bottom, b.bottom), top: Math.min(a.top, b.top) };
-    return samplesOver(box, (x, y) => opaqueAt(sprite, info, x, y) && opaqueAt(target, targetInfo, x, y));
+    return samplesOver(box, (x, y) => solidAt(sprite, info, x, y) && solidAt(target, targetInfo, x, y));
   };
   const touchingColor = (name, colorText) => {
     const sprite = spriteOf(name);
     const wanted = hexColor(colorText);
-    if (!present(sprite) || !sprite.shown || !wanted) return false;
+    if (!onScreen(sprite) || !wanted) return false;
     const info = infoOf(sprite);
     return samplesOver(boxOf(sprite, info), (x, y) => {
-      if (!opaqueAt(sprite, info, x, y)) return false;
+      if (!solidAt(sprite, info, x, y)) return false;
       const color = underneath(x, y, sprite);
       return Boolean(color) && Math.abs(color[0] - wanted[0]) <= 8 && Math.abs(color[1] - wanted[1]) <= 8 && Math.abs(color[2] - wanted[2]) <= 8;
     });
@@ -417,7 +523,8 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         case "spriteDirection": return sprite ? sprite.direction : 0;
         case "spriteCostume": return sprite ? clean(costumeOf(sprite)?.name, 60) : "";
         case "costumeNumber": return sprite && sprite.costumes.length ? sprite.costume + 1 : 0;
-        case "spriteShown": return Boolean(sprite?.shown) && present(sprite);
+        case "spriteShown": return onScreen(sprite);
+        case "attachedTo": return followName(sprite);
         case "spriteExists": return present(sprite);
         case "touching": return touching(args.sprite, args.other);
         case "touchingColor": return touchingColor(args.sprite, args.color);
@@ -457,7 +564,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       } while (spriteOf(name));
     }
     if (spriteOf(name)) return;
-    sprites.set(name, { ...sprite, name, clone: true, original: sprite.original, say: "" });
+    sprites.set(name, { ...sprite, name, clone: true, original: sprite.original, say: "", follow: sprite.follow ? { ...sprite.follow } : null });
     // Just under the sprite it was copied from, as Scratch puts a clone.
     const at = order.indexOf(sprite.name);
     order = [...order.slice(0, at), name, ...order.slice(at)];
@@ -471,6 +578,14 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         if (toGameThisFrame >= MAX_TO_GAME_PER_FRAME) return undefined;
         toGameThisFrame += 1;
         onToGame(clean(args.text, 600));
+        return undefined;
+      case "sendToMods":
+        toModsThisFrame += 1;
+        if (toModsThisFrame > MAX_TO_MODS_PER_FRAME) {
+          if (toModsThisFrame === MAX_TO_MODS_PER_FRAME + 1) note(`${current?.entry?.key ?? "A script"}: more than ${MAX_TO_MODS_PER_FRAME} messages to the other mods in one frame: the rest were dropped.`);
+          return undefined;
+        }
+        onToMods(clean(args.text, 600));
         return undefined;
       case "resetTimer": timerFrom = clock; return undefined;
       case "playSound": {
@@ -604,6 +719,38 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         threads = threads.filter((record) => record === current || record.owner !== sprite.name);
         if (current?.owner === sprite.name) return "stop";
         break;
+      // The sprite follows another from here on, keeping the place it has on the screen now.
+      case "attachTo":
+      case "scrollWith": {
+        // One of the game's own already sits in its panel and moves with it.
+        if (sprite.part) break;
+        const wanted = spriteOf(args.to);
+        const part = wanted ? wanted.part : uiPartByName(clean(args.to))?.id ?? "";
+        if ((!wanted && !part) || wanted === sprite) break;
+        // Never in a ring: what it would follow must not follow it.
+        let ringed = false;
+        for (let at = wanted, depth = 0; at && depth <= FOLLOW_DEPTH; depth += 1) {
+          if (at === sprite || depth === FOLLOW_DEPTH) ringed = true;
+          at = at.follow ? followed(at)?.sprite ?? null : null;
+        }
+        if (ringed) break;
+        const x = xOf(sprite);
+        const y = yOf(sprite);
+        const home = part ? rectOf(part) : null;
+        sprite.follow = { to: wanted && !part ? wanted.name : "", part, scroll: op === "scrollWith", scrollX: finite(home?.scrollX), scrollY: finite(home?.scrollY), last: null };
+        const anchor = anchorOf(sprite);
+        sprite.x = x - anchor.x;
+        sprite.y = y - anchor.y;
+        break;
+      }
+      case "detach": {
+        if (!sprite.follow) break;
+        const x = xOf(sprite);
+        const y = yOf(sprite);
+        sprite.follow = null;
+        place(sprite, x, y);
+        break;
+      }
       // One of the game's own buttons does what it always does.
       case "doNormalJob":
         if (sprite.part) parts?.press?.(sprite.part);
@@ -826,6 +973,50 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     keysDown.clear();
     cloneCount = 0;
     volume = 100;
+    onScreenBefore = new Map();
+  };
+
+  // The game parts watched for coming and going that are not sprites of the stage: those a script
+  // names as a plain text, found once.
+  const watchedParts = (() => {
+    const listed = new Set(partRows.map((row) => clean(row.part, 80)));
+    const found = new Set();
+    let looked = 0;
+    const walk = (node) => {
+      if (!node || typeof node !== "object" || found.size >= WATCHED_PARTS) return;
+      looked += 1;
+      if (looked > 200000) return;
+      if (Array.isArray(node)) {
+        for (const child of node) walk(child);
+        return;
+      }
+      if (node.op === "text" && typeof node.value === "string") {
+        const part = uiPartByName(node.value);
+        if (part && !listed.has(part.id)) found.add(part.id);
+        return;
+      }
+      for (const child of Object.values(node)) walk(child);
+    };
+    for (const entry of entries) walk(entry.program.scripts);
+    for (const entry of entries) walk(entry.program.blocks);
+    return [...found];
+  })();
+  // What is on the screen now, by the name a script knows it by.
+  const lookAround = () => {
+    const now = new Map();
+    for (const sprite of sprites.values()) if (onScreen(sprite)) now.set(sprite.name, true);
+    for (const id of watchedParts) {
+      const name = uiPart(id)?.name;
+      if (name && !now.has(name) && rectOf(id)) now.set(name, true);
+    }
+    return now;
+  };
+  // Who came and who went since the last look: their triggers, queued.
+  const watchComings = () => {
+    const now = lookAround();
+    for (const name of onScreenBefore.keys()) if (!now.has(name)) queue("sprite_gone", { sprite: name });
+    for (const name of now.keys()) if (!onScreenBefore.has(name)) queue("sprite_appeared", { sprite: name });
+    onScreenBefore = now;
   };
 
   // The triggers queued, a few rounds deep. What a full frame could not hear
@@ -851,6 +1042,12 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       if (!(error instanceof StepBudgetError)) throw error;
       note(what);
     }
+  };
+  const clipBox = (sprite) => {
+    const clip = clipOf(sprite);
+    if (!clip) return null;
+    const round = (value) => Math.round(value * 100) / 100;
+    return { x: round((clip.left + clip.right) / 2), y: round((clip.bottom + clip.top) / 2), width: round(Math.max(0, clip.right - clip.left)), height: round(Math.max(0, clip.top - clip.bottom)) };
   };
   const partsOut = () => [...sprites.values()].filter((sprite) => sprite.part).map((sprite) => ({
     part: sprite.part,
@@ -880,11 +1077,14 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       running = true;
       frameUsed = 0;
       toGameThisFrame = 0;
+      toModsThisFrame = 0;
       readWorld();
       within(() => {
         queued = [{ type: "green_flag", payload: {}, only: "" }];
         drain();
       }, "The first frame ran past its budget.");
+      // What is on the screen as the stage starts is where coming and going are counted from.
+      onScreenBefore = lookAround();
     },
     stop() {
       running = false;
@@ -902,6 +1102,8 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       frame += 1;
       frameUsed = 0;
       toGameThisFrame = 0;
+      toModsThisFrame = 0;
+      rects = new Map();
       readWorld();
       keysDown.clear();
       for (const key of input.keysDown ?? []) keysDown.add(keyName(key));
@@ -954,13 +1156,14 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
           run(record);
         }
         threads = threads.filter((record) => record.thread);
+        watchComings();
         for (const key of input.pressed ?? []) queue("key_pressed", { key: keyName(key) });
         for (const click of input.clicks ?? []) {
           const x = finite(click.x);
           const y = finite(click.y);
           const hit = click.part
             ? [...sprites.values()].find((sprite) => sprite.part === click.part)
-            : [...order].reverse().map((name) => sprites.get(name)).find((sprite) => sprite?.shown && opaqueAt(sprite, infoOf(sprite), x, y));
+            : [...order].reverse().map((name) => sprites.get(name)).find((sprite) => sprite && onScreen(sprite) && solidAt(sprite, infoOf(sprite), x, y));
           if (hit) {
             queue("sprite_clicked", { sprite: hit.name, x, y });
             queue("this_sprite_clicked", { x, y }, hit.name);
@@ -974,6 +1177,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
           carried = carried.filter((entry) => (entry.event ?? entry).type !== "frame");
         }
       }, `Frame ${frame} ran past its budget: the rest of it was skipped.`);
+      rects = null;
     },
     // The mod's game side sent the sprites a message (sendToStage).
     receive(text) {
@@ -981,7 +1185,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     },
     // Something the page heard for the sprites (an achievement unlocked): its scripts start.
     hear(type, payload) {
-      if (running && (type === "achievement_unlocked" || type === "theme_changed")) queue(type, payload ?? {});
+      if (!running) return;
+      if (type === "achievement_unlocked" || type === "theme_changed") queue(type, payload ?? {});
+      // Another mod of the game sent its message (sendToMods): heard in the next frame.
+      if (type === "mod_message") queue(type, { from: clean(payload?.from, 80), text: clean(payload?.text, 600) });
     },
     // The question the player is asked now ({ id, question }), and their answer to it.
     asking: () => asks[0] ?? null,
@@ -993,7 +1200,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     },
     // Whether a sprite (of the mod's own) is under this point: the page lets the click through otherwise.
     hitAt(x, y) {
-      const hit = [...order].reverse().map((name) => sprites.get(name)).find((sprite) => sprite?.shown && opaqueAt(sprite, infoOf(sprite), x, y));
+      const hit = [...order].reverse().map((name) => sprites.get(name)).find((sprite) => sprite && onScreen(sprite) && solidAt(sprite, infoOf(sprite), x, y));
       return hit ? hit.name : "";
     },
     // What the page draws: the mod's sprites bottom to top, the parts as they now stand, the texts.
@@ -1006,18 +1213,22 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
           name: sprite.name,
           picture: costumeOf(sprite)?.picture ?? "",
           costume: clean(costumeOf(sprite)?.name, 60),
-          x: sprite.x,
-          y: sprite.y,
+          // Where it is on the screen (an attached sprite: where following puts it).
+          x: xOf(sprite),
+          y: yOf(sprite),
           size: sprite.size,
           direction: sprite.direction,
           angle: drawnAngle(sprite),
           mirrored: mirrored(sprite),
-          shown: sprite.shown,
+          // An attached sprite is not drawn while what it follows is away.
+          shown: sprite.follow ? onScreen(sprite) : sprite.shown,
           ghost: sprite.ghost,
           brightness: sprite.brightness,
           tint: sprite.tint,
           say: sprite.say,
           clone: sprite.clone,
+          // The box an attached sprite is cut to (its middle and size, in the sprites' measure), or null.
+          clip: clipBox(sprite),
         })),
         parts: partsOut(),
         texts: [...texts.values()],

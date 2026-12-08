@@ -10,7 +10,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { DEFAULT_PART_PROGRAM, createStageEngine, keyName, solidPictures } from "./stageEngine.js";
+import { DEFAULT_PART_PROGRAM, MAX_TO_MODS_PER_FRAME, createStageEngine, keyName, solidPictures } from "./stageEngine.js";
 import { parseProgramText } from "./text.js";
 import { KINDS, WRITE_OPS } from "./vocabulary.js";
 import { blankMod, modWorldChanges, modPictureOf, normalizeMod } from "./mods.js";
@@ -604,4 +604,107 @@ test("sprites dress to the theme: its colours read, a sprite tinted, and the cha
   assert.equal(engine.snapshot().sprites[0].tint, "#78C8A1", "the sprite follows the new theme");
   engine.tick({ clicks: [{ x: 0, y: 0 }] });
   assert.equal(engine.snapshot().sprites[0].tint, "");
+});
+
+// --- Attached sprites, coming and going, messages between mods ---------------------
+
+const panelStage = (script, extra = {}) => ({
+  sprites: [
+    { name: "Page", x: 100, y: 50, costumes: costume("P") },
+    { name: "Row", x: 110, y: 40, costumes: costume("R"), program: spriteProgram(script) },
+  ],
+  ...extra,
+});
+const PICS = solidPictures({ P: { width: 200, height: 100 }, R: { width: 60, height: 20 } });
+
+test("an attached sprite follows the other from the place it had, hides with it, and is cut to its box", () => {
+  const script = 'when green flag {\n  attachTo("myself", "Page")\n}\nwhen key pressed (k) if k.key == "d" {\n  detach("myself")\n}\nwhen key pressed (k) if k.key == "m" {\n  goTo("Page", 0, 0)\n}\nwhen key pressed (k) if k.key == "h" {\n  hide("Page")\n}\nwhen key pressed (k) if k.key == "x" {\n  setX("myself", 90)\n}\nwhen message received (m) {\n  message(join(attachedTo("myself"), join("|", spriteShown("myself"))))\n}';
+  const said = [];
+  const engine = createStageEngine({ stage: panelStage(script), pictures: PICS, onMessage: (text) => said.push(text) });
+  engine.start();
+  engine.tick();
+  const row = () => engine.snapshot().sprites.find((sprite) => sprite.name === "Row");
+  assert.deepEqual([row().x, row().y], [110, 40], "it keeps its place on the screen when attached");
+  assert.deepEqual(row().clip, { x: 100, y: 50, width: 200, height: 100 }, "cut to the box of what it follows");
+  engine.tick({ pressed: ["m"] });
+  assert.deepEqual([row().x, row().y], [10, -10], "the page moved by -100 -50: so did the row");
+  assert.deepEqual(row().clip, { x: 0, y: 0, width: 200, height: 100 });
+  // Set to a place of the screen, it is there (its offset is worked out for it).
+  engine.tick({ pressed: ["x"] });
+  assert.equal(row().x, 90);
+  assert.equal(engine.hitAt(110, -10), "", "outside the page's box nothing of the row is hit");
+  assert.equal(engine.hitAt(95, -10), "Row", "inside the box it is");
+  engine.tick({ pressed: ["h"] });
+  assert.equal(row().shown, false, "not drawn while what it follows is hidden");
+  assert.equal(engine.hitAt(95, -10), "");
+  engine.tick({ pressed: ["d"] });
+  assert.equal(row().shown, true, "detached, it is its own again");
+  assert.equal(row().clip, null);
+  assert.deepEqual([row().x, row().y], [90, -10], "and stays where it was on the screen");
+});
+
+test("a sprite attached to one of the game's parts sits in it, scrolls with it and goes when it goes", () => {
+  let panel = { x: 300, y: 0, width: 200, height: 300, scrollX: 0, scrollY: 0 };
+  const script = 'when green flag {\n  goTo("myself", 300, 100)\n  scrollWith("myself", "Rostra button")\n}\nwhen sprite appeared (s) {\n  message(join("came ", s.sprite))\n}\nwhen sprite gone (s) {\n  message(join("went ", s.sprite))\n}\nwhen key pressed {\n  message(attachedTo("myself"))\n  attachTo("Page", "myself")\n  attachTo("myself", "Page")\n}';
+  const said = [];
+  const engine = createStageEngine({ stage: panelStage(script), pictures: PICS, parts: { rect: (id) => (id === "hud.rostra" ? panel : null), press: () => {} }, onMessage: (text) => said.push(text) });
+  engine.start();
+  engine.tick();
+  const row = () => engine.snapshot().sprites.find((sprite) => sprite.name === "Row");
+  assert.deepEqual([row().x, row().y, row().shown], [300, 100, true]);
+  assert.deepEqual(row().clip, { x: 300, y: 0, width: 200, height: 300 });
+  // The panel is scrolled down by 40 and moved left by 50.
+  panel = { ...panel, x: 250, scrollY: 40 };
+  engine.tick();
+  assert.deepEqual([row().x, row().y], [250, 140]);
+  assert.deepEqual(said, [], "nothing came or went");
+  // The panel closes: the part is named in a script, so it is watched; the row goes with it.
+  const open = panel;
+  panel = null;
+  engine.tick();
+  assert.equal(row().shown, false);
+  assert.deepEqual(said.sort(), ["went Rostra button", "went Row"]);
+  said.length = 0;
+  panel = open;
+  engine.tick();
+  assert.deepEqual(said.sort(), ["came Rostra button", "came Row"]);
+  assert.equal(row().shown, true);
+  // It names what it follows by its name, and never follows in a ring.
+  said.length = 0;
+  engine.tick({ pressed: ["a"] });
+  assert.deepEqual(said, ["Rostra button"]);
+  const page = () => engine.snapshot().sprites.find((sprite) => sprite.name === "Page");
+  assert.deepEqual(page().clip !== null, true, "the page follows the row");
+  assert.deepEqual(row().clip, { x: 250, y: 0, width: 200, height: 300 }, "the row still follows the part: a ring was refused");
+});
+
+test("a sprite shown or hidden is heard as coming and going, and a copy too", () => {
+  const script = 'when sprite appeared (s) if s.sprite == "Page" {\n  message("page came")\n}\nwhen sprite gone (s) if s.sprite == "Page" {\n  message("page went")\n}\nwhen key pressed (k) if k.key == "h" {\n  hide("Page")\n}\nwhen key pressed (k) if k.key == "s" {\n  show("Page")\n}';
+  const said = [];
+  const engine = createStageEngine({ stage: panelStage(script), pictures: PICS, onMessage: (text) => said.push(text) });
+  engine.start();
+  engine.tick();
+  engine.tick();
+  assert.deepEqual(said, [], "what was there at the start did not come");
+  engine.tick({ pressed: ["h"] });
+  engine.tick();
+  assert.deepEqual(said, ["page went"]);
+  engine.tick({ pressed: ["s"] });
+  engine.tick();
+  assert.deepEqual(said, ["page went", "page came"]);
+});
+
+test("sprites tell the other mods, a bounded number of times a frame, and hear them", () => {
+  const script = 'when green flag {\n  repeat 100 {\n    sendToMods("hello")\n  }\n}\nwhen mod message (m) {\n  message(join(m.from, join(": ", m.text)))\n}';
+  const sent = [];
+  const said = [];
+  const engine = createStageEngine({ stage: panelStage(script), pictures: PICS, onToMods: (text) => sent.push(text), onMessage: (text) => said.push(text) });
+  engine.start();
+  assert.equal(sent.length, MAX_TO_MODS_PER_FRAME);
+  assert.equal(engine.log().filter((line) => line.includes("messages to the other mods")).length, 1, "the log says the rest were dropped, once");
+  engine.hear("mod_message", { from: "Trade Winds", text: "prices up" });
+  engine.tick();
+  assert.deepEqual(said, ["Trade Winds: prices up"]);
+  assert.equal(KINDS.stage.statements.has("sendToMods") && KINDS.mod.statements.has("sendToMods"), true);
+  assert.equal(WRITE_OPS.has("sendToMods"), false, "it only carries text");
 });

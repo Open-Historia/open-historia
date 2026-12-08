@@ -259,6 +259,41 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   picture multiplied by the colour within its own outline; one of the game's own takes it as its
   ground) and `clearColor` undoes it; the trigger `theme changed` fires when the player changes theme.
   The game's own parts follow the theme by themselves: they are the game's elements.
+- **Attached sprites** (the owner, 2026-12-08: a mod's own tab and page inside the country panel,
+  without placing them every frame). `attachTo(sprite, to)` makes a sprite follow `to`, one of the
+  stage's sprites or one of the game's parts by its name: its x and y are kept as an offset from
+  `to`'s middle (the offset it has when attached), it is not drawn while `to` is off the screen (a
+  part with no box; a sprite hidden, deleted or itself following something that is away), and the
+  page cuts it to `to`'s box, so a page inside a panel never spills out of it. `scrollWith(sprite,
+  to)` is the same and also moves the sprite as the part `to` is scrolled (`partRect` gives each
+  part's `scrollX` and `scrollY`; the scroll at the moment of attaching is the zero). `detach`
+  undoes both and leaves the sprite where it is on the screen; `attachedTo(sprite)` reads the name
+  ("" for none). Positions, collisions, colour tests and clicks all use the followed place and the
+  cut box. Chains go eight deep and a ring is refused. One of the game's own parts is not attached:
+  it already sits in its panel. `snapshot()` gives each sprite its place on the screen and
+  `clip: { x, y, width, height } | null` (the box's middle and size, in the sprites' measure), which
+  `SpriteLayer.jsx` draws as a box that hides what is outside it (speech bubbles too).
+- **Coming and going**: the triggers `sprite appeared` and `sprite gone` (field `sprite`, a name)
+  fire when a sprite of the mod is shown or hidden, a copy is made or taken away, or one of the
+  game's parts comes onto the screen or leaves it (its box is there one frame and not the next).
+  Work per frame is bounded: the parts watched are those in the mod's `stage.parts` and those a
+  script names as a plain text anywhere in the stage's programs (walked once when the stage starts,
+  `WATCHED_PARTS` at most). A part whose name is only worked out as the script runs is not watched.
+  What is on the screen when the stage starts counts as already there. Scripts choose with
+  `when sprite appeared (s) if s.sprite == "Country: window"`.
+- **Messages between mods**: `sendToMods(text)` (a mod's programs and its sprites) is heard by every
+  OTHER mod of the game as `mod message`, with `from` (the sending mod's name) and `text`, on its
+  game side and in its sprites; never by the sender. It carries text only, so it is no change of the
+  world (`modWorldChanges` does not count it). Bounds: the text is 600 characters; a mod's game side
+  sends at most `MOST_MOD_MESSAGES_PER_STEP` (40) a round and the rest are refused
+  ("too-many-messages", logged with the other refusals); its sprites send at most 40 a frame and the
+  stage's log says the rest were dropped. A message is heard in the batch's NEXT round, never in the
+  round that sent it, so mods answering each other stop after `CASCADE_ROUNDS`; sprites hear one in
+  their next frame. Routing: game side to game sides as a trigger of the same batch
+  (`actions.js`), game side to sprites through `PROGRAM_UI_EVENT` (`action: "modMessage"`), sprites
+  to sprites on the page (`SpriteLayer.jsx`) and to game sides through `sendStageMessageToMods`
+  (queued per sender like `stage_message`). In a shared game the mod programs run on the host as
+  before; nothing new goes over the network.
 - Pictures are PNG, JPEG, GIF or WebP by their bytes; sounds MP3, WAV or Ogg by theirs. Never SVG.
 - A mod may read the device's achievements (`achievementUnlocked`, `achievementsUnlocked`) and hear
   `achievement unlocked`.

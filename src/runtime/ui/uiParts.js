@@ -10,7 +10,8 @@
 // sits on the editor's 1280 by 720 board), and is the page's side of them:
 //
 //   rect(id)        where the game has put the part now, in the sprites'
-//                   measure (0 0 the middle of the screen, y up);
+//                   measure (0 0 the middle of the screen, y up), and how far
+//                   its own content is scrolled (scrollX, scrollY, in pixels);
 //   press(id)       the part does its normal job (its own click);
 //   applyParts()    what the mods' sprites say of the parts: moved, hidden,
 //                   sized, turned, see-through, re-dressed. Written as one
@@ -631,6 +632,9 @@ export const partRect = (id) => {
     y: window.innerHeight / 2 - (box.top + box.height / 2) - (moved?.y ?? 0),
     width,
     height,
+    // How far the part's own content is scrolled: a sprite that scrolls with it reads this.
+    scrollX: element.scrollLeft || 0,
+    scrollY: element.scrollTop || 0,
   };
 };
 

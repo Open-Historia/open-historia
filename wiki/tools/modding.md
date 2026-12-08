@@ -51,6 +51,19 @@ really is; until then the editor shows the game's usual look for it.
 on, "set the colour of this sprite to …" tints the sprite with it, and "when the theme changes" runs
 when the player picks another theme.
 
+**Attach a sprite to a panel.** "attach this sprite to …" makes a sprite follow another sprite or one
+of the game's own menus: it moves with it, hides when it is closed, and never shows outside its
+edges. That is how a mod adds its own tab and page to a menu such as the country panel: place the
+sprites where you want them while the menu is open, attach them, and they stay there. "attach … and
+scroll with it" also moves the sprite when the menu's list is scrolled, and "detach" lets it go.
+"when a sprite appears" and "when a sprite goes away" run when a sprite is shown or hidden, or when
+one of the game's menus opens or closes. For a menu of the game, name it in the block itself (pick
+it from the list) so the game knows to watch it.
+
+**Mods can talk to each other.** "tell the other mods …" sends a short text to every other mod in
+the game, and "when another mod sends a message" hears it, with the sending mod's name. A message
+changes nothing by itself, so it does not affect achievements.
+
 **Make a block**: in any program of an event, a mod or a sprite, the **My blocks** menu has a "define
 the block" hat. Give the block a name and inputs, put steps under it, and use "run my block" wherever
 you need them. **Save to my blocks** keeps it on this device for your other programs.

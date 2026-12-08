@@ -17,7 +17,9 @@
 //                 window of sprites run frame by frame, with the keyboard and
 //                 the mouse, collisions, clones, timers and messages. It reads
 //                 the world and never writes it: it sends the mod's game side
-//                 a message (sendToGame), whose programs may.
+//                 a message (sendToGame), whose programs may. A mod and its
+//                 sprites may also send the game's other mods a text
+//                 (sendToMods), which changes nothing by itself.
 //
 // This file holds the words: every value (VALUE_OPS) and statement
 // (STATEMENT_OPS) of the language, the triggers beyond the world's own
@@ -107,6 +109,7 @@ const OPTIONAL_TXT = arg("text", { optional: true });
 const SPRITE = arg("text", { pick: "sprite" });
 const STAGE_ONLY = Object.freeze(["stage"]);
 const MOD_ONLY = Object.freeze(["mod"]);
+const MODS_AND_STAGES = Object.freeze(["mod", "stage"]);
 
 // --- The values the language began with (an achievement's) -----------------------
 
@@ -277,6 +280,8 @@ export const EXTRA_VALUE_OPS = Object.freeze({
   // "#RRGGBB", and the theme's name: so a sprite can dress to match (setColor).
   themeColor: { args: { colour: arg("text", { pick: "themeColor" }) }, returns: "text", kinds: STAGE_ONLY },
   themeName: { args: {}, returns: "text", kinds: STAGE_ONLY },
+  // The name of what a sprite is attached to (attachTo, scrollWith), or "" for a sprite that follows nothing.
+  attachedTo: { args: { sprite: SPRITE }, returns: "text", kinds: STAGE_ONLY },
   // What the player typed for the last askAndWait.
   typedAnswer: { args: {}, returns: "text", kinds: STAGE_ONLY },
   // More arithmetic and text, as Scratch has them.
@@ -336,6 +341,9 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   changeModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), by: NUM }, lists: [], kinds: Object.freeze(["mod"]) },
   // A message the mod's sprites hear ("when game message").
   sendToStage: { args: { text: TXT }, lists: [], kinds: MOD_ONLY },
+  // A text every OTHER mod of the game hears ("when mod message"), on its game side and in its
+  // sprites; never the sender. It only carries text: it changes nothing by itself.
+  sendToMods: { args: { text: TXT }, lists: [], kinds: MODS_AND_STAGES },
   // A block of the author's own ("make a block": the program's \`blocks\`), run with up to four inputs.
   runBlock: { args: { a: arg("any", { optional: true }), b: arg("any", { optional: true }), c: arg("any", { optional: true }), d: arg("any", { optional: true }) }, lists: [], kinds: EVENTS_MODS_AND_STAGES, named: "block" },
   // --- A stage's ---
@@ -385,6 +393,13 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   // colour, shades keep their shading. One of the game's own takes it as its ground. clearColor undoes it.
   setColor: { args: { sprite: SPRITE, colour: TXT }, lists: [], kinds: STAGE_ONLY },
   clearColor: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // The sprite follows `to` (a sprite, or one of the game's own parts by its name) from the place it
+  // has now: it moves with it, is drawn only while it is on the screen, and is cut to its box.
+  attachTo: { args: { sprite: SPRITE, to: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // As attachTo, and the sprite also moves as the game part `to` is scrolled.
+  scrollWith: { args: { sprite: SPRITE, to: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // The sprite follows nothing any more, and stays where it is on the screen.
+  detach: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
   goToBack: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
   changeLayer: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
   // A copy of the sprite whose script this is, under a name the game gives it.
@@ -422,7 +437,7 @@ export const WAIT_OPS = Object.freeze(new Set(["waitUntil", "waitHeld", "waitDay
 export const WRITE_OPS = Object.freeze(new Set(Object.entries(STATEMENT_OPS).filter(([, spec]) => spec.writes).map(([op]) => op)));
 // The statements a scripted event or mod may use to talk to the player, which change nothing.
 export const DISPLAY_OPS = Object.freeze(new Set(["toast", "message", "notice", "setModStat", "changeModStat", "note",
-  "sendToStage"]));
+  "sendToStage", "sendToMods"]));
 
 // --- Triggers beyond the world's own -----------------------------------------------
 
@@ -437,6 +452,8 @@ export const EXTRA_TRIGGERS = Object.freeze({
   panel_button: { fields: { panel: tf("text", "panel"), button: tf("text", "panelButton") }, targeted: true },
   // The mod's stage sent its game side a message (sendToGame): only that mod hears it.
   stage_message: { fields: { text: tf("text") }, targeted: true },
+  // Another mod of the game sent a text (sendToMods): its name, and the text. Never the mod's own.
+  mod_message: { fields: { from: tf("text"), text: tf("text") } },
   // --- A stage's ---
   // The stage started (its green flag).
   green_flag: { fields: {} },
@@ -451,11 +468,14 @@ export const EXTRA_TRIGGERS = Object.freeze({
   stage_clicked: { fields: { x: tf("number"), y: tf("number") } },
   message_received: { fields: { message: tf("text") } },
   clone_started: { fields: { sprite: tf("text", "sprite"), original: tf("text", "sprite") } },
+  // A sprite, or one of the game's own parts the stage names, came onto the screen or left it.
+  sprite_appeared: { fields: { sprite: tf("text", "sprite") } },
+  sprite_gone: { fields: { sprite: tf("text", "sprite") } },
   // The mod's game side sent the stage a message (sendToStage).
   game_message: { fields: { text: tf("text") } },
 });
 // The triggers only a stage hears.
-export const STAGE_TRIGGERS = Object.freeze(["green_flag", "frame", "key_pressed", "sprite_clicked", "this_sprite_clicked", "stage_clicked", "message_received", "clone_started", "game_message", "theme_changed"]);
+export const STAGE_TRIGGERS = Object.freeze(["green_flag", "frame", "key_pressed", "sprite_clicked", "this_sprite_clicked", "stage_clicked", "message_received", "clone_started", "game_message", "theme_changed", "sprite_appeared", "sprite_gone"]);
 export const ALL_TRIGGERS = Object.freeze({ ...TRIGGERS, ...EXTRA_TRIGGERS });
 export const ALL_TRIGGER_IDS = Object.freeze(Object.keys(ALL_TRIGGERS));
 export const triggerFieldType = (trigger, name) => ALL_TRIGGERS[trigger]?.fields?.[name]?.type ?? "any";
@@ -505,7 +525,7 @@ export const KINDS = Object.freeze({
     // A mod reads the device's achievements too ("if the achievement is unlocked, something happens": the owner, 2026-12-07).
     values: [...Object.keys(BASE_VALUE_OPS).filter((op) => op !== "progress"), ...kindOf(EXTRA_VALUE_OPS, "mod")],
     statements: [...Object.keys(BASE_STATEMENT_OPS).filter((op) => !ACHIEVEMENT_ONLY_STATEMENTS.has(op)), ...kindOf(EXTRA_STATEMENT_OPS, "mod")],
-    triggers: [...WORLD_TRIGGERS_FOR_ACTS, "achievement_unlocked", "scripted_event", "panel_button", "stage_message"],
+    triggers: [...WORLD_TRIGGERS_FOR_ACTS, "achievement_unlocked", "scripted_event", "panel_button", "stage_message", "mod_message"],
     variableScopes: ["game"],
     limits: MOD_LIMITS,
   }),
@@ -515,7 +535,7 @@ export const KINDS = Object.freeze({
     values: [...Object.keys(BASE_VALUE_OPS).filter((op) => op !== "progress"), ...kindOf(EXTRA_VALUE_OPS, "stage")],
     // A stage's own flow: its waits are seconds and frames, never game days.
     statements: [...Object.keys(BASE_STATEMENT_OPS).filter((op) => !ACHIEVEMENT_ONLY_STATEMENTS.has(op) && !["waitHeld", "waitDays", "waitFor", "hold"].includes(op)), ...kindOf(EXTRA_STATEMENT_OPS, "stage")],
-    triggers: [...STAGE_TRIGGERS, "achievement_unlocked"],
+    triggers: [...STAGE_TRIGGERS, "achievement_unlocked", "mod_message"],
     variableScopes: ["game"],
     limits: STAGE_LIMITS,
   }),

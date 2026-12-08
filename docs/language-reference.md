@@ -357,7 +357,7 @@ BUDGET: at most 24 scripts, 32 variables, 1200 values and steps in all, nesting 
 
 ```text
 LANGUAGE REFERENCE — MOD PROGRAMS
-A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also send the mod's sprites a message (sendToStage, heard there as 'game message') and hear them (when stage message).
+A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also send the mod's sprites a message (sendToStage, heard there as 'game message') and hear them (when stage message). sendToMods(text) sends a text to every OTHER mod of the game, which hear it as 'when mod message (m)' with m.from (the sending mod's name) and m.text; it changes nothing by itself.
 
 TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
   // a comment (kept)
@@ -426,6 +426,7 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   scripted event — when a scripted event happens. Details: event (scriptedEvent name), outcome (text), byProgram (yes/no)
   panel button — when a button of this mod is pressed (only this program hears it). Details: panel (panel name), button (panelButton name)
   stage message — when this mod's sprites send a message (only this program hears it). Details: text (text)
+  mod message — when another mod sends a message. Details: from (text), text (text)
 
 VALUES (read the world; usable in conditions and arguments):
   date() → text: the date
@@ -515,6 +516,7 @@ ACTIONS (steps written as calls):
   setModStat(country: country, stat: modStat name, to: number): set this mod's stat of country to to
   changeModStat(country: country, stat: modStat name, by: number): change this mod's stat of country by by
   sendToStage(text: text): tell this mod's sprites text
+  sendToMods(text: text): tell the other mods text
 
 CLOSED WORDS (compare details and pass arguments with exactly these):
   warResult: won, lost, draw, none
@@ -564,7 +566,7 @@ BUDGET: at most 64 scripts, 64 variables, 4000 values and steps in all, nesting 
 
 ```text
 LANGUAGE REFERENCE — STAGE PROGRAMS
-A SPRITE program runs a mod's sprites on the game's own screen, frame by frame, like Scratch. Each sprite has its own program; in it "myself" is that sprite. x goes right and y up, 0 0 is the middle of the screen, one unit a pixel; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes and effects, makes copies (cloneMyself, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on its own clock. A button or a menu is a sprite: when this sprite clicked { show("Menu") }. The game's own buttons are sprites too, by their names ("Diplomacy button"): they can be moved, hidden, sized, re-dressed, and given scripts; doNormalJob("myself") makes one do what it always does. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may.
+A SPRITE program runs a mod's sprites on the game's own screen, frame by frame, like Scratch. Each sprite has its own program; in it "myself" is that sprite. x goes right and y up, 0 0 is the middle of the screen, one unit a pixel; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes and effects, makes copies (cloneMyself, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on its own clock. A button or a menu is a sprite: when this sprite clicked { show("Menu") }. The game's own buttons are sprites too, by their names ("Diplomacy button"): they can be moved, hidden, sized, re-dressed, and given scripts; doNormalJob("myself") makes one do what it always does. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may. To put a mod's own page inside one of the game's panels: attachTo("myself", "Country: contents") makes the sprite follow that sprite or game part from the place it has now (it moves with it, is drawn only while it is on the screen, and is cut to its box); scrollWith does the same and also follows the part's scrolling; detach undoes it. 'when sprite appeared (s)' and 'when sprite gone (s)' fire when a sprite, or a game part named in the scripts as a plain text, comes onto the screen or leaves it (s.sprite is its name). sendToMods(text) tells the game's other mods ('when mod message (m)': m.from, m.text).
 
 TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
   // a comment (kept)
@@ -598,6 +600,7 @@ RULES:
 
 TRIGGERS (when <words> / wait for <words>), each with its details:
   achievement unlocked — when an achievement is unlocked. Details: achievement (achievement name), global (yes/no)
+  mod message — when another mod sends a message. Details: from (text), text (text)
   green flag — when the game opens. Details: none
   theme changed — when the theme changes. Details: none
   frame — every frame. Details: frame (number), seconds (number)
@@ -607,6 +610,8 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   stage clicked — when the screen is clicked. Details: x (number), y (number)
   message received — when a broadcast is heard. Details: message (text)
   clone started — when a copy starts. Details: sprite (sprite name), original (sprite name)
+  sprite appeared — when a sprite appears. Details: sprite (sprite name)
+  sprite gone — when a sprite goes away. Details: sprite (sprite name)
   game message — when the game sends a message. Details: text (text)
 
 VALUES (read the world; usable in conditions and arguments):
@@ -681,6 +686,7 @@ VALUES (read the world; usable in conditions and arguments):
   screenHeight() → number: the screen's height
   themeColor(colour: themeColor name) → text: the theme's colour colour
   themeName() → text: the theme's name
+  attachedTo(sprite: sprite name) → text: what sprite is attached to
   typedAnswer() → text: what the player typed
   mod(a: number, b: number) → number: a mod b
   power(a: number, b: number) → number: a to the power b
@@ -698,6 +704,7 @@ VALUES (read the world; usable in conditions and arguments):
 ACTIONS (steps written as calls):
   toast("text"): show the message text
   message(text: text): show the message text
+  sendToMods(text: text): tell the other mods text
   goTo(sprite: sprite name, x: number, y: number): move sprite to x x y y
   moveBy(sprite: sprite name, x: number, y: number): move sprite by x x y y
   moveSteps(sprite: sprite name, steps: number): move sprite steps steps
@@ -732,6 +739,9 @@ ACTIONS (steps written as calls):
   clearEffects(sprite: sprite name): clear the effects of sprite
   setColor(sprite: sprite name, colour: text): set the colour of sprite to colour
   clearColor(sprite: sprite name): clear the colour of sprite
+  attachTo(sprite: sprite name, to: sprite name): attach sprite to to
+  scrollWith(sprite: sprite name, to: sprite name): attach sprite to to and scroll with it
+  detach(sprite: sprite name): detach sprite
   goToBack(sprite: sprite name): send sprite to the back
   changeLayer(sprite: sprite name, by: number): move sprite forward by layers
   cloneMyself(): make a copy of myself

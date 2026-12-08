@@ -302,7 +302,7 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
         {/* The mod's sprites: where they start, or running. */}
         {trying && preview ? (
           <Suspense fallback={null}>
-            <ModSprites keysFrom="self" live={false} mod={preview} onLog={(lines) => onLog(lines.at(-1) ?? "")} onMessage={(text) => onLog(`Message: ${text}`)} onParts={(_id, parts) => setMoved(parts)} onToGame={(text) => onLog(`To the mod's programs: ${text}`)} parts={partsForEngine} screen={{ width: layout.width, height: layout.height }} />
+            <ModSprites keysFrom="self" live={false} mod={preview} onLog={(lines) => onLog(lines.at(-1) ?? "")} onMessage={(text) => onLog(`Message: ${text}`)} onParts={(_id, parts) => setMoved(parts)} onToGame={(text) => onLog(`To the mod's programs: ${text}`)} onToMods={(text) => onLog(`To the other mods: ${text}`)} parts={partsForEngine} screen={{ width: layout.width, height: layout.height }} />
           </Suspense>
         ) : (stage.sprites ?? []).map((sprite, index) => {
           const at = anchorPoint(sprite.anchor, layout.width, layout.height);

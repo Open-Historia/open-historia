@@ -22,6 +22,8 @@
 //   setModStat, changeModStat   the mod's own figures (ledgers.js)
 //   callEvent               a "called" trigger for the event named
 //   toast, message, notice  words for the player (the caller shows them)
+//   sendToMods              a "mod_message" trigger for the game's other mods, and
+//                           the same for their sprites (the caller hands it on)
 //
 // An action that cannot be carried out (a country or region nobody has, a
 // figure the sheet lacks) is refused with its reason and the rest go on: a
@@ -69,6 +71,9 @@ export const MOST_UNITS_PER_ACTION = 6;
 // world again, so a loop of a thousand would hold the game for minutes. Past
 // it, an action is refused ("too-many-actions") and the rest go on.
 export const MOST_WRITES_PER_BATCH = 48;
+// The messages one mod sends the other mods in one step (one round of a batch): past it they are
+// refused ("too-many-messages"), which the game's log notes as it notes every refusal.
+export const MOST_MOD_MESSAGES_PER_STEP = 40;
 
 // --- Countries, regions and figures, by name ----------------------------------------
 
@@ -344,6 +349,17 @@ const ACTIONS = {
   notice: (world, { title, text }, context) => say(world, context, { kind: "notice", title, text }),
   // A message to the mod's sprites (the page hands it on: programRuntime.js PROGRAM_UI_EVENT).
   sendToStage: (world, { text }, context) => face(world, context, { action: "sendToStage", text: clean(text, 600) }),
+  // A text for every other mod of the game: their game sides hear it in the batch's next round
+  // (the trigger below), their sprites through the page. It changes nothing of the world.
+  sendToMods: (world, { text }, context) => {
+    if (context.sourceKind !== "mod" || !context.modId) return refuse("not-a-mod");
+    const sent = context.modMessages.get(context.modId) ?? 0;
+    if (sent >= MOST_MOD_MESSAGES_PER_STEP) return refuse("too-many-messages");
+    context.modMessages.set(context.modId, sent + 1);
+    const body = clean(text, 600);
+    context.triggers.push({ type: "mod_message", fromMod: context.modId, payload: { from: clean(context.sourceName, 80), text: body } });
+    return face(world, context, { action: "modMessage", from: clean(context.sourceName, 80), text: body });
+  },
 };
 
 const face = (world, context, detail) => {
@@ -418,6 +434,7 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
   const out = { history: [], triggers: [], messages: [], applied: [], refused: [] };
   // The batch's share of world-changing actions: the caller's, shared by its rounds, or this call's own.
   const writes = isRecord(context.writes) && Number.isFinite(context.writes.left) ? context.writes : { left: MOST_WRITES_PER_BATCH };
+  const modMessages = new Map();
   let sequence = 0;
   const seq = () => {
     sequence += 1;
@@ -453,6 +470,7 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
       history: out.history,
       triggers: out.triggers,
       messages: out.messages,
+      modMessages,
       seq,
       carrierId: () => `program-carrier-${clean(context.round)}-${seq()}`,
     };
