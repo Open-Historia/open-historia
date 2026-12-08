@@ -3059,9 +3059,9 @@ const JUMP_RULES_ABOVE_POINTER = "How each change is recorded (the levers, what 
 // owner, 2026-10-28). The map follows: on a battlefield the taker's nearest
 // troops stand in it and the other side's fall back (fronts/engine.js
 // marchInto).
-const unitsOnTheMapBlock = (gameDate, era) => `[Units and Structures on the Map]
-When an event raises, moves, reinforces or wears down an air wing, that event carries the unitOps that show it; an army or a fleet, the force lines that direct it. When an event builds or establishes something that stands in one place, it carries a markerOps build at a place the map knows, with its country.
-${describeTravelPace(gameDate, era)}`;
+const unitsOnTheMapBlock = (gameDate, era, sealift = 0) => `[Units and Structures on the Map]
+When an event raises, moves, reinforces or wears down an army, a fleet or an air wing, that event carries the force lines that direct it. When an event builds or establishes something that stands in one place, it carries a markerOps build at a place the map knows, with its country.
+${describeTravelPace(gameDate, era, sealift)}`;
 // What the player's chats bind: the rule of the old [Diplomatic Memory] block,
 // whose data is now each thread's memory in [Diplomacy So Far].
 const WHAT_CHATS_BIND_HEADING = "[What Chats Bind]";
@@ -3135,7 +3135,7 @@ const buildJumpStaticRules = async (variables = {}) => {
     jumpLevers(),
     // One request, so the events finish themselves.
     variables?.foldedSkip ? FOLDED_SKIP_CONSEQUENCES : "",
-    unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world)),
+    unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world), armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).shipping.km),
     `[Military Feasibility]\n${MILITARY_FEASIBILITY}`,
     forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK,
     // How the board is kept (projectsDirective.js): always, since the engine runs
@@ -3368,7 +3368,7 @@ ${pending}`);
   // Units on the map and taking ground: above, with the rules, where the
   // template has them (buildJumpStaticRules); here otherwise.
   if (!rulesAbove) {
-    blocks.push(unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world)));
+    blocks.push(unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world), armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).shipping.km));
     blocks.push(forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK);
   }
 

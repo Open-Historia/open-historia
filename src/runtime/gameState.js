@@ -15,6 +15,7 @@ import { normalizeWarResources } from "./warResources.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
 import { UNIT_TYPES, findUnitType, mayFieldUnitType, normalizeUnitTypes, unitFigures, unitTypeRef, withUnitTypesApplied } from "./unitTypes.js";
+import { normalizeShipping, typeOfRole } from "./unitTypeSets.js";
 import { AIR_ROLES as UNIT_AIR_ROLES, OPERATION_APPROACHES } from "./fronts/constants.js";
 import { normalizeClimateZones, normalizeFortifications, normalizeFreezingRegions, normalizeTerrainAreas, normalizeZoneWeather } from "./warGeography.js";
 import { normalizeMilitaryShift, normalizeMilitaryStats, shiftedMilitary } from "./militaryStats.js";
@@ -2931,11 +2932,23 @@ const nearestKm = (point, anchors) => {
 // The threshold is "30 days of this type's travel", which makes it era- and
 // type-aware off the same speed table for free: a modern navy reads as globally
 // supported (~18,000 km, correct), a 1400 army does not (~420 km, also correct).
-const isUnsupportedSpawn = (point, anchors, type, gameDate, era = null) => {
+// How a unit of the list goes by sea or by air (unitMotion.js kmPerDay): what its scenario's shipping carries in a day,
+// and a ship's or an aircraft's own pace, from its type (a sea type's km a day, an air type's range); a unit of no
+// such type, at its scenario's ship or aircraft of the first role, else at the shipping's pace.
+const motionOf = (unitTypes, shipping, unit) => {
+  const sealift = normalizeShipping(shipping)?.km ?? 0;
+  if (unit?.type !== "naval" && unit?.type !== "air") return { sealift };
+  const base = unit.type;
+  const own = findUnitType(unitTypes, unit.unitType);
+  const type = own?.base === base ? own : typeOfRole(unitTypes, base === "naval" ? "capital" : "fighter", { base });
+  return { sealift, pace: Number(base === "naval" ? type?.pace : type?.range) || 0 };
+};
+
+const isUnsupportedSpawn = (point, anchors, type, gameDate, era = null, motion = {}) => {
   // An unknown footprint is not a suspicious one — world.units is empty at the
   // start of most scenarios, and gating on that would ghost every first spawn.
   if (anchors.length === 0) return false;
-  const radius = Math.max(600, Math.min(15000, maxTravelKm(type, gameDate, 30, { era })));
+  const radius = Math.max(600, Math.min(15000, maxTravelKm(type, gameDate, 30, { era, ...motion })));
   return nearestKm(point, anchors) > radius;
 };
 
@@ -3074,7 +3087,7 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
       const anchors = buildOwnerFootprint({ units: next, markers }, unit.ownerCode, extraAnchors);
       // Reach/supply feasibility: a spawn its owner could not support where the
       // model put it is downgraded rather than dropped.
-      if (isUnsupportedSpawn(unit, anchors, unit.type, gameDate, era)) {
+      if (isUnsupportedSpawn(unit, anchors, unit.type, gameDate, era, motionOf(unitTypes, context.shipping, unit))) {
         unit.covert = true;
         if (!unit.posture) unit.posture = "transit";
       }
@@ -3132,6 +3145,7 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
             : maxTravelKm(unit.type, gameDate, elapsedDays, {
               posture,
               era,
+              ...motionOf(unitTypes, context.shipping, unit),
               seaShare: op.seaShare ?? null,
               remainingKm: kmOnMap(unit.lat, unit.lng, op.toLat, op.toLng),
             }) * unitFigures(unitTypes, unit).speed;
@@ -3313,6 +3327,7 @@ export const advanceStandingOrders = (
       maxTravelKm(unit.type, toDate || fromDate, unitElapsed, {
         posture: unit.posture,
         era: eraSettingOf(world),
+        ...motionOf(unitTypes, world?.warSettings?.shipping, unit),
         seaShare: order.seaShare ?? null,
         remainingKm: kmOnMap(unit.lat, unit.lng, order.toLat, order.toLng),
       }) * unitFigures(unitTypes, unit).speed,
@@ -6439,8 +6454,9 @@ export const applyEventImpactsToWorld = ({
             : op)),
         {
           markers: nextWorld.markers,
-          // The scenario's own unit types a spawn may name (unitTypes.js).
+          // The scenario's own unit types a spawn may name (unitTypes.js), and its shipping (unitTypeSets.js).
           unitTypes: nextWorld.unitTypes,
+          shipping: nextWorld.warSettings?.shipping ?? null,
           gameDate: event.date || cursorDate,
           era: eraSettingOf(nextWorld),
           elapsedDays: motion ? daysBetweenDates(cursorDate, event.date) : null,
