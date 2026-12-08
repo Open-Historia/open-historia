@@ -20397,6 +20397,7 @@
  "When the host releases a country, or its player moves to another, the orders that player had queued are withdrawn, and their goal, advice and conversations with other players are not handed to whoever plays the country next.",
  "When this share of players is ready, the countdown starts.",
  "When tracked countries become due, Continuum refreshes all initialized sheets in one bounded AI batch after a completed turn. Countries marked",
+ "When wars are fought in several places at once, each is worked out at the same time, so time skips finish sooner.",
  "When you accept an invitation to join an institution, you become a member as soon as its members vote you in.",
  "When you have offered peace and the other side ends the war in a time skip, your offer is accepted on its own terms instead of being thrown away.",
  "When you join, your copy of the host's scenario is checked against the host's. If its map differs, you are told so and asked to import the host's copy, instead of playing on a different map.",

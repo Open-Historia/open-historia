@@ -164,6 +164,7 @@ const NEW_UPDATES = [
             items: [
               "After a time skip, a report tells what each side took and lost, and the map plays back the troops' march.",
               "Wars take less time to work out, and saved games are smaller.",
+              "When wars are fought in several places at once, each is worked out at the same time, so time skips finish sooner.",
             ],
           },
         ],
