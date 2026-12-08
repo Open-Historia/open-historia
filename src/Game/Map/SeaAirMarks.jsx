@@ -80,7 +80,7 @@ const SeaAirMarks = ({ forces = null, colorOf = () => "rgb(120, 120, 120)", play
           type="symbol"
           beforeId={beforeId}
           minzoom={2.6}
-          layout={{ "icon-image": SQUARE, "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.55, 7, 0.9], "icon-allow-overlap": true, "icon-ignore-placement": true }}
+          layout={{ "icon-image": SQUARE, "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.9, 7, 1.5], "icon-allow-overlap": true, "icon-ignore-placement": true }}
           paint={{ "icon-color": ["get", "rgb"], "icon-halo-color": EDGE, "icon-halo-width": 1 }}
         />
       </Source>

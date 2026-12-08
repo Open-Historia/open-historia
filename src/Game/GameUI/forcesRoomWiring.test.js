@@ -54,7 +54,7 @@ test("the room is in the game's own style: glass and flat grey, nothing of steel
     assert.doesNotMatch(text, /purple|violet|#[89a-f][0-9a-f]5cf6|rgba?\((?:1[2-9]\d|2\d\d), ?\d{1,2}, ?2[0-5]\d/i, `${file} has purple in it`);
   }
   // The plates that stand beside the rail read their look from the same place.
-  for (const file of ["warRoomFortify.jsx", "warRoomFleets.jsx", "warRoomAircraft.jsx"]) assert.match(read(file), /from "\.\/warRoomLook\.js";/);
+  for (const file of ["warRoomFortify.jsx", "warRoomFleets.jsx", "warRoomWings.jsx"]) assert.match(read(file), /from "\.\/warRoomLook\.js";/);
   // The look: the game's glass for what has the map behind it, a darker grey with a lighter edge for what is chosen.
   assert.deepEqual(look.plateStyle(), { backgroundColor: "var(--oh-hud-bg-strong)", backdropFilter: "var(--oh-hud-blur)", WebkitBackdropFilter: "var(--oh-hud-blur)" });
   assert.equal(look.keyStyle(true, false).background, "rgba(0,0,0,0.42)");
@@ -87,7 +87,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   // Its keys, top to bottom, with a rule between each group: picking and moving; the mode troops are in; where
   // they are sent; what an army is made of; what is built and what sails.
   const keys = [...rail.matchAll(/<RailKey label="([^"]+)"|<(Rule) \/>/g)].map((match) => match[1] ?? "|");
-  assert.deepEqual(keys, ["Select", "Move", "Advance", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "Withdraw", "|", "Call up", "Army", "Aircraft", "|", "Fortify", "Fleets", "Supply"]);
+  assert.deepEqual(keys, ["Select", "Move", "Advance", "Formation", "|", "At ease", "Station", "Defend", "Attack", "Conquer", "|", "Take", "Fall back", "Release", "Withdraw", "|", "Call up", "Army", "Wings", "|", "Fortify", "Fleets", "Supply"]);
   // What troops do is their mode, a key each, and the key of the mode those picked out are all in is lit. Only
   // conquering takes ground; moving takes none.
   assert.match(rail, /label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end"/);

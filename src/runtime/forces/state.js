@@ -415,6 +415,8 @@ export const formationRecord = (given) => {
     dry: Math.round(numberIn(value.dry, 0, 3650, 0)),
     // The days it has been shut in a pocket (pockets.js), where it is.
     ...(Number(value.pocket) > 0 ? { pocket: Math.round(numberIn(value.pocket, 0, 3650, 0)) } : {}),
+    // The region it came ashore in from the sea, while nothing reaches it by land (naval.js supplyOverBeach).
+    ...(clean(value.beach, 80) ? { beach: clean(value.beach, 80) } : {}),
   };
 };
 

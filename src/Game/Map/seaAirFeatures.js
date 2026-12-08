@@ -22,8 +22,8 @@ const keyOf = (point) => `${Math.round(point[0] * 100) / 100}|${Math.round(point
 // The days a path is still shown after its own, fading.
 export const PATH_FADE_DAYS = 4;
 // An arrowhead's length, as a share of its path's, and at most so many degrees.
-const HEAD_SHARE = 0.12;
-const HEAD_MOST = 0.6;
+const HEAD_SHARE = 0.06;
+const HEAD_MOST = 0.16;
 
 // The squares of the harbours and airfields in use: [{ kind: "harbour" | "airfield", owner, rgb }], one a place.
 //   colorOf   (owner) => its colour

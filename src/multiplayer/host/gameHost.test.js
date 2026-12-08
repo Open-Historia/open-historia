@@ -202,7 +202,6 @@ const setup = (options = {}) => {
     ...(options.rateMilitary ? { rateMilitary: options.rateMilitary } : {}),
     ...(options.takeRatings ? { takeRatings: options.takeRatings } : {}),
     ...(options.readChart ? { readChart: options.readChart } : {}),
-    ...(options.readCities ? { readCities: options.readCities } : {}),
     ...(options.setFlag ? { setFlag: options.setFlag } : {}),
     // The game's parties reading (gameplay.js): filled in once; a device's reading taken only for a country with none.
     compileParties: async ({ country }) => {
@@ -1670,44 +1669,6 @@ test("a conversation is renamed, given countries and closed for everyone in it, 
   assert.equal(s.shown(s.hostPlayer).chat.find((chat) => chat.id === thread.id)?.status ?? "closed", "closed");
   await s.request(s.guest, { t: "thread", id: id(8), op: "rename", thread: "no-such-thread", title: "x" });
   assert.match(s.ack(s.guest, id(8)).error, /not in that conversation/);
-});
-
-test("a city struck from the air is the host's own map's: how many live there is never the page's to say", async () => {
-  // A guest's page sent the people of the city it struck, and the host took the figure: fifty million "killed"
-  // in a town of thousands, as the page liked. The host now looks the city up on its own map.
-  let readable = true;
-  const cityMap = {
-    type: "FeatureCollection",
-    features: [
-      { type: "Feature", properties: { city: "Riga", population: 600000 }, geometry: { type: "Point", coordinates: [24.1, 56.95] } },
-      { type: "Feature", properties: { city: "Daugavpils", population: 80000 }, geometry: { type: "Point", coordinates: [26.5, 55.87] } },
-    ],
-  };
-  const s = setup({ readCities: async () => (readable ? cityMap : null) });
-  s.store.docs.world.units = [{ id: "ru-air", name: "6th Air Army", type: "air", ownerCode: RUSSIA, strength: 90, lng: 28.3, lat: 57.8, status: "idle" }];
-  s.store.docs.world.wars = [{ id: "war-1", status: "active", sideA: [RUSSIA], sideB: [LATVIA] }];
-  s.host.join(s.hostPlayer);
-  s.host.join(s.guest);
-  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
-  await s.host.control.start();
-  const strike = () => (s.store.docs.world.airStrikeOrders ?? [])[0] ?? null;
-  const asked = { op: "airstrike", unit: "ru-air", kind: "city", to: [24.1, 56.95], target: "Riga", country: LATVIA, people: 50000000 };
-
-  await s.request(s.guest, { t: "airstrike", id: id(2), op: asked });
-  assert.equal(s.ack(s.guest, id(2)).ok, true);
-  assert.deepEqual([strike().target, strike().people, strike().owner], ["Riga", 600000, RUSSIA]);
-  // As many as the host's world says live there now: a figure the game set for the city stands over the map's.
-  s.store.docs.world.cityPopulations = { riga: 450000 };
-  await s.request(s.guest, { t: "airstrike", id: id(3), op: { ...asked, radius: 1.5 } });
-  assert.deepEqual([strike().people, strike().radius], [450000, 1.5]);
-  // A city the host's map does not have there is refused.
-  await s.request(s.guest, { t: "airstrike", id: id(4), op: { ...asked, target: "Atlantis" } });
-  assert.match(s.ack(s.guest, id(4)).error, /which city/);
-  // Where the host's map of cities could not be read, its people are unknown: still not the page's figure.
-  readable = false;
-  await s.request(s.guest, { t: "airstrike", id: id(5), op: asked });
-  assert.equal(s.ack(s.guest, id(5)).ok, true);
-  assert.equal(strike().people, 0);
 });
 
 test("an order given while a round is resolved waits behind it and is the next round's; one given as its events are read is taken at once", async () => {

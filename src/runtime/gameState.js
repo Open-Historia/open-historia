@@ -117,7 +117,6 @@ import { WING_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/wings.js";
 import { sharesHeld } from "./dividedRegions.js";
 import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";
-import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
 import { sharedGameHostCountry } from "./humanPolities.js";
 import { foldPoliticsIntoActors } from "./politicalLandscapeFold.js";
@@ -329,10 +328,6 @@ export const WORLD_DEFAULTS = {
   // The missiles and bombing runs the last turns' events told of, for the map
   // to play (strikes.js). They change nothing by themselves.
   strikes: [],
-  // The air strikes the war room ordered, waiting for time to pass, and those
-  // of the last turns as they went (fronts/airStrike.js).
-  airStrikeOrders: [],
-  airStrikes: [],
   // The battles the last turns' fleets fought (naval/record.js), for the map to
   // mark. What a battle did to the fleets is on the fleets.
   seaBattles: [],
@@ -1466,8 +1461,7 @@ export const normalizeUnitEntry = (entry, index = 0) => {
     ...(entry.storyVessel === true ? { storyVessel: true } : {}),
     ...(Number.isInteger(entry.expiresRound) ? { expiresRound: entry.expiresRound } : {}),
     // kw5-units: what an air unit flies, fighter, bomber or mixed, as the model or
-    // the scenario said (runtime/fronts/airStrike.js fightersShareOf). Absent on
-    // every other unit, and on an air unit that said none.
+    // the scenario said. Absent on every other unit, and on an air unit that said none.
     ...(UNIT_AIR_ROLES.includes(normalizeOptionalString(entry.airRole).toLowerCase()) ? { airRole: normalizeOptionalString(entry.airRole).toLowerCase() } : {}),
     // What a player sent an air unit to do (runtime/forces/air.js AIR_MISSIONS), for the forces engine to fly it so
     // (AI/forcesTurn.js wingsOf). Its owner's alone in a shared game (multiplayer/host/projection.js). Absent on an
@@ -4354,7 +4348,8 @@ export const normalizeWorldState = (world) => {
   // (fronts/record.js withWarIdFrontsRenamed), before anything below reads them.
   // (What the Stats pane's Politics tab kept apart, world.politics, is the Political World's now: folded into it
   // once, and gone. runtime/politicalLandscapeFold.js.)
-  const { politics: formerPolitics = null, ...nextWorld } = withWarIdFrontsRenamed(withFormerSceneKeyMoved(world && typeof world === "object" ? world : {}));
+  // (And the war room's old air strikes, the orders waiting and the strikes flown, are let go: an old save's are dropped.)
+  const { politics: formerPolitics = null, airStrikeOrders: _formerStrikeOrders, airStrikes: _formerStrikesFlown, ...nextWorld } = withWarIdFrontsRenamed(withFormerSceneKeyMoved(world && typeof world === "object" ? world : {}));
   const polityOverrides = Object.fromEntries(
     Object.entries(nextWorld.polityOverrides ?? {})
       .map(([key, value]) => [key, normalizePolityOverride(key, value)])
@@ -4684,8 +4679,6 @@ export const normalizeWorldState = (world) => {
     forces: normalizeForces(nextWorld.forces),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
-    airStrikeOrders: normalizeAirStrikeOrders(nextWorld.airStrikeOrders),
-    airStrikes: normalizeAirStrikes(nextWorld.airStrikes),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),
     blockades: normalizeBlockades(nextWorld.blockades),
     warWeariness: normalizeWarWeariness(nextWorld.warWeariness),

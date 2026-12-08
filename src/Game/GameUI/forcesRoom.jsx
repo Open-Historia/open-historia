@@ -24,7 +24,8 @@
 //                  holds of its own land, what it has lost and taken
 //   the days ahead a rehearsal: the next days fought ahead of time under the
 //                  orders that stand, by the very run a time skip makes
-//   lines, fleets, air strikes   as the room always listed them
+//   lines, fleets, wings   the fortified lines, and the navy's and the air force's plates (warRoomFleets.jsx,
+//                          warRoomWings.jsx)
 //
 // And beside the rail, the formations drawn with the Formation key, waiting to
 // be ordered (forcesFormation.jsx): one or several, how many stand in each, and
@@ -529,7 +530,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       setBusy(false);
     }
   }, [fieldable]);
-  // The fortified lines, the fleets and the air strikes have seams of their own (runtime/warRoomWrites.js).
+  // The fortified lines have a seam of their own (runtime/warRoomWrites.js).
   const orderWith = useCallback(async (send, op) => {
     setBusy(true);
     setNotice("");

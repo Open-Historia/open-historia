@@ -27,7 +27,6 @@ import {
 } from "./promptContext.js";
 import { describeTerritorialRowsGrouped, territorialControlRows } from "./standingContext.js";
 import { describeGroupsForPrompt } from "../../runtime/groups.js";
-import { AIR_STRIKES_MAX_CHARS, airStrikesBlock } from "../../runtime/fronts/airStrike.js";
 
 const game = { country: "Ruritania", gameDate: "1930-05-12", round: 4, startDate: "1930-01-01" };
 
@@ -278,20 +277,6 @@ test("a skip's prompt context carries its focus and the lore reference, and othe
   const other = await buildPromptContext(bundle, { requiredKeys: ["worldSummaryNoCity"], taskKey: "actions" });
   assert.equal(other.promptFocus, undefined);
   assert.doesNotMatch(other.worldSummaryNoCity, /Spotlight|development of its own/);
-});
-
-test("the air strikes a skip is told are capped, the heaviest kept, and the rest counted", () => {
-  const strike = (index, extra = {}) => ({
-    id: `s${index}`, owner: "Aland", unit: `Bomber Wing ${index}`, kind: "city", target: `Town ${index}`, country: "Borduria",
-    lng: 20, lat: 50, outcome: "through", round: 3, lost: 5, ...extra,
-  });
-  const strikes = [...Array.from({ length: 38 }, (_, index) => strike(index)), strike(38, { dead: 5000 }), strike(39, { dead: 9000 })];
-  const block = airStrikesBlock(strikes);
-  assert.ok(block.length <= AIR_STRIKES_MAX_CHARS + 600, `the block is bounded (${block.length})`);
-  assert.match(block, /Bomber Wing 38 struck/);
-  assert.match(block, /Bomber Wing 39 struck/);
-  assert.match(block, /\(\+\d+ more air strikes? this period, of lesser effect, not listed\)$/);
-  assert.equal(airStrikesBlock(strikes.slice(0, 3)).includes("more air strike"), false);
 });
 
 test("a skip's structures are a table too: what they are, whose, where; the rotation's others in a line", () => {

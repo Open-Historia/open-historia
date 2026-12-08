@@ -98,7 +98,7 @@ const NEW_UPDATES = [
             heading: "Wings",
             icon: "plane",
             items: [
-              "Hold the sky, support your army, strike, interdict, strike shipping, hunt submarines or scout, anywhere within reach.",
+              "The war room's Wings plate takes the place of Deploy Aircraft: hold the sky, support your army, strike, interdict, strike shipping, hunt submarines or scout, anywhere within reach.",
               "Enemy fighters and anti-aircraft fire meet your aircraft before their bombs fall.",
               "Drop troops from the air with a fighter escort, and build new aircraft in your factories.",
               "No circles are drawn: the line to the pointer shows whether a place is within reach.",

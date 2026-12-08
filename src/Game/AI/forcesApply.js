@@ -397,9 +397,9 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   const round = (Number(game?.round) || 1) + 1;
   const readings = pageReadingsOf(world, game);
   // (With what the war at sea and in the air reads: the blockades the world records, the seas it names, the old list
-  // of units carried over once, the air wings and the war room's strikes, and whether the wars have navies and aircraft;
+  // of units carried over once and its air units (wings from now: runtime/forces/airForces.js), and whether the wars have navies and aircraft;
   // and the weather and the ground's going: the climate zones and the water that freezes, and the region types.)
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? [world?.units ?? null, world?.airStrikeOrders ?? null] : null, readings.navies, readings.air, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? world?.units ?? null : null, readings.navies, readings.air, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();
@@ -464,7 +464,7 @@ const ownersTable = (events, orderOwners) => {
 //                its own troops (forcesTurn.js forcesMoments). Asked here, on the page, of every order the turn's events
 //                resolve, and sent with the war as data (ownersTable)
 // Returns { events, forces, fortifications, manpower, flips, battles, losses, incidents, seas, air, days, resumedFrom,
-// fought, unitChanges, airStrikeHits }
+// fought }
 // or null (the engine is off, or could not be run: the turn goes on without it and the forces stand).
 export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignId = "", events = [], warUpdates = [], postures = [], loadRegions = null, nextGame = {}, requestedDays = 0, signal = null, onDay = null, foretold = null, orderOwners = null } = {}) => {
   if (!forcesOn(baseWorld)) return null;
@@ -494,7 +494,7 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length, resumedFrom: fought.resumedFrom, fought: fought.days, ms: Date.now() - startedAt }, { verbose: true });
     // (What the air did: the world's air wings worn, gameplay.js withFrontUnits; the bombs' hits for the strikes drawn.)
-    return { ...result, events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days, unitChanges: list(result.air?.wings), airStrikeHits: list(result.air?.strikes) };
+    return { ...result, events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days };
   } catch (error) {
     if (signal?.aborted || error?.name === "AbortError") throw error;
     console.warn("[forces] the forces engine could not be run for this turn; the turn goes on without it and the armies stand as they were.", error);

@@ -11,9 +11,10 @@
 //   - with a placing tool, a click names a place: where the troops picked out
 //     are to be carried (Transport), where the fleet picked out is to sail or
 //     patrol (Fleet), where the player's new troops gather as a swarm
-//     (Deploy, as a swarm), or what the air unit picked out is to strike
-//     (Deploy Aircraft: a ring the size of where its bombs fall follows the
-//     pointer). A drag moves the map and names nothing.
+//     (Deploy, as a swarm), or where the wing picked out flies its mission,
+//     or the airfield it moves to (Aircraft: a mark follows the pointer, with
+//     the line to it from where the wing flies). A drag moves the map and
+//     names nothing.
 //
 // While a tool is in hand a sheet lies over the map and takes the pointer, so
 // the map does not pan under a drag and a region is not opened by the click
@@ -242,7 +243,7 @@ const WarRoomTools = () => {
       setDraft(tool === "select" ? { from: place, to: place } : placing ? null : [place]);
     };
     const move = (event) => {
-      // (With Deploy Aircraft in hand, the ring follows the pointer.)
+      // (With the aircraft tool in hand, the aim follows the pointer.)
       if (tool === "aircraft") setAim(aimAt(at(event)));
       if (!held || event.pointerId !== held.id) return;
       const point = at(event);

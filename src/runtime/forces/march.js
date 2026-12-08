@@ -526,7 +526,10 @@ const marchOne = (run, troop) => {
         troop.works = 0;
       } else {
         const entered = into >= 0 ? into : atlas.regionAt(troop.lng, troop.lat);
-        if (entered >= 0 && troop.region < 0) run.say({ k: "landed", id: troop.id, owner: troop.owner, at: entered, on: run.holders.holder(entered) });
+        if (entered >= 0 && troop.region < 0) {
+          run.say({ k: "landed", id: troop.id, owner: troop.owner, at: entered, on: run.holders.holder(entered) });
+          troop.beach = atlas.regions[entered].id;
+        }
         if (entered >= 0 && entered !== troop.region) run.entered(troop, entered);
         if (entered >= 0) troop.region = entered;
       }

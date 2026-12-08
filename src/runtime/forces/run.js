@@ -434,6 +434,8 @@ export const createForcesRun = (input = {}, from = null) => {
       // Whether it is squeezed or shut in a pocket this morning, and the days it has been in one (pockets.js).
       cornered: "",
       pocket: Number(formation.pocket) || 0,
+      // (Where it came ashore from the sea, while nothing reaches it by land: naval.js supplyOverBeach.)
+      beach: formation.beach ?? "",
     };
     run.troops.push(troop);
     return troop;
@@ -1156,6 +1158,7 @@ export const createForcesRun = (input = {}, from = null) => {
       state: troop.state,
       dry: troop.dry,
       pocket: troop.pocket,
+      beach: troop.beach,
     })).filter(Boolean);
     const kept = run.ground.write();
     const fleets = fleetsResult(run);

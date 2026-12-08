@@ -355,8 +355,8 @@ const rehome = (run, ship) => {
   ship.course = null;
 };
 
-// OVER THE BEACH. A formation ashore that nothing reaches by land (a beachhead on the enemy's coast, a port not yet
-// taken) is fed over the beach, BEACH_FEED of a day's supply, while it stands in a region on the coast of water its side
+// OVER THE BEACH. A formation that came ashore from the sea and that nothing reaches by land since (a beachhead on the
+// enemy's coast, a port not yet taken) is fed over the beach, BEACH_FEED of a day's supply, while it stands in a region on the coast of water its side
 // holds by it (seaHeld) and its country has ships to bring it: a transport afloat, or, where the game keeps no navies,
 // any navy at all. Asked each morning after the supply by land (supply.js feedTroops).
 export const BEACH_FEED = 0.5;
@@ -369,7 +369,12 @@ export const supplyOverBeach = (run) => {
     return shipping.get(troop.key);
   };
   for (const troop of run.troops) {
-    if (troop.gone || troop.region < 0 || troop.feed > 0) continue;
+    // (Only a beachhead: troops that came ashore from the sea and that no supply by land has reached since.)
+    if (troop.gone || !troop.beach || troop.region < 0) continue;
+    if (troop.feed > 0) {
+      troop.beach = "";
+      continue;
+    }
     const nodes = sea.byRegion.get(troop.region);
     if (!nodes || !hasShips(troop)) continue;
     let best = null;
@@ -685,6 +690,7 @@ const putAshore = (run, ship, region, from) => {
     troop.aboard = "";
     troop.route = null;
     troop.works = 0;
+    troop.beach = run.atlas.regions[region].id;
     run.say({ k: "landed", id: troop.id, owner: troop.owner, at: region, on: run.holders.holder(region) });
     run.entered(troop, region);
     ashore.push(troop.id);

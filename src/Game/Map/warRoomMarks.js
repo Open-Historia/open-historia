@@ -21,8 +21,6 @@ import { arrowHead } from "./warRoomGeometry.js";
 
 export const LINE_COLOURS = Object.freeze({ 3: "#d8c27a", 4: "#d9ad4f", 5: "#e09440", 6: "#e07a36", 7: "#d95f30", 8: "#c9452c", 9: "#b02d2a", 10: "#f4f7fb" });
 export const FLEET_COLOURS = Object.freeze({ fleet: "#c9a54c", picked: "#e9b949", course: "#f4f7fb" });
-// An air strike waiting is the accent's; one flown, by what came of it.
-export const AIR_COLOURS = Object.freeze({ waiting: "#2bc1f3", hit: "#e0454d", partly: "#e09440", missed: "#9aa3ad" });
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
@@ -64,23 +62,6 @@ export const lineFeatures = ({ lines = [], draft = null, level = 5, player = "",
   const drawn = list(draft).map(placeOf).filter(Boolean);
   if (drawn.length >= 2) {
     features.push({ type: "Feature", geometry: { type: "LineString", coordinates: drawn }, properties: { what: "draft", level: Math.round(Number(level)) || 5, colour: lineColour(level), own: true, label: "" } });
-  }
-  return { type: "FeatureCollection", features };
-};
-
-// The air strikes as the war room marks them, as one GeoJSON collection: where each strike of the player's waiting
-// is aimed, and where the player's strikes of the last turn fell, each a mark at its place. No range and no radius is
-// drawn ("make it so they dont have those circles or radius stuff", the owner, 2026-12-07).
-//   orders    the player's strikes waiting (runtime/fronts/airStrike.js normalizeAirStrikeOrders)
-//   flown     the player's strikes of the last turn (normalizeAirStrikes)
-export const airFeatures = ({ orders = [], flown = [] } = {}) => {
-  const features = [];
-  const mark = (entry, what, colour) => features.push({ type: "Feature", geometry: { type: "Point", coordinates: [entry.lng, entry.lat] }, properties: { what: `${what}-at`, colour } });
-  for (const order of list(orders)) if (placeOf([order?.lng, order?.lat])) mark(order, "aim", AIR_COLOURS.waiting);
-  for (const strike of list(flown)) {
-    if (!placeOf([strike?.lng, strike?.lat]) || strike.outcome === "gone" || strike.outcome === "out of reach") continue;
-    const colour = strike.outcome === "turned back" ? AIR_COLOURS.missed : strike.outcome === "partly" ? AIR_COLOURS.partly : AIR_COLOURS.hit;
-    mark(strike, "struck", colour);
   }
   return { type: "FeatureCollection", features };
 };
