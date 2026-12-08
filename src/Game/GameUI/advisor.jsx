@@ -1718,8 +1718,11 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // the same door as the Proceed button (approveAdvisorAction re-reads the
     // saved proposal, so the message must be on file first), marked as the
     // advisor's, then every other deed through its door. What was done, and
-    // what was refused, is kept on the reply for its card.
-    const carryOutReply = async ({ threadId, replyId, proposals, deeds, round, leftCampaign }) => {
+    // what was refused, is kept on the reply for its card. `byAdvisor` false:
+    // an option the player picked, whose orders are the player's own decision
+    // (an order the advisor queued by itself commands troops only where the
+    // player handed it the army: AI/advisorAutopilot.js orderCommandsTroops).
+    const carryOutReply = async ({ threadId, replyId, proposals, deeds, round, leftCampaign, byAdvisor = true }) => {
         const problems = [];
         for (const proposal of proposals) {
             if (leftCampaign()) return;
@@ -1731,7 +1734,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     repeatOf: (queue, title) => repeatedOrder(queue, title, { round: Number(round) || 0 }),
                     sharedGame: inSharedGame(),
                     assertReady: assertNoTurnRunning,
-                    byAdvisor: true,
+                    byAdvisor,
                 });
                 updateMessages((previous) => mergeAdvisorActionReceiptIntoView(previous, threadId, replyId, proposal.id, receipt));
             } catch (error) {
@@ -2361,7 +2364,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     deeds.push(...read.deeds);
                     if (read.orders.length) {
                         const reviewed = reviewAdvisorActionProposals(read.orders, replyId, await readJson(JSON_URLS.actions, { force: true }));
-                        proposals = reviewed.proposals.map((proposal) => ({ ...proposal, byAdvisor: true }));
+                        // (Picked by the player: their own decision, not the advisor's.)
+                        proposals = reviewed.proposals;
                         problems.push(...reviewed.problems);
                     }
                     if (Array.isArray(does.projects) && does.projects.length) {
@@ -2404,7 +2408,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 const next = updateMessages((previous) => [...previous, record]);
                 await saveMessages(next, CHIEF_ADVISOR_THREAD);
                 if (proposals.length || deeds.length) {
-                    await carryOutReply({ threadId: CHIEF_ADVISOR_THREAD, replyId, proposals, deeds, round, leftCampaign });
+                    await carryOutReply({ threadId: CHIEF_ADVISOR_THREAD, replyId, proposals, deeds, round, leftCampaign, byAdvisor: false });
                 }
                 logDebugEvent("advisor", "The player answered a question of the advisor's; nothing was requested.", { source: question.source, own: Boolean(other) }, { verbose: true });
             } finally {
