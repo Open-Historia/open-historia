@@ -25,7 +25,7 @@
 
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { checkProgram } from "../../../runtime/language/check.js";
-import { MOD_LIMITS, modPictureOf, modSoundOf } from "../../../runtime/language/mods.js";
+import { MOD_LIMITS, RESERVED_SPRITE_NAMES, modPictureOf, modSoundOf } from "../../../runtime/language/mods.js";
 import { ANCHORS, DEFAULT_PART_PROGRAM, GAME_LOOK, MAX_ALTITUDE_KM, anchorPoint, boardMap, mapPlace, partCostumes, startCostume } from "../../../runtime/language/stageEngine.js";
 import { UI_PARTS, boardLayout, isReservedPart, noteBoardOpened, uiPart } from "../../../runtime/ui/uiParts.js";
 import { readShippedLooks } from "../../../runtime/ui/partLooks.js";
@@ -151,6 +151,59 @@ const Thumb = ({ picture, name, look = null, size = 48 }) => (
       : <GameLook name={name} style={{ height: size * 0.72, width: size }} />
 );
 
+// A number typed as text: kept as it is typed ("-", "1." and "" are on their way to a number), handed
+// on only as a finite number the field takes (`accept`), and back to the kept value once it is left.
+const NumberField = ({ value, onCommit, accept = () => true, ...rest }) => {
+  const [typed, setTyped] = useState(null);
+  return (
+    <input
+      {...rest}
+      inputMode="decimal"
+      onBlur={() => setTyped(null)}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setTyped(raw);
+        const next = Number(raw);
+        if (raw.trim() !== "" && Number.isFinite(next) && accept(next)) onCommit(next);
+      }}
+      type="text"
+      value={typed ?? String(value)}
+    />
+  );
+};
+
+// A name typed in a box: kept as it is typed, handed on only when the mod can keep it (`problemOf`
+// says why not, in a line under the box), and back to the kept name once the box is left.
+const NameField = ({ value, onCommit, problemOf, boxStyle, ...rest }) => {
+  const [typed, setTyped] = useState(null);
+  const problem = typed === null ? "" : problemOf(typed);
+  return (
+    <span style={{ display: "grid", gap: "0.2rem", minWidth: 0, ...boxStyle }}>
+      <input
+        {...rest}
+        aria-invalid={problem ? true : undefined}
+        onBlur={() => setTyped(null)}
+        onChange={(event) => {
+          setTyped(event.target.value);
+          if (!problemOf(event.target.value)) onCommit(event.target.value);
+        }}
+        value={typed ?? value}
+      />
+      {problem ? <span role="alert" style={{ ...hint, color: "#fca5a5", whiteSpace: "normal" }}>{problem}</span> : null}
+    </span>
+  );
+};
+const PART_NAMES = new Set(UI_PARTS.map((part) => part.name.toLowerCase()));
+// Why a name cannot be kept ("" when it can): `others` are the names it must differ from, in any case.
+const nameProblem = (name, others, { sprite = false } = {}) => {
+  const wanted = String(name ?? "").trim().toLowerCase();
+  if (!wanted) return "A name cannot be empty.";
+  if (sprite && RESERVED_SPRITE_NAMES.has(wanted)) return "A sprite cannot be named edge, mouse, myself or random: the scripts already use those words.";
+  if (PART_NAMES.has(wanted)) return "That is the name of one of the game's own buttons.";
+  if (others.some((other) => String(other ?? "").trim().toLowerCase() === wanted)) return sprite ? "Another sprite already has that name." : "Another costume of this sprite already has that name.";
+  return "";
+};
+
 // A sprite's name without the menu it is in ("Diplomacy: send" is "send" among Diplomacy's).
 const shortName = (name) => String(name).replace(/^[^:]{1,24}: /, "");
 
@@ -224,6 +277,8 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
     if (trying) return;
     event.preventDefault();
     event.stopPropagation();
+    // The board follows the pointer for the drag, wherever it goes meanwhile.
+    boxRef.current?.setPointerCapture?.(event.pointerId);
     onSelect({ kind, key });
     drag.current = { kind, key, fromX: event.clientX, fromY: event.clientY, start };
   };
@@ -247,14 +302,15 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
   return (
     <div
       aria-label="The game's screen, scaled down"
-      onPointerDown={(event) => {
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+      /* While the sprites run the pointer is not captured: they follow it, and its letting go, themselves. */
+      onPointerDown={() => {
         if (trying) boxRef.current?.querySelector("[tabindex]")?.focus();
       }}
       onPointerLeave={endDrag}
       onPointerMove={onDrag}
       onPointerUp={endDrag}
       ref={boxRef}
+      role="group"
       style={{ aspectRatio: `${layout.width} / ${layout.height}`, background: "#101014", border: `1px solid ${LINE}`, borderRadius: "10px", margin: "0 auto", maxWidth: tall ? `calc(46vh * ${layout.width / layout.height})` : "100%", overflow: "hidden", position: "relative", touchAction: "none", width: "100%" }}
     >
       <div style={{ height: layout.height, left: 0, position: "absolute", top: 0, transform: `scale(${scale})`, transformOrigin: "0 0", width: layout.width }}>
@@ -344,6 +400,16 @@ const CostumesTab = ({ entry, onChange, onProblem, height, isMobile }) => {
   const replacing = useRef(false);
   const [colour, setColour] = useState(ACCENT);
   const [sizes, setSizes] = useState({});
+  // A picture made a moment later (flipped, read from a file) is written to the costumes as they are
+  // then, not as they were when it began; and to nothing once another sprite is chosen.
+  const latest = useRef({ entry, onChange });
+  useEffect(() => {
+    latest.current = { entry, onChange };
+  });
+  const alive = useRef(true);
+  useEffect(() => () => {
+    alive.current = false;
+  }, []);
   const list = costumesOf(entry);
   const current = startOf(entry);
   const chosen = list[current] ?? null;
@@ -351,10 +417,28 @@ const CostumesTab = ({ entry, onChange, onProblem, height, isMobile }) => {
   const lead = entry.kind === "part" ? 1 : 0;
   const fixed = (index) => index < lead;
   const full = list.length - lead >= MOD_LIMITS.costumes;
-  const write = (next, at) => onChange({ costumes: next.slice(lead), costume: Math.min(Math.max(at, 0), Math.max(next.length - 1, 0)) + 1 });
-  const add = (picture, stem) => write([...list, { name: freeName(list.map((row) => row.name), stem), picture }], list.length);
-  const swap = (picture, stem) => (chosen && !fixed(current) ? write(list.map((row, at) => (at === current ? { ...row, picture } : row)), current) : add(picture, stem));
-  const flip = (way) => chosen?.picture && void redrawAsPng(chosen.picture, { flip: way }).then((picture) => swap(picture, chosen.name), (error) => onProblem(error.message));
+  const rowsNow = () => costumesOf(latest.current.entry);
+  const write = (next, at) => latest.current.onChange({ costumes: next.slice(lead), costume: Math.min(Math.max(at, 0), Math.max(next.length - 1, 0)) + 1 });
+  const add = (picture, stem) => {
+    if (!alive.current) return;
+    const rows = rowsNow();
+    if (rows.length - lead >= MOD_LIMITS.costumes) return;
+    write([...rows, { name: freeName(rows.map((row) => row.name), stem), picture }], rows.length);
+  };
+  // In place of the costume `was` ({ name, picture }), wherever it stands now; a new costume when it is
+  // gone, or when there was none to replace (the game's own look).
+  const swap = (picture, was, stem) => {
+    if (!alive.current) return;
+    const rows = rowsNow();
+    const at = was ? rows.findIndex((row, index) => !fixed(index) && row.name === was.name && row.picture === was.picture) : -1;
+    if (at >= 0) write(rows.map((row, index) => (index === at ? { ...row, picture } : row)), at);
+    else add(picture, stem);
+  };
+  const replaceable = chosen && !fixed(current) ? chosen : null;
+  const flip = (way) => {
+    const was = replaceable;
+    if (was?.picture) void redrawAsPng(was.picture, { flip: way }).then((picture) => swap(picture, was, was.name), (error) => onProblem(error.message));
+  };
   useEffect(() => {
     let alive = true;
     for (const row of list) {
@@ -384,7 +468,7 @@ const CostumesTab = ({ entry, onChange, onProblem, height, isMobile }) => {
       <div style={{ display: "grid", gap: "0.6rem", gridTemplateRows: "auto auto minmax(0, 1fr)", minHeight: 0, padding: "0.7rem" }}>
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
           <span style={label}>Costume</span>
-          <input aria-label="The costume's name" data-no-translate="" disabled={!chosen || fixed(current)} maxLength={MOD_LIMITS.partName} onChange={(event) => write(list.map((row, at) => (at === current ? { ...row, name: event.target.value } : row)), current)} style={{ ...input, maxWidth: "11rem", opacity: fixed(current) ? 0.6 : 1 }} value={chosen?.name ?? ""} />
+          <NameField aria-label="The costume's name" boxStyle={{ maxWidth: "11rem" }} data-no-translate="" disabled={!chosen || fixed(current)} key={current} maxLength={MOD_LIMITS.partName} onCommit={(name) => write(list.map((row, at) => (at === current ? { ...row, name } : row)), current)} problemOf={(name) => nameProblem(name, list.filter((_, at) => at !== current).map((row) => row.name))} style={{ ...input, opacity: fixed(current) ? 0.6 : 1 }} value={chosen?.name ?? ""} />
           <button onClick={() => { replacing.current = true; fileRef.current?.click(); }} style={accentButton} type="button">Replace the picture…</button>
           <button disabled={!chosen?.picture} onClick={() => flip("across")} style={button} type="button">Flip across</button>
           <button disabled={!chosen?.picture} onClick={() => flip("down")} style={button} type="button">Flip down</button>
@@ -412,7 +496,9 @@ const CostumesTab = ({ entry, onChange, onProblem, height, isMobile }) => {
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) void fileAsPicture(file).then((picture) => (replacing.current ? swap(picture, stemOf(file, "costume")) : add(picture, stemOf(file, "costume"))), (error) => onProblem(error.message));
+          const was = replacing.current ? replaceable : null;
+          const replace = replacing.current;
+          if (file) void fileAsPicture(file).then((picture) => (replace ? swap(picture, was, stemOf(file, "costume")) : add(picture, stemOf(file, "costume"))), (error) => onProblem(error.message));
         }}
         ref={fileRef}
         type="file"
@@ -453,6 +539,15 @@ const SoundsTab = ({ entry, onChange, onProblem, height, isMobile }) => {
   const [at, setAt] = useState(0);
   const [shapes, setShapes] = useState({});
   const list = useMemo(() => entry.row?.sounds ?? [], [entry.row]);
+  // A sound read from a file a moment later joins the sounds as they are then (and none once another sprite is chosen).
+  const latest = useRef({ list, onChange });
+  useEffect(() => {
+    latest.current = { list, onChange };
+  });
+  const alive = useRef(true);
+  useEffect(() => () => {
+    alive.current = false;
+  }, []);
   const current = Math.min(at, Math.max(list.length - 1, 0));
   const chosen = list[current] ?? null;
   const shape = chosen ? shapes[chosen.sound] : null;
@@ -514,7 +609,15 @@ const SoundsTab = ({ entry, onChange, onProblem, height, isMobile }) => {
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) void fileAsSound(file).then((sound) => { onChange({ sounds: [...list, { name: freeName(list.map((row) => row.name), stemOf(file, "sound")), sound }] }); setAt(list.length); }, (error) => onProblem(error.message));
+          if (file) {
+            void fileAsSound(file).then((sound) => {
+              if (!alive.current) return;
+              const rows = latest.current.list;
+              if (rows.length >= MOD_LIMITS.sounds) return;
+              latest.current.onChange({ sounds: [...rows, { name: freeName(rows.map((row) => row.name), stemOf(file, "sound")), sound }] });
+              setAt(rows.length);
+            }, (error) => onProblem(error.message));
+          }
         }}
         ref={fileRef}
         type="file"
@@ -554,6 +657,14 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
   const [problem, setProblem] = useState("");
   const [log, setLog] = useState([]);
   const names = useMemo(() => stageNames(stage, scenarioNames), [stage, scenarioNames]);
+  // Each sprite's editors are its own: a key that stays with the sprite whatever its place in the list
+  // (kept here, never in the mod), and a count for each game part put back as the game made it, so an
+  // editor never shows one sprite's scripts and writes them into another's.
+  const spriteIds = useRef([]);
+  const lastId = useRef(0);
+  const partVersions = useRef(new Map());
+  // Text of the Code tab that does not read yet, by editor, kept while another sprite or tab is open.
+  const drafts = useRef(new Map());
   if (!stage) {
     return (
       <div style={{ ...pane, display: "grid", gap: "0.6rem", justifyItems: "start", padding: "0.85rem" }}>
@@ -566,6 +677,17 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
   const setStage = (patch) => set({ stage: { ...stage, ...patch } });
   const sprites = stage.sprites ?? [];
   const parts = stage.parts ?? [];
+  const freshId = () => {
+    lastId.current += 1;
+    return lastId.current;
+  };
+  // The sprites changed other than here (another mod opened, a file read): every one is an editor anew.
+  if (spriteIds.current.length !== sprites.length) spriteIds.current = sprites.map(() => freshId());
+  const editorKey = (row) => (row.kind === "sprite" ? `sprite-${spriteIds.current[row.key]}` : row.kind === "part" ? `part-${row.key}-${partVersions.current.get(row.key) ?? 0}` : "screen");
+  const draftOf = (key) => ({
+    get: () => drafts.current.get(key) ?? null,
+    set: (state) => (state ? drafts.current.set(key, state) : drafts.current.delete(key)),
+  });
   const setSprite = (index, patch) => setStage({ sprites: sprites.map((row, at) => (at === index ? { ...row, ...patch } : row)) });
   // A game button the mod has not touched yet becomes one of its parts when first changed.
   const setPart = (id, patch) => {
@@ -585,24 +707,23 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
     else setPart(entry.key, patch);
   };
   const wanted = find.trim().toLowerCase();
-  const listed = [
+  const found = [
     ...sprites.map(spriteEntry),
     ...UI_PARTS.filter((part) => (wanted ? true : part.group === group || parts.some((row) => row.part === part.id))).map(partEntry),
-  ].filter((row) => !wanted || row.name.toLowerCase().includes(wanted)).slice(0, 240);
+  ].filter((row) => !wanted || row.name.toLowerCase().includes(wanted));
+  const listed = found.slice(0, 240);
+  const more = found.length - listed.length;
   const isChosen = (row) => selected.kind === row.kind && selected.key === row.key;
-  const pick = (row) => {
-    setSelected({ kind: row.kind, key: row.key });
-    if (tab !== "code" && row.kind === "screen") setTab("code");
-  };
+  const pick = (row) => setSelected({ kind: row.kind, key: row.key });
 
   // Where the chosen sprite is on the board (0 0 the middle, y up), whatever it is measured from.
   const origin = !entry ? { x: 0, y: 0 } : entry.kind === "sprite" ? anchorPoint(entry.row.anchor, layout.width, layout.height) : homeOf(entry.box, layout);
   const value = (key, fallback) => entry?.row?.[key] ?? fallback;
   const shown = value("shown", true) !== false;
-  const number = (key, from = 0) => (event) => change({ [key]: (Number(event.target.value) || 0) - from });
+  const number = (key, from = 0) => (next) => change({ [key]: next - from });
   // The chosen sprite's place on the map, or null for one of the screen (one of the game's own never is).
   const onMap = entry?.kind === "sprite" ? mapPlace(entry.row.map) : null;
-  const place = (key, low, high) => (event) => change({ map: { ...onMap, [key]: Math.max(low, Math.min(high, Number(event.target.value) || 0)) } });
+  const place = (key, low, high) => (next) => change({ map: { ...onMap, [key]: Math.max(low, Math.min(high, next)) } });
   const stayBy = (next) => {
     if (next === ON_THE_MAP) {
       // Onto the map where it stands on the board (the world laid flat over it).
@@ -619,14 +740,21 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
 
   const addSprite = () => {
     const name = freeName([...sprites.map((row) => row.name), ...UI_PARTS.map((part) => part.name)], "Sprite");
+    spriteIds.current = [...spriteIds.current, freshId()];
     setStage({ sprites: [...sprites, { name, anchor: "center", x: 0, y: 0, size: 100, direction: 90, shown: true, costumes: [{ name: "button", picture: shapePicture("button", ACCENT) }], costume: 1, sounds: [], program: EMPTY_PROGRAM }] });
     setSelected({ kind: "sprite", key: sprites.length });
   };
   const remove = (row) => {
+    drafts.current.delete(editorKey(row));
     if (row.kind === "sprite") {
+      spriteIds.current = spriteIds.current.filter((_, at) => at !== row.key);
       setStage({ sprites: sprites.filter((_, at) => at !== row.key) });
       setSelected({ kind: "sprite", key: Math.max(0, row.key - 1) });
-    } else setStage({ parts: parts.filter((kept) => kept.part !== row.key) });
+    } else {
+      // Put back as the game made it: its editor opens on the game's own script again.
+      partVersions.current.set(row.key, (partVersions.current.get(row.key) ?? 0) + 1);
+      setStage({ parts: parts.filter((kept) => kept.part !== row.key) });
+    }
   };
   const screenProgram = stage.programs?.[0] ?? null;
   const note = (line) => line && setLog((rows) => [...rows.slice(-5), line]);
@@ -647,19 +775,19 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
         <div style={{ padding: "0.6rem" }}>
           <div style={{ ...hint, marginBottom: "0.5rem" }}>The screen's own scripts belong to no sprite: they hear every trigger, and name the sprites they move.</div>
           <Suspense fallback={<div style={hint}>Opening the editor…</div>}>
-            <ProgramEditor height={height} key="screen" kind="stage" names={names} onChange={(report) => setStage({ programs: [{ id: screenProgram?.id ?? "screen", name: screenProgram?.name ?? "Screen", program: report.program }] })} program={screenProgram?.program ?? EMPTY_PROGRAM} />
+            <ProgramEditor draft={draftOf("screen")} height={height} key="screen" kind="stage" names={names} onChange={(report) => setStage({ programs: [{ id: screenProgram?.id ?? "screen", name: screenProgram?.name ?? "Screen", program: report.program }] })} program={screenProgram?.program ?? EMPTY_PROGRAM} />
           </Suspense>
         </div>
       ) : !entry ? (
         <div style={{ ...hint, padding: "1.2rem" }}>Add a sprite, or choose one of the game's own, to give it scripts, costumes and sounds.</div>
       ) : tab === "costumes" ? (
-        <CostumesTab entry={entry} height={height} isMobile={isMobile} onChange={change} onProblem={setProblem} />
+        <CostumesTab entry={entry} height={height} isMobile={isMobile} key={editorKey(entry)} onChange={change} onProblem={setProblem} />
       ) : tab === "sounds" ? (
-        <SoundsTab entry={entry} height={height} isMobile={isMobile} key={`${entry.kind}-${entry.key}`} onChange={change} onProblem={setProblem} />
+        <SoundsTab entry={entry} height={height} isMobile={isMobile} key={editorKey(entry)} onChange={change} onProblem={setProblem} />
       ) : (
         <div style={{ padding: "0.6rem" }}>
           <Suspense fallback={<div style={hint}>Opening the editor…</div>}>
-            <ProgramEditor height={height} key={`${entry.kind}-${entry.key}`} kind="stage" names={names} onChange={(report) => change({ program: report.program })} program={entry.row?.program ?? (entry.kind === "part" ? DEFAULT_PART_PROGRAM : EMPTY_PROGRAM)} />
+            <ProgramEditor draft={draftOf(editorKey(entry))} height={height} key={editorKey(entry)} kind="stage" names={names} onChange={(report) => change({ program: report.program })} program={entry.row?.program ?? (entry.kind === "part" ? DEFAULT_PART_PROGRAM : EMPTY_PROGRAM)} />
           </Suspense>
         </div>
       )}
@@ -703,18 +831,18 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
         <div style={{ alignItems: "center", borderBottom: `1px solid ${LINE}`, display: "flex", flexWrap: "wrap", gap: "0.45rem 0.6rem", padding: "0.6rem" }}>
           <label style={{ alignItems: "center", display: "flex", flex: "1 1 11rem", gap: "0.4rem", minWidth: 0 }}>
             <span style={label}>Sprite</span>
-            <input data-no-translate="" disabled={entry?.kind !== "sprite"} maxLength={MOD_LIMITS.partName} onChange={(event) => change({ name: event.target.value })} style={{ ...input, opacity: entry ? 1 : 0.5 }} value={entry?.name ?? ""} />
+            <NameField boxStyle={{ flex: 1 }} data-no-translate="" disabled={entry?.kind !== "sprite"} key={entry ? editorKey(entry) : "none"} maxLength={MOD_LIMITS.partName} onCommit={(name) => change({ name })} problemOf={(name) => nameProblem(name, sprites.filter((_, at) => !(entry?.kind === "sprite" && at === entry.key)).map((row) => row.name), { sprite: true })} style={{ ...input, opacity: entry ? 1 : 0.5 }} value={entry?.name ?? ""} />
           </label>
           {onMap ? (
             <>
-              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Latitude</span><input max={90} min={-90} onChange={place("lat", -90, 90)} step="any" style={numberBox} type="number" value={onMap.lat} /></label>
-              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Longitude</span><input max={180} min={-180} onChange={place("lon", -180, 180)} step="any" style={numberBox} type="number" value={onMap.lon} /></label>
-              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Altitude (km)</span><input max={MAX_ALTITUDE_KM} min={0} onChange={place("altitude", 0, MAX_ALTITUDE_KM)} step="any" style={numberBox} type="number" value={onMap.altitude} /></label>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Latitude</span><NumberField onCommit={place("lat", -90, 90)} style={numberBox} value={onMap.lat} /></label>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Longitude</span><NumberField onCommit={place("lon", -180, 180)} style={numberBox} value={onMap.lon} /></label>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Altitude (km)</span><NumberField accept={(next) => next >= 0} onCommit={place("altitude", 0, MAX_ALTITUDE_KM)} style={numberBox} value={onMap.altitude} /></label>
             </>
           ) : (
             <>
-              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>x</span><input disabled={!entry} onChange={number("x", origin.x)} style={numberBox} type="number" value={Math.round(origin.x + value("x", 0))} /></label>
-              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>y</span><input disabled={!entry} onChange={number("y", origin.y)} style={numberBox} type="number" value={Math.round(origin.y + value("y", 0))} /></label>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>x</span><NumberField disabled={!entry} onCommit={number("x", origin.x)} style={numberBox} value={Math.round(origin.x + value("x", 0))} /></label>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>y</span><NumberField disabled={!entry} onCommit={number("y", origin.y)} style={numberBox} value={Math.round(origin.y + value("y", 0))} /></label>
             </>
           )}
           <div style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>
@@ -724,8 +852,8 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
               <button aria-label="Hidden at first" aria-pressed={!shown} disabled={!entry} onClick={() => change({ shown: false })} style={{ ...iconButton, borderLeft: "none", borderRadius: "0 10px 10px 0", color: shown ? "rgba(255,255,255,0.5)" : ACCENT, ...(shown ? {} : { background: "rgba(43,193,243,0.16)" }) }} title="Hidden at first" type="button"><Glyph d={EYE_OFF} /></button>
             </span>
           </div>
-          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Size</span><input disabled={!entry} onChange={(event) => change({ size: Number(event.target.value) || 100 })} style={numberBox} type="number" value={value("size", 100)} /></label>
-          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Direction</span><input disabled={!entry} onChange={(event) => change({ direction: Number(event.target.value) || 0 })} style={numberBox} type="number" value={value("direction", 90)} /></label>
+          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Size</span><NumberField accept={(next) => next > 0} disabled={!entry} onCommit={(next) => change({ size: next })} style={numberBox} value={value("size", 100)} /></label>
+          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Direction</span><NumberField disabled={!entry} onCommit={(next) => change({ direction: next })} style={numberBox} value={value("direction", 90)} /></label>
           {entry?.kind === "sprite" ? (
             <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>
               <span style={label}>Stays by</span>
@@ -758,6 +886,7 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
             </div>
           ))}
           <button disabled={sprites.length >= MOD_LIMITS.sprites} onClick={addSprite} style={{ ...accentButton, borderRadius: "10px", height: "4.6rem", width: "4.9rem" }} type="button">Add a sprite</button>
+          {more > 0 ? <div style={{ ...hint, flex: "1 1 100%" }}>{`${more} more — narrow the search`}</div> : null}
         </div>
       </div>
       <button aria-pressed={onScreen} onClick={() => setSelected({ kind: "screen", key: 0 })} style={{ ...pane, alignContent: "start", background: onScreen ? "rgba(43,193,243,0.14)" : pane.background, borderColor: onScreen ? ACCENT : LINE, color: "#f4f4f5", cursor: "pointer", display: "grid", fontFamily: "inherit", gap: "0.4rem", justifyItems: "center", padding: "0.6rem 0.3rem" }} title="The screen's own scripts" type="button">

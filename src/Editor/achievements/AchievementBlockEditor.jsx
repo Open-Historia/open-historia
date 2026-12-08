@@ -35,7 +35,7 @@ import { defineAchievementBlocks, setPickerData } from "./blockDefinitions.js";
 import { WORKSPACE_COLOURS, blocklyTheme } from "./blocklyTheme.js";
 import { toolboxDefinition } from "./toolbox.js";
 import { createPendingReport } from "./pendingReport.js";
-import { CLIPBOARD_KEY, PASTE_REFUSALS, copyOfBlock, pasteBlocks, readClipboard, removeWholeBlock, writeClipboard } from "./blockClipboard.js";
+import { CLIPBOARD_KEY, PASTE_REFUSALS, PASTE_RENAMED, copyOfBlock, pasteBlocks, readClipboard, removeWholeBlock, writeClipboard } from "./blockClipboard.js";
 
 // Blockly's own words in each language the game ships, by the game's code.
 const BLOCKLY_LOCALES = {
@@ -187,6 +187,8 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
     let keys = null;
     let track = null;
     let stored = null;
+    let away = null;
+    let pressed = null;
     const host = hostRef.current;
     (async () => {
       try {
@@ -216,7 +218,8 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
         registerClipboardMenus();
         // The block the keys and the Copy button act on: the one chosen in this workspace. Blockly
         // lets go of its choice when a button outside the blocks is pressed, so the last one chosen
-        // is remembered until the player chooses nothing (a press on the empty workspace) or it is gone.
+        // is remembered until the player chooses nothing (a press on the empty workspace), the focus
+        // leaves the editor, or it is gone: Ctrl+X never cuts a block that no longer looks chosen.
         let lastChosen = null;
         const ours = (block) => (block && block.workspace === workspace && !block.disposed && typeof block.getNextBlock === "function" ? block : null);
         const chosenBlock = () => ours(Blockly.getSelected?.() ?? null) ?? ours(lastChosen);
@@ -224,6 +227,10 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
           const now = ours(Blockly.getSelected?.() ?? null);
           if (now) lastChosen = now;
           else if (hostRef.current?.contains(document.activeElement)) lastChosen = null;
+          setChosen(Boolean(chosenBlock()));
+        };
+        const forgetChoice = () => {
+          lastChosen = null;
           setChosen(Boolean(chosenBlock()));
         };
         // Where the pointer last was over the blocks: a paste by the keys lands there.
@@ -262,7 +269,8 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
           paste(event = null) {
             if (readOnly) return false;
             const result = pasteBlocks(Blockly, workspace, readClipboard(), { kind, at: placeOf(event) });
-            setSaid(result.ok ? "" : uiString((PASTE_REFUSALS[result.reason] ?? PASTE_REFUSALS.failed).statusLabel));
+            const renamed = result.ok ? result.renamed?.[0] : null;
+            setSaid(result.ok ? (renamed ? uiString(PASTE_RENAMED.statusLabel, renamed) : "") : uiString((PASTE_REFUSALS[result.reason] ?? PASTE_REFUSALS.failed).statusLabel));
             if (result.ok) {
               try {
                 Blockly.common.setSelected(result.blocks[0]);
@@ -292,6 +300,11 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
         hostRef.current.addEventListener("keydown", keys, true);
         hostRef.current.addEventListener("pointermove", track);
         hostRef.current.addEventListener("pointerdown", track, true);
+        // A press on the empty workspace chooses nothing.
+        pressed = (event) => {
+          if (event.target?.classList?.contains("blocklyMainBackground")) forgetChoice();
+        };
+        hostRef.current.addEventListener("pointerdown", pressed, true);
         // A copy made in another window of the game is this one's too.
         stored = (event) => {
           if (!event.key || event.key === CLIPBOARD_KEY) setHolding(Boolean(readClipboard()));
@@ -331,6 +344,14 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
           if (!hostRef.current?.contains(event.target)) pending?.flush();
         };
         document.addEventListener("pointerdown", leave, true);
+        // So does the focus leaving the blocks (by the keys, to a button beside them), and the block
+        // remembered as chosen is let go.
+        away = (event) => {
+          if (hostRef.current?.contains(event.relatedTarget)) return;
+          pending?.flush();
+          forgetChoice();
+        };
+        hostRef.current.addEventListener("focusout", away);
         if (typeof ResizeObserver !== "undefined") {
           observer = new ResizeObserver(() => Blockly.svgResize(workspace));
           observer.observe(hostRef.current);
@@ -348,6 +369,8 @@ const AchievementBlockEditor = ({ program, kind = "achievement", variables = [],
         host?.removeEventListener("pointermove", track);
         host?.removeEventListener("pointerdown", track, true);
       }
+      if (pressed) host?.removeEventListener("pointerdown", pressed, true);
+      if (away) host?.removeEventListener("focusout", away);
       if (stored) window.removeEventListener("storage", stored);
       clipRef.current = null;
       // The last change is reported before the blocks go.

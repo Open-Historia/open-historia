@@ -290,3 +290,30 @@ test("every block a kind's toolbox offers is one a paste into that kind accepts"
     }
   }
 });
+
+test("a block of one's own pasted where one of its name is already comes in under a free name, calls of itself too", () => {
+  setPickerData({ kind: "mod" });
+  const source = programOf('var n = 0\nwhen turn {\n  hop(2)\n}\ndefine hop(times) {\n  n += times\n  if n < 10 {\n    hop(1)\n  }\n}', "mod");
+  const workspace = workspaceOf(source);
+  try {
+    const hat = workspace.getTopBlocks(false).find((block) => block.type === "oh_define");
+    const copy = copyOfBlock(Blockly, hat, { kind: "mod" });
+    const pasted = pasteBlocks(Blockly, workspace, copy, { kind: "mod" });
+    assert.equal(pasted.ok, true, pasted.reason);
+    assert.deepEqual(pasted.renamed, [{ from: "hop", to: "hop2" }]);
+    const back = programIn(workspace, "mod", source.variables);
+    assert.deepEqual(back.program.blocks.map((block) => block.name).sort(), ["hop", "hop2"]);
+    const copied = back.program.blocks.find((block) => block.name === "hop2");
+    assert.equal(copied.do[1].then[0].name, "hop2", "the pasted block runs itself, not the one that was there");
+    assert.equal(back.program.scripts[0].do[0].name, "hop", "the script still runs the first");
+    // Pasted where its name is free, it keeps it.
+    const other = new Blockly.Workspace();
+    try {
+      assert.deepEqual(pasteBlocks(Blockly, other, copy, { kind: "mod" }).renamed, []);
+    } finally {
+      other.dispose();
+    }
+  } finally {
+    workspace.dispose();
+  }
+});

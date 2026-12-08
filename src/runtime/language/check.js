@@ -42,8 +42,9 @@ const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const VARIABLE_NAME = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}$/u;
 export const isVariableName = (value) => typeof value === "string" && VARIABLE_NAME.test(value) && value === value.trim();
 
-// The name the text form gives a trigger's details: a plain word.
-const BINDING_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
+// The name the text form gives a trigger's details, a block of one's own and its inputs: a plain word, NAME_MOST letters at most.
+export const NAME_MOST = 32;
+const BINDING_NAME = new RegExp(`^[A-Za-z_][A-Za-z0-9_]{0,${NAME_MOST - 1}}$`);
 export const isBindingName = (value) => typeof value === "string" && BINDING_NAME.test(value);
 
 // What a block of the author's own, or one of its inputs, is never called: a word the text form

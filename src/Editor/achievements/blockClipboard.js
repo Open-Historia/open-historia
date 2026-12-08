@@ -17,6 +17,7 @@
 // Blockly is handed in, so this loads in plain Node (blocklyHeadless.test.js).
 
 import { KINDS } from "../../runtime/language/vocabulary.js";
+import { freeBlockName } from "../../runtime/language/myBlocks.js";
 import { DEFINE_BLOCK, IF_ELSE_BLOCK, PICKER_KINDS, WAIT_FOR_BLOCKS, hatBlockType, pickBlockType, statementBlockType, valueBlockType } from "./blockDefinitions.js";
 
 export const CLIPBOARD_KEY = "oh:block-clipboard";
@@ -144,18 +145,41 @@ export const checkPaste = (Blockly, copy, { kind = "achievement" } = {}) => {
   return { ok: true };
 };
 
+// A copy's "define the block" hats, each under a name the workspace's own blocks do not have yet
+// (as withMyBlock puts a kept block into a program: the name with 2, 3, ... after it), and the
+// block's calls of itself inside it under that name too. → { blocks, renamed: [{ from, to }] }
+export const freeDefinitions = (workspace, blocks) => {
+  const taken = (workspace?.getBlocksByType?.(DEFINE_BLOCK, false) ?? []).map((block) => String(block.getFieldValue?.("NAME") ?? "").trim());
+  const renamed = [];
+  const call = statementBlockType("runBlock");
+  const out = blocks.map((state) => {
+    if (state?.type !== DEFINE_BLOCK) return state;
+    const from = String(state.fields?.NAME ?? "").trim();
+    const to = from ? freeBlockName(from, taken) : "";
+    taken.push(to || from);
+    if (!to || to === from) return state;
+    renamed.push({ from, to });
+    return JSON.parse(JSON.stringify(state), (key, value) => (isRecord(value) && (value.type === DEFINE_BLOCK || value.type === call) && isRecord(value.fields)
+      && String(value.fields.NAME ?? "").trim().toLowerCase() === from.toLowerCase() ? { ...value, fields: { ...value.fields, NAME: to } } : value));
+  });
+  return { blocks: out, renamed };
+};
+
 // Pastes a copy into a workspace, its first block at `at` ({ x, y } in the workspace's own measure).
-// → { ok: true, blocks: [block] } or the refusal of checkPaste (and "failed" when Blockly would not take it).
+// A block of one's own pasted where one of its name is already gets a free name (freeDefinitions).
+// → { ok: true, blocks: [block], renamed: [{ from, to }] } or the refusal of checkPaste (and "failed"
+// when Blockly would not take it).
 export const pasteBlocks = (Blockly, workspace, copy, { kind = "achievement", at = null } = {}) => {
   const checked = checkPaste(Blockly, copy, { kind });
   if (!checked.ok) return checked;
+  const { blocks, renamed } = freeDefinitions(workspace, copy.blocks);
   const made = [];
   let x = Number.isFinite(at?.x) ? at.x : 40;
   let y = Number.isFinite(at?.y) ? at.y : 40;
   const group = Blockly.Events.getGroup();
   if (!group) Blockly.Events.setGroup(true);
   try {
-    for (const state of copy.blocks) {
+    for (const state of blocks) {
       const block = Blockly.serialization.blocks.append({ ...state, x, y }, workspace, { recordUndo: true });
       made.push(block);
       const height = typeof block.getHeightWidth === "function" ? block.getHeightWidth().height : 0;
@@ -175,7 +199,7 @@ export const pasteBlocks = (Blockly, workspace, copy, { kind = "achievement", at
   } finally {
     if (!group) Blockly.Events.setGroup(false);
   }
-  return { ok: true, blocks: made };
+  return { ok: true, blocks: made, renamed };
 };
 
 // Takes a block away with everything inside and under it (what a cut leaves). → whether it went.
@@ -200,3 +224,5 @@ export const PASTE_REFUSALS = Object.freeze({
   failed: { statusLabel: "Those blocks could not be pasted here." },
   "too-large": { statusLabel: "That is too many blocks to copy at once." },
 });
+// What the editor says when a block of one's own was pasted under a new name.
+export const PASTE_RENAMED = Object.freeze({ statusLabel: "Pasted. A block of yours is called {{from}} already, so the pasted one is called {{to}}." });

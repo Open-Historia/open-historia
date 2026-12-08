@@ -550,7 +550,7 @@ const FAMILY_OF_VALUE = Object.freeze({
   achievementsUnlocked: "game", achievementUnlocked: "game",
   chance: "math", random: "math", join: "values", answer: "game", happened: "game", rulesHold: "game", modStat: "figures",
   spriteX: "motion", spriteY: "motion", spriteDirection: "motion", distanceTo: "sensing",
-  spriteSize: "looks", spriteCostume: "looks", spriteShown: "looks", spriteExists: "looks", backdropName: "looks",
+  spriteSize: "looks", spriteCostume: "looks", spriteShown: "looks", spriteExists: "looks",
   touching: "sensing", touchingColor: "sensing", keyDown: "sensing", mouseX: "sensing", mouseY: "sensing", mouseDown: "sensing", timer: "sensing",
   volume: "sound", param: "myBlocks", costumeNumber: "looks", screenWidth: "sensing", screenHeight: "sensing", themeColor: "looks", themeName: "looks", attachedTo: "motion", typedAnswer: "sensing",
   mod: "math", power: "math", sqrt: "math", floor: "math", ceiling: "math", sin: "math", cos: "math", tan: "math", ln: "math",

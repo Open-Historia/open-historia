@@ -45,3 +45,24 @@ test("a kept block with an input the checker would not take is refused whole, ne
   storage.setItem("oh:my-blocks", JSON.stringify([{ name: "move", params: ["dx", "<bad>", "dy"], do: [] }, { name: "hop", params: [], do: [] }]));
   assert.deepEqual(loadMyBlocks(storage).map((block) => block.name), ["hop"]);
 });
+
+test("a kept block put into a program takes a name free in any case, and one the checker takes however long", async () => {
+  const { freeBlockName, readMyBlock } = await import("./myBlocks.js");
+  const program = checkProgram(parseProgramText("when turn {\n  Bump()\n}\ndefine Bump() {\n  message(\"b\")\n}", { kind: "mod" }).program, { kind: "mod" }).program;
+  const kept = readMyBlock({ name: "bump", params: [], do: [{ op: "runBlock", name: "Bump" }], kind: "mod" });
+  const put = withMyBlock(program, kept);
+  assert.deepEqual(put.blocks.map((block) => block.name), ["Bump", "bump2"], "Bump and bump are one name to the checker");
+  assert.equal(put.blocks[1].do[0].name, "bump2", "its call of itself, in another case, follows it");
+  assert.equal(checkProgram(put, { kind: "mod" }).ok, true);
+  // A name as long as names go: the number takes the place of its last letters, and the name still checks.
+  const long = "a".repeat(32);
+  const next = freeBlockName(long, [long]);
+  assert.equal(next.length, 32);
+  assert.equal(next, `${"a".repeat(31)}2`);
+  assert.equal(freeBlockName(long, [long, next]), `${"a".repeat(31)}3`);
+  const many = Array.from({ length: 20 }, (_, at) => (at ? `${"a".repeat(32 - String(at + 1).length)}${at + 1}` : long));
+  const twentyFirst = freeBlockName(long, many);
+  assert.equal(twentyFirst, `${"a".repeat(30)}21`);
+  const named = withMyBlock({ format: "oh-mod-program", version: 1, variables: [], scripts: [{ when: { trigger: "turn" }, do: [{ op: "runBlock", name: long }] }], blocks: [{ name: long, params: [], do: [] }] }, { name: long, params: [], do: [], kind: "mod" });
+  assert.equal(checkProgram(named, { kind: "mod" }).ok, true, JSON.stringify(checkProgram(named, { kind: "mod" }).problems));
+});

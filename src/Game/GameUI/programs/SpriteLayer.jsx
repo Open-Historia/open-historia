@@ -442,7 +442,6 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
       // A click on one of the game's buttons a mod gave scripts comes through watchPartClicks instead.
       if (!event.target?.closest?.("[data-oh-part]")) input.current.clicks.push(at);
     };
-    const up = (event) => { input.current.mouse = { ...point(event), down: false }; };
     const blur = () => input.current.keysDown.clear();
     target.addEventListener("keydown", keyDown);
     target.addEventListener("keyup", keyUp);
@@ -450,14 +449,20 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     const area = keysFrom === "window" ? window : boxRef.current.parentElement ?? target;
     area.addEventListener("pointermove", move);
     area.addEventListener("pointerdown", down, true);
-    area.addEventListener("pointerup", up);
+    // Let go anywhere (off the box, or taken by something else): the mouse is up.
+    const letGo = (event) => {
+      input.current.mouse = { ...(event.clientX === undefined ? input.current.mouse : point(event)), down: false };
+    };
+    window.addEventListener("pointerup", letGo);
+    window.addEventListener("pointercancel", letGo);
     window.addEventListener("blur", blur);
     return () => {
       target.removeEventListener("keydown", keyDown);
       target.removeEventListener("keyup", keyUp);
       area.removeEventListener("pointermove", move);
       area.removeEventListener("pointerdown", down, true);
-      area.removeEventListener("pointerup", up);
+      window.removeEventListener("pointerup", letGo);
+      window.removeEventListener("pointercancel", letGo);
       window.removeEventListener("blur", blur);
     };
   }, [stage, keysFrom, screen.width, screen.height, live]);

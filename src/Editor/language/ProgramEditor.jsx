@@ -14,7 +14,7 @@
 // Used by the Workshop's achievements and scripted events and by the mod
 // editor, for every kind.
 
-import React, { Suspense, lazy, useMemo, useState } from "react";
+import React, { Suspense, lazy, useMemo, useRef, useState } from "react";
 import { printProgramText, printableProgram } from "../../runtime/language/text.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { deleteMyBlock, loadMyBlocks, saveMyBlock, withMyBlock } from "../../runtime/language/myBlocks.js";
@@ -71,6 +71,8 @@ const Spark = () => (
 //   describe     false to leave "Describe it" out
 //   onViewChange ("blocks" | "text"): the view shown (a form beside it may hide what the text holds)
 //   height       the editors' height
+//   draft        { get(), set(state) }: where text that does not read yet is kept while this editor
+//                is closed (another sprite chosen, another tab), so it opens again as it was left
 // "My blocks": the blocks of the player's own this program defines (each can be
 // kept on the device), and the ones kept before (each can be put into this program).
 const MyBlocksBar = ({ kind, program, onPut }) => {
@@ -107,12 +109,28 @@ const MyBlocksBar = ({ kind, program, onPut }) => {
   );
 };
 
-const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, variables, extraCheck = null, describe = true, onViewChange = null, height = "30rem" }) => {
+const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, variables, extraCheck = null, describe = true, onViewChange = null, height = "30rem", draft = null }) => {
   const isMobile = useIsMobile();
-  const [view, setView] = useState("blocks");
-  const [text, setText] = useState("");
+  // Text left unread when this editor last closed opens again as it was.
+  const [kept] = useState(() => {
+    const state = draft?.get?.();
+    return state && typeof state.text === "string" ? state : null;
+  });
+  const [view, setView] = useState(kept ? "text" : "blocks");
+  const [text, setText] = useState(kept?.text ?? "");
   const [reading, setReading] = useState(null);
   const [blocksKey, setBlocksKey] = useState(0);
+  // The blocks editor now shown: a report from one replaced (by a program put in from outside) is
+  // the program as it was before, and is not kept over the new one.
+  const blocksNow = useRef(0);
+  const remountBlocks = () => {
+    blocksNow.current += 1;
+    setBlocksKey(blocksNow.current);
+  };
+  const keepText = (next) => {
+    setText(next);
+    draft?.set?.({ text: next });
+  };
   const [describing, setDescribing] = useState(false);
   const [blockReport, setBlockReport] = useState(null);
   const printable = useMemo(() => printableProgram(program), [program]);
@@ -121,7 +139,7 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
 
   const toText = () => {
     if (view === "text") return;
-    setText(printProgramText(program));
+    keepText(printProgramText(program));
     setReading(null);
     setView("text");
     onViewChange?.("text");
@@ -129,7 +147,8 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
   const toBlocks = () => {
     if (view === "blocks") return;
     if (reading?.parseError) return;
-    setBlocksKey((key) => key + 1);
+    draft?.set?.(null);
+    remountBlocks();
     setView("blocks");
     onViewChange?.("blocks");
   };
@@ -139,8 +158,9 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
   const accept = (next) => {
     onChange?.({ program: next, problems: [] });
     setText(printProgramText(next));
+    draft?.set?.(null);
     setReading(null);
-    setBlocksKey((key) => key + 1);
+    remountBlocks();
     setView("blocks");
     onViewChange?.("blocks");
     setDescribing(false);
@@ -167,10 +187,12 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
             height={isMobile ? "60vh" : height}
             key={blocksKey}
             kind={kind}
-            onChange={(report) => {
+            onChange={((shown) => (report) => {
+              // (The last report of blocks that were replaced: the program before the new one.)
+              if (shown !== blocksNow.current) return;
               setBlockReport(report);
               onChange?.({ program: report.program, problems: report.problems });
-            }}
+            })(blocksKey)}
             pickerData={pickerData}
             program={program}
             variables={blockVariables}
@@ -188,7 +210,7 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
             height={isMobile ? "60vh" : height}
             kind={kind}
             names={{ ...names, variables: (program?.variables ?? []).map((variable) => variable.name) }}
-            onChange={setText}
+            onChange={keepText}
             onStatus={(next) => {
               setReading(next);
               // Text that reads is the program: kept as it is written, its problems beside it.

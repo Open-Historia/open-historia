@@ -12,7 +12,7 @@
 // Kept in the browser's storage for this device: a convenience, and the game
 // carries on without it when the browser keeps nothing. Pure but for that.
 
-import { isOwnBlockName } from "./check.js";
+import { NAME_MOST, isOwnBlockName } from "./check.js";
 import { MAX_BLOCK_PARAMS } from "./vocabulary.js";
 
 const KEY = "oh:my-blocks";
@@ -66,14 +66,28 @@ export const deleteMyBlock = (name, storage = globalThis.localStorage) => {
   return list;
 };
 
+// A name for a block of one's own that none of `taken` has (in any case, as the checker compares
+// them): the name itself, else the name with 2, 3, ... after it, cut so it stays a name the checker
+// takes (NAME_MOST letters at most). "" when there is none.
+export const freeBlockName = (name, taken) => {
+  const used = new Set([...taken].map((entry) => String(entry).toLowerCase()));
+  if (isOwnBlockName(name) && !used.has(name.toLowerCase())) return name;
+  for (let index = 2; index < 1000; index += 1) {
+    const candidate = `${name.slice(0, NAME_MOST - String(index).length)}${index}`;
+    if (isOwnBlockName(candidate) && !used.has(candidate.toLowerCase())) return candidate;
+  }
+  return "";
+};
+// A block's steps with every call of `from` (in any case) made a call of `to`.
+export const renameCalls = (steps, from, to) => JSON.parse(JSON.stringify(steps), (key, value) => (isRecord(value) && value.op === "runBlock" && String(value.name).toLowerCase() === from.toLowerCase() ? { ...value, name: to } : value));
+
 // The program with a kept block's definition added, under a name the program does not use yet.
 export const withMyBlock = (program, kept) => {
   const block = readMyBlock(kept);
   if (!block || !isRecord(program)) return program;
-  const taken = new Set((program.blocks ?? []).map((entry) => entry.name));
-  let name = block.name;
-  for (let index = 2; taken.has(name) && index < 500; index += 1) name = `${block.name.slice(0, 36)}${index}`;
+  const name = freeBlockName(block.name, (program.blocks ?? []).map((entry) => entry?.name ?? ""));
+  if (!name) return program;
   // Where the block runs itself, it runs itself under its new name too.
-  const renamed = name === block.name ? block.do : JSON.parse(JSON.stringify(block.do), (key, value) => (isRecord(value) && value.op === "runBlock" && value.name === block.name ? { ...value, name } : value));
+  const renamed = name === block.name ? block.do : renameCalls(block.do, block.name, name);
   return { ...program, blocks: [...(program.blocks ?? []), { name, params: [...block.params], do: renamed, ...(block.note ? { note: block.note } : {}) }] };
 };
