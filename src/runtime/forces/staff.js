@@ -215,8 +215,9 @@ export const holdReserve = (run, owner, war, count) => {
   deployReserve(run, owner, { entry, troops: nearestFree(run, war.free, middleOf(entry.path), count), war });
 };
 
-// What a staff last did, kept with the world (run.staffs: state.js staffs), made where it is not there yet.
-const memoryOf = (run, owner) => {
+// What a staff last did, kept with the world (run.staffs: state.js staffs), made where it is not there yet. (Its
+// commander's reading of how the war stood at its last look is kept there too: planner.js createCommander.)
+export const memoryOf = (run, owner) => {
   const memory = run.staffs ?? (run.staffs = new Map());
   const key = nameKey(owner);
   if (!memory.has(key)) memory.set(key, { owner, looked: run.day, lookedDate: run.dateOf(run.day), foes: "", struck: "", mobilised: -Infinity, mobilisedDate: "" });

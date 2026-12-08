@@ -112,15 +112,13 @@ export const meantLosers = (wars, outcomes) => {
 };
 
 // The commander of a run, as a staff's `command` (runtime/forces/staff.js): the network alone for every country
-// nobody plays, the plain staff for those meant to lose (`losers`, name keys). What it keeps is kept for a checkpoint
-// of the run and put back on the run that goes on from it (`kept`, `resume`: run.js checkpoint).
+// nobody plays, the plain staff for those meant to lose (`losers`, name keys). It keeps nothing of its own: how each
+// war stood at its last look is kept with the world's staffs (run.staffs), from look to look and turn to turn.
 export const gameCommander = ({ losers = new Set() } = {}) => {
   const learnt = createCommander();
   const leaderOf = (owner) => (losers.has(nameKey(owner)) ? "plain" : "learnt");
   const command = (run, owner, posture) => (leaderOf(owner) === "plain" ? plainStaff : learnt)(run, owner, posture);
   command.leaderOf = leaderOf;
-  command.kept = () => learnt.kept();
-  command.resume = (was) => learnt.resume(was);
   return command;
 };
 

@@ -61,7 +61,7 @@ import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createForcesRun } from "./run.js";
 import { deployAttack, deployDefence } from "./deploy.js";
-import { clearIntruders, createStaff, lineWants, mobilise, nearestFree, plainStaff, readWar } from "./staff.js";
+import { clearIntruders, createStaff, lineWants, memoryOf, mobilise, nearestFree, plainStaff, readWar } from "./staff.js";
 import { writeLevels } from "./supply.js";
 import { writeLines } from "./works.js";
 
@@ -1025,6 +1025,11 @@ export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_
 
 // ---- the commander ---------------------------------------------------------------------
 
+// Of how the war stands (standingOf), what the next look reads how it has moved by (detailOf's `...Moved`): kept with
+// the world between turns (state.js staffs `last`).
+export const LAST_LOOK_NAMES = Object.freeze(["home", "taken", "strength"]);
+const lastOf = (standing) => Object.fromEntries(LAST_LOOK_NAMES.map((name) => [name, standing[name]]));
+
 // A commander, as a staff's `command`: (run, owner, posture) => void.
 //   policy    what it has learnt (plannerPolicy.js): it decides by this, and tries nothing out
 //   teacher   training only: { weights, days, replies, robust } has every plan tried on a copy at every look
@@ -1045,8 +1050,9 @@ export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_
 //             by its name (staff.js createStaff). The same war on one core or on sixteen: a copy comes to the same
 //             end wherever it is tried, and the plans are weighed and given in the same order
 export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null, pool = null } = {}) => {
-  // (What each country's war stood at its last look: how it has moved since is part of its reading.)
-  const lastLook = new Map();
+  // (How each country's war stood at its last look: how it has moved since is part of its reading. Kept with its
+  // staff's memory in the world (run.staffs `last`: state.js), so a war that goes on into the next turn reads it as a
+  // war the arena trains on does, never as a first look.)
   const searching = Boolean(search) && policy?.kind === "net" && Number(search.shortlist) > 1;
   // The morning's reading, the call-up, and the search's copies to be tried (null where it has nobody on land).
   const read = (run, owner, posture) => {
@@ -1057,8 +1063,9 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     const war = readWar(run, owner);
     const standing = standingOf(run, owner);
     const features = situationOf(run, owner, war, standing);
-    const detail = detailOf(run, owner, war, standing, lastLook.get(nameKey(owner)) ?? null);
-    lastLook.set(nameKey(owner), standing);
+    const memory = memoryOf(run, owner);
+    const detail = detailOf(run, owner, war, standing, memory.last ?? null);
+    memory.last = lastOf(standing);
     const decided = choosePlan(policy, features, allowed, detail);
     // A game's small search: its judgement's first few, to be tried and weighed.
     const shortlist = searching ? shortlistOf(policy, features, allowed, Number(search.shortlist), detail) : [];
@@ -1121,12 +1128,5 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     };
     command.pool = pool;
   }
-  // What a checkpoint of a run keeps of it (staff.js), and the same put back: each country's war as it stood at its
-  // last look.
-  command.kept = () => ({ lastLook });
-  command.resume = (was) => {
-    lastLook.clear();
-    for (const [key, standing] of was.lastLook) lastLook.set(key, standing);
-  };
   return command;
 };

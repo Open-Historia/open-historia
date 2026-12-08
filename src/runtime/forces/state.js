@@ -44,8 +44,9 @@
 //                 its id (a country's call-up of no type is raised as its mix is)
 //     parts       [{ due, owner, by, units, order, marks, under }]: parts of formations laid out by a staff or
 //                 the story that wait to step off (deploy.js; partsOf below)
-//     staffs      [{ owner, looked, foes, struck, mobilised }]: what each staff of a country nobody plays last did
-//                 (staff.js; staffsOf below)
+//     staffs      [{ owner, looked, foes, struck, mobilised, last }]: what each staff of a country nobody plays last
+//                 did (staff.js; staffsOf below), and how its war stood at its commander's last look (`last`: { home,
+//                 taken, strength }, planner.js), read by its next look, in this turn or the next
 //     mustered    [name, ...]: who has been given the army it keeps in peace
 //                 (begin.js). Nobody is given one twice: an army that is
 //                 destroyed is not there again the next turn
@@ -743,6 +744,9 @@ const partsOf = (value) => {
 // mobilisation, staff.js). Each turn's run began with every staff looking on its first day, whenever it had looked
 // last: what a staff had just decided (a withdrawal, a line) was decided again, often otherwise.
 const STAFFS_MOST = 4000;
+// (What a commander's look reads of how the war moved since the last: planner.js LAST_LOOK_NAMES. Named here too, so
+// this file imports nothing of the commander's.)
+const LAST_LOOK = Object.freeze(["home", "taken", "strength"]);
 const staffsOf = (value) => {
   const out = [];
   const seen = new Set();
@@ -753,7 +757,11 @@ const staffsOf = (value) => {
     seen.add(key);
     const record = { owner, looked: clean(entry?.looked, 40), foes: clean(entry?.foes, 2000), struck: clean(entry?.struck, 2000) };
     const mobilised = clean(entry?.mobilised, 40);
-    out.push({ ...record, ...(mobilised ? { mobilised } : {}) });
+    // (How its war stood at its commander's last look, each a share from 0 to 1: all of them, or none.)
+    const last = isRecord(entry?.last) && LAST_LOOK.every((name) => Number.isFinite(Number(entry.last[name])))
+      ? Object.fromEntries(LAST_LOOK.map((name) => [name, Math.max(0, Math.min(1, Number(entry.last[name])))]))
+      : null;
+    out.push({ ...record, ...(mobilised ? { mobilised } : {}), ...(last ? { last } : {}) });
   }
   return out;
 };
