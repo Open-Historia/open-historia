@@ -26,7 +26,6 @@ const GATES = Object.freeze({
   agent: (features) => (isFeatureEnabled(features, "espionage") ? "" : NO_ESPIONAGE),
   // The forces engine's fleets are ordered, landed and built through the war room's forces ops (runtime/forces/ops.js).
   forces: (features, request) => (["fleet", "landing", "build"].includes(clean(request?.op?.op)) && !warsOf(features).navies ? NO_NAVIES : ""),
-  airstrike: (features) => (warsOf(features).air ? "" : NO_AIR),
   // The war room is a battlefield's: with none, nothing is there to order.
   warroom: (features) => (warsOf(features).battlefields ? "" : NO_BATTLEFIELDS),
   post: (features) => (isFeatureEnabled(features, "socialMedia") ? "" : NO_SOCIAL_MEDIA),

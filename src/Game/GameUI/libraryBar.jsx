@@ -1,6 +1,8 @@
 /*! Open Historia — portions (map-editor embed, apply-to-scenario, country picker) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import NewScenarioArms from "./NewScenarioArms.jsx";
+import { withArmsChosen } from "../../runtime/unitTypeSets.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SCREEN_HEIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { editorPresenceScene, useEditorPresence } from "../../runtime/discordPresence.js";
@@ -3638,14 +3640,18 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   };
 
 
-  // Blank scenario from the menu's + tile: create (seeded server-side from the
-  // default scenario) and drop straight into its editor, above the menu.
-  const handleCreateScenario = async () => {
+  // Blank scenario from the menu's + tile: its ships and aircraft chosen first
+  // (NewScenarioArms.jsx), then create (seeded server-side from the default
+  // scenario) and drop straight into its editor, above the menu, with the set
+  // chosen in place of the sea and air types it was copied with.
+  const [choosingArms, setChoosingArms] = useState(false);
+  const handleCreateScenario = async (armsId = "none") => {
     setEditorError(null);
     setIsBusy(true);
     try {
       const details = await createScenario({ name: "New Scenario", setActive: true });
       await openScenarioEditor(details.scenario.id);
+      setEditorState((current) => (current ? { ...current, ...withArmsChosen(current.unitTypes, current.warSettings, armsId) } : current));
     } catch (nextError) {
       setEditorError(nextError.message);
     } finally {
@@ -4387,6 +4393,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // What it draws on its map for war, opened with the world's own and so
         // handed back whole (warGeographyDoc.js).
         ...warGeographyWorldPatch(seed.world),
+        // (Of its war settings the Workshop edits only the designer's marks on its waters and airfields: the rest as the
+        // scenario has them now.)
+        ...(seed.world?.warSettings && typeof seed.world.warSettings === "object" ? { warSettings: { ...(reconciledWorld.warSettings ?? {}), seaMarks: seed.world.warSettings.seaMarks ?? [], airfields: seed.world.warSettings.airfields ?? [] } } : {}),
       },
       game: {
         ...currentGame,
@@ -5717,7 +5726,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     </div>
                   )}
                 >
-                  {(scenarioView === "all" || scenarioView === "yours") && !scenarioSearch.trim() ? <CreateScenarioTile busy={isBusy} onCreate={handleCreateScenario} /> : null}
+                  {(scenarioView === "all" || scenarioView === "yours") && !scenarioSearch.trim() ? <CreateScenarioTile busy={isBusy} onCreate={() => setChoosingArms(true)} /> : null}
+                  {choosingArms ? <NewScenarioArms busy={isBusy} onCancel={() => setChoosingArms(false)} onPick={(id) => { setChoosingArms(false); handleCreateScenario(id); }} /> : null}
                   {/* Until the library has come, its cards' outlines, after the + that is already there. */}
                   {loaded
                     ? browsedScenarios.map((scenario) => (

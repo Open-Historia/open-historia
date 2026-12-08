@@ -6,8 +6,8 @@ import { decodeTroops } from "./codec.js";
 import { runFronts } from "./engine.js";
 import { frontInput, syntheticMap } from "./syntheticMap.js";
 import { battlefieldOn, readBattlefield } from "./testKit.js";
-import { AIR_FIND } from "./airStrike.js";
 import {
+  AIR_FIND,
   AIRLIFT_ARM_FIND,
   CARRIERS,
   HUNT_BASE,

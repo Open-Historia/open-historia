@@ -181,7 +181,7 @@ test("forces: an air wing is a unit of the world's, a fleet is laid down in the 
   assert.deepEqual(wing.world.units.filter((unit) => unit.id.startsWith("program-")).map((unit) => unit.type), ["air"]);
   assert.equal((wing.world.forces?.formations ?? []).length, 0);
   const fleet = run([{ op: "addUnits", args: { country: "France", unitType: "naval", count: 2 } }]);
-  assert.deepEqual(fleet.world.forces.yards.map((yard) => [yard.owner, yard.kind, yard.days]), [["France", "battleline", 0], ["France", "battleline", 0]]);
+  assert.deepEqual(fleet.world.forces.yards.map((yard) => [yard.owner, yard.kind, yard.days]), [["France", "capital", 0], ["France", "capital", 0]]);
   assert.deepEqual(fleet.refused, []);
   // Still on battlefields, with no formation yet: the old list, which the engine carries over once.
   const old = run([{ op: "addUnits", args: { country: "France", unitType: "infantry", count: 2 } }], { ...baseWorld(), battlefields: [{ id: "b1", warId: "w1", name: "Old front", sides: [["France"], ["Spain"]] }] });

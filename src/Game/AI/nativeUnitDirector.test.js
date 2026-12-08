@@ -277,9 +277,8 @@ test("a Scene's record carries its tags, which its map check reads; the skip's f
   assert.equal(INTERACTIVE_SUMMARY_SCHEMA.required.includes("tags"), false);
 });
 
-// What an air unit flies decides its share of fighters in an air battle (runtime/fronts/airStrike.js), and is
-// its airRole, never words of its name or make-up. The director and the Game Master may give it; a time skip's
-// function has no room for it (foldedSkip.js FOLDED_SKIP_SCHEMA_BUDGET), so a skip's wings fly the mixed share.
+// What an air unit flies is its airRole, never words of its name or make-up. The director and the Game Master
+// may give it; a time skip's function has no room for it (foldedSkip.js FOLDED_SKIP_SCHEMA_BUDGET).
 test("an air unit's role is kept as the model gives it, offered to the director and not sent in a skip", async () => {
   const wing = (airRole) => normalizeUnitEntry({ name: "1st Wing", type: "air", ownerCode: "Aland", lng: 1, lat: 1, airRole });
   assert.equal(wing("Fighter").airRole, "fighter");

@@ -24,7 +24,7 @@
 //   ground       a region whose ground, holder, lines or days a theatre changed that a country outside it held, that
 //                another theatre changed too, or that another theatre's formations stood in
 //   a line       a fortified line two theatres changed
-//   a bomb       one fallen within its reach of another theatre's formations that day
+//   the sea, the air  (in the plan) fleets that could meet on one water, wings within reach of each other's
 //   the sky      where the game has an air war, a region two theatres' formations at war stood in or beside on one day
 //
 // Where any of them did, the two theatres were one: their countries are fought together again from the first day
@@ -51,12 +51,15 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
+import { airfieldsOf } from "./airForces.js";
+import { PLAIN_RANGE_KM } from "./airWar.js";
 import { SPREAD_KM } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { writeGroundDays } from "./ground.js";
 import { sheetOf } from "./nearby.js";
 import { holdersOf, nameKey } from "./parties.js";
 import { createForcesRun } from "./run.js";
+import { harboursOf, nearestHarbour, waterOf } from "./sealanes.js";
 import { separationKm } from "./separation.js";
 import { normalizeForces } from "./state.js";
 import { writeLevels } from "./supply.js";
@@ -103,7 +106,8 @@ export const memberTest = (job) => {
 //   the sides of every open war; a country and its kin; the holder, the land, the lawful owner and the group of each
 //   region; two at war that give each other leave on their ground (`access`); the land of the story's script and the
 //   region it names or the country it takes from; an order that stands and the country it is against and the regions
-//   it names; a wing or a bomb and the region it is over
+//   it names; a wing and the region of its airfield; those at war whose fleets could meet on one water or whose
+//   wings could meet in the air
 export const planTheatres = (input = {}, { links = [], busy = [], least = THEATRE_LEAST, fewest = 2 } = {}) => {
   const { atlas } = input;
   if (!atlas) return null;
@@ -171,8 +175,7 @@ export const planTheatres = (input = {}, { links = [], busy = [], least = THEATR
     joinAll([entry?.land, entry?.from, entry?.heldBy, ...holdersIn(regionIndex(entry?.regionId))]);
     busyKeys.add(add(entry?.land));
   }
-  for (const wing of list(input.wings)) joinAll([wing?.owner, ...holdersIn(regionAtPlace(wing?.lng, wing?.lat))]);
-  for (const bomb of list(input.bombs)) joinAll([bomb?.owner, ...holdersIn(regionAtPlace(bomb?.lng, bomb?.lat))]);
+  for (const wing of stored.wings) joinAll([wing.owner, ...holdersIn(regionAtPlace(wing.base?.[0], wing.base?.[1]))]);
   for (const names of list(links)) joinAll(names);
   // Two at war that let each other's troops onto their ground.
   if (typeof input.access === "function") {
@@ -184,6 +187,51 @@ export const planTheatres = (input = {}, { links = [], busy = [], least = THEATR
         const other = spelt.get(atWar[next]);
         if (input.access(one, other) || input.access(other, one)) join(one, other);
       }
+    }
+  }
+  // Those at war whose fleets could ever meet on one water, or whose wings could ever meet in the air, are fought
+  // together: fleets and wings fight only their enemies, but they reach from their harbours and airfields wherever
+  // the sea and their range take them (sealanes.js waterOf: the open sea is one water; each wing as far as the longest
+  // range of the scenario's aircraft).
+  const warring = [...busyKeys].filter(Boolean).sort();
+  const sea = harboursOf(atlas);
+  const naval = new Set([...stored.fleets.map((fleet) => nameKey(fleet.owner)), ...stored.yards.map((entry) => nameKey(entry.owner))]);
+  const waters = new Map();
+  const onWater = (key, at) => {
+    if (at === null || at === undefined || at < 0) return;
+    const water = waterOf(atlas, at);
+    (waters.get(water) ?? waters.set(water, []).get(water)).push(key);
+  };
+  for (const key of warring) {
+    if (!naval.has(key)) continue;
+    // (Its harbours, a water of each shore, and where its fleets lie.)
+    const shores = new Set();
+    for (const [region, nodes] of sea.byRegion) {
+      if (nameKey(holders.holder(region)) !== key) continue;
+      for (const at of nodes) {
+        const shore = `${region}|${sea.nodes[at].shore}`;
+        if (shores.has(shore)) continue;
+        shores.add(shore);
+        onWater(key, at);
+      }
+    }
+    for (const fleet of stored.fleets) if (nameKey(fleet.owner) === key) onWater(key, nearestHarbour(atlas, fleet.lng, fleet.lat)?.at ?? null);
+  }
+  for (const keys of waters.values()) joinAll(keys.map((key) => spelt.get(key) ?? key));
+  const airborne = new Set([...stored.wings.map((wing) => nameKey(wing.owner)), ...stored.hangars.map((entry) => nameKey(entry.owner))]);
+  const range = Math.max(PLAIN_RANGE_KM, ...list(input.unitTypes).filter((type) => type?.base === "air").map((type) => Number(type.range) || 0));
+  const fields = [];
+  for (const key of warring) {
+    if (!airborne.has(key)) continue;
+    for (const field of airfieldsOf(atlas, spelt.get(key) ?? key, { cities: input.cities, holderOf: holders.holder, marks: input.airfields })) fields.push({ key, at: field.at });
+    for (const wing of stored.wings) if (nameKey(wing.owner) === key && Array.isArray(wing.base)) fields.push({ key, at: wing.base });
+  }
+  for (let at = 0; at < fields.length; at += 1) {
+    for (let next = at + 1; next < fields.length; next += 1) {
+      const one = fields[at];
+      const other = fields[next];
+      if (one.key === other.key || find(one.key) === find(other.key)) continue;
+      if (kmBetween(one.at[0], one.at[1], other.at[0], other.at[1], atlas.measure) <= 2 * range) join(spelt.get(one.key) ?? one.key, spelt.get(other.key) ?? other.key);
     }
   }
   // The groups of countries, each by its least name; which are busy, and how many formations each has.
@@ -239,7 +287,7 @@ export const planTheatres = (input = {}, { links = [], busy = [], least = THEATR
 // ---- one theatre's run ---------------------------------------------------------------------------------------------
 
 // The input of one theatre's run: the forces of its countries alone, the wars any of them fights, the story's script
-// for them, their wings and bombs, and the ids it gives (`ids`). Everything else (the map, the ground as the world
+// for them, their fleets and wings, and the ids it gives (`ids`). Everything else (the map, the ground as the world
 // has it, the readers) as it is: a theatre's run is fought on the whole map.
 export const restrictInput = (input = {}, job = {}) => {
   const mine = memberTest(job);
@@ -257,14 +305,17 @@ export const restrictInput = (input = {}, job = {}) => {
     holdOff: ofMine(stored.holdOff),
     fleets: ofMine(stored.fleets),
     yards: ofMine(stored.yards),
+    wings: ofMine(stored.wings),
+    hangars: ofMine(stored.hangars),
+    drops: ofMine(stored.drops),
+    mines: ofMine(stored.mines),
+    sightings: Object.fromEntries(Object.entries(stored.sightings ?? {}).filter(([name]) => mine(name))),
   };
   return {
     ...input,
     forces,
     wars: list(input.wars).filter((war) => sidesOf(war).some(mine)),
     script: list(input.script).filter((entry) => mine(entry?.land) || (entry?.from && mine(entry.from))),
-    wings: ofMine(input.wings),
-    bombs: ofMine(input.bombs),
     ids: { ...(input.ids ?? {}), offset: Number(job.offset) || 0, step: Number(job.step) || 1 },
   };
 };
@@ -316,7 +367,6 @@ const changedRegions = (atlas, before, after, fields = ["rows", "bases", "shares
 //   changed            [[regionId, names]]: the regions whose ground or holder it changed today, with every name that
 //                      held them as the run began or holds them now
 //   stood              [[region, key]]: a region and a country of its formations stood in it, first today
-//   bombs              [{ owner, lng, lat, km }]: what fell today
 // `kept()` and `resume(kept)`: what it has read so far, for a run gone on with from a checkpoint (Game/AI/forcesTurn.js).
 export const createTheatreRecorder = (run, job) => {
   const mine = memberTest(job);
@@ -413,11 +463,6 @@ export const createTheatreRecorder = (run, job) => {
       if (land !== wasLand || sovereign !== wasSovereign || group !== wasGroup) changed.add(region);
     }
     holdersNow = holders;
-    const stepped = day - 1;
-    const bombs = [...list(run.input?.bombs), ...list(run.bombsTold)]
-      .filter((bomb) => (Number(bomb?.day) || 0) === stepped)
-      .map((bomb) => ({ owner: clean(bomb.owner), lng: Number(bomb.lng), lat: Number(bomb.lat), km: Number(bomb.km) || 0 }))
-      .filter((bomb) => Number.isFinite(bomb.lng) && Number.isFinite(bomb.lat) && bomb.km > 0);
     return {
       day,
       owners: fresh,
@@ -430,7 +475,6 @@ export const createTheatreRecorder = (run, job) => {
       strangers,
       changed: [...changed].sort((one, other) => one - other).map((region) => [atlas.regions[region].id, [...new Set([...startHolders[region], ...holders[region]].filter(Boolean))]]),
       stood: stoodToday,
-      bombs,
     };
   };
   return {
@@ -545,7 +589,6 @@ const couplingList = () => {
 //                                (twice that where either moved), and a place sent to as near another theatre's
 //                                formation (that evening or the one before) or place as places are kept apart
 //   the sky                      two theatres' formations at war in one region, or in regions beside each other
-//   bombs                        one fallen within its reach of another theatre's formation, that evening or the one before
 export const couplingsAt = (day, theatres, { atlas, era = 3 }) => {
   const { measure } = atlas;
   const tests = theatres.map((entry) => memberTest(entry.theatre));
@@ -624,21 +667,6 @@ export const couplingsAt = (day, theatres, { atlas, era = 3 }) => {
         for (const other of there) couple("", "", other, index, `sky over ${atlas.regions[near].id}, day ${day}`);
         there.add(index);
       }
-    }
-  });
-  // Bombs.
-  theatres.forEach((entry, index) => {
-    for (const bomb of recordOf(entry, day)?.bombs ?? []) {
-      theatres.forEach((other, at) => {
-        if (at === index) return;
-        for (const when of [day - 1, day]) {
-          const record = recordOf(other, when);
-          if (!record) continue;
-          for (let n = 0; n < record.who.length; n += 1) {
-            if (kmBetween(bomb.lng, bomb.lat, record.at[n * 2], record.at[n * 2 + 1], measure) <= bomb.km) couple(bomb.owner, ownerName(other, record.who[n]), index, at, `a bomb, day ${day}`);
-          }
-        }
-      });
     }
   });
   return found();
@@ -833,6 +861,7 @@ export const mergeTheatres = (parts, { input }) => {
   const formations = inStoredOrder("formations", stored.formations);
   const orders = inStoredOrder("orders", stored.orders, (order) => dayOfDate.get(order.issued) ?? 0);
   const fleets = inStoredOrder("fleets", stored.fleets);
+  const wings = inStoredOrder("wings", stored.wings);
   const fields = parts.map((part) => part.result.fields);
   const lines = writeLines(input.fortifications, []).map((line, at) => (lineFrom.has(at) ? parts[lineFrom.get(at)].after.lines[at] : parts[0].after.lines[at] ?? line));
   // (Each pocket's fills told by its place in the pockets laid together.)
@@ -877,7 +906,13 @@ export const mergeTheatres = (parts, { input }) => {
     navies: stored.navies,
     yards: sameOrder(field("yards")),
     seas: layTogether(fields.map((entry) => entry.seas)),
-    skies: layTogether(fields.map((entry) => entry.skies)),
+    wings,
+    airs: stored.airs,
+    hangars: sameOrder(field("hangars")),
+    drops: sameOrder(field("drops")),
+    mines: sameOrder(field("mines")),
+    paths: sameOrder(field("paths")),
+    sightings: Object.assign({}, ...fields.map((entry) => entry.sightings ?? {})),
   };
   const results = parts.map((part) => part.result);
   const byDay = (name) => byDayStable(results.flatMap((result) => list(result[name])), (entry) => Number(entry.day) || 0);
@@ -901,7 +936,8 @@ export const mergeTheatres = (parts, { input }) => {
     fortifications: lines,
     fillsMade,
     seas: layTogether(results.map((result) => result.seas)),
-    air: layTogether(results.map((result) => result.air)),
+    // (How many missions were flown and wings lost: the theatres' together.)
+    air: results.some((result) => result.air) ? { flown: results.reduce((sum, result) => sum + (result.air?.flown ?? 0), 0), lost: results.reduce((sum, result) => sum + (result.air?.lost ?? 0), 0) } : null,
     fortify: results.flatMap((result) => list(result.fortify)),
     asks: results.flatMap((result) => list(result.asks)),
   };

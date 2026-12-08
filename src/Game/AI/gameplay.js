@@ -317,11 +317,10 @@ import { buildStaffLines } from "../../runtime/forces/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
 import { foretoldOf } from "./forcesTurn.js";
-import { applyTurnForces, forcesAllowed, forcesForecastBetween, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, treeWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
+import { applyTurnForces, berthedWorldForces, forcesAllowed, forcesForecastBetween, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, treeWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
 import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
-import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits } from "./frontApply.js";
+import { applyTurnFronts, citiesFollowCountries, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
-import { airStrikeVisuals, withTroopHits } from "../../runtime/fronts/airStrike.js";
 import { answerPeaceProposal, offerPeace, playerDiplomacy, turnDays, turnWarAndPeace } from "./warAndPeace.js";
 import { breakAgreement, settleAgreementEnds, settleAgreementStarts, turnAgreements } from "./agreementEngine.js";
 import { GROUP_DIPLOMACY_RULE, describeGroupLeaderBrief, describeGroupStanding } from "./groupDealTalk.js";
@@ -359,6 +358,8 @@ import { EVENT_PLACES_RULE, findEventPlace, findEventPlaces, readEventPlace } fr
 import { normalizeEventPlaces } from "../../runtime/eventPlaces.js";
 import { describeTravelPace, eraOf, kmOnMap, seaShareOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
+import { armsOf, withArmsCarried } from "../../runtime/unitTypeSets.js";
+import { withFleetTypes } from "../../runtime/forces/begin.js";
 import { PLACEMENT_DIRECTIVE, describeApproximatePlacement, describeOtherKind, distanceKm as placementDistanceKm, hashText as placementHash, homeWaters, isOpenSea, nearestInteriorPoint, nearestSea, pointInGeometry, regionWithinContainer, resolvePlacement, resolveRegionPlacement, seasForMap } from "./placement.js";
 import { loadWorldCities } from "./worldCities.js";
 import { FOOTPRINT_KM, obstaclesOf, spaceOut } from "../../runtime/featureSpacing.js";
@@ -1872,7 +1873,7 @@ const FOLDED_SKIP_CONSEQUENCES = [
   "[Every Event Carries Its Consequences]",
   "Nothing checks your events afterwards. What an event's impacts say is ALL that happens to the map, the units, the structures and the board, so finish each event before you start the next: once its text is written, give it every consequence that text states. Each consequence below is a list in that event's impacts object (impacts.regionControlOps, impacts.unitOps and so on), never a field of the event itself.",
   "• Land. Every region the text says was captured, occupied, liberated, retaken or overrun is a regionControlOps control entry, from the side that held it to the side that took it; fighting inside a named region with no decisive result is a contest; a withdrawal, ceasefire or armistice that ends a front is a clear_contest. A legal change of ownership is a regionTransfers entry for each region. The whole of a country, territory or dependency is \"country: <name>\" in the region field (\"country: Puerto Rico\", \"country: Greenland\"): that one entry is every region of it the losing side holds. Armies moving nearby change no control, and an unresolved clash names no winner. A side that is NOT a country on the map (rebels, an insurgency, a militia, a breakaway army) is a group, unless it holds a whole part of the country as a state of its own, which is one split entry ([Levers]): the first event that has it holding ground founds it with that ground (groupOps create), a town it captures is a groupOps take, and a town a government wins back from it is a groupOps release. This holds for every war, the player's or not: \"Aleppo falls\" always carries the op that shows it, whoever took it.",
-  "• Units. Current Military Units are the air wings. A wing the text has redeploying, massing near a border or going into action is MOVED: its name in unitId, an `at`, and the posture it now has. Losses, reinforcement or refit change its strength; destruction or disbandment removes it. Reuse the wing that already exists before raising another. A squadron or air wing stood up is a NEW unit: spawn it for the power that raised it, at its named base. Armies and fleets are no units: what they do is said in force lines ([Directing the War]).",
+  "• Forces. Armies, fleets and air wings are no units: what they do, and what is raised or built of them, is said in force lines ([Directing the War]).",
   "• Structures. Anything physical and fixed that the text says was built, opened, completed, commissioned, activated or begun (a base, shipyard, port, airfield, factory, plant, reactor, laboratory, data centre, radar or ground station, launch site, depot, embassy, fortification) is a markerOps build: a specific name, a short lowercase kind, its owner's full name, `at` the place the event names, and a status of planned, under_construction or active. A meeting, study, budget or plan builds nothing; nothing in orbit is a structure, though the ground station that serves it is; a ship or an aircraft is a unit; and nothing already on the map is built twice.",
   EVENT_PLACES_RULE,
   "• Orders. An event that gives one of the player's orders its outcome lists that order's id in impacts.actionIds. When that outcome moves land (an annexation carried out, a region taken), the same event carries the regionTransfers or regionControlOps that move it; an order that fails or is put off moves none.",
@@ -3137,9 +3138,9 @@ const JUMP_RULES_ABOVE_POINTER = "How each change is recorded (the levers, what 
 // owner, 2026-10-28). The map follows: on a battlefield the taker's nearest
 // troops stand in it and the other side's fall back (fronts/engine.js
 // marchInto).
-const unitsOnTheMapBlock = (gameDate, era) => `[Units and Structures on the Map]
-When an event raises, moves, reinforces or wears down an air wing, that event carries the unitOps that show it; an army or a fleet, the force lines that direct it. When an event builds or establishes something that stands in one place, it carries a markerOps build at a place the map knows, with its country.
-${describeTravelPace(gameDate, era)}`;
+const unitsOnTheMapBlock = (gameDate, era, sealift = 0) => `[Units and Structures on the Map]
+When an event raises, moves, reinforces or wears down an army, a fleet or an air wing, that event carries the force lines that direct it. When an event builds or establishes something that stands in one place, it carries a markerOps build at a place the map knows, with its country.
+${describeTravelPace(gameDate, era, sealift)}`;
 // What the player's chats bind: the rule of the old [Diplomatic Memory] block,
 // whose data is now each thread's memory in [Diplomacy So Far].
 const WHAT_CHATS_BIND_HEADING = "[What Chats Bind]";
@@ -3168,11 +3169,11 @@ You are the author of this war; the game's armies carry out what you say, on the
   posture~Poland~defend   how its staff fights from then: defend, attack or all-out
   withdraw~Germany~region: Pomorskie   its troops there fall back to its own ground
   lose~Germany~3~city: Kyiv   3 of its formations, those nearest the place, are lost (the place may be left out)
-  fleet~Germany~4~sea: North Sea~blockade   its 4 fleets nearest there: patrol the water there (the default), blockade the enemy's coast there (or a country's: country: Britain), attack the enemy's fleets there, hunt his troops at sea, escort its troops at sea, or port; then, if you like, the kind of ship: battleships, escorts, submarines or transports. fleet~Germany~3~city: Kiel~build~submarines lays 3 down in its yards, at sea months later
+  fleet~Germany~4~sea: North Sea~blockade   its 4 fleets nearest there: patrol the water there (the default), blockade the enemy's coast there (or a country's: country: Britain), attack the enemy's fleets there, hunt his troops at sea, escort its troops at sea, bombard a place ashore, or port; then, if you like, the type of ship by its name in [Unit Types]. fleet~Germany~3~city: Kiel~build~U-boats lays 3 down in its yards
   land~Germany~10~region: Normandy   its 10 formations nearest go by sea and land there, taking it, carried by its transports and escorted by its fleets (troops cross the sea only in their country's ships)
-  airlift~Germany~2~region: Crete   its 2 formations nearest are flown there (from the 1930s), taking it if it is the enemy's
-  air~Germany~all~region: Kursk~strike   its aircraft nearest there: support its troops (the default), strike the enemy's, hunt his troops at sea, or grounded
-  A count may be all. A place is any name the map has, said with its kind and country; a sea by its name (sea: North Sea). Armies and fleets are raised and moved only so, never by unitOps (which are for aircraft).
+  airlift~Germany~2~region: Crete   its 2 formations nearest are flown there by its aircraft that carry troops, taking it if it is the enemy's
+  air~Germany~all~region: Kursk~strike   its wings that reach there: patrol (hold the sky), support its troops (the default), strike, interdict, ships (strike shipping), hunt (submarines), scout, grounded, or base (move to the airfield nearest); then, if you like, the type of aircraft by its name. raise~Germany~6~city: Berlin~Stukas builds 6 wings of that type
+  A count may be all. A place is any name the map has, said with its kind and country; a sea by its name (sea: North Sea). Armies, fleets and wings are raised and moved only so, never by unitOps.
 - To strike: raise in an earlier event where it has too few near (a call-up takes time to form up), then in the event of the blow send with take or attack and a formation, and posture all-out for a war it means to win: raise~Germany~20~city: Stettin; later, send~Germany~all~region: Pomorskie~take~column and posture~Germany~all-out.
 Only these move the map and the armies: a region an event says was taken, with no entry for it, stays with its holder. Where you say nothing, the armies fight it out by themselves, and a country at peace sends none across a border. The player's own country is the player's: you send, raise, lean on and pull back none of its troops (only lose befalls them), and its answer is its player's to give. Only where the player's own order this turn commands its troops (to raise them, send them somewhere, hold or pull back) do you write that command, as the player gave it, in forces lines for the player's country, in the event that resolves that order (the one listing its id in actionIds) and in no other.`;
 // [Who Spies on the Player], or with several people playing [Who Spies on the
@@ -3213,7 +3214,7 @@ const buildJumpStaticRules = async (variables = {}) => {
     jumpLevers(),
     // One request, so the events finish themselves.
     variables?.foldedSkip ? FOLDED_SKIP_CONSEQUENCES : "",
-    unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world)),
+    unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world), armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).shipping.km),
     `[Military Feasibility]\n${MILITARY_FEASIBILITY}`,
     forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK,
     // How the board is kept (projectsDirective.js): always, since the engine runs
@@ -3446,7 +3447,7 @@ ${pending}`);
   // Units on the map and taking ground: above, with the rules, where the
   // template has them (buildJumpStaticRules); here otherwise.
   if (!rulesAbove) {
-    blocks.push(unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world)));
+    blocks.push(unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world), armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).shipping.km));
     blocks.push(forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK);
   }
 
@@ -9989,10 +9990,9 @@ const applySimulationResult = async ({
       // And the transporters as the run left them, with those the answer ordered.
       ...(turnFronts?.transports ? { transports: turnFronts.transports } : null),
       // The missiles and bombing runs this answer told of, for the map to play; those of older turns are let go.
-      // (With the war room's air strikes, flown as the period began: runtime/fronts/airStrike.js.)
       // (And the ones the events tell of, above.)
       ...(turnFronts || eventStrikes.length
-        ? { strikes: withTurnStrikes(baseWorld?.strikes, [...(turnFronts?.strikes ?? []), ...eventStrikes, ...(turnFronts ? airStrikeVisuals(turnForces ? withTroopHits(turnFronts.airStrikes, turnForces.airStrikeHits) : turnFronts.airStrikes) : [])], nextGame.round) }
+        ? { strikes: withTurnStrikes(baseWorld?.strikes, [...(turnFronts?.strikes ?? []), ...eventStrikes], nextGame.round) }
         : null),
       // And the battles its fleets fought, for the map to mark (runtime/naval/record.js); those of older turns are let go.
       ...(turnSea || turnFronts ? { seaBattles: withTurnSeaBattles(baseWorld?.seaBattles, turnSea?.battles, nextGame.round) } : null),
@@ -10118,8 +10118,6 @@ const applySimulationResult = async ({
   // one (frontApply.js): before the standing orders advance, since a formation
   // on a battlefield keeps none, and before the unit caps, which leave it out.
   impactedWorld = withFrontUnits(impactedWorld, turnFronts);
-  // (And the air wings the forces engine's air war wore: runtime/forces/air.js.)
-  if (turnForces) impactedWorld = withFrontUnits(impactedWorld, { unitChanges: turnForces.unitChanges });
   // And what the troops raised this turn cost their countries in people, less
   // the men who came home (runtime/fronts/manpower.js): "military recruitment
   // directly draws from and reduces the available population pool."
@@ -10129,9 +10127,6 @@ const applySimulationResult = async ({
   // And what a blockade cost the country it was laid on, off its economy
   // (runtime/naval/blockade.js): "make blockades affect the economy".
   impactedWorld = withBlockadeEconomy(impactedWorld, { sea: turnSea }, applyCountryStatPatchToWorld);
-  // And what the war room's air strikes did (runtime/fronts/airStrike.js): kept for the war room, the war stats and
-  // the map, a structure struck damaged or destroyed, a city struck its people killed and its country's economy hurt.
-  impactedWorld = withAirStrikes(impactedWorld, turnFronts, { round: nextGame.round, date: baseGame.gameDate, patch: applyCountryStatPatchToWorld });
   // Ground a side has taken on a battlefield is controlled by it, not disputed:
   // the claimants an earlier turn wrote for such a region come off it
   // (runtime/fronts/heldRegions.js). Nothing is touched with fronts off.
@@ -14218,6 +14213,36 @@ export const maybeBeginForces = async ({ move = false } = {}) => {
       });
       return written ? true : null;
     }
+    // A game whose fleets were kept before a harbour had to open on real water has them looked over once: one lying on
+    // land, or in a gap of the map, is moved to its country's nearest harbour (runtime/forces/begin.js berthFleets).
+    const unberthed = (candidate) => begun(candidate) && normalizeForces(candidate.forces).berthed < 1;
+    if (unberthed(world)) {
+      const berthed = await berthedWorldForces({ world, game: bundle.game, campaignId, loadRegions: createRenderedRegionsReader() });
+      if (!berthed) return "later";
+      if (!sameGame()) return null;
+      let written = false;
+      await mutateWorldState((current) => {
+        if (!sameGame() || !unberthed(current) || normalizeForces(current.forces).fleets.length !== normalizeForces(world.forces).fleets.length) return null;
+        written = true;
+        const now = normalizeForces(current.forces);
+        return { ...current, forces: { ...now, fleets: berthed.fleets, formations: now.formations.filter((formation) => berthed.formations.some((kept) => kept.id === formation.id)), seas: berthed.seas, berthed: berthed.berthed } };
+      });
+      return written ? true : null;
+    }
+    // A game played before ships and aircraft were unit types has the figures it was fighting with written into it
+    // once, as unit types of its own (runtime/unitTypeSets.js carriedOverSet), and each of its fleets made one of them.
+    const armsAt = { era: eraOf(String(bundle.game?.gameDate ?? ""), eraSettingOf(world)), date: String(bundle.game?.gameDate ?? "") };
+    if (begun(world) && armsOf(world, armsAt).carried) {
+      if (!sameGame()) return null;
+      let written = false;
+      await mutateWorldState((current) => {
+        if (!sameGame() || !begun(current) || !armsOf(current, armsAt).carried) return null;
+        written = true;
+        const typed = withArmsCarried(current, armsAt);
+        return { ...typed, forces: withFleetTypes(typed.forces, typed.unitTypes) };
+      });
+      return written ? true : null;
+    }
     if (begun(world)) return null;
     if (scenarioFrontsPending(world)) return "later";
     const unplayed = (Number(bundle.game?.round) || 1) === 1 && normalizeArray(world.simulationHistory).length === 0;
@@ -14233,7 +14258,8 @@ export const maybeBeginForces = async ({ move = false } = {}) => {
       written = true;
       // (A game moved over lets go its battlefields; one that only begins keeps its record as it was, with its
       // forces beside it, until a turn is fought. Either lets go the old land units and fleets carried over.)
-      return onBattlefields ? withTurnForces(current, made) : { ...current, forces: made.forces, formerUnits: [] };
+      // (With the unit types its ships and aircraft are of, where the scenario has never said: unitTypeSets.js.)
+      return withArmsCarried(onBattlefields ? withTurnForces(current, made) : { ...current, forces: made.forces, formerUnits: [] }, armsAt);
     });
     if (written) {
       logDebugEvent("turn", `Forces: ${made.forces.formations.length} formations stand on the map: ${made.carried.taken} carried over from the old engine, ${made.raised} raised at home.`, {

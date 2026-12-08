@@ -25,9 +25,7 @@
 // applySimulationResult).
 
 import { addGameDays, diffGameDays, gameDateYear } from "../../runtime/gameDates.js";
-import { eraOf, yearInEra } from "../../runtime/unitMotion.js";
-import { resolveAirStrikes, withTroopHits } from "../../runtime/fronts/airStrike.js";
-import { airArmsForOrders } from "../../runtime/fronts/airStrikeOps.js";
+import { yearInEra } from "../../runtime/unitMotion.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import { DEFAULT_MUSTER, musterTable } from "../../runtime/mustering.js";
 import { readinessMusterDuration, MUSTER_DURATION_NEUTRAL } from "../../runtime/fronts/muster.js";
@@ -1214,9 +1212,6 @@ const listed = (names, most = 3) => `${names.slice(0, most).join("; ")}${names.l
 //   strikes          the missiles and bombing runs the answer wrote, with the
 //                    places of each found where the turn can find them
 //                    (runtime/strikes.js): for the map to play
-//   airStrikes       the war room's air strikes as they were flown, as the period
-//                    began (runtime/fronts/airStrike.js): [] when none waited or the
-//                    scenario has no air units, null when the run was not made
 // The same arguments give the same result: a turn applied twice is one turn.
 export const runTurnFronts = async ({
   createFrontRun,
@@ -1255,7 +1250,7 @@ export const runTurnFronts = async ({
   // (The war at sea itself is the forces engine's: runtime/forces/naval.js.)
   naval = true,
   // false: the land war is fought by the forces engine (runtime/forces/; Game/AI/forcesApply.js), not here. No
-  // battlefield is opened or fought, and the rest of the turn's war (the sea, air strikes, strikes) goes on as it does.
+  // battlefield is opened or fought, and the rest of the turn's war (the sea, strikes) goes on as it does.
   land = true,
   // false: the scenario has no air units (the Wars feature): nothing is airlifted, and no aircraft is drawn striking.
   air = true,
@@ -1296,7 +1291,7 @@ export const runTurnFronts = async ({
     });
   }
   let strikes = [];
-  const nothing = (battlefields) => ({ events: list, battlefields, unitChanges: [], notes, flips: [], stats: null, news: [], joins: [], starts: [], transports: null, voyages: [], strikes, airStrikes: null });
+  const nothing = (battlefields) => ({ events: list, battlefields, unitChanges: [], notes, flips: [], stats: null, news: [], joins: [], starts: [], transports: null, voyages: [], strikes });
 
   const saved = normalizeBattlefields(world?.battlefields);
   const stages = asArray(warStages).length ? asArray(warStages).map(asArray) : [asArray(world?.wars)];
@@ -1346,27 +1341,6 @@ export const runTurnFronts = async ({
   // The scenario's own unit types (runtime/unitTypes.js): a formation of one fights by its type's figures, in the
   // air, on the battlefields and at sea alike.
   const unitTypes = normalizeUnitTypes(world?.unitTypes);
-  // The air strikes the war room ordered (runtime/fronts/airStrike.js), flown as the period begins: who rose
-  // against each and the air battle fought here, and their bombs on the battlefields in the engine's run below.
-  // The same in the run made before the story and the one that applies it. (None in a scenario without air units.)
-  const sorties = air !== false
-    ? resolveAirStrikes({
-      orders: world?.airStrikeOrders,
-      // (And the air arms of the fronts some of them were ordered for: airStrikeOps.js airArmsOf.)
-      units: [...asArray(world?.units), ...airArmsForOrders(world)],
-      wars: stages[0],
-      seed,
-      era: eraOf(fromDate, Number.isInteger(era) ? era : null),
-      measure: measureOptions(map),
-      militaryOf: mechanics?.military === true ? readers.militaryOf : null,
-      markers: asArray(world?.markers),
-      peopleOf: readers.peopleOf,
-      date: fromDate,
-      ...(unitTypes.length > 0 ? { unitTypes } : {}),
-    })
-    : { strikes: [], moments: [], unitChanges: [] };
-  // The formations as the strikes leave them: those that flew or rose are worn, and the land war begins with them so.
-  const flown = applyFrontUnitChanges(asArray(world?.units), sorties.unitChanges);
 
   const nameOf = engineNamer(turnRenames(list), [
     ...stages[0].flatMap((war) => [...asArray(war?.sideA), ...asArray(war?.sideB)]),
@@ -1474,14 +1448,14 @@ export const runTurnFronts = async ({
 
   // The battlefields whose period the story was told before it was written.
   const settled = foretold ? new Set(saved.filter((record) => record.status === "active").map((record) => foldBattlefieldName(record.name))) : null;
-  const moments = [...sorties.moments, ...planFrontMoments({ events: list, frontOrders: [...aimed, ...stated], warStages: stages, fromDate, days, dayOf, settled })
+  const moments = planFrontMoments({ events: list, frontOrders: [...aimed, ...stated], warStages: stages, fromDate, days, dayOf, settled })
     .map((moment) => {
       if (moment.type === "order") return { ...moment, side: nameOf(withoutKind(moment.side)) };
       if (moment.type === "control") return { ...moment, to: nameOf(moment.to) };
       if (moment.type === "group") return { ...moment, group: moment.group ? nameOf(moment.group) : "", ...(moment.from ? { from: nameOf(moment.from) } : {}) };
       if (moment.type === "war") return { ...moment, names: asArray(moment.names).map(nameOf), ...(moment.opponents ? { opponents: asArray(moment.opponents).map(nameOf) } : {}) };
       return moment;
-    })];
+    });
 
   const allowance = typeof tempoAllowance === "function" ? tempoAllowance(days) : tempoAllowance;
   // The countries under blockade as the period begins, and how short each is for it.
@@ -1522,7 +1496,7 @@ export const runTurnFronts = async ({
       groupAreas: readers.groupAreas,
       isGroup: (name) => readers.isGroup(name) || foundedGroups.has(fold(name)),
       groupOwnerOf: readers.groupOwnerOf,
-      units: flown,
+      units: asArray(world?.units),
       // (A formation of one of the scenario's own unit types fights by its type's figures: runtime/unitTypes.js.)
       ...(unitTypes.length > 0 ? { unitTypes } : {}),
       transports: normalizeTransports(world?.transports),
@@ -1761,13 +1735,7 @@ export const runTurnFronts = async ({
     battlefields: asArray(result.battlefields).map((record) => (settled?.has(foldBattlefieldName(record?.name)) && isRecord(record.brief)
       ? { ...record, brief: { ...record.brief, told: true } }
       : record)),
-    // (An air unit worn by an air strike, where the land war did not wear it further: its own change says all.)
-    unitChanges: [
-      ...asArray(result.unitChanges),
-      ...sorties.unitChanges.filter((change) => !asArray(result.unitChanges).some((entry) => clean(entry?.unitId) === clean(change?.unitId))),
-    ],
-    // The war room's air strikes as they were flown, with what their bombs did to the troops on the battlefields.
-    airStrikes: withTroopHits(sorties.strikes, result.notes),
+    unitChanges: asArray(result.unitChanges),
     notes,
     flips: asArray(result.flips),
     stats: result.stats ?? null,

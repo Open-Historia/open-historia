@@ -397,11 +397,9 @@ const unitSchema = {
       enum: ["holding", "massing", "patrol", "transit", "exercise", "withdrawing", "assaulting"],
     },
     note: textSchema("One present-tense sentence on what it is doing and where; shown to the player."),
-    // kw5-units: what an air unit flies, which decides its share of fighters in an
-    // air battle (runtime/fronts/airStrike.js fightersShareOf), where the words of
-    // its composition and name were read for it. Optional and last; a time skip is
-    // not sent it (sentUnitOpsSchema: its function has no room), and a wing that
-    // says none flies a mixed share.
+    // kw5-units: what an air unit flies, given rather than read from the words of
+    // its composition and name. Optional and last; a time skip is not sent it
+    // (sentUnitOpsSchema: its function has no room).
     airRole: { type: "string", description: "air only: what it flies.", enum: [...AIR_ROLES] },
   },
   required: ["name", "type", "ownerCode", "strength", "composition"],

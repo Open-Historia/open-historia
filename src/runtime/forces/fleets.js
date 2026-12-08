@@ -10,8 +10,12 @@
 // map's counters and the replay.
 //
 //   fleet = { id, owner, kind, unitType, name, lng, lat, strength, port, refit, cargo, order, state }
-//     kind       battleline, escorts, submarines or transports (constants.js NAVAL_KINDS)
-//     unitType   one of the scenario's own unit types (runtime/unitTypes.js), or ""
+//     kind       its role, the staff's hint: capital, escort, submarine, carrier, transport or minelayer
+//                (runtime/unitTypes.js SEA_ROLES; a save from before ships were unit types kept one of four kinds, read
+//                here as the role it was)
+//     unitType   the scenario's unit type it is of (runtime/unitTypes.js): what it can do is what its type says, and
+//                nothing is read off a date (arms.js). "" only in a record nobody has given one: it fights as the
+//                type of its role its country may field
 //     strength   0 to 100
 //     port       [lng, lat]: the harbour it puts into to refit (its country's nearest, where it was raised)
 //     refit      the days before it is fit to fight again, after a battle
@@ -33,17 +37,24 @@
 //
 // Pure, and runs in bare node.
 
-import { FLEETS_MOST, FULL_STRENGTH, NAVAL_KINDS, TRANSPORT_LIFT } from "./constants.js";
+import { SEA_ROLES } from "../unitTypes.js";
+import { roleOf } from "./arms.js";
+import { FLEETS_MOST, FULL_STRENGTH } from "./constants.js";
 import { pointOf } from "./state.js";
 
 // (`hunt`: after the enemy's troops at sea, sailing by themselves or in his laden transports: naval.js goalOf.)
-export const FLEET_ORDERS = Object.freeze(["sail", "patrol", "blockade", "attack", "escort", "transport", "port", "hunt"]);
+// (`bombard`: lie off the coast nearest a place and shell it, fires.js. `home`: make the harbour its side holds nearest a
+// place its home, and put into it.)
+// (`mine`: a minelayer lays a field at a place, mines.js.)
+export const FLEET_ORDERS = Object.freeze(["sail", "patrol", "blockade", "attack", "escort", "transport", "port", "hunt", "bombard", "home", "mine"]);
 export const FLEET_ORDER_STATES = Object.freeze(["standing", "under-way", "done", "stopped"]);
 export const FLEET_GIVERS = Object.freeze(["player", "staff", "story"]);
 export const FLEET_STATES = Object.freeze(["in-port", "at-sea", "fighting", "refitting"]);
-// The warships: every kind but the transports.
-export const WARSHIP_KINDS = Object.freeze(NAVAL_KINDS.filter((kind) => kind !== "transports"));
-export const isWarship = (fleet) => WARSHIP_KINDS.includes(fleet?.kind);
+// The warships: every role but the transports. (What a fleet can do in a fight is its type's: arms.js. This is what the
+// staff and the war room sort a navy by.)
+export const WARSHIP_KINDS = Object.freeze(SEA_ROLES.filter((kind) => kind !== "transport"));
+export const isWarship = (fleet) => WARSHIP_KINDS.includes(roleOf(fleet?.kind));
+export const isTransport = (fleet) => roleOf(fleet?.kind) === "transport";
 const COVER_MOST = 400;
 const CARGO_MOST = 120;
 
@@ -66,7 +77,7 @@ export const fleetOrderOf = (value) => {
   const landing = clean(value.landing, 80);
   const carry = ids(value.carry, CARGO_MOST);
   // (An order that cannot be carried out for want of what it names is none.)
-  if ((value.kind === "sail" || value.kind === "patrol") && !to) return null;
+  if ((value.kind === "sail" || value.kind === "patrol" || value.kind === "bombard" || value.kind === "home" || value.kind === "mine") && !to) return null;
   if (value.kind === "blockade" && !against) return null;
   if (value.kind === "escort" && cover.length === 0) return null;
   if (value.kind === "transport" && !landing) return null;
@@ -76,6 +87,7 @@ export const fleetOrderOf = (value) => {
     by: FLEET_GIVERS.includes(value.by) ? value.by : "player",
     issued: clean(value.issued, 40),
     ...(to ? { to } : {}),
+    ...(pointOf(value.station) ? { station: pointOf(value.station) } : {}),
     ...(clean(value.sea, 80) ? { sea: clean(value.sea, 80) } : {}),
     ...(against ? { against } : {}),
     ...(cover.length > 0 ? { cover } : {}),
@@ -94,16 +106,17 @@ export const fleetRecord = (value) => {
   const id = clean(value.id, 40);
   const owner = clean(value.owner);
   const at = pointOf(value);
-  if (!id || !owner || !at || !NAVAL_KINDS.includes(value.kind)) return null;
+  const kind = roleOf(value.kind);
+  if (!id || !owner || !at || !kind) return null;
   const strength = numberIn(value.strength, 0, FULL_STRENGTH, FULL_STRENGTH);
   if (!(strength > 0)) return null;
   const port = pointOf(value.port);
   const order = fleetOrderOf(value.order);
-  const cargo = value.kind === "transports" ? ids(value.cargo, CARGO_MOST) : [];
+  const cargo = ids(value.cargo, CARGO_MOST);
   return {
     id,
     owner,
-    kind: value.kind,
+    kind,
     unitType: clean(value.unitType, 60),
     name: clean(value.name, 80),
     lng: at[0],
@@ -114,6 +127,9 @@ export const fleetRecord = (value) => {
     ...(cargo.length > 0 ? { cargo } : {}),
     order,
     state: FLEET_STATES.includes(value.state) ? value.state : "at-sea",
+    // (Of a type hidden until hunted: a submarine. Another country sees it only where its side found it: state.js
+    // forcesForViewer.)
+    ...(value.hidden === true ? { hidden: true } : {}),
   };
 };
 
@@ -142,5 +158,8 @@ export const fleetsOf = (value, formations = null) => {
 
 // What a country has afloat to fight with: its warships' strength, a full fleet 100.
 export const navyWeight = (fleets, owner) => list(fleets).reduce((sum, fleet) => sum + (fleet.owner === owner && isWarship(fleet) ? fleet.strength : 0), 0);
-// How many land formations a transport fleet lifts as strong as it is now.
-export const liftOf = (fleet, era) => (fleet?.kind === "transports" ? Math.max(1, Math.floor((TRANSPORT_LIFT[Math.max(0, Math.min(3, era))] * fleet.strength) / FULL_STRENGTH)) : 0);
+// How many land formations a fleet lifts as strong as it is now: what its type carries (`arms`: arms.js armsReader).
+export const liftOf = (fleet, arms) => {
+  const lift = arms?.ship(fleet)?.lift ?? 0;
+  return lift > 0 ? Math.max(1, Math.floor((lift * fleet.strength) / FULL_STRENGTH)) : 0;
+};

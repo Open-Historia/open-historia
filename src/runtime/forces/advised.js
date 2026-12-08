@@ -4,13 +4,12 @@
 // plays is left alone by every staff (staff.js `players`). One whose player has
 // handed the war to the advisor is not: its army is led by the very staff and
 // the trained commander that lead the countries nobody plays (planner.js), its
-// fleets by the admiralty (admiralty.js) and its wings by the air staff
-// (air.js). Nothing else about it changes: it is still a played country to the
+// fleets and its wings by the joint staff (jointStaff.js). Nothing else about it changes: it is still a played country to the
 // difficulty's edge, to the story's orders, to who is stood down in peace.
 //
 // What the player orders by hand still stands: a staff gives nothing to a
-// formation under an order somebody else gave (staff.js readWar `free`), nor an
-// admiralty to a fleet under the player's (admiralty.js), until that order is
+// formation under an order somebody else gave (staff.js readWar `free`), nor the
+// joint staff to a fleet or a wing under the player's (jointStaff.js), until that order is
 // done or called off.
 //
 // A run is told who they are as data (its input's `advised`), so the war is the

@@ -21,6 +21,7 @@ import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameB
 import { applyForcesOp, atWarWith, cleanForcesOp } from "./forces/ops.js";
 import { mutateWorldState, readGameData } from "./gameState.js";
 import { eraOf } from "./unitMotion.js";
+import { armsOf } from "./unitTypeSets.js";
 import { eraSettingOf } from "./warSettings.js";
 
 export const FORCES_TURN_RUNNING = "A turn is being resolved: orders are taken once it has landed.";
@@ -47,7 +48,7 @@ export const sendForcesOp = async (op, { turnRunning = () => false, fieldable = 
   let refusal = "";
   let made = {};
   await mutateWorldState((world) => {
-    const result = applyForcesOp(world?.forces, sent, { player: game?.country, date: game?.gameDate || game?.startDate, fieldable, by: general ? "general" : "player", era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), atWar: atWarWith(world?.wars, game?.country), unitTypes: world?.unitTypes });
+    const result = applyForcesOp(world?.forces, sent, { player: game?.country, date: game?.gameDate || game?.startDate, fieldable, by: general ? "general" : "player", era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), atWar: atWarWith(world?.wars, game?.country), unitTypes: armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).unitTypes });
     if (result.error) {
       refusal = result.error;
       return null;

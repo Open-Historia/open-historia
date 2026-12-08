@@ -23,7 +23,11 @@ import { ACCENT, inputStyle, labelDim, pillButton } from "./editorStyles.js";
 import { WEATHER_STATES } from "../runtime/fronts/weather.js";
 import { SEASON_KINDS, TERRAIN_LEVEL_MOST, WALL_LEVEL_LEAST, WALL_LEVEL_MOST } from "../runtime/warGeography.js";
 import { isGameDate, normalizeGameDate } from "../runtime/gameDates.js";
-import { CLIMATE_PRESETS, DAYS_IN_MONTH, monthDayOf, monthDayParts, newClimateEvent, newSeason, seasonsOfClimate } from "./warGeographyDoc.js";
+import {
+  CLIMATE_PRESETS, DAYS_IN_MONTH, SEA_AIR_KINDS, SEA_AIR_TAB, SEA_AIR_TOOL, monthDayOf, monthDayParts, newClimateEvent, newSeason,
+  patchSeaAirRow, seaAirKindOf, seasonsOfClimate,
+} from "./warGeographyDoc.js";
+import { SEA_MARK_KM_MOST } from "../runtime/warSettings.js";
 import { WORLD_CLIMATE_ZONES, WORLD_TERRAIN_AREAS } from "../runtime/worldGeographyDefaults.js";
 import { filterWarShapesForWorkspace, pageOf, WORKSPACE_PAGE_SIZE } from "./editorWorkspaceFilters.js";
 import { WorkspaceHeading, WorkspaceSearch, WorkspaceSelect, WorkspaceStats, WorkspaceMore, WorkspaceEmpty } from "./EditorWorkspaceControls.jsx";
@@ -32,6 +36,7 @@ const TABS = [
   { id: "terrain", label: "Terrain" },
   { id: "fortification", label: "Fortified lines" },
   { id: "climate", label: "Climate" },
+  { id: SEA_AIR_TAB, label: "Sea and air" },
 ];
 
 const TAB_INTROS = {
@@ -492,6 +497,220 @@ const ClimateEditor = ({ zone, patch }) => {
   );
 };
 
+// ---------------------------------------------------------------------------
+// Sea and air: harbours and areas of water (warSettings.seaMarks) and
+// airfields (warSettings.airfields), placed with the Sea and air tool. A
+// mark's size is shown here only, never drawn on the map.
+
+const SEA_AIR_KIND_ORDER = ["harbour", "no-harbour", "water", "not-water", "airfield", "no-airfield"];
+const SEA_AIR_LABELS = {
+  harbour: "Harbour",
+  "no-harbour": "No harbour",
+  water: "Navigable water",
+  "not-water": "Not water",
+  airfield: "Airfield",
+  "no-airfield": "No airfield",
+};
+const SEA_AIR_HINTS = {
+  harbour: "Every coast within the mark's size is a harbour: a river port, a canal the map draws as a hairline",
+  "no-harbour": "No coast within the mark's size is a harbour",
+  water: "Every coast within the mark's size is water a navy can use",
+  "not-water": "Nothing within the mark's size is water for a navy: a hole in the map that is no lake",
+  airfield: "An airfield here, with no town needed",
+  "no-airfield": "Takes away the airfield of every town within 25 km",
+};
+const SEA_AIR_ACCENT = "#2bc1f3";
+const SEA_AIR_GREY = "#9a9aa2";
+
+// The mark's glyph as the map draws it (seaAirLayer.js).
+const MarkGlyph = ({ kind, size = 14 }) => {
+  const yes = SEA_AIR_KINDS[kind]?.yes !== false;
+  return (
+    <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden="true" style={{ flexShrink: 0 }}>
+      {kind === "water" ? (
+        <rect x="2.5" y="2.5" width="9" height="9" fill="none" stroke={SEA_AIR_ACCENT} strokeWidth="2" />
+      ) : yes ? (
+        <rect x="2" y="2" width="10" height="10" fill={SEA_AIR_ACCENT} stroke="rgba(0,0,0,0.85)" strokeWidth="1" />
+      ) : (
+        <rect x="2" y="2" width="10" height="10" fill={kind === "not-water" ? "none" : "rgba(20,20,24,0.85)"} stroke={SEA_AIR_GREY} strokeWidth="1.4" />
+      )}
+      {kind === "airfield" && <path d="M4.5 9.5 9.5 4.5" stroke="rgba(0,0,0,0.85)" strokeWidth="1.8" />}
+      {!yes && <path d="M4 4 10 10M10 4 4 10" stroke={SEA_AIR_GREY} strokeWidth="1.5" />}
+    </svg>
+  );
+};
+
+// A size in km, typed: the mark takes it once it is a number, and the box
+// shows the mark's own again when it is left.
+const KmInput = ({ value, onChange, label, title }) => {
+  const [draft, setDraft] = useState(null);
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: 6 }} title={title}>
+      <input
+        type="number"
+        min={1}
+        max={SEA_MARK_KM_MOST}
+        step={1}
+        value={draft ?? value}
+        aria-label={label}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const number = Number(e.target.value);
+          if (e.target.value.trim() !== "" && Number.isFinite(number) && number >= 1) onChange(Math.min(SEA_MARK_KM_MOST, Math.round(number)));
+        }}
+        onBlur={() => setDraft(null)}
+        style={{ ...smallInput, width: 84 }}
+      />
+      <span style={dim}>km</span>
+    </span>
+  );
+};
+
+const coordsText = (row) => `${Number(row.lng).toFixed(3)}°, ${Number(row.lat).toFixed(3)}°`;
+const markTitle = (list, row) => {
+  const kind = seaAirKindOf(list, row);
+  return list === "airfields" && row.name ? row.name : SEA_AIR_LABELS[kind];
+};
+
+const SeaAirDetail = ({ list, row, patch }) => {
+  const kind = seaAirKindOf(list, row);
+  if (list === "airfields") {
+    return (
+      <>
+        <div style={labelDim}>Name</div>
+        <input value={row.name || ""} maxLength={80} placeholder={SEA_AIR_LABELS[kind]} onChange={(e) => patch({ name: e.target.value })} style={smallInput} />
+        <Row label="Airfield" title="On: an airfield here. Off: takes away the airfield of every town within 25 km">
+          <Toggle value={row.off !== true} onChange={(on) => patch({ off: on ? undefined : true })} />
+        </Row>
+      </>
+    );
+  }
+  return (
+    <>
+      <Row label="Water" title="On: every coast within its size is a harbour, water a navy can use. Off: none is">
+        <Toggle value={row.water !== false} onChange={(on) => patch({ water: on })} />
+      </Row>
+      <Row label="Size" title="How far from the mark it reaches. Never drawn on the map">
+        <KmInput key={row.id} value={row.km} label="Size" onChange={(km) => patch({ km })} />
+      </Row>
+    </>
+  );
+};
+
+const SeaAirTab = ({
+  seaMarks, airfields, setSeaMarks, setAirfields, selection, onPick, onUnpick, onLocate, onRemove,
+  kind, onKind, waterKm, onWaterKm, activeTool, setActiveTool,
+}) => {
+  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState(WORKSPACE_PAGE_SIZE);
+  const placing = activeTool === SEA_AIR_TOOL;
+  const rows = [
+    ...seaMarks.map((row) => ({ list: "seaMarks", row })),
+    ...airfields.map((row) => ({ list: "airfields", row })),
+  ];
+  const picked = selection ? rows.find((entry) => entry.list === selection.list && entry.row.id === selection.id) : null;
+  const words = query.trim().toLowerCase();
+  const filtered = words
+    ? rows.filter(({ list, row }) => `${SEA_AIR_LABELS[seaAirKindOf(list, row)]} ${row.name || ""}`.toLowerCase().includes(words))
+    : rows;
+  const visible = pageOf(filtered, shown);
+  const setters = { seaMarks: setSeaMarks, airfields: setAirfields };
+  const patch = (list, id, fields) => setters[list]?.((current) => (current || []).map((row) => (row.id === id ? patchSeaAirRow(row, fields) : row)));
+
+  if (picked) {
+    return (
+      <>
+        <button type="button" onClick={onUnpick} style={{ ...pillButton(false), alignSelf: "flex-start" }}>
+          ← All sea and air marks
+        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+          <MarkGlyph kind={seaAirKindOf(picked.list, picked.row)} />
+          <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{markTitle(picked.list, picked.row)}</span>
+        </div>
+        <div style={dim}>{coordsText(picked.row)}</div>
+        <SeaAirDetail list={picked.list} row={picked.row} patch={(fields) => patch(picked.list, picked.row.id, fields)} />
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+          <button type="button" onClick={() => onLocate(picked.row)} style={{ ...pillButton(false), display: "flex", alignItems: "center", gap: 4 }}>
+            <Icon name="fit" size={13} /> Locate
+          </button>
+          <button type="button" onClick={() => onRemove(picked.list, picked.row.id)} style={{ ...pillButton(false), color: "#f87171", display: "flex", alignItems: "center", gap: 4 }}>
+            <Icon name="trash" size={13} /> Remove
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} role="radiogroup" aria-label="Mark to place">
+        {SEA_AIR_KIND_ORDER.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={kind === id}
+            title={SEA_AIR_HINTS[id]}
+            onClick={() => {
+              onKind(id);
+              setActiveTool(SEA_AIR_TOOL);
+            }}
+            style={{ ...pillButton(kind === id), display: "flex", alignItems: "center", gap: 6 }}
+          >
+            <MarkGlyph kind={id} size={12} />
+            {SEA_AIR_LABELS[id]}
+          </button>
+        ))}
+      </div>
+      {SEA_AIR_KINDS[kind]?.sized && (
+        <Row label="Size" title="How far from the mark it reaches. Never drawn on the map">
+          <KmInput value={waterKm} label="Size" onChange={onWaterKm} />
+        </Row>
+      )}
+      <button
+        type="button"
+        onClick={() => setActiveTool(placing ? "select" : SEA_AIR_TOOL)}
+        style={{ ...pillButton(placing), display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+      >
+        <Icon name="pin" size={14} />
+        {placing ? "Placing marks (click to stop)" : "Place on the map"}
+      </button>
+      {rows.length > 0 && (
+        <WorkspaceSearch value={query} onChange={(value) => { setQuery(value); setShown(WORKSPACE_PAGE_SIZE); }} placeholder="Find a mark by kind or name..." />
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {rows.length === 0 && <div style={{ ...hint, padding: "4px 2px" }}>No sea or air marks yet.</div>}
+        {rows.length > 0 && filtered.length === 0 && <div style={{ ...hint, padding: "4px 2px" }}>No mark matches.</div>}
+        {visible.map(({ list, row }) => {
+          const markKind = seaAirKindOf(list, row);
+          return (
+            <div key={`${list}:${row.id}`} style={{ border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.09))", borderRadius: 8, display: "flex", alignItems: "center", gap: 6, padding: "6px 8px" }}>
+              <button type="button" onClick={() => onPick({ list, id: row.id })} style={{ background: "transparent", border: "none", color: "var(--oh-ui-text, white)", cursor: "pointer", flex: 1, minWidth: 0, textAlign: "left", padding: 0, display: "flex", alignItems: "center", gap: 8 }}>
+                <MarkGlyph kind={markKind} />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 13, fontWeight: 600, overflowWrap: "anywhere" }}>{markTitle(list, row)}</span>
+                  <span style={{ ...dim, display: "flex", flexWrap: "wrap", gap: 5 }}>
+                    {list === "seaMarks" && <span>{`${row.km} km`}</span>}
+                    {list === "airfields" && row.name && <span>{SEA_AIR_LABELS[markKind]}</span>}
+                    <span>{coordsText(row)}</span>
+                  </span>
+                </span>
+              </button>
+              <button type="button" onClick={() => onLocate(row)} title="Locate" aria-label="Locate" style={iconButton}>
+                <Icon name="fit" size={14} />
+              </button>
+              <button type="button" onClick={() => onRemove(list, row.id)} title="Remove" aria-label="Remove" style={{ ...iconButton, color: "#f87171" }}>
+                <Icon name="trash" size={14} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <WorkspaceMore shown={visible.length} total={filtered.length} onMore={() => setShown((value) => value + WORKSPACE_PAGE_SIZE)}/>
+    </>
+  );
+};
+
 const ShapeDetail = ({ kind, row, patch, owners, groupNames }) => {
   if (kind === "terrain") return <TerrainEditor area={row} patch={patch} />;
   if (kind === "fortification") return <WallEditor wall={row} patch={patch} owners={owners} groupNames={groupNames} />;
@@ -560,6 +779,20 @@ const WarMapPanel = ({
   owners = [],
   groupNames = [],
   freezingCount = 0,
+  // The sea and air marks (warGeographyDoc.js), the one picked ({ list, id }
+  // or null), and the kind and size the Sea and air tool places.
+  seaMarks = [],
+  airfields = [],
+  setSeaMarks,
+  setAirfields,
+  seaAirSelection = null,
+  onSeaAirPick,
+  onSeaAirLocate,
+  onSeaAirRemove,
+  seaAirKind = "harbour",
+  onSeaAirKind,
+  waterMarkKm = 150,
+  onWaterMarkKm,
   onClose,
 }) => {
   const [query, setQuery] = useState("");
@@ -584,6 +817,7 @@ const WarMapPanel = ({
         { label: "Terrain areas", value: terrainAreas.length },
         { label: "Fortified lines", value: fortifications.length },
         { label: "Climate zones", value: climateZones.length },
+        { label: "Sea and air marks", value: seaMarks.length + airfields.length },
       ]}/>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {TABS.map((entry) => (
@@ -593,7 +827,25 @@ const WarMapPanel = ({
         ))}
       </div>
 
-      {picked ? (
+      {tab === SEA_AIR_TAB ? (
+        <SeaAirTab
+          seaMarks={seaMarks}
+          airfields={airfields}
+          setSeaMarks={setSeaMarks}
+          setAirfields={setAirfields}
+          selection={seaAirSelection}
+          onPick={(choice) => onSeaAirPick?.(choice)}
+          onUnpick={() => onSeaAirPick?.(null)}
+          onLocate={(row) => onSeaAirLocate?.(row)}
+          onRemove={(list, id) => onSeaAirRemove?.(list, id)}
+          kind={seaAirKind}
+          onKind={(kind) => onSeaAirKind?.(kind)}
+          waterKm={waterMarkKm}
+          onWaterKm={(km) => onWaterMarkKm?.(km)}
+          activeTool={activeTool}
+          setActiveTool={setActiveTool}
+        />
+      ) : picked ? (
         <>
           <button type="button" onClick={onUnpick} style={{ ...pillButton(false), alignSelf: "flex-start" }}>
             {BACK_LABELS[tab]}

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {unitTypeUsage,removeDesignerUnitType,duplicateDesignerUnitType,unitTypeExcludedPlacements,appendDesignerWarOutcome,allowedDeployableClasses,toggleDeployableClass} from "./designerMilitaryConfiguration.js";
-import {normalizeUnitTypes,UNIT_TYPES} from "../../runtime/unitTypes.js";
+import {normalizeUnitTypes,UNIT_TYPES,UNIT_TYPES_MOST} from "../../runtime/unitTypes.js";
 const types=normalizeUnitTypes([{id:"guards",name:"Guards",base:"infantry",attack:1.8,toughness:1.5,speed:.9,owners:["Latvia"]},{id:"ships",name:"Ships",base:"naval"}]);
 test("custom types referenced by id or name cannot be deleted in the designer",()=>{
  const world={units:[{id:"a",unitType:"guards",ownerCode:"Latvia"},{id:"b",unitType:"Guards",ownerCode:"Estonia"},{id:"c",type:"infantry"}]};
@@ -17,7 +17,7 @@ test("duplicate keeps the original stable id and copies modifiers and independen
  assert.notEqual(result[2].owners,types[0].owners);
  assert.equal(result[2].attack,1.8);assert.equal(result[2].toughness,1.5);assert.equal(result[2].speed,.9);
  assert.deepEqual(normalizeUnitTypes(result),result);
- const full=normalizeUnitTypes(Array.from({length:32},(_,i)=>({id:"type-"+i,name:"Type "+i})));
+ const full=normalizeUnitTypes(Array.from({length:UNIT_TYPES_MOST},(_,i)=>({id:"type-"+i,name:"Type "+i})));
  assert.equal(duplicateDesignerUnitType(full,full[0].id),full);
 });
 test("outcome authoring retains other warfare settings and rejects duplicate and same-side rules",()=>{

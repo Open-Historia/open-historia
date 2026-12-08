@@ -15,8 +15,6 @@
 //            | "nuclear bomber" | "bombing run" | "orbital beam"
 //   count    how many missiles, aircraft or beams
 //   down     how many of them were intercepted (a beam: deflected) before they got there
-//   spreadKm how wide the bombs of a bombing run scatter round the place, in km, where
-//            it was set (a war room strike's radius: fronts/airStrike.js airStrikeVisuals); else as always
 //
 // It changes nothing in the world by itself: what a strike DID is whatever
 // its event's own operations say. This is only what is drawn (Map/StrikeLayers.jsx).
@@ -81,7 +79,6 @@ export const normalizeStrike = (entry) => {
     down: Math.max(0, Math.min(count, Math.round(Number(entry.down) || 0))),
     from: readPlace(entry.from),
     to,
-    ...(Number(entry.spreadKm) > 0 ? { spreadKm: Math.min(200, Math.round(Number(entry.spreadKm) * 10) / 10) } : {}),
   };
 };
 
@@ -173,8 +170,8 @@ export const pickStrikeOrigin = ({ weapon, owner, to = null, markers = [], units
     const dy = Number(entry.lat) - to.lat;
     return dx * dx + dy * dy;
   };
-  const fleets = list(afloat).filter((entry) => mine(entry) && entry.kind !== "transports");
-  const submarines = fleets.filter((entry) => entry.kind === "submarines");
+  const fleets = list(afloat).filter((entry) => mine(entry) && entry.kind !== "transports" && entry.kind !== "transport");
+  const submarines = fleets.filter((entry) => entry.kind === "submarines" || entry.kind === "submarine");
   const wings = list(units).filter((entry) => mine(entry) && entry.type === "air");
   const military = list(markers).filter((entry) => mine(entry)
     && !["destroyed", "abandoned"].includes(clean(entry?.status))

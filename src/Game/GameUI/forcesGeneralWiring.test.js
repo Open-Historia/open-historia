@@ -92,7 +92,7 @@ test("in a shared game the host is asked, told only that a general gave it, and 
   // And the host reads it as that: his, or the seat's own.
   const host = read("../../multiplayer/host/gameHost.js");
   assert.match(host, /forces: async \(connection, \{ op, general \}, seat, \{ store \}\) => \{/);
-  assert.match(host, /applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, by: general === true \? "general" : "player", era: eraOf\(clean\(game\?\.gameDate\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, seat\.country\), unitTypes: world\?\.unitTypes \}\);/);
+  assert.match(host, /applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, by: general === true \? "general" : "player", era: eraOf\(clean\(game\?\.gameDate\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, seat\.country\), unitTypes: armsOf\(world, .*?\)\.unitTypes \}\);/);
 });
 
 test("one thing said is one request, and one that fails costs nothing else", () => {

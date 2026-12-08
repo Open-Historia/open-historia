@@ -712,8 +712,6 @@ const boot = async () => {
       // The map as this game's own engine reads it, for the war room's lines and fleets.
       readChart: () => warRoomChart(),
       readProjectStatDefinition: () => loadStatSheetDefinition(),
-      // Its cities, for a city struck from the air: the host's own, never a page's.
-      readCities: () => readJson(JSON_URLS.citiesGeojson, { defaultValue: null }),
       // A country's parties filled in on the host's AI, when they are not.
       compileParties: async ({ country }) => {
         if (!(await hasCompiledParties(country))) await assessPoliticalLandscape(country);

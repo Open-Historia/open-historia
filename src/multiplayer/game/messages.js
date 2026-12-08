@@ -297,10 +297,6 @@ export const PLAYER_REQUESTS = Object.freeze({
   // own fields (cleanFortifyOp), builds it for the seat's country only, and on
   // ground its own map says that country holds.
   fortify: obj({ t: literal("fortify"), id: REQUEST_ID, op: json(4) }),
-  // And its air units (runtime/fronts/airStrikeOps.js): an air strike on troops
-  // on a battlefield, an enemy's structure or a city, or one called off, for
-  // one of the seat's own air units (cleanAirStrikeOp).
-  airstrike: obj({ t: literal("airstrike"), id: REQUEST_ID, op: json(3) }),
   // And the player's army on the forces engine (runtime/forces/ops.js): an order for formations picked out, an
   // order called off, an army made or broken up, men called up, formations stood down. Plain JSON as the war
   // room's ops are: the host cuts it to an op's own fields (cleanForcesOp), and whose the formations are is the

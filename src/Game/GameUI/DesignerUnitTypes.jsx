@@ -1,9 +1,9 @@
 /*! Custom unit library; author native unitTypes in the shared scenario draft. */
 import React,{useState} from "react";
 import {uiString} from "../../runtime/translator.js";
-import {UNIT_TYPES,UNIT_TYPES_MOST,FIGURE_LEAST,FIGURE_MOST,SPEED_MOST,NAME_MOST,NOTE_MOST,OWNERS_MOST,ICON_MOST,ORDINARY,unitTypeIcon} from "../../runtime/unitTypes.js";
-import {BASE_LABELS,BASE_GLYPHS} from "./ScenarioUnitTypes.jsx";
-import {newUnitType,withUnitType,withUnitTypeOwner,withoutUnitTypeOwner} from "./scenarioUnitTypes.js";
+import {UNIT_TYPES,UNIT_TYPES_MOST,FIGURE_LEAST,FIGURE_MOST,SPEED_MOST,NAME_MOST,NOTE_MOST,OWNERS_MOST,ICON_MOST,ORDINARY,domainOf,unitTypeIcon} from "../../runtime/unitTypes.js";
+import {BASE_LABELS,BASE_GLYPHS,UnitTypeArms,UnitTypeSetPicker} from "./ScenarioUnitTypes.jsx";
+import {newUnitType,withUnitType,withUnitTypeDomain,withUnitTypeOwner,withoutUnitTypeOwner} from "./scenarioUnitTypes.js";
 import {unitTypeUsage,unitTypeExcludedPlacements,removeDesignerUnitType,duplicateDesignerUnitType,allowedDeployableClasses,toggleDeployableClass} from "./designerMilitaryConfiguration.js";
 import {CountryPicker,NumericControl,ConfigurationSave} from "./DesignerMilitaryControls.jsx";
 import {PoliticsFlag,useDesignerScenarioFlags} from "./DesignerPoliticsPrimitives.jsx";
@@ -69,7 +69,8 @@ function Availability({type,types,onChange,countries,flags,busy,excluded}){
  {excluded.length>0&&<p className="oh-war-warning">Some existing starting units belong to countries outside this list. Changing availability does not remove those units.</p>}
  </UnitCard>;
 }
-export default function DesignerUnitTypes({value,onChange,allowedUnitTypes,onAllowedUnitTypesChange,world,countries=[],details,busy,dirty,saveDisabled,onSave,onDeployment}){
+// onSet(setId, set): a set of ships and aircraft (runtime/unitTypeSets.js) was added, for the scenario to record it and its shipping.
+export default function DesignerUnitTypes({value,onChange,onSet,allowedUnitTypes,onAllowedUnitTypesChange,world,countries=[],details,busy,dirty,saveDisabled,onSave,onDeployment}){
  const flags=useDesignerScenarioFlags(details,true);
  const types=Array.isArray(value)?value:empty;
  const allowed=allowedDeployableClasses(allowedUnitTypes);
@@ -85,6 +86,8 @@ export default function DesignerUnitTypes({value,onChange,allowedUnitTypes,onAll
  const excluded=custom?unitTypeExcludedPlacements(world,types,custom):empty;
  const full=types.length>=UNIT_TYPES_MOST;
  const change=patch=>{if(customId!==null&&!busy)onChange(withUnitType(types,customId,patch));};
+ // A base of another arm (land, sea, air) leaves behind what the old arm said of the type (scenarioUnitTypes.js unitTypeInDomain).
+ const changeBase=kind=>{if(customId!==null&&!busy)onChange(withUnitType(withUnitTypeDomain(types,customId,domainOf({base:kind})),customId,{base:kind}));};
  const create=(kind="infantry")=>{
   if(busy||full)return;
   const made=newUnitType(types,uiString("New unit type"));
@@ -108,6 +111,7 @@ export default function DesignerUnitTypes({value,onChange,allowedUnitTypes,onAll
   <aside className="oh-politics-roster">
    <header className="oh-politics-pane-header"><strong>Unit library</strong><small data-no-translate>{types.length} / {UNIT_TYPES_MOST}</small></header>
    <button className="oh-ad-primary oh-unit-create" type="button" disabled={busy||full} onClick={()=>create()}>+ Create unit type</button>
+   <UnitTypeSetPicker types={types} onChange={onChange} onSet={onSet} disabled={busy}/>
    <input type="search" aria-label="Search unit types" placeholder={uiString("Search...")} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="oh-politics-roster-scroll">
     {onAllowedUnitTypesChange&&<button type="button" className="oh-politics-roster-row" aria-pressed={permissions} disabled={busy} onClick={()=>setSelected("permissions")}><strong>Deployable troop types</strong><small data-no-translate>{allowed.length} / {UNIT_TYPES.length}</small></button>}
@@ -126,10 +130,11 @@ export default function DesignerUnitTypes({value,onChange,allowedUnitTypes,onAll
 
    {standard?<UnitCard title="Base unit class"><p>This is a native unit class. Create a custom type to change its name, symbol, multipliers or availability. Standard classes cannot be edited.</p></UnitCard>:<UnitCard title="Identity and base class">
     <div className="oh-unit-identity-fields"><UnitName key={type.id} value={type.name} onChange={name=>change({name})} disabled={busy}/><SymbolPicker key={type.id} type={type} onChange={icon=>change({icon})} busy={busy}/></div>
-    <strong className="oh-war-label">Base unit class</strong><div className="oh-unit-classes" role="group" aria-label="Base unit class">{UNIT_TYPES.map(kind=><button type="button" key={kind} aria-pressed={type.base===kind} disabled={busy||usage.length>0} onClick={()=>change({base:kind})}><UnitSymbol type={{base:kind}}/><strong>{BASE_LABELS[kind]}</strong></button>)}</div>
+    <strong className="oh-war-label">Base unit class</strong><div className="oh-unit-classes" role="group" aria-label="Base unit class">{UNIT_TYPES.map(kind=><button type="button" key={kind} aria-pressed={type.base===kind} disabled={busy||usage.length>0} onClick={()=>changeBase(kind)}><UnitSymbol type={{base:kind}}/><strong>{BASE_LABELS[kind]}</strong></button>)}</div>
     {usage.length>0&&<p className="oh-war-warning">Starting units use this type. Move them to another type before changing its base class.</p>}
    </UnitCard>}
    <Performance key={type.id??base} type={type} change={change} busy={busy} standard={standard}/>
+   {!standard&&<UnitCard title={domainOf(type)==="land"?"Weapons":"At sea and in the air"} description={domainOf(type)==="land"?"Guns a land type fires at ships or aircraft, such as a coastal battery or flak.":"How it moves, what it fights with, what it finds, where it is based and what it carries."}><UnitTypeArms key={type.id} type={type} onPatch={change}/></UnitCard>}
    {!standard&&<><Availability key={type.id} {...{type,types,onChange,countries,flags,busy,excluded}}/><UnitCard title="Unit description"><label className="oh-unit-label"><textarea aria-label="Unit description" maxLength={NOTE_MOST} rows={3} value={type.note??""} disabled={busy} onChange={e=>change({note:e.target.value})}/><small className="oh-unit-note-count" data-no-translate>{(type.note??"").length} / {NOTE_MOST}</small></label></UnitCard></>}
    </>}
   </div>
@@ -139,7 +144,7 @@ export default function DesignerUnitTypes({value,onChange,allowedUnitTypes,onAll
     <section className="oh-unit-preview oh-military-card"><small>Map counter preview</small><div className="oh-unit-counter"><UnitSymbol type={type} large/></div><strong data-no-translate={!standard||undefined}>{type.name}</strong><small>Example appearance</small></section>
     <UnitCard title="Effective modifiers"><dl className="oh-unit-facts">{[["Attack","×"+fixed(type.attack??1)],["Toughness","×"+fixed(type.toughness??1)],["Movement speed","×"+fixed(type.speed??1)],["Relative loss multiplier",pct(100/(type.toughness??1))]].map(([name,n])=><div key={name}><dt>{name}</dt><dd data-no-translate>{n}</dd></div>)}</dl></UnitCard>
     <UnitCard title="Availability"><p>{allowed.includes(type.base)?"Base class allowed":"Base class restricted"}</p><strong>{standard||!type.owners?.length?"Any country":uiString("{{count}} countries",{count:type.owners.length})}</strong><p>{standard?"Standard class":type.owners?.length?"Restricted to selected owners":"Available to all countries."}</p></UnitCard>
-    <UnitCard title="Inherited behaviour"><strong>{BASE_LABELS[type.base]}</strong><p>Uses the normal mechanics of its base class. Only the three performance multipliers modify combat and movement.</p></UnitCard>
+    <UnitCard title="Inherited behaviour"><strong>{BASE_LABELS[type.base]}</strong><p>{domainOf(type)==="land"?"Uses the normal mechanics of its base class. Only the three performance multipliers modify combat and movement.":"Moves, fights and finds by what is set under At sea and in the air. The multipliers count too."}</p></UnitCard>
     {!standard&&<UnitCard title="Starting deployment"><strong data-no-translate>{usage.length}</strong><p>Starting units referencing this type.</p><button type="button" disabled={busy} onClick={onDeployment}>Deployment →</button></UnitCard>}
     </>}
    </div>

@@ -26,7 +26,7 @@
 //                           forcesPlates.jsx StandDownPlate), those picked out or, with none picked out, all of them
 //   Call up, Army           new formations raised at home, near a town clicked on the map where one is; an army
 //                           made of those picked out
-//   Aircraft                the plate that sends an air unit to strike (warRoomAircraft.jsx)
+//   Aircraft                the wings' plate: an air unit sent on a mission, or to a base (warRoomWings.jsx)
 //   Fortify, Fleets, Supply a line drawn to be built; the fleets' plate; the supply lines shaded on the map
 //
 // The rail only shows and asks: what a key does is the panel's (forcesRoom.jsx),
@@ -243,8 +243,8 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         {/* What an army is made of: more formations raised at home, and those picked out put under one general. */}
         <RailKey label="Call up" title="Call up: raise new formations from your country's men, in your own towns" on={tool === "callup"} disabled={locked} onClick={() => onTool("callup")}><CallUpIcon /></RailKey>
         <RailKey label="Army" title="Army: put the formations picked out under one general" on={plate === "army"} disabled={locked || none} onClick={() => onPlate("army")}><ArmyIcon /></RailKey>
-        {/* Deploy Aircraft: an air unit sent to strike a structure or a city when time next passes. */}
-        {aircraft && <RailKey label="Aircraft" title="Deploy Aircraft: send an air unit to strike a structure or a city" on={aircraftOut || tool === "aircraft"} disabled={wings === 0} onClick={onAircraft}><AircraftIcon /></RailKey>}
+        {/* The wings: their missions, their bases and the factories (warRoomWings.jsx). */}
+        {aircraft && <RailKey label="Wings" title="Your wings: send them on missions, move their bases, build aircraft" on={aircraftOut || tool === "aircraft"} disabled={wings === 0} onClick={onAircraft}><AircraftIcon /></RailKey>}
         <Rule />
         {/* What is built and what sails: a fortified line drawn on the map (its level is chosen once it is drawn), and the fleets. */}
         <RailKey label="Fortify" title="Fortify: draw a line to be built, then choose how strong it is to be" on={tool === "fortify" || drafted} disabled={locked || !canFortify} onClick={() => onTool("fortify")}><FortifyIcon /></RailKey>

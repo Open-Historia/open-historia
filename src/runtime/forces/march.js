@@ -46,7 +46,7 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
+import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
 import { legsLeft } from "./conditions.js";
 import { drawFrom, kmApartAtLeast, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
@@ -154,7 +154,8 @@ export const paceIn = (run, troop, region, own = -1, about = null) => {
   const { era, holders, relations, level } = run;
   const kind = Object.hasOwn(MARCH_KM, troop.kind) ? troop.kind : "infantry";
   let base;
-  if (region === SEA_LEG) return SEALIFT_KM[era];
+  // (By sea, as fast as the scenario's merchant shipping sails: runtime/unitTypeSets.js.)
+  if (region === SEA_LEG) return run.merchant.km;
   // (Over frozen water, a march at ICE_SPEED: conditions.js iceOf.)
   if (region === ICE_LEG) base = MARCH_KM[kind][era] * ICE_SPEED;
   else if (region < 0) base = ADVANCE_KM[kind][era];
@@ -525,7 +526,10 @@ const marchOne = (run, troop) => {
         troop.works = 0;
       } else {
         const entered = into >= 0 ? into : atlas.regionAt(troop.lng, troop.lat);
-        if (entered >= 0 && troop.region < 0) run.say({ k: "landed", id: troop.id, owner: troop.owner, at: entered, on: run.holders.holder(entered) });
+        if (entered >= 0 && troop.region < 0) {
+          run.say({ k: "landed", id: troop.id, owner: troop.owner, at: entered, on: run.holders.holder(entered) });
+          troop.beach = atlas.regions[entered].id;
+        }
         if (entered >= 0 && entered !== troop.region) run.entered(troop, entered);
         if (entered >= 0) troop.region = entered;
       }

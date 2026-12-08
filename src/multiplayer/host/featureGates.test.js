@@ -22,7 +22,6 @@ test("a request for what the host's game has switched off is refused with the ho
   assert.equal(featureRefusal({ t: "forces", op: { op: "order" } }, noNavies), "", "an army is ordered as ever");
   assert.equal(featureRefusal({ t: "deploy", type: "air" }, noNavies), "", "an air wing is raised as ever");
   const noAir = off({ fronts: { air: false } });
-  assert.equal(featureRefusal({ t: "airstrike" }, noAir), "This game has no air units.");
   assert.equal(featureRefusal({ t: "deploy", type: "air" }, noAir), "This game has no air units.");
   assert.equal(featureRefusal({ t: "warroom" }, off({ fronts: { battlefields: false } })), "This game has no battlefields.");
   assert.equal(featureRefusal({ t: "post" }, off({ socialMedia: { enabled: false } })), "This game has no social media.");

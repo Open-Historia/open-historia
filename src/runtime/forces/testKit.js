@@ -16,9 +16,18 @@
 
 import { buildAtlas } from "./atlas.js";
 import { createForcesRun } from "./run.js";
-import { emptyForces, withArmy, withFleets, withFormation, withOrder } from "./state.js";
+import { emptyForces, withArmy, withFleets, withFormation, withOrder, withWings } from "./state.js";
 import { squareMap } from "./testMap.js";
+import { carriedOverSet, withTypes } from "../unitTypeSets.js";
 import { readCells } from "./tree/painted.js";
+
+const withArms = (input, era) => {
+  if (input.arms === false) return input;
+  const year = Number(/^-?\d+/.exec(String(input.date ?? ""))?.[0]);
+  const set = carriedOverSet(era, Number.isFinite(year) && String(input.date ?? "") ? year : null);
+  return { ...input, unitTypes: withTypes(input.unitTypes, set.types), shipping: input.shipping ?? set.shipping };
+};
+export const armsOfEra = (era, year = null) => carriedOverSet(era, year);
 
 export const war = (sideA, sideB, extra = {}) => ({ id: `war-${[sideA, sideB].flat().join("-")}`, status: "active", sideA: [sideA].flat(), sideB: [sideB].flat(), ...extra });
 
@@ -46,6 +55,13 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
     world.forces = forces;
     return fleet;
   };
+  // A wing of a country at an airfield in a square (or a place it names): of its fighters unless it says its role or type.
+  world.wing = (owner, row, col, given = {}) => {
+    const base = Array.isArray(given.base) ? given.base : world.place(row, col, given.east ?? 0, given.north ?? 0);
+    const [forces, [wing]] = withWings(world.forces, [{ owner, kind: "fighter", strength: 100, base, ...given }]);
+    world.forces = forces;
+    return wing;
+  };
   world.order = (given) => {
     const [forces, order] = withOrder(world.forces, given, { date: "d0" });
     world.forces = forces;
@@ -56,7 +72,9 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
     world.forces = forces;
     return army;
   };
-  world.input = (more = {}) => ({
+  // (The ships and aircraft of a test's world are those an old save of its era fought with, written into it as unit
+  // types: runtime/unitTypeSets.js carriedOverSet. A test that says `arms: false` has none but its own.)
+  world.input = (more = {}) => withArms({
     atlas,
     forces: world.forces,
     wars: world.wars,
@@ -74,7 +92,7 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
     terrainAreas,
     ...extra,
     ...more,
-  });
+  }, era);
   // The run, for a test that steps it itself.
   world.begin = (more = {}) => createForcesRun(world.input(more));
   // So many days fought: the result, with `at(id)` the formation of that id as it now stands (undefined when gone).

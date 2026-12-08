@@ -38,7 +38,7 @@ const northSea = ({ royalNavy = true } = {}) => {
   const run = world.begin();
   // The story: the U-boats go after Britain's trade, and Germany lands six formations in Britain.
   const said = [
-    carryOutStoryOrder(run, "fleet~Germany~all~submarines~country: United Kingdom~blockade"),
+    carryOutStoryOrder(run, "fleet~Germany~all~country: United Kingdom~blockade~Submarines"),
     carryOutStoryOrder(run, "land~Germany~6~region: United Kingdom 2-2"),
   ];
   for (let day = 0; day < 60; day += 1) run.step();

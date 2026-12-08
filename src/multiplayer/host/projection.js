@@ -83,8 +83,6 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   // The figures the host's mods keep for each country (runtime/language/ledgers.js):
   // shown in every player's country panel, as the country's other figures are.
   "modStats",
-  // And what the war room's air strikes did: who was struck knows it (runtime/fronts/airStrike.js).
-  "airStrikes",
   "seaBattles",
   "blockades",
   // War weariness, and the peaces made (Game/AI/warAndPeace.js): what every
@@ -296,8 +294,6 @@ const FILTERED_WORLD_KEYS = Object.freeze({
     return [...lines, ...linesGivenUpSeenBy(world, viewer, date).filter((line) => !ids.has(clean(line.id)))];
   },
   pendingUnitOrders: (world, viewer) => list(world.pendingUnitOrders).filter((order) => ownsUnit(world, order?.unitId, viewer)),
-  // The air strikes a country has ordered and not yet flown are its own.
-  airStrikeOrders: (world, viewer) => list(world.airStrikeOrders).filter((order) => same(order?.owner, viewer)),
 
   // A battlefield is seen whole, as units are: the line, both sides' troops,
   // what has been taken. A side's standing orders and its reserves are its own

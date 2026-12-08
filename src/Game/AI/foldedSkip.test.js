@@ -591,7 +591,7 @@ test("the folded rules reach the prompt only for a folded skip", () => {
   assert.match(body, /folded: foldedBoard,/, "the board's folded rules only where the function offers its ops");
   assert.match(body, /const agentReports = foldedSkip \? normalizeString\(variables\.foldedAgentReports\) : "";/);
   const rules = gameplaySource.slice(gameplaySource.indexOf("const FOLDED_SKIP_CONSEQUENCES = ["), gameplaySource.indexOf("].join(\"\\n\");", gameplaySource.indexOf("const FOLDED_SKIP_CONSEQUENCES = [")));
-  for (const lever of ["regionControlOps", "regionTransfers", "Current Military Units", "markerOps", "actionIds", "projectOps"]) {
+  for (const lever of ["regionControlOps", "regionTransfers", "force lines", "markerOps", "actionIds", "projectOps"]) {
     assert.ok(rules.includes(lever), `the rules name ${lever}`);
   }
   assert.match(rules, /Nothing checks your events afterwards\./);

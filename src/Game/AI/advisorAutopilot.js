@@ -60,7 +60,7 @@ export const advisorAutopilotOn = (game) => record(game).on === true;
 //   plans        the Projects board: opened, funded, called off
 //   statements   public statements, where the game lets the advisor make them
 //   army, navy, air   the war: the country's formations, fleets and wings led by the game's trained commander, its
-//                admiralty and its air staff (runtime/forces/advised.js), each where the game's wars have it
+//                joint staff, for its fleets and its wings (runtime/forces/advised.js), each where the game's wars have it
 export const AUTOPILOT_KINDS = Object.freeze(["diplomacy", "actions", "plans", "statements", "army", "navy", "air"]);
 // Those the chief advisor's own turn does (its one request a round), and those the engine does with no request.
 export const AUTOPILOT_MODEL_KINDS = Object.freeze(["diplomacy", "actions", "plans", "statements"]);

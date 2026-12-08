@@ -60,15 +60,14 @@ import { modStatDefinitions } from "../../runtime/language/mods.js";
 import { acceptStructure, canSettleStructure, moveStructure, structureMoveRefusal } from "../../runtime/structurePlacement.js";
 import { applyWarRoomOp, cleanWarRoomOp } from "../../runtime/fronts/warRoomOps.js";
 import { applyFortifyOp, cleanFortifyOp } from "../../runtime/fronts/fortifyOps.js";
-import { applyAirStrikeOp, cleanAirStrikeOp } from "../../runtime/fronts/airStrikeOps.js";
 import { applyForcesOp, atWarWith, cleanForcesOp } from "../../runtime/forces/ops.js";
 import { armySizeOf } from "../../runtime/forces/muster.js";
 import { frontWorldReaders } from "../../Game/AI/frontTurn.js";
-import { frontCitiesOf } from "../../runtime/frontCities.js";
-import { getActiveFeatures, isFeatureEnabled, transportMediaOf, warsOf } from "../../runtime/gameFeatures.js";
+import { getActiveFeatures, isFeatureEnabled, transportMediaOf } from "../../runtime/gameFeatures.js";
 import { transportFiguresOf } from "../../runtime/militaryStats.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
 import { eraOf } from "../../runtime/unitMotion.js";
+import { armsOf } from "../../runtime/unitTypeSets.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { playerDiplomacy } from "../../Game/AI/warAndPeace.js";
 import { readinessBindingEnabled, unratedOf } from "../../Game/AI/militaryRating.js";
@@ -291,11 +290,6 @@ export const createGameHost = ({
   // are held to; resolves with null when the map could not be read.
   readChart = async () => null,
   readProjectStatDefinition = async () => null,
-  // The map's cities file as the host's game serves it (GeoJSON), which a city
-  // struck from the air is looked up on (runtime/frontCities.js): where it
-  // stands and how many live there, never a page's count; resolves with null
-  // when it could not be read.
-  readCities = async () => null,
   // A country's parties filled in on the host's AI (gameplay.js
   // assessPoliticalLandscape), whether they are, and a reading of them a
   // player's own device made, taken when they still are not: { taken }.
@@ -1612,31 +1606,6 @@ export const createGameHost = ({
       round.touch(seat.country);
       return refusal;
     },
-    // The war room's air strikes (runtime/fronts/airStrikeOps.js), by the same
-    // rule: the air unit must be the seat's country's, and a city struck is the
-    // host's own map's, held to its chart, with as many people as the host's
-    // world says live there. Flown when the round is resolved.
-    airstrike: async (connection, { op }, seat, { store, hold }) => {
-      const sent = cleanAirStrikeOp(op);
-      if (!sent) return "Nothing was asked.";
-      const city = sent.op === "airstrike" && sent.kind === "city";
-      const [chart, cityMap] = city
-        ? await hold(Promise.all([Promise.resolve().then(readChart).catch(() => null), Promise.resolve().then(readCities).catch(() => null)]))
-        : [null, null];
-      let refusal = "";
-      await store.updateForces(({ world, game }) => {
-        const cities = cityMap ? frontCitiesOf(cityMap, world, game) : null;
-        const activeWars = () => warsOf(features ?? getActiveFeatures());
-        const result = applyAirStrikeOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, cities, air: activeWars().air });
-        if (result.error) {
-          refusal = result.error;
-          return null;
-        }
-        return { world: result.world };
-      });
-      round.touch(seat.country);
-      return refusal;
-    },
     // The war room on the forces engine (runtime/forces/ops.js), by the same rule: the formations are the seat's
     // country's, whatever the op says, and it can call up no more than that country can field. Nothing moves for
     // it: the engine puts orders to the formations when the round is resolved.
@@ -1648,7 +1617,7 @@ export const createGameHost = ({
       await store.updateForces(({ world, game }) => {
         const fieldable = sent.op === "callup" ? armySizeOf(frontWorldReaders(world, { groups: isFeatureEnabled(features ?? getActiveFeatures(), "groups") }).strengthOf(seat.country)) : 0;
         // (An order one of the seat's own generals gave for it is told as his: that, or the seat's own, and nothing else.)
-        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, by: general === true ? "general" : "player", era: eraOf(clean(game?.gameDate), eraSettingOf(world)), atWar: atWarWith(world?.wars, seat.country), unitTypes: world?.unitTypes });
+        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, by: general === true ? "general" : "player", era: eraOf(clean(game?.gameDate), eraSettingOf(world)), atWar: atWarWith(world?.wars, seat.country), unitTypes: armsOf(world, { era: eraOf(clean(game?.gameDate), eraSettingOf(world)), date: clean(game?.gameDate) }).unitTypes });
         if (result.error) {
           refusal = result.error;
           return null;

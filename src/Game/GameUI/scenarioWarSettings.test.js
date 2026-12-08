@@ -83,3 +83,12 @@ test("the Wars feature carries the settings, and Save writes them with the scena
   assert.ok(panel.includes('onText={typed("technologyWeight")}'));
   assert.ok(panel.includes(`>Empty: ${TECHNOLOGY_WEIGHT_MODERN}, configured for the modern world.<`));
 });
+
+test("the drawer keeps what it does not edit: the set a scenario's ships and aircraft came from, its shipping, and the designer's marks on its waters and airfields", async () => {
+  const { compactWarSettings } = await import("./scenarioWarSettings.js");
+  const kept = compactWarSettings({ arms: "carrier-age", shipping: { km: 500, lift: 26, feeds: 120 }, seaMarks: [{ lng: 1, lat: 2, km: 15, water: false }], airfields: [{ lng: 3, lat: 4 }] });
+  assert.equal(kept.arms, "carrier-age");
+  assert.deepEqual(kept.shipping, { km: 500, lift: 26, feeds: 120 });
+  assert.deepEqual(kept.seaMarks, [{ lng: 1, lat: 2, km: 15, water: false }]);
+  assert.deepEqual(kept.airfields, [{ lng: 3, lat: 4 }]);
+});

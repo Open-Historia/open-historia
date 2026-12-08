@@ -22,6 +22,7 @@ import { normalizeWarResources } from "./warResources.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
 import { UNIT_TYPES, findUnitType, mayFieldUnitType, normalizeUnitTypes, unitFigures, unitTypeRef, withUnitTypesApplied } from "./unitTypes.js";
+import { normalizeShipping, typeOfRole } from "./unitTypeSets.js";
 import { AIR_ROLES as UNIT_AIR_ROLES, OPERATION_APPROACHES } from "./fronts/constants.js";
 import { normalizeClimateZones, normalizeFortifications, normalizeFreezingRegions, normalizeTerrainAreas, normalizeZoneWeather } from "./warGeography.js";
 import { normalizeMilitaryShift, normalizeMilitaryStats, readinessEventShiftIssue, shiftedMilitary } from "./militaryStats.js";
@@ -149,11 +150,10 @@ import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.j
 import { normalizeTransports } from "./fronts/transports.js";
 import { normalizeForces, renameInForces, withPartHandedOver, withoutPolityInForces } from "./forces/state.js";
 import { normalizeForcesWarLog } from "./forces/warLog.js";
-import { AIR_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/air.js";
+import { WING_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/wings.js";
 import { sharesHeld } from "./dividedRegions.js";
 import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";
-import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
 import { sharedGameHostCountry } from "./humanPolities.js";
 import { foldPoliticsIntoActors } from "./politicalLandscapeFold.js";
@@ -368,10 +368,6 @@ export const WORLD_DEFAULTS = {
   // The missiles and bombing runs the last turns' events told of, for the map
   // to play (strikes.js). They change nothing by themselves.
   strikes: [],
-  // The air strikes the war room ordered, waiting for time to pass, and those
-  // of the last turns as they went (fronts/airStrike.js).
-  airStrikeOrders: [],
-  airStrikes: [],
   // The battles the last turns' fleets fought (naval/record.js), for the map to
   // mark. What a battle did to the fleets is on the fleets.
   seaBattles: [],
@@ -1507,13 +1503,15 @@ export const normalizeUnitEntry = (entry, index = 0) => {
     ...(entry.storyVessel === true ? { storyVessel: true } : {}),
     ...(Number.isInteger(entry.expiresRound) ? { expiresRound: entry.expiresRound } : {}),
     // kw5-units: what an air unit flies, fighter, bomber or mixed, as the model or
-    // the scenario said (runtime/fronts/airStrike.js fightersShareOf). Absent on
-    // every other unit, and on an air unit that said none.
+    // the scenario said. Absent on every other unit, and on an air unit that said none.
     ...(UNIT_AIR_ROLES.includes(normalizeOptionalString(entry.airRole).toLowerCase()) ? { airRole: normalizeOptionalString(entry.airRole).toLowerCase() } : {}),
     // What a player sent an air unit to do (runtime/forces/air.js AIR_MISSIONS), for the forces engine to fly it so
     // (AI/forcesTurn.js wingsOf). Its owner's alone in a shared game (multiplayer/host/projection.js). Absent on an
     // air unit given none, and where it names no mission there is.
     ...(UNIT_AIR_MISSIONS.includes(mission) ? { mission } : {}),
+    // An air unit a scenario's designer put on a ship's deck: the id of that ship (a unit of type naval), for the forces
+    // engine to carry over onto the carrier it becomes (runtime/forces/airForces.js wingsFromUnits).
+    ...(type === "air" && normalizeOptionalString(entry.deck) ? { deck: normalizeOptionalString(entry.deck) } : {}),
     source: UNIT_SOURCE_SET.has(source) ? source : "scenario",
     orderId: normalizeOptionalString(entry.orderId),
     createdAt: normalizeOptionalString(entry.createdAt) || timestamp,
@@ -3042,11 +3040,23 @@ const nearestKm = (point, anchors) => {
 // The threshold is "30 days of this type's travel", which makes it era- and
 // type-aware off the same speed table for free: a modern navy reads as globally
 // supported (~18,000 km, correct), a 1400 army does not (~420 km, also correct).
-const isUnsupportedSpawn = (point, anchors, type, gameDate, era = null) => {
+// How a unit of the list goes by sea or by air (unitMotion.js kmPerDay): what its scenario's shipping carries in a day,
+// and a ship's or an aircraft's own pace, from its type (a sea type's km a day, an air type's range); a unit of no
+// such type, at its scenario's ship or aircraft of the first role, else at the shipping's pace.
+const motionOf = (unitTypes, shipping, unit) => {
+  const sealift = normalizeShipping(shipping)?.km ?? 0;
+  if (unit?.type !== "naval" && unit?.type !== "air") return { sealift };
+  const base = unit.type;
+  const own = findUnitType(unitTypes, unit.unitType);
+  const type = own?.base === base ? own : typeOfRole(unitTypes, base === "naval" ? "capital" : "fighter", { base });
+  return { sealift, pace: Number(base === "naval" ? type?.pace : type?.range) || 0 };
+};
+
+const isUnsupportedSpawn = (point, anchors, type, gameDate, era = null, motion = {}) => {
   // An unknown footprint is not a suspicious one — world.units is empty at the
   // start of most scenarios, and gating on that would ghost every first spawn.
   if (anchors.length === 0) return false;
-  const radius = Math.max(600, Math.min(15000, maxTravelKm(type, gameDate, 30, { era })));
+  const radius = Math.max(600, Math.min(15000, maxTravelKm(type, gameDate, 30, { era, ...motion })));
   return nearestKm(point, anchors) > radius;
 };
 
@@ -3185,7 +3195,7 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
       const anchors = buildOwnerFootprint({ units: next, markers }, unit.ownerCode, extraAnchors);
       // Reach/supply feasibility: a spawn its owner could not support where the
       // model put it is downgraded rather than dropped.
-      if (isUnsupportedSpawn(unit, anchors, unit.type, gameDate, era)) {
+      if (isUnsupportedSpawn(unit, anchors, unit.type, gameDate, era, motionOf(unitTypes, context.shipping, unit))) {
         unit.covert = true;
         if (!unit.posture) unit.posture = "transit";
       }
@@ -3243,6 +3253,7 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
             : maxTravelKm(unit.type, gameDate, elapsedDays, {
               posture,
               era,
+              ...motionOf(unitTypes, context.shipping, unit),
               seaShare: op.seaShare ?? null,
               remainingKm: kmOnMap(unit.lat, unit.lng, op.toLat, op.toLng),
             }) * unitFigures(unitTypes, unit).speed;
@@ -3424,6 +3435,7 @@ export const advanceStandingOrders = (
       maxTravelKm(unit.type, toDate || fromDate, unitElapsed, {
         posture: unit.posture,
         era: eraSettingOf(world),
+        ...motionOf(unitTypes, world?.warSettings?.shipping, unit),
         seaShare: order.seaShare ?? null,
         remainingKm: kmOnMap(unit.lat, unit.lng, order.toLat, order.toLng),
       }) * unitFigures(unitTypes, unit).speed,
@@ -4472,7 +4484,8 @@ export const normalizeWorldState = (world) => {
   // (fronts/record.js withWarIdFrontsRenamed), before anything below reads them.
   // (What the Stats pane's Politics tab kept apart, world.politics, is the Political World's now: folded into it
   // once, and gone. runtime/politicalLandscapeFold.js.)
-  const { politics: formerPolitics = null, ...nextWorld } = withWarIdFrontsRenamed(withFormerSceneKeyMoved(world && typeof world === "object" ? world : {}));
+  // (And the war room's old air strikes, the orders waiting and the strikes flown, are let go: an old save's are dropped.)
+  const { politics: formerPolitics = null, airStrikeOrders: _formerStrikeOrders, airStrikes: _formerStrikesFlown, ...nextWorld } = withWarIdFrontsRenamed(withFormerSceneKeyMoved(world && typeof world === "object" ? world : {}));
   const polityOverrides = Object.fromEntries(
     Object.entries(nextWorld.polityOverrides ?? {})
       .map(([key, value]) => [key, normalizePolityOverride(key, value)])
@@ -4812,8 +4825,6 @@ export const normalizeWorldState = (world) => {
     forces: normalizeForces(nextWorld.forces),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
-    airStrikeOrders: normalizeAirStrikeOrders(nextWorld.airStrikeOrders),
-    airStrikes: normalizeAirStrikes(nextWorld.airStrikes),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),
     blockades: normalizeBlockades(nextWorld.blockades),
     warWeariness: normalizeWarWeariness(nextWorld.warWeariness),
@@ -7097,8 +7108,9 @@ export const applyEventImpactsToWorld = ({
             : op)),
         {
           markers: nextWorld.markers,
-          // The scenario's own unit types a spawn may name (unitTypes.js).
+          // The scenario's own unit types a spawn may name (unitTypes.js), and its shipping (unitTypeSets.js).
           unitTypes: nextWorld.unitTypes,
+          shipping: nextWorld.warSettings?.shipping ?? null,
           gameDate: event.date || cursorDate,
           era: eraSettingOf(nextWorld),
           elapsedDays: motion ? daysBetweenDates(cursorDate, event.date) : null,

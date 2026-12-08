@@ -30,7 +30,6 @@
 // Pure.
 
 import { interceptTableOf, withInterceptTable } from "../../runtime/spycraft.js";
-import { AIR_ARM_UNIT, airArmId } from "../../runtime/fronts/airStrike.js";
 import { advisorOfSeat, withSeatAdvisor, withSeatAdvisorMoved } from "../../runtime/seatAdvisors.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -103,11 +102,10 @@ const rekeyed = (record, from, to) => Object.fromEntries(Object.entries(record).
 // What the seat's government commands goes with it: the world's rows that name
 // the country they are its by, each by the field that names it. Its formations
 // (and with them their standing orders, world.pendingUnitOrders, which are kept
-// by formation and so follow it by themselves), the air strikes it ordered and
-// has not flown, its agents. A founder played its new country with none of its
+// by formation and so follow it by themselves), its agents. A founder played its new country with none of its
 // army: the formations stayed the old name's, which nobody played, and the AI
 // moved them (the gap audit of 2026-11-18, D14).
-export const SEAT_COMMANDED_ROWS = Object.freeze({ units: "ownerCode", airStrikeOrders: "owner", spies: "owner" });
+export const SEAT_COMMANDED_ROWS = Object.freeze({ units: "ownerCode", spies: "owner" });
 // What it built stands on the ground: a structure, a fortified line (built only
 // on ground its country holds, fronts/fortifyOps.js). Each is the new
 // country's where it stands on ground that is the new country's now, and stays
@@ -119,21 +117,9 @@ export const SEAT_GROUND_ROWS = Object.freeze({ markers: "ownerCode", fortificat
 // sailing to them) are not here: who fights in a war is its record's to say,
 // which the story writes.
 
-// An air strike order, its owner moved: one for a front's air arm names the arm
-// by its country too (fronts/airStrike.js airArmId), so it is named the new
-// country's arm on the same front. (One kept from before an arm named its
-// country, "air-arm:<front>", is made its owner's by the order's normalizer.)
-const strikeMoved = (order, from, to) => {
-  const tag = airArmId("", from).slice(AIR_ARM_UNIT.length);
-  const unit = clean(order?.unit);
-  const arm = unit.startsWith(AIR_ARM_UNIT) && unit.endsWith(tag)
-    ? airArmId(unit.slice(AIR_ARM_UNIT.length, unit.length - tag.length), to)
-    : order?.unit;
-  return { ...order, owner: to, unit: arm };
-};
 const rowsMoved = (world, key, field, from, to, keep = () => true) => list(world[key]).map((row) => {
   if (!isRecord(row) || !same(row[field], from) || !keep(key, row)) return row;
-  return key === "airStrikeOrders" ? strikeMoved(row, from, to) : { ...row, [field]: to };
+  return { ...row, [field]: to };
 });
 
 // Whether a thing that stands is on ground `country` holds, by the map's chart

@@ -31,7 +31,8 @@ import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { advisedForces } from "./advisorAutopilot.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
-import { warSettingsOf } from "../../runtime/warSettings.js";
+import { seaMarksOf, warSettingsOf } from "../../runtime/warSettings.js";
+import { berthFleets } from "../../runtime/forces/begin.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { seatForces } from "../../runtime/forces/separation.js";
 import { createGround } from "../../runtime/forces/ground.js";
@@ -70,16 +71,23 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
 
+// A map as the engine reads it is the map and the designer's word on its waters (runtime/warSettings.js seaMarksOf): a
+// scenario that marks a lake no water is another map to the engine.
+const mapKeyOf = (front, world) => {
+  const marks = seaMarksOf(world);
+  return `${clean(front.map?.key)}${marks.length > 0 ? `|sea:${hashOf(JSON.stringify(marks))}` : ""}`;
+};
+
 // The atlases of the maps played this session, by the map's own key.
 const ATLASES_KEPT = 3;
 const atlases = new Map();
 const atlasOf = async (front, world, loadRegions) => {
-  const key = clean(front.map?.key);
+  const key = mapKeyOf(front, world);
   if (atlases.has(key)) return atlases.get(key);
   const shapes = typeof loadRegions === "function" ? await loadRegions() : null;
   if (!shapes) return null;
   const regions = engineRegionsOf(shapes, { nameOf: (id) => front.names.get(id) });
-  const options = { water: waterTypeIds(list(world?.regionTypes)), map: front.map };
+  const options = { water: waterTypeIds(list(world?.regionTypes)), map: front.map, seaMarks: seaMarksOf(world) };
   const atlas = buildAtlas(regions, options);
   // (What it was built from: the weather reads its regions, and the worker is sent them.)
   atlas.madeFrom = { key, regions, options };
@@ -144,6 +152,15 @@ export const seatedWorldForces = async ({ world = {}, game = {}, campaignId = ""
 // A world's forces from before the ground tree with its ground read into the tree, once (forces/ground.js
 // convertRecords: who held each place then holds it now, leaf by leaf): its tree, bases, shares and places in each
 // part in place of its records. null where the map cannot be read.
+// A save's forces whose fleets have not been looked over for any lying on land or in a gap of the map (state.js
+// `berthed`): each such fleet moved to its owner's nearest harbour, or struck off where it has none (forces/begin.js
+// berthFleets). The forces, or null where the map cannot be read.
+export const berthedWorldForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
+  const setting = await settingOf({ world, game, campaignId, loadRegions });
+  if (!setting) return null;
+  return berthFleets(world.forces, { atlas: setting.atlas, holderOf: setting.holderOf })[0];
+};
+
 export const treeWorldForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
@@ -263,12 +280,12 @@ const measureFieldsOf = (map) => (map && typeof map === "object" ? { flat: map.f
 // What the engine's map of a game's map is built from: its regions, named, and the water (atlasOf builds the page's
 // own from the same).
 const mapMadeOf = async (front, world, loadRegions) => {
-  const key = clean(front.map?.key);
+  const key = mapKeyOf(front, world);
   const known = atlases.get(key)?.madeFrom;
   if (known) return known;
   const shapes = typeof loadRegions === "function" ? await loadRegions() : null;
   if (!shapes) return null;
-  return { key, regions: engineRegionsOf(shapes, { nameOf: (id) => front.names.get(id) }), options: { water: waterTypeIds(list(world?.regionTypes)), map: front.map } };
+  return { key, regions: engineRegionsOf(shapes, { nameOf: (id) => front.names.get(id) }), options: { water: waterTypeIds(list(world?.regionTypes)), map: front.map, seaMarks: seaMarksOf(world) } };
 };
 
 // A turn's war sent to the worker: what forcesTurnCore.js gives for `args`, the map sent first where the worker has
@@ -282,7 +299,7 @@ const fightAway = async (kind, args, { front, world, loadRegions, signal = null,
     if (!mapsInWorker.has(key)) {
       const made = await mapMadeOf(front, world, loadRegions);
       if (!made) return { none: true };
-      target.postMessage({ kind: "map", key, regions: made.regions, options: { water: made.options.water, map: measureFieldsOf(made.options.map) } });
+      target.postMessage({ kind: "map", key, regions: made.regions, options: { water: made.options.water, map: measureFieldsOf(made.options.map), seaMarks: made.options.seaMarks ?? null } });
       mapsInWorker.add(key);
     }
     return new Promise((resolve, reject) => {
@@ -380,9 +397,9 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   const round = (Number(game?.round) || 1) + 1;
   const readings = pageReadingsOf(world, game);
   // (With what the war at sea and in the air reads: the blockades the world records, the seas it names, the old list
-  // of units carried over once, the air wings and the war room's strikes, and whether the wars have navies and aircraft;
+  // of units carried over once and its air units (wings from now: runtime/forces/airForces.js), and whether the wars have navies and aircraft;
   // and the weather and the ground's going: the climate zones and the water that freezes, and the region types.)
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? [world?.units ?? null, world?.airStrikeOrders ?? null] : null, readings.navies, readings.air, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? world?.units ?? null : null, readings.navies, readings.air, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();
@@ -447,7 +464,7 @@ const ownersTable = (events, orderOwners) => {
 //                its own troops (forcesTurn.js forcesMoments). Asked here, on the page, of every order the turn's events
 //                resolve, and sent with the war as data (ownersTable)
 // Returns { events, forces, fortifications, manpower, flips, battles, losses, incidents, seas, air, days, resumedFrom,
-// fought, unitChanges, airStrikeHits }
+// fought }
 // or null (the engine is off, or could not be run: the turn goes on without it and the forces stand).
 export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignId = "", events = [], warUpdates = [], postures = [], loadRegions = null, nextGame = {}, requestedDays = 0, signal = null, onDay = null, foretold = null, orderOwners = null } = {}) => {
   if (!forcesOn(baseWorld)) return null;
@@ -476,8 +493,8 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     const line = `${result.forces.formations.length} formations under arms; ${result.flips.length} regions changed hands and ${result.battles.length} fights were fought over ${result.days} days; ${again} (${Date.now() - startedAt} ms).`;
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length, resumedFrom: fought.resumedFrom, fought: fought.days, ms: Date.now() - startedAt }, { verbose: true });
-    // (What the air did: the world's air wings worn, gameplay.js withFrontUnits; the bombs' hits for the strikes drawn.)
-    return { ...result, events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days, unitChanges: list(result.air?.wings), airStrikeHits: list(result.air?.strikes) };
+    // (What the sea and air did rides in result.forces: its fleets, wings, minefields and the paths of their fire.)
+    return { ...result, events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days };
   } catch (error) {
     if (signal?.aborted || error?.name === "AbortError") throw error;
     console.warn("[forces] the forces engine could not be run for this turn; the turn goes on without it and the armies stand as they were.", error);
@@ -515,6 +532,9 @@ export const withTurnForces = (world, turnForces) => {
     fortifications: turnForces.fortifications ?? world.fortifications,
     battlefields: [],
     formerUnits: [],
+    // (An old save's air units, carried over as wings of the forces once their countries have air forces: the wings
+    // are the war's now. runtime/forces/airForces.js)
+    ...(list(turnForces.forces.wings).length > 0 && list(world.units).some((unit) => unit?.type === "air") ? { units: list(world.units).filter((unit) => unit?.type !== "air") } : {}),
   };
 };
 

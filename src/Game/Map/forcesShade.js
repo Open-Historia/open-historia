@@ -17,6 +17,7 @@ import { savedGround } from "../../runtime/forces/tree/saved.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { acrossLink } from "../../runtime/forces/atlas.js";
 import { arrivesAt, networkOf, readLevels } from "../../runtime/forces/supply.js";
+import { armsReader } from "../../runtime/forces/arms.js";
 import { commandSea } from "../../runtime/forces/naval.js";
 import { regionPolygons } from "./forcesGroundJobs.js";
 
@@ -128,9 +129,12 @@ const collect = (shaded) => {
 //   cities, capitalOf        the towns, and the capital the game names of a country: where its lines begin
 //   era                      the war's era, for how far supply carries (constants.js SUPPLY_FULL_KM)
 //   seaOpen                  (owner) => false where it cannot bring supply in by sea (a blockade), as the run is told
+//   unitTypes                the unit types the war at sea is fought with (runtime/unitTypeSets.js armsOf)
 //   fleets                   world.forces.fleets: whose warships command which water, which opens or shuts each coast
 //                            to a country's shipping as the run's morning has it (runtime/forces/naval.js commandSea)
-export const supplyShade = ({ atlas, holders, ground, relations, lines = null, cities = [], capitalOf = null, era = 2, player = "", seaOpen = null, fleets = [] } = {}) => {
+export const supplyShade = ({ atlas, holders, ground, relations, lines = null, cities = [], capitalOf = null, era = 2, player = "", seaOpen = null, fleets = [], unitTypes = [] } = {}) => {
+  // (What each fleet can do is its unit type's: runtime/forces/arms.js.)
+  const arms = armsReader(unitTypes);
   const own = nameKey(player);
   if (!atlas || !holders || !ground || !relations || !own) return { shade: EMPTY, km2: {} };
   // A morning of the engine's, as networkOf reads one: the ground, the lines and the towns.
@@ -156,7 +160,7 @@ export const supplyShade = ({ atlas, holders, ground, relations, lines = null, c
     // (The fleets as the run enlists them, at their countries' ordinary worth: naval.js enlistFleets.)
     fleets: list(fleets)
       .filter((fleet) => Number.isFinite(fleet?.lng) && Number.isFinite(fleet?.lat))
-      .map((fleet) => ({ ...fleet, quality: 1, attack: 1, gone: false })),
+      .map((fleet) => ({ ...fleet, quality: 1, attack: 1, gone: false, fig: arms.ship(fleet) })),
     cityRegions,
     anyCity: towns.size > 0,
     // (The region a country's capital is in, as the run finds it: run.js capitalRegionOf.)

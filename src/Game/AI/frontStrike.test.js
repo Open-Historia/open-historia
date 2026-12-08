@@ -290,7 +290,7 @@ test("an event's strike is placed and kept with the battlefields off, and the wo
   // And the turn places them whether the battlefields ran or not.
   const gameplay = read("./gameplay.js");
   assert.match(gameplay, /flatMap\(\(event\) => decodeEventStrikes\(event\?\.impacts\?\.strikes, event\?\.id\)\)/);
-  assert.match(gameplay, /\.\.\.\(turnFronts \|\| eventStrikes\.length\s*\n\s*\? \{ strikes: withTurnStrikes\(baseWorld\?\.strikes, \[\.\.\.\(turnFronts\?\.strikes \?\? \[\]\), \.\.\.eventStrikes,/);
+  assert.match(gameplay, /\.\.\.\(turnFronts \|\| eventStrikes\.length\s*\n\s*\? \{ strikes: withTurnStrikes\(baseWorld\?\.strikes, \[\.\.\.\(turnFronts\?\.strikes \?\? \[\]\), \.\.\.eventStrikes\]/);
 });
 
 test("the world keeps its strikes, every player's map is given them, and the turn writes them", () => {
@@ -299,10 +299,8 @@ test("the world keeps its strikes, every player's map is given them, and the tur
   assert.deepEqual(kept, [{ id: "s1", eventId: "", date: "", round: 4, owner: "Aland", weapon: "bombing run", count: 12, down: 2, from: null, to: { name: "city: Brod", lng: 51, lat: 45 } }]);
   assert.ok(PUBLIC_WORLD_KEYS.includes("strikes"));
   const gameplay = read("./gameplay.js");
-  // (Where the forces engine ran, the bombs' hits on its formations are put on the strikes drawn: runtime/forces/air.js.)
-  assert.match(gameplay, /\.\.\.\(turnFronts \? airStrikeVisuals\(turnForces \? withTroopHits\(turnFronts\.airStrikes, turnForces\.airStrikeHits\) : turnFronts\.airStrikes\) : \[\]\)\], nextGame\.round\)/);
+  assert.match(gameplay, /strikes: withTurnStrikes\(baseWorld\?\.strikes, \[\.\.\.\(turnFronts\?\.strikes \?\? \[\]\), \.\.\.eventStrikes\], nextGame\.round\)/);
   assert.match(gameplay, /import \{ STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes \} from "\.\.\/\.\.\/runtime\/strikes\.js";/);
   // A run that could not be made tells of no strike rather than of none it knows.
-  // (Nor of the war room's air strikes: they wait to be flown.)
-  assert.match(read("./frontApply.js"), /voyages: \[\], strikes: \[\], airStrikes: null \}/);
+  assert.match(read("./frontApply.js"), /voyages: \[\], strikes: \[\] \}/);
 });

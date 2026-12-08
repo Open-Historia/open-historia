@@ -15,7 +15,8 @@ export function startingUnitStrength(raw){
  const n=Number(raw);
  return Number.isFinite(n)&&n>=1&&n<=100?Math.round(n):null;
 }
-const editableUnitFields=new Set(["name","ownerCode","type","unitType","strength","composition","note"]);
+// (deck: the naval unit an air unit of a deck-based type is put aboard; "" takes it off.)
+const editableUnitFields=new Set(["name","ownerCode","type","unitType","strength","composition","note","deck"]);
 export function startingUnitEdit(unit,patch,types,countries){
  if(!unit||Object.keys(patch).some(k=>!editableUnitFields.has(k)))return {error:"Only non-spatial formation fields can be edited here."};
  const next={...unit,...patch};
@@ -28,6 +29,7 @@ export function startingUnitEdit(unit,patch,types,countries){
   if(custom)next.unitType=custom.id;
  }
  if(Object.hasOwn(patch,"unitType")&&!next.unitType)delete next.unitType;
+ if(Object.hasOwn(patch,"deck")&&!next.deck)delete next.deck;
  return {unit:next};
 }
 // A one-shot navigation intent, never a world or document field.

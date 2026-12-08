@@ -35,17 +35,16 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { placeKeyOf, readForceOrder } from "../forceOrders.js";
-import { BUILD_DAYS, COMMAND_KM } from "./constants.js";
 import { isWarship } from "./fleets.js";
 import { harboursHeldBy, offshoreOf, opensOnSea } from "./naval.js";
-import { harboursOf, nearestHarbour } from "./sealanes.js";
+import { atOpenSea, harbourNearest, harboursOf, nearestHarbour } from "./sealanes.js";
 import { refugeOf } from "./combat.js";
 import { deployAttack, deployDefence } from "./deploy.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { borderLine } from "./staff.js";
 import { troopTypeOf } from "./troopTypes.js";
-import { mayFieldUnitType } from "../unitTypes.js";
+import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
 
 export const WITHDRAW_KM = 80;
 
@@ -166,7 +165,7 @@ export const placeOf = (run, written, owner = "") => {
 // The water off a place, for a fleet sent there: the place itself at sea, else off the harbour of its region nearest it,
 // else off the harbour nearest it of any coast.
 const waterOf = (run, place) => {
-  if (place.region < 0) return place.at;
+  if (place.region < 0 && atOpenSea(run.atlas, place.at[0], place.at[1])) return place.at;
   const sea = harboursOf(run.atlas);
   let best = null;
   let least = Infinity;
@@ -179,9 +178,20 @@ const waterOf = (run, place) => {
       best = node;
     }
   }
-  const node = best ?? nearestHarbour(run.atlas, place.at[0], place.at[1]);
+  // (A place inland has open water to no harbour: the nearest there is, as the crow flies.)
+  const node = best ?? nearestHarbour(run.atlas, place.at[0], place.at[1]) ?? harbourNearest(run.atlas, place.at[0], place.at[1]);
   return node ? offshoreOf(run.atlas, node) : null;
 };
+
+// The sea type a fleet line names, by the scenario's own name for it (or its id), as its id: "" for none it has.
+const typeNamed = (run, name, base = "naval") => {
+  if (!name) return "";
+  const type = findUnitType(run.arms.types.filter((entry) => entry.base === base), name);
+  return type?.id ?? "";
+};
+
+// How far a country's warships hold the water about them: the furthest any of them finds ships (0 with none).
+const holdOf = (run, owner) => run.fleets.reduce((most, ship) => (!ship.gone && ship.owner === owner && ship.fig.armed && ship.fig.seesShips > most ? ship.fig.seesShips : most), 0);
 
 // Whom a blockade sent to a place closes: the country it names; else the holder of the land it names, where its
 // owner is at war with it; else, at sea, of the enemies whose coast lies within a fleet's command of the place, the
@@ -192,7 +202,8 @@ const blockadedAt = (run, owner, place) => {
     const holder = run.holders.holder(place.region);
     return holder && run.relations.hostile(owner, holder) ? holder : "";
   }
-  const reach = COMMAND_KM[run.era];
+  // (Within as far as its warships hold the water: the furthest any of them finds ships.)
+  const reach = holdOf(run, owner);
   let best = "";
   let least = Infinity;
   const sea = harboursOf(run.atlas);
@@ -215,12 +226,13 @@ const blockadedAt = (run, owner, place) => {
 // The story's fleet line, carried out: its fleets nearest the place sent, or ships laid down.
 const fleetOrder = (run, owner, order, place) => {
   if (order.aim === "build") {
-    const laid = run.layDown(owner, order.count === 0 ? 1 : order.count, { kind: order.kind ?? "", near: place?.at ?? null, days: BUILD_DAYS[run.era] });
+    // (The type it names, by the scenario's name for it; one the scenario has not is the navy's own choice.)
+    const laid = run.layDown(owner, order.count === 0 ? 1 : order.count, { kind: typeNamed(run, order.kind), near: place?.at ?? null });
     return laid > 0 ? { done: true, laid } : { done: false, reason: "it has no coast to build ships on" };
   }
   const at = place?.at ?? null;
   // Of its fleets afloat: those of the kind said, else its warships (transports go only where they carry: land).
-  const mine = run.fleets.filter((ship) => !ship.gone && ship.owner === owner && (order.kind ? ship.kind === order.kind : isWarship(ship)))
+  const mine = run.fleets.filter((ship) => !ship.gone && ship.owner === owner && (typeNamed(run, order.kind) ? ship.unitType === typeNamed(run, order.kind) : order.aim === "mine" ? ship.fig.role === "minelayer" : isWarship(ship)))
     .map((ship) => ({ ship, km: at ? kmBetween(ship.lng, ship.lat, at[0], at[1], run.atlas.measure) : 0 }))
     .sort((one, other) => one.km - other.km || (one.ship.id < other.ship.id ? -1 : 1))
     .map((entry) => entry.ship);
@@ -231,18 +243,31 @@ const fleetOrder = (run, owner, order, place) => {
   let given = null;
   if (order.aim === "port") given = { kind: "port" };
   else if (!place) return { done: false, reason: "no place said for its fleets" };
+  else if (order.aim === "mine") {
+    // (Its minelayers lay a field on the water there: mines.js.)
+    const water = waterOf(run, place);
+    if (!water) return { done: false, reason: "no water there" };
+    const layers = sent.filter((ship) => ship.fig.role === "minelayer").map((ship) => ship.id);
+    if (layers.length === 0) return { done: false, reason: "none of its ships lays mines" };
+    const took = run.orderFleets(owner, layers, { kind: "mine", to: water, by: "story" });
+    return took.length > 0 ? { done: true, sent: took.length } : { done: false, reason: "the order could not be given" };
+  } else if (order.aim === "bombard") {
+    // (A place ashore: its ships lie off the coast nearest it and shell it, fires.js.)
+    if (place.region < 0) return { done: false, reason: "a bombardment is of a place ashore" };
+    given = { kind: "bombard", to: place.at };
+  }
   else if (order.aim === "blockade") {
     const against = blockadedAt(run, owner, place);
     if (!against) return { done: false, reason: "it is at war with nobody whose coast is there" };
     // (From the water named, where that is within its command of the coast; else off the coast nearest each fleet.)
     const held = place.region < 0 ? harboursHeldBy(run, against) : [];
-    const near = held.some((harbour) => kmBetween(harbour.lng, harbour.lat, place.at[0], place.at[1], run.atlas.measure) <= COMMAND_KM[run.era]);
+    const near = held.some((harbour) => kmBetween(harbour.lng, harbour.lat, place.at[0], place.at[1], run.atlas.measure) <= holdOf(run, owner));
     given = { kind: "blockade", against, ...(near ? { to: place.at } : {}), ...(seaName ? { sea: seaName } : {}) };
   } else if (order.aim === "escort") {
     // Its troops at sea nearest there, and its transports with troops aboard.
     const cover = [
       ...run.troops.filter((troop) => !troop.gone && troop.owner === owner && troop.region < 0 && !troop.aboard).map((troop) => troop.id),
-      ...run.fleets.filter((ship) => !ship.gone && ship.owner === owner && ship.kind === "transports" && (ship.cargo.length > 0 || (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport"))).map((ship) => ship.id),
+      ...run.fleets.filter((ship) => !ship.gone && ship.owner === owner && ship.fig.lift > 0 && (ship.cargo.length > 0 || (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport"))).map((ship) => ship.id),
     ].sort();
     const water = waterOf(run, place);
     given = cover.length > 0 ? { kind: "escort", cover } : water ? { kind: "patrol", to: water, ...(seaName ? { sea: seaName } : {}) } : null;
@@ -254,6 +279,23 @@ const fleetOrder = (run, owner, order, place) => {
   if (!given) return { done: false, reason: "the order could not be given" };
   const took = run.orderFleets(owner, ids, { ...given, by: "story" });
   return took.length > 0 ? { done: true, sent: took.length } : { done: false, reason: "the order could not be given" };
+};
+
+// The story's air line, carried out: its wings nearest the place that reach it (of the type it names, by the
+// scenario's name for it, where it names one) sent on the mission it says; or moved to the airfield nearest there.
+const airOrder = (run, owner, order, place) => {
+  const type = order.kind ? typeNamed(run, order.kind, "air") : "";
+  if (order.kind && !type) return { done: false, reason: `it has no aircraft called ${order.kind}` };
+  if (order.aim === "base") {
+    if (!place) return { done: false, reason: "no place said for its wings to move to" };
+    const mine = run.wings.filter((wing) => !wing.gone && wing.owner === owner && (!type || wing.fig.id === type));
+    const sent = order.count === 0 ? mine : mine.slice(0, order.count);
+    const moved = sent.filter((wing) => run.rebaseWing(wing, { to: place.at }));
+    return moved.length > 0 ? { done: true, moved: moved.length } : { done: false, reason: "it holds no airfield there" };
+  }
+  if (order.aim !== "grounded" && !place) return { done: false, reason: "no place said for its wings" };
+  const sent = run.sendWings(owner, { count: order.count, mission: order.aim, to: place?.at ?? null, place: place?.name ?? "", by: "story", type });
+  return sent.length > 0 ? { done: true, wings: sent.length } : { done: false, reason: run.wings.some((wing) => !wing.gone && wing.owner === owner) ? "none of its wings reaches there" : "it has no air force" };
 };
 
 // Its formations, nearest a point first (by id where two are as near): those on the map and in the field.
@@ -297,7 +339,7 @@ export const carryOutStoryOrder = (run, input, { played = new Set(), commander =
   const place = order.place ? placeOf(run, order.place, owner) : null;
   if (order.place && !place) return { done: false, reason: `no place on the map called ${placeKeyOf(order.place).name}` };
   if (order.op === "fleet") return fleetOrder(run, owner, order, place);
-  if (order.op === "air") return run.sendWings(owner, { count: order.count, mission: order.aim, place, by: "story" });
+  if (order.op === "air") return airOrder(run, owner, order, place);
   if (order.op === "airlift") {
     if (place.region < 0) return { done: false, reason: "troops are flown to ground, not to sea" };
     const mine = nearest(run, owner, place.at).filter((troop) => !troop.out && troop.kind !== "garrison" && troop.region >= 0 && troop.region !== place.region);
@@ -317,6 +359,19 @@ export const carryOutStoryOrder = (run, input, { played = new Set(), commander =
     // (Of a troop type by its name: one the scenario has not, or one the country may not field, raises nobody, and
     // says so by the type's name. troopTypes.js)
     if (order.unitType) {
+      // (A sea or an air type, by its name: ships laid down in its yards, aircraft in its factories, ready when their
+      // type's days are done.)
+      const ship = typeNamed(run, order.unitType, "naval");
+      if (ship) {
+        const laid = run.layDown(owner, order.count === 0 ? 1 : order.count, { kind: ship, near: place?.at ?? null });
+        return laid > 0 ? { done: true, laid } : { done: false, reason: "it has no coast to build ships on" };
+      }
+      const plane = typeNamed(run, order.unitType, "air");
+      if (plane) {
+        if (!mayFieldUnitType(run.arms.types.find((entry) => entry.id === plane), owner)) return { done: false, reason: `${owner} may not field ${order.unitType}` };
+        const laid = run.layDownWings(owner, order.count === 0 ? 1 : order.count, { type: plane, near: place?.at ?? null });
+        return laid > 0 ? { done: true, laid } : { done: false, reason: "it has no factories" };
+      }
       const type = troopTypeOf(run.unitTypes, order.unitType);
       if (!type) return { done: false, reason: `the scenario has no troop type called ${order.unitType}` };
       if (!mayFieldUnitType(type, owner)) return { done: false, reason: `${owner} may not field ${type.name}` };
