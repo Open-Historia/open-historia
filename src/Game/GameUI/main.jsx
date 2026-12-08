@@ -1011,7 +1011,7 @@ const Main = ({
         {/* A question the advisor has put to the player (advisorQuestions.jsx),
             said here while its window is shut, so it is not missed. */}
         {!isAdvisorOpen && gameEntered && !mainMenuOpen && !hasNoGames && (
-          <AdvisorQuestionNotice onOpen={() => setIsAdvisorOpen(true)} bottom={isMobile ? "4.75rem" : "5.5rem"} />
+          <AdvisorQuestionNotice onOpen={() => setIsAdvisorOpen(true)} bottom={isMobile ? "8.4rem" : "3.6rem"} right={isMobile ? "0.75rem" : "5.6rem"} />
         )}
         {shouldLoadAdvisor && (
           <LazyAdvisorPanel

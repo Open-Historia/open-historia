@@ -2171,7 +2171,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 const game = await readJson(JSON_URLS.game, { defaultValue: {}, force: true });
                 const gameDate = String(game?.gameDate || "");
                 const round = Number(game?.round) || 0;
-                const replyId = `advisor-decision-${globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`}`;
+                // (An advisor reply's id, as its orders' review asks: advisorActionReview.js.)
+                const replyId = `advisor-reply-${globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`}`;
                 const problems = [];
                 let proposals = [];
                 let deeds = [];

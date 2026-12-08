@@ -236,7 +236,7 @@ const QuestionPage = ({ question, index, count, setAt, busy, problem, onAnswer, 
     else if (event.key === "ArrowLeft" && count > 1) { event.preventDefault(); setAt((index - 1 + count) % count); }
     else if (/^[1-9]$/.test(event.key) && Number(event.key) <= words.options.length) { event.preventDefault(); answer({ option: Number(event.key) - 1 }); }
   };
-  const pagerButton = { background: "none", border: `1px solid ${LINE}`, borderRadius: "6px", color: "#ffffff", cursor: "pointer", fontSize: "0.85rem", lineHeight: 1, minWidth: "1.9rem", minHeight: "1.9rem" };
+  const pagerButton = { background: "none", border: `1px solid ${LINE}`, borderRadius: "6px", color: "#ffffff", cursor: "pointer", fontSize: "0.85rem", lineHeight: 1, minWidth: "2.2rem", minHeight: "2.2rem" };
   return (
     <section
       aria-label="Your advisor asks"
@@ -246,7 +246,6 @@ const QuestionPage = ({ question, index, count, setAt, busy, problem, onAnswer, 
     >
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
         <span style={{ fontSize: "0.68rem", fontWeight: 700, color: ADVISOR_DONE_TEXT, flexShrink: 0 }}>Your advisor asks</span>
-        {words.header ? <Chip own={words.own}>{words.header}</Chip> : null}
         <div style={{ flex: 1 }} />
         {count > 1 && (
           <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexShrink: 0 }}>
@@ -256,7 +255,8 @@ const QuestionPage = ({ question, index, count, setAt, busy, problem, onAnswer, 
           </div>
         )}
       </div>
-      <div {...mark} style={{ margin: "0.5rem 0 0.55rem", fontSize: "0.86rem", fontWeight: 600, lineHeight: 1.4 }}>{words.question}</div>
+      {words.header ? <div style={{ marginTop: "0.45rem" }}><Chip own={words.own}>{words.header}</Chip></div> : null}
+      <div {...mark} style={{ margin: "0.4rem 0 0.55rem", fontSize: "0.86rem", fontWeight: 600, lineHeight: 1.4 }}>{words.question}</div>
       <div role="group" aria-label="Options" style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
         {words.options.map((option, place) => (
           <button
@@ -320,7 +320,7 @@ export const usePendingAdvisorQuestions = () => {
 };
 
 // On the HUD, while the advisor's window is shut: what is waiting, and the way to it.
-export const AdvisorQuestionNotice = ({ onOpen, bottom = "5.5rem" }) => {
+export const AdvisorQuestionNotice = ({ onOpen, bottom = "5.5rem", right = "0.75rem" }) => {
   const questions = usePendingAdvisorQuestions();
   if (!questions.length) return null;
   const words = questionWords(questions[0]);
@@ -328,7 +328,7 @@ export const AdvisorQuestionNotice = ({ onOpen, bottom = "5.5rem" }) => {
     <div
       role="status"
       className="oh-advisor-question-notice"
-      style={{ position: "fixed", right: "0.75rem", bottom, zIndex: 60, width: "min(21rem, calc(100vw - 1.5rem))", backgroundColor: SURFACE, border: `1px solid ${ADVISOR_DONE_EDGE}`, borderRadius: "12px", boxShadow: "0 10px 28px rgba(0,0,0,0.45)", padding: "0.6rem 0.7rem", fontFamily: "sans-serif", color: "#ffffff" }}
+      style={{ position: "fixed", right, bottom, zIndex: 60, width: `min(21rem, calc(100vw - ${right} - 0.75rem))`, backgroundColor: SURFACE, border: `1px solid ${ADVISOR_DONE_EDGE}`, borderRadius: "12px", boxShadow: "0 10px 28px rgba(0,0,0,0.45)", padding: "0.6rem 0.7rem", fontFamily: "sans-serif", color: "#ffffff" }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
         <span style={{ fontSize: "0.68rem", fontWeight: 700, color: ADVISOR_DONE_TEXT, flexShrink: 0 }}>Your advisor asks</span>
