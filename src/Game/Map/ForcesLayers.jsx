@@ -109,6 +109,9 @@ const FLEET_RADIUS = [
   7, ["case", ["get", "named"], 8.8, 7.2],
   10, ["case", ["get", "named"], 12.6, 10.6],
 ];
+// Fleets in harbour more than one to a harbour (forcesFeatures.js: `stack`, how many), and every other counter.
+const STACKED = [">", ["coalesce", ["get", "stack"], 0], 1];
+const NOT_STACKED = ["!", STACKED];
 // The rampart round one that is dug in, and the ring round one picked out: this much wider than its counter.
 const TROOP_RING_RADIUS = [
   "interpolate", ["linear"], ["zoom"],
@@ -812,6 +815,25 @@ const ForcesLayers = () => {
           {/* A fleet: a counter of its own, larger, its edge the colour of the sea; worn down it fades. Seen from further off
               than a formation, as a fleet is the more there is of it. (Among the counters, still or moving: a fleet that
               sails in a run being played goes with the moving, as smoothly as a formation marches.) */}
+          {/* Fleets in harbour, stacked: one counter a harbour on the harbour's square (SeaAirMarks.jsx), with the edge
+              of another under it for a stack of more than one, and how many on its face. */}
+          <Layer
+            id={`forces-fleets-stack${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={Math.max(0, troopMinZoom - 1.5)}
+            filter={STACKED}
+            paint={{
+              "circle-radius": FLEET_RADIUS,
+              "circle-color": ["get", "rgb"],
+              "circle-opacity": 0.8,
+              "circle-stroke-width": 1.4,
+              "circle-stroke-color": ACCENT,
+              "circle-stroke-opacity": 0.8,
+              "circle-translate": [3, -3],
+              "circle-pitch-alignment": "map",
+            }}
+          />
           <Layer
             id={`forces-fleets${suffix}`}
             type="circle"
@@ -827,6 +849,21 @@ const ForcesLayers = () => {
               "circle-stroke-opacity": 0.95,
               "circle-pitch-alignment": "map",
             }}
+          />
+          <Layer
+            id={`forces-fleets-count${suffix}`}
+            type="symbol"
+            beforeId={troopBefore}
+            minzoom={Math.max(0, troopMinZoom - 1.5)}
+            filter={STACKED}
+            layout={{
+              "text-field": ["get", "label"],
+              "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 3, 8, 7, 11, 10, 13],
+              "text-allow-overlap": true,
+              "text-ignore-placement": true,
+            }}
+            paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.75)", "text-halo-width": 1.1 }}
           />
           {/* What each of the player's own is doing: a ring in its mode's colour (none at ease). */}
           <Layer
@@ -863,6 +900,7 @@ const ForcesLayers = () => {
             type="symbol"
             beforeId={troopBefore}
             minzoom={kindMinZoom}
+            filter={NOT_STACKED}
             layout={{
               "text-field": ["get", "glyph"],
               "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
@@ -877,7 +915,7 @@ const ForcesLayers = () => {
             type="symbol"
             beforeId={troopBefore}
             minzoom={nameMinZoom}
-            filter={["all", ["get", "named"], ["!=", ["get", "label"], ""]]}
+            filter={["all", ["get", "named"], ["!=", ["get", "label"], ""], NOT_STACKED]}
             layout={{
               "symbol-sort-key": ["-", ["get", "strength"]],
               "text-field": ["get", "label"],

@@ -19,6 +19,14 @@ test("fleets in harbour lie stacked on its square, one counter a harbour; those 
   const marks = baseMarkFeatures(forces).features;
   assert.equal(marks.length, 1);
   assert.equal(marks[0].properties.kind, "harbour");
+  // Drawn as a stacked counter on the square: the square under it, wider than it, the edge of another counter under it,
+  // and how many on its face, where neither its kind nor its name is written.
+  const layers = fs.readFileSync(new URL("./ForcesLayers.jsx", import.meta.url), "utf8");
+  const marksJsx = fs.readFileSync(new URL("./SeaAirMarks.jsx", import.meta.url), "utf8");
+  assert.match(layers, /id=\{`forces-fleets-stack\$\{suffix\}`\}[\s\S]*?filter=\{STACKED\}[\s\S]*?"circle-translate": \[3, -3\][\s\S]*?id=\{`forces-fleets\$\{suffix\}`\}[\s\S]*?id=\{`forces-fleets-count\$\{suffix\}`\}[\s\S]*?filter=\{STACKED\}[\s\S]*?"text-field": \["get", "label"\]/);
+  assert.match(layers, /id=\{`forces-troops-kind\$\{suffix\}`\}[\s\S]*?filter=\{NOT_STACKED\}/);
+  assert.match(marksJsx, /"icon-size": BASE_SIZE/);
+  assert.match(marksJsx, /7, \["case", \["==", \["get", "kind"\], "harbour"\], 3\.6, 1\.5\]/);
 });
 
 test("wings are a counter at their field or carrier, never over a target", () => {

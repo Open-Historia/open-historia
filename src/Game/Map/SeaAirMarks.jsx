@@ -21,6 +21,10 @@ const FONT = ["Open Sans Bold", "Arial Unicode MS Bold"];
 const TONE = ["match", ["get", "tone"], "own", TRANSPORT_TONES.own, "enemy", TRANSPORT_TONES.enemy, TRANSPORT_TONES.other];
 const RESULT = ["match", ["get", "result"], "hit", "#ff6b6b", "lost", "#ffd24a", "turned back", "#ffd24a", "#d4d4d8"];
 
+// A base's square, by zoom: an airfield's small, its wings' counter over it; a harbour's the plinth its fleets' counter
+// stands on, a little wider than the counter (ForcesLayers.jsx FLEET_RADIUS), so its corners show round it. (The image
+// is 6 px a side at 1.)
+const BASE_SIZE = ["interpolate", ["linear"], ["zoom"], 2.5, ["case", ["==", ["get", "kind"], "harbour"], 1.75, 0.8], 4.75, ["case", ["==", ["get", "kind"], "harbour"], 2.4, 1.1], 7, ["case", ["==", ["get", "kind"], "harbour"], 3.6, 1.5], 10, ["case", ["==", ["get", "kind"], "harbour"], 5, 1.8]];
 // A square, drawn once, white, for the map to tint (an SDF image).
 const squareImage = () => {
   const size = 16;
@@ -84,7 +88,7 @@ const SeaAirMarks = ({ forces = null, colorOf = () => "rgb(120, 120, 120)", play
           type="symbol"
           beforeId={beforeId}
           minzoom={2.6}
-          layout={{ "icon-image": SQUARE, "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.9, 7, 1.5], "icon-allow-overlap": true, "icon-ignore-placement": true }}
+          layout={{ "icon-image": SQUARE, "icon-size": BASE_SIZE, "icon-allow-overlap": true, "icon-ignore-placement": true }}
           paint={{ "icon-color": ["get", "rgb"], "icon-halo-color": EDGE, "icon-halo-width": 1 }}
         />
       </Source>
