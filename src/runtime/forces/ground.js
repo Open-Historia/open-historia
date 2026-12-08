@@ -264,11 +264,12 @@ export const createGround = (atlas, holders, stored = {}) => {
   // (A leaf coarser than the borders through it meets no region the tree is cut for: bintree.js uncut.)
   const reachesInto = (n, region) => s.t.reg[n] === region || ((s.t.flag[n] & MIXED) !== 0 && !(uncut(s.t, n) && s.t.cut.has(region)) && regionsIn(s.t, map, n).includes(region));
   // A region's leaves cut as the map's borders ask, before its ground is first painted or written (bintree.js cutRegion).
-  // (Cut, its leaves are other leaves: what was read of the ground by squares is read again, heldIn.)
+  // (Cut, its leaves tell what a leaf coarser than its borders did not: the squares over it are read again, heldIn.)
   const ready = (region) => {
-    if (!s.t.cut.has(region)) {
+    if (region >= 0 && region !== SEA && !s.t.cut.has(region)) {
+      const [west, south, east, north] = regionBoxOf(map, region);
       moves += 1;
-      allMoved = moves;
+      markBox(west, south, east, north);
     }
     return cutRegion(s.t, map, region);
   };
@@ -307,10 +308,14 @@ export const createGround = (atlas, holders, stored = {}) => {
   // asks: it is not known, and whoever asks does the work. The squares under a front change with every band laid.)
   const QUIET_UNITS = 16384;
   const QUIET_COLS = X_TURN / QUIET_UNITS;
-  // A leaf over more squares than this marks every square: a region let go whole, a country's ground handed over.
+  // A box over more squares than this is marked by blocks of QUIET_BLOCK squares a side (a region cut, a great leaf
+  // of a region let go whole), and one over more blocks than that marks every square.
   const QUIET_MARKS_MOST = 64;
+  const QUIET_BLOCK = 32;
+  const QUIET_BLOCK_COLS = QUIET_COLS / QUIET_BLOCK;
   let moves = 1;
   let allMoved = 0;
+  const blockMovedAt = new Map();
   let quietLooks = 1;
   // (Counted, for what is told of it: how often it was asked, how often the answer was that nothing is there, and the
   // leaves read to answer. quietStats)
@@ -320,43 +325,85 @@ export const createGround = (atlas, holders, stored = {}) => {
   const movedAt = new Map();
   const heldKept = new Map();
   const q = new Float64Array(6);
-  const markMoved = (n) => {
-    cornersOf(s.t, n, q);
-    const col0 = Math.max(0, Math.floor(Math.min(q[0], q[2], q[4]) / QUIET_UNITS));
-    const col1 = Math.min(QUIET_COLS - 1, Math.floor(Math.max(q[0], q[2], q[4]) / QUIET_UNITS));
-    const row0 = Math.floor(Math.min(q[1], q[3], q[5]) / QUIET_UNITS);
-    const row1 = Math.floor(Math.max(q[1], q[3], q[5]) / QUIET_UNITS);
-    moves += 1;
-    if ((col1 - col0 + 1) * (row1 - row0 + 1) > QUIET_MARKS_MOST) {
+  // The squares a box of the flat world meets marked as changed now (`moves`).
+  const markBox = (west, south, east, north) => {
+    if (!(west >= 0) || !(east <= X_TURN) || !(south >= 0)) {
       allMoved = moves;
       return;
     }
-    for (let row = row0; row <= row1; row += 1) for (let col = col0; col <= col1; col += 1) movedAt.set(row * QUIET_COLS + col, moves);
+    const col0 = Math.floor(west / QUIET_UNITS);
+    const col1 = Math.min(QUIET_COLS - 1, Math.floor(east / QUIET_UNITS));
+    const row0 = Math.floor(south / QUIET_UNITS);
+    const row1 = Math.floor(north / QUIET_UNITS);
+    if ((col1 - col0 + 1) * (row1 - row0 + 1) <= QUIET_MARKS_MOST) {
+      for (let row = row0; row <= row1; row += 1) for (let col = col0; col <= col1; col += 1) movedAt.set(row * QUIET_COLS + col, moves);
+      return;
+    }
+    const bc0 = Math.floor(col0 / QUIET_BLOCK);
+    const bc1 = Math.floor(col1 / QUIET_BLOCK);
+    const br0 = Math.floor(row0 / QUIET_BLOCK);
+    const br1 = Math.floor(row1 / QUIET_BLOCK);
+    if ((bc1 - bc0 + 1) * (br1 - br0 + 1) > QUIET_MARKS_MOST) {
+      allMoved = moves;
+      return;
+    }
+    for (let row = br0; row <= br1; row += 1) for (let col = bc0; col <= bc1; col += 1) blockMovedAt.set(row * QUIET_BLOCK_COLS + col, moves);
+  };
+  const markMoved = (n) => {
+    cornersOf(s.t, n, q);
+    moves += 1;
+    markBox(Math.min(q[0], q[2], q[4]), Math.min(q[1], q[3], q[5]), Math.max(q[0], q[2], q[4]), Math.max(q[1], q[3], q[5]));
   };
   // Who holds ground in a square: { pairs: [region * 65536 + hold, ...], open } (open: a leaf of it is coarser than
   // the borders through it, and holds ground of regions it does not tell), or null where it changed since it was read
   // in this look.
+  const quietStack = [];
   const heldIn = (key) => {
-    const moved = Math.max(allMoved, movedAt.get(key) ?? 0);
+    const col = key % QUIET_COLS;
+    const row = (key - col) / QUIET_COLS;
+    const moved = Math.max(allMoved, movedAt.get(key) ?? 0, blockMovedAt.size > 0 ? blockMovedAt.get(Math.floor(row / QUIET_BLOCK) * QUIET_BLOCK_COLS + Math.floor(col / QUIET_BLOCK)) ?? 0 : 0);
     let kept = heldKept.get(key);
     if (kept && kept.at >= moved) return kept;
     if (kept && kept.look === quietLooks) return null;
-    const col = key % QUIET_COLS;
-    const row = (key - col) / QUIET_COLS;
     const pairs = [];
     let open = false;
-    forEachLeafIn(s.t, col * QUIET_UNITS, row * QUIET_UNITS, (col + 1) * QUIET_UNITS, (row + 1) * QUIET_UNITS, (n) => {
+    // (Every leaf that meets the square, those that only touch it too, from the deepest node that holds all of it and
+    // a unit more to every side.)
+    const west = col * QUIET_UNITS;
+    const south = row * QUIET_UNITS;
+    const east = west + QUIET_UNITS;
+    const north = south + QUIET_UNITS;
+    const tree = s.t;
+    const stack = quietStack;
+    stack.length = 0;
+    const top = nodeHolding(tree, west - 1, south - 1, east + 1, north + 1);
+    if (top >= 0) stack.push(top);
+    else for (let n = ROOTS - 1; n >= 0; n -= 1) stack.push(n);
+    while (stack.length > 0) {
+      const n = stack.pop();
+      cornersOf(tree, n, q);
+      if (Math.max(q[0], q[2], q[4]) < west || Math.min(q[0], q[2], q[4]) > east || Math.max(q[1], q[3], q[5]) < south || Math.min(q[1], q[3], q[5]) > north) continue;
+      const kid = tree.kid[n];
+      if (kid >= 0) {
+        stack.push(kid + 1, kid);
+        continue;
+      }
       quietRead += 1;
-      if (s.t.reg[n] === SEA && !(s.t.flag[n] & MIXED)) return;
-      if (uncut(s.t, n)) {
+      if (tree.reg[n] === SEA && !(tree.flag[n] & MIXED)) continue;
+      if (uncut(tree, n)) {
         open = true;
-        return;
+        continue;
+      }
+      if (!(tree.flag[n] & MIXED)) {
+        const pair = tree.reg[n] * 65536 + tree.hold[n];
+        if (!pairs.includes(pair)) pairs.push(pair);
+        continue;
       }
       for (const region of regionsOf(n)) {
-        const pair = region * 65536 + holdIn(s.t, n, region);
+        const pair = region * 65536 + holdIn(tree, n, region);
         if (!pairs.includes(pair)) pairs.push(pair);
       }
-    });
+    }
     kept = { at: moves, look: quietLooks, pairs, open };
     heldKept.set(key, kept);
     return kept;
