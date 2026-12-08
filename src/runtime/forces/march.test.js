@@ -27,3 +27,16 @@ test("one barred by a fortified line and then called off stops assaulting it: wh
   assert.equal(worn(run.lines[0]), before.worn, "the line is worn no more");
   assert.ok(troop.strength >= before.strength, `it pays for no assault: ${before.strength} -> ${troop.strength}`);
 });
+
+test("the chances a formation takes in its order (its own place, when it sets off) are drawn from the war's seed", () => {
+  const set = (seed) => {
+    const world = worldOf({ layout: ["AAAA"], legend: { A: "Aland" }, seed });
+    const troops = [0, 1, 2].map((at) => world.stand("Aland", 0, 0, { north: (at - 1) * 0.1 }));
+    world.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to: world.place(0, 3) });
+    const run = world.begin();
+    run.step();
+    return run.troops.map((troop) => [troop.wait, troop.task.goal]);
+  };
+  assert.deepEqual(set("one"), set("one"), "the same war, the same chances");
+  assert.notDeepEqual(set("one"), set("two"), "another war's seed, other chances");
+});

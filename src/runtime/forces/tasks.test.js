@@ -38,7 +38,8 @@ test("those that go for one enemy formation form up round him: as many as can be
   assert.equal(far.filter((km) => km <= CONTACT_KM[ERA]).length, FRONTAGE, `as many are in contact with him as can bear on him (${far.map(Math.round)})`);
   const waiting = far.slice(FRONTAGE);
   assert.ok(waiting.every((km) => km > CONTACT_KM[ERA] + TAKE_KM[ERA] && km < CONTACT_KM[ERA] + 2.5 * TAKE_KM[ERA]), `the rest wait a breadth behind (${waiting.map(Math.round)})`);
-  assert.ok(closest(run, mine) > 8, `nobody stands on another (${closest(run, mine).toFixed(1)} km)`);
+  // (Another's place, as the engine holds places apart: within APART_SHARE of its spacing, standApart.)
+  assert.ok(closest(run, mine) > APART_SHARE * SPREAD_KM[ERA], `nobody stands on another (${closest(run, mine).toFixed(1)} km)`);
   // Each keeps its place: those waiting are where they were four days on, and the same three are in contact.
   const places = new Map(mine.map((troop) => [troop.id, [troop.lng, troop.lat, between(run, troop, stood) <= CONTACT_KM[ERA]]]));
   steps(run, 4);
