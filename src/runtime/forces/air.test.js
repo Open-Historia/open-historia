@@ -10,6 +10,7 @@ import { forceOrderLine, readForceOrder } from "../forceOrders.js";
 import { normalizeUnitTypes } from "../unitTypes.js";
 import { setTypes } from "../unitTypeSets.js";
 import { war, worldOf } from "./testKit.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 const legend = { A: "Aland", B: "Borduria", I: "Isla" };
 const land = () => ["AAAABBBB", "AAAABBBB", "AAAABBBB"];
@@ -173,6 +174,16 @@ test("a formation crosses the sea only carried: with no ships to spare it waits 
   assert.equal(voyage({ navies: true }, 1), 2);
   assert.equal(voyage({}), 2);
   assert.equal(voyage({ seaWorthOf: () => 0 }), 0);
+});
+
+test("a formation at the quay of a country with no ships at all is stuck there, and its order is given up saying why", () => {
+  const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+  const troops = [world.stand("Aland", 0, 1), world.stand("Aland", 2, 1)];
+  const order = world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(1, 10)] });
+  const result = world.run(12, { navies: true, players: ["Aland"] });
+  const given = result.order(order.id);
+  assert.equal(given.state, "stopped");
+  assert.equal(given.reason, ORDER_REASON_TEXTS.noShips);
 });
 
 test("troops at sea are caught by the enemy's aircraft that reach and find them, the more by those sent against shipping, the less with cover", () => {

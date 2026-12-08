@@ -47,9 +47,9 @@
 // them.
 //
 // And the group keeps together, as the old engine's ranks did ("a rank stays a
-// rank", fronts/move.js): one that has come farther than those of its group
-// about it, by more than most of a link (COHERE_SLACK), waits for them a share
-// of the day, the more the farther ahead, so that the line stays linked and
+// rank", fronts/move.js): one that would come farther than those of its group
+// about it by the evening, by more than most of a link (COHERE_SLACK), waits for
+// them as much of the day as keeps it so, so that the line stays linked and
 // nobody runs on alone as a finger into the enemy's ground. Those behind it
 // close up at their own pace. Those that are defending, stationed or at ease go
 // where they were sent, as before: they chase nobody.
@@ -69,11 +69,11 @@
 // Pure, the same on every machine (every list gone through in the run's own
 // order, every tie broken by it), and runs in bare node.
 
-import { ARRIVED_KM, ATTACK_STOP, TRIAL_FIDELITY, CLEAR_SHARE, COHERE_BAND, COHERE_BEHIND, COHERE_SLACK, COHERE_WAIT_MOST, CONTACT_KM, DEFENDER_EDGE, CORRIDOR_MARCHES, DETOUR_DAYS_MOST, DETOUR_MARCHES, DETOUR_SHARE_MOST, FRONTAGE, LINE_GAP, LINK_KM, MARCH_KM, RING_CLOSED_LEAST, RING_OURS_LEAST, STAFF_ATTACK_ODDS, SUPPORT_ODDS, TAKE_KM } from "./constants.js";
+import { ARRIVED_KM, ATTACK_STOP, TRIAL_FIDELITY, CLEAR_SHARE, COHERE_BEHIND, COHERE_SLACK, COHERE_WAIT_MOST, CONTACT_KM, DEFENDER_EDGE, CORRIDOR_MARCHES, DETOUR_DAYS_MOST, DETOUR_MARCHES, DETOUR_SHARE_MOST, FRONTAGE, LINE_GAP, LINK_KM, MARCH_KM, RING_CLOSED_LEAST, RING_OURS_LEAST, STAFF_ATTACK_ODDS, SUPPORT_ODDS, TAKE_KM } from "./constants.js";
 import { attackOf, defenceOf, presses } from "./combat.js";
 import { KM_PER_DEGREE, cosine, cosineOfDegrees, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { ashore } from "./ashore.js";
-import { mayStand } from "./march.js";
+import { mayStand, paceIn } from "./march.js";
 import { fileNearby, foesNear } from "./nearby.js";
 import { takeable } from "./taking.js";
 import { ORDER_NOTE_TEXTS, orderWords } from "./orderWords.js";
@@ -201,7 +201,7 @@ const placeName = (run, lng, lat) => {
 };
 
 // A reason written on an order, once: the same said the same day is not said again.
-const note = (run, order, text) => {
+export const note = (run, order, text) => {
   const date = run.dateOf(run.day);
   if (!Array.isArray(order.notes)) order.notes = [];
   if (order.notes.some((entry) => entry.date === date && entry.text === text)) return;
@@ -767,8 +767,10 @@ const raysRound = (run, owner, centre) => {
 // group about it (within a link of it, as a line is linked: lines.js), as the old engine's ranks looked to those
 // advancing beside them, and not to a flank a hundred kilometres off: against them as their slower part stands
 // (COHERE_BEHIND of them may be held back without it waiting: one held in a fight is helped, not waited for by all),
-// one more than COHERE_SLACK of a link ahead waits a share of the day, growing over COHERE_BAND more to
-// COHERE_WAIT_MOST, so that the rest come up.
+// one that would be more than COHERE_SLACK of a link ahead by the evening, going its day and they theirs, each at its
+// pace on its ground today (march.js paceIn), waits the share of the day that keeps it no farther ahead than that, and
+// never more than COHERE_WAIT_MOST of it. (Waiting by how far ahead it stood in the morning, it went on its whole day
+// up to most of a link ahead, and the day's march took it past the link: the line held only by luck.)
 const holdTogether = (run, order, troops) => {
   const { atlas, era } = run;
   const { measure } = atlas;
@@ -797,7 +799,8 @@ const holdTogether = (run, order, troops) => {
   }));
   const link = LINK_KM[era];
   const slack = COHERE_SLACK * link;
-  const band = COHERE_BAND * link;
+  // (How far a formation goes today at its pace on the ground it stands on, where it marches at all.)
+  const dayOf = (troop) => (troop.region >= 0 ? paceIn(run, troop, troop.region) : 0);
   // (Its own formations filed by squares, so that each asks only of them: nearby.js. Where the map is measured its
   // own way, all of them. Those standing within half a link of one another, by squares that wide, look to the same
   // formations about them: it is asked once a square.)
@@ -812,16 +815,19 @@ const holdTogether = (run, order, troops) => {
     if (slower === undefined) {
       const about = [];
       for (const other of filed ? filed.near(troop.lng, troop.lat, reachKm) : line) {
-        if (kmBetween(troop.lng, troop.lat, other.lng, other.lat, measure) <= reachKm) about.push(come.get(other));
+        if (kmBetween(troop.lng, troop.lat, other.lng, other.lat, measure) <= reachKm) about.push(other);
       }
-      about.sort((one, other) => one - other);
-      slower = about.length > 1 ? about[Math.floor(about.length * COHERE_BEHIND)] : null;
+      about.sort((one, other) => come.get(one) - come.get(other) || one.at - other.at);
+      const part = about.length > 1 ? about[Math.floor(about.length * COHERE_BEHIND)] : null;
+      // (Where the slower part will have come by the evening: where it is, and its day on.)
+      slower = part ? come.get(part) + dayOf(part) : null;
       asked.set(key, slower);
     }
     if (slower === null) continue;
-    const lead = come.get(troop) - slower;
-    if (lead <= slack) continue;
-    troop.wait = Math.max(troop.wait ?? 0, Math.min(COHERE_WAIT_MOST, (COHERE_WAIT_MOST * (lead - slack)) / band));
+    const day = dayOf(troop);
+    const evening = come.get(troop) + day - slower;
+    if (evening <= slack || !(day > 0)) continue;
+    troop.wait = Math.max(troop.wait ?? 0, Math.min(COHERE_WAIT_MOST, (evening - slack) / day));
   }
 };
 

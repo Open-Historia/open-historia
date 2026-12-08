@@ -437,7 +437,6 @@ const hitFleet = (run, wing, fleet, through) => {
   const luck = 0.7 + 0.6 * drawFrom(`${run.seed}|air-ship|${run.day}|${wing.id}|${fleet.id}`);
   const lost = (BOMB_SHIP * gun.power * through * luck) / fleet.toughness;
   fleet.strength = Math.max(0, fleet.strength - lost);
-  fleet.struck = true;
   return "hit";
 };
 

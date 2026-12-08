@@ -1778,6 +1778,29 @@ const narrowReader = (run) => {
     // (A sliver is no news: it falls without a word, as part of the ground round it.)
     if (fallen.regions.length > 0) run.filled.push(fallen);
   };
+  // Small ground of the enemy's the day's bands shut in round a place, that is no band's edge (ground.js closeSpecks):
+  // read as the tree now holds it (ground.js shutAt), exactly shut in by the painter's own ground, and falls by the
+  // pocket rule (fallsAs) as narrow ground does. (Read finely from a place in it, a step of the fine net crosses the
+  // hair of the painter's ground that may shut it in, and finds it open.)
+  const shut = (owner, region, lng, lat) => {
+    const found = ground.shutAt(owner, region, lng, lat, (name) => relations.hostile(owner, name));
+    if (!found) return;
+    const round = new Map([[nameKey(owner), { owner, count: 1, took: found.took }]]);
+    const places = [...found.regions.values()].flat();
+    // (Its side: the one most of it is held in. A pocket of several holders falls as one, by the rule for its first.)
+    const side = found.sides[0];
+    const to = fallsAs(side, round, [...found.regions.keys()], places[places.length >> 1], Math.sqrt(places.length) * net * FINE_OF_NET, found.inside, owner);
+    if (!to) return;
+    const fallen = { at: run.dateOf(run.day), from: side, to, regions: [], whole: [] };
+    for (const [at, starts] of [...found.regions].sort((one, other) => one[0] - other[0])) {
+      const made = ground.fill(to, at, [], found.sides, { starts, within: found.inside });
+      if (!made) continue;
+      fallen.regions.push(atlas.regions[at].id);
+      if (run.drawFills) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[at].id, cells: made.cells });
+    }
+    // (A sliver is no news: it falls without a word, as part of the ground round it.)
+    if (fallen.regions.length > 0) run.filled.push(fallen);
+  };
   // Ground the regions' reading found surrounded, in regions with ground taken in them, read again here from its
   // places: what this reading finds closed falls or stands by its rule, and what it finds open is no pocket.
   // Returns "open" where some of it is joined to ground beyond (no pocket), "settled" where all of it was read here,
@@ -1818,7 +1841,7 @@ const narrowReader = (run) => {
     nets.clear();
     fellRound.length = 0;
   };
-  return { look, lookAt, edgeOf, decide, forget, net, quiet, leaveOut };
+  return { look, lookAt, shut, edgeOf, decide, forget, net, quiet, leaveOut };
 };
 
 // The narrow ground a band laid today closed round (narrowReader): looked for all round each band laid today that
@@ -1837,7 +1860,7 @@ const LOOK_FINE = [true, false, false];
 // How far beyond the outermost ring a look reads: the point of the net nearest it, in steps of the net.
 const LOOK_NEAREST = 2;
 const closeNarrow = (run, narrow) => {
-  const { measure } = run.atlas;
+  const { atlas: { measure }, relations } = run;
   const { net, look, lookAt } = narrow;
   run.ground.quietLook();
   // The places round a band that are looked at, each told to `visit(lng, lat, fine)`, in their order.
@@ -1884,6 +1907,11 @@ const closeNarrow = (run, narrow) => {
     }
     eachLook(from, to, km, (lng, lat, fine) => look(owner, lng, lat, fine));
   }
+  // The small ground of anybody's the day left shut in by his enemy's, in the regions changed today and beside them
+  // (ground.js shutToday): read where the tree says it lies (narrowReader shut). The looks round a band are a step of the
+  // net apart along it, and a gap between two bands shorter than that lay between two of them, never read: an islet of
+  // the enemy's inside the front ("no sliver of the enemy's, however small").
+  for (const { owner, region, lng, lat } of run.ground.shutToday((one, other) => relations.hostile(one, other))) narrow.shut(owner, region, lng, lat);
   // Ground its defenders left today: a pocket of it with nobody in it any more falls tonight, as it would have when the
   // enemy next painted beside it. (Read where each formation that went today began its day, and where each that was
   // destroyed or gave up today stood, in a region with ground taken in it: lookAt.)

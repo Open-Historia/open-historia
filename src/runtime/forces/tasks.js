@@ -66,13 +66,13 @@ import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, h
 import { ashore } from "./ashore.js";
 import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
 import { mayStand } from "./march.js";
-import { intentDay, intentMorning, keepToIntent } from "./intent.js";
+import { intentDay, intentMorning, keepToIntent, note } from "./intent.js";
 import { nameKey } from "./parties.js";
 import { foeTroopsOf } from "./nearby.js";
 import { placeApart, separationKm } from "./separation.js";
 import { takeable, whollyOurs } from "./taking.js";
 import { placeOnLine } from "./works.js";
-import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
+import { ORDER_NOTE_TEXTS, ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 
 // How far an attack order with no regions named looks for the enemy.
 export const HUNT_KM = 300;
@@ -93,8 +93,9 @@ const WAIT_MOST = 0.6;
 const STANDING = Object.freeze({ kind: "stand", goal: null, region: -1, regions: null, prey: null, forced: false, trespass: false });
 
 // What a formation makes of its place in an order, by chance: a number from -1 to 1, kept for the order's life
-// (the same order and formation give the same, on every machine), so that it does not change its mind daily.
-const strayOf = (order, troop, what) => 2 * drawFrom(`${order.id}|${troop.id}|${what}`) - 1;
+// (the same war, order and formation give the same, on every machine: drawn from the run's seed), so that it does not
+// change its mind daily.
+const strayOf = (run, order, troop, what) => 2 * drawFrom(`${run.seed}|${order.id}|${troop.id}|${what}`) - 1;
 
 // The place the `index`th of several formations sent to one place stands at:
 // the first on it, the rest round it, each at its own place on the golden
@@ -217,8 +218,8 @@ const abreast = (run, order) => {
   for (const [lane, entries] of byLane) {
     entries.sort((one, other) => other.along - one.along || one.at - other.at);
     entries.forEach((entry, row) => {
-      const across = lane + STRAY * strayOf(order, entry.troop, "across") * gap;
-      const back = (row + STRAY * strayOf(order, entry.troop, "back")) * gap;
+      const across = lane + STRAY * strayOf(run, order, entry.troop, "across") * gap;
+      const back = (row + STRAY * strayOf(run, order, entry.troop, "back")) * gap;
       const place = offsetBy(to[0], to[1], across * fy - back * fx, -across * fx - back * fy, measure);
       goals[entry.index] = atlas.regionAt(place[0], place[1]) >= 0 ? place : to;
     });
@@ -282,14 +283,14 @@ const alongPath = (run, order) => {
   const share = total / ranked.length;
   const aside = TAKE_KM[run.era];
   ranked.forEach((entry, slot) => {
-    const km = Math.min(total, Math.max(0, (slot + 0.5 + STRAY * strayOf(order, entry.troop, "along")) * share));
+    const km = Math.min(total, Math.max(0, (slot + 0.5 + STRAY * strayOf(run, order, entry.troop, "along")) * share));
     const place = placeAlong(path, km, measure);
     if (!place) return;
     // (To one side of the line, across its own stretch of it.)
     const leg = Math.min(path.length - 2, Math.max(0, place.leg));
     const [lx, ly] = localKm(path[leg + 1][0], path[leg + 1][1], path[leg][0], path[leg][1], measure);
     const length = Math.sqrt(lx * lx + ly * ly);
-    const off = STRAY * aside * strayOf(order, entry.troop, "aside");
+    const off = STRAY * aside * strayOf(run, order, entry.troop, "aside");
     const moved = length > 0 ? offsetBy(place.lng, place.lat, (ly / length) * off, (-lx / length) * off, measure) : [place.lng, place.lat];
     goals[entry.index] = run.atlas.regionAt(moved[0], moved[1]) >= 0 ? moved : [place.lng, place.lat];
   });
@@ -306,7 +307,7 @@ const ownPlaces = (run, order, goals) => {
   return order.troops.map((troop, index) => {
     const slot = order.slots[troop.id];
     if (!slot) return goals[index];
-    const moved = offsetBy(slot[0], slot[1], STRAY * gap * strayOf(order, troop, "east") / 2, STRAY * gap * strayOf(order, troop, "north") / 2, measure);
+    const moved = offsetBy(slot[0], slot[1], STRAY * gap * strayOf(run, order, troop, "east") / 2, STRAY * gap * strayOf(run, order, troop, "north") / 2, measure);
     return run.atlas.regionAt(moved[0], moved[1]) >= 0 ? moved : slot;
   });
 };
@@ -336,7 +337,7 @@ export const wayAhead = (run, order, ends) => {
       const after = via[at + 1] ?? to ?? point;
       const [lx, ly] = localKm(after[0], after[1], before[0], before[1], measure);
       const length = Math.sqrt(lx * lx + ly * ly);
-      const off = lane + aside * strayOf(order, troop, "aside");
+      const off = lane + aside * strayOf(run, order, troop, "aside");
       const moved = length > 0 ? offsetBy(point[0], point[1], (ly / length) * off, (-lx / length) * off, measure) : point;
       const region = run.atlas.regionAt(moved[0], moved[1]);
       ahead.push(region >= 0 && (lane === 0 || region === run.atlas.regionAt(point[0], point[1]) || mayGo(run, troop, order, region)) ? moved : point);
@@ -375,7 +376,7 @@ const lineOrPlaceGoals = (run, order) => {
   if (!order.to) return order.troops.map(() => null);
   if (order.troops.length > 1 && order.troops.some((troop) => troop.mode === "conquer")) return abreast(run, order);
   if (order.troops.length === 1) return [order.to];
-  return order.troops.map((troop, index) => spreadPlace(run, order.to, index, { far: strayOf(order, troop, "far"), turn: strayOf(order, troop, "turn") }));
+  return order.troops.map((troop, index) => spreadPlace(run, order.to, index, { far: strayOf(run, order, troop, "far"), turn: strayOf(run, order, troop, "turn") }));
 };
 
 const taskOfTake = (run, order) => {
@@ -641,12 +642,12 @@ const taskOfTake = (run, order) => {
     rows.set(lead, row);
     entry.troop.sweepGoal = null;
     // (Each a little off its place behind the line, as it comes.)
-    const back = (row + STRAY * strayOf(order, entry.troop, "back")) * gap;
+    const back = (row + STRAY * strayOf(run, order, entry.troop, "back")) * gap;
     if (entry.along >= lead.along - back) {
       give(entry.troop, null, null);
       return;
     }
-    const aside = STRAY * strayOf(order, entry.troop, "across") * gap;
+    const aside = STRAY * strayOf(run, order, entry.troop, "across") * gap;
     const place = offsetBy(lead.troop.lng, lead.troop.lat, -back * fx + aside * fy, -back * fy - aside * fx, measure);
     give(entry.troop, atlas.regionAt(place[0], place[1]) >= 0 ? place : null, null);
   };
@@ -888,7 +889,7 @@ const formUp = (run) => {
       const { radius, angles } = rowOf(entry.troop.post.row);
       // (Each a little off its place round him, as it comes: never further in than contact, nor round past the
       // next place.)
-      const chance = (what) => 2 * drawFrom(`${prey.id}|${entry.troop.id}|${what}`) - 1;
+      const chance = (what) => 2 * drawFrom(`${run.seed}|${prey.id}|${entry.troop.id}|${what}`) - 1;
       const step = angles.length > 1 ? Math.abs(angles[1] - angles[0]) : gap / radius;
       const at = toward + angles[entry.troop.post.slot] + 0.4 * STRAY * step * chance("turn");
       const far = entry.troop.post.row === 0 ? radius * (1 - 0.5 * STRAY * Math.abs(chance("far"))) : radius + STRAY * gap * chance("far");
@@ -1043,8 +1044,17 @@ export const assignTasks = (run) => {
       close(run, order, "stopped", ORDER_REASON_TEXTS.noFormations);
       continue;
     }
+    // A take whose formations take no ground (a troop type of the scenario's of ground 0: troopTypes.js), whoever
+    // gave it and whenever it came to be so, is what they can do of it: an attack on the enemy in those regions. (Taken
+    // as given, it was never over: nothing it named was ever taken.) Among others that take ground they go with them.
+    // (Its notes say so: intent.js note.)
+    if (order.kind === "take" && order.troops.every((troop) => !(troop.brush > 0))) {
+      order.kind = "attack";
+      for (const troop of order.troops) troop.mode = "attack";
+      note(run, order, ORDER_NOTE_TEXTS.takesNoGround);
+    }
     // On the day it is given, each of its formations sets off when it is ready: not all at once.
-    if (order.troops.length > 1 && order.issued === today) for (const troop of order.troops) troop.wait = WAIT_MOST * drawFrom(`${order.id}|${troop.id}|wait`);
+    if (order.troops.length > 1 && order.issued === today) for (const troop of order.troops) troop.wait = WAIT_MOST * drawFrom(`${run.seed}|${order.id}|${troop.id}|wait`);
     if (order.kind === "take") taskOfTake(run, order);
     else if (order.kind === "attack") taskOfAttack(run, order);
     else if (order.kind === "move") taskOfPlace(run, order, "go");

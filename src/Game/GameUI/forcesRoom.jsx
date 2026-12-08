@@ -364,7 +364,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const men = useMemo(() => Math.round(mine.reduce((sum, formation) => sum + (formation.strength / 100) * MEN_PER_FORMATION[era], 0) / 1000) * 1000, [mine, era]);
   const strength = mine.length > 0 ? Math.round(mine.reduce((sum, formation) => sum + formation.strength, 0) / mine.length) : 0;
   const fieldable = useMemo(() => (view && player ? armySizeOf(view.weightOf(player)) : 0), [view, player]);
-  const reserve = useMemo(() => reserveLeft(forces, player, fieldable), [forces, player, fieldable]);
+  // (And never more than its people can still give: the men they can give under arms, less those under arms already.)
+  const peopleMen = useMemo(() => (view?.menOf && player ? Number(view.menOf(player)) : Infinity), [view, player]);
+  const reserve = useMemo(() => reserveLeft(forces, player, fieldable, { men: peopleMen, era }), [forces, player, fieldable, peopleMen, era]);
   const coming = useMemo(() => {
     const key = nameKey(player);
     return (forces?.callups ?? NO_ROWS).reduce((sum, callup) => sum + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
@@ -522,14 +524,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     setBusy(true);
     setNotice("");
     try {
-      return await sendForcesOp(op, { turnRunning: isSimulationBusy, fieldable });
+      return await sendForcesOp(op, { turnRunning: isSimulationBusy, fieldable, men: peopleMen });
     } catch (error) {
       setNotice(String(error?.message || error));
       return null;
     } finally {
       setBusy(false);
     }
-  }, [fieldable]);
+  }, [fieldable, peopleMen]);
   // The fortified lines have a seam of their own (runtime/warRoomWrites.js).
   const orderWith = useCallback(async (send, op) => {
     setBusy(true);
@@ -886,8 +888,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   // ordered or let go. Any of them added, taken away, drawn again or given another count, who goes where in all of
   // them is chosen again (runtime/forces/formationShape.js planFormations).
   const formationPlans = useMemo(
-    () => (drawnFormations.length > 0 ? planFormations({ shapes: drawnFormations.map(({ shape, count }) => ({ shape, count })), forces, player, picked: pickedOwn, era, measure: view?.atlas?.measure }) : null),
-    [drawnFormations, forces, player, pickedOwn, era, view],
+    () => (drawnFormations.length > 0 ? planFormations({ shapes: drawnFormations.map(({ shape, count }) => ({ shape, count })), forces, player, picked: pickedOwn, era, measure: view?.atlas?.measure, unitTypes: troopTypes }) : null),
+    [drawnFormations, forces, player, pickedOwn, era, view, troopTypes],
   );
   useEffect(() => {
     setWarRoom({ formations: open && formationPlans ? drawnFormations.map((entry, at) => ({ number: entry.number, way: entry.shape.way, closed: entry.shape.closed, places: formationPlans.plans[at].places, again: entry.number === redrawing })) : [] });
