@@ -59,8 +59,9 @@ test("a turn's span: its days, their dates, and the day each event falls on", ()
 });
 
 test("the run made before the story and the run that applies it are the same run when the story changes nothing", async () => {
-  const forecast = await runTurnForces(turnOf(invasion(), { players: ["Aland"] }));
-  const applied = await runTurnForces(turnOf(invasion(), { players: ["Aland"], events: [{ id: "e1", date: "1941-07-01", title: "Harvest fails", impacts: {} }], warsAfter: atWar }));
+  // (Borduria, which has no army here, is played too: a country nobody plays at war calls up its reserve, staff.js.)
+  const forecast = await runTurnForces(turnOf(invasion(), { players: ["Aland", "Borduria"] }));
+  const applied = await runTurnForces(turnOf(invasion(), { players: ["Aland", "Borduria"], events: [{ id: "e1", date: "1941-07-01", title: "Harvest fails", impacts: {} }], warsAfter: atWar }));
   assert.deepEqual(applied.forces, forecast.forces);
   assert.deepEqual(applied.flips, forecast.flips);
   assert.equal(forecast.days, 30);
@@ -122,7 +123,8 @@ test("a change of hands rides on the event that tells that place, and the engine
   const cities = [{ name: "Brod", lng: kit.place(1, 1)[0], lat: kit.place(1, 1)[1], population: 500000, capital: true }];
   const told = { id: "e1", date: "1941-07-15", title: "Aland's Summer Offensive", places: [{ kind: "region", name: kit.atlas.regions[kit.region(0, 1)].name, regionId: kit.id(0, 1) }], impacts: { relationOps: [{ op: "worsen" }] } };
   const elsewhere = { id: "e2", date: "1941-06-30", title: "Harvest fails in Cisland", places: [{ kind: "region", name: "Cisland 9-9", regionId: "C9-9" }], impacts: {} };
-  const turn = turnOf(kit, { cities, events: [elsewhere, told], warsAfter: atWar, players: ["Aland"] });
+  // (Borduria, which has no army here, is played too: a country nobody plays at war calls up its reserve, staff.js.)
+  const turn = turnOf(kit, { cities, events: [elsewhere, told], warsAfter: atWar, players: ["Aland", "Borduria"] });
   const result = await runTurnForces(turn);
   assert.equal(result.flips.length, 2);
   const span = forcesSpan(turn);
@@ -153,7 +155,8 @@ test("a change of hands rides on the event that tells that place, and the engine
 test("what the turn takes off the countries' people is what they called up and replaced", async () => {
   const kit = worldOf({ layout: ["AAB"], legend, wars: atWar });
   kit.stand("Aland", 0, 0, { strength: 60 });
-  const result = await runTurnForces(turnOf(kit, { players: ["Aland"] }));
+  // (Borduria, which has no army here, is played too: a country nobody plays at war calls up its reserve, staff.js.)
+  const result = await runTurnForces(turnOf(kit, { players: ["Aland", "Borduria"] }));
   assert.equal(result.manpower.length, 1);
   assert.equal(result.manpower[0].name, "Aland");
   assert.ok(result.manpower[0].drawn > 0 && result.manpower[0].returned === 0);
