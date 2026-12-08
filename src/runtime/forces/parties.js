@@ -138,14 +138,20 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
   let stamp = stamped ? incursionStamp() : 0;
   const struck = pairsOf();
   const entering = pairsOf();
+  // (Whether two names, as they were written, are hostile or together: asked of the same few hundred names written
+  // the same few ways a million times a day, each pair is told once, by the very texts asked, and kept while what it
+  // turns on stands: the wars, for as long as these relations do; the incursions, while their stamp is the same.)
+  const hostileKept = pairsOf();
+  const togetherKept = pairsOf();
   const fresh = () => {
     const now = incursionStamp();
     if (now === stamp) return;
     stamp = now;
     struck.clear();
     entering.clear();
+    hostileKept.clear();
   };
-  const hostile = (a, b) => {
+  const hostileOf = (a, b) => {
     const one = nameKey(a);
     const other = nameKey(b);
     if (!one || !other || one === other) return false;
@@ -156,13 +162,26 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     const known = struck.get(one, other);
     return known !== undefined ? known : struck.set(one, other, incursion(one, other) === true || incursion(other, one) === true);
   };
-  const together = (a, b) => {
+  // (Kept only where what it turns on is known to stand: no incursions read, or read with a stamp.)
+  const keepsHostile = typeof incursion !== "function" || stamped;
+  const hostile = (a, b) => {
+    if (!keepsHostile || typeof a !== "string" || typeof b !== "string") return hostileOf(a, b);
+    if (stamped) fresh();
+    const known = hostileKept.get(a, b);
+    return known !== undefined ? known : hostileKept.set(a, b, hostileOf(a, b));
+  };
+  const togetherOf = (a, b) => {
     const one = nameKey(a);
     const other = nameKey(b);
     if (!one || !other) return false;
     if (one === other) return true;
     if (enemies.get(one)?.has(other)) return false;
     return kin(a) === other || kin(b) === one || partners.get(one)?.has(other) === true;
+  };
+  const together = (a, b) => {
+    if (typeof a !== "string" || typeof b !== "string") return togetherOf(a, b);
+    const known = togetherKept.get(a, b);
+    return known !== undefined ? known : togetherKept.set(a, b, togetherOf(a, b));
   };
   // Whether a host has let a's troops onto its ground: what `access` says, asked once a pair for as long as these
   // relations stand (it is the world's, and does not change within them). Keeping formations apart asks it at every
