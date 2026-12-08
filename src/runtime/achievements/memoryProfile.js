@@ -6,13 +6,15 @@
 // its own share whole (engine.js keeps it in the game's state).
 // Pure, and loads in plain Node.
 
-import { normalizeAchievementProfile, profileProgress, profileVariable, withGameShare } from "../../../server/achievementProfile.js";
+import { gameShareFolded, normalizeAchievementProfile, profileProgress, profileVariable, withGameShare } from "../../../server/achievementProfile.js";
 
 // `get()` the profile now; `change(fn)` replaces it with fn(profile).
 export const gameShareAccess = ({ get, change }) => ({
   progressElsewhere: (key, owner) => profileProgress(get(), key, { except: owner }),
   varElsewhere: (key, name, owner, { initial = 0 } = {}) => profileVariable(get(), key, name, { except: owner, initial }),
   publishShares: (owner, shares) => change((profile) => withGameShare(profile, owner, shares)),
+  // Whether the profile folded this game's share into its own count (it is already counted).
+  sharesFolded: (owner) => gameShareFolded(get(), owner),
 });
 
 // A whole profile in memory (the Workshop's Test, the tests). `unlocked`: keys

@@ -10,7 +10,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { createStageEngine, keyName, solidPictures } from "./stageEngine.js";
+import { createStageEngine, keyName, solidPictures, stageReadsWorld } from "./stageEngine.js";
 import { parseProgramText } from "./text.js";
 import { KINDS, WRITE_OPS } from "./vocabulary.js";
 import { blankMod, modWorldChanges, modPictureOf, normalizeMod } from "./mods.js";
@@ -325,4 +325,131 @@ when frame {
   engine.tick({ seconds: 1 / 30 });
   assert.equal(engine.variables("p").seen, 250);
   assert.equal(engine.variables("p").who, "Spain");
+});
+
+// --- Review of 2026-12-07 ------------------------------------------------------------
+
+const crowd = (count) => Array.from({ length: count }, (_, index) => ({ name: `Sprite ${index}`, costumes: costume("p") }));
+
+test("I3: a sprite named in another case, or not there at all, is found (or not) at once: a frame of misses cannot hold the page", () => {
+  const miss = (index) => `var n${index} = 0
+when green flag {
+  forever {
+    repeat 1000 {
+      hide("Nobody Here")
+      hide("sprite 7")
+      n${index} += 1
+    }
+  }
+}`;
+  const engine = createStageEngine({
+    stage: { sprites: crowd(300) },
+    programs: Array.from({ length: 8 }, (_, index) => ({ key: `p${index}`, program: stageProgram(miss(index)) })),
+    pictures: solidPictures({ p: [10, 10] }),
+  });
+  const started = Date.now();
+  engine.start();
+  for (let frame = 0; frame < 5; frame += 1) engine.tick({ seconds: 1 / 30 });
+  // Scanning 300 sprites on every miss, these frames took 2 seconds each.
+  assert.ok(Date.now() - started < 1500, `${Date.now() - started} ms for six frames`);
+  // The other case still names the sprite.
+  assert.equal(engine.snapshot().sprites.find((sprite) => sprite.name === "Sprite 7").shown, false);
+});
+
+test("I3: a clone is found by its name in any case, and is gone from every lookup once deleted", () => {
+  const engine = createStageEngine({
+    stage: { sprites: [{ name: "Ball", costumes: costume("p") }] },
+    programs: [{ key: "p", program: stageProgram(`var found = 0
+var gone = 0
+when green flag {
+  cloneSprite("ball", "Spark")
+  cloneSprite("Ball", "SPARK")
+  if spriteExists("spark") { found = 1 }
+  deleteSprite("sPARK")
+  if not spriteExists("Spark") { gone = 1 }
+}`) }],
+    pictures: solidPictures({ p: [10, 10] }),
+  });
+  engine.start();
+  assert.deepEqual(engine.variables("p"), { found: 1, gone: 1 });
+  assert.deepEqual(engine.snapshot().sprites.map((sprite) => sprite.name), ["Ball"]);
+});
+
+test("I3: bringing a sprite to the front is paid for by the sprites it passes, and is free when it is in front already", () => {
+  const shuffle = `var n = 0
+when green flag {
+  repeat 1000 {
+    goToFront("Sprite 1")
+    goToFront("Sprite 2")
+    n += 1
+  }
+}`;
+  const stay = `var n = 0
+when green flag {
+  repeat 1000 {
+    goToFront("Sprite 1")
+    n += 1
+  }
+}`;
+  const play = (text) => {
+    const engine = createStageEngine({ stage: { sprites: crowd(300) }, programs: [{ key: "p", program: stageProgram(text) }], pictures: solidPictures({ p: [10, 10] }) });
+    engine.start();
+    return engine;
+  };
+  const shuffled = play(shuffle);
+  assert.ok(shuffled.variables("p").n < 1000, `${shuffled.variables("p").n} rounds of re-ordering 300 sprites in one run`);
+  assert.match(shuffled.log().join(" "), /budget/);
+  // Already in front: nothing to do, nothing to pay.
+  const stayed = play(stay);
+  assert.equal(stayed.variables("p").n, 1000);
+  assert.deepEqual(stayed.log(), []);
+  assert.equal(stayed.snapshot().sprites.at(-1).name, "Sprite 1");
+});
+
+test("I3: a frame that has run past its time lets the rest wait for the next, and stops no script for it", () => {
+  let clock = 0;
+  const programs = Array.from({ length: 6 }, (_, index) => ({ key: `p${index}`, program: stageProgram(`var n${index} = 0
+when green flag {
+  forever {
+    repeat 500 {
+      n${index} += 1
+    }
+  }
+}`) }));
+  // A slow device: every look at the clock finds 5 ms gone.
+  const engine = createStageEngine({ stage: {}, programs, pictures: solidPictures({}), now: () => (clock += 5) });
+  engine.start();
+  for (let frame = 0; frame < 12; frame += 1) engine.tick({ seconds: 1 / 30 });
+  assert.equal(engine.threadCount(), 6, "every script still runs");
+  assert.deepEqual(engine.log(), []);
+  const counts = Array.from({ length: 6 }, (_, index) => engine.variables(`p${index}`)[`n${index}`]);
+  assert.ok(counts.every((count) => count > 0), `each had its turns: ${counts.join(", ")}`);
+  // Fewer rounds than twelve unhurried frames would give each of them.
+  assert.ok(counts.every((count) => count < 12 * 500), counts.join(", "));
+});
+
+test("N5: \"edge\" and \"mouse\" are the stage's own words: a mod's sprite cannot take them", () => {
+  const picture = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const withSprite = (name) => normalizeMod({ ...blankMod({ name: "Stage" }), stage: { sprites: [{ name, costumes: [{ name: "look", picture }] }] } });
+  assert.equal(withSprite("Ball").ok, true, JSON.stringify(withSprite("Ball").problems));
+  for (const name of ["edge", "Mouse", " EDGE "]) {
+    const checked = withSprite(name);
+    assert.equal(checked.ok, false, name);
+    assert.deepEqual(checked.problems.map((problem) => problem.code), ["reserved-sprite-name"]);
+  }
+});
+
+test("M7: whether a stage reads the world at all is told from its programs, once", () => {
+  const programsOf = (text) => ({ programs: [{ id: "main", program: stageProgram(text) }] });
+  // Sprites, keys, the timer, its own variables: nothing of the world.
+  assert.equal(stageReadsWorld(programsOf(PLATFORMER)), false);
+  assert.equal(stageReadsWorld(programsOf('var n = 0\nwhen frame {\n  if keyDown("space") and timer() > 2 { n += 1 }\n}')), false);
+  // A figure, the map, the player's country or the date: the world.
+  assert.equal(stageReadsWorld(programsOf('when frame {\n  showText("s", stat(player, "stability"), 0, 0)\n}')), true);
+  assert.equal(stageReadsWorld(programsOf('when green flag {\n  if regionCount("France") > 3 { hide("A") }\n}')), true);
+  assert.equal(stageReadsWorld(programsOf('when green flag {\n  showText("d", date(), 0, 0)\n}')), true);
+  assert.equal(stageReadsWorld(programsOf('when key pressed (k) if year() > 1900 {\n  hide("A")\n}')), true);
+  // A stage with no programs, or none at all, reads nothing.
+  assert.equal(stageReadsWorld({ programs: [] }), false);
+  assert.equal(stageReadsWorld(null), false);
 });

@@ -92,3 +92,19 @@ test("the program is read out of a fence, or the whole answer when there is none
   assert.equal(programTextOf("Sure!\n```oh\nwhen turn {}\n```\nDone."), "when turn {}");
   assert.equal(programTextOf("when turn {}"), "when turn {}");
 });
+
+// --- Review of 2026-12-07, M3: every kind of program is described as what it is -----
+
+test("M3: \"Describe it\" asks for the kind of program being written, a stage's included, never an achievement by default", async () => {
+  const { buildDescribeSystemPrompt, DESCRIBE_KIND_NAMES } = await import("./aiBuilder.js");
+  const { DESCRIBE_WORDS } = await import("../../Editor/language/describeWords.js");
+  const { PROGRAM_KINDS } = await import("./vocabulary.js");
+  for (const kind of PROGRAM_KINDS) {
+    assert.ok(DESCRIBE_KIND_NAMES[kind], `the model is told what a ${kind} program is`);
+    assert.ok(DESCRIBE_WORDS[kind]?.title && DESCRIBE_WORDS[kind]?.placeholder, `the dialog has its own words for a ${kind} program`);
+    assert.ok(buildDescribeSystemPrompt(kind).includes(`Write ${DESCRIBE_KIND_NAMES[kind]} in the game's own small scripting language`));
+  }
+  assert.equal(new Set(PROGRAM_KINDS.map((kind) => DESCRIBE_KIND_NAMES[kind])).size, PROGRAM_KINDS.length);
+  assert.equal(new Set(PROGRAM_KINDS.map((kind) => DESCRIBE_WORDS[kind].title)).size, PROGRAM_KINDS.length);
+  assert.equal(buildDescribeSystemPrompt("stage").includes("Write an achievement"), false);
+});

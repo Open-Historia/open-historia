@@ -15,16 +15,15 @@
 //     rounds, and puts them back when a turn is undone.
 //
 // A reading that moves the clock BACK is a turn undone, whoever reads it
-// first: undo writes the restored world before it says so (oh:rolled-back),
-// and the page may read it in between. Its difference from the last reading is
-// the undone turn in reverse (a region lost comes back as a region gained), so
-// it is never run: the achievements are put back as they stood when the
-// restored round began, and the reading becomes the new starting point. An
-// undo can unlock nothing and count nothing.
+// first, and is never compared with the last (readingTrail.js, the one place a
+// game's readings are compared, for the programs of events and mods too): the
+// achievements are put back as they stood when the restored round began, and
+// the reading becomes the new starting point. An undo can unlock nothing and
+// count nothing.
 // Pure, and loads in plain Node.
 
 import { createAchievementEngine, normalizeEngineState } from "./engine.js";
-import { buildFacts, diffFacts } from "./worldFacts.js";
+import { createReadingTrail } from "./readingTrail.js";
 import { createReader } from "./reads.js";
 import { globalKey, normalizeAchievement, normalizeScenarioAchievements, scenarioKey as scenarioAchievementKey } from "./definitions.js";
 import { GLOBAL_ACHIEVEMENTS } from "./globalAchievements.js";
@@ -33,7 +32,7 @@ import { achievementEligibility, globalVoidMarkOf } from "./eligibility.js";
 export const CHECKPOINTS_KEPT = 12;
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-// The engine runs only checked programs (programFormat.js validateProgram fills
+// The engine runs only checked programs (language/check.js checkProgram fills
 // in what a program leaves out, a variable's starting value among them), so
 // every achievement is read through the same door as a scenario's, the game's
 // own included: once per list, kept.
@@ -64,8 +63,8 @@ export const achievementEntriesFor = ({ world, scenarioKey = "", globals = GLOBA
 export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_ACHIEVEMENTS, now = () => new Date().toISOString() } = {}) => {
   let engine = null;
   let state = null;
-  let baseline = null;
-  let catalog = [];
+  // The game's readings, in order: what changed, and never an undo in reverse.
+  const trail = createReadingTrail();
   let mode = "off";
   let mark = null;
   // A mod's mark: the game's own achievements are not run, the scenario's are.
@@ -77,7 +76,6 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
   // reaches them with the next reading.
   let pendingStarts = [];
 
-  const factsOf = (docs) => buildFacts({ world: docs.world, game: docs.game, events: docs.events ?? [], chats: docs.chats ?? [], catalog });
   const contextFor = (docs, facts) => ({
     player: facts.player,
     game: {
@@ -99,13 +97,9 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
   };
   const run = (triggers, docs, facts) => (engine && triggers.length ? engine.process(triggers, contextFor(docs, facts)) : empty());
 
-  // A reading earlier than the last: a turn undone (or an Intervene's shorter
-  // turn in its place), never a turn.
-  const wentBack = (facts) => facts.round < baseline.round
-    || (facts.dayNumber !== null && baseline.dayNumber !== null && facts.dayNumber < baseline.dayNumber);
   // The achievements as they stood when the newest round not after the
-  // reading's began (the undone turns' checkpoints go), and the reading as the
-  // new starting point. → whether a checkpoint was put back.
+  // reading's began (the undone turns' checkpoints go). → whether a checkpoint
+  // was put back.
   const rewind = (docs, facts) => {
     const checkpoint = (state.checkpoints ?? [])
       .filter((entry) => Number(entry.round) <= facts.round)
@@ -120,7 +114,6 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       engine.publishShares();
       pendingStarts = engine.freshKeys();
     }
-    baseline = facts;
     return Boolean(checkpoint);
   };
 
@@ -138,12 +131,13 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
         const out = stopWith(eligibility.reason, eligibility.mark ?? null);
         return { ...out, needsMark: eligibility.reason === "void" && !state.void };
       }
-      catalog = Array.isArray(regions) ? regions : [];
-      globalMark = globalVoidMarkOf({ world: docs.world, state });
+      globalMark = globalVoidMarkOf({ world: docs.world, state, game: docs.game, scenario: true });
+      // Decided from the game's own mods before any mark was written: kept in the file from now on.
+      if (globalMark && !state.globalVoid) state.globalVoid = globalMark;
       const entries = globalMark ? achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals, withGlobals: false }).entries : parts.entries;
       engine = createAchievementEngine({ entries, state, profile, owner });
       state = engine.state();
-      baseline = factsOf(docs);
+      const baseline = trail.start(docs, { catalog: regions });
       mode = "on";
       let result = empty();
       const startPayload = (fresh) => ({ fresh, scenario: String(game.scenarioName ?? ""), fromCommunity: game.fromCommunity === true });
@@ -168,14 +162,15 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
         return { ...stopWith(eligibility.reason, eligibility.mark ?? null), triggers: [], needsMark };
       }
       // A mod's mark that arrived since: the game's own achievements stop, the scenario's go on.
-      const nowGlobalMark = globalVoidMarkOf({ world: docs.world, state });
+      const nowGlobalMark = globalVoidMarkOf({ world: docs.world, state, game: docs.game });
       if (nowGlobalMark && !globalMark) this.globalVoided(nowGlobalMark, docs);
-      const facts = factsOf(docs);
-      if (wentBack(facts)) {
+      const reading = trail.next(docs);
+      const { facts, before: baseline } = reading;
+      if (reading.back) {
         const restored = rewind(docs, facts);
         return { mode, mark: null, result: { ...empty(), changed: restored }, triggers: [], needsMark: false };
       }
-      const triggers = diffFacts(baseline, facts);
+      const { triggers } = reading;
       if (pendingStarts.length) {
         triggers.unshift({ type: "game_start", keys: pendingStarts, payload: { fresh: false, scenario: String(game.scenarioName ?? ""), fromCommunity: game.fromCommunity === true } });
         pendingStarts = [];
@@ -184,7 +179,6 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
         // The achievements as they stood when this round began, for an undo.
         state.checkpoints = [...(state.checkpoints ?? []).filter((entry) => entry.round !== baseline.round), { round: baseline.round, programs: clone(state.programs) }].slice(-CHECKPOINTS_KEPT);
       }
-      baseline = facts;
       const result = run(triggers, docs, facts);
       if (triggers.length) result.changed = true;
       return { mode, mark: null, result, triggers, needsMark: false };
@@ -194,12 +188,8 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
     // new starting point. Nothing to do when a reading already did it.
     rolledBack(docs) {
       if (!engine) return false;
-      const facts = factsOf(docs);
-      if (facts.round === baseline.round && facts.dayNumber === baseline.dayNumber) {
-        baseline = facts;
-        return false;
-      }
-      return rewind(docs, facts);
+      const { facts, moved } = trail.restored(docs);
+      return moved ? rewind(docs, facts) : false;
     },
     // A mod changed the world: from now on only the scenario's achievements run.
     globalVoided(why, docs = null) {

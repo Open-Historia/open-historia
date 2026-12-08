@@ -50,6 +50,7 @@ import { recordWarEndings } from "../warEndings.js";
 import { statMeasure, statValueOf } from "../projectEngine.js";
 import { appendProgramLog, readModStat, writeModStat } from "./ledgers.js";
 import { WRITE_OPS } from "./vocabulary.js";
+import { MOST_MESSAGES_PER_BATCH, MOST_UI_PER_BATCH } from "./programEngine.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -69,6 +70,8 @@ export const MOST_UNITS_PER_ACTION = 6;
 // world again, so a loop of a thousand would hold the game for minutes. Past
 // it, an action is refused ("too-many-actions") and the rest go on.
 export const MOST_WRITES_PER_BATCH = 48;
+// The refusals a batch lists; the rest are counted (`refusedMore`).
+export const MOST_REFUSED_PER_BATCH = 200;
 
 // --- Countries, regions and figures, by name ----------------------------------------
 
@@ -116,7 +119,9 @@ const statPatch = (path, value) => {
 
 const refuse = (reason) => ({ refused: reason });
 
+// (No prototype: an action is found by its own name, "constructor" is none.)
 const ACTIONS = {
+  __proto__: null,
   changeStat: (world, args, context) => figureAction(world, args, context, "change"),
   setStat: (world, args, context) => figureAction(world, args, context, "set"),
 
@@ -351,8 +356,12 @@ const ACTIONS = {
   setButtonLabel: (world, { button, text }, context) => face(world, context, { action: "setButtonLabel", button: clean(button, 60), text: clean(text, 40) }),
 };
 
+// Words and the interface's requests are held to the batch's bound as they
+// are made (the rest are dropped, as a thousand toasts would be).
 const face = (world, context, detail) => {
   if (context.sourceKind !== "mod" || !context.modId) return refuse("not-a-mod");
+  if (context.said.ui >= MOST_UI_PER_BATCH) return { world };
+  context.said.ui += 1;
   context.messages.push({ kind: "ui", ...detail, modId: context.modId, source: { kind: "mod", name: context.sourceName } });
   return { world };
 };
@@ -360,6 +369,8 @@ const face = (world, context, detail) => {
 const say = (world, context, { kind, title = "", text = "" }) => {
   const body = clean(text, 600);
   if (!body) return refuse("no-text");
+  if (context.said.words >= MOST_MESSAGES_PER_BATCH) return { world };
+  context.said.words += 1;
   context.messages.push({ kind, title: clean(title, 120), text: body, source: { kind: context.sourceKind, name: context.sourceName } });
   return { world };
 };
@@ -415,28 +426,36 @@ const throughEventDoor = (world, impacts, context) => {
 // Every action of a batch, in order.
 //   world     the world as it stands now
 //   actions   [{ key, op, args, source: { kind: "event" | "mod", name, text?, outcomes?, modId?, modStats? } }]
-//   context   { date, round, player, regionCatalog: [{ id, name, country }], placeOf?(region, owner) => { lng, lat } }
+//   context   { date, round, player, regionCatalog: [{ id, name, country }], placeOf?(region, owner) => { lng, lat },
+//               and what a batch of several calls carries through them:
+//               writes? { left }      its share of world-changing actions,
+//               said? { words, ui }   what it has said so far,
+//               seq?() => number      a serial that never repeats (the engine's own, kept in the world:
+//                                     programEngine.js nextSeq), for the ids of what is written }
 // → { world, history: [event], triggers: [trigger], messages: [{ kind, title, text, source }],
-//     applied: [{ key, op }], refused: [{ key, op, reason }] }
+//     applied: [{ key, op }], refused: [{ key, op, reason }], refusedMore: number }
 export const applyProgramActions = ({ world, actions = [], context = {} }) => {
   let current = isRecord(world) ? world : {};
-  const out = { history: [], triggers: [], messages: [], applied: [], refused: [] };
+  const out = { history: [], triggers: [], messages: [], applied: [], refused: [], refusedMore: 0 };
   // The batch's share of world-changing actions: the caller's, shared by its rounds, or this call's own.
   const writes = isRecord(context.writes) && Number.isFinite(context.writes.left) ? context.writes : { left: MOST_WRITES_PER_BATCH };
+  const said = isRecord(context.said) && Number.isFinite(context.said.words) && Number.isFinite(context.said.ui) ? context.said : { words: 0, ui: 0 };
+  // With no serial of the caller's (a test of one call), this call's own.
   let sequence = 0;
-  const seq = () => {
-    sequence += 1;
-    return sequence;
+  const seq = typeof context.seq === "function" ? context.seq : () => (sequence += 1);
+  const refused = (action, reason) => {
+    if (out.refused.length < MOST_REFUSED_PER_BATCH) out.refused.push({ key: action?.key, op: action?.op, reason });
+    else out.refusedMore += 1;
   };
   for (const action of list(actions)) {
-    const handler = ACTIONS[action?.op];
+    const handler = typeof action?.op === "string" ? ACTIONS[action.op] : null;
     if (!handler) {
-      out.refused.push({ key: action?.key, op: action?.op, reason: "unknown-action" });
+      refused(action, "unknown-action");
       continue;
     }
     if (WRITE_OPS.has(action.op)) {
       if (writes.left <= 0) {
-        out.refused.push({ key: action.key, op: action.op, reason: "too-many-actions" });
+        refused(action, "too-many-actions");
         continue;
       }
       writes.left -= 1;
@@ -458,6 +477,7 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
       history: out.history,
       triggers: out.triggers,
       messages: out.messages,
+      said,
       seq,
       carrierId: () => `program-carrier-${clean(context.round)}-${seq()}`,
     };
@@ -469,7 +489,7 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
       result = refuse(`error: ${String(error?.message || error).slice(0, 120)}`);
     }
     if (result.refused) {
-      out.refused.push({ key: action.key, op: action.op, reason: result.refused });
+      refused(action, result.refused);
       continue;
     }
     current = result.world ?? current;

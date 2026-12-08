@@ -81,8 +81,14 @@ export const MOD_LIMITS = Object.freeze({
 export const AI_RULES_PER_GAME = 4000;
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
+// What a stage's programs call its edge and the pointer (language/stageEngine.js touching, distanceTo).
+export const RESERVED_SPRITE_NAMES = Object.freeze(new Set(["edge", "mouse"]));
 const KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 export const isModId = (value) => typeof value === "string" && SLUG.test(value);
+// A scenario mod's id in a game begins with this (language/scenarioMods.js
+// gives it): apart from any general mod's, whose figures, state and buttons
+// are kept by id. No mod's own id may begin with it.
+export const SCENARIO_MOD_PREFIX = "scenario--";
 export const modIdFromName = (name) => clean(name, 80).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "mod";
 export const DEFAULT_MOD_ICON = "gear";
 
@@ -179,6 +185,7 @@ export const normalizeMod = (raw) => {
   if (Number(version) > MOD_FORMAT_VERSION) problems.push(problem(["formatVersion"], "newer-version"));
   const id = typeof raw.id === "string" ? raw.id.trim() : "";
   if (!isModId(id)) problems.push(problem(["id"], "bad-mod-id", id));
+  else if (id.startsWith(SCENARIO_MOD_PREFIX)) problems.push(problem(["id"], "reserved-mod-id", id));
   const name = clean(raw.name, MOD_LIMITS.name + 1);
   if (!name || name.length > MOD_LIMITS.name) problems.push(problem(["name"], "bad-mod-name"));
   const modVersion = clean(raw.version, MOD_LIMITS.version + 1) || "1.0";
@@ -288,6 +295,8 @@ export const normalizeMod = (raw) => {
       const partName = clean(row.name, MOD_LIMITS.partName);
       if (!partName) return void problems.push(problem([...path, index, "name"], `bad-${code}`));
       if (names.has(partName.toLowerCase())) return void problems.push(problem([...path, index, "name"], `duplicate-${code}`, partName));
+      // The stage's own words (touching(sprite, "edge")): a sprite so named could never be touched.
+      if (code === "sprite" && RESERVED_SPRITE_NAMES.has(partName.toLowerCase())) return void problems.push(problem([...path, index, "name"], "reserved-sprite-name", partName));
       names.add(partName.toLowerCase());
       const part = read(row, [...path, index], partName);
       if (part) out.push(part);

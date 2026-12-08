@@ -10,7 +10,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { checkProgram } from "./check.js";
-import { createProgramEngine, normalizeProgramState } from "./programEngine.js";
+import { MOST_MESSAGES_PER_BATCH, PROGRAM_BATCH_LIMITS, createProgramEngine, normalizeProgramState } from "./programEngine.js";
+import { createBatchTally } from "../achievements/programBatch.js";
 import { parseProgramText } from "./text.js";
 import { createProgramReader } from "./programReader.js";
 import { buildFacts } from "../achievements/worldFacts.js";
@@ -116,4 +117,109 @@ test("happened reads what the engine was told happened", () => {
   assert.equal(engine.happened("the crisis"), true);
   assert.equal(engine.happened("Another"), false);
   assert.deepEqual(normalizeProgramState(engine.state()).happened, ["the crisis"]);
+});
+
+// --- Review of 2026-12-07 ------------------------------------------------------------
+
+const modEntry = (id, text, programId = "main") => ({ key: `mod:${id}:${programId}`, kind: "mod", program: compile(text, "mod"), source: { kind: "mod", name: id, modId: id } });
+const statChanges = (count) => Array.from({ length: count }, (_, index) => ({ type: "stat_changed", payload: { country: `Country ${index % 60}`, stat: "stability", from: 50, to: 51 } }));
+const busyScripts = (count) => `var n = 0\n${Array.from({ length: count }, () => "when stat changed {\n  repeat 1000 { n += 1 }\n}").join("\n")}`;
+
+test("I1: one batch gives a program its share and no more: a mod inside every limit cannot hold a turn", () => {
+  const engine = createProgramEngine({ entries: [modEntry("greedy", busyScripts(16)), modEntry("modest", 'var heard = 0\nwhen stat changed {\n  heard += 1\n}')] });
+  const started = Date.now();
+  const result = engine.process(statChanges(360), context());
+  assert.deepEqual(result.overBudget, ["mod:greedy:main"], "named once");
+  // 16 scripts on 360 triggers would count 5,760,000 without the share.
+  assert.ok(engine.programState("mod:greedy:main").vars.n < PROGRAM_BATCH_LIMITS.programSteps, `counted ${engine.programState("mod:greedy:main").vars.n}`);
+  assert.equal(engine.programState("mod:modest:main").vars.heard, 360, "the others hear everything");
+  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
+  // The next batch starts afresh.
+  const next = engine.process(statChanges(1), context());
+  assert.deepEqual(next.overBudget, []);
+});
+
+test("I1: the mods of a game share one pool, and the scenario's scripted events have their own", () => {
+  const mods = Array.from({ length: 12 }, (_, index) => modEntry(`m${index}`, busyScripts(16)));
+  const scripted = event("event:watch", "Watch", "var heard = 0\nwhen stat changed {\n  heard += 1\n}");
+  const engine = createProgramEngine({ entries: [...mods, scripted] });
+  const result = engine.process(statChanges(360), context());
+  const counted = mods.reduce((sum, entry) => sum + engine.programState(entry.key).vars.n, 0);
+  assert.ok(counted < PROGRAM_BATCH_LIMITS.modSteps, `the mods counted ${counted} together`);
+  assert.equal(result.overBudget.length, 12);
+  assert.equal(engine.programState("event:watch").vars.heard, 360, "no mod starves the scenario's events");
+});
+
+test("I1: the rounds of one batch are one batch: the tally is carried through them", () => {
+  const engine = createProgramEngine({ entries: [modEntry("greedy", busyScripts(16))] });
+  const tally = createBatchTally();
+  const first = engine.process(statChanges(1), context(), { tally });
+  assert.deepEqual(first.overBudget, [], "16 runs are inside the share");
+  const second = engine.process(statChanges(1), context(), { tally });
+  assert.deepEqual(second.overBudget, ["mod:greedy:main"], "the second round goes on from the first's count");
+  // Without a carried tally every call is a batch of its own.
+  assert.deepEqual(engine.process(statChanges(1), context()).overBudget, []);
+});
+
+test("I1: a player's answer is heard even when its program has spent its share", () => {
+  const asker = modEntry("asker", `var answered = 0\nwhen game start {\n  ask("Well?", "Yes", "No")\n  answered += 1\n}\n${Array.from({ length: 16 }, () => "when stat changed {\n  repeat 1000 { answered += 0 }\n}").join("\n")}`);
+  const engine = createProgramEngine({ entries: [asker] });
+  const asked = engine.process([{ type: "game_start", payload: {} }], context());
+  const result = engine.process([...statChanges(40), { type: "choice_made", payload: { ask: asked.asks[0].id, choice: "Yes" } }], context());
+  assert.deepEqual(result.overBudget, ["mod:asker:main"]);
+  assert.equal(engine.programState("mod:asker:main").vars.answered, 1);
+  assert.equal(engine.asks().length, 0);
+});
+
+test("I2: a batch's words are bounded where they are said, not gathered by the thousand first", () => {
+  const loud = { key: "event:loud", kind: "event", program: { variables: [], scripts: [{ when: { trigger: "turn" }, do: [{ op: "repeat", times: { op: "num", value: 1000 }, do: [{ op: "toast", text: "again" }] }] }] }, source: { kind: "event", name: "Loud" } };
+  const engine = createProgramEngine({ entries: [loud] });
+  const said = { words: 0, ui: 0 };
+  const result = engine.process([{ type: "turn", payload: {} }], context(), { said });
+  assert.equal(result.messages.length, MOST_MESSAGES_PER_BATCH);
+  assert.equal(said.words, MOST_MESSAGES_PER_BATCH);
+  // The count is the batch's: a second round adds nothing.
+  assert.equal(engine.process([{ type: "turn", payload: {} }], context(), { said }).messages.length, 0);
+});
+
+test("I4: the engine hands out a serial that never repeats and is kept in its state", () => {
+  const engine = createProgramEngine({ entries: [] });
+  assert.deepEqual([engine.nextSeq(), engine.nextSeq()], [1, 2]);
+  const reloaded = createProgramEngine({ entries: [], state: JSON.parse(JSON.stringify(engine.state())) });
+  assert.equal(reloaded.nextSeq(), 3);
+});
+
+test("N1: a save's state is read by its own keys: \"__proto__\" names no program and no question", () => {
+  const raw = JSON.parse('{"programs":{"__proto__":{"hash":"x","vars":{"polluted":true},"threads":{}},"constructor":{"hash":"x","vars":{},"threads":{}},"mod:faith:main":{"hash":"h","vars":{},"threads":{}}},"asks":{"__proto__":{"key":"mod:faith:main","question":"?","options":["a","b"]},"ask-4":{"key":"mod:faith:main","question":"?","options":["a","b"]}}}');
+  const state = normalizeProgramState(raw);
+  assert.deepEqual(Object.keys(state.programs), ["mod:faith:main"]);
+  assert.equal(Object.getPrototypeOf(state.programs), Object.prototype);
+  assert.deepEqual(Object.keys(state.asks), ["ask-4"]);
+  assert.equal(Object.getPrototypeOf(state.asks), Object.prototype);
+  assert.equal({}.polluted, undefined);
+});
+
+test("M2: a script waiting 26 lists deep carries on where it was after the game is reopened", () => {
+  const nest = (depth, body) => (depth === 0 ? body : `if true {\n${nest(depth - 1, body)}\n}`);
+  const text = `when game start {\n${nest(26, 'wait 5 days\nmessage("after")')}\n  message("level 0")\n}`;
+  const entry = modEntry("deep", text);
+  const engine = createProgramEngine({ entries: [entry] });
+  engine.process([{ type: "game_start", payload: {} }], context("1900-01-01"));
+  const saved = JSON.parse(JSON.stringify(engine.state()));
+  assert.equal(saved.programs["mod:deep:main"].threads[0].stack.length, 27);
+  const reopened = createProgramEngine({ entries: [entry], state: saved });
+  assert.equal(reopened.programState("mod:deep:main").threads[0].stack.length, 27, "every level of where it was");
+  const result = reopened.process([{ type: "turn", payload: { days: 9, fromDate: "1900-01-01", toDate: "1900-01-10", round: 3 } }], context("1900-01-10"));
+  assert.deepEqual(result.actions.map((action) => action.args.text), ["after", "level 0"]);
+});
+
+test("M2: a saved thread deeper than its kind allows is dropped, never resumed somewhere else", () => {
+  const entry = modEntry("deep", 'when game start {\n  wait 5 days\n  message("after")\n}');
+  const engine = createProgramEngine({ entries: [entry] });
+  engine.process([{ type: "game_start", payload: {} }], context("1900-01-01"));
+  const saved = JSON.parse(JSON.stringify(engine.state()));
+  const thread = saved.programs["mod:deep:main"].threads[0];
+  thread.stack = Array.from({ length: 40 }, () => ({ ...thread.stack[0] }));
+  const reopened = createProgramEngine({ entries: [entry], state: saved });
+  assert.deepEqual(reopened.programState("mod:deep:main").threads, {});
 });

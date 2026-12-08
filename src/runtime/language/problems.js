@@ -59,6 +59,7 @@ export const PROBLEM_TEXT = Object.freeze({
   // A mod's file.
   "not-a-mod": "This mod could not be read.",
   "bad-mod-id": "A mod needs a short id of small letters, digits and dashes.",
+  "reserved-mod-id": "A mod's id cannot begin with scenario--: that is how a scenario's own mods are told apart.",
   "bad-mod-name": "A mod needs a name of at most 80 letters.",
   "bad-mod-version": "A mod's version is at most 24 letters, such as 1.2.",
   "too-many-stats": "A mod may have at most 16 figures of its own.",
@@ -90,6 +91,7 @@ export const PROBLEM_TEXT = Object.freeze({
   "too-many-sprite": "A stage may have at most 64 sprites.",
   "bad-sprite": "A sprite needs a name.",
   "duplicate-sprite": "Two sprites share one name.",
+  "reserved-sprite-name": "A sprite cannot be named edge or mouse: those are the stage's own words.",
   "too-many-costume": "A sprite may have at most 24 costumes.",
   "bad-costume": "A costume needs a name.",
   "duplicate-costume": "Two costumes of one sprite share one name.",

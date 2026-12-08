@@ -415,3 +415,51 @@ test("I3: a changed or new program that starts on game_start starts again in an 
   sessionWith([START, fronts(2), added, spy]).begin(docsAt("1900-03-01", 3), { savedState: JSON.parse(JSON.stringify(second.state())), catalog });
   assert.equal(profile.isUnlocked("global:spy"), false);
 });
+
+// --- Review of 2026-12-07, M1: a world-changing mod's ruling is decided where it is known ---
+
+test("M1: a new game made with a world-changing mod never runs the game's own achievements, mark written or not", () => {
+  const profile = createProfile();
+  const scenarioDef = { id: "local", title: "Local", description: "", category: "first-steps", icon: "star", program: program(on("game_start", unlock())) };
+  const session = sessionFor(profile);
+  // The first opening: the mods' runtime has not written its mark yet, into the world or the file.
+  const docs = docsAt("1900-01-01", 1, { achievements: scenarioAchievementsRecord([scenarioDef]) }, {
+    mods: [{ id: "faith", name: "Faith and Crowns", version: "1.0", hash: "h", blocksGlobal: true }, { id: "looks", name: "Looks", version: "1.0", hash: "h", blocksGlobal: false }],
+  });
+  const begun = session.begin(docs, { savedState: {}, catalog });
+  assert.equal(begun.mode, "on");
+  assert.deepEqual(begun.result.unlocked.map((entry) => entry.key), ["scenario:scn:local"], "the scenario's own still count");
+  assert.equal(profile.isUnlocked("global:start"), false);
+  assert.equal(session.globalMark().by, "mod");
+  assert.equal(session.globalMark().mod, "Faith and Crowns", "it names the mod, not one that only shows things");
+});
+
+test("M1: so does a game of a scenario whose own mod changes the world, before the game has recorded it", () => {
+  const changer = { format: "oh-mod", formatVersion: 1, id: "plague", name: "The Plague", version: "1.0", author: "", description: "", icon: "gear", stats: [], aiRules: [], panels: [],
+    programs: [{ id: "main", name: "Main", program: { format: "oh-mod-program", version: 1, variables: [], scripts: [{ when: { trigger: "turn" }, do: [{ op: "changeStat", country: { op: "player" }, stat: { op: "text", value: "stability" }, by: { op: "num", value: -1 } }] }] } }] };
+  const profile = createProfile();
+  const session = sessionFor(profile);
+  const world = { scenarioMods: { format: "oh-scenario-mods", version: 1, list: [changer] } };
+  const begun = session.begin(docsAt("1900-01-01", 1, world), { savedState: {}, catalog });
+  assert.deepEqual(begun.result.unlocked, []);
+  assert.equal(session.globalMark().mod, "The Plague");
+  // A game with mods that only show things earns everything.
+  const free = createProfile();
+  const other = sessionFor(free);
+  other.begin(docsAt("1900-01-01", 1, {}, { mods: [{ id: "looks", name: "Looks", version: "1.0", hash: "h", blocksGlobal: false }] }), { savedState: {}, catalog });
+  assert.equal(free.isUnlocked("global:start"), true);
+  assert.equal(other.globalMark(), null);
+});
+
+test("M1: a mod added to a running game's record is the mark from the next reading on", () => {
+  const profile = createProfile({ unlocked: ["global:start"] });
+  const session = sessionFor(profile);
+  session.begin(docsAt("1900-01-01", 1), { savedState: { startedAt: "x" }, catalog });
+  assert.equal(session.globalMark(), null);
+  session.update(docsAt("1900-02-01", 2, {}, { mods: [{ id: "faith", name: "Faith", version: "1.0", hash: "h", blocksGlobal: true }] }));
+  assert.equal(session.globalMark().mod, "Faith");
+  assert.equal(session.state().globalVoid.by, "mod");
+  const mods = [{ id: "faith", name: "Faith", version: "1.0", hash: "h", blocksGlobal: true }];
+  for (let round = 3; round < 16; round += 1) session.update(docsAt(`${1900 + round}-01-01`, round, {}, { mods }));
+  assert.equal(profile.isUnlocked("global:skips"), false, "the game's own are no longer run");
+});

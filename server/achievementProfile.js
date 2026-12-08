@@ -27,6 +27,13 @@
 // anything kept across games). Each game's share is written whole and the
 // newer one (`rev`) is kept, as the game's own save is: two games in two tabs
 // add up instead of one write losing the other's count.
+//
+// Past MAX_GAMES games the oldest shares are folded into the counters kept
+// before shares. Such a game still holds its share in its own save, so the
+// profile remembers which games it folded (`folded`, a short fingerprint of
+// each game's id): opened again, the game is told its share is already counted
+// (gameShareFolded; achievements/engine.js drops it) and counts on from there.
+// A game that writes a share again is a game with a share, no longer folded.
 
 export const ACHIEVEMENT_PROFILE_VERSION = 1;
 const MAX_UNLOCKED = 5000;
@@ -38,6 +45,15 @@ const MAX_TEXT = 240;
 // Games with a share; past this the oldest are folded into the counters before shares.
 const MAX_GAMES = 2000;
 const MAX_GAME_ID = 160;
+// The folded games remembered (the oldest forgotten past it).
+const MAX_FOLDED = 20000;
+const FOLDED_MARK = /^[0-9a-z]{1,7}$/;
+// A short fingerprint of a game's id (FNV-1a, 32 bits).
+const gameMark = (game) => {
+  let hash = 0x811c9dc5;
+  for (const char of String(game ?? "")) hash = Math.imul(hash ^ char.codePointAt(0), 0x01000193) >>> 0;
+  return hash.toString(36);
+};
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const text = (value, max = MAX_TEXT) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -106,8 +122,20 @@ export const normalizeAchievementProfile = (raw) => {
     const copy = SAFE(key) && key.length <= 200 ? readScenarioCopy(value) : null;
     if (copy) scenarios[key] = copy;
   }
-  const shares = readShares(source.shares, { progress, vars });
-  return { version: ACHIEVEMENT_PROFILE_VERSION, unlocked, progress, vars, scenarios, ...(Object.keys(shares).length ? { shares } : {}) };
+  const folded = new Set((Array.isArray(source.folded) ? source.folded : []).filter((mark) => typeof mark === "string" && FOLDED_MARK.test(mark)));
+  const shares = readShares(source.shares, { progress, vars }, folded);
+  // A game with a share is not a folded one.
+  for (const game of Object.keys(shares)) folded.delete(gameMark(game));
+  const marks = [...folded].slice(-MAX_FOLDED);
+  return {
+    version: ACHIEVEMENT_PROFILE_VERSION,
+    unlocked,
+    progress,
+    vars,
+    scenarios,
+    ...(Object.keys(shares).length ? { shares } : {}),
+    ...(marks.length ? { folded: marks } : {}),
+  };
 };
 
 function readVars(values) {
@@ -153,7 +181,8 @@ const foldShare = (base, share) => {
   }
 };
 
-const readShares = (raw, base) => {
+// `folded`: the fingerprints of the games folded away, added to here.
+const readShares = (raw, base, folded) => {
   const read = [];
   for (const [game, value] of Object.entries(isRecord(raw) ? raw : {})) {
     if (!SAFE(game) || game.length > MAX_GAME_ID) continue;
@@ -165,6 +194,7 @@ const readShares = (raw, base) => {
   read.forEach(([game, share], index) => {
     if (index >= MAX_GAMES) {
       foldShare(base, share);
+      if (!share.empty) folded.add(gameMark(game));
       return;
     }
     // An emptied share is kept (its rev stands against an older full one) while it is recent.
@@ -175,6 +205,14 @@ const readShares = (raw, base) => {
 };
 
 // --- Reading a profile -----------------------------------------------------------
+
+// Whether a game's share was folded into the counters kept before shares:
+// what the game's own save still holds as its share is already counted.
+export const gameShareFolded = (profile, game) => {
+  const id = String(game ?? "");
+  if (!id || !Array.isArray(profile?.folded) || own(profile?.shares, id)) return false;
+  return profile.folded.includes(gameMark(id));
+};
 
 // A counter kept across games: what the profile had before shares and every
 // game's share. `except`: leave that game's share out (it is reading its own).
@@ -254,5 +292,7 @@ export const mergeAchievementProfiles = (stored, incoming) => {
   for (const [game, share] of Object.entries(b.shares ?? {})) {
     if (!shares[game] || share.rev >= shares[game].rev) shares[game] = share;
   }
-  return normalizeAchievementProfile({ unlocked, progress, vars, scenarios, shares });
+  // The games either copy folded away (one that has a share again is dropped from it).
+  const folded = [...(a.folded ?? []), ...(b.folded ?? [])];
+  return normalizeAchievementProfile({ unlocked, progress, vars, scenarios, shares, folded });
 };

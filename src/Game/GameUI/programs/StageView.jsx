@@ -10,7 +10,7 @@
 // code here: the canvas draws pictures and words.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createStageEngine, keyName } from "../../../runtime/language/stageEngine.js";
+import { createStageEngine, keyName, stageReadsWorld } from "../../../runtime/language/stageEngine.js";
 import { useTouchPrimary } from "../../../runtime/mobileUi.js";
 
 const ACCENT = "#2bc1f3";
@@ -167,10 +167,13 @@ const StageView = ({ mod, autoStart = true, context = null, onToGame = () => {},
 
   const start = () => {
     if (!stage || !decoded) return;
-    // The world as it is now, asked again every WORLD_READ_MS while the stage plays.
+    // The world as it is now, asked again every WORLD_READ_MS while the stage
+    // plays; never by a stage whose programs read nothing of it.
+    const readsWorld = stageReadsWorld(stage);
     let seen = null;
     let seenAt = -Infinity;
     const live = () => {
+      if (!readsWorld) return null;
       const now = performance.now();
       if (now - seenAt >= WORLD_READ_MS) {
         seen = callbacks.current.context?.() ?? null;
@@ -185,6 +188,8 @@ const StageView = ({ mod, autoStart = true, context = null, onToGame = () => {},
         pictures: { info: (picture) => decoded.get(picture) ?? null },
         reader: () => live()?.reader ?? null,
         context: () => ({ player: live()?.player ?? "", game: live()?.game ?? {} }),
+        // The page's clock: a frame that has taken long lets the rest wait for the next.
+        now: () => performance.now(),
         onToGame: (text) => callbacks.current.onToGame(text),
         onMessage: (text) => callbacks.current.onMessage(text),
       });

@@ -31,7 +31,14 @@ export const AI_BUILDER_MAX_TOKENS = 6000;
 export const REQUEST_MOST_CHARS = 2000;
 
 // i18n-ignore: the model's words.
-const KIND_NAMES = Object.freeze({ achievement: "an achievement", event: "a scripted event", mod: "a mod's program" });
+// What the model is asked to write, for every kind of program the language has
+// (aiBuilder.test.js holds it to vocabulary.js PROGRAM_KINDS).
+export const DESCRIBE_KIND_NAMES = Object.freeze({
+  achievement: "an achievement",
+  event: "a scripted event",
+  mod: "a mod's program",
+  stage: "a program for a mod's stage (sprites, frames, keys)",
+});
 
 // The program's text inside an answer: the first ``` block, else the whole answer.
 export const programTextOf = (answer) => {
@@ -42,7 +49,7 @@ export const programTextOf = (answer) => {
 
 // i18n-ignore: the model's words.
 export const buildDescribeSystemPrompt = (kind, names) => [
-  `You write programs for Open Historia, a grand-strategy game. Write ${KIND_NAMES[kind] ?? KIND_NAMES.achievement} in the game's own small scripting language, exactly as the reference below defines it. It is NOT JavaScript: use only the words, values and actions listed.`,
+  `You write programs for Open Historia, a grand-strategy game. Write ${DESCRIBE_KIND_NAMES[kind] ?? DESCRIBE_KIND_NAMES.achievement} in the game's own small scripting language, exactly as the reference below defines it. It is NOT JavaScript: use only the words, values and actions listed.`,
   "Answer with the program only, in one ```oh block, with short // comments where they help a reader. No explanation outside the block.",
   "",
   languageReference(kind, { names }),
