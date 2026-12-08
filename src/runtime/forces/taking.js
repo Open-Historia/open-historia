@@ -399,8 +399,8 @@ export const claimGround = (run) => {
     const reach = km + kmBetween(from[0], from[1], to[0], to[1], measure);
     const regions = atlas.regionsNear(from[0], from[1], reach).filter((region) => mayPaint(troop, region) && ground.reaches(region, from, to, km));
     if (regions.length === 0) return;
-    ground.claim(troop.owner, from, to, km, regions, null, (name) => run.relations.hostile(troop.owner, name));
-    if (!inner) run.laidToday.push({ owner: troop.owner, troop, from, to, km, side, kind });
+    const painted = ground.claim(troop.owner, from, to, km, regions, null, (name) => run.relations.hostile(troop.owner, name)) > 0;
+    if (!inner) run.laidToday.push({ owner: troop.owner, troop, from, to, km, side, kind, painted });
   };
   // (Those that painted today, each with the way it went and the breadth it held: the lines among them are swept.)
   const painters = [];
@@ -1864,7 +1864,11 @@ const closeNarrow = (run, narrow) => {
     }
   };
   const outMost = (LOOK_OUT[LOOK_OUT.length - 1] + LOOK_NEAREST) * net;
-  for (const { owner, from, to, km } of run.laidToday ?? []) {
+  for (const { owner, from, to, km, painted } of run.laidToday ?? []) {
+    // (Only round bands that painted something today: "look for narrow ground only from bands that painted that day"
+    // (the owner's list, 2026-12-08). A band laid over ground its side held already changed nothing round it that the
+    // looks round it would find otherwise than yesterday's did; ground it shut in was shut in by a band that painted.)
+    if (!painted) continue;
     // (And the ground it lies in: an island of it, its side gone on, is a pocket too.)
     lookAt(...pointBetween(from[0], from[1], to[0], to[1], 0.5, measure));
     // (Quiet ground: none of its enemy's within reach of its looks, they find nothing, and are not made. narrowReader)
@@ -1875,7 +1879,19 @@ const closeNarrow = (run, narrow) => {
     }
     eachLook(from, to, km, (lng, lat, fine) => look(owner, lng, lat, fine));
   }
+  // Ground its defenders left today: a pocket of it with nobody in it any more falls tonight, as it would have when the
+  // enemy next painted beside it. (Read where each formation that went today began its day, and where each that was
+  // destroyed or gave up today stood, in a region with ground taken in it: lookAt.)
+  const ended = new Set();
+  for (const entry of run.log) if (entry.day === run.day && (entry.k === "destroyed" || entry.k === "surrendered")) ended.add(entry.id);
+  for (const troop of run.troops) {
+    if (troop.gone ? !ended.has(troop.id) : !(troop.moved >= LEFT_LEAST_KM) || troop.fromRegion < 0) continue;
+    const [lng, lat, region] = troop.gone ? [troop.lng, troop.lat, troop.region] : [troop.fromLng, troop.fromLat, troop.fromRegion];
+    if (region >= 0 && run.ground.has(region)) lookAt(lng, lat);
+  }
 };
+// (A formation that went less than this today left nothing behind it.)
+const LEFT_LEAST_KM = 0.5;
 
 // The evening's reckoning of the ground: regions finished, cleared and fallen,
 // pockets closed, towns taken, stretches of line lost.

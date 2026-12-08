@@ -716,13 +716,14 @@ export const createGround = (atlas, holders, stored = {}) => {
 
   // A band taken: from one place to another (with `more`, the shape those corners make), so many kilometres to each
   // side, in the regions given; with `takes`, only of those it takes ground of.
+  // (Returns how many leaves it painted: 0 where it changed nothing.)
   const claim = (owner, from, to, breadth, regions, more = null, takes = null) => {
     const name = clean(owner);
-    if (!name || !(breadth > 0)) return;
+    if (!name || !(breadth > 0)) return 0;
     const code = codeFor(name);
     const key = nameKey(name);
     const allowed = new Set(list(regions));
-    if (allowed.size === 0) return;
+    if (allowed.size === 0) return 0;
     for (const region of allowed) ready(region);
     // (What a leaf's ground of a region takes under the band, by the hold it has: its new hold, or -1 for none.)
     const wantOf = (region, held) => {
@@ -761,6 +762,7 @@ export const createGround = (atlas, holders, stored = {}) => {
         touch(region);
       }
     }
+    return painted.length;
   };
 
   // The places of a region filed by squares, for the place nearest a point.
