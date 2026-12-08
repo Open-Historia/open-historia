@@ -64,6 +64,36 @@ it from the list) so the game knows to watch it.
 the game, and "when another mod sends a message" hears it, with the sending mod's name. A message
 changes nothing by itself, so it does not affect achievements.
 
+**Sprites on the map.** A sprite can stand on the map instead of the screen. In the sprite's
+**Stays by** list choose **On the map** and give it a latitude, a longitude and an altitude in
+kilometres, or use the blocks in **On the map**: "put … on the map at latitude … longitude …", "put
+… on the map at" a country or a region, "set the altitude of … to … km", "change the longitude of …
+by …". It then moves with the map as you pan, zoom and turn it, on the flat map and on the globe. On
+the globe it hides when it goes behind the Earth, and its altitude lifts it off the ground, so a
+satellite is three blocks: put it on the map, set its altitude to 20000, and forever change its
+longitude by 2. On the flat map altitude shows nothing. "take … off the map" makes it a sprite of
+the screen again. The editor has no map, so there the world is laid flat over the stage.
+
+**Clicks and the camera.** "when the map is clicked" runs with the latitude and longitude of the
+click and the names of the country and region there (empty over the sea); the game still answers
+the click as usual. "fly the map to …" moves your view there and the script waits until it
+arrives; "look at …" jumps there at once.
+
+**Drawing on the map.** "draw the line …" and "draw the circle …" put a line or a circle on the map
+under a name; draw it again under the same name to change it. "paint the region …" and "paint …"
+(a country) tint land in a colour. Colours are written like `#2BC1F3`. "rub out the drawing …"
+takes one away by its name (a painted region or country by its own name), and "rub out every
+drawing" takes them all. Drawings are only a picture: painting a region never changes who owns it,
+so it does not affect achievements.
+
+**Strikes.** "fly a strike from … to … in … seconds" sends a bright dot with a trail across the
+map and leaves a ring where it lands; the script waits until it lands. What the strike does is up
+to your mod: the usual way is "tell the game …" right after it, and in the mod's own program "when
+this mod's sprites send a message" with actions such as "units within … km of latitude … longitude
+… lose … strength" (found under **Actions**; a unit left with no strength is destroyed), a change
+of a figure, or an event. Those actions change the world, so they count for achievements like any
+other.
+
 **Copy and paste.** Select a block and press Ctrl+C (Cmd+C on a Mac) to copy it with everything
 inside and under it, Ctrl+X to cut, and Ctrl+V to paste. The same is in the right-click menu (Copy
 and Cut on a block, Paste on the empty space), and the **Copy** and **Paste** buttons above the

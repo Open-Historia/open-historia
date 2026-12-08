@@ -9,6 +9,9 @@
 //                           agreementEngine.js withReputation
 //   moveRegion              an event's region transfers: gameState.js applyEventImpactsToWorld
 //   addUnits                an event's unit spawns: the same door
+//   damageUnitsNear         units' strength lowered, the same door (its "strength" op,
+//                           which destroys a unit left with none): what a mod's strike
+//                           does where it lands
 //   dissolveCountry         gameState.js dissolvePolity (the one door a country falls by)
 //   startWar, endWar        the war ledger: nativeWarLedger.js applyWarUpdates, and the
 //                           war's outcome: warEndings.js recordWarEndings
@@ -66,6 +69,14 @@ export const SIGNABLE_TREATY_TYPES = Object.freeze([
 ]);
 const UNIT_KINDS = new Set(["infantry", "armor", "air", "naval", "artillery", "garrison"]);
 export const MOST_UNITS_PER_ACTION = 6;
+// The units one damageUnitsNear reaches (the nearest first), and how far from its place, in km.
+export const MOST_UNITS_DAMAGED = 12;
+export const MOST_DAMAGE_KM = 500;
+const kmBetween = (a, b) => {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+};
 // The world-changing actions one batch carries out (every round of what its
 // actions set off together): each goes through a door that reads the whole
 // world again, so a loop of a thousand would hold the game for minutes. Past
@@ -192,6 +203,25 @@ const ACTIONS = {
     // A door that raised none of them (a type its owner may not field, a kind
     // the scenario fights without) did nothing: it is no "done".
     return list(next.units).length > before.length ? { world: next } : refuse("not-raised");
+  },
+
+  // Every unit within `km` of the place loses `by` points of strength; one left with none is
+  // destroyed (the door's own rule). Whose they are is no matter: a blast asks nobody.
+  damageUnitsNear: (world, { lat, lon, km, by }, context) => {
+    const at = { lat: finite(lat), lng: finite(lon) };
+    const loss = Math.max(0, Math.min(100, Math.round(finite(by) ?? 0)));
+    const reach = Math.max(0, Math.min(MOST_DAMAGE_KM, finite(km) ?? 0));
+    if (at.lat === null || at.lng === null || Math.abs(at.lat) > 90 || Math.abs(at.lng) > 180) return refuse("no-place");
+    if (!loss || !reach) return refuse("no-change");
+    const hit = list(world.units)
+      .filter((unit) => unit?.id && Number.isFinite(Number(unit.lng)) && Number.isFinite(Number(unit.lat)) && Number(unit.strength) > 0)
+      .map((unit) => ({ unit, km: kmBetween(at, { lat: Number(unit.lat), lng: Number(unit.lng) }) }))
+      .filter((entry) => entry.km <= reach)
+      .sort((a, b) => a.km - b.km || String(a.unit.id).localeCompare(String(b.unit.id)))
+      .slice(0, MOST_UNITS_DAMAGED);
+    if (!hit.length) return refuse("no-units");
+    const unitOps = hit.map(({ unit }) => ({ op: "strength", unitId: String(unit.id), strength: Math.max(0, Number(unit.strength) - loss), note: clean(context.sourceName) }));
+    return { world: throughEventDoor(world, { unitOps }, context) };
   },
 
   dissolveCountry: (world, { country, heir }, context) => {

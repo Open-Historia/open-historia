@@ -36,7 +36,17 @@
 //     watched are those in the mod's own list (stage.parts) and those a script
 //     names as a plain text (walked once, at the start; WATCHED_PARTS at most):
 //     a name worked out as the script runs is not watched;
-//   - messages to the other mods of the game (sendToMods / "when mod message").
+//   - messages to the other mods of the game (sendToMods / "when mod message");
+//   - the map: a sprite may be ON THE MAP (goToPlace), at a latitude, a longitude
+//     and an altitude in kilometres, in place of a spot on the screen. Where
+//     that is on the screen is asked of the page every frame (`map.project`),
+//     so it pans, zooms and turns with the map, and touching, clicks,
+//     distances and attaching go on in the screen's measure as for any
+//     sprite; where the page says it is not to be seen (behind the globe) it
+//     is not drawn and not hit. The engine also keeps the mod's drawings on
+//     the map (lines, circles, tinted regions and countries: names and
+//     numbers, which the page draws) and its strikes in flight, and asks the
+//     page to move the camera. None of it changes the world.
 //
 // Bounded: each run of a script has its budget of steps, a frame has its own,
 // and sprites, clones, threads and texts are counted. A collision or a colour
@@ -73,6 +83,15 @@ export const WATCHED_PARTS = 100;
 export const PIXELS_PER_STEP = 16;
 // The lines the log keeps (its latest).
 export const LOG_KEPT = 50;
+// The map: how high a sprite may be (past the Moon), the shapes and tints one mod draws, its strikes in flight.
+export const MAX_ALTITUDE_KM = 400000;
+export const MAX_DRAWN_SHAPES = 200;
+export const MAX_PAINTED = 400;
+export const MAX_STRIKES = 40;
+// How long a strike's blast stays after it lands, and the longest the camera flies, in seconds.
+export const STRIKE_BLAST_SECONDS = 0.7;
+export const MAX_FLY_SECONDS = 5;
+export const EARTH_KM = 6371;
 const SAMPLES = 2500;
 // The sprite a script is its own: what its sprite slots hold by default.
 export const MYSELF = "myself";
@@ -111,7 +130,49 @@ export const anchorPoint = (anchor, width, height) => {
 
 // Every value the engine answers (the rest are the world's).
 const STAGE_VALUES = new Set(["spriteX", "spriteY", "spriteSize", "spriteDirection", "spriteCostume", "costumeNumber", "spriteShown", "spriteExists",
-  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "screenWidth", "screenHeight", "typedAnswer", "volume", "themeColor", "themeName", "attachedTo"]);
+  "touching", "touchingColor", "distanceTo", "keyDown", "mouseX", "mouseY", "mouseDown", "timer", "screenWidth", "screenHeight", "typedAnswer", "volume", "themeColor", "themeName", "attachedTo",
+  "spriteLatitude", "spriteLongitude", "spriteAltitude", "onMap", "distanceKm", "mapIsGlobe", "mapZoom", "mapLatitude", "mapLongitude", "mouseLatitude", "mouseLongitude"]);
+
+// A latitude held to the poles, a longitude brought round to -180..180.
+export const normalLatitude = (value) => clamp(finite(value), -90, 90);
+export const normalLongitude = (value) => {
+  if (finite(value) >= -180 && finite(value) <= 180) return finite(value);
+  const lon = ((finite(value) + 180) % 360 + 360) % 360 - 180;
+  return lon === -180 && finite(value) > 0 ? 180 : lon;
+};
+// Kilometres between two places, the short way round the Earth.
+export const greatCircleKm = (a, b) => {
+  const lat1 = radians(a.lat);
+  const lat2 = radians(b.lat);
+  const h = Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(radians(b.lon - a.lon) / 2) ** 2;
+  return 2 * EARTH_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+};
+// The compass bearing a great circle sets out on from `a` towards `b` (0 north, 90 east).
+export const bearingTo = (a, b) => {
+  const lat1 = radians(a.lat);
+  const lat2 = radians(b.lat);
+  const dLon = radians(b.lon - a.lon);
+  return normalDirection((Math.atan2(Math.sin(dLon) * Math.cos(lat2), Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon)) * 180) / Math.PI);
+};
+// The place a share of the way along the great circle from `a` to `b`.
+export const alongGreatCircle = (a, b, share) => {
+  const lat1 = radians(a.lat);
+  const lon1 = radians(a.lon);
+  const lat2 = radians(b.lat);
+  const lon2 = radians(b.lon);
+  const angle = greatCircleKm(a, b) / EARTH_KM;
+  if (angle < 1e-9) return { lat: a.lat, lon: a.lon };
+  const p = Math.sin((1 - share) * angle) / Math.sin(angle);
+  const q = Math.sin(share * angle) / Math.sin(angle);
+  const x = p * Math.cos(lat1) * Math.cos(lon1) + q * Math.cos(lat2) * Math.cos(lon2);
+  const y = p * Math.cos(lat1) * Math.sin(lon1) + q * Math.cos(lat2) * Math.sin(lon2);
+  const z = p * Math.sin(lat1) + q * Math.sin(lat2);
+  return { lat: (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI, lon: (Math.atan2(y, x) * 180) / Math.PI };
+};
+// Where a sprite starts on the map, as a mod's file gives it ({ lat, lon, altitude }), or null.
+export const mapPlace = (value) => (isRecord(value) && Number.isFinite(Number(value.lat)) && Number.isFinite(Number(value.lon))
+  ? { lat: normalLatitude(value.lat), lon: normalLongitude(value.lon), altitude: clamp(finite(value.altitude), 0, MAX_ALTITUDE_KM) }
+  : null);
 
 // A key as the sprites name it: "space", "left", "right", "up", "down", "enter", or a letter or digit.
 export const keyName = (key) => {
@@ -135,8 +196,12 @@ export const keyName = (key) => {
  * `onToGame(text)`, `onMessage(text)`, `onToMods(text)`: what the sprites send out.
  * `onSound({ action: "play" | "stop" | "volume", sound?, volume })`: what the page plays;
  * `sounds.duration(sound)`: how many seconds a sound lasts (for "play until done").
+ * `map`: the game's map, or null where there is none: { project(lat, lon, altitudeKm) =>
+ * { x, y, visible } | null (in the sprites' measure), unproject(x, y) => { lat, lon } | null,
+ * camera() => { lat, lon, zoom, globe }, placeOf(kind, name) => { lat, lon } | null (kind "country"
+ * or "region"), flyTo(lat, lon, zoom) => the seconds it will take, lookAt(lat, lon) }.
  */
-export const createStageEngine = ({ stage = {}, programs = null, pictures = { info: () => null }, parts = null, reader = null, context = {}, sounds = null, theme = null, onSound = () => {}, random = Math.random, width: firstWidth = STAGE_WIDTH, height: firstHeight = STAGE_HEIGHT, onToGame = () => {}, onMessage = () => {}, onToMods = () => {} } = {}) => {
+export const createStageEngine = ({ stage = {}, programs = null, pictures = { info: () => null }, parts = null, reader = null, context = {}, sounds = null, theme = null, map = null, onSound = () => {}, random = Math.random, width: firstWidth = STAGE_WIDTH, height: firstHeight = STAGE_HEIGHT, onToGame = () => {}, onMessage = () => {}, onToMods = () => {} } = {}) => {
   let width = clamp(Math.round(finite(firstWidth, STAGE_WIDTH)), 120, 10000);
   let height = clamp(Math.round(finite(firstHeight, STAGE_HEIGHT)), 90, 10000);
   const originals = (Array.isArray(stage.sprites) ? stage.sprites : []).filter((entry) => isRecord(entry) && clean(entry.name));
@@ -185,6 +250,50 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       if (found) return found.sound;
     }
     return "";
+  };
+  // The map: a stamp that changes whenever the sprites' places on the screen are to be asked again,
+  // the mod's drawings by name, its strikes in flight.
+  let stamp = 0;
+  let drawings = new Map();
+  let strikes = [];
+  let camera = null;
+  const overNoted = new Set();
+  const noteOnce = (key, line) => {
+    if (overNoted.has(key)) return;
+    overNoted.add(key);
+    note(line);
+  };
+  const askMap = (work, fallback = null) => {
+    if (!map) return fallback;
+    try {
+      return work(map) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const cameraNow = () => {
+    if (!camera) {
+      const seenCamera = askMap((page) => page.camera?.(), null);
+      camera = { lat: normalLatitude(seenCamera?.lat), lon: normalLongitude(seenCamera?.lon), zoom: clamp(finite(seenCamera?.zoom), 0, 30), globe: seenCamera?.globe === true };
+    }
+    return camera;
+  };
+  // The place under a point of the screen, or null where the map is not.
+  const placeAt = (x, y) => {
+    const at = askMap((page) => page.unproject?.(x, y), null);
+    return at && Number.isFinite(Number(at.lat)) && Number.isFinite(Number(at.lon)) ? { lat: normalLatitude(at.lat), lon: normalLongitude(at.lon) } : null;
+  };
+  // Where a sprite on the map is on the screen now, and whether it is to be seen: asked once a look.
+  const spotOf = (sprite) => {
+    if (sprite.spotAt === stamp && sprite.spot) return sprite.spot;
+    const at = askMap((page) => page.project?.(sprite.map.lat, sprite.map.lon, sprite.map.altitude), null);
+    const known = at && Number.isFinite(Number(at.x)) && Number.isFinite(Number(at.y));
+    // Where the page cannot say, it stays where it was last, unseen.
+    sprite.spot = known
+      ? { x: clamp(Number(at.x), -20000, 20000), y: clamp(Number(at.y), -20000, 20000), visible: at.visible !== false }
+      : { x: sprite.spot?.x ?? 0, y: sprite.spot?.y ?? 0, visible: false };
+    sprite.spotAt = stamp;
+    return sprite.spot;
   };
   let waitCount = 0;
   let glides = [];
@@ -268,6 +377,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       brightness: 0,
       say: "",
       follow: null,
+      // On the map: { lat, lon, altitude }, or null for a sprite of the screen.
+      map: mapPlace(raw.map),
+      spot: null,
+      spotAt: -1,
     };
   };
   // One of the game's own buttons: where the game puts it, moved by (x, y) from
@@ -335,12 +448,14 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     if (at) follow.last = at;
     return follow.last ?? { x: 0, y: 0 };
   };
-  const xOf = (sprite, depth = 0) => (sprite.part ? (homeOf(sprite)?.x ?? 0) + sprite.dx : sprite.follow ? anchorOf(sprite, depth).x + sprite.x : sprite.x);
-  const yOf = (sprite, depth = 0) => (sprite.part ? (homeOf(sprite)?.y ?? 0) + sprite.dy : sprite.follow ? anchorOf(sprite, depth).y + sprite.y : sprite.y);
+  const xOf = (sprite, depth = 0) => (sprite.map ? spotOf(sprite).x : sprite.part ? (homeOf(sprite)?.x ?? 0) + sprite.dx : sprite.follow ? anchorOf(sprite, depth).x + sprite.x : sprite.x);
+  const yOf = (sprite, depth = 0) => (sprite.map ? spotOf(sprite).y : sprite.part ? (homeOf(sprite)?.y ?? 0) + sprite.dy : sprite.follow ? anchorOf(sprite, depth).y + sprite.y : sprite.y);
   const present = (sprite) => Boolean(sprite) && (!sprite.part || Boolean(homeOf(sprite)));
   // On the screen: there, shown, and (attached) what it follows on the screen too.
   const onScreen = (sprite, depth = 0) => {
     if (!present(sprite) || !sprite.shown) return false;
+    // One on the map: where the map shows its place (not behind the globe).
+    if (sprite.map) return spotOf(sprite).visible;
     if (!sprite.follow) return true;
     if (depth >= FOLLOW_DEPTH) return false;
     const target = followed(sprite);
@@ -350,7 +465,12 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
   const place = (sprite, x, y) => {
     const nx = clamp(finite(x), -20000, 20000);
     const ny = clamp(finite(y), -20000, 20000);
-    if (sprite.part) {
+    if (sprite.map) {
+      // A sprite on the map moved in the screen's measure goes to the place under that point (the
+      // ground's: its altitude stays); where the map is not, it stays.
+      const at = placeAt(nx, ny);
+      if (at) putOnMap(sprite, at.lat, at.lon, sprite.map.altitude);
+    } else if (sprite.part) {
       const home = homeOf(sprite);
       sprite.dx = nx - (home?.x ?? 0);
       sprite.dy = ny - (home?.y ?? 0);
@@ -362,6 +482,22 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       sprite.x = nx;
       sprite.y = ny;
     }
+  };
+  const putOnMap = (sprite, lat, lon, altitude) => {
+    sprite.map = { lat: normalLatitude(lat), lon: normalLongitude(lon), altitude: clamp(finite(altitude), 0, MAX_ALTITUDE_KM) };
+    sprite.follow = null;
+    sprite.spotAt = -1;
+  };
+  // A sprite's place on the map: its own, or (one of the screen) the place under it; null where there is none.
+  const placeOfSprite = (sprite) => {
+    if (!present(sprite)) return null;
+    if (sprite.map) return sprite.map;
+    const at = placeAt(xOf(sprite), yOf(sprite));
+    return at ? { ...at, altitude: 0 } : null;
+  };
+  const placeNamed = (name) => {
+    if (fold(name) === "mouse") return placeAt(mouse.x, mouse.y);
+    return placeOfSprite(spriteOf(name));
   };
   const costumeOf = (sprite) => sprite.costumes[sprite.costume] ?? null;
   // What the sprite's picture holds. A part is its own box, solid, whatever it wears.
@@ -542,6 +678,21 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         case "screenHeight": return height;
         case "themeColor": return colourOf(theme?.()?.[fold(args.colour)]) || colourOf(theme?.()?.accent) || "#2BC1F3";
         case "themeName": return clean(theme?.()?.name, 60);
+        case "spriteLatitude": return placeOfSprite(sprite)?.lat ?? 0;
+        case "spriteLongitude": return placeOfSprite(sprite)?.lon ?? 0;
+        case "spriteAltitude": return sprite?.map?.altitude ?? 0;
+        case "onMap": return Boolean(sprite?.map);
+        case "distanceKm": {
+          const a = placeNamed(args.sprite);
+          const b = placeNamed(args.other);
+          return a && b ? greatCircleKm(a, b) : 0;
+        }
+        case "mapIsGlobe": return cameraNow().globe;
+        case "mapZoom": return cameraNow().zoom;
+        case "mapLatitude": return cameraNow().lat;
+        case "mapLongitude": return cameraNow().lon;
+        case "mouseLatitude": return placeAt(mouse.x, mouse.y)?.lat ?? 0;
+        case "mouseLongitude": return placeAt(mouse.x, mouse.y)?.lon ?? 0;
         case "typedAnswer": return typed;
         case "volume": return volume;
         default: return null;
@@ -564,7 +715,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       } while (spriteOf(name));
     }
     if (spriteOf(name)) return;
-    sprites.set(name, { ...sprite, name, clone: true, original: sprite.original, say: "", follow: sprite.follow ? { ...sprite.follow } : null });
+    sprites.set(name, { ...sprite, name, clone: true, original: sprite.original, say: "", follow: sprite.follow ? { ...sprite.follow } : null, map: sprite.map ? { ...sprite.map } : null, spot: null, spotAt: -1 });
     // Just under the sprite it was copied from, as Scratch puts a clone.
     const at = order.indexOf(sprite.name);
     order = [...order.slice(0, at), name, ...order.slice(at)];
@@ -611,6 +762,47 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         glides = [];
         queued = [];
         return "stop";
+      // The player's view of the map, put somewhere at once.
+      case "lookAt":
+        askMap((page) => page.lookAt?.(normalLatitude(args.lat), normalLongitude(args.lon)));
+        camera = null;
+        return undefined;
+      // Drawings on the map, by name: the page draws what snapshot() lists.
+      case "drawLine":
+      case "drawCircle": {
+        const name = clean(args.name, 60);
+        const colour = colourOf(args.colour);
+        if (!name || !colour) return undefined;
+        const key = `shape:${fold(name)}`;
+        if (!drawings.has(key) && [...drawings.keys()].filter((entry) => entry.startsWith("shape:")).length >= MAX_DRAWN_SHAPES) {
+          noteOnce("shapes", `${current?.entry?.key ?? "A script"}: more than ${MAX_DRAWN_SHAPES} drawings on the map: the rest were not drawn.`);
+          return undefined;
+        }
+        drawings.set(key, op === "drawLine"
+          ? { name, kind: "line", from: { lat: normalLatitude(args.lat1), lon: normalLongitude(args.lon1) }, to: { lat: normalLatitude(args.lat2), lon: normalLongitude(args.lon2) }, colour, width: clamp(finite(args.width, 2), 1, 20) }
+          : { name, kind: "circle", at: { lat: normalLatitude(args.lat), lon: normalLongitude(args.lon) }, km: clamp(finite(args.km), 1, 20000), colour });
+        return undefined;
+      }
+      case "paintRegion":
+      case "paintCountry": {
+        const kind = op === "paintRegion" ? "region" : "country";
+        const name = clean(kind === "region" ? args.region : args.country, 120);
+        const colour = colourOf(args.colour);
+        if (!name || !colour) return undefined;
+        const key = `${kind}:${fold(name)}`;
+        if (!drawings.has(key) && [...drawings.keys()].filter((entry) => !entry.startsWith("shape:")).length >= MAX_PAINTED) {
+          noteOnce("painted", `${current?.entry?.key ?? "A script"}: more than ${MAX_PAINTED} regions and countries painted: the rest were not painted.`);
+          return undefined;
+        }
+        drawings.set(key, { name, kind, colour });
+        return undefined;
+      }
+      case "eraseDrawing": {
+        const name = fold(clean(args.name, 120));
+        for (const key of [`shape:${name}`, `region:${name}`, `country:${name}`]) drawings.delete(key);
+        return undefined;
+      }
+      case "eraseAllDrawings": drawings = new Map(); return undefined;
       case "stopOtherScripts":
         threads = threads.filter((record) => record === current || record.owner !== (current?.owner ?? ""));
         return undefined;
@@ -624,6 +816,53 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     const sprite = spriteOf(args.sprite);
     if (!sprite) return undefined;
     switch (op) {
+      // --- on the map (one of the game's own parts never is) ---
+      case "goToPlace":
+        if (!sprite.part) putOnMap(sprite, args.lat, args.lon, sprite.map?.altitude ?? 0);
+        break;
+      case "goToCountry":
+      case "goToRegion": {
+        if (sprite.part) break;
+        const kind = op === "goToCountry" ? "country" : "region";
+        const at = askMap((page) => page.placeOf?.(kind, clean(kind === "country" ? args.country : args.region, 120)), null);
+        if (at && Number.isFinite(Number(at.lat)) && Number.isFinite(Number(at.lon))) putOnMap(sprite, at.lat, at.lon, sprite.map?.altitude ?? 0);
+        break;
+      }
+      case "setAltitude": {
+        if (sprite.part) break;
+        // One of the screen is put on the map where it is, if the map is under it.
+        const at = sprite.map ?? placeOfSprite(sprite);
+        if (at) putOnMap(sprite, at.lat, at.lon, args.km);
+        break;
+      }
+      case "changeLongitude":
+        if (sprite.map) putOnMap(sprite, sprite.map.lat, sprite.map.lon + finite(args.by), sprite.map.altitude);
+        break;
+      case "changeLatitude":
+        if (sprite.map) putOnMap(sprite, sprite.map.lat + finite(args.by), sprite.map.lon, sprite.map.altitude);
+        break;
+      case "leaveMap": {
+        if (!sprite.map) break;
+        const spot = spotOf(sprite);
+        sprite.map = null;
+        sprite.x = spot.x;
+        sprite.y = spot.y;
+        break;
+      }
+      case "pointTowardsPlace": {
+        const to = { lat: normalLatitude(args.lat), lon: normalLongitude(args.lon) };
+        // As the screen shows the two; where it cannot (the place is off the map's face), the bearing the way sets out on.
+        const target = askMap((page) => page.project?.(to.lat, to.lon, 0), null);
+        const x = xOf(sprite);
+        const y = yOf(sprite);
+        const seenBoth = target && target.visible !== false && Number.isFinite(Number(target.x)) && Number.isFinite(Number(target.y)) && (!sprite.map || spotOf(sprite).visible);
+        if (seenBoth && (Number(target.x) !== x || Number(target.y) !== y)) sprite.direction = normalDirection((Math.atan2(Number(target.x) - x, Number(target.y) - y) * 180) / Math.PI);
+        else if (!seenBoth) {
+          const from = placeOfSprite(sprite);
+          if (from && greatCircleKm(from, to) > 0.001) sprite.direction = bearingTo(from, to);
+        }
+        break;
+      }
       case "goTo": place(sprite, args.x, args.y); break;
       case "moveBy": place(sprite, xOf(sprite) + finite(args.x), yOf(sprite) + finite(args.y)); break;
       case "setX": place(sprite, args.x, yOf(sprite)); break;
@@ -727,6 +966,13 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         const wanted = spriteOf(args.to);
         const part = wanted ? wanted.part : uiPartByName(clean(args.to))?.id ?? "";
         if ((!wanted && !part) || wanted === sprite) break;
+        // One on the map comes off it, where it appears, to follow.
+        if (sprite.map) {
+          const spot = spotOf(sprite);
+          sprite.map = null;
+          sprite.x = spot.x;
+          sprite.y = spot.y;
+        }
         // Never in a ring: what it would follow must not follow it.
         let ringed = false;
         for (let at = wanted, depth = 0; at && depth <= FOLLOW_DEPTH; depth += 1) {
@@ -791,6 +1037,29 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         if (!sound) return null;
         onSound({ action: "play", sound, volume });
         return { on: "clock", until: clock + clamp(finite(sounds?.duration?.(sound)), 0, 600) };
+      }
+      // The camera flown somewhere: the page says how long it takes.
+      case "flyTo": {
+        const seconds = clamp(finite(askMap((page) => page.flyTo?.(normalLatitude(args.lat), normalLongitude(args.lon), clamp(finite(args.zoom, 3), 0, 22)), 0)), 0, MAX_FLY_SECONDS);
+        camera = null;
+        return seconds > 0 ? { on: "clock", until: clock + seconds } : null;
+      }
+      // A strike in flight: the page draws it, the script goes on when it lands.
+      case "strike": {
+        if (strikes.filter((entry) => clock < entry.until).length >= MAX_STRIKES) {
+          noteOnce("strikes", `${current?.entry?.key ?? "A script"}: more than ${MAX_STRIKES} strikes in flight: the rest were not flown.`);
+          return null;
+        }
+        const seconds = clamp(finite(args.seconds, 2), 0.2, 20);
+        strikes.push({
+          id,
+          from: { lat: normalLatitude(args.fromLat), lon: normalLongitude(args.fromLon) },
+          to: { lat: normalLatitude(args.toLat), lon: normalLongitude(args.toLon) },
+          colour: colourOf(args.colour) || "#FFFFFF",
+          start: clock,
+          until: clock + seconds,
+        });
+        return { on: "clock", until: clock + seconds };
       }
       case "askAndWait":
         if (asks.length >= 8) return null;
@@ -974,6 +1243,11 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     cloneCount = 0;
     volume = 100;
     onScreenBefore = new Map();
+    drawings = new Map();
+    strikes = [];
+    camera = null;
+    stamp += 1;
+    overNoted.clear();
   };
 
   // The game parts watched for coming and going that are not sprites of the stage: those a script
@@ -1093,6 +1367,9 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       carried = [];
       glides = [];
       asks = [];
+      // What it drew on the map goes with it.
+      drawings = new Map();
+      strikes = [];
     },
     running: () => running,
     // One frame. `input`: { seconds, keysDown: [key], pressed: [key], clicks: [{ x, y }], mouse: { x, y, down } }.
@@ -1104,6 +1381,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       toGameThisFrame = 0;
       toModsThisFrame = 0;
       rects = new Map();
+      // The map may have moved: every place on it is asked again.
+      stamp += 1;
+      camera = null;
+      strikes = strikes.filter((entry) => clock < entry.until + STRIKE_BLAST_SECONDS);
       readWorld();
       keysDown.clear();
       for (const key of input.keysDown ?? []) keysDown.add(keyName(key));
@@ -1187,6 +1468,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     hear(type, payload) {
       if (!running) return;
       if (type === "achievement_unlocked" || type === "theme_changed") queue(type, payload ?? {});
+      // The player clicked the map, and no sprite: where, and whose it is by name.
+      if (type === "map_clicked" && Number.isFinite(Number(payload?.lat)) && Number.isFinite(Number(payload?.lon))) {
+        queue(type, { lat: normalLatitude(payload.lat), lon: normalLongitude(payload.lon), country: clean(payload.country, 120), region: clean(payload.region, 120) });
+      }
       // Another mod of the game sent its message (sendToMods): heard in the next frame.
       if (type === "mod_message") queue(type, { from: clean(payload?.from, 80), text: clean(payload?.text, 600) });
     },
@@ -1200,11 +1485,14 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     },
     // Whether a sprite (of the mod's own) is under this point: the page lets the click through otherwise.
     hitAt(x, y) {
+      stamp += 1;
       const hit = [...order].reverse().map((name) => sprites.get(name)).find((sprite) => sprite && onScreen(sprite) && solidAt(sprite, infoOf(sprite), x, y));
       return hit ? hit.name : "";
     },
     // What the page draws: the mod's sprites bottom to top, the parts as they now stand, the texts.
     snapshot() {
+      // (The map may have moved since the frame: the places on it are asked again.)
+      stamp += 1;
       return {
         width,
         height,
@@ -1221,7 +1509,11 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
           angle: drawnAngle(sprite),
           mirrored: mirrored(sprite),
           // An attached sprite is not drawn while what it follows is away.
-          shown: sprite.follow ? onScreen(sprite) : sprite.shown,
+          shown: sprite.follow || sprite.map ? onScreen(sprite) : sprite.shown,
+          // One on the map: its place there (the page may ask the map again between frames), or null.
+          map: sprite.map ? { lat: sprite.map.lat, lon: sprite.map.lon, altitude: sprite.map.altitude } : null,
+          // Whether the mod shows it at all (one on the map may be shown and yet behind the globe).
+          wanted: sprite.shown,
           ghost: sprite.ghost,
           brightness: sprite.brightness,
           tint: sprite.tint,
@@ -1232,6 +1524,17 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         })),
         parts: partsOut(),
         texts: [...texts.values()],
+        // What the mod drew on the map: lines, circles, tinted regions and countries (by their names).
+        drawings: [...drawings.values()],
+        // Its strikes: how far each has flown (0 to 1), and after landing how far its blast has spread (0 to 1).
+        strikes: strikes.map((entry) => ({
+          id: entry.id,
+          from: entry.from,
+          to: entry.to,
+          colour: entry.colour,
+          share: clamp((clock - entry.start) / (entry.until - entry.start), 0, 1),
+          blast: clock >= entry.until ? clamp((clock - entry.until) / STRIKE_BLAST_SECONDS, 0, 1) : null,
+        })),
       };
     },
     variables: (key) => Object.fromEntries(vars.get(key) ?? []),
@@ -1270,4 +1573,16 @@ export const DEFAULT_PART_PROGRAM = Object.freeze({
   version: 1,
   variables: [],
   scripts: [{ when: { trigger: "this_sprite_clicked" }, do: [{ op: "doNormalJob", sprite: { op: "text", value: MYSELF } }] }],
+});
+
+// A map for an engine with none to ask: the whole world laid flat over a board of this size
+// (longitude across, latitude up; never a globe, altitude shows nothing). The editor's stage runs a
+// mod's sprites on it, and tests do.
+export const boardMap = ({ width = STAGE_WIDTH, height = STAGE_HEIGHT, places = {} } = {}) => ({
+  project: (lat, lon) => ({ x: (normalLongitude(lon) / 180) * (width / 2), y: (normalLatitude(lat) / 90) * (height / 2), visible: true }),
+  unproject: (x, y) => (Math.abs(x) <= width / 2 && Math.abs(y) <= height / 2 ? { lat: (y / (height / 2)) * 90, lon: (x / (width / 2)) * 180 } : null),
+  camera: () => ({ lat: 0, lon: 0, zoom: 1, globe: false }),
+  placeOf: (kind, name) => places[`${kind}:${String(name ?? "").trim().toLocaleLowerCase()}`] ?? null,
+  flyTo: () => 0,
+  lookAt: () => {},
 });

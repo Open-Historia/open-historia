@@ -40,6 +40,10 @@ export const MAP_LAYER_ORDER = [
   "fronts-basemap-put",
   // A group's area tints the land it controls, over every fill and stripe.
   "group-areas-tint",
+  // The regions a mod's sprites painted (ModMapLayers.jsx): a tint over the land, changing whose it is not at all.
+  "mod-paint-far",
+  "mod-paint-stock",
+  "mod-paint",
   // The ground a battlefield's troops have taken, painted in their colour
   // over the bare map put back under it: one picture a battlefield. (The
   // "under" layers clear the ground to a pale grey instead, and are drawn only
@@ -213,6 +217,10 @@ export const MAP_LAYER_ORDER = [
   "warroom-air-blast",
   "warroom-air-edge",
   "warroom-air-target",
+
+  // What a mod's sprites drew on the map (ModMapLayers.jsx): its circles and lines, under the counters.
+  "mod-drawings-fill",
+  "mod-drawings-line",
 
   // Unit counters are interactive operational objects and remain topmost.
   "units-fill",

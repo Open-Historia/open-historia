@@ -39,6 +39,7 @@ import { modWorldChanges } from "./mods.js";
 import { scenarioModRecords, scenarioModsForGame } from "./scenarioMods.js";
 import { installedMod, loadModLibrary } from "../mods/modStore.js";
 import { setActiveGameMods } from "../mods/activeGameMods.js";
+import { getWorldPlaceIndex } from "../placeSearch.js";
 
 // A program's words to the player: detail { kind: "toast" | "notice", title, text, source: { kind, name } }.
 export const PROGRAM_MESSAGE_EVENT = "oh:program-message";
@@ -272,6 +273,28 @@ export const startProgramRuntime = (game = {}) => {
       schedule();
       return true;
     },
+    // For the mods' sprites on the map (runtime/ui/mapBridge.js): where a country or a region is, and
+    // which regions a name stands for now.
+    stagePlace: (kind, name) => {
+      const wanted = clean(name).toLocaleLowerCase();
+      if (!wanted) return null;
+      let at = null;
+      if (kind === "region") at = placeOf(name, "");
+      else {
+        // Where the map writes the country's name; for one it writes nowhere, a region of its own.
+        const overrides = getRuntimeValue("world")?.polityOverrides ?? {};
+        const row = (getWorldPlaceIndex().polities ?? []).find((entry) => clean(entry.owner).toLocaleLowerCase() === wanted || clean(overrides[entry.owner]?.name).toLocaleLowerCase() === wanted);
+        at = row ? { lng: row.lng, lat: row.lat } : placeOf("", name);
+      }
+      return at && Number.isFinite(at.lng) && Number.isFinite(at.lat) ? { lat: at.lat, lon: at.lng } : null;
+    },
+    stageRegionIds: (kind, name) => {
+      const wanted = clean(name).toLocaleLowerCase();
+      if (!wanted) return [];
+      if (kind === "region") return catalog.filter((entry) => clean(entry?.name).toLocaleLowerCase() === wanted).map((entry) => String(entry.id));
+      const overrides = getRuntimeValue("world")?.regionOwnershipOverrides ?? {};
+      return catalog.filter((entry) => clean(overrides[entry.id] ?? entry.country).toLocaleLowerCase() === wanted).map((entry) => String(entry.id));
+    },
     stageContext: (modId) => {
       if (!session) return null;
       const docs = readings();
@@ -300,5 +323,9 @@ export const pressModPanelButton = (modId, panel, button) => Boolean(active?.pre
 export const sendStageMessageToGame = (modId, text) => Boolean(active?.fromStage(modId, text));
 // A mod's sprites sent the game's other mods a message (sendToMods): to their game sides.
 export const sendStageMessageToMods = (modId, text) => Boolean(active?.fromStageToMods(modId, text));
+// Where a country ("country") or a region ("region") is on the map, by its name: { lat, lon }, or null.
+export const stagePlaceOf = (kind, name) => active?.stagePlace(kind, name) ?? null;
+// The ids of the regions a name stands for: the region(s) so named, or those the country so named holds now.
+export const stageRegionIds = (kind, name) => active?.stageRegionIds(kind, name) ?? [];
 // What a mod's stage reads of the world: { player, game, reader }, or null with no game running.
 export const stageWorldContext = (modId) => active?.stageContext(modId) ?? null;

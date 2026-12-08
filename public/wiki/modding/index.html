@@ -165,6 +165,32 @@ it from the list) so the game knows to watch it.</p>
 <p><strong>Mods can talk to each other.</strong> &quot;tell the other mods …&quot; sends a short text to every other mod in
 the game, and &quot;when another mod sends a message&quot; hears it, with the sending mod&#39;s name. A message
 changes nothing by itself, so it does not affect achievements.</p>
+<p><strong>Sprites on the map.</strong> A sprite can stand on the map instead of the screen. In the sprite&#39;s
+<strong>Stays by</strong> list choose <strong>On the map</strong> and give it a latitude, a longitude and an altitude in
+kilometres, or use the blocks in <strong>On the map</strong>: &quot;put … on the map at latitude … longitude …&quot;, &quot;put
+… on the map at&quot; a country or a region, &quot;set the altitude of … to … km&quot;, &quot;change the longitude of …
+by …&quot;. It then moves with the map as you pan, zoom and turn it, on the flat map and on the globe. On
+the globe it hides when it goes behind the Earth, and its altitude lifts it off the ground, so a
+satellite is three blocks: put it on the map, set its altitude to 20000, and forever change its
+longitude by 2. On the flat map altitude shows nothing. &quot;take … off the map&quot; makes it a sprite of
+the screen again. The editor has no map, so there the world is laid flat over the stage.</p>
+<p><strong>Clicks and the camera.</strong> &quot;when the map is clicked&quot; runs with the latitude and longitude of the
+click and the names of the country and region there (empty over the sea); the game still answers
+the click as usual. &quot;fly the map to …&quot; moves your view there and the script waits until it
+arrives; &quot;look at …&quot; jumps there at once.</p>
+<p><strong>Drawing on the map.</strong> &quot;draw the line …&quot; and &quot;draw the circle …&quot; put a line or a circle on the map
+under a name; draw it again under the same name to change it. &quot;paint the region …&quot; and &quot;paint …&quot;
+(a country) tint land in a colour. Colours are written like <code>#2BC1F3</code>. &quot;rub out the drawing …&quot;
+takes one away by its name (a painted region or country by its own name), and &quot;rub out every
+drawing&quot; takes them all. Drawings are only a picture: painting a region never changes who owns it,
+so it does not affect achievements.</p>
+<p><strong>Strikes.</strong> &quot;fly a strike from … to … in … seconds&quot; sends a bright dot with a trail across the
+map and leaves a ring where it lands; the script waits until it lands. What the strike does is up
+to your mod: the usual way is &quot;tell the game …&quot; right after it, and in the mod&#39;s own program &quot;when
+this mod&#39;s sprites send a message&quot; with actions such as &quot;units within … km of latitude … longitude
+… lose … strength&quot; (found under <strong>Actions</strong>; a unit left with no strength is destroyed), a change
+of a figure, or an event. Those actions change the world, so they count for achievements like any
+other.</p>
 <p><strong>Copy and paste.</strong> Select a block and press Ctrl+C (Cmd+C on a Mac) to copy it with everything
 inside and under it, Ctrl+X to cut, and Ctrl+V to paste. The same is in the right-click menu (Copy
 and Cut on a block, Paste on the empty space), and the <strong>Copy</strong> and <strong>Paste</strong> buttons above the

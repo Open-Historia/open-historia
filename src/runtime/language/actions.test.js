@@ -116,6 +116,30 @@ test("forces: units raised through the event door, beside the country's own", ()
   assert.deepEqual(result.refused.map((entry) => entry.reason), ["no-place"]);
 });
 
+test("a strike's blast: the units near a place lose strength through the event door, and one left with none is destroyed", () => {
+  const world = { ...baseWorld(), units: [
+    { id: "u1", name: "1st Army", type: "infantry", ownerCode: "France", lng: 2.3, lat: 48.8, strength: 100, status: "idle" },
+    { id: "u2", name: "2nd Army", type: "infantry", ownerCode: "Spain", lng: 2.6, lat: 48.9, strength: 30, status: "idle" },
+    { id: "u3", name: "Far Army", type: "infantry", ownerCode: "Spain", lng: -3.7, lat: 40.4, strength: 80, status: "idle" },
+  ] };
+  const result = run([{ op: "damageUnitsNear", args: { lat: 48.85, lon: 2.35, km: 100, by: 40 } }], world);
+  assert.deepEqual(result.refused, []);
+  const after = new Map(result.world.units.map((unit) => [unit.id, unit.strength]));
+  assert.equal(after.get("u1"), 60);
+  // Thirty less forty is none: destroyed, whoever owned it.
+  assert.equal(after.has("u2"), false);
+  // Madrid is a thousand kilometres off.
+  assert.equal(after.get("u3"), 80);
+  // Nothing there, nothing asked, or no place: refused with its reason.
+  assert.deepEqual(run([
+    { op: "damageUnitsNear", args: { lat: 0, lon: -140, km: 100, by: 40 } },
+    { op: "damageUnitsNear", args: { lat: 48.85, lon: 2.35, km: 100, by: 0 } },
+    { op: "damageUnitsNear", args: { lat: 120, lon: 2.35, km: 100, by: 10 } },
+  ], world).refused.map((entry) => entry.reason), ["no-units", "no-change", "no-place"]);
+  // The reach is held to 500 km however far a mod asks.
+  assert.equal(run([{ op: "damageUnitsNear", args: { lat: 48.85, lon: 2.35, km: 99999, by: 10 } }], world).world.units.find((unit) => unit.id === "u3").strength, 80);
+});
+
 test("a country dissolved through its one door, its land to an heir", () => {
   const result = run([{ op: "dissolveCountry", args: { country: "Spain", heir: "Portugal" } }]);
   assert.equal(result.world.polityOverrides.Spain.status, "dissolved");

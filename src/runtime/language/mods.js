@@ -21,7 +21,8 @@
 // on the game's own screen (language/stageEngine.js):
 //
 //     stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
-//                           costumes: [{ name, picture }], program? }],
+//                           costumes: [{ name, picture }], program?,
+//                           map?: { lat, lon, altitude } }],                  on the map, not the screen
 //              parts:    [{ part, x, y, size, shown, costumes, program? }],   the game's own buttons, changed
 //              programs: [{ id, name, program }] }                            scripts of no sprite
 //
@@ -41,7 +42,7 @@
 import { checkProgram, programHash } from "./check.js";
 import { programWrites } from "./writes.js";
 import { ACHIEVEMENT_ICONS } from "../achievements/definitions.js";
-import { ANCHORS } from "./stageEngine.js";
+import { ANCHORS, mapPlace } from "./stageEngine.js";
 import { UI_PARTS, uiPart } from "../ui/uiParts.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -364,6 +365,8 @@ export const normalizeMod = (raw) => {
           costumes,
           costume: finiteOr(Math.floor(Number(row.costume)), 1, 1, Math.max(1, costumes.length)),
           sounds: soundsAt(row.sounds, [...path, "sounds"]),
+          // On the map in place of the screen: a latitude, a longitude and an altitude in kilometres, held to what they can be.
+          ...(mapPlace(row.map) ? { map: mapPlace(row.map) } : {}),
           ...(program ? { program } : {}),
         });
       });

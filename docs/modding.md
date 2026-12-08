@@ -301,11 +301,60 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   it survives another sprite, program or mod being opened and the game being closed. A paste is
   checked first: every block must be one the target program's kind may use, or it is refused whole
   with a line saying why. Blockly's own copy shortcuts are unregistered so only one answers.
+- **Sprites on the map** (the owner, 2026-12-08: "would it be possible to get it so people can mod
+  with the map too? ... satellites orbiting the earth?"). A sprite may be on the map in place of the
+  screen: `map: { lat, lon, altitude }` in the mod's file (held to -90..90, -180..180 and
+  0..`MAX_ALTITUDE_KM`; absent, it is a sprite of the screen exactly as before), or `goToPlace`,
+  `goToCountry` (where the map writes the country's name, else a region of its own), `goToRegion`
+  (the region's middle), `setAltitude` (kilometres above the ground), `changeLongitude` (round the
+  world and on), `changeLatitude` (held at the poles), `leaveMap`, `pointTowardsPlace`. Read with
+  `spriteLatitude`, `spriteLongitude`, `spriteAltitude`, `onMap`, `distanceKm` (great circle),
+  `mapIsGlobe`, `mapZoom`, `mapLatitude`, `mapLongitude`, `mouseLatitude`, `mouseLongitude`.
+  The engine stays pure: the page hands it a `map` as it hands it `parts` (`project(lat, lon,
+  altitudeKm)` → `{ x, y, visible }`, `unproject`, `camera`, `placeOf`, `flyTo`, `lookAt`), and a
+  map sprite's screen place is asked of it once a look (every frame, every snapshot, every hit
+  test), so touching, clicks, `distanceTo` and sprites attached to it go on in the screen's measure
+  unchanged; where the page says it is not visible it is not drawn and not hit. The screen's own
+  moves (`goTo`, `glide`, `moveSteps`) carry a map sprite to the place under that point of the
+  screen, on the ground. A game part is never on the map. The page's side is
+  `runtime/ui/mapBridge.js` (the header says how the globe is worked out: the ground's place is
+  MapLibre's own, the altitude is a model of its camera, a place is hidden when the line from the
+  camera to it passes through the Earth; a sphere, no roll) and `Game/Map/ModMapLayers.jsx`, which
+  hands the map in. Map sprites are drawn in a box inside the map's own, so they lie under the
+  game's panels, and are placed again whenever the map moves. On the flat map altitude shows
+  nothing, and a sprite keeps its size at every zoom.
+- **The map clicked, and the camera**: the trigger `map clicked` (`lat`, `lon`, `country`, `region`:
+  names, "" over the sea) is a second listener on the map's click beside the game's own, which goes
+  on as ever. `flyTo(lat, lon, zoom)` flies the player's view and is a host wait (the page says
+  how long, `MAX_FLY_SECONDS` at most; none with Reduce motion); `lookAt` puts it there at once.
+  Both move this player's view only.
+- **Drawings on the map**: `drawLine`, `drawCircle`, `paintRegion`, `paintCountry`, `eraseDrawing`,
+  `eraseAllDrawings`. The engine keeps them by name (`snapshot().drawings`; `MAX_DRAWN_SHAPES` 200
+  lines and circles, `MAX_PAINTED` 400 regions and countries, the log noting the rest once) and they
+  go when the stage stops. Colours are `colourOf`'s "#RRGGBB" and nothing else. The map draws every
+  mod's lines and circles from one GeoJSON source (`mod-drawings-source`; lines densified along
+  the great circle) and tints painted regions on the regions' own sources by id
+  (`mod-paint-far`, `mod-paint-stock`, `mod-paint`, all in `mapLayerOrder.js`). A painted country
+  is the regions it holds now. It is a picture: `modWorldChanges` does not count it.
+- **Strikes** are a mod's own: `strike(fromLat, fromLon, toLat, toLon, seconds, colour)` flies a head
+  with a short trail along the great circle (lifted in the middle on the globe) and leaves a ring
+  where it lands; it is a host wait (0.2 to 20 seconds, `MAX_STRIKES` 40 in flight, the rest not
+  flown and the script carrying straight on). What it does is whatever the script does next,
+  usually `sendToGame`, for the mod's game side to answer with the world-changing actions. One was
+  added for it: `damageUnitsNear(lat, lon, km, by)` (a mod's programs only; `writes: true`), which
+  takes `by` points of strength off the up to twelve nearest units within `km` (500 at most)
+  through the event door's own `strength` op, where a unit left with none is destroyed. Nothing of
+  the war engine or the War Room is touched or needed. These are not the game's own strikes
+  (`Game/Map/StrikeLayers.jsx`, what an event told of), which a mod cannot make.
+- The editor has no map: a map sprite is shown, dragged and run on the world laid flat over the
+  stage (`boardMap`), "Stays by" offers **On the map**, and drawings show only in a game.
 - Pictures are PNG, JPEG, GIF or WebP by their bytes; sounds MP3, WAV or Ogg by theirs. Never SVG.
 - A mod may read the device's achievements (`achievementUnlocked`, `achievementsUnlocked`) and hear
   `achievement unlocked`.
 
-Not done yet: pen drawing, video sensing, text-to-speech and music/instrument blocks of Scratch;
+Not done yet: a map sprite sized by the zoom or the altitude; a strike that is one of the game's own
+strikes (missiles, aircraft); a country's capital as a place (goToCountry goes to its name on the
+map); drawings on the editor's stage; pen drawing, video sensing, text-to-speech and music/instrument blocks of Scratch;
 removing one item from a list variable; the War Room button and the panels' lesser buttons as parts;
 a phone's country button (it is the date bar's name there).
 

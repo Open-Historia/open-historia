@@ -39,6 +39,8 @@ test("a world-changing step anywhere, reached or not, makes the mod a world-chan
   const checked = normalizeMod(unreached);
   assert.equal(checked.ok, true, JSON.stringify(checked.problems));
   assert.deepEqual(modWorldChanges(checked.mod), { writes: ["changeStat", "moveRegion"], aiRules: false, blocksGlobal: true });
+  // What a strike does to the units where it lands is a change of the world like any other.
+  assert.deepEqual(modWorldChanges(normalizeMod(modWith(['when stage message {\n  damageUnitsNear(48.8, 2.3, 100, 40)\n}'])).mod), { writes: ["damageUnitsNear"], aiRules: false, blocksGlobal: true });
   // Every write the language has is seen.
   assert.deepEqual(programWrites(program('when turn {\n  tellAi("x")\n  addEvent("a", "b")\n  callEvent("c")\n}')), ["tellAi", "addEvent", "callEvent"]);
 });

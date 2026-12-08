@@ -170,6 +170,17 @@ export const BLOCK_TEXT = Object.freeze({
   attachedTo: { blockLabel: "what {{sprite}} is attached to" },
   screenHeight: { blockLabel: "the screen's height" },
   typedAnswer: { blockLabel: "what the player typed" },
+  spriteLatitude: { blockLabel: "latitude of {{sprite}}" },
+  spriteLongitude: { blockLabel: "longitude of {{sprite}}" },
+  spriteAltitude: { blockLabel: "altitude of {{sprite}} in km" },
+  onMap: { blockLabel: "{{sprite}} is on the map" },
+  distanceKm: { blockLabel: "km from {{sprite}} to {{other}}" },
+  mapIsGlobe: { blockLabel: "the map is a globe" },
+  mapZoom: { blockLabel: "the map's zoom" },
+  mapLatitude: { blockLabel: "latitude the map looks at" },
+  mapLongitude: { blockLabel: "longitude the map looks at" },
+  mouseLatitude: { blockLabel: "mouse latitude" },
+  mouseLongitude: { blockLabel: "mouse longitude" },
   mod: { blockLabel: "{{a}} mod {{b}}" },
   power: { blockLabel: "{{a}} to the power {{b}}" },
   sqrt: { blockLabel: "square root of {{a}}" },
@@ -275,6 +286,25 @@ export const BLOCK_TEXT = Object.freeze({
   waitSeconds: { blockLabel: "wait {{seconds}} seconds" },
   forever: { blockLabel: "forever" },
   repeatUntil: { blockLabel: "repeat until {{cond}}" },
+  // A stage's, on the map.
+  goToPlace: { blockLabel: "put {{sprite}} on the map at latitude {{lat}} longitude {{lon}}" },
+  setAltitude: { blockLabel: "set the altitude of {{sprite}} to {{km}} km" },
+  changeLongitude: { blockLabel: "change the longitude of {{sprite}} by {{by}}" },
+  changeLatitude: { blockLabel: "change the latitude of {{sprite}} by {{by}}" },
+  goToCountry: { blockLabel: "put {{sprite}} on the map at {{country}}" },
+  goToRegion: { blockLabel: "put {{sprite}} on the map at the region {{region}}" },
+  leaveMap: { blockLabel: "take {{sprite}} off the map" },
+  pointTowardsPlace: { blockLabel: "point {{sprite}} towards latitude {{lat}} longitude {{lon}}" },
+  flyTo: { blockLabel: "fly the map to latitude {{lat}} longitude {{lon}} zoom {{zoom}}" },
+  lookAt: { blockLabel: "look at latitude {{lat}} longitude {{lon}}" },
+  drawLine: { blockLabel: "draw the line {{name}} from latitude {{lat1}} longitude {{lon1}} to latitude {{lat2}} longitude {{lon2}} in {{colour}} width {{width}}" },
+  drawCircle: { blockLabel: "draw the circle {{name}} at latitude {{lat}} longitude {{lon}} of {{km}} km in {{colour}}" },
+  paintRegion: { blockLabel: "paint the region {{region}} {{colour}}" },
+  paintCountry: { blockLabel: "paint {{country}} {{colour}}" },
+  eraseDrawing: { blockLabel: "rub out the drawing {{name}}" },
+  eraseAllDrawings: { blockLabel: "rub out every drawing" },
+  strike: { blockLabel: "fly a strike from latitude {{fromLat}} longitude {{fromLon}} to latitude {{toLat}} longitude {{toLon}} in {{seconds}} seconds in {{colour}}" },
+  damageUnitsNear: { blockLabel: "units within {{km}} km of latitude {{lat}} longitude {{lon}} lose {{by}} strength" },
   // Blocks of the author's own.
   define: { blockLabel: "define the block {{name}} with the inputs {{params}}" },
   runBlock: { blockLabel: "run my block {{name}} with {{a}} {{b}} {{c}} {{d}}" },
@@ -334,6 +364,7 @@ export const TRIGGER_TEXT = Object.freeze({
   sprite_gone: { hatLabel: "when a sprite goes away", optionLabel: "a sprite to go away" },
   green_flag: { hatLabel: "when the game opens", optionLabel: "the game to open" },
   theme_changed: { hatLabel: "when the theme changes", optionLabel: "the theme to change" },
+  map_clicked: { hatLabel: "when the map is clicked", optionLabel: "the map to be clicked" },
   this_sprite_clicked: { hatLabel: "when this sprite is clicked", optionLabel: "this sprite to be clicked" },
   frame: { hatLabel: "every frame", optionLabel: "the next frame" },
   key_pressed: { hatLabel: "when a key is pressed", optionLabel: "a key to be pressed" },
@@ -419,6 +450,8 @@ export const FIELD_TEXT = Object.freeze({
   button: { optionLabel: "button" },
   choice: { optionLabel: "the player's answer" },
   question: { optionLabel: "question" },
+  lat: { optionLabel: "latitude" },
+  lon: { optionLabel: "longitude" },
 });
 
 // The closed words of the game's ledgers, as the menus show them. `value` is
@@ -496,6 +529,7 @@ export const TOOLBOX_TEXT = Object.freeze({
   motion: { categoryLabel: "Motion" },
   looks: { categoryLabel: "Looks" },
   sensing: { categoryLabel: "Sensing" },
+  onMap: { categoryLabel: "On the map" },
   sound: { categoryLabel: "Sound" },
   myBlocks: { categoryLabel: "My blocks" },
 });
@@ -521,6 +555,8 @@ const FAMILY_OF_VALUE = Object.freeze({
   volume: "sound", param: "myBlocks", costumeNumber: "looks", screenWidth: "sensing", screenHeight: "sensing", themeColor: "looks", themeName: "looks", attachedTo: "motion", typedAnswer: "sensing",
   mod: "math", power: "math", sqrt: "math", floor: "math", ceiling: "math", sin: "math", cos: "math", tan: "math", ln: "math",
   letterOf: "values", textLength: "math", textContains: "logic",
+  spriteLatitude: "onMap", spriteLongitude: "onMap", spriteAltitude: "onMap", onMap: "onMap", distanceKm: "onMap", mapIsGlobe: "onMap",
+  mapZoom: "onMap", mapLatitude: "onMap", mapLongitude: "onMap", mouseLatitude: "onMap", mouseLongitude: "onMap",
 });
 const FAMILY_OF_STATEMENT = Object.freeze({
   unlock: "actions", setProgress: "variables", addProgress: "variables", setVar: "variables", changeVar: "variables",
@@ -541,6 +577,9 @@ const FAMILY_OF_STATEMENT = Object.freeze({
   goToFront: "looks", say: "looks", showText: "looks", hideText: "looks",
   broadcast: "control", cloneSprite: "control", deleteSprite: "control", resetTimer: "sensing", sendToGame: "messages",
   waitSeconds: "control", forever: "control", repeatUntil: "control",
+  goToPlace: "onMap", setAltitude: "onMap", changeLongitude: "onMap", changeLatitude: "onMap", goToCountry: "onMap", goToRegion: "onMap",
+  leaveMap: "onMap", pointTowardsPlace: "onMap", flyTo: "onMap", lookAt: "onMap", drawLine: "onMap", drawCircle: "onMap",
+  paintRegion: "onMap", paintCountry: "onMap", eraseDrawing: "onMap", eraseAllDrawings: "onMap", strike: "onMap", damageUnitsNear: "actions",
 });
 export const familyOfValue = (op) => FAMILY_OF_VALUE[op] ?? "values";
 export const familyOfStatement = (op) => FAMILY_OF_STATEMENT[op] ?? "control";

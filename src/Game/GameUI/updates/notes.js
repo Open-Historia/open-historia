@@ -182,6 +182,16 @@ const NEW_UPDATES = [
             ],
           },
           {
+            heading: "The map",
+            icon: "map",
+            items: [
+              "A sprite can stand on the map: give it a latitude and a longitude and it moves with the map as you pan, zoom and turn it. Give it an altitude and, on the globe, it flies above the ground and passes behind the Earth: a mod can put satellites in orbit.",
+              "Scripts can draw on the map: lines, circles, and regions or whole countries tinted in a colour. It is only a picture, and never changes who owns what.",
+              "Scripts can run when you click the map, knowing the place, the country and the region, and can fly your view to a place.",
+              "A mod can make its own strikes: one flies across the map and lands, and the mod decides what it does there, such as weakening the units nearby.",
+            ],
+          },
+          {
             heading: "Achievements",
             icon: "note",
             items: [

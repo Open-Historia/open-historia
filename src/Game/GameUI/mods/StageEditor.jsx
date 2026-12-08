@@ -26,7 +26,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { checkProgram } from "../../../runtime/language/check.js";
 import { MOD_LIMITS, modPictureOf, modSoundOf } from "../../../runtime/language/mods.js";
-import { ANCHORS, DEFAULT_PART_PROGRAM, GAME_LOOK, anchorPoint, partCostumes, startCostume } from "../../../runtime/language/stageEngine.js";
+import { ANCHORS, DEFAULT_PART_PROGRAM, GAME_LOOK, MAX_ALTITUDE_KM, anchorPoint, boardMap, mapPlace, partCostumes, startCostume } from "../../../runtime/language/stageEngine.js";
 import { UI_PARTS, boardLayout, uiPart } from "../../../runtime/ui/uiParts.js";
 import { readShippedLooks } from "../../../runtime/ui/partLooks.js";
 import PartLook from "../programs/PartLook.jsx";
@@ -51,6 +51,8 @@ const iconButton = { ...button, minHeight: "2.1rem", padding: 0, width: "2.3rem"
 const CHECKS = { background: "#1b1b1f" };
 
 const ANCHOR_TEXT = Object.freeze({ center: "The middle", "top-left": "Top left", top: "Top", "top-right": "Top right", left: "Left", right: "Right", "bottom-left": "Bottom left", bottom: "Bottom", "bottom-right": "Bottom right" });
+// What "Stays by" offers beside the screen's corners and edges: on the map, by latitude and longitude.
+const ON_THE_MAP = "map";
 const SCREEN_GROUP = "The game's screen";
 const GROUPS = Object.freeze([...new Set(UI_PARTS.map((part) => part.group))]);
 
@@ -195,6 +197,8 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
   const [width, setWidth] = useState(0);
   const scale = width ? width / layout.width : 0.4;
   const preview = useMemo(() => (trying ? { id: mod.id || "mod", name: mod.name, stage: playable(stage) } : null), [trying, mod.id, mod.name, stage]);
+  // The editor has no map: the world is laid flat over the board, for the sprites on the map.
+  const flatMap = useMemo(() => boardMap({ width: layout.width, height: layout.height }), [layout.width, layout.height]);
   useEffect(() => {
     const node = boxRef.current;
     if (!node) return undefined;
@@ -302,16 +306,19 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
         {/* The mod's sprites: where they start, or running. */}
         {trying && preview ? (
           <Suspense fallback={null}>
-            <ModSprites keysFrom="self" live={false} mod={preview} onLog={(lines) => onLog(lines.at(-1) ?? "")} onMessage={(text) => onLog(`Message: ${text}`)} onParts={(_id, parts) => setMoved(parts)} onToGame={(text) => onLog(`To the mod's programs: ${text}`)} onToMods={(text) => onLog(`To the other mods: ${text}`)} parts={partsForEngine} screen={{ width: layout.width, height: layout.height }} />
+            <ModSprites keysFrom="self" live={false} mod={preview} onLog={(lines) => onLog(lines.at(-1) ?? "")} onMessage={(text) => onLog(`Message: ${text}`)} onParts={(_id, parts) => setMoved(parts)} onToGame={(text) => onLog(`To the mod's programs: ${text}`)} onToMods={(text) => onLog(`To the other mods: ${text}`)} map={flatMap} parts={partsForEngine} screen={{ width: layout.width, height: layout.height }} />
           </Suspense>
         ) : (stage.sprites ?? []).map((sprite, index) => {
-          const at = anchorPoint(sprite.anchor, layout.width, layout.height);
+          // One on the map is shown where the flat world puts its place; another, from its anchor.
+          const onMap = mapPlace(sprite.map);
+          const spot = onMap ? flatMap.project(onMap.lat, onMap.lon) : null;
+          const at = spot ? { x: spot.x - sprite.x, y: spot.y - sprite.y } : anchorPoint(sprite.anchor, layout.width, layout.height);
           const chosen = selected?.kind === "sprite" && selected.key === index;
           const picture = pictureOf({ kind: "sprite", row: sprite });
           return (
             <div
               key={`${sprite.name}-${index}`}
-              onPointerDown={startDrag("sprite", index, { x: sprite.x, y: sprite.y })}
+              onPointerDown={startDrag("sprite", index, spot ? { x: spot.x, y: spot.y } : { x: sprite.x, y: sprite.y })}
               style={{ cursor: "grab", left: layout.width / 2 + at.x + sprite.x, opacity: sprite.shown === false ? 0.35 : 1, outline: chosen ? `${2 / scale}px solid ${ACCENT}` : "none", position: "absolute", top: layout.height / 2 - (at.y + sprite.y), transform: `translate(-50%, -50%) rotate(${(sprite.direction ?? 90) - 90}deg) scale(${(sprite.size ?? 100) / 100})` }}
               title={sprite.name}
             >
@@ -590,6 +597,22 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
   const value = (key, fallback) => entry?.row?.[key] ?? fallback;
   const shown = value("shown", true) !== false;
   const number = (key, from = 0) => (event) => change({ [key]: (Number(event.target.value) || 0) - from });
+  // The chosen sprite's place on the map, or null for one of the screen (one of the game's own never is).
+  const onMap = entry?.kind === "sprite" ? mapPlace(entry.row.map) : null;
+  const place = (key, low, high) => (event) => change({ map: { ...onMap, [key]: Math.max(low, Math.min(high, Number(event.target.value) || 0)) } });
+  const stayBy = (next) => {
+    if (next === ON_THE_MAP) {
+      // Onto the map where it stands on the board (the world laid flat over it).
+      const at = boardMap({ width: layout.width, height: layout.height }).unproject(origin.x + entry.row.x, origin.y + entry.row.y);
+      change({ map: { lat: Math.round((at?.lat ?? 0) * 100) / 100, lon: Math.round((at?.lon ?? 0) * 100) / 100, altitude: 0 } });
+      return;
+    }
+    const to = anchorPoint(next, layout.width, layout.height);
+    // Off the map it stays where the board showed it.
+    const from = onMap ? boardMap({ width: layout.width, height: layout.height }).project(onMap.lat, onMap.lon) : { x: origin.x + entry.row.x, y: origin.y + entry.row.y };
+    const { map: _left, ...rest } = entry.row;
+    setSprite(entry.key, { ...rest, map: undefined, anchor: next, x: Math.round(from.x - to.x), y: Math.round(from.y - to.y) });
+  };
 
   const addSprite = () => {
     const name = freeName([...sprites.map((row) => row.name), ...UI_PARTS.map((part) => part.name)], "Sprite");
@@ -653,7 +676,13 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
         mod={mod}
         onLog={note}
         onMovePart={(id, x, y) => setPart(id, { x, y })}
-        onMoveSprite={(index, x, y) => setSprite(index, { x, y })}
+        onMoveSprite={(index, x, y) => {
+          // One on the map is dragged across the flat world: its latitude and longitude change.
+          const onMap = mapPlace(sprites[index]?.map);
+          const half = { x: layout.width / 2, y: layout.height / 2 };
+          if (!onMap) setSprite(index, { x, y });
+          else setSprite(index, { map: { ...onMap, lat: Math.round(Math.max(-90, Math.min(90, (y / half.y) * 90)) * 100) / 100, lon: Math.round(Math.max(-180, Math.min(180, (x / half.x) * 180)) * 100) / 100 } });
+        }}
         onSelect={setSelected}
         selected={selected}
         shownGroup={entry?.kind === "part" ? entry.group : group}
@@ -673,8 +702,18 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
             <span style={label}>Sprite</span>
             <input data-no-translate="" disabled={entry?.kind !== "sprite"} maxLength={MOD_LIMITS.partName} onChange={(event) => change({ name: event.target.value })} style={{ ...input, opacity: entry ? 1 : 0.5 }} value={entry?.name ?? ""} />
           </label>
-          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>x</span><input disabled={!entry} onChange={number("x", origin.x)} style={numberBox} type="number" value={Math.round(origin.x + value("x", 0))} /></label>
-          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>y</span><input disabled={!entry} onChange={number("y", origin.y)} style={numberBox} type="number" value={Math.round(origin.y + value("y", 0))} /></label>
+          {onMap ? (
+            <>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Latitude</span><input max={90} min={-90} onChange={place("lat", -90, 90)} step="any" style={numberBox} type="number" value={onMap.lat} /></label>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Longitude</span><input max={180} min={-180} onChange={place("lon", -180, 180)} step="any" style={numberBox} type="number" value={onMap.lon} /></label>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Altitude (km)</span><input max={MAX_ALTITUDE_KM} min={0} onChange={place("altitude", 0, MAX_ALTITUDE_KM)} step="any" style={numberBox} type="number" value={onMap.altitude} /></label>
+            </>
+          ) : (
+            <>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>x</span><input disabled={!entry} onChange={number("x", origin.x)} style={numberBox} type="number" value={Math.round(origin.x + value("x", 0))} /></label>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>y</span><input disabled={!entry} onChange={number("y", origin.y)} style={numberBox} type="number" value={Math.round(origin.y + value("y", 0))} /></label>
+            </>
+          )}
           <div style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>
             <span style={label}>Show</span>
             <span style={{ display: "inline-flex" }}>
@@ -687,11 +726,13 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
           {entry?.kind === "sprite" ? (
             <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>
               <span style={label}>Stays by</span>
-              <select onChange={(event) => { const next = anchorPoint(event.target.value, layout.width, layout.height); change({ anchor: event.target.value, x: Math.round(origin.x + entry.row.x - next.x), y: Math.round(origin.y + entry.row.y - next.y) }); }} style={{ ...input, width: "8.2rem" }} value={entry.row.anchor || "center"}>
+              <select onChange={(event) => stayBy(event.target.value)} style={{ ...input, width: "8.2rem" }} value={onMap ? ON_THE_MAP : entry.row.anchor || "center"}>
                 {ANCHORS.map((anchor) => <option key={anchor} value={anchor}>{ANCHOR_TEXT[anchor]}</option>)}
+                <option value={ON_THE_MAP}>On the map</option>
               </select>
             </label>
           ) : null}
+          {onMap ? <div style={{ ...hint, flex: "1 1 100%" }}>On the map: it goes with the game's map, flat or globe. Here the world is laid flat over the stage, and what scripts draw on the map shows only in a game.</div> : null}
         </div>
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem", padding: "0.5rem 0.6rem 0" }}>
           <input aria-label="Find a sprite" onChange={(event) => setFind(event.target.value)} placeholder="Find a sprite" style={{ ...input, flex: "1 1 8rem", width: "auto" }} value={find} />

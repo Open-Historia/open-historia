@@ -357,7 +357,7 @@ BUDGET: at most 24 scripts, 32 variables, 1200 values and steps in all, nesting 
 
 ```text
 LANGUAGE REFERENCE — MOD PROGRAMS
-A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also send the mod's sprites a message (sendToStage, heard there as 'game message') and hear them (when stage message). sendToMods(text) sends a text to every OTHER mod of the game, which hear it as 'when mod message (m)' with m.from (the sending mod's name) and m.text; it changes nothing by itself.
+A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also send the mod's sprites a message (sendToStage, heard there as 'game message') and hear them (when stage message). sendToMods(text) sends a text to every OTHER mod of the game, which hear it as 'when mod message (m)' with m.from (the sending mod's name) and m.text; it changes nothing by itself. For what a strike of the mod's sprites does where it lands: damageUnitsNear(lat, lon, km, by) takes strength off every unit near a place.
 
 TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
   // a comment (kept)
@@ -513,6 +513,7 @@ ACTIONS (steps written as calls):
   endTreaty(type: treatyType name, a: country, b: country): end type between a and b [changes the world]
   changeRelation(a: country, b: country, by: number): change relations between a and b by by [changes the world]
   addUnits(country: country, unitType: unitType name, count: number, region: region?): raise count unitType units for country in region [changes the world]
+  damageUnitsNear(lat: number, lon: number, km: number, by: number): units within km km of latitude lat longitude lon lose by strength [changes the world]
   setModStat(country: country, stat: modStat name, to: number): set this mod's stat of country to to
   changeModStat(country: country, stat: modStat name, by: number): change this mod's stat of country by by
   sendToStage(text: text): tell this mod's sprites text
@@ -566,7 +567,7 @@ BUDGET: at most 64 scripts, 64 variables, 4000 values and steps in all, nesting 
 
 ```text
 LANGUAGE REFERENCE — STAGE PROGRAMS
-A SPRITE program runs a mod's sprites on the game's own screen, frame by frame, like Scratch. Each sprite has its own program; in it "myself" is that sprite. x goes right and y up, 0 0 is the middle of the screen, one unit a pixel; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes and effects, makes copies (cloneMyself, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on its own clock. A button or a menu is a sprite: when this sprite clicked { show("Menu") }. The game's own buttons are sprites too, by their names ("Diplomacy button"): they can be moved, hidden, sized, re-dressed, and given scripts; doNormalJob("myself") makes one do what it always does. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may. To put a mod's own page inside one of the game's panels: attachTo("myself", "Country: contents") makes the sprite follow that sprite or game part from the place it has now (it moves with it, is drawn only while it is on the screen, and is cut to its box); scrollWith does the same and also follows the part's scrolling; detach undoes it. 'when sprite appeared (s)' and 'when sprite gone (s)' fire when a sprite, or a game part named in the scripts as a plain text, comes onto the screen or leaves it (s.sprite is its name). sendToMods(text) tells the game's other mods ('when mod message (m)': m.from, m.text).
+A SPRITE program runs a mod's sprites on the game's own screen, frame by frame, like Scratch. Each sprite has its own program; in it "myself" is that sprite. x goes right and y up, 0 0 is the middle of the screen, one unit a pixel; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes and effects, makes copies (cloneMyself, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on its own clock. A button or a menu is a sprite: when this sprite clicked { show("Menu") }. The game's own buttons are sprites too, by their names ("Diplomacy button"): they can be moved, hidden, sized, re-dressed, and given scripts; doNormalJob("myself") makes one do what it always does. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may. To put a mod's own page inside one of the game's panels: attachTo("myself", "Country: contents") makes the sprite follow that sprite or game part from the place it has now (it moves with it, is drawn only while it is on the screen, and is cut to its box); scrollWith does the same and also follows the part's scrolling; detach undoes it. 'when sprite appeared (s)' and 'when sprite gone (s)' fire when a sprite, or a game part named in the scripts as a plain text, comes onto the screen or leaves it (s.sprite is its name). sendToMods(text) tells the game's other mods ('when mod message (m)': m.from, m.text). A sprite may be ON THE MAP in place of the screen: goToPlace("myself", lat, lon) (north and east positive), goToCountry, goToRegion, setAltitude("myself", km) (kilometres above the ground). It then pans, zooms and turns with the map, flat or globe; on the globe it is hidden behind the Earth and its altitude lifts it off the ground, so a satellite is: when green flag { goToPlace("myself", 0, 0) setAltitude("myself", 20000) forever { changeLongitude("myself", 2) } }. On the flat map altitude shows nothing. leaveMap puts it back on the screen. 'when map clicked (c)' gives c.lat, c.lon, c.country, c.region (names, "" over the sea). flyTo(lat, lon, zoom) flies the player's view (the script waits), lookAt puts it there at once. drawLine, drawCircle, paintRegion and paintCountry draw on the map under a name (colours are "#RRGGBB"; a painted region is tinted, never given away); eraseDrawing(name) and eraseAllDrawings rub them out. strike(fromLat, fromLon, toLat, toLon, seconds, colour) flies a strike across the map and the script waits until it lands: what it does there is the mod's own, e.g. sendToGame("hit 48 16") for the mod's game side to answer.
 
 TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
   // a comment (kept)
@@ -612,6 +613,7 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   clone started — when a copy starts. Details: sprite (sprite name), original (sprite name)
   sprite appeared — when a sprite appears. Details: sprite (sprite name)
   sprite gone — when a sprite goes away. Details: sprite (sprite name)
+  map clicked — when the map is clicked. Details: lat (number), lon (number), country (country), region (region)
   game message — when the game sends a message. Details: text (text)
 
 VALUES (read the world; usable in conditions and arguments):
@@ -687,6 +689,17 @@ VALUES (read the world; usable in conditions and arguments):
   themeColor(colour: themeColor name) → text: the theme's colour colour
   themeName() → text: the theme's name
   attachedTo(sprite: sprite name) → text: what sprite is attached to
+  spriteLatitude(sprite: sprite name) → number: latitude of sprite
+  spriteLongitude(sprite: sprite name) → number: longitude of sprite
+  spriteAltitude(sprite: sprite name) → number: altitude of sprite in km
+  onMap(sprite: sprite name) → bool: sprite is on the map
+  distanceKm(sprite: sprite name, other: sprite name) → number: km from sprite to other
+  mapIsGlobe() → bool: the map is a globe
+  mapZoom() → number: the map's zoom
+  mapLatitude() → number: latitude the map looks at
+  mapLongitude() → number: longitude the map looks at
+  mouseLatitude() → number: mouse latitude
+  mouseLongitude() → number: mouse longitude
   typedAnswer() → text: what the player typed
   mod(a: number, b: number) → number: a mod b
   power(a: number, b: number) → number: a to the power b
@@ -754,6 +767,23 @@ ACTIONS (steps written as calls):
   stopAllSounds(): stop every sound
   setVolume(to: number): set the volume to to percent
   changeVolume(by: number): change the volume by by
+  goToPlace(sprite: sprite name, lat: number, lon: number): put sprite on the map at latitude lat longitude lon
+  setAltitude(sprite: sprite name, km: number): set the altitude of sprite to km km
+  changeLongitude(sprite: sprite name, by: number): change the longitude of sprite by by
+  changeLatitude(sprite: sprite name, by: number): change the latitude of sprite by by
+  goToCountry(sprite: sprite name, country: country): put sprite on the map at country
+  goToRegion(sprite: sprite name, region: region): put sprite on the map at the region region
+  leaveMap(sprite: sprite name): take sprite off the map
+  pointTowardsPlace(sprite: sprite name, lat: number, lon: number): point sprite towards latitude lat longitude lon
+  flyTo(lat: number, lon: number, zoom: number): fly the map to latitude lat longitude lon zoom zoom [the script waits for the answer]
+  lookAt(lat: number, lon: number): look at latitude lat longitude lon
+  drawLine(name: text, lat1: number, lon1: number, lat2: number, lon2: number, colour: text, width: number): draw the line name from latitude lat1 longitude lon1 to latitude lat2 longitude lon2 in colour width width
+  drawCircle(name: text, lat: number, lon: number, km: number, colour: text): draw the circle name at latitude lat longitude lon of km km in colour
+  paintRegion(region: region, colour: text): paint the region region colour
+  paintCountry(country: country, colour: text): paint country colour
+  eraseDrawing(name: text): rub out the drawing name
+  eraseAllDrawings(): rub out every drawing
+  strike(fromLat: number, fromLon: number, toLat: number, toLon: number, seconds: number, colour: text): fly a strike from latitude fromLat longitude fromLon to latitude toLat longitude toLon in seconds seconds in colour [the script waits for the answer]
   doNormalJob(sprite: sprite name): sprite does its normal job
   sendToGame(text: text): tell the game text
 

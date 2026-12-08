@@ -20,15 +20,29 @@
 // (sendToMods) is handed to every other mod's sprites here, and to their game
 // sides through programRuntime.js; nothing new goes over the network.
 //
+// A sprite ON THE MAP (goToPlace) is placed by the map (runtime/ui/mapBridge.js:
+// where its latitude, longitude and altitude are on the screen, and whether
+// the globe hides it), and is drawn in a box inside the map's own, so it lies
+// over the map and under the game's panels. Between the engine's frames it is
+// placed again whenever the map moves, so it does not lag a pan. A mod's
+// strikes in flight are drawn there too (a head with a short trail along the
+// great circle, lifted in the middle on the globe, then a ring where it
+// lands), and its drawings are handed to the map (Game/Map/ModMapLayers.jsx).
+// The editor's stage has no map: the world is laid flat over its board
+// (stageEngine.js boardMap), so a mod's scripts run there all the same.
+//
 // With no mod that has sprites or changes a button, this draws nothing,
 // watches nothing and leaves the game's style alone.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createStageEngine, keyName } from "../../../runtime/language/stageEngine.js";
+import { createPortal } from "react-dom";
+import { alongGreatCircle, createStageEngine, greatCircleKm, keyName } from "../../../runtime/language/stageEngine.js";
 import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
-import { PROGRAM_MESSAGE_EVENT, PROGRAM_UI_EVENT, sendStageMessageToGame, sendStageMessageToMods, stageWorldContext } from "../../../runtime/language/programRuntime.js";
+import { PROGRAM_MESSAGE_EVENT, PROGRAM_UI_EVENT, sendStageMessageToGame, sendStageMessageToMods, stagePlaceOf, stageWorldContext } from "../../../runtime/language/programRuntime.js";
 import { ACHIEVEMENT_UNLOCKED_EVENT } from "../../../runtime/achievements/events.js";
 import { applyParts, partRect, pressPart, rememberLayout, watchPartClicks } from "../../../runtime/ui/uiParts.js";
+import { createMapBridge, mapSpriteHost, setModDrawings, subscribeMapClicks, subscribeMapMoves, subscribeModMap } from "../../../runtime/ui/mapBridge.js";
+import { reduceMotionEnabled } from "../../../runtime/mapSettings.js";
 import { subscribeUiTheme, uiThemeForMods } from "../../../runtime/uiTheme.js";
 
 const STEP = 1 / 30;
@@ -175,6 +189,50 @@ const Clipped = ({ clip, width, height, layer, children }) => {
   );
 };
 
+// A strike in flight: its head and the trail behind it, then the ring where it landed. `project`
+// places a latitude, a longitude and an altitude on the screen; `globe`: the flight is lifted off the ground.
+const TRAIL = 9;
+export const strikeMarks = (strike, project, globe) => {
+  const marks = [];
+  const km = greatCircleKm(strike.from, strike.to);
+  // How high the middle of the flight is, on a globe: a sixth of the way's length, 1500 km at most.
+  const peak = globe ? Math.min(1500, km / 6) : 0;
+  if (strike.blast === null) {
+    for (let at = 0; at <= TRAIL; at += 1) {
+      const share = strike.share - at * 0.014;
+      if (share < 0) break;
+      const place = alongGreatCircle(strike.from, strike.to, share);
+      const spot = project(place.lat, place.lon, Math.sin(Math.PI * share) * peak);
+      if (spot && spot.visible !== false) marks.push({ key: `${strike.id}-${at}`, x: spot.x, y: spot.y, size: at === 0 ? 9 : Math.max(2, 6 - at * 0.5), opacity: at === 0 ? 1 : 0.7 * (1 - at / (TRAIL + 1)), ring: false });
+    }
+  } else {
+    const spot = project(strike.to.lat, strike.to.lon, 0);
+    if (spot && spot.visible !== false) marks.push({ key: `${strike.id}-blast`, x: spot.x, y: spot.y, size: 12 + 52 * strike.blast, opacity: 1 - strike.blast, ring: true });
+  }
+  return marks.map((mark) => ({ ...mark, colour: strike.colour }));
+};
+const StrikeMark = ({ mark, width, height, shift }) => (
+  <div
+    data-oh-strike=""
+    style={{
+      background: mark.ring ? "transparent" : mark.colour,
+      border: mark.ring ? `2px solid ${mark.colour}` : "none",
+      borderRadius: "999px",
+      boxShadow: mark.ring ? "none" : "0 0 0 1px rgba(0,0,0,0.55)",
+      boxSizing: "border-box",
+      height: mark.size,
+      left: width / 2 + mark.x - shift.left,
+      opacity: mark.opacity,
+      pointerEvents: "none",
+      position: "absolute",
+      top: height / 2 - mark.y - shift.top,
+      transform: "translate(-50%, -50%)",
+      width: mark.size,
+      zIndex: 8999,
+    }}
+  />
+);
+
 const bubble = { background: "#ffffff", border: "1.5px solid #5a5a62", borderRadius: "9px", color: "#111114", fontSize: "0.8rem", fontWeight: 600, maxWidth: "14rem", padding: "0.3rem 0.55rem", pointerEvents: "none", position: "absolute", transform: "translate(-50%, -100%)", zIndex: 9000 };
 
 /**
@@ -182,9 +240,12 @@ const bubble = { background: "#ffffff", border: "1.5px solid #5a5a62", borderRad
  * `screen` { width, height } (the box they live in: the window in a game, the
  * board in the editor); `parts` (the game's buttons: { rect, press }, or null);
  * `live` (reads the world, sends to the game: a game is open); `onLog(lines)`;
- * `onToGame(text)`, `onMessage(text)`; `keysFrom` ("window" or "self").
+ * `onToGame(text)`, `onMessage(text)`; `keysFrom` ("window" or "self");
+ * `map` (the map the sprites may stand on: stageEngine.js `map`, or null);
+ * `mapHost()` (the box of the page the sprites on the map are drawn in, or
+ * null to draw them with the rest); `onDrawings(modId, drawings)`.
  */
-export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = null, onMessage = null, onToMods = null, onParts = null, onLog = null, keysFrom = "window", inbox = null, clickSink = null }) => {
+export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = null, onMessage = null, onToMods = null, onParts = null, onLog = null, keysFrom = "window", inbox = null, clickSink = null, map = null, mapHost = null, onDrawings = null }) => {
   const stage = mod?.stage ?? null;
   const [decoded, setDecoded] = useState(null);
   const [shot, setShot] = useState(null);
@@ -195,7 +256,11 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
   const input = useRef({ keysDown: new Set(), pressed: [], clicks: [], mouse: { x: 0, y: 0, down: false } });
   const pictures = useMemo(() => picturesOfStage(stage), [stage]);
   const callbacks = useRef({});
-  callbacks.current = { onToGame, onMessage, onToMods, onParts, onLog, parts };
+  callbacks.current = { onToGame, onMessage, onToMods, onParts, onLog, parts, map, onDrawings };
+  // The map came or went: the box its sprites are drawn in is asked for again.
+  const [, setMapSeen] = useState(0);
+  useEffect(() => (mapHost ? subscribeModMap(() => setMapSeen((count) => count + 1)) : undefined), [mapHost]);
+  const mapMoved = useRef(false);
   // Clicks from outside (on one of the game's buttons) are handed in here.
   useEffect(() => {
     if (!clickSink) return undefined;
@@ -239,6 +304,14 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
       context: () => ({ player: world()?.player ?? "", game: world()?.game ?? {} }),
       sounds,
       theme: () => uiThemeForMods(),
+      map: {
+        project: (lat, lon, altitude) => callbacks.current.map?.project(lat, lon, altitude) ?? null,
+        unproject: (x, y) => callbacks.current.map?.unproject(x, y) ?? null,
+        camera: () => callbacks.current.map?.camera() ?? null,
+        placeOf: (kind, name) => callbacks.current.map?.placeOf(kind, name) ?? null,
+        flyTo: (lat, lon, zoom) => callbacks.current.map?.flyTo(lat, lon, zoom) ?? 0,
+        lookAt: (lat, lon) => callbacks.current.map?.lookAt(lat, lon),
+      },
       onSound: (event) => (event.action === "play" ? sounds.play(event.sound, event.volume) : event.action === "stop" ? sounds.stop() : sounds.volume(event.volume)),
       onToGame: (text) => (callbacks.current.onToGame ? callbacks.current.onToGame(text) : live && sendStageMessageToGame(mod.id, text)),
       onToMods: (text) => callbacks.current.onToMods?.(text),
@@ -250,6 +323,7 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     let last = performance.now();
     let owed = 0;
     let before = "";
+    let drawn = "[]";
     let logged = 0;
     const loop = (now) => {
       owed = Math.min(owed + (now - last) / 1000, STEP * 3);
@@ -261,14 +335,23 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
         const held = input.current;
         engine.tick({ seconds: STEP, keysDown: [...held.keysDown], pressed: held.pressed.splice(0), clicks: held.clicks.splice(0), mouse: held.mouse });
       }
-      if (ticked) {
+      // (The map moved between two frames: what stands on it is placed again, so it does not lag a pan.)
+      if (ticked || mapMoved.current) {
+        mapMoved.current = false;
         const next = engine.snapshot();
-        const text = JSON.stringify([next.sprites, next.texts, next.parts]);
+        const text = JSON.stringify([next.sprites, next.texts, next.parts, next.strikes]);
         if (text !== before) {
           before = text;
           setShot(next);
-          callbacks.current.onParts?.(mod.id, next.parts);
+          if (ticked) callbacks.current.onParts?.(mod.id, next.parts);
         }
+        const drawings = JSON.stringify(next.drawings);
+        if (drawings !== drawn) {
+          drawn = drawings;
+          callbacks.current.onDrawings?.(mod.id, next.drawings);
+        }
+      }
+      if (ticked) {
         const ask = engine.asking();
         setAsking((current) => (current?.id === ask?.id ? current : ask));
         const lines = engine.log();
@@ -286,8 +369,14 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     window.addEventListener(ACHIEVEMENT_UNLOCKED_EVENT, onUnlocked);
     // The player put on another theme: sprites that dress to it hear so.
     const stopTheme = subscribeUiTheme(() => engine.hear("theme_changed", {}));
+    // The map moved, or was clicked (the game's own answer to the click goes on beside this).
+    const stopMoves = live ? subscribeMapMoves(() => { mapMoved.current = true; }) : null;
+    const stopClicks = live ? subscribeMapClicks((click) => engine.hear("map_clicked", click)) : null;
     return () => {
       stopTheme();
+      stopMoves?.();
+      stopClicks?.();
+      callbacks.current.onDrawings?.(mod.id, []);
       cancelAnimationFrame(frame);
       window.removeEventListener(ACHIEVEMENT_UNLOCKED_EVENT, onUnlocked);
       stopInbox?.();
@@ -358,20 +447,41 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     if (!engine || !box) return;
     const scale = screen.width / box.width;
     if (engine.hitAt((event.clientX - box.left) * scale - screen.width / 2, screen.height / 2 - (event.clientY - box.top) * scale)) return;
-    const under = document.elementsFromPoint(event.clientX, event.clientY).find((element) => !boxRef.current.contains(element));
+    const host = mapHost?.() ?? null;
+    const under = document.elementsFromPoint(event.clientX, event.clientY).find((element) => !boxRef.current.contains(element) && !host?.contains(element));
     under?.click?.();
   };
 
   if (!stage) return null;
   const sprites = shot?.sprites ?? [];
+  // Those on the map are drawn in the map's own box (in a game), with the strikes.
+  const host = mapHost?.() ?? null;
+  const hostBox = host?.getBoundingClientRect() ?? null;
+  const hostShift = hostBox ? { left: hostBox.left, top: hostBox.top } : NO_SHIFT;
+  const onTheMap = (sprite) => Boolean(host && sprite.map);
+  const strikes = shot?.strikes ?? [];
+  const globe = strikes.length ? map?.camera()?.globe === true : false;
+  const marks = strikes.flatMap((strike) => strikeMarks(strike, (lat, lon, altitude) => map?.project(lat, lon, altitude) ?? null, globe));
+  const sayOf = (sprite, shift) => {
+    const info = decoded?.get(sprite.picture);
+    return <div data-no-translate="" style={{ ...bubble, left: screen.width / 2 + sprite.x - shift.left, top: screen.height / 2 - sprite.y - ((info?.height ?? 0) * sprite.size) / 200 - 6 - shift.top }}>{sprite.say}</div>;
+  };
+  const mapLayer = (
+    <>
+      {sprites.map((sprite, layer) => (onTheMap(sprite) && sprite.shown && sprite.picture ? <SpriteImage height={screen.height} info={decoded?.get(sprite.picture)} key={sprite.name} layer={layer + 1} shift={hostShift} sprite={sprite} width={screen.width} /> : null))}
+      {sprites.filter((sprite) => onTheMap(sprite) && sprite.shown && sprite.say).map((sprite) => <React.Fragment key={`say-${sprite.name}`}>{sayOf(sprite, hostShift)}</React.Fragment>)}
+      {marks.map((mark) => <StrikeMark height={screen.height} key={mark.key} mark={mark} shift={hostShift} width={screen.width} />)}
+    </>
+  );
   return (
     <div onClick={through} ref={boxRef} style={{ inset: 0, outline: "none", overflow: "hidden", pointerEvents: "none", position: "absolute" }} tabIndex={keysFrom === "self" ? 0 : undefined}>
-      {sprites.map((sprite, layer) => (sprite.shown && sprite.picture ? (
+      {host ? createPortal(mapLayer, host) : marks.map((mark) => <StrikeMark height={screen.height} key={mark.key} mark={mark} shift={NO_SHIFT} width={screen.width} />)}
+      {sprites.map((sprite, layer) => (!onTheMap(sprite) && sprite.shown && sprite.picture ? (
         <Clipped clip={sprite.clip} height={screen.height} key={sprite.name} layer={layer + 1} width={screen.width}>
           {(shift) => <SpriteImage height={screen.height} info={decoded?.get(sprite.picture)} layer={layer + 1} shift={shift} sprite={sprite} width={screen.width} />}
         </Clipped>
       ) : null))}
-      {sprites.filter((sprite) => sprite.shown && sprite.say).map((sprite) => {
+      {sprites.filter((sprite) => !onTheMap(sprite) && sprite.shown && sprite.say).map((sprite) => {
         const info = decoded?.get(sprite.picture);
         return (
           <Clipped clip={sprite.clip} height={screen.height} key={`say-${sprite.name}`} layer={bubble.zIndex} width={screen.width}>
@@ -409,6 +519,9 @@ const SpriteLayer = ({ hidden = false }) => {
   const withSprites = useMemo(() => mods.filter((mod) => mod.stage && (mod.stage.sprites?.length || mod.stage.parts?.length || mod.stage.programs?.length)), [mods]);
   const [screen, setScreen] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const changed = useRef(new Map());
+  useEffect(() => {
+    if (hidden) for (const mod of withSprites) setModDrawings(mod.id, []);
+  }, [hidden, withSprites]);
   const inboxes = useRef(new Map());
   const engines = useRef(new Map());
 
@@ -473,6 +586,8 @@ const SpriteLayer = ({ hidden = false }) => {
 };
 
 const PAGE_PARTS = { rect: partRect, press: pressPart };
+// The game's map, as every mod's sprites are told of it.
+const GAME_MAP = createMapBridge({ placeOf: stagePlaceOf, reduceMotion: reduceMotionEnabled });
 // One mod's sprites in the game: its inbox from its game side, its clicks on the game's buttons, achievements heard.
 const GameModSprites = ({ mod, screen, onParts, onToMods, inboxes, engines }) => {
   const sink = useRef(null);
@@ -490,7 +605,7 @@ const GameModSprites = ({ mod, screen, onParts, onToMods, inboxes, engines }) =>
       all.delete(mod.id);
     };
   }, [mod.id, inbox, inboxes, engines]);
-  return <ModSprites inbox={inbox} mod={mod} onParts={onParts} onToMods={(text) => onToMods(mod, text)} clickSink={sink} parts={PAGE_PARTS} screen={screen} />;
+  return <ModSprites clickSink={sink} inbox={inbox} map={GAME_MAP} mapHost={mapSpriteHost} mod={mod} onDrawings={setModDrawings} onParts={onParts} onToMods={(text) => onToMods(mod, text)} parts={PAGE_PARTS} screen={screen} />;
 };
 
 export default SpriteLayer;

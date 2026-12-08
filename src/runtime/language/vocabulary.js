@@ -282,6 +282,24 @@ export const EXTRA_VALUE_OPS = Object.freeze({
   themeName: { args: {}, returns: "text", kinds: STAGE_ONLY },
   // The name of what a sprite is attached to (attachTo, scrollWith), or "" for a sprite that follows nothing.
   attachedTo: { args: { sprite: SPRITE }, returns: "text", kinds: STAGE_ONLY },
+  // --- A sprite on the map (a place by latitude and longitude, north and east positive, and a height
+  // above the ground in kilometres) ---
+  // Where a sprite is on the map; one on the screen reads the place under it (0 where there is none).
+  spriteLatitude: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  spriteLongitude: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  spriteAltitude: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  // Whether the sprite is on the map (goToPlace) and not on the screen.
+  onMap: { args: { sprite: SPRITE }, returns: "bool", kinds: STAGE_ONLY },
+  // Kilometres between two sprites' places, the short way round the Earth; `other` may be "mouse".
+  distanceKm: { args: { sprite: SPRITE, other: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  // The map as the player sees it now: a globe or flat, how far in, and the place in its middle.
+  mapIsGlobe: { args: {}, returns: "bool", kinds: STAGE_ONLY },
+  mapZoom: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  mapLatitude: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  mapLongitude: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  // The place under the pointer (0 off the map).
+  mouseLatitude: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  mouseLongitude: { args: {}, returns: "number", kinds: STAGE_ONLY },
   // What the player typed for the last askAndWait.
   typedAnswer: { args: {}, returns: "text", kinds: STAGE_ONLY },
   // More arithmetic and text, as Scratch has them.
@@ -336,6 +354,9 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   changeRelation: { args: { a: COUNTRY, b: COUNTRY, by: NUM }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
   // Forces.
   addUnits: { args: { country: COUNTRY, unitType: arg("text", { pick: "unitType" }), count: NUM, region: arg("text", { pick: "region", optional: true }) }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // Every unit within `km` of a place (500 at most; the twelve nearest) loses `by` points of its
+  // strength (1 to 100); one left with none is destroyed. What a mod's strike does where it lands.
+  damageUnitsNear: { args: { lat: NUM, lon: NUM, km: NUM, by: NUM }, lists: [], kinds: MOD_ONLY, writes: true },
   // The mod's own figures: shown in the country panel, read by nothing else.
   setModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), to: NUM }, lists: [], kinds: Object.freeze(["mod"]) },
   changeModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), by: NUM }, lists: [], kinds: Object.freeze(["mod"]) },
@@ -416,6 +437,36 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   stopAllSounds: { args: {}, lists: [], kinds: STAGE_ONLY },
   setVolume: { args: { to: NUM }, lists: [], kinds: STAGE_ONLY },
   changeVolume: { args: { by: NUM }, lists: [], kinds: STAGE_ONLY },
+  // --- A sprite on the map: it pans, zooms and turns with the map, flat or globe; on the globe it is
+  // not drawn behind the Earth, and its altitude lifts it off the ground. ---
+  goToPlace: { args: { sprite: SPRITE, lat: NUM, lon: NUM }, lists: [], kinds: STAGE_ONLY },
+  // Kilometres above the ground (0 to 400000). A sprite on the screen is put on the map where it is.
+  setAltitude: { args: { sprite: SPRITE, km: NUM }, lists: [], kinds: STAGE_ONLY },
+  // Degrees east (round the world and on) and north (held at the poles).
+  changeLongitude: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
+  changeLatitude: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
+  // To where the map writes a country's name, or to a region's middle.
+  goToCountry: { args: { sprite: SPRITE, country: COUNTRY }, lists: [], kinds: STAGE_ONLY },
+  goToRegion: { args: { sprite: SPRITE, region: arg("text", { pick: "region" }) }, lists: [], kinds: STAGE_ONLY },
+  // Back to a sprite of the screen, where it now appears.
+  leaveMap: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  pointTowardsPlace: { args: { sprite: SPRITE, lat: NUM, lon: NUM }, lists: [], kinds: STAGE_ONLY },
+  // The player's view of the map: flown there (the script waits until it arrives, five seconds at
+  // most), or put there at once.
+  flyTo: { args: { lat: NUM, lon: NUM, zoom: NUM }, lists: [], kinds: STAGE_ONLY, wait: true },
+  lookAt: { args: { lat: NUM, lon: NUM }, lists: [], kinds: STAGE_ONLY },
+  // Drawings on the map, each under a name (drawn again under its name, it is replaced). Colours are
+  // "#RRGGBB". They change nothing of the world: a painted region is tinted, never given away.
+  drawLine: { args: { name: TXT, lat1: NUM, lon1: NUM, lat2: NUM, lon2: NUM, colour: TXT, width: NUM }, lists: [], kinds: STAGE_ONLY },
+  drawCircle: { args: { name: TXT, lat: NUM, lon: NUM, km: NUM, colour: TXT }, lists: [], kinds: STAGE_ONLY },
+  paintRegion: { args: { region: arg("text", { pick: "region" }), colour: TXT }, lists: [], kinds: STAGE_ONLY },
+  paintCountry: { args: { country: COUNTRY, colour: TXT }, lists: [], kinds: STAGE_ONLY },
+  // A drawing by its name; a painted region or country by its own name.
+  eraseDrawing: { args: { name: TXT }, lists: [], kinds: STAGE_ONLY },
+  eraseAllDrawings: { args: {}, lists: [], kinds: STAGE_ONLY },
+  // A strike flown across the map from one place to another, with a blast where it lands. The script
+  // waits until it lands (0.2 to 20 seconds); what it does there is the mod's own (sendToGame).
+  strike: { args: { fromLat: NUM, fromLon: NUM, toLat: NUM, toLon: NUM, seconds: NUM, colour: TXT }, lists: [], kinds: STAGE_ONLY, wait: true },
   // One of the game's own buttons does what it always does (its default script is just this).
   doNormalJob: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
   // A message the mod's game side hears ("when stage message"): its programs may change the world.
@@ -432,7 +483,7 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
 export const VALUE_OPS = Object.freeze({ ...BASE_VALUE_OPS, ...EXTRA_VALUE_OPS });
 export const STATEMENT_OPS = Object.freeze({ ...BASE_STATEMENT_OPS, ...EXTRA_STATEMENT_OPS });
 // The statements after which a script is waiting.
-export const WAIT_OPS = Object.freeze(new Set(["waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "ask", "waitSeconds", "forever", "repeatUntil", "glide", "sayFor", "broadcastAndWait", "askAndWait", "playSoundUntilDone"]));
+export const WAIT_OPS = Object.freeze(new Set(["waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "ask", "waitSeconds", "forever", "repeatUntil", "glide", "sayFor", "broadcastAndWait", "askAndWait", "playSoundUntilDone", "flyTo", "strike"]));
 // The statements that change the world.
 export const WRITE_OPS = Object.freeze(new Set(Object.entries(STATEMENT_OPS).filter(([, spec]) => spec.writes).map(([op]) => op)));
 // The statements a scripted event or mod may use to talk to the player, which change nothing.
@@ -471,11 +522,14 @@ export const EXTRA_TRIGGERS = Object.freeze({
   // A sprite, or one of the game's own parts the stage names, came onto the screen or left it.
   sprite_appeared: { fields: { sprite: tf("text", "sprite") } },
   sprite_gone: { fields: { sprite: tf("text", "sprite") } },
+  // The player clicked the map (and no sprite): the place, and the country and region there by
+  // their names ("" over the sea). The game's own answer to the click goes on as ever.
+  map_clicked: { fields: { lat: tf("number"), lon: tf("number"), country: tf("text", "country"), region: tf("text", "region") } },
   // The mod's game side sent the stage a message (sendToStage).
   game_message: { fields: { text: tf("text") } },
 });
 // The triggers only a stage hears.
-export const STAGE_TRIGGERS = Object.freeze(["green_flag", "frame", "key_pressed", "sprite_clicked", "this_sprite_clicked", "stage_clicked", "message_received", "clone_started", "game_message", "theme_changed", "sprite_appeared", "sprite_gone"]);
+export const STAGE_TRIGGERS = Object.freeze(["green_flag", "frame", "key_pressed", "sprite_clicked", "this_sprite_clicked", "stage_clicked", "message_received", "clone_started", "game_message", "theme_changed", "sprite_appeared", "sprite_gone", "map_clicked"]);
 export const ALL_TRIGGERS = Object.freeze({ ...TRIGGERS, ...EXTRA_TRIGGERS });
 export const ALL_TRIGGER_IDS = Object.freeze(Object.keys(ALL_TRIGGERS));
 export const triggerFieldType = (trigger, name) => ALL_TRIGGERS[trigger]?.fields?.[name]?.type ?? "any";
