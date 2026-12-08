@@ -64,7 +64,7 @@ test("a unit type is kept within its bounds: a base of the kinds, figures held t
   assert.deepEqual(twins.map((type) => type.id), ["dragon", "dragon-2", "dragon-3"]);
   assert.equal(twins[2].attack, 2.5);
   // At most UNIT_TYPES_MOST.
-  assert.equal(normalizeUnitTypes(Array.from({ length: 40 }, (_, index) => ({ name: `Type ${index}` }))).length, UNIT_TYPES_MOST);
+  assert.equal(normalizeUnitTypes(Array.from({ length: 120 }, (_, index) => ({ name: `Type ${index}` }))).length, UNIT_TYPES_MOST);
   // Normalizing again changes nothing.
   assert.deepEqual(normalizeUnitTypes(twins), twins);
 });

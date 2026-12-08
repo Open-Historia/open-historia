@@ -8,7 +8,7 @@
 //   the yards          ships a country is building are launched when their days are done, in its harbour nearest
 //                      where it asked for them (launchFleets)
 //   the admiralty      a country nobody plays orders its own fleets (admiralty.js)
-//   who commands the   each warship commands the water within COMMAND_KM of it; a coast is closed to a country's
+//   who commands the   each warship commands the water as far as its type finds ships; a coast is closed to a country's
 //   water              shipping where its enemies' warships there outweigh its own side's (commandSea). Supply that
 //                      comes in by sea comes only through a coast its side keeps open (supply.js): an army overseas
 //                      lives on the sea lanes its fleets hold, and a blockaded island starves
@@ -18,7 +18,7 @@
 //                      transport takes aboard the formations it is to carry where they are come to it, sails with
 //                      them to the beach and puts them ashore (sailFleets, landCargo): they land conquering, under an
 //                      order to take the region they landed in
-//   fighting           hostile fleets within SEA_CONTACT_KM may be brought to battle, the keener the likelier; every
+//   fighting           hostile fleets within reach of a weapon one has for the other may be brought to battle, the keener the likelier; every
 //                      warship of the two sides near joins; the side outweighed loses more; a fleet worn to SUNK_AT
 //                      goes down (with whatever it carried), one badly mauled breaks off for its port. Troops at sea
 //                      that an enemy warship comes upon with none of their own side's warships about are cut up
@@ -34,9 +34,9 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { BREAKS_AT, COMMAND_KM, CONVOY_LOSS, DOCKYARD_PER_DAY, ENGAGE_LEAST, ENGAGE_SPAN, EVADES, FLEET_KM, FULL_STRENGTH, HUNTS_SUBMARINES, KEEN, KIND_PACE, LOST_UNDER, NAVAL_KINDS, NAVY_MIX, PORT_KM, PREYS_ON_SHIPPING, REFIT_DAYS, SEA_ATTACK, SEA_BATTLE_LOSS, SEA_CONTACT_KM, SEA_DEFENCE, SORTIE_COMMANDS, SUNK_AT, BLOCKADE_STATIONS } from "./constants.js";
-import { fleetKindName } from "./fleetNames.js";
-import { fleetOrderOf, fleetRecord, isWarship, liftOf } from "./fleets.js";
+import { PREYS_ON_UNARMED, armsReader, navyOf, roleOf, weaponOn } from "./arms.js";
+import { BREAKS_AT, CONVOY_LOSS, DOCKYARD_PER_DAY, ENGAGE_LEAST, ENGAGE_SPAN, EVADES, FULL_STRENGTH, KEEN, LOST_UNDER, PORT_KM, REFIT_DAYS, SEA_BATTLE_LOSS, SORTIE_COMMANDS, SUNK_AT, BLOCKADE_STATIONS } from "./constants.js";
+import { fleetOrderOf, fleetRecord, liftOf } from "./fleets.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
@@ -55,12 +55,8 @@ const SAME_GOAL_KM = 20;
 const EMBARK_KM = 40;
 // A transport waits this many days at most for those it is to carry to come aboard, then sails with those that have.
 const EMBARK_WAIT_DAYS = 12;
-// What its warships of each kind count for in commanding the water (a submarine raids; it does not hold the sea).
-const COMMAND_WORTH = Object.freeze({ battleline: 1.6, escorts: 0.8, submarines: 0.5, transports: 0 });
 // The least weight that closes the water to an enemy's shipping (a fleet at a fifth of its strength, a lone escort).
 const COMMAND_LEAST = 30;
-// What a blockading fleet brings to a blockade, of its kind: the old war at sea's weights (a full fleet about 100).
-const BLOCKADE_WORTH = Object.freeze({ battleline: 1, escorts: 0.8, submarines: 0.9, transports: 0 });
 // A battle is called by a sea the map names within this, else by the town it was fought off within NAMED_TOWN_KM.
 const NAMED_SEA_KM = 900;
 const NAMED_TOWN_KM = 400;
@@ -132,22 +128,27 @@ export const fleetCourse = (atlas, from, to) => {
 // The run's fleets, from the forces kept: each with what the day asks of it. Formations a transport carries are
 // marked aboard it and stand where it is. Called once, as the run is made.
 //   daysSince   (date) => how many days before the run's first day a date was (run.js)
-export const enlistFleets = (run, stored, { figuresOf, qualityOf, daysSince } = {}) => {
+//   unitTypes   the scenario's unit types: what each fleet can do is its type's (arms.js)
+export const enlistFleets = (run, stored, { unitTypes = [], qualityOf, daysSince } = {}) => {
+  run.arms = armsReader(unitTypes);
   run.fleets = [];
   run.fleetById = new Map();
   run.seaBattles = [];
   run.blockadeLog = new Map();
   run.seaLog = [];
   const enlist = (fleet) => {
-    const figures = typeof figuresOf === "function" ? figuresOf(fleet) : null;
     const quality = typeof qualityOf === "function" ? Number(qualityOf(fleet.owner)) : 1;
+    // (What it can do: its type's figures, arms.js. Its type is kept by its id where it has one.)
+    const fig = run.arms.ship(fleet);
     const ship = {
       ...fleet,
+      unitType: fleet.unitType || fig.id,
       key: nameKey(fleet.owner),
       quality: quality > 0 ? quality : 1,
-      attack: Number(figures?.attack) > 0 ? Number(figures.attack) : 1,
-      toughness: Number(figures?.toughness) > 0 ? Number(figures.toughness) : 1,
-      speed: Number(figures?.speed) > 0 ? Number(figures.speed) : 1,
+      fig,
+      attack: fig.attack,
+      toughness: fig.toughness,
+      speed: fig.speed,
       order: fleetOrderOf(fleet.order),
       cargo: [...list(fleet.cargo)],
       gone: false,
@@ -208,8 +209,8 @@ export const orderFleets = (run, owner, fleets, given) => {
   const took = [];
   for (const ship of run.fleets) {
     if (ship.gone || ship.owner !== clean(owner) || !wanted.has(ship.id)) continue;
-    // (Only a transport carries; a warship told to carry escorts the transports instead.)
-    if (order.kind === "transport" && ship.kind !== "transports") continue;
+    // (Only a ship that carries troops carries; a warship told to carry escorts the transports instead.)
+    if (order.kind === "transport" && !(ship.fig.lift > 0)) continue;
     ship.order = { ...order };
     ship.course = null;
     ship.waited = 0;
@@ -220,34 +221,20 @@ export const orderFleets = (run, owner, fleets, given) => {
 };
 
 // Ships a country is to build, from today: launched in its harbour nearest `near` (its capital's, where none is said)
-// once the days of their kind are done. Returns how many were laid down.
-export const layDown = (run, owner, count, { kind = "", near = null, days } = {}) => {
+// once the days of their type are done (`days`, where the caller says otherwise). `kind` is the type to build, by its
+// id, or a role: none, and the navy's own shares decide (arms.js navyOf). Returns how many were laid down.
+export const layDown = (run, owner, count, { kind = "", near = null, days = null } = {}) => {
   const asked = Math.max(0, Math.round(Number(count) || 0));
   if (!(asked > 0) || harboursHeldBy(run, owner).length === 0) return 0;
-  const kinds = kind ? Array(asked).fill(kind) : navyKinds(asked, run.era);
-  for (const each of kinds) run.yards.push({ owner: clean(owner), kind: each, since: run.dateOf(run.day), days: Math.max(0, Math.round(days)), began: run.day, ...(Array.isArray(near) ? { near } : {}) });
-  run.wake(owner);
-  return kinds.length;
-};
-
-// The kinds of a navy of so many fleets, in its era's shares (constants.js NAVY_MIX): the shares worked out whole,
-// the largest remainders first, then dealt out in turn so that a navy of a few has one of each it most needs.
-export const navyKinds = (count, era) => {
-  const mix = NAVY_MIX[Math.max(0, Math.min(3, era))];
-  const kinds = NAVAL_KINDS.filter((kind) => mix[kind] > 0);
-  const whole = kinds.map((kind) => Math.floor(count * mix[kind]));
-  let left = count - whole.reduce((sum, value) => sum + value, 0);
-  const order = kinds.map((kind, at) => ({ at, rest: count * mix[kind] - whole[at] })).sort((one, other) => other.rest - one.rest || one.at - other.at);
-  for (const { at } of order) {
-    if (left <= 0) break;
-    whole[at] += 1;
-    left -= 1;
+  const named = kind ? run.arms.of(kind) ?? run.arms.seaRole(roleOf(kind), owner) : null;
+  if (kind && (!named || named.base !== "naval")) return 0;
+  const types = named ? Array(asked).fill(named) : navyOf(run.arms, owner, asked);
+  for (const each of types) {
+    const took = days === null || days === undefined ? each.days : Math.max(0, Math.round(days));
+    run.yards.push({ owner: clean(owner), kind: each.role, unitType: each.id, since: run.dateOf(run.day), days: Math.max(0, Math.round(took)), began: run.day, ...(Array.isArray(near) ? { near } : {}) });
   }
-  const out = [];
-  for (let round = 0; out.length < count; round += 1) {
-    for (let at = 0; at < kinds.length && out.length < count; at += 1) if (whole[at] > round) out.push(kinds[at]);
-  }
-  return out;
+  if (types.length > 0) run.wake(owner);
+  return types.length;
 };
 
 // The day's launches: ships whose days are done put to sea in their country's harbour nearest where they were asked
@@ -262,7 +249,7 @@ export const launchFleets = (run) => {
     }
     const port = homePortOf(run, entry.owner, entry.near ?? null);
     if (!port) continue;
-    const ship = raiseFleet(run, { owner: entry.owner, kind: entry.kind, lng: port[0], lat: port[1], port });
+    const ship = raiseFleet(run, { owner: entry.owner, kind: entry.kind, unitType: entry.unitType ?? "", lng: port[0], lat: port[1], port });
     if (ship) run.say({ k: "launched", id: ship.id, owner: ship.owner, kind: ship.kind });
   }
   run.yards = kept;
@@ -270,7 +257,9 @@ export const launchFleets = (run) => {
 
 // ---- who commands the water ----------------------------------------------------------------
 
-const commandOf = (ship) => (ship.strength / FULL_STRENGTH) * (COMMAND_WORTH[ship.kind] ?? 0) * ship.quality * ship.attack * FULL_STRENGTH;
+const commandOf = (ship) => (ship.strength / FULL_STRENGTH) * ship.fig.command * ship.quality * ship.attack * FULL_STRENGTH;
+// How far a warship holds the water about it: as far as it finds ships.
+const holdsKm = (ship) => ship.fig.seesShips;
 
 // The day's command of the sea: every warship filed by where it is, and whether a country's shipping may come and go
 // by a region's coast (run.seaOpenAt): it may where at least one of the region's harbours has no more of its enemies'
@@ -281,13 +270,15 @@ const commandOf = (ship) => (ship.strength / FULL_STRENGTH) * (COMMAND_WORTH[shi
 export const commandSea = (run) => {
   const sheet = sheetOf(run.atlas.measure);
   let any = false;
+  let reach = 0;
   for (const ship of run.fleets) {
-    if (ship.gone || !isWarship(ship)) continue;
+    if (ship.gone || !ship.fig.armed) continue;
     sheet.add(ship);
     any = true;
+    if (holdsKm(ship) > reach) reach = holdsKm(ship);
   }
   run.seaSheet = sheet;
-  const reach = COMMAND_KM[run.era];
+  run.seaReach = reach;
   const sea = any ? harboursOf(run.atlas) : null;
   const known = new Map();
   const recorded = typeof run.seaOpen === "function" ? run.seaOpen : null;
@@ -304,7 +295,7 @@ export const commandSea = (run) => {
       let foes = 0;
       let friends = 0;
       for (const ship of sheet.near(node.lng, node.lat, reach)) {
-        if (ship.gone || kmBetween(node.lng, node.lat, ship.lng, ship.lat, run.atlas.measure) > reach) continue;
+        if (ship.gone || kmBetween(node.lng, node.lat, ship.lng, ship.lat, run.atlas.measure) > holdsKm(ship)) continue;
         if (run.relations.hostile(owner, ship.owner)) foes += commandOf(ship);
         else if (run.relations.together(owner, ship.owner)) friends += commandOf(ship);
       }
@@ -346,7 +337,7 @@ const goalOf = (run, ship) => {
   }
   if (order.kind === "attack") {
     // The nearest of the enemy's fleets it is sent against within its sortie, else the place it was sent to.
-    const reach = COMMAND_KM[run.era] * SORTIE_COMMANDS;
+    const reach = holdsKm(ship) * SORTIE_COMMANDS;
     const about = order.to ?? [ship.lng, ship.lat];
     let prey = null;
     let least = Infinity;
@@ -365,7 +356,7 @@ const goalOf = (run, ship) => {
   if (order.kind === "hunt") {
     // The nearest of the enemy's troops at sea within its sortie of where it was sent (his transports laden with them
     // among them), else that place: it falls on them as any warship does (fightAtSea).
-    const reach = COMMAND_KM[run.era] * SORTIE_COMMANDS;
+    const reach = holdsKm(ship) * SORTIE_COMMANDS;
     const about = order.to ?? [ship.lng, ship.lat];
     let prey = null;
     let least = Infinity;
@@ -380,7 +371,7 @@ const goalOf = (run, ship) => {
       }
     };
     for (const troop of run.troops) if (!troop.gone && troop.region < 0 && !troop.aboard && !troop.flight) consider(troop.lng, troop.lat, troop.owner);
-    for (const other of run.fleets) if (!other.gone && other.kind === "transports" && other.cargo.length > 0) consider(other.lng, other.lat, other.owner);
+    for (const other of run.fleets) if (!other.gone && other.cargo.length > 0) consider(other.lng, other.lat, other.owner);
     return prey ?? order.to ?? null;
   }
   if (order.kind === "escort") {
@@ -434,7 +425,7 @@ const beachOf = (run, ship) => {
 const embark = (run, ship) => {
   const order = ship.order;
   if (order.sailed) return;
-  const lift = liftOf(ship, run.era);
+  const lift = liftOf(ship, run.arms);
   const waiting = [];
   for (const id of list(order.carry)) {
     const troop = run.troopById.get(id);
@@ -505,7 +496,7 @@ export const sailFleets = (run) => {
       }
     }
     // (A fleet that broke off goes home slower: it limps.)
-    let left = FLEET_KM[run.era] * (KIND_PACE[ship.kind] ?? 1) * ship.speed * (ship.refit > 0 ? 0.7 : 1);
+    let left = ship.fig.pace * ship.speed * (ship.refit > 0 ? 0.7 : 1);
     while (left > 1e-6 && ship.leg + 1 < ship.course.length) {
       const end = ship.course[ship.leg + 1];
       const far = kmBetween(ship.lng, ship.lat, end[0], end[1], measure);
@@ -613,24 +604,27 @@ const putAshore = (run, ship, region, from) => {
 
 // ---- fighting -------------------------------------------------------------------------------
 
-// What a fleet brings to a fight against the ships of the other side: its strength, kind, country and type, and how its
-// kind fares against theirs (escorts hunt submarines; submarines prey on transports).
+// What a fleet brings to a fight against the ships of the other side: its strength, its country and its type, and
+// what its weapons are worth against each of them (arms.js weaponOn: none for a kind of ship it has no weapon for). A
+// hidden ship among ships that cannot shoot back preys on them.
+const powerOn = (ship, other) => {
+  const weapon = weaponOn(ship.fig, other.fig.target);
+  if (!weapon) return 0;
+  return weapon.power * (ship.fig.hidden && !other.fig.armed ? PREYS_ON_UNARMED : 1);
+};
 const weightOf = (ship, against) => {
-  let match = 1;
+  let match = weaponOn(ship.fig, "ships")?.power ?? 0;
   if (against.length > 0) {
     let sum = 0;
-    for (const other of against) {
-      let factor = 1;
-      if (ship.kind === "escorts" && other.kind === "submarines") factor = HUNTS_SUBMARINES;
-      else if (ship.kind === "submarines" && other.kind === "transports") factor = PREYS_ON_SHIPPING;
-      sum += factor;
-    }
+    for (const other of against) sum += powerOn(ship, other);
     match = sum / against.length;
   }
-  return (ship.strength / FULL_STRENGTH) * (SEA_ATTACK[ship.kind] ?? 0) * ship.quality * ship.attack * match * (ship.refit > 0 ? 0.6 : 1);
+  return (ship.strength / FULL_STRENGTH) * ship.quality * ship.attack * match * (ship.refit > 0 ? 0.6 : 1);
 };
+// From how far a fleet may bring another to battle: its weapon's reach on that kind of ship.
+const contactKm = (ship, other) => weaponOn(ship.fig, other.fig.target)?.reach ?? 0;
 const keenOf = (ship) => (ship.order && LIVE.has(ship.order.state) ? KEEN[ship.order.kind] ?? 0.4 : KEEN.sail);
-const nameOf = (run, ship) => ship.name || `${ship.owner} ${fleetKindName(ship.kind, run.era)}`;
+const nameOf = (run, ship) => ship.name || `${ship.owner} ${(ship.fig.name || ship.kind).toLowerCase()}`;
 
 // What a place at sea is called: a sea the map knows within NAMED_SEA_KM, else off the nearest town, else "at sea".
 export const seaPlaceName = (run, lng, lat) => {
@@ -682,12 +676,14 @@ const closest = (run, one, two) => {
 // the day, and troops at sea caught unescorted.
 export const fightAtSea = (run) => {
   const { measure } = run.atlas;
-  const reach = SEA_CONTACT_KM[run.era];
   const live = run.fleets.filter((ship) => !ship.gone);
   if (live.length === 0) return;
   const sheet = sheetOf(measure);
   let travelled = 0;
+  // (The longest reach any ship afloat has on another: how far round each the others are looked for.)
+  let reach = 0;
   for (const ship of live) {
+    for (const kind of ["ships", "submarines"]) if ((ship.fig.weapons[kind]?.reach ?? 0) > reach) reach = ship.fig.weapons[kind].reach;
     sheet.add(ship);
     travelled = Math.max(travelled, kmBetween(ship.fromLng, ship.fromLat, ship.lng, ship.lat, measure));
   }
@@ -697,10 +693,11 @@ export const fightAtSea = (run) => {
   for (const one of live) {
     for (const two of near(one.lng, one.lat, reach + 2 * travelled)) {
       if (two === one || two.id < one.id || !run.relations.hostile(one.owner, two.owner)) continue;
-      // (Two transports have nothing to fight with.)
-      if (!isWarship(one) && !isWarship(two)) continue;
+      // (Two with nothing to fight each other with do not meet: each within reach of a weapon the other has for it.)
+      const within = Math.max(contactKm(one, two), contactKm(two, one));
+      if (!(within > 0)) continue;
       const met = closest(run, one, two);
-      if (met.km <= reach) pairs.push({ one, two, ...met });
+      if (met.km <= within) pairs.push({ one, two, ...met });
     }
   }
   pairs.sort((a, b) => a.km - b.km || (a.one.id < b.one.id ? -1 : a.one.id > b.one.id ? 1 : a.two.id < b.two.id ? -1 : 1));
@@ -711,8 +708,8 @@ export const fightAtSea = (run) => {
     if (one.refit > 0 && two.refit > 0) continue;
     let chance = ENGAGE_LEAST + ENGAGE_SPAN * Math.max(one.refit > 0 ? 0 : keenOf(one), two.refit > 0 ? 0 : keenOf(two));
     if (one.refit > 0 || two.refit > 0) chance *= EVADES;
-    // A submarine not looking for a fight slips away, unless escorts are hunting it.
-    const slips = (sub, other) => sub.kind === "submarines" && keenOf(sub) < KEEN.attack && other.kind !== "escorts";
+    // A hidden ship not looking for a fight slips away, unless what it met hunts its kind (it finds submarines).
+    const slips = (sub, other) => sub.fig.hidden && keenOf(sub) < KEEN.attack && !(other.fig.seesSubmarines > 0);
     if (slips(one, two) || slips(two, one)) chance *= EVADES;
     if (drawFrom(`${run.seed}|sea|${run.day}|${one.id}|${two.id}`) >= chance) continue;
     // They met where each was then, and the battle holds them there.
@@ -739,7 +736,7 @@ export const fightAtSea = (run) => {
       const loss = (SEA_BATTLE_LOSS * hard * (1 - mine) * 2) / Math.sqrt(side.length);
       return side.map((ship) => {
         const before = ship.strength;
-        const lost = Math.min(ship.strength, Math.max(1, loss) / ((SEA_DEFENCE[ship.kind] ?? 1) * ship.toughness));
+        const lost = Math.min(ship.strength, Math.max(1, loss) / ship.toughness);
         ship.strength -= lost;
         ship.fought = true;
         ship.refit = REFIT_DAYS;
@@ -779,10 +776,12 @@ export const fightAtSea = (run) => {
     let screened = false;
     const sailed = kmBetween(troop.fromLng, troop.fromLat, troop.lng, troop.lat, measure);
     for (const ship of near(troop.lng, troop.lat, 2 * reach + sailed + travelled)) {
-      if (!isWarship(ship)) continue;
+      // (Troops afloat are shipping: what a ship's guns for ships are worth, twice for a hidden one's.)
+      const guns = weaponOn(ship.fig, "ships");
+      if (!guns) continue;
       const { km } = closest(run, troop, ship);
-      if (km <= 2 * reach && run.relations.together(troop.owner, ship.owner)) screened = true;
-      else if (km <= reach && run.relations.hostile(troop.owner, ship.owner) && ship.refit <= 0) attack += (ship.strength / FULL_STRENGTH) * (SEA_ATTACK[ship.kind] ?? 0) * (ship.kind === "submarines" ? PREYS_ON_SHIPPING : 1) * ship.quality * ship.attack;
+      if (km <= 2 * guns.reach && run.relations.together(troop.owner, ship.owner)) screened = true;
+      else if (km <= guns.reach && run.relations.hostile(troop.owner, ship.owner) && ship.refit <= 0) attack += (ship.strength / FULL_STRENGTH) * guns.power * (ship.fig.hidden ? PREYS_ON_UNARMED : 1) * ship.quality * ship.attack;
     }
     if (screened || !(attack > 0)) continue;
     const before = troop.strength;
@@ -832,24 +831,26 @@ export const pressBlockades = (run) => {
   run.coasts = null;
   const by = new Map();
   for (const ship of run.fleets) {
-    if (ship.gone || !isWarship(ship) || ship.order?.kind !== "blockade" || !LIVE.has(ship.order.state)) continue;
+    if (ship.gone || !(ship.fig.blockade > 0) || ship.order?.kind !== "blockade" || !LIVE.has(ship.order.state)) continue;
     if (!run.relations.hostile(ship.owner, ship.order.against)) continue;
     const key = nameKey(ship.order.against);
     (by.get(key) ?? by.set(key, { name: ship.order.against, ships: [] }).get(key)).ships.push(ship);
   }
   if (by.size === 0) return;
-  const reach = COMMAND_KM[run.era];
   const km = (lngA, latA, lngB, latB) => kmBetween(lngA, latA, lngB, latB, run.atlas.measure);
   for (const [key, { name, ships }] of [...by].sort((one, other) => (one[0] < other[0] ? -1 : 1))) {
     const coast = coastOf(run, name);
     if (coast.stations.length === 0) continue;
+    let reach = 0;
     const blockaders = ships.map((ship) => {
-      const mine = ship.strength * (BLOCKADE_WORTH[ship.kind] ?? 0) * ship.quality * ship.attack;
+      const mine = ship.strength * ship.fig.blockade * ship.quality * ship.attack;
+      const holds = holdsKm(ship);
+      if (holds > reach) reach = holds;
       // (Less what the blockaded side's warships about it tie down.)
       let tied = 0;
-      for (const other of run.seaSheet?.near(ship.lng, ship.lat, reach) ?? []) {
+      for (const other of run.seaSheet?.near(ship.lng, ship.lat, holds) ?? []) {
         if (other.gone || !run.relations.hostile(other.owner, ship.owner) || other.order?.kind === "port") continue;
-        if (km(other.lng, other.lat, ship.lng, ship.lat) <= reach) tied += other.strength * (SEA_ATTACK[other.kind] ?? 0) * other.quality * other.attack;
+        if (km(other.lng, other.lat, ship.lng, ship.lat) <= holds) tied += other.strength * (weaponOn(other.fig, "ships")?.power ?? 0) * other.quality * other.attack;
       }
       return { lng: ship.lng, lat: ship.lat, weight: mine > 0 ? (mine * mine) / (mine + tied) : 0, owner: ship.owner };
     });
@@ -904,10 +905,8 @@ export const fleetsResult = (run) => run.fleets.filter((ship) => !ship.gone).map
 })).filter(Boolean);
 
 // What the run did at sea, for the turn to keep and tell and the map to draw: its battles; the blockades it pressed,
-// each the mean of the run's days (runtime/naval/blockade.js withTurnBlockades keeps them, days and all); the water
-// each warship of a country at war commands at its end, as [owner, lng, lat, km] (a navy at peace contests no water,
-// and drawn it hid the map under the discs of every navy in the world). null where the run had no fleet and fought
-// nothing at sea.
+// each the mean of the run's days (runtime/naval/blockade.js withTurnBlockades keeps them, days and all). null where
+// the run had no fleet and fought nothing at sea.
 export const seaResult = (run) => {
   const days = Math.max(1, run.day);
   const blockades = [];
@@ -916,10 +915,8 @@ export const seaResult = (run) => {
     if (!(pressure >= BLOCKADE_LEAST)) continue;
     blockades.push({ country: entry.country, by: [...entry.by].sort(), pressure: Math.round(pressure * 1000) / 1000, covered: Math.round((entry.covered / entry.days) * 1000) / 1000, days: entry.days });
   }
-  const reach = COMMAND_KM[run.era];
-  const command = run.fleets.filter((ship) => !ship.gone && isWarship(ship) && run.relations.fights(ship.owner)).map((ship) => [ship.owner, Math.round(ship.lng * 1e4) / 1e4, Math.round(ship.lat * 1e4) / 1e4, Math.round(reach * Math.min(1, 0.4 + 0.6 * (ship.strength / FULL_STRENGTH)))]);
   if (run.fleets.length === 0 && run.seaBattles.length === 0 && blockades.length === 0 && run.seaLog.length === 0) return null;
-  return { battles: run.seaBattles, blockades, command, log: run.seaLog };
+  return { battles: run.seaBattles, blockades, log: run.seaLog };
 };
 
 // ---- a landing --------------------------------------------------------------------------------
@@ -937,7 +934,7 @@ export const landTroops = (run, owner, { troops, region, by = "story", escorts =
   const sent = list(troops).filter((troop) => !troop.gone && !troop.aboard && troop.owner === clean(owner));
   if (sent.length === 0 || region === undefined || region < 0) return null;
   const landing = run.atlas.regions[region];
-  const free = run.fleets.filter((ship) => !ship.gone && ship.owner === clean(owner) && ship.kind === "transports" && ship.cargo.length === 0 && !(ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport"));
+  const free = run.fleets.filter((ship) => !ship.gone && ship.owner === clean(owner) && ship.fig.lift > 0 && ship.cargo.length === 0 && !(ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport"));
   const mid = sent.reduce((sum, troop) => [sum[0] + troop.lng / sent.length, sum[1] + troop.lat / sent.length], [0, 0]);
   free.sort((one, other) => kmBetween(one.lng, one.lat, mid[0], mid[1], run.atlas.measure) - kmBetween(other.lng, other.lat, mid[0], mid[1], run.atlas.measure) || (one.id < other.id ? -1 : 1));
   const covered = [];
@@ -945,7 +942,7 @@ export const landTroops = (run, owner, { troops, region, by = "story", escorts =
   let left = [...sent];
   for (const ship of free) {
     if (left.length === 0) break;
-    const lift = liftOf(ship, run.era);
+    const lift = liftOf(ship, run.arms);
     const load = left.slice(0, lift);
     left = left.slice(lift);
     // (It lies off the shore nearest them that it can sail to and sail from to the landing, and they go down to it to
@@ -962,8 +959,8 @@ export const landTroops = (run, owner, { troops, region, by = "story", escorts =
     for (const troop of left) covered.push(troop.id);
   }
   // The warships nearest them escort them.
-  const warships = run.fleets.filter((ship) => !ship.gone && ship.owner === clean(owner) && isWarship(ship) && !(ship.order && LIVE.has(ship.order.state) && ship.order.by !== "staff" && ship.order.by !== by));
-  warships.sort((one, other) => (one.kind === "escorts" ? 0 : 1) - (other.kind === "escorts" ? 0 : 1) || kmBetween(one.lng, one.lat, mid[0], mid[1], run.atlas.measure) - kmBetween(other.lng, other.lat, mid[0], mid[1], run.atlas.measure) || (one.id < other.id ? -1 : 1));
+  const warships = run.fleets.filter((ship) => !ship.gone && ship.owner === clean(owner) && ship.fig.armed && !(ship.fig.lift > 0) && !(ship.order && LIVE.has(ship.order.state) && ship.order.by !== "staff" && ship.order.by !== by));
+  warships.sort((one, other) => (one.fig.role === "escort" ? 0 : 1) - (other.fig.role === "escort" ? 0 : 1) || kmBetween(one.lng, one.lat, mid[0], mid[1], run.atlas.measure) - kmBetween(other.lng, other.lat, mid[0], mid[1], run.atlas.measure) || (one.id < other.id ? -1 : 1));
   const guard = warships.slice(0, Math.max(0, escorts));
   if (guard.length > 0 && covered.length > 0) orderFleets(run, owner, guard.map((ship) => ship.id), { kind: "escort", by, cover: covered });
   return { carried, sailing: left.length, escorts: guard.length };

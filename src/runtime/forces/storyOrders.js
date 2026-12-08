@@ -35,7 +35,6 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { placeKeyOf, readForceOrder } from "../forceOrders.js";
-import { BUILD_DAYS, COMMAND_KM } from "./constants.js";
 import { isWarship } from "./fleets.js";
 import { harboursHeldBy, offshoreOf, opensOnSea } from "./naval.js";
 import { atOpenSea, harbourNearest, harboursOf, nearestHarbour } from "./sealanes.js";
@@ -45,7 +44,7 @@ import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { borderLine } from "./staff.js";
 import { troopTypeOf } from "./troopTypes.js";
-import { mayFieldUnitType } from "../unitTypes.js";
+import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
 
 export const WITHDRAW_KM = 80;
 
@@ -184,6 +183,16 @@ const waterOf = (run, place) => {
   return node ? offshoreOf(run.atlas, node) : null;
 };
 
+// The sea type a fleet line names, by the scenario's own name for it (or its id), as its id: "" for none it has.
+const typeNamed = (run, name) => {
+  if (!name) return "";
+  const type = findUnitType(run.arms.types.filter((entry) => entry.base === "naval"), name);
+  return type?.id ?? "";
+};
+
+// How far a country's warships hold the water about them: the furthest any of them finds ships (0 with none).
+const holdOf = (run, owner) => run.fleets.reduce((most, ship) => (!ship.gone && ship.owner === owner && ship.fig.armed && ship.fig.seesShips > most ? ship.fig.seesShips : most), 0);
+
 // Whom a blockade sent to a place closes: the country it names; else the holder of the land it names, where its
 // owner is at war with it; else, at sea, of the enemies whose coast lies within a fleet's command of the place, the
 // nearest. "" where there is none.
@@ -193,7 +202,8 @@ const blockadedAt = (run, owner, place) => {
     const holder = run.holders.holder(place.region);
     return holder && run.relations.hostile(owner, holder) ? holder : "";
   }
-  const reach = COMMAND_KM[run.era];
+  // (Within as far as its warships hold the water: the furthest any of them finds ships.)
+  const reach = holdOf(run, owner);
   let best = "";
   let least = Infinity;
   const sea = harboursOf(run.atlas);
@@ -216,12 +226,13 @@ const blockadedAt = (run, owner, place) => {
 // The story's fleet line, carried out: its fleets nearest the place sent, or ships laid down.
 const fleetOrder = (run, owner, order, place) => {
   if (order.aim === "build") {
-    const laid = run.layDown(owner, order.count === 0 ? 1 : order.count, { kind: order.kind ?? "", near: place?.at ?? null, days: BUILD_DAYS[run.era] });
+    // (The type it names, by the scenario's name for it; one the scenario has not is the navy's own choice.)
+    const laid = run.layDown(owner, order.count === 0 ? 1 : order.count, { kind: typeNamed(run, order.kind), near: place?.at ?? null });
     return laid > 0 ? { done: true, laid } : { done: false, reason: "it has no coast to build ships on" };
   }
   const at = place?.at ?? null;
   // Of its fleets afloat: those of the kind said, else its warships (transports go only where they carry: land).
-  const mine = run.fleets.filter((ship) => !ship.gone && ship.owner === owner && (order.kind ? ship.kind === order.kind : isWarship(ship)))
+  const mine = run.fleets.filter((ship) => !ship.gone && ship.owner === owner && (typeNamed(run, order.kind) ? ship.unitType === typeNamed(run, order.kind) : isWarship(ship)))
     .map((ship) => ({ ship, km: at ? kmBetween(ship.lng, ship.lat, at[0], at[1], run.atlas.measure) : 0 }))
     .sort((one, other) => one.km - other.km || (one.ship.id < other.ship.id ? -1 : 1))
     .map((entry) => entry.ship);
@@ -237,13 +248,13 @@ const fleetOrder = (run, owner, order, place) => {
     if (!against) return { done: false, reason: "it is at war with nobody whose coast is there" };
     // (From the water named, where that is within its command of the coast; else off the coast nearest each fleet.)
     const held = place.region < 0 ? harboursHeldBy(run, against) : [];
-    const near = held.some((harbour) => kmBetween(harbour.lng, harbour.lat, place.at[0], place.at[1], run.atlas.measure) <= COMMAND_KM[run.era]);
+    const near = held.some((harbour) => kmBetween(harbour.lng, harbour.lat, place.at[0], place.at[1], run.atlas.measure) <= holdOf(run, owner));
     given = { kind: "blockade", against, ...(near ? { to: place.at } : {}), ...(seaName ? { sea: seaName } : {}) };
   } else if (order.aim === "escort") {
     // Its troops at sea nearest there, and its transports with troops aboard.
     const cover = [
       ...run.troops.filter((troop) => !troop.gone && troop.owner === owner && troop.region < 0 && !troop.aboard).map((troop) => troop.id),
-      ...run.fleets.filter((ship) => !ship.gone && ship.owner === owner && ship.kind === "transports" && (ship.cargo.length > 0 || (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport"))).map((ship) => ship.id),
+      ...run.fleets.filter((ship) => !ship.gone && ship.owner === owner && ship.fig.lift > 0 && (ship.cargo.length > 0 || (ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport"))).map((ship) => ship.id),
     ].sort();
     const water = waterOf(run, place);
     given = cover.length > 0 ? { kind: "escort", cover } : water ? { kind: "patrol", to: water, ...(seaName ? { sea: seaName } : {}) } : null;

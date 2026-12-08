@@ -262,7 +262,6 @@ export const MAP_LAYER_ORDER = [
 
   // Where the last turns' fleets fought, and the water each blockading fleet
   // closes (SeaBattleLayers.jsx): under the fleets themselves, which have counters.
-  "blockades-ring",
   "seabattles-ring",
   "seabattles-mark",
   "seabattles-label",

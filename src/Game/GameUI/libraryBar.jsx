@@ -2561,6 +2561,7 @@ const EditorDrawer = ({
                   value={formState.unitTypes ?? []}
                   countries={countryOptions.map((option) => option.code)}
                   onChange={(next) => onChange("unitTypes", next)}
+                  onSet={(arms, set) => onChange("warSettings", { ...(formState.warSettings ?? {}), arms, shipping: set.shipping })}
                 />
                 <ScenarioMilitaryPanel
                   details={details}

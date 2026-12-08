@@ -126,7 +126,7 @@ test("the line's plate says how long it is, what it holds, and how long it takes
   assert.match(fleets, /onClick=\{\(\) => onPlace\("landing"\)\}/);
   assert.match(fleets, /onClick=\{\(\) => onBuild\(building, 1\)\}/);
   // Names are the game's own text: not translated.
-  assert.match(fleets, /<span data-no-translate style=\{\{ flex: 1, [^}]*\}\}>\{fleetTitle\(entry, era\)\}<\/span>/);
+  assert.match(fleets, /<span data-no-translate style=\{\{ flex: 1, [^}]*\}\}>\{fleetTitle\(entry, types\)\}<\/span>/);
 });
 
 test("a shared game carries a line as a request of its own, and a fleet's order as a forces op, held to their size", () => {

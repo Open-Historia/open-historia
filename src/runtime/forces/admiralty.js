@@ -22,7 +22,6 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { STAFF_EVERY_DAYS } from "./constants.js";
-import { isWarship } from "./fleets.js";
 import { kmBetween } from "./globe.js";
 import { harboursHeldBy, homePortOf, offshoreOf, orderFleets } from "./naval.js";
 import { nameKey } from "./parties.js";
@@ -62,7 +61,7 @@ export const admiralty = (run, { played = new Set() } = {}) => {
       if (fresh.length === 0) return;
       given += orderFleets(run, owner, fresh.map((ship) => ship.id), { ...order, by: "staff" }).length;
     };
-    const strength = (ships) => ships.reduce((sum, ship) => sum + (isWarship(ship) ? ship.strength * ship.quality * ship.attack : 0), 0);
+    const strength = (ships) => ships.reduce((sum, ship) => sum + (ship.fig.armed ? ship.strength * ship.quality * ship.attack : 0), 0);
     const enemyFleets = run.fleets.filter((ship) => !ship.gone && foeKeys.has(ship.key));
     const ours = strength(mine);
     const theirs = strength(enemyFleets);
@@ -70,11 +69,12 @@ export const admiralty = (run, { played = new Set() } = {}) => {
     // What is to be covered: its troops at sea, and its transports under way with troops aboard.
     const cover = [];
     for (const troop of run.troops) if (!troop.gone && troop.key === key && troop.region < 0 && !troop.aboard) cover.push(troop.id);
-    for (const ship of mine) if (ship.kind === "transports" && ship.cargo.length > 0) cover.push(ship.id);
+    for (const ship of mine) if (ship.cargo.length > 0) cover.push(ship.id);
     cover.sort();
-    const escorts = free.filter((ship) => ship.kind === "escorts");
-    const line = free.filter((ship) => ship.kind === "battleline");
-    const subs = free.filter((ship) => ship.kind === "submarines");
+    // (By role, the staff's hint: its hidden raiders, its screen, and the rest of its warships its battle line.)
+    const subs = free.filter((ship) => ship.fig.armed && ship.fig.hidden);
+    const escorts = free.filter((ship) => ship.fig.armed && !ship.fig.hidden && ship.fig.role === "escort");
+    const line = free.filter((ship) => ship.fig.armed && !ship.fig.hidden && ship.fig.role !== "escort" && !(ship.fig.lift > 0));
     let screen = [];
     if (cover.length > 0) {
       screen = escorts.length > 0 ? escorts.slice(0, Math.max(1, Math.ceil(escorts.length / 2))) : line.slice(0, 1);
@@ -84,7 +84,7 @@ export const admiralty = (run, { played = new Set() } = {}) => {
     // The enemy it can reach with the most coast: whom it blockades.
     const target = blockadeTarget(run, owner, foes, home);
     // (Sent after the enemy's warships nearest its own waters: from there it goes for whichever of them is nearest.)
-    const prey = nearestOf(run, enemyFleets.filter((ship) => isWarship(ship) || ship.state !== "in-port"), home ?? [mine[0].lng, mine[0].lat]);
+    const prey = nearestOf(run, enemyFleets.filter((ship) => ship.fig.armed || ship.state !== "in-port"), home ?? [mine[0].lng, mine[0].lat]);
     if (prey && ours >= ATTACK_ODDS * theirs) give(spare(line), { kind: "attack", to: [prey.lng, prey.lat] });
     else if (target && ours >= BLOCKADE_ODDS * theirs) give(spare(line), { kind: "blockade", against: target });
     else if (home) give(spare(line), { kind: "patrol", to: home });
@@ -93,16 +93,16 @@ export const admiralty = (run, { played = new Set() } = {}) => {
     // (The enemy's troops at sea: those sailing by themselves, and his transports laden with them.)
     const convoys = [
       ...run.troops.filter((troop) => !troop.gone && foeKeys.has(troop.key) && troop.region < 0 && !troop.aboard && !troop.flight),
-      ...enemyFleets.filter((ship) => ship.kind === "transports" && ship.cargo.length > 0),
+      ...enemyFleets.filter((ship) => ship.cargo.length > 0),
     ];
     const convoy = nearestOf(run, convoys, home ?? [mine[0].lng, mine[0].lat]);
-    const hunted = nearestOf(run, enemyFleets.filter((ship) => ship.kind === "submarines"), home ?? [mine[0].lng, mine[0].lat]);
+    const hunted = nearestOf(run, enemyFleets.filter((ship) => ship.fig.hidden), home ?? [mine[0].lng, mine[0].lat]);
     if (convoy) give(rest, { kind: "hunt", to: [convoy.lng, convoy.lat] });
     else if (hunted) give(rest, { kind: "attack", to: [hunted.lng, hunted.lat] });
     else if (target && ours >= BLOCKADE_ODDS * theirs) give(rest, { kind: "blockade", against: target });
     else if (home) give(rest, { kind: "patrol", to: home });
     for (const ship of free) {
-      if (ship.kind === "transports" && ship.cargo.length === 0 && !(ship.order && LIVE.has(ship.order.state))) give([ship], { kind: "port" });
+      if (!ship.fig.armed && ship.cargo.length === 0 && !(ship.order && LIVE.has(ship.order.state))) give([ship], { kind: "port" });
     }
   }
   return given;

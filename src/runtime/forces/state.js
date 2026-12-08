@@ -143,7 +143,8 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, NAVAL_KINDS, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { roleOf } from "./arms.js";
 import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
 import { readCells, writeCells } from "./tree/painted.js";
@@ -956,17 +957,18 @@ export const withKnownPlans = (forces, plans) => {
   return read(known.length > 0 ? { ...rest, known } : rest);
 };
 
-// Ships a country is building: [{ owner, kind, since, days, near? }], each launched as a fleet `days` after `since`.
+// Ships a country is building: [{ owner, kind, unitType?, since, days, near? }] (`kind` its role, `unitType` its type), each launched as a fleet `days` after `since`.
 const YARDS_MOST = 600;
 const yardsOf = (value) => {
   const out = [];
   for (const entry of list(value)) {
     const owner = clean(entry?.owner);
-    const kind = NAVAL_KINDS.includes(entry?.kind) ? entry.kind : "";
+    const kind = roleOf(entry?.kind);
+    const unitType = clean(entry?.unitType, 60);
     const days = Math.round(numberIn(entry?.days, 0, 3650, -1));
     if (!owner || !kind || days < 0 || out.length >= YARDS_MOST) continue;
     const near = pointOf(entry?.near);
-    out.push({ owner, kind, since: clean(entry?.since, 40), days, ...(near ? { near } : {}) });
+    out.push({ owner, kind, ...(unitType ? { unitType } : {}), since: clean(entry?.since, 40), days, ...(near ? { near } : {}) });
   }
   return out;
 };
@@ -975,23 +977,16 @@ const yardsOf = (value) => {
 // side commanded at its end, for the turn to keep and tell and the map to draw. null where nothing was fought at sea.
 const SEA_BATTLES_MOST = 40;
 const BLOCKADED_MOST = 40;
-const COMMAND_MOST = 2000;
 const seasOf = (value) => {
   if (!isRecord(value)) return null;
   const battles = list(value.battles).filter(isRecord).slice(-SEA_BATTLES_MOST);
   const blockades = list(value.blockades).filter((entry) => isRecord(entry) && clean(entry.country)).slice(0, BLOCKADED_MOST);
-  const command = [];
-  for (const row of list(value.command)) {
-    const owner = clean(row?.[0]);
-    const [lng, lat, km] = [Number(row?.[1]), Number(row?.[2]), Number(row?.[3])];
-    if (!owner || !Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90 || !(km > 0) || command.length >= COMMAND_MOST) continue;
-    command.push([owner, round(lng, 1e4), round(lat, 1e4), Math.round(km)]);
-  }
+  // (The water each warship commanded was kept here for the map's discs: drawn no more, kept no more.)
   // (Fleets a save kept on land, moved or struck off as it was first read and not yet told: begin.js berthFleets. The
   // run that next fights tells them, dated; told, they are kept no more.)
   const log = list(value.log).filter((entry) => isRecord(entry) && (entry.k === "berthed" || entry.k === "struck") && !clean(entry.date) && clean(entry.owner))
     .slice(0, BERTH_NOTES_MOST).map((entry) => ({ k: entry.k, owner: clean(entry.owner), name: clean(entry.name, 80), kind: clean(entry.kind, 40) }));
-  return { battles, blockades, command, ...(log.length > 0 ? { log } : {}) };
+  return { battles, blockades, ...(log.length > 0 ? { log } : {}) };
 };
 const BERTH_NOTES_MOST = 60;
 

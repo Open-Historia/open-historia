@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 import { createGround } from "../../runtime/forces/ground.js";
 import { holdersOf, relationsOf } from "../../runtime/forces/parties.js";
-import { worldOf } from "../../runtime/forces/testKit.js";
+import { worldOf, armsOfEra } from "../../runtime/forces/testKit.js";
 import { rehearsalShade, supplyShade } from "./forcesShade.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 
@@ -52,7 +52,7 @@ test("supply's shading reads the command of the sea as the engine does: ground o
   const ground = createGround(kit.atlas, holders, {});
   const relations = relationsOf({ wars: [{ status: "active", sideA: ["Aland"], sideB: ["Isla"] }] });
   const shadeOf = (fleets) => {
-    const { shade } = supplyShade({ atlas: kit.atlas, holders, ground, relations, player: "Aland", fleets });
+    const { shade } = supplyShade({ atlas: kit.atlas, holders, ground, relations, player: "Aland", fleets, unitTypes: armsOfEra(2).types });
     return Object.fromEntries(shade.features.map((feature) => [feature.properties.region, feature.properties.kind]))[overseas] ?? "";
   };
   const [lngA, latA] = kit.place(1, 3);

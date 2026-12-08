@@ -41,6 +41,7 @@
 
 import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
+import { PLAIN_SHIPPING, normalizeShipping } from "../unitTypeSets.js";
 import { createSkies, frozenOn, groundOf, iceOf, skyOn, tireDay, weatherLossOf } from "./conditions.js";
 import { createDirector } from "./director.js";
 import { giveDueParts } from "./deploy.js";
@@ -138,6 +139,8 @@ const terrainOf = (atlas, areas) => {
 //   seaOpen          (owner) => false where a blockade the world records as the period begins shuts its whole coast
 //                    (Game/AI/forcesTurnCore.js seaOpenOf of world.blockades). Read with the fleets' command of each
 //                    coast in the one place a coast is open or closed: naval.js commandSea, run.seaOpenAt
+//   shipping         { km, lift, feeds }: the scenario's merchant shipping (runtime/unitTypeSets.js), which carries
+//                    troops that sail by themselves and feeds an army through a port
 //   seaWorthOf       (owner) => what its ships are worth against an ordinary country's (1); 0 where it has no navy
 //   seas             the seas the map names: [{ name, aliases, point: [lng, lat] }], for the story's orders to a sea and
 //                    for what a battle at sea is called (naval.js)
@@ -441,7 +444,9 @@ export const createForcesRun = (input = {}, from = null) => {
   }
   // The fleets, and those aboard them (naval.js).
   const seaWorthOf = typeof input.seaWorthOf === "function" ? input.seaWorthOf : () => 1;
-  enlistFleets(run, stored, { figuresOf, qualityOf: (owner) => seaWorthOf(owner), daysSince: input.daysSince });
+  // (What each fleet can do is its unit type's, and merchant shipping the scenario's: runtime/unitTypeSets.js armsOf.)
+  run.merchant = normalizeShipping(input.shipping) ?? PLAIN_SHIPPING;
+  enlistFleets(run, stored, { unitTypes: input.unitTypes, qualityOf: (owner) => seaWorthOf(owner), daysSince: input.daysSince });
   // What a country can carry by sea is its transports' where the game keeps navies, its shipping where it does not.
   run.seaWorthOf = seaWorthOf;
   run.naviesKept = input.navies === true;

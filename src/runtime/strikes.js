@@ -170,8 +170,8 @@ export const pickStrikeOrigin = ({ weapon, owner, to = null, markers = [], units
     const dy = Number(entry.lat) - to.lat;
     return dx * dx + dy * dy;
   };
-  const fleets = list(afloat).filter((entry) => mine(entry) && entry.kind !== "transports");
-  const submarines = fleets.filter((entry) => entry.kind === "submarines");
+  const fleets = list(afloat).filter((entry) => mine(entry) && entry.kind !== "transports" && entry.kind !== "transport");
+  const submarines = fleets.filter((entry) => entry.kind === "submarines" || entry.kind === "submarine");
   const wings = list(units).filter((entry) => mine(entry) && entry.type === "air");
   const military = list(markers).filter((entry) => mine(entry)
     && !["destroyed", "abandoned"].includes(clean(entry?.status))

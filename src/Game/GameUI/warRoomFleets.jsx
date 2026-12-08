@@ -16,8 +16,8 @@
 // ask: the room (forcesRoom.jsx) sends every order through runtime/forcesWrites.js.
 
 import React, { useEffect, useState } from "react";
-import { fleetKindName } from "../../runtime/forces/fleetNames.js";
-import { NAVAL_KINDS } from "../../runtime/forces/constants.js";
+import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
+import { isTransport } from "../../runtime/forces/fleets.js";
 import { useWarRoom } from "../Map/warRoomStore.js";
 import { besideRailStyle } from "./warRoomFortify.jsx";
 import { BONE, BONE_SOFT, STEEL, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
@@ -60,17 +60,19 @@ const Heading = ({ children, style = null }) => (
 );
 
 // A fleet's name as the player reads it: its own, else its country's and its ships'.
-export const fleetTitle = (fleet, era) => fleet.name || `${fleet.owner} ${fleetKindName(fleet.kind, era)}`;
+//   types   the scenario's unit types: a fleet is called by the name its scenario gives its type of ship
+export const fleetTitle = (fleet, types) => fleet.name || `${fleet.owner} ${fleetTypeName(types, fleet).toLowerCase()}`;
 
 //   fleets     the player's fleets (runtime/forces/fleets.js); picked, the id of the one picked out
 //   enemies    the countries the player is at war with
 //   cover      what the player has at sea to escort: { transports: [ids], troops: [ids] }
 //   landing    how many of the player's formations are picked out in the room, to land
-//   era        the game's age, for what its ships are called
+//   types      the scenario's unit types (runtime/unitTypeSets.js armsOf): what its ships are called, and the sea
+//              types the player's country may build (`buildable`)
 //   locked     nothing can be ordered now
 //   tool, station   the tool in hand, and what a click orders for the fleet
 //   onPick(id), onOrder(order | null), onPlace("patrol" | "attack" | "hunt" | "landing"), onBuild(kind, count), onClose()
-export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing, era, locked, tool, station, onPick, onOrder, onPlace, onBuild, onClose }) => {
+export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing, types = [], buildable = [], locked, tool, station, onPick, onOrder, onPlace, onBuild, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
   const fleet = fleets.find((entry) => entry.id === picked) ?? null;
   // The first is picked out while none is (and when the one picked is gone).
@@ -78,12 +80,11 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
     if (!fleet && fleets.length > 0) onPick(fleets[0].id);
   }, [fleet, fleets, onPick]);
   const [enemy, setEnemy] = useState("");
-  const [kind, setKind] = useState("battleline");
+  const [kind, setKind] = useState("");
   const target = enemies.includes(enemy) ? enemy : enemies[0] ?? "";
-  const kinds = NAVAL_KINDS.filter((each) => each !== "submarines" || era >= 2);
-  const building = kinds.includes(kind) ? kind : kinds[0];
+  const building = buildable.some((type) => type.id === kind) ? kind : buildable[0]?.id ?? "";
   const carrying = fleet?.cargo?.length > 0;
-  const warship = fleet && fleet.kind !== "transports";
+  const warship = fleet && !isTransport(fleet);
   const off = locked || !fleet || carrying;
   const placing = (kindOf) => tool === "fleet" && station === kindOf;
   const covering = [...cover.transports, ...cover.troops];
@@ -106,7 +107,7 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
             onClick={() => onPick(entry.id)}
             style={{ ...trayStyle(entry.id === picked), alignItems: "baseline", color: BONE, cursor: "pointer", display: "flex", gap: "0.45rem", padding: "0.3rem 0.45rem", textAlign: "left" }}
           >
-            <span data-no-translate style={{ flex: 1, fontSize: "0.78rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fleetTitle(entry, era)}</span>
+            <span data-no-translate style={{ flex: 1, fontSize: "0.78rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fleetTitle(entry, types)}</span>
             <span style={{ ...softText, flex: "0 0 auto" }}>{Math.round(entry.strength)}% · <OrderWord fleet={entry} /></span>
           </button>
         ))}
@@ -151,20 +152,24 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
           </div>
         </>
       )}
-      <Heading style={{ marginTop: "0.2rem" }}>Shipyards</Heading>
-      <div style={{ display: "flex", gap: "0.35rem" }}>
-        <select data-no-translate value={building} disabled={locked} onChange={(event) => setKind(event.target.value)} aria-label="The ships to build" style={selectStyle}>
-          {kinds.map((each) => <option key={each} value={each}>{fleetKindName(each, era)}</option>)}
-        </select>
-        <button type="button" className="oh-tap" data-oh-war-room-fleet-order="build" disabled={locked} onClick={() => onBuild(building, 1)} style={smallKey(false, locked)}>Lay down</button>
-      </div>
+      {buildable.length > 0 && (
+        <>
+          <Heading style={{ marginTop: "0.2rem" }}>Shipyards</Heading>
+          <div style={{ display: "flex", gap: "0.35rem" }}>
+            <select data-no-translate value={building} disabled={locked} onChange={(event) => setKind(event.target.value)} aria-label="The ships to build" style={selectStyle}>
+              {buildable.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
+            </select>
+            <button type="button" className="oh-tap" data-oh-war-room-fleet-order="build" disabled={locked} onClick={() => onBuild(building, 1)} style={smallKey(false, locked)}>Lay down</button>
+          </div>
+        </>
+      )}
     </div>
   );
 };
 
 // The player's fleets, for the drawer: nothing when there are none.
 //   onPick(id)   the fleet is picked out on the plate beside the rail
-export const FleetsList = ({ fleets, picked, era, onPick }) => {
+export const FleetsList = ({ fleets, picked, types = [], onPick }) => {
   if (fleets.length === 0) return null;
   return (
     <>
@@ -173,7 +178,7 @@ export const FleetsList = ({ fleets, picked, era, onPick }) => {
       {fleets.map((fleet) => (
         <div key={fleet.id} data-oh-war-room-fleet={fleet.id} style={{ ...trayStyle(fleet.id === picked), display: "flex", gap: "0.55rem", marginTop: "0.3rem", padding: "0.4rem 0.5rem" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div data-no-translate style={{ fontSize: "0.8rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fleetTitle(fleet, era)}</div>
+            <div data-no-translate style={{ fontSize: "0.8rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fleetTitle(fleet, types)}</div>
             <div style={softText}>{Math.round(fleet.strength)}% strength · <OrderWord fleet={fleet} /></div>
             <div style={softText}><OrderLine fleet={fleet} /></div>
           </div>

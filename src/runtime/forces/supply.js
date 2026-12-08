@@ -45,7 +45,7 @@
 // Pure, and runs in bare node.
 
 import { acrossLink, heapPop, heapPush, linkPlace, samplesOf } from "./atlas.js";
-import { CORRIDOR_COST, CORRIDOR_KM, CORRIDOR_TROOPS_KM, FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, PORT_FEEDS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, TRIAL_FIDELITY, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
+import { CORRIDOR_COST, CORRIDOR_KM, CORRIDOR_TROOPS_KM, FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, TRIAL_FIDELITY, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
 import { kmBetween, offsetBy, pointBetween } from "./globe.js";
 import { foesNear } from "./nearby.js";
 import { nameKey } from "./parties.js";
@@ -733,7 +733,7 @@ export const feedTroops = (run) => {
     }
   }
   for (const { troops, ports } of bySea.values()) {
-    const room = ports * PORT_FEEDS[run.era];
+    const room = ports * run.merchant.feeds;
     if (troops.length <= room) continue;
     for (const troop of troops) troop.feed *= room / troops.length;
   }  // (The ground changes after the morning: asked again, at the places, the next time.)

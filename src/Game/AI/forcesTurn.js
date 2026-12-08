@@ -36,7 +36,8 @@ import { fliesAsAircraft } from "../../runtime/strikes.js";
 import { storyBomb } from "../../runtime/forces/air.js";
 import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
-import { ORDINARY, unitFigures } from "../../runtime/unitTypes.js";
+import { ORDINARY, findUnitType, unitFigures } from "../../runtime/unitTypes.js";
+import { armsOf, typeOfRole } from "../../runtime/unitTypeSets.js";
 import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION, STARVING_LOSS, TRIAL_FIDELITY } from "../../runtime/forces/constants.js";
 import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
@@ -232,10 +233,13 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
 
 // The world's air wings as the forces engine flies them (forces/air.js): its air units on the map, at their bases, with
 // what their type makes of them (runtime/unitTypes.js) and the mission a player gave one.
-export const wingsOf = (world) => list(world?.units)
+//   unitTypes   the types the war is fought with (runtime/unitTypeSets.js armsOf): a wing of none of them is of its
+//               country's fighter type, and reaches as far as that does
+export const wingsOf = (world, unitTypes = world?.unitTypes) => list(world?.units)
   .filter((unit) => fold(unit?.type) === "air" && Number(unit?.strength) > 0 && Number.isFinite(Number(unit?.lng)) && Number.isFinite(Number(unit?.lat)) && fold(unit?.status) !== "pending")
   .map((unit) => {
     const figures = unitFigures(world?.unitTypes, unit);
+    const type = findUnitType(unitTypes, unit.unitType) ?? typeOfRole(unitTypes, "fighter", { base: "air", owner: clean(unit.ownerCode ?? unit.owner) });
     return {
       id: clean(unit.id),
       owner: clean(unit.ownerCode ?? unit.owner),
@@ -245,6 +249,7 @@ export const wingsOf = (world) => list(world?.units)
       ...(clean(unit.mission) ? { mission: clean(unit.mission), by: "player" } : {}),
       attack: Number(figures?.attack) > 0 ? Number(figures.attack) : 1,
       toughness: Number(figures?.toughness) > 0 ? Number(figures.toughness) : 1,
+      ...(Number(type?.range) > 0 ? { range: Number(type.range) } : {}),
       ...(figures !== ORDINARY ? { own: true } : {}),
     };
   });
@@ -287,6 +292,9 @@ export const wingsOf = (world) => list(world?.units)
 //            ({ land, sea, air, ask, answers }: runtime/forces/advised.js; Game/AI/advisorAutopilot.js advisedForces)
 export const forcesInput = ({ advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, fidelity = FULL_FIDELITY, navies = false, air = false, bombs = [] } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
+  // (The ships and aircraft the war is fought with are the scenario's unit types, an old save's carried-over set among
+  // them, and its merchant shipping: runtime/unitTypeSets.js.)
+  const arms = armsOf(world, { era, date: fromDate });
   const moments = forcesMoments({ events, warsBefore: world.wars, warsAfter, postures, fromDate, days: span.days, dayOf: span.dayOf, orderOwners });
   const byDay = new Map();
   for (const moment of moments) (byDay.get(moment.day) ?? byDay.set(moment.day, []).get(moment.day)).push(moment);
@@ -364,7 +372,8 @@ export const forcesInput = ({ advised = null, world = {}, atlas, cities = [], re
     seas,
     navies: navies === true,
     // The air over the war (forces/air.js): the world's air wings, what each country's air arm is worth, and the bombs.
-    wings: air === true ? wingsOf(world) : [],
+    wings: air === true ? wingsOf(world, arms.unitTypes) : [],
+    shipping: arms.shipping,
     airOf: (owner) => (air !== true ? 0 : military ? airWorth(militaryOf(owner)) : 1),
     airArms: air === true,
     bombs: air === true ? list(bombs) : [],
@@ -378,7 +387,7 @@ export const forcesInput = ({ advised = null, world = {}, atlas, cities = [], re
     qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
-    unitTypes: world.unitTypes,
+    unitTypes: arms.unitTypes,
     mixOf: (owner) => (military ? mixOf(militaryOf(owner)) : null),
     // (As many more or fewer as its edge's reserves say: tilt.js.)
     armySizeOf: (owner) => Math.round(armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1) * edgeFor(owner).reserves),

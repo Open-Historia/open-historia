@@ -40,6 +40,7 @@
 // A country may say otherwise for itself: its military stats (militaryStats.js).
 
 import { gameDateYear } from "./gameDates.js";
+import { normalizeShipping } from "./unitTypeSets.js";
 import { normalizeWarOutcomes } from "./warOutcomes.js";
 
 export const WAR_MECHANICS = Object.freeze(["fatigue", "weather", "terrain", "walls", "muster", "military", "air", "supply", "attrition", "marching"]);
@@ -118,6 +119,9 @@ export const normalizeWarSettings = (value) => {
     muster: normalizeMusterPoints(value.muster),
     ...(outcomes.length > 0 ? { outcomes } : {}),
     ...(seaMarks.length > 0 ? { seaMarks } : {}),
+    // (Where its sea and air unit types came from, and its merchant shipping: runtime/unitTypeSets.js.)
+    ...(typeof value.arms === "string" && value.arms.trim() ? { arms: value.arms.trim().slice(0, 60) } : {}),
+    ...(normalizeShipping(value.shipping) ? { shipping: normalizeShipping(value.shipping) } : {}),
     ...(normalizeWarfare(value.warfare) ? { warfare: normalizeWarfare(value.warfare) } : {}),
   };
 };

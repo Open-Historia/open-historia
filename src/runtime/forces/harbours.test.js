@@ -9,7 +9,7 @@ import { berthFleets, navalBasesOf, raiseStandingNavies } from "./begin.js";
 import { fleetCourse, harboursHeldBy, opensOnSea } from "./naval.js";
 import { atOpenSea, harboursOf } from "./sealanes.js";
 import { emptyForces, normalizeForces } from "./state.js";
-import { war, worldOf } from "./testKit.js";
+import { armsOfEra, war, worldOf } from "./testKit.js";
 
 const square = (id, west, south, east, north) => ({ id, name: id, geometry: { type: "Polygon", coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]] } });
 const harboursOfRegion = (atlas, id) => {
@@ -83,7 +83,7 @@ test("a navy is based on the water its country has its ports and the most of its
   const bases = navalBasesOf(world.atlas, "Aland", { cities: [capital, port], holderOf, seat: capital });
   assert.ok(bases.length > 0);
   assert.ok(bases[0].lng < world.place(2, 1)[0], `based on the ocean, by its port (${bases[0].lng})`);
-  const forces = raiseStandingNavies(emptyForces(), { atlas: world.atlas, cities: [capital, port], holderOf, weightOf: () => 8, era: 2 });
+  const forces = raiseStandingNavies(emptyForces(), { atlas: world.atlas, cities: [capital, port], holderOf, weightOf: () => 8, unitTypes: armsOfEra(2).types });
   const fleets = forces.fleets.filter((fleet) => fleet.owner === "Aland");
   assert.ok(fleets.length >= 2);
   for (const fleet of fleets) {
@@ -102,7 +102,7 @@ test("on the world's own map Poland's navy lies on the Baltic, and nobody's flee
   const cities = read("cities.geojson").features.map((feature) => ({ name: feature.properties.city ?? feature.properties.name, lng: feature.geometry.coordinates[0], lat: feature.geometry.coordinates[1], population: feature.properties.population ?? 0, capital: Boolean(feature.properties.capital) }));
   const atlas = buildAtlas(regions);
   const holderOf = (region) => owners.get(atlas.regions[region].id) ?? "";
-  const forces = raiseStandingNavies(emptyForces(), { atlas, cities, holderOf, weightOf: () => 6, era: 3 });
+  const forces = raiseStandingNavies(emptyForces(), { atlas, cities, holderOf, weightOf: () => 6, unitTypes: armsOfEra(3).types });
   const polish = forces.fleets.filter((fleet) => fleet.owner === "Poland");
   assert.ok(polish.length > 0);
   for (const fleet of polish) {

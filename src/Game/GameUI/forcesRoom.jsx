@@ -92,6 +92,9 @@ import { ForcesRail } from "./forcesRail.jsx";
 import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
+import { isTransport } from "../../runtime/forces/fleets.js";
+import { mayFieldUnitType } from "../../runtime/unitTypes.js";
+import { armsOf } from "../../runtime/unitTypeSets.js";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
 import { ALARM, BONE, BONE_FAINT, BONE_SOFT, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 import { useTurnRunning } from "./useTurnRunning.js";
@@ -363,6 +366,10 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     if (open && pickedOwn.length !== picked.length) setWarRoom({ picked: pickedOwn });
   }, [open, picked, pickedOwn]);
   const era = view?.era ?? 2;
+  // The unit types the war at sea and in the air is fought with (the scenario's own, an old save's carried-over set
+  // among them: runtime/unitTypeSets.js), and of them the sea types the player's country may build.
+  const armTypes = useMemo(() => armsOf(world, { era, date: game?.gameDate }).unitTypes, [world?.unitTypes, world?.warSettings, era, game?.gameDate]);
+  const seaBuildable = useMemo(() => armTypes.filter((type) => type.base === "naval" && mayFieldUnitType(type, player)), [armTypes, player]);
   const men = useMemo(() => Math.round(mine.reduce((sum, formation) => sum + (formation.strength / 100) * MEN_PER_FORMATION[era], 0) / 1000) * 1000, [mine, era]);
   const strength = mine.length > 0 ? Math.round(mine.reduce((sum, formation) => sum + formation.strength, 0) / mine.length) : 0;
   const fieldable = useMemo(() => (view && player ? armySizeOf(view.weightOf(player)) : 0), [view, player]);
@@ -439,8 +446,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       player,
       // (Whose fleets command which water: a coast shut to the player's shipping brings no supply in.)
       fleets: forces?.fleets,
+      unitTypes: armTypes,
     })
-    : null), [supplyOn, ground, view, player, world?.wars, forces?.lines, forces?.fleets]);
+    : null), [supplyOn, ground, view, player, world?.wars, forces?.lines, forces?.fleets, armTypes]);
   useEffect(() => {
     setWarRoom({ supplyShade: open ? supply?.shade ?? null : null });
   }, [open, supply]);
@@ -466,7 +474,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     return [...found].sort();
   }, [world?.wars, player]);
   const fleetCover = useMemo(() => ({
-    transports: fleets.filter((fleet) => fleet.kind === "transports" && (fleet.cargo?.length > 0 || (fleet.order?.kind === "transport" && (fleet.order.state === "standing" || fleet.order.state === "under-way")))).map((fleet) => fleet.id),
+    transports: fleets.filter((fleet) => isTransport(fleet) && (fleet.cargo?.length > 0 || (fleet.order?.kind === "transport" && (fleet.order.state === "standing" || fleet.order.state === "under-way")))).map((fleet) => fleet.id),
     troops: forces ? forces.formations.filter((formation) => formation.state === "at-sea" && nameKey(formation.owner) === nameKey(player)).map((formation) => formation.id) : NO_ROWS,
   }), [fleets, forces, player]);
   const wings = useMemo(() => (aircraft && world ? airUnitsOf(world, player) : NO_ROWS), [aircraft, world, player]);
@@ -1300,7 +1308,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           enemies={enemies}
           cover={fleetCover}
           landing={pickedOwn.length}
-          era={era}
+          types={armTypes}
+          buildable={seaBuildable}
           locked={locked}
           tool={tool}
           station={station}
@@ -1710,7 +1719,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                 {/* What the player's agents have carried off of other countries' plans (forcesIntel.jsx). */}
                 <ForcesIntel world={world} game={game} forces={forces} view={view} names={names} act={act} locked={locked} />
 
-                <FleetsList fleets={fleets} picked={pickedFleet} era={era} onPick={pickFleet} />
+                <FleetsList fleets={fleets} picked={pickedFleet} types={armTypes} onPick={pickFleet} />
                 <AircraftList orders={strikesWaiting} flown={strikesFlown} names={wingName} onPick={pickWing} />
                 <LinesList world={world} country={player} gameDate={game?.gameDate} locked={locked} onStop={(id) => orderWith(sendFortifyOp, { op: "unfortify", id })} />
               </>

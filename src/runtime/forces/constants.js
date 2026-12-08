@@ -34,8 +34,8 @@ export const ADVANCE_KM = Object.freeze({
 });
 // By rail, along a supply line its own country has laid, with no enemy near. None before the railway.
 export const RAIL_KM = Object.freeze([0, 0, 300, 500]);
-// By sea, harbour to harbour: galleys and coasters, sail, steam, sealift. Loading and landing are in the figure.
-export const SEALIFT_KM = Object.freeze([110, 170, 400, 650]);
+// (By sea, harbour to harbour, a formation goes as fast as its scenario's merchant shipping sails: runtime/
+// unitTypeSets.js `shipping`, read by the run as run.merchant. No table of it by era is kept.)
 // A forced march: this much faster, and it tires and eats this much more.
 export const FORCED_PACE = 1.3;
 export const FORCED_COST = 1.5;
@@ -250,10 +250,8 @@ export const FORWARD_KM = Object.freeze([20, 25, 40, 60]);
 export const SUPPLY_FULL_KM = Object.freeze([150, 250, 500, 800]);
 export const SUPPLY_FAR = 3;
 export const SUPPLY_LEAST = 0.35;
-// A line that comes in by sea feeds this many formations in full for each port it has; more share it out. Four
-// times what it was, with the armies (muster.js FORMATIONS_PER_POINT): a country's army overseas is fed as well as
-// it was against its size.
-export const PORT_FEEDS = Object.freeze([24, 40, 80, 160]);
+// (A line that comes in by sea feeds so many formations in full for each port it has, more sharing it out: the
+// scenario's merchant shipping's `feeds`, runtime/unitTypeSets.js.)
 // Below this many days of stock a formation fights and moves the worse for it, down to these at none.
 export const LOW_STOCK_DAYS = 3;
 export const STARVED_ATTACK = 0.25;
@@ -375,34 +373,10 @@ export const IDLE_WAKE_OF_SEEK = 1.25;
 
 // ---- the war at sea (fleets.js, naval.js, admiralty.js) -------------------------------------
 // "lets build a full naval war system into the war engine" (the owner, 2026-11-29). A fleet is a formation at sea:
-// a squadron of one kind of ship, of a country, under orders, fought on the same days as the troops ashore.
-//   battleline   the heavy ships: galleys of war, ships of the line, battleships, a carrier's group
-//   escorts      the light ships that screen the rest and hunt submarines: frigates, cruisers, destroyers
-//   submarines   from 1850 on: raiders of shipping, hard to bring to battle, easy prey for escorts
-//   transports   troopships: they carry land formations and put them ashore, and fight nobody
-export const NAVAL_KINDS = Object.freeze(["battleline", "escorts", "submarines", "transports"]);
-// The kinds a country of each era builds, in the shares its navy is raised in.
-export const NAVY_MIX = Object.freeze([
-  Object.freeze({ battleline: 0.5, escorts: 0.3, transports: 0.2 }),
-  Object.freeze({ battleline: 0.45, escorts: 0.35, transports: 0.2 }),
-  Object.freeze({ battleline: 0.3, escorts: 0.35, submarines: 0.2, transports: 0.15 }),
-  Object.freeze({ battleline: 0.25, escorts: 0.4, submarines: 0.2, transports: 0.15 }),
-]);
-// What each kind is worth in a fight at sea, against battleline at 1: what it brings, and what it takes to sink it.
-export const SEA_ATTACK = Object.freeze({ battleline: 1.6, escorts: 0.8, submarines: 1, transports: 0 });
-export const SEA_DEFENCE = Object.freeze({ battleline: 1.4, escorts: 0.8, submarines: 0.6, transports: 0.4 });
-// Escorts are this much better against submarines, and submarines this much better against transports and troops at sea.
-export const HUNTS_SUBMARINES = 2.5;
-export const PREYS_ON_SHIPPING = 2;
-// Kilometres a day under way: oars, sail, steam, turbines (the old war at sea's, runtime/naval/engine.js). Submarines
-// a little slower, transports a little slower again.
-export const FLEET_KM = Object.freeze([130, 200, 480, 750]);
-export const KIND_PACE = Object.freeze({ battleline: 1, escorts: 1.15, submarines: 0.7, transports: 0.85 });
-// How near two hostile fleets come before they may meet (a fleet at sea finds another only within sight, by scouts,
-// by aircraft), and how far a fleet commands the water about it: what passes there is its to stop, and a coast within
-// it is closed to its enemy's shipping (the old war at sea's reach, NAVAL_REACH_KM).
-export const SEA_CONTACT_KM = Object.freeze([60, 100, 180, 300]);
-export const COMMAND_KM = Object.freeze([150, 300, 600, 900]);
+// a squadron of one type of ship, of a country, under orders, fought on the same days as the troops ashore.
+// "dont do the 'eras' thing" (the owner, 2026-12-07): what a ship is, how fast it sails, how far its guns reach, what
+// it carries and how long it takes to build is said by its scenario's unit type (runtime/unitTypes.js, arms.js), and
+// no table here is by era. What is left here are the rules every ship fights by, whatever it is.
 // A fleet sent to attack goes after the enemy this many times its command away; nearer than its contact it is upon him.
 export const SORTIE_COMMANDS = 3;
 // A day's chance that hostile fleets in contact are brought to battle: the least, and up to this much more for the
@@ -426,17 +400,13 @@ export const CONVOY_LOSS = 18;
 export const DOCKYARD_PER_DAY = 1.2;
 // A fleet is in port within this of one of its side's harbours.
 export const PORT_KM = 30;
-// What a transport carries: land formations a transport fleet at full strength lifts.
-export const TRANSPORT_LIFT = Object.freeze([4, 6, 10, 12]);
 // The formations a fleet stands for, as a navy is raised: a country's navy is a fleet for so many points of its
 // weight, and never more than so many.
 export const FLEETS_PER_POINT = 0.5;
 export const NAVY_MOST = 24;
 export const FLEETS_MOST = 4000;
-// The days a fleet takes to build, by era: galleys in a season, battleships in years (a country at war builds faster
-// than this in its yards: these are the war's).
-export const BUILD_DAYS = Object.freeze([60, 120, 240, 300]);
-// A blockade is pressed from within COMMAND_KM of the blockaded coast; the coast is read at this many places at most.
+// A blockade is pressed from as near the blockaded coast as its ships hold the water; the coast is read at this many
+// places at most.
 export const BLOCKADE_STATIONS = 48;
 
 // ---- a line that gives and takes (front.js) -------------------------------------------------

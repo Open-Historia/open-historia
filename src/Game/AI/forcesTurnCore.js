@@ -40,10 +40,11 @@ import { normalizeBlockades, shortageOfBlockade } from "../../runtime/naval/bloc
 import { shortagesTogether, wearinessGoingIn, wearyShortage } from "../../runtime/warWeariness.js";
 import { normalizeWarResources, resourceShortage } from "../../runtime/warResources.js";
 import { describeUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js";
+import { armsOf } from "../../runtime/unitTypeSets.js";
 import { warWeatherOf } from "../../runtime/forces/warWeather.js";
 import { beginForces } from "../../runtime/forces/begin.js";
 import { LEAD_MEMBER_RULE } from "../../runtime/forces/coalition.js";
-import { fleetKindName } from "../../runtime/forces/fleetNames.js";
+import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { formationLineName, formationPhrase } from "../../runtime/forces/formationNames.js";
 import { FAIR_EDGE, edgeOfDifficulty, shortEdge } from "../../runtime/forces/tilt.js";
@@ -170,6 +171,9 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
   return {
     atlas,
     readers,
+    // (The unit types the war at sea and in the air is fought with: the scenario's own, with the figures an old save was
+    // already fighting with where it has never said. runtime/unitTypeSets.js)
+    unitTypes: armsOf(world, { era, date: clean(game?.gameDate) }).unitTypes,
     cities: list(front.map?.cities),
     era,
     military,
@@ -225,6 +229,7 @@ export const beginWith = (world, setting) => {
     menOf: setting.menOf,
     era: setting.era,
     navies: setting.navies,
+    unitTypes: setting.unitTypes,
     seaWorthOf: setting.seaWorthOf,
     // (A played country's army is never brought down when the armies of an older save are: forces/begin.js.)
     players: setting.players,
@@ -778,15 +783,17 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
     const atWar = new Set();
     for (const war of activeWars) for (const name of [...list(war.sideA), ...list(war.sideB)]) if (clean(name)) atWar.add(fold(name));
     const afloat = new Map();
+    // (Each by the name its scenario gives its type of ship.)
+    const seaTypes = armsOf(world, { era: Number.isFinite(Number(forecast.era)) ? Number(forecast.era) : 2, date: forecast.fromDate }).unitTypes;
     for (const fleet of list(result.forces?.fleets)) {
       if (!atWar.has(fold(fleet?.owner))) continue;
       const entry = afloat.get(fold(fleet.owner)) ?? afloat.set(fold(fleet.owner), { owner: clean(fleet.owner), kinds: new Map(), count: 0 }).get(fold(fleet.owner));
-      entry.kinds.set(fleet.kind, (entry.kinds.get(fleet.kind) ?? 0) + 1);
+      const called = fleetTypeName(seaTypes, fleet);
+      entry.kinds.set(called, (entry.kinds.get(called) ?? 0) + 1);
       entry.count += 1;
     }
     const navies = ordered([...afloat.values()], (entry) => [entry.owner], (entry) => entry.count);
-    const era = Number.isFinite(Number(forecast.era)) ? Number(forecast.era) : 2;
-    if (navies.length > 0) parts.push(listPart(navies, (names) => `Fleets at sea as the period ends: ${some(navies, (entry) => `${entry.owner}: ${[...entry.kinds].map(([kind, count]) => `${count} ${count === 1 ? "fleet" : "fleets"} of ${fleetKindName(kind, era)}`).join(", ")}`, names)}.`));
+    if (navies.length > 0) parts.push(listPart(navies, (names) => `Fleets at sea as the period ends: ${some(navies, (entry) => `${entry.owner}: ${[...entry.kinds].map(([kind, count]) => `${count} ${count === 1 ? "fleet" : "fleets"} of ${kind}`).join(", ")}`, names)}.`));
   }
 
   // How the countries nobody plays deployed their troops in the period: the formation each deployment was laid out

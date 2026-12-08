@@ -33,7 +33,8 @@ const collection = (features) => (features.length > 0 ? { type: "FeatureCollecti
 
 // The letter a counter carries for its kind, as a battlefield's troops carried it; a fleet's for its ships.
 export const FORMATION_GLYPH = Object.freeze({ infantry: "I", armor: "A", artillery: "G", garrison: "F" });
-export const FLEET_GLYPH = Object.freeze({ battleline: "B", escorts: "E", submarines: "U", transports: "T" });
+// (By its role: runtime/unitTypes.js SEA_ROLES.)
+export const FLEET_GLYPH = Object.freeze({ capital: "B", escort: "E", submarine: "U", carrier: "C", transport: "T", minelayer: "M" });
 // Orders that send formations somewhere, and the colour their line is drawn in.
 export const ORDER_COLOURS = Object.freeze({ move: "#2bc1f3", withdraw: "#2bc1f3", hold: "#2bc1f3", dig: "#2bc1f3", take: "#3ddc84", attack: "#ff6b6b" });
 // The colour of the ring a formation of the player's wears for its mode (none at ease).

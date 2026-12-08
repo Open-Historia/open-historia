@@ -313,6 +313,8 @@ import { EVENT_PLACES_RULE, findEventPlace, findEventPlaces, placesAsWritten, re
 import { normalizeEventPlaces } from "../../runtime/eventPlaces.js";
 import { describeTravelPace, eraOf, kmOnMap, seaShareOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
+import { armsOf, withArmsCarried } from "../../runtime/unitTypeSets.js";
+import { withFleetTypes } from "../../runtime/forces/begin.js";
 import { PLACEMENT_DIRECTIVE, describeApproximatePlacement, describeOtherKind, distanceKm as placementDistanceKm, hashText as placementHash, homeWaters, isOpenSea, nearestInteriorPoint, nearestSea, pointInGeometry, regionWithinContainer, resolvePlacement, resolveRegionPlacement, seasForMap } from "./placement.js";
 import { loadWorldCities } from "./worldCities.js";
 import { FOOTPRINT_KM, obstaclesOf, spaceOut } from "../../runtime/featureSpacing.js";
@@ -13850,6 +13852,20 @@ export const maybeBeginForces = async ({ move = false } = {}) => {
       });
       return written ? true : null;
     }
+    // A game played before ships and aircraft were unit types has the figures it was fighting with written into it
+    // once, as unit types of its own (runtime/unitTypeSets.js carriedOverSet), and each of its fleets made one of them.
+    const armsAt = { era: eraOf(String(bundle.game?.gameDate ?? ""), eraSettingOf(world)), date: String(bundle.game?.gameDate ?? "") };
+    if (begun(world) && armsOf(world, armsAt).carried) {
+      if (!sameGame()) return null;
+      let written = false;
+      await mutateWorldState((current) => {
+        if (!sameGame() || !begun(current) || !armsOf(current, armsAt).carried) return null;
+        written = true;
+        const typed = withArmsCarried(current, armsAt);
+        return { ...typed, forces: withFleetTypes(typed.forces, typed.unitTypes) };
+      });
+      return written ? true : null;
+    }
     if (begun(world)) return null;
     if (scenarioFrontsPending(world)) return "later";
     const unplayed = (Number(bundle.game?.round) || 1) === 1 && normalizeArray(world.simulationHistory).length === 0;
@@ -13865,7 +13881,8 @@ export const maybeBeginForces = async ({ move = false } = {}) => {
       written = true;
       // (A game moved over lets go its battlefields; one that only begins keeps its record as it was, with its
       // forces beside it, until a turn is fought. Either lets go the old land units and fleets carried over.)
-      return onBattlefields ? withTurnForces(current, made) : { ...current, forces: made.forces, formerUnits: [] };
+      // (With the unit types its ships and aircraft are of, where the scenario has never said: unitTypeSets.js.)
+      return withArmsCarried(onBattlefields ? withTurnForces(current, made) : { ...current, forces: made.forces, formerUnits: [] }, armsAt);
     });
     if (written) {
       logDebugEvent("turn", `Forces: ${made.forces.formations.length} formations stand on the map: ${made.carried.taken} carried over from the old engine, ${made.raised} raised at home.`, {

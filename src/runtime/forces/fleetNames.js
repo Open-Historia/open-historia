@@ -1,25 +1,21 @@
 /*! Open Historia — forces: what fleets are called © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// The kinds of ship a fleet is (fleets.js) as the player, the model and the story say them: by the name each has in
-// its age, and from any of its names back to the kind. Pure; it imports nothing, so that what reads the story's lines
-// (runtime/forceOrders.js) need load nothing more.
+// A fleet is called by its own name, else by the name its scenario gives its type of ship (runtime/unitTypes.js):
+// "War galley", "Carrier group", whatever the designer wrote. Nothing is called by its age, for nothing is read off a
+// date; and no word a story or a player writes is matched against a list of ship words: a type is found by its whole
+// name among the scenario's types (unitTypes.js findUnitType), or it is none.
+//
+// Pure; it imports nothing.
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
-// What each kind is called in an age: what the player and the model read, never the kind itself.
-const KIND_NAMES = Object.freeze({
-  battleline: ["war galleys", "ships of the line", "battleships", "a carrier group"],
-  escorts: ["light galleys", "frigates", "cruisers and destroyers", "destroyers and frigates"],
-  submarines: ["submarines", "submarines", "submarines", "submarines"],
-  transports: ["transports", "transports", "troopships", "amphibious ships"],
-});
-export const fleetKindName = (kind, era = 2) => KIND_NAMES[kind]?.[Math.max(0, Math.min(3, Math.round(Number(era) || 0)))] ?? "ships";
-// A kind as the story or a player says it: its own name, any age's name of it, or the plain words for it (never an
-// aim of a fleet line, runtime/forceOrders.js: "escort" is what a fleet does, "escorts" what it is).
-const KIND_WORDS = Object.freeze({
-  battleline: ["battleline", "battle line", "battle fleet", "battleships", "battleship", "ships of the line", "carrier", "carriers", "carrier group", "war galleys", "capital ships"],
-  escorts: ["escorts", "cruisers", "destroyers", "frigates", "cruisers and destroyers", "destroyers and frigates", "light galleys", "corvettes"],
-  submarines: ["submarines", "submarine", "u-boats", "u-boat", "subs"],
-  transports: ["transports", "transport", "troopships", "troopship", "amphibious ships", "landing ships"],
-});
-const WORD_KIND = new Map(Object.entries(KIND_WORDS).flatMap(([kind, words]) => words.map((word) => [word, kind])));
-export const fleetKindNamed = (value) => WORD_KIND.get(clean(value).toLowerCase()) ?? "";
+// What a fleet of no type the scenario has is called, by its role (the staff's hint: fleets.js).
+const ROLE_NAMES = Object.freeze({ capital: "capital ships", escort: "escorts", submarine: "submarines", carrier: "carriers", transport: "transports", minelayer: "minelayers" });
+export const seaRoleName = (role) => ROLE_NAMES[role] ?? "ships";
+
+// What a fleet's ships are called: its type's name, as the scenario wrote it; else its role's.
+//   types   the scenario's unit types (an old save's carried-over set among them: runtime/unitTypeSets.js armsOf)
+export const fleetTypeName = (types, fleet) => {
+  const id = clean(fleet?.unitType);
+  const type = id ? (Array.isArray(types) ? types : []).find((entry) => entry?.id === id) : null;
+  return clean(type?.name) || seaRoleName(fleet?.kind);
+};

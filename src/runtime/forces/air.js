@@ -5,7 +5,7 @@
 // carried, and can be caught on the way.
 //
 // WINGS. An air wing is one of the world's units of type "air" (runtime/
-// unitTypes.js), from its base: it reaches AIR_REACH_KM of its era from it. A
+// unitTypes.js), from its base: it reaches its type's range from it. A
 // country at war with no wing of its own on the map flies its AIR ARM: a wing
 // for every AIR_ARM_TROOPS of its formations the enemy is about, up to
 // AIR_ARM_MOST, from over its own troops (no unit of the world's: whole again
@@ -51,7 +51,7 @@
 // lift so many formations at once (fleets.js liftOf), those aboard a transport
 // told to carry them and those sailing by themselves all counted. Where the
 // game keeps no navies a country with any navy at all has its merchant
-// shipping, SHIPPING_LIFT of its era. One that comes to the quay with no room
+// shipping (runtime/unitTypeSets.js). One that comes to the quay with no room
 // left waits there. A country with no ships carries nobody by sea.
 //
 // AIRLIFT. From the year the first carrier aircraft took troops (CARRIERS of
@@ -71,12 +71,12 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { FULL_STRENGTH } from "./constants.js";
-import { liftOf } from "./fleets.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 
-// How far a wing reaches from its base, by era (before 1500, 1500-1849, 1850-1944, from 1945): none before there were any.
-export const AIR_REACH_KM = Object.freeze([0, 0, 500, 900]);
+// (How far a wing reaches from its base is its unit type's range; a scenario with no air type has no air war. A wing
+// of a type that says no range reaches PLAIN_REACH_KM.)
+export const PLAIN_REACH_KM = 500;
 export const AIR_SUPPORT = 0.25;
 export const AIR_INTERDICT = 0.2;
 export const AIR_PER_TROOP = 8;
@@ -86,18 +86,14 @@ export const AIR_STRIKE_WEAR = 1.5;
 export const AIR_MISSIONS = Object.freeze(["support", "strike", "hunt", "grounded"]);
 export const AIR_ARM_TROOPS = 6;
 export const AIR_ARM_MOST = 12;
-// A bomb's reach, by era, and what a strike the story tells of weighs (its count of aircraft, each this much, to 100).
-export const AIR_BLAST_KM = Object.freeze([0, 0, 15, 20]);
+// What a strike the story tells of weighs (its count of aircraft, each this much, to 100). How far its bombs fall
+// about the place is its type's weapon's reach on troops.
 export const AIR_BOMB_TROOPS = 0.4;
 export const STORY_STRIKE_POWER = 25;
 // What a formation dug in, or behind a line, takes of a bomb or a strike.
 export const SHELTERED = 0.5;
-// Merchant shipping where the game keeps no navies, in formations at once, by era.
-export const SHIPPING_LIFT = Object.freeze([8, 12, 24, 30]);
-// The carriers that fly troops, from the year they did, and the formations they take at once at an air arm of 1.
-export const AIRLIFT_FROM = Object.freeze([{ since: 1960, km: 15000, most: 6 }, { since: 1936, km: 5500, most: 3 }]);
-// Interception: how far each catches what, and how likely at no distance, a day.
-export const WING_SEA_KM = Object.freeze([0, 0, 500, 900]);
+// Interception: how likely each catches what at no distance, a day. (How far a wing catches troops afloat or flying
+// is how far its type finds ships.)
 export const WING_CATCH = Object.freeze({ sea: 0.16, air: 0.22 });
 export const SHIP_CATCHES_AIR = Object.freeze({ km: 130, chance: 0.05 });
 export const HUNT = 3;
@@ -138,7 +134,12 @@ export const enlistWings = (run, input) => {
   run.airOf = typeof input.airOf === "function" ? (owner) => Math.max(0, Number(input.airOf(owner)) || 0) : () => 1;
   // (Air arms where the game asks for them, as the old engine's: a run of the game's own, with the air war on.)
   run.airArms = input.airArms === true;
-  run.airReach = AIR_REACH_KM[run.era] ?? 0;
+  // What the scenario's air types can do (arms.js): how far its wings reach, how far their bombs fall about a place,
+  // and how far they find what is afloat. None of them: no air war.
+  const fighting = run.arms.types.filter((type) => type.base === "air" && !type.carries).map((type) => run.arms.of(type.id));
+  run.airReach = fighting.reduce((most, figures) => Math.max(most, figures.range || PLAIN_REACH_KM), 0);
+  run.airBlast = fighting.reduce((most, figures) => Math.max(most, figures.weapons.troops?.reach ?? 0), 0);
+  run.airSea = fighting.reduce((most, figures) => Math.max(most, figures.seesShips), 0);
   for (const given of list(input.wings)) {
     const id = clean(given?.id, 80);
     const owner = clean(given?.owner, 120);
@@ -157,6 +158,8 @@ export const enlistWings = (run, input) => {
       target: Array.isArray(given.target) && given.target.length === 2 ? given.target.map(Number) : null,
       attack: Number(given.attack) > 0 ? Number(given.attack) : 1,
       toughness: Number(given.toughness) > 0 ? Number(given.toughness) : 1,
+      // (How far it reaches from its base: its type's range, else as far as the scenario's wings do.)
+      reach: Number(given.range) > 0 ? Number(given.range) : run.airReach > 0 ? run.airReach : PLAIN_REACH_KM,
       own: given.own === true,
       // (Who said what it does: a player's or the story's mission stands; the air staff's is changed as it sees fit.)
       by: ["player", "story"].includes(given.by) ? given.by : "",
@@ -255,8 +258,7 @@ export const skyDay = (run) => {
       if (mine === 0) continue;
       const at = atlas.regions[region].at;
       if (!wing.arm) {
-        const reach = run.airReach > 0 ? run.airReach : wing.own ? AIR_REACH_KM.find((km) => km > 0) : 0;
-        if (!(kmBetween(wing.baseLng, wing.baseLat, at[0], at[1], atlas.measure) <= reach)) continue;
+        if (!(kmBetween(wing.baseLng, wing.baseLat, at[0], at[1], atlas.measure) <= wing.reach)) continue;
       }
       // (Sent to an area, a wing goes over the one nearest that place; else where its side's troops most want it.)
       const want = wing.target ? -kmBetween(wing.target[0], wing.target[1], at[0], at[1], atlas.measure) : mine / (1 + area.wings.filter((other) => other.key === wing.key).length);
@@ -372,7 +374,7 @@ export const wearWings = (run) => {
 // strikes the troops below; else it supports its own.
 export const STRIKE_ODDS = 2;
 export const airStaff = (run, { played = new Set() } = {}) => {
-  const reach = WING_SEA_KM[run.era] ?? 0;
+  const reach = run.airSea;
   const { measure } = run.atlas;
   for (const wing of run.wings) {
     if (!(wing.strength > 0) || wing.by || played.has(wing.key) || !run.relations.fights(wing.owner)) continue;
@@ -473,9 +475,9 @@ export const bombAt = (run, bomb) => {
 export const storyBomb = (run, strike) => {
   // (None from a country with no air arm, nor in a game whose war has no aircraft: airOf is 0 there.)
   const worth = run.airOf(strike.owner);
-  if (!(AIR_BLAST_KM[run.era] > 0) || !strike?.place?.at || !(worth > 0)) return false;
+  if (!(run.airBlast > 0) || !strike?.place?.at || !(worth > 0)) return false;
   const power = Math.min(100, STORY_STRIKE_POWER * Math.max(1, Number(strike.count) || 1)) * Math.min(2, worth);
-  bombAt(run, { owner: strike.owner, ref: strike.ref, lng: strike.place.at[0], lat: strike.place.at[1], km: AIR_BLAST_KM[run.era], hit: AIR_BOMB_TROOPS * power });
+  bombAt(run, { owner: strike.owner, ref: strike.ref, lng: strike.place.at[0], lat: strike.place.at[1], km: run.airBlast, hit: AIR_BOMB_TROOPS * power });
   return true;
 };
 
@@ -488,8 +490,8 @@ const shippingOf = (run, troop) => {
   if (!entry) {
     let lift = 0;
     if (run.naviesKept) {
-      for (const ship of run.fleets) if (!ship.gone && ship.kind === "transports" && ship.key === troop.key) lift += liftOf(ship, run.era) * (ship.strength / FULL_STRENGTH);
-    } else if (run.seaWorthOf(troop.owner) > 0) lift = SHIPPING_LIFT[run.era];
+      for (const ship of run.fleets) if (!ship.gone && ship.fig.lift > 0 && ship.key === troop.key) lift += ship.fig.lift * (ship.strength / FULL_STRENGTH);
+    } else if (run.seaWorthOf(troop.owner) > 0) lift = run.merchant.lift;
     let used = 0;
     for (const other of run.troops) if (!other.gone && other.key === troop.key && (other.region < 0 && !other.flight)) used += 1;
     entry = { lift: Math.floor(lift), used };
@@ -508,16 +510,18 @@ export const mayEmbark = (run, troop) => {
 
 // ---- airlift ----------------------------------------------------------------------------
 
-// What carries troops by air in the run's year, or null before any did.
-export const airliftOf = (run) => {
-  const year = yearOf(run.input?.date);
-  if (year === null) return null;
-  return AIRLIFT_FROM.find((row) => year >= row.since) ?? null;
+// What carries a country's troops by air: its air type that carries troops (arms.js), as { km, most }: how far it
+// flies in a day (its range) and how many formations it takes at once. null for a country with none.
+export const airliftOf = (run, owner = "") => {
+  const figures = run.arms.types.filter((type) => type.base === "air" && type.carries?.what === "troops").map((type) => run.arms.of(type.id))
+    .filter((entry) => run.arms.air(owner).includes(entry))
+    .sort((one, other) => other.lift - one.lift || other.range - one.range)[0];
+  return figures ? { km: figures.range || PLAIN_REACH_KM, most: figures.lift } : null;
 };
 
 // How many formations a country can have in the air at once.
 export const airliftMost = (run, owner) => {
-  const carrier = airliftOf(run);
+  const carrier = airliftOf(run, owner);
   const worth = run.airOf(owner);
   if (!carrier || !(worth > 0)) return 0;
   return Math.max(1, Math.round(carrier.most * Math.min(2, worth)));
@@ -526,8 +530,8 @@ export const airliftMost = (run, owner) => {
 // Formations of a country flown to a place. Returns the formations taken up, or a reason none could be.
 //   troops   the formations to fly, nearest first; place { region, at }
 export const airlift = (run, owner, troops, place) => {
-  const carrier = airliftOf(run);
-  if (!carrier) return { flown: [], reason: "no aircraft carried troops yet" };
+  const carrier = airliftOf(run, owner);
+  if (!carrier) return { flown: [], reason: "it has no aircraft that carry troops" };
   const key = nameKey(owner);
   const most = airliftMost(run, owner);
   if (most === 0) return { flown: [], reason: "it has no air force to fly them" };
@@ -575,7 +579,7 @@ export const flyTroops = (run) => {
 
 // Whether a formation afloat or flying is caught today, and by whom; a hit costs it a share of what it has.
 export const interceptCarried = (run) => {
-  const reach = WING_SEA_KM[run.era] ?? 0;
+  const reach = run.airSea;
   const wings = [...run.wings, ...(run.armWings ? run.armWings.values() : [])].filter((wing) => wing.strength > 0 && wing.mission !== "grounded" && (run.airOf(wing.owner) > 0 || wing.own));
   for (const troop of run.troops) {
     if (troop.gone || troop.region >= 0) continue;
@@ -602,7 +606,7 @@ export const interceptCarried = (run) => {
       }
     }
     for (const ship of run.fleets) {
-      if (ship.gone || ship.kind === "transports") continue;
+      if (ship.gone || !ship.fig.armed) continue;
       const far = kmBetween(ship.lng, ship.lat, troop.lng, troop.lat, run.atlas.measure);
       if (ship.key === troop.key || run.relations.together(troop.owner, ship.owner)) {
         if (far <= COVER_KM) cover += ship.strength / FULL_STRENGTH;

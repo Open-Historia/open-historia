@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/sea.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SEALIFT_KM } from "./constants.js";
+import { armsOfEra } from "./testKit.js";
 import { kmBetween } from "./globe.js";
 import { harboursOf, openWater, seaWay } from "./sealanes.js";
 import { war, worldOf } from "./testKit.js";
@@ -65,7 +65,7 @@ test("with no way overland, troops march to a harbour, sail, and come ashore: an
   const result = run.result();
   assert.equal(result.forces.orders.find((entry) => entry.id === order.id).state === "stopped", false);
   // The sea is some 210 km wide: at 400 km a day it is a day or two's crossing, not a week's.
-  assert.ok(landed - sailed <= Math.ceil(400 / SEALIFT_KM[2]) + 1, `${landed - sailed} days at sea`);
+  assert.ok(landed - sailed <= Math.ceil(400 / armsOfEra(2).shipping.km) + 1, `${landed - sailed} days at sea`);
 });
 
 test("troops at sea are kept as such between turns and sail on; with nowhere to go they make for home", () => {

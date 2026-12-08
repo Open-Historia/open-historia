@@ -33,10 +33,12 @@
 //                                            there (the default), `blockade` the coast of the enemy there (or of the
 //                                            country named: "country: Britain"), `attack` the enemy's fleets about it,
 //                                            `escort` its troops at sea there, or put into `port`; `build` lays so many
-//                                            down in its yards nearest the place. Then, if it likes, the kind of ship
-//                                            (forces/fleets.js: "submarines", "escorts", "battleships",
-//                                            "transports"). An aim and a kind are each known by being one, so either
-//                                            may stand first, and the place may be left out where the aim needs none
+//                                            down in its yards nearest the place. Then, if it likes, the TYPE of
+//                                            ship, by the name the scenario gives it (runtime/unitTypes.js: read
+//                                            whole and found among the scenario's types, never matched by its
+//                                            words). The aim is known by being one; what stands before it is the
+//                                            place, what stands after it the type, and the place may be left out
+//                                            where the aim needs none
 //   land~Germany~10~region: Normandy         its 10 formations nearest there go by sea and land there, taking it:
 //                                            carried by its transports where it has them free, escorted by its fleets
 //   airlift~Germany~2~region: Crete          "build all those things" (the owner, 2026-11-30): its 2 formations
@@ -56,7 +58,6 @@
 // The same lines for the time skip's model, for a scripted event's author (server/scriptedImpacts.js) and for the
 // stored event. Pure; it imports only the formations' names.
 
-import { fleetKindNamed } from "./forces/fleetNames.js";
 import { ATTACKING_KINDS, formationKindNamed, formationLineName } from "./forces/formationNames.js";
 
 export const FORCE_ORDER_OPS = Object.freeze(["raise", "send", "posture", "withdraw", "lose", "fleet", "land", "airlift", "air"]);
@@ -104,11 +105,18 @@ export const readForceOrder = (input) => {
   const count = countOf(rest ? rest[0] : source.count);
   if (count === null) return null;
   if (op === "fleet") {
-    // What follows the count: a place, an aim and a kind of ship, the aim and the kind each known by being one.
-    const after = rest ? rest.slice(1, 4) : [source.place, source.aim, source.kind];
-    const aim = after.map(fold).find((word) => FLEET_AIMS.includes(word)) ?? "patrol";
-    const kind = after.map(fleetKindNamed).find(Boolean) ?? "";
-    const place = clean(after.find((word) => clean(word) && !FLEET_AIMS.includes(fold(word)) && !fleetKindNamed(word)) ?? "");
+    // What follows the count: a place, an aim and a type of ship. The aim is known by being one; the place stands
+    // before it and the type after it (with no aim said: the place, then the type).
+    if (!rest) {
+      const aim = FLEET_AIMS.includes(fold(source.aim)) ? fold(source.aim) : "patrol";
+      const [place, kind] = [clean(source.place), clean(source.kind, 64)];
+      return { op, country, count, aim, ...(place ? { place } : {}), ...(kind ? { kind } : {}) };
+    }
+    const after = rest.slice(1, 4).map((word) => clean(word, 200));
+    const at = after.findIndex((word) => FLEET_AIMS.includes(fold(word)));
+    const aim = at >= 0 ? fold(after[at]) : "patrol";
+    const place = at >= 0 ? after.slice(0, at).find(Boolean) ?? "" : after[0] ?? "";
+    const kind = clean(at >= 0 ? after.slice(at + 1).find(Boolean) ?? "" : after[1] ?? "", 64);
     return { op, country, count, aim, ...(place ? { place } : {}), ...(kind ? { kind } : {}) };
   }
   if (op === "air") {

@@ -38,19 +38,20 @@
 //              to take the region; the fleets picked out (`fleets`) escort them. Where they go aboard is the engine's
 //              to find when time next passes (naval.js)
 //   build      so many ships of a kind laid down in the player's yards, nearest `near` where a place is named,
-//              launched when their days are done (constants.js BUILD_DAYS)
+//              launched when their type's days are done. `kind` is the sea type to build, by its id or its name
+//              (runtime/unitTypes.js), or a role
 //
 // Nothing moves for an op: the engine puts orders to the formations when time
 // next passes (run.js).
 //
 // Pure, and runs in bare node.
 
-import { BUILD_DAYS, NAVAL_KINDS } from "./constants.js";
+import { armsReader, roleOf } from "./arms.js";
 import { FLEET_ORDERS, fleetOrderOf, isWarship, liftOf } from "./fleets.js";
 import { formationKindOf } from "./formationNames.js";
 import { nameKey } from "./parties.js";
 import { troopTypeOf, troopTypesOf } from "./troopTypes.js";
-import { mayFieldUnitType } from "../unitTypes.js";
+import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
 import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
 
 export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build"]);
@@ -149,7 +150,8 @@ export const cleanForcesOp = (op) => {
   if (op.op === "build") {
     const count = Math.round(Number(op.count));
     const near = pointOf(op.near);
-    return NAVAL_KINDS.includes(op.kind) && Number.isFinite(count) && count > 0 ? { op: "build", kind: op.kind, count: Math.min(count, BUILD_MOST), ...(near ? { near } : {}) } : null;
+    const kind = clean(op.kind, 64);
+    return kind && Number.isFinite(count) && count > 0 ? { op: "build", kind, count: Math.min(count, BUILD_MOST), ...(near ? { near } : {}) } : null;
   }
   return null;
 };
@@ -177,7 +179,8 @@ export const reserveLeft = (forces, owner, fieldable) => {
 //   fieldable  how many formations the country can field in all (runtime/forces/muster.js armySizeOf of its weight)
 //   by         "general" where one of the country's generals gives the order for it (it is told as his)
 //   unitTypes  the scenario's own unit types (world.unitTypes): those a call-up may name
-//   era        the game's age, 0 to 3, for the days a ship takes to build
+//   unitTypes  the scenario's unit types, an old save's carried-over set among them (runtime/unitTypeSets.js armsOf):
+//              what a transport lifts and the days a ship takes to build are its type's
 //   atWar      (name) => whether the player is at war with that country, for a blockade
 export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 0, by = "player", unitTypes = [], era = 2, atWar = null } = {}) => {
   const sent = cleanForcesOp(op);
@@ -185,6 +188,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
   const owner = clean(player);
   if (!owner) return { error: "Nobody is in command." };
   const all = normalizeForces(forces);
+  const arms = armsReader(unitTypes);
   const key = nameKey(owner);
   const mine = (formation) => nameKey(formation.owner) === key;
   const own = new Set(all.formations.filter(mine).map((formation) => formation.id));
@@ -308,13 +312,13 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     // Its free transports, nearest the middle of those to be carried first, each as many as it lifts.
     const troops = all.formations.filter((formation) => picked.includes(formation.id));
     const mid = troops.reduce((sum, troop) => [sum[0] + troop.lng / troops.length, sum[1] + troop.lat / troops.length], [0, 0]);
-    const free = all.fleets.filter((fleet) => nameKey(fleet.owner) === key && fleet.kind === "transports" && !(fleet.cargo?.length > 0) && !(fleet.order?.kind === "transport" && (fleet.order.state === "standing" || fleet.order.state === "under-way")))
+    const free = all.fleets.filter((fleet) => nameKey(fleet.owner) === key && liftOf(fleet, arms) > 0 && !(fleet.cargo?.length > 0) && !(fleet.order?.kind === "transport" && (fleet.order.state === "standing" || fleet.order.state === "under-way")))
       .sort((one, other) => square(one.lng - mid[0]) + square(one.lat - mid[1]) - (square(other.lng - mid[0]) + square(other.lat - mid[1])) || (one.id < other.id ? -1 : 1));
     let left = [...picked];
     const carriers = new Map();
     for (const fleet of free) {
       if (left.length === 0) break;
-      const lift = liftOf(fleet, era);
+      const lift = liftOf(fleet, arms);
       carriers.set(fleet.id, left.slice(0, lift));
       left = left.slice(lift);
     }
@@ -334,8 +338,12 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
   }
 
   if (sent.op === "build") {
-    const days = BUILD_DAYS[Math.max(0, Math.min(3, Math.round(Number(era) || 0)))];
-    const yards = [...all.yards, ...Array.from({ length: sent.count }, () => ({ owner: spelled, kind: sent.kind, since: clean(date, 40), days, ...(sent.near ? { near: sent.near } : {}) }))];
+    // (The type asked for, by its id or its name, else the type of that role the country may field.)
+    const named = findUnitType(list(unitTypes).filter((entry) => entry?.base === "naval"), sent.kind);
+    const type = (named ? arms.of(named.id) : null) ?? arms.seaRole(roleOf(sent.kind), spelled);
+    if (!type) return { error: "Your country builds no such ship." };
+    if (named && !mayFieldUnitType(named, spelled)) return { error: "Your country cannot build that." };
+    const yards = [...all.yards, ...Array.from({ length: sent.count }, () => ({ owner: spelled, kind: type.role, unitType: type.id, since: clean(date, 40), days: type.days, ...(sent.near ? { near: sent.near } : {}) }))];
     return { forces: normalizeForces({ ...all, yards }), laid: sent.count };
   }
 
