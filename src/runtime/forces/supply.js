@@ -646,8 +646,10 @@ const feedOf = (run, troop, net) => {
   for (let step = 0; step <= HAUL_STEPS_MOST && edge.length > 0; step += 1) {
     const next = [];
     for (const { region, at, km, key = "" } of edge) {
-      // (Where the carts set out from, as carriedKm reads it: a place on a border is asked once a day.)
-      const start = [at[0], at[1], key];
+      // (Where the carts set out from, as carriedKm reads it: a place on a border is asked once a day; and where the
+      // formation itself stands, by the place, once a morning and not for every border its carts try from there. Late
+      // in a long war, with thousands of formations standing off their lines, that was a fifth of the whole day.)
+      const start = [at[0], at[1], key || `@${at[0]}|${at[1]}`];
       if (net.usable[region] && level[region] >= 1 && net.far[region] < Infinity) {
         offer(net.far[region], km, net.sea[region] === 1);
       } else {
