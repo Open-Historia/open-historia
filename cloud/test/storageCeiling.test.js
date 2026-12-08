@@ -31,6 +31,32 @@ test("the defaults keep storage inside R2's free 10 GB, and an account's share f
   assert.equal(paid.syncQuotaBytes, 200 * 1024 * 1024);
 });
 
+test("the database has a ceiling too: a sync that would grow everyone's rows past it is refused, and nothing else is", async () => {
+  // About 105 KB of rows for everyone (0.1 MB); an account's own bound is 512 KB.
+  const env = fakeEnv({ OH_SYNC_TOTAL_INDEX_MB: "0.1" });
+  assert.equal(readConfig({}).syncTotalIndexBytes, 300 * 1024 * 1024, "300 MB by default, of a free database's 500");
+  const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
+  const bo = await makeAccount(env, { email: "bo@example.test", name: "Bob", fill: 9 });
+  await putPack(env, ada.token, 1, [1]);
+  await putPack(env, bo.token, 2, [2], from("198.51.100.7"));
+  const meta = "A".repeat(60_000);
+  const commit = (account, id, pack, address = "203.0.113.9") => call(env, "POST", "/v1/sync/commit", { token: account.token, body: { items: [itemAt(item(id), 0, [pack], pack, { meta })] }, ...from(address) });
+  assert.equal((await commit(ada, 1, 1)).data.results[0].ok, true);
+  await runScheduled(env, { at: Date.now() });
+  assert.ok(env.DB.sqlite.prepare("SELECT value FROM cloud_totals WHERE name = 'index'").get().value >= 60_000);
+  const writes = env.DB.writes;
+  const over = await commit(bo, 2, 2, "198.51.100.7");
+  assert.equal(over.status, 507);
+  assert.equal(over.data.error, "storage-full");
+  assert.equal(env.DB.writes, writes, "refused before anything was written");
+  // A deletion (the rows shrink) and everything that is not sync still go through.
+  assert.equal((await call(env, "POST", "/v1/stats", { token: bo.token, body: { turns: 2 }, ...from("198.51.100.7") })).data.kept.turns, 2);
+  const row = env.DB.sqlite.prepare("SELECT rev FROM sync_items").get();
+  assert.equal((await call(env, "POST", "/v1/sync/commit", { token: ada.token, body: { items: [{ id: item(1), baseRev: row.rev, deleted: true }] } })).data.results[0].ok, true);
+  await runScheduled(env, { at: Date.now() });
+  assert.equal((await commit(bo, 2, 2, "198.51.100.7")).data.results[0].ok, true, "there is room again");
+});
+
 test("past the ceiling a new upload is refused, in words, having stored and counted nothing", async () => {
   const env = small();
   const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });

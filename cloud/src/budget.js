@@ -33,6 +33,12 @@
 // else is: commits that add nothing, downloads, stats, the leaderboard and
 // the lobbies do not store sync data.
 //
+// The same for what sync's rows take in the DATABASE for everyone together
+// (OH_SYNC_TOTAL_INDEX_MB): a free D1 database is 500 MB, and one that is full
+// refuses every write, signing in among them. A commit that would grow the
+// rows past the ceiling is refused the same way, held against the cron's
+// hourly count.
+//
 // An account's other signed-in writes (stats, achievements, its name, the
 // leaderboard switch, scenario claims, reports, the vault) are counted as
 // `changes`, per account and day (OH_CHANGES_PER_DAY).
@@ -53,6 +59,7 @@ export const RESERVE_AT = 0.5;
 export const RESERVE_SHARE = 0.2;
 const TOTAL = "all";
 const STORED = "stored";
+const INDEXED = "index";
 const RESOURCES = Object.freeze(["puts", "reads", "rows"]);
 const COLUMN = Object.freeze({ puts: "puts", reads: "reads", rows: "row_writes" });
 // Rows a spend itself writes: the account's, the address's, the total's.
@@ -109,8 +116,9 @@ export const spend = async (env, config, request, account, costOf) => {
       db.prepare("SELECT * FROM sync_users WHERE account_id = ?").bind(account),
       db.prepare("SELECT puts, reads, row_writes, bytes FROM cloud_spend WHERE day = ? AND scope = ?").bind(day, TOTAL),
       db.prepare("SELECT puts, reads, row_writes FROM cloud_spend WHERE day = ? AND scope = ?").bind(day, scope),
-      db.prepare("SELECT value, day, mark FROM cloud_totals WHERE name = ?").bind(STORED),
+      db.prepare("SELECT name, value, day, mark FROM cloud_totals"),
     ]);
+    const totals = new Map((storedAnswer?.results || []).map((row) => [row.name, row]));
     const user = userAnswer?.results?.[0];
     if (!user) {
       await ensureRow(db, account);
@@ -132,10 +140,14 @@ export const spend = async (env, config, request, account, costOf) => {
     }
     // What everyone holds together: the ceiling that keeps R2's storage free.
     if (cost.bytes > 0) {
-      const stored = storedEstimate(storedAnswer?.results?.[0], totalAnswer?.results?.[0]?.bytes, day);
+      const stored = storedEstimate(totals.get(STORED), totalAnswer?.results?.[0]?.bytes, day);
       if (stored + cost.bytes > config.syncTotalBytes) {
         fail(507, "storage-full", "The space Open Historia has for synced things is full for now, for everyone. Nothing on this device is lost, and what you already synced stays.", { stored, ceiling: config.syncTotalBytes });
       }
+    }
+    // And what everyone's rows take together: the database must never fill.
+    if (cost.index > 0 && Number(totals.get(INDEXED)?.value || 0) + cost.index > config.syncTotalIndexBytes) {
+      fail(507, "storage-full", "The space Open Historia has for synced things is full for now, for everyone. Nothing on this device is lost, and what you already synced stays.", { indexed: Number(totals.get(INDEXED)?.value || 0), ceiling: config.syncTotalIndexBytes });
     }
     if (cost.chunks > 0 && Number(user.chunks || 0) + cost.chunks > config.syncMaxPacks) fail(413, "too-many-items", "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.");
     if (cost.index > 0 && Number(user.index_bytes || 0) + cost.index > config.syncMaxIndexBytes) fail(413, "too-many-items", "Your account holds as many synced things as it can. Delete some old games or scenarios, then sync again.");
@@ -222,7 +234,7 @@ export const spendChange = (env, config, request, account) => spend(env, config,
 // The cron's own listings of R2 (looking for chunks nothing points at,
 // emptying deleted accounts) are class A operations too. They are not the
 // players', so they have a day's bound of their own, counted under "cron".
-export const CRON_PAGES_PER_DAY = 3000;
+export const CRON_PAGES_PER_DAY = 4500;
 export const cronPages = async (db, now) => {
   const row = await db.prepare("SELECT puts FROM cloud_spend WHERE day = ? AND scope = 'cron'").bind(utcDay(now)).first();
   return { left: Math.max(0, CRON_PAGES_PER_DAY - Number(row?.puts || 0)) };
@@ -234,12 +246,14 @@ export const noteCronPages = (db, now, used) => db.prepare(
 
 // The cron, hourly: what sync stores for everyone, counted again from the
 // accounts (whose own counts the cron renews from R2), with the day's uploads
-// as they stand now. One query: every account's row read, one row written.
+// as they stand now; and what their rows take in this database. One query:
+// every account's row read, two rows written.
 export const countStored = (db, now) => db.prepare(
   `INSERT INTO cloud_totals (name, value, day, mark)
-   VALUES (?1, (SELECT COALESCE(SUM(used_bytes), 0) FROM sync_users), ?2, COALESCE((SELECT bytes FROM cloud_spend WHERE day = ?2 AND scope = ?3), 0))
+   VALUES (?1, (SELECT COALESCE(SUM(used_bytes), 0) FROM sync_users), ?2, COALESCE((SELECT bytes FROM cloud_spend WHERE day = ?2 AND scope = ?3), 0)),
+          (?4, (SELECT COALESCE(SUM(index_bytes), 0) FROM sync_users), ?2, 0)
    ON CONFLICT(name) DO UPDATE SET value = excluded.value, day = excluded.day, mark = excluded.mark`,
-).bind(STORED, utcDay(now), TOTAL).run();
+).bind(STORED, utcDay(now), TOTAL, INDEXED).run();
 
 // The cron: counts of days gone by.
 export const pruneSpend = (db, now) => db.prepare("DELETE FROM cloud_spend WHERE day < ?").bind(utcDay(now - 2 * 86_400)).run();

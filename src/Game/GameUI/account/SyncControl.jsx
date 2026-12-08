@@ -109,10 +109,8 @@ export const SyncDetails = ({ sync, vault, compact = false }) => {
             : <span>Sync finished: {result.received} received, {result.sent} sent.</span>}
         </p>
       )}
-      {result && result.copies.map((copy, index) => (
-        <p key={`${copy.name}-${index}`} style={line}>
-          “<span data-no-translate="">{copy.name}</span>” was changed on two devices, so both were kept. The other device&apos;s is “<span data-no-translate="">{copy.copy}</span>”.
-        </p>
+      {result && result.copies.map(({ name, copy }, index) => (
+        <p key={`${name}-${index}`} style={line}>“{name}” was changed on two devices, so both were kept. The other device&apos;s copy is “{copy}”.</p>
       ))}
       {sync.state !== "syncing" && sync.waiting > 0 && <p style={{ ...line, color: "#fde68a" }}>Another device changed the game you have open. Nothing was written over it or sent over it: open another game or restart Open Historia, then press Sync again.</p>}
       {sync.state !== "syncing" && rows.length > 0 && (

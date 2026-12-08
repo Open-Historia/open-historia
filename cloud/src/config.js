@@ -53,7 +53,10 @@ export const readConfig = (env = {}) => {
     // listing of them is at most this many thousand pages) and what its rows
     // take in D1.
     syncMaxPacks: number(env.OH_SYNC_MAX_PACKS, 2_000, { min: 16, max: 100_000 }),
-    syncMaxIndexBytes: number(env.OH_SYNC_MAX_INDEX_KB, 1_024, { min: 64, max: 65_536 }) * 1024,
+    syncMaxIndexBytes: number(env.OH_SYNC_MAX_INDEX_KB, 512, { min: 64, max: 65_536 }) * 1024,
+    // What every account's rows may take in D1 together (a free database is
+    // 500 MB, and the accounts, sessions, stats and profiles are in it too).
+    syncTotalIndexBytes: Math.floor(number(env.OH_SYNC_TOTAL_INDEX_MB, 300, { min: 0.05, max: 1_000_000 }) * MB),
     // The day's budget (budget.js; SETUP.md has what each number is made of):
     // R2 class A operations, R2 class B operations and D1 rows written by the
     // sync store, per account and for everyone together, per UTC day; and an
@@ -65,7 +68,7 @@ export const readConfig = (env = {}) => {
         rows: number(env.OH_SYNC_ROWS_PER_DAY, 3_000, { min: 100 }),
       }),
       total: Object.freeze({
-        puts: number(env.OH_SYNC_PUTS_PER_DAY_TOTAL, 25_000, { min: 64 }),
+        puts: number(env.OH_SYNC_PUTS_PER_DAY_TOTAL, 20_000, { min: 64 }),
         reads: number(env.OH_SYNC_READS_PER_DAY_TOTAL, 200_000, { min: 64 }),
         rows: number(env.OH_SYNC_ROWS_PER_DAY_TOTAL, 60_000, { min: 100 }),
       }),

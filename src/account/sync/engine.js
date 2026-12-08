@@ -28,8 +28,10 @@
 // from an old pack only if at least half of that pack's chunks would still be
 // in use; otherwise the chunk goes up again in the new pack. And an item that
 // did not change, but whose chunks sit in such a pack, is moved the same way
-// (a bounded amount each sync). So the account never holds much more than
-// twice what its items take, and usually far less.
+// (a bounded amount each sync), into a pack apart from what changed, so that
+// a game played every day and the settings beside it do not share a pack
+// twice. So the account never holds much more than twice what its items
+// take, and usually far less.
 //
 // Nothing is ever lost silently. Each commit says which revision it builds
 // on; when another device got there first, or both changed the same thing:
@@ -838,7 +840,10 @@ export const createSyncEngine = ({ sources, remote, keys, device = "", storage =
     }
 
     // Items that did not change, but whose chunks sit in a pack that is now
-    // mostly dead: sent again in the new pack, so the old one can go.
+    // mostly dead: sent again, so the old pack can go. They go in a pack of
+    // their OWN, apart from what changed this time: what changes often and
+    // what does not then never share a pack again, and are not moved again.
+    await flushCommit();
     const thin = (slot) => Boolean(slot.pack) && (refs.get(slot)?.size ?? 0) * 2 < slot.count;
     let moving = REPACK_BYTES;
     for (const [id, item] of Object.entries(state.items)) {

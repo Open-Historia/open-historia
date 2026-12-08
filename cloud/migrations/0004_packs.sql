@@ -29,3 +29,8 @@ CREATE TABLE cloud_totals (
   day TEXT NOT NULL DEFAULT '',
   mark INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
+
+-- The cron looks for the accounts whose packs may have been left unreferenced,
+-- the one looked at longest ago first, twelve times an hour. Found through
+-- this, not by reading every account's row each time (D1 counts rows read).
+CREATE INDEX sync_users_gc ON sync_users(gc_at) WHERE gc_due = 1;

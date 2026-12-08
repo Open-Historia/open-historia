@@ -150,18 +150,26 @@ export const handleRequest = async (request, env, ctx) => {
 
 // The cron. Cloudflare's free plan allows a run 50 database queries, so every
 // step is a fixed few queries or a capped number of accounts (the numbers in
-// the margin are each step's most), and the work is spread over three runs an
+// the margin are each step's most), and the work is spread over twelve runs an
 // hour (wrangler.toml):
-//   - the hourly run (minute 7): imports, the leaderboard, a little sync
+//   - the hourly run (minute 0): imports, the leaderboard, a little sync
 //     garbage, deleted accounts, old sessions, the profiles that waited, what
 //     sync stores for everyone (the storage ceiling's count), the counts of
 //     days gone by, and at 03:00 UTC the old reports and log lines and the
 //     rows of items deleted long ago;
-//   - the two light runs (minutes 27 and 47): sync garbage, more accounts of
-//     it, and more of the profiles that waited.
+//   - the eleven light runs (every five minutes between): sync garbage, more
+//     accounts of it, and a few more of the profiles that waited. Sync is one
+//     pack a press now, so an account that syncs leaves a dead pack behind
+//     most days, and a look of the cron is what frees it: 180 accounts an
+//     hour, some 4,300 a day.
 // R2 listings the cron makes are bounded per day (budget.js cronPages).
 // (Not exported: the runtime takes every export of this module for a handler.)
-const HOURLY_CRON = "7 * * * *";
+const HOURLY_CRON = "0 * * * *";
+
+// Profiles a light run writes (the hourly one writes stats.js PROFILES_A_RUN):
+// 210 an hour in all, which with the packs and the cron's listings stays
+// under R2's free million class A operations a month (SETUP.md).
+const LIGHT_PROFILES = 10;
 
 export const runScheduled = async (env, { at = Date.now(), light = false } = {}) => {
   const now = Math.floor(at / 1000);
@@ -171,7 +179,7 @@ export const runScheduled = async (env, { at = Date.now(), light = false } = {})
   const steps = light
     ? {
       garbage: () => collectGarbage(env, { now, accounts: 16, pages }), // 33
-      profiles: () => writeStaleProfiles(env), // 2
+      profiles: () => writeStaleProfiles(env, { profiles: LIGHT_PROFILES }), // 2
     }
     : {
       imports: () => countImports(env), // 8
