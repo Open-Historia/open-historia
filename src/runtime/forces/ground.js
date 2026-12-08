@@ -666,23 +666,44 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (band.west < 0) paint(bandOf(from, to, breadth, measure, X_TURN), want, changed, painted, edge);
     if (band.east > X_TURN) paint(bandOf(from, to, breadth, measure, -X_TURN), want, changed, painted, edge);
   };
-  // Whether a leaf, or a node it was halved from today, lay partly under the edge of a painter's band today.
-  const onEdge = (edge, n) => {
-    for (let k = n; k >= 0; k = s.t.up[k]) if (edge.has(k)) return true;
-    return false;
+  // Whether a leaf, or a node it was halved from today, lay partly under the edge of a painter's band today (`edge`), as
+  // a test kept while neither the tree's halving nor the edge changes (a look for specks after a band): each node's
+  // answer once, and its parents' with it, as the leaves round a speck ask of the same few nodes above them.
+  const edgeTest = (edge) => {
+    const known = new Map();
+    const path = [];
+    return (n) => {
+      path.length = 0;
+      let found = false;
+      for (let k = n; k >= 0; k = s.t.up[k]) {
+        const was = known.get(k);
+        if (was !== undefined) {
+          found = was;
+          break;
+        }
+        path.push(k);
+        if (edge.has(k)) {
+          found = true;
+          break;
+        }
+      }
+      for (const k of path) known.set(k, found);
+      return found;
+    };
   };
   // Specks: ground a painter may take that the day's bands left shut in by his own ground on every side, every leaf of it
   // partly under the edge of one of them (`edge`), is his. Looked for beside the leaves just painted.
   // (The small ground shut in round a leaf's ground of a region, by `mine`: { shut, edged, speck }, the speck its leaves'
   // ground, each { n, region }: it runs on over a region's border into ground of the next region that is as much his to
-  // take. `takes(n, region)`: whether the leaf's ground of the region is his to take.)
+  // take. `takes(n, region)`: whether the leaf's ground of the region is his to take. `edge(n)`: whether it lay under a
+  // band's edge today, or null.)
   const speckFrom = (first, region, takes, mine, edge) => {
     const least = paintDepth - SPECK_DEPTH_UNDER;
     const speck = [{ n: first, region }];
     const seen = new Set([first * SEEN_REGIONS + region]);
     let shut = true;
     // (Every leaf of it under a band's edge today.)
-    let edged = Boolean(edge) && onEdge(edge, first);
+    let edged = Boolean(edge) && edge(first);
     const small = (n) => s.t.kid[n] < 0 && s.t.depth[n] >= least && speck.length < SPECK_LEAVES_MOST;
     const join = (next, at) => {
       const key = next * SEEN_REGIONS + at;
@@ -693,7 +714,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
       seen.add(key);
       speck.push({ n: next, region: at });
-      if (!edge || !onEdge(edge, next)) edged = false;
+      if (!edge || !edge(next)) edged = false;
     };
     for (let at = 0; at < speck.length && shut; at += 1) {
       const { n, region: here } = speck[at];
@@ -713,16 +734,18 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
   const closeSpecks = (painted, want, isMine, edge, changed) => {
     const tried = new Set();
+    const edged = edgeTest(edge);
     for (const n of painted) {
       if (s.t.kid[n] >= 0) continue;
       for (let side = 0; side < 3; side += 1) {
         const first = s.t.nb[n * 3 + side];
-        if (first < 0 || tried.has(first) || !onEdge(edge, first)) continue;
+        if (first < 0 || tried.has(first) || !edged(first)) continue;
         for (const region of regionsOf(first)) {
           if (want(first, region) < 0) continue;
-          const { shut, edged, speck } = speckFrom(first, region, (leaf, at) => want(leaf, at) >= 0, isMine, edge);
-          for (const entry of speck) tried.add(entry.n);
-          if (!shut || !edged) continue;
+          const found = speckFrom(first, region, (leaf, at) => want(leaf, at) >= 0, isMine, edged);
+          for (const entry of found.speck) tried.add(entry.n);
+          if (!found.shut || !found.edged) continue;
+          const { speck } = found;
           for (const entry of speck) {
             const hold = want(entry.n, entry.region);
             if (hold >= 0 && give(entry.n, entry.region, hold)) changed.add(entry.region);
