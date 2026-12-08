@@ -20,8 +20,9 @@
 //   rememberLooks(...)     kept on this device, a few parts at a time.
 //   storedLooks()          what this device has noted.
 //
-// The game ships a note of its usual look (defaultPartLooks.json, made from a
-// real game by scripts/capture-part-looks.mjs), so the editor shows the real
+// The game ships a note of its usual look (defaultPartLooks.json: the same note, kept by a
+// game opened on the default theme at 1280 by 720 with each menu opened in turn),
+// so the editor shows the real
 // thing before a game was ever opened here; what this device notes replaces it.
 
 const ATTRIBUTE = "data-oh-part";
