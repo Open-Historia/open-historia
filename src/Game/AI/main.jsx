@@ -20,6 +20,7 @@ import { fallbackAvailability, formatResetTime, runWithFallback } from "./fallba
 import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, requestLedger, savingRequests, unlimitedRequests } from "./requestBudget.js";
 import { requestActivity } from "./requestActivity.js";
 import { callHarness } from "./harnessConnection.js";
+import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import {
     DEFAULT_ANSWER_RESERVE_TOKENS,
     LOCAL_OUTPUT_LIMIT_TOKENS,
@@ -129,6 +130,7 @@ import {
     lookupCallsFromGemini,
     lookupCallsFromOpenAI,
     lookupRoundCount,
+    noLookupsLeftNote,
     openAiMessagesFromHistory,
     withCachedHistory,
     withCarriedRounds,
@@ -155,6 +157,8 @@ import { describeGoalForAdvisor, playerGoalOf } from "../../runtime/playerGoal.j
 import { describeReportsForPrompt, normalizeReports } from "../../runtime/reports.js";
 import { describeDocumentsForAdvisor } from "../../runtime/reportDelivery.js";
 import { viewAsSeen } from "../../runtime/gameState.js";
+import { advisorRostraContext } from "../../runtime/advisorRostra.js";
+import { publicAudienceOptions, publicIssuerOptions, publicStatementContext, permitsPublicDraft } from "../../runtime/publicCommunications.js";
 import { withCatchUp } from "./conversationCatchUp.js";
 import { advisorMemoryDirectiveForMode, advisorMemoryContextEntry, latestAdvisorMemory, splitAdvisorMemory } from "./advisorMemory.js";
 import { pendingAdvisorActionDrafts, redactHistoricalAdvisorActionBlocks, renderHistoricalAdvisorReply, renderPendingAdvisorActionDrafts, sanitizeAdvisorModelHistory } from "./advisorActionHistory.js";
@@ -1375,6 +1379,8 @@ async function callOpenAIStyleChatCompletions({
     lookupTools,
     taskKey = "",
     requireOutputTool = false,
+    // runWithLookups: on the round that must answer, keep the lookups declared on a local server so its prompt cache holds.
+    keepLookupsDeclared = false,
     // callAI's word that this entry is a KoboldCpp server (entryOutputLimit):
     // decided once per attempt, where the request's log line is written.
     koboldCpp = false,
@@ -1390,7 +1396,11 @@ async function callOpenAIStyleChatCompletions({
     // tool declared, tool_choice "required" IS the forcing, on every gateway
     // that honours it at all. (The history still carries the earlier calls;
     // the chat-completions API does not require those tools to be declared.)
-    const lookupDeclarations = tool && Array.isArray(lookupTools) && !requireOutputTool ? lookupTools : [];
+    // llama.cpp templates print the functions before the system prompt, so dropping them re-reads the whole prompt.
+    // Only after a lookup answer, so the note never follows another user turn (some templates refuse two in a row).
+    const endsWithLookupAnswer = Array.isArray(history) && Array.isArray(history.at(-1)?.parts) && history.at(-1).parts.some((part) => part?.functionResponse);
+    const keepDeclared = requireOutputTool && keepLookupsDeclared && endsWithLookupAnswer && isLocalEndpoint(normalizeEndpoint(endpoint));
+    const lookupDeclarations = tool && Array.isArray(lookupTools) && (!requireOutputTool || keepDeclared) ? lookupTools : [];
     // The advisor's lookup functions (chatLookupsFor), until the endpoint refuses them.
     let chatToolsRefused = false;
     // Where to BEGIN on the ladder. "auto" (the default) starts at the strongest
@@ -1479,7 +1489,11 @@ async function callOpenAIStyleChatCompletions({
             payload: {
                 model,
                 ...(streamThisRequest ? { stream: true } : {}),
-                messages: toOpenAIMessages(requestSystemPrompt, chatToolsRefused ? flattenLookupRounds(history) : history),
+                messages: [
+                    ...toOpenAIMessages(requestSystemPrompt, chatToolsRefused ? flattenLookupRounds(history) : history),
+                    // The lookups stay declared for the cache, so the last word says this round must answer.
+                    ...(keepDeclared && structuredMode === "tool" ? [{ role: "user", content: noLookupsLeftNote(tool.name) }] : []),
+                ],
                 // Reasoning toggle (settings) — honored by o-series/gpt-5 models and
                 // most OpenAI-compatible gateways. Sent in EVERY mode, tool calls
                 // included: local backends (textgen/oobabooga, llama.cpp) map it onto
@@ -1753,7 +1767,7 @@ async function callOpenAIStyleChatCompletions({
             // Not the answer but a question: the model called lookup functions.
             if (structuredMode === "tool" && lookupDeclarations.length) {
                 const lookupCalls = lookupCallsFromOpenAI(data, tool.name);
-                if (lookupCalls.length) return { rawText: text, toolInput: null, lookupCalls };
+                if (lookupCalls.length) return { rawText: text, toolInput: null, lookupCalls, ...(keepDeclared ? { askedOnFinalRound: true } : {}) };
             }
 
             // Now that tool calls stream, an overloaded provider can refuse INSIDE
@@ -2792,6 +2806,8 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
     // Every call this task has already had answered, on this attempt or an earlier one.
     const answeredKeys = answeredLookupKeys(carry?.rounds);
     let outputOnly = carry?.outputOnly === true;
+    // A final round that still asked, on a server that kept the lookups declared, is told once that none are left.
+    let toldNoneLeft = false;
     let roundStartedAt = Date.now();
     for (let round = 0; ; round += 1) {
         const requireOutputTool = outputOnly || carried + round >= maxRounds;
@@ -2799,8 +2815,15 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
         // How many rounds are answered already, carried ones too: Gemini asks a
         // watched answer after its one lookup round with no function declared
         // (geminiAnswer.js), so that the answer streams.
-        const result = await dispatch(conversation, { lookupTools: tools, requireOutputTool, lookupRoundsAnswered: carried + round });
+        const result = await dispatch(conversation, { lookupTools: tools, requireOutputTool, lookupRoundsAnswered: carried + round, keepLookupsDeclared: !toldNoneLeft });
         const calls = Array.isArray(result?.lookupCalls) ? result.lookupCalls : [];
+        if (requireOutputTool && calls.length && !result?.toolInput && result?.askedOnFinalRound && !toldNoneLeft) {
+            toldNoneLeft = true;
+            const response = { error: noLookupsLeftNote(outputToolName) };
+            logDebugEvent("ai-call", `${label}: ${provider} asked a lookup on the round that must answer; told none are left, and asked once more without the lookups.`);
+            conversation = appendLookupRound(conversation, calls, calls.map((call) => ({ id: call.id, name: call.name, response })));
+            continue;
+        }
         // The answer, or a request that could not be turned into one (a final
         // round still asking questions falls through to the runner's retry).
         if (!calls.length || result?.toolInput || requireOutputTool) {
@@ -3724,6 +3747,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
                 recipient,
                 gameData: visible.game,
                 eventData: visible.events,
+                simulationRules: visible.world?.simulationRules,
             })}\n\n${chatLanguageDirective()}`,
             lookups: null,
         };
@@ -3833,6 +3857,14 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         discussionOnly || meetingMode ? "" : renderPendingAdvisorActionDrafts(
             pendingAdvisorActionDrafts(advisorData, actionData, recipient?.id || CHIEF_ADVISOR_THREAD)),
         discussionOnly ? "" : ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
+        advisorRostraContext({feed:worldData?.socialFeed,round:gameData?.round,query:currentQuestion,enabled:isActiveFeatureEnabled("socialMedia")}),
+        publicStatementContext(eventData,worldData,gameData),
+        permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? [
+            "[Official public communications]",
+            "When asked to prepare a public speech, proclamation, press release or official public statement, write a brief introduction, then a fenced publicstatement JSON array of at most four objects. Use {title,body,issuerId,audience:{kind,target}}. issuerId may be omitted for the canonical default, or use an exact issuing-office id listed below. Body must be complete plain text, at most 4000 characters; title at most 180. Do not also repeat the body in a blockquote. Audience kind: domestic, worldwide, foreign-public, or institution. target is empty for domestic/worldwide, otherwise an exact canonical ID listed below. Public address to a foreign population or institution is distinct from private diplomacy. The issuing government is determined natively. This only prepares a draft; the human must review and publish it. Never claim publication, legal enactment or a Rostra post before a native receipt. Do not create Actions merely to publish an address.",
+            "Available issuing offices: "+JSON.stringify(publicIssuerOptions(worldData,gameData)),
+            "Available public audiences (IDs and labels): "+JSON.stringify(publicAudienceOptions(worldData)),
+        ].join("\n") : "",
         discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
         discussionOnly || meetingMode ? "" : ADVISOR_DEPLOY_DIRECTIVE,
         discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary),
@@ -3880,7 +3912,7 @@ You are ${recipient.name}, known to the player as ${recipient.title}. You are sp
 ${officeContext}
 ${recipient.personality ? `Personality and operating principles: ${recipient.personality}\n` : ""}Maintain this identity across turns. Speak within your actual knowledge and office; do not invent appointments or authority. ${discussionOnly
   ? "This conversation is discussion-only. Propose plans in prose, but do not emit executable blocks or claim that you changed game state."
-  : "You may propose Actions for human review using fenced actions blocks, but they are NOT queued until the player explicitly selects Proceed; never claim to have executed one. You may also create or update Projects with fenced projects blocks once the player has clearly committed to the sustained effort, or when recording substantiated progress; those Project edits go directly to the existing board without an extra approval. Recommend potential Projects freely in prose, but do not open speculative ones or claim institutional powers merely from your typed title."} No other canonical government mutations are authorized by this conversation.`
+  : "You may propose Actions for human review using fenced actions blocks, but they are NOT queued until the player explicitly selects Proceed; never claim to have executed one. You may also create or update Projects with fenced projects blocks once the player has clearly committed to the sustained effort, or when recording substantiated progress; those Project edits go directly to the existing board without an extra approval. Recommend potential Projects freely in prose, but do not open speculative ones or claim institutional powers merely from your typed title."} ${permitsPublicDraft(recipient.id, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? "You can also draft official public statements using the publicstatement contract above for explicit player review and publication; this is neither an Action nor a Rostra post." : ""} No other canonical government mutations are authorized by this conversation.`
         : "";
     const chiefIdentity = recipient || meetingMode === "batch" ? "" : describeChiefAdvisorOverride(chiefAdvisorProfile(advisorData));
     return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity].filter(Boolean).join("\n\n")}`, lookups };

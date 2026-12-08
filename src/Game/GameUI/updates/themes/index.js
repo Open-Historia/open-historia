@@ -28,6 +28,8 @@ import { ESPIONAGE_2_CHROME } from "./espionage2Chrome.js";
 import { FLAG_CREATOR_CHROME } from "./flagCreatorChrome.js";
 import { MODDING_CHROME } from "./moddingChrome.js";
 import { MUSIC_CHROME } from "./musicChrome.js";
+import { MAP_EDITOR_V2_CHROME } from "./mapEditorV2Chrome.js";
+import { CAMPAIGN_RECORDS_CHROME } from "./campaignRecordsChrome.js";
 import { PROJECTS_CHROME } from "./projectsChrome.js";
 import { ROSTRA_CHROME } from "./rostraChrome.js";
 import { SEASONS_CHROME } from "./seasonsChrome.js";
@@ -42,6 +44,8 @@ export const THEMES = Object.freeze({
   accounts: { Page: lazy(() => import("./Accounts.jsx")), chrome: ACCOUNTS_CHROME },
   achievements: { Page: lazy(() => import("./Achievements.jsx")), chrome: ACHIEVEMENTS_CHROME },
   codingAgents: { Page: lazy(() => import("./CodingAgents.jsx")), chrome: CODING_AGENTS_CHROME },
+  mapEditorV2: { Page: lazy(() => import("./MapEditorV2.jsx")), chrome: MAP_EDITOR_V2_CHROME },
+  campaignRecords: { Page: lazy(() => import("./CampaignRecords.jsx")), chrome: CAMPAIGN_RECORDS_CHROME },
   backChannels: { Page: lazy(() => import("./BackChannels.jsx")), chrome: BACK_CHANNELS_CHROME },
   sharedWorlds: { Page: lazy(() => import("./SharedWorlds.jsx")), chrome: SHARED_WORLDS_CHROME },
   diplomaticAtlas: { Page: lazy(() => import("./DiplomaticAtlas.jsx")), chrome: DIPLOMATIC_ATLAS_CHROME },

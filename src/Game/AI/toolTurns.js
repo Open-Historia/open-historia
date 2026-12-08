@@ -263,6 +263,10 @@ export const lookupCallKey = (call) => {
 // Every call the stored rounds hold: a history's, or a carry's `rounds`.
 export const answeredLookupKeys = (rounds) => new Set(array(rounds).flatMap((entry) => callsOf(entry).map(lookupCallKey)));
 
+// The round that must answer, when the lookups stay declared for a local server's prompt cache (main.jsx runWithLookups).
+export const noLookupsLeftNote = (outputToolName = "") =>
+  `No lookups are left. ${clean(outputToolName) ? `Call ${clean(outputToolName)} now` : "Answer now"} with your whole answer.`;
+
 // What a repeated call is answered with. `outputToolName` is the task's output
 // function; a chat that looks things up (the advisor) has none and answers in text.
 export const repeatedLookupResponse = (outputToolName = "") => ({
