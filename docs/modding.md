@@ -33,7 +33,7 @@ Added the same day:
    in load order. A game records both, with versions.
 7. The **Community** tab browses **Scenarios**, **Flags** and **Mods** behind one switcher. The hub's
    general mods are found, installed and updated there; the Modding tab manages and makes them.
-9. "A lot of freedom": a mod may have a **stage** (sprites run frame by frame, like a Scratch project,
+9. "A lot of freedom": a mod may have a **stage** (sprites run frame by frame, as in a sprite-and-blocks project,
    so that even a game like Appel could be built on top of a game) and **buttons and menus on the game's
    screen**. Still one safe language, never code.
 8. No SVG is shared anywhere: a flag from the flag creator goes to the hub as a flag file (its design
@@ -209,7 +209,7 @@ pictures (the hub checks every picture in it).
 
 `language/stageEngine.js` runs a stage in plain Node: `start()` (the green flag), `tick({ seconds,
 keysDown, pressed, clicks, mouse })` once a frame, `receive(text)`, `snapshot()` for the window to
-draw. Coordinates are Scratch's (0 0 the middle, y up, direction 90 is right). The interpreter gained
+draw. Coordinates are the usual sprite stage's (0 0 the middle, y up, direction 90 is right). The interpreter gained
 `forever`, `repeat until` (one round a frame: a wait of kind `frame`) and `wait N seconds` (kind
 `seconds`, on the stage's clock). Triggers: green flag, frame, key pressed, sprite clicked, stage
 clicked, message received, clone started, game message. Senses: `touching` (opaque pixels sampled

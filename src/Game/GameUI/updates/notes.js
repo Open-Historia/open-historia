@@ -54,6 +54,27 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Two rounds of review of the achievements, accounts, flag creator and modding work before it reached players
+    // (2026-12-03 and 2026-12-07): what a player would notice of the fixes.
+    id: "2026-12-review-fixes",
+    kind: "minor",
+    date: "2026-12-07",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Fixes from two reviews",
+        items: [
+          "Undoing a turn can no longer unlock an achievement, count twice toward one, or make a mod or a scripted event react to the turn backwards.",
+          "Renaming your country no longer counts as conquering it.",
+          "A flag from another player in a shared game, a lobby or the Community tab is always a picture now, and a flag can no longer be a web address.",
+          "On Android, Back works again on the main menu and closes the page the Open Historia mark opens.",
+          "Cancelling a Google sign-in no longer leaves the sign-in form locked.",
+          "A mod or a scenario's own achievements can no longer hold up a turn: each has a fixed share of time.",
+        ],
+      },
+    ],
+  },
+  {
     // "add 'emergency updates' where it updates the instant it detects the update without being skipable, and there
     // is no option to 'open game anyway' when opening the game" (the owner, 2026-12-07): a release marked as one in
     // its feed (electron/emergencyUpdate.cjs), taken at launch and while the game is open (runtime/emergencyUpdate.js).

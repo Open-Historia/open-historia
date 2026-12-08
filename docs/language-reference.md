@@ -543,7 +543,7 @@ BUDGET: at most 64 scripts, 64 variables, 4000 values and steps in all, nesting 
 
 ```text
 LANGUAGE REFERENCE — STAGE PROGRAMS
-A STAGE program runs the mod's stage: a window of sprites, frame by frame, like Scratch. x goes right and y up, 0 0 is the middle; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes, makes clones (cloneSprite, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on the stage's clock. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may.
+A STAGE program runs the mod's stage: a window of sprites, frame by frame. x goes right and y up, 0 0 is the middle; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes, makes clones (cloneSprite, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on the stage's clock. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may.
 
 TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
   // a comment (kept)

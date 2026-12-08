@@ -161,7 +161,7 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
     return (
       <div style={{ ...card, display: "grid", gap: "0.6rem", justifyItems: "start" }}>
         <div style={title}>A stage of this mod's own</div>
-        <div style={hint}>A stage is a window of sprites the mod plays like a Scratch project: moving pictures, keys and the mouse, collisions, clones and messages. The game opens it from a button or from a program, and it can tell the mod's programs what happened.</div>
+        <div style={hint}>A stage is a window of sprites the mod plays frame by frame: moving pictures, keys and the mouse, collisions, clones and messages. The game opens it from a button or from a program, and it can tell the mod's programs what happened.</div>
         <button onClick={() => set({ stage: blankStage() })} style={accentButton} type="button">Give this mod a stage</button>
       </div>
     );
