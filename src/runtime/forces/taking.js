@@ -841,9 +841,6 @@ const bridgeGaps = (run, mayPaint, { lay, contact }) => {
     const { from, to } = band;
     const begin = share === undefined ? from : end ? to : pointBetween(from[0], from[1], to[0], to[1], share, measure);
     const at = offsetBy(begin[0], begin[1], dx * far, dy * far, measure);
-    // (Nor a look with none of the enemy's ground along its own way out, as the ground now stands.)
-    const wayOut = boxRound(at, offsetBy(at[0], at[1], dx * step * most, dy * step * most, measure), step, measure);
-    if (wayOut && ground.noneHeld(wayOut[0], wayOut[1], wayOut[2], wayOut[3], foesOf(troop.owner))) continue;
     const ours = (name) => Boolean(name) && relations.together(troop.owner, name);
     // Out from the edge a step at a time: over its side's ground, then across the enemy's, to its side's beyond.
     let opened = -1;

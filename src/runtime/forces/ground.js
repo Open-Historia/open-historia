@@ -293,7 +293,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // ---- quiet ground ------------------------------------------------------------------------------------------------
   // "make it so it stops doing it everytime for places where nothing changed", and "make it only simulate inside the
   // triangles that troops actually travel" (the owner, 2026-12-07). The flat world is read by squares QUIET_UNITS on
-  // a side (7 km where it is true to shape): of each, who holds any ground in it, as the pairs of a region and a hold
+  // a side (14 km where it is true to shape): of each, who holds any ground in it, as the pairs of a region and a hold
   // its leaves have (heldIn), read from the tree's leaves the first time it is asked and kept until a leaf of it is
   // given another holder (give: markMoved). So a square nobody's troops painted in today is not read again, however
   // often it is asked of, and what is asked of it is answered without going down the tree:
@@ -306,12 +306,12 @@ export const createGround = (atlas, holders, stored = {}) => {
   // every one of them is so. It is kept out of what a checkpoint keeps: made again from the tree, as it is asked.
   // (A square that changes after it was read is not read again in the same look, `quietLook`, a step of the day that
   // asks: it is not known, and whoever asks does the work. The squares under a front change with every band laid.)
-  const QUIET_UNITS = 16384;
+  const QUIET_UNITS = 32768;
   const QUIET_COLS = X_TURN / QUIET_UNITS;
   // A box over more squares than this is marked by blocks of QUIET_BLOCK squares a side (a region cut, a great leaf
   // of a region let go whole), and one over more blocks than that marks every square.
   const QUIET_MARKS_MOST = 64;
-  const QUIET_BLOCK = 32;
+  const QUIET_BLOCK = 16;
   const QUIET_BLOCK_COLS = QUIET_COLS / QUIET_BLOCK;
   let moves = 1;
   let allMoved = 0;
