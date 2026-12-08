@@ -85,6 +85,10 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
 export const RESERVED_SPRITE_NAMES = Object.freeze(new Set(["edge", "mouse"]));
 const KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 export const isModId = (value) => typeof value === "string" && SLUG.test(value);
+// A scenario mod's id in a game begins with this (language/scenarioMods.js
+// gives it): apart from any general mod's, whose figures, state and buttons
+// are kept by id. No mod's own id may begin with it.
+export const SCENARIO_MOD_PREFIX = "scenario--";
 export const modIdFromName = (name) => clean(name, 80).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "mod";
 export const DEFAULT_MOD_ICON = "gear";
 
@@ -181,6 +185,7 @@ export const normalizeMod = (raw) => {
   if (Number(version) > MOD_FORMAT_VERSION) problems.push(problem(["formatVersion"], "newer-version"));
   const id = typeof raw.id === "string" ? raw.id.trim() : "";
   if (!isModId(id)) problems.push(problem(["id"], "bad-mod-id", id));
+  else if (id.startsWith(SCENARIO_MOD_PREFIX)) problems.push(problem(["id"], "reserved-mod-id", id));
   const name = clean(raw.name, MOD_LIMITS.name + 1);
   if (!name || name.length > MOD_LIMITS.name) problems.push(problem(["name"], "bad-mod-name"));
   const modVersion = clean(raw.version, MOD_LIMITS.version + 1) || "1.0";

@@ -131,7 +131,7 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
         const out = stopWith(eligibility.reason, eligibility.mark ?? null);
         return { ...out, needsMark: eligibility.reason === "void" && !state.void };
       }
-      globalMark = globalVoidMarkOf({ world: docs.world, state, game: docs.game });
+      globalMark = globalVoidMarkOf({ world: docs.world, state, game: docs.game, scenario: true });
       // Decided from the game's own mods before any mark was written: kept in the file from now on.
       if (globalMark && !state.globalVoid) state.globalVoid = globalMark;
       const entries = globalMark ? achievementEntriesFor({ world: docs.world, scenarioKey: game.scenarioKey, globals, withGlobals: false }).entries : parts.entries;

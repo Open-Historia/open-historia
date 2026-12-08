@@ -22,7 +22,7 @@
 //
 // Pure, and loads in plain Node.
 
-import { modWorldChanges, modSaveRecord, normalizeMod } from "./mods.js";
+import { SCENARIO_MOD_PREFIX, modWorldChanges, modSaveRecord, normalizeMod } from "./mods.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -32,8 +32,9 @@ export const SCENARIO_MODS_FORMAT = "oh-scenario-mods";
 export const SCENARIO_MODS_VERSION = 1;
 export const MAX_SCENARIO_MODS = 12;
 // A scenario mod's id in a game: apart from any general mod's (their figures,
-// state and buttons are kept by id).
-export const SCENARIO_MOD_PREFIX = "scenario--";
+// state and buttons are kept by id; language/mods.js refuses a mod whose own
+// id begins with it).
+export { SCENARIO_MOD_PREFIX };
 
 // → { list: [mod], rejected: [{ index, name, problems }] }
 export const normalizeScenarioMods = (raw) => {

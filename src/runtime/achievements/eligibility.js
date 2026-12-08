@@ -95,20 +95,22 @@ const scenarioChangersOf = (raw) => {
 };
 
 // The mark of a game that runs a world-changing mod, from what the game
-// itself says of its mods; null when it runs none.
-export const modMarkOfGame = ({ game = null, world = null } = {}) => {
+// itself says of its mods; null when it runs none. `scenario`: read the
+// scenario's own mods from the world too (a game's first reading, before the
+// game has recorded them; every later one reads the records, which cost nothing).
+export const modMarkOfGame = ({ game = null, world = null, scenario = false } = {}) => {
   const recorded = [...list(game?.scenarioMods), ...list(game?.mods)]
     .filter((record) => isRecord(record) && record.blocksGlobal === true)
     .map((record) => clean(record.name) || clean(record.id));
-  const names = [...new Set([...scenarioChangersOf(world?.scenarioMods), ...recorded].filter(Boolean))];
+  const names = [...new Set([...(scenario ? scenarioChangersOf(world?.scenarioMods) : []), ...recorded].filter(Boolean))];
   if (!names.length) return null;
   return voidMark({ by: "mod", mod: names.join(", "), round: game?.round, date: game?.gameDate });
 };
 
 // The mod's mark a game carries (it earns its scenario's achievements, not the
 // game's own), or null: the written mark, else what the game's own mods say.
-export const globalVoidMarkOf = ({ world = null, state = null, game = null } = {}) =>
-  readMark(state?.globalVoid) ?? readMark(world?.[GLOBAL_VOID_FIELD]) ?? modMarkOfGame({ game, world });
+export const globalVoidMarkOf = ({ world = null, state = null, game = null, scenario = false } = {}) =>
+  readMark(state?.globalVoid) ?? readMark(world?.[GLOBAL_VOID_FIELD]) ?? modMarkOfGame({ game, world, scenario });
 
 // Whether a save is, or was, a shared game: its host listed other people's
 // countries, or it holds what only a shared game writes (multiplayer/host:

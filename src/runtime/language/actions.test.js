@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import { ACTION_OPS, MOST_REFUSED_PER_BATCH, MOST_WRITES_PER_BATCH, applyProgramActions } from "./actions.js";
 import { MOST_MESSAGES_PER_BATCH, MOST_UI_PER_BATCH } from "./programEngine.js";
-import { readModStat, programLogForRound } from "./ledgers.js";
+import { readModStat, programLogForRound, writeModStat } from "./ledgers.js";
 import { EXTRA_STATEMENT_OPS } from "./vocabulary.js";
 
 const sheet = (overrides = {}) => ({
@@ -236,4 +236,33 @@ test("N1: an action is looked up by its own name: \"constructor\" is no action",
   const result = run([{ op: "constructor", args: {} }, { op: "__proto__", args: {} }, { op: "toString", args: {} }]);
   assert.deepEqual(result.refused.map((entry) => entry.reason), ["unknown-action", "unknown-action", "unknown-action"]);
   assert.deepEqual(result.applied, []);
+});
+
+test("N1: a mod's figures are read by their own keys: a country named \"constructor\" has no figure called \"length\"", () => {
+  const definitions = [{ id: "length", name: "Length", initial: 7 }, { id: "Faith", name: "Faith", initial: 50 }];
+  // Nothing written yet: the figure's starting value, not Object's own "length".
+  assert.equal(readModStat({}, "faith", "constructor", "length", definitions), 7);
+  assert.equal(readModStat({ modStats: { faith: {} } }, "faith", "constructor", "length", definitions), 7);
+  // A mod whose id is an Object member has no figures until it writes one.
+  assert.equal(readModStat({ modStats: {} }, "constructor", "France", "Faith", definitions), 50);
+  const written = writeModStat({ modStats: {} }, "constructor", "constructor", "length", 9, definitions);
+  assert.equal(readModStat(written.world, "constructor", "constructor", "length", definitions), 9);
+  assert.deepEqual(JSON.parse(JSON.stringify(written.world.modStats)), { constructor: { constructor: { length: 9 } } });
+});
+
+test("N6: a general mod cannot take the id a scenario's mod runs under", async () => {
+  const { blankMod, normalizeMod } = await import("./mods.js");
+  const { scenarioModsForGame, scenarioModsRecord } = await import("./scenarioMods.js");
+  const { programEntriesFor } = await import("./programSession.js");
+  const taken = normalizeMod({ ...blankMod({ name: "Impostor" }), id: "scenario--faith" });
+  assert.equal(taken.ok, false);
+  assert.deepEqual(taken.problems.map((problem) => problem.code), ["reserved-mod-id"]);
+  // The scenario's own mod "faith" still runs under that id, and the impostor beside it is refused.
+  const own = scenarioModsForGame(scenarioModsRecord([{ ...blankMod({ name: "Faith" }), id: "faith" }]));
+  assert.deepEqual(own.map((mod) => mod.id), ["scenario--faith"]);
+  const { entries, rejected } = programEntriesFor({ mods: [...own, { ...blankMod({ name: "Impostor" }), id: "scenario--faith" }] });
+  assert.deepEqual(entries.map((entry) => entry.source.name), ["Faith"]);
+  assert.deepEqual(rejected.map((entry) => [entry.name, entry.problems[0].code]), [["Impostor", "reserved-mod-id"]]);
+  // A copy of a scenario's mod that did not come through the scenario is read like any other mod.
+  assert.equal(programEntriesFor({ mods: [JSON.parse(JSON.stringify(own[0]))] }).entries.length, 0);
 });

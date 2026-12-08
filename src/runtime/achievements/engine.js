@@ -96,12 +96,15 @@ const initialVars = (program) => Object.fromEntries(program.variables
 // program has passed validateProgram. `profile`: the store of this device's
 // achievements (memoryProfile.js): { isUnlocked(key), unlock(key), unlockedCount(),
 // progressElsewhere(key, owner), varElsewhere(key, name, owner, { initial }),
-// publishShares(owner, { progress, vars }) }. `owner`: the game's id.
+// publishShares(owner, { progress, vars }), sharesFolded?(owner) }. `owner`: the game's id.
 export const createAchievementEngine = ({ entries = [], state = null, profile, owner = "" }) => {
   const current = normalizeEngineState(state);
   const ownerId = String(owner ?? "");
-  if (ownerId && current.owner && current.owner !== ownerId) {
-    // Another game's state (a copied save): its shares are that game's, already counted.
+  // Another game's state (a copied save): its shares are that game's, already
+  // counted. So are this game's own once the profile folded them into its
+  // count (past 2,000 games the oldest are: server/achievementProfile.js): the
+  // game counts on from nothing of its own.
+  if (ownerId && ((current.owner && current.owner !== ownerId) || profile.sharesFolded?.(ownerId))) {
     for (const programState of Object.values(current.programs)) delete programState.shares;
     for (const checkpoint of current.checkpoints ?? []) {
       for (const programState of Object.values(isRecord(checkpoint.programs) ? checkpoint.programs : {})) if (isRecord(programState)) delete programState.shares;
