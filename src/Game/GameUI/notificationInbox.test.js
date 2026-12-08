@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {unreadNotificationItems,markNotificationItemsRead,isChatUnread,notificationPreview} from "./notificationInbox.js";
 import {withoutUnseenChats} from "../../runtime/unseenEvents.js";
-import {dockGeometry,dockLaunchers,DOCK_MOBILE_GAP_REM} from "./hudDock.js";
 const message=(id,text,extra={})=>({id,role:"leader",speaker:"Republic of Finland",text,time:"2026-01-01",...extra});
 const thread=(id,messages,extra={})=>({id,status:"open",countries:[{name:"Republic of Finland"}],messages,...extra});
 test("notification center reconstructs unread threads from the existing seen baseline, not a transient toast list",()=>{
@@ -33,26 +32,11 @@ test("unrevealed event correspondence never reaches the notification projection"
  assert.equal(rows[0].readCount,1);
  assert.equal(notificationPreview(message("4","**Bold**   "+"long ".repeat(90))).length,180);
 });
-test("notification launcher participates in shared dock width; phone dock and search fit at 320px",()=>{
- const launchers=dockLaunchers({social:true});assert.deepEqual(launchers,["chat","actions","social","notifications"]);
- for(const social of [true,false]){
-  const buttons=dockLaunchers({social}).length;
-  const dock=dockGeometry(buttons,DOCK_MOBILE_GAP_REM);
-  const searchRight=(parseFloat(dock.besideDockLeft)+3.2+.5)*16;
-  assert.ok(searchRight<=320,JSON.stringify(dock));
-  assert.ok(parseFloat(dock.besideWarRoomLeft)>parseFloat(dock.besideDockLeft));
- }
-});
-test("actual dock, panel routing and read-state subscription use the projection",()=>{
- const src=readFileSync(new URL("./chat.jsx",import.meta.url),"utf8");
- const main=readFileSync(new URL("./main.jsx",import.meta.url),"utf8");
- const toolbar=src.slice(src.indexOf("const Toolbar ="));
- assert.match(src,/notificationDockTarget && ReactDOM\.createPortal\(<button/);
- assert.match(toolbar,/notificationDockTarget=\{notificationDockTarget\}/);
- assert.ok(toolbar.indexOf("<Chat ")<toolbar.indexOf("<Actions "));
- assert.ok(toolbar.indexOf("<Actions ")<toolbar.indexOf("<Social "));
- assert.ok(toolbar.indexOf("<Social ")<toolbar.indexOf("ref={setNotificationDockTarget}"));
- assert.match(toolbar,/ref=\{setNotificationDockTarget\} style=\{\{ display: "contents" \}\}/);
+test("the button sits by the date, only while unread; panel routing and read state use the projection",()=>{
+ const read=file=>readFileSync(new URL(file,import.meta.url),"utf8");
+ const src=read("./chat.jsx"),main=read("./main.jsx"),time=read("./time.jsx");
+ assert.match(src,/notificationSlot && centerItems\.length > 0 && ReactDOM\.createPortal\(<button/);
+ assert.match(time,/ref=\{setNotificationSlot\} style=\{\{ display: "contents" \}\}/);
  assert.match(src,/notificationCenterOpen=\{activePanel === "notifications"\}/);
  assert.match(src,/onToggleNotifications=\{\(\) => onTogglePanel\("notifications"\)\}/);
  assert.match(src,/unreadNotificationItems\(sortChatsByRecency\(open\), seen, gameKey\)/);

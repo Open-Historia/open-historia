@@ -1,15 +1,15 @@
-/* Notifications share the launcher dock and native bottom-panel routing. */
-.oh-notification-dock {
-  position:relative; display:flex; align-items:center; justify-content:center; flex:0 0 3.3rem;
-  width:3.3rem; height:3.3rem; border-radius:10px; cursor:pointer;
-  color:var(--oh-ui-text,#fff); background:var(--oh-ui-glass-chip,rgba(255,255,255,.04));
-  border:1px solid var(--oh-ui-glass-line,rgba(255,255,255,.1)); font:inherit;
+/* The unread button hangs off the date bar's left edge; its panel opens below. */
+.oh-notification-date {
+  position:absolute; top:-1px; bottom:-1px; right:calc(100% + .4rem); width:3.3rem; padding:0;
+  display:flex; align-items:center; justify-content:center; border-radius:14px; cursor:pointer;
+  color:var(--oh-ui-text,#fff); background:var(--oh-ui-glass-pill,var(--oh-hud-bg-strong));
+  backdrop-filter:var(--oh-hud-blur); border:1px solid var(--oh-hud-border); box-shadow:var(--oh-hud-shadow-soft); font:inherit;
 }
-.oh-notification-dock:hover { background:var(--oh-ui-glass-hover,rgba(255,255,255,.08)); }
-.oh-notification-dock[aria-pressed="true"] { background:var(--oh-ui-glass-active,rgba(59,130,246,.16)); border-color:var(--oh-ui-glass-active-line,rgba(96,165,250,.34)); }
+.oh-notification-date:hover { background:var(--oh-ui-glass-hover,rgba(60,60,66,.95)); }
+.oh-notification-date[aria-pressed="true"] { border-color:var(--oh-ui-glass-active-line,rgba(96,165,250,.34)); }
 .oh-notification-count { position:absolute; top:.2rem; right:.2rem; min-width:1rem; height:1rem; padding:0 .2rem; display:grid; place-items:center; border-radius:999px; background:#dc2626; color:white; font-size:.65rem; font-weight:750; }
 .oh-notification-center {
-  position:fixed; z-index:10049; left:calc(.5rem + env(safe-area-inset-left,0px)); bottom:calc(4.75rem + env(safe-area-inset-bottom,0px));
+  position:fixed; z-index:10049; right:calc(var(--oh-right-drawer-safe-offset,0px) + .5rem + env(safe-area-inset-right,0px)); top:calc(4.5rem + env(safe-area-inset-top,0px));
   width:min(27rem,calc(100vw - 1rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px) - var(--oh-right-drawer-safe-offset,0px)));
   max-height:min(32rem,calc(var(--oh-app-height,100vh) - 6rem - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)));
   display:flex; flex-direction:column; box-sizing:border-box; overflow:hidden; border-radius:14px;
@@ -35,7 +35,11 @@
 .oh-notification-empty { padding:1rem; min-height:5rem; display:grid; justify-items:center; align-content:center; gap:.45rem; color:var(--oh-ui-muted,rgba(255,255,255,.65)); font-size:.83rem; }
 .oh-notification-toast { background:var(--oh-ui-overlay-strong,rgba(24,24,27,.95)) !important; border-color:var(--oh-ui-line,rgba(255,255,255,.12)) !important; color:var(--oh-ui-text,#fff) !important; }
 .oh-notification-toast > div:last-child { color:var(--oh-ui-muted,rgba(255,255,255,.72)) !important; }
-.oh-notification-center button:focus-visible,.oh-notification-dock:focus-visible { outline:2px solid var(--oh-ui-focus,#91c9e7); outline-offset:2px; }
-@media(max-width:700px) { .oh-notification-center { width:calc(100vw - 1rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)); } }
+.oh-notification-center button:focus-visible,.oh-notification-date:focus-visible { outline:2px solid var(--oh-ui-focus,#91c9e7); outline-offset:2px; }
+@media(max-width:700px) {
+  .oh-notification-center { right:calc(.5rem + env(safe-area-inset-right,0px)); width:calc(100vw - 1rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)); }
+  /* A phone's date bar fills the row: it gives up the button's width while there is one. */
+  .oh-date-bar:has(.oh-notification-date) { width:min(24rem,calc(100vw - 8.2rem)) !important; }
+}
 @media(pointer:coarse) { .oh-notification-center button { min-height:44px; } }
 @media(max-height:420px) { .oh-notification-heading { padding:.4rem .65rem; } .oh-notification-controls { padding:.25rem .5rem; flex-wrap:nowrap; overflow:auto; } }
