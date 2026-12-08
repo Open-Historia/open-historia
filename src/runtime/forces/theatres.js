@@ -40,6 +40,7 @@
 //   planTheatres(input, { links, busy, least })   the theatres of a run's input, or null for one run
 //   restrictInput(input, job)                    the input of one theatre's run
 //   runTheatrePart(input, job)                   one theatre's run fought out, as runTheatres is given it
+//   fightTheatrePart(input, job, { pause })      the same in a worker, a day at a time
 //   createTheatreRecorder, theatreSnapshot, theatrePartOf   the same, a part at a time, for a caller's own loop
 //   localTheatres(inputOf)                       theatres fought in this thread, one after another
 //   couplingsAt(day, ...), couplingsAtEnd(...)   where theatres' runs reached into each other
@@ -316,7 +317,7 @@ const changedRegions = (atlas, before, after, fields = ["rows", "bases", "shares
 //                      held them as the run began or holds them now
 //   stood              [[region, key]]: a region and a country of its formations stood in it, first today
 //   bombs              [{ owner, lng, lat, km }]: what fell today
-// `report()` as it ends: the countries' numbers.
+// `kept()` and `resume(kept)`: what it has read so far, for a run gone on with from a checkpoint (Game/AI/forcesTurn.js).
 export const createTheatreRecorder = (run, job) => {
   const mine = memberTest(job);
   const { atlas } = run;
