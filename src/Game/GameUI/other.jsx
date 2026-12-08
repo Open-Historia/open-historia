@@ -1,6 +1,7 @@
 /*! Open Historia — portions (mobile country/date row) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { memo, useEffect, useState } from "react";
 import { JSON_URLS, getNationFlags } from "../../runtime/assets.js";
+import { drawableFlags } from "../../runtime/flagDoor.js";
 import { isPolityLandless, readWorldState } from "../../runtime/gameState.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { SAFE_BOTTOM } from "../../runtime/mobileUi.js";
@@ -123,7 +124,7 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
         };
         const onRuntimeUpdated = (event) => {
             if (event?.detail?.url === JSON_URLS.flags && event?.detail?.value) {
-                setFlagCatalog(event.detail.value);
+                setFlagCatalog(drawableFlags(event.detail.value));
                 setImageFailed(false);
             }
         };

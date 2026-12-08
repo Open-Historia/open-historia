@@ -39,6 +39,8 @@ const STYLE_PROPERTIES = new Set(POLICY.styleProperties);
 const VALUE_FUNCTIONS = new Set(POLICY.valueFunctions);
 const REFERENCE_ONLY = new Set(POLICY.referenceOnly);
 const IMAGE_TYPES = new Set(POLICY.imageTypes);
+const ID_FIRST = new Set(POLICY.idFirst);
+const ID_REST = new Set(POLICY.idFirst + POLICY.idRest);
 
 export const FLAG_SVG_MAX_BYTES = POLICY.maxBytes;
 export const FLAG_SVG_MAX_IMPORT_BYTES = POLICY.maxImportBytes;
@@ -56,11 +58,14 @@ class Refused extends Error {
 const fail = (what) => { throw new Refused("unreadable", `not a readable SVG: ${what}`); };
 
 // --- reading XML ---------------------------------------------------------------------------
-// A strict XML reader, refusing what the Rust reader (roxmltree) refuses:
-// elements, attributes, text, CDATA; comments and processing instructions
-// skipped; a DOCTYPE refused; namespaces resolved (an undeclared prefix is an
-// error). Iterative, so no input can exhaust the stack, and nesting deeper
-// than the policy allows is refused while reading.
+// A strict XML reader. crates/flagcraft/src/xml.rs is this reader again in
+// Rust, step for step: neither cleaner leans on a library's reading of XML,
+// so the two accept and refuse the same files (the corpus and the
+// differential fuzz, scripts/flagcraft/fuzz.mjs, hold them to it). Change one
+// and change the other. Elements, attributes, text, CDATA; comments and
+// processing instructions skipped; a DOCTYPE refused; namespaces resolved (an
+// undeclared prefix is an error). Iterative, so no input can exhaust the
+// stack, and nesting deeper than the policy allows is refused while reading.
 
 const NAME_START = "A-Za-z_\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}";
 const NAME_REST = `${NAME_START}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F\\u2040`;
@@ -70,7 +75,9 @@ const XML_WS = /[ \t\n\r]*/y;
 const EQ = /[ \t\n\r]*=[ \t\n\r]*/y;
 // eslint-disable-next-line no-misleading-character-class -- XML name ranges (combining marks, ZWJ), not text
 const REFERENCE = new RegExp(`&(?:#x([0-9A-Fa-f]+)|#([0-9]+)|([${NAME_START}][${NAME_REST}]*));`, "uy");
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
+const ENTITIES = new Map([["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", "\""], ["apos", "'"]]);
+
+const asciiLower = (s) => s.replace(/[A-Z]+/g, (m) => m.toLowerCase());
 
 const isXmlChar = (c) => c === 0x9 || c === 0xa || c === 0xd || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
 
@@ -90,11 +97,11 @@ const decodeEntities = (s) => {
     const m = REFERENCE.exec(s);
     if (!m) fail("a bare &");
     if (m[3] !== undefined) {
-      if (!(m[3] in ENTITIES)) fail(`unknown entity &${m[3]};`);
-      out += ENTITIES[m[3]];
+      if (!ENTITIES.has(m[3])) fail(`unknown entity &${m[3]};`);
+      out += ENTITIES.get(m[3]);
     } else {
       const code = m[1] !== undefined ? Number.parseInt(m[1], 16) : Number.parseInt(m[2], 10);
-      if (code >= 0xd800 && code <= 0xdfff) out += "\uFFFD"; // (as roxmltree reads it)
+      if (code >= 0xd800 && code <= 0xdfff) out += "\uFFFD";
       else if (!isXmlChar(code)) fail("a bad character reference");
       else out += String.fromCodePoint(code);
     }
@@ -103,12 +110,17 @@ const decodeEntities = (s) => {
   return out + s.slice(pos);
 };
 
-// A qualified name: prefix and local part, or null when it is not one.
+// eslint-disable-next-line no-misleading-character-class -- XML name ranges (combining marks, ZWJ), not text
+const STARTS_A_NAME = new RegExp(`^[${NAME_START}]`, "u");
+
+// A qualified name: prefix and local part (each starting as a name starts), or
+// null when it is not one.
 const qname = (name) => {
   const i = name.indexOf(":");
   if (i === -1) return ["", name];
   if (i === 0 || i === name.length - 1 || name.indexOf(":", i + 1) !== -1) return null;
-  return [name.slice(0, i), name.slice(i + 1)];
+  const local = name.slice(i + 1);
+  return STARTS_A_NAME.test(local) ? [name.slice(0, i), local] : null;
 };
 
 const readName = (text, pos) => {
@@ -132,15 +144,16 @@ const declare = (attrs, parent) => {
     else continue;
     if (prefix === "xmlns") fail("the xmlns prefix declared");
     if (prefix === "xml" ? value !== XML_NS : value === XML_NS || value === XMLNS_NS) fail("a reserved namespace");
-    if (ns === parent) ns = { ...parent };
+    if (ns === parent) ns = new Map(parent);
     // (xmlns="" puts what it holds in no namespace: not SVG, as no xmlns at all would be.)
-    ns[prefix] = value;
+    ns.set(prefix, value);
   }
   return ns;
 };
 
 const parseXml = (text) => {
-  const root = { children: [], ns: { "": null, xml: XML_NS } };
+  // (A Map: a prefix is whatever the file calls it, "constructor" included.)
+  const root = { children: [], ns: new Map([["", null], ["xml", XML_NS]]) };
   const stack = [root];
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   let elements = 0;
@@ -168,7 +181,7 @@ const parseXml = (text) => {
     pos = lt;
     if (text.startsWith("<?", pos)) {
       const target = readName(text, pos + 2);
-      if (!target || target.toLowerCase() === "xml" || target.includes(":")) fail("a bad processing instruction");
+      if (!target || asciiLower(target) === "xml" || target.includes(":")) fail("a bad processing instruction");
       const close = text.indexOf("?>", pos + 2);
       if (close === -1) fail("an unclosed processing instruction");
       const after = pos + 2 + target.length;
@@ -203,6 +216,7 @@ const parseXml = (text) => {
       if (!name) fail("a bad tag");
       pos += 1 + name.length;
       const attrs = [];
+      const names = new Set();
       for (;;) {
         const at = skipWs(text, pos);
         const ws = at - pos;
@@ -222,7 +236,8 @@ const parseXml = (text) => {
         const raw = text.slice(pos + 1, close);
         if (raw.includes("<")) fail(`attribute ${attr} holds "<"`);
         checkChars(raw);
-        if (attrs.some((a) => a.name === attr)) fail(`attribute ${attr} is repeated`);
+        if (names.has(attr)) fail(`attribute ${attr} is repeated`);
+        names.add(attr);
         // XML attribute-value normalisation: line breaks and tabs read as spaces.
         attrs.push({ name: attr, value: decodeEntities(raw.replace(/[\t\n]/g, " ")) });
         pos = close + 1;
@@ -234,17 +249,17 @@ const parseXml = (text) => {
       seenRoot = true;
       const ns = declare(attrs, parent.ns);
       const q = qname(name);
-      if (!q || (q[0] && !(q[0] in ns)) || q[0] === "xmlns") fail(`<${name}> has an undeclared prefix`);
+      if (!q || (q[0] && !ns.has(q[0])) || q[0] === "xmlns") fail(`<${name}> has an undeclared prefix`);
       const expanded = new Set();
       for (const { name: attr } of attrs) {
         const a = qname(attr);
-        if (!a || (a[0] && a[0] !== "xmlns" && !(a[0] in ns))) fail(`attribute ${attr} has an undeclared prefix`);
+        if (!a || (a[0] && a[0] !== "xmlns" && !ns.has(a[0]))) fail(`attribute ${attr} has an undeclared prefix`);
         if (attr === "xmlns" || a[0] === "xmlns") continue;
-        const key = `${a[0] ? ns[a[0]] : ""} ${a[1]}`;
+        const key = `${a[0] ? ns.get(a[0]) : ""} ${a[1]}`;
         if (expanded.has(key)) fail(`attribute ${attr} is repeated`);
         expanded.add(key);
       }
-      const node = { name, local: q[1], uri: q[0] ? ns[q[0]] : ns[""], attrs, ns, children: [] };
+      const node = { name, local: q[1], uri: ns.get(q[0]), attrs, ns, children: [] };
       parent.children.push(node);
       if (text.startsWith("/>", pos)) pos += 2;
       else {
@@ -270,8 +285,36 @@ const cssTrim = (s) => {
   while (b > a && isCssWs(s[b - 1])) b -= 1;
   return s.slice(a, b);
 };
-const asciiLower = (s) => s.replace(/[A-Z]+/g, (m) => m.toLowerCase());
 const isFunctionNameChar = (c) => /^[A-Za-z0-9_-]$/.test(c);
+
+/** An id as the policy spells one (idFirst, then idFirst and idRest): the only ids, and the only references, the cleaner keeps. */
+export const isFlagSvgId = (id) => {
+  if (typeof id !== "string" || !id || !ID_FIRST.has(id[0])) return false;
+  for (let i = 1; i < id.length; i += 1) if (!ID_REST.has(id[i])) return false;
+  return true;
+};
+
+const isControl = (code) => code < 0x20 || (code >= 0x7f && code <= 0x9f);
+
+// An attribute's value as it will be written: tabs and line breaks as spaces,
+// no other control character. Done before anything reads the value, so every
+// check (the value rule, the ids, the references counted) sees exactly what
+// the file will say.
+const plainValue = (v) => {
+  let out = "";
+  for (const ch of v) {
+    if (ch === "\n" || ch === "\r" || ch === "\t") out += " ";
+    else if (!isControl(ch.codePointAt(0))) out += ch;
+  }
+  return out;
+};
+
+// Text as it will be written: no control character but the line break.
+const plainText = (v) => {
+  let out = "";
+  for (const ch of v) if (ch === "\n" || !isControl(ch.codePointAt(0))) out += ch;
+  return out;
+};
 
 /**
  * A value (an attribute's, or a style property's) as written out, or null to
@@ -298,8 +341,8 @@ export const cleanValue = (value, referenceOnly = false) => {
     j += 1;
     const idStart = j;
     while (j < v.length && !isCssWs(v[j]) && !"\"'()".includes(v[j])) j += 1;
-    if (j === idStart) return null;
     const id = v.slice(idStart, j);
+    if (!isFlagSvgId(id)) return null;
     if (quote) {
       if (v[j] !== quote) return null;
       j += 1;
@@ -329,7 +372,7 @@ export const urlsAreLocal = (value) => cleanValue(value) !== null;
  */
 export const dataUrlParts = (value) => {
   // eslint-disable-next-line no-control-regex -- the URL parser strips C0 controls and spaces at the ends
-  const s =String(value ?? "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\n\r]/g, "");
+  const s = String(value ?? "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\n\r]/g, "");
   if (!/^data:/i.test(s)) return null;
   const comma = s.indexOf(",");
   if (comma === -1) return { mime: "", base64: false, body: "" };
@@ -353,6 +396,12 @@ const dataImage = (value) => {
   return `data:${parts.mime};base64,${body}`;
 };
 
+const oddCount = (s, ch) => {
+  let n = 0;
+  for (let i = s.indexOf(ch); i !== -1; i = s.indexOf(ch, i + 1)) n += 1;
+  return n % 2 === 1;
+};
+
 const cleanStyle = (value) => {
   const kept = [];
   for (const decl of value.split(";")) {
@@ -361,6 +410,9 @@ const cleanStyle = (value) => {
     const prop = asciiLower(cssTrim(decl.slice(0, colon)));
     const val = cssTrim(decl.slice(colon + 1));
     if (!STYLE_PROPERTIES.has(prop) || !val) continue;
+    // A value cut inside a quote (the ";" was part of a quoted string): what
+    // is left would hide the declarations after it from whatever reads the style.
+    if (oddCount(val, "'") || oddCount(val, "\"")) continue;
     const clean = cleanValue(val, REFERENCE_ONLY.has(prop));
     if (clean) kept.push(`${prop}:${clean}`);
   }
@@ -371,22 +423,29 @@ const cleanStyle = (value) => {
 
 const isSvgNode = (node) => node.uri === null || node.uri === SVG_NS;
 
-// The attributes as written out: [[name, value]].
-const cleanAttributes = (element, node) => {
+// The attributes as written out: [[name, value]]. `ids`: the ids the file has
+// used so far (an id is kept on the first element to carry it).
+const cleanAttributes = (element, node, ids) => {
   const out = [];
   const written = new Set();
   // SVG 2: a plain href wins over xlink:href.
   const plainHref = node.attrs.some((a) => a.name === "href");
-  for (const { name, value } of node.attrs) {
+  for (const { name, value: raw } of node.attrs) {
     const [prefix, local] = qname(name);
     if (name === "xmlns" || prefix === "xmlns") continue;
-    if (prefix && !(node.ns[prefix] === XLINK_NS && local === "href" && !plainHref)) continue;
+    if (prefix && !(node.ns.get(prefix) === XLINK_NS && local === "href" && !plainHref)) continue;
     if (!ATTRIBUTES.has(local) || written.has(local)) continue;
+    const value = plainValue(raw);
     let kept = null;
-    if (local === "href") {
+    if (local === "id") {
+      if (isFlagSvgId(value) && !ids.has(value)) {
+        ids.add(value);
+        kept = value;
+      }
+    } else if (local === "href") {
       const v = cssTrim(value);
       if (element === "image") kept = dataImage(v);
-      else if (v.length > 1 && v[0] === "#" && ![...v].some(isCssWs)) kept = v;
+      else if (v[0] === "#" && isFlagSvgId(v.slice(1))) kept = v;
     } else if (local === "style") kept = cleanStyle(value);
     else kept = cleanValue(value, REFERENCE_ONLY.has(local));
     if (kept !== null && kept !== undefined) {
@@ -398,29 +457,31 @@ const cleanAttributes = (element, node) => {
 };
 
 // The cleaned tree: { name, attrs, children } | { text } | { meta }.
-const cleanElement = (node, keepMeta) => {
-  const el = { name: node.local, attrs: cleanAttributes(node.local, node), children: [] };
+const cleanElement = (node, keepMeta, ids) => {
+  const el = { name: node.local, attrs: cleanAttributes(node.local, node, ids), children: [] };
   let metaKept = false;
   for (const child of node.children) {
     if (!child.name) {
-      if (TEXT_ELEMENTS.has(node.local)) el.children.push({ text: child.text });
+      if (TEXT_ELEMENTS.has(node.local)) el.children.push({ text: plainText(child.text) });
       continue;
     }
     const idAttr = child.attrs.find((a) => a.name === "id")?.value;
     if (child.local === "metadata" && isSvgNode(child)) {
       if (keepMeta && !metaKept && POLICY.metadataId && idAttr === POLICY.metadataId) {
         metaKept = true;
-        el.children.push({ meta: child.children.filter((c) => !c.name).map((c) => c.text).join("") });
+        el.children.push({ meta: plainText(child.children.filter((c) => !c.name).map((c) => c.text).join("")) });
       }
       continue;
     }
     if (!isSvgNode(child) || !ELEMENTS.has(child.local)) continue;
-    el.children.push(cleanElement(child, false));
+    el.children.push(cleanElement(child, false, ids));
   }
   return el;
 };
 
-// The ids an element's attributes name: href="#id", url(#id) (values are clean, so canonical).
+// The ids an element's attributes name: href="#id", url(#id). The values are
+// the cleaned ones, which are what the file will say, and every id in them is
+// spelled as the policy spells ids.
 const referencesOf = (el) => {
   const ids = [];
   for (const [name, value] of el.attrs) {
@@ -453,7 +514,7 @@ const checkInstances = (top) => {
   const byId = new Map();
   nodes.forEach((el, i) => {
     const id = el.attrs.find(([n]) => n === "id")?.[1];
-    if (id !== undefined && !byId.has(id)) byId.set(id, i);
+    if (id !== undefined) byId.set(id, i); // (one element to an id: cleanAttributes)
   });
   const edges = nodes.map((el, i) => [...kids[i], ...referencesOf(el).map((id) => byId.get(id)).filter((t) => t !== undefined)]);
   const cap = POLICY.maxInstances + 1;
@@ -487,33 +548,11 @@ const checkInstances = (top) => {
   if (size[0] > POLICY.maxInstances) throw new Refused("too-large", "the SVG draws too many copies of its parts");
 };
 
-const escapeAttr = (v) => {
-  let out = "";
-  for (const ch of v) {
-    const code = ch.codePointAt(0);
-    if (ch === "&") out += "&amp;";
-    else if (ch === "<") out += "&lt;";
-    else if (ch === ">") out += "&gt;";
-    else if (ch === "\"") out += "&quot;";
-    else if (ch === "\n" || ch === "\r" || ch === "\t") out += " ";
-    else if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) continue;
-    else out += ch;
-  }
-  return out;
-};
+// Writing only escapes: the cleaned tree already holds every value and text
+// as it is written (plainValue, plainText).
+const escapeAttr = (v) => v.replace(/[&<>"]/g, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : "&quot;"));
 
-const escapeText = (v) => {
-  let out = "";
-  for (const ch of v) {
-    const code = ch.codePointAt(0);
-    if (ch === "&") out += "&amp;";
-    else if (ch === "<") out += "&lt;";
-    else if (ch === ">") out += "&gt;";
-    else if ((code < 0x20 && ch !== "\n") || (code >= 0x7f && code <= 0x9f)) continue;
-    else out += ch;
-  }
-  return out;
-};
+const escapeText = (v) => v.replace(/[&<>]/g, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : "&gt;"));
 
 // Written out from the cleaned tree (its depth is bounded by the policy's maxDepth).
 const writeElement = (el, root) => {
@@ -529,24 +568,37 @@ const writeElement = (el, root) => {
   return inner ? `${out}>${inner}</${el.name}>` : `${out}/>`;
 };
 
+// One pass: read, clean, count, write.
+const cleanOnce = (source) => {
+  const size = utf8Length(source);
+  if (size > POLICY.maxImportBytes) {
+    throw new Refused("too-large", `the SVG is too large (${Math.floor(size / 1024)} KB, at most ${POLICY.maxImportBytes / 1024} KB)`);
+  }
+  // XML reads every line break as "\n".
+  const top = parseXml(source.replace(/\r\n?/g, "\n"));
+  if (top.local !== "svg" || !isSvgNode(top)) throw new Refused("not-svg", "not an SVG");
+  const clean = cleanElement(top, true, new Set());
+  checkInstances(clean);
+  return writeElement(clean, true);
+};
+
 /**
- * Clean an SVG document to the flag policy.
+ * Clean an SVG document to the flag policy. What comes out is a fixed point:
+ * cleaning it again writes the same bytes (checked here on every file, so a
+ * file is never accepted on a reading its own output would not get).
  * @returns {{ok: true, svg: string} | {ok: false, code: string, error: string}}
- *   code: "too-large" | "unreadable" | "doctype" | "not-svg"
+ *   code: "too-large" | "unreadable" | "doctype" | "not-svg" | "unstable"
  */
 export const sanitizeFlagSvg = (text) => {
   try {
-    const source = String(text ?? "");
-    const size = utf8Length(source);
-    if (size > POLICY.maxImportBytes) {
-      throw new Refused("too-large", `the SVG is too large (${Math.floor(size / 1024)} KB, at most ${POLICY.maxImportBytes / 1024} KB)`);
+    const svg = cleanOnce(String(text ?? ""));
+    let again = null;
+    try {
+      again = cleanOnce(svg);
+    } catch {
+      again = null;
     }
-    // XML reads every line break as "\n" (as the Rust reader does).
-    const top = parseXml(source.replace(/\r\n?/g, "\n"));
-    if (top.local !== "svg" || !isSvgNode(top)) throw new Refused("not-svg", "not an SVG");
-    const clean = cleanElement(top, true);
-    checkInstances(clean);
-    const svg = writeElement(clean, true);
+    if (again !== svg) throw new Refused("unstable", "the SVG does not read the same once cleaned");
     const out = utf8Length(svg);
     if (out > POLICY.maxBytes) {
       throw new Refused("too-large", `the flag is too large to save (${Math.floor(out / 1024)} KB, at most ${POLICY.maxBytes / 1024} KB)`);
@@ -595,14 +647,55 @@ export const svgFromFlagValue = (value) => {
   }
 };
 
+// The one address a flag may be: a built-in flag, which saves and scenarios
+// store as its flagcdn.com address (runtime/countryFlags.js) and the game
+// draws from the copy it ships (bundledFlagUrl), fetching nothing.
+const BUILT_IN_FLAG_ADDRESS = /^https?:\/\/flagcdn\.com\/(?:(?:[wh][0-9]+|[0-9]+x[0-9]+)\/)?[a-z]{2}(?:-[a-z]{2,3})?\.(?:svg|png|webp|jpe?g)$/i;
+
+/**
+ * The value is the address of a built-in flag: the only address a flag may
+ * be. Any other address (https://…, //…, file:, blob:, javascript:, a path)
+ * is refused where a flag is stored and where one is drawn: the game never
+ * loads a flag from anywhere but itself, whoever wrote the address.
+ */
+export const isBuiltInFlagAddress = (value) => typeof value === "string" && BUILT_IN_FLAG_ADDRESS.test(value);
+
+// A flag as it may cross between players: a base64 PNG, JPEG, WebP or GIF,
+// never SVG (the shared game's "flag" request and the flags of a view,
+// multiplayer/game/messages.js; an imported roster).
+const SHARED_FLAG_PICTURE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+
+/** The most characters a flag crossing between players may be (the shared game's "flag" request, multiplayer/game/messages.js FLAG_IMAGE_MAX). */
+export const FLAG_FOR_PLAYERS_MAX_CHARS = 400_000;
+
+/**
+ * The value may cross between players as it is: a picture (never SVG), or a
+ * built-in flag's address. Nothing another player sent is drawn as SVG.
+ */
+export const isFlagForPlayers = (value) => typeof value === "string" && (SHARED_FLAG_PICTURE.test(value) || isBuiltInFlagAddress(value));
+
+/** A map of flags with only those that may cross between players (isFlagForPlayers). */
+export const flagsFromPlayers = (flags) => {
+  const out = {};
+  if (!flags || typeof flags !== "object" || Array.isArray(flags)) return out;
+  for (const [key, value] of Object.entries(flags)) if (isFlagForPlayers(value)) out[key] = value;
+  return out;
+};
+
 /**
  * A flag value made safe to store: an SVG one cleaned (and re-encoded as
- * base64), a picture or an address returned as it is. Throws when an SVG
- * cannot be used, or a data: URL is not a picture.
+ * base64), a picture or a built-in flag's address returned as it is, "" for
+ * none. Throws when an SVG cannot be used, a data: URL is not a picture, or
+ * the value is any other address.
  */
 export const flagValueForStorage = (value) => {
   const parts = dataUrlParts(value);
-  if (!parts) return value;
+  if (!parts) {
+    const address = String(value ?? "").trim();
+    if (!address) return "";
+    if (!isBuiltInFlagAddress(address)) throw new Error("That flag is a web address, and the game only uses flags it holds itself. Save the picture and choose the file.");
+    return address;
+  }
   if (!FLAG_DATA_TYPES.has(parts.mime)) throw new Error("That flag is not a picture the game can use.");
   if (parts.mime !== "image/svg+xml") return value;
   const svg = svgFromFlagValue(value);
@@ -616,13 +709,20 @@ const displayed = new Map();
 const DISPLAYED_MAX = 200;
 
 /**
- * A flag value as it may be drawn: an SVG one cleaned again (a save from
- * before the cleaner, or a flag a modified client sent), anything else as it
- * is; null when it must not be drawn. Remembered for the last few hundred
+ * A flag value as it may be drawn, or null when it must not be: an SVG one
+ * cleaned again (a save from before the cleaner, or a file from elsewhere), a
+ * picture as it is, a built-in flag's address as it is (drawn from the game's
+ * own copy). Any other address, and a data: URL that is not a picture, is
+ * null: nothing is fetched for a flag. Remembered for the last few hundred
  * SVG flags, so drawing a map of them stays cheap.
  */
 export const flagValueForDisplay = (value) => {
-  if (!isSvgFlagValue(value)) return value;
+  const parts = dataUrlParts(value);
+  if (!parts) {
+    const address = String(value ?? "").trim();
+    return isBuiltInFlagAddress(address) ? address : null;
+  }
+  if (parts.mime !== "image/svg+xml") return FLAG_DATA_TYPES.has(parts.mime) ? value : null;
   if (displayed.has(value)) {
     const hit = displayed.get(value);
     displayed.delete(value);

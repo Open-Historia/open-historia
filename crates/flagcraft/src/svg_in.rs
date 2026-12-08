@@ -17,7 +17,10 @@ const SVG_NS: &str = "http://www.w3.org/2000/svg";
 
 /// Read a flag from SVG text.
 pub fn read(text: &str) -> Result<FlagDoc, String> {
-    let doc = sanitize::parse_limited(text)?;
+    // Cleaned first: nothing below reads the file itself, only what the cleaner wrote of it
+    // (plain XML: no prefixes, comments, instructions or references to resolve).
+    let clean = sanitize::cleaned(text)?;
+    let doc = roxmltree::Document::parse(&clean).map_err(|e| format!("not a readable SVG: {e}"))?;
     let root = doc.root_element();
     if let Some(meta) = root.children().find(|n| n.is_element() && n.tag_name().name() == "metadata" && n.attribute("id") == Some(META_ID)) {
         let json: String = meta.children().filter_map(|c| c.text()).collect();
@@ -31,7 +34,7 @@ pub fn read(text: &str) -> Result<FlagDoc, String> {
     let mut layers = Vec::new();
     let decomposed = walk(root, &Style::default(), Affine::IDENTITY, to_flag, &mut layers).is_ok() && !layers.is_empty() && layers.len() <= MAX_LAYERS;
     if !decomposed {
-        let art = sanitize::root_children(&doc)?;
+        let art = sanitize::inside_root(&clean).to_string();
         if art.len() > MAX_IMPORT_ART {
             return Err(format!("this SVG is too detailed to keep as one artwork (at most {} KB once cleaned)", MAX_IMPORT_ART / 1024));
         }

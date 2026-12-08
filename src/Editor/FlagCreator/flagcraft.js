@@ -1,9 +1,10 @@
 /*! Open Historia — the flag creator's core, loaded when the creator opens © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 
 // The WebAssembly build of crates/flagcraft (wasm/, built and checked by
-// scripts/flagcraft/build-wasm.mjs). Only FlagCreator.jsx imports this, and the
-// creator itself is lazy-loaded, so neither the script nor the .wasm is
-// fetched until a player opens the creator.
+// scripts/flagcraft/build-wasm.mjs). FlagCreator.jsx imports this, and the
+// creator itself is lazy-loaded; the Community tab imports it when a player
+// uses a shared flag (flagSvgOfDesign). So neither the script nor the .wasm
+// is fetched until one of those happens.
 import init, { FlagEditor, catalog, sanitizeSvg, templatePreview } from "./wasm/flagcraft.js";
 
 let loading = null;
@@ -36,6 +37,24 @@ const fontBytes = (file) => {
         fetched.set(file, request);
     }
     return fetched.get(file);
+};
+
+/**
+ * The flag a design draws, as the creator would save it: its SVG, written by
+ * the core from the design alone. `designSvg` is what designSvgForEditor
+ * makes of a checked design (server/flagFile.js). A shared flag is used as a
+ * PNG drawn from this (runtime/flagPicture.js), so what goes on a country is
+ * what its design draws, and the picture that came with it is only a preview.
+ */
+export const flagSvgOfDesign = async (designSvg) => {
+    const core = await loadFlagcraft();
+    const editor = core.FlagEditor.open(designSvg);
+    try {
+        await loadMissingFonts(editor, core.catalog, JSON.parse(editor.state()).state?.missingFonts);
+        return editor.exportSvg();
+    } finally {
+        editor.free?.();
+    }
 };
 
 /**

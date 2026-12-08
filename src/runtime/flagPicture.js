@@ -8,7 +8,7 @@
 // never runs script or loads anything an SVG names.
 
 import { FLAG_PICTURE_WIDTH, designOfCreatorSvg } from "../../server/flagFile.js";
-import { sanitizeFlagSvg } from "../../server/flagSvg.js";
+import { FLAG_FOR_PLAYERS_MAX_CHARS, isFlagForPlayers, isSvgFlagValue, sanitizeFlagSvg, svgFromFlagValue } from "../../server/flagSvg.js";
 import { flagRasterSize } from "./flagRaster.js";
 
 const svgImageUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -36,6 +36,62 @@ export const flagPictureFromSvg = (svgText, width = FLAG_PICTURE_WIDTH) => new P
   image.onerror = () => reject(new Error("The flag could not be drawn."));
   image.src = svgImageUrl(clean.svg);
 });
+
+// The widths an SVG flag is drawn at for the other players of a shared game:
+// the first whose PNG fits the "flag" request.
+const PLAYERS_WIDTHS = [640, 320, 160];
+// The last few hundred flags made into pictures, by the value they were made
+// from: a host sends every player the flags again with each view.
+const forPlayers = new Map();
+const FOR_PLAYERS_MAX = 400;
+
+/**
+ * A flag as it crosses to the other players of a shared game, or null when it
+ * cannot: a picture (PNG, JPEG, WebP, GIF) and a built-in flag's address as
+ * they are, an SVG flag drawn here as a PNG. No SVG leaves this device (the
+ * owner, 2026-12-03 and 2026-12-07): a flag made on it stays an SVG only in
+ * its own save. `draw`: (svg text, width) -> PNG data URL.
+ */
+export const flagForPlayers = (value, { draw = flagPictureFromSvg } = {}) => {
+  if (isFlagForPlayers(value)) return Promise.resolve(value.length <= FLAG_FOR_PLAYERS_MAX_CHARS || !value.startsWith("data:") ? value : null);
+  if (!isSvgFlagValue(value)) return Promise.resolve(null);
+  if (forPlayers.has(value)) {
+    const hit = forPlayers.get(value);
+    forPlayers.delete(value);
+    forPlayers.set(value, hit);
+    return hit;
+  }
+  const job = (async () => {
+    const svg = svgFromFlagValue(value);
+    if (svg == null) return null;
+    for (const width of PLAYERS_WIDTHS) {
+      let png = null;
+      try {
+        png = await draw(svg, width);
+      } catch {
+        return null;
+      }
+      if (!isFlagForPlayers(png)) return null;
+      if (png.length <= FLAG_FOR_PLAYERS_MAX_CHARS) return png;
+    }
+    return null;
+  })();
+  forPlayers.set(value, job);
+  if (forPlayers.size > FOR_PLAYERS_MAX) forPlayers.delete(forPlayers.keys().next().value);
+  return job;
+};
+
+/** A map of flags as it crosses to the other players (flagForPlayers each); what cannot cross is left out. */
+export const flagsForPlayers = async (flags, options) => {
+  const out = {};
+  if (!flags || typeof flags !== "object" || Array.isArray(flags)) return out;
+  const entries = Object.entries(flags);
+  const made = await Promise.all(entries.map(([, value]) => flagForPlayers(value, options)));
+  entries.forEach(([key], i) => {
+    if (made[i]) out[key] = made[i];
+  });
+  return out;
+};
 
 /**
  * What the creator's saved flag is shared as: { design, picture }. Throws with

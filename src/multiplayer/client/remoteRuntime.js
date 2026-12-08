@@ -29,6 +29,7 @@
 // until a shared game begins, and single player never notices it.
 
 import { VIEW_KEYS, VIEW_PARTS } from "../game/messages.js";
+import { flagsFromPlayers } from "../../../server/flagSvg.js";
 import { EMPTY_DIGEST, digestDoc } from "../protocol/digest.js";
 
 // Documents that come from the host (game/messages.js). The first five are the
@@ -261,7 +262,10 @@ export const startRemoteRuntime = ({ publish, urlFor, onWrite } = {}) => {
         if (!has(docs, key) && view.base !== 0) continue;
         const value = has(docs, key) ? docs[key] : null;
         if (value === null) session.docs.delete(key);
-        else session.docs.set(key, value);
+        // The host's flags are another player's: only pictures and built-in
+        // flags are kept (server/flagSvg.js flagsFromPlayers). An SVG flag an
+        // older or a modified host sends is neither stored nor drawn.
+        else session.docs.set(key, key === "flags" ? flagsFromPlayers(value) : value);
         session.overlays.delete(key);
         arrived.push(key);
       }

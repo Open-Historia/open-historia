@@ -350,7 +350,7 @@ const PolitiesPanel = ({
       `${summary.created.toLocaleString()} new, ${summary.updated.toLocaleString()} updated` +
       `${summary.colors ? ` · ${summary.colors.toLocaleString()} colours` : ""}` +
       `${summary.tags ? ` · ${summary.tags.toLocaleString()} tag sets` : ""}` +
-      `${summary.flags ? ` · ${summary.flags.toLocaleString()} flags` : ""}.`,
+      `${summary.flags ? ` · ${summary.flags.toLocaleString()} flags` : ""}${summary.flagsRefused ? ` · ${summary.flagsRefused.toLocaleString()} flags left out (a roster's flags are pictures: PNG, JPEG, WebP or GIF)` : ""}.`,
       "ok",
     );
     setRosterPreview(null);

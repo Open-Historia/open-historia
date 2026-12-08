@@ -10,6 +10,7 @@ import { mergeStockAndDeclaredPolities } from "./countryList.js";
 import { WholeFileSource } from "./wholeFileSource.js";
 import { isNativeBuild } from "./native/bridge.js";
 import { MAP_POLITIES_READY_EVENT, mapIsOpening } from "./mapReadiness.js";
+import { drawableFlags } from "./flagDoor.js";
 // What the game reads of a region: one reader with the map's checksum, which a shared game's guests are checked by.
 import { regionFactsOf } from "../../server/regionFacts.js";
 
@@ -1615,15 +1616,20 @@ export const getNationTags = async () => {
   return nationTagsPromise;
 };
 
+// The game's flags as they may be drawn (runtime/flagDoor.js drawableFlags):
+// this is how every panel and the map get them, so none of them holds a flag
+// as a save, a scenario file or another player wrote it. An SVG flag arrives
+// cleaned again, and one that must not be drawn (an SVG the cleaner refuses,
+// an address that is not a built-in flag's) is not in the map at all.
 export const getNationFlags = async ({ force = false } = {}) => {
   const cacheKey = JSON_URLS.flags;
 
   if (force || !nationFlagsPromise || nationFlagsPromiseKey !== cacheKey) {
     nationFlagsPromiseKey = cacheKey;
-    const promise = readJson(JSON_URLS.flags, { defaultValue: {}, force }).catch((error) => {
+    const promise = readJson(JSON_URLS.flags, { defaultValue: {}, force }).then(drawableFlags).catch((error) => {
       console.warn("Failed to load nation flags (will retry):", error);
       if (nationFlagsPromise === promise) nationFlagsPromise = null;
-      return {};
+      return drawableFlags({});
     });
     nationFlagsPromise = promise;
   }

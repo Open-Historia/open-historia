@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "maxBytes": 262144,
   "maxImportBytes": 1048576,
   "maxElements": 20000,
@@ -151,6 +151,8 @@
     "clip-path",
     "mask"
   ],
+  "idFirst": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_",
+  "idRest": "0123456789.-",
   "imageTypes": [
     "png",
     "jpeg",

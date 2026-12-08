@@ -26,6 +26,7 @@
 import { getLibraryState, refreshLibraryCatalog } from "../../runtime/library.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { setPolityFlag } from "../../runtime/polityFlags.js";
+import { flagsForPlayers } from "../../runtime/flagPicture.js";
 import { scenarioModsForGame } from "../../runtime/language/scenarioMods.js";
 import { modSaveRecord } from "../../runtime/language/mods.js";
 import { eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
@@ -151,7 +152,10 @@ const store = {
       actions: bundle.actions,
       intercepts,
       colors,
-      flags,
+      // As they cross to the other players (runtime/flagPicture.js): pictures
+      // and built-in flags; an SVG flag of this device's own is drawn here as
+      // a PNG, so no SVG is ever sent.
+      flags: await flagsForPlayers(flags),
       advisor,
     };
   },

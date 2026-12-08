@@ -306,8 +306,6 @@ const resolveFlagImageUrl = ({ code, name } = {}) => {
             if (groupKey) return groupBannerDataUrl(world.groups[groupKey]?.color);
             const builtIn = flagImageUrlFromGid(code) ?? flagImageUrlFromGid(name);
             if (builtIn) return builtIn;
-            const scenarioFlag = code && flags?.[code];
-            if (scenarioFlag) return scenarioFlag;
             return getCommunityFlagPosts()
                 .then((posts) => {
                     const match = findCommunityFlagPost(posts, { code, name });

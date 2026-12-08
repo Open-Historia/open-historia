@@ -73,11 +73,22 @@ jobs:
       - name: The shared SVG cleaning corpus is current
         run: node scripts/flagcraft/write-corpus.mjs --check
 
-      - name: Rust tests and lints
+      - name: Rust tests
         working-directory: crates
         run: |
           rustup component add clippy
           cargo test --locked -p flagcraft
+
+      # 20,000 hostile inputs (seeded): the JavaScript cleaner's answer to each, then the Rust
+      # cleaner's, which must be the same (accepted or refused, and the same bytes).
+      - name: Differential fuzz of the two SVG cleaners
+        run: |
+          node scripts/flagcraft/fuzz.mjs --count 20000 --seed 20261207 --out "$RUNNER_TEMP/flag-fuzz.json"
+          cd crates && FLAGCRAFT_FUZZ_FILE="$RUNNER_TEMP/flag-fuzz.json" cargo test --locked -p flagcraft --test corpus
+
+      - name: Rust lints
+        working-directory: crates
+        run: |
           cargo clippy --locked -p flagcraft -p flagcraft-wasm --all-targets -- -D warnings
 
       - name: The shipped WebAssembly is reproducible
