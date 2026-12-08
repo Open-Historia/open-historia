@@ -485,3 +485,35 @@ test("a band is painted in the map's own kilometres: on a scaled projection and 
     assert.ok(Math.abs(km - 10) < 0.6, `${label}: a 10 km brush painted out to ${km.toFixed(2)} km`);
   }
 });
+
+// "Aland paints 13% of Borduria's region R. Between turns the story hands R whole to Cland ... The next run's
+// createGround calls readTree, which ignores `bases` and puts Aland's leaves back" (review, 2026-12-08): the engine
+// reads a world's ground through the same door as the map and the reports, and a region handed over whole is all its
+// new holder's to every one of them.
+test("a region handed over whole in the records since its ground was painted is all its new holder's, to the engine as to the map", async () => {
+  const { savedGround } = await import("./tree/saved.js");
+  const kit = worldOf({ layout: ["AB"], legend: { ...legend, C: "Cland" }, step: 2 });
+  const region = kit.region(0, 1);
+  const id = kit.id(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  const ground = createGround(kit.atlas, holdersOf(kit.atlas, kit.input()));
+  ground.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 20, [region]);
+  ground.tick();
+  const kept = JSON.parse(JSON.stringify(ground.write()));
+  assert.equal(kept.bases[id], "Borduria");
+  // The story hands the region whole to Cland.
+  const after = holdersOf(kit.atlas, kit.input({ controllerOf: (each) => (each === id ? "Cland" : each.startsWith("A") ? "Aland" : "Borduria") }));
+  const map = savedGround(kit.atlas, after, kept);
+  const engine = createGround(kit.atlas, after, { clock: kept.clock, tree: kept.tree, bases: kept.bases, daily: true });
+  for (const asked of [map, engine]) {
+    assert.equal(asked.holderAt(lng, lat), "Cland");
+    assert.deepEqual([...asked.sharesOf(region).values()].map((entry) => [entry.owner, entry.share]), [["Cland", 1]]);
+    assert.equal(asked.has(region), false);
+  }
+  assert.deepEqual(engine.regions(), map.regions());
+  // Written again, nothing of Aland's painting is laid over the new holder.
+  const again = engine.write();
+  assert.equal(again.tree.regions[id], undefined);
+  assert.equal(again.shares[id], undefined);
+  assert.equal(savedGround(kit.atlas, after, again).holderAt(lng, lat), "Cland");
+});

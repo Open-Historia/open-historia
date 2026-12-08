@@ -28,6 +28,7 @@
 import { samplesOf } from "./atlas.js";
 import { unwrapLng } from "./globe.js";
 import { nameKey } from "./parties.js";
+import { handedOver } from "./tree/painted.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -252,7 +253,7 @@ export const readOldGround = (atlas, holders, stored = {}) => {
     const region = atlas.indexOf.get(id);
     if (region === undefined) continue;
     // (Handed over whole in the records since its ground was laid: all of it is its new holder's.)
-    if (bases && typeof bases[id] === "string" && nameKey(bases[id]) !== nameKey(holders.holder(region))) continue;
+    if (handedOver(bases, id, holders.holder(region))) continue;
     const record = atlas.regions[region];
     const places = samplesOf(atlas, region);
     let west = Infinity;

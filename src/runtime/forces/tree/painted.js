@@ -26,10 +26,32 @@
 import { CELLS, codeAt, cornersOfCode } from "./bintree.js";
 import { toLat, toLng, toX, toY } from "./project.js";
 import { homeLng } from "../globe.js";
+import { nameKey } from "../parties.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const TOP = CELLS[0];
+
+// ---- what of it is in force ----------------------------------------------------------------------------------------
+
+// Whether a region's kept ground was laid under another holder in the records than it has now: `bases`, the world's
+// { regionId: the region's holder in the records when its ground was written }. A region handed over whole in the
+// records since is all its new holder's, and what was painted of it is let go.
+export const handedOver = (bases, id, holderNow) => isRecord(bases) && typeof bases[id] === "string" && nameKey(bases[id]) !== nameKey(holderNow);
+// Of the rows a world keeps of the ground ({ regionId: row }), those still in force: [region, row] in the map's order,
+// a region handed over whole since its row was written left out (handedOver). The one door every reader of kept ground
+// goes through, the engine's (ground.js readTree) and the map's and the reports' (tree/saved.js), so that none of them
+// tells another story of it.
+export const rowsInForce = (atlas, holders, rows, bases) => {
+  const out = [];
+  for (const [id, row] of Object.entries(isRecord(rows) ? rows : {})) {
+    const region = atlas.indexOf.get(id);
+    if (region === undefined || handedOver(bases, id, holders.holder(region))) continue;
+    out.push([region, row]);
+  }
+  return out.sort((one, other) => one[0] - other[0]);
+};
 
 // The letters a list of triangles is written in (a URL's Base64), and each letter's worth.
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";

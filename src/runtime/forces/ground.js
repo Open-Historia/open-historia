@@ -54,7 +54,7 @@ import { homeLng } from "./globe.js";
 import { readOldGround } from "./oldGround.js";
 import { nameKey } from "./parties.js";
 import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, SEA, anyPainted, baseTree, bordersIn, cloneTree, mapOf, codeOf, cornersOf, countOf, cutRegion, ensure, forEachLeafIn, forEachLeafOf, forEachSideOf, holdIn, locate, mergeAll, nodeHolding, regionBox as regionBoxOf, regionsIn, setHoldIn, split, stampOf, uncut } from "./tree/bintree.js";
-import { laidOver, outlineOfCells, readCells, writeCells, writeFlags } from "./tree/painted.js";
+import { laidOver, outlineOfCells, readCells, rowsInForce, writeCells, writeFlags } from "./tree/painted.js";
 import { SIDE, UNIT_KM, X_TURN, kmPerUnitOn, toLat, toLng, toX, toY } from "./tree/project.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -155,7 +155,9 @@ const middleUnder = (band, v) => offCore(band, (((v[0] + v[2] + v[4]) / 3) - ban
 
 // The ground of a world.
 //   holders   who holds each region in the records (parties.js holdersOf)
-//   stored    { clock, tree } as a world keeps them (write); a world's ground from before the tree ({ claims, bases }:
+//   stored    { clock, tree, bases } as a world keeps them (write): of its tree, only what is in force (tree/painted.js
+//             rowsInForce: a region handed over whole in the records since its ground was written is all its new
+//             holder's, as the map and the reports read it); a world's ground from before the tree ({ claims, bases }:
 //             oldGround.js) is read into the tree once (convertRecords). `daily`: the ground of a war's run, whose days
 //             are kept for the map (`days`); a copy of the war trying a plan (`daily` false) paints four halvings
 //             coarser and joins nothing. `resume`: the ground as a checkpoint of it left it. `state`: the tree of the
@@ -1559,7 +1561,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     const kept = stored?.tree;
     // (A copy of a war is made on the tree copied whole.)
     if (given) s.pending.clear();
-    else if (kept && typeof kept === "object") readTree(s.t, map, kept, codeFor, holders, onSplit);
+    else if (kept && typeof kept === "object") readTree(s.t, map, kept, stored?.bases, codeFor, holders, onSplit);
     else if (stored?.claims && typeof stored.claims === "object" && Object.keys(stored.claims).length > 0) convertRecords(s.t, map, readOldGround(atlas, holders, stored), codeFor, holders, onSplit);
     mergeAll(s.t, map, s.pending);
     s.pending.clear();
@@ -1747,12 +1749,11 @@ export const writeTree = (t, map, names) => {
   }
   return out;
 };
-// A world's tree read into one made from the map: each leaf made where the tree is coarser and given its holder.
-export const readTree = (t, map, kept, codeFor, holders, onSplit = null) => {
+// A world's tree read into one made from the map: each leaf made where the tree is coarser and given its holder. Only
+// its rows in force (`bases`, the holders in the records it was written under: tree/painted.js rowsInForce).
+export const readTree = (t, map, kept, bases, codeFor, holders, onSplit = null) => {
   const names = list(kept?.names).map(clean);
-  for (const [id, row] of Object.entries(kept?.regions && typeof kept.regions === "object" ? kept.regions : {})) {
-    const region = map.atlas.indexOf.get(id);
-    if (region === undefined) continue;
+  for (const [region, row] of rowsInForce(map.atlas, holders, kept?.regions, bases)) {
     cutRegion(t, map, region);
     const base = nameKey(holders.holder(region));
     for (const cells of [readCells(row, names), readCells(row?.s, names)]) {
