@@ -1093,7 +1093,7 @@ export const createForcesRun = (input = {}, from = null) => {
   // plays: advised.js.)
   const playedAtSea = leftAlone(input.players, input.advised, "sea");
   const playedInAir = leftAlone(input.players, input.advised, "air");
-  // (A country nobody plays sends troops by sea only where its side holds the water: air.js mayEmbark.)
+  // (A country nobody plays sends troops by sea only where its side holds the water: air.js embarkRefusal.)
   run.playedSea = playedAtSea;
   const rest = () => {
     muster();

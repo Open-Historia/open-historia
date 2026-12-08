@@ -19,7 +19,8 @@
 //                  of its own side's about cut it up (naval.js). One aboard a
 //                  transport does not march: it goes where the ship goes. It sails
 //                  only where its country has the ships to carry it (air.js
-//                  mayEmbark): with none to spare it waits at the quay
+//                  embarkRefusal): with none to spare it waits at the quay,
+//                  and with none at all it is stuck there
 //   what stops it  an enemy formation: nobody walks past one. It halts in
 //                  contact, and fights if either means to (combat.js). The
 //                  enemy's line: nobody walks between two of his formations
@@ -51,7 +52,7 @@ import { legsLeft } from "./conditions.js";
 import { drawFrom, kmApartAtLeast, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
 import { anyFoeNear, foesNear } from "./nearby.js";
-import { mayEmbark } from "./air.js";
+import { EMBARK_FULL, embarkRefusal } from "./air.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween } from "./works.js";
@@ -512,10 +513,13 @@ const marchOne = (run, troop, wall) => {
       troop.leg += 1;
       const into = troop.leg < route.regions.length ? route.regions[troop.leg] : region === SEA_LEG ? route.landing ?? -1 : troop.region;
       if (into === SEA_LEG) {
-        // At the quay it sails only where its country has the ships to carry it (air.js mayEmbark); else it waits there.
-        if (troop.region >= 0 && !mayEmbark(run, troop)) {
+        // At the quay it sails only where its country has the ships to carry it (air.js embarkRefusal). Where they are
+        // carrying others it waits there for them; where it has none, or the sea is not its side's, it is stuck, and
+        // its order is given up with the reason (run.js evening).
+        const refused = troop.region >= 0 ? embarkRefusal(run, troop) : "";
+        if (refused) {
           troop.leg -= 1;
-          troop.waiting = "ships";
+          if (refused !== EMBARK_FULL) troop.stuck = refused;
           break;
         }
         // Embarked: at sea it stands in no region.

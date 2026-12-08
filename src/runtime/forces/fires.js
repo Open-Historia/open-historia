@@ -173,10 +173,6 @@ const coastFires = (run) => {
     }
     if (!best) continue;
     best.strength = Math.max(0, best.strength - (SHORE_HITS * battery.gun.power * battery.weight) / best.toughness);
-    best.struck = true;
     addPath(run, { kind: "coast", owner: battery.owner, victim: best.owner, from: [battery.lng, battery.lat], to: [best.lng, best.lat], result: "hit", by: battery.id });
   }
 };
-
-// Ships worn to nothing by fire from the air or the shore go down at the day's end (naval.js sinks them as its own).
-export const struckShips = (run) => run.fleets?.filter((ship) => !ship.gone && ship.struck && ship.strength <= 0) ?? [];

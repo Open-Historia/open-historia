@@ -75,7 +75,6 @@ export const mineDay = (run) => {
       if (far > MINE_KM || ship.fig.hidden) continue;
       const lost = (MINE_HIT * (field.strength / 100)) / ship.toughness;
       ship.strength = Math.max(0, ship.strength - lost);
-      ship.struck = true;
       field.strength = Math.max(0, field.strength - FIELD_WEAR);
       run.say({ k: "mined", id: ship.id, owner: ship.owner, by: field.owner, lost: Math.round(lost) });
       if (!(field.strength > 0)) break;

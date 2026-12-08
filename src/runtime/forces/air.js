@@ -123,15 +123,18 @@ const staffSent = (run, troop) => {
   return !order || order.by === "staff";
 };
 
-// Whether a formation at the quay finds room to sail: taken where it does.
-export const mayEmbark = (run, troop) => {
+// What room a formation at the quay finds to sail: "" where it finds it (and it is taken), EMBARK_FULL where its
+// country's ships are all carrying others today (it waits for them), else why it cannot sail at all.
+export const EMBARK_FULL = "full";
+export const embarkRefusal = (run, troop) => {
   // (A country nobody plays sails only where its side holds the water at the quay.)
   // (Its staff's own sending, that is: one the story or a player ordered goes whatever the odds.)
-  if (run.playedSea && !run.playedSea.has(troop.key) && staffSent(run, troop) && !seaHeld(run, troop.owner, troop.lng, troop.lat)) return false;
+  if (run.playedSea && !run.playedSea.has(troop.key) && staffSent(run, troop) && !seaHeld(run, troop.owner, troop.lng, troop.lat)) return "its side does not hold the sea at the quay";
   const entry = shippingOf(run, troop);
-  if (entry.used >= entry.lift) return false;
+  if (!(entry.lift > 0)) return "its country has no ships to carry it over the sea";
+  if (entry.used >= entry.lift) return EMBARK_FULL;
   entry.used += 1;
-  return true;
+  return "";
 };
 
 // ---- airlift ----------------------------------------------------------------------------
