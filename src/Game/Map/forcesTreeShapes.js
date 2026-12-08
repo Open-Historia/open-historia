@@ -243,6 +243,37 @@ const ringsOf = ({ corners, edges, key }, holderOf) => {
   return { parts, lines };
 };
 
+// Closed rings traced round some leaves (ringsOf's, one holder's) as a MultiPolygon's coordinates, with no clipper:
+// a ring round ground goes one way round, a ring round a hole in it the other, and each hole is put in the smallest
+// ring round ground it lies in.
+const nestRings = (traced) => {
+  const rings = list(traced).map((ring) => {
+    let twice = 0;
+    for (let at = 1; at < ring.length; at += 1) twice += ring[at - 1][0] * ring[at][1] - ring[at][0] * ring[at - 1][1];
+    return { ring, outer: twice > 0, area: Math.abs(twice) };
+  });
+  const polygons = rings.filter((entry) => entry.outer).sort((one, other) => one.area - other.area).map((entry) => [entry.ring]);
+  for (const hole of rings.filter((entry) => !entry.outer)) {
+    const home = polygons.find((polygon) => insideRings([[polygon[0]]], hole.ring[0][0], hole.ring[0][1]));
+    if (home) home.push(hole.ring);
+  }
+  return polygons;
+};
+
+// A region's ground where nothing is painted in it (`job.painted` with no leaves): all of it its holder's in the
+// records, as treeRegionShapes draws it (one part, cut to the region's own outline: the outline itself), with no
+// tree and no clipper, so that the page draws it at once. Null where anything is painted in it.
+export const plainRegionShapes = (job) => {
+  const codes = job?.painted?.codes;
+  if (!Array.isArray(codes) || codes.length > 0) return null;
+  const whole = list(job.polygons);
+  const name = clean(job.group) || clean(job.land);
+  const groups = new Set(list(job.groups).map(nameKey));
+  const group = groups.has(nameKey(name)) ? name : "";
+  const land = group ? clean(job.land) : name;
+  return { id: job.id, fills: whole.length > 0 ? [{ land, group, polygons: whole }] : [], borders: [], borderOwners: [], outlines: [] };
+};
+
 // One region's ground as shapes, from the tree.
 //   clip   polygon-clipping ({ union, intersection, xor })
 //   job    { id, polygons, land, group, groups, anchor, cells: [code, depth, holder, ...] }: the region's outline, its
@@ -311,17 +342,7 @@ export const smoothOutline = (cells, anchor = null) => {
     return (v[0] + v[2] + v[4]) / 3;
   })() : null));
   const { parts } = ringsOf(triangles, () => "in");
-  const rings = (parts[0]?.rings ?? []).map((ring) => {
-    let twice = 0;
-    for (let at = 1; at < ring.length; at += 1) twice += ring[at - 1][0] * ring[at][1] - ring[at][0] * ring[at - 1][1];
-    return { ring, outer: twice > 0, area: Math.abs(twice) };
-  });
-  const polygons = rings.filter((entry) => entry.outer).sort((one, other) => one.area - other.area).map((entry) => [entry.ring]);
-  for (const hole of rings.filter((entry) => !entry.outer)) {
-    const home = polygons.find((polygon) => insideRings([[polygon[0]]], hole.ring[0][0], hole.ring[0][1]));
-    if (home) home.push(hole.ring);
-  }
-  return polygons;
+  return nestRings(parts[0]?.rings ?? []);
 };
 
 // An x of the flat world in a region's own turn of it (the middle of its box), for its leaves to be laid by.

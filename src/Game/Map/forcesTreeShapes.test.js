@@ -6,8 +6,8 @@ import { createGround } from "../../runtime/forces/ground.js";
 import { holdersOf } from "../../runtime/forces/parties.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { groundAt, groundJobs } from "./forcesGroundJobs.js";
-import { drawRegion } from "./forcesGroundTree.js";
-import { smoothOutline } from "./forcesTreeShapes.js";
+import { drawRegion, regionLeaves } from "./forcesGroundTree.js";
+import { plainRegionShapes, smoothOutline, treeRegionShapes } from "./forcesTreeShapes.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 // The area of some polygons (a MultiPolygon's coordinates), in square degrees.
@@ -99,4 +99,27 @@ test("a region across the 180th meridian is drawn whole, in its own turn of the 
   const xs = byLand.get("Aland").flat(2).map(([x]) => x);
   assert.ok(Math.min(...xs) < 180 && Math.max(...xs) > 180, `${Math.min(...xs)} to ${Math.max(...xs)}`);
   assert.equal(byLand.get("Aland").length, 1, "one piece, not two halves a world apart");
+});
+
+test("a region with nothing painted in it is drawn at once, without the tree, as the tree would draw it: whole, its holder's", () => {
+  // The regions the troops of a run are about to enter are drawn on the page when the run comes in, not left to wait
+  // for the worker (forcesGround.js): what it would have drawn of them.
+  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
+  const landOf = (region) => kit.map.owners.get(region) ?? "";
+  const [entry] = groundJobs({ atlas: kit.atlas, ground: new Map(), landOf, also: new Set([kit.id(0, 1)]) });
+  const plain = plainRegionShapes(entry.job);
+  const fromTree = treeRegionShapes(clip, { ...entry.job, cells: regionLeaves(kit.atlas, entry.job.region, entry.job.painted, entry.job.base) });
+  assert.deepEqual(plain.fills.map((fill) => [fill.land, fill.group]), fromTree.fills.map((fill) => [fill.land, fill.group]));
+  assert.deepEqual(plain.fills.map((fill) => [fill.land, fill.group]), [["Borduria", ""]]);
+  assert.ok(Math.abs(areaOf(plain.fills[0].polygons) - areaOf(fromTree.fills[0].polygons)) < 1e-9, "the same ground");
+  assert.deepEqual([plain.borders, fromTree.borders], [[], []], "no border inside it");
+  assert.equal(drawRegion(clip, kit.atlas, entry.job).fills[0].polygons, entry.job.polygons, "the worker draws it the same way");
+  // A group's area: the land's colour, the group's tint, as the tree draws it.
+  const group = plainRegionShapes({ ...entry.job, group: "The Rising", groups: ["The Rising"], base: "The Rising" });
+  assert.deepEqual(group.fills.map((fill) => [fill.land, fill.group]), [["Borduria", "The Rising"]]);
+  // Anything painted in it, and it is the tree's to draw.
+  const ground = createGround(kit.atlas, holdersOf(kit.atlas, kit.input()));
+  ground.claim("Aland", kit.place(0, 1, -0.45, 0), kit.place(0, 1, 0, 0), 10, [kit.region(0, 1)]);
+  const painted = groundJobs({ atlas: kit.atlas, ground: groundAt({ tree: ground.write().tree }), landOf }).find((job) => job.id === kit.id(0, 1));
+  assert.equal(plainRegionShapes(painted.job), null);
 });
