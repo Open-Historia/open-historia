@@ -280,3 +280,31 @@ test("a battle's loss is what was really lost: a formation in several fights in 
   assert.ok(lost > 0 && lost <= 9 + 1e-9, `it lost ${lost} of the 9 it had`);
   assert.ok(Math.abs(inBattles - lost) < 0.01 + 1e-9, `the battles count ${inBattles}, the run ${lost}`);
 });
+
+test("ground given goes over the ground: never across a strait, nor through a third country's strip, and those after it neither", () => {
+  // West to east: Aland | Borduria West | a gap (sea, or a strip of neutral Cland) | Borduria East.
+  for (const neutral of [false, true]) {
+    const box = (x1, x2) => ({ type: "Polygon", coordinates: [[[x1, 52], [x2, 52], [x2, 51.5], [x1, 51.5], [x1, 52]]] });
+    const regions = [
+      { id: "A", name: "Aland", geometry: box(19.5, 20.0) },
+      { id: "BW", name: "Borduria West", geometry: box(20.0, 20.3) },
+      ...(neutral ? [{ id: "C", name: "Cland strip", geometry: box(20.3, 20.36) }] : []),
+      { id: "BE", name: "Borduria East", geometry: box(20.36, 20.9) },
+    ];
+    const map = { regions, owners: new Map([["A", "Aland"], ["BW", "Borduria"], ["C", "Cland"], ["BE", "Borduria"]]), idAt: () => "", centreOf: () => [0, 0] };
+    // (Lancers of attack 10: the odds against the defender are long, and it gives ground every day.)
+    const types = [{ id: "lancers", name: "Lancers", base: "infantry", speed: 1, attack: 10, toughness: 1 }];
+    const world = worldOf({ map, legend: {}, wars: atWar, era: 2 });
+    const defender = world.stand("Borduria", 0, 0, { lng: 20.29, lat: 51.75, mode: "defend" });
+    const attackers = [0, 1, 2].map((at) => world.stand("Aland", 0, 0, { lng: 20.2, lat: 51.72 + at * 0.03, unitType: "lancers", mode: "conquer" }));
+    const run = world.begin({ unitTypes: types });
+    const west = run.atlas.indexOf.get("BW");
+    for (let day = 0; day < 4; day += 1) {
+      run.step();
+      for (const troop of [defender, ...attackers].map((formation) => of(run, formation))) {
+        assert.ok(troop.lng < 20.3 && troop.region === west, `${neutral ? "strip" : "sea"}, day ${day}: ${troop.id} is at ${troop.lng.toFixed(3)} in ${run.atlas.regions[troop.region]?.id}`);
+      }
+    }
+    assert.deepEqual(run.incidents, []);
+  }
+});

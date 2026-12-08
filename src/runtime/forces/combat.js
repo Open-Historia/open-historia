@@ -440,6 +440,29 @@ const shift = (run, troop, place, km) => {
   return true;
 };
 
+// How far apart the places are that ground given is walked over: each one's region is asked of.
+const GIVE_STEP_KM = 1;
+// A formation moved by a day's fight a way ([east, north] as a share of a kilometre) as far as `km`, over the ground as a
+// march goes over it: a kilometre at a time, onto land only, over a border only where the map has a land link between
+// the two regions (never across a strait or a bay, nor past a region between), and only onto a region `may` says it may
+// go into (each region it crosses told as it enters it: shift, run.entered). It stops before the first place it may not
+// go. Returns how far it went.
+const walkGiven = (run, troop, way, km, may) => {
+  const { atlas } = run;
+  const pieces = Math.max(1, Math.ceil(km / GIVE_STEP_KM));
+  let gone = 0;
+  for (let piece = 1; piece <= pieces; piece += 1) {
+    const upTo = (km * piece) / pieces;
+    const place = offsetBy(troop.lng, troop.lat, way[0] * (upTo - gone), way[1] * (upTo - gone), atlas.measure);
+    const region = atlas.regionAt(place[0], place[1]);
+    if (region < 0) break;
+    if (region !== troop.region && (atlas.linkOf(troop.region, region)?.kind !== "land" || !may(region))) break;
+    if (!shift(run, troop, place, upTo - gone)) break;
+    gone = upTo;
+  }
+  return gone;
+};
+
 // Ground given by the odds. A formation pressed at odds better than GIVE_FROM_ODDS against it gives ground in
 // contact before it breaks: back, away from those pressing it, a share of their day's advance graded by the odds
 // (GIVE_GAIN * (odds - GIVE_FROM_ODDS) / (odds + GIVE_SOFTNESS), as the old engine's GAIN, fronts/combat.js, with
@@ -448,8 +471,9 @@ const shift = (run, troop, place, km) => {
 // (taking.js). Only those that mean to take
 // the ground drive it back: conquering, or taking back their own side's land; moving is not taking, and against
 // those that only attack it stands and fights it out until it breaks. It gives nothing where the
-// ground behind it is not its side's (it is cut off), across the sea, from a fortified line it mans, told to stand,
-// or sent by the story; and pressed from all round it has nowhere to give.
+// ground behind it is not its side's (it is cut off), from a fortified line it mans, told to stand, or sent by the
+// story; and pressed from all round it has nowhere to give. Ground given, and the ground they come on over after it,
+// is gone over as a march goes (walkGiven): never over water, a strait or a region between.
 const giveGround = (run, blows) => {
   const { atlas, era, relations } = run;
   const { measure } = atlas;
@@ -486,13 +510,12 @@ const giveGround = (run, blows) => {
     const km = gain * (pace / driving) * (length / odds);
     if (km < 0.05) continue;
     const away = [east / length, north / length];
-    const place = offsetBy(upon.lng, upon.lat, away[0] * km, away[1] * km, measure);
-    // (Back within the region it stands in, or into one its side holds; and only with supply reaching it: one cut off has
-    // its enemy's ground behind it.)
-    const region = atlas.regionAt(place[0], place[1]);
-    if (region < 0 || !(upon.feed > 0) || !mayStand(run, upon, region) || (region !== upon.region && !relations.together(upon.owner, run.holders.holder(region)))) continue;
-    if (!shift(run, upon, place, km)) continue;
-    upon.gave = km;
+    // (Only with supply reaching it: one cut off has its enemy's ground behind it. Back within the region it stands in,
+    // or over the ground into one its side holds.)
+    if (!(upon.feed > 0)) continue;
+    const gave = walkGiven(run, upon, away, km, (region) => mayStand(run, upon, region) && relations.together(upon.owner, run.holders.holder(region)));
+    if (!(gave > 0)) continue;
+    upon.gave = gave;
     shifted.add(upon);
     // Those that pressed it alone, and are pressed by nobody, come on after it: conquering, and so taking the ground
     // as they go (taking.js), or onto ground of their own side's. (One that only attacks takes no ground, and would
@@ -501,12 +524,13 @@ const giveGround = (run, blows) => {
       const from = blow.from;
       const way = ways.get(from);
       if (!way || from.gone || from.out || from.pressed !== 1 || blows.has(from) || from.region < 0) continue;
-      const after = offsetBy(from.lng, from.lat, way[0] * km, way[1] * km, measure);
-      const into = atlas.regionAt(after[0], after[1]);
-      if (into < 0 || !mayStand(run, from, into)) continue;
-      if (from.mode !== "conquer" && !relations.together(from.owner, run.holders.holder(into))) continue;
+      // (As far as it gave, over the same ground rule; and never through a standing stretch of a fortified line of the
+      // enemy's.)
+      const onto = (region) => mayStand(run, from, region) && (from.mode === "conquer" || relations.together(from.owner, run.holders.holder(region)));
+      const after = offsetBy(from.lng, from.lat, way[0] * gave, way[1] * gave, measure);
+      if (!onto(from.region)) continue;
       if (run.lines.length > 0 && barrierBetween(run.lines, [from.lng, from.lat], after, (line) => run.standing(line) && relations.hostile(from.owner, line.owner), measure)) continue;
-      if (shift(run, from, after, km)) shifted.add(from);
+      if (walkGiven(run, from, way, gave, onto) > 0) shifted.add(from);
     }
   }
   // (At the end of the day nobody stands on another's place: those moved are kept apart from those that stood. separation.js)
