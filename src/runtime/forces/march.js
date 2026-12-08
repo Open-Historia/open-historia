@@ -401,16 +401,13 @@ const homePort = (run, troop) => {
 };
 
 // One formation's day on the road. Sets where it is, how far it went, and
-// what stopped it: `pinned` (the enemy), `wall` (a fortified line), `stuck` (no way).
-const marchOne = (run, troop) => {
+// what stopped it: `pinned` (the enemy), `wall` (a fortified line), `stuck` (no way). (`wall`: the stretch of a
+// fortified line it was at yesterday, for one held in contact before it today.)
+const marchOne = (run, troop, wall) => {
   const { atlas } = run;
   const { measure } = atlas;
   const { task } = troop;
-  troop.pinned = false;
-  troop.barred = null;
-  troop.stuck = "";
   troop.forced = task.forced;
-  troop.wary = false;
   const afloat = troop.region < 0;
   // At sea with nowhere to go, it makes for the nearest harbour of its own side's.
   let goal = task.goal ?? (afloat ? homePort(run, troop) : null);
@@ -430,6 +427,8 @@ const marchOne = (run, troop) => {
   // In contact already: it stays where it is and fights, or stands off.
   if (!afloat && !leaving && run.danger.get(troop.key)?.[troop.region] === 1 && inContactAt(run, troop, troop.lng, troop.lat).length > 0) {
     troop.pinned = true;
+    // (Held before the stretch of a fortified line it was assaulting, it goes on assaulting it: it still means to pass.)
+    if (wall && run.standing(wall.line) && run.relations.hostile(troop.owner, wall.line.owner)) troop.wall = wall;
     return;
   }
   let route = troop.route;
@@ -442,7 +441,6 @@ const marchOne = (run, troop) => {
   const step = CONTACT_KM[run.era] / 2;
   // (On an order's first day it sets off when it is ready: tasks.js.)
   let share = troop.wait > 0 && troop.wait < 1 ? 1 - troop.wait : 1;
-  troop.wall = null;
   while (share > 1e-6) {
     if (troop.leg + 1 >= route.points.length) {
       // Got to the place it made for: on along the way, where there is more of it.
@@ -553,32 +551,33 @@ const BORDER_STEP_KM = 0.01;
 
 // The day's marching, every formation in the order of the list. (One idle today, run.js markIdle, with nowhere to go
 // stands where it is, as marchOne leaves one with no goal, and its pace for the day is never asked.)
+// What stopped a formation (`pinned`, `barred`, `wall`, `stuck`) is that day's march's, and nothing else's: it is
+// cleared for every formation each day before anything else, so that one with nowhere to go today, idle, aboard or in
+// the air is stopped by nothing, and assaults no line it was at on an earlier day.
 export const moveTroops = (run) => {
   for (const troop of run.troops) {
     if (troop.gone) continue;
-    // (One aboard a transport goes where the ship goes: naval.js. One in the air flies: air.js.)
+    const wall = troop.wall;
     troop.wary = false;
+    troop.pinned = false;
+    troop.barred = null;
+    troop.wall = null;
+    troop.stuck = "";
+    troop.moved = 0;
+    // (One aboard a transport goes where the ship goes: naval.js. One in the air flies: air.js.)
     if (troop.aboard || troop.flight) {
-      troop.moved = 0;
       troop.fromLng = troop.lng;
       troop.fromLat = troop.lat;
       troop.fromRegion = troop.region;
-      troop.pinned = false;
-      troop.stuck = "";
       continue;
     }
     if (troop.idle && !troop.task.goal && !Array.isArray(troop.task.then)) {
-      troop.moved = 0;
       troop.fromLng = troop.lng;
       troop.fromLat = troop.lat;
       troop.fromRegion = troop.region;
-      troop.pinned = false;
-      troop.barred = null;
-      troop.stuck = "";
       troop.forced = troop.task.forced;
       continue;
     }
-    troop.moved = 0;
     // On frozen water that has thawed: it gets back to the shore it set out from, and loses THAW_LOSS of itself doing it.
     if (troop.route && troop.route.regions[troop.leg] === ICE_LEG && !(run.iceToday?.() ?? []).some((crossing) => crossing.water === troop.route.ice)) {
       const shore = troop.route.points[troop.leg];
@@ -595,6 +594,6 @@ export const moveTroops = (run) => {
     troop.fromLng = troop.lng;
     troop.fromLat = troop.lat;
     troop.fromRegion = troop.region;
-    marchOne(run, troop);
+    marchOne(run, troop, wall);
   }
 };

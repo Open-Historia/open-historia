@@ -1,0 +1,29 @@
+/*! Open Historia — forces: a day's marching, tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// Run: node --test src/runtime/forces/march.test.js
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { war, worldOf } from "./testKit.js";
+
+const worn = (line) => line.worn.reduce((sum, value) => sum + value, 0);
+
+test("one barred by a fortified line and then called off stops assaulting it: what stopped a march is that day's", () => {
+  const world = worldOf({ layout: ["ABB"], legend: { A: "Aland", B: "Borduria" }, wars: [war("Aland", "Borduria")] });
+  const x = world.place(0, 1)[0] - 0.05;
+  world.fortifications = [{ id: "wall-1", name: "the Line", owner: "Borduria", level: 5, points: [[x, 52.2], [x, 51.3]], breaches: [], wear: [] }];
+  const stood = world.stand("Aland", 0, 0, { east: 0.3, mode: "attack" });
+  const order = world.order({ owner: "Aland", kind: "move", units: [stood.id], to: world.place(0, 2) });
+  const run = world.begin();
+  const troop = run.troops.find((entry) => entry.id === stood.id);
+  for (let day = 0; day < 40 && !troop.wall; day += 1) run.step();
+  assert.ok(troop.wall, "it is barred by the line");
+  // (Its order called off, as a player's cancel is: it has nowhere to go.)
+  run.orders.find((entry) => entry.id === order.id).state = "stopped";
+  troop.orderId = "";
+  const before = { strength: troop.strength, worn: worn(run.lines[0]) };
+  for (let day = 0; day < 20; day += 1) run.step();
+  assert.equal(troop.wall, null);
+  assert.equal(worn(run.lines[0]), before.worn, "the line is worn no more");
+  assert.ok(troop.strength >= before.strength, `it pays for no assault: ${before.strength} -> ${troop.strength}`);
+});
