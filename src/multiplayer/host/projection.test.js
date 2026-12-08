@@ -598,7 +598,7 @@ const NOT_THE_WORLD = new Map([
   // runtime/forces/testKit.js: a test world's own helpers.
   ["army", "forces test kit"], ["begin", "forces test kit"], ["id", "forces test kit"], ["input", "forces test kit"],
   ["order", "forces test kit"], ["place", "forces test kit"], ["region", "forces test kit"], ["run", "forces test kit"],
-  ["stand", "forces test kit"], ["fleet", "forces test kit"],
+  ["stand", "forces test kit"], ["fleet", "forces test kit"], ["wing", "forces test kit"],
   // Game/Map/seasonTint.js: a colour and how strongly it tints.
   ["rgb", "a season's tint"], ["strength", "a season's tint"],
 ]);

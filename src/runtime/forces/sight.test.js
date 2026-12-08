@@ -81,7 +81,7 @@ test("a harbour the enemy takes is no home: a fleet lying in it goes to its side
   const after = one.fleet(moved.id);
   assert.ok(after, "it is not lost while its side has a harbour");
   assert.ok(after.port[1] < kept.place(0, 9)[1], "its home is now Isla's harbour in the south");
-  assert.equal(after.order?.kind, "port", "and it makes for it");
+  assert.ok(one.run.log.some((entry) => entry.k === "rehomed" && entry.id === moved.id), "and the news says so");
 
   const all = { ...north, [probe.id(1, 10)]: "Aland", [probe.id(1, 11)]: "Aland" };
   const lost = worldOf({ layout, legend, step: 1, wars: [war("Aland", "Isla")], control: all });

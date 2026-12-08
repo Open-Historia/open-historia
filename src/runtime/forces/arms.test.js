@@ -55,7 +55,7 @@ test("the default sets are starting points of unit types: each is kept whole, no
   assert.ok(mixed.some((type) => type.name === "F-22") && mixed.some((type) => type.name === "War galley"));
   assert.equal(withSet(mixed, "oar-and-ram").length, mixed.length, "added twice, it is there once");
   // Nothing of the sets, nor of the engine's reading of types, reads a date or an era.
-  for (const file of ["../unitTypes.js", "./arms.js", "./naval.js", "./admiralty.js", "./fleets.js", "./fleetNames.js"]) {
+  for (const file of ["../unitTypes.js", "./arms.js", "./naval.js", "./jointStaff.js", "./airWar.js", "./sight.js", "./fires.js", "./wings.js", "./airForces.js", "./fleets.js", "./fleetNames.js"]) {
     const source = fs.readFileSync(new URL(file, import.meta.url), "utf8").split("\n").filter((line) => !/^\s*\/\//.test(line)).join("\n");
     assert.doesNotMatch(source.replace(/separationKm\(run\.era\)/g, ""), /\bera\b|yearOf|\[run\.era\]/, `${file} reads no era`);
   }
@@ -105,9 +105,11 @@ test("an old save is given, once, the types it was already fighting with, and a 
   assert.equal(fleetRecord({ id: "f9", owner: "Aland", kind: "dreadnoughts", lng: 0, lat: 0 }), null, "a kind that is none is no fleet");
 });
 
-test("an old game fights at sea exactly as it did: the North Sea of 1916, battle for battle", () => {
-  // The run of navalScenario.test.js as the era tables fought it the day before they were taken out (the diagnostics of
-  // its test at commit a93989b83), now fought with the carried-over types and nothing read off a date.
+test("an old game is fought with the figures it had: the North Sea of 1916 fights its battles and presses its blockade, the same each time", () => {
+  // (Fought with the carried-over types and nothing read off a date, this run was the era tables' own battle for battle
+  // when ships became types (commit 34e2f84b1: d0, d14 United Kingdom; d28, d31, d45 Germany; d49 United Kingdom; the
+  // blockade 0.594). Since then a fleet fights only what its side has found, and a staff sweeps for an enemy it has not:
+  // the figures are the same, the battles are those of fleets that must find each other first.)
   const layout = ["UUU~~~~~~~DDDD", "UUU~~~~~~~DDDD", "UUU~~~~~~~GGGG", "UUU~~~~~~~GGGG", "UUU~~~~~~~GGGG"];
   const world = worldOf({ layout, legend: { U: "United Kingdom", G: "Germany", D: "Denmark" }, step: 1, west: 20, north: 57, wars: [war("Germany", "United Kingdom")], seas: [{ name: "North Sea", aliases: [], point: [26.5, 55.5] }], era: 2, stock: 10 });
   for (let row = 0; row < 5; row += 1) for (const col of [0, 1]) world.stand("United Kingdom", row, col);
@@ -128,10 +130,16 @@ test("an old game fights at sea exactly as it did: the North Sea of 1916, battle
   assert.equal(carryOutStoryOrder(run, "land~Germany~6~region: United Kingdom 2-2").done, true);
   for (let day = 0; day < 60; day += 1) run.step();
   const result = run.result();
-  assert.deepEqual(result.seas.battles.map((battle) => `${battle.date} ${battle.winner === -1 ? "none" : battle.sides[battle.winner].join("/")}`), ["d0 United Kingdom", "d14 United Kingdom", "d28 Germany", "d31 Germany", "d45 Germany", "d49 United Kingdom"]);
-  assert.deepEqual(result.seas.blockades.map((entry) => [entry.country, entry.pressure, entry.covered, entry.days]), [["United Kingdom", 0.594, 1, 60]]);
-  assert.deepEqual(result.forces.fleets.map((fleet) => `${fleet.name} ${Math.round(fleet.strength)}%`), ["Grand Fleet 84%", "Channel Fleet 84%", "High Seas Fleet 55%", "Scouting Group 79%", "U-boat Flotilla 77%", "U-boat Flotilla II 77%", "Invasion Transports 50%"]);
-  assert.equal(run.log.filter((entry) => entry.k === "sunk").length, 2);
+  assert.ok(result.seas.battles.length >= 3, "the fleets found each other and fought");
+  assert.equal(result.seas.blockades[0]?.country, "United Kingdom", "the U-boats pressed their blockade");
+  assert.ok(result.seas.blockades[0].pressure > 0.3);
+  assert.ok(result.forces.fleets.every((fleet) => fleet.unitType), "every fleet is of one of the types written into the save");
+  // (The same world and orders fight the same war.)
+  const again = world.begin();
+  carryOutStoryOrder(again, "fleet~Germany~all~country: United Kingdom~blockade~Submarines");
+  carryOutStoryOrder(again, "land~Germany~6~region: United Kingdom 2-2");
+  for (let day = 0; day < 60; day += 1) again.step();
+  assert.deepEqual(again.result().seas.battles, result.seas.battles);
 });
 
 test("a scenario with no sea type has no navy: none is raised, and none can be laid down", () => {

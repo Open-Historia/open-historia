@@ -184,9 +184,9 @@ const waterOf = (run, place) => {
 };
 
 // The sea type a fleet line names, by the scenario's own name for it (or its id), as its id: "" for none it has.
-const typeNamed = (run, name) => {
+const typeNamed = (run, name, base = "naval") => {
   if (!name) return "";
-  const type = findUnitType(run.arms.types.filter((entry) => entry.base === "naval"), name);
+  const type = findUnitType(run.arms.types.filter((entry) => entry.base === base), name);
   return type?.id ?? "";
 };
 
@@ -243,6 +243,11 @@ const fleetOrder = (run, owner, order, place) => {
   let given = null;
   if (order.aim === "port") given = { kind: "port" };
   else if (!place) return { done: false, reason: "no place said for its fleets" };
+  else if (order.aim === "bombard") {
+    // (A place ashore: its ships lie off the coast nearest it and shell it, fires.js.)
+    if (place.region < 0) return { done: false, reason: "a bombardment is of a place ashore" };
+    given = { kind: "bombard", to: place.at };
+  }
   else if (order.aim === "blockade") {
     const against = blockadedAt(run, owner, place);
     if (!against) return { done: false, reason: "it is at war with nobody whose coast is there" };
@@ -266,6 +271,23 @@ const fleetOrder = (run, owner, order, place) => {
   if (!given) return { done: false, reason: "the order could not be given" };
   const took = run.orderFleets(owner, ids, { ...given, by: "story" });
   return took.length > 0 ? { done: true, sent: took.length } : { done: false, reason: "the order could not be given" };
+};
+
+// The story's air line, carried out: its wings nearest the place that reach it (of the type it names, by the
+// scenario's name for it, where it names one) sent on the mission it says; or moved to the airfield nearest there.
+const airOrder = (run, owner, order, place) => {
+  const type = order.kind ? typeNamed(run, order.kind, "air") : "";
+  if (order.kind && !type) return { done: false, reason: `it has no aircraft called ${order.kind}` };
+  if (order.aim === "base") {
+    if (!place) return { done: false, reason: "no place said for its wings to move to" };
+    const mine = run.wings.filter((wing) => !wing.gone && wing.owner === owner && (!type || wing.fig.id === type));
+    const sent = order.count === 0 ? mine : mine.slice(0, order.count);
+    const moved = sent.filter((wing) => run.rebaseWing(wing, { to: place.at }));
+    return moved.length > 0 ? { done: true, moved: moved.length } : { done: false, reason: "it holds no airfield there" };
+  }
+  if (order.aim !== "grounded" && !place) return { done: false, reason: "no place said for its wings" };
+  const sent = run.sendWings(owner, { count: order.count, mission: order.aim, to: place?.at ?? null, place: place?.name ?? "", by: "story", type });
+  return sent.length > 0 ? { done: true, wings: sent.length } : { done: false, reason: run.wings.some((wing) => !wing.gone && wing.owner === owner) ? "none of its wings reaches there" : "it has no air force" };
 };
 
 // Its formations, nearest a point first (by id where two are as near): those on the map and in the field.
@@ -309,7 +331,7 @@ export const carryOutStoryOrder = (run, input, { played = new Set(), commander =
   const place = order.place ? placeOf(run, order.place, owner) : null;
   if (order.place && !place) return { done: false, reason: `no place on the map called ${placeKeyOf(order.place).name}` };
   if (order.op === "fleet") return fleetOrder(run, owner, order, place);
-  if (order.op === "air") return run.sendWings(owner, { count: order.count, mission: order.aim, place, by: "story" });
+  if (order.op === "air") return airOrder(run, owner, order, place);
   if (order.op === "airlift") {
     if (place.region < 0) return { done: false, reason: "troops are flown to ground, not to sea" };
     const mine = nearest(run, owner, place.at).filter((troop) => !troop.out && troop.kind !== "garrison" && troop.region >= 0 && troop.region !== place.region);

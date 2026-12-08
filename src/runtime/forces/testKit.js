@@ -16,7 +16,7 @@
 
 import { buildAtlas } from "./atlas.js";
 import { createForcesRun } from "./run.js";
-import { emptyForces, withArmy, withFleets, withFormation, withOrder } from "./state.js";
+import { emptyForces, withArmy, withFleets, withFormation, withOrder, withWings } from "./state.js";
 import { squareMap } from "./testMap.js";
 import { carriedOverSet, withTypes } from "../unitTypeSets.js";
 import { readCells } from "./tree/painted.js";
@@ -54,6 +54,13 @@ export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 
     const [forces, [fleet]] = withFleets(world.forces, [{ owner, kind: "battleline", strength: 100, lng, lat, port: [lng, lat], ...given }]);
     world.forces = forces;
     return fleet;
+  };
+  // A wing of a country at an airfield in a square (or a place it names): of its fighters unless it says its role or type.
+  world.wing = (owner, row, col, given = {}) => {
+    const base = Array.isArray(given.base) ? given.base : world.place(row, col, given.east ?? 0, given.north ?? 0);
+    const [forces, [wing]] = withWings(world.forces, [{ owner, kind: "fighter", strength: 100, base, ...given }]);
+    world.forces = forces;
+    return wing;
   };
   world.order = (given) => {
     const [forces, order] = withOrder(world.forces, given, { date: "d0" });

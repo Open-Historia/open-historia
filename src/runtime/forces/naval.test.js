@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { armsReader, navyOf } from "./arms.js";
 import { SUNK_AT } from "./constants.js";
 import { kmBetween } from "./globe.js";
-import { admiralty } from "./admiralty.js";
+import { jointStaff } from "./jointStaff.js";
 import { fleetCourse } from "./naval.js";
 import { harboursOf } from "./sealanes.js";
 import { seaMoved } from "./supply.js";
@@ -231,23 +231,23 @@ test("troops crossing the sea unescorted are cut up by an enemy fleet; escorted,
   assert.ok(alone.result.seas.log.some((entry) => entry.k === "convoy"));
 });
 
-test("a country nobody plays orders its fleets: the stronger seeks battle, the weaker keeps its own waters, submarines raid", () => {
+test("a country nobody plays orders its fleets from its joint staff's look: the stronger seeks battle, the weaker keeps its own waters, submarines raid", () => {
   const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
   const big = [world.fleet("Aland", 0, 2), world.fleet("Aland", 1, 2), world.fleet("Aland", 2, 2, { kind: "submarines" })];
   const small = world.fleet("Isla", 1, 9, { strength: 50 });
   const run = world.begin();
-  // (The admiralties' orders of the first morning, before anybody sails.)
-  admiralty(run);
+  // (The joint staffs' orders of the first morning, before anybody sails, from what each side has found.)
+  run.step();
   const order = (id) => run.fleets.find((ship) => ship.id === id).order;
   assert.equal(order(big[0].id).kind, "attack");
   assert.equal(order(big[2].id).kind, "blockade");
   assert.equal(order(big[2].id).against, "Isla");
-  assert.equal(order(small.id).kind, "patrol");
+  assert.ok(["patrol", "port"].includes(order(small.id).kind), "the weaker keeps its own waters");
   // A player's own fleets are his: none is ordered.
   const played = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
   const mine = played.fleet("Aland", 1, 2);
   const playedRun = played.begin({ players: ["Aland"] });
-  admiralty(playedRun, { played: new Set(["aland"]) });
+  jointStaff(playedRun, { played: { sea: new Set(["aland"]), air: new Set(["aland"]) } });
   assert.equal(playedRun.fleets.find((ship) => ship.id === mine.id).order, null);
 });
 

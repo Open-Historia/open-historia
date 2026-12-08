@@ -371,7 +371,7 @@ export const TRIAL_FRONT_OF_BRUSH = 1.1;
 // comes within contact of it by evening.
 export const IDLE_WAKE_OF_SEEK = 1.25;
 
-// ---- the war at sea (fleets.js, naval.js, admiralty.js) -------------------------------------
+// ---- the war at sea (fleets.js, naval.js, jointStaff.js) -------------------------------------
 // "lets build a full naval war system into the war engine" (the owner, 2026-11-29). A fleet is a formation at sea:
 // a squadron of one type of ship, of a country, under orders, fought on the same days as the troops ashore.
 // "dont do the 'eras' thing" (the owner, 2026-12-07): what a ship is, how fast it sails, how far its guns reach, what

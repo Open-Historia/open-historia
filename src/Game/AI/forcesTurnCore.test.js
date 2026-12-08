@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
+import { withWings } from "../../runtime/forces/state.js";
 import { applyTurn, checkpointEveryOf, forecastTurn, forgetForecast, watchedWorld, worldPrintOf } from "./forcesTurnCore.js";
 import { answerTurn } from "./forcesTurnWorkerCore.js";
 import { forcesInput, forcesPlanOf, groundFidelityOf, resumeDayOf } from "./forcesTurn.js";
@@ -249,13 +250,13 @@ const seaSetup = () => {
   kit.fleet("Isla", 1, 7, { port: kit.place(1, 9) });
   const [lng, lat] = kit.place(1, 0);
   const world = {
-    forces: kit.forces,
+    // (Aland's air force: two wings at its airfield, of its fighters: runtime/forces/wings.js.)
+    forces: { ...withWings(kit.forces, [{ owner: "Aland", kind: "fighter", name: "1st Air Wing", base: [lng, lat], strength: 100 }, { owner: "Aland", kind: "fighter", name: "2nd Air Wing", base: [lng + 0.3, lat], strength: 100 }])[0], airs: ["Aland", "Borduria", "Isla"] },
     wars,
     fortifications: [],
     unitTypes: [],
     countryStats: {},
-    // The air wings of the world's list of units (forcesTurn.js wingsOf), and a blockade the world records.
-    units: [{ id: "wing-1", type: "air", ownerCode: "Aland", name: "1st Air Wing", lng, lat, strength: 100 }, { id: "wing-2", type: "air", ownerCode: "Aland", name: "2nd Air Wing", lng: lng + 0.3, lat, strength: 100 }],
+    // A blockade the world records.
     blockades: [{ country: "Isla", by: ["Aland"], pressure: 0.6, covered: 0.9, days: 10, since: "1941-06-12" }],
     seas: [{ name: "Narrow Sea", point: kit.place(1, 5) }],
   };
@@ -317,7 +318,7 @@ test("with fleets, a recorded blockade and air wings in play, the war fought in 
   assert.equal(same(appliedHere.result), same(wholeHere.result), "gone on with from a checkpoint, the very war fought whole");
   // What was in play reached the run: the fleets, the story's fleet line, the wings, and the [Forces] block tells the sea.
   assert.ok(appliedHere.result.forces.fleets.length > 0);
-  assert.ok(appliedHere.result.storyOrders.some((entry) => entry.line.startsWith("fleet~Aland") && entry.done), "the story's fleet line was carried out");
+  assert.ok(appliedHere.result.storyOrders.some((entry) => entry.line.startsWith("fleet~Aland") && entry.done), "the story's fleet line was carried out: " + JSON.stringify(appliedHere.result.storyOrders));
   assert.ok(appliedHere.result.air, "the wings flew");
   assert.match(forecastHere.block, /Fleets at sea as the period ends: /);
   assert.ok(forecastHere.block.length <= 14000);
@@ -373,12 +374,11 @@ const winterSetup = () => {
   kit.fleet("Isla", 1, 7, { port: kit.place(1, 9) });
   const [lng, lat] = kit.place(2, 0);
   const world = {
-    forces: kit.forces,
+    forces: { ...withWings(kit.forces, [{ owner: "Aland", kind: "fighter", name: "1st Air Wing", base: [lng, lat], strength: 100 }, { owner: "Aland", kind: "fighter", name: "2nd Air Wing", base: [lng + 0.3, lat], strength: 100 }])[0], airs: ["Aland", "Borduria", "Isla"] },
     wars,
     fortifications: [],
     unitTypes: [],
     countryStats: {},
-    units: [{ id: "wing-1", type: "air", ownerCode: "Aland", name: "1st Air Wing", lng, lat, strength: 100 }, { id: "wing-2", type: "air", ownerCode: "Aland", name: "2nd Air Wing", lng: lng + 0.3, lat, strength: 100 }],
     blockades: [{ country: "Isla", by: ["Aland"], pressure: 0.6, covered: 0.9, days: 10, since: "1941-11-30" }],
     seas: [{ name: "Narrow Sea", point: kit.place(1, 5) }],
     climateZones: [{

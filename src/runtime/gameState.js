@@ -113,7 +113,7 @@ import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.j
 import { normalizeTransports } from "./fronts/transports.js";
 import { normalizeForces, renameInForces, withPartHandedOver, withoutPolityInForces } from "./forces/state.js";
 import { normalizeForcesWarLog } from "./forces/warLog.js";
-import { AIR_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/air.js";
+import { WING_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/wings.js";
 import { sharesHeld } from "./dividedRegions.js";
 import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";

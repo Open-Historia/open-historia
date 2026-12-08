@@ -532,6 +532,9 @@ export const withTurnForces = (world, turnForces) => {
     fortifications: turnForces.fortifications ?? world.fortifications,
     battlefields: [],
     formerUnits: [],
+    // (An old save's air units, carried over as wings of the forces once their countries have air forces: the wings
+    // are the war's now. runtime/forces/airForces.js)
+    ...(list(turnForces.forces.wings).length > 0 && list(world.units).some((unit) => unit?.type === "air") ? { units: list(world.units).filter((unit) => unit?.type !== "air") } : {}),
   };
 };
 

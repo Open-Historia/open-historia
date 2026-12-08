@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { plainStaff } from "../../runtime/forces/staff.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
-import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps, wingsOf } from "./forcesTurn.js";
+import { FORCES_MARK, forcesMoments, forcesOnEvents, forcesSpan, runTurnForces, stripForcesOps } from "./forcesTurn.js";
+import { wingsFromUnits } from "../../runtime/forces/airForces.js";
+import { withWings } from "../../runtime/forces/state.js";
+import { carriedOverSet } from "../../runtime/unitTypeSets.js";
 import { normalizeUnits } from "../../runtime/gameState.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
@@ -214,32 +217,30 @@ test("an event's troop orders are carried out on its day: one line each, by the 
 });
 
 
-test("an air unit's mission is kept as the world keeps its units, and the engine flies its wing on it as the player's", () => {
+test("an old save's air units are carried over once as wings, at their country's airfield nearest where they stood, names and strength kept", () => {
+  const kit = worldOf({ layout: ["AAAABBBB"], legend: { A: "Aland", B: "Borduria" }, step: 1 });
   const units = normalizeUnits([
-    { id: "u1", type: "air", ownerCode: "Aland", lng: 20, lat: 50, strength: 90, mission: "Strike" },
-    { id: "u2", type: "air", ownerCode: "Aland", lng: 21, lat: 50, strength: 90, mission: "a parade" },
-    { id: "u3", type: "air", ownerCode: "Aland", lng: 22, lat: 50, strength: 90 },
+    { id: "u1", type: "air", ownerCode: "Aland", name: "1st Air Wing", lng: 20.6, lat: 51.7, strength: 90, mission: "grounded" },
+    { id: "u2", type: "air", ownerCode: "Aland", lng: 22.6, lat: 51.7, strength: 70 },
+    { id: "u3", type: "land", ownerCode: "Aland", lng: 21, lat: 51.7, strength: 90 },
   ]);
-  assert.deepEqual(units.map((unit) => unit.mission ?? null), ["strike", null, null], "a mission there is, kept; one there is not, or none, absent");
-  assert.deepEqual(normalizeUnits(units).map((unit) => unit.mission ?? null), ["strike", null, null], "and kept again as read back");
-  assert.deepEqual(wingsOf({ units }).map((wing) => [wing.id, wing.mission ?? null, wing.by ?? null]), [["u1", "strike", "player"], ["u2", null, null], ["u3", null, null]]);
+  const cities = [{ name: "West", lng: 20.2, lat: 51.75, population: 10 }, { name: "East", lng: 23.2, lat: 51.75, population: 5 }];
+  const [forces, count] = wingsFromUnits(kit.forces, { atlas: kit.atlas, units, cities, holderOf: (region) => kit.map.owners.get(kit.atlas.regions[region].id), unitTypes: carriedOverSet(2).types });
+  assert.equal(count, 2);
+  assert.deepEqual(forces.wings.map((wing) => [wing.name, wing.strength, wing.base, wing.mission?.kind ?? null]), [["1st Air Wing", 90, [20.2, 51.75], "grounded"], ["Unit", 70, [23.2, 51.75], null]]);
 });
 
-test("the air over a turn: the world's air wings fly, and the story's bombing runs fall on the formations where they fall, only aircraft's", async () => {
+test("the air over a turn: the story's bombing runs are flown by the country's wings that reach the place, and hit what is there", async () => {
   const kit = worldOf({ layout: ["AAAABBBB", "AAAABBBB"], legend: { A: "Aland", B: "Borduria" }, step: 1, wars: atWar });
-  const target = kit.stand("Borduria", 0, 6);
+  const target = kit.stand("Borduria", 0, 4);
   const [lng, lat] = kit.place(0, 1);
-  const units = [{ id: "u1", type: "air", ownerCode: "Aland", lng, lat, strength: 90 }, { id: "u2", type: "land", ownerCode: "Aland", lng, lat, strength: 90 }];
-  assert.deepEqual(wingsOf({ units }).map((wing) => [wing.id, wing.owner, wing.strength]), [["u1", "Aland", 90]]);
-  const events = [{ id: "e1", date: "1941-06-22", impacts: { strikes: [`Aland~bombing run~~${kit.id(0, 6)}~3`, `Aland~missile strike~~${kit.id(0, 6)}~3`] } }];
+  const events = [{ id: "e1", date: "1941-06-22", impacts: { strikes: [`Aland~bombing run~~${kit.id(0, 4)}~3`, `Aland~missile strike~~${kit.id(0, 4)}~3`] } }];
   const moments = forcesMoments({ events, fromDate: "1941-06-22", days: 5, dayOf: () => 1 });
   assert.deepEqual(moments.filter((moment) => moment.bomb).map((moment) => [moment.day, moment.bomb.owner, moment.bomb.count]), [[1, "Aland", 3]]);
   const given = turnOf(kit, { events, air: true, toDate: "1941-06-27" });
-  const ran = await runTurnForces({ ...given, world: { ...given.world, units } });
+  const [winged] = withWings(kit.forces, [{ owner: "Aland", kind: "fighter", base: [lng, lat], strength: 100 }]);
+  const ran = await runTurnForces({ ...given, world: { ...given.world, forces: winged, airs: ["Aland", "Borduria"] } });
   const struck = ran.forces.formations.find((formation) => formation.id === target.id);
   assert.ok(!struck || struck.strength < 100, "the bombing run hit Borduria's formation");
-  assert.ok((ran.air?.strikes ?? []).some((note) => note.ref === "e1|event-strike-0" && note.hits.length === 1));
-  // Without the air war nothing flies and nothing falls.
-  const grounded = await runTurnForces({ ...turnOf(kit, { events, toDate: "1941-06-27" }), world: { ...given.world, units } });
-  assert.equal(grounded.air, null);
+  assert.ok(ran.forces.paths.some((path) => path.k === "strike" && path.o === "Aland"), "and its path is kept for the map");
 });

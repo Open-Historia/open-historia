@@ -40,6 +40,13 @@
 //   build      so many ships of a kind laid down in the player's yards, nearest `near` where a place is named,
 //              launched when their type's days are done. `kind` is the sea type to build, by its id or its name
 //              (runtime/unitTypes.js), or a role
+//   wing       a mission for wings picked out (`wings`), or their mission called off (`mission` null): hold the sky
+//              over a place, support the army there, strike, interdict, strike shipping, hunt submarines, scout, or
+//              stand down (wings.js). Flown when time next passes, if the place is within the wing's range
+//   rebase     wings picked out moved to the player's airfield nearest a place (`to`), or aboard a carrier of the
+//              player's (`deck`), as time next passes (airWar.js rebaseWing)
+//   buildwing  so many aircraft of an air type (`kind`, its id or its name) laid down, ready when their type's days
+//              are done
 //
 // Nothing moves for an op: the engine puts orders to the formations when time
 // next passes (run.js).
@@ -48,13 +55,14 @@
 
 import { armsReader, roleOf } from "./arms.js";
 import { FLEET_ORDERS, fleetOrderOf, isWarship, liftOf } from "./fleets.js";
+import { WING_MISSIONS, wingMissionOf } from "./wings.js";
 import { formationKindOf } from "./formationNames.js";
 import { nameKey } from "./parties.js";
 import { troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
 import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
 
-export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build"]);
+export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing"]);
 // What a player may tell a fleet himself (a transport is sent by a landing).
 const FLEET_OPS_ORDERS = Object.freeze(FLEET_ORDERS.filter((kind) => kind !== "transport"));
 const BUILD_MOST = 24;
@@ -142,6 +150,23 @@ export const cleanForcesOp = (op) => {
     if (op.order === null) return { op: "fleet", fleets, order: null };
     const order = isRecord(op.order) && FLEET_OPS_ORDERS.includes(op.order.kind) ? fleetOrderOf({ ...op.order, by: "player", state: "standing" }) : null;
     return order ? { op: "fleet", fleets, order: { kind: order.kind, ...(order.to ? { to: order.to } : {}), ...(order.against ? { against: order.against } : {}), ...(order.cover ? { cover: order.cover } : {}), ...(order.sea ? { sea: order.sea } : {}) } } : null;
+  }
+  const wings = ids(op.wings, UNITS_MOST);
+  if (op.op === "wing") {
+    if (wings.length === 0) return null;
+    if (op.mission === null) return { op: "wing", wings, mission: null };
+    const mission = isRecord(op.mission) && WING_MISSIONS.includes(op.mission.kind) ? wingMissionOf({ ...op.mission, by: "player", state: "standing" }) : null;
+    return mission ? { op: "wing", wings, mission: { kind: mission.kind, ...(mission.to ? { to: mission.to } : {}) } } : null;
+  }
+  if (op.op === "rebase") {
+    const to = pointOf(op.to);
+    const deck = clean(op.deck, 40);
+    return wings.length > 0 && (to || deck) ? { op: "rebase", wings, ...(deck ? { deck } : { to }) } : null;
+  }
+  if (op.op === "buildwing") {
+    const count = Math.round(Number(op.count));
+    const kind = clean(op.kind, 64);
+    return kind && Number.isFinite(count) && count > 0 ? { op: "buildwing", kind, count: Math.min(count, BUILD_MOST) } : null;
   }
   if (op.op === "landing") {
     const region = clean(op.region, 80);
@@ -345,6 +370,30 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     if (named && !mayFieldUnitType(named, spelled)) return { error: "Your country cannot build that." };
     const yards = [...all.yards, ...Array.from({ length: sent.count }, () => ({ owner: spelled, kind: type.role, unitType: type.id, since: clean(date, 40), days: type.days, ...(sent.near ? { near: sent.near } : {}) }))];
     return { forces: normalizeForces({ ...all, yards }), laid: sent.count };
+  }
+
+  if (sent.op === "wing" || sent.op === "rebase") {
+    const own = new Set(all.wings.filter((wing) => nameKey(wing.owner) === key).map((wing) => wing.id));
+    const chosen = new Set(list(sent.wings).filter((id) => own.has(id)));
+    if (chosen.size === 0) return { error: "None of your wings was picked out." };
+    if (sent.op === "rebase" && sent.deck && !all.fleets.some((fleet) => fleet.id === sent.deck && nameKey(fleet.owner) === key && (arms.ship(fleet)?.deck ?? 0) > 0)) return { error: "That is no carrier of yours." };
+    const mission = sent.op === "wing" && sent.mission ? wingMissionOf({ ...sent.mission, by: by === "general" ? "staff" : "player", issued: date, state: "standing" }) : null;
+    const wings = all.wings.map((wing) => {
+      if (!chosen.has(wing.id)) return wing;
+      if (sent.op === "wing") return { ...wing, mission };
+      const { rebase: _rebase, board: _board, ...rest } = wing;
+      return sent.deck ? { ...rest, board: sent.deck } : { ...rest, rebase: sent.to };
+    });
+    return { forces: normalizeForces({ ...all, wings }) };
+  }
+
+  if (sent.op === "buildwing") {
+    const named = findUnitType(list(unitTypes).filter((entry) => entry?.base === "air"), sent.kind);
+    if (!named) return { error: "Your country builds no such aircraft." };
+    if (!mayFieldUnitType(named, spelled)) return { error: "Your country cannot build that." };
+    const type = arms.of(named.id);
+    const hangars = [...all.hangars, ...Array.from({ length: sent.count }, () => ({ owner: spelled, unitType: type.id, since: clean(date, 40), days: type.days }))];
+    return { forces: normalizeForces({ ...all, hangars }), laid: sent.count };
   }
 
   if (sent.op === "standdown") {

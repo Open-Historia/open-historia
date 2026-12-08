@@ -32,9 +32,7 @@ import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
 import { isBoundToDefend } from "../../runtime/alliances.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf, warSettingsOf } from "../../runtime/warSettings.js";
-import { mixOf, readMilitary, seaWorth } from "../../runtime/fronts/military.js";
-import { resolveAirStrikes } from "../../runtime/fronts/airStrike.js";
-import { airArmsForOrders } from "../../runtime/fronts/airStrikeOps.js";
+import { airWorth, mixOf, readMilitary, seaWorth } from "../../runtime/fronts/military.js";
 import { difficultyMeta, normalizeDifficulty } from "../../runtime/difficulty.js";
 import { normalizeBlockades, shortageOfBlockade } from "../../runtime/naval/blockade.js";
 import { shortagesTogether, wearinessGoingIn, wearyShortage } from "../../runtime/warWeariness.js";
@@ -211,6 +209,7 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     navies: navies === true,
     air: air === true,
     seaWorthOf: (owner) => (military ? seaWorth(readMilitary(readers.militaryOf(owner))) : 1),
+    airWorthOf: (owner) => (military ? airWorth(readMilitary(readers.militaryOf(owner))) : 1),
     seas: seasForMap({ regionAt: (point) => atlas.regionAt(Number(point?.[0]), Number(point?.[1])) >= 0, declared: world?.seas }),
   };
 };
@@ -231,32 +230,16 @@ export const beginWith = (world, setting) => {
     navies: setting.navies,
     unitTypes: setting.unitTypes,
     seaWorthOf: setting.seaWorthOf,
+    air: setting.air,
+    airWorthOf: setting.airWorthOf,
     // (A played country's army is never brought down when the armies of an older save are: forces/begin.js.)
     players: setting.players,
   });
-  if (setting.navies || (began.forces.fleets.length === 0 && began.forces.yards.length === 0)) return began;
-  return { ...began, forces: normalizeForces({ ...began.forces, fleets: [], yards: [] }) };
-};
-
-// The war room's air strikes as they fall as the period begins (runtime/fronts/airStrike.js, flown the same, from the
-// same seed, as the strikes the map shows): their bombs, for the run to drop on the formations where they fall. Data,
-// made from the world wherever the war is fought.
-const bombsOf = (world, setting, { seed, fromDate }) => {
-  if (!setting.air || list(world?.airStrikeOrders).length === 0) return [];
-  const flown = resolveAirStrikes({
-    orders: world.airStrikeOrders,
-    units: [...list(world?.units), ...airArmsForOrders(world)],
-    wars: list(world?.wars),
-    seed,
-    era: setting.era,
-    measure: setting.atlas.measure,
-    militaryOf: setting.military ? setting.readers.militaryOf : null,
-    markers: list(world?.markers),
-    peopleOf: setting.readers.peopleOf,
-    date: fromDate,
-    unitTypes: normalizeUnitTypes(world?.unitTypes),
-  });
-  return list(flown.moments).filter((moment) => moment?.type === "airstrike").map((moment) => ({ ref: moment.ref, owner: moment.owner, lng: moment.lng, lat: moment.lat, km: moment.km, hit: moment.hit, day: Number(moment.day) || 0 }));
+  // (Nor has one fought without aircraft any wings.)
+  let forces = began.forces;
+  if (!setting.navies && (forces.fleets.length > 0 || forces.yards.length > 0)) forces = normalizeForces({ ...forces, fleets: [], yards: [] });
+  if (!setting.air && forces.wings.length > 0) forces = normalizeForces({ ...forces, wings: [] });
+  return forces === began.forces ? began : { ...began, forces };
 };
 
 // How many days apart a period's run is checkpointed: so that a season's war keeps a handful (each a copy of the
@@ -295,9 +278,9 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   // The same turn of the same campaign is the same run, whoever fights it and how often.
   const seed = `${clean(campaignId)}|${round}|${fromDate}`;
   return {
-  // (What the run reads of the world beside its forces: its wars, its lines, its kinds of troops, and its units, whose
-  // air wings fly over the war: forcesTurn.js wingsOf.)
-  world: { forces: beginWith(world, setting).forces, wars: world.wars, fortifications: world.fortifications, unitTypes: world.unitTypes, units: setting.air ? world.units : [] },
+  // (What the run reads of the world beside its forces: its wars, its lines and its kinds of troops. Its wings are the
+  // forces' own: runtime/forces/wings.js.)
+  world: { forces: beginWith(world, setting).forces, wars: world.wars, fortifications: world.fortifications, unitTypes: world.unitTypes },
   atlas: setting.atlas,
   cities: setting.cities,
   readers: setting.readers,
@@ -320,13 +303,12 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   // read with the fleets' command of each coast (runtime/forces/naval.js commandSea).
   seaOpen: setting.seaOpen,
   edgeOf: setting.shortEdgeOf,
-  // The war at sea and in the air (runtime/forces/naval.js, air.js): what each country's ships are worth, the seas the
-  // map names, whether navies carry the troops overseas, the air wings, and the war room's strikes as they fall.
+  // The war at sea and in the air (runtime/forces/naval.js, airWar.js): what each country's ships are worth, the seas
+  // the map names, whether navies carry the troops overseas, and whether the wings fly.
   seaWorthOf: setting.seaWorthOf,
   seas: setting.seas,
   navies: setting.navies,
   air: setting.air,
-  bombs: bombsOf(world, setting, { seed, fromDate }),
   terrainAreas: setting.terrainAreas,
   weather: setting.weather,
   // (The agents a country nobody plays has inside its enemies' countries tell it what they mean to do: it digs in

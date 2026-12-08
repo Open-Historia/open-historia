@@ -30,6 +30,7 @@ import { decodeTroops } from "../fronts/codec.js";
 import { projectorOf } from "../fronts/frame.js";
 import { FIELD_WORKS_MOST, FLEETS_PER_POINT, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION, NAVY_MOST, SPREAD_KM, STOCK_DAYS } from "./constants.js";
 import { armsReader, navyOf } from "./arms.js";
+import { raiseStandingAir, wingsFromUnits } from "./airForces.js";
 import { offshoreOf, opensOnSea } from "./naval.js";
 import { atOpenSea, coastsOf, harbourNearest, harboursOf, seesOpenSea } from "./sealanes.js";
 import { homeLng, kmBetween } from "./globe.js";
@@ -500,7 +501,10 @@ export const withFleetTypes = (forces, unitTypes) => {
 //   players   the countries people play (raiseStandingArmies)
 //   unitTypes   the unit types the war is fought with (runtime/unitTypeSets.js armsOf: the world's own, an old save's
 //               carried-over set among them); the world's own where none is given
-export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf, weighed = null, mixOf = null, menOf = null, era = 2, navies = false, seaWorthOf = null, players = [], unitTypes = null } = {}) => {
+//   air         whether the war in the air is fought (the Wars feature's aircraft): with it, an old save's air units are
+//               carried over once as wings and every country is given its peacetime air force (airForces.js)
+//   airWorthOf  (name) => what its aircraft are worth (0 for none)
+export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf, weighed = null, mixOf = null, menOf = null, era = 2, navies = false, seaWorthOf = null, players = [], unitTypes = null, air = false, airWorthOf = null } = {}) => {
   const types = unitTypes ?? world.unitTypes;
   let forces = normalizeForces(world.forces);
   let carried = { taken: 0, left: 0 };
@@ -520,6 +524,17 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
     [forces, berthed] = berthFleets(forces, { atlas, holderOf });
     if (berthed.moved.length > 0 || berthed.lost.length > 0) carried = { ...carried, berthed };
     forces = withFleetTypes(raiseStandingNavies(forces, { atlas, cities, holderOf, weightOf, seaWorthOf, unitTypes: types }), types);
+  }
+  if (air) {
+    // (After the navies: a wing based on a deck goes aboard its country's carrier.)
+    // (The world's air units, an old save's and any put on the map since, are wings from now: the turn that applies
+    // this takes them off its list of units, Game/AI/forcesApply.js withTurnForces.)
+    if (list(world.units).some((unit) => unit?.type === "air")) {
+      let wings = 0;
+      [forces, wings] = wingsFromUnits(forces, { atlas, units: world.units, cities, holderOf, unitTypes: types });
+      carried = { ...carried, wings };
+    }
+    forces = raiseStandingAir(forces, { atlas, cities, holderOf, weightOf, airWorthOf, unitTypes: types });
   }
   const before = forces.formations.length;
   forces = raiseStandingArmies(forces, { atlas, cities, holderOf, weightOf, weighed, mixOf, menOf, era, unitTypes: world.unitTypes, players, wars: world.wars });

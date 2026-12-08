@@ -114,8 +114,8 @@ const KIND_ROWS = [
   ["plans", "Plans and projects", "Opening, funding and calling off projects"],
   ["statements", "Public statements", "Statements made in your country's name"],
   ["army", "Army", "Your formations, led by the game's trained commander"],
-  ["navy", "Navy", "Your fleets, ordered by the admiralty"],
-  ["air", "Air force", "Your air wings, sent by the air staff"],
+  ["navy", "Navy", "Your fleets, ordered by the joint staff"],
+  ["air", "Air force", "Your air wings, sent by the joint staff"],
 ];
 const MODE_ROWS = [
   ["full", "Full auto", "Your advisor decides everything it handles"],

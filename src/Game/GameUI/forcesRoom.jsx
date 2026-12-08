@@ -55,8 +55,6 @@ import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
 import { closeWarRoom, getWarRoom, onWarRoomWay, openForcesRoom, setWarRoom, takeTool, useWarRoom } from "../Map/warRoomStore.js";
 import { useForcesView } from "../Map/forcesView.js";
 import { rehearsalShade, supplyShade } from "../Map/forcesShade.js";
-import { normalizeAirStrikeOrders, normalizeAirStrikes, strikeRadiusOf } from "../../runtime/fronts/airStrike.js";
-import { airReachOf, airUnitsOf, strikableStructures } from "../../runtime/fronts/airStrikeOps.js";
 import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { kmBetween } from "../../runtime/forces/globe.js";
 import { wayAshore } from "../../runtime/forces/ashore.js";
@@ -76,7 +74,7 @@ import { getLibraryState } from "../../runtime/library.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { sendAirStrikeOp, sendFortifyOp } from "../../runtime/warRoomWrites.js";
+import { sendFortifyOp } from "../../runtime/warRoomWrites.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { FormationWords } from "./forcesDeployedWords.jsx";
@@ -90,7 +88,7 @@ import { weatherAhead } from "./forcesWeather.js";
 import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
 import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
-import { AircraftList, AircraftPlate } from "./warRoomAircraft.jsx";
+import { WingsList, WingsPlate } from "./warRoomWings.jsx";
 import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
 import { isTransport } from "../../runtime/forces/fleets.js";
 import { mayFieldUnitType } from "../../runtime/unitTypes.js";
@@ -103,10 +101,6 @@ import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advis
 const WAR_ROOM_WIDTH = "min(20rem, calc(100vw - 1rem))";
 // The days a rehearsal fights ahead.
 const REHEARSAL_DAYS = 14;
-// A strike is aimed at the structure or the city this near the place clicked.
-const STRIKE_SNAP_KM = 80;
-// What an air unit strikes here: a strike on troops is not flown on the forces engine yet.
-const STRIKE_KINDS = Object.freeze(["structure", "city"]);
 const NO_ROWS = Object.freeze([]);
 
 const softText = { color: BONE_SOFT, fontSize: "0.74rem", lineHeight: 1.45 };
@@ -310,8 +304,6 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const station = useWarRoom((state) => state.station);
   const aircraftOut = useWarRoom((state) => state.aircraft);
   const pickedWing = useWarRoom((state) => state.wing);
-  const strikeKind = useWarRoom((state) => state.strikeKind);
-  const strikeRadius = useWarRoom((state) => state.strikeRadius);
   const supplyOn = useWarRoom((state) => state.supply);
   const pointedOrder = useWarRoom((state) => state.pointedOrder);
   const pointedArmy = useWarRoom((state) => state.pointedArmy);
@@ -323,8 +315,6 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       return undefined;
     }
     openForcesRoom();
-    // (A strike on troops is not flown here: the aircraft's plate begins on what is.)
-    if (!STRIKE_KINDS.includes(getWarRoom().strikeKind)) setWarRoom({ strikeKind: STRIKE_KINDS[0] });
     return () => closeWarRoom();
   }, [open]);
 
@@ -477,25 +467,31 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     transports: fleets.filter((fleet) => isTransport(fleet) && (fleet.cargo?.length > 0 || (fleet.order?.kind === "transport" && (fleet.order.state === "standing" || fleet.order.state === "under-way")))).map((fleet) => fleet.id),
     troops: forces ? forces.formations.filter((formation) => formation.state === "at-sea" && nameKey(formation.owner) === nameKey(player)).map((formation) => formation.id) : NO_ROWS,
   }), [fleets, forces, player]);
-  const wings = useMemo(() => (aircraft && world ? airUnitsOf(world, player) : NO_ROWS), [aircraft, world, player]);
-  const { reach: airReach, blast: airBlast } = useMemo(() => airReachOf({ warSettings: world?.warSettings }, game?.gameDate), [world?.warSettings, game?.gameDate]);
-  const ownStrike = useCallback((entry) => nameKey(entry?.owner) === nameKey(player), [player]);
-  const strikesWaiting = useMemo(() => (aircraft ? normalizeAirStrikeOrders(world?.airStrikeOrders).filter(ownStrike) : NO_ROWS), [aircraft, world?.airStrikeOrders, ownStrike]);
-  const strikesFlown = useMemo(() => {
-    const own = aircraft ? normalizeAirStrikes(world?.airStrikes).filter(ownStrike) : [];
-    const round = own.reduce((most, strike) => Math.max(most, strike.round), 0);
-    return own.filter((strike) => strike.round === round);
-  }, [aircraft, world?.airStrikes, ownStrike]);
-  const wingName = (id) => wings.find((entry) => entry.id === id)?.name ?? (world?.units ?? []).find((unit) => unit?.id === id)?.name ?? "";
-  // The ring that follows the pointer is as wide as the strike radius set.
+  // The player's wings (runtime/forces/wings.js), each with what its type is called and what it can be sent to do; the
+  // player's carriers with room on their decks; and the air types its country may build.
+  const wings = useMemo(() => {
+    if (!aircraft || !forces) return NO_ROWS;
+    const byId = new Map(armTypes.map((type) => [type.id, type]));
+    return forces.wings.filter((wing) => nameKey(wing.owner) === nameKey(player)).map((wing) => {
+      const type = byId.get(wing.unitType);
+      return { ...wing, typeName: type?.name ?? wing.kind, hits: (type?.weapons ?? []).map((weapon) => weapon.hits), sees: Object.keys(type?.sees ?? {}).length > 0, deckable: type?.basing === "deck", range: Number(type?.range) || 500 };
+    });
+  }, [aircraft, forces, player, armTypes]);
+  const carriers = useMemo(() => {
+    const byId = new Map(armTypes.map((type) => [type.id, type]));
+    return fleets.filter((fleet) => byId.get(fleet.unitType)?.carries?.what === "aircraft")
+      .filter((fleet) => wings.filter((wing) => wing.deck === fleet.id).length < byId.get(fleet.unitType).carries.count)
+      .map((fleet) => ({ id: fleet.id, name: fleetTitle(fleet, armTypes) }));
+  }, [fleets, wings, armTypes]);
+  const airBuildable = useMemo(() => armTypes.filter((type) => type.base === "air" && mayFieldUnitType(type, player)), [armTypes, player]);
+  // (While a wing's mission is being placed, the line to the pointer is drawn from its base, the accent where it
+  // reaches and grey where it does not: WarRoomTools.jsx. No range is drawn.)
+  const pickedWingRow = wings.find((entry) => entry.id === pickedWing) ?? null;
   useEffect(() => {
-    if (open) setWarRoom({ blast: airBlast * strikeRadiusOf(strikeRadius) });
-  }, [open, airBlast, strikeRadius]);
-  const pickedStrike = wings.find((entry) => entry.id === pickedWing)?.order ?? null;
-  const pickedStrikeRadius = pickedStrike ? strikeRadiusOf(pickedStrike.radius) : 0;
-  useEffect(() => {
-    if (pickedStrikeRadius > 0) setWarRoom({ strikeRadius: pickedStrikeRadius });
-  }, [pickedWing, pickedStrikeRadius]);
+    if (!open) return;
+    const carrier = pickedWingRow?.deck ? fleets.find((fleet) => fleet.id === pickedWingRow.deck) : null;
+    setWarRoom({ aimFrom: pickedWingRow ? (carrier ? [carrier.lng, carrier.lat] : pickedWingRow.base) : null, aimReach: pickedWingRow?.range ?? 0 });
+  }, [open, pickedWingRow, fleets]);
 
   // ---- doing things --------------------------------------------------------------------
   const [busy, setBusy] = useState(false);
@@ -652,29 +648,6 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     giveOrderRef.current = giveOrder;
   });
 
-  // The strike a click on the map orders (Deploy Aircraft): the enemy's structure nearest it, or the city nearest
-  // it with whoever holds it (the map's own chart says).
-  const strikeAt = async (unit, kind, [lng, lat]) => {
-    const measure = view?.atlas?.measure;
-    const near = (rows) => rows
-      .map((entry) => ({ entry, km: kmBetween(lng, lat, Number(entry.lng), Number(entry.lat), measure) }))
-      .filter((item) => item.km <= STRIKE_SNAP_KM)
-      .sort((one, other) => one.km - other.km)[0]?.entry ?? null;
-    if (kind === "structure") {
-      const found = near(strikableStructures(world, player));
-      return { op: "airstrike", unit, kind, marker: found?.id ?? "" };
-    }
-    const city = near(view?.cities ?? []);
-    if (!city) return { op: "airstrike", unit, kind: "city", to: [lng, lat] };
-    const chart = await Promise.resolve().then(() => warRoomChart()).catch(() => null);
-    const country = enemies.find((name) => chart?.holds?.(name, Number(city.lng), Number(city.lat)) === true) ?? (chart ? "" : enemies.length === 1 ? enemies[0] : "");
-    return { op: "airstrike", unit, kind: "city", to: [Number(city.lng), Number(city.lat)], target: city.name, country, people: Number(city.population) || 0 };
-  };
-  const strikeAtRef = useRef(strikeAt);
-  useEffect(() => {
-    strikeAtRef.current = strikeAt;
-  });
-
   // What is named on the map with a tool in hand (Map/ForcesTools.jsx, WarRoomTools.jsx).
   const atlasRef = useRef(view?.atlas ?? null);
   // (Who holds each region in the records: an advance's arrows go straight out from each stretch of the front. advance.js)
@@ -773,7 +746,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         // A fortified line: it waits beside the rail for the level it is to be built to (warRoomFortify.jsx).
         setWarRoom({ draft: way });
       } else if (named === "aircraft" && extra?.wing && place) {
-        await orderWith(sendAirStrikeOp, { ...(await strikeAtRef.current(extra.wing, extra.kind, place)), radius: strikeRadiusOf(extra.radius) });
+        // A wing's place: where it flies its mission, or the airfield it moves to (runtime/forces/ops.js `wing`, `rebase`).
+        if (extra.station === "base") await actRef.current({ op: "rebase", wings: [extra.wing], to: place });
+        else if (extra.station) await actRef.current({ op: "wing", wings: [extra.wing], mission: { kind: extra.station, to: place } });
       } else if (named === "fleet" && extra?.fleet && place) {
         // A fleet's place: the water it is to hold, or about which it seeks the enemy's fleets; or the coast the
         // formations picked out are to be landed on, with the fleet escorting them (runtime/forces/ops.js).
@@ -868,14 +843,6 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     dropFormations();
     if (isMobile) setFolded(true);
   }, [isMobile]);
-  const setStrikeRadius = (radius) => setWarRoom({ strikeRadius: strikeRadiusOf(radius) });
-  const orderStrikeRadius = async (radius) => {
-    setStrikeRadius(radius);
-    const order = pickedStrike;
-    if (!order || strikeRadiusOf(order.radius) === strikeRadiusOf(radius)) return;
-    const done = await orderWith(sendAirStrikeOp, { op: "airstrike", unit: order.unit, kind: order.kind, to: [order.lng, order.lat], target: order.target, country: order.country, marker: order.marker, people: order.people, radius: strikeRadiusOf(radius) });
-    if (!done) setWarRoom({ strikeRadius: strikeRadiusOf(order.radius) });
-  };
   // One plate beside the rail at a time, and nothing else in hand while it is out: a tool left in hand under a plate
   // would draw on the map what the plate is not about (Select stays: what is picked out is what the Army plate is for).
   const showPlate = (name) => {
@@ -1321,26 +1288,21 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         />
       )}
       {railShown && !draft && !plate && !fleetsOut && aircraftOut && (
-        <AircraftPlate
+        <WingsPlate
           isMobile={isMobile}
           wings={wings}
           picked={pickedWing}
-          kind={strikeKind}
-          kinds={STRIKE_KINDS}
-          radius={strikeRadiusOf(strikeRadius)}
-          blast={airBlast}
-          reach={airReach}
-          flown={strikesFlown}
+          carriers={carriers}
+          buildable={airBuildable}
           locked={locked}
-          radiusLocked={turnRunning}
           tool={tool}
+          mission={station}
           onPick={pickWing}
-          onKind={(kind) => setWarRoom({ strikeKind: kind })}
-          onRadius={setStrikeRadius}
-          onRadiusSet={orderStrikeRadius}
-          onSizing={(sizing) => setWarRoom({ sizing })}
-          onAim={() => takeTool("aircraft")}
-          onCallOff={(unit) => orderWith(sendAirStrikeOp, { op: "unairstrike", unit })}
+          onMission={(kind) => takeTool("aircraft", { station: kind })}
+          onOrder={(mission) => act({ op: "wing", wings: [pickedWing], mission })}
+          onBase={() => takeTool("aircraft", { station: "base" })}
+          onDeck={(deck) => act({ op: "rebase", wings: [pickedWing], deck })}
+          onBuild={(kind, count) => act({ op: "buildwing", kind, count })}
           onClose={() => setWarRoom({ aircraft: false })}
         />
       )}
@@ -1720,7 +1682,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                 <ForcesIntel world={world} game={game} forces={forces} view={view} names={names} act={act} locked={locked} />
 
                 <FleetsList fleets={fleets} picked={pickedFleet} types={armTypes} onPick={pickFleet} />
-                <AircraftList orders={strikesWaiting} flown={strikesFlown} names={wingName} onPick={pickWing} />
+                <WingsList wings={wings} picked={pickedWing} onPick={pickWing} />
                 <LinesList world={world} country={player} gameDate={game?.gameDate} locked={locked} onStop={(id) => orderWith(sendFortifyOp, { op: "unfortify", id })} />
               </>
             )}

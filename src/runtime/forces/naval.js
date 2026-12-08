@@ -7,7 +7,7 @@
 // A day at sea, in the run's day:
 //   the yards          ships a country is building are launched when their days are done, in its harbour nearest
 //                      where it asked for them (launchFleets)
-//   the admiralty      a country nobody plays orders its own fleets (admiralty.js)
+//   the joint staff    a country nobody plays orders its own fleets and wings from one look at the war (jointStaff.js)
 //   who commands the   each warship commands the water as far as its type finds ships; a coast is closed to a country's
 //   water              shipping where its enemies' warships there outweigh its own side's (commandSea). Supply that
 //                      comes in by sea comes only through a coast its side keeps open (supply.js): an army overseas
@@ -169,7 +169,7 @@ export const enlistFleets = (run, stored, { unitTypes = [], qualityOf, daysSince
   // (Fleets an old save kept on land, moved to a harbour or struck off as it was first read: told now. begin.js)
   for (const note of list(stored.seas?.log)) run.seaLog.push({ ...note, day: 0, date: run.dateOf(0) });
   run.enlistFleet = enlist;
-  // Whether any water joins two places at sea (fleetCourse), asked by the admiralty: kept for the run.
+  // Whether any water joins two places at sea (fleetCourse), asked by the joint staff: kept for the run.
   const courses = new Map();
   run.courseKnown = (from, to) => {
     const key = `${Math.round(from[0] * 10)}|${Math.round(from[1] * 10)}|${Math.round(to[0] * 10)}|${Math.round(to[1] * 10)}`;
@@ -388,7 +388,8 @@ const goalOf = (run, ship) => {
     let prey = null;
     let least = Infinity;
     for (const other of run.fleets) {
-      if (other.gone || !run.relations.hostile(ship.owner, other.owner)) continue;
+      // (Only what its side has found: sight.js.)
+      if (other.gone || !run.relations.hostile(ship.owner, other.owner) || !found(run, ship, other)) continue;
       if (order.against && nameKey(other.owner) !== nameKey(order.against)) continue;
       if (kmBetween(other.lng, other.lat, about[0], about[1], run.atlas.measure) > reach) continue;
       const km = kmBetween(other.lng, other.lat, ship.lng, ship.lat, run.atlas.measure);
@@ -948,19 +949,18 @@ export const fleetEvening = (run) => {
       continue;
     }
     if (ship.refit > 0) ship.refit -= 1;
-    // A harbour the enemy has taken is no home: its fleets are put out to their side's nearest, and one lying in it
-    // with none to go to is lost.
-    if (ship.port && !run.relations.together(ship.owner, portHolder(run, ship.port))) {
+    // A harbour the enemy has taken is no home: its fleets are given their side's nearest, and one lying in it with
+    // none to go to is lost. (A fleet under an order goes on with it; one with none makes for its new home.)
+    if (ship.port && run.relations.hostile(ship.owner, portHolder(run, ship.port))) {
       const home = homePortOf(run, ship.owner, ship.port);
-      const lay = kmBetween(ship.lng, ship.lat, ship.port[0], ship.port[1], run.atlas.measure) <= PORT_KM;
       if (home && run.courseKnown(home, [ship.lng, ship.lat])) {
         ship.port = home;
-        if (lay) {
+        if (!(ship.order && LIVE.has(ship.order.state))) {
           ship.order = { kind: "port", by: "staff", issued: run.dateOf(run.day), state: "standing", reason: "its harbour was taken" };
           ship.course = null;
         }
         run.say({ k: "rehomed", id: ship.id, owner: ship.owner });
-      } else if (lay) {
+      } else if (ship.state === "in-port") {
         ship.strength = 0;
         sink(run, ship);
         ship.fate = "taken";
