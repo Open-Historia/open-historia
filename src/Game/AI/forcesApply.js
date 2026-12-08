@@ -493,7 +493,7 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     const line = `${result.forces.formations.length} formations under arms; ${result.flips.length} regions changed hands and ${result.battles.length} fights were fought over ${result.days} days; ${again} (${Date.now() - startedAt} ms).`;
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length, resumedFrom: fought.resumedFrom, fought: fought.days, ms: Date.now() - startedAt }, { verbose: true });
-    // (What the air did: the world's air wings worn, gameplay.js withFrontUnits; the bombs' hits for the strikes drawn.)
+    // (What the sea and air did rides in result.forces: its fleets, wings, minefields and the paths of their fire.)
     return { ...result, events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days };
   } catch (error) {
     if (signal?.aborted || error?.name === "AbortError") throw error;

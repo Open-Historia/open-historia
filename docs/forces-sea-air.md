@@ -32,8 +32,14 @@ carries troops where no transport is assigned, and carries supplies into ports.
 
 ## Default sets
 
-These are starting points. A designer picks one in the scenario editor ("Start from a set") and then edits it like
-any other types. Nothing in the game reads a set again after its types are written in (`src/runtime/unitTypeSets.js`).
+These are starting points. A new scenario's designer picks one as the scenario is made, or "No navy or air force"
+(`NewScenarioArms.jsx`, `unitTypeSets.js withArmsChosen`), and can start again from another in the scenario editor
+("Start from a set"), then edits it like any other types. Nothing in the game reads a set, or the date, again after its
+types are written in (`src/runtime/unitTypeSets.js`). The built-in Modern Day scenario (`server/seed/default`) carries
+the missile age's types and shipping.
+
+A ship or an aircraft goes at its own type's pace (`pace` for ships, `range` for aircraft), and troops carried by sea
+at the scenario's merchant shipping's (`warSettings.shipping.km`). `unitMotion.js` has no tables by era.
 
 | Set | Sea | Air | Ashore |
 | --- | --- | --- | --- |
@@ -75,7 +81,13 @@ These are the sea and air steps, in their place among the land steps of `run.js`
 9. **Air missions** (`airWar.js airMissions`). Fighters fight fighters, then anti-aircraft fire from ships and shore batteries, then bombs fall on troops, on airfields (their wings lose readiness), on harbours (the ships in them), or on a fleet the side has found.
 10. **Sea and shore fire** (`fires.js seaFires`). Fleets ordered to bombard shell enemy troops and bases within their gun reach. Enemy shore batteries, and the harbour defences of any country that can field a battery, fire on ships their side has found. Sea battles (`naval.js fightAtSea`) happen only between fleets that have found each other. The side whose weapons reach farther fires first and gets the `STANDOFF` bonus. A side that nobody found takes no losses.
 11. Land combat, which feels the air support and the shelling of that day.
-12. Landings and airborne drops come ashore.
+11a. **Mines** (`mines.js mineDay`). A minelayer that has reached the place it was sent to lays a field 40 km long
+    along the last of its way. An enemy ship whose day's way passes within 10 km of a field strikes it and loses up to
+    12 strength (less for a tough ship); an enemy escort within 30 km sweeps it instead. A field struck or swept to
+    nothing is gone. Only its layer sees a field.
+12. Landings and airborne drops come ashore. A landing's bombardment and air cover (orders carrying `landing`) wait
+    until the day before its laden transports reach the beach, or its troops fly in (`naval.js landingDue`), and go on
+    while they stand ashore.
 13. Ground is taken. Airfields and harbours on taken ground change hands with it.
 14. **Evening**. Ships worn to nothing sink. A fleet whose harbour was taken moves to its side's nearest harbour, and is lost if it is lying in port with nowhere to go. Wings that flew lose readiness and wings on the ground recover it. A wing whose airfield was taken, or whose carrier sank, moves to its side's nearest airfield, and is lost if there is none. Blockades are tallied.
 
@@ -92,10 +104,13 @@ Every mission, bombardment and battery shot is kept as a **path**:
 | `navies`, `airs` | The countries that have already been given a peacetime navy or air force. |
 | `yards`, `hangars` | Ships and aircraft being built. |
 | `drops` | Airborne drops a player ordered, flown on the next run's first morning. |
-| `paths` | The last run's fire, used by the map and the replay. |
+| `paths` | The last run's fire, used by the map and the replay. A path's `w` lists the countries that found what fired it. |
+| `mines` | Minefields `{ id, owner, a, b, strength, since }`, each a stretch of water from `a` to `b`. |
+| `sightings` | For each country, the ids of hidden enemy fleets (submarines) its side found in the last run. |
 
 Multiplayer (`state.js forcesForViewer`): another country's fleet orders and cargo, its wing missions and readiness,
-and its yards, hangars and drops are hidden. A path is shown only to the side that fired it and the side it hit.
+and its yards, hangars, drops and minefields are hidden. An enemy submarine is shown only to a side that found it
+(`sightings`). A path is shown only to the side that fired it, the side it hit, and a side that found what fired it.
 
 ## Harbours
 
@@ -105,6 +120,13 @@ can override this either way. Lakes and closed seas are real water, and each bod
 on a lake never leaves it. A navy is based on the water where its country has the most coast and its biggest ports,
 not simply the harbour nearest its capital.
 
+Airfields are the towns a country holds unless the designer says otherwise: `warSettings.airfields` adds a field
+where there is no town (`{ lng, lat, name }`) or takes a town's away (`{ lng, lat, off: true }`, within 25 km).
+
+In the map editor's war panel, the "Sea and air" tab places and removes harbours and airfields, marks water navigable
+or not, and the unit popup puts an air unit on a ship's deck (`deck`: it goes aboard the carrier that ship becomes).
+Fleets in the list of units start in the harbour nearest them, and wings at the airfield nearest them.
+
 ## Map
 
 `src/Game/Map/SeaAirMarks.jsx` and `seaAirFeatures.js` draw:
@@ -112,6 +134,7 @@ not simply the harbour nearest its capital.
 - Each harbour and airfield in use, as a small square in its holder's colour.
 - Fleets in harbour, as one stacked counter on the harbour.
 - Wings, as a counter at their airfield or carrier. Wings are never drawn over their target.
+- Minefields, to their layer only, as short dashes along the field.
 - Every path, as a line from the ship or base to the target, with an arrowhead and a small mark showing the result. A path appears on its own day when the turn is replayed, then fades over 4 days.
 
 No range, radius or orbit is drawn. While a wing's mission is being placed in the war room, the line from its base to
