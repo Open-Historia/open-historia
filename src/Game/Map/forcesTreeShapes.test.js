@@ -123,3 +123,37 @@ test("a region with nothing painted in it is drawn at once, without the tree, as
   const painted = groundJobs({ atlas: kit.atlas, ground: groundAt({ tree: ground.write().tree }), landOf }).find((job) => job.id === kit.id(0, 1));
   assert.equal(plainRegionShapes(painted.job), null);
 });
+
+test("a holder's ground the clipper fails on is drawn all the same, not left out of its region", () => {
+  // polygon-clipping can throw ("Unable to complete output ring") where edges nearly meet. The part it threw on was
+  // left out and the region still counted as drawn: the bare map showed where it lay, the same at every drawing.
+  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
+  const ground = createGround(kit.atlas, holdersOf(kit.atlas, kit.input()));
+  const region = kit.region(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  ground.claim("Aland", [lng - 1.2, lat - 0.2], [lng + 0.1, lat + 0.3], 15, [region]);
+  ground.claim("Aland", [lng + 0.3, lat - 0.6], [lng + 0.7, lat - 0.6], 6, [region]);
+  ground.tick();
+  const { job } = drawn(kit, ground, kit.id(0, 1));
+  const told = { ...job, cells: regionLeaves(kit.atlas, job.region, job.painted, job.base) };
+  const good = treeRegionShapes(clip, told);
+  const areas = (shapes) => Object.fromEntries(shapes.fills.map((fill) => [fill.land, areaOf(fill.polygons)]));
+  const ring = () => {
+    throw new Error("Unable to complete output ring");
+  };
+  // The clipper failing on the first try of each, as it does on near-degenerate input; or failing on every xor.
+  const once = (which) => {
+    let failedOnce = false;
+    return { ...clip, [which]: (...args) => (failedOnce ? clip[which](...args) : ((failedOnce = true), ring())) };
+  };
+  for (const [what, clipper] of [["the cut by the outline failing once", once("intersection")], ["the xor failing once", once("xor")], ["every xor failing", { ...clip, xor: ring }]]) {
+    const shapes = treeRegionShapes(clipper, told);
+    const want = areas(good);
+    const got = areas(shapes);
+    assert.deepEqual(Object.keys(got).sort(), ["Aland", "Borduria"], `with ${what}, every holder is drawn`);
+    for (const land of Object.keys(want)) assert.ok(Math.abs(got[land] - want[land]) / want[land] < 1e-3, `${land} with ${what}: ${got[land]} against ${want[land]}`);
+  }
+  // A part that cannot be cut at all is not drawn as though it were: the region's drawing fails, and the region keeps
+  // what it was drawn as before (forcesGround.js), never shown with a holder's ground missing from it.
+  assert.throws(() => treeRegionShapes({ ...clip, intersection: ring }, told), /could not be cut/);
+});

@@ -260,6 +260,19 @@ const nestRings = (traced) => {
   return polygons;
 };
 
+// The part of some ground inside a region's outline (polygon-clipping's intersection), asked again with every point
+// snapped to a grid of about a tenth of a metre, a metre, then ten where the clipper fails: null where it still does.
+const SNAP_DEGREES = [0, 1e-6, 1e-5, 1e-4];
+const snapped = (polygons, step) => polygons.map((polygon) => polygon.map((ring) => ring.map(([x, y]) => [Math.round(x / step) * step, Math.round(y / step) * step])));
+const clipped = (clip, whole, ground) => {
+  for (const step of SNAP_DEGREES) {
+    try {
+      return step === 0 ? clip.intersection(whole, ground) : clip.intersection(snapped(whole, step), snapped(ground, step));
+    } catch { /* asked again, coarser */ }
+  }
+  return null;
+};
+
 // A region's ground where nothing is painted in it (`job.painted` with no leaves): all of it its holder's in the
 // records, as treeRegionShapes draws it (one part, cut to the region's own outline: the outline itself), with no
 // tree and no clipper, so that the page draws it at once. Null where anything is painted in it.
@@ -292,13 +305,19 @@ export const treeRegionShapes = (clip, job) => {
   // Each holder's ground (its rings, the inside of each told by how many of them it lies in) cut by the region's outline.
   const fills = new Map();
   for (const { name, rings } of parts) {
-    let shape;
+    // (polygon-clipping can fail where edges nearly meet, "Unable to complete output ring". Its rings are then
+    // nested without it, and the cut by the region's outline asked again on a grid (clipped). A part that still
+    // cannot be cut fails the region's drawing, which keeps what it was drawn as before (forcesGround.js): it was
+    // left out, and the region, counted as drawn, showed the bare map or its other holders where it lay, the same
+    // each time it was drawn.)
+    let held;
     try {
-      shape = rings.length === 1 ? [[rings[0]]] : clip.xor(...rings.map((ring) => [ring]));
-      shape = clip.intersection(whole, shape);
+      held = rings.length === 1 ? [[rings[0]]] : clip.xor(...rings.map((ring) => [ring]));
     } catch {
-      continue;
+      held = nestRings(rings);
     }
+    const shape = clipped(clip, whole, held);
+    if (!shape) throw new Error("a holder's ground in the region could not be cut by its outline");
     if (shape.length === 0) continue;
     const group = groups.has(nameKey(name)) ? name : "";
     const land = group ? clean(job?.land) : name;
