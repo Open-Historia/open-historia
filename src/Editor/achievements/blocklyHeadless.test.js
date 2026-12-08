@@ -20,6 +20,8 @@ import { blocksToProgram, programToBlocks } from "./astBlocks.js";
 import { allBlockJson, defineAchievementBlocks, setPickerData } from "./blockDefinitions.js";
 import { toolboxDefinition } from "./toolbox.js";
 import { ACCENT, BLOCK_FAMILIES, WORKSPACE_COLOURS, blocklyTheme } from "./blocklyTheme.js";
+import { CLIPBOARD_KEY, CLIPBOARD_MOST, allowedBlockTypes, blockTypesIn, checkPaste, copyOfBlock, pasteBlocks, readClipboard, removeWholeBlock, writeClipboard } from "./blockClipboard.js";
+import { parseProgramText } from "../../runtime/language/text.js";
 
 // blockly/core's node build is CommonJS with no named exports an ES import can see.
 const Blockly = createRequire(import.meta.url)("blockly/core");
@@ -166,5 +168,112 @@ test("a picker shows the name of the value it holds", () => {
     assert.equal(picker.getField("VALUE").getText(), "Atlantis");
   } finally {
     workspace.dispose();
+  }
+});
+
+// --- Copy and paste (blockClipboard.js) --------------------------------------------
+
+const memoryStorage = () => {
+  const kept = new Map();
+  return { getItem: (key) => (kept.has(key) ? kept.get(key) : null), setItem: (key, value) => kept.set(key, String(value)), kept };
+};
+const programOf = (source, kind) => {
+  const parsed = parseProgramText(source, { kind });
+  assert.equal(parsed.ok, true, parsed.error?.message);
+  return parsed.program;
+};
+const workspaceOf = (checkedProgram) => {
+  const workspace = new Blockly.Workspace();
+  Blockly.serialization.workspaces.load(programToBlocks(checkedProgram), workspace);
+  return workspace;
+};
+const programIn = (workspace, kind, variables = []) => blocksToProgram(Blockly.serialization.workspaces.save(workspace), { variables, kind });
+
+test("a script copied in one workspace is pasted whole into another, through the device's own keeping", () => {
+  setPickerData({ kind: "stage", sprites: ["Badge", "Page"] });
+  const source = programOf('when sprite appeared (s) if s.sprite == "Page" {\n  attachTo("Badge", "Page")\n  if spriteShown("Badge") {\n    sendToMods(join("open ", attachedTo("Badge")))\n  } else {\n    hide("Badge")\n  }\n  scrollWith("Badge", "Page")\n  detach("Badge")\n}', "stage");
+  const first = workspaceOf(source);
+  const second = workspaceOf(programOf('when green flag {\n  show("Other")\n}', "stage"));
+  const storage = memoryStorage();
+  try {
+    const hat = first.getTopBlocks(false)[0];
+    const copy = copyOfBlock(Blockly, hat, { kind: "stage" });
+    assert.equal(writeClipboard(copy, storage), true);
+    assert.ok(storage.kept.get(CLIPBOARD_KEY).length > 100);
+    // Another workspace, as another sprite's or another mod's is; the copy read from the device.
+    const kept = readClipboard(storage);
+    const pasted = pasteBlocks(Blockly, second, kept, { kind: "stage", at: { x: 300, y: 200 } });
+    assert.equal(pasted.ok, true, pasted.reason);
+    const back = programIn(second, "stage");
+    assert.equal(back.loose, 0);
+    assert.equal(back.unknown, 0);
+    assert.equal(back.program.scripts.length, 2);
+    assert.deepEqual(back.program.scripts.find((script) => script.when.trigger === "sprite_appeared"), source.scripts[0], "the script arrives as it was written");
+    // Pasted twice, it is there twice: the copy is not used up.
+    assert.equal(pasteBlocks(Blockly, second, kept, { kind: "stage" }).ok, true);
+    assert.equal(programIn(second, "stage").program.scripts.length, 3);
+
+    // A block from the middle of a stack takes what is inside it and what is under it, not what is above.
+    const middle = first.getAllBlocks(false).find((block) => block.type === "oh_s_if_else" || block.type === "oh_s_if");
+    const part = copyOfBlock(Blockly, middle, { kind: "stage" });
+    const types = blockTypesIn(part.blocks[0]);
+    assert.ok(types.includes("oh_s_sendToMods") && types.includes("oh_s_scrollWith") && types.includes("oh_s_detach"), types.join(" "));
+    assert.equal(types.includes("oh_s_attachTo"), false);
+    // A menu inside a block stands for the block it sits in.
+    const shadow = first.getAllBlocks(false).find((block) => block.isShadow() && block.getParent()?.type === "oh_s_detach");
+    assert.equal(copyOfBlock(Blockly, shadow, { kind: "stage" }).blocks[0].type, "oh_s_detach");
+    // Cut: copied, then gone with everything under it.
+    const before = first.getAllBlocks(false).length;
+    assert.equal(removeWholeBlock(Blockly, middle), true);
+    assert.ok(first.getAllBlocks(false).length < before);
+    assert.deepEqual(programIn(first, "stage").program.scripts[0].do.map((step) => step.op), ["attachTo"]);
+  } finally {
+    first.dispose();
+    second.dispose();
+  }
+});
+
+test("a paste is refused whole when a block is not the program's kind's, or not a block at all", () => {
+  setPickerData({ kind: "stage", sprites: ["Badge"] });
+  const stage = workspaceOf(programOf('when green flag {\n  show("Badge")\n}', "stage"));
+  const achievement = new Blockly.Workspace();
+  try {
+    const copy = copyOfBlock(Blockly, stage.getTopBlocks(false)[0], { kind: "stage" });
+    const refused = pasteBlocks(Blockly, achievement, copy, { kind: "achievement" });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.reason, "wrong-kind");
+    assert.ok(refused.types.includes("oh_s_show") && refused.types.includes("oh_when_green_flag"));
+    assert.equal(achievement.getAllBlocks(false).length, 0, "nothing was made");
+    // A type no version of the game has (a copy from a newer one, or a file somebody wrote).
+    const strange = { format: "oh-blocks", version: 1, kind: "achievement", blocks: [{ type: "oh_s_unlock", next: { block: { type: "oh_s_launchRocket" } } }] };
+    assert.deepEqual(checkPaste(Blockly, strange, { kind: "achievement" }), { ok: false, reason: "unknown-block", types: ["oh_s_launchRocket"] });
+    assert.equal(pasteBlocks(Blockly, achievement, strange, { kind: "achievement" }).ok, false);
+    assert.equal(achievement.getAllBlocks(false).length, 0);
+    assert.equal(pasteBlocks(Blockly, achievement, null, { kind: "achievement" }).reason, "empty");
+    // What the device keeps is read strictly, and a copy too large is not kept.
+    const storage = memoryStorage();
+    storage.setItem(CLIPBOARD_KEY, "{not json");
+    assert.equal(readClipboard(storage), null);
+    storage.setItem(CLIPBOARD_KEY, JSON.stringify({ format: "something else", blocks: [{ type: "oh_s_unlock" }] }));
+    assert.equal(readClipboard(storage), null);
+    assert.equal(writeClipboard({ format: "oh-blocks", version: 1, kind: "", blocks: [{ type: "oh_s_note", fields: { TEXT: "x".repeat(CLIPBOARD_MOST) } }] }, storage), false);
+    assert.equal(readClipboard({ getItem: () => { throw new Error("no storage"); } }), null);
+    // What is common to every kind goes anywhere.
+    const plain = { format: "oh-blocks", version: 1, kind: "stage", blocks: [{ type: "oh_s_if", inputs: {} }] };
+    for (const kind of Object.keys(KINDS)) assert.equal(checkPaste(Blockly, plain, { kind }).ok, true, kind);
+  } finally {
+    stage.dispose();
+    achievement.dispose();
+  }
+});
+
+test("every block a kind's toolbox offers is one a paste into that kind accepts", () => {
+  for (const kind of Object.keys(KINDS)) {
+    const allowed = allowedBlockTypes(kind);
+    for (const category of toolboxDefinition((text) => text, { kind }).contents) {
+      for (const entry of category.contents) {
+        for (const type of blockTypesIn(entry)) assert.ok(allowed.has(type), `${kind}: ${type}`);
+      }
+    }
   }
 });

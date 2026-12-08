@@ -294,6 +294,13 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   to sprites on the page (`SpriteLayer.jsx`) and to game sides through `sendStageMessageToMods`
   (queued per sender like `stage_message`). In a shared game the mod programs run on the host as
   before; nothing new goes over the network.
+- **Copy and paste of blocks** (`Editor/achievements/blockClipboard.js`; the owner, 2026-12-08): Ctrl
+  or Cmd with C, X and V in the block editor, Copy and Cut in a block's menu, Paste in the
+  workspace's, and Copy and Paste buttons beside Tidy up. A copy is the block with everything inside
+  and under it, as Blockly's JSON, kept in `localStorage` (`oh:block-clipboard`, 400 KB at most), so
+  it survives another sprite, program or mod being opened and the game being closed. A paste is
+  checked first: every block must be one the target program's kind may use, or it is refused whole
+  with a line saying why. Blockly's own copy shortcuts are unregistered so only one answers.
 - Pictures are PNG, JPEG, GIF or WebP by their bytes; sounds MP3, WAV or Ogg by theirs. Never SVG.
 - A mod may read the device's achievements (`achievementUnlocked`, `achievementsUnlocked`) and hear
   `achievement unlocked`.

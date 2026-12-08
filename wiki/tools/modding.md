@@ -64,6 +64,13 @@ it from the list) so the game knows to watch it.
 the game, and "when another mod sends a message" hears it, with the sending mod's name. A message
 changes nothing by itself, so it does not affect achievements.
 
+**Copy and paste.** Select a block and press Ctrl+C (Cmd+C on a Mac) to copy it with everything
+inside and under it, Ctrl+X to cut, and Ctrl+V to paste. The same is in the right-click menu (Copy
+and Cut on a block, Paste on the empty space), and the **Copy** and **Paste** buttons above the
+blocks do it on a phone. You can paste into another script, another sprite, another program or
+another mod, even after closing the game. Blocks that a kind of program cannot use (a sprite's
+blocks in an achievement) are not pasted, and the editor says so.
+
 **Make a block**: in any program of an event, a mod or a sprite, the **My blocks** menu has a "define
 the block" hat. Give the block a name and inputs, put steps under it, and use "run my block" wherever
 you need them. **Save to my blocks** keeps it on this device for your other programs.

@@ -164,6 +164,7 @@ const NEW_UPDATES = [
               "The editor is laid out like Scratch: Code, Costumes and Sounds for the sprite you chose, the game's screen beside them, and every sprite as a tile under it. Drag a sprite into place and run it right there.",
               "Move, glide, turn, bounce, copy, show and hide; keys, clicks, the mouse, what touches what, and a timer.",
               "Make a block of your own from steps you use often, and keep it in My blocks for your other programs.",
+              "Copy and paste blocks: a block with everything under it, into another script, sprite, program or mod, even after closing the game. Ctrl+C and Ctrl+V, the right-click menu, or the Copy and Paste buttons.",
             ],
           },
           {
