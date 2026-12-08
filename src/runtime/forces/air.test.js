@@ -224,6 +224,9 @@ test("the story's air lines send a country's wings of the type it names to the m
   const moved = carryOutStoryOrder(run, `air~Aland~1~${world.id(0, 3)}~base~Fighter`);
   assert.equal(moved.done, true);
   assert.ok(run.wings.find((wing) => wing.id === fighter.id).baseLng > world.place(0, 2)[0], "moved to the airfield nearest there");
+  // A raise may name an air type: aircraft laid down, ready when their type's days are done.
+  assert.deepEqual(carryOutStoryOrder(run, `raise~Aland~2~${world.id(1, 1)}~Bomber`), { done: true, laid: 2 });
+  assert.equal(run.hangars.length, 2);
   const flown = carryOutStoryOrder(run, `airlift~Aland~1~${world.id(1, 5)}`);
   assert.equal(flown.done, true);
   for (let day = 0; day < 3; day += 1) run.step();

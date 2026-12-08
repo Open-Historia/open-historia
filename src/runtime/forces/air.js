@@ -71,6 +71,20 @@ export const flyTo = (run, owner, { troops, place, by = "story" }) => {
   return { done: true, flown: sent.flown.length };
 };
 
+// The drops a player asked for (ops.js airborne), flown on the run's first morning, each its formations to their region,
+// given to take it (flyTo). Those that cannot be flown are told as such.
+export const dropTroops = (run) => {
+  for (const drop of run.drops ?? []) {
+    const region = run.atlas.indexOf.get(drop.region);
+    if (region === undefined || region < 0) continue;
+    const wanted = new Set(drop.units);
+    const troops = run.troops.filter((troop) => !troop.gone && wanted.has(troop.id));
+    const done = flyTo(run, drop.owner, { troops, place: { region, at: drop.at }, by: "player" });
+    if (!done.done) run.say({ k: "drop refused", owner: drop.owner, at: region, why: done.reason });
+  }
+  run.drops = [];
+};
+
 // A strike the story tells of, on its day: the country's wing nearest the place that reaches it with a weapon for
 // troops or bases is sent to strike it today. False where it has none.
 //   strike   { owner, place: { at: [lng, lat] }, count, ref }

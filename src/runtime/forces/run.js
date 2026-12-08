@@ -51,10 +51,10 @@ import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { jointStaff } from "./jointStaff.js";
 import { leftAlone } from "./advised.js";
-import { flyTo, flyTroops, interceptCarried } from "./air.js";
+import { dropTroops, flyTo, flyTroops, interceptCarried } from "./air.js";
 import { airMissions, airMorning, enlistAir, layDownWings, rebaseWing, sendWings, wingsEvening, wingsResult } from "./airWar.js";
 import { seaFires } from "./fires.js";
-import { commandSea, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
+import { commandSea, supplyOverBeach, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
 import { fileNearby, sheetOf } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
@@ -455,6 +455,8 @@ export const createForcesRun = (input = {}, from = null) => {
   run.naviesKept = input.navies === true;
   // The wings of the air forces, at their airfields and on their carriers (airWar.js), each as good as its country's
   // aircraft are (`airOf`: 0 for a country with no air force: its wings fly as an ordinary country's).
+  // (And the formations a player asked flown in, as time passes: air.js dropTroops.)
+  run.drops = list(stored.drops);
   enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince });
   // The parts of formations that wait to step off (deploy.js), each on the day of this run its date falls on.
   // What each staff last did (staff.js), by its country's name as compared: { owner, looked, foes, struck, mobilised },
@@ -1087,8 +1089,11 @@ export const createForcesRun = (input = {}, from = null) => {
     // wings ordered from it: jointStaff.js.)
     jointStaff(run, { played: { sea: playedAtSea, air: playedInAir } });
     // (Where each wing flies today, and who holds the sky over each place: airWar.js.)
+    if (run.drops.length > 0) dropTroops(run);
     airMorning(run);
     feedTroops(run);
+    // (And those ashore that nothing reaches by land, over the beach where their side holds the water: naval.js.)
+    supplyOverBeach(run);
     // (Who is squeezed or shut in a pocket this morning, and the staffs between their looks drawing in on those near
     // them and answering a spearhead: pockets.js.)
     markPockets(run);
@@ -1196,6 +1201,7 @@ export const createForcesRun = (input = {}, from = null) => {
       wings: wingsResult(run),
       airs: stored.airs,
       hangars: run.hangars.map(({ began: _began, ...entry }) => entry),
+      drops: run.drops,
       paths: run.fidelity === TRIAL_FIDELITY ? [] : run.airPaths,
     });
     const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));

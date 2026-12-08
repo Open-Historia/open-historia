@@ -99,6 +99,10 @@ const CLOSED = Object.freeze({
   wing: "",
   aimFrom: null,
   aimReach: 0,
+  // What goes with a landing ordered from the fleets' plate, and with a drop ordered from the wings' plate: the
+  // player's warships that can shell the shore bombard it, and its fighters within reach hold the sky over it.
+  jointBombard: true,
+  jointCover: true,
   // The ways found for the player's transporters that have not set out, by
   // their ids: { way, km, days, from } or { error, from } (AI/frontApply.js transportWaysFor).
   transportWays: null,

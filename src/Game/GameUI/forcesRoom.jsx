@@ -648,6 +648,20 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     giveOrderRef.current = giveOrder;
   });
 
+  // What goes with a landing or a drop at a place (the plates' joint keys, warRoomStore.js): the player's warships
+  // that can shell the shore, but the one escorting; and its fighters whose base is within their range of the place.
+  const jointOf = (at, escort) => {
+    const { jointBombard, jointCover } = getWarRoom();
+    const byId = new Map(armTypes.map((type) => [type.id, type]));
+    const bombard = jointBombard ? fleets.filter((fleet) => fleet.id !== escort && !(fleet.cargo?.length > 0) && (byId.get(fleet.unitType)?.weapons ?? []).some((weapon) => weapon.hits === "troops")).map((fleet) => fleet.id) : [];
+    const cover = jointCover ? wings.filter((wing) => wing.hits.includes("aircraft") && kmBetween(wing.base[0], wing.base[1], at[0], at[1], view?.atlas?.measure) <= wing.range).map((wing) => wing.id) : [];
+    return { ...(bombard.length > 0 ? { bombard } : {}), ...(cover.length > 0 ? { cover } : {}) };
+  };
+  const jointRef = useRef(jointOf);
+  useEffect(() => {
+    jointRef.current = jointOf;
+  });
+
   // What is named on the map with a tool in hand (Map/ForcesTools.jsx, WarRoomTools.jsx).
   const atlasRef = useRef(view?.atlas ?? null);
   // (Who holds each region in the records: an advance's arrows go straight out from each stretch of the front. advance.js)
@@ -748,6 +762,11 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       } else if (named === "aircraft" && extra?.wing && place) {
         // A wing's place: where it flies its mission, or the airfield it moves to (runtime/forces/ops.js `wing`, `rebase`).
         if (extra.station === "base") await actRef.current({ op: "rebase", wings: [extra.wing], to: place });
+        else if (extra.station === "airborne") {
+          const region = regionAt();
+          if (!region) setNotice("Click the ground to drop them on.");
+          else if (await actRef.current({ op: "airborne", units: pickedRef.current, region, at: place, cover: jointRef.current(place, "").cover ?? [] })) setWarRoom({ tool: "pan" });
+        }
         else if (extra.station) await actRef.current({ op: "wing", wings: [extra.wing], mission: { kind: extra.station, to: place } });
       } else if (named === "fleet" && extra?.fleet && place) {
         // A fleet's place: the water it is to hold, or about which it seeks the enemy's fleets; or the coast the
@@ -755,7 +774,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         if (extra.station === "landing") {
           const region = regionAt();
           if (!region) setNotice("Click the coast to land them on.");
-          else if (await actRef.current({ op: "landing", units: pickedRef.current, region, fleets: [extra.fleet] })) setWarRoom({ tool: "pan" });
+          else if (await actRef.current({ op: "landing", units: pickedRef.current, region, fleets: [extra.fleet], at: place, ...jointRef.current(place, extra.fleet) })) setWarRoom({ tool: "pan" });
         } else if (await actRef.current({ op: "fleet", fleets: [extra.fleet], order: { kind: ["attack", "hunt", "bombard", "home"].includes(extra.station) ? extra.station : "patrol", to: place } })) setWarRoom({ tool: "pan" });
       }
     });
@@ -1297,6 +1316,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           locked={locked}
           tool={tool}
           mission={station}
+          dropping={pickedOwn.length}
+          canDrop={wings.some((wing) => armTypes.find((type) => type.id === wing.unitType)?.carries?.what === "troops")}
           onPick={pickWing}
           onMission={(kind) => takeTool("aircraft", { station: kind })}
           onOrder={(mission) => act({ op: "wing", wings: [pickedWing], mission })}

@@ -355,6 +355,40 @@ const rehome = (run, ship) => {
   ship.course = null;
 };
 
+// OVER THE BEACH. A formation ashore that nothing reaches by land (a beachhead on the enemy's coast, a port not yet
+// taken) is fed over the beach, BEACH_FEED of a day's supply, while it stands in a region on the coast of water its side
+// holds by it (seaHeld) and its country has ships to bring it: a transport afloat, or, where the game keeps no navies,
+// any navy at all. Asked each morning after the supply by land (supply.js feedTroops).
+export const BEACH_FEED = 0.5;
+export const supplyOverBeach = (run) => {
+  if (!run.seaSheet) return;
+  const sea = harboursOf(run.atlas);
+  const shipping = new Map();
+  const hasShips = (troop) => {
+    if (!shipping.has(troop.key)) shipping.set(troop.key, run.naviesKept ? run.fleets.some((ship) => !ship.gone && ship.key === troop.key && ship.fig.lift > 0) : run.seaWorthOf(troop.owner) > 0);
+    return shipping.get(troop.key);
+  };
+  for (const troop of run.troops) {
+    if (troop.gone || troop.region < 0 || troop.feed > 0) continue;
+    const nodes = sea.byRegion.get(troop.region);
+    if (!nodes || !hasShips(troop)) continue;
+    let best = null;
+    let least = Infinity;
+    for (const at of nodes) {
+      const node = sea.nodes[at];
+      const far = kmBetween(node.lng, node.lat, troop.lng, troop.lat, run.atlas.measure);
+      if (far < least) {
+        least = far;
+        best = node;
+      }
+    }
+    if (best && seaHeld(run, troop.owner, best.lng, best.lat)) {
+      troop.feed = BEACH_FEED;
+      troop.seaFed = true;
+    }
+  }
+};
+
 // ---- sailing --------------------------------------------------------------------------------
 
 // Where a fleet's order sends it today: a place at sea, or null to lie where it is.
@@ -619,7 +653,7 @@ export const landCargo = (run) => {
       if (region === undefined) continue;
       const ashore = putAshore(run, ship, region, order.to);
       if (ashore.length > 0) run.give({ owner: ship.owner, by: order.by === "staff" ? "staff" : order.by, kind: "take", units: ashore, regions: [order.landing] });
-      run.seaLog.push({ k: "landing", day: run.day, date: run.dateOf(run.day), owner: ship.owner, regionId: order.landing, name: run.atlas.regions[region].name, formations: ashore.length });
+      run.seaLog.push({ k: "landing", day: run.day, date: run.dateOf(run.day), owner: ship.owner, on: run.holders.holder(region), regionId: order.landing, name: run.atlas.regions[region].name, formations: ashore.length });
       ship.order = { kind: "port", by: order.by, issued: run.dateOf(run.day), state: "standing" };
       ship.course = null;
       continue;

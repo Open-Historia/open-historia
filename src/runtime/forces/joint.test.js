@@ -1,0 +1,95 @@
+// Run: node --test src/runtime/forces/joint.test.js
+// The three arms together: a landing with its transports, escort, bombardment and air cover ordered as one; troops
+// dropped from the air under a fighter escort; a carrier-age invasion; and the whole war, with all three in play, the
+// same on every run and gone on with exactly from a checkpoint.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { applyForcesOp } from "./ops.js";
+import { createForcesRun } from "./run.js";
+import { setTypes } from "../unitTypeSets.js";
+import { war, worldOf } from "./testKit.js";
+
+const legend = { A: "Aland", I: "Isla" };
+const strait = () => ["AA~~~~~~~~II", "AA~~~~~~~~II", "AA~~~~~~~~II"];
+const carrierAge = setTypes("carrier-age");
+const of = (name) => carrierAge.find((type) => type.name === name);
+
+// Aland's carrier-age invasion force off its coast, Isla's defenders, and the orders of one joint landing.
+const invasion = () => {
+  const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+  const troops = [world.stand("Aland", 0, 1), world.stand("Aland", 1, 1), world.stand("Aland", 2, 1)];
+  // (Isla holds the beach itself.)
+  const defender = world.stand("Isla", 1, 10, { east: -0.4 });
+  const port = world.place(1, 2);
+  const lift = [world.fleet("Aland", 1, 2, { unitType: of("Landing ships").id, kind: "transport", port }), world.fleet("Aland", 0, 2, { unitType: of("Landing ships").id, kind: "transport", port })];
+  const battleship = world.fleet("Aland", 2, 2, { unitType: of("Battleship").id, kind: "capital", port });
+  const escort = world.fleet("Aland", 1, 2, { unitType: of("Destroyers").id, kind: "escort", port, north: 0.1 });
+  const carrier = world.fleet("Aland", 2, 2, { unitType: of("Aircraft carrier").id, kind: "carrier", port, north: -0.1 });
+  const group = world.wing("Aland", 2, 0, { unitType: of("Carrier air group").id, kind: "strike", deck: carrier.id });
+  const fighters = world.wing("Aland", 1, 0, { unitType: of("Fighter wing").id });
+  const beach = world.place(1, 10);
+  const sent = applyForcesOp(world.forces, { op: "landing", units: troops.map((troop) => troop.id), region: world.id(1, 10), fleets: [escort.id], at: beach, bombard: [battleship.id], cover: [fighters.id, group.id] }, { player: "Aland", date: "d0", unitTypes: carrierAge });
+  return { world, sent, troops, defender, lift, battleship, escort, carrier, group, fighters };
+};
+
+test("a landing is ordered as one: transports carry, an escort covers, a battleship shells the beach and the wings hold the sky over it", () => {
+  const { sent, lift, battleship, escort, fighters, group } = invasion();
+  assert.ok(!sent.error, sent.error);
+  const fleet = (id) => sent.forces.fleets.find((entry) => entry.id === id);
+  assert.ok(lift.some((ship) => fleet(ship.id).order?.kind === "transport"));
+  assert.equal(fleet(escort.id).order.kind, "escort");
+  assert.equal(fleet(battleship.id).order.kind, "bombard");
+  for (const wing of [fighters, group]) assert.equal(sent.forces.wings.find((entry) => entry.id === wing.id).mission.kind, "patrol");
+});
+
+test("a carrier-age amphibious invasion: the beach is shelled and struck, the troops go ashore, are fed over the beach and wear the defender down", () => {
+  const fight = (joint) => {
+    const { world, sent, troops, defender } = invasion();
+    world.forces = joint ? sent.forces : applyForcesOp(world.forces, { op: "landing", units: troops.map((troop) => troop.id), region: world.id(1, 10) }, { player: "Aland", date: "d0", unitTypes: carrierAge }).forces;
+    const result = world.run(30, { arms: false, unitTypes: carrierAge, players: ["Aland", "Isla"], navies: true });
+    return { result, troops, defender: result.at(defender.id)?.strength ?? 0 };
+  };
+  const alone = fight(false);
+  const joint = fight(true);
+  assert.ok(joint.result.seas.log.some((entry) => entry.k === "landing" && entry.owner === "Aland"), "they came ashore from the landing ships");
+  assert.ok(joint.result.forces.paths.some((path) => path.k === "bombard" && path.o === "Aland" && path.r === "hit"), "the battleship shelled the beach");
+  assert.ok(joint.troops.every((troop) => joint.result.at(troop.id)), "fed over the beach while their side holds the water, the invaders stand");
+  assert.ok(joint.defender < alone.defender, `shelled and struck, the defender kept ${joint.defender}; against a landing alone ${alone.defender}`);
+});
+
+test("troops dropped from the air: flown by the wings that carry them to the ground clicked, and taking it", () => {
+  const world = worldOf({ layout: ["AAAAIIII", "AAAAIIII"], legend, step: 1, wars: [war("Aland", "Isla")] });
+  const paratroops = [world.stand("Aland", 0, 0), world.stand("Aland", 1, 0)];
+  world.wing("Aland", 0, 1, { unitType: of("Transport aircraft").id, kind: "transport" });
+  const escort = world.wing("Aland", 1, 1, { unitType: of("Fighter wing").id });
+  const drop = world.place(0, 7);
+  const sent = applyForcesOp(world.forces, { op: "airborne", units: paratroops.map((troop) => troop.id), region: world.id(0, 7), at: drop, cover: [escort.id] }, { player: "Aland", date: "d0", unitTypes: carrierAge });
+  assert.ok(!sent.error, sent.error);
+  assert.equal(sent.forces.drops.length, 1);
+  world.forces = sent.forces;
+  const result = world.run(4, { arms: false, unitTypes: carrierAge, players: ["Aland", "Isla"] });
+  assert.equal(result.forces.drops.length, 0, "flown, the drop is done");
+  assert.ok(paratroops.some((troop) => result.at(troop.id)?.lng > world.place(0, 6)[0]), "they landed where they were sent");
+  assert.ok(result.forces.paths.some((path) => path.k === "patrol" && path.by === escort.id), "their escort held the sky over the drop");
+  assert.equal(applyForcesOp(world.forces, { op: "airborne", units: [paratroops[0].id], region: world.id(0, 7), at: drop }, { player: "Isla", date: "d0", unitTypes: carrierAge }).error, "None of your formations was picked out.");
+});
+
+test("with fleets, wings and armies in play the war is the same every time, and a run gone on with from a checkpoint is the run fought whole", () => {
+  const { world, sent } = invasion();
+  world.forces = sent.forces;
+  const input = () => world.input({ arms: false, unitTypes: carrierAge, navies: true });
+  const whole = createForcesRun(input());
+  let checkpoint = null;
+  for (let day = 0; day < 16; day += 1) {
+    if (day === 6) checkpoint = whole.checkpoint();
+    whole.step();
+  }
+  const result = whole.result();
+  assert.ok(result.forces.paths.length > 0 && result.forces.wings.length > 0);
+  const again = createForcesRun(input());
+  for (let day = 0; day < 16; day += 1) again.step();
+  assert.equal(JSON.stringify(again.result().forces), JSON.stringify(result.forces), "the same war twice");
+  const resumed = createForcesRun(input(), checkpoint);
+  for (let day = 6; day < 16; day += 1) resumed.step();
+  assert.equal(JSON.stringify(resumed.result().forces), JSON.stringify(result.forces), "gone on with from day 6");
+});

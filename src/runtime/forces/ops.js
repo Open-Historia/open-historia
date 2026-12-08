@@ -37,6 +37,11 @@
 //              nearest them carry as many as they lift, the rest go by whatever shipping there is, all under an order
 //              to take the region; the fleets picked out (`fleets`) escort them. Where they go aboard is the engine's
 //              to find when time next passes (naval.js)
+//              JOINT: with `at` (the place clicked), the fleets in `bombard` shell it from the water off it, and the
+//              wings in `cover` hold the sky over it, all from the same order (fires.js, airWar.js)
+//   airborne   the formations picked out flown to a region (`region`, at `at`) by the player's wings that carry troops,
+//              landing there and taking it, the wings in `cover` holding the sky over it (air.js airlift): flown as
+//              time next passes
 //   build      so many ships of a kind laid down in the player's yards, nearest `near` where a place is named,
 //              launched when their type's days are done. `kind` is the sea type to build, by its id or its name
 //              (runtime/unitTypes.js), or a role
@@ -62,7 +67,7 @@ import { troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
 import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
 
-export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing"]);
+export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing", "airborne"]);
 // What a player may tell a fleet himself (a transport is sent by a landing).
 const FLEET_OPS_ORDERS = Object.freeze(FLEET_ORDERS.filter((kind) => kind !== "transport"));
 const BUILD_MOST = 24;
@@ -168,9 +173,13 @@ export const cleanForcesOp = (op) => {
     const kind = clean(op.kind, 64);
     return kind && Number.isFinite(count) && count > 0 ? { op: "buildwing", kind, count: Math.min(count, BUILD_MOST) } : null;
   }
-  if (op.op === "landing") {
+  if (op.op === "landing" || op.op === "airborne") {
     const region = clean(op.region, 80);
-    return units.length > 0 && region ? { op: "landing", units, region, ...(fleets.length > 0 ? { fleets } : {}) } : null;
+    const at = pointOf(op.at);
+    const bombard = ids(op.bombard, UNITS_MOST);
+    const cover = ids(op.cover, UNITS_MOST);
+    if (units.length === 0 || !region || (op.op === "airborne" && !at)) return null;
+    return { op: op.op, units, region, ...(fleets.length > 0 ? { fleets } : {}), ...(at ? { at } : {}), ...(at && bombard.length > 0 ? { bombard } : {}), ...(at && cover.length > 0 ? { cover } : {}) };
   }
   if (op.op === "build") {
     const count = Math.round(Number(op.count));
@@ -179,6 +188,18 @@ export const cleanForcesOp = (op) => {
     return kind && Number.isFinite(count) && count > 0 ? { op: "build", kind, count: Math.min(count, BUILD_MOST), ...(near ? { near } : {}) } : null;
   }
   return null;
+};
+
+// The rest of a joint order: its own warships picked out to shell the place (`bombard`), its own wings picked out to hold
+// the sky over it (`cover`).
+const joined = (forces, sent) => {
+  if (!sent.at || (!sent.bombard && !sent.cover)) return forces;
+  const key = nameKey(forces.formations.find((formation) => sent.units.includes(formation.id))?.owner ?? "");
+  const shelling = new Set(list(sent.bombard));
+  const covering = new Set(list(sent.cover));
+  const fleets = forces.fleets.map((fleet) => (shelling.has(fleet.id) && nameKey(fleet.owner) === key && isWarship(fleet) && !(fleet.cargo?.length > 0) ? { ...fleet, order: fleetOrderOf({ kind: "bombard", to: sent.at, by: "player", state: "standing" }) } : fleet));
+  const wings = forces.wings.map((wing) => (covering.has(wing.id) && nameKey(wing.owner) === key ? { ...wing, mission: wingMissionOf({ kind: "patrol", to: sent.at, by: "player", state: "standing" }) } : wing));
+  return normalizeForces({ ...forces, fleets, wings });
 };
 
 // Whether a country is at war with another, by the world's wars: what a fleet's blockade asks (applyForcesOp `atWar`).
@@ -359,7 +380,16 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
       fleets = next.fleets.map((fleet) => (guarded.has(fleet.id) ? { ...fleet, order: fleetOrderOf({ kind: "escort", by: "player", issued: date, cover, state: "standing" }) } : fleet));
       next = normalizeForces({ ...next, fleets });
     }
+    next = joined(next, sent);
     return { forces: next, carried: picked.length - left.length, sailing: left.length };
+  }
+
+  if (sent.op === "airborne") {
+    if (picked.length === 0) return { error: "None of your formations was picked out." };
+    const lift = all.wings.filter((wing) => nameKey(wing.owner) === key).reduce((sum, wing) => sum + (arms.of(wing.unitType)?.lift ?? 0), 0);
+    if (!(lift > 0)) return { error: "You have no aircraft that carry troops." };
+    const drops = [...all.drops.filter((drop) => nameKey(drop.owner) !== key), { owner: spelled, units: picked, region: sent.region, at: sent.at }];
+    return { forces: joined(normalizeForces({ ...all, drops }), sent), flown: picked.length };
   }
 
   if (sent.op === "build") {

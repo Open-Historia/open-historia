@@ -65,21 +65,28 @@ const bombard = (run) => {
     const basesGun = weaponOn(ship.fig, "bases");
     if (!troopsGun && !basesGun) continue;
     const far = kmBetween(ship.lng, ship.lat, at[0], at[1], measure);
-    const reach = Math.max(troopsGun?.reach ?? 0, basesGun?.reach ?? 0, POINT_BLANK_KM);
-    if (far > reach) continue;
     const weight = (ship.strength / FULL_STRENGTH) * ship.quality * ship.attack;
     let hit = false;
-    if (troopsGun && far <= Math.max(troopsGun.reach, POINT_BLANK_KM)) {
-      // (The enemy's formations about the place, within its guns' reach of the ship.)
+    let fired = false;
+    // (Its path goes to what it fired on: the middle of the troops it shelled, else the place.)
+    let aim = at;
+    if (troopsGun) {
+      // (The enemy's formations about the place, those of them within its guns' reach of the ship: the beach, where
+      // the place itself lies farther inland than its guns reach.)
       const region = run.atlas.regionAt(at[0], at[1]);
       const below = run.troops.filter((troop) => !troop.gone && troop.region >= 0 && !troop.aboard && run.relations.hostile(ship.owner, troop.owner)
         && (troop.region === region || kmBetween(troop.lng, troop.lat, at[0], at[1], measure) <= 30)
         && kmBetween(ship.lng, ship.lat, troop.lng, troop.lat, measure) <= Math.max(troopsGun.reach, POINT_BLANK_KM));
       const pool = SHELL_TROOPS * troopsGun.power * weight;
       for (const troop of below) run.lose(troop, Math.min(troop.strength, (pool / below.length) * (troop.works > 0 || troop.lineLevel > 0 ? SHELTERED : 1)));
-      if (below.length > 0) hit = true;
+      if (below.length > 0) {
+        hit = true;
+        aim = [below.reduce((sum, troop) => sum + troop.lng, 0) / below.length, below.reduce((sum, troop) => sum + troop.lat, 0) / below.length];
+      }
+      if (below.length > 0 || far <= Math.max(troopsGun.reach, POINT_BLANK_KM)) fired = true;
     }
     if (basesGun && far <= Math.max(basesGun.reach, POINT_BLANK_KM)) {
+      fired = true;
       for (const wing of run.wings ?? []) {
         if (wing.gone || wing.deck || !run.relations.hostile(ship.owner, wing.owner)) continue;
         if (kmBetween(wing.baseLng, wing.baseLat, at[0], at[1], measure) > 30) continue;
@@ -93,9 +100,10 @@ const bombard = (run) => {
         hit = true;
       }
     }
+    if (!fired) continue;
     ship.shelled = true;
     const shelled = run.atlas.regionAt(at[0], at[1]);
-    addPath(run, { kind: "bombard", owner: ship.owner, victim: shelled >= 0 ? run.holders.holder(shelled) : "", from: [ship.lng, ship.lat], to: at, result: hit ? "hit" : "missed", by: ship.id });
+    addPath(run, { kind: "bombard", owner: ship.owner, victim: shelled >= 0 ? run.holders.holder(shelled) : "", place: shelled >= 0 ? run.atlas.regions[shelled].name : "", from: [ship.lng, ship.lat], to: aim, result: hit ? "hit" : "missed", by: ship.id });
   }
 };
 

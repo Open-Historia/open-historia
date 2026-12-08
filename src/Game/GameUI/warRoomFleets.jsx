@@ -18,7 +18,7 @@
 import React, { useEffect, useState } from "react";
 import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
 import { isTransport } from "../../runtime/forces/fleets.js";
-import { useWarRoom } from "../Map/warRoomStore.js";
+import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { besideRailStyle } from "./warRoomFortify.jsx";
 import { BONE, BONE_SOFT, STEEL, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 
@@ -76,6 +76,8 @@ export const fleetTitle = (fleet, types) => fleet.name || `${fleet.owner} ${flee
 //   onPick(id), onOrder(order | null), onPlace("patrol" | "attack" | "hunt" | "landing"), onBuild(kind, count), onClose()
 export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing, types = [], buildable = [], locked, tool, station, onPick, onOrder, onPlace, onBuild, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
+  const jointBombard = useWarRoom((state) => state.jointBombard);
+  const jointCover = useWarRoom((state) => state.jointCover);
   const fleet = fleets.find((entry) => entry.id === picked) ?? null;
   // The first is picked out while none is (and when the one picked is gone).
   useEffect(() => {
@@ -152,6 +154,10 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
           <div style={{ alignItems: "center", display: "flex", gap: "0.35rem" }}>
             <div style={{ ...softText, flex: 1 }}>{landing > 0 ? <>{landing === 1 ? "1 formation picked out" : `${landing} formations picked out`}: click the coast to land them on.</> : <>Pick out formations in the room first.</>}</div>
             <button type="button" className="oh-tap" aria-pressed={placing("landing")} data-oh-war-room-fleet-order="landing" disabled={locked || landing === 0} onClick={() => onPlace("landing")} style={smallKey(placing("landing"), locked || landing === 0)}>Land</button>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
+            <button type="button" className="oh-tap" aria-pressed={jointBombard} data-oh-war-room-joint="bombard" onClick={() => setWarRoom({ jointBombard: !jointBombard })} title="Your warships that can shell the shore bombard the beach" style={smallKey(jointBombard, false)}>With bombardment</button>
+            <button type="button" className="oh-tap" aria-pressed={jointCover} data-oh-war-room-joint="cover" onClick={() => setWarRoom({ jointCover: !jointCover })} title="Your fighters within reach hold the sky over the beach" style={smallKey(jointCover, false)}>With air cover</button>
           </div>
         </>
       )}

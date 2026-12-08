@@ -777,6 +777,35 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
     const navies = ordered([...afloat.values()], (entry) => [entry.owner], (entry) => entry.count);
     if (navies.length > 0) parts.push(listPart(navies, (names) => `Fleets at sea as the period ends: ${some(navies, (entry) => `${entry.owner}: ${[...entry.kinds].map(([kind, count]) => `${count} ${count === 1 ? "fleet" : "fleets"} of ${kind}`).join(", ")}`, names)}.`));
   }
+  // In the air, and between the sea and the shore: what each country's wings flew and hit, its ships shelled, its
+  // shore fired on, and its wings lost (runtime/forces/airWar.js, fires.js: the run's paths), the places by name.
+  {
+    const fired = new Map();
+    const entryOf = (owner) => fired.get(fold(owner)) ?? fired.set(fold(owner), { owner: clean(owner), missions: 0, hits: 0, struck: new Set(), shelled: new Set(), coast: 0 }).get(fold(owner));
+    for (const path of list(result.forces?.paths)) {
+      if (!clean(path?.o)) continue;
+      const entry = entryOf(path.o);
+      const times = Number(path.n) || 1;
+      if (path.k === "bombard") {
+        if (path.r === "hit" && clean(path.p)) entry.shelled.add(clean(path.p));
+      } else if (path.k === "coast") entry.coast += times;
+      else {
+        entry.missions += times;
+        if (path.r === "hit") {
+          entry.hits += times;
+          if (clean(path.p)) entry.struck.add(clean(path.p));
+        }
+      }
+    }
+    const air = ordered([...fired.values()].filter((entry) => entry.missions > 0), (entry) => [entry.owner], (entry) => entry.missions);
+    if (air.length > 0) parts.push(listPart(air, (names) => `In the air: ${some(air, (entry) => `${entry.owner} flew ${entry.missions} ${entry.missions === 1 ? "mission" : "missions"}, ${entry.hits} hitting their targets${entry.struck.size > 0 ? ` (${[...entry.struck].slice(0, 4).join(", ")})` : ""}`, names)}.`));
+    const shore = ordered([...fired.values()].filter((entry) => entry.shelled.size > 0 || entry.coast > 0), (entry) => [entry.owner], (entry) => entry.shelled.size + entry.coast);
+    if (shore.length > 0) parts.push(listPart(shore, (names) => `Between the sea and the shore: ${some(shore, (entry) => [entry.shelled.size > 0 ? `${entry.owner}'s ships shelled ${[...entry.shelled].slice(0, 4).join(", ")}` : "", entry.coast > 0 ? `${entry.owner}'s coast fired on enemy ships ${entry.coast} ${entry.coast === 1 ? "time" : "times"}` : ""].filter(Boolean).join("; "), names)}.`));
+    const lost = new Map();
+    for (const said of list(result.log)) if (said?.k === "wing lost" && clean(said.owner)) lost.set(fold(said.owner), { owner: clean(said.owner), count: (lost.get(fold(said.owner))?.count ?? 0) + 1 });
+    const losses = ordered([...lost.values()], (entry) => [entry.owner], (entry) => entry.count);
+    if (losses.length > 0) parts.push(listPart(losses, (names) => `Air wings lost: ${some(losses, (entry) => `${entry.owner} ${entry.count}`, names)}.`));
+  }
 
   // How the countries nobody plays deployed their troops in the period: the formation each deployment was laid out
   // in (runtime/forces/deploy.js), said by the place, never by what the engine keeps.

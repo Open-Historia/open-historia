@@ -351,6 +351,19 @@ export const carryOutStoryOrder = (run, input, { played = new Set(), commander =
     // (Of a troop type by its name: one the scenario has not, or one the country may not field, raises nobody, and
     // says so by the type's name. troopTypes.js)
     if (order.unitType) {
+      // (A sea or an air type, by its name: ships laid down in its yards, aircraft in its factories, ready when their
+      // type's days are done.)
+      const ship = typeNamed(run, order.unitType, "naval");
+      if (ship) {
+        const laid = run.layDown(owner, order.count === 0 ? 1 : order.count, { kind: ship, near: place?.at ?? null });
+        return laid > 0 ? { done: true, laid } : { done: false, reason: "it has no coast to build ships on" };
+      }
+      const plane = typeNamed(run, order.unitType, "air");
+      if (plane) {
+        if (!mayFieldUnitType(run.arms.types.find((entry) => entry.id === plane), owner)) return { done: false, reason: `${owner} may not field ${order.unitType}` };
+        const laid = run.layDownWings(owner, order.count === 0 ? 1 : order.count, { type: plane, near: place?.at ?? null });
+        return laid > 0 ? { done: true, laid } : { done: false, reason: "it has no factories" };
+      }
       const type = troopTypeOf(run.unitTypes, order.unitType);
       if (!type) return { done: false, reason: `the scenario has no troop type called ${order.unitType}` };
       if (!mayFieldUnitType(type, owner)) return { done: false, reason: `${owner} may not field ${type.name}` };

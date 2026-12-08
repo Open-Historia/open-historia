@@ -345,7 +345,7 @@ export const airMissions = (run) => {
     else if (fleet) result = hitFleet(run, wing, fleet, through);
     else result = mission === "strike" ? bombPlace(run, wing, at, through) : hitTroops(run, wing, wing.region, through * (mission === "interdict" ? 0.5 : mission === "support" ? 0.6 : 1));
     const region = run.atlas.regionAt(at[0], at[1]);
-    addPath(run, { kind: mission, owner: wing.owner, victim: fleet ? fleet.owner : region >= 0 ? run.holders.holder(region) : "", from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id });
+    addPath(run, { kind: mission, owner: wing.owner, victim: fleet ? fleet.owner : region >= 0 ? run.holders.holder(region) : "", from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id, place: fleet ? "" : region >= 0 ? run.atlas.regions[region].name : "" });
   }
 };
 
@@ -418,7 +418,7 @@ const hitFleet = (run, wing, fleet, through) => {
 
 // A path of the day's: from a base or a ship to its target, with what came of it. Two of one base to one target in a
 // day are one, and a run keeps AIR_PATHS_MOST.
-export const addPath = (run, { kind, owner, victim = "", from, to, result, by = "" }) => {
+export const addPath = (run, { kind, owner, victim = "", from, to, result, by = "", place = "" }) => {
   const paths = run.airPaths ?? (run.airPaths = []);
   const f = [round4(from[0]), round4(from[1])];
   const t = [round4(to[0]), round4(to[1])];
@@ -429,7 +429,7 @@ export const addPath = (run, { kind, owner, victim = "", from, to, result, by = 
     return same;
   }
   if (paths.length >= AIR_PATHS_MOST) return null;
-  const path = { d: run.day, k: kind, o: owner, ...(victim ? { v: victim } : {}), f, t, r: result, n: 1, ...(by ? { by } : {}) };
+  const path = { d: run.day, k: kind, o: owner, ...(victim ? { v: victim } : {}), f, t, r: result, n: 1, ...(by ? { by } : {}), ...(place ? { p: place } : {}) };
   paths.push(path);
   return path;
 };

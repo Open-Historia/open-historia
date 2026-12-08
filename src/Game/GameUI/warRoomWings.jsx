@@ -13,7 +13,7 @@
 // order through runtime/forcesWrites.js.
 
 import React, { useEffect, useState } from "react";
-import { useWarRoom } from "../Map/warRoomStore.js";
+import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { besideRailStyle } from "./warRoomFortify.jsx";
 import { BONE, BONE_SOFT, STEEL, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 
@@ -70,8 +70,11 @@ const missionOf = (wing) => (wing.mission && wing.mission.state === "standing" ?
 //   carriers   the player's carriers with room on their decks: [{ id, name }]
 //   buildable  the air types the player's country may build: [{ id, name }]
 //   onPick(id), onMission(kind), onOrder(mission | null), onBase(), onDeck(id), onBuild(type, count), onClose()
-export const WingsPlate = ({ isMobile, wings, picked, carriers = [], buildable = [], locked, tool, mission, onPick, onMission, onOrder, onBase, onDeck, onBuild, onClose }) => {
+//   dropping   how many of the player's formations are picked out in the room, to fly in; canDrop, whether it has
+//              aircraft that carry troops
+export const WingsPlate = ({ isMobile, wings, picked, carriers = [], buildable = [], locked, tool, mission, dropping = 0, canDrop = false, onPick, onMission, onOrder, onBase, onDeck, onBuild, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
+  const jointCover = useWarRoom((state) => state.jointCover);
   const wing = wings.find((entry) => entry.id === picked) ?? null;
   useEffect(() => {
     if (!wing && wings.length > 0) onPick(wings[0].id);
@@ -127,6 +130,16 @@ export const WingsPlate = ({ isMobile, wings, picked, carriers = [], buildable =
                 <button type="button" className="oh-tap" disabled={off || !ship} onClick={() => onDeck(ship)} style={smallKey(false, off || !ship)}>Go aboard</button>
               </div>
             )}
+          </div>
+        </>
+      )}
+      {canDrop && (
+        <>
+          <Heading style={{ marginTop: "0.2rem" }}>Airborne</Heading>
+          <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
+            <div style={{ ...softText, flex: 1 }}>{dropping === 1 ? "1 formation picked out" : `${dropping} formations picked out`}</div>
+            <button type="button" className="oh-tap" aria-pressed={placing("airborne")} data-oh-war-room-wing-mission="airborne" disabled={locked || dropping === 0} onClick={() => onMission("airborne")} title="Fly the formations picked out in the room to the ground you click, and take it" style={smallKey(placing("airborne"), locked || dropping === 0)}>Drop</button>
+            <button type="button" className="oh-tap" aria-pressed={jointCover} data-oh-war-room-joint="cover" onClick={() => setWarRoom({ jointCover: !jointCover })} title="Your fighters within reach hold the sky over the drop" style={smallKey(jointCover, false)}>With fighter escort</button>
           </div>
         </>
       )}
