@@ -10,7 +10,7 @@
 //                                               (`map`: the map was not here: send it, and the war again)
 //   { kind: "abort", id }                       the war stops at the end of its day
 //
-// `ports`: { state, buildAtlas, poolFor(atlas), post(reply) }.
+// `ports`: { state, buildAtlas, post(reply) }.
 
 import { applyTurn, forecastTurn, rehearseTurn } from "./forcesTurnCore.js";
 
@@ -31,7 +31,7 @@ const sendable = (value) => {
   return { ...value, ...(value.result ? { result: strip(value.result) } : {}) };
 };
 
-export const answerTurn = async (message, { state, buildAtlas, poolFor = () => null, post }) => {
+export const answerTurn = async (message, { state, buildAtlas, post }) => {
   if (message?.kind === "map") {
     try {
       const atlas = buildAtlas(message.regions, message.options ?? {});
@@ -64,7 +64,7 @@ export const answerTurn = async (message, { state, buildAtlas, poolFor = () => n
     }
   };
   try {
-    const value = await doing({ ...message.args, atlas, pause, pool: poolFor(atlas), onDay: (day, days) => post({ kind: "day", id, day, days }) });
+    const value = await doing({ ...message.args, atlas, pause, onDay: (day, days) => post({ kind: "day", id, day, days }) });
     post({ kind: "done", id, value: sendable(value) });
   } catch (error) {
     post({ kind: "failed", id, aborted: error?.aborted === true, error: String(error?.stack ?? error?.message ?? error) });

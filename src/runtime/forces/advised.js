@@ -80,9 +80,6 @@ export const leftAlone = (players, advised, arm) => {
   return played;
 };
 
-// The name keys of the played countries whose army the advisor commands: led by the game's best commander.
-export const advisedOnLand = (advised) => new Set(normalizeAdvised(advised).land.map(nameKey));
-
 // The war a decision is made in, as its key: the kind of decision, and the enemies it is made against.
 export const decisionKeyOf = (kind, foes) => `${kind}|${list(foes).map(nameKey).filter(Boolean).sort().join("|")}`;
 

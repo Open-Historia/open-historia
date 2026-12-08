@@ -5,6 +5,11 @@
 // (planner.js), and keeps the best. Those copies are tried here on other cores,
 // together: every country's that looks that day, and every plan of each.
 //
+// A game's turn tries no copies since 2026-12-07 (Game/AI/forcesTurn.js
+// gameCommander: the network alone), and makes no pool: this is the search's
+// own, for a run whose commander is given one (planner.js createCommander
+// `search`, `pool`: the arena's tools, trials.test.js).
+//
 // A copy is made from what it is told, as data alone (planner.js
 // trialPacketOf), on the map the war is fought on, built on each core from the
 // same regions: so a plan comes to the same end on any core as on the run's
@@ -15,8 +20,7 @@
 //     size     how many cores (trialCoresOf)
 //     spawn    (index) => a worker: { postMessage(message), terminate() }, its
 //              messages to its onmessage and its failures to its onerror
-//              (Game/AI/forcesTrialWorker.js, a Web Worker; trialPoolNode.js,
-//              node's worker_threads)
+//              (trialPoolNode.js, node's worker_threads)
 //     map      { regions, options }: what each core builds the map from
 //              (atlas.js buildAtlas(regions, options)), the very regions and
 //              options the run's own map was built from
@@ -32,8 +36,7 @@ import { trialOf } from "./planner.js";
 
 // How many cores try the copies, of the machine's: two are left to the page and the run, and none are used on a
 // machine of fewer than four (they would only take turns with the page). Each keeps a map of its own in memory.
-// (Four: a turn's trying is held to a budget (Game/AI/forcesTurn.js SEARCH_BUDGET), and every core is a map more in
-// the tab's memory.)
+// (Four: every core is a map more in memory.)
 export const TRIAL_CORES_MOST = 4;
 // And no more than the machine's memory has room for (`memoryGb`, as the browser reports it: navigator.deviceMemory,
 // which says at most 8): each core holds the map, a few hundred megabytes in all with what it works out of it, and a

@@ -51,7 +51,7 @@ import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js"
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { frontWorldReaders } from "./frontTurn.js";
 import { seasForMap } from "./placement.js";
-import { COMMANDER_OF_DIFFICULTY, COMMANDER_PLAINER, COMMANDER_THOROUGH, facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, resumeDayOf, runTurnForces } from "./forcesTurn.js";
+import { facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, resumeDayOf, runTurnForces } from "./forcesTurn.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 import { advisedForces } from "./advisorAutopilot.js";
 
@@ -286,7 +286,7 @@ const extrasOf = (world, setting, { espionage = false, operations = null, orderO
 
 // The run of a turn on a setting, as runTurnForces is given it: one making for the forecast, the applied run and the
 // war room's rehearsal, so that each is fought by the very same rules.
-const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, toDate = "", requestedDays = 0, events = [], warsAfter = null, postures = [], fidelity, pause = null, onDay = null, pool = null }) => {
+const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, toDate = "", requestedDays = 0, events = [], warsAfter = null, postures = [], fidelity, pause = null, onDay = null }) => {
   // The same turn of the same campaign is the same run, whoever fights it and how often.
   const seed = `${clean(campaignId)}|${round}|${fromDate}`;
   return {
@@ -337,7 +337,6 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   // (Kept for every turn's run: the forecast's war is the applied war where the story changes nothing.)
   recordTracks: true,
   fidelity: fidelity ?? groundFidelityOf(forcesSpan({ fromDate, toDate, requestedDays, events }).days),
-  pool,
   };
 };
 
@@ -345,9 +344,9 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
 //   pause     () => Promise, between days: where an abort is heard, and the page given way to
 //   onDay     (day, days) => void, as each day is done
 //   espionage, operations, orderOwners   as extrasOf
-export const fightTurn = async ({ world, setting, campaignId = "", fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null, pool = null }) => {
+export const fightTurn = async ({ world, setting, campaignId = "", fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null }) => {
   const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
-  return runTurnForces(runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, pause, onDay, pool }));
+  return runTurnForces(runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, pause, onDay }));
 };
 
 // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
@@ -387,7 +386,7 @@ const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) =>
 //   navies, air                       as settingFrom
 // `reading`: what the [Forces] block reads of the map, as data (readingOf), for the page to make it again for some of
 // the period's days (forcesApply.js forcesForecastBetween) where the map is not.
-export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, front, atlas, mapKey = "", players = [], groups = true, navies = false, air = false, player = "", posts = false, espionage = false, operations = null, pause = null, onDay = null, pool = null }) => {
+export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, front, atlas, mapKey = "", players = [], groups = true, navies = false, air = false, player = "", posts = false, espionage = false, operations = null, pause = null, onDay = null }) => {
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;
@@ -398,7 +397,7 @@ export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toD
   const extras = extrasOf(watched.world, setting, { espionage, operations });
   const plan = forcesPlanOf({ fromDate, toDate: target, requestedDays, events: [], warsBefore: world?.wars, fixed: extras.fixed });
   const result = await runTurnForces({
-    ...runArgsOf({ world: watched.world, setting, extras, campaignId, round, fromDate, toDate: target, requestedDays, fidelity: groundFidelityOf(plan.days), pause, onDay, pool }),
+    ...runArgsOf({ world: watched.world, setting, extras, campaignId, round, fromDate, toDate: target, requestedDays, fidelity: groundFidelityOf(plan.days), pause, onDay }),
     checkpointEvery: checkpointEveryOf(plan.days),
   });
   const { checkpoints = [], ...fought } = result;
@@ -428,7 +427,7 @@ export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toD
 //   espionage, operations, orderOwners   as extrasOf: what differs from the forecast's (a player's own command on an
 //                event's day, other operations, other agents, another difficulty) is a change from the day it takes
 //                effect (forcesTurn.js forcesPlanOf, resumeDayOf)
-export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round, front, atlas, mapKey = "", players = [], groups = true, navies = false, air = false, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null, pool = null }) => {
+export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round, front, atlas, mapKey = "", players = [], groups = true, navies = false, air = false, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null }) => {
   const fromDate = clean(game?.gameDate);
   const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
   const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
@@ -441,7 +440,7 @@ export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate
     for (const entry of kept.checkpoints) if (entry.day <= upTo && (!from || entry.day > from.day)) from = entry;
   }
   const result = await runTurnForces({
-    ...runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, fidelity: groundFidelityOf(plan.days), pause, onDay, pool }),
+    ...runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, fidelity: groundFidelityOf(plan.days), pause, onDay }),
     from: from?.checkpoint ?? null,
   });
   await drawn(result, atlas);
@@ -449,10 +448,10 @@ export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate
 };
 
 // The war room's rehearsal: the days ahead under the orders that stand, nothing kept.
-export const rehearseTurn = async ({ world = {}, game = {}, campaignId = "", days = 30, front, atlas, players = [], groups = true, navies = false, air = false, espionage = false, operations = null, pause = null, pool = null }) => {
+export const rehearseTurn = async ({ world = {}, game = {}, campaignId = "", days = 30, front, atlas, players = [], groups = true, navies = false, air = false, espionage = false, operations = null, pause = null }) => {
   const fromDate = clean(game?.gameDate);
   const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
-  const result = await fightTurn({ world, setting, campaignId, fromDate, toDate: "", requestedDays: days, round: (Number(game?.round) || 1) + 1, espionage, operations, pause, pool });
+  const result = await fightTurn({ world, setting, campaignId, fromDate, toDate: "", requestedDays: days, round: (Number(game?.round) || 1) + 1, espionage, operations, pause });
   await drawn(result, atlas);
   return { fromDate, days: result.days, result };
 };
@@ -505,19 +504,18 @@ const resultBetween = (result, { from = "", to = "", first = false, last = false
 };
 
 // What the model is told of the difficulty where it weighs the land war (forcesTurn.js forcesInput): the edge the
-// countries that fight a person are given, and who leads them, so that the story directs them as they are. "" at
-// Medium, or where no country nobody plays fights a person.
+// countries that fight a person are given, so that the story directs them as they are. (The edge is all the level
+// gives them: they are led by the same commander at every level, forcesTurn.js gameCommander.) "" at Medium, or where
+// no country nobody plays fights a person.
 export const forcesDifficultyRule = (difficulty, { wars = [], players = [] } = {}) => {
   const edge = edgeOfDifficulty(difficulty);
   if (edge === FAIR_EDGE || facingPlayers(wars, players).size === 0) return "";
   const level = difficultyMeta(difficulty).label;
   const percent = (value) => `${Math.round(value * 100)}%`;
   const figures = `they fight at ${percent(edge.power)} of their strength, march at ${percent(edge.pace)} of their pace and may field ${percent(edge.reserves)} of the formations their weight gives them`;
-  const search = COMMANDER_OF_DIFFICULTY[normalizeDifficulty(difficulty)];
-  const leader = search === COMMANDER_THOROUGH ? "its most thorough commander, who weighs every plan" : search === COMMANDER_PLAINER ? "its plainer commander" : "its usual commander";
   return edge.power > 1
-    ? `The difficulty is ${level}: the game gives the troops of the countries that fight a player's country an edge (${figures}), and they are led by ${leader}. Direct them to use it: they attack where they stand the stronger and do not wait to be attacked.`
-    : `The difficulty is ${level}: the game holds back the troops of the countries that fight a player's country (${figures}), and they are led by ${leader}. Direct them with the caution that calls for.`;
+    ? `The difficulty is ${level}: the game gives the troops of the countries that fight a player's country an edge (${figures}). Direct them to use it: they attack where they stand the stronger and do not wait to be attacked.`
+    : `The difficulty is ${level}: the game holds back the troops of the countries that fight a player's country (${figures}). Direct them with the caution that calls for.`;
 };
 
 // What the [Forces] block reads of the map, read once of a period's whole result, as data (a worker sends it to the

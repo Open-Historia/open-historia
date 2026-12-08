@@ -1,15 +1,15 @@
 // Run: node --test src/Game/AI/forcesDifficulty.test.js
 //
 // The game's difficulty on the forces engine: the countries that fight a person are given the level's edge
-// (runtime/forces/tilt.js) and led by the level's commander, a scenario's meant loser by the plainer one, and the
-// story is told so.
+// (runtime/forces/tilt.js), and that is all it gives them: every country nobody plays is led by the one commander, a
+// scenario's meant loser by the plain staff, and the story is told the edge.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { plainStaff } from "../../runtime/forces/staff.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { DIFFICULTY_EDGES, FAIR_EDGE, shortEdge } from "../../runtime/forces/tilt.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
-import { COMMANDER_PLAINER, COMMANDER_SEARCH, COMMANDER_THOROUGH, commanderByDifficulty, facingPlayers, forcesInput, meantLosers, runTurnForces } from "./forcesTurn.js";
+import { facingPlayers, forcesInput, gameCommander, meantLosers, runTurnForces } from "./forcesTurn.js";
 import { forcesDifficultyRule } from "./forcesApply.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
@@ -61,17 +61,18 @@ test("a scenario's meant loser is known in a war against its winner, whichever s
   assert.deepEqual([...meantLosers(wars, [{ winner: "Cisland", loser: "Aland" }])], [], "not in a war with its winner");
 });
 
-test("the commander by the level: plainer below Medium, the current one at it, every plan tried above it", () => {
-  const facing = new Set(["aland"]);
-  const searchOf = (difficulty, losers = new Set()) => commanderByDifficulty({ difficulty, facing, losers, pool: null }).searchOf;
-  assert.equal(searchOf("easy")("Aland"), COMMANDER_PLAINER);
-  assert.equal(searchOf("medium")("Aland"), COMMANDER_SEARCH);
-  assert.equal(searchOf("hard")("Aland"), COMMANDER_THOROUGH);
-  assert.equal(searchOf("impossible")("Aland"), COMMANDER_THOROUGH);
-  assert.equal(searchOf("impossible")("Cisland"), COMMANDER_SEARCH, "one that fights no person is led as ever");
-  assert.equal(searchOf("impossible", new Set(["aland"]))("Aland"), COMMANDER_PLAINER, "a meant loser is led by the plainer one at any level");
-  // A command in two halves where the one chosen searches, and in one go where it does not.
-  assert.equal(typeof commanderByDifficulty({ difficulty: "hard", facing, losers: new Set(), pool: null }).prepare, "function");
+test("one commander at every level, which tries nothing out; a meant loser is led by the plain staff", () => {
+  const command = gameCommander({ losers: new Set(["aland"]) });
+  assert.equal(command.leaderOf("Borduria"), "learnt");
+  assert.equal(command.leaderOf("Aland"), "plain", "a meant loser is led by the plain staff");
+  // A command in one go: no copies of the war are tried in a turn.
+  assert.equal(command.prepare, undefined);
+  // And the level changes nothing of who commands: a turn's staff is given the same at every one.
+  for (const difficulty of ["very-easy", "medium", "impossible"]) {
+    const input = forcesInput(turnOf(invasion(), { command: null, players: ["Borduria"], difficulty }));
+    assert.equal(typeof input.staff.kept().command?.lastLook, "object", difficulty);
+    assert.equal("spent" in input.staff.kept().command, false, "no budget of trying is kept");
+  }
 });
 
 test("the edge reaches the troops: how hard they fight and are hurt, their pace, their mending and how many they field", () => {
@@ -105,7 +106,8 @@ test("the same war goes further for the side the level favours", async () => {
 test("the story is told the level where it weighs the land war, and nothing at Medium", () => {
   const wars = [{ id: "w1", status: "active", sideA: ["Aland"], sideB: ["Borduria"] }];
   assert.match(forcesDifficultyRule("hard", { wars, players: ["Borduria"] }), /edge \(they fight at 115% of their strength/);
-  assert.match(forcesDifficultyRule("easy", { wars, players: ["Borduria"] }), /holds back[^.]*plainer commander/);
+  assert.match(forcesDifficultyRule("easy", { wars, players: ["Borduria"] }), /holds back the troops/);
   assert.equal(forcesDifficultyRule("medium", { wars, players: ["Borduria"] }), "");
+  assert.doesNotMatch(forcesDifficultyRule("impossible", { wars, players: ["Borduria"] }), /commander/, "the level gives an edge, and no other commander");
   assert.equal(forcesDifficultyRule("hard", { wars, players: ["Cisland"] }), "", "nobody fights a person");
 });

@@ -169,7 +169,7 @@ test("with the difficulty, standing postures, a Board's operation and a player's
   // (Formations of Aland's under no order, for its Board's operation to send.)
   for (const row of [0, 1, 2]) kit.kit.stand("Aland", row, 0);
   kit.world.forces = kit.kit.forces;
-  // Borduria is played: Aland fights a person, and Hard gives it its edge and its thorough commander.
+  // Borduria is played: Aland fights a person, and Hard gives it its edge.
   const game = { ...kit.game, difficulty: "hard", country: "Borduria" };
   // A posture the story gave in a turn before stands (state.js postures), and Aland's Board has an operation under way.
   const world = { ...kit.world, forces: { ...kit.world.forces, postures: [{ owner: "Aland", posture: "all-out", since: FROM }] } };

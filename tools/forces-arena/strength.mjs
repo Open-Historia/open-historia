@@ -5,6 +5,7 @@
 //        [--theatres test|train|all] [--most 12] [--days 60] [--size 12] [--workers 8] [--tag name]
 //        [--look-days 8] [--replies plain,advance,straight,dig,encircle] [--robust 0.5]
 //        [--weights file.json] [--policy file.json] [--shortlist 3 --search-days 4 --search-replies plain,straight]
+//        [--rival-shortlist 3]
 //
 // "with army sizes unequal the bigger army wins ~100% whatever the strategy; strategy only shows with even armies"
 // (what the arena found, 2026-11-15). So a match here is fair: the armies even, and every theatre fought twice,
@@ -137,7 +138,11 @@ const main = async () => {
   const searchReplies = args.value("search-replies", "");
   const search = shortlist > 1 ? { shortlist, days: Number(args.value("search-days", 4)), ...(searchReplies ? { replies: searchReplies.split(",").map((name) => name.trim()), robust: Number(args.value("robust", 0.5)) } : {}) } : null;
   const pool = createStrengthPool(Number(args.value("workers", Math.min(8, Math.max(1, os.availableParallelism() - 6)))));
-  const jobs = matchJobs({ who, rivals, pairs, days, size, tag, teacher, weights, policy, search });
+  // (And the rival's, where the rival is "policy": --who policy with no --shortlist against --rival-shortlist 3 is
+  // the network alone against the network that searches.)
+  const rivalShortlist = Number(args.value("rival-shortlist", 0));
+  const rivalSearch = rivalShortlist > 1 ? { shortlist: rivalShortlist, days: Number(args.value("search-days", 4)) } : null;
+  const jobs = matchJobs({ who, rivals, pairs, days, size, tag, teacher, weights, policy, search, rivalSearch });
   const started = Date.now();
   console.log(`${who}${who === "teacher" ? ` (looks ${teacher.days} days ahead${teacher.replies ? `, against ${teacher.replies.join(", ")}, robust ${teacher.robust}` : ", against the plain way"})` : ""}: ${jobs.length} wars of ${days} days, ${size} formations a side, on ${pairs.length} theatres, ${pool.size} threads`);
   let shown = 0;
@@ -146,7 +151,7 @@ const main = async () => {
   // (Each war as it is fought, so that a measure stopped half way has what it had.)
   const partial = path.join(out, `${tag}.partial.jsonl`);
   const answers = await pool.run(jobs, (done, all, answer, at) => {
-    fs.appendFileSync(partial, `${JSON.stringify({ pair: jobs[at].pair, rival: jobs[at].rival, learner: jobs[at].learner, margin: answer.margin ?? null, ms: answer.ms ?? null })}\n`);
+    fs.appendFileSync(partial, `${JSON.stringify({ pair: jobs[at].pair, rival: jobs[at].rival, learner: jobs[at].learner, margin: answer.margin ?? null, ms: answer.ms ?? null, picks: answer.picks ?? null, ends: answer.ends ?? null })}\n`);
     if (done - shown >= Math.max(1, Math.round(all / 10)) || done === all) {
       shown = done;
       console.log(`   ${done} of ${all} wars (${Math.round((Date.now() - started) / 1000)} s)`);
@@ -156,7 +161,7 @@ const main = async () => {
   sayTable(`${who}, fair matches (${Math.round((Date.now() - started) / 1000)} s):`, table);
   const ms = answers.filter((answer) => answer && !answer.skipped).map((answer) => answer.ms);
   console.log(`   a war took ${Math.round(ms.reduce((total, value) => total + value, 0) / Math.max(1, ms.length) / 100) / 10} s on average`);
-  fs.writeFileSync(path.join(out, `${tag}.json`), JSON.stringify({ who, rivals, pairs, days, size, teacher, table, margins: jobs.map((job, at) => ({ pair: job.pair, rival: job.rival, learner: job.learner, margin: answers[at]?.margin ?? null })) }, null, 1));
+  fs.writeFileSync(path.join(out, `${tag}.json`), JSON.stringify({ who, rivals, pairs, days, size, teacher, table, margins: jobs.map((job, at) => ({ pair: job.pair, rival: job.rival, learner: job.learner, margin: answers[at]?.margin ?? null, ms: answers[at]?.ms ?? null, picks: answers[at]?.picks ?? null })) }, null, 1));
   await pool.close();
 };
 
