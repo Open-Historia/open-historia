@@ -152,6 +152,7 @@ const FigureField = ({ value, most, label, hint, onValue, read = (text) => typed
 };
 
 // An amount's text as its field shows it: 0 where none is said.
+const list = (value) => (Array.isArray(value) ? value : []);
 const amountShown = (amount) => String(amount ?? 0);
 
 // One of a few choices, as a select.
@@ -206,6 +207,99 @@ const Weapons = ({ weapons, onChange, touch }) => (
     </div>
   </div>
 );
+
+// What a type of the sea or the air says of itself, and the weapons of any type: the fields the drawer's rows and
+// the Advanced Designer's unit library (DesignerUnitTypes.jsx) both show.
+//   type     the type as the author is writing it
+//   onPatch  (patch): the type's fields changed
+export const UnitTypeArms = ({ type, onPatch, touch = false }) => {
+  const base = UNIT_TYPES.includes(type?.base) ? type.base : "infantry";
+  const domain = domainOf({ base });
+  const weapons = Array.isArray(type?.weapons) ? type.weapons : [];
+  return (
+    <div data-oh-unit-type-arms="" style={{ display: "grid", gap: "0.8rem" }}>
+      {domain !== "land" ? (
+        <div data-oh-unit-type-arm="" style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "repeat(auto-fit, minmax(7rem, 1fr))" }}>
+          <Choice
+            hint={ARM_HINTS.role}
+            label="Role"
+            onValue={(role) => onPatch({ role: role || undefined })}
+            options={[["", "None"], ...domainRoles(domain).map((role) => [role, ROLE_LABELS[role]])]}
+            value={domainRoles(domain).includes(type.role) ? type.role : ""}
+          />
+          {domainHas(domain, "pace") ? (
+            <FigureField hint={ARM_HINTS.pace} label="Sailing speed (km a day)" onValue={(next) => onPatch({ pace: next || undefined })} read={(text) => typedAmount(text, PACE_KM_MOST, 1)} show={amountShown} value={type.pace ?? 0} />
+          ) : null}
+          <FigureField hint={domain === "sea" ? ARM_HINTS.rangeSea : ARM_HINTS.rangeAir} label="Range (km)" onValue={(next) => onPatch({ range: next || undefined })} read={(text) => typedAmount(text, RANGE_KM_MOST)} show={amountShown} value={type.range ?? 0} />
+          <Choice
+            hint={ARM_HINTS.basing}
+            label="Basing"
+            onValue={(basing) => onPatch({ basing: basingKept(domain, basing) })}
+            options={domainBasings(domain).map((basing) => [basing, BASING_LABELS[basing]])}
+            value={basingKept(domain, type.basing) ?? domainBasings(domain)[0]}
+          />
+          <FigureField hint={ARM_HINTS.days} label="Days to build" onValue={(next) => onPatch({ days: next || undefined })} read={(text) => typedAmount(text, BUILD_DAYS_MOST)} show={amountShown} value={type.days ?? 0} />
+          {domainHas(domain, "share") ? (
+            <FigureField hint={ARM_HINTS.navyShare} label="Share of its navies (%)" onValue={(next) => onPatch({ share: next })} read={typedUnitTypeShare} show={shareShown} value={unitTypeShare(type.share)} />
+          ) : null}
+        </div>
+      ) : null}
+      <Weapons onChange={(next) => onPatch({ weapons: weaponsKept(next) })} touch={touch} weapons={weapons} />
+      {domain !== "land" ? (
+        <div data-oh-unit-type-detection="" style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "repeat(auto-fit, minmax(7rem, 1fr))" }}>
+          {SENSOR_KINDS.map((kind) => (
+            <FigureField hint={ARM_HINTS.sees} key={kind} label={SEES_LABELS[kind]} onValue={(next) => onPatch({ sees: withSight(type.sees, kind, next) })} read={(text) => typedAmount(text, SEES_KM_MOST)} show={amountShown} value={type.sees?.[kind] ?? 0} />
+          ))}
+          <Choice
+            hint={ARM_HINTS.seen}
+            label="How hard to find"
+            onValue={(seen) => onPatch({ seen: seen === "low" || seen === "hidden" ? seen : undefined })}
+            options={SEEN_AS.map((seen) => [seen, SEEN_LABELS[seen]])}
+            value={type.seen === "low" || type.seen === "hidden" ? type.seen : "normal"}
+          />
+        </div>
+      ) : null}
+      {domain !== "land" ? (
+        <div data-oh-unit-type-carrying="" style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "repeat(auto-fit, minmax(7rem, 1fr))" }}>
+          <Choice
+            hint={ARM_HINTS.carries}
+            label="Carries"
+            onValue={(what) => onPatch({ carries: withCarried(type.carries, { what }) })}
+            options={[["", "Nothing"], ...CARRY_KINDS.map((what) => [what, CARRY_LABELS[what]])]}
+            value={CARRY_KINDS.includes(type.carries?.what) ? type.carries.what : ""}
+          />
+          {CARRY_KINDS.includes(type.carries?.what) ? (
+            <FigureField hint={ARM_HINTS.carries} label="How many" onValue={(count) => onPatch({ carries: withCarried(type.carries, { count }) })} read={(text) => typedCount(text, CARRY_MOST)} show={amountShown} value={type.carries.count ?? 1} />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// A set of types to start from (runtime/unitTypeSets.js), added with one key: its types join the scenario's, and
+// onSet(setId, set) is told, for the scenario to record where its ships and aircraft came from and the set's shipping.
+export const UnitTypeSetPicker = ({ types, onChange, onSet = null, disabled = false, touch = false }) => {
+  const [setId, setSetId] = useState(UNIT_TYPE_SETS[0]?.id ?? "");
+  const full = disabled || list(types).length >= UNIT_TYPES_MOST;
+  const addSet = () => {
+    const { types: next, set } = withUnitTypeSet(list(types), setId);
+    if (!set) return;
+    onChange(next);
+    if (typeof onSet === "function") onSet(set.id, set);
+  };
+  return (
+    <div data-oh-unit-type-sets="" title={ARM_HINTS.set}>
+      <label style={labelStyle}>Start from a set</label>
+      <div style={{ display: "grid", gap: "0.4rem", gridTemplateColumns: "minmax(0, 1fr) auto" }}>
+        <select aria-label="Start from a set" onChange={(event) => setSetId(event.target.value)} style={{ ...inputStyle, appearance: "auto" }} value={setId}>
+          {UNIT_TYPE_SETS.map((set) => <option key={set.id} title={set.note} value={set.id}>{set.name}</option>)}
+        </select>
+        <button className="oh-tap" disabled={full} onClick={addSet} style={touchFit({ ...pillStyle(!full), opacity: full ? 0.5 : 1 }, touch)} type="button">Add its types</button>
+      </div>
+    </div>
+  );
+};
 
 // The countries that may field a type: each a chip with its Remove, and a field to add another; none is any.
 const Owners = ({ type, countries, listId, onAdd, onRemove, touch }) => {
@@ -263,13 +357,6 @@ const ScenarioUnitTypes = ({ value, countries = [], onChange, onSet = null }) =>
   const touch = useTouchPrimary();
   const types = Array.isArray(value) ? value : [];
   const [draftName, setDraftName] = useState("");
-  const [setId, setSetId] = useState(UNIT_TYPE_SETS[0]?.id ?? "");
-  const addSet = () => {
-    const { types: next, set } = withUnitTypeSet(types, setId);
-    if (!set) return;
-    onChange(next);
-    if (typeof onSet === "function") onSet(set.id, set);
-  };
   const [open, setOpen] = useState(() => new Set());
   const full = types.length >= UNIT_TYPES_MOST;
   const add = () => {
@@ -292,14 +379,8 @@ const ScenarioUnitTypes = ({ value, countries = [], onChange, onSet = null }) =>
     <div data-oh-scenario-unit-types="" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
       <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.95rem", fontWeight: 800 }}>Unit types</div>
 
-      <div data-oh-unit-type-sets="" style={{ marginTop: "0.8rem" }} title={ARM_HINTS.set}>
-        <label style={labelStyle}>Start from a set</label>
-        <div style={{ display: "grid", gap: "0.4rem", gridTemplateColumns: "minmax(0, 1fr) auto" }}>
-          <select aria-label="Start from a set" onChange={(event) => setSetId(event.target.value)} style={{ ...inputStyle, appearance: "auto" }} value={setId}>
-            {UNIT_TYPE_SETS.map((set) => <option key={set.id} title={set.note} value={set.id}>{set.name}</option>)}
-          </select>
-          <button className="oh-tap" disabled={full} onClick={addSet} style={touchFit({ ...pillStyle(!full), opacity: full ? 0.5 : 1 }, touch)} type="button">Add its types</button>
-        </div>
+      <div style={{ marginTop: "0.8rem" }}>
+        <UnitTypeSetPicker onChange={onChange} onSet={onSet} touch={touch} types={types} />
       </div>
 
       <div style={{ display: "grid", gap: "0.4rem", gridTemplateColumns: "minmax(0, 1fr) auto", marginTop: "0.8rem" }}>
@@ -322,7 +403,6 @@ const ScenarioUnitTypes = ({ value, countries = [], onChange, onSet = null }) =>
           const expanded = open.has(type.id);
           const base = UNIT_TYPES.includes(type.base) ? type.base : "infantry";
           const domain = domainOf({ base });
-          const weapons = Array.isArray(type.weapons) ? type.weapons : [];
           return (
             <div key={type.id} style={{ border: "1px solid rgba(255,255,255,0.1)", borderRadius: "12px", overflow: "hidden" }}>
               <button
@@ -404,61 +484,7 @@ const ScenarioUnitTypes = ({ value, countries = [], onChange, onSet = null }) =>
                       <FigureField hint={FIGURE_HINTS.share} label="Share of its armies (%)" onValue={(next) => change(type.id, { share: next })} read={typedUnitTypeShare} show={shareShown} value={unitTypeShare(type.share)} />
                     </div>
                   ) : null}
-                  {domain !== "land" ? (
-                    <div data-oh-unit-type-arm="" style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "repeat(auto-fit, minmax(7rem, 1fr))" }}>
-                      <Choice
-                        hint={ARM_HINTS.role}
-                        label="Role"
-                        onValue={(role) => change(type.id, { role: role || undefined })}
-                        options={[["", "None"], ...domainRoles(domain).map((role) => [role, ROLE_LABELS[role]])]}
-                        value={domainRoles(domain).includes(type.role) ? type.role : ""}
-                      />
-                      {domainHas(domain, "pace") ? (
-                        <FigureField hint={ARM_HINTS.pace} label="Sailing speed (km a day)" onValue={(next) => change(type.id, { pace: next || undefined })} read={(text) => typedAmount(text, PACE_KM_MOST, 1)} show={amountShown} value={type.pace ?? 0} />
-                      ) : null}
-                      <FigureField hint={domain === "sea" ? ARM_HINTS.rangeSea : ARM_HINTS.rangeAir} label="Range (km)" onValue={(next) => change(type.id, { range: next || undefined })} read={(text) => typedAmount(text, RANGE_KM_MOST)} show={amountShown} value={type.range ?? 0} />
-                      <Choice
-                        hint={ARM_HINTS.basing}
-                        label="Basing"
-                        onValue={(basing) => change(type.id, { basing: basingKept(domain, basing) })}
-                        options={domainBasings(domain).map((basing) => [basing, BASING_LABELS[basing]])}
-                        value={basingKept(domain, type.basing) ?? domainBasings(domain)[0]}
-                      />
-                      <FigureField hint={ARM_HINTS.days} label="Days to build" onValue={(next) => change(type.id, { days: next || undefined })} read={(text) => typedAmount(text, BUILD_DAYS_MOST)} show={amountShown} value={type.days ?? 0} />
-                      {domainHas(domain, "share") ? (
-                        <FigureField hint={ARM_HINTS.navyShare} label="Share of its navies (%)" onValue={(next) => change(type.id, { share: next })} read={typedUnitTypeShare} show={shareShown} value={unitTypeShare(type.share)} />
-                      ) : null}
-                    </div>
-                  ) : null}
-                  <Weapons onChange={(next) => change(type.id, { weapons: weaponsKept(next) })} touch={touch} weapons={weapons} />
-                  {domain !== "land" ? (
-                    <div data-oh-unit-type-detection="" style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "repeat(auto-fit, minmax(7rem, 1fr))" }}>
-                      {SENSOR_KINDS.map((kind) => (
-                        <FigureField hint={ARM_HINTS.sees} key={kind} label={SEES_LABELS[kind]} onValue={(next) => change(type.id, { sees: withSight(type.sees, kind, next) })} read={(text) => typedAmount(text, SEES_KM_MOST)} show={amountShown} value={type.sees?.[kind] ?? 0} />
-                      ))}
-                      <Choice
-                        hint={ARM_HINTS.seen}
-                        label="How hard to find"
-                        onValue={(seen) => change(type.id, { seen: seen === "low" || seen === "hidden" ? seen : undefined })}
-                        options={SEEN_AS.map((seen) => [seen, SEEN_LABELS[seen]])}
-                        value={type.seen === "low" || type.seen === "hidden" ? type.seen : "normal"}
-                      />
-                    </div>
-                  ) : null}
-                  {domain !== "land" ? (
-                    <div data-oh-unit-type-carrying="" style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "repeat(auto-fit, minmax(7rem, 1fr))" }}>
-                      <Choice
-                        hint={ARM_HINTS.carries}
-                        label="Carries"
-                        onValue={(what) => change(type.id, { carries: withCarried(type.carries, { what }) })}
-                        options={[["", "Nothing"], ...CARRY_KINDS.map((what) => [what, CARRY_LABELS[what]])]}
-                        value={CARRY_KINDS.includes(type.carries?.what) ? type.carries.what : ""}
-                      />
-                      {CARRY_KINDS.includes(type.carries?.what) ? (
-                        <FigureField hint={ARM_HINTS.carries} label="How many" onValue={(count) => change(type.id, { carries: withCarried(type.carries, { count }) })} read={(text) => typedCount(text, CARRY_MOST)} show={amountShown} value={type.carries.count ?? 1} />
-                      ) : null}
-                    </div>
-                  ) : null}
+                  <UnitTypeArms onPatch={(patch) => change(type.id, patch)} touch={touch} type={type} />
                   <div>
                     <label style={labelStyle}>Note</label>
                     <input aria-label="Note" maxLength={NOTE_MOST} onChange={(event) => change(type.id, { note: event.target.value })} style={inputStyle} value={type.note ?? ""} />

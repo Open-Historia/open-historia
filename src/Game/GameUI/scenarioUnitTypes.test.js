@@ -289,7 +289,14 @@ test("a set of types to start from is added to the scenario's, which keeps its o
   assert.match(card, /<div aria-label="Domain" role="radiogroup"/);
   assert.match(card, /onClick=\{\(\) => onChange\(withUnitTypeDomain\(types, type\.id, arm\)\)\}/);
   assert.match(card, /\{LAND_UNIT_TYPES\.map\(\(kind\) => <option key=\{kind\} value=\{kind\}>\{BASE_LABELS\[kind\]\}<\/option>\)\}/);
-  assert.match(card, /<Weapons onChange=\{\(next\) => change\(type\.id, \{ weapons: weaponsKept\(next\) \}\)\} touch=\{touch\} weapons=\{weapons\} \/>/);
+  assert.match(card, /<Weapons onChange=\{\(next\) => onPatch\(\{ weapons: weaponsKept\(next\) \}\)\} touch=\{touch\} weapons=\{weapons\} \/>/);
+  // The Advanced Designer's unit library offers the sets and shows a type's sea and air fields and weapons, a base of
+  // another arm leaving the old arm's fields behind; the designer records the set added with its shipping.
+  const library = read("DesignerUnitTypes.jsx");
+  assert.match(library, /<UnitTypeSetPicker types=\{types\} onChange=\{onChange\} onSet=\{onSet\} disabled=\{busy\}\/>/);
+  assert.match(library, /<UnitTypeArms key=\{type\.id\} type=\{type\} onPatch=\{change\}\/>/);
+  assert.match(library, /onClick=\{\(\)=>changeBase\(kind\)\}/);
+  assert.match(read("AdvancedScenarioDesigner.jsx"), /onSet=\{\(arms,set\)=>recordField\("warSettings",\{\.\.\.\(latestForm\.current\.warSettings\?\?\{\}\),arms,shipping:set\.shipping\}\)\}/);
   assert.match(card, /label="Share of its navies \(%\)"/);
 });
 

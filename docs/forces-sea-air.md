@@ -33,8 +33,10 @@ carries troops where no transport is assigned, and carries supplies into ports.
 ## Default sets
 
 These are starting points. A new scenario's designer picks one as the scenario is made, or "No navy or air force"
-(`NewScenarioArms.jsx`, `unitTypeSets.js withArmsChosen`), and can start again from another in the scenario editor
-("Start from a set"), then edits it like any other types. Nothing in the game reads a set, or the date, again after its
+(`NewScenarioArms.jsx`, `unitTypeSets.js withArmsChosen`), and can add another in the Advanced Designer's unit
+library ("Start from a set", `DesignerUnitTypes.jsx`), then edits it like any other types: a type of the sea or the
+air shows its role, pace, range, basing, build days, weapons, sight and what it carries there (`ScenarioUnitTypes.jsx
+UnitTypeArms`). Nothing in the game reads a set, or the date, again after its
 types are written in (`src/runtime/unitTypeSets.js`). The built-in Modern Day scenario (`server/seed/default`) carries
 the missile age's types and shipping.
 
