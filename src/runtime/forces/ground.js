@@ -56,7 +56,7 @@ import { readOldGround } from "./oldGround.js";
 import { nameKey } from "./parties.js";
 import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, SEA, anyPainted, baseTree, bordersIn, cloneTree, mapOf, codeOf, cornersOf, countOf, cutRegion, ensure, forEachLeafIn, forEachLeafOf, forEachSideOf, holdIn, locate, mergeAll, nodeHolding, regionBox as regionBoxOf, regionsIn, setHoldIn, split, uncut } from "./tree/bintree.js";
 import { laidOver, outlineOfCells, readCells, writeCells, writeFlags } from "./tree/painted.js";
-import { X_TURN, kmPerUnitAt, toLat, toLng, toX, toY } from "./tree/project.js";
+import { UNIT_KM, X_TURN, kmPerUnitAt, toLat, toLng, toX, toY } from "./tree/project.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -264,7 +264,15 @@ export const createGround = (atlas, holders, stored = {}) => {
   // (A leaf coarser than the borders through it meets no region the tree is cut for: bintree.js uncut.)
   const reachesInto = (n, region) => s.t.reg[n] === region || ((s.t.flag[n] & MIXED) !== 0 && !(uncut(s.t, n) && s.t.cut.has(region)) && regionsIn(s.t, map, n).includes(region));
   // A region's leaves cut as the map's borders ask, before its ground is first painted or written (bintree.js cutRegion).
-  const ready = (region) => cutRegion(s.t, map, region);
+  // (Cut, its leaves tell what a leaf coarser than its borders did not: the squares over it are read again, heldIn.)
+  const ready = (region) => {
+    if (region >= 0 && region !== SEA && !s.t.cut.has(region)) {
+      const [west, south, east, north] = regionBoxOf(map, region);
+      moves += 1;
+      markBox(west, south, east, north);
+    }
+    return cutRegion(s.t, map, region);
+  };
 
   const touch = (region) => {
     s.versions.set(region, (s.versions.get(region) ?? 0) + 1);
@@ -278,7 +286,157 @@ export const createGround = (atlas, holders, stored = {}) => {
     setHoldIn(s.t, n, region, hold);
     copied = null;
     s.pending.add(s.t.up[n]);
+    markMoved(n);
     return true;
+  };
+
+  // ---- quiet ground ------------------------------------------------------------------------------------------------
+  // "make it so it stops doing it everytime for places where nothing changed", and "make it only simulate inside the
+  // triangles that troops actually travel" (the owner, 2026-12-07). The flat world is read by squares QUIET_UNITS on
+  // a side (14 km where it is true to shape): of each, who holds any ground in it, as the pairs of a region and a hold
+  // its leaves have (heldIn), read from the tree's leaves the first time it is asked and kept until a leaf of it is
+  // given another holder (give: markMoved). So a square nobody's troops painted in today is not read again, however
+  // often it is asked of, and what is asked of it is answered without going down the tree:
+  //   a band that would paint nothing   every pair under it is its painter's already, or not his to take: the tree is
+  //                                     not gone down for it (claim: nothingWanted)
+  //   a place nobody hostile holds near the looks out from a band for narrow ground shut in find none of the enemy's
+  //                                     ground to begin at, and are not made (noneHeld: taking.js closeNarrow). (The
+  //                                     looks out for a gap to bridge reach so far that hardly a band of twenty has
+  //                                     none of his within reach: asking cost more than it spared, and they are made.)
+  // What it answers is what going down the tree would: a square is a set of leaves, and it says no more than that
+  // every one of them is so. It is kept out of what a checkpoint keeps: made again from the tree, as it is asked.
+  // (A square that changes after it was read is not read again in the same look, `quietLook`, a step of the day that
+  // asks: it is not known, and whoever asks does the work. The squares under a front change with every band laid.)
+  const QUIET_UNITS = 32768;
+  const QUIET_COLS = X_TURN / QUIET_UNITS;
+  // A box over more squares than this is marked by blocks of QUIET_BLOCK squares a side (a region cut, a great leaf
+  // of a region let go whole), and one over more blocks than that marks every square.
+  const QUIET_MARKS_MOST = 64;
+  const QUIET_BLOCK = 16;
+  const QUIET_BLOCK_COLS = QUIET_COLS / QUIET_BLOCK;
+  let moves = 1;
+  let allMoved = 0;
+  const blockMovedAt = new Map();
+  let quietLooks = 1;
+  // (Counted, for what is told of it: how often it was asked, how often the answer was that nothing is there, and the
+  // leaves read to answer. quietStats)
+  let quietAsked = 0;
+  let quietFound = 0;
+  let quietRead = 0;
+  const movedAt = new Map();
+  const heldKept = new Map();
+  const q = new Float64Array(6);
+  // The squares a box of the flat world meets marked as changed now (`moves`).
+  const markBox = (west, south, east, north) => {
+    if (!(west >= 0) || !(east <= X_TURN) || !(south >= 0)) {
+      allMoved = moves;
+      return;
+    }
+    const col0 = Math.floor(west / QUIET_UNITS);
+    const col1 = Math.min(QUIET_COLS - 1, Math.floor(east / QUIET_UNITS));
+    const row0 = Math.floor(south / QUIET_UNITS);
+    const row1 = Math.floor(north / QUIET_UNITS);
+    if ((col1 - col0 + 1) * (row1 - row0 + 1) <= QUIET_MARKS_MOST) {
+      for (let row = row0; row <= row1; row += 1) for (let col = col0; col <= col1; col += 1) movedAt.set(row * QUIET_COLS + col, moves);
+      return;
+    }
+    const bc0 = Math.floor(col0 / QUIET_BLOCK);
+    const bc1 = Math.floor(col1 / QUIET_BLOCK);
+    const br0 = Math.floor(row0 / QUIET_BLOCK);
+    const br1 = Math.floor(row1 / QUIET_BLOCK);
+    if ((bc1 - bc0 + 1) * (br1 - br0 + 1) > QUIET_MARKS_MOST) {
+      allMoved = moves;
+      return;
+    }
+    for (let row = br0; row <= br1; row += 1) for (let col = bc0; col <= bc1; col += 1) blockMovedAt.set(row * QUIET_BLOCK_COLS + col, moves);
+  };
+  const markMoved = (n) => {
+    cornersOf(s.t, n, q);
+    moves += 1;
+    markBox(Math.min(q[0], q[2], q[4]), Math.min(q[1], q[3], q[5]), Math.max(q[0], q[2], q[4]), Math.max(q[1], q[3], q[5]));
+  };
+  // Who holds ground in a square: { pairs: [region * 65536 + hold, ...], open } (open: a leaf of it is coarser than
+  // the borders through it, and holds ground of regions it does not tell), or null where it changed since it was read
+  // in this look.
+  const quietStack = [];
+  const heldIn = (key) => {
+    const col = key % QUIET_COLS;
+    const row = (key - col) / QUIET_COLS;
+    const moved = Math.max(allMoved, movedAt.get(key) ?? 0, blockMovedAt.size > 0 ? blockMovedAt.get(Math.floor(row / QUIET_BLOCK) * QUIET_BLOCK_COLS + Math.floor(col / QUIET_BLOCK)) ?? 0 : 0);
+    let kept = heldKept.get(key);
+    if (kept && kept.at >= moved) return kept;
+    if (kept && kept.look === quietLooks) return null;
+    const pairs = [];
+    let open = false;
+    // (Every leaf that meets the square, those that only touch it too, from the deepest node that holds all of it and
+    // a unit more to every side.)
+    const west = col * QUIET_UNITS;
+    const south = row * QUIET_UNITS;
+    const east = west + QUIET_UNITS;
+    const north = south + QUIET_UNITS;
+    const tree = s.t;
+    const stack = quietStack;
+    stack.length = 0;
+    const top = nodeHolding(tree, west - 1, south - 1, east + 1, north + 1);
+    if (top >= 0) stack.push(top);
+    else for (let n = ROOTS - 1; n >= 0; n -= 1) stack.push(n);
+    while (stack.length > 0) {
+      const n = stack.pop();
+      cornersOf(tree, n, q);
+      if (Math.max(q[0], q[2], q[4]) < west || Math.min(q[0], q[2], q[4]) > east || Math.max(q[1], q[3], q[5]) < south || Math.min(q[1], q[3], q[5]) > north) continue;
+      const kid = tree.kid[n];
+      if (kid >= 0) {
+        stack.push(kid + 1, kid);
+        continue;
+      }
+      quietRead += 1;
+      if (tree.reg[n] === SEA && !(tree.flag[n] & MIXED)) continue;
+      if (uncut(tree, n)) {
+        open = true;
+        continue;
+      }
+      if (!(tree.flag[n] & MIXED)) {
+        const pair = tree.reg[n] * 65536 + tree.hold[n];
+        if (!pairs.includes(pair)) pairs.push(pair);
+        continue;
+      }
+      for (const region of regionsOf(n)) {
+        const pair = region * 65536 + holdIn(tree, n, region);
+        if (!pairs.includes(pair)) pairs.push(pair);
+      }
+    }
+    kept = { at: moves, look: quietLooks, pairs, open };
+    heldKept.set(key, kept);
+    return kept;
+  };
+  // Whether every square a box of the flat world meets (in units) is known, and none of its pairs is one `found(region,
+  // hold)` says yes to. `whole`: only where no square of it is open.
+  const noPair = (west, south, east, north, found, whole) => {
+    quietAsked += 1;
+    if (!(west >= 0) || !(east < X_TURN) || !(south >= 0) || !(north >= south) || !(east >= west)) return false;
+    const col0 = Math.floor(west / QUIET_UNITS);
+    const col1 = Math.floor(east / QUIET_UNITS);
+    const row0 = Math.floor(south / QUIET_UNITS);
+    const row1 = Math.floor(north / QUIET_UNITS);
+    for (let row = row0; row <= row1; row += 1) {
+      for (let col = col0; col <= col1; col += 1) {
+        const kept = heldIn(row * QUIET_COLS + col);
+        if (!kept || (whole && kept.open)) return false;
+        const { pairs } = kept;
+        for (let at = 0; at < pairs.length; at += 1) if (found(Math.floor(pairs[at] / 65536), pairs[at] % 65536)) return false;
+      }
+    }
+    quietFound += 1;
+    return true;
+  };
+  // Whether nobody `wanted(name)` says yes to holds any ground in a box of the map ([west, south, east, north] in
+  // degrees, not across the 180th meridian): false where it is not known.
+  const noneHeld = (west, south, east, north, wanted) => {
+    if (!(west >= -180) || !(east <= 180) || !(south >= -90) || !(north <= 90)) return false;
+    return noPair(toX(west), toY(south), toX(east), toY(north), (region, hold) => {
+      const name = hold ? s.names[hold] : baseName(region);
+      return Boolean(name) && wanted(name);
+    }, true);
   };
   // (The tree as it stands, copied, while nothing changes: snapshot.)
   let copied = null;
@@ -482,8 +640,11 @@ export const createGround = (atlas, holders, stored = {}) => {
       if (any) painted.push(n);
     }
   };
-  const paintBand = (from, to, breadth, more, want, changed, painted, edge) => {
+  // (`wantOf(region, hold)`: where no leaf of any square under the band has ground it would take, it paints nothing,
+  // halves nothing and notes no edge, and the tree is not gone down: quiet ground.)
+  const paintBand = (from, to, breadth, more, want, changed, painted, edge, wantOf = null) => {
     const band = bandOf(from, to, breadth, more);
+    if (wantOf && noPair(band.west, band.south, band.east, band.north, (region, hold) => wantOf(region, hold) >= 0, true)) return;
     paint(band, want, changed, painted, edge);
     if (band.west < 0) paint(bandOf(from, to, breadth, more, X_TURN), want, changed, painted, edge);
     if (band.east > X_TURN) paint(bandOf(from, to, breadth, more, -X_TURN), want, changed, painted, edge);
@@ -557,20 +718,22 @@ export const createGround = (atlas, holders, stored = {}) => {
     const allowed = new Set(list(regions));
     if (allowed.size === 0) return;
     for (const region of allowed) ready(region);
-    const want = (n, region) => {
+    // (What a leaf's ground of a region takes under the band, by the hold it has: its new hold, or -1 for none.)
+    const wantOf = (region, held) => {
       if (region === SEA || !allowed.has(region)) return -1;
       const hold = holdFor(region, code);
-      if (hold === holdIn(s.t, n, region)) return -1;
-      const now = nameIn(n, region);
+      if (hold === held) return -1;
+      const now = held ? s.names[held] : baseName(region);
       if (nameKey(now) === key) return hold;
       if (takes && now && !takes(now)) return -1;
       return hold;
     };
+    const want = (n, region) => (region === SEA || !allowed.has(region) ? -1 : wantOf(region, holdIn(s.t, n, region)));
     const isMine = (n, region) => region !== SEA && nameKey(nameIn(n, region)) === key;
     const changed = new Set();
     const painted = [];
     const edge = s.edges.get(code) ?? s.edges.set(code, new Set()).get(code);
-    paintBand(from, to, breadth, more, want, changed, painted, edge);
+    paintBand(from, to, breadth, more, want, changed, painted, edge, wantOf);
     for (const n of painted) s.todayLaid.push(n, code);
     if (painted.length > 0) closeSpecks(painted, want, isMine, edge, changed);
     // (The way it was laid along, a place every WAY_KM, in each region of it painted: where carts can go.)
@@ -1485,6 +1648,20 @@ export const createGround = (atlas, holders, stored = {}) => {
       return copied.state;
     },
     holderAt,
+    noneHeld,
+    // (A step of the day that asks of quiet ground begins: a square that changes after it is read in it is not read again.)
+    quietLook: () => {
+      quietLooks += 1;
+    },
+    // (How much of the ground the day's work went into: the squares a leaf was given another holder in since `since`
+    // (a count the caller keeps: `now`), of those ever asked of (`known`), each `squareKm` on a side where the flat
+    // world is true to shape; whether everything was marked since (`all`); and, since the ground was made, how often
+    // quiet ground was asked after, how often nothing was there, and the leaves read to answer.)
+    quietStats: (since = 0) => {
+      let moved = 0;
+      for (const at of movedAt.values()) if (at > since) moved += 1;
+      return { moved, known: heldKept.size, now: moves, all: allMoved > since, squareKm: QUIET_UNITS * UNIT_KM, asked: quietAsked, quiet: quietFound, read: quietRead };
+    },
     sharesOf,
     shareOf,
     openPlaces,
