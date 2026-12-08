@@ -100,53 +100,7 @@ export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)"
   return collection(features);
 };
 
-// A ring so many km round a place, for the orbits of wings circling.
-const DISC_SIDES = 48;
-const discOf = (lng, lat, km) => {
-  const ring = [];
-  const angular = km / 6371;
-  const phi = (lat * Math.PI) / 180;
-  const lambda = (lng * Math.PI) / 180;
-  for (let step = 0; step <= DISC_SIDES; step += 1) {
-    const bearing = (2 * Math.PI * (step % DISC_SIDES)) / DISC_SIDES;
-    const latTo = Math.asin(Math.sin(phi) * Math.cos(angular) + Math.cos(phi) * Math.sin(angular) * Math.cos(bearing));
-    const lngTo = lambda + Math.atan2(Math.sin(bearing) * Math.sin(angular) * Math.cos(phi), Math.cos(angular) - Math.sin(phi) * Math.sin(latTo));
-    ring.push([lng + (((lngTo * 180) / Math.PI - lng + 540) % 360) - 180, (latTo * 180) / Math.PI]);
-  }
-  return ring;
-};
 
-// WINGS CIRCLING (runtime/forces/air.js, kept as the forces' skies): round each area a country's wings flew over, an
-// orbit, the wider the more wings, and on it its aircraft, a few at most, each a share of the way round from the
-// others. `turn` is how far round they have come, 0 to 1 (the layer turns it as time goes by); two countries over one
-// area circle on orbits of their own, the second a little wider.
-export const ORBIT_KM = Object.freeze({ least: 28, perWing: 6, most: 90, apart: 14 });
-export const PLANES_MOST = 4;
-export const skyFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", turn = 0 } = {}) => {
-  const orbits = [];
-  const planes = [];
-  const seen = new Map();
-  for (const row of list(forces?.skies)) {
-    const [owner, lng, lat, wings, mission] = row;
-    if (!owner || !Number.isFinite(lng) || !Number.isFinite(lat) || !(wings >= 1)) continue;
-    const place = `${lng}|${lat}`;
-    const nth = seen.get(place) ?? 0;
-    seen.set(place, nth + 1);
-    const km = Math.min(ORBIT_KM.most, ORBIT_KM.least + ORBIT_KM.perWing * wings) + nth * ORBIT_KM.apart;
-    const ring = discOf(lng, lat, km);
-    const rgb = colorOf(owner);
-    orbits.push({ type: "Feature", geometry: { type: "LineString", coordinates: ring }, properties: { owner, rgb, mission } });
-    const count = Math.min(PLANES_MOST, wings);
-    // (Each country's aircraft go round their own way: the second over an area against the first.)
-    const way = nth % 2 === 0 ? 1 : -1;
-    for (let at = 0; at < count; at += 1) {
-      const share = (((way * turn + at / count) % 1) + 1) % 1;
-      const point = ring[Math.floor(share * DISC_SIDES) % DISC_SIDES];
-      planes.push({ type: "Feature", geometry: { type: "Point", coordinates: point }, properties: { owner, rgb, mission } });
-    }
-  }
-  return { orbits: collection(orbits), planes: collection(planes) };
-};
 
 // A mark a base: the formations of one country that are stationed near one another, as one, where their middle
 // is, with how many they are.

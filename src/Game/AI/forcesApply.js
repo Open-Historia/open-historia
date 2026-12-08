@@ -31,7 +31,8 @@ import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { advisedForces } from "./advisorAutopilot.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
-import { warSettingsOf } from "../../runtime/warSettings.js";
+import { seaMarksOf, warSettingsOf } from "../../runtime/warSettings.js";
+import { berthFleets } from "../../runtime/forces/begin.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { seatForces } from "../../runtime/forces/separation.js";
 import { createGround } from "../../runtime/forces/ground.js";
@@ -70,16 +71,23 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
 
+// A map as the engine reads it is the map and the designer's word on its waters (runtime/warSettings.js seaMarksOf): a
+// scenario that marks a lake no water is another map to the engine.
+const mapKeyOf = (front, world) => {
+  const marks = seaMarksOf(world);
+  return `${clean(front.map?.key)}${marks.length > 0 ? `|sea:${hashOf(JSON.stringify(marks))}` : ""}`;
+};
+
 // The atlases of the maps played this session, by the map's own key.
 const ATLASES_KEPT = 3;
 const atlases = new Map();
 const atlasOf = async (front, world, loadRegions) => {
-  const key = clean(front.map?.key);
+  const key = mapKeyOf(front, world);
   if (atlases.has(key)) return atlases.get(key);
   const shapes = typeof loadRegions === "function" ? await loadRegions() : null;
   if (!shapes) return null;
   const regions = engineRegionsOf(shapes, { nameOf: (id) => front.names.get(id) });
-  const options = { water: waterTypeIds(list(world?.regionTypes)), map: front.map };
+  const options = { water: waterTypeIds(list(world?.regionTypes)), map: front.map, seaMarks: seaMarksOf(world) };
   const atlas = buildAtlas(regions, options);
   // (What it was built from: the weather reads its regions, and the worker is sent them.)
   atlas.madeFrom = { key, regions, options };
@@ -144,6 +152,15 @@ export const seatedWorldForces = async ({ world = {}, game = {}, campaignId = ""
 // A world's forces from before the ground tree with its ground read into the tree, once (forces/ground.js
 // convertRecords: who held each place then holds it now, leaf by leaf): its tree, bases, shares and places in each
 // part in place of its records. null where the map cannot be read.
+// A save's forces whose fleets have not been looked over for any lying on land or in a gap of the map (state.js
+// `berthed`): each such fleet moved to its owner's nearest harbour, or struck off where it has none (forces/begin.js
+// berthFleets). The forces, or null where the map cannot be read.
+export const berthedWorldForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
+  const setting = await settingOf({ world, game, campaignId, loadRegions });
+  if (!setting) return null;
+  return berthFleets(world.forces, { atlas: setting.atlas, holderOf: setting.holderOf })[0];
+};
+
 export const treeWorldForces = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
   const setting = await settingOf({ world, game, campaignId, loadRegions });
   if (!setting) return null;
@@ -263,12 +280,12 @@ const measureFieldsOf = (map) => (map && typeof map === "object" ? { flat: map.f
 // What the engine's map of a game's map is built from: its regions, named, and the water (atlasOf builds the page's
 // own from the same).
 const mapMadeOf = async (front, world, loadRegions) => {
-  const key = clean(front.map?.key);
+  const key = mapKeyOf(front, world);
   const known = atlases.get(key)?.madeFrom;
   if (known) return known;
   const shapes = typeof loadRegions === "function" ? await loadRegions() : null;
   if (!shapes) return null;
-  return { key, regions: engineRegionsOf(shapes, { nameOf: (id) => front.names.get(id) }), options: { water: waterTypeIds(list(world?.regionTypes)), map: front.map } };
+  return { key, regions: engineRegionsOf(shapes, { nameOf: (id) => front.names.get(id) }), options: { water: waterTypeIds(list(world?.regionTypes)), map: front.map, seaMarks: seaMarksOf(world) } };
 };
 
 // A turn's war sent to the worker: what forcesTurnCore.js gives for `args`, the map sent first where the worker has
@@ -282,7 +299,7 @@ const fightAway = async (kind, args, { front, world, loadRegions, signal = null,
     if (!mapsInWorker.has(key)) {
       const made = await mapMadeOf(front, world, loadRegions);
       if (!made) return { none: true };
-      target.postMessage({ kind: "map", key, regions: made.regions, options: { water: made.options.water, map: measureFieldsOf(made.options.map) } });
+      target.postMessage({ kind: "map", key, regions: made.regions, options: { water: made.options.water, map: measureFieldsOf(made.options.map), seaMarks: made.options.seaMarks ?? null } });
       mapsInWorker.add(key);
     }
     return new Promise((resolve, reject) => {

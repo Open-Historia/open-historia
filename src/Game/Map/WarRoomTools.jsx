@@ -426,7 +426,6 @@ const WarRoomTools = () => {
         )}
         {tool === "aircraft" && aim && (
           <g data-oh-war-room-aim="">
-            <circle cx={aim.x} cy={aim.y} r={aim.r} fill="rgba(43, 193, 243, 0.14)" stroke={ACCENT} strokeWidth="1.6" strokeDasharray="5 4" />
             <path d={`M${aim.x - 7} ${aim.y}H${aim.x + 7}M${aim.x} ${aim.y - 7}V${aim.y + 7}`} stroke={ACCENT} strokeWidth="1.6" />
           </g>
         )}

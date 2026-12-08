@@ -58,7 +58,7 @@ import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundAt, groundJobs } from "./forcesGroundJobs.js";
-import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, skyFeatures } from "./forcesFeatures.js";
+import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { savedGround } from "../../runtime/forces/tree/saved.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -90,9 +90,7 @@ const NEUTRAL_LAND_COLOR = "rgb(88, 98, 110)";
 const UNOWNED_COLOR = "rgb(120, 120, 120)";
 const GROUP_COLOR = "#e11d48";
 const ACCENT = "#2bc1f3";
-// How long wings take to go once round their orbit, and how often their aircraft are moved on it.
-const ORBIT_SECONDS = 24;
-const ORBIT_TICK_MS = 120;
+
 
 // A counter, in px, as a battlefield's troops were drawn (FrontLayers.jsx): one with a name of its own draws larger.
 const TROOP_RADIUS = [
@@ -298,24 +296,6 @@ const ForcesLayers = () => {
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
   const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
-  // Where wings circled (runtime/forces/air.js): their orbits, and their aircraft going round them as time goes by
-  // (standing still with Reduce motion on).
-  const skyData = useMemo(() => (begun ? skyFeatures(forces, { colorOf: colors.counter }) : { orbits: EMPTY, planes: EMPTY }), [begun, forces, colors]);
-  useEffect(() => {
-    if (!map?.getSource || !begun || !(forces?.skies?.length > 0) || motionReduced("troops")) return undefined;
-    let timer = 0;
-    const began = performance.now();
-    const tick = () => {
-      try {
-        map.getSource("forces-sky-planes-source")?.setData(skyFeatures(forces, { colorOf: colors.counter, turn: ((performance.now() - began) / ORBIT_SECONDS / 1000) % 1 }).planes);
-      } catch {
-        /* the map is gone */
-      }
-      timer = window.setTimeout(tick, ORBIT_TICK_MS);
-    };
-    timer = window.setTimeout(tick, ORBIT_TICK_MS);
-    return () => window.clearTimeout(timer);
-  }, [map, begun, forces, colors]);
   const armyData = useMemo(() => (begun ? armyFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
   // The army mark the pointer is over, by its key: lit, as one the war room points at is.
   const [hoveredArmy, setHoveredArmy] = useState("");
@@ -690,30 +670,6 @@ const ForcesLayers = () => {
             "circle-color": "rgba(5, 8, 13, 0.55)",
             "circle-stroke-width": 2,
             "circle-stroke-color": ["get", "colour"],
-          }}
-        />
-      </Source>
-      {/* Wings circling over the areas they flew over: an orbit each, dashed, and their aircraft on it. */}
-      <Source id="forces-sky-source" type="geojson" data={skyData.orbits}>
-        <Layer
-          id="forces-sky-orbits"
-          type="line"
-          beforeId={troopBefore}
-          layout={{ "line-cap": "round", "line-join": "round" }}
-          paint={{ "line-color": ["get", "rgb"], "line-width": ["case", ["==", ["get", "mission"], "strike"], 1.6, 1.1], "line-opacity": 0.7, "line-dasharray": [1, 2] }}
-        />
-      </Source>
-      <Source id="forces-sky-planes-source" type="geojson" data={skyData.planes}>
-        <Layer
-          id="forces-sky-planes"
-          type="circle"
-          beforeId={troopBefore}
-          paint={{
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 2.5, 2.2, 6, 3.4, 10, 5],
-            "circle-color": ["get", "rgb"],
-            "circle-stroke-width": 1.2,
-            "circle-stroke-color": ["case", ["==", ["get", "mission"], "strike"], "#ff6b6b", "#ffffff"],
-            "circle-pitch-alignment": "map",
           }}
         />
       </Source>

@@ -354,7 +354,8 @@ const fileShapes = (entries) => {
 //   water   the ids of the region types that are water (regionTypes.js
 //           waterTypeIds): a region of one is sea, and no land of the atlas
 //   map     the map's measure (globe.js measureOf): a flat sheet, a projection's scale
-export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
+//   seaMarks   the designer's word on what is water ([{ lng, lat, km, water }]: sealanes.js harboursOf)
+export const buildAtlas = (regionList, { water = null, map = null, seaMarks = null } = {}) => {
   const measure = measureOf(map);
   const { flat } = measure;
   const wet = water && typeof water.has === "function" && water.size > 0 ? water : null;
@@ -636,21 +637,47 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
   }
 
   // What is left free is coast (or the edge of the map): how much of it a
-  // region has, and a few places along it.
+  // region has, and a few places along it. Each place with the SHORE it is on
+  // (`coastRuns`, a number of the region's own): the free edges of a ring that
+  // follow one another without a border between them are one shore, so two
+  // places on one shore are on one water, and a region with a coast on the sea
+  // and another on a lake has two (sealanes.js).
   for (const region of regions) {
     const places = [];
+    let run = -1;
     for (const shape of region.shapes) {
+      let last = null;
+      const firstOfRun = new Map();
+      const from = places.length;
       for (const edge of shape.free) {
         region.coastKm += edge.km;
+        if (!last || last.bx !== edge.ax || last.by !== edge.ay) {
+          run += 1;
+          firstOfRun.set(run, edge);
+        }
+        edge.run = run;
+        last = edge;
         places.push(edge);
+      }
+      // (A ring's last free edges and its first are one shore where the ring closes between them.)
+      for (const [id, first] of firstOfRun) {
+        for (let at = places.length - 1; at >= from; at -= 1) {
+          const edge = places[at];
+          if (edge.run === id || edge.bx !== first.ax || edge.by !== first.ay) continue;
+          const other = edge.run;
+          for (let each = from; each < places.length; each += 1) if (places[each].run === id) places[each].run = other;
+          break;
+        }
       }
       delete shape.free;
     }
+    region.coastRuns = [];
     if (places.length > 0) {
       const keep = Math.min(COAST_PLACES_MOST, places.length);
       for (let pick = 0; pick < keep; pick += 1) {
         const edge = places[Math.floor(((pick + 0.5) * places.length) / keep)];
         region.coast.push(home([(edge.ax + edge.bx) / 2, (edge.ay + edge.by) / 2]));
+        region.coastRuns.push(edge.run);
       }
     }
   }
@@ -781,7 +808,7 @@ export const buildAtlas = (regionList, { water = null, map = null } = {}) => {
     return seen.length > 1 ? seen.sort((a, b) => a - b) : seen;
   };
 
-  return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, squareAt, spans: new Map() };
+  return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, squareAt, spans: new Map(), ...(Array.isArray(seaMarks) && seaMarks.length > 0 ? { seaMarks } : {}) };
 };
 
 // A number from 0 up to 1 that fills its range evenly as the index grows: the index written in a base, mirrored.

@@ -224,8 +224,6 @@ export const MAP_LAYER_ORDER = [
   "forces-advance",
   "forces-advance-head",
   // Wings circling over the areas they flew over, and their aircraft on each orbit, under the counters.
-  "forces-sky-orbits",
-  "forces-sky-planes",
   "forces-bases",
   "forces-bases-count",
   "forces-armies-lit",
@@ -272,14 +270,10 @@ export const MAP_LAYER_ORDER = [
 
   // The war room's marks on the player's fleets: the stations and courses
   // they are told, and a ring round each, under its counter (WarRoomMarks.jsx).
-  "warroom-fleets-station",
   "warroom-fleets-course",
   "warroom-fleets-head",
   "warroom-fleets-ring",
   // The war room's air strikes: the reach of the air unit picked out, and the rings where their bombs fall.
-  "warroom-air-reach",
-  "warroom-air-blast",
-  "warroom-air-edge",
   "warroom-air-target",
 
   // Unit counters are interactive operational objects and remain topmost.

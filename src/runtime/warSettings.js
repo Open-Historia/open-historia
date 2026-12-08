@@ -81,6 +81,24 @@ export const normalizeMusterPoints = (value) => {
 // How a scenario's wars are fought as it keeps it: "front", "swarm", or null for "by the date".
 export const normalizeWarfare = (value) => (WARFARE_FORMS.includes(value) ? value : null);
 
+// The designer's word on what is water for a navy (runtime/forces/sealanes.js): [{ lng, lat, km, water }], every coast
+// within `km` of a mark a harbour where `water` is true (a river port, a canal the map draws as a hairline), and none
+// where it is false (a hole in the map that is no lake). At most SEA_MARKS_MOST.
+export const SEA_MARKS_MOST = 200;
+export const SEA_MARK_KM_MOST = 3000;
+export const normalizeSeaMarks = (value) => {
+  const marks = [];
+  for (const entry of Array.isArray(value) ? value : []) {
+    const lng = numberIn(entry?.lng, -540, 540);
+    const lat = numberIn(entry?.lat, -90, 90);
+    if (lng === null || lat === null || marks.length >= SEA_MARKS_MOST) continue;
+    const km = numberIn(entry?.km, 1, SEA_MARK_KM_MOST);
+    marks.push({ lng: Math.round(lng * 1e4) / 1e4, lat: Math.round(lat * 1e4) / 1e4, km: km === null ? 40 : Math.round(km), water: entry?.water !== false });
+  }
+  return marks;
+};
+export const seaMarksOf = (world) => normalizeSeaMarks(world?.warSettings?.seaMarks);
+
 // The settings as they are kept: null where a scenario set nothing at all.
 export const normalizeWarSettings = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -90,6 +108,7 @@ export const normalizeWarSettings = (value) => {
   const share = numberIn(value.manpowerShare, 1, 100);
   const weight = numberIn(value.technologyWeight, 0, TECHNOLOGY_WEIGHT_MOST);
   const outcomes = normalizeWarOutcomes(value.outcomes);
+  const seaMarks = normalizeSeaMarks(value.seaMarks);
   return {
     mechanics,
     era: normalizeEra(value.era),
@@ -98,6 +117,7 @@ export const normalizeWarSettings = (value) => {
     technologyWeight: weight === null ? null : Math.round(weight * 10) / 10,
     muster: normalizeMusterPoints(value.muster),
     ...(outcomes.length > 0 ? { outcomes } : {}),
+    ...(seaMarks.length > 0 ? { seaMarks } : {}),
     ...(normalizeWarfare(value.warfare) ? { warfare: normalizeWarfare(value.warfare) } : {}),
   };
 };

@@ -144,7 +144,7 @@ test("on the map: the lines lie under the planned movements, and the marks on th
   const marks = read("../Map/WarRoomMarks.jsx");
   const drawn = [...marks.matchAll(/id="([a-z-]+)"/g)].map((match) => match[1]).filter((id) => !id.endsWith("-source"));
   // (And the air strikes' marks, Deploy Aircraft: warRoomAircraft.test.js.)
-  assert.deepEqual(drawn, ["warroom-lines-casing", "warroom-lines-draft", "warroom-lines-label", "warroom-fleets-station", "warroom-fleets-course", "warroom-fleets-head", "warroom-fleets-ring", "warroom-air-reach", "warroom-air-blast", "warroom-air-edge", "warroom-air-target"]);
+  assert.deepEqual(drawn, ["warroom-lines-casing", "warroom-lines-draft", "warroom-lines-label", "warroom-fleets-course", "warroom-fleets-head", "warroom-fleets-ring", "warroom-air-target"]);
   // The lines themselves are the map's own, in the war room as out of it, with their breaches (WarGeographyLayers.jsx).
   assert.match(marks, /id="warroom-lines-casing"\s*type="line"\s*filter=\{IS\("draft"\)\}/);
   for (const id of drawn) assert.ok(index(id) >= 0, `${id} is missing from the map's order`);

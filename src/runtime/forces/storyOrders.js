@@ -38,7 +38,7 @@ import { placeKeyOf, readForceOrder } from "../forceOrders.js";
 import { BUILD_DAYS, COMMAND_KM } from "./constants.js";
 import { isWarship } from "./fleets.js";
 import { harboursHeldBy, offshoreOf, opensOnSea } from "./naval.js";
-import { harboursOf, nearestHarbour } from "./sealanes.js";
+import { atOpenSea, harbourNearest, harboursOf, nearestHarbour } from "./sealanes.js";
 import { refugeOf } from "./combat.js";
 import { deployAttack, deployDefence } from "./deploy.js";
 import { kmBetween } from "./globe.js";
@@ -166,7 +166,7 @@ export const placeOf = (run, written, owner = "") => {
 // The water off a place, for a fleet sent there: the place itself at sea, else off the harbour of its region nearest it,
 // else off the harbour nearest it of any coast.
 const waterOf = (run, place) => {
-  if (place.region < 0) return place.at;
+  if (place.region < 0 && atOpenSea(run.atlas, place.at[0], place.at[1])) return place.at;
   const sea = harboursOf(run.atlas);
   let best = null;
   let least = Infinity;
@@ -179,7 +179,8 @@ const waterOf = (run, place) => {
       best = node;
     }
   }
-  const node = best ?? nearestHarbour(run.atlas, place.at[0], place.at[1]);
+  // (A place inland has open water to no harbour: the nearest there is, as the crow flies.)
+  const node = best ?? nearestHarbour(run.atlas, place.at[0], place.at[1]) ?? harbourNearest(run.atlas, place.at[0], place.at[1]);
   return node ? offshoreOf(run.atlas, node) : null;
 };
 

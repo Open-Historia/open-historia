@@ -40,7 +40,7 @@ import { fleetOrderOf, fleetRecord, isWarship, liftOf } from "./fleets.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
-import { harboursOf, nearestHarbour, openWater, seaWay } from "./sealanes.js";
+import { OFFSHORE_KM, harboursOf, joinsSea, nearestHarbour, offshoreOf, openWater, seaWay } from "./sealanes.js";
 import { keepApart, separationKm } from "./separation.js";
 import { BLOCKADE_LEAST, dayPressure, seaShareOf, stationsOf } from "../naval/blockade.js";
 
@@ -51,8 +51,6 @@ const LIVE = new Set(["standing", "under-way"]);
 const THERE_KM = 6;
 // A goal that has moved less than this keeps the course already found to it.
 const SAME_GOAL_KM = 20;
-// How far off a coast a fleet lies when it is sent to one (its station, its port, a beach).
-const OFFSHORE_KM = 12;
 // A formation within this of the transport that is to carry it goes aboard.
 const EMBARK_KM = 40;
 // A transport waits this many days at most for those it is to carry to come aboard, then sails with those that have.
@@ -71,29 +69,12 @@ const SEA_BATTLES_MOST = 40;
 
 // ---- where a fleet goes ---------------------------------------------------------------------
 
-// A place a little out to sea from a harbour (its region's inside behind it): where a fleet lies off that coast.
-export const offshoreOf = (atlas, node, km = OFFSHORE_KM) => {
-  const inside = atlas.regions[node.region]?.at;
-  if (!inside) return [node.lng, node.lat];
-  const far = kmBetween(inside[0], inside[1], node.lng, node.lat, atlas.measure);
-  if (!(far > 0)) return [node.lng, node.lat];
-  const out = pointBetween(inside[0], inside[1], node.lng, node.lat, (far + km) / far, atlas.measure);
-  return atlas.regionAt(out[0], out[1]) < 0 ? out : [node.lng, node.lat];
-};
+// A place a little out to sea from a harbour: sealanes.js.
+export { offshoreOf };
 
-// Whether a harbour is on the sea a fleet sails: the place a little out from it is water. (A region's coast is where
-// nothing of the map lies beside it, and a map drawn by hand leaves gaps between its regions inland too: a "harbour"
-// there opens on nothing. Kept with the map.)
-export const opensOnSea = (atlas, at) => {
-  const sea = harboursOf(atlas);
-  if (!sea.open) sea.open = new Map();
-  if (!sea.open.has(at)) {
-    const node = sea.nodes[at];
-    const out = offshoreOf(atlas, node);
-    sea.open.set(at, !(out[0] === node.lng && out[1] === node.lat));
-  }
-  return sea.open.get(at);
-};
+// Whether a harbour is one a fleet may lie in: water lies off it, and that water is the sea (sealanes.js joinsSea: a
+// region's "coast" is every edge no other region shares, a gap in a hand-drawn map and a lake among them).
+export const opensOnSea = (atlas, at) => joinsSea(atlas, at);
 
 // The harbours of the regions a country holds that open on the sea: [{ node, lng, lat, region }].
 export const harboursHeldBy = (run, owner) => {
@@ -138,8 +119,10 @@ export const fleetCourse = (atlas, from, to) => {
   const start = nearestHarbour(atlas, from[0], from[1]);
   const end = nearestHarbour(atlas, to[0], to[1]);
   if (!start || !end) return null;
-  if (start.region === end.region) return [from, [start.lng, start.lat], [end.lng, end.lat], to];
-  const way = seaWay(atlas, start.region, end.region, { near: from, toward: to });
+  // (Two harbours on one shore of a region are on one water. Its way is found from the shore it is off to the shore
+  // it is sent to, and never from another water its region has a coast on: a fleet on a lake stays on it.)
+  if (start.region === end.region) return start.shore === end.shore || openWater(atlas, [start.lng, start.lat], [end.lng, end.lat]) ? [from, [start.lng, start.lat], [end.lng, end.lat], to] : null;
+  const way = seaWay(atlas, start.region, end.region, { near: from, toward: to, fromShore: start.shore, toShore: end.shore });
   if (!way) return null;
   return [from, ...way.points, to];
 };
@@ -182,6 +165,8 @@ export const enlistFleets = (run, stored, { figuresOf, qualityOf, daysSince } = 
     return ship;
   };
   for (const fleet of list(stored.fleets)) enlist(fleet);
+  // (Fleets an old save kept on land, moved to a harbour or struck off as it was first read: told now. begin.js)
+  for (const note of list(stored.seas?.log)) run.seaLog.push({ ...note, day: 0, date: run.dateOf(0) });
   run.enlistFleet = enlist;
   // Whether any water joins two places at sea (fleetCourse), asked by the admiralty: kept for the run.
   const courses = new Map();
@@ -547,7 +532,8 @@ export const sailFleets = (run) => {
     spirals: run.atlas.spirals ?? null,
     stepsOf: () => [apartKm],
     groundOf: () => "sea",
-    fitsOf: () => [(place, region) => region < 0, () => true],
+    // (Never on land: one with no free water about it lies where it is.)
+    fitsOf: () => [(place, region) => region < 0],
     move: (ship, place) => {
       ship.lng = place[0];
       ship.lat = place[1];

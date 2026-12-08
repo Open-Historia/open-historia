@@ -28,7 +28,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { heapPop, heapPush } from "./atlas.js";
-import { KM_PER_DEGREE, cosineOfDegrees, kmBetween, pointBetween, unwrapLng } from "./globe.js";
+import { KM_PER_DEGREE, cosineOfDegrees, kmBetween, offsetBy, pointBetween, unwrapLng } from "./globe.js";
 
 // Two harbours of one region nearer than this are one harbour.
 const HARBOURS_APART_KM = 50;
@@ -47,23 +47,30 @@ const NEAREST_TRIED = 8;
 const NEAREST_KEPT = 6;
 const TRIED_EACH_WAY = 4;
 
-// The harbours of a map: [{ lng, lat, region }], and those of each region.
+// The harbours of a map: [{ lng, lat, region, at, shore }], and those of each region. Only a coast that opens on real
+// water is a harbour (harbourAt, below); `shore` is which of its region's shores it is on (atlas.js coastRuns).
 export const harboursOf = (atlas) => {
   if (atlas.sea) return atlas.sea;
   const nodes = [];
   const byRegion = new Map();
   for (const region of atlas.regions) {
     const kept = [];
-    for (const place of region.coast) {
-      if (kept.some((other) => kmBetween(other[0], other[1], place[0], place[1], atlas.measure) < HARBOURS_APART_KM)) continue;
-      kept.push(place);
+    for (let at = 0; at < region.coast.length; at += 1) {
+      const place = region.coast[at];
+      if (kept.some((other) => kmBetween(other.lng, other.lat, place[0], place[1], atlas.measure) < HARBOURS_APART_KM)) continue;
+      const node = { lng: place[0], lat: place[1], region: region.index, shore: region.coastRuns?.[at] ?? 0 };
+      if (!harbourAt(atlas, node)) continue;
+      kept.push(node);
       if (kept.length >= HARBOURS_MOST) break;
     }
     if (kept.length === 0) continue;
-    byRegion.set(region.index, kept.map((place) => nodes.push({ lng: place[0], lat: place[1], region: region.index }) - 1));
+    byRegion.set(region.index, kept.map((node) => {
+      node.at = nodes.length;
+      return nodes.push(node) - 1;
+    }));
   }
   // The open sea's own places (region -1): nobody embarks or lands at one, but a way may pass them.
-  for (const place of offingsOf(atlas)) nodes.push({ lng: place[0], lat: place[1], region: -1 });
+  for (const place of offingsOf(atlas)) nodes.push({ lng: place[0], lat: place[1], region: -1, shore: -1, at: nodes.length });
   atlas.sea = { nodes, byRegion, lanes: new Map(), ways: new Map() };
   return atlas.sea;
 };
@@ -186,6 +193,9 @@ const lanesFrom = (atlas, sea, from) => {
       const there = sea.nodes[to];
       const km = kmBetween(here.lng, here.lat, there.lng, there.lat, atlas.measure);
       if (km > NARROWS_KM) continue;
+      // (Of its own region, only one on the same shore: a region with a coast on a lake and one on the sea has two
+      // waters, and nothing sails from the one to the other across it.)
+      if (region === here.region && there.shore !== here.shore) continue;
       seen.add(to);
       lanes.push({ to, km });
     }
@@ -233,19 +243,23 @@ const shutIn = (atlas, sea, from, wanted) => {
 //   near     a place: of the harbours of `fromRegion`, the search begins from all, and the way's
 //            length counts the march to each from there (so the nearer harbour is preferred)
 //   toward   a place the landing should be near, of the harbours of `toRegion`
-export const seaWay = (atlas, fromRegion, toRegion, { near = null, toward = null } = {}) => {
+//   fromShore, toShore   only the harbours of those regions on these shores of theirs (a fleet's way: it is on the
+//                        water it is on, and lands nothing on another)
+export const seaWay = (atlas, fromRegion, toRegion, { near = null, toward = null, fromShore = null, toShore = null } = {}) => {
   const sea = harboursOf(atlas);
-  const starts = sea.byRegion.get(fromRegion);
-  const goals = sea.byRegion.get(toRegion);
-  if (!starts || !goals) return null;
+  const onShore = (nodes, shore) => (shore === null || !nodes ? nodes : nodes.filter((at) => sea.nodes[at].shore === shore));
+  const starts = onShore(sea.byRegion.get(fromRegion), fromShore);
+  const goals = onShore(sea.byRegion.get(toRegion), toShore);
+  if (!starts || !goals || starts.length === 0 || goals.length === 0) return null;
   // (Kept: the same voyage is asked for every day it lasts, by everybody making it. Which harbours it sails from and
   // lands at depends on `near` and `toward`, so a way is kept by them as well as by the two regions: kept by the
   // regions alone, the first asker's way was every later one's, and what a run came to hung on who had asked first,
   // in this run or an earlier one on the same map, on one core or on several. That no water joins two regions is
   // the same whoever asks: that is kept by the regions alone.)
-  const pair = fromRegion * 65536 + toRegion;
+  const shores = fromShore === null && toShore === null ? "" : `|${fromShore ?? ""}>${toShore ?? ""}`;
+  const pair = shores ? `${fromRegion}>${toRegion}${shores}` : fromRegion * 65536 + toRegion;
   if (sea.ways.get(pair) === null) return null;
-  const key = `${pair}|${near ? `${near[0]},${near[1]}` : ""}|${toward ? `${toward[0]},${toward[1]}` : ""}`;
+  const key = `${fromRegion * 65536 + toRegion}|${near ? `${near[0]},${near[1]}` : ""}|${toward ? `${toward[0]},${toward[1]}` : ""}${shores}`;
   const kept = sea.ways.get(key);
   if (kept !== undefined) return kept;
   const remember = (way) => {
@@ -320,7 +334,190 @@ const searchWay = (atlas, sea, starts, goals, near, toward) => {
   return taken.reverse();
 };
 
-// The harbour a place at sea makes for when it has nowhere else to go: the nearest it has open water to.
+// ---- which harbours are harbours ----------------------------------------------------------------
+//
+// "Poland's fleets stood inland" (the owner, 2026-12-07). A region's `coast` is every edge of it no other region
+// shares (atlas.js): the shore of the sea or of a lake, and also the gap a map drawn by hand leaves between two
+// regions inland, and the corner where three regions meet a hair apart. A fleet was based at any of them.
+//
+// "allow it on all water" (the owner, 2026-12-08): a navy may be based and sail on any real water, a lake or a closed
+// sea as much as the ocean. So a harbour is one where it opens on REAL WATER, which a gap in the drawing is not:
+//
+//   sea room    somewhere within OFFSHORE_KM off it there is a place with clear water all round it: a circle no
+//               region lies in (a region of a water type is no region of the atlas), as far across as half its
+//               distance off the shore, SEA_ROOM_KM at the least. A sliver between two regions has none; nor has a corner.
+//   the mark    a scenario's designer says otherwise either way (the atlas's `seaMarks`, [{ lng, lat, km, water }]):
+//               every coast within `km` of a mark is water where it says so (a river port, a canal drawn as a
+//               hairline) and none where it says not (a hole in the map that is no lake). The nearest mark decides.
+//
+// Each water is a sea of its own: a way is found only between harbours that water joins (seaWay), so a fleet on a
+// lake sails, fights, blockades and carries troops on that lake and never leaves it.
+// Worked out once for each harbour of a map, and kept with it.
+
+// How far off a coast a fleet lies when it is sent to one (its station, its port, a beach).
+export const OFFSHORE_KM = 12;
+// The least clear water round a place off a coast for the coast to be a harbour: a circle this far across.
+export const SEA_ROOM_KM = 4;
+// The eight ways round a place the water is looked at ([east, north], of length 1).
+const ROUND = Object.freeze([[1, 0], [0.7071, 0.7071], [0, 1], [-0.7071, 0.7071], [-1, 0], [-0.7071, -0.7071], [0, -1], [0.7071, -0.7071]]);
+
+// The place off a harbour with sea room, nearest OFFSHORE_KM out; null where it has none.
+const roomOff = (atlas, node, km) => {
+  const inside = atlas.regions[node.region]?.at;
+  if (!inside) return null;
+  const far = kmBetween(inside[0], inside[1], node.lng, node.lat, atlas.measure);
+  if (!(far > 0)) return null;
+  for (let out = km; out >= SEA_ROOM_KM; out = out > OFFSHORE_KM ? Math.max(OFFSHORE_KM, out / 2) : out / 2) {
+    const place = pointBetween(inside[0], inside[1], node.lng, node.lat, (far + out) / far, atlas.measure);
+    if (atlas.regionAt(place[0], place[1]) >= 0) continue;
+    const reach = Math.max(SEA_ROOM_KM, out / 2) / 2;
+    if (out < reach) break;
+    let clear = true;
+    for (const [east, north] of ROUND) {
+      const round = offsetBy(place[0], place[1], east * reach, north * reach, atlas.measure);
+      if (atlas.regionAt(round[0], round[1]) >= 0) {
+        clear = false;
+        break;
+      }
+    }
+    if (clear) return place;
+  }
+  return null;
+};
+
+// What the designer's nearest mark says of a place: true (water), false (none), or null where no mark reaches it.
+const markAt = (atlas, lng, lat) => {
+  let said = null;
+  let least = Infinity;
+  for (const mark of Array.isArray(atlas.seaMarks) ? atlas.seaMarks : []) {
+    const km = kmBetween(lng, lat, Number(mark?.lng), Number(mark?.lat), atlas.measure);
+    if (!(km <= (Number(mark?.km) > 0 ? Number(mark.km) : MARK_KM)) || km >= least) continue;
+    least = km;
+    said = mark.water !== false;
+  }
+  return said;
+};
+export const MARK_KM = 40;
+
+// A place a little out to sea from a harbour (its region's inside behind it): where a fleet lies off that coast. The
+// harbour's own place where no water lies off it.
+export const offshoreOf = (atlas, node, km = OFFSHORE_KM) => {
+  const room = roomOff(atlas, node, km);
+  if (room) return room;
+  const inside = atlas.regions[node.region]?.at;
+  if (!inside) return [node.lng, node.lat];
+  const far = kmBetween(inside[0], inside[1], node.lng, node.lat, atlas.measure);
+  if (!(far > 0)) return [node.lng, node.lat];
+  for (let out = Math.min(km, OFFSHORE_KM); out >= 1; out /= 2) {
+    const place = pointBetween(inside[0], inside[1], node.lng, node.lat, (far + out) / far, atlas.measure);
+    if (atlas.regionAt(place[0], place[1]) < 0) return place;
+  }
+  return [node.lng, node.lat];
+};
+
+// Whether a coast place of a region ({ lng, lat, region }) is a harbour: it opens on real water.
+const harbourAt = (atlas, node) => {
+  const said = markAt(atlas, node.lng, node.lat);
+  if (said === false) return false;
+  if (said === true) {
+    const out = offshoreOf(atlas, node);
+    return !(out[0] === node.lng && out[1] === node.lat);
+  }
+  return roomOff(atlas, node, OFFSHORE_KM) !== null;
+};
+
+// Whether a place of the map's list of harbours is one a fleet may lie in (every one is: harboursOf keeps no other).
+export const joinsSea = (atlas, at) => Boolean(harboursOf(atlas).nodes[at]);
+
+// Whether a place lies on water a fleet may lie on: in no region, with sea room about it (no sliver between two
+// regions), unless a mark of the designer's says otherwise.
+export const atOpenSea = (atlas, lng, lat) => {
+  if (atlas.regionAt(lng, lat) >= 0) return false;
+  const said = markAt(atlas, lng, lat);
+  if (said !== null) return said;
+  for (const [east, north] of ROUND) {
+    const round = offsetBy(lng, lat, (east * SEA_ROOM_KM) / 2, (north * SEA_ROOM_KM) / 2, atlas.measure);
+    if (atlas.regionAt(round[0], round[1]) >= 0) return false;
+  }
+  return true;
+};
+
+// The harbour nearest a place as the crow flies, whatever lies between (for a place ashore, which has open water to
+// none): { lng, lat, region, at }, or null.
+export const harbourNearest = (atlas, lng, lat, wanted = () => true) => {
+  const sea = harboursOf(atlas);
+  let best = null;
+  let least = Infinity;
+  for (const [region, nodes] of sea.byRegion) {
+    if (!wanted(region)) continue;
+    for (const at of nodes) {
+      const node = sea.nodes[at];
+      const km = kmBetween(node.lng, node.lat, lng, lat, atlas.measure);
+      if (km < least || (km === least && best && at < best.at)) {
+        least = km;
+        best = node;
+      }
+    }
+  }
+  return best;
+};
+
+// Whether a harbour sees the open sea: the course from the place off it to one of the open sea's own places nearest
+// it is over water (kept with the map).
+const OFFINGS_TRIED = 4;
+export const seesOpenSea = (atlas, at) => {
+  const sea = harboursOf(atlas);
+  if (!sea.sees) sea.sees = new Map();
+  let known = sea.sees.get(at);
+  if (known === undefined) {
+    const here = offshoreOf(atlas, sea.nodes[at]);
+    const near = [];
+    for (let other = 0; other < sea.nodes.length; other += 1) {
+      const node = sea.nodes[other];
+      if (node.region >= 0) continue;
+      near.push({ other, km: kmBetween(here[0], here[1], node.lng, node.lat, atlas.measure) });
+    }
+    near.sort((one, other) => one.km - other.km || one.other - other.other);
+    known = near.slice(0, OFFINGS_TRIED).some(({ other }) => openWater(atlas, here, [sea.nodes[other].lng, sea.nodes[other].lat]));
+    sea.sees.set(at, known);
+  }
+  return known;
+};
+
+// The harbours of a country grouped by the water they lie on, as far as it shows from the coast itself: two of them
+// are on one water where the course between the places off them is open, each asked of the few nearest it. (A
+// country's coasts on two seas no strait of its own joins are two: Russia's on the Baltic and on the Caspian.) Returns
+// [[harbour index, ...], ...], each list in order, the lists by their first.
+const COAST_NEIGHBOURS = 5;
+export const coastsOf = (atlas, harbours) => {
+  const sea = harboursOf(atlas);
+  const all = [...harbours].sort((one, other) => one - other);
+  const places = new Map(all.map((at) => [at, offshoreOf(atlas, sea.nodes[at])]));
+  const group = new Map(all.map((at) => [at, at]));
+  const find = (at) => {
+    let root = at;
+    while (group.get(root) !== root) root = group.get(root);
+    group.set(at, root);
+    return root;
+  };
+  for (const at of all) {
+    const here = places.get(at);
+    const near = all.filter((other) => other !== at).map((other) => ({ other, km: kmBetween(here[0], here[1], places.get(other)[0], places.get(other)[1], atlas.measure) }))
+      .sort((one, other) => one.km - other.km || one.other - other.other).slice(0, COAST_NEIGHBOURS);
+    for (const { other } of near) {
+      const a = find(at);
+      const b = find(other);
+      if (a === b) continue;
+      if (openWater(atlas, here, places.get(other))) group.set(a > b ? a : b, a > b ? b : a);
+    }
+  }
+  const lists = new Map();
+  for (const at of all) (lists.get(find(at)) ?? lists.set(find(at), []).get(find(at))).push(at);
+  return [...lists.values()].sort((one, other) => one[0] - other[0]);
+};
+
+// The harbour a place at sea makes for when it has nowhere else to go: the nearest it has open water to, of those
+// that are harbours (joinsSea).
 export const nearestHarbour = (atlas, lng, lat, wanted = () => true) => {
   const sea = harboursOf(atlas);
   const across = atlas.measure.flat ? 1 : Math.max(0.05, cosineOfDegrees(lat));

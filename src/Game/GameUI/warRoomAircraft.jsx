@@ -16,7 +16,7 @@
 // through runtime/warRoomWrites.js.
 
 import React, { useEffect, useRef } from "react";
-import { AIR_STRIKE_RADIUS_LEAST, AIR_STRIKE_RADIUS_MOST, AIR_STRIKE_RADIUS_STEP } from "../../runtime/fronts/airStrike.js";
+import { AIR_STRIKE_RADIUS_LEAST, AIR_STRIKE_RADIUS_MOST } from "../../runtime/fronts/airStrike.js";
 import { useWarRoom } from "../Map/warRoomStore.js";
 import { placeName } from "./warRoomData.js";
 import { besideRailStyle } from "./warRoomFortify.jsx";
@@ -80,70 +80,31 @@ const Heading = ({ children, style = null }) => (
   </div>
 );
 
-// The strike radius, a slider. "make the bombing radius be a slider not buttons, and dont have it actually say how
-// big it is, just the visual circle" (the owner, 2026-11-09): no figure beside it, and its size is told only by the
-// circles on the map, which follow it as it moves (onRadius). While it is pointed at, held or focused, the map shows
-// a circle of the radius set even where nothing is aimed (onSizing: WarRoomMarks.jsx); a strike waiting is ordered
-// again with it only once it is let go (onRadiusSet), not at every step it passes.
-const RadiusSlider = ({ radius, disabled, onRadius, onRadiusSet, onSizing }) => {
-  const slider = useRef(null);
-  const pointing = useRef(false);
-  const holding = useRef(false);
-  // (The latest handlers, for a release the window hears and for the slider taken away while it was being set.)
-  const latest = useRef({ onRadiusSet, onSizing });
-  useEffect(() => {
-    latest.current = { onRadiusSet, onSizing };
-  }, [onRadiusSet, onSizing]);
-  const valueOf = () => Number(slider.current?.value);
-  useEffect(() => () => latest.current.onSizing(false), []);
-  // A drag may end off the slider: the window hears it let go.
-  const hold = () => {
-    holding.current = true;
-    onSizing(true);
-    const letGo = () => {
-      window.removeEventListener("pointerup", letGo);
-      window.removeEventListener("pointercancel", letGo);
-      holding.current = false;
-      latest.current.onRadiusSet(valueOf());
-      if (!pointing.current) latest.current.onSizing(false);
-    };
-    window.addEventListener("pointerup", letGo);
-    window.addEventListener("pointercancel", letGo);
-  };
-  return (
-    <input
-      ref={slider}
-      type="range"
-      aria-label="Strike radius"
-      data-oh-war-room-strike-radius=""
-      min={AIR_STRIKE_RADIUS_LEAST}
-      max={AIR_STRIKE_RADIUS_MOST}
-      step={AIR_STRIKE_RADIUS_STEP}
-      value={radius}
-      disabled={disabled}
-      onChange={(event) => onRadius(Number(event.target.value))}
-      onPointerDown={hold}
-      onPointerEnter={() => {
-        pointing.current = true;
-        onSizing(true);
-      }}
-      onPointerLeave={() => {
-        pointing.current = false;
-        if (!holding.current) onSizing(false);
-      }}
-      onFocus={() => {
-        if (!pointing.current && !holding.current) onSizing(true);
-      }}
-      onKeyDown={() => onSizing(true)}
-      onKeyUp={() => onRadiusSet(valueOf())}
-      onBlur={() => {
-        if (!pointing.current && !holding.current) onSizing(false);
-        onRadiusSet(valueOf());
-      }}
-      style={{ accentColor: AMBER, cursor: disabled ? "default" : "pointer", margin: 0, width: "100%" }}
-    />
-  );
-};
+// How wide a strike's bombs are spread: three keys. "make it so they dont have those circles or radius stuff" (the
+// owner, 2026-12-07): no slider, no figure and no circle on the map; tight is deadlier, wide touches more.
+export const STRIKE_SPREADS = Object.freeze([
+  { key: "tight", radius: AIR_STRIKE_RADIUS_LEAST },
+  { key: "normal", radius: 1 },
+  { key: "wide", radius: AIR_STRIKE_RADIUS_MOST },
+]);
+const SpreadWord = ({ spread }) => (spread === "tight" ? <>Tight</> : spread === "wide" ? <>Wide</> : <>Normal</>);
+const spreadOf = (radius) => (radius < 0.8 ? "tight" : radius > 1.4 ? "wide" : "normal");
+const SpreadKeys = ({ radius, disabled, onRadiusSet }) => (
+  <div role="radiogroup" aria-label="Strike spread" data-oh-war-room-strike-spread="" style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
+    {STRIKE_SPREADS.map((entry) => (
+      <button
+        key={entry.key}
+        type="button"
+        role="radio"
+        className="oh-tap"
+        aria-checked={spreadOf(radius) === entry.key}
+        disabled={disabled}
+        onClick={() => onRadiusSet(entry.radius)}
+        style={smallKey(spreadOf(radius) === entry.key, disabled)}
+      ><SpreadWord spread={entry.key} /></button>
+    ))}
+  </div>
+);
 
 //   wings      the player's air units (runtime/fronts/airStrikeOps.js airUnitsOf); picked, the id of the one picked out
 //   kind       what a click on the map is to strike: "troops", "structure" or "city"
@@ -198,7 +159,6 @@ export const AircraftPlate = ({ isMobile, wings, picked, kind, kinds = STRIKE_KI
       {wing && (
         <>
           {wing.pending && <div style={softText}>It joins your order of battle when time next passes; it takes orders then.</div>}
-          <div style={softText}>It reaches {reach.toLocaleString()} km from its base.</div>
           <Heading>Strike</Heading>
           <div role="radiogroup" aria-label="What to strike" style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
             {kinds.map((entry) => (
@@ -215,12 +175,7 @@ export const AircraftPlate = ({ isMobile, wings, picked, kind, kinds = STRIKE_KI
               ><KindKey kind={entry} /></button>
             ))}
           </div>
-          {blast > 0 && (
-            <>
-              <RadiusSlider radius={radius} disabled={radiusLocked || wing.pending} onRadius={onRadius} onRadiusSet={onRadiusSet} onSizing={onSizing} />
-              <div style={softText}>Smaller is deadlier; wider touches more, each less.</div>
-            </>
-          )}
+          {blast > 0 && <SpreadKeys radius={radius} disabled={radiusLocked || wing.pending} onRadiusSet={(value) => { onRadius(value); onRadiusSet(value); }} />}
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
             <button type="button" className="oh-tap" aria-pressed={aiming} disabled={off} data-oh-war-room-aim-key="" onClick={onAim} style={smallKey(aiming, off)}>{aiming ? <>Cancel</> : <>Choose target</>}</button>
             {wing.order && <button type="button" className="oh-tap" disabled={locked} onClick={() => onCallOff(wing.id)} style={smallKey(false, locked)}>Call off</button>}

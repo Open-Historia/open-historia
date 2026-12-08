@@ -272,7 +272,7 @@ import { buildStaffLines } from "../../runtime/forces/engineer.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
 import { foretoldOf } from "./forcesTurn.js";
-import { applyTurnForces, forcesAllowed, forcesForecastBetween, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, treeWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
+import { applyTurnForces, berthedWorldForces, forcesAllowed, forcesForecastBetween, forcesOn, forcesSetting, forecastTurnForces, onOldBattlefields, rehearseForces, scenarioFrontForces, seatedWorldForces, treeWorldForces, withForcesWar, withTurnForces, worldForces } from "./forcesApply.js";
 import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
@@ -13831,6 +13831,22 @@ export const maybeBeginForces = async ({ move = false } = {}) => {
         if (!sameGame() || !unconverted(current) || normalizeForces(current.forces).formations.length !== normalizeForces(world.forces).formations.length) return null;
         written = true;
         return { ...current, forces: { ...converted, formations: normalizeForces(current.forces).formations } };
+      });
+      return written ? true : null;
+    }
+    // A game whose fleets were kept before a harbour had to open on real water has them looked over once: one lying on
+    // land, or in a gap of the map, is moved to its country's nearest harbour (runtime/forces/begin.js berthFleets).
+    const unberthed = (candidate) => begun(candidate) && normalizeForces(candidate.forces).berthed < 1;
+    if (unberthed(world)) {
+      const berthed = await berthedWorldForces({ world, game: bundle.game, campaignId, loadRegions: createRenderedRegionsReader() });
+      if (!berthed) return "later";
+      if (!sameGame()) return null;
+      let written = false;
+      await mutateWorldState((current) => {
+        if (!sameGame() || !unberthed(current) || normalizeForces(current.forces).fleets.length !== normalizeForces(world.forces).fleets.length) return null;
+        written = true;
+        const now = normalizeForces(current.forces);
+        return { ...current, forces: { ...now, fleets: berthed.fleets, formations: now.formations.filter((formation) => berthed.formations.some((kept) => kept.id === formation.id)), seas: berthed.seas, berthed: berthed.berthed } };
       });
       return written ? true : null;
     }
