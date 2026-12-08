@@ -56,7 +56,7 @@ test("Conversation picker is a low-chrome ledger and preserves contact maintenan
 
 test("The box has no words in it; the microphone sits inside it and steps aside for typed words", () => {
   const mic = read("./AdvisorMic.jsx");
-  assert.match(advisor, /<div className="oh-advisor-composer-field">\s*<textarea\s+className="oh-advisor-composer-input"/);
+  assert.match(advisor, /<div className="oh-advisor-composer-field">\s*<textarea(?: data-oh-part="[\w.]+")?\s+className="oh-advisor-composer-input"/);
   assert.match(advisor, /placeholder=\{recipientUnavailableReason \|\| undefined\}/, "only why a contact cannot be written to");
   assert.doesNotMatch(advisor, /Ask your advisor…/);
   assert.match(advisor, /setTyped\(Boolean\(e\.target\.value\.trim\(\)\)\);/);

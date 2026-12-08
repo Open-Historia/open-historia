@@ -212,7 +212,7 @@ const Bar = ({ value, color }) => (
 );
 
 const Pill = ({ children, color, bg, title }) => (
-  <span
+  <span data-oh-part="projects.pill"
     title={title}
     style={{
       backgroundColor: bg,
@@ -231,7 +231,7 @@ const Pill = ({ children, color, bg, title }) => (
 );
 
 const Chip = ({ active, children, onClick, title }) => (
-  <button
+  <button data-oh-part="projects.chip"
     type="button"
     className="oh-tap-row"
     title={title}
@@ -401,7 +401,7 @@ const FundingSwitch = ({ busy, onSelect, value }) => (
     {FUNDING_OPTIONS.map((option) => {
       const active = value === option.key;
       return (
-        <button
+        <button data-oh-part="projects.funding"
           key={option.key}
           type="button"
           className="oh-tap"
@@ -565,7 +565,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
   })();
 
   return (
-    <div style={cardStyle}>
+    <div data-oh-part="projects.card" style={cardStyle}>
       <div style={{ alignItems: "baseline", display: "flex", gap: "0.4rem", justifyContent: "space-between" }}>
         <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.35rem", minWidth: 0 }}>
           <span aria-hidden="true">{project.kind === "operation" ? "⚔" : "🔬"}</span>
@@ -664,7 +664,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
       )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.6rem" }}>
-        <button
+        <button data-oh-part="projects.askAdvisor"
           type="button"
           className="oh-tap-row"
           style={ghostButtonStyle}
@@ -673,7 +673,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
           🧭 {mine ? "Ask advisor" : "What do we know?"}
         </button>
         {!mine && open && (
-          <button type="button" className="oh-tap-row" style={ghostButtonStyle} onClick={() => onAskAdvisor(buildCounterPrompt(project, ownerLabel))}>
+          <button data-oh-part="projects.counter" type="button" className="oh-tap-row" style={ghostButtonStyle} onClick={() => onAskAdvisor(buildCounterPrompt(project, ownerLabel))}>
             ⚖ Our options
           </button>
         )}
@@ -683,7 +683,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
           </button>
         )}
         {project.eventIds.length > 0 && (
-          <button type="button" className="oh-tap-row" style={ghostButtonStyle} onClick={() => onToggleExpand(project.id)}>
+          <button data-oh-part="projects.expand" type="button" className="oh-tap-row" style={ghostButtonStyle} onClick={() => onToggleExpand(project.id)}>
             {expanded ? "▾" : "▸"} Activity ({project.eventIds.length})
           </button>
         )}
@@ -702,7 +702,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
         }}
         >
           {flags.planning ? (
-            <button type="button" className="oh-tap-row" disabled={busy || planning} style={{ ...accentButtonStyle, opacity: busy || planning ? 0.5 : 1 }} onClick={() => onPlan(project)}>
+            <button data-oh-part="projects.plan" type="button" className="oh-tap-row" disabled={busy || planning} style={{ ...accentButtonStyle, opacity: busy || planning ? 0.5 : 1 }} onClick={() => onPlan(project)}>
               {planning ? uiString("Planning…") : uiString("Plan it")}
             </button>
           ) : (
@@ -710,7 +710,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
           )}
           <label style={{ display: "flex", alignItems: "center", gap: "0.3rem", fontSize: "0.68rem", color: "rgba(255,255,255,0.7)" }}>
             {uiString("Visibility")}
-            <select
+            <select data-oh-part="projects.visibility"
               className="oh-tap-row"
               aria-label={uiString("Project visibility")}
               value={project.secrecy || "public"}
@@ -723,7 +723,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
               <option value="covert">{uiString("Covert")}</option>
             </select>
           </label>
-          <button
+          <button data-oh-part="projects.abandon"
             type="button"
             className="oh-tap-row"
             disabled={busy}
@@ -771,7 +771,7 @@ const ProjectCard = memo(({ project, fundingMode, displayCurrency, eventTitles, 
 // ---- a new project: a name, a goal, one request for its plan ------------------------
 
 const PlanCard = ({ draft, owner, fundingMode, displayCurrency, busy, onStart, onDiscard }) => (
-  <div style={{ ...cardStyle, border: `1px solid ${ACCENT_EDGE}`, marginTop: "0.55rem" }}>
+  <div data-oh-part="projects.planCard" style={{ ...cardStyle, border: `1px solid ${ACCENT_EDGE}`, marginTop: "0.55rem" }}>
     <div style={{ alignItems: "baseline", display: "flex", gap: "0.4rem" }}>
       <span aria-hidden="true">{draft.kind === "operation" ? "⚔" : "🔬"}</span>
       <span data-no-translate style={{ fontSize: "0.86rem", fontWeight: 700, wordBreak: "break-word" }}>{draft.name}</span>
@@ -782,7 +782,7 @@ const PlanCard = ({ draft, owner, fundingMode, displayCurrency, busy, onStart, o
     <PlanFacts plan={draft.plan} owner={owner} displayCurrency={displayCurrency} costShown={fundingMode === "nonmonetary"} />
     <Milestones plan={draft.plan} />
     <div style={{ display: "flex", gap: "0.4rem", marginTop: "0.65rem" }}>
-      <button type="button" className="oh-tap-row" disabled={busy} style={{ ...accentButtonStyle, opacity: busy ? 0.5 : 1 }} onClick={onStart}>
+      <button data-oh-part="projects.start" type="button" className="oh-tap-row" disabled={busy} style={{ ...accentButtonStyle, opacity: busy ? 0.5 : 1 }} onClick={onStart}>
         {uiString("Start")}
       </button>
       <button type="button" className="oh-tap-row" disabled={busy} style={{ ...ghostButtonStyle, opacity: busy ? 0.5 : 1 }} onClick={onDiscard}>
@@ -851,7 +851,7 @@ const NewProject = ({ owner, fundingMode, displayCurrency, onStarted, writeOps }
 
   if (!open) {
     return (
-      <button type="button" className="oh-tap-row" style={{ ...accentButtonStyle, alignSelf: "flex-start" }} onClick={() => setOpen(true)}>
+      <button data-oh-part="projects.new" type="button" className="oh-tap-row" style={{ ...accentButtonStyle, alignSelf: "flex-start" }} onClick={() => setOpen(true)}>
         ＋ {uiString("New project")}
       </button>
     );
@@ -861,7 +861,7 @@ const NewProject = ({ owner, fundingMode, displayCurrency, onStarted, writeOps }
     <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "0.4rem" }}>
       {!draft && (
         <>
-          <input
+          <input data-oh-part="projects.newName"
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder={uiString("Name")}
@@ -870,7 +870,7 @@ const NewProject = ({ owner, fundingMode, displayCurrency, onStarted, writeOps }
             disabled={planning}
             style={inputStyle}
           />
-          <textarea
+          <textarea data-oh-part="projects.newPurpose"
             value={goal}
             onChange={(event) => setGoal(event.target.value)}
             placeholder={uiString("What is it for?")}
@@ -881,7 +881,7 @@ const NewProject = ({ owner, fundingMode, displayCurrency, onStarted, writeOps }
             style={{ ...inputStyle, resize: "vertical" }}
           />
           <div style={{ alignItems: "center", display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-            <button type="button" className="oh-tap-row" disabled={!name.trim() || planning} style={{ ...accentButtonStyle, opacity: !name.trim() || planning ? 0.5 : 1 }} onClick={plan}>
+            <button data-oh-part="projects.newPlan" type="button" className="oh-tap-row" disabled={!name.trim() || planning} style={{ ...accentButtonStyle, opacity: !name.trim() || planning ? 0.5 : 1 }} onClick={plan}>
               {planning ? uiString("Planning…") : uiString("Plan it")}
             </button>
             <button type="button" className="oh-tap-row" disabled={planning} style={ghostButtonStyle} onClick={() => { reset(); setOpen(false); }}>
@@ -893,7 +893,7 @@ const NewProject = ({ owner, fundingMode, displayCurrency, onStarted, writeOps }
       )}
       <label style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.72rem", color: "rgba(255,255,255,0.7)" }}>
         {uiString("Project visibility")}
-        <select
+        <select data-oh-part="projects.newVisibility"
           value={secrecyChoice}
           onChange={(event) => setSecrecyChoice(event.target.value)}
           disabled={planning || saving}
@@ -1075,10 +1075,10 @@ const TagMenuBody = ({ id, maxHeight, onClear, onToggle, selected, tags }) => {
   };
 
   return (
-    <div id={id} style={{ ...tagMenuBoxStyle, maxHeight }}>
+    <div data-oh-part="projects.tagMenu" id={id} style={{ ...tagMenuBoxStyle, maxHeight }}>
       <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", flexShrink: 0, gap: "0.35rem", padding: "0.35rem" }}>
         {searchable && (
-          <input
+          <input data-oh-part="projects.tagSearch"
             ref={searchRef}
             className="oh-tap-row"
             value={needle}
@@ -1112,7 +1112,7 @@ const TagMenuBody = ({ id, maxHeight, onClear, onToggle, selected, tags }) => {
             every tag down under the pointer. Disabled, a button that had the
             focus as it went dead takes the keyboard with it in some browsers:
             no key reaches the page at all, Escape included. */}
-        <button
+        <button data-oh-part="projects.tagClear"
           type="button"
           className="oh-tap-row"
           aria-disabled={noneTicked}
@@ -1155,7 +1155,7 @@ const TagMenuBody = ({ id, maxHeight, onClear, onToggle, selected, tags }) => {
           {shown.map((tag) => {
             const checked = ticked.has(tag);
             return (
-              <button
+              <button data-oh-part="projects.tagOption"
                 key={tag}
                 type="button"
                 role="menuitemcheckbox"
@@ -1248,7 +1248,7 @@ const TagMenu = ({ maxHeight, onClear, onOpenChange, onToggle, open, selected, t
 
   return (
     <div ref={rootRef} onBlur={closeWhenFocusLeaves} style={{ display: "flex" }}>
-      <button
+      <button data-oh-part="projects.tagButton"
         ref={buttonRef}
         type="button"
         className="oh-tap-row"
@@ -1654,12 +1654,12 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   );
 
   return (
-    <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
+    <div data-oh-part="projects.window" style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
       <div style={scrollAsOne
         ? { display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.22) transparent" }
         : { display: "contents" }}
       >
-      <div style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "0.5rem", padding: "0.6rem 1rem 0.7rem" }}>
+      <div data-oh-part="projects.toolbar" style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "0.5rem", padding: "0.6rem 1rem 0.7rem" }}>
         <NewProject owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} writeOps={writeOps} onStarted={() => setShowClosed(false)} />
         <div
           style={{ color: "rgba(255,255,255,0.5)", display: "flex", flexWrap: "wrap", fontSize: "0.68rem", gap: "0.6rem" }}
@@ -1685,7 +1685,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
               <span style={{ color: "rgba(255,255,255,0.35)", display: "flex", left: "0.55rem", position: "absolute", top: "50%", transform: "translateY(-50%)" }}>
                 <SearchIcon />
               </span>
-              <input
+              <input data-oh-part="projects.search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search projects…"
@@ -1694,7 +1694,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
               />
             </div>
             <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.35rem", position: "relative" }}>
-              <select className="oh-tap-row" value={sortKey} onChange={(event) => setSortKey(event.target.value)} style={selectStyle} data-no-translate>
+              <select data-oh-part="projects.showClosed" className="oh-tap-row" value={sortKey} onChange={(event) => setSortKey(event.target.value)} style={selectStyle} data-no-translate>
                 {PROJECT_SORTS.map((sort) => (
                   <option key={sort.key} value={sort.key} style={{ backgroundColor: "#18181b" }}>{sort.label}</option>
                 ))}
@@ -1723,7 +1723,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
       {!inSharedGame() && (hasClosedBoardRecords || visibleArchive.length > 0) && (
         <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", flexWrap: "wrap", gap: "0.45rem", padding: "0.45rem 1rem" }}>
           {hasClosedBoardRecords && (
-            <button type="button" disabled={archiveBusy} onClick={archiveClosed} style={{ ...selectStyle, cursor: archiveBusy ? "wait" : "pointer" }}>
+            <button data-oh-part="projects.archive" type="button" disabled={archiveBusy} onClick={archiveClosed} style={{ ...selectStyle, cursor: archiveBusy ? "wait" : "pointer" }}>
               {uiString("Archive closed projects")}
             </button>
           )}
@@ -1736,13 +1736,13 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
       )}
       {!inSharedGame() && archiveOpen && visibleArchive.length > 0 && (
         <div style={{ borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.45rem", padding: "0.5rem 1rem" }}>
-          <select aria-label={uiString("Archived project to restore")} value={archiveSelection} onChange={(event) => setArchiveSelection(event.target.value)} style={{ ...selectStyle, flex: 1, minWidth: "10rem" }}>
+          <select data-oh-part="projects.archivedPick" aria-label={uiString("Archived project to restore")} value={archiveSelection} onChange={(event) => setArchiveSelection(event.target.value)} style={{ ...selectStyle, flex: 1, minWidth: "10rem" }}>
             <option value="">{uiString("Select archived project...")}</option>
             {visibleArchive.map((entry) => (
               <option key={entry.id} value={entry.id}>{entry.project.name} ({entry.priorStatus || entry.project.status})</option>
             ))}
           </select>
-          <button type="button" disabled={archiveBusy || !archiveSelection || projects.length >= PROJECT_BOARD_LIMIT} onClick={restoreArchived} style={{ ...selectStyle, cursor: "pointer" }}>
+          <button data-oh-part="projects.restore" type="button" disabled={archiveBusy || !archiveSelection || projects.length >= PROJECT_BOARD_LIMIT} onClick={restoreArchived} style={{ ...selectStyle, cursor: "pointer" }}>
             {uiString("Restore selected")}
           </button>
           <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.65rem" }}>

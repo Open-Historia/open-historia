@@ -473,7 +473,7 @@ const focusMapOnBounds = (mapRef, bounds) => {
 // An event that tells of missiles or a bombing run (runtime/strikes.js): the
 // map plays them again from here, the camera turned to where they fly.
 const StrikePill = ({ onWatch }) => (
-    <button
+    <button data-oh-part="events.strike"
     type="button"
     className="oh-tap-row"
     title="Play this on the map again"
@@ -584,7 +584,7 @@ const MetricPill = ({ children, icon = null, tone = "default", onClick = null, a
     // With onClick the pill is a real button (the map-changes pill opens its list).
     const Tag = onClick ? "button" : "span";
     return (
-        <Tag
+        <Tag data-oh-part="events.pill"
         type={onClick ? "button" : undefined}
         className={onClick ? "oh-tap-row" : undefined}
         onClick={onClick ?? undefined}
@@ -611,7 +611,7 @@ const MetricPill = ({ children, icon = null, tone = "default", onClick = null, a
 };
 
 const TagPill = ({ children }) => (
-    <span
+    <span data-oh-part="events.tag"
     style={{
         background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))",
                                    border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))",
@@ -651,7 +651,7 @@ const ghostButtonStyle = {
 const LINK_GLYPHS = { polity: "⚑", region: "⌖", city: "●", unit: "⛊", structure: "▣", sea: "≈" };
 
 const LinkPill = ({ link, onFocus }) => (
-    <button
+    <button data-oh-part="events.link"
     type="button"
     className="oh-tap-row"
     title={`Show ${link.label} on the map`}
@@ -682,8 +682,8 @@ const LinkPill = ({ link, onFocus }) => (
 const EventDocument = ({ report }) => {
     const [open, setOpen] = useState(false);
     return (
-        <div style={{ background: "rgba(251,191,36,0.05)", border: "1px solid rgba(251,191,36,0.18)", borderRadius: "12px", overflow: "hidden" }}>
-        <button
+        <div data-oh-part="events.document" style={{ background: "rgba(251,191,36,0.05)", border: "1px solid rgba(251,191,36,0.18)", borderRadius: "12px", overflow: "hidden" }}>
+        <button data-oh-part="events.documentToggle"
         type="button"
         className="oh-tap-row"
         onClick={() => setOpen((value) => !value)}
@@ -723,7 +723,7 @@ const EventQuotation = ({ quote, compact = false }) => {
     if (!entry) return null;
     const attribution = [entry.speaker, entry.role].filter(Boolean).join(", ");
     return (
-        <div
+        <div data-oh-part="events.quote"
         data-event-quotation="true"
         style={{
             borderLeft: "2px solid rgba(148,163,184,0.42)",
@@ -750,7 +750,7 @@ const FiledEventsSection = ({ events }) => {
     if (!events.length) return null;
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-        <button
+        <button data-oh-part="events.filedToggle"
         type="button"
         className="oh-tap-row"
         onClick={() => setOpen((value) => !value)}
@@ -760,7 +760,7 @@ const FiledEventsSection = ({ events }) => {
         <span>{open ? "▴" : "▾"} {events.length} event{events.length === 1 ? "" : "s"} kept off the timeline</span>
         </button>
         {open && events.map((event) => (
-            <div
+            <div data-oh-part="events.filedCard"
             key={`filed-${event.title}`}
             style={{ border: "1px dashed rgba(255,255,255,0.14)", borderRadius: "16px", opacity: 0.6, overflow: "hidden" }}
             >
@@ -806,7 +806,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
     const filed = event.filed && typeof event.filed === "object" ? event.filed : null;
 
     return (
-        <div
+        <div data-oh-part="events.card"
         style={{
             background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.045))",
             border: filed ? "1px dashed rgba(255,255,255,0.14)" : "1px solid rgba(255,255,255,0.08)",
@@ -817,7 +817,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         }}
         >
         {filed && <FiledNote fate={filed.fate} note={filed.note} />}
-        <div
+        <div data-oh-part="events.cardHeader"
         style={{
             alignItems: "center",
             background: "var(--oh-ui-overlay-header, rgba(255,255,255,0.02))",
@@ -856,7 +856,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
             </div>
         )}
         {showMapChanges && mapChanges.length > 0 && (
-            <div style={{ background: "rgba(96,165,250,0.06)", border: "1px solid rgba(96,165,250,0.18)", borderRadius: "12px", display: "grid", gap: "0.3rem", padding: "0.55rem 0.7rem" }}>
+            <div data-oh-part="events.cardChanges" style={{ background: "rgba(96,165,250,0.06)", border: "1px solid rgba(96,165,250,0.18)", borderRadius: "12px", display: "grid", gap: "0.3rem", padding: "0.55rem 0.7rem" }}>
             <div style={{ color: "#bfdbfe", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>What changed on the map</div>
             {mapChanges.map((change, index) => (
                 <div key={`${event.id}-change-${index}`} style={{ color: "rgba(228,228,231,0.86)", display: "flex", fontSize: "0.74rem", gap: "0.45rem", lineHeight: 1.45 }}>
@@ -867,7 +867,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
             </div>
         )}
 
-        <div data-no-translate={written} style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.82rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
+        <div data-oh-part="events.cardTitle" data-no-translate={written} style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.82rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
         {event.title}
         </div>
 
@@ -911,15 +911,15 @@ const InteractiveOfferStrip = () => {
         }
     };
     return (
-        <div style={{ alignItems: "center", background: "rgba(250,204,21,0.08)", border: "1px solid rgba(250,204,21,0.45)", borderRadius: "12px", display: "flex", flexWrap: "wrap", gap: "0.5rem", padding: "0.55rem 0.7rem" }}>
+        <div data-oh-part="events.offer" style={{ alignItems: "center", background: "rgba(250,204,21,0.08)", border: "1px solid rgba(250,204,21,0.45)", borderRadius: "12px", display: "flex", flexWrap: "wrap", gap: "0.5rem", padding: "0.55rem 0.7rem" }}>
             <div style={{ flex: "1 1 12rem", minWidth: 0 }}>
                 <div style={{ color: "#fde047", fontSize: "0.74rem", fontWeight: 800 }}>⚡ Interactive event</div>
                 <div style={{ color: "rgba(254,249,195,0.72)", fontSize: "0.68rem", lineHeight: 1.4 }}>Play this moment out as a scene: you make the moves, and how it ends goes into the record.</div>
             </div>
-            <button type="button" className="oh-tap-row" onClick={openInteractiveEvent} style={{ background: "#facc15", border: "none", borderRadius: "8px", color: "#1c1917", cursor: "pointer", fontSize: "0.72rem", fontWeight: 800, padding: "0.4rem 0.75rem" }}>
+            <button data-oh-part="events.offerPlay" type="button" className="oh-tap-row" onClick={openInteractiveEvent} style={{ background: "#facc15", border: "none", borderRadius: "8px", color: "#1c1917", cursor: "pointer", fontSize: "0.72rem", fontWeight: 800, padding: "0.4rem 0.75rem" }}>
                 Play it out
             </button>
-            <button type="button" className="oh-tap-row" onClick={letPass} disabled={passing} title="Let the moment pass as it happened — free" style={{ ...ghostButtonStyle, opacity: passing ? 0.6 : 1, padding: "0.4rem 0.75rem" }}>
+            <button data-oh-part="events.offerPass" type="button" className="oh-tap-row" onClick={letPass} disabled={passing} title="Let the moment pass as it happened — free" style={{ ...ghostButtonStyle, opacity: passing ? 0.6 : 1, padding: "0.4rem 0.75rem" }}>
                 {passing ? "Letting it pass…" : "Let it pass"}
             </button>
         </div>
@@ -939,8 +939,8 @@ const EngineChangesNote = ({ receipt }) => {
     const summary = useMemo(() => describeReceiptForPlayer(receipt), [receipt]);
     if (!summary) return null;
     return (
-        <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "12px", marginTop: "0.75rem", overflow: "hidden" }}>
-        <button
+        <div data-oh-part="events.engineNote" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "12px", marginTop: "0.75rem", overflow: "hidden" }}>
+        <button data-oh-part="events.engineNoteToggle"
         type="button"
         className="oh-tap-row"
         onClick={() => setOpen((value) => !value)}
@@ -976,7 +976,7 @@ const EngineChangesNote = ({ receipt }) => {
 };
 
 const EmptyPanelState = ({ text }) => (
-    <div
+    <div data-oh-part="events.empty"
     style={{
         alignItems: "center",
         background: "rgba(255,255,255,0.03)",
@@ -1009,7 +1009,7 @@ const PanelChrome = ({
     const hasHeaderText = Boolean(eyebrow || title || subtitle);
 
     return (
-        <div
+        <div data-oh-part="panel.window"
         style={{
             ...panelSurface,
             bottom: isOpen ? `calc(4.9rem + ${SAFE_BOTTOM})` : "-34rem",
@@ -1028,7 +1028,7 @@ const PanelChrome = ({
             transition: "bottom 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease",
         }}
         >
-        <div
+        <div data-oh-part="panel.header"
         style={{
             borderBottom: hasHeaderText ? "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))" : "none",
             flexShrink: 0,
@@ -1039,17 +1039,17 @@ const PanelChrome = ({
         {hasHeaderText && (
             <div style={{ minWidth: 0 }}>
             {eyebrow && (
-                <div style={{ color: "rgba(147,197,253,0.75)", fontSize: "0.64rem", fontWeight: 700, letterSpacing: "0.14em", marginBottom: "0.12rem", textTransform: "uppercase" }}>
+                <div data-oh-part="panel.eyebrow" style={{ color: "rgba(147,197,253,0.75)", fontSize: "0.64rem", fontWeight: 700, letterSpacing: "0.14em", marginBottom: "0.12rem", textTransform: "uppercase" }}>
                 {eyebrow}
                 </div>
             )}
             {title && (
-                <div style={{ color: "rgba(255,255,255,0.96)", fontSize: "1rem", fontWeight: 700 }}>
+                <div data-oh-part="panel.title" style={{ color: "rgba(255,255,255,0.96)", fontSize: "1rem", fontWeight: 700 }}>
                 {title}
                 </div>
             )}
             {subtitle && (
-                <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.75rem", lineHeight: "1.45", marginTop: "0.12rem" }}>
+                <div data-oh-part="panel.subtitle" style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.75rem", lineHeight: "1.45", marginTop: "0.12rem" }}>
                 {subtitle}
                 </div>
             )}
@@ -1086,7 +1086,7 @@ const PanelChrome = ({
         </div>
         </div>
 
-        <div style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.85rem", minHeight: 0, overflowY: "auto", padding: "0.95rem 1.25rem 1.25rem", scrollbarWidth: "none" }}>
+        <div data-oh-part="panel.body" style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.85rem", minHeight: 0, overflowY: "auto", padding: "0.95rem 1.25rem 1.25rem", scrollbarWidth: "none" }}>
         {children}
         </div>
         </div>
@@ -1127,7 +1127,7 @@ const RequestsTodayCaption = () => {
     // With no request limit there is no allowance to run short of.
     const nearlyOut = !day.noLimit && day.left <= Math.max(3, Math.ceil(day.limit * 0.1));
     return (
-        <div
+        <div data-oh-part="timeSkip.requestsToday"
         title="Counted on this device since midnight Pacific time. Change what the game spends in Settings → AI → AI requests."
         style={{ color: nearlyOut ? "#fbbf24" : "rgba(255,255,255,0.42)", fontSize: "0.68rem", lineHeight: 1.45, marginTop: "0.45rem", textAlign: "center", width: "12.5rem" }}
         >
@@ -1232,7 +1232,7 @@ const SkipProgressRow = ({ label, onCancel, startedAt = 0 }) => {
     const activity = progress.request ? REQUEST_ACTIVITY_TEXTS[progress.request.state] : "";
 
     return (
-        <div
+        <div data-oh-part="timeSkip.progress"
         style={{
             background: "rgba(255,255,255,0.04)",
             border: "1px solid rgba(255,255,255,0.08)",
@@ -1257,7 +1257,7 @@ const SkipProgressRow = ({ label, onCancel, startedAt = 0 }) => {
             </span>
         )}
         {onCancel && (
-            <button
+            <button data-oh-part="timeSkip.cancel"
             type="button"
             className="oh-tap-row"
             onClick={onCancel}
@@ -1393,7 +1393,7 @@ const HeldTurnNotice = ({ held, isRetrying, progressLabel, onRetry, onDiscard, o
     const notice = HELD_NOTICE[held.kind];
     if (!notice) return null;
     return (
-        <div
+        <div data-oh-part="timeSkip.heldNotice"
         style={{
             background: "rgba(120,53,15,0.28)",
             border: "1px solid rgba(251,191,36,0.35)",
@@ -1418,20 +1418,20 @@ const HeldTurnNotice = ({ held, isRetrying, progressLabel, onRetry, onDiscard, o
             </div>
         )}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-            <button type="button" className="oh-tap-row" disabled={isRetrying} onClick={() => onRetry()} style={heldButtonStyle(true, isRetrying)}>
+            <button data-oh-part="timeSkip.heldRetry" type="button" className="oh-tap-row" disabled={isRetrying} onClick={() => onRetry()} style={heldButtonStyle(true, isRetrying)}>
             {isRetrying ? ((notice.showProgress && progressLabel) || notice.retrying) : notice.retry}
             </button>
             {notice.canContinue && (
-                <button type="button" className="oh-tap-row" disabled={isRetrying} onClick={() => onRetry({ withoutFailedChecks: true })} style={heldButtonStyle(false, isRetrying)}>
+                <button data-oh-part="timeSkip.heldContinue" type="button" className="oh-tap-row" disabled={isRetrying} onClick={() => onRetry({ withoutFailedChecks: true })} style={heldButtonStyle(false, isRetrying)}>
                 Continue without them
                 </button>
             )}
             {notice.playerEvents && (
                 <>
-                <button type="button" className="oh-tap-row" disabled={isRetrying || typeof onRetryWholeSkip !== "function"} onClick={() => onRetryWholeSkip?.()} style={heldButtonStyle(false, isRetrying)}>
+                <button data-oh-part="timeSkip.heldRetryAll" type="button" className="oh-tap-row" disabled={isRetrying || typeof onRetryWholeSkip !== "function"} onClick={() => onRetryWholeSkip?.()} style={heldButtonStyle(false, isRetrying)}>
                 Retry the whole skip
                 </button>
-                <button type="button" className="oh-tap-row" disabled={isRetrying} onClick={() => onRetry({ keep: true })} style={heldButtonStyle(false, isRetrying)}>
+                <button data-oh-part="timeSkip.heldKeep" type="button" className="oh-tap-row" disabled={isRetrying} onClick={() => onRetry({ keep: true })} style={heldButtonStyle(false, isRetrying)}>
                 Keep it and move on
                 </button>
                 </>
@@ -1440,11 +1440,11 @@ const HeldTurnNotice = ({ held, isRetrying, progressLabel, onRetry, onDiscard, o
                 slow model can take minutes, and a cancelled one leaves the turn
                 held (simulationStatus.js attemptHeldTurn). */}
             {isRetrying && typeof onCancel === "function" ? (
-                <button type="button" className="oh-tap-row" onClick={onCancel} style={heldButtonStyle(false, false)}>
+                <button data-oh-part="timeSkip.heldCancel" type="button" className="oh-tap-row" onClick={onCancel} style={heldButtonStyle(false, false)}>
                 Cancel
                 </button>
             ) : notice.playerEvents ? null : (
-                <button type="button" className="oh-tap-row" disabled={isRetrying} onClick={onDiscard} style={heldButtonStyle(false, isRetrying)}>
+                <button data-oh-part="timeSkip.heldDiscard" type="button" className="oh-tap-row" disabled={isRetrying} onClick={onDiscard} style={heldButtonStyle(false, isRetrying)}>
                 Discard the turn
                 </button>
             )}
@@ -1579,9 +1579,9 @@ const TimelineSkipPanel = ({
         }}
         >
         {sceneInProgress && (
-            <div style={{ background: "rgba(250,204,21,0.1)", border: "1px solid rgba(250,204,21,0.5)", borderRadius: "10px", color: "#fef08a", fontSize: "0.72rem", lineHeight: 1.45, marginBottom: "0.6rem", padding: "0.5rem 0.6rem", textAlign: "center", width: "12.5rem" }}>
+            <div data-oh-part="timeSkip.sceneNote" style={{ background: "rgba(250,204,21,0.1)", border: "1px solid rgba(250,204,21,0.5)", borderRadius: "10px", color: "#fef08a", fontSize: "0.72rem", lineHeight: 1.45, marginBottom: "0.6rem", padding: "0.5rem 0.6rem", textAlign: "center", width: "12.5rem" }}>
                 ⚡ A scene is in progress. Time stands still until it ends or is set aside.
-                <button
+                <button data-oh-part="timeSkip.sceneOpen"
                 type="button"
                 className="oh-tap-row"
                 onClick={openInteractiveEvent}
@@ -1594,9 +1594,9 @@ const TimelineSkipPanel = ({
         {/* The offer outlives the reveal until the next skip replaces it; this
             says so where the skip is pressed. */}
         {!sceneInProgress && offeredInteractive && (
-            <div style={{ background: "rgba(250,204,21,0.07)", border: "1px solid rgba(250,204,21,0.35)", borderRadius: "10px", color: "#fef08a", fontSize: "0.72rem", lineHeight: 1.45, marginBottom: "0.6rem", padding: "0.5rem 0.6rem", textAlign: "center", width: "12.5rem" }}>
+            <div data-oh-part="timeSkip.offerNote" style={{ background: "rgba(250,204,21,0.07)", border: "1px solid rgba(250,204,21,0.35)", borderRadius: "10px", color: "#fef08a", fontSize: "0.72rem", lineHeight: 1.45, marginBottom: "0.6rem", padding: "0.5rem 0.6rem", textAlign: "center", width: "12.5rem" }}>
                 ⚡ An interactive event is on offer: <span data-no-translate style={{ fontWeight: 800 }}>{offeredInteractive.title}</span>. The next time skip lets it pass.
-                <button
+                <button data-oh-part="timeSkip.offerOpen"
                 type="button"
                 className="oh-tap-row"
                 onClick={openInteractiveEvent}
@@ -1633,7 +1633,7 @@ const TimelineSkipPanel = ({
             <div style={{ background: "rgba(255,255,255,0.1)", height: "1.25rem", width: "2px" }} />
             </>
         )}
-        <div
+        <div data-oh-part="timeSkip.today"
         style={{
             background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.07))",
             border: "2px solid var(--oh-ui-line, rgba(255,255,255,0.28))",
@@ -1653,7 +1653,7 @@ const TimelineSkipPanel = ({
         {sharedRound ? (
             <>
             <div style={{ background: "rgba(255,255,255,0.1)", height: "1.25rem", width: "2px" }} />
-            <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", borderRadius: "12px", color: "rgba(255,255,255,0.78)", display: "grid", fontSize: "0.74rem", gap: "0.35rem", lineHeight: 1.45, padding: "0.6rem 0.7rem", textAlign: "center", width: "12.5rem" }}>
+            <div data-oh-part="timeSkip.sharedRound" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", borderRadius: "12px", color: "rgba(255,255,255,0.78)", display: "grid", fontSize: "0.74rem", gap: "0.35rem", lineHeight: 1.45, padding: "0.6rem 0.7rem", textAlign: "center", width: "12.5rem" }}>
             {sharedRound.days > 0 && (
                 <div style={{ color: "#e4e4e7", fontWeight: 700 }}>
                 {sharedRound.days === 1
@@ -1700,7 +1700,7 @@ const TimelineSkipPanel = ({
         </button>
 
         <div style={{ background: "rgba(255,255,255,0.1)", height: "1.25rem", width: "2px" }} />
-        <div
+        <div data-oh-part="timeSkip.customRow"
         style={{
             alignItems: "center",
             background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))",
@@ -1712,7 +1712,7 @@ const TimelineSkipPanel = ({
             width: "12.5rem",
         }}
         >
-        <input
+        <input data-oh-part="timeSkip.customAmount"
         type="number"
         className="oh-tap-row"
         min="1"
@@ -1734,7 +1734,7 @@ const TimelineSkipPanel = ({
             width: "3.4rem",
         }}
         />
-        <select
+        <select data-oh-part="timeSkip.customUnit"
         className="oh-tap-row"
         value={customUnit}
         onChange={(event) => setCustomUnit(event.target.value)}
@@ -1779,7 +1779,7 @@ const TimelineSkipPanel = ({
         </button>
         </div>
         {customLanding && (
-            <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.72rem", marginTop: "0.3rem", textAlign: "center", width: "12.5rem" }}>
+            <div data-oh-part="timeSkip.customLanding" style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.72rem", marginTop: "0.3rem", textAlign: "center", width: "12.5rem" }}>
             Lands on {customLanding}
             </div>
         )}
@@ -1800,7 +1800,7 @@ const TimelineSkipPanel = ({
         )}
 
         {error && (
-            <div
+            <div data-oh-part="timeSkip.error"
             style={{
                 background: "rgba(127,29,29,0.24)",
                    border: "1px solid rgba(248,113,113,0.3)",
@@ -1821,7 +1821,7 @@ const TimelineSkipPanel = ({
             nothing is written yet; Apply writes it without asking the model
             again, Discard throws it away. */}
         {parkedHeld && (
-            <div
+            <div data-oh-part="timeSkip.keptNotice"
             style={{
                 background: "rgba(120,53,15,0.28)",
                 border: "1px solid rgba(251,191,36,0.35)",
@@ -1838,7 +1838,7 @@ const TimelineSkipPanel = ({
             <div>A time skip finished while another campaign was open, so nothing from it has been saved yet.</div>
             <div>Apply it to write it into this campaign without asking the model again, or discard it.</div>
             <div style={{ display: "flex", gap: "0.5rem" }}>
-                <button
+                <button data-oh-part="timeSkip.keptApply"
                 type="button"
                 className="oh-tap-row"
                 disabled={isApplyingParked}
@@ -1857,7 +1857,7 @@ const TimelineSkipPanel = ({
                 >
                 {isApplyingParked ? "Applying the time skip…" : "Apply the time skip"}
                 </button>
-                <button
+                <button data-oh-part="timeSkip.keptDiscard"
                 type="button"
                 className="oh-tap-row"
                 disabled={isApplyingParked}
@@ -1897,7 +1897,7 @@ const TimelineSkipPanel = ({
             the player makes the decision — and declining is remembered so this
             asks once rather than after every turn. */}
         {modeSuggestion && (
-            <div
+            <div data-oh-part="timeSkip.speedNote"
             style={{
                 background: "rgba(30,58,138,0.28)",
                 border: "1px solid rgba(96,165,250,0.32)",
@@ -1921,7 +1921,7 @@ const TimelineSkipPanel = ({
             </div>
             </div>
             <div style={{ display: "flex", gap: "0.5rem" }}>
-                <button
+                <button data-oh-part="timeSkip.speedYes"
                 type="button"
                 className="oh-tap-row"
                 onClick={onAcceptModeSuggestion}
@@ -1938,7 +1938,7 @@ const TimelineSkipPanel = ({
                 >
                 Yes, speed up turns
                 </button>
-                <button
+                <button data-oh-part="timeSkip.speedNo"
                 type="button"
                 className="oh-tap-row"
                 onClick={onDeclineModeSuggestion}
@@ -1984,7 +1984,7 @@ const TurnPicker = ({ index, count, onOlder, onNewer, round, rangeLabel }) => {
     const canOlder = index < count - 1;
     const canNewer = index > 0;
     return (
-        <span style={{ alignItems: "center", display: "inline-flex", flexWrap: "wrap", gap: "0.2rem", maxWidth: "100%" }}>
+        <span data-oh-part="events.turnPicker" style={{ alignItems: "center", display: "inline-flex", flexWrap: "wrap", gap: "0.2rem", maxWidth: "100%" }}>
         <button data-oh-part="events.older"
         type="button"
         className="oh-tap"
@@ -2179,12 +2179,12 @@ const TimelineHistoryPanel = ({
         {/* The shared markdown sheet: tables in an event body or a document. */}
         <MarkdownStyleInjector />
         {pastTurn && (
-            <div style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.72rem", lineHeight: 1.45, marginBottom: "0.75rem" }}>
+            <div data-oh-part="events.pastTurnNote" style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.72rem", lineHeight: 1.45, marginBottom: "0.75rem" }}>
             This is an earlier turn, shown in full. The map shows the world as it is now.
             </div>
         )}
         {restorePointMissing && (
-            <div
+            <div data-oh-part="events.restoreWarning"
             style={{
                 background: "rgba(120,53,15,0.24)",
                 border: "1px solid rgba(251,191,36,0.35)",
@@ -2200,7 +2200,7 @@ const TimelineHistoryPanel = ({
             </div>
         )}
         {warning && (
-            <div
+            <div data-oh-part="events.warning"
             style={{
                 background: "rgba(120,53,15,0.24)",
                 border: "1px solid rgba(251,191,36,0.35)",
@@ -2215,7 +2215,7 @@ const TimelineHistoryPanel = ({
             {warning}
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.6rem" }}>
             {typeof buildDebugIncident === "function" && (
-                <button
+                <button data-oh-part="events.report"
                 type="button"
                 className="oh-tap-row"
                 onClick={report.onClick}
@@ -2282,13 +2282,13 @@ const TimelineHistoryPanel = ({
             // Mid-skip an empty list just means the first event has not arrived.
             live ? null : <EmptyPanelState text="No world events were recorded for this time skip." />
         ) : (
-            <div ref={listRef} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+            <div data-oh-part="events.list" ref={listRef} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
             {categoryChips.length > 0 && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                <div data-oh-part="events.filters" style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
                 {categoryChips.map((tag) => {
                     const active = categoryFilter === tag;
                     return (
-                        <button
+                        <button data-oh-part="events.filter"
                         key={tag}
                         type="button"
                         className="oh-tap-row"
@@ -2376,7 +2376,7 @@ const TimelineHistoryPanel = ({
                     with no category filter on: the count is by reveal order. */}
                 {canIntervene && !categoryFilter && typeof onIntervene === "function" && (
                     intervening === "asking" ? (
-                        <div
+                        <div data-oh-part="events.stopAsk"
                         style={{
                             display: "flex",
                             flexDirection: "column",
@@ -2397,7 +2397,7 @@ const TimelineHistoryPanel = ({
                                 : `Stop the round after "${visibleEvents[visibleEvents.length - 1]?.title}"? The ${totalEvents - visibleEvents.length} events not yet revealed will be discarded — they never happen — and the date becomes ${formatDate(visibleEvents[visibleEvents.length - 1]?.date)}. You can still undo the round afterwards.`}
                         </span>
                         <div style={{ display: "flex", gap: "0.4rem" }}>
-                            <button
+                            <button data-oh-part="events.stopConfirm"
                             type="button"
                             className="oh-tap-row"
                             onClick={handleInterveneClick}
@@ -2405,7 +2405,7 @@ const TimelineHistoryPanel = ({
                             >
                             <span>Stop here</span>
                             </button>
-                            <button
+                            <button data-oh-part="events.stopCancel"
                             type="button"
                             className="oh-tap-row"
                             onClick={() => setInterveneState({ recordId: record.id, state: "idle" })}
@@ -4021,7 +4021,7 @@ const DateWidget = ({
                 ...(countryButton ? { background: "none", border: 0, color: "inherit", cursor: "pointer", font: "inherit", padding: 0 } : null),
             }}
             >
-            <span
+            <span data-oh-part="hud.dateCountry"
             style={{
                 color: countryButton && countryOpen ? "var(--oh-ui-glass-active-text, #bfdbfe)" : "var(--oh-ui-accent, rgba(147,197,253,0.88))",
                 fontSize: isMobile ? "0.68rem" : "0.8rem",
@@ -4038,12 +4038,12 @@ const DateWidget = ({
             >
             {playerCountry}
             </span>
-            <span style={{ color: "rgba(255,255,255,0.94)", flexShrink: 0, fontSize: isMobile ? "0.82rem" : "0.95rem", letterSpacing: "0.02em", whiteSpace: "nowrap" }}>
+            <span data-oh-part="hud.dateText" style={{ color: "rgba(255,255,255,0.94)", flexShrink: 0, fontSize: isMobile ? "0.82rem" : "0.95rem", letterSpacing: "0.02em", whiteSpace: "nowrap" }}>
             {displayDate}
             </span>
             </CountryStack>
         ) : (
-            <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.95rem", letterSpacing: "0.02em" }}>
+            <div data-oh-part="hud.dateText" style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.95rem", letterSpacing: "0.02em" }}>
             {displayDate}
             </div>
         )}

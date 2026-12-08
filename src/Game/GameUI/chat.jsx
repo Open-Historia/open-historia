@@ -540,7 +540,7 @@ const PollCard = ({ poll, playerCountry, onVote }) => {
     const canHover = useCanHover();
     const isTouch = useTouchPrimary();
     return (
-        <div style={{
+        <div data-oh-part="diplomacy.poll" style={{
             background: "rgba(59,130,246,0.08)",
             border: "1px solid rgba(96,165,250,0.30)",
             borderRadius: "12px",
@@ -559,7 +559,7 @@ const PollCard = ({ poll, playerCountry, onVote }) => {
                 const share = total ? Math.round((option.votes / total) * 100) : 0;
                 const voters = Object.entries(votes).filter(([, id]) => id === option.id).map(([voter]) => voter);
                 return (
-                    <button
+                    <button data-oh-part="diplomacy.pollChoice"
                         key={option.id}
                         type="button"
                         className="oh-tap-row"
@@ -663,7 +663,7 @@ const ReactionChip = ({ emoji, members, flagUrlMap }) => {
     return (
         <>
         {tooltip}
-        <div ref={anchorRef}
+        <div data-oh-part="diplomacy.reaction" ref={anchorRef}
             onMouseEnter={canHover ? handleMouseEnter : undefined}
             onMouseLeave={canHover ? () => setHovered(false) : undefined}
             onClick={canHover ? undefined : () => (hovered ? setHovered(false) : handleMouseEnter())}
@@ -705,7 +705,7 @@ const ReactionStrip = ({ reactions, align = "left" }) => {
     if (!groups.length) return null;
 
     return (
-        <div data-diplomacy-reactions="multi" style={{
+        <div data-oh-part="diplomacy.reactions" data-diplomacy-reactions="multi" style={{
             display: "flex", flexWrap: "wrap", gap: ".28rem", marginTop: ".28rem",
             justifyContent: align === "right" ? "flex-end" : "flex-start",
         }}>
@@ -774,7 +774,7 @@ const DemandCard = ({ demand, playerCountry, busy = false, onAnswer, onAcceptAlt
     );
 
     return (
-        <div style={{
+        <div data-oh-part="diplomacy.demand" style={{
             background: "rgba(234,179,8,0.08)",
             border: "1px solid rgba(234,179,8,0.35)",
             borderRadius: "12px",
@@ -809,7 +809,7 @@ const DemandCard = ({ demand, playerCountry, busy = false, onAnswer, onAcceptAlt
                         {!reconsidering && button("Refuse", () => onAnswer?.("refused", ""), "danger")}
                     </div>
                     <div style={{ display: "flex", gap: "0.4rem" }}>
-                        <input
+                        <input data-oh-part="diplomacy.demandAlternative"
                             value={text}
                             onChange={(event) => setText(event.target.value)}
                             placeholder="Or offer an alternative…"
@@ -827,7 +827,7 @@ const DemandCard = ({ demand, playerCountry, busy = false, onAnswer, onAcceptAlt
                         {button("Accept alternative", () => onAcceptAlternative?.(), "go")}
                         {button("Reject", () => { onReject?.(text.trim()); setText(""); }, "danger")}
                     </div>
-                    <input
+                    <input data-oh-part="diplomacy.demandRevise"
                         value={text}
                         onChange={(event) => setText(event.target.value)}
                         placeholder="Revise your demand (or leave empty to insist on it)…"
@@ -876,7 +876,7 @@ const MessageBubble = ({ msg, onRetry, compact = false, showTime = true }) => {
     };
 
     return (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: isPlayer ? "flex-end" : "flex-start", overflow: "visible", marginTop: compact ? "-.55rem" : 0 }}>
+        <div data-oh-part="diplomacy.message" style={{ display: "flex", flexDirection: "column", alignItems: isPlayer ? "flex-end" : "flex-start", overflow: "visible", marginTop: compact ? "-.55rem" : 0 }}>
         <div style={{ position: "relative", maxWidth: isError ? "82%" : "min(84%, 44rem)", overflow: "visible" }}>
 
         {!isPlayer && !compact && (
@@ -901,7 +901,7 @@ const MessageBubble = ({ msg, onRetry, compact = false, showTime = true }) => {
                 language) stay as written under the interface translator, which
                 would otherwise put a reply into the interface language at the
                 cost of a request; only an error is interface text. */}
-            <div data-no-translate={isError ? undefined : ""} dir={isPlayer || isError ? undefined : chatTextDirection()} style={{
+            <div data-oh-part="diplomacy.messageText" data-no-translate={isError ? undefined : ""} dir={isPlayer || isError ? undefined : chatTextDirection()} style={{
                 padding: ".62rem .82rem",
                 borderRadius: isPlayer ? "13px 13px 3px 13px" : "13px 13px 13px 3px",
                 backgroundColor: isPlayer ? "color-mix(in srgb, var(--oh-ui-accent, #91c9e7) 13%, var(--oh-ui-surface, #22252b))" : isError ? "rgba(239,68,68,0.16)" : `color-mix(in srgb, ${accentColor} 4%, var(--oh-ui-surface, rgba(35,35,39,0.96)))`,
@@ -914,7 +914,7 @@ const MessageBubble = ({ msg, onRetry, compact = false, showTime = true }) => {
             </div>
             {!isError && hovered && (
                 <div style={{ position: "absolute", top: 0, bottom: 0, [isPlayer ? "right" : "left"]: "100%", [isPlayer ? "paddingRight" : "paddingLeft"]: ".35rem", paddingTop: ".2rem" }}>
-                    <button type="button" className="oh-tap" onClick={copyMessage} title={copied ? "Copied" : "Copy message"} aria-label="Copy message" style={{
+                    <button data-oh-part="diplomacy.messageCopy" type="button" className="oh-tap" onClick={copyMessage} title={copied ? "Copied" : "Copy message"} aria-label="Copy message" style={{
                         width: "1.6rem", height: "1.6rem", borderRadius: 7, border: "1px solid rgba(255,255,255,.09)",
                         background: "rgba(24,24,27,.94)", color: copied ? "#86efac" : "rgba(255,255,255,.46)",
                         display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", boxShadow: "0 4px 12px rgba(0,0,0,.2)",
@@ -928,7 +928,7 @@ const MessageBubble = ({ msg, onRetry, compact = false, showTime = true }) => {
         <ReactionStrip reactions={msg.reactions} align={isPlayer ? "right" : "left"} />
 
         {isError && onRetry && (
-            <button className="oh-tap-row" onClick={onRetry}
+            <button data-oh-part="diplomacy.messageRetry" className="oh-tap-row" onClick={onRetry}
             style={{ display: "flex", alignItems: "center", gap: "0.3rem", marginTop: "0.4rem", padding: "0.3rem 0.6rem", borderRadius: "8px", border: "1px solid rgba(239,68,68,0.35)", background: "rgba(239,68,68,0.12)", color: "#fca5a5", fontSize: "0.75rem", fontWeight: 600, fontFamily: "sans-serif", cursor: "pointer", transition: "all 0.12s ease" }}
             onMouseEnter={e => { e.currentTarget.style.background = "rgba(239,68,68,0.22)"; e.currentTarget.style.borderColor = "rgba(239,68,68,0.6)"; e.currentTarget.style.color = "#fecaca"; }}
             onMouseLeave={e => { e.currentTarget.style.background = "rgba(239,68,68,0.12)"; e.currentTarget.style.borderColor = "rgba(239,68,68,0.35)"; e.currentTarget.style.color = "#fca5a5"; }}>
@@ -959,7 +959,7 @@ const InstitutionRecord = ({ msg, label = "Institution record" }) => {
     if (!text) return null;
     return (
         <div style={{ display: "flex", justifyContent: "center", padding: ".12rem .75rem" }}>
-            <div style={{ maxWidth: "76%", display: "inline-flex", alignItems: "center", gap: ".45rem", border: "1px solid var(--oh-grey-border)", background: "rgba(255,255,255,.035)", borderRadius: 8, padding: ".34rem .58rem", color: "rgba(255,255,255,.58)", fontSize: ".6rem", lineHeight: 1.35 }}>
+            <div data-oh-part="diplomacy.record" style={{ maxWidth: "76%", display: "inline-flex", alignItems: "center", gap: ".45rem", border: "1px solid var(--oh-grey-border)", background: "rgba(255,255,255,.035)", borderRadius: 8, padding: ".34rem .58rem", color: "rgba(255,255,255,.58)", fontSize: ".6rem", lineHeight: 1.35 }}>
                 <span aria-hidden="true" style={{ color: "rgba(231,231,234,.72)", fontSize: ".72rem" }}>◇</span>
                 {label && <span style={{ color: "rgba(231,231,234,.72)", fontSize: ".52rem", fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", whiteSpace: "nowrap" }}>{label}</span>}
                 {/* A line between two people may be a whole paper: its paragraphs kept. */}
@@ -976,7 +976,7 @@ const TypingBubble = ({ speaker, code, hint = "", label = "Thinking" }) => {
     return (
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.7rem", color: "rgba(255,255,255,0.4)", marginBottom: "0.25rem" }}><FlagImg url={flagUrl} alt={speaker} size="0.95em" /> {speaker}</span>
-        <div style={{ padding: "0.6rem 0.85rem", borderRadius: "12px 12px 12px 4px", backgroundColor: "rgba(255,255,255,0.08)", fontSize: "0.85rem" }}>
+        <div data-oh-part="diplomacy.typing" style={{ padding: "0.6rem 0.85rem", borderRadius: "12px 12px 12px 4px", backgroundColor: "rgba(255,255,255,0.08)", fontSize: "0.85rem" }}>
         <ThinkingDots label={label} />
         </div>
         {hint && <span style={{ fontSize: "0.66rem", color: "rgba(255,255,255,0.32)", marginTop: "0.3rem" }}>{hint}</span>}
@@ -989,7 +989,7 @@ const GroupThinkingBubble = ({ count = 0 }) => (
     <span style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.42)", marginBottom: "0.25rem" }}>
         {count > 1 ? `${count} governments` : "Government"}
     </span>
-    <div style={{ display: "inline-flex", alignItems: "center", gap: ".55rem", padding: "0.6rem 0.85rem", borderRadius: "12px 12px 12px 4px", backgroundColor: "rgba(255,255,255,0.08)", fontSize: "0.78rem", color: "rgba(255,255,255,.58)" }}>
+    <div data-oh-part="diplomacy.typing" style={{ display: "inline-flex", alignItems: "center", gap: ".55rem", padding: "0.6rem 0.85rem", borderRadius: "12px 12px 12px 4px", backgroundColor: "rgba(255,255,255,0.08)", fontSize: "0.78rem", color: "rgba(255,255,255,.58)" }}>
         <span>Considering the reply</span><ThinkingDots />
     </div>
     </div>
@@ -1013,7 +1013,7 @@ const LifecycleThinkingBubble = ({ count = 0 }) => (
     <span style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.42)", marginBottom: "0.25rem" }}>
         {count > 1 ? `${count} invited governments` : "Invited government"}
     </span>
-    <div style={{ display: "inline-flex", alignItems: "center", gap: ".55rem", padding: "0.6rem 0.85rem", borderRadius: "12px 12px 12px 4px", backgroundColor: "rgba(255,255,255,0.035)", border: "1px solid var(--oh-grey-border)", fontSize: "0.78rem", color: "rgba(255,255,255,.58)" }}>
+    <div data-oh-part="diplomacy.typing" style={{ display: "inline-flex", alignItems: "center", gap: ".55rem", padding: "0.6rem 0.85rem", borderRadius: "12px 12px 12px 4px", backgroundColor: "rgba(255,255,255,0.035)", border: "1px solid var(--oh-grey-border)", fontSize: "0.78rem", color: "rgba(255,255,255,.58)" }}>
         <span>Considering membership</span><ThinkingDots />
     </div>
     </div>
@@ -1032,7 +1032,7 @@ const lifecycleOutcomePresentation = (entry = {}) => {
 const LifecycleOutcomePanel = ({ cases = [], institution = null, concluded = false, onViewInstitution = null }) => {
     if (!cases.length) return null;
     return (
-        <div data-lifecycle-outcome-panel="true" style={{ marginBottom: ".45rem", padding: ".55rem .62rem", border: `1px solid ${concluded ? "rgba(34,197,94,.2)" : "var(--oh-grey-border)"}`, borderRadius: 9, background: concluded ? "rgba(34,197,94,.045)" : "rgba(255,255,255,.025)" }}>
+        <div data-oh-part="diplomacy.outcome" data-lifecycle-outcome-panel="true" style={{ marginBottom: ".45rem", padding: ".55rem .62rem", border: `1px solid ${concluded ? "rgba(34,197,94,.2)" : "var(--oh-grey-border)"}`, borderRadius: 9, background: concluded ? "rgba(34,197,94,.045)" : "rgba(255,255,255,.025)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: ".55rem", flexWrap: "wrap" }}>
                 <div style={{ flex: "1 1 15rem", minWidth: 0 }}>
                     <div style={{ fontSize: ".56rem", fontWeight: 850, color: concluded ? "#bbf7d0" : "var(--oh-grey-text)" }}>{concluded ? "Membership negotiation concluded" : "Membership responses"}</div>
@@ -1057,7 +1057,7 @@ const activeCampaignNow = () => String(getLibraryState()?.activeGameId ?? "").tr
 // ── Country selector ──────────────────────────────────────────────────────────
 
 const CountryTile = ({ country, flagUrl, isSelected, onToggle }) => (
-    <button
+    <button data-oh-part="diplomacy.pickerCountry"
         type="button"
         className={"oh-diplomacy-picker-country" + (isSelected ? " is-selected" : "")}
         onClick={onToggle}
@@ -1121,19 +1121,19 @@ const CountrySelectorModal = ({
         : single ? [{ name, code }] : [...previous, { name, code }]);
 
     return (
-        <div className="oh-diplomacy-picker" role="dialog" aria-modal="true" aria-label={title} data-diplomacy-country-picker="directory">
+        <div data-oh-part="diplomacy.picker" className="oh-diplomacy-picker" role="dialog" aria-modal="true" aria-label={title} data-diplomacy-country-picker="directory">
             <header className="oh-diplomacy-picker-heading">
                 <div className="oh-diplomacy-picker-heading-copy">
                     <div className="oh-diplomacy-picker-kicker">{single ? "Target directory" : "Diplomatic directory"}</div>
-                    <h2 className="oh-diplomacy-picker-title">{title}</h2>
+                    <h2 data-oh-part="diplomacy.pickerTitle" className="oh-diplomacy-picker-title">{title}</h2>
                     <p className="oh-diplomacy-picker-subtitle">{subtitle}</p>
                 </div>
-                <button type="button" className="oh-diplomacy-picker-close oh-tap" aria-label="Close" onClick={onCancel}>✕</button>
+                <button data-oh-part="diplomacy.pickerClose" type="button" className="oh-diplomacy-picker-close oh-tap" aria-label="Close" onClick={onCancel}>✕</button>
             </header>
             <div className="oh-diplomacy-picker-controls">
                 <div className="oh-diplomacy-picker-search">
                     <span className="oh-diplomacy-picker-search-icon" aria-hidden="true"><SearchIcon /></span>
-                    <input
+                    <input data-oh-part="diplomacy.pickerSearch"
                         autoFocus
                         type="search"
                         placeholder="Search countries..."
@@ -1151,7 +1151,7 @@ const CountrySelectorModal = ({
                         {selected.length === 0
                             ? <span className="oh-diplomacy-picker-empty-selection">{emptyLabel}</span>
                             : selected.map((country) => (
-                                <button type="button" key={`${country.code || "0"}:${country.name}`} className="oh-diplomacy-picker-chip" onClick={() => toggle(country)} aria-label={"Remove " + country.name} title={"Remove " + country.name}>
+                                <button data-oh-part="diplomacy.pickerChosen" type="button" key={`${country.code || "0"}:${country.name}`} className="oh-diplomacy-picker-chip" onClick={() => toggle(country)} aria-label={"Remove " + country.name} title={"Remove " + country.name}>
                                     <FlagImg url={!country.code && groupColorByName.has(country.name) ? groupBannerDataUrl(groupColorByName.get(country.name)) : selectedFlagUrls[country.name]} alt={country.name} size="0.9em" />
                                     <span>{country.name}</span><span aria-hidden="true">×</span>
                                 </button>
@@ -1163,7 +1163,7 @@ const CountrySelectorModal = ({
                 <span>Available countries</span>
                 <span className="oh-diplomacy-picker-results-count">{loading ? "Loading..." : filtered.length + " of " + uniqueCountries.length}</span>
             </div>
-            <div className="oh-diplomacy-picker-results" role="group" aria-label="Available countries">
+            <div data-oh-part="diplomacy.pickerList" className="oh-diplomacy-picker-results" role="group" aria-label="Available countries">
                 {loading ? (
                     <p className="oh-diplomacy-picker-empty">Loading countries…</p>
                 ) : filtered.length === 0 ? (
@@ -1202,8 +1202,8 @@ const CountrySelectorModal = ({
                 )}
             </div>
             <footer className="oh-diplomacy-picker-footer">
-                <button type="button" className="oh-diplomacy-picker-cancel" onClick={onCancel}>Cancel</button>
-                <button type="button" className="oh-diplomacy-picker-confirm" onClick={() => selected.length > 0 && onStart(selected)} disabled={selected.length === 0}>
+                <button data-oh-part="diplomacy.pickerCancel" type="button" className="oh-diplomacy-picker-cancel" onClick={onCancel}>Cancel</button>
+                <button data-oh-part="diplomacy.pickerConfirm" type="button" className="oh-diplomacy-picker-confirm" onClick={() => selected.length > 0 && onStart(selected)} disabled={selected.length === 0}>
                     {confirmLabel(selected.length)}
                     {selected.length > 0 && <span aria-hidden="true">→</span>}
                 </button>
@@ -2550,7 +2550,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 <>
                 {/* Institutional councils are canonical records and intentionally expose no delete control. */}
                 <div style={{ display: "flex", alignItems: "center", gap: ".75rem", padding: ".75rem 1rem", borderBottom: "1px solid rgba(255,255,255,.07)", flexShrink: 0 }}>
-                    <button className="oh-tap" onClick={onBack} aria-label="Back to institution" style={{ background: "none", border: 0, color: "rgba(255,255,255,.55)", cursor: "pointer", display: "flex", padding: ".22rem", borderRadius: 6 }}><BackIcon /></button>
+                    <button data-oh-part="diplomacy.back" className="oh-tap" onClick={onBack} aria-label="Back to institution" style={{ background: "none", border: 0, color: "rgba(255,255,255,.55)", cursor: "pointer", display: "flex", padding: ".22rem", borderRadius: 6 }}><BackIcon /></button>
                     {institution && <InstitutionEmblem institution={institution} size={48} />}
                     <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: ".45rem" }}>
@@ -2561,7 +2561,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                             {String(institution?.kind || "institution").replace(/[-_]/g, " ")}{institution?.shortName ? ` · ${institution.shortName}` : ""}{institution?.foundedDate ? ` · founded ${institution.foundedDate}` : ""}
                         </div>
                     </div>
-                    <button className="oh-tap" onClick={() => onToggleRead?.()} title={unread ? "Mark as read" : "Mark as unread"} aria-label={unread ? "Mark as read" : "Mark as unread"} style={{ display: "flex", alignItems: "center", background: "none", border: "1px solid transparent", cursor: "pointer", color: "rgba(147,197,253,.78)", padding: ".3rem", borderRadius: 6 }}><EnvelopeIcon filled={unread} /></button>
+                    <button data-oh-part="diplomacy.markRead" className="oh-tap" onClick={() => onToggleRead?.()} title={unread ? "Mark as read" : "Mark as unread"} aria-label={unread ? "Mark as read" : "Mark as unread"} style={{ display: "flex", alignItems: "center", background: "none", border: "1px solid transparent", cursor: "pointer", color: "rgba(147,197,253,.78)", padding: ".3rem", borderRadius: 6 }}><EnvelopeIcon filled={unread} /></button>
                 </div>
                 {institutionView && <div style={{ padding: ".55rem 1rem", flexShrink: 0 }}><InstitutionFacts view={institutionView} /></div>}
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: ".15rem", padding: "0 .7rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0 }}>
@@ -2580,11 +2580,11 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 </button>}
                 </>
             ) : null) : (
-                <div data-diplomacy-header="modern" style={{ display: "flex", alignItems: "center",
+                <div data-oh-part="diplomacy.threadHeader" data-diplomacy-header="modern" style={{ display: "flex", alignItems: "center",
                     // On touch the gaps close up too: four thumb-sized buttons
                     // .72rem apart left a phone's thread title under 60px.
                     gap: isTouch ? ".35rem" : ".72rem", padding: isTouch ? ".35rem 1rem" : ".72rem 1rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,.07))", background: "var(--oh-ui-header, rgba(15,15,18,.26))", flexShrink: 0 }}>
-                <button className="oh-tap" onClick={onBack} aria-label="Back to diplomacy" style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(255,255,255,.58)", display: "flex", padding: ".26rem", borderRadius: 7 }}><BackIcon /></button>
+                <button data-oh-part="diplomacy.back" className="oh-tap" onClick={onBack} aria-label="Back to diplomacy" style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(255,255,255,.58)", display: "flex", padding: ".26rem", borderRadius: 7 }}><BackIcon /></button>
                 <div style={{ display: "inline-flex", alignItems: "center", minWidth: headerCountries.length > 1 ? "2.5rem" : "1.55rem", paddingRight: headerCountries.length > 1 ? ".2rem" : 0, flexShrink: 0 }}>
                     {headerCountries.map((country, index) => (
                         <span key={`${country.name}-${country.code || index}`} style={{ display: "inline-flex", marginLeft: index ? "-.38rem" : 0, zIndex: headerCountries.length - index, filter: "drop-shadow(0 1px 2px rgba(0,0,0,.45))" }}>
@@ -2595,7 +2595,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 <div style={{ flex: 1, minWidth: 0 }}>
                     {isEditingTitle ? (
                         <div style={{ display: "flex", alignItems: "center", gap: ".35rem" }}>
-                            <input
+                            <input data-oh-part="diplomacy.renameBox"
                                 autoFocus
                                 value={titleDraft}
                                 onChange={(e) => setTitleDraft(e.target.value)}
@@ -2607,13 +2607,13 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                                 maxLength={60}
                                 style={{ background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: "6px", color: "white", fontSize: ".88rem", fontWeight: 700, padding: ".18rem .45rem", width: "100%", maxWidth: "18rem", outline: "none", fontFamily: "sans-serif" }}
                             />
-                            <button className="oh-tap-row" onClick={() => handleSaveTitle()} style={{ background: "rgba(59,130,246,0.25)", border: "1px solid rgba(59,130,246,0.5)", color: "#93c5fd", borderRadius: "6px", fontSize: ".62rem", padding: ".22rem .45rem", cursor: "pointer", fontWeight: 700 }}>Save</button>
+                            <button data-oh-part="diplomacy.renameSave" className="oh-tap-row" onClick={() => handleSaveTitle()} style={{ background: "rgba(59,130,246,0.25)", border: "1px solid rgba(59,130,246,0.5)", color: "#93c5fd", borderRadius: "6px", fontSize: ".62rem", padding: ".22rem .45rem", cursor: "pointer", fontWeight: 700 }}>Save</button>
                         </div>
                     ) : (
                         <div style={{ display: "flex", alignItems: "center", gap: ".4rem" }}>
-                            <div style={{ fontWeight: 750, fontSize: ".93rem", color: "rgba(255,255,255,.95)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayThreadTitle}</div>
+                            <div data-oh-part="diplomacy.threadTitle" style={{ fontWeight: 750, fontSize: ".93rem", color: "rgba(255,255,255,.95)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayThreadTitle}</div>
                             {!isInstitutional && !isLifecycleConversation && (
-                                <button
+                                <button data-oh-part="diplomacy.rename"
                                     className="oh-tap"
                                     onClick={() => { setTitleDraft(displayThreadTitle); setIsEditingTitle(true); }}
                                     title="Edit group title"
@@ -2632,7 +2632,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     </div>
                 </div>
                 {!isInstitutional && !isLifecycleConversation && availableCountries.length > 0 && (
-                    <button
+                    <button data-oh-part="diplomacy.addCountry"
                         className="oh-tap"
                         onClick={() => setShowAddMemberModal(true)}
                         title="Add country to conversation"
@@ -2644,20 +2644,20 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         <PlusIcon /> Add Country
                     </button>
                 )}
-                <button className="oh-tap" onClick={() => onToggleRead?.()} title={unread ? "Mark as read" : "Mark as unread"} aria-label={unread ? "Mark as read" : "Mark as unread"} style={{ display: "flex", alignItems: "center", background: "none", border: "1px solid transparent", cursor: "pointer", color: "rgba(96,165,250,.7)", padding: ".3rem", borderRadius: 7, lineHeight: 1 }}><EnvelopeIcon filled={unread} /></button>
-                <button className="oh-tap" title={confirmingDelete ? "Click again to delete this chat" : "Delete chat"} aria-label={confirmingDelete ? "Confirm deleting this chat" : "Delete chat"} onClick={() => { if (confirmingDelete) { onDelete?.(); } else { setConfirmingDelete(true); } }} onBlur={() => setConfirmingDelete(false)} style={{ display: "flex", alignItems: "center", gap: ".3rem", background: confirmingDelete ? "rgba(239,68,68,.18)" : "none", border: `1px solid ${confirmingDelete ? "rgba(239,68,68,.55)" : "transparent"}`, cursor: "pointer", color: confirmingDelete ? "#fca5a5" : "rgba(239,68,68,.62)", fontSize: ".72rem", fontWeight: 600, fontFamily: "sans-serif", padding: confirmingDelete ? ".25rem .5rem" : ".3rem", borderRadius: 7, lineHeight: 1 }}>{confirmingDelete ? "Delete?" : <TrashIcon />}</button>
-                <button className="oh-tap" onClick={onBack} aria-label="Close conversation" style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(255,255,255,.4)", fontSize: "1rem", lineHeight: 1, padding: ".28rem .34rem", borderRadius: 7 }}>✕</button>
+                <button data-oh-part="diplomacy.markRead" className="oh-tap" onClick={() => onToggleRead?.()} title={unread ? "Mark as read" : "Mark as unread"} aria-label={unread ? "Mark as read" : "Mark as unread"} style={{ display: "flex", alignItems: "center", background: "none", border: "1px solid transparent", cursor: "pointer", color: "rgba(96,165,250,.7)", padding: ".3rem", borderRadius: 7, lineHeight: 1 }}><EnvelopeIcon filled={unread} /></button>
+                <button data-oh-part="diplomacy.delete" className="oh-tap" title={confirmingDelete ? "Click again to delete this chat" : "Delete chat"} aria-label={confirmingDelete ? "Confirm deleting this chat" : "Delete chat"} onClick={() => { if (confirmingDelete) { onDelete?.(); } else { setConfirmingDelete(true); } }} onBlur={() => setConfirmingDelete(false)} style={{ display: "flex", alignItems: "center", gap: ".3rem", background: confirmingDelete ? "rgba(239,68,68,.18)" : "none", border: `1px solid ${confirmingDelete ? "rgba(239,68,68,.55)" : "transparent"}`, cursor: "pointer", color: confirmingDelete ? "#fca5a5" : "rgba(239,68,68,.62)", fontSize: ".72rem", fontWeight: 600, fontFamily: "sans-serif", padding: confirmingDelete ? ".25rem .5rem" : ".3rem", borderRadius: 7, lineHeight: 1 }}>{confirmingDelete ? "Delete?" : <TrashIcon />}</button>
+                <button data-oh-part="diplomacy.closeThread" className="oh-tap" onClick={onBack} aria-label="Close conversation" style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(255,255,255,.4)", fontSize: "1rem", lineHeight: 1, padding: ".28rem .34rem", borderRadius: 7 }}>✕</button>
                 </div>
             )}
 
-            <div ref={messagesScrollRef} data-institution-council-scroll={isInstitutionCouncil ? "messages" : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "visible", scrollbarWidth: "none", padding: isInstitutionCouncil ? ".75rem" : "1rem 1.15rem", display: "flex", flexDirection: "column", gap: isInstitutionCouncil ? "1rem" : ".86rem" }}>
+            <div data-oh-part="diplomacy.messages" ref={messagesScrollRef} data-institution-council-scroll={isInstitutionCouncil ? "messages" : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "visible", scrollbarWidth: "none", padding: isInstitutionCouncil ? ".75rem" : "1rem 1.15rem", display: "flex", flexDirection: "column", gap: isInstitutionCouncil ? "1rem" : ".86rem" }}>
             {messages.length === 0 && !isLoading && (
                 <p style={{ fontSize: "0.85rem", color: "rgba(255,255,255,0.35)", fontStyle: "italic", textAlign: "center", marginTop: "2rem" }}>
                 {isInstitutionCouncil ? "The council floor is quiet. Address the institution when you are ready." : isLifecycleConversation ? "The accession table is open." : "Begin the diplomatic conversation."}
                 </p>
             )}
             {hiddenMessageCount > 0 && (
-                <button
+                <button data-oh-part="diplomacy.earlier"
                     type="button"
                     className="oh-tap-row"
                     onClick={() => setVisibleMessageLimit((current) => current + CHAT_RENDER_WINDOW_STEP)}
@@ -2762,7 +2762,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     Your advisor brings you what your government learns in secret. Act on it with your orders.
                 </div>
             ) : !isLoading ? (
-                <div data-diplomacy-composer="modern" style={{ padding: isInstitutionCouncil ? ".65rem 1rem .8rem" : ".72rem 1rem .82rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: isInstitutionCouncil ? "transparent" : "var(--oh-ui-header, rgba(13,13,16,.56))", flexShrink: 0 }}>
+                <div data-oh-part="diplomacy.composer" data-diplomacy-composer="modern" style={{ padding: isInstitutionCouncil ? ".65rem 1rem .8rem" : ".72rem 1rem .82rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: isInstitutionCouncil ? "transparent" : "var(--oh-ui-header, rgba(13,13,16,.56))", flexShrink: 0 }}>
                 {isInstitutionCouncil && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".6rem", marginBottom: ".38rem" }}>
                     <span style={{ fontSize: ".52rem", fontWeight: 850, letterSpacing: ".07em", color: "rgba(255,255,255,.4)", textTransform: "uppercase" }}>Council message</span>
                     <button type="button" className="oh-tap-row" onClick={() => onInstitutionNavigate?.("agenda")} style={{ border: 0, background: "transparent", color: "rgba(231,231,234,.72)", cursor: "pointer", fontSize: ".58rem", fontWeight: 800 }}>Formal business →</button>
@@ -2771,28 +2771,28 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 {isLifecycleConversation && !lifecycleTerminal && <div data-institution-lifecycle-negotiation="true" style={{ marginBottom: ".45rem", padding: ".48rem .58rem", border: "1px solid var(--oh-grey-border)", borderRadius: 9, background: "rgba(255,255,255,.03)", display: "flex", alignItems: "center", gap: ".55rem", flexWrap: "wrap" }}>
                     <div style={{ flex: "1 1 18rem", minWidth: 0 }}><div style={{ fontSize: ".55rem", fontWeight: 820, color: "var(--oh-grey-text)" }}>{isInstitutional ? "Institution accession hearing" : "Institution membership negotiation"}</div><div style={{ marginTop: ".13rem", fontSize: ".51rem", lineHeight: 1.35, color: "rgba(255,255,255,.38)" }}>{playerLifecycleCase ? "This invitation requires your government's explicit decision. The AI cannot accept, reject or alter membership for you." : isInstitutional ? "The application is now before the institution's canonical voters. Their positions should follow current PWv2, relations, charter obligations and political fit; native governance records every formal ballot." : "The invited government decides from current PWv2, relations, strategic fit and the institution's charter. A diplomatic invitation is not membership."}</div></div>
                     {playerLifecycleCase ? <div data-player-lifecycle-chat-controls="true" style={{ display: "flex", gap: ".28rem", flexWrap: "wrap" }}>
-                        <button type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("accept")} style={{ border: "1px solid rgba(34,197,94,.25)", borderRadius: 8, background: "rgba(34,197,94,.09)", color: "#bbf7d0", padding: ".3rem .46rem", fontSize: ".54rem", fontWeight: 760, cursor: isLoading ? "wait" : "pointer" }}>Accept</button>
-                        <button type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("seek-observer")} style={{ border: "1px solid var(--oh-grey-border)", borderRadius: 8, background: "rgba(255,255,255,.055)", color: "var(--oh-grey-text)", padding: ".3rem .46rem", fontSize: ".54rem", cursor: isLoading ? "wait" : "pointer" }}>Observer instead</button>
-                        <button type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("delay")} style={{ border: "1px solid rgba(245,158,11,.2)", borderRadius: 8, background: "rgba(245,158,11,.07)", color: "#fde68a", padding: ".3rem .46rem", fontSize: ".54rem", cursor: isLoading ? "wait" : "pointer" }}>Later</button>
-                        <button type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("reject")} style={{ border: "1px solid rgba(239,68,68,.2)", borderRadius: 8, background: "rgba(239,68,68,.07)", color: "#fca5a5", padding: ".3rem .46rem", fontSize: ".54rem", cursor: isLoading ? "wait" : "pointer" }}>Reject</button>
+                        <button data-oh-part="diplomacy.decision" type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("accept")} style={{ border: "1px solid rgba(34,197,94,.25)", borderRadius: 8, background: "rgba(34,197,94,.09)", color: "#bbf7d0", padding: ".3rem .46rem", fontSize: ".54rem", fontWeight: 760, cursor: isLoading ? "wait" : "pointer" }}>Accept</button>
+                        <button data-oh-part="diplomacy.decision" type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("seek-observer")} style={{ border: "1px solid var(--oh-grey-border)", borderRadius: 8, background: "rgba(255,255,255,.055)", color: "var(--oh-grey-text)", padding: ".3rem .46rem", fontSize: ".54rem", cursor: isLoading ? "wait" : "pointer" }}>Observer instead</button>
+                        <button data-oh-part="diplomacy.decision" type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("delay")} style={{ border: "1px solid rgba(245,158,11,.2)", borderRadius: 8, background: "rgba(245,158,11,.07)", color: "#fde68a", padding: ".3rem .46rem", fontSize: ".54rem", cursor: isLoading ? "wait" : "pointer" }}>Later</button>
+                        <button data-oh-part="diplomacy.decision" type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("reject")} style={{ border: "1px solid rgba(239,68,68,.2)", borderRadius: 8, background: "rgba(239,68,68,.07)", color: "#fca5a5", padding: ".3rem .46rem", fontSize: ".54rem", cursor: isLoading ? "wait" : "pointer" }}>Reject</button>
                     </div> : isInstitutional && !lifecycleTerminal ? <button type="button" className="oh-tap-row" disabled={isLoading} onClick={handleLifecycleContinue} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".3rem .48rem", fontSize: ".55rem", fontWeight: 760, cursor: isLoading ? "wait" : "pointer", whiteSpace: "nowrap" }}>Continue hearing →</button> : lifecycleCanRequestResponse ? <button type="button" className="oh-tap-row" disabled={isLoading} onClick={handleLifecycleContinue} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".3rem .48rem", fontSize: ".55rem", fontWeight: 760, cursor: isLoading ? "wait" : "pointer", whiteSpace: "nowrap" }}>Request response →</button> : null}
                 </div>}
                 {canCallChatVote && pollComposerOpen && <div data-player-chat-poll-composer="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)" }}>
                     <div style={{ fontSize: ".56rem", fontWeight: 820, color: "var(--oh-grey-text)" }}>Call a conversational vote</div>
                     <div style={{ marginTop: ".12rem", fontSize: ".51rem", lineHeight: 1.35, color: "rgba(255,255,255,.38)" }}>Recorded in this diplomatic thread. This does not create institutional law or a formal institution ballot.</div>
-                    <input value={pollQuestion} onChange={(event) => { setPollQuestion(event.target.value); setPollError(""); }} maxLength={500} placeholder="What should this group decide?" style={{ width: "100%", boxSizing: "border-box", marginTop: ".45rem", border: "1px solid rgba(255,255,255,.12)", borderRadius: 8, background: "rgba(0,0,0,.2)", color: "white", padding: ".42rem .5rem", fontSize: ".68rem" }} />
-                    <textarea value={pollOptionsText} onChange={(event) => { setPollOptionsText(event.target.value); setPollError(""); }} rows={3} maxLength={1200} placeholder={"One option per line\nYes\nNo"} style={{ width: "100%", boxSizing: "border-box", marginTop: ".38rem", border: "1px solid rgba(255,255,255,.12)", borderRadius: 8, background: "rgba(0,0,0,.2)", color: "white", padding: ".42rem .5rem", fontSize: ".64rem", fontFamily: "inherit", resize: "vertical" }} />
+                    <input data-oh-part="diplomacy.voteQuestion" value={pollQuestion} onChange={(event) => { setPollQuestion(event.target.value); setPollError(""); }} maxLength={500} placeholder="What should this group decide?" style={{ width: "100%", boxSizing: "border-box", marginTop: ".45rem", border: "1px solid rgba(255,255,255,.12)", borderRadius: 8, background: "rgba(0,0,0,.2)", color: "white", padding: ".42rem .5rem", fontSize: ".68rem" }} />
+                    <textarea data-oh-part="diplomacy.voteOptions" value={pollOptionsText} onChange={(event) => { setPollOptionsText(event.target.value); setPollError(""); }} rows={3} maxLength={1200} placeholder={"One option per line\nYes\nNo"} style={{ width: "100%", boxSizing: "border-box", marginTop: ".38rem", border: "1px solid rgba(255,255,255,.12)", borderRadius: 8, background: "rgba(0,0,0,.2)", color: "white", padding: ".42rem .5rem", fontSize: ".64rem", fontFamily: "inherit", resize: "vertical" }} />
                     {pollError && <div style={{ marginTop: ".3rem", color: "#fca5a5", fontSize: ".56rem" }}>{pollError}</div>}
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: ".35rem", marginTop: ".42rem" }}>
-                        <button type="button" className="oh-tap-row" onClick={() => { setPollComposerOpen(false); setPollError(""); }} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.58)", padding: ".3rem .48rem", fontSize: ".58rem", cursor: "pointer" }}>Cancel</button>
-                        <button type="button" className="oh-tap-row" onClick={handlePlayerCreatePoll} disabled={isLoading} style={{ border: "1px solid rgba(59,130,246,.35)", borderRadius: 8, background: "rgba(59,130,246,.13)", color: "#bfdbfe", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 780, cursor: isLoading ? "wait" : "pointer" }}>Open vote</button>
+                        <button data-oh-part="diplomacy.voteCancel" type="button" className="oh-tap-row" onClick={() => { setPollComposerOpen(false); setPollError(""); }} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.58)", padding: ".3rem .48rem", fontSize: ".58rem", cursor: "pointer" }}>Cancel</button>
+                        <button data-oh-part="diplomacy.voteCall" type="button" className="oh-tap-row" onClick={handlePlayerCreatePoll} disabled={isLoading} style={{ border: "1px solid rgba(59,130,246,.35)", borderRadius: 8, background: "rgba(59,130,246,.13)", color: "#bfdbfe", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 780, cursor: isLoading ? "wait" : "pointer" }}>Open vote</button>
                     </div>
                 </div>}
                 {isGroup && !isInstitutional && !isLifecycleConversation && counterparts.length > 0 && (
                     <div style={{ display: "flex", alignItems: "center", gap: ".35rem", marginBottom: ".45rem", overflowX: "auto", scrollbarWidth: "none", flexWrap: "wrap" }}>
                         <span style={{ fontSize: ".54rem", color: "rgba(255,255,255,.38)", fontWeight: 700, marginRight: ".1rem" }}>Tag:</span>
                         {counterparts.map((cp) => (
-                            <button
+                            <button data-oh-part="diplomacy.mention"
                                 key={cp.name}
                                 type="button"
                                 className="oh-tap-row"
@@ -2817,16 +2817,16 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 {treatyCounterpart && proposalOpen && <ProposalBox counterpart={treatyCounterpart} busy={isLoading} onSend={sendProposal} onCancel={() => setProposalOpen(false)} />}
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     {canProposePeace && (
-                        <button type="button" className="oh-tap" onClick={() => setPeaceFormOpen((open) => !open)} aria-pressed={peaceFormOpen} title={`Propose peace to ${peaceCounterpart?.name}`} style={{ background: peaceFormOpen ? "rgba(43,193,243,.16)" : "rgba(255,255,255,0.05)", border: `1px solid ${peaceFormOpen ? "rgba(43,193,243,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: peaceFormOpen ? "#2bc1f3" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>Peace</button>
+                        <button data-oh-part="diplomacy.proposePeace" type="button" className="oh-tap" onClick={() => setPeaceFormOpen((open) => !open)} aria-pressed={peaceFormOpen} title={`Propose peace to ${peaceCounterpart?.name}`} style={{ background: peaceFormOpen ? "rgba(43,193,243,.16)" : "rgba(255,255,255,0.05)", border: `1px solid ${peaceFormOpen ? "rgba(43,193,243,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: peaceFormOpen ? "#2bc1f3" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>Peace</button>
                     )}
                     {canProposeTreaty && (
-                        <button type="button" className="oh-tap" onClick={() => setTreatyFormOpen((open) => !open)} aria-pressed={treatyFormOpen} title="Propose a treaty" style={{ background: treatyFormOpen ? "rgba(43,193,243,.16)" : "rgba(255,255,255,0.05)", border: `1px solid ${treatyFormOpen ? "rgba(43,193,243,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: treatyFormOpen ? "#2bc1f3" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>Treaty</button>
+                        <button data-oh-part="diplomacy.proposeTreaty" type="button" className="oh-tap" onClick={() => setTreatyFormOpen((open) => !open)} aria-pressed={treatyFormOpen} title="Propose a treaty" style={{ background: treatyFormOpen ? "rgba(43,193,243,.16)" : "rgba(255,255,255,0.05)", border: `1px solid ${treatyFormOpen ? "rgba(43,193,243,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: treatyFormOpen ? "#2bc1f3" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>Treaty</button>
                     )}
                     {canCallChatVote && (
-                        <button type="button" className="oh-tap" onClick={() => { setPollComposerOpen((open) => !open); setPollError(""); }} aria-pressed={pollComposerOpen} title="Call a binding conversational vote in this group chat" style={{ background: pollComposerOpen ? "rgba(59,130,246,.2)" : "rgba(255,255,255,0.05)", border: `1px solid ${pollComposerOpen ? "rgba(96,165,250,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: pollComposerOpen ? "#bfdbfe" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>Vote</button>
+                        <button data-oh-part="diplomacy.callVote" type="button" className="oh-tap" onClick={() => { setPollComposerOpen((open) => !open); setPollError(""); }} aria-pressed={pollComposerOpen} title="Call a binding conversational vote in this group chat" style={{ background: pollComposerOpen ? "rgba(59,130,246,.2)" : "rgba(255,255,255,0.05)", border: `1px solid ${pollComposerOpen ? "rgba(96,165,250,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: pollComposerOpen ? "#bfdbfe" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>Vote</button>
                     )}
                     {canDemand && (
-                        <button
+                        <button data-oh-part="diplomacy.demandToggle"
                         type="button"
                         className="oh-tap"
                         onClick={() => setMakeDemand((on) => !on)}
@@ -2836,7 +2836,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         >{makeDemand ? "⚑ Demand" : "⚑"}</button>
                     )}
                     {treatyCounterpart && <ProposeDealButton open={proposalOpen} disabled={isLoading} onToggle={() => setProposalOpen((open) => !open)} />}
-                    <textarea
+                    <textarea data-oh-part="diplomacy.textBox"
                     ref={composerRef}
                     placeholder={canDemand && makeDemand ? `Your demand of ${countries[0]?.name}…` : isInstitutionCouncil ? "Address the council…" : isLifecycleConversation ? "Address the accession table…" : "Send a diplomatic message…"}
                     rows={1} value={playerInput}
@@ -3216,7 +3216,7 @@ const ChatListItem = ({ chat, playerCountry, onClick, onDelete, onToggleRead, un
 
     return (
         <div onMouseEnter={() => setHovered(true)} onMouseLeave={() => { setHovered(false); setConfirming(false); }} style={{ position: "relative" }}>
-        <button data-diplomacy-thread-row="modern" className="oh-diplomacy-inbox-row" onClick={onClick} style={{
+        <button data-oh-part="diplomacy.channelRow" data-diplomacy-thread-row="modern" className="oh-diplomacy-inbox-row" onClick={onClick} style={{
             width: "100%", padding: canHover ? ".79rem 3rem .79rem .9rem" : ".79rem 6.7rem .79rem .9rem", borderRadius: 10,
             border: `1px solid ${selected || hovered ? "var(--oh-ui-accent, rgba(133,203,230,.5))" : unread ? "var(--oh-ui-line, rgba(96,165,250,.15))" : "var(--oh-ui-line, rgba(255,255,255,.07))"}`,
             background: selected ? "var(--oh-ui-active, rgba(96,165,250,.16))" : hovered ? "var(--oh-ui-hover, rgba(255,255,255,.065))" : unread ? "var(--oh-ui-overlay-card, rgba(59,130,246,.035))" : "var(--oh-ui-overlay-card, rgba(255,255,255,.025))",
@@ -3249,11 +3249,11 @@ const ChatListItem = ({ chat, playerCountry, onClick, onDelete, onToggleRead, un
             {!showActions && <span aria-hidden="true" style={{ color: "rgba(255,255,255,.2)", fontSize: "1rem", lineHeight: 1 }}>›</span>}
             {showActions && (
                 <>
-                <button className="oh-tap" onClick={e => { e.stopPropagation(); onToggleRead?.(); }} title={unread ? "Mark as read" : "Mark as unread"} aria-label={unread ? "Mark as read" : "Mark as unread"}
+                <button data-oh-part="diplomacy.rowMarkRead" className="oh-tap" onClick={e => { e.stopPropagation(); onToggleRead?.(); }} title={unread ? "Mark as read" : "Mark as unread"} aria-label={unread ? "Mark as read" : "Mark as unread"}
                 style={{ display: "flex", alignItems: "center", background: "var(--oh-ui-overlay-strong, rgba(24,24,27,.86))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,.08))", cursor: "pointer", color: "var(--oh-ui-accent, rgba(96,165,250,.78))", padding: ".3rem", borderRadius: 7, lineHeight: 1 }}>
                     <EnvelopeIcon filled={unread} />
                 </button>
-                <button className="oh-tap" onClick={e => { e.stopPropagation(); if (confirming) onDelete(); else setConfirming(true); }} title={confirming ? "Click again to delete this chat" : "Delete chat"} aria-label={confirming ? "Confirm deleting this chat" : "Delete chat"}
+                <button data-oh-part="diplomacy.rowDelete" className="oh-tap" onClick={e => { e.stopPropagation(); if (confirming) onDelete(); else setConfirming(true); }} title={confirming ? "Click again to delete this chat" : "Delete chat"} aria-label={confirming ? "Confirm deleting this chat" : "Delete chat"}
                 style={{ display: "flex", alignItems: "center", gap: ".28rem", background: confirming ? "rgba(239,68,68,.18)" : "var(--oh-ui-overlay-strong, rgba(24,24,27,.86))", border: `1px solid ${confirming ? "rgba(239,68,68,.55)" : "rgba(255,255,255,.08)"}`, cursor: "pointer", color: confirming ? "#fca5a5" : "rgba(239,68,68,.68)", fontSize: ".68rem", fontWeight: 650, padding: confirming ? ".3rem .48rem" : ".3rem", borderRadius: 7, lineHeight: 1 }}>
                     {confirming ? "Delete?" : <TrashIcon />}
                 </button>
@@ -3339,7 +3339,7 @@ const InterceptView = ({ target, exchange, clarity, seal, onBack }) => {
     return (
         <>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", padding: "0.85rem 1rem 0.6rem", borderBottom: "1px solid rgba(255,255,255,0.07)", flexShrink: 0 }}>
-        <button className="oh-tap" onClick={onBack} aria-label="Back" style={{ background: "none", border: "none", color: "rgba(255,255,255,0.6)", cursor: "pointer", padding: "0.2rem", display: "flex" }}><BackIcon /></button>
+        <button data-oh-part="intel.back" className="oh-tap" onClick={onBack} aria-label="Back" style={{ background: "none", border: "none", color: "rgba(255,255,255,0.6)", cursor: "pointer", padding: "0.2rem", display: "flex" }}><BackIcon /></button>
         <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ fontWeight: 700, fontSize: "0.9rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>🕵 {target} ↔ {exchange.counterpart}</div>
         <div style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.5)" }}>{exchange.subject}{exchange.date ? " · " + exchange.date : ""}</div>
@@ -3558,7 +3558,7 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
         <div style={{ marginTop: ".5rem", paddingTop: ".5rem", borderTop: "1px solid rgba(255,255,255,.06)", display: "flex", flexDirection: "column", gap: ".42rem" }}>
             <label style={{ display: "flex", alignItems: "center", gap: ".45rem", fontSize: ".62rem", color: "rgba(255,255,255,.5)" }}>
                 <span style={{ flexShrink: 0 }}>Collect on</span>
-                <select value={spy.focus || "diplomacy"} onChange={(e) => onFocus(e.target.value)} style={selectStyle}>
+                <select data-oh-part="intel.focus" value={spy.focus || "diplomacy"} onChange={(e) => onFocus(e.target.value)} style={selectStyle}>
                     {COLLECTION_FOCI.map((focus) => <option key={focus} value={focus}>{FOCUS_LABELS[focus]}</option>)}
                 </select>
             </label>
@@ -3573,7 +3573,7 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
                         <strong style={{ color: "#fde68a" }}>{OPERATION_LABELS[spy.mission.kind]}</strong>{" — "}<span data-no-translate>{spy.mission.instructions}</span>
                         <div style={{ color: "rgba(255,255,255,.4)" }}>Carried out during the next time skip.</div>
                     </div>
-                    <button className="oh-tap-row" onClick={onCancel} style={spyBtn(false)}>Cancel order</button>
+                    <button data-oh-part="intel.cancelOrder" className="oh-tap-row" onClick={onCancel} style={spyBtn(false)}>Cancel order</button>
                 </div>
             ) : (
                 <>
@@ -3581,7 +3581,7 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
                         <select aria-label="Operation" value={kind} onChange={(e) => onDraft({ kind: e.target.value, text })} style={selectStyle}>
                             {OPERATION_KINDS.map((option) => <option key={option} value={option}>{OPERATION_LABELS[option]}</option>)}
                         </select>
-                        <input
+                        <input data-oh-part="intel.orderBox"
                             value={text}
                             maxLength={OPERATION_INSTRUCTIONS_MAX}
                             onChange={(e) => onDraft({ kind, text: e.target.value })}
@@ -3589,7 +3589,7 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
                             placeholder={OPERATION_PLACEHOLDERS[kind]}
                             style={{ ...inputStyle, flex: "1 1 10rem", width: "auto", minWidth: 0 }}
                         />
-                        <button className="oh-tap-row" onClick={onOrder} disabled={!text.trim()} style={{ ...spyBtn(true), ...(text.trim() ? {} : { opacity: .45, cursor: "default" }) }}>Give the order</button>
+                        <button data-oh-part="intel.order" className="oh-tap-row" onClick={onOrder} disabled={!text.trim()} style={{ ...spyBtn(true), ...(text.trim() ? {} : { opacity: .45, cursor: "default" }) }}>Give the order</button>
                     </div>
                     <div style={{ display: "flex", gap: ".3rem", flexWrap: "wrap", fontSize: ".58rem", color: "rgba(255,255,255,.38)" }}>
                         <span>Odds of success:</span><strong style={{ color: "rgba(255,255,255,.62)" }}>{successLabel(success)}</strong>
@@ -3820,8 +3820,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         {spy.status === "discovered" ? "agent in custody — decide what to do" : `double agent since ${spy.turnedAt || "capture"} — ${spy.owner} still trusts them`}
                     </div>
                 </div>
-                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleExpel(spy)} style={spyBtn(false)}>Expel</button>}
-                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleTurn(spy)} style={spyBtn(true)}>{storyOf(spy) ? "Turn & plant story" : "Turn"}</button>}
+                {spy.status === "discovered" && <button data-oh-part="intel.expel" className="oh-tap-row" onClick={() => handleExpel(spy)} style={spyBtn(false)}>Expel</button>}
+                {spy.status === "discovered" && <button data-oh-part="intel.turn" className="oh-tap-row" onClick={() => handleTurn(spy)} style={spyBtn(true)}>{storyOf(spy) ? "Turn & plant story" : "Turn"}</button>}
             </div>
             {spy.status !== "exposed" && (
                 <div style={{ marginTop: ".5rem", display: "flex", gap: ".4rem", alignItems: "center" }}>
@@ -3829,7 +3829,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                     {spy.status === "turned" && (() => {
                         const unchanged = storyOf(spy) === spy.coverStory;
                         const justSaved = savedFlash === spy.id;
-                        return <button className="oh-tap-row" onClick={() => handleStory(spy)} disabled={unchanged && !justSaved} style={{ ...spyBtn(true), ...(unchanged && !justSaved ? { opacity: .45, cursor: "default" } : {}) }}>{justSaved ? "Saved ✓" : "Save"}</button>;
+                        return <button data-oh-part="intel.saveStory" className="oh-tap-row" onClick={() => handleStory(spy)} disabled={unchanged && !justSaved} style={{ ...spyBtn(true), ...(unchanged && !justSaved ? { opacity: .45, cursor: "default" } : {}) }}>{justSaved ? "Saved ✓" : "Save"}</button>;
                     })()}
                 </div>
             )}
@@ -3841,10 +3841,10 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         <Presence open={choosing}>
             <CountrySelectorModal countries={candidates} loading={loadingCountries} onStart={handleDeploy} onCancel={() => setChoosing(false)} single title="Deploy a Network" subtitle="Choose a country for a persistent HUMINT network" selectedLabel="Target" emptyLabel="No target chosen yet" confirmLabel={(n) => (n === 0 ? "Choose a target" : "Deploy the network")} />
         </Presence>
-        <div data-intelligence-workspace="restored" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", gap: ".35rem", alignItems: "center", padding: ".65rem 1rem .55rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0 }}>
+        <div data-oh-part="intel.window" data-intelligence-workspace="restored" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+            <div data-oh-part="intel.tabs" style={{ display: "flex", gap: ".35rem", alignItems: "center", padding: ".65rem 1rem .55rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0 }}>
                 {navItems.map(([key, label]) => (
-                    <button key={key} className="oh-tap-row" onClick={() => setSection(key)} style={{ padding: isMobile ? ".35rem .5rem" : ".35rem .75rem", border: 0, borderBottom: section === key ? "2px solid rgba(231,231,234,.72)" : "2px solid transparent", background: "transparent", color: section === key ? "white" : "rgba(255,255,255,.46)", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif" }}>{label}</button>
+                    <button data-oh-part="intel.tab" key={key} className="oh-tap-row" onClick={() => setSection(key)} style={{ padding: isMobile ? ".35rem .5rem" : ".35rem .75rem", border: 0, borderBottom: section === key ? "2px solid rgba(231,231,234,.72)" : "2px solid transparent", background: "transparent", color: section === key ? "white" : "rgba(255,255,255,.46)", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif" }}>{label}</button>
                 ))}
             </div>
 
@@ -3867,7 +3867,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                             <div style={{ fontSize: ".75rem", fontWeight: 750 }}>Recent intelligence</div>
                             <div style={{ marginTop: ".45rem", display: "flex", flexDirection: "column", gap: ".38rem" }}>
                                 {recentItems.length ? recentItems.slice(0, 4).map((item, index) => (
-                                    <button key={`${item.kind}-${item.title}-${index}`} className="oh-tap-row" onClick={() => { if (item.kind === "intercept") setOpen({ target: item.target, exchange: item.exchange }); else if (item.kind === "assessment") { setSelectedCountry(item.target); setSection("countries"); } else if (item.kind === "operation") setSection("operations"); else { setExpandedReport(item.report?.id || ""); setSection("reports"); } }} style={{ padding: ".42rem .5rem", borderRadius: 7, border: "1px solid rgba(255,255,255,.06)", background: "rgba(255,255,255,.02)", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
+                                    <button data-oh-part="intel.item" key={`${item.kind}-${item.title}-${index}`} className="oh-tap-row" onClick={() => { if (item.kind === "intercept") setOpen({ target: item.target, exchange: item.exchange }); else if (item.kind === "assessment") { setSelectedCountry(item.target); setSection("countries"); } else if (item.kind === "operation") setSection("operations"); else { setExpandedReport(item.report?.id || ""); setSection("reports"); } }} style={{ padding: ".42rem .5rem", borderRadius: 7, border: "1px solid rgba(255,255,255,.06)", background: "rgba(255,255,255,.02)", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
                                         <div style={{ display: "flex", gap: ".45rem", alignItems: "baseline" }}><strong style={{ fontSize: ".65rem", flex: 1 }}>{item.title}</strong>{item.meta && <span style={{ fontSize: ".55rem", color: "rgba(255,255,255,.3)" }}>{item.meta}</span>}</div>
                                         <div style={{ marginTop: ".15rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.text}</div>
                                     </button>
@@ -3881,13 +3881,13 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
             {section === "countries" && (
                 <div data-intelligence-section="countries" style={{ flex: 1, minHeight: 0, display: "grid", ...(isMobile ? { gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 14rem) minmax(0, 1fr)" } : { gridTemplateColumns: "minmax(16rem, .95fr) minmax(0, 1.9fr)" }), gap: ".65rem", padding: ".65rem" }}>
                     <div style={{ ...panel, minHeight: 0, padding: ".55rem", display: "flex", flexDirection: "column" }}>
-                        <input value={countryQuery} onChange={(e) => setCountryQuery(e.target.value)} placeholder="Search countries" style={{ ...inputStyle, marginBottom: ".45rem" }} />
+                        <input data-oh-part="intel.search" value={countryQuery} onChange={(e) => setCountryQuery(e.target.value)} placeholder="Search countries" style={{ ...inputStyle, marginBottom: ".45rem" }} />
                         <div style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", display: "flex", flexDirection: "column", gap: ".25rem" }}>
                             {filteredCountries.map((country) => {
                                 const active = sameCountry(country.name, selectedCountryRecord?.name);
                                 const network = spies.some((spy) => sameCountry(spy.target, country.name));
                                 return (
-                                    <button key={country.name} className="oh-tap-row" onClick={() => setSelectedCountry(country.name)} style={{ display: "flex", alignItems: "center", gap: ".45rem", padding: ".48rem .55rem", borderRadius: 7, border: `1px solid ${active ? "var(--oh-grey-border-strong)" : "transparent"}`, background: active ? "var(--oh-grey-selected)" : "transparent", color: "white", fontFamily: "sans-serif", textAlign: "left", cursor: "pointer" }}>
+                                    <button data-oh-part="intel.country" key={country.name} className="oh-tap-row" onClick={() => setSelectedCountry(country.name)} style={{ display: "flex", alignItems: "center", gap: ".45rem", padding: ".48rem .55rem", borderRadius: 7, border: `1px solid ${active ? "var(--oh-grey-border-strong)" : "transparent"}`, background: active ? "var(--oh-grey-selected)" : "transparent", color: "white", fontFamily: "sans-serif", textAlign: "left", cursor: "pointer" }}>
                                         <span style={{ flex: 1, minWidth: 0, fontSize: ".68rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{country.name}</span>
                                         {network && <span title="Active intelligence network" style={{ width: ".38rem", height: ".38rem", borderRadius: "50%", background: "#4ade80", flexShrink: 0 }} />}
                                     </button>
@@ -3938,8 +3938,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         <div key={spy.id} style={{ ...panel, padding: ".55rem .7rem" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
                                 <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: ".76rem", fontWeight: 750 }}>{spy.target}</div><div style={{ marginTop: ".12rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)" }}>since {spy.deployedAt || "an earlier date"} · network {networkQualityLabel(signalClarity(myIntel, intelligenceOf(world, spy.target)), true).toLowerCase()}{spy.suspected ? " · source integrity concern" : ""}</div></div>
-                                <button className="oh-tap-row" onClick={() => { setSelectedCountry(spy.target); setSection("countries"); }} style={spyBtn(false)}>Dossier</button>
-                                <button className="oh-tap-row" onClick={() => handleRecall(spy)} style={spyBtn(false)}>Recall</button>
+                                <button data-oh-part="intel.dossier" className="oh-tap-row" onClick={() => { setSelectedCountry(spy.target); setSection("countries"); }} style={spyBtn(false)}>Dossier</button>
+                                <button data-oh-part="intel.recall" className="oh-tap-row" onClick={() => handleRecall(spy)} style={spyBtn(false)}>Recall</button>
                             </div>
                             <NetworkOrders
                                 spy={spy}
@@ -3984,7 +3984,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         </div>
                     ))}
                     {error && <div style={{ fontSize: ".66rem", color: "#fca5a5" }}>{error}</div>}
-                    <button className="oh-tap-row" onClick={() => setChoosing(true)} disabled={full} style={{ width: "100%", marginTop: ".1rem", padding: ".65rem", borderRadius: 8, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", fontSize: ".72rem", fontWeight: 750, cursor: full ? "not-allowed" : "pointer", fontFamily: "sans-serif", opacity: full ? .5 : 1 }}>♟ Deploy a network</button>
+                    <button data-oh-part="intel.newAgent" className="oh-tap-row" onClick={() => setChoosing(true)} disabled={full} style={{ width: "100%", marginTop: ".1rem", padding: ".65rem", borderRadius: 8, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", fontSize: ".72rem", fontWeight: 750, cursor: full ? "not-allowed" : "pointer", fontFamily: "sans-serif", opacity: full ? .5 : 1 }}>♟ Deploy a network</button>
                 </div>
             )}
 
@@ -3992,7 +3992,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                 <div data-intelligence-section="reports" style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: ".75rem .85rem", display: "flex", flexDirection: "column", gap: ".7rem" }}>
                     <div style={subhead}>Political assessments</div>
                     {assessedEntries.length ? assessedEntries.map(([target, entry]) => (
-                        <button key={`assessment-${target}`} className="oh-tap-row" onClick={() => { setSelectedCountry(target); setSection("countries"); }} style={{ ...panel, padding: ".6rem .7rem", color: "white", textAlign: "left", cursor: "pointer", fontFamily: "sans-serif" }}>
+                        <button data-oh-part="intel.assessment" key={`assessment-${target}`} className="oh-tap-row" onClick={() => { setSelectedCountry(target); setSection("countries"); }} style={{ ...panel, padding: ".6rem .7rem", color: "white", textAlign: "left", cursor: "pointer", fontFamily: "sans-serif" }}>
                             <div style={{ display: "flex", gap: ".5rem", alignItems: "baseline" }}><strong style={{ flex: 1, fontSize: ".7rem" }}>{target}</strong><span style={{ fontSize: ".57rem", color: "rgba(255,255,255,.3)" }}>{entry.politicalAssessment?.gatheredAt || entry.gatheredAt || ""}</span></div>
                             <div style={{ marginTop: ".2rem", fontSize: ".62rem", color: "rgba(255,255,255,.47)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{entry.politicalAssessment?.summary || "Political assessment on file"}</div>
                         </button>
@@ -4000,7 +4000,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 
                     <div style={{ ...subhead, marginTop: ".2rem" }}>Intercepted traffic</div>
                     {Object.values(intercepts).some((entry) => (entry?.exchanges || []).some((exchange) => !isDocumentExchange(exchange))) ? Object.entries(intercepts).flatMap(([target, entry]) => (entry.exchanges || []).filter((exchange) => !isDocumentExchange(exchange)).map((exchange) => (
-                        <button key={`${target}-${exchange.id}`} className="oh-tap-row" onClick={() => { setOpen({ target, exchange }); void ensureCountryAssessed(target, { reason: "intercept read" }); }} style={{ ...panel, padding: ".58rem .7rem", display: "flex", alignItems: "center", gap: ".55rem", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
+                        <button data-oh-part="intel.intercept" key={`${target}-${exchange.id}`} className="oh-tap-row" onClick={() => { setOpen({ target, exchange }); void ensureCountryAssessed(target, { reason: "intercept read" }); }} style={{ ...panel, padding: ".58rem .7rem", display: "flex", alignItems: "center", gap: ".55rem", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
                             <span aria-hidden="true" style={{ fontSize: ".9rem" }}>{isDocumentExchange(exchange) ? "📄" : "📡"}</span>
                             <span style={{ flex: 1, minWidth: 0 }}><strong style={{ display: "block", fontSize: ".69rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{target} ↔ {exchange.counterpart}</strong><span style={{ display: "block", marginTop: ".1rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{exchange.subject}{exchange.date ? ` · ${exchange.date}` : ""}</span></span>
                         </button>
@@ -4010,7 +4010,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                     {readableReports.length ? readableReports.map((report) => {
                         const openReport = expandedReport === report.id;
                         return (
-                            <button key={report.id} className="oh-tap-row" onClick={() => setExpandedReport(openReport ? "" : report.id)} style={{ ...panel, padding: ".6rem .7rem", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
+                            <button data-oh-part="intel.report" key={report.id} className="oh-tap-row" onClick={() => setExpandedReport(openReport ? "" : report.id)} style={{ ...panel, padding: ".6rem .7rem", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
                                 <div style={{ display: "flex", gap: ".5rem", alignItems: "baseline" }}><strong style={{ flex: 1, fontSize: ".69rem" }}>{report.title}</strong><span style={{ fontSize: ".57rem", color: "rgba(255,255,255,.3)" }}>{report.dateline || report.createdDate || ""}</span></div>
                                 <div style={{ marginTop: ".15rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)" }}>{report.from ? `From ${report.from} · ` : ""}{report.visibleTo === null ? "published" : report.interceptedBy?.some((name) => sameCountry(name, playerCountry)) && !report.visibleTo?.some((name) => sameCountry(name, playerCountry)) ? "intercepted copy" : "held by your government"}</div>
                                 {openReport && <div style={{ marginTop: ".5rem", paddingTop: ".45rem", borderTop: "1px solid rgba(255,255,255,.06)", fontSize: ".64rem", lineHeight: 1.55, color: "rgba(255,255,255,.62)", whiteSpace: "pre-wrap" }}>{report.body}</div>}
@@ -4837,7 +4837,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 frame), so the two meet with the same 0.5rem gap and never stack.
                 Nothing else is held back: the panel shrinks only once the drawer
                 would really reach it, not the moment the drawer opens. */}
-            <div className="oh-diplomacy-shell" style={{ position: "fixed", bottom: isOpen ? "4.25rem" : "-52rem", left: "0.5rem", width: "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))", height: "min(50rem, calc(100vh - 8rem))", minHeight: "24rem", backgroundColor: "var(--oh-ui-overlay, rgba(24,24,27,0.95))", backdropFilter: "blur(8px)", borderRadius: "16px", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", boxShadow: "-4px 0 24px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.06)", zIndex: 9998, overflow: "hidden", transition: "bottom 0.35s cubic-bezier(0.4,0,0.2,1),opacity 0.35s ease", opacity: isOpen ? 1 : 0, pointerEvents: isOpen ? "auto" : "none", fontFamily: "sans-serif", color: "white", display: "flex", flexDirection: "column",
+            <div data-oh-part="diplomacy.window" className="oh-diplomacy-shell" style={{ position: "fixed", bottom: isOpen ? "4.25rem" : "-52rem", left: "0.5rem", width: "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))", height: "min(50rem, calc(100vh - 8rem))", minHeight: "24rem", backgroundColor: "var(--oh-ui-overlay, rgba(24,24,27,0.95))", backdropFilter: "blur(8px)", borderRadius: "16px", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", boxShadow: "-4px 0 24px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.06)", zIndex: 9998, overflow: "hidden", transition: "bottom 0.35s cubic-bezier(0.4,0,0.2,1),opacity 0.35s ease", opacity: isOpen ? 1 : 0, pointerEvents: isOpen ? "auto" : "none", fontFamily: "sans-serif", color: "white", display: "flex", flexDirection: "column",
                 ...(isTouch ? { width: `min(58rem, calc(100vw - 1.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT}))`, height: `min(50rem, calc(${APP_HEIGHT} - 10.25rem - ${SAFE_TOP} - ${SAFE_BOTTOM}))`, minHeight: "10rem" } : {}) }}>
 
             {chatsLoadFailed ? (
@@ -4855,18 +4855,18 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
 
             {activeChat && (!activeChat.institutionId || (activeChat.lifecycleInstitutionId && activeChat.lifecycleCaseIds?.length)) && Array.isArray(activeChat.countries) && activeChat.countries.length > 0 ? (
                 <div className="oh-diplomacy-split" data-diplomacy-layout="responsive-split">
-                    <aside className="oh-diplomacy-active-sidebar" aria-label="Diplomatic correspondence">
-                        <div className="oh-diplomacy-sidebar-heading">
+                    <aside data-oh-part="diplomacy.sidebar" className="oh-diplomacy-active-sidebar" aria-label="Diplomatic correspondence">
+                        <div data-oh-part="diplomacy.sidebarHeading" className="oh-diplomacy-sidebar-heading">
                             <span className="oh-diplomacy-sidebar-kicker">Foreign affairs</span>
                             <span className="oh-diplomacy-sidebar-title">Correspondence</span>
                             <span className="oh-diplomacy-sidebar-subtitle">Governments and diplomatic channels</span>
                         </div>
                         <div className="oh-diplomacy-sidebar-controls">
-                            <input className="oh-diplomacy-search" type="search" value={contactQuery} onChange={(e) => setContactQuery(e.target.value)} placeholder="Search contacts or subjects" aria-label="Search diplomatic conversations" />
+                            <input data-oh-part="diplomacy.search" className="oh-diplomacy-search" type="search" value={contactQuery} onChange={(e) => setContactQuery(e.target.value)} placeholder="Search contacts or subjects" aria-label="Search diplomatic conversations" />
                             <span className="oh-diplomacy-inbox-heading">Recent activity <span className="oh-diplomacy-inbox-count">· {searchedChats.length}</span></span>
                             {inboxHasNewActivity && <button className="oh-diplomacy-activity-top" onClick={revealLatestInbox}>↑ New activity — return to latest</button>}
                         </div>
-                        <div className="oh-diplomacy-active-list" ref={sidebarListRef} onScroll={handleInboxScroll}>
+                        <div data-oh-part="diplomacy.channelList" className="oh-diplomacy-active-list" ref={sidebarListRef} onScroll={handleInboxScroll}>
                             {searchedChats.map((chat) => (
                                 <ChatListItem key={chat.id} chat={chat} selected={sameChatId(activeChat?.id, chat.id)} playerCountry={playerCountry} puppetMarkers={puppetMarkers} unread={unreadIds.has(String(chat.id))} onClick={() => openChatFromList(chat)} onDelete={() => handleDeleteChat(chat.id)} onToggleRead={() => setChatReadState(chat, unreadIds.has(String(chat.id)))} />
                             ))}
@@ -4876,7 +4876,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                             <button data-oh-part="diplomacy.newChannel" type="button" className="oh-diplomacy-new-chat" onClick={() => setShowSelector(true)}>+ New diplomatic channel</button>
                         </div>
                     </aside>
-                    <section className="oh-diplomacy-active-thread" aria-label="Active diplomatic conversation">
+                    <section data-oh-part="diplomacy.thread" className="oh-diplomacy-active-thread" aria-label="Active diplomatic conversation">
                 <ConversationView key={String(activeChat.id)} chat={activeChat} puppetMarkers={puppetMarkers} playerCountry={playerCountry} gameDate={gameDate} world={worldSnapshot} onDelete={() => handleDeleteChat(activeChat.id)} onBack={leaveActiveChat} onSharedThreadOpened={followThreadFromAck} onMessagesUpdate={handleMessagesUpdate} onThreadUpdate={handleThreadUpdate}
                 unread={unreadIds.has(String(activeChat.id))} onToggleRead={() => toggleActiveChatRead(activeChat)}
                 draft={sameChatId(composerDraft?.chatId, activeChat.id) ? composerDraft.text : ""}
@@ -4888,12 +4888,12 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 </div>
             ) : (
                 <>
-                <div data-diplomacy-workspace-header="modern" style={{ padding: isTouch ? ".35rem .85rem .3rem" : ".7rem .85rem .65rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", background: "var(--oh-ui-overlay-header, transparent)", flexShrink: 0 }}>
+                <div data-oh-part="diplomacy.header" data-diplomacy-workspace-header="modern" style={{ padding: isTouch ? ".35rem .85rem .3rem" : ".7rem .85rem .65rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", background: "var(--oh-ui-overlay-header, transparent)", flexShrink: 0 }}>
                     <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: ".75rem" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: ".55rem", minWidth: 0 }}>
                             <div aria-hidden="true" style={{ width: "1.65rem", height: "1.65rem", borderRadius: 7, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><WorkspaceTabIcon type="contacts" size={15} /></div>
                             <div style={{ minWidth: 0 }}>
-                                <div style={{ fontSize: ".98rem", fontWeight: 800, lineHeight: 1.1 }}>Diplomacy</div>
+                                <div data-oh-part="diplomacy.title" style={{ fontSize: ".98rem", fontWeight: 800, lineHeight: 1.1 }}>Diplomacy</div>
                                 <div style={{ marginTop: ".13rem", fontSize: ".56rem", color: "rgba(255,255,255,.32)" }}>Conversations, institutions and statecraft</div>
                             </div>
                         </div>
@@ -4903,13 +4903,13 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                     </div>
                     {/* Three tabs are wider than a phone's header: there they
                         stay one row that scrolls sideways, not two. */}
-                    <div style={{ display: "flex", gap: ".35rem", marginTop: isTouch ? ".4rem" : ".55rem", ...(isTouch ? { flexWrap: "nowrap", overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } : {}) }}>
+                    <div data-oh-part="diplomacy.tabs" style={{ display: "flex", gap: ".35rem", marginTop: isTouch ? ".4rem" : ".55rem", ...(isTouch ? { flexWrap: "nowrap", overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } : {}) }}>
                         {[
                             ["chats", "contacts", "Contacts", chatUnreadCount],
                             ["institutions", "institutions", "Institutions", institutionUnreadCount],
                             ...(espionageOn ? [["spy", "intelligence", "Intelligence", 0]] : []),
                         ].map(([key, iconType, label, count]) => (
-                            <button key={key} className="oh-tap-row" onClick={() => setView(key)} style={{ flex: "0 0 auto", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: ".38rem", padding: isTouch ? ".3rem .58rem" : ".34rem .68rem", borderRadius: "8px", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif", border: "1px solid " + (currentView === key ? "var(--oh-grey-border-strong)" : "var(--oh-ui-line, rgba(255,255,255,.07))"), background: currentView === key ? "var(--oh-ui-active, var(--oh-grey-selected))" : "var(--oh-ui-overlay-card, rgba(255,255,255,.025))", color: currentView === key ? "white" : "rgba(255,255,255,0.48)" }}>
+                            <button data-oh-part="diplomacy.tab" key={key} className="oh-tap-row" onClick={() => setView(key)} style={{ flex: "0 0 auto", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: ".38rem", padding: isTouch ? ".3rem .58rem" : ".34rem .68rem", borderRadius: "8px", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif", border: "1px solid " + (currentView === key ? "var(--oh-grey-border-strong)" : "var(--oh-ui-line, rgba(255,255,255,.07))"), background: currentView === key ? "var(--oh-ui-active, var(--oh-grey-selected))" : "var(--oh-ui-overlay-card, rgba(255,255,255,.025))", color: currentView === key ? "white" : "rgba(255,255,255,0.48)" }}>
                                 <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}><WorkspaceTabIcon type={iconType} size={13} /></span>
                                 <span>{label}</span>
                                 {Number(count) > 0 && <span style={{ minWidth: "1.05rem", height: "1.05rem", padding: "0 .25rem", borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: currentView === key ? "rgba(255,255,255,.14)" : "rgba(96,165,250,.16)", color: currentView === key ? "#fff" : "#93c5fd", fontSize: ".57rem", fontWeight: 800 }}>{count}</span>}
@@ -4958,24 +4958,24 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                     />
                 ) : (
                 <>
-                <div className="oh-diplomacy-search-header">
+                <div data-oh-part="diplomacy.searchHeader" className="oh-diplomacy-search-header">
                     <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: ".6rem", marginBottom: ".48rem" }}>
                         <span className="oh-diplomacy-inbox-heading">Recent correspondence</span>
                         <span className="oh-diplomacy-inbox-count" style={{ fontSize: ".68rem" }}>{searchedChats.length} conversations</span>
                     </div>
-                    <input className="oh-diplomacy-search" type="search" value={contactQuery} onChange={(e) => setContactQuery(e.target.value)} placeholder="Search governments or subjects" aria-label="Search diplomatic conversations" />
+                    <input data-oh-part="diplomacy.search" className="oh-diplomacy-search" type="search" value={contactQuery} onChange={(e) => setContactQuery(e.target.value)} placeholder="Search governments or subjects" aria-label="Search diplomatic conversations" />
                 </div>
                 {/* The unread filter belongs to the Contacts list only — Intelligence
                     has no chat read/unread notion, so it sits inside this branch
                     rather than above the tab switch. */}
                 {openChats.length > 0 && (
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", padding: "0.55rem 1.25rem", borderBottom: "1px solid rgba(255,255,255,0.06)", flexShrink: 0 }}>
-                    <button className="oh-tap-row" onClick={() => setShowUnreadOnly(v => !v)} style={{ alignItems: "center", background: showUnreadOnly ? "var(--oh-ui-active, rgba(96,165,250,0.18))" : "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", border: `1px solid ${showUnreadOnly ? "var(--oh-ui-accent, rgba(96,165,250,0.5))" : "var(--oh-ui-line, rgba(255,255,255,0.12))"}`, borderRadius: "999px", color: showUnreadOnly ? "var(--oh-ui-accent, #93c5fd)" : "rgba(255,255,255,0.6)", cursor: "pointer", display: "flex", fontFamily: "sans-serif", fontSize: "0.72rem", fontWeight: 600, gap: "0.3rem", padding: "0.28rem 0.65rem", transition: "all 0.12s ease" }}>
+                    <button data-oh-part="diplomacy.unreadOnly" className="oh-tap-row" onClick={() => setShowUnreadOnly(v => !v)} style={{ alignItems: "center", background: showUnreadOnly ? "var(--oh-ui-active, rgba(96,165,250,0.18))" : "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", border: `1px solid ${showUnreadOnly ? "var(--oh-ui-accent, rgba(96,165,250,0.5))" : "var(--oh-ui-line, rgba(255,255,255,0.12))"}`, borderRadius: "999px", color: showUnreadOnly ? "var(--oh-ui-accent, #93c5fd)" : "rgba(255,255,255,0.6)", cursor: "pointer", display: "flex", fontFamily: "sans-serif", fontSize: "0.72rem", fontWeight: 600, gap: "0.3rem", padding: "0.28rem 0.65rem", transition: "all 0.12s ease" }}>
                     {showUnreadOnly && <span style={{ width: "0.4rem", height: "0.4rem", borderRadius: "50%", background: "#60a5fa" }} />}
                     Unread{unreadIds.size > 0 ? ` (${unreadIds.size})` : ""}
                     </button>
                     {unreadIds.size > 0 && (
-                        <button className="oh-tap-row" onClick={markAllRead} style={{ background: "none", border: "none", color: "rgba(96,165,250,0.75)", cursor: "pointer", fontFamily: "sans-serif", fontSize: "0.72rem", fontWeight: 600, padding: "0.2rem" }}
+                        <button data-oh-part="diplomacy.markAllRead" className="oh-tap-row" onClick={markAllRead} style={{ background: "none", border: "none", color: "rgba(96,165,250,0.75)", cursor: "pointer", fontFamily: "sans-serif", fontSize: "0.72rem", fontWeight: 600, padding: "0.2rem" }}
                         onMouseEnter={e => e.currentTarget.style.color = "rgba(96,165,250,1)"}
                         onMouseLeave={e => e.currentTarget.style.color = "rgba(96,165,250,0.75)"}>
                         Mark all read
@@ -4984,14 +4984,14 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                     </div>
                 )}
                 {inboxHasNewActivity && <button className="oh-diplomacy-activity-top" onClick={revealLatestInbox} style={{ margin: ".4rem 1rem .1rem" }}>↑ New activity — return to latest</button>}
-                <div ref={inboxListRef} onScroll={handleInboxScroll} style={{ flex: 1, overflowY: "auto", scrollbarWidth: "thin", padding: "0.75rem 1rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                <div data-oh-part="diplomacy.channelList" ref={inboxListRef} onScroll={handleInboxScroll} style={{ flex: 1, overflowY: "auto", scrollbarWidth: "thin", padding: "0.75rem 1rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
                 {isGenerating && <GeneratingBanner />}
                 {openChats.length === 0 ? (
-                    <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,0.25)", fontSize: "0.82rem", fontStyle: "italic", textAlign: "center", padding: "2rem" }}>
+                    <div data-oh-part="diplomacy.empty" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,0.25)", fontSize: "0.82rem", fontStyle: "italic", textAlign: "center", padding: "2rem" }}>
                     No diplomatic conversations yet.<br />Start one below.
                     </div>
                 ) : searchedChats.length === 0 ? (
-                    <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,0.25)", fontSize: "0.82rem", fontStyle: "italic", textAlign: "center", padding: "2rem" }}>
+                    <div data-oh-part="diplomacy.empty" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,0.25)", fontSize: "0.82rem", fontStyle: "italic", textAlign: "center", padding: "2rem" }}>
                     {contactQuery ? "No matching correspondence." : "No unread chats — you're all caught up."}
                     </div>
                 ) : searchedChats.map((chat) => (
@@ -5562,7 +5562,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
     const notificationPortal = typeof document !== "undefined" && !mainMenuOpen
         ? ReactDOM.createPortal(
             <>
-            <div
+            <div data-oh-part="diplomacy.toasts"
                 style={{
                     position: "fixed",
                     // Clear of the notch: below a status bar the page is drawn
@@ -5592,7 +5592,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
                     twelve seconds; held sideways it had room for two. The 🔔
                     keeps every one. */}
                 {!isOpen && (isMobile || isTouch ? toastItems.slice(-1) : toastItems).map((item) => (
-                    <div
+                    <div data-oh-part="diplomacy.toast"
                         key={item.id}
                         role={item.chatId ? "button" : undefined}
                         tabIndex={item.chatId ? 0 : -1}
@@ -5625,7 +5625,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
                         }}
                         title={item.chatId ? "Open diplomatic chat" : "Notification test"}
                     >
-                        <button
+                        <button data-oh-part="diplomacy.toastDismiss"
                             type="button"
                             className="oh-tap"
                             aria-label="Dismiss diplomatic notification"
@@ -5690,7 +5690,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
                     }}
                 >
                     <Presence open={notificationCenterOpen}>
-                        <div
+                        <div data-oh-part="diplomacy.notifications"
                             style={{
                                 position: "absolute",
                                 left: 0,
@@ -5736,7 +5736,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
                                 <strong style={{ flex: 1, fontSize: "0.78rem" }}>
                                     Diplomatic messages ({notificationItems.length})
                                 </strong>
-                                <button
+                                <button data-oh-part="diplomacy.notificationSound"
                                     className="oh-tap"
                                     onClick={toggleSound}
                                     title={soundEnabled ? "Mute diplomacy notification sound" : "Enable diplomacy notification sound"}
@@ -5745,7 +5745,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
                                 >
                                     {soundEnabled ? "🔊" : "🔇"}
                                 </button>
-                                <button
+                                <button data-oh-part="diplomacy.notificationDesktop"
                                     className="oh-tap-row"
                                     onClick={enableDesktop}
                                     title="Desktop notification permission"
@@ -5759,7 +5759,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
                                 >
                                     {desktopPermission === "granted" ? "Desktop ✓" : "Desktop"}
                                 </button>
-                                <button
+                                <button data-oh-part="diplomacy.notificationClear"
                                     className="oh-tap-row"
                                     onClick={() => {
                                         setNotificationItems([]);
@@ -5772,7 +5772,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
                             </div>
 
                             {[...notificationItems].reverse().map((item) => (
-                                <button
+                                <button data-oh-part="diplomacy.notification"
                                     key={item.id}
                                     onClick={() => openNotificationChat(item)}
                                     disabled={!item.chatId}
@@ -5800,7 +5800,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
                         </div>
                     </Presence>
 
-                    <button
+                    <button data-oh-part="hud.notifications"
                         className="oh-tap"
                         onClick={() => setNotificationCenterOpen((open) => !open)}
                         title="Diplomatic notifications"
@@ -5866,11 +5866,11 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
                     // Replaces the numeric badge (rather than sitting beside it) so
                     // the icon says one thing at a time; the count returns on its
                     // own once generation ends and the next 15s poll catches it.
-                    <span style={{ position: "absolute", top: "-0.55rem", right: "-0.8rem", minWidth: "1.05rem", height: "1.05rem", padding: "0 0.3rem", borderRadius: "999px", background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.35)", color: "white", fontSize: "0.68rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>
+                    <span data-oh-part="hud.diplomacyBadge" style={{ position: "absolute", top: "-0.55rem", right: "-0.8rem", minWidth: "1.05rem", height: "1.05rem", padding: "0 0.3rem", borderRadius: "999px", background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.35)", color: "white", fontSize: "0.68rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>
                         <PulsingDots />
                     </span>
                 ) : unseenCount > 0 && (
-                    <span style={{ position: "absolute", top: "-0.55rem", right: "-0.8rem", minWidth: "1.05rem", height: "1.05rem", padding: "0 0.2rem", borderRadius: "999px", background: "#dc2626", border: "1px solid rgba(255,255,255,0.35)", color: "white", fontSize: "0.62rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>
+                    <span data-oh-part="hud.diplomacyBadge" style={{ position: "absolute", top: "-0.55rem", right: "-0.8rem", minWidth: "1.05rem", height: "1.05rem", padding: "0 0.2rem", borderRadius: "999px", background: "#dc2626", border: "1px solid rgba(255,255,255,0.35)", color: "white", fontSize: "0.62rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>
                         {unseenCount > 9 ? "9+" : unseenCount}
                     </span>
                 ))}
@@ -5908,7 +5908,7 @@ const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, mapRef, actio
     // dark grey under a palette, so the buttons were themed and the tray round
     // them was not (the owner, 2026-11-09).
     return (
-        <div style={{ position: "fixed", bottom: `calc(${DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`, left: `calc(${DOCK_LEFT_REM}rem + ${SAFE_LEFT})`, height: `${DOCK_HEIGHT_REM}rem`, width: dock.width, gap: `${DOCK_GAP_REM}rem`, padding: "0 0.1rem", backgroundColor: "var(--oh-ui-glass-pill, var(--oh-hud-bg))", backdropFilter: "var(--oh-hud-blur)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontFamily: "sans-serif", borderRadius: "14px", border: "1px solid var(--oh-hud-border)", boxShadow: "var(--oh-hud-shadow-soft)" }}>
+        <div data-oh-part="hud.dock" style={{ position: "fixed", bottom: `calc(${DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`, left: `calc(${DOCK_LEFT_REM}rem + ${SAFE_LEFT})`, height: `${DOCK_HEIGHT_REM}rem`, width: dock.width, gap: `${DOCK_GAP_REM}rem`, padding: "0 0.1rem", backgroundColor: "var(--oh-ui-glass-pill, var(--oh-hud-bg))", backdropFilter: "var(--oh-hud-blur)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontFamily: "sans-serif", borderRadius: "14px", border: "1px solid var(--oh-hud-border)", boxShadow: "var(--oh-hud-shadow-soft)" }}>
         <Chat hovered={canHover && hoveredChat} setHovered={setHoveredChat} isOpen={activePanel === "chat"} onToggle={() => onTogglePanel("chat")} />
         {/* Projects & Operations is the Actions panel's second tab (actions.jsx);
             the advisor opens it there with actionsTab. */}

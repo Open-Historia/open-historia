@@ -283,7 +283,7 @@ test("Propose deal is a parchment beside the message box in every one-on-one cha
   assert.doesNotMatch(ui, /gradient/i);
   const chat = read("../GameUI/chat.jsx");
   assert.match(chat, /const treatyCounterpart = peaceCounterpart && !peaceWithPerson && !inSharedGame\(\)/);
-  assert.match(chat, /<ProposeDealButton[^\n]*\/>\}\n\s*<textarea\n\s*ref=\{composerRef\}/, "left of the text box");
+  assert.match(chat, /<ProposeDealButton[^\n]*\/>\}\n\s*<textarea(?: data-oh-part="[\w.]+")?\n\s*ref=\{composerRef\}/, "left of the text box");
   assert.match(chat, /answerTreatyInChat\(\{ speaker: country\.name, line: treaty/);
   assert.match(chat, /groups=\{pickableGroups\}/);
   assert.match(read("../GameUI/stats.jsx"), /<EffectList compact effects=\{agreement\.effects\} \/>/, "the dossier shows each agreement's effects");

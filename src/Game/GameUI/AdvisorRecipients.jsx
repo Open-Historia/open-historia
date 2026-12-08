@@ -164,15 +164,15 @@ export default function AdvisorRecipients({
   };
 
   return (
-    <section className="oh-advisor-recipients" aria-label="Advisor conversations">
+    <section data-oh-part="advisor.contacts" className="oh-advisor-recipients" aria-label="Advisor conversations">
       <div className="oh-advisor-recipient-top">
-        <button type="button" className="oh-advisor-recipient-trigger" aria-expanded={expanded} onClick={() => setExpanded((old) => !old)}>
+        <button data-oh-part="advisor.contactPicker" type="button" className="oh-advisor-recipient-trigger" aria-expanded={expanded} onClick={() => setExpanded((old) => !old)}>
           <span className="oh-advisor-recipient-trigger-name">{selectedGroup?.name || (selected ? selected.name : chiefName)}</span>
           {(selected?.archived || selectedGroup?.archived) && <span style={subtle}>(retired)</span>}
           <span className="oh-advisor-recipient-chevron" aria-hidden="true">{expanded ? "▴" : "▾"}</span>
         </button>
-        <button type="button" className="oh-advisor-add-contact" disabled={busy || saving} onClick={() => openGroupEditor()} title="Convene multiple advisors with independent voices" aria-label="Create advisor group">+ Group</button>
-        <button type="button" className="oh-advisor-add-contact" disabled={busy || saving} onClick={() => openEditor()} title="Add an official or advisor" aria-label="Add advisor recipient">+ Contact</button>
+        <button data-oh-part="advisor.newGroup" type="button" className="oh-advisor-add-contact" disabled={busy || saving} onClick={() => openGroupEditor()} title="Convene multiple advisors with independent voices" aria-label="Create advisor group">+ Group</button>
+        <button data-oh-part="advisor.newContact" type="button" className="oh-advisor-add-contact" disabled={busy || saving} onClick={() => openEditor()} title="Add an official or advisor" aria-label="Add advisor recipient">+ Contact</button>
       </div>
       {(selectedGroup || selected || chiefProfile) && <div className="oh-advisor-recipient-title">{selectedGroup ? `${selectedGroup.memberIds.length} group members · individual personalities` : selected ? selected.title : chiefTitle}{selected?.binding ? " · Political World" : ""}</div>}
       {selected && advisorRecipientType(selected) !== ADVISOR_RECIPIENT_TYPES.MINISTER && (
@@ -181,23 +181,23 @@ export default function AdvisorRecipients({
         </div>
       )}
       {expanded && (
-        <div className="oh-advisor-contact-list">
-          <div className="oh-advisor-contact-row">
-            <button type="button" className="oh-advisor-contact-select" aria-current={activeId === CHIEF_ADVISOR_THREAD ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(CHIEF_ADVISOR_THREAD); setEditor(null); setConfirmArchive(""); setExpanded(false); }}>
+        <div data-oh-part="advisor.contactList" className="oh-advisor-contact-list">
+          <div data-oh-part="advisor.contactRow" className="oh-advisor-contact-row">
+            <button data-oh-part="advisor.contactSelect" type="button" className="oh-advisor-contact-select" aria-current={activeId === CHIEF_ADVISOR_THREAD ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(CHIEF_ADVISOR_THREAD); setEditor(null); setConfirmArchive(""); setExpanded(false); }}>
               <span className="oh-advisor-contact-name">{chiefName} <span style={subtle}>· Original conversation</span></span>
               {chiefProfile && <span className="oh-advisor-contact-detail">{chiefTitle}</span>}
             </button>
-            <button type="button" className="oh-advisor-contact-action" disabled={busy || saving} title="Edit chief advisor" onClick={openChiefEditor}>Edit</button>
+            <button data-oh-part="advisor.contactEdit" type="button" className="oh-advisor-contact-action" disabled={busy || saving} title="Edit chief advisor" onClick={openChiefEditor}>Edit</button>
           </div>
           {groups.filter((group) => !group.archived || showArchived || group.id === activeId).map((group) => (
             <div key={group.id}>
-              <div className="oh-advisor-contact-row">
-                <button type="button" className="oh-advisor-contact-select" aria-current={activeId === group.id ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(group.id); setGroupEditor(null); setEditor(null); setConfirmArchive(""); setExpanded(false); }}>
+              <div data-oh-part="advisor.contactRow" className="oh-advisor-contact-row">
+                <button data-oh-part="advisor.contactSelect" type="button" className="oh-advisor-contact-select" aria-current={activeId === group.id ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(group.id); setGroupEditor(null); setEditor(null); setConfirmArchive(""); setExpanded(false); }}>
                   <span className="oh-advisor-contact-name">◈ {group.name}{group.archived ? " · Retired" : ""}</span>
                   <span className="oh-advisor-contact-detail">Group chat · {group.memberIds.length} independently speaking advisors</span>
                 </button>
-                <button type="button" className="oh-advisor-contact-action" disabled={busy || saving} title={`Edit ${group.name}`} onClick={() => openGroupEditor(group)}>Edit</button>
-                <button type="button" className="oh-advisor-contact-action" disabled={busy || saving} onClick={() => group.archived ? retireGroup(group, false) : (setConfirmArchive(group.id), setError(""))}>
+                <button data-oh-part="advisor.contactEdit" type="button" className="oh-advisor-contact-action" disabled={busy || saving} title={`Edit ${group.name}`} onClick={() => openGroupEditor(group)}>Edit</button>
+                <button data-oh-part="advisor.contactRetire" type="button" className="oh-advisor-contact-action" disabled={busy || saving} onClick={() => group.archived ? retireGroup(group, false) : (setConfirmArchive(group.id), setError(""))}>
                   {group.archived ? "Restore" : "Retire"}
                 </button>
               </div>
@@ -206,23 +206,23 @@ export default function AdvisorRecipients({
                   <strong style={{ fontSize: "0.76rem" }}>Retire this group chat?</strong>
                   <div style={subtle}>Its transcript and each participant's existing conversation are preserved.</div>
                   <div style={{ display: "flex", gap: 7, marginTop: 6 }}>
-                    <button type="button" style={button} onClick={() => setConfirmArchive("")}>Cancel</button>
-                    <button type="button" style={button} onClick={() => retireGroup(group, true)}>Retire group</button>
+                    <button data-oh-part="advisor.retireCancel" type="button" style={button} onClick={() => setConfirmArchive("")}>Cancel</button>
+                    <button data-oh-part="advisor.retireConfirm" type="button" style={button} onClick={() => retireGroup(group, true)}>Retire group</button>
                   </div>
                 </div>
               )}
             </div>
           ))}
           {groupEditor && (
-            <div className="oh-advisor-contact-editor">
+            <div data-oh-part="advisor.contactEditor" className="oh-advisor-contact-editor">
               <strong style={{ fontSize: "0.75rem" }}>{groupEditor === "new" ? "Create group chat" : "Edit group chat"}</strong>
               <label style={subtle}>Group name
-                <input style={field} maxLength={100} value={groupDraft.name} onChange={(event) => setGroupDraft((old) => ({ ...old, name: event.target.value }))} placeholder="e.g. Economic Policy Group" />
+                <input data-oh-part="advisor.groupName" style={field} maxLength={100} value={groupDraft.name} onChange={(event) => setGroupDraft((old) => ({ ...old, name: event.target.value }))} placeholder="e.g. Economic Policy Group" />
               </label>
               <div style={subtle}>Choose 2 to 10 advisors. Every member has a chance to speak, disagree, or stay silent. Individual requests preserve independent voices; shared requests can generate several speakers together. Government advisors may propose Actions for review and manage authorized Projects.</div>
               {groupChoices.map((choice) => (
                 <label key={choice.id} style={{ ...subtle, display: "flex", alignItems: "center", gap: 6 }}>
-                  <input type="checkbox" checked={groupDraft.memberIds.includes(choice.id)} disabled={busy || saving || (!groupDraft.memberIds.includes(choice.id) && groupDraft.memberIds.length >= 10)}
+                  <input data-oh-part="advisor.groupMember" type="checkbox" checked={groupDraft.memberIds.includes(choice.id)} disabled={busy || saving || (!groupDraft.memberIds.includes(choice.id) && groupDraft.memberIds.length >= 10)}
                     onChange={(event) => setGroupDraft((old) => ({ ...old,
                       memberIds: event.target.checked ? [...old.memberIds, choice.id] : old.memberIds.filter((id) => id !== choice.id),
                     }))} />
@@ -232,8 +232,8 @@ export default function AdvisorRecipients({
               {groupEditor !== "new" && <div style={subtle}>Membership becomes fixed after the first group message; create a new group chat to use a different roster.</div>}
               {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.72rem" }}>{error}</div>}
               <div style={{ display: "flex", gap: 7 }}>
-                <button type="button" disabled={busy || saving || !groupDraft.name.trim() || groupDraft.memberIds.length < 2} style={button} onClick={submitGroup}>{saving ? "Saving…" : "Save group"}</button>
-                <button type="button" disabled={saving} style={button} onClick={() => { setGroupEditor(null); setError(""); }}>Cancel</button>
+                <button data-oh-part="advisor.groupSave" type="button" disabled={busy || saving || !groupDraft.name.trim() || groupDraft.memberIds.length < 2} style={button} onClick={submitGroup}>{saving ? "Saving…" : "Save group"}</button>
+                <button data-oh-part="advisor.editorCancel" type="button" disabled={saving} style={button} onClick={() => { setGroupEditor(null); setError(""); }}>Cancel</button>
               </div>
             </div>
           )}
@@ -241,7 +241,7 @@ export default function AdvisorRecipients({
             const officeStatus = statusOf(contact);
             return (
               <div key={contact.id}>
-                <div className="oh-advisor-contact-row" draggable={!busy && !saving}
+                <div data-oh-part="advisor.contactRow" className="oh-advisor-contact-row" draggable={!busy && !saving}
                   data-dragging={draggedId === contact.id ? "true" : undefined}
                   data-drop-target={draggedId && hoverId === contact.id && draggedId !== contact.id ? "true" : undefined}
                   onDragStart={(event) => {
@@ -268,7 +268,7 @@ export default function AdvisorRecipients({
                     else { setDraggedId(""); setHoverId(""); }
                   }}
                   onDragEnd={() => { setDraggedId(""); setHoverId(""); }}>
-                  <span role="button" tabIndex={busy || saving ? -1 : 0}
+                  <span data-oh-part="advisor.contactReorder" role="button" tabIndex={busy || saving ? -1 : 0}
                     aria-label={`Reorder ${contact.name}: drag the row or use arrow keys`}
                     title="Drag the row to reorder; Arrow Up or Down moves this contact"
                     onKeyDown={(event) => {
@@ -280,12 +280,12 @@ export default function AdvisorRecipients({
                       }
                     }}
                     style={{ cursor: "grab", color: "var(--oh-advisor-muted)", padding: "0.4rem 0.15rem", alignSelf: "center", userSelect: "none" }}>⠿</span>
-                  <button type="button" className="oh-advisor-contact-select" aria-current={activeId === contact.id ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(contact.id); setEditor(null); setConfirmArchive(""); setExpanded(false); }}>
+                  <button data-oh-part="advisor.contactSelect" type="button" className="oh-advisor-contact-select" aria-current={activeId === contact.id ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(contact.id); setEditor(null); setConfirmArchive(""); setExpanded(false); }}>
                     <span className="oh-advisor-contact-name">{contact.name} {contact.archived ? "· Retired" : ""}</span>
                     <span className="oh-advisor-contact-detail">{contact.title} · {ADVISOR_RECIPIENT_TYPE_LABELS[advisorRecipientType(contact)] || "Unsupported recipient type"}{["changed", "vacant"].includes(officeStatus) ? " · No longer in office" : ""}</span>
                   </button>
-                  <button type="button" className="oh-advisor-contact-action" disabled={busy || saving} title={"Edit " + contact.name} onClick={() => openEditor(contact)}>Edit</button>
-                  <button type="button" className="oh-advisor-contact-action" disabled={busy || saving} title={contact.archived ? "Restore contact" : "Retire contact"} onClick={() => contact.archived ? retire(contact, false) : (setConfirmArchive(contact.id), setError(""))}>
+                  <button data-oh-part="advisor.contactEdit" type="button" className="oh-advisor-contact-action" disabled={busy || saving} title={"Edit " + contact.name} onClick={() => openEditor(contact)}>Edit</button>
+                  <button data-oh-part="advisor.contactRetire" type="button" className="oh-advisor-contact-action" disabled={busy || saving} title={contact.archived ? "Restore contact" : "Retire contact"} onClick={() => contact.archived ? retire(contact, false) : (setConfirmArchive(contact.id), setError(""))}>
                     {contact.archived ? "Restore" : "Retire"}
                   </button>
                 </div>
@@ -294,8 +294,8 @@ export default function AdvisorRecipients({
                     <strong style={{ fontSize: "0.76rem" }}>Retire {contact.name}?</strong>
                     <div style={subtle}>The conversation and personality will be preserved. You can restore this contact later.</div>
                     <div style={{ display: "flex", gap: 7 }}>
-                      <button type="button" disabled={busy || saving} onClick={() => { setConfirmArchive(""); setError(""); }} style={button}>Cancel</button>
-                      <button type="button" disabled={busy || saving} onClick={() => retire(contact, true)} style={{ ...button, borderColor: "rgba(248,113,113,0.6)", color: "#fca5a5" }}>Retire contact</button>
+                      <button data-oh-part="advisor.retireCancel" type="button" disabled={busy || saving} onClick={() => { setConfirmArchive(""); setError(""); }} style={button}>Cancel</button>
+                      <button data-oh-part="advisor.retireConfirm" type="button" disabled={busy || saving} onClick={() => retire(contact, true)} style={{ ...button, borderColor: "rgba(248,113,113,0.6)", color: "#fca5a5" }}>Retire contact</button>
                     </div>
                   </div>
                 )}
@@ -303,16 +303,16 @@ export default function AdvisorRecipients({
             );
           })}
           {(contacts.some((contact) => contact.archived) || groups.some((group) => group.archived)) && (
-            <button type="button" onClick={() => setShowArchived((old) => !old)} style={{ ...button, alignSelf: "flex-start" }}>
+            <button data-oh-part="advisor.showRetired" type="button" onClick={() => setShowArchived((old) => !old)} style={{ ...button, alignSelf: "flex-start" }}>
               {showArchived ? "Hide retired contacts and groups" : "Show retired contacts and groups"}
             </button>
           )}
           {editor && (
-            <div className="oh-advisor-contact-editor">
+            <div data-oh-part="advisor.contactEditor" className="oh-advisor-contact-editor">
               <strong style={{ fontSize: "0.75rem" }}>{editor === "new" ? "Add recipient" : editor === "chief" ? "Edit chief advisor" : "Edit recipient"}</strong>
               {editor !== "chief" && (
                 <label style={subtle}>Recipient type
-                  <select style={field} value={draft.recipientType} disabled={busy || saving || Boolean(draft.binding)} onChange={(event) => setDraft((old) => ({
+                  <select data-oh-part="advisor.contactType" style={field} value={draft.recipientType} disabled={busy || saving || Boolean(draft.binding)} onChange={(event) => setDraft((old) => ({
                     ...old, recipientType: event.target.value, binding: null, officeKey: "",
                   }))}>
                     {!ADVISOR_RECIPIENT_TYPE_LABELS[draft.recipientType] && <option value="">Unsupported recipient type</option>}
@@ -325,20 +325,20 @@ export default function AdvisorRecipients({
               )}
               {editor === "new" && draft.recipientType === ADVISOR_RECIPIENT_TYPES.MINISTER && (
                 <label style={subtle}>Link to Political World (optional)
-                  <select style={field} value={draft.officeKey || ""} disabled={busy || saving} onChange={(event) => chooseOffice(event.target.value)}>
+                  <select data-oh-part="advisor.contactOffice" style={field} value={draft.officeKey || ""} disabled={busy || saving} onChange={(event) => chooseOffice(event.target.value)}>
                     <option value="">Independent / custom official</option>
                     {offices.map((office) => <option key={office.binding.office} value={office.binding.office}>{office.title}: {office.name}</option>)}
                   </select>
                 </label>
               )}
               <label style={subtle}>Name
-                <input style={field} maxLength={100} readOnly={Boolean(draft.binding)} title={draft.binding ? "Linked officeholder identity is fixed" : undefined} value={draft.name} onChange={(event) => setDraft((old) => ({ ...old, name: event.target.value }))} />
+                <input data-oh-part="advisor.contactName" style={field} maxLength={100} readOnly={Boolean(draft.binding)} title={draft.binding ? "Linked officeholder identity is fixed" : undefined} value={draft.name} onChange={(event) => setDraft((old) => ({ ...old, name: event.target.value }))} />
               </label>
               <label style={subtle}>{editor === "chief" ? "Position / title" : draft.recipientType === ADVISOR_RECIPIENT_TYPES.MINISTER ? "Government position" : "Position / role"}
-                <input style={field} maxLength={120} value={draft.title} onChange={(event) => setDraft((old) => ({ ...old, title: event.target.value }))} />
+                <input data-oh-part="advisor.contactTitle" style={field} maxLength={120} value={draft.title} onChange={(event) => setDraft((old) => ({ ...old, title: event.target.value }))} />
               </label>
               <label style={subtle}>Personality and principles
-                <textarea style={{ ...field, minHeight: 64, resize: "vertical" }} maxLength={ADVISOR_PERSONALITY_MAX_CHARS} value={draft.personality} onChange={(event) => setDraft((old) => ({ ...old, personality: event.target.value }))} placeholder="e.g. meticulous, cautious with public spending, willing to disagree" />
+                <textarea data-oh-part="advisor.contactPersonality" style={{ ...field, minHeight: 64, resize: "vertical" }} maxLength={ADVISOR_PERSONALITY_MAX_CHARS} value={draft.personality} onChange={(event) => setDraft((old) => ({ ...old, personality: event.target.value }))} placeholder="e.g. meticulous, cautious with public spending, willing to disagree" />
                 <div data-no-translate style={{ color: draft.personality.length >= ADVISOR_PERSONALITY_MAX_CHARS ? "#f87171" : "rgba(255,255,255,0.5)", fontSize: "0.7rem", marginTop: "0.25rem", textAlign: "right" }}>
                   {draft.personality.length}/{ADVISOR_PERSONALITY_MAX_CHARS}
                 </div>
@@ -349,10 +349,10 @@ export default function AdvisorRecipients({
               )}
               {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.72rem" }}>{error}</div>}
               <div style={{ display: "flex", gap: 7 }}>
-                <button type="button" disabled={busy || saving || !draft.name.trim() || !draft.title.trim()} onClick={submit} style={button}>{saving ? "Saving…" : editor === "chief" ? "Save chief advisor" : "Save recipient"}</button>
-                <button type="button" disabled={saving} onClick={() => { setEditor(null); setError(""); }} style={button}>Cancel</button>
+                <button data-oh-part="advisor.contactSave" type="button" disabled={busy || saving || !draft.name.trim() || !draft.title.trim()} onClick={submit} style={button}>{saving ? "Saving…" : editor === "chief" ? "Save chief advisor" : "Save recipient"}</button>
+                <button data-oh-part="advisor.editorCancel" type="button" disabled={saving} onClick={() => { setEditor(null); setError(""); }} style={button}>Cancel</button>
                 {editor === "chief" && chiefProfile && (
-                  <button type="button" disabled={busy || saving} onClick={resetChief} style={button}>Restore scenario defaults</button>
+                  <button data-oh-part="advisor.contactReset" type="button" disabled={busy || saving} onClick={resetChief} style={button}>Restore scenario defaults</button>
                 )}
               </div>
             </div>

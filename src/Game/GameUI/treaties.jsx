@@ -84,7 +84,7 @@ export const TreatyOfferCard = ({ offer, viewer }) => {
   const kind = AGREEMENT_TYPE_LABELS[offer?.type] ?? AGREEMENT_TYPE_LABELS.other;
   const state = open ? (mine ? "Waiting for their signature" : "") : STATUS_TEXT[offer?.status] ?? "";
   return (
-    <div role="group" data-treaty-offer={offer?.id} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${open && toMe ? "rgba(43,193,243,0.55)" : "rgba(255,255,255,0.14)"}`, borderRadius: "12px", color: "#e7e9ea", display: "flex", flexDirection: "column", gap: "0.4rem", fontSize: "0.78rem", lineHeight: 1.4, margin: "0.35rem 0", opacity: open || offer?.status === "signed" ? 1 : 0.72, padding: "0.7rem 0.85rem" }}>
+    <div data-oh-part="diplomacy.treatyOffer" role="group" data-treaty-offer={offer?.id} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${open && toMe ? "rgba(43,193,243,0.55)" : "rgba(255,255,255,0.14)"}`, borderRadius: "12px", color: "#e7e9ea", display: "flex", flexDirection: "column", gap: "0.4rem", fontSize: "0.78rem", lineHeight: 1.4, margin: "0.35rem 0", opacity: open || offer?.status === "signed" ? 1 : 0.72, padding: "0.7rem 0.85rem" }}>
       <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
         {mine ? <>Your treaty · <span data-no-translate>{offer?.to}</span></> : <>Treaty offered · <span data-no-translate>{offer?.from}</span></>}
         {state ? <> · {state}</> : null}
@@ -97,13 +97,13 @@ export const TreatyOfferCard = ({ offer, viewer }) => {
       {error ? <div role="alert" style={{ color: "#fca5a5" }}>{error}</div> : null}
       {open && toMe ? (
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("sign")} style={buttonStyle(true)}>Sign</button>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("decline")} style={buttonStyle(false)}>Decline</button>
+          <button data-oh-part="diplomacy.treatySign" type="button" className="oh-tap" disabled={busy} onClick={() => act("sign")} style={buttonStyle(true)}>Sign</button>
+          <button data-oh-part="diplomacy.treatyDecline" type="button" className="oh-tap" disabled={busy} onClick={() => act("decline")} style={buttonStyle(false)}>Decline</button>
         </div>
       ) : null}
       {open && mine ? (
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("withdraw")} style={buttonStyle(false)}>Withdraw</button>
+          <button data-oh-part="diplomacy.treatyWithdraw" type="button" className="oh-tap" disabled={busy} onClick={() => act("withdraw")} style={buttonStyle(false)}>Withdraw</button>
         </div>
       ) : null}
     </div>
@@ -131,18 +131,18 @@ export const TreatyForm = ({ busy = false, onSend, onCancel }) => {
     if (why) setSaid(why);
   };
   return (
-    <div data-treaty-form="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)", display: "flex", flexDirection: "column", gap: ".38rem" }}>
+    <div data-oh-part="diplomacy.treatyForm" data-treaty-form="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)", display: "flex", flexDirection: "column", gap: ".38rem" }}>
       <div style={{ fontSize: ".56rem", fontWeight: 820, color: "var(--oh-grey-text)" }}>Propose a treaty</div>
       <div style={{ fontSize: ".51rem", lineHeight: 1.35, color: "rgba(255,255,255,.38)" }}>Once they sign it, it holds for both of you, and the world knows of it.</div>
-      <select aria-label="Kind of treaty" value={type} onChange={(event) => setType(event.target.value)} style={fieldStyle}>
+      <select data-oh-part="diplomacy.treatyField" aria-label="Kind of treaty" value={type} onChange={(event) => setType(event.target.value)} style={fieldStyle}>
         {TREATY_TYPES.map((key) => <option key={key} value={key}>{AGREEMENT_TYPE_LABELS[key] ?? AGREEMENT_TYPE_LABELS.other}</option>)}
       </select>
-      <input aria-label="Name of the treaty" placeholder="Name of the treaty" maxLength={TREATY_TITLE_MAX} value={title} onChange={(event) => setTitle(event.target.value)} style={fieldStyle} />
-      <textarea aria-label="Its terms" placeholder="Its terms, a line each" rows={3} maxLength={TREATY_TERMS_MAX} value={terms} onChange={(event) => setTerms(event.target.value)} style={{ ...fieldStyle, resize: "vertical" }} />
+      <input data-oh-part="diplomacy.treatyField" aria-label="Name of the treaty" placeholder="Name of the treaty" maxLength={TREATY_TITLE_MAX} value={title} onChange={(event) => setTitle(event.target.value)} style={fieldStyle} />
+      <textarea data-oh-part="diplomacy.treatyField" aria-label="Its terms" placeholder="Its terms, a line each" rows={3} maxLength={TREATY_TERMS_MAX} value={terms} onChange={(event) => setTerms(event.target.value)} style={{ ...fieldStyle, resize: "vertical" }} />
       {said ? <div role="status" style={{ color: "#fca5a5", fontSize: ".58rem" }}>{said}</div> : null}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: ".35rem" }}>
-        <button type="button" className="oh-tap-row" onClick={() => onCancel?.()} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.58)", padding: ".3rem .48rem", fontSize: ".58rem", cursor: "pointer" }}>Cancel</button>
-        <button type="button" className="oh-tap-row" disabled={sending || busy} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 800, cursor: sending || busy ? "wait" : "pointer" }}>Send treaty</button>
+        <button data-oh-part="diplomacy.treatyCancel" type="button" className="oh-tap-row" onClick={() => onCancel?.()} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.58)", padding: ".3rem .48rem", fontSize: ".58rem", cursor: "pointer" }}>Cancel</button>
+        <button data-oh-part="diplomacy.treatySend" type="button" className="oh-tap-row" disabled={sending || busy} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 800, cursor: sending || busy ? "wait" : "pointer" }}>Send treaty</button>
       </div>
     </div>
   );

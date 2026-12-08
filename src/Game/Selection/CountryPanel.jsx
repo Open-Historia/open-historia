@@ -147,7 +147,7 @@ const RegionPills = ({ names, limit, expanded, onExpand }) => (
         <span key={regionName} style={pillStyle}>{regionName}</span>
     ))}
     {!expanded && names.length > limit && (
-        <button type="button" className="oh-tap" onClick={onExpand} style={{ ...pillStyle, background: "none", cursor: "pointer", fontFamily: "inherit", opacity: 0.6 }}>
+        <button data-oh-part="countryCard.more" type="button" className="oh-tap" onClick={onExpand} style={{ ...pillStyle, background: "none", cursor: "pointer", fontFamily: "inherit", opacity: 0.6 }}>
         {`+${names.length - limit} more`}
         </button>
     )}
@@ -433,7 +433,7 @@ const CountryInfoPanel = () => {
     };
 
     return createPortal(
-        <div
+        <div data-oh-part="countryCard.window"
         style={{
             ...surface,
             display: "flex",
@@ -449,19 +449,19 @@ const CountryInfoPanel = () => {
         }}
         >
         {/* Header */}
-        <div style={{ alignItems: "center", display: "flex", gap: "0.6rem", padding: "1rem 1.1rem 0.8rem" }}>
+        <div data-oh-part="countryCard.header" style={{ alignItems: "center", display: "flex", gap: "0.6rem", padding: "1rem 1.1rem 0.8rem" }}>
         {currentFlag.imageUrl && !flagFailed ? (
-            <button type="button" onClick={() => setFlagPickerOpen(true)} title="Change flag" style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "flex" }}>
+            <button data-oh-part="countryCard.flag" type="button" onClick={() => setFlagPickerOpen(true)} title="Change flag" style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "flex" }}>
                 <img src={bundledFlagUrl(currentFlag.imageUrl)} alt="" onError={() => setFlagFailed(true)} style={{ borderRadius: 4, height: "1.35rem", width: "2.1rem", objectFit: "contain", boxShadow: "0 0 0 1px rgba(255,255,255,0.15)" }} />
             </button>
         ) : (
-            <button type="button" onClick={() => setFlagPickerOpen(true)} title="Set flag" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 4, height: "1.35rem", width: "2.1rem", cursor: "pointer" }} />
+            <button data-oh-part="countryCard.flag" type="button" onClick={() => setFlagPickerOpen(true)} title="Set flag" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 4, height: "1.35rem", width: "2.1rem", cursor: "pointer" }} />
         )}
         <span style={{ flex: 1, fontSize: "1.15rem", fontWeight: 800, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {displayName || country.name}
         </span>
-        <button type="button" className="oh-tap" onClick={() => setFlagPickerOpen(true)} title="Change flag" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 7, color: "rgba(255,255,255,0.72)", cursor: "pointer", fontSize: "0.68rem", fontWeight: 700, padding: "0.3rem 0.45rem" }}>Flag</button>
-        <button
+        <button data-oh-part="countryCard.flag" type="button" className="oh-tap" onClick={() => setFlagPickerOpen(true)} title="Change flag" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 7, color: "rgba(255,255,255,0.72)", cursor: "pointer", fontSize: "0.68rem", fontWeight: 700, padding: "0.3rem 0.45rem" }}>Flag</button>
+        <button data-oh-part="countryCard.close"
         type="button"
         className="oh-tap"
         aria-label="Close country panel"
@@ -481,13 +481,13 @@ const CountryInfoPanel = () => {
         </div>
         </div>
         <div style={{ display: "flex", gap: "0.45rem" }}>
-        <input
+        <input data-oh-part="countryCard.eventSearch"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
         placeholder="Search events..."
         style={{ background: "rgba(0,0,0,0.28)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: 8, color: "white", flex: 1, fontSize: "0.82rem", outline: "none", padding: "0.55rem 0.7rem" }}
         />
-        <button
+        <button data-oh-part="countryCard.eventFilter"
         type="button"
         className="oh-tap-row"
         onClick={() => setFilterIndex((filterIndex + 1) % FILTER_MODES.length)}
@@ -509,7 +509,7 @@ const CountryInfoPanel = () => {
         ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", padding: "0.2rem 0 0.4rem" }}>
             {filteredEvents.slice(0, eventLimit).map((event) => (
-                <div key={event.id} style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, padding: "0.55rem 0.7rem" }}>
+                <div data-oh-part="countryCard.event" key={event.id} style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, padding: "0.55rem 0.7rem" }}>
                 <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
                 <span style={{ fontSize: "0.82rem", fontWeight: 700 }}>{event.title}</span>
                 <span style={{ color: "rgba(255,255,255,0.4)", flexShrink: 0, fontSize: "0.68rem" }}>{(formatGameDateReadable(event.date) || event.date)}</span>
@@ -522,7 +522,7 @@ const CountryInfoPanel = () => {
                 </div>
             ))}
             {filteredEvents.length > eventLimit && (
-                <button
+                <button data-oh-part="countryCard.moreEvents"
                 type="button"
                 className="oh-tap-row"
                 onClick={() => setEventLimit((limit) => limit + EVENT_STEP)}
@@ -676,10 +676,10 @@ const CountryInfoPanel = () => {
         {/* Footer */}
         {/* The buttons wrap onto two lines on a narrow phone rather than squeezing their words. */}
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", display: "flex", flexWrap: "wrap", gap: "0.6rem", padding: "0.8rem 1.1rem" }}>
-        <button type="button" className="oh-tap-row" onClick={runAdvisorReport} style={{ ...footerButtonStyle, flex: "1 1 auto", whiteSpace: "nowrap" }}>
+        <button data-oh-part="countryCard.advisorReport" type="button" className="oh-tap-row" onClick={runAdvisorReport} style={{ ...footerButtonStyle, flex: "1 1 auto", whiteSpace: "nowrap" }}>
         {hasReport ? "Regenerate Report" : "Advisor Report"}
         </button>
-        <button type="button" className="oh-tap-row" onClick={openStats} style={{ ...footerButtonStyle, flex: "1 1 auto", whiteSpace: "nowrap" }}>
+        <button data-oh-part="countryCard.openStats" type="button" className="oh-tap-row" onClick={openStats} style={{ ...footerButtonStyle, flex: "1 1 auto", whiteSpace: "nowrap" }}>
         Stats
         </button>
         <button type="button" className="oh-tap-row" onClick={openDiplomacy} style={{ ...footerButtonStyle, background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.28)", flex: "1 1 auto", whiteSpace: "nowrap" }}>

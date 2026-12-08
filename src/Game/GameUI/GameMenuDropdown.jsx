@@ -121,7 +121,7 @@ const OpenMenu = ({ items, seats, top, onOpenGameMenu, onClose, onReport }) => {
 
   const still = reduceMotionEnabled();
   return (
-    <div
+    <div data-oh-part="gameMenu.dropdown"
       ref={ref}
       role="menu"
       aria-label="Game menu"
@@ -140,7 +140,7 @@ const OpenMenu = ({ items, seats, top, onOpenGameMenu, onClose, onReport }) => {
         if (entry.id === "players") {
           return (
             <React.Fragment key={entry.id}>
-              <button type="button" role="menuitem" className="oh-tap-row" aria-expanded={showPlayers} style={showPlayers ? itemOpen : item} onClick={() => setShowPlayers(!showPlayers)}>
+              <button data-oh-part="gameMenu.dropdownPlayers" type="button" role="menuitem" className="oh-tap-row" aria-expanded={showPlayers} style={showPlayers ? itemOpen : item} onClick={() => setShowPlayers(!showPlayers)}>
                 <span aria-hidden="true" style={{ color: "#2bc1f3", width: "1rem" }}>{"★"}</span>
                 <span style={{ flex: 1 }}>Players</span>
                 <span data-no-translate style={soft}>{seats.filter(playedByAPerson).length}</span>
@@ -151,7 +151,7 @@ const OpenMenu = ({ items, seats, top, onOpenGameMenu, onClose, onReport }) => {
           );
         }
         return (
-          <button key={entry.id} type="button" role="menuitem" className="oh-tap-row" style={item} onClick={() => { onClose?.(); onOpenGameMenu?.(); }}>
+          <button data-oh-part="gameMenu.dropdownOpen" key={entry.id} type="button" role="menuitem" className="oh-tap-row" style={item} onClick={() => { onClose?.(); onOpenGameMenu?.(); }}>
             <span aria-hidden="true" style={{ color: "rgba(255,255,255,0.7)", width: "1rem" }}>{"☰"}</span>
             <span style={{ flex: 1 }}>Game menu</span>
           </button>

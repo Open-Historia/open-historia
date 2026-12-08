@@ -184,15 +184,15 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
 
     return (
         <div style={{ alignItems: "center", background: "rgba(0,0,0,0.55)", display: "flex", inset: 0, justifyContent: "center", padding: `calc(1rem + ${SAFE_TOP}) calc(1rem + ${SAFE_RIGHT}) calc(1rem + ${SAFE_BOTTOM}) calc(1rem + ${SAFE_LEFT})`, position: "fixed", zIndex: 10001 }}>
-            <div role="dialog" aria-label="Interactive event" style={panelStyle}>
-                <div style={{ alignItems: "center", borderBottom: "1px solid rgba(250,204,21,0.18)", display: "flex", gap: "0.75rem", justifyContent: "space-between", padding: "0.9rem 1.1rem" }}>
+            <div data-oh-part="scene.window" role="dialog" aria-label="Interactive event" style={panelStyle}>
+                <div data-oh-part="scene.header" style={{ alignItems: "center", borderBottom: "1px solid rgba(250,204,21,0.18)", display: "flex", gap: "0.75rem", justifyContent: "space-between", padding: "0.9rem 1.1rem" }}>
                     <div>
-                        <div style={{ color: YELLOW, fontSize: "0.95rem", fontWeight: 850, letterSpacing: "0.02em" }}>⚡ Interactive event</div>
+                        <div data-oh-part="scene.title" style={{ color: YELLOW, fontSize: "0.95rem", fontWeight: 850, letterSpacing: "0.02em" }}>⚡ Interactive event</div>
                         <div style={{ ...caption, marginTop: "0.15rem" }}>A moment of the campaign played out as a scene. Time stands still until it ends.</div>
                     </div>
                     {/* Kept on one line: squeezed by the caption on a phone, it
                         broke into "✕" over "Leave". */}
-                    <button type="button" className="oh-tap" onClick={onClose} aria-label="Leave" title="Close — a scene in progress stays where it is, and an offer stays until the next time skip" style={{ ...quietButton(false), flexShrink: 0, whiteSpace: "nowrap" }}>✕ Leave</button>
+                    <button data-oh-part="scene.close" type="button" className="oh-tap" onClick={onClose} aria-label="Leave" title="Close — a scene in progress stays where it is, and an offer stays until the next time skip" style={{ ...quietButton(false), flexShrink: 0, whiteSpace: "nowrap" }}>✕ Leave</button>
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.9rem", overflowY: "auto", padding: "1rem 1.1rem 1.1rem" }}>
@@ -200,7 +200,7 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
                         <div style={{ background: "rgba(250,204,21,0.08)", border: "1px solid rgba(250,204,21,0.3)", borderRadius: "10px", fontSize: "0.8rem", lineHeight: 1.5, padding: "0.7rem 0.85rem" }}>
                             The scene is over and written into the record{finished.title ? <>: <span data-no-translate style={{ fontWeight: 800 }}>{finished.title}</span></> : null}.
                             {typeof onOpenTimeline === "function" && (
-                                <button type="button" className="oh-tap-row" onClick={onOpenTimeline} style={{ ...quietButton(false), marginLeft: "0.6rem", padding: "0.3rem 0.6rem" }}>See it on the timeline</button>
+                                <button data-oh-part="scene.timeline" type="button" className="oh-tap-row" onClick={onOpenTimeline} style={{ ...quietButton(false), marginLeft: "0.6rem", padding: "0.3rem 0.6rem" }}>See it on the timeline</button>
                             )}
                         </div>
                     )}
@@ -216,13 +216,13 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
                             {beats.length > 0 && (
                                 <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                                     {beats.map((beat, index) => (
-                                        <div key={index} style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "10px", padding: "0.55rem 0.7rem" }}>
+                                        <div data-oh-part="scene.beat" key={index} style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "10px", padding: "0.55rem 0.7rem" }}>
                                             <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
                                                 <div style={{ fontSize: "0.74rem", color: "#fde68a" }}>
                                                     Your move: <span data-no-translate>{beat.choice}</span>
                                                 </div>
                                                 {canRewindInteractiveTo(scene, index) && (
-                                                    <button type="button" className="oh-tap-row" onClick={() => takeBack(index)} disabled={!idle} title="Return the scene to just before this move — free; choosing again is one request" style={{ ...quietButton(!idle), fontSize: "0.68rem", padding: "0.2rem 0.5rem" }}>↶ Take back</button>
+                                                    <button data-oh-part="scene.takeBack" type="button" className="oh-tap-row" onClick={() => takeBack(index)} disabled={!idle} title="Return the scene to just before this move — free; choosing again is one request" style={{ ...quietButton(!idle), fontSize: "0.68rem", padding: "0.2rem 0.5rem" }}>↶ Take back</button>
                                                 )}
                                             </div>
                                             {beat.summary && <SceneText style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.8rem", marginTop: "0.25rem" }}>{beat.summary}</SceneText>}
@@ -235,14 +235,14 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
 
                             <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                                 {choices.map((choice) => (
-                                    <button type="button" className="oh-tap-row" key={choice} onClick={() => play(choice)} disabled={!idle} style={choiceButton(!idle)}>
+                                    <button data-oh-part="scene.choice" type="button" className="oh-tap-row" key={choice} onClick={() => play(choice)} disabled={!idle} style={choiceButton(!idle)}>
                                         <span data-no-translate>{choice}</span>
                                     </button>
                                 ))}
                             </div>
 
                             <div style={{ display: "flex", gap: "0.5rem" }}>
-                                <input
+                                <input data-oh-part="scene.moveBox"
                                     value={move}
                                     disabled={!idle}
                                     onChange={(event) => setMove(event.target.value)}
@@ -250,13 +250,13 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
                                     placeholder="Or write your own move…"
                                     style={{ ...inputStyle, resize: "none" }}
                                 />
-                                <button type="button" className="oh-tap-row" onClick={() => play(move)} disabled={!idle || !move.trim()} style={primaryButton(!idle || !move.trim())}>Play</button>
+                                <button data-oh-part="scene.play" type="button" className="oh-tap-row" onClick={() => play(move)} disabled={!idle || !move.trim()} style={primaryButton(!idle || !move.trim())}>Play</button>
                             </div>
                             <div style={caption}>Each move is one AI request. The scene ends when it reaches its outcome, or when you end it.</div>
 
                             <div style={{ alignItems: "center", borderTop: "1px solid rgba(255,255,255,0.07)", display: "flex", flexWrap: "wrap", gap: "0.6rem", paddingTop: "0.8rem" }}>
-                                <button type="button" className="oh-tap-row" onClick={end} disabled={!idle || !beats.length} title={beats.length ? "Write what has happened into the record — one request" : "Play a move first; with none played there is nothing to record"} style={quietButton(!idle || !beats.length)}>End the scene</button>
-                                <button
+                                <button data-oh-part="scene.end" type="button" className="oh-tap-row" onClick={end} disabled={!idle || !beats.length} title={beats.length ? "Write what has happened into the record — one request" : "Play a move first; with none played there is nothing to record"} style={quietButton(!idle || !beats.length)}>End the scene</button>
+                                <button data-oh-part="scene.setAside"
                                     type="button"
                                     className="oh-tap-row"
                                     onClick={setAside}
@@ -287,7 +287,7 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
                                 )}
                             </div>
                             <label htmlFor="interactive-angle" style={{ fontSize: "0.84rem", fontWeight: 800 }}>Your angle <span style={{ ...caption, fontWeight: 400 }}>(optional)</span></label>
-                            <textarea
+                            <textarea data-oh-part="scene.angleBox"
                                 id="interactive-angle"
                                 rows={2}
                                 value={angle}
@@ -298,8 +298,8 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
                             />
                             {revealing && <div style={{ ...caption, color: "#fde68a" }}>Finish revealing the last time skip first: a scene starts from what you have seen.</div>}
                             <div style={{ alignItems: "center", display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-                                <button type="button" className="oh-tap-row" onClick={begin} disabled={!idle || revealing} style={primaryButton(!idle || revealing)}>Play it out</button>
-                                <button type="button" className="oh-tap-row" onClick={letPass} disabled={!idle} title="Let the moment pass as it happened — free" style={quietButton(!idle)}>Let it pass</button>
+                                <button data-oh-part="scene.begin" type="button" className="oh-tap-row" onClick={begin} disabled={!idle || revealing} style={primaryButton(!idle || revealing)}>Play it out</button>
+                                <button data-oh-part="scene.letPass" type="button" className="oh-tap-row" onClick={letPass} disabled={!idle} title="Let the moment pass as it happened — free" style={quietButton(!idle)}>Let it pass</button>
                                 <span style={caption}>Playing it out is one AI request, and each move is one more. Ending it yourself is one more; a scene that reaches its own end is usually written up with its last move. Letting it pass costs nothing.</span>
                             </div>
                         </>

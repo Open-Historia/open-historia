@@ -75,7 +75,7 @@ const ThinkingDots = () => {
 const ReportButton = ({ buildIncident, tone = "rgba(255,255,255,0.2)", color = "rgba(255,255,255,0.6)" }) => {
     const { busy, label, loggingOn, onClick } = useFailureReportButton({ buildIncident, copyIdleLabel: "Copy for a bug report" });
     return (
-        <button
+        <button data-oh-part="advisor.report"
         type="button"
         disabled={busy}
         onClick={onClick}
@@ -127,7 +127,7 @@ const AdvisorErrorDetails = ({ message, diagnostics, onRetry, retrying }) => {
         <div style={{ marginTop: "0.5rem" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
         {onRetry && (
-            <button type="button" onClick={onRetry} disabled={retrying}
+            <button data-oh-part="advisor.retry" type="button" onClick={onRetry} disabled={retrying}
             style={{ alignItems: "center", background: "rgba(239,68,68,0.14)", border: "1px solid rgba(239,68,68,0.4)", borderRadius: "6px", color: "rgba(254,202,202,0.95)", cursor: retrying ? "default" : "pointer", display: "flex", fontSize: "0.7rem", fontWeight: 700, gap: "0.3rem", opacity: retrying ? 0.6 : 1, padding: "0.2rem 0.55rem" }}>
             <RetryIcon /> {retrying ? "Retrying…" : "Retry"}
             </button>
@@ -138,7 +138,7 @@ const AdvisorErrorDetails = ({ message, diagnostics, onRetry, retrying }) => {
         color="rgba(254,202,202,0.95)"
         />
         {hasDetail && (
-            <button type="button" onClick={() => setOpen((value) => !value)} style={{ background: "none", border: "1px solid rgba(255,255,255,0.2)", borderRadius: "6px", color: "rgba(255,255,255,0.6)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
+            <button data-oh-part="advisor.errorDetails" type="button" onClick={() => setOpen((value) => !value)} style={{ background: "none", border: "1px solid rgba(255,255,255,0.2)", borderRadius: "6px", color: "rgba(255,255,255,0.6)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
             {open ? "Hide details" : "Show details"}
             </button>
         )}
@@ -172,11 +172,11 @@ const AdvisorProjectsCard = ({ items, onOpenProjects }) => {
     const verb = { opened: "Opened: ", updated: "Updated: ", closed: "Closed: " };
 
     return (
-        <div style={{ marginTop: "0.75rem", background: "rgba(59,130,246,0.1)", border: "1px solid rgba(59,130,246,0.3)", borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
+        <div data-oh-part="advisor.projectsCard" style={{ marginTop: "0.75rem", background: "rgba(59,130,246,0.1)", border: "1px solid rgba(59,130,246,0.3)", borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
         <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "rgba(191,219,254,0.95)" }}>🎯 Projects {summary}</span>
         {onOpenProjects && (
-            <button type="button" onClick={onOpenProjects} style={{ background: "none", border: "1px solid rgba(59,130,246,0.5)", borderRadius: "6px", color: "rgba(191,219,254,0.9)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
+            <button data-oh-part="advisor.openProjects" type="button" onClick={onOpenProjects} style={{ background: "none", border: "1px solid rgba(59,130,246,0.5)", borderRadius: "6px", color: "rgba(191,219,254,0.9)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
             Open Projects
             </button>
         )}
@@ -216,7 +216,7 @@ const AdvisorProjectsProblem = ({ kind, detail, excerpt, onRetry }) => {
                     : "The advisor tried to change the board but its instructions could not be read, so nothing was applied. Asking again usually fixes it.";
 
     return (
-        <div style={{ marginTop: "0.75rem", background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.35)", borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
+        <div data-oh-part="advisor.projectsProblem" style={{ marginTop: "0.75rem", background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.35)", borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
         <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "rgba(253,230,138,0.95)" }}>⚠ Board not fully updated</div>
         <p style={{ margin: "0.3rem 0 0", fontSize: "0.75rem", lineHeight: 1.5, color: "rgba(255,255,255,0.75)" }}>{message}</p>
         {detail && (
@@ -226,12 +226,12 @@ const AdvisorProjectsProblem = ({ kind, detail, excerpt, onRetry }) => {
         )}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.5rem" }}>
         {onRetry && (
-            <button type="button" onClick={onRetry} style={{ background: "none", border: "1px solid rgba(245,158,11,0.5)", borderRadius: "6px", color: "rgba(253,230,138,0.95)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
+            <button data-oh-part="advisor.projectsRetry" type="button" onClick={onRetry} style={{ background: "none", border: "1px solid rgba(245,158,11,0.5)", borderRadius: "6px", color: "rgba(253,230,138,0.95)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
             Retry missing entries
             </button>
         )}
         {excerpt && (
-            <button type="button" onClick={() => setShowExcerpt((value) => !value)} style={{ background: "none", border: "1px solid rgba(255,255,255,0.2)", borderRadius: "6px", color: "rgba(255,255,255,0.6)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
+            <button data-oh-part="advisor.projectsExcerpt" type="button" onClick={() => setShowExcerpt((value) => !value)} style={{ background: "none", border: "1px solid rgba(255,255,255,0.2)", borderRadius: "6px", color: "rgba(255,255,255,0.6)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
             {showExcerpt ? "Hide" : "Show"} what broke
             </button>
         )}
@@ -269,11 +269,11 @@ const AdvisorActionsCard = ({ items, onOpenActions }) => {
         .join(", ");
 
     return (
-        <div style={{ marginTop: "0.75rem", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
+        <div data-oh-part="advisor.actionsCard" style={{ marginTop: "0.75rem", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
         <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#f4f4f5" }}>📋 Actions {summary}</span>
         {onOpenActions && (
-            <button type="button" onClick={onOpenActions} style={{ background: "none", border: "1px solid rgba(255,255,255,0.25)", borderRadius: "6px", color: "#e4e4e7", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
+            <button data-oh-part="advisor.openActions" type="button" onClick={onOpenActions} style={{ background: "none", border: "1px solid rgba(255,255,255,0.25)", borderRadius: "6px", color: "#e4e4e7", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
             Open Actions
             </button>
         )}
@@ -358,7 +358,7 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
     };
 
     return (
-        <div style={{ marginTop: "0.6rem", background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.2)", borderRadius: "9px", padding: "0.6rem 0.7rem" }}>
+        <div data-oh-part="advisor.proposalCard" style={{ marginTop: "0.6rem", background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.2)", borderRadius: "9px", padding: "0.6rem 0.7rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
             <strong style={{ fontSize: "0.76rem" }}>📋 {label}</strong>
             <span aria-live="polite" style={{ fontSize: "0.67rem", color: ["queued", "updated", "removed", "resolved"].includes(state) ? "#86efac" : "#e4e4e7" }}>
@@ -379,16 +379,16 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
         )}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.4rem", marginTop: "0.6rem", flexWrap: "wrap" }}>
             {canDiscuss && (
-                <button type="button" disabled={busy || disabled} onClick={discuss} style={{ border: "1px solid rgba(255,255,255,0.25)", borderRadius: "7px", background: "transparent", color: "#e4e4e7", padding: "0.3rem 0.55rem", cursor: busy || disabled ? "default" : "pointer" }}>Discuss</button>
+                <button data-oh-part="advisor.proposalDiscuss" type="button" disabled={busy || disabled} onClick={discuss} style={{ border: "1px solid rgba(255,255,255,0.25)", borderRadius: "7px", background: "transparent", color: "#e4e4e7", padding: "0.3rem 0.55rem", cursor: busy || disabled ? "default" : "pointer" }}>Discuss</button>
             )}
             {queued && (
-                <button type="button" disabled={busy || disabled} onClick={() => doAction(onCancel, "The Action could not be removed from the queue.")} style={{ border: "1px solid rgba(251,191,36,0.4)", borderRadius: "7px", background: "rgba(251,191,36,0.08)", color: "#fde68a", padding: "0.3rem 0.55rem", cursor: busy || disabled ? "default" : "pointer" }}>{busy ? "Cancelling…" : "Cancel"}</button>
+                <button data-oh-part="advisor.proposalRemove" type="button" disabled={busy || disabled} onClick={() => doAction(onCancel, "The Action could not be removed from the queue.")} style={{ border: "1px solid rgba(251,191,36,0.4)", borderRadius: "7px", background: "rgba(251,191,36,0.08)", color: "#fde68a", padding: "0.3rem 0.55rem", cursor: busy || disabled ? "default" : "pointer" }}>{busy ? "Cancelling…" : "Cancel"}</button>
             )}
             {canProceed && (
-                <button type="button" disabled={busy || disabled} onClick={() => doAction(onProceed, "The Action was not queued.")} style={{ border: "1px solid rgba(147,197,253,0.6)", borderRadius: "7px", background: "rgba(59,130,246,0.22)", color: "#dbeafe", padding: "0.3rem 0.55rem", cursor: busy || disabled ? "default" : "pointer" }}>{busy ? "Processing…" : proposal.operation === "remove" ? "Proceed / Remove" : proposal.operation === "edit" ? "Proceed / Update" : "Proceed / Queue"}</button>
+                <button data-oh-part="advisor.proposalAccept" type="button" disabled={busy || disabled} onClick={() => doAction(onProceed, "The Action was not queued.")} style={{ border: "1px solid rgba(147,197,253,0.6)", borderRadius: "7px", background: "rgba(59,130,246,0.22)", color: "#dbeafe", padding: "0.3rem 0.55rem", cursor: busy || disabled ? "default" : "pointer" }}>{busy ? "Processing…" : proposal.operation === "remove" ? "Proceed / Remove" : proposal.operation === "edit" ? "Proceed / Update" : "Proceed / Queue"}</button>
             )}
             {["resolved", "updated", "removed", "conflict", "no-longer-queued", "target-unavailable", "target-resolved"].includes(state) && onOpenActions && (
-                <button type="button" onClick={onOpenActions} style={{ border: "1px solid rgba(255,255,255,0.22)", borderRadius: "7px", background: "transparent", color: "#e4e4e7", padding: "0.3rem 0.55rem", cursor: "pointer" }}>Open Actions</button>
+                <button data-oh-part="advisor.proposalOpen" type="button" onClick={onOpenActions} style={{ border: "1px solid rgba(255,255,255,0.22)", borderRadius: "7px", background: "transparent", color: "#e4e4e7", padding: "0.3rem 0.55rem", cursor: "pointer" }}>Open Actions</button>
             )}
         </div>
         {queued && <div style={{ fontSize: "0.68rem", marginTop: "0.35rem", color: "rgba(255,255,255,0.65)" }}>Queued on the Actions board. It will resolve when game time advances.</div>}
@@ -428,7 +428,7 @@ const AdvisorDraftSend = ({ draft, onDraft }) => {
 
     return (
         <div>
-        <button type="button" onClick={handleClick} style={{
+        <button data-oh-part="advisor.draftSend" type="button" onClick={handleClick} style={{
             display: "flex", alignItems: "center", gap: "0.4rem",
             background: handedOff ? "rgba(52,211,153,0.12)" : "rgba(59,130,246,0.16)",
             border: `1px solid ${handedOff ? "rgba(52,211,153,0.4)" : "rgba(59,130,246,0.45)"}`,
@@ -471,7 +471,7 @@ const AdvisorDeployPlace = ({ deployment, placed, onPlace }) => {
     const busy = status !== "idle";
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-        <button type="button" onClick={handleClick} disabled={busy} style={{
+        <button data-oh-part="advisor.deployPlace" type="button" onClick={handleClick} disabled={busy} style={{
             display: "flex", alignItems: "center", gap: "0.4rem",
             background: status === "placed" ? "rgba(52,211,153,0.12)" : "rgba(255,255,255,0.06)",
             border: `1px solid ${status === "placed" ? "rgba(52,211,153,0.4)" : "rgba(255,255,255,0.23)"}`,
@@ -525,7 +525,7 @@ const AdvisorInstitutionDraftAction = ({ draft, completed, onExecute }) => {
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-        <button type="button" onClick={handleClick} disabled={busy} title={detail} style={{
+        <button data-oh-part="advisor.councilAction" type="button" onClick={handleClick} disabled={busy} title={detail} style={{
             display: "flex", alignItems: "center", gap: "0.4rem",
             background: status === "completed" ? "rgba(52,211,153,0.12)" : "rgba(245,158,11,0.13)",
             border: `1px solid ${status === "completed" ? "rgba(52,211,153,0.4)" : "rgba(245,158,11,0.42)"}`,
@@ -624,7 +624,7 @@ const AdvisorChart = ({ config }) => {
     }, [config]);
 
     return (
-        <div style={{ marginTop: "0.75rem", width: "100%", boxSizing: "border-box" }}>
+        <div data-oh-part="advisor.chart" style={{ marginTop: "0.75rem", width: "100%", boxSizing: "border-box" }}>
         {legendItems.length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem 0.85rem", marginBottom: "0.5rem" }}>
             {legendItems.map((item, i) => (
@@ -824,7 +824,7 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
     const asWritten = msg.role === "advisor" && chatDiffers;
 
     return (
-        <div className="oh-advisor-message-row" data-role={msg.role}>
+        <div data-oh-part="advisor.message" className="oh-advisor-message-row" data-role={msg.role}>
         {/* The world moved on before this question; the advisor was told how
             (the whole note is in the tooltip). */}
         {msg.role === "user" && msg.catchUpLabel && (
@@ -833,12 +833,12 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             </span>
         )}
         {msg.role !== "user" && (
-            <span className="oh-advisor-speaker">
+            <span data-oh-part="advisor.speaker" className="oh-advisor-speaker">
             {msg.role === "error" ? "⚠️ Error" : `🧭 ${speakerName}`}
             </span>
         )}
         {/* Player-typed text stays verbatim under UI translation. */}
-        <div className="oh-advisor-message-body" data-role={msg.role} data-no-translate={msg.role === "user" || asWritten ? "" : undefined} dir={asWritten ? chatDir : undefined}>
+        <div data-oh-part="advisor.messageText" className="oh-advisor-message-body" data-role={msg.role} data-no-translate={msg.role === "user" || asWritten ? "" : undefined} dir={asWritten ? chatDir : undefined}>
         {msg.role === "user" ? text : (
             <AdvisorReplyBody
             text={text}
@@ -938,11 +938,11 @@ const AdvisorDocumentNotice = ({ notice }) => {
     return (
         <div style={{ alignItems: "flex-start", display: "flex", flexDirection: "column" }}>
             <span style={{ color: "rgba(255,255,255,0.4)", fontSize: "0.7rem", marginBottom: "0.25rem" }}>🧭 Advisor</span>
-            <div className="oh-advisor-notice">
+            <div data-oh-part="advisor.notice" className="oh-advisor-notice">
                 <div>
                     📄 A new paper on your desk: <span data-no-translate style={{ fontWeight: 800 }}>{report.title}</span>, {noticeHow(notice)}.
                 </div>
-                <button type="button" onClick={() => setOpen((value) => !value)} style={{ background: "none", border: "none", color: "#fde68a", cursor: "pointer", fontFamily: "inherit", fontSize: "0.74rem", fontWeight: 700, marginTop: "0.3rem", padding: 0 }}>
+                <button data-oh-part="advisor.noticeToggle" type="button" onClick={() => setOpen((value) => !value)} style={{ background: "none", border: "none", color: "#fde68a", cursor: "pointer", fontFamily: "inherit", fontSize: "0.74rem", fontWeight: 700, marginTop: "0.3rem", padding: 0 }}>
                     {open ? "Put it away" : "Read it"}
                 </button>
                 {open && (
@@ -999,7 +999,7 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = [], visibleL
     // A synthetic all-pass notice must not become the latest recoverable reply.
     const visibleLastIndex = visibleRows.findLast(({ msg }) => msg.role !== "group-pass")?.i;
     return (
-    <div className="oh-advisor-messages" ref={containerRef} onScroll={onScroll}>
+    <div data-oh-part="advisor.messages" className="oh-advisor-messages" ref={containerRef} onScroll={onScroll}>
     {visibleRows.length === 0 && (
         <p style={{ fontSize: "0.85rem", color: "rgba(255,255,255,0.5)", marginTop: 0 }}>
         {emptyMessage}
@@ -1007,7 +1007,7 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = [], visibleL
     )}
 
     {visibleRows.length > visibleLimit && (
-        <button
+        <button data-oh-part="advisor.earlier"
             type="button"
             className="oh-tap-row oh-advisor-message-history"
             onClick={onShowEarlier}
@@ -1034,7 +1034,7 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = [], visibleL
     {isLoading && !(messages[messages.length - 1]?.role === "advisor" && messages[messages.length - 1]?.streaming) && (
         <div style={{ display: "flex", alignItems: "flex-start", flexDirection: "column", gap: "0.25rem" }}>
         <span style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.4)" }}>🧭 {speakerName}</span>
-        <div className="oh-advisor-thinking">
+        <div data-oh-part="advisor.thinking" className="oh-advisor-thinking">
         <ThinkingDots />
         </div>
         </div>
@@ -2148,7 +2148,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     return (
         <>
         <MarkdownStyleInjector />
-        <div className="oh-advisor-drawer" style={{
+        <div data-oh-part="advisor.window" className="oh-advisor-drawer" style={{
             // Pinned to the top and the bottom rather than given a height. 100vh
             // is the height a phone shows with its address bar HIDDEN, so while
             // the bar showed, a 100vh drawer anchored at the bottom ran off the
@@ -2188,7 +2188,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         {/* Drag the left edge to resize the drawer (main.jsx clamps + persists).
             Not on a phone, where it is the whole screen. */}
         {typeof onResize === "function" && !isMobile && (
-            <div
+            <div data-oh-part="advisor.resizeHandle"
                 onPointerDown={handleResizeStart}
                 onPointerEnter={() => setHandleHover(true)}
                 onPointerLeave={() => setHandleHover(false)}
@@ -2209,9 +2209,9 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             </div>
         )}
         {/* Advisor is its own system. Country/Stats lives in the separate flag drawer. */}
-        <div className="oh-advisor-header">
+        <div data-oh-part="advisor.header" className="oh-advisor-header">
         <span className="oh-advisor-header-mark" aria-hidden="true">◇</span>
-        <span className="oh-advisor-header-title">Advisor</span>
+        <span data-oh-part="advisor.title" className="oh-advisor-header-title">Advisor</span>
         <div style={{ flex: 1 }} />
         <button data-oh-part="advisor.clear"
         className="oh-tap"
@@ -2314,9 +2314,9 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         />
 
         {/* Input */}
-        <div className="oh-advisor-composer">
+        <div data-oh-part="advisor.composer" className="oh-advisor-composer">
         <div className="oh-advisor-composer-field">
-        <textarea
+        <textarea data-oh-part="advisor.textBox"
         className="oh-advisor-composer-input"
         ref={inputRef}
         placeholder={recipientUnavailableReason || undefined}

@@ -105,7 +105,7 @@ export const unitKindLabel = (unit) => getUnitTypeOf(unit)?.name || (TYPE_LABEL[
 export const unitKindGlyph = (unit) => getUnitTypeOf(unit)?.icon || (TYPE_GLYPH[unit?.type] ?? "🛡");
 
 const UnitRow = ({ unit, dimmed, onClick }) => (
-  <button
+  <button data-oh-part="forces.unit"
     className="oh-tap-row"
     onClick={onClick}
     style={{
@@ -203,9 +203,9 @@ const UnitEditor = ({ unit, onPlace, onClose }) => {
 
   return (
     <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", margin: "-2px 0 7px", display: "flex", flexDirection: "column", gap: "5px" }}>
-      <input className="oh-tap-row" type="text" value={name} aria-label="Unit name" onChange={(e) => setName(e.target.value)} style={fieldStyle} />
+      <input data-oh-part="forces.editField" className="oh-tap-row" type="text" value={name} aria-label="Unit name" onChange={(e) => setName(e.target.value)} style={fieldStyle} />
       <div style={{ display: "flex", gap: "5px" }}>
-        <select className="oh-tap-row" value={type} aria-label="Unit type" onChange={(e) => setType(e.target.value)} style={{ ...fieldStyle, flex: 1 }}>
+        <select data-oh-part="forces.editField" className="oh-tap-row" value={type} aria-label="Unit type" onChange={(e) => setType(e.target.value)} style={{ ...fieldStyle, flex: 1 }}>
           {UNIT_TYPES.map((entry) => (
             <option key={entry} value={entry} style={{ color: "black" }}>{TYPE_LABEL[entry] ?? entry}</option>
           ))}
@@ -217,7 +217,7 @@ const UnitEditor = ({ unit, onPlace, onClose }) => {
             </optgroup>
           )}
         </select>
-        <input
+        <input data-oh-part="forces.editField"
           className="oh-tap-row"
           type="number"
           min={1}
@@ -229,19 +229,19 @@ const UnitEditor = ({ unit, onPlace, onClose }) => {
           style={{ ...fieldStyle, width: "4rem" }}
         />
       </div>
-      <select className="oh-tap-row" value={status} aria-label="Unit status" onChange={(e) => setStatus(e.target.value)} style={fieldStyle}>
+      <select data-oh-part="forces.editField" className="oh-tap-row" value={status} aria-label="Unit status" onChange={(e) => setStatus(e.target.value)} style={fieldStyle}>
         {UNIT_STATUSES.map((entry) => (
           <option key={entry} value={entry} style={{ color: "black" }}>{STATUS_LABEL[entry] ?? entry}</option>
         ))}
       </select>
-      <input className="oh-tap-row" type="text" value={note} placeholder="Note (optional)" aria-label="Note" onChange={(e) => setNote(e.target.value)} style={fieldStyle} />
+      <input data-oh-part="forces.editField" className="oh-tap-row" type="text" value={note} placeholder="Note (optional)" aria-label="Note" onChange={(e) => setNote(e.target.value)} style={fieldStyle} />
       {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "11px" }}>{error}</div>}
       <div style={{ display: "flex", gap: "5px" }}>
-        <button className="oh-tap-row" onClick={save} disabled={saving} style={{ ...smallButtonStyle, flex: 1, background: "rgba(59,130,246,0.35)", fontWeight: 600 }}>
+        <button data-oh-part="forces.editSave" className="oh-tap-row" onClick={save} disabled={saving} style={{ ...smallButtonStyle, flex: 1, background: "rgba(59,130,246,0.35)", fontWeight: 600 }}>
           {saving ? "Saving…" : "Save"}
         </button>
-        <button className="oh-tap-row" onClick={onPlace} style={{ ...smallButtonStyle, flex: 1 }}>Move on map</button>
-        <button className="oh-tap-row" onClick={onClose} style={smallButtonStyle}>Cancel</button>
+        <button data-oh-part="forces.editMove" className="oh-tap-row" onClick={onPlace} style={{ ...smallButtonStyle, flex: 1 }}>Move on map</button>
+        <button data-oh-part="forces.editCancel" className="oh-tap-row" onClick={onClose} style={smallButtonStyle}>Cancel</button>
       </div>
     </div>
   );
@@ -342,7 +342,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
     <div key={u.id}>
       <div style={{ display: "flex", gap: "5px", marginBottom: "5px" }}>
         <UnitRow unit={u} dimmed={dimmed} onClick={() => flyTo(u)} />
-        <button
+        <button data-oh-part="forces.unitEdit"
           className="oh-tap"
           aria-label="Edit this unit"
           title="Edit this unit"
@@ -371,7 +371,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
     <>
       {/* Mode banner — global instruction while deploying / moving / attacking. */}
       {mode.kind !== "idle" && (
-        <div
+        <div data-oh-part="forces.modeBanner"
           style={{
             ...surface,
             position: "fixed",
@@ -396,7 +396,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
           <span role={mode.error ? "alert" : undefined} style={mode.error ? { color: "#fca5a5" } : undefined}>
             {mode.error || ((isTouch ? TOUCH_MODE_HINT : MODE_HINT)[mode.kind] ?? "Select a target")}
           </span>
-          <button
+          <button data-oh-part="forces.modeCancel"
             className="oh-tap-row"
             onClick={() => clearInteractionMode()}
             style={{
@@ -415,7 +415,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
       )}
 
       {open && (
-        <div
+        <div data-oh-part="forces.window"
           style={{
             ...surface,
             position: "fixed",
@@ -433,7 +433,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
             <strong style={{ fontSize: "14px" }}>Forces</strong>
-            <button
+            <button data-oh-part="forces.close"
               className="oh-tap"
               onClick={() => setOpen(false)}
               aria-label="Close forces"
@@ -451,7 +451,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
           <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
             <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", marginBottom: "6px" }}>Deploy a unit</div>
             <div style={{ display: "flex", gap: "5px", marginBottom: "6px" }}>
-              <select
+              <select data-oh-part="forces.deployField"
                 className="oh-tap-row"
                 value={deployType}
                 onChange={(e) => setDeployType(e.target.value)}
@@ -463,7 +463,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
                   </option>
                 ))}
               </select>
-              <input
+              <input data-oh-part="forces.deployField"
                 type="number"
                 className="oh-tap-row"
                 min={1}
@@ -474,7 +474,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
                 style={{ width: "4rem", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
               />
             </div>
-            <input
+            <input data-oh-part="forces.deployField"
               type="text"
               className="oh-tap-row"
               value={deployName}
@@ -484,7 +484,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
             />
             {/* What the formation actually IS. A counter that only says "Naval, 78%"
                 tells the player nothing; "1 aircraft carrier, 2 frigates" does. */}
-            <input
+            <input data-oh-part="forces.deployField"
               type="text"
               className="oh-tap-row"
               value={deployComposition}
@@ -492,7 +492,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
               onChange={(e) => setDeployComposition(e.target.value)}
               style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
             />
-            <button
+            <button data-oh-part="forces.deploy"
               className="oh-tap-row"
               onClick={startDeploy}
               disabled={turnRunning}

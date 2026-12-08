@@ -209,7 +209,7 @@ const IconBtn = ({ children, title, onClick, expanded }) => {
     const [hovered, setHovered] = React.useState(false);
 
     return (
-        <button
+        <button data-oh-part="mapCard.regionButton"
         // Finger-sized on a touch screen (styles.css); a mouse keeps 22 px.
         className="oh-tap"
         title={title}
@@ -751,7 +751,7 @@ const RegionPopup = () => {
             : `${asSheet ? "regionSheetFadeIn" : "regionPopupFadeIn"} 0.22s cubic-bezier(0.22, 1, 0.36, 1) both`,
         }}
         >
-        <div
+        <div data-oh-part="mapCard.region"
         ref={popupBodyRef}
         style={{
             backgroundColor: "rgba(24, 24, 27, 0.95)",
@@ -796,7 +796,7 @@ const RegionPopup = () => {
             : "No flag available"}
             </div>
         )}
-        <button
+        <button data-oh-part="mapCard.regionClose"
         className="oh-tap"
         aria-label="Close region card"
         onClick={() => _dismiss?.()}
@@ -889,7 +889,7 @@ const RegionPopup = () => {
                 <div style={{ color: "rgba(255,255,255,0.55)", marginTop: "3px" }}>+<span data-no-translate>{remainingPuppets}</span> more</div>
             )}
             <div style={{ alignItems: "center", display: "flex", gap: "4px", marginTop: "7px" }}>
-            <button
+            <button data-oh-part="mapCard.regionCountry"
                 type="button"
                 className="oh-tap"
                 title="Country"
@@ -1008,7 +1008,7 @@ const RegionPopup = () => {
                 </div>
             )}
             {!groupIsPlayers && (
-                <button
+                <button data-oh-part="mapCard.regionTalkGroup"
                 type="button"
                 className="oh-tap-row"
                 data-group-talk="true"
@@ -1023,7 +1023,7 @@ const RegionPopup = () => {
 
         {/* Not while the game has no social media: there is no Rostra. */}
         {!isUnclaimed && isActiveFeatureEnabled("socialMedia") && (
-            <button
+            <button data-oh-part="mapCard.regionTalk"
             type="button"
             className="oh-tap-row"
             onClick={(e) => {
