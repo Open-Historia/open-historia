@@ -1,6 +1,7 @@
 /*! Open Historia — portions (defensive date rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
+import { setNotificationSlot } from "./notificationSlot.js";
 import dayjs from "dayjs";
 import advancedFormat from "dayjs/plugin/advancedFormat";
 import {
@@ -4074,6 +4075,7 @@ const DateWidget = ({
         />
 
         <div
+        className="oh-date-bar"
         style={{
             ...widgetSurface,
             ...dockStyle,
@@ -4089,6 +4091,8 @@ const DateWidget = ({
                 : null),
         }}
         >
+        {/* The unread-notification button (chat.jsx), just left of the bar. */}
+        <span ref={setNotificationSlot} style={{ display: "contents" }} />
         <button
         type="button"
         className="oh-tap"
