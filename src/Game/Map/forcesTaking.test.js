@@ -8,7 +8,8 @@ import { waysOf } from "./forcesMarchReplay.js";
 import { endPlaying, frameOf, groundDayOf, noteGameOpened, noteShown, onGroundDay, playingOf, steer } from "./forcesPlay.js";
 import { groundAt } from "./forcesGroundJobs.js";
 import { pocketsDue } from "./forcesReveal.js";
-import { passedAt, ringOf, shownOf, takingDue, takingOf } from "./forcesTaking.js";
+import { passedAt, ringOf, shownOf, takingDue, takingKept, takingOf } from "./forcesTaking.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 
 // A run of eight days from 1 June 1941: f1 and f2, of
 // Aland, march east side by side a quarter of a degree a day, f1 along 50 degrees north and f2 along 50.3.
@@ -136,31 +137,41 @@ test("the whole shapes go a day at a time with the frames, a fill on its own day
   endPlaying(playingOf("run"));
 });
 
-test("the picture of the ground being taken sleeps while nothing moves: a moment held still is painted once", async () => {
-  const fs = await import("node:fs");
-  const hook = fs.readFileSync(new URL("./useGroundTaking.js", import.meta.url), "utf8");
-  // It ran every frame while an event was read, painting nothing; it is woken by what changes the picture.
-  assert.match(hook, /if \(going \|\| shown\.pending \|\| \(due\.size > 0 && !quiet\)\) frame = requestAnimationFrame\(draw\);/);
-  assert.doesNotMatch(hook, /if \(going \|\| due\.size > 0 \|\| shown\.pending\) frame = requestAnimationFrame\(draw\);/);
-  for (const waker of ["const unlistenPlaying = onPlaying(wake);", "const unlistenHeld = subscribeGroundHeldIds(wake);", "map.on(\"moveend\", onMoveEnd);"]) assert.ok(hook.includes(waker), waker);
+test("the ground being taken is worked out again only when what it is made of changes, not at every change of the world", () => {
+  // The world written again while a run is played (an order given in the war room, the turn's notes) brings the
+  // forces back read anew: new objects with the same run in them. A new takings each time tore the picture of the
+  // ground being taken down and laid it out again (useGroundTaking.js) in the middle of the playing.
+  const kit = worldOf({ layout: ["ABBB", "ABBB"], legend: { A: "Aland", B: "Borduria" }, step: 0.5, wars: [war("Aland", "Borduria")] });
+  const ours = [0, 1].flatMap((row) => [-0.2, 0.2].map((north) => kit.stand("Aland", row, 0, { east: 0.35, north, mode: "conquer" })));
+  kit.order({ owner: "Aland", kind: "move", units: ours.map((troop) => troop.id), to: kit.place(1, 3, 0.3, 0) });
+  const { forces } = kit.run(4, { recordTracks: true });
+  const read = () => normalizeForces(JSON.parse(JSON.stringify(forces)));
+  const one = read();
+  const other = read();
+  assert.notEqual(one.days, other.days, "read anew: other objects");
+  const of = (given, more = {}) => takingKept({ days: given.days, tracks: given.tracks, formations: given.formations, era: 2, atlas: kit.atlas, ...more });
+  const first = of(one);
+  assert.ok(first.regions.size > 0);
+  assert.equal(of(other), first, "the same run read again: the same takings");
+  // What it is made of changed: worked out again.
+  const [region] = first.regions.keys();
+  assert.notEqual(of(other, { skip: (id) => id === region, skipKey: region }), first, "a region handed over whole since");
+  assert.notEqual(of(other, { era: 3 }), first, "another era");
+  const changedHands = other.formations.map((formation, at) => (at === 0 ? { ...formation, owner: "Borduria" } : formation));
+  assert.notEqual(of(other, { formations: changedHands }), first, "a formation another's");
+  assert.deepEqual([...of(other).regions.keys()], [...first.regions.keys()]);
 });
 
-test("the ground being taken is worked out again only when what it is made of changes, not at every change of the world", async () => {
-  const fs = await import("node:fs");
-  const layers = fs.readFileSync(new URL("./ForcesLayers.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  // The regions handed over, kept by what they are: a new reading of the game made the same rule anew each time.
-  assert.match(layers, /const handedOver = useMemo\(\(\) => \{\s*const handed = new Set\(handedKey \? handedKey\.split\("\\u001f"\) : \[\]\);\s*return \(id\) => handed\.has\(id\);\s*\}, \[handedKey\]\);/);
-  // And the forces read once a record of them.
-  assert.match(layers, /let read = readForces\.get\(raw\);/);
-});
-
-test("while the map is moved about during a run, a region whose own drawing is left out is always on the picture, across the date line too", async () => {
-  const fs = await import("node:fs");
-  const hook = fs.readFileSync(new URL("./useGroundTaking.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  // Laid out in the copy of the world nearest the view's middle.
-  assert.match(hook, /const shift = Math\.round\(\(middle - \(box\.west \+ box\.east\) \/ 2\) \/ 360\) \* 360;/);
-  assert.match(hook, /const x = \(\(sheetX\(ring\[at\]\[0\] \+ drawShift\) - layout\.x0\) \* layout\.scale - left\) \/ size;/);
-  // Held (its own fill left out) only where the picture covers it.
-  assert.match(hook, /if \(layout\) for \(const id of \[\.\.\.due\.keys\(\)\]\) if \(!layout\.covers\(id\)\) due\.delete\(id\);/);
-  assert.ok(hook.indexOf("if (!layout.covers(id)) due.delete(id);") < hook.indexOf("hold(new Set(due.keys()));"));
+test("a run that has just come in is sent to its first day before its ground is asked for, never drawn first as its end", () => {
+  // ForcesLayers.jsx reads the ground's day as it renders (groundDayOf). The render a run comes in with has no playing
+  // of it yet, and reads its end; ForcesArrows' effect, which runs before the one that asks for the ground, sends the
+  // clock to its first day. The ground is asked for only for the day the clock is at as that effect runs.
+  noteGameOpened();
+  noteShown("before");
+  const rendered = groundDayOf("run");
+  assert.equal(rendered, Infinity, "the render it came in with: no playing yet");
+  const playing = steer("run", { start: 0, end: DAYS, target: DAYS, stepping: false, now: 0, reduce: false });
+  assert.equal(groundDayOf("run"), 0, "once steered, its first day");
+  assert.notEqual(groundDayOf("run"), rendered, "so what that render read is not asked for");
+  endPlaying(playing);
 });

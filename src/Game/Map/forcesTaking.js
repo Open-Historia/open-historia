@@ -10,6 +10,7 @@
 // day is not drawn here at all: it closes in from its edge (forcesFilling.js).
 //
 //   takingOf     each region's days' takings in a run, a holder a day, each with when its places were passed
+//   takingKept   takingOf's, kept by what it is made of: the same run read again is the same takings
 //   shownOf      a taking as far as it is drawn at a moment of the run (a day with its fraction), or null
 //   takingDue    of a region's takings, those to draw over whole shapes drawn as of one day, at a moment: { whole, going }
 //   ringOf       a taking as drawn: its polygons (and, while its places are being passed, when each was)
@@ -232,6 +233,39 @@ export const takingOf = ({ days = null, tracks = null, formations = [], era = 3,
     });
   }
   return { days: length, regions };
+};
+
+// takingOf's, kept by what it is made of, not by the objects it is read from: the world written again (an order
+// given in the war room while a run is played, the turn's notes) brings the forces back as new objects with the same
+// run in them, and a new takings each time had the picture of the ground being taken (useGroundTaking.js) torn down
+// and laid out again in the middle of the playing. The same run's days, ways, formations' holders, era, regions left
+// out (`skipKey`, what `skip` is made of) and map give the same takings back; the last one is kept a map.
+const contentKeys = new WeakMap();
+const contentKeyOf = (value) => {
+  if (!value || typeof value !== "object") return "";
+  let key = contentKeys.get(value);
+  if (key === undefined) {
+    const text = JSON.stringify(value);
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    key = `${(hash >>> 0).toString(36)}:${text.length}`;
+    contentKeys.set(value, key);
+  }
+  return key;
+};
+const NO_MAP = {};
+const takingsKept = new WeakMap();
+export const takingKept = ({ days = null, tracks = null, formations = [], era = 3, skip = () => false, skipKey = "", atlas = null } = {}) => {
+  const holders = list(formations).map((formation) => `${clean(formation?.id)}\u001e${nameKey(formation?.owner)}`).join("\u001f");
+  const key = [contentKeyOf(days), contentKeyOf(tracks), holders, eraIndex(era), String(skipKey ?? "")].join("|");
+  const kept = takingsKept.get(atlas ?? NO_MAP);
+  if (kept?.key === key) return kept.taking;
+  const taking = takingOf({ days, tracks, formations, era, skip, atlas });
+  takingsKept.set(atlas ?? NO_MAP, { key, taking });
+  return taking;
 };
 
 // A taking as it is drawn `at` a moment of the run (a day, with its fraction: forcesPlay.js frameOf): null before its

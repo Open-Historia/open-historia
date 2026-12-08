@@ -67,7 +67,7 @@ import ForcesArrows from "./ForcesArrows.jsx";
 import { MOVING_TROOP_SOURCE, TROOP_SOURCE, useMarchReplay } from "./useMarchReplay.js";
 import { groundDayOf, isFresh, onGroundDay, playingOf, runKeyOf } from "./forcesPlay.js";
 import { pocketsDue } from "./forcesReveal.js";
-import { takingOf } from "./forcesTaking.js";
+import { takingKept } from "./forcesTaking.js";
 import { useGroundTaking } from "./useGroundTaking.js";
 import { motionReduced } from "../../runtime/motion.js";
 import { eraOf } from "../../runtime/unitMotion.js";
@@ -268,9 +268,11 @@ const ForcesLayers = () => {
   // (The era, for how far a formation's brush reaches: a day's taking is played by where the troops went that day:
   // forcesTaking.js passedAt.)
   const era = useMemo(() => eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), [game?.gameDate, world]);
+  // (Kept by what it is made of: forcesTaking.js takingKept. The world written again in the middle of a run being
+  // played brings the same run back as new objects.)
   const taking = useMemo(
-    () => takingOf({ days: begun ? days : null, tracks, formations, era, skip: handedOver, atlas: view?.atlas ?? null }),
-    [begun, days, tracks, formations, era, handedOver, view?.atlas],
+    () => takingKept({ days: begun ? days : null, tracks, formations, era, skip: handedOver, skipKey: handedKey, atlas: view?.atlas ?? null }),
+    [begun, days, tracks, formations, era, handedOver, handedKey, view?.atlas],
   );
   const runRegions = useMemo(() => new Set(taking.regions.keys()), [taking]);
   useEffect(() => {
