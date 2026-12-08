@@ -4,7 +4,7 @@
 //! (`crates/flagcraft-wasm`) and the native app links it into its GDExtension. It holds the flag
 //! document ([`doc`]), the starting designs ([`templates`]), the symbol library ([`symbols`]),
 //! lettering in the game's fonts ([`text`]), every editing command ([`editor`]), and SVG out
-//! ([`svg_out`]) and in ([`svg_in`], [`sanitize`]).
+//! ([`svg_out`]) and in ([`svg_in`], [`sanitize`], which reads with [`xml`]).
 //!
 //! Geometry, booleans and stroke outlining come from VectorCraft
 //! (<https://github.com/storytold/vectorcraft>, MIT OR Apache-2.0): its `vectorcraft-geom` and
@@ -26,6 +26,7 @@ pub mod svg_out;
 pub mod symbols;
 pub mod templates;
 pub mod text;
+pub mod xml;
 
 pub use doc::{FlagDoc, Layer, Ratio};
 pub use editor::Editor;

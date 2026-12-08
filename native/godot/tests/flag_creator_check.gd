@@ -220,6 +220,23 @@ func _check_cleaning() -> void:
 	bomb += "</defs><use href='#a30'/></svg>"
 	var began := Time.get_ticks_msec()
 	_check("a <use> chain that doubles 30 times is never drawn", FlagCreator.trace_of_svg(bomb).is_empty() and Time.get_ticks_msec() - began < 2000, "%d ms" % (Time.get_ticks_msec() - began))
+	# Round two (the review of 2026-12-07). The same chain with a control character after every
+	# id: the first clean used to write it as a live chain. And with its references spelled %61
+	# for "a", which a drawing may read as "a" where the cleaner did not.
+	var hidden := "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 600'><defs><rect id='a0" + char(127) + "' width='1' height='1'/>"
+	for i in range(1, 31):
+		hidden += "<g id='a%d%s'><use href='#a%d'/><use href='#a%d' x='1'/></g>" % [i, char(127), i - 1, i - 1]
+	hidden += "</defs><use href='#a30'/></svg>"
+	_check("the core refuses the chain with a control character after every id", str(ClassDB.class_call_static(&"FlagCraft", &"sanitize_svg", hidden)).is_empty())
+	began = Time.get_ticks_msec()
+	_check("and it is never drawn", FlagCreator.trace_of_svg(hidden).is_empty() and Time.get_ticks_msec() - began < 2000, "%d ms" % (Time.get_ticks_msec() - began))
+	var percent := bomb.replace("href='#a", "href='#%61")
+	var percent_clean := str(ClassDB.class_call_static(&"FlagCraft", &"sanitize_svg", percent))
+	_check("references spelled %61 are dropped, so nothing multiplies", not percent_clean.is_empty() and not percent_clean.contains("href") and not percent_clean.contains("%61"), percent_clean.left(200))
+	_check("cleaning what the core wrote changes nothing", str(ClassDB.class_call_static(&"FlagCraft", &"sanitize_svg", percent_clean)) == percent_clean)
+	began = Time.get_ticks_msec()
+	FlagCreator.trace_of_svg(percent)
+	_check("and drawing that flag takes no time", Time.get_ticks_msec() - began < 2000, "%d ms" % (Time.get_ticks_msec() - began))
 	var deep := "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 2'>" + "<g>".repeat(5000) + "<rect width='3' height='2'/>" + "</g>".repeat(5000) + "</svg>"
 	_check("a file nested 5,000 deep is refused, not a crash", FlagCreator.trace_of_svg(deep).is_empty())
 	var fc: Object = ClassDB.instantiate("FlagCraft")
