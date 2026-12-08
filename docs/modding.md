@@ -198,8 +198,8 @@ buttons are sprites a mod may move, hide, re-dress and reprogram. Nothing opens 
 
 ```text
 stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
-                      costumes: [{ name, picture }], sounds: [{ name, sound }], program? }],
-         parts:    [{ part, x, y, size, shown, costumes, sounds, program? }],   the game's buttons, changed
+                      costumes: [{ name, picture }], costume, sounds: [{ name, sound }], program? }],
+         parts:    [{ part, x, y, size, direction, shown, costumes, costume, sounds, program? }],   the game's own, changed
          programs: [{ id, name, program }] }                                    scripts of no sprite
 ```
 
@@ -219,9 +219,15 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
 - **Coordinates**: the real screen, 0 0 its middle, y up, one unit a CSS pixel. A sprite starts at its
   `anchor` (a corner, an edge or the middle) plus `x`, `y`, so it sits right on every screen.
 - **The game's buttons** (`runtime/ui/uiParts.js`): each carries `data-oh-part` where the game draws
-  it (35 of them: the HUD's, and the main ones of Diplomacy, Actions, Rostra, the Advisor, the time
-  skip and the events panel). A mod's `parts` entry moves one from where the game puts it (`x`, `y`),
-  sizes, hides or re-dresses it (one style sheet, `applyParts`; empty with no mod), and may give it
+  it (569 of them, 2026-12-07: "every button, and thing inside of menus ... fully sprites": the main
+  screen and every window, header, tab, button, text box, list and repeated row of Diplomacy,
+  Intelligence, Institutions, Actions, Projects, Rostra, the Advisor, the time skip, events, the country
+  panel and cards, forces, interactive events and the game menu; a repeated row shares one id per
+  kind; the War Room is left out). A part is a sprite like any other: its first costume (`original`)
+  is the look the game gave it, the mod's pictures come after, and `costume` (counted from 1) is the
+  one it starts in, as for a sprite. A mod's `parts` entry moves one from where the game puts it
+  (`x`, `y`), sizes, turns, hides or re-dresses it (one style sheet, `applyParts`; empty with no mod;
+  a re-dressed window keeps the parts inside it), and may give it
   scripts: a click then goes to the script (`watchPartClicks`), whose `doNormalJob("myself")` presses
   the button for real. The default script is exactly that, so an untouched button is untouched code.
 - **The engine** (`language/stageEngine.js`, plain Node): `start`, `tick({ seconds, keysDown, pressed,
@@ -231,9 +237,12 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
 - **The page** (`programs/SpriteLayer.jsx`): sprites as pictures over the game, a click on a
   see-through pixel passed on to the game, sounds through `Audio`, the ask box, `rememberLayout`
   (where this device's game puts its buttons, for the editor's board).
-- **The editor** (`mods/StageEditor.jsx`, the Sprites tab): the board (the game's screen scaled down,
-  its buttons as boxes, sprites and buttons dragged into place), Try it on the board, each sprite's
-  costumes, sounds and scripts, each game button's offset, size, look and scripts.
+- **The editor** (`mods/StageEditor.jsx`, the Sprites tab), laid out as Scratch lays out a project
+  (the owner, 2026-12-07): Code, Costumes and Sounds as tabs on the left for the chosen sprite; the
+  stage top right (the game's screen scaled down, one screen or menu of the game at a time, everything
+  dragged into place, the flag runs it there); under it the chosen sprite's name, x, y, show, size and
+  direction, and every sprite as a tile, the mod's and the game's in one list (found by name or by
+  menu); beside them the Screen, for scripts of no sprite. No panel is special to the game's parts.
 - Pictures are PNG, JPEG, GIF or WebP by their bytes; sounds MP3, WAV or Ogg by theirs. Never SVG.
 - A mod may read the device's achievements (`achievementUnlocked`, `achievementsUnlocked`) and hear
   `achievement unlocked`.

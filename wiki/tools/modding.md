@@ -20,10 +20,12 @@ file someone sent you. **Find mods in the Community tab** opens the **Mods** of 
 ## Sprites, buttons and menus of its own
 
 A mod can put **sprites** on the game's own screen: pictures with their own scripts, like a Scratch
-project. In the mod editor, **Sprites** shows the game's screen scaled down, with the game's own
-buttons where the game puts them. **Add a sprite**, give it **costumes** (your own PNG, JPEG, GIF or
-WebP pictures, or quick shapes) and **sounds** (MP3, WAV or Ogg), drag it to where it starts, and
-write its scripts in blocks or text. **Try it** runs the sprites right on the board.
+project. In the mod editor, **Sprites** is laid out like Scratch. On the left are the chosen sprite's
+**Code**, **Costumes** and **Sounds**. On the right is the stage: the game's screen scaled down, with
+the game's own buttons where the game puts them. Under it are the chosen sprite's name, x, y, show,
+size and direction, and every sprite as a tile. **Add a sprite**, give it costumes (your own PNG,
+JPEG, GIF or WebP pictures, or quick shapes) and sounds (MP3, WAV or Ogg), drag it to where it
+starts, and write its scripts in blocks or text. The **flag** runs the sprites right on the stage.
 
 A button is a sprite: "when this sprite is clicked" can show another sprite, which is how a menu or a
 mini-game appears. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
@@ -31,11 +33,14 @@ play sounds, ask a question, and check keys, the mouse, what they touch and a ti
 read the game, but changes nothing itself: **tell the game** sends the mod a message, and the mod's
 programs may change the world from it.
 
-**The game's own buttons are sprites too.** Choose one (Diplomacy, Actions, Rostra, the Advisor, the
-date bar, the country button, and the main buttons inside their menus, the time skip and the events
-panel), then move it, size it, hide it, give it a picture of your own, or change its scripts. Its
-script starts as "when this sprite is clicked, it does its normal job", so a button you leave alone
-works as it always has.
+**Everything of the game is a sprite too.** Every button, window, list and text box of the main screen
+and of Diplomacy, Actions, Rostra, the Advisor, the time skip, events, the country panel and the game
+menu is a tile in the same list as your own sprites: pick the screen or menu from the list above the
+tiles, or find one by name. Move it, size it, turn it, hide it or change its scripts like any sprite.
+To change its look, open **Costumes** and **Replace the picture**: its first costume, "original", is
+the look the game gave it, and the costume you leave chosen is the one it starts in. Its script
+starts as "when this sprite is clicked, it does its normal job", so anything you leave alone works as
+it always has. (The War Room is not included.)
 
 **Make a block**: in any program of an event, a mod or a sprite, the **My blocks** menu has a "define
 the block" hat. Give the block a name and inputs, put steps under it, and use "run my block" wherever

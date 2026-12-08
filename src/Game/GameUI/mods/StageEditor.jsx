@@ -1,31 +1,32 @@
-/*! Open Historia — the mod editor's Sprites: the game's screen as a board © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// "What I want the stage to be is just a place where the background is the
-// in-game UI with the buttons scaled down, so you can drag and position
-// sprites where they are supposed to initially be ... make the buttons using
-// sprites ... mods treat the main in-game buttons like sprites that can be
-// moved around, edited and programmed" (the owner, 2026-12-04).
+/*! Open Historia — the mod editor's Sprites, laid out as Scratch lays out a project © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// "Use the Scratch builder UI layout ... default UI elements and buttons should
+// be treated the same way as any other sprite ... replacing icons and sprites
+// should just be as simple as switching the old sprite image for a new one"
+// (the owner, 2026-12-07).
 //
-//   The board    the game's screen, scaled down: its own buttons where the
-//                game puts them (as this player's game last had them, when one
-//                was open on this device), and the mod's sprites where they
-//                start. Drag either. Try it runs the sprites right there.
-//   A sprite     its name, where it starts (from a corner, an edge or the
-//                middle), size, direction, shown or hidden; its costumes
-//                (pictures, as in Scratch); its sounds; its own scripts, as
-//                blocks or text.
-//   A game button  moved from its place, sized, hidden, re-dressed with a
-//                picture of the mod's, and its scripts: by default "when this
-//                sprite is clicked, it does its normal job".
+//   Left        the chosen sprite's Code, Costumes and Sounds, as three tabs.
+//   Top right   the stage: the game's screen scaled down, with its own buttons
+//               where the game puts them and the mod's sprites where they
+//               start. Drag any of them. The flag runs the sprites right there.
+//   Under it    the chosen sprite's name, x, y, shown or hidden, size and
+//               direction, and every sprite as a tile: the mod's own and the
+//               game's own, in one list. Beside them, the screen itself (the
+//               scripts of no sprite), where Scratch has its Stage.
+//
+// One of the game's own buttons is a sprite like any other. Its first costume
+// is the look the game gave it ("original"); a picture added to it is its next
+// costume, and the costume chosen is the one it starts in. Untouched, it is not
+// in the mod at all, and works as it always has.
 //
 // A picture a player adds is redrawn by a canvas and kept as the PNG the
 // canvas makes (at most 1024 pixels a side): whatever the file was, the mod
 // keeps only pixels. A sound is kept as the file it was, when its bytes are an
 // MP3, WAV or Ogg sound.
 
-import React, { Suspense, lazy, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { checkProgram } from "../../../runtime/language/check.js";
 import { MOD_LIMITS, modPictureOf, modSoundOf } from "../../../runtime/language/mods.js";
-import { ANCHORS, DEFAULT_PART_PROGRAM, anchorPoint } from "../../../runtime/language/stageEngine.js";
+import { ANCHORS, DEFAULT_PART_PROGRAM, GAME_LOOK, anchorPoint, partCostumes, startCostume } from "../../../runtime/language/stageEngine.js";
 import { UI_PARTS, boardLayout, uiPart } from "../../../runtime/ui/uiParts.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { acceptFor } from "../../../runtime/fileAccept.js";
@@ -34,24 +35,22 @@ const ProgramEditor = lazy(() => import("../../../Editor/language/ProgramEditor.
 const ModSprites = lazy(() => import("../programs/SpriteLayer.jsx").then((module) => ({ default: module.ModSprites })));
 
 const ACCENT = "#2bc1f3";
-const card = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "14px", padding: "0.85rem" };
-const input = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "10px", boxSizing: "border-box", color: "#f8fafc", fontFamily: "inherit", fontSize: "0.82rem", minHeight: "2.3rem", outline: "none", padding: "0.45rem 0.6rem", width: "100%" };
-const label = { color: "rgba(255,255,255,0.58)", display: "block", fontSize: "0.63rem", fontWeight: 700, letterSpacing: "0.05em", marginBottom: "0.3rem", textTransform: "uppercase" };
+const LINE = "rgba(255,255,255,0.12)";
+const pane = { background: "rgba(255,255,255,0.03)", border: `1px solid ${LINE}`, borderRadius: "12px" };
+const input = { background: "rgba(255,255,255,0.04)", border: `1px solid ${LINE}`, borderRadius: "999px", boxSizing: "border-box", color: "#f8fafc", fontFamily: "inherit", fontSize: "0.8rem", minHeight: "2.1rem", outline: "none", padding: "0.3rem 0.75rem", width: "100%" };
+const label = { color: "rgba(255,255,255,0.7)", fontSize: "0.72rem", fontWeight: 700, whiteSpace: "nowrap" };
 const hint = { color: "rgba(255,255,255,0.55)", fontSize: "0.72rem", lineHeight: 1.5 };
-const button = { alignItems: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "10px", color: "#f4f4f5", cursor: "pointer", display: "inline-flex", fontFamily: "inherit", fontSize: "0.78rem", fontWeight: 650, gap: "0.35rem", justifyContent: "center", minHeight: "2.2rem", padding: "0 0.75rem" };
+const button = { alignItems: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "10px", color: "#f4f4f5", cursor: "pointer", display: "inline-flex", fontFamily: "inherit", fontSize: "0.76rem", fontWeight: 650, gap: "0.35rem", justifyContent: "center", minHeight: "2.1rem", padding: "0 0.7rem" };
 const accentButton = { ...button, background: "rgba(43,193,243,0.16)", borderColor: "rgba(43,193,243,0.5)", color: "#e6f7fe" };
 const dangerButton = { ...button, background: "rgba(127,29,29,0.34)", borderColor: "rgba(248,113,113,0.28)", color: "#fecaca" };
 const title = { color: "#fff", fontSize: "0.92rem", fontWeight: 800 };
-const thumb = { alignItems: "center", background: "#26262a", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "8px", display: "flex", height: "3rem", justifyContent: "center", overflow: "hidden", width: "3rem" };
+const iconButton = { ...button, minHeight: "2.1rem", padding: 0, width: "2.3rem" };
+// What a picture is shown on.
+const CHECKS = { background: "#1b1b1f" };
 
 const ANCHOR_TEXT = Object.freeze({ center: "The middle", "top-left": "Top left", top: "Top", "top-right": "Top right", left: "Left", right: "Right", "bottom-left": "Bottom left", bottom: "Bottom", "bottom-right": "Bottom right" });
-
-const Field = ({ name, children }) => (
-  <label style={{ display: "block" }}>
-    <span style={label}>{name}</span>
-    {children}
-  </label>
-);
+const SCREEN_GROUP = "The game's screen";
+const GROUPS = Object.freeze([...new Set(UI_PARTS.map((part) => part.group))]);
 
 export const blankStage = () => ({ sprites: [], parts: [], programs: [] });
 const EMPTY_PROGRAM = Object.freeze({ format: "oh-stage-program", version: 1, variables: [], scripts: [] });
@@ -62,22 +61,29 @@ const freeName = (taken, stem) => {
   return `${stem} ${Date.now().toString(36)}`;
 };
 
-// A picture as the PNG a canvas makes of it, at most `most` pixels a side.
-const redrawAsPng = (source, most = 1024) => new Promise((resolve, reject) => {
+// --- pictures and sounds ---------------------------------------------------------
+
+const loadImage = (source) => new Promise((resolve, reject) => {
   const image = new globalThis.Image();
-  image.onload = () => {
-    const scale = Math.min(1, most / Math.max(image.naturalWidth || 1, image.naturalHeight || 1));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round((image.naturalWidth || 1) * scale));
-    canvas.height = Math.max(1, Math.round((image.naturalHeight || 1) * scale));
-    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-    const png = canvas.toDataURL("image/png");
-    if (modPictureOf(png)) resolve(png);
-    else reject(new Error("That picture is too large."));
-  };
+  image.onload = () => resolve(image);
   image.onerror = () => reject(new Error("That file is not a picture the game can read (PNG, JPEG, GIF or WebP)."));
   image.src = source;
 });
+// A picture as the PNG a canvas makes of it, at most `most` pixels a side, mirrored when asked.
+const redrawAsPng = async (source, { most = 1024, flip = "" } = {}) => {
+  const image = await loadImage(source);
+  const scale = Math.min(1, most / Math.max(image.naturalWidth || 1, image.naturalHeight || 1));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round((image.naturalWidth || 1) * scale));
+  canvas.height = Math.max(1, Math.round((image.naturalHeight || 1) * scale));
+  const context = canvas.getContext("2d");
+  if (flip === "across") context.setTransform(-1, 0, 0, 1, canvas.width, 0);
+  if (flip === "down") context.setTransform(1, 0, 0, -1, 0, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const png = canvas.toDataURL("image/png");
+  if (!modPictureOf(png)) throw new Error("That picture is too large.");
+  return png;
+};
 const fileAsDataUrl = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(String(reader.result));
@@ -95,6 +101,7 @@ const fileAsSound = async (file) => {
   if (!sound) throw new Error("That sound is too large, or is not the kind of sound its name says.");
   return sound;
 };
+const stemOf = (file, fallback) => file.name.replace(/\.[^.]+$/, "").slice(0, 40) || fallback;
 // A square, a circle or a rounded button of one colour.
 const shapePicture = (shape, colour) => {
   const [width, height] = shape === "button" ? [140, 48] : [64, 64];
@@ -111,84 +118,45 @@ const shapePicture = (shape, colour) => {
   return canvas.toDataURL("image/png");
 };
 
-// A sprite's costumes: add from a file or a shape, rename, reorder by taking away.
-const Costumes = ({ list, onChange, onProblem }) => {
-  const fileRef = useRef(null);
-  const [colour, setColour] = useState(ACCENT);
-  const full = list.length >= MOD_LIMITS.costumes;
-  const add = (picture, stem) => onChange([...list, { name: freeName(list.map((entry) => entry.name), stem), picture }]);
-  return (
-    <div style={{ display: "grid", gap: "0.5rem" }}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-        {list.map((entry, index) => (
-          <div key={`${entry.name}-${index}`} style={{ display: "grid", gap: "0.3rem", justifyItems: "center", width: "6.2rem" }}>
-            <div style={thumb}><img alt="" src={entry.picture} style={{ maxHeight: "100%", maxWidth: "100%" }} /></div>
-            <input aria-label={`The name of costume ${index + 1}`} data-no-translate="" maxLength={MOD_LIMITS.partName} onChange={(event) => onChange(list.map((row, at) => (at === index ? { ...row, name: event.target.value } : row)))} style={{ ...input, fontSize: "0.72rem", minHeight: "1.9rem", padding: "0.2rem 0.4rem" }} value={entry.name} />
-            <button aria-label={`Take away the costume ${entry.name}`} onClick={() => onChange(list.filter((_, at) => at !== index))} style={{ ...button, fontSize: "0.68rem", minHeight: "1.7rem", padding: "0 0.5rem" }} type="button">Remove</button>
-          </div>
-        ))}
-      </div>
-      <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-        <button disabled={full} onClick={() => fileRef.current?.click()} style={button} type="button">Add a picture…</button>
-        <button disabled={full} onClick={() => add(shapePicture("button", colour), "button")} style={button} type="button">Add a button shape</button>
-        <button disabled={full} onClick={() => add(shapePicture("square", colour), "square")} style={button} type="button">Add a square</button>
-        <button disabled={full} onClick={() => add(shapePicture("circle", colour), "circle")} style={button} type="button">Add a circle</button>
-        <input aria-label="The shapes' colour" onChange={(event) => setColour(event.target.value)} style={{ background: "transparent", border: "none", height: "2rem", width: "2.4rem" }} type="color" value={colour} />
-      </div>
-      <input
-        accept={acceptFor("image/png,image/jpeg,image/gif,image/webp")}
-        hidden
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file) void fileAsPicture(file).then((picture) => add(picture, file.name.replace(/\.[^.]+$/, "").slice(0, 40) || "costume"), (error) => onProblem(error.message));
-        }}
-        ref={fileRef}
-        type="file"
-      />
-    </div>
-  );
-};
+// --- small drawings ----------------------------------------------------------------
 
-// A sprite's sounds: add from a file, name, hear, take away.
-const Sounds = ({ list, onChange, onProblem }) => {
-  const fileRef = useRef(null);
-  return (
-    <div style={{ display: "grid", gap: "0.4rem" }}>
-      {list.map((entry, index) => (
-        <div key={`${entry.name}-${index}`} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-          <input aria-label={`The name of sound ${index + 1}`} data-no-translate="" maxLength={MOD_LIMITS.partName} onChange={(event) => onChange(list.map((row, at) => (at === index ? { ...row, name: event.target.value } : row)))} style={{ ...input, maxWidth: "12rem" }} value={entry.name} />
-          <button aria-label={`Play ${entry.name}`} onClick={() => void new Audio(entry.sound).play().catch(() => {})} style={button} type="button">▶</button>
-          <button onClick={() => onChange(list.filter((_, at) => at !== index))} style={button} type="button">Remove</button>
-        </div>
-      ))}
-      <div>
-        <button disabled={list.length >= MOD_LIMITS.sounds} onClick={() => fileRef.current?.click()} style={button} type="button">Add a sound…</button>
-      </div>
-      <input
-        accept={acceptFor("audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg")}
-        hidden
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file) void fileAsSound(file).then((sound) => onChange([...list, { name: freeName(list.map((entry) => entry.name), file.name.replace(/\.[^.]+$/, "").slice(0, 40) || "sound"), sound }]), (error) => onProblem(error.message));
-        }}
-        ref={fileRef}
-        type="file"
-      />
-    </div>
-  );
-};
+const Glyph = ({ d, fill = "none", size = 16 }) => (
+  <svg aria-hidden="true" fill={fill} height={size} stroke={fill === "none" ? "currentColor" : "none"} strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24" width={size}>
+    <path d={d} />
+  </svg>
+);
+const FLAG = "M5 21V4m0 1c4-2.5 7 2.500 11 0v9c-4 2.500-7-2.500-11 0";
+const EYE = "M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12zm10 2.800a2.800 2.800 0 1 0 0-5.600 2.800 2.800 0 0 0 0 5.600z";
+const EYE_OFF = "M3 3l18 18M10.600 6.100A9.700 9.700 0 0 1 12 6c6.400 0 10 6 10 6a17 17 0 0 1-3.200 3.800M6.300 7.700A16.600 16.600 0 0 0 2 12s3.600 6 10 6a9.600 9.600 0 0 0 3.700-.700";
+const TRASH = "M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13";
+const PLAY = "M7 4.500v15l12-7.500z";
+
+// The game's own look of a part, drawn as its place on the screen: a plate with its name.
+const GameLook = ({ name, style }) => (
+  <div data-no-translate="" style={{ alignItems: "center", background: "rgba(40,40,46,0.92)", border: "1px dashed rgba(255,255,255,0.3)", borderRadius: "8px", boxSizing: "border-box", color: "rgba(255,255,255,0.75)", display: "flex", fontSize: "0.6rem", justifyContent: "center", lineHeight: 1.15, overflow: "hidden", padding: "0.15rem", textAlign: "center", ...style }}>
+    {shortName(name).replace(/ button$/, "")}
+  </div>
+);
+const Thumb = ({ picture, name, size = "3.4rem" }) => (
+  picture
+    ? <img alt="" draggable={false} src={picture} style={{ height: size, objectFit: "contain", width: size }} />
+    : <GameLook name={name} style={{ height: `calc(${size} * 0.72)`, width: size }} />
+);
+
+// A sprite's name without the menu it is in ("Diplomacy: send" is "send" among Diplomacy's).
+const shortName = (name) => String(name).replace(/^[^:]{1,24}: /, "");
+
+// --- the stage's rows, read alike ---------------------------------------------------
 
 // The names a sprite's scripts' menus offer: the mod's sprites, the game's buttons, costumes, sounds.
 export const stageNames = (stage, scenarioNames = {}) => ({
   ...scenarioNames,
   sprites: [...(stage?.sprites ?? []).map((sprite) => sprite.name), ...UI_PARTS.map((part) => part.name)],
-  costumes: [...new Set([...(stage?.sprites ?? []), ...(stage?.parts ?? [])].flatMap((sprite) => (sprite.costumes ?? []).map((costume) => costume.name)))],
+  costumes: [...new Set([...((stage?.parts ?? []).length ? [GAME_LOOK] : []), ...[...(stage?.sprites ?? []), ...(stage?.parts ?? [])].flatMap((sprite) => (sprite.costumes ?? []).map((costume) => costume.name))])],
   sounds: [...new Set([...(stage?.sprites ?? []), ...(stage?.parts ?? [])].flatMap((sprite) => (sprite.sounds ?? []).map((sound) => sound.name)))],
 });
 
-// The stage as Try it runs it: every script as the checker reads it (one that does not read yet is left out).
+// The stage as the flag runs it: every script as the checker reads it (one that does not read yet is left out).
 const playable = (stage) => {
   const read = (program) => {
     const checked = program ? checkProgram(program, { kind: "stage" }) : null;
@@ -206,27 +174,38 @@ const playable = (stage) => {
   };
 };
 
-// The game's screen, scaled down: its buttons, and the mod's sprites where they start.
-const Board = ({ mod, stage, layout, selected, onSelect, onMoveSprite, onMovePart, trying, onLog, isMobile }) => {
+// A sprite's costumes as its tabs and its tile show them, and the one it starts in.
+const costumesOf = (entry) => (entry.kind === "part" ? partCostumes(entry.row) : entry.row?.costumes ?? []);
+const startOf = (entry) => startCostume(entry.row?.costume, costumesOf(entry).length);
+const pictureOf = (entry) => costumesOf(entry)[startOf(entry)]?.picture ?? "";
+// The middle of a part's place on the board, in the sprites' measure.
+const homeOf = (box, layout) => ({ x: box[0] + box[2] / 2 - layout.width / 2, y: layout.height / 2 - (box[1] + box[3] / 2) });
+
+// --- the stage ------------------------------------------------------------------------
+
+const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprite, onMovePart, trying, onLog, tall }) => {
   const boxRef = useRef(null);
   const drag = useRef(null);
   const [moved, setMoved] = useState([]);
   const [width, setWidth] = useState(0);
-  const scale = width ? width / layout.width : 0.5;
+  const scale = width ? width / layout.width : 0.4;
   const preview = useMemo(() => (trying ? { id: mod.id || "mod", name: mod.name, stage: playable(stage) } : null), [trying, mod.id, mod.name, stage]);
-  const measure = (node) => {
-    boxRef.current = node;
-    if (node && Math.abs(node.clientWidth - width) > 1) setWidth(node.clientWidth);
-  };
-  const offsets = new Map((trying ? moved : (stage.parts ?? []).map((part) => ({ ...part, shown: part.shown !== false }))).map((part) => [part.part, part]));
-  const boxOf = (part) => {
-    const change = offsets.get(part.id);
-    return { left: part.box[0] + (change?.x ?? 0), top: part.box[1] - (change?.y ?? 0), width: part.box[2], height: part.box[3], size: (change?.size ?? 100) / 100, hidden: change?.shown === false, picture: trying ? change?.picture : (stage.parts ?? []).find((entry) => entry.part === part.id)?.costumes?.[0]?.picture };
-  };
+  useEffect(() => {
+    const node = boxRef.current;
+    if (!node) return undefined;
+    const measure = () => setWidth(node.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(node);
+    return () => watcher.disconnect();
+  }, []);
+  const kept = new Map((stage.parts ?? []).map((part) => [part.part, part]));
+  const running = new Map(moved.map((part) => [part.part, part]));
   const partsForEngine = useMemo(() => ({
     rect: (id) => {
       const part = layout.parts.find((entry) => entry.id === id);
-      return part ? { x: part.box[0] + part.box[2] / 2 - layout.width / 2, y: layout.height / 2 - (part.box[1] + part.box[3] / 2), width: part.box[2], height: part.box[3] } : null;
+      return part ? { ...homeOf(part.box, layout), width: part.box[2], height: part.box[3] } : null;
     },
     press: (id) => onLog(`${uiPart(id)?.name ?? id}: does its normal job.`),
   }), [layout, onLog]);
@@ -234,7 +213,7 @@ const Board = ({ mod, stage, layout, selected, onSelect, onMoveSprite, onMovePar
   const startDrag = (kind, key, start) => (event) => {
     if (trying) return;
     event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.stopPropagation();
     onSelect({ kind, key });
     drag.current = { kind, key, fromX: event.clientX, fromY: event.clientY, start };
   };
@@ -243,60 +222,71 @@ const Board = ({ mod, stage, layout, selected, onSelect, onMoveSprite, onMovePar
     if (!now) return;
     const dx = Math.round((event.clientX - now.fromX) / scale);
     const dy = Math.round((event.clientY - now.fromY) / scale);
+    if (!dx && !dy) return;
     if (now.kind === "sprite") onMoveSprite(now.key, now.start.x + dx, now.start.y - dy);
     else onMovePart(now.key, now.start.x + dx, now.start.y - dy);
   };
   const endDrag = () => {
     drag.current = null;
   };
+  // The board shows one of the game's screens at a time: the main screen, or the menu being worked on.
+  const onBoard = (part) => part.group === shownGroup || kept.has(part.id) || (selected?.kind === "part" && selected.key === part.id);
 
   return (
     <div
       aria-label="The game's screen, scaled down"
-      onPointerDown={() => { if (trying) boxRef.current?.querySelector("[tabindex]")?.focus(); }}
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        if (trying) boxRef.current?.querySelector("[tabindex]")?.focus();
+      }}
+      onPointerLeave={endDrag}
       onPointerMove={onDrag}
       onPointerUp={endDrag}
-      ref={measure}
-      style={{ aspectRatio: `${layout.width} / ${layout.height}`, background: "#101014", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "10px", margin: "0 auto", overflow: "hidden", position: "relative", touchAction: "none", width: `min(100%, calc(${isMobile ? "50vh" : "32rem"} * ${layout.width / layout.height}))` }}
+      ref={boxRef}
+      style={{ aspectRatio: `${layout.width} / ${layout.height}`, background: "#101014", border: `1px solid ${LINE}`, borderRadius: "10px", margin: "0 auto", maxWidth: tall ? `calc(46vh * ${layout.width / layout.height})` : "100%", overflow: "hidden", position: "relative", touchAction: "none", width: "100%" }}
     >
       <div style={{ height: layout.height, left: 0, position: "absolute", top: 0, transform: `scale(${scale})`, transformOrigin: "0 0", width: layout.width }}>
         {/* The game's own buttons, where the game puts them. */}
-        {layout.parts.filter((part) => part.group === "The game's screen" || offsets.has(part.id) || (selected?.kind === "part" && selected.key === part.id)).map((part) => {
-          const box = boxOf(part);
-          if (box.hidden && trying) return null;
+        {layout.parts.filter(onBoard).map((part) => {
+          const row = kept.get(part.id) ?? null;
+          const now = trying ? running.get(part.id) : null;
+          const state = now ?? row;
+          if (trying && state?.shown === false) return null;
           const chosen = selected?.kind === "part" && selected.key === part.id;
-          const change = (stage.parts ?? []).find((entry) => entry.part === part.id);
+          const picture = now ? now.picture : pictureOf({ kind: "part", row });
           return (
             <div
               data-no-translate=""
               key={part.id}
-              onPointerDown={startDrag("part", part.id, { x: change?.x ?? 0, y: change?.y ?? 0 })}
+              onPointerDown={startDrag("part", part.id, { x: row?.x ?? 0, y: row?.y ?? 0 })}
               style={{
                 alignItems: "center",
-                background: box.picture ? `url("${box.picture}") center / 100% 100% no-repeat` : "rgba(40,40,46,0.92)",
-                border: `${1 / scale}px ${offsets.has(part.id) ? "solid" : "dashed"} ${chosen ? ACCENT : "rgba(255,255,255,0.28)"}`,
+                background: picture ? `url("${picture}") center / 100% 100% no-repeat` : "rgba(40,40,46,0.92)",
+                borderColor: chosen ? ACCENT : "rgba(255,255,255,0.28)",
+                borderStyle: chosen ? "solid" : "dashed",
+                borderWidth: picture && !chosen ? 0 : 1 / scale,
                 borderRadius: 10,
                 boxSizing: "border-box",
                 color: "rgba(255,255,255,0.75)",
                 cursor: trying ? "default" : "grab",
                 display: "flex",
-                fontSize: Math.max(11, 11 / scale * 0.8),
-                height: box.height,
+                fontSize: Math.max(11, 9 / scale),
+                height: part.box[3],
                 justifyContent: "center",
-                left: box.left,
+                left: part.box[0] + (state?.x ?? 0),
                 lineHeight: 1.1,
-                opacity: box.hidden ? 0.3 : 1,
+                opacity: state?.shown === false ? 0.3 : 1,
                 overflow: "hidden",
                 padding: 2,
                 position: "absolute",
                 textAlign: "center",
-                top: box.top,
-                transform: `scale(${box.size})`,
-                width: box.width,
+                top: part.box[1] - (state?.y ?? 0),
+                transform: `rotate(${(state?.direction ?? 90) - 90}deg) scale(${(state?.size ?? 100) / 100})`,
+                width: part.box[2],
               }}
               title={part.name}
             >
-              {box.picture ? "" : part.name.replace(/ button$/, "")}
+              {picture ? "" : part.name.replace(/ button$/, "").replace(/^[^:]+: /, "")}
             </div>
           );
         })}
@@ -308,7 +298,7 @@ const Board = ({ mod, stage, layout, selected, onSelect, onMoveSprite, onMovePar
         ) : (stage.sprites ?? []).map((sprite, index) => {
           const at = anchorPoint(sprite.anchor, layout.width, layout.height);
           const chosen = selected?.kind === "sprite" && selected.key === index;
-          const picture = sprite.costumes?.[0]?.picture;
+          const picture = pictureOf({ kind: "sprite", row: sprite });
           return (
             <div
               key={`${sprite.name}-${index}`}
@@ -316,7 +306,7 @@ const Board = ({ mod, stage, layout, selected, onSelect, onMoveSprite, onMovePar
               style={{ cursor: "grab", left: layout.width / 2 + at.x + sprite.x, opacity: sprite.shown === false ? 0.35 : 1, outline: chosen ? `${2 / scale}px solid ${ACCENT}` : "none", position: "absolute", top: layout.height / 2 - (at.y + sprite.y), transform: `translate(-50%, -50%) rotate(${(sprite.direction ?? 90) - 90}deg) scale(${(sprite.size ?? 100) / 100})` }}
               title={sprite.name}
             >
-              {picture ? <img alt={sprite.name} draggable={false} src={picture} style={{ display: "block" }} /> : <div style={{ ...thumb, color: "#fff" }}>?</div>}
+              {picture ? <img alt={sprite.name} draggable={false} src={picture} style={{ display: "block" }} /> : <GameLook name="?" style={{ height: 48, width: 48 }} />}
             </div>
           );
         })}
@@ -325,20 +315,221 @@ const Board = ({ mod, stage, layout, selected, onSelect, onMoveSprite, onMovePar
   );
 };
 
+// --- the Costumes tab ----------------------------------------------------------------
+
+const sideList = { alignContent: "start", background: "rgba(0,0,0,0.22)", borderRight: `1px solid ${LINE}`, display: "grid", gap: "0.5rem", justifyItems: "center", overflowY: "auto", padding: "0.6rem 0.45rem" };
+const sideTile = (on) => ({ background: on ? "rgba(43,193,243,0.14)" : "rgba(255,255,255,0.04)", border: `2px solid ${on ? ACCENT : "rgba(255,255,255,0.12)"}`, borderRadius: "10px", boxSizing: "border-box", color: "#f4f4f5", cursor: "pointer", display: "grid", fontFamily: "inherit", gap: "0.2rem", justifyItems: "center", padding: "0.3rem 0.2rem 0", position: "relative", width: "5.4rem" });
+const tileName = (on) => ({ background: on ? ACCENT : "transparent", borderRadius: "0 0 7px 7px", boxSizing: "border-box", color: on ? "#06222c" : "rgba(255,255,255,0.8)", fontSize: "0.64rem", fontWeight: 700, overflow: "hidden", padding: "0.15rem 0.25rem", textAlign: "center", textOverflow: "ellipsis", whiteSpace: "nowrap", width: "calc(100% + 0.4rem)" });
+const removeDot = { alignItems: "center", background: ACCENT, border: "2px solid #17171a", borderRadius: "999px", color: "#06222c", cursor: "pointer", display: "flex", height: "1.5rem", justifyContent: "center", padding: 0, position: "absolute", right: "-0.5rem", top: "-0.5rem", width: "1.5rem" };
+
+const CostumesTab = ({ entry, onChange, onProblem, height, isMobile }) => {
+  const fileRef = useRef(null);
+  const replacing = useRef(false);
+  const [colour, setColour] = useState(ACCENT);
+  const [sizes, setSizes] = useState({});
+  const list = costumesOf(entry);
+  const current = startOf(entry);
+  const chosen = list[current] ?? null;
+  // The game's own look is a part's first costume: it is not one of the mod's pictures.
+  const lead = entry.kind === "part" ? 1 : 0;
+  const fixed = (index) => index < lead;
+  const full = list.length - lead >= MOD_LIMITS.costumes;
+  const write = (next, at) => onChange({ costumes: next.slice(lead), costume: Math.min(Math.max(at, 0), Math.max(next.length - 1, 0)) + 1 });
+  const add = (picture, stem) => write([...list, { name: freeName(list.map((row) => row.name), stem), picture }], list.length);
+  const swap = (picture, stem) => (chosen && !fixed(current) ? write(list.map((row, at) => (at === current ? { ...row, picture } : row)), current) : add(picture, stem));
+  const flip = (way) => chosen?.picture && void redrawAsPng(chosen.picture, { flip: way }).then((picture) => swap(picture, chosen.name), (error) => onProblem(error.message));
+  useEffect(() => {
+    let alive = true;
+    for (const row of list) {
+      if (!row.picture || sizes[row.picture]) continue;
+      void loadImage(row.picture).then((image) => alive && setSizes((before) => ({ ...before, [row.picture]: `${image.naturalWidth} x ${image.naturalHeight}` })), () => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [list, sizes]);
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "6.6rem minmax(0, 1fr)", height: isMobile ? "auto" : height, minHeight: 0 }}>
+      <div style={{ ...sideList, ...(isMobile ? { borderBottom: `1px solid ${LINE}`, borderRight: "none", display: "flex", overflowX: "auto" } : {}) }}>
+        {list.map((row, index) => (
+          <div key={`${row.name}-${index}`} style={{ flex: "0 0 auto", position: "relative" }}>
+            <button aria-label={`Costume ${index + 1}: ${row.name}`} aria-pressed={index === current} onClick={() => write(list, index)} style={sideTile(index === current)} type="button">
+              <span style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.6rem", fontWeight: 700, left: "0.3rem", position: "absolute", top: "0.15rem" }}>{index + 1}</span>
+              <Thumb name={entry.name} picture={row.picture} size="3rem" />
+              <span data-no-translate="" style={tileName(index === current)}>{row.name}</span>
+            </button>
+            {index === current && !fixed(index) && list.length - lead > (entry.kind === "part" ? 0 : 1) ? (
+              <button aria-label={`Delete the costume ${row.name}`} onClick={() => write(list.filter((_, at) => at !== index), index - 1)} style={removeDot} type="button"><Glyph d={TRASH} size={12} /></button>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "grid", gap: "0.6rem", gridTemplateRows: "auto auto minmax(0, 1fr)", minHeight: 0, padding: "0.7rem" }}>
+        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+          <span style={label}>Costume</span>
+          <input aria-label="The costume's name" data-no-translate="" disabled={!chosen || fixed(current)} maxLength={MOD_LIMITS.partName} onChange={(event) => write(list.map((row, at) => (at === current ? { ...row, name: event.target.value } : row)), current)} style={{ ...input, maxWidth: "11rem", opacity: fixed(current) ? 0.6 : 1 }} value={chosen?.name ?? ""} />
+          <button onClick={() => { replacing.current = true; fileRef.current?.click(); }} style={accentButton} type="button">Replace the picture…</button>
+          <button disabled={!chosen?.picture} onClick={() => flip("across")} style={button} type="button">Flip across</button>
+          <button disabled={!chosen?.picture} onClick={() => flip("down")} style={button} type="button">Flip down</button>
+        </div>
+        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+          <span style={label}>New costume</span>
+          <button disabled={full} onClick={() => { replacing.current = false; fileRef.current?.click(); }} style={button} type="button">From a picture…</button>
+          <button disabled={full} onClick={() => add(shapePicture("button", colour), "button")} style={button} type="button">Button</button>
+          <button disabled={full} onClick={() => add(shapePicture("square", colour), "square")} style={button} type="button">Square</button>
+          <button disabled={full} onClick={() => add(shapePicture("circle", colour), "circle")} style={button} type="button">Circle</button>
+          <input aria-label="The shapes' colour" onChange={(event) => setColour(event.target.value)} style={{ background: "transparent", border: "none", height: "2rem", padding: 0, width: "2.4rem" }} type="color" value={colour} />
+        </div>
+        <div style={{ ...CHECKS, alignItems: "center", border: `1px solid ${LINE}`, borderRadius: "10px", display: "flex", flexDirection: "column", gap: "0.5rem", justifyContent: "center", minHeight: isMobile ? "14rem" : 0, overflow: "hidden", padding: "1rem" }}>
+          {chosen?.picture
+            ? <img alt={chosen.name} src={chosen.picture} style={{ maxHeight: "100%", maxWidth: "100%", minHeight: 0, objectFit: "contain" }} />
+            : chosen
+              ? <><GameLook name={entry.name} style={{ fontSize: "0.9rem", height: "5rem", width: "11rem" }} /><div style={{ ...hint, textAlign: "center" }}>The look the game gives it. Replace the picture to give it one of yours.</div></>
+              : <div style={hint}>No costume yet.</div>}
+          {chosen?.picture && sizes[chosen.picture] ? <div data-no-translate="" style={hint}>{sizes[chosen.picture]}</div> : null}
+        </div>
+      </div>
+      <input
+        accept={acceptFor("image/png,image/jpeg,image/gif,image/webp")}
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void fileAsPicture(file).then((picture) => (replacing.current ? swap(picture, stemOf(file, "costume")) : add(picture, stemOf(file, "costume"))), (error) => onProblem(error.message));
+        }}
+        ref={fileRef}
+        type="file"
+      />
+    </div>
+  );
+};
+
+// --- the Sounds tab ------------------------------------------------------------------
+
+// A sound's shape: how loud it is along its length, as 160 heights from 0 to 1, and how long it lasts.
+const shapeOfSound = async (sound) => {
+  const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+  if (!Context) return null;
+  const context = new Context();
+  try {
+    const bytes = await (await fetch(sound)).arrayBuffer();
+    const audio = await context.decodeAudioData(bytes);
+    const data = audio.getChannelData(0);
+    const span = Math.max(1, Math.floor(data.length / 160));
+    const heights = [];
+    for (let at = 0; at < 160; at += 1) {
+      let most = 0;
+      for (let index = at * span; index < Math.min(data.length, (at + 1) * span); index += Math.max(1, Math.floor(span / 64))) most = Math.max(most, Math.abs(data[index]));
+      heights.push(most);
+    }
+    return { heights, seconds: audio.duration };
+  } catch {
+    return null;
+  } finally {
+    void context.close?.();
+  }
+};
+
+const SoundsTab = ({ entry, onChange, onProblem, height, isMobile }) => {
+  const fileRef = useRef(null);
+  const playing = useRef(null);
+  const [at, setAt] = useState(0);
+  const [shapes, setShapes] = useState({});
+  const list = useMemo(() => entry.row?.sounds ?? [], [entry.row]);
+  const current = Math.min(at, Math.max(list.length - 1, 0));
+  const chosen = list[current] ?? null;
+  const shape = chosen ? shapes[chosen.sound] : null;
+  useEffect(() => {
+    let alive = true;
+    for (const row of list) {
+      if (shapes[row.sound] !== undefined) continue;
+      void shapeOfSound(row.sound).then((made) => alive && setShapes((before) => ({ ...before, [row.sound]: made })));
+    }
+    return () => {
+      alive = false;
+    };
+  }, [list, shapes]);
+  useEffect(() => () => playing.current?.pause(), []);
+  const play = () => {
+    playing.current?.pause();
+    if (!chosen) return;
+    playing.current = new Audio(chosen.sound);
+    void playing.current.play().catch(() => {});
+  };
+  const outline = shape
+    ? `M0 50 ${shape.heights.map((value, index) => `L${(index / 159) * 320} ${50 - Math.min(1, value) * 46}`).join(" ")} L320 50 ${[...shape.heights].reverse().map((value, index) => `L${((159 - index) / 159) * 320} ${50 + Math.min(1, value) * 46}`).join(" ")} Z`
+    : "";
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "6.6rem minmax(0, 1fr)", height: isMobile ? "auto" : height, minHeight: 0 }}>
+      <div style={{ ...sideList, ...(isMobile ? { borderBottom: `1px solid ${LINE}`, borderRight: "none", display: "flex", overflowX: "auto" } : {}) }}>
+        {list.map((row, index) => (
+          <div key={`${row.name}-${index}`} style={{ flex: "0 0 auto", position: "relative" }}>
+            <button aria-label={`Sound ${index + 1}: ${row.name}`} aria-pressed={index === current} onClick={() => setAt(index)} style={sideTile(index === current)} type="button">
+              <span style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.6rem", fontWeight: 700, left: "0.3rem", position: "absolute", top: "0.15rem" }}>{index + 1}</span>
+              <span style={{ alignItems: "center", color: index === current ? ACCENT : "rgba(255,255,255,0.7)", display: "flex", height: "3rem", justifyContent: "center" }}><Glyph d="M4 10v4h4l5 4V6L8 10H4zm12.500-1.500a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12" size={26} /></span>
+              <span data-no-translate="" style={tileName(index === current)}>{row.name}</span>
+            </button>
+            {index === current ? (
+              <button aria-label={`Delete the sound ${row.name}`} onClick={() => { onChange({ sounds: list.filter((_, place) => place !== index) }); setAt(Math.max(0, index - 1)); }} style={removeDot} type="button"><Glyph d={TRASH} size={12} /></button>
+            ) : null}
+          </div>
+        ))}
+        <button disabled={list.length >= MOD_LIMITS.sounds} onClick={() => fileRef.current?.click()} style={{ ...accentButton, flex: "0 0 auto", width: "5.4rem" }} type="button">Add…</button>
+      </div>
+      <div style={{ alignContent: "start", display: "grid", gap: "0.7rem", padding: "0.7rem" }}>
+        {chosen ? (
+          <>
+            <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+              <span style={label}>Sound</span>
+              <input aria-label="The sound's name" data-no-translate="" maxLength={MOD_LIMITS.partName} onChange={(event) => onChange({ sounds: list.map((row, place) => (place === current ? { ...row, name: event.target.value } : row)) })} style={{ ...input, maxWidth: "12rem" }} value={chosen.name} />
+              {shape ? <span data-no-translate="" style={hint}>{`${shape.seconds.toFixed(2)} s`}</span> : null}
+            </div>
+            <div style={{ background: "rgba(43,193,243,0.07)", border: "1px solid rgba(43,193,243,0.3)", borderRadius: "10px", height: isMobile ? "8rem" : "13rem", overflow: "hidden" }}>
+              {outline ? <svg aria-hidden="true" height="100%" preserveAspectRatio="none" viewBox="0 0 320 100" width="100%"><path d={outline} fill="rgba(43,193,243,0.45)" stroke={ACCENT} strokeWidth="0.6" vectorEffect="non-scaling-stroke" /></svg> : null}
+            </div>
+            <div><button aria-label={`Play ${chosen.name}`} onClick={play} style={{ ...accentButton, borderRadius: "999px", height: "2.8rem", padding: 0, width: "2.8rem" }} type="button"><Glyph d={PLAY} fill="currentColor" size={18} /></button></div>
+          </>
+        ) : <div style={hint}>No sounds yet. Add an MP3, WAV or Ogg file, and the sprite's scripts can play it.</div>}
+      </div>
+      <input
+        accept={acceptFor("audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg")}
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void fileAsSound(file).then((sound) => { onChange({ sounds: [...list, { name: freeName(list.map((row) => row.name), stemOf(file, "sound")), sound }] }); setAt(list.length); }, (error) => onProblem(error.message));
+        }}
+        ref={fileRef}
+        type="file"
+      />
+    </div>
+  );
+};
+
+// --- the whole tab --------------------------------------------------------------------
+
+const tabStyle = (on) => ({ alignItems: "center", background: on ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.02)", border: `1px solid ${LINE}`, borderBottom: "none", borderRadius: "12px 12px 0 0", color: on ? ACCENT : "rgba(255,255,255,0.65)", cursor: "pointer", display: "inline-flex", fontFamily: "inherit", fontSize: "0.8rem", fontWeight: 700, gap: "0.35rem", marginRight: "-1px", minHeight: "2.3rem", padding: "0 1rem" });
+const spriteTile = (on) => ({ ...sideTile(on), width: "4.9rem" });
+const numberBox = { ...input, padding: "0.3rem 0.5rem", textAlign: "center", width: "4.4rem" };
+
 export const StageSection = ({ mod, set, scenarioNames }) => {
   const isMobile = useIsMobile();
   const stage = mod.stage ?? null;
   const layout = useMemo(() => boardLayout(), []);
   const [selected, setSelected] = useState({ kind: "sprite", key: 0 });
+  const [tab, setTab] = useState("code");
+  const [group, setGroup] = useState(SCREEN_GROUP);
+  const [find, setFind] = useState("");
   const [trying, setTrying] = useState(false);
+  const [runKey, setRunKey] = useState(0);
   const [problem, setProblem] = useState("");
   const [log, setLog] = useState([]);
   const names = useMemo(() => stageNames(stage, scenarioNames), [stage, scenarioNames]);
   if (!stage) {
     return (
-      <div style={{ ...card, display: "grid", gap: "0.6rem", justifyItems: "start" }}>
+      <div style={{ ...pane, display: "grid", gap: "0.6rem", justifyItems: "start", padding: "0.85rem" }}>
         <div style={title}>Sprites on the game's screen</div>
-        <div style={hint}>A mod can put sprites of its own on the game's screen: pictures with scripts, like a Scratch project. A button is a sprite; a menu is a sprite a button shows; a mini-game is sprites that move. A mod can also move, hide, re-dress and reprogram the game's own buttons.</div>
+        <div style={hint}>A mod can put sprites of its own on the game's screen: pictures with scripts, like a Scratch project. A button is a sprite; a menu is a sprite a button shows; a mini-game is sprites that move. Every button and menu of the game is a sprite too: move it, hide it, change its picture or change what it does.</div>
         <button onClick={() => set({ stage: blankStage() })} style={accentButton} type="button">Give this mod sprites</button>
       </div>
     );
@@ -346,150 +537,188 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
   const setStage = (patch) => set({ stage: { ...stage, ...patch } });
   const sprites = stage.sprites ?? [];
   const parts = stage.parts ?? [];
-  const sprite = selected.kind === "sprite" ? sprites[selected.key] ?? null : null;
-  const part = selected.kind === "part" ? parts.find((entry) => entry.part === selected.key) ?? null : null;
-  const setSprite = (index, patch) => setStage({ sprites: sprites.map((entry, at) => (at === index ? { ...entry, ...patch } : entry)) });
+  const setSprite = (index, patch) => setStage({ sprites: sprites.map((row, at) => (at === index ? { ...row, ...patch } : row)) });
   // A game button the mod has not touched yet becomes one of its parts when first changed.
   const setPart = (id, patch) => {
-    const has = parts.some((entry) => entry.part === id);
-    setStage({ parts: has ? parts.map((entry) => (entry.part === id ? { ...entry, ...patch } : entry)) : [...parts, { part: id, x: 0, y: 0, size: 100, shown: true, costumes: [], program: DEFAULT_PART_PROGRAM, ...patch }] });
+    const has = parts.some((row) => row.part === id);
+    setStage({ parts: has ? parts.map((row) => (row.part === id ? { ...row, ...patch } : row)) : [...parts, { part: id, x: 0, y: 0, size: 100, direction: 90, shown: true, costumes: [], costume: 1, sounds: [], program: DEFAULT_PART_PROGRAM, ...patch }] });
   };
-  const number = (apply, key) => (event) => apply({ [key]: Number(event.target.value) || 0 });
+
+  // Every sprite, read alike: the mod's own, then the game's.
+  const spriteEntry = (row, index) => ({ kind: "sprite", key: index, name: row.name, row });
+  const partEntry = (part) => ({ kind: "part", key: part.id, name: part.name, group: part.group, box: layout.parts.find((placed) => placed.id === part.id)?.box ?? part.box, row: parts.find((row) => row.part === part.id) ?? null });
+  const entry = selected.kind === "sprite"
+    ? (sprites[selected.key] ? spriteEntry(sprites[selected.key], selected.key) : null)
+    : selected.kind === "part" && uiPart(selected.key) ? partEntry(uiPart(selected.key)) : null;
+  const change = (patch) => {
+    if (!entry) return;
+    if (entry.kind === "sprite") setSprite(entry.key, patch);
+    else setPart(entry.key, patch);
+  };
+  const wanted = find.trim().toLowerCase();
+  const listed = [
+    ...sprites.map(spriteEntry),
+    ...UI_PARTS.filter((part) => (wanted ? true : part.group === group || parts.some((row) => row.part === part.id))).map(partEntry),
+  ].filter((row) => !wanted || row.name.toLowerCase().includes(wanted)).slice(0, 240);
+  const isChosen = (row) => selected.kind === row.kind && selected.key === row.key;
+  const pick = (row) => {
+    setSelected({ kind: row.kind, key: row.key });
+    if (tab !== "code" && row.kind === "screen") setTab("code");
+  };
+
+  // Where the chosen sprite is on the board (0 0 the middle, y up), whatever it is measured from.
+  const origin = !entry ? { x: 0, y: 0 } : entry.kind === "sprite" ? anchorPoint(entry.row.anchor, layout.width, layout.height) : homeOf(entry.box, layout);
+  const value = (key, fallback) => entry?.row?.[key] ?? fallback;
+  const shown = value("shown", true) !== false;
+  const number = (key, from = 0) => (event) => change({ [key]: (Number(event.target.value) || 0) - from });
+
+  const addSprite = () => {
+    const name = freeName([...sprites.map((row) => row.name), ...UI_PARTS.map((part) => part.name)], "Sprite");
+    setStage({ sprites: [...sprites, { name, anchor: "center", x: 0, y: 0, size: 100, direction: 90, shown: true, costumes: [{ name: "button", picture: shapePicture("button", ACCENT) }], costume: 1, sounds: [], program: EMPTY_PROGRAM }] });
+    setSelected({ kind: "sprite", key: sprites.length });
+  };
+  const remove = (row) => {
+    if (row.kind === "sprite") {
+      setStage({ sprites: sprites.filter((_, at) => at !== row.key) });
+      setSelected({ kind: "sprite", key: Math.max(0, row.key - 1) });
+    } else setStage({ parts: parts.filter((kept) => kept.part !== row.key) });
+  };
   const screenProgram = stage.programs?.[0] ?? null;
-  const note = (line) => line && setLog((rows) => [...rows.slice(-7), line]);
+  const note = (line) => line && setLog((rows) => [...rows.slice(-5), line]);
+  const height = "max(30rem, calc(100vh - 17rem))";
+  const onScreen = selected.kind === "screen";
 
-  return (
-    <div style={{ display: "grid", gap: "0.8rem" }}>
-      <div style={{ ...card, display: "grid", gap: "0.5rem" }}>
-        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
-          <div style={title}>The game's screen</div>
-          <button aria-pressed={trying} onClick={() => { setLog([]); setTrying(!trying); }} style={trying ? accentButton : button} type="button">{trying ? "■ Stop" : "▶ Try it"}</button>
-        </div>
-        <div style={hint}>
-          {trying
-            ? "The sprites are running: click the board, then use the keys. What a script would tell the game is listed under it."
-            : "Drag a sprite to where it starts. Drag one of the game's buttons to move it. Dashed boxes are the game's own buttons, as the game puts them."}
-          {" "}
-          {layout.measured ? null : <span>Open a game once and this board shows your own game's layout.</span>}
-        </div>
-        <Board
-          isMobile={isMobile}
-          layout={layout}
-          mod={mod}
-          onLog={note}
-          onMovePart={(id, x, y) => setPart(id, { x, y })}
-          onMoveSprite={(index, x, y) => setSprite(index, { x, y })}
-          onSelect={setSelected}
-          selected={selected}
-          stage={stage}
-          trying={trying}
-        />
-        {log.length ? <ul aria-live="polite" style={{ ...hint, margin: 0, paddingLeft: "1.1rem" }}>{log.map((row, index) => <li data-no-translate="" key={`${index}-${row}`}>{row}</li>)}</ul> : null}
-      </div>
+  const tabs = (
+    <div role="tablist" aria-label="The parts of a sprite" style={{ display: "flex", paddingLeft: "0.4rem" }}>
+      <button aria-selected={tab === "code" || onScreen} onClick={() => setTab("code")} role="tab" style={tabStyle(tab === "code" || onScreen)} type="button">Code</button>
+      <button aria-selected={tab === "costumes" && !onScreen} disabled={onScreen || !entry} onClick={() => setTab("costumes")} role="tab" style={{ ...tabStyle(tab === "costumes" && !onScreen), opacity: onScreen || !entry ? 0.45 : 1 }} type="button">Costumes</button>
+      <button aria-selected={tab === "sounds" && !onScreen} disabled={onScreen || !entry} onClick={() => setTab("sounds")} role="tab" style={{ ...tabStyle(tab === "sounds" && !onScreen), opacity: onScreen || !entry ? 0.45 : 1 }} type="button">Sounds</button>
+    </div>
+  );
 
-      <div style={{ ...card, display: "grid", gap: "0.6rem" }}>
-        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-          <span style={{ ...title, marginRight: "0.3rem" }}>Sprites</span>
-          {sprites.map((entry, at) => (
-            <button aria-pressed={selected.kind === "sprite" && selected.key === at} data-no-translate="" key={`${entry.name}-${at}`} onClick={() => setSelected({ kind: "sprite", key: at })} style={{ ...(selected.kind === "sprite" && selected.key === at ? accentButton : button), paddingLeft: "0.35rem" }} type="button">
-              {entry.costumes?.[0]?.picture ? <img alt="" src={entry.costumes[0].picture} style={{ height: "1.5rem", objectFit: "contain", width: "1.5rem" }} /> : null}
-              {entry.name}
-            </button>
-          ))}
-          <button
-            disabled={sprites.length >= MOD_LIMITS.sprites}
-            onClick={() => {
-              const name = freeName([...sprites.map((entry) => entry.name), ...UI_PARTS.map((entry) => entry.name)], "Sprite");
-              setStage({ sprites: [...sprites, { name, anchor: "center", x: 0, y: 0, size: 100, direction: 90, shown: true, costumes: [{ name: "button", picture: shapePicture("button", ACCENT) }], sounds: [], program: EMPTY_PROGRAM }] });
-              setSelected({ kind: "sprite", key: sprites.length });
-            }}
-            style={accentButton}
-            type="button"
-          >
-            Add a sprite
-          </button>
-        </div>
-        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-          <span style={{ ...hint, color: "#e4e4e7" }}>The game's buttons:</span>
-          <select aria-label="One of the game's buttons" onChange={(event) => event.target.value && setSelected({ kind: "part", key: event.target.value })} style={{ ...input, maxWidth: "20rem" }} value={selected.kind === "part" ? selected.key : ""}>
-            <option value="">Choose a button to change…</option>
-            {[...new Set(UI_PARTS.map((entry) => entry.group))].map((group) => (
-              <optgroup key={group} label={group}>
-                {UI_PARTS.filter((entry) => entry.group === group).map((entry) => <option key={entry.id} value={entry.id}>{`${entry.name}${parts.some((changed) => changed.part === entry.id) ? " (changed)" : ""}`}</option>)}
-              </optgroup>
-            ))}
-          </select>
-          <button aria-pressed={selected.kind === "screen"} onClick={() => setSelected({ kind: "screen", key: 0 })} style={selected.kind === "screen" ? accentButton : button} type="button">Scripts of no sprite</button>
-        </div>
-      </div>
-      {problem ? <div role="alert" style={{ ...hint, color: "#fca5a5" }}>{problem}</div> : null}
-
-      {sprite ? (
-        <div style={{ ...card, display: "grid", gap: "0.7rem" }}>
-          <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: isMobile ? "1fr 1fr" : "2fr 1.4fr repeat(4, 1fr) auto" }}>
-            <Field name="Name"><input data-no-translate="" maxLength={MOD_LIMITS.partName} onChange={(event) => setSprite(selected.key, { name: event.target.value })} style={input} value={sprite.name} /></Field>
-            <Field name="Measured from">
-              <select onChange={(event) => setSprite(selected.key, { anchor: event.target.value })} style={input} value={sprite.anchor || "center"}>
-                {ANCHORS.map((anchor) => <option key={anchor} value={anchor}>{ANCHOR_TEXT[anchor]}</option>)}
-              </select>
-            </Field>
-            <Field name="x"><input onChange={number((patch) => setSprite(selected.key, patch), "x")} style={input} type="number" value={sprite.x} /></Field>
-            <Field name="y"><input onChange={number((patch) => setSprite(selected.key, patch), "y")} style={input} type="number" value={sprite.y} /></Field>
-            <Field name="Size %"><input onChange={number((patch) => setSprite(selected.key, patch), "size")} style={input} type="number" value={sprite.size} /></Field>
-            <Field name="Direction"><input onChange={number((patch) => setSprite(selected.key, patch), "direction")} style={input} type="number" value={sprite.direction} /></Field>
-            <label style={{ ...hint, alignItems: "center", alignSelf: "end", display: "flex", gap: "0.35rem", minHeight: "2.3rem" }}>
-              <input checked={sprite.shown !== false} onChange={(event) => setSprite(selected.key, { shown: event.target.checked })} style={{ accentColor: ACCENT }} type="checkbox" />
-              Shown at first
-            </label>
-          </div>
-          <div style={hint}>A sprite measured from a corner or an edge stays by it on every size of screen.</div>
-          <div><span style={label}>Costumes</span><Costumes list={sprite.costumes ?? []} onChange={(costumes) => setSprite(selected.key, { costumes })} onProblem={setProblem} /></div>
-          <div><span style={label}>Sounds</span><Sounds list={sprite.sounds ?? []} onChange={(sounds) => setSprite(selected.key, { sounds })} onProblem={setProblem} /></div>
-          <div>
-            <span style={label}>This sprite's scripts</span>
-            <Suspense fallback={<div style={hint}>Opening the editor…</div>}>
-              <ProgramEditor height={isMobile ? "60vh" : "30rem"} key={`sprite-${selected.key}`} kind="stage" names={names} onChange={(report) => setSprite(selected.key, { program: report.program })} program={sprite.program ?? EMPTY_PROGRAM} />
-            </Suspense>
-          </div>
-          <div><button onClick={() => { setStage({ sprites: sprites.filter((_, at) => at !== selected.key) }); setSelected({ kind: "sprite", key: 0 }); }} style={dangerButton} type="button">Delete this sprite</button></div>
-        </div>
-      ) : null}
-
-      {selected.kind === "part" && uiPart(selected.key) ? (
-        <div style={{ ...card, display: "grid", gap: "0.7rem" }}>
-          <div style={title}>{uiPart(selected.key).name}</div>
-          <div style={hint}>One of the game's own buttons. Move it, size it, hide it, give it a picture of your own, or change what it does. Left alone, it works as it always has.</div>
-          <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3, minmax(0, 8rem)) auto" }}>
-            <Field name="Moved right"><input onChange={number((patch) => setPart(selected.key, patch), "x")} style={input} type="number" value={part?.x ?? 0} /></Field>
-            <Field name="Moved up"><input onChange={number((patch) => setPart(selected.key, patch), "y")} style={input} type="number" value={part?.y ?? 0} /></Field>
-            <Field name="Size %"><input onChange={number((patch) => setPart(selected.key, patch), "size")} style={input} type="number" value={part?.size ?? 100} /></Field>
-            <label style={{ ...hint, alignItems: "center", alignSelf: "end", display: "flex", gap: "0.35rem", minHeight: "2.3rem" }}>
-              <input checked={part?.shown !== false} onChange={(event) => setPart(selected.key, { shown: event.target.checked })} style={{ accentColor: ACCENT }} type="checkbox" />
-              Shown at first
-            </label>
-          </div>
-          <div><span style={label}>Its look (a picture of yours in its place)</span><Costumes list={part?.costumes ?? []} onChange={(costumes) => setPart(selected.key, { costumes })} onProblem={setProblem} /></div>
-          <div><span style={label}>Sounds</span><Sounds list={part?.sounds ?? []} onChange={(sounds) => setPart(selected.key, { sounds })} onProblem={setProblem} /></div>
-          <div>
-            <span style={label}>Its scripts</span>
-            <Suspense fallback={<div style={hint}>Opening the editor…</div>}>
-              <ProgramEditor height={isMobile ? "60vh" : "26rem"} key={`part-${selected.key}`} kind="stage" names={names} onChange={(report) => setPart(selected.key, { program: report.program })} program={part?.program ?? DEFAULT_PART_PROGRAM} />
-            </Suspense>
-          </div>
-          {part ? <div><button onClick={() => setStage({ parts: parts.filter((entry) => entry.part !== selected.key) })} style={dangerButton} type="button">Put it back as the game made it</button></div> : null}
-        </div>
-      ) : null}
-
-      {selected.kind === "screen" ? (
-        <div style={{ ...card, display: "grid", gap: "0.6rem" }}>
-          <div style={title}>Scripts of no sprite</div>
-          <div style={hint}>Scripts that belong to the whole screen: they hear every trigger, and name the sprites they move.</div>
+  const work = (
+    <div style={{ ...pane, borderRadius: "0 12px 12px 12px", minWidth: 0, overflow: "hidden" }}>
+      {onScreen ? (
+        <div style={{ padding: "0.6rem" }}>
+          <div style={{ ...hint, marginBottom: "0.5rem" }}>The screen's own scripts belong to no sprite: they hear every trigger, and name the sprites they move.</div>
           <Suspense fallback={<div style={hint}>Opening the editor…</div>}>
-            <ProgramEditor height={isMobile ? "60vh" : "30rem"} key="screen" kind="stage" names={names} onChange={(report) => setStage({ programs: [{ id: screenProgram?.id ?? "screen", name: screenProgram?.name ?? "Screen", program: report.program }] })} program={screenProgram?.program ?? EMPTY_PROGRAM} />
+            <ProgramEditor height={height} key="screen" kind="stage" names={names} onChange={(report) => setStage({ programs: [{ id: screenProgram?.id ?? "screen", name: screenProgram?.name ?? "Screen", program: report.program }] })} program={screenProgram?.program ?? EMPTY_PROGRAM} />
           </Suspense>
         </div>
-      ) : null}
+      ) : !entry ? (
+        <div style={{ ...hint, padding: "1.2rem" }}>Add a sprite, or choose one of the game's own, to give it scripts, costumes and sounds.</div>
+      ) : tab === "costumes" ? (
+        <CostumesTab entry={entry} height={height} isMobile={isMobile} onChange={change} onProblem={setProblem} />
+      ) : tab === "sounds" ? (
+        <SoundsTab entry={entry} height={height} isMobile={isMobile} key={`${entry.kind}-${entry.key}`} onChange={change} onProblem={setProblem} />
+      ) : (
+        <div style={{ padding: "0.6rem" }}>
+          <Suspense fallback={<div style={hint}>Opening the editor…</div>}>
+            <ProgramEditor height={height} key={`${entry.kind}-${entry.key}`} kind="stage" names={names} onChange={(report) => change({ program: report.program })} program={entry.row?.program ?? (entry.kind === "part" ? DEFAULT_PART_PROGRAM : EMPTY_PROGRAM)} />
+          </Suspense>
+        </div>
+      )}
+    </div>
+  );
 
+  const stagePane = (
+    <div style={{ display: "grid", gap: "0.4rem" }}>
+      <div style={{ alignItems: "center", display: "flex", gap: "0.4rem" }}>
+        <button aria-label="Run the sprites" aria-pressed={trying} onClick={() => { setLog([]); setTrying(true); setRunKey((key) => key + 1); }} style={{ ...iconButton, ...(trying ? { background: "rgba(43,193,243,0.16)", borderColor: "rgba(43,193,243,0.5)" } : {}), color: ACCENT }} title="Run the sprites" type="button"><Glyph d={FLAG} size={18} /></button>
+        <button aria-label="Stop" disabled={!trying} onClick={() => setTrying(false)} style={{ ...iconButton, color: "#f87171", opacity: trying ? 1 : 0.45 }} title="Stop" type="button"><Glyph d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" fill="currentColor" size={16} /></button>
+        <span style={{ ...hint, minWidth: 0 }}>{trying ? "Running: click the stage, then use the keys." : layout.measured ? "Drag anything to where it starts." : "Drag anything to where it starts. Open a game once and this shows your own game's layout."}</span>
+      </div>
+      <Board
+        key={trying ? `run-${runKey}` : "edit"}
+        layout={layout}
+        mod={mod}
+        onLog={note}
+        onMovePart={(id, x, y) => setPart(id, { x, y })}
+        onMoveSprite={(index, x, y) => setSprite(index, { x, y })}
+        onSelect={setSelected}
+        selected={selected}
+        shownGroup={entry?.kind === "part" ? entry.group : group}
+        stage={stage}
+        tall={isMobile}
+        trying={trying}
+      />
+      {log.length ? <ul aria-live="polite" style={{ ...hint, margin: 0, paddingLeft: "1.1rem" }}>{log.map((row, index) => <li data-no-translate="" key={`${index}-${row}`}>{row}</li>)}</ul> : null}
+    </div>
+  );
+
+  const spritePane = (
+    <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "minmax(0, 1fr) 4.6rem" }}>
+      <div style={{ ...pane, minWidth: 0 }}>
+        <div style={{ alignItems: "center", borderBottom: `1px solid ${LINE}`, display: "flex", flexWrap: "wrap", gap: "0.45rem 0.6rem", padding: "0.6rem" }}>
+          <label style={{ alignItems: "center", display: "flex", flex: "1 1 11rem", gap: "0.4rem", minWidth: 0 }}>
+            <span style={label}>Sprite</span>
+            <input data-no-translate="" disabled={entry?.kind !== "sprite"} maxLength={MOD_LIMITS.partName} onChange={(event) => change({ name: event.target.value })} style={{ ...input, opacity: entry ? 1 : 0.5 }} value={entry?.name ?? ""} />
+          </label>
+          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>x</span><input disabled={!entry} onChange={number("x", origin.x)} style={numberBox} type="number" value={Math.round(origin.x + value("x", 0))} /></label>
+          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>y</span><input disabled={!entry} onChange={number("y", origin.y)} style={numberBox} type="number" value={Math.round(origin.y + value("y", 0))} /></label>
+          <div style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>
+            <span style={label}>Show</span>
+            <span style={{ display: "inline-flex" }}>
+              <button aria-label="Shown at first" aria-pressed={shown} disabled={!entry} onClick={() => change({ shown: true })} style={{ ...iconButton, borderRadius: "10px 0 0 10px", color: shown ? ACCENT : "rgba(255,255,255,0.5)", ...(shown ? { background: "rgba(43,193,243,0.16)" } : {}) }} title="Shown at first" type="button"><Glyph d={EYE} /></button>
+              <button aria-label="Hidden at first" aria-pressed={!shown} disabled={!entry} onClick={() => change({ shown: false })} style={{ ...iconButton, borderLeft: "none", borderRadius: "0 10px 10px 0", color: shown ? "rgba(255,255,255,0.5)" : ACCENT, ...(shown ? {} : { background: "rgba(43,193,243,0.16)" }) }} title="Hidden at first" type="button"><Glyph d={EYE_OFF} /></button>
+            </span>
+          </div>
+          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Size</span><input disabled={!entry} onChange={(event) => change({ size: Number(event.target.value) || 100 })} style={numberBox} type="number" value={value("size", 100)} /></label>
+          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Direction</span><input disabled={!entry} onChange={(event) => change({ direction: Number(event.target.value) || 0 })} style={numberBox} type="number" value={value("direction", 90)} /></label>
+          {entry?.kind === "sprite" ? (
+            <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>
+              <span style={label}>Stays by</span>
+              <select onChange={(event) => { const next = anchorPoint(event.target.value, layout.width, layout.height); change({ anchor: event.target.value, x: Math.round(origin.x + entry.row.x - next.x), y: Math.round(origin.y + entry.row.y - next.y) }); }} style={{ ...input, width: "8.2rem" }} value={entry.row.anchor || "center"}>
+                {ANCHORS.map((anchor) => <option key={anchor} value={anchor}>{ANCHOR_TEXT[anchor]}</option>)}
+              </select>
+            </label>
+          ) : null}
+        </div>
+        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem", padding: "0.5rem 0.6rem 0" }}>
+          <input aria-label="Find a sprite" onChange={(event) => setFind(event.target.value)} placeholder="Find a sprite" style={{ ...input, flex: "1 1 8rem", width: "auto" }} value={find} />
+          <select aria-label="Which of the game's sprites to list" onChange={(event) => setGroup(event.target.value)} style={{ ...input, flex: "1 1 9rem", width: "auto" }} value={group}>
+            {GROUPS.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </div>
+        <div style={{ alignContent: "start", display: "flex", flexWrap: "wrap", gap: "0.7rem 0.55rem", maxHeight: isMobile ? "15rem" : "max(11rem, calc(100vh - 44rem))", overflowY: "auto", padding: "0.8rem 0.7rem" }}>
+          {listed.map((row) => (
+            <div key={`${row.kind}-${row.key}`} style={{ position: "relative" }}>
+              <button aria-pressed={isChosen(row)} onClick={() => pick(row)} style={spriteTile(isChosen(row))} title={row.name} type="button">
+                <Thumb name={shortName(row.name)} picture={pictureOf(row)} size="3rem" />
+                <span data-no-translate="" style={tileName(isChosen(row))}>{shortName(row.name)}</span>
+              </button>
+              {isChosen(row) && (row.kind === "sprite" || row.row) ? (
+                <button aria-label={row.kind === "sprite" ? `Delete the sprite ${row.name}` : `Put ${row.name} back as the game made it`} onClick={() => remove(row)} style={removeDot} title={row.kind === "sprite" ? "Delete" : "Put it back as the game made it"} type="button"><Glyph d={TRASH} size={12} /></button>
+              ) : null}
+              {row.kind === "part" && row.row && !isChosen(row) ? <span aria-hidden="true" style={{ background: ACCENT, borderRadius: "999px", height: "0.5rem", position: "absolute", right: "0.3rem", top: "0.3rem", width: "0.5rem" }} /> : null}
+            </div>
+          ))}
+          <button disabled={sprites.length >= MOD_LIMITS.sprites} onClick={addSprite} style={{ ...accentButton, borderRadius: "10px", height: "4.6rem", width: "4.9rem" }} type="button">Add a sprite</button>
+        </div>
+      </div>
+      <button aria-pressed={onScreen} onClick={() => setSelected({ kind: "screen", key: 0 })} style={{ ...pane, alignContent: "start", background: onScreen ? "rgba(43,193,243,0.14)" : pane.background, borderColor: onScreen ? ACCENT : LINE, color: "#f4f4f5", cursor: "pointer", display: "grid", fontFamily: "inherit", gap: "0.4rem", justifyItems: "center", padding: "0.6rem 0.3rem" }} title="The screen's own scripts" type="button">
+        <span style={{ fontSize: "0.72rem", fontWeight: 700 }}>Screen</span>
+        <span style={{ background: "#101014", border: `2px solid ${onScreen ? ACCENT : LINE}`, borderRadius: "6px", height: "2.1rem", width: "3.4rem" }} />
+        <span style={{ ...hint, fontSize: "0.62rem", lineHeight: 1.25 }}>Scripts of no sprite</span>
+      </button>
+    </div>
+  );
+
+  return (
+    <div style={{ display: "grid", gap: "0.6rem" }}>
+      {problem ? <div role="alert" style={{ ...hint, color: "#fca5a5" }}>{problem}</div> : null}
+      {isMobile ? (
+        <>
+          {stagePane}
+          {spritePane}
+          <div>{tabs}{work}</div>
+        </>
+      ) : (
+        <div style={{ alignItems: "start", display: "grid", gap: "0.7rem", gridTemplateColumns: "minmax(0, 1.55fr) minmax(19rem, 1fr)" }}>
+          <div style={{ minWidth: 0 }}>{tabs}{work}</div>
+          <div style={{ display: "grid", gap: "0.6rem", minWidth: 0 }}>{stagePane}{spritePane}</div>
+        </div>
+      )}
       <div>
         <button onClick={() => { if (window.confirm("Take this mod's sprites away, with their pictures, sounds and scripts, and put the game's buttons back?")) set({ stage: null }); }} style={dangerButton} type="button">Take the sprites away</button>
       </div>

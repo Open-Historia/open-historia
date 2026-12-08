@@ -234,7 +234,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       clone: false,
       costumes: (Array.isArray(raw.costumes) ? raw.costumes : []).filter(isRecord),
       sounds: (Array.isArray(raw.sounds) ? raw.sounds : []).filter(isRecord),
-      costume: 0,
+      costume: startCostume(raw.costume, (Array.isArray(raw.costumes) ? raw.costumes : []).filter(isRecord).length),
       x: clamp(at.x + finite(raw.x), -20000, 20000),
       y: clamp(at.y + finite(raw.y), -20000, 20000),
       size: clamp(finite(raw.size, 100), 1, 1000),
@@ -246,19 +246,21 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       say: "",
     };
   };
-  // One of the game's own buttons: where the game puts it, moved by (x, y) from there.
+  // One of the game's own buttons: where the game puts it, moved by (x, y) from
+  // there. Its first costume is the look the game gave it (no picture of the
+  // mod's); the mod's pictures come after, and it starts in the one the mod chose.
   const freshPart = (raw) => ({
     name: clean(raw.name, 60),
     original: clean(raw.name, 60),
     part: clean(raw.part, 80),
     clone: false,
-    costumes: (Array.isArray(raw.costumes) ? raw.costumes : []).filter(isRecord),
+    costumes: partCostumes(raw),
     sounds: (Array.isArray(raw.sounds) ? raw.sounds : []).filter(isRecord),
-    costume: 0,
+    costume: startCostume(raw.costume, partCostumes(raw).length),
     dx: clamp(finite(raw.x), -20000, 20000),
     dy: clamp(finite(raw.y), -20000, 20000),
     size: clamp(finite(raw.size, 100), 1, 1000),
-    direction: 90,
+    direction: normalDirection(raw.direction ?? 90),
     rotation: "all around",
     shown: raw.shown !== false,
     ghost: 0,
@@ -1021,6 +1023,18 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
 // What a picture holds, for an engine with no browser to look (tests): every
 // pixel opaque, of the size given.
 export const solidPictures = (sizes) => ({ info: (picture) => sizes[picture] ?? null });
+
+// The name of a game button's first costume: the look the game gave it.
+export const GAME_LOOK = "original";
+// A game button's costumes as its sprite wears them: the game's own look, then the mod's pictures.
+export function partCostumes(row) {
+  return [{ name: GAME_LOOK, picture: "" }, ...(Array.isArray(row?.costumes) ? row.costumes : []).filter(isRecord)];
+}
+// The costume a sprite starts in (kept counted from 1), as a place in its list.
+export function startCostume(kept, count) {
+  const at = Math.floor(Number(kept)) - 1;
+  return Number.isFinite(at) && at >= 0 && at < count ? at : 0;
+}
 
 // A part's default script: clicked, it does what it always does.
 export const DEFAULT_PART_PROGRAM = Object.freeze({

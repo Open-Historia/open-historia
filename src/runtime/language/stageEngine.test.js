@@ -565,3 +565,22 @@ define hop(times, height) {
   assert.equal(engine.variables("sprite:Star").seen, "first-war");
   assert.equal(engine.snapshot().sprites[0].y, 60);
 });
+
+test("a game button is a sprite like any other: its first costume is the game's look, and it starts in the one chosen", () => {
+  const stage = (costume) => ({ parts: [{ part: "hud.rostra", name: "Rostra button", costumes: [{ name: "mine", picture: "P" }], costume, direction: 45, program: spriteProgram('when this sprite clicked {\n  nextCostume("myself")\n}') }] });
+  const click = { clicks: [{ part: "hud.rostra", x: 0, y: 0 }] };
+  const parts = { rect: () => ({ x: 0, y: 0, width: 50, height: 50 }), press: () => {} };
+  const look = (engine) => engine.snapshot().parts[0];
+  const untouched = createStageEngine({ stage: stage(undefined), parts });
+  untouched.start();
+  assert.deepEqual([look(untouched).picture, look(untouched).direction], ["", 45], "left alone it wears the game's look, and it can be turned like any sprite");
+  untouched.tick(click);
+  assert.equal(look(untouched).picture, "P", "the next costume is the mod's picture");
+  untouched.tick(click);
+  assert.equal(look(untouched).picture, "", "and the one after is the game's look again");
+  const replaced = createStageEngine({ stage: stage(2), parts });
+  replaced.start();
+  assert.equal(look(replaced).picture, "P", "the costume chosen in the editor is the one it starts in");
+  const kept = normalizeMod({ ...blankMod({ name: "Looks" }), stage: { parts: [{ part: "hud.rostra", costume: 9, costumes: [] }], sprites: [] } });
+  assert.equal(kept.mod.stage.parts[0].costume, 1, "a costume it does not have is its first");
+});

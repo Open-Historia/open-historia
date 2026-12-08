@@ -362,6 +362,7 @@ export const normalizeMod = (raw) => {
           direction: finiteOr(row.direction, 90, -180, 180),
           shown: row.shown !== false,
           costumes,
+          costume: finiteOr(Math.floor(Number(row.costume)), 1, 1, Math.max(1, costumes.length)),
           sounds: soundsAt(row.sounds, [...path, "sounds"]),
           ...(program ? { program } : {}),
         });
@@ -375,14 +376,18 @@ export const normalizeMod = (raw) => {
         if (!known || partIds.has(known.id)) return void problems.push(problem(path, "bad-part", row?.part));
         partIds.add(known.id);
         const program = scriptsAt(row.program, [...path, "program"]);
+        const partPictures = costumesAt(row.costumes, [...path, "costumes"]);
         parts.push({
           part: known.id,
           name: known.name,
           x: finiteOr(row.x, 0, -10000, 10000),
           y: finiteOr(row.y, 0, -10000, 10000),
           size: finiteOr(row.size, 100, 1, 1000),
+          direction: finiteOr(row.direction, 90, -180, 180),
           shown: row.shown !== false,
-          costumes: costumesAt(row.costumes, [...path, "costumes"]),
+          costumes: partPictures,
+          // Counted from 1 over the game's own look and then the mod's pictures.
+          costume: finiteOr(Math.floor(Number(row.costume)), 1, 1, partPictures.length + 1),
           sounds: soundsAt(row.sounds, [...path, "sounds"]),
           ...(program ? { program } : {}),
         });

@@ -161,7 +161,7 @@ const NEW_UPDATES = [
             icon: "star",
             items: [
               "Costumes from your own pictures, sounds from your own files, and scripts for each sprite, in blocks or text.",
-              "Drag each sprite into place on a small copy of the game's screen, then try it right there.",
+              "The editor is laid out like Scratch: Code, Costumes and Sounds for the sprite you chose, the game's screen beside them, and every sprite as a tile under it. Drag a sprite into place and run it right there.",
               "Move, glide, turn, bounce, copy, show and hide; keys, clicks, the mouse, what touches what, and a timer.",
               "Make a block of your own from steps you use often, and keep it in My blocks for your other programs.",
             ],
@@ -170,8 +170,8 @@ const NEW_UPDATES = [
             heading: "The game's own buttons",
             icon: "gear",
             items: [
-              "Mods can move, resize, hide and re-dress the game's buttons: Diplomacy, Actions, Rostra, the Advisor, the date bar, the country button and the main buttons inside their menus.",
-              "Each one can be given scripts. Left alone, it does what it always has.",
+              "Every button, window, list and text box of the game is a sprite in the same list as your own: the main screen, and everything inside Diplomacy, Actions, Rostra, the Advisor, the time skip, events, the country panel and the game menu.",
+              "Move, resize, turn or hide one, or give it a new look by adding a costume: its first costume is the look the game gave it. Each can be given scripts. Left alone, it does what it always has.",
               "Sprites can read the game and tell the mod what happened, so the mod can change the world from them.",
               "Still the same safe blocks and text, never code: pictures are only ever pictures.",
             ],
