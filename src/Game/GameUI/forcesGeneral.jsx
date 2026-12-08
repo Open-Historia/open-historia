@@ -251,7 +251,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
 
       {/* The box. */}
       <div style={{ borderTop: "1px solid var(--oh-grey-border)", padding: "0.55rem 0.85rem 0.7rem 1rem" }}>
-        {problem && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.74rem", marginBottom: "0.4rem" }}>{problem}</div>}
+        {problem && <div role="alert" style={{ color: ALARM, fontSize: "0.74rem", marginBottom: "0.4rem" }}>{problem}</div>}
         {turnRunning && <div style={{ ...softText, marginBottom: "0.4rem" }}>A turn is being resolved. He answers once it has landed.</div>}
         <textarea
           value={draft}
