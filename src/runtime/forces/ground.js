@@ -227,6 +227,16 @@ export const createGround = (atlas, holders, stored = {}) => {
     todayLaid: [],
   };
   s.todayLaid ??= [];
+  // (Gone on with from a checkpoint, as much of the days as there was then: checkpoint.)
+  if (resume?.days?.kept) {
+    const [length, size] = resume.days.kept;
+    const start = new Map();
+    for (const [region, entry] of resume.days.start) {
+      if (start.size >= size) break;
+      start.set(region, entry);
+    }
+    s.days = { start, each: resume.days.each.slice(0, length) };
+  }
   // How deep a front is painted: FRONT_DEPTH; in a copy of the war trying a plan (`daily` false: constants.js
   // TRIAL_FIDELITY, where today's ground is worked out coarsely too), four halvings coarser (3.6 km), and its halves are
   // not joined again in the evening (it lives four days).
@@ -1601,7 +1611,14 @@ export const createGround = (atlas, holders, stored = {}) => {
     tree: () => s.t,
     map,
     names: () => s.names,
-    checkpoint: (copy) => ({ shared: [], state: copy(s) }),
+    // (The days are history that only grows, each day's record and each region's first evening made once and never
+    // changed: pointed at with how far they had come, as the run's log is, and not copied. Copied, a checkpoint on day k
+    // held k days of them, and a skip's checkpoints days² of them.)
+    checkpoint: (copy) => {
+      if (!s.days) return { shared: [], state: copy(s) };
+      const { days, ...rest } = s;
+      return { shared: [days.each, days.start], state: { ...copy(rest), days: { each: days.each, start: days.start, kept: [days.each.length, days.start.size] } } };
+    },
     // The tree as it stands, copied, for a copy of the war to be made on (planner.js trialPacketOf): { t, names }.
     // (One a morning: every copy made before the ground changes is made on the same.)
     snapshot: () => {

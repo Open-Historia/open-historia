@@ -1304,9 +1304,19 @@ export const createForcesRun = (input = {}, from = null) => {
   run.checkpoint = () => {
     const copy = pages(mapParts(atlas));
     const ground = run.ground.checkpoint(copy);
-    // (What only grows, a day at a time, is pointed at with how far it had come: the log, each entry made once, and
-    // the ways kept, a point a day. A run gone on with takes as much of each as there was.)
-    const shared = [...ground.shared, run.log];
+    // (What only grows, a day at a time, is pointed at with how far it had come: the run's histories (GROWING), each
+    // entry made once and as it was made by the evening it was made, and the ways kept, a point a day. A run gone on
+    // with takes as much of each as there was. A battle that is over (none fought in it yesterday: it is never fought
+    // in again, run.noteFight) is pointed at as it is; one still open is copied. Copied, a checkpoint on day k held k
+    // days of history: the checkpoints of a skip, days² of it.)
+    const shared = [...ground.shared];
+    const grown = {};
+    for (const key of GROWING) {
+      if (!Array.isArray(run[key])) continue;
+      grown[key] = [run[key], run[key].length];
+      shared.push(run[key]);
+    }
+    for (const battle of run.battles) if (battle.to < run.day - 1) shared.push(battle);
     const ways = [];
     if (run.tracker) {
       for (const [id, way] of run.tracker.ways) {
@@ -1316,7 +1326,7 @@ export const createForcesRun = (input = {}, from = null) => {
     }
     const data = {};
     for (const key of Object.keys(run)) {
-      if (typeof run[key] === "function" || UNKEPT.has(key)) continue;
+      if (typeof run[key] === "function" || UNKEPT.has(key) || key in grown) continue;
       data[key] = run[key];
     }
     const townHolders = [];
@@ -1327,7 +1337,7 @@ export const createForcesRun = (input = {}, from = null) => {
       shared,
       ground: ground.state,
       run: copy(data),
-      log: run.log.length,
+      grown,
       holders: copy(run.holders.kept()),
       nearby: run.nearby ? copy(run.nearby.kept()) : null,
       tracker: run.tracker ? ways : null,
@@ -1350,7 +1360,7 @@ export const createForcesRun = (input = {}, from = null) => {
       } else if (key === "next") putId(value);
       else run[key] = value;
     }
-    run.log = run.log.slice(0, was.log);
+    for (const [key, [entries, length]] of Object.entries(was.grown)) run[key] = entries.slice(0, length);
     incursionsRead = was.own.incursionsRead;
     foesKept = null;
     awake.clear();
@@ -1393,6 +1403,12 @@ export const createForcesRun = (input = {}, from = null) => {
 // alone and made again with it, the day's weather worked out again from the date: conditions.js. Nor the readers of
 // the run's unit types, made again from its input: naval.js enlistFleets.)
 const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "seen", "found", "skyOver", "portRegions", "fleetSheet", "landingsDue", "arms", "ice", "groundPace", "groundDefence", "barred"]);
+
+// What a run's histories are that only grow, each entry as it was once the day it was made is done (a log entry, a flip
+// of a region, a town taken, an incident, the sea's log, a path flown or fired, of the day it was flown): a checkpoint
+// points at each, with how long it was (run.checkpoint). A history whose entries change later (the incursions, whose
+// regions grow) is copied with the rest.
+const GROWING = Object.freeze(["log", "flips", "captures", "incidents", "seaLog", "airPaths"]);
 
 // A checkpoint copied for a run that goes on from it: the copy points where the checkpoint pointed, at its own copies.
 const resumedFrom = (from, atlas) => {
