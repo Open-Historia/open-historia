@@ -353,7 +353,7 @@ test("what a request declares is weighed as Gemini is sent it, the lookup functi
 test("main.jsx tells Gemini how many rounds are answered, and hands every Gemini task to askGeminiAnswer", () => {
   const main = readFileSync(new URL("./main.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(main, /const requireOutputTool = outputOnly \|\| carried \+ round >= maxRounds;/);
-  assert.match(main, /const result = await dispatch\(conversation, \{ lookupTools: tools, requireOutputTool, lookupRoundsAnswered: carried \+ round \}\);/);
+  assert.match(main, /const result = await dispatch\(conversation, \{ lookupTools: tools, requireOutputTool, lookupRoundsAnswered: carried \+ round(?:, [^}]*)? \}\);/);
   const callGemini = main.slice(main.indexOf("async function callGemini("), main.indexOf("// Extra output tokens allowed when reasoning is on"));
   assert.match(callGemini, /lookupRoundsAnswered = 0,/);
   assert.match(callGemini, /return await askGeminiAnswer\(\{/);
