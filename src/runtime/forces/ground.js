@@ -113,25 +113,27 @@ const bandOf = (from, to, km, measure, shift = 0) => {
   const x0 = toX(homeLng(lng0)) + shift;
   const y0 = toY(lat0);
   // (A way of no length is the place it stood.)
+  // (Its way from its first end, at 0, to its other, at ex, ey; `point` where it has no length.)
   const ex = (toX(lng1) - toX(lng0)) * sx;
   const ey = (toY(lat1) - y0) * sy;
-  const core = ex === 0 && ey === 0 ? [0, 0] : [0, 0, ex, ey];
-  return { x0, y0, sx, sy, core, r: km, west: x0 + (Math.min(0, ex) - km) / sx, east: x0 + (Math.max(0, ex) + km) / sx, south: y0 + (Math.min(0, ey) - km) / sy, north: y0 + (Math.max(0, ey) + km) / sy };
+  return { x0, y0, sx, sy, ex, ey, length: ex * ex + ey * ey, point: ex === 0 && ey === 0, r: km, west: x0 + (Math.min(0, ex) - km) / sx, east: x0 + (Math.max(0, ex) + km) / sx, south: y0 + (Math.min(0, ey) - km) / sy, north: y0 + (Math.max(0, ey) + km) / sy };
 };
-// How far a place (kilometres from the band's first end) is from the way a band covers.
+// How far a place (kilometres from the band's first end) is from the way a band covers. (offStretch from its first end
+// to its other, its length found once: asked of every corner of every leaf a band is laid over.)
 const offCore = (band, px, py) => {
-  const { core } = band;
-  if (core.length === 2) {
-    const dx = px - core[0];
-    const dy = py - core[1];
-    return Math.sqrt(dx * dx + dy * dy);
-  }
-  return offStretch(px, py, core[0], core[1], core[2], core[3]);
+  if (band.point) return Math.sqrt(px * px + py * py);
+  const { ex, ey, length } = band;
+  let share = length > 0 ? (px * ex + py * ey) / length : 0;
+  if (share < 0) share = 0;
+  else if (share > 1) share = 1;
+  const dx = px - ex * share;
+  const dy = py - ey * share;
+  return Math.sqrt(dx * dx + dy * dy);
 };
 // How a triangle (its corners in units) lies to a band: 0 apart, 1 partly under it, 2 wholly under it.
 const km = new Float64Array(6);
 const lieOf = (band, v) => {
-  const { x0, y0, sx, sy, core, r } = band;
+  const { x0, y0, sx, sy, r } = band;
   for (let at = 0; at < 6; at += 2) {
     km[at] = (v[at] - x0) * sx;
     km[at + 1] = (v[at + 1] - y0) * sy;
@@ -142,10 +144,10 @@ const lieOf = (band, v) => {
   if (d0 <= r && d1 <= r && d2 <= r) return 2;
   if (d0 <= r || d1 <= r || d2 <= r) return 1;
   // (Nearer than its breadth somewhere along an edge, or its way within the triangle or across it.)
-  const ends = core.length / 2;
+  const ends = band.point ? 1 : 2;
   for (let at = 0; at < ends; at += 1) {
-    const px = core[at * 2];
-    const py = core[at * 2 + 1];
+    const px = at === 0 ? 0 : band.ex;
+    const py = at === 0 ? 0 : band.ey;
     const one = turnOf(km[0], km[1], km[2], km[3], px, py);
     const two = turnOf(km[2], km[3], km[4], km[5], px, py);
     const three = turnOf(km[4], km[5], km[0], km[1], px, py);
@@ -155,7 +157,7 @@ const lieOf = (band, v) => {
     }
   }
   if (ends === 2) {
-    for (let edge = 0; edge < 6; edge += 2) if (crosses(core[0], core[1], core[2], core[3], km[edge], km[edge + 1], km[(edge + 2) % 6], km[(edge + 3) % 6])) return 1;
+    for (let edge = 0; edge < 6; edge += 2) if (crosses(0, 0, band.ex, band.ey, km[edge], km[edge + 1], km[(edge + 2) % 6], km[(edge + 3) % 6])) return 1;
   }
   return 0;
 };
