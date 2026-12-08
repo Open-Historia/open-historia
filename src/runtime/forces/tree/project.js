@@ -20,7 +20,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { arcTan2, cosineOfDegrees, sineOfDegrees } from "../globe.js";
+import { KM_PER_DEGREE, arcTan2, cosineOfDegrees, sineOfDegrees } from "../globe.js";
 
 export const EARTH_KM = 6371.0088;
 const PI = 3.141592653589793;
@@ -55,4 +55,18 @@ export const toLat = (y) => {
 export const kmPerUnitAt = (lat) => {
   const cosine = Math.max(1e-3, cosineOfDegrees(lat));
   return [(UNIT_KM * cosine) / COS_TRUE, (UNIT_KM * COS_TRUE) / cosine];
+};
+// The same as the map measures kilometres (globe.js measureOf, kmBetween): on a world projection with a scale line,
+// the globe's times its factor; on a flat sheet, `scale` kilometres a degree across it and a degree up its own height
+// (globe.js planeY, whose rise is the secant of the latitude). What the engine paints and measures on the tree is
+// sized by: a brush so many kilometres broad is as broad as every other distance the engine takes on that map.
+export const kmPerUnitOn = (measure, lat) => {
+  if (measure?.flat) {
+    const scale = Number(measure.scale) > 0 ? Number(measure.scale) : KM_PER_DEGREE;
+    const cosine = Math.max(1e-3, cosineOfDegrees(lat));
+    return [scale / X_PER_DEGREE, (scale * COS_TRUE * UNIT_KM) / (EARTH_KM * RAD * cosine * cosine)];
+  }
+  const [across, up] = kmPerUnitAt(lat);
+  const factor = Number(measure?.factor) > 0 ? Number(measure.factor) : 1;
+  return factor === 1 ? [across, up] : [across * factor, up * factor];
 };

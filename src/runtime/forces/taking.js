@@ -399,7 +399,7 @@ export const claimGround = (run) => {
     const reach = km + kmBetween(from[0], from[1], to[0], to[1], measure);
     const regions = atlas.regionsNear(from[0], from[1], reach).filter((region) => mayPaint(troop, region) && ground.reaches(region, from, to, km));
     if (regions.length === 0) return;
-    const painted = ground.claim(troop.owner, from, to, km, regions, null, (name) => run.relations.hostile(troop.owner, name)) > 0;
+    const painted = ground.claim(troop.owner, from, to, km, regions, (name) => run.relations.hostile(troop.owner, name)) > 0;
     if (!inner) run.laidToday.push({ owner: troop.owner, troop, from, to, km, side, kind, painted });
   };
   // (Those that painted today, each with the way it went and the breadth it held: the lines among them are swept.)
@@ -1919,7 +1919,7 @@ export const settleGround = (run) => {
         const record = atlas.regions[region];
         // (All but a part of a country outside it, which is that country's still.)
         const outside = bystanderTo(relations, [said.to, holders.holder(region)]);
-        ground.claim(said.to, record.at, record.at, 3 * record.spanKm, [region], null, (name) => !outside(name));
+        ground.claim(said.to, record.at, record.at, 3 * record.spanKm, [region], (name) => !outside(name));
       }
       continue;
     }
