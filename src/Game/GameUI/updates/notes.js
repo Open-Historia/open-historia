@@ -54,6 +54,70 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-sea-and-air",
+    kind: "major",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "seaAndAir",
+        scene: "sea",
+        title: "Navies That Fight Like Navies",
+        subtitle: "THE WAR AT SEA, REBUILT",
+        lead: "Fleets now sail from real harbours, find their enemy before they can fire on him, and shell the shore, with every shot drawn on the map.",
+        sections: [
+          {
+            heading: "Harbours and fleets",
+            icon: "ship",
+            items: [
+              "Fleets are based in harbours on real water, lakes and closed seas included, and never inland.",
+              "Fleets in harbour lie stacked on its mark; a harbour the enemy takes sends them to your nearest.",
+              "A fleet fires only on what your side has found; submarines are found only by ships and aircraft that hunt them.",
+              "The side whose weapons reach farther fires first.",
+            ],
+          },
+          {
+            heading: "Ships against the shore",
+            icon: "map",
+            items: [
+              "Order a fleet to bombard a place on the coast, and the coast's batteries fire back.",
+              "Every bombardment, strike and battery shot is drawn as a line to its target on the day it happened.",
+              "Land troops with bombardment and air cover in one order; troops ashore are supplied over the beach while you hold the water.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "seaAndAir",
+        scene: "air",
+        title: "An Air Force of Your Own",
+        subtitle: "WINGS ON AIRFIELDS AND CARRIERS",
+        lead: "Your aircraft are wings based at your airfields and on your carriers, flying the missions you give them.",
+        sections: [
+          {
+            heading: "Wings",
+            icon: "plane",
+            items: [
+              "Hold the sky, support your army, strike, interdict, strike shipping, hunt submarines or scout, anywhere within reach.",
+              "Enemy fighters and anti-aircraft fire meet your aircraft before their bombs fall.",
+              "Drop troops from the air with a fighter escort, and build new aircraft in your factories.",
+              "No circles are drawn: the line to the pointer shows whether a place is within reach.",
+            ],
+          },
+          {
+            heading: "Your scenario's own ships and aircraft",
+            icon: "gear",
+            items: [
+              "Scenario makers choose what each ship and aircraft can do: its speed, range, weapons and what it can find.",
+              "Start from a set, from galleys to stealth fighters, and mix them however you like.",
+              "Older saves keep fighting with exactly what they had.",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     "id": "2026-11-interactive-event-history",
     "kind": "major",
     "date": "2026-11-21",
