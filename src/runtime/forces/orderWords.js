@@ -28,6 +28,13 @@ export const ORDER_REASON_TEXTS = Object.freeze({
   tooWeak: "its formations are too weak to go on attacking",
   noWay: "there is no way to where it was sent, overland or by sea",
   noSupply: "it has no supply left to go forward on",
+  noShips: "its country has no ships to carry it over the sea",
+  seaNotHeld: "its side does not hold the sea at the quay",
+});
+
+// Why an order a player asks for is not given at all (ops.js): the war room shows it where he asked.
+export const ORDER_REFUSAL_TEXTS = Object.freeze({
+  garrison: "A garrison does not march: it holds where it stands.",
 });
 
 export const ORDER_NOTE_TEXTS = Object.freeze({
@@ -44,6 +51,7 @@ export const ORDER_NOTE_TEXTS = Object.freeze({
   pressedNear: "Pressed {{owner}}'s formation near {{place}}",
   pressedOnWay: "Pressed {{owner}}'s formation beside its way",
   wentForTown: "Went for {{town}}, beside its way",
+  takesNoGround: "Its formations take no ground: they attack the enemy there instead",
 });
 
 // One of the tables' sentences with its slots filled.

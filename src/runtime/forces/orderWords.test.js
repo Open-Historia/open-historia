@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { extractFromSource } from "../../../scripts/i18n/extractStrings.mjs";
-import { ORDER_NOTE_TEXTS, ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
+import { ORDER_NOTE_TEXTS, ORDER_REASON_TEXTS, ORDER_REFUSAL_TEXTS, orderWords } from "./orderWords.js";
 
 const source = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
 
@@ -18,7 +18,7 @@ test("an order's reasons and notes are sentences of the tables the language pack
   // The extractor reads both tables whole, so the catalogue (and every pack made from it) has each sentence.
   const { exact, patterns } = extractFromSource(source("./orderWords.js"), "src/runtime/forces/orderWords.js", { jsx: false, catchAll: false });
   const read = new Set([...exact.keys(), ...patterns.keys()]);
-  for (const text of [...Object.values(ORDER_REASON_TEXTS), ...Object.values(ORDER_NOTE_TEXTS)].filter((entry) => entry.includes(" "))) assert.ok(read.has(text), text);
+  for (const text of [...Object.values(ORDER_REASON_TEXTS), ...Object.values(ORDER_NOTE_TEXTS), ...Object.values(ORDER_REFUSAL_TEXTS)].filter((entry) => entry.includes(" "))) assert.ok(read.has(text), text);
   // No order's reason or note is written as an English literal in the engine any more.
   for (const file of ["./tasks.js", "./front.js", "./run.js", "./ops.js", "./operations.js", "./state.js", "./march.js", "./intent.js"]) {
     const code = source(file);
@@ -28,6 +28,9 @@ test("an order's reasons and notes are sentences of the tables the language pack
     assert.doesNotMatch(code, /troop\.stuck = "[a-z]/, file);
     assert.doesNotMatch(code, /note\(run, order, `/, file);
   }
+  // A formation stuck at the quay is given its reason from the table (air.js embarkRefusal); nor is a refusal of an order the player asked for that the engine words itself (ops.js): a sentence of the table.
+  assert.match(source("./air.js"), /return ORDER_REASON_TEXTS\.seaNotHeld;[\s\S]*return ORDER_REASON_TEXTS\.noShips;/);
+  assert.match(source("./ops.js"), /return \{ error: ORDER_REFUSAL_TEXTS\.garrison \};/);
   // The war room shows them where the translator reads them.
   const room = source("../../Game/GameUI/forcesRoom.jsx");
   assert.match(room, /<span>\{order\.notes\[order\.notes\.length - 1\]\.text\}<\/span>/);

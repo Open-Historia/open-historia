@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { CONTACT_KM, FRONTAGE, LINE_GAP, SPREAD_KM, TAKE_KM } from "./constants.js";
 import { GOLDEN_ANGLE, kmBetween, spiralStep } from "./globe.js";
 import { APART_SHARE } from "./tasks.js";
+import { ORDER_NOTE_TEXTS } from "./orderWords.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -325,6 +326,7 @@ test("a take given to formations that take no ground is what they can do of it: 
   run.step();
   const given = run.orders.find((entry) => entry.id === order.id);
   assert.equal(given.kind, "attack");
+  assert.deepEqual(given.notes.map((entry) => entry.text), [ORDER_NOTE_TEXTS.takesNoGround], "and its notes say why");
   assert.ok(run.troops.filter((troop) => troop.owner === "Aland").every((troop) => troop.mode === "attack" && troop.task.prey?.id === enemy.id), "they go for the enemy there");
   // With nobody of the enemy's there, it is over.
   const empty = worldOf({ layout: ["AAB"], legend, wars: atWar });

@@ -66,13 +66,13 @@ import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, h
 import { ashore } from "./ashore.js";
 import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
 import { mayStand } from "./march.js";
-import { intentDay, intentMorning, keepToIntent } from "./intent.js";
+import { intentDay, intentMorning, keepToIntent, note } from "./intent.js";
 import { nameKey } from "./parties.js";
 import { foeTroopsOf } from "./nearby.js";
 import { placeApart, separationKm } from "./separation.js";
 import { takeable, whollyOurs } from "./taking.js";
 import { placeOnLine } from "./works.js";
-import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
+import { ORDER_NOTE_TEXTS, ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 
 // How far an attack order with no regions named looks for the enemy.
 export const HUNT_KM = 300;
@@ -1047,10 +1047,11 @@ export const assignTasks = (run) => {
     // A take whose formations take no ground (a troop type of the scenario's of ground 0: troopTypes.js), whoever
     // gave it and whenever it came to be so, is what they can do of it: an attack on the enemy in those regions. (Taken
     // as given, it was never over: nothing it named was ever taken.) Among others that take ground they go with them.
+    // (Its notes say so: intent.js note.)
     if (order.kind === "take" && order.troops.every((troop) => !(troop.brush > 0))) {
       order.kind = "attack";
       for (const troop of order.troops) troop.mode = "attack";
-      run.say({ k: "order", order: order.id, owner: order.owner, state: order.state, reason: "its formations take no ground: they attack the enemy there", what: order.kind });
+      note(run, order, ORDER_NOTE_TEXTS.takesNoGround);
     }
     // On the day it is given, each of its formations sets off when it is ready: not all at once.
     if (order.troops.length > 1 && order.issued === today) for (const troop of order.troops) troop.wait = WAIT_MOST * drawFrom(`${run.seed}|${order.id}|${troop.id}|wait`);

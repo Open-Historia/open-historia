@@ -10,6 +10,7 @@ import { forceOrderLine, readForceOrder } from "../forceOrders.js";
 import { normalizeUnitTypes } from "../unitTypes.js";
 import { setTypes } from "../unitTypeSets.js";
 import { war, worldOf } from "./testKit.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 const legend = { A: "Aland", B: "Borduria", I: "Isla" };
 const land = () => ["AAAABBBB", "AAAABBBB", "AAAABBBB"];
@@ -182,7 +183,7 @@ test("a formation at the quay of a country with no ships at all is stuck there, 
   const result = world.run(12, { navies: true, players: ["Aland"] });
   const given = result.order(order.id);
   assert.equal(given.state, "stopped");
-  assert.match(given.reason, /ships/);
+  assert.equal(given.reason, ORDER_REASON_TEXTS.noShips);
 });
 
 test("troops at sea are caught by the enemy's aircraft that reach and find them, the more by those sent against shipping, the less with cover", () => {

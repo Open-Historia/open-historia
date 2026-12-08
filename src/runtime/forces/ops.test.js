@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyForcesOp, cleanForcesOp, reserveLeft } from "./ops.js";
 import { emptyForces, withFormations } from "./state.js";
+import { ORDER_REFUSAL_TEXTS } from "./orderWords.js";
 
 const army = () => {
   const [forces, made] = withFormations(emptyForces(), [
@@ -150,7 +151,7 @@ test("what does not march is given no order that sends it anywhere: a garrison a
     { owner: "Aland", kind: "infantry", lng: 1.1, lat: 1, strength: 100 },
   ]);
   const [guard, foot] = made.map((formation) => formation.id);
-  assert.match(applyForcesOp(forces, { op: "order", kind: "move", units: [guard], to: [3, 1] }, context).error, /garrison/);
+  assert.equal(applyForcesOp(forces, { op: "order", kind: "move", units: [guard], to: [3, 1] }, context).error, ORDER_REFUSAL_TEXTS.garrison);
   const both = applyForcesOp(forces, { op: "order", kind: "take", units: [guard, foot], regions: ["X"] }, context);
   assert.deepEqual(both.order.units, [foot], "the garrison is left out of it");
   assert.equal(both.forces.formations.find((formation) => formation.id === guard).order, "");

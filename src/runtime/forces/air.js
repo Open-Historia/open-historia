@@ -30,6 +30,7 @@ import { PLAIN_RANGE_KM, inRange, sendWings } from "./airWar.js";
 import { FULL_STRENGTH } from "./constants.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { seaHeld } from "./naval.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 import { nameKey } from "./parties.js";
 
 export const WING_CATCH = Object.freeze({ sea: 0.16, air: 0.22 });
@@ -124,14 +125,15 @@ const staffSent = (run, troop) => {
 };
 
 // What room a formation at the quay finds to sail: "" where it finds it (and it is taken), EMBARK_FULL where its
-// country's ships are all carrying others today (it waits for them), else why it cannot sail at all.
+// country's ships are all carrying others today (it waits for them), else why it cannot sail at all (a sentence of
+// orderWords.js: its order's reason when it is given up).
 export const EMBARK_FULL = "full";
 export const embarkRefusal = (run, troop) => {
   // (A country nobody plays sails only where its side holds the water at the quay.)
   // (Its staff's own sending, that is: one the story or a player ordered goes whatever the odds.)
-  if (run.playedSea && !run.playedSea.has(troop.key) && staffSent(run, troop) && !seaHeld(run, troop.owner, troop.lng, troop.lat)) return "its side does not hold the sea at the quay";
+  if (run.playedSea && !run.playedSea.has(troop.key) && staffSent(run, troop) && !seaHeld(run, troop.owner, troop.lng, troop.lat)) return ORDER_REASON_TEXTS.seaNotHeld;
   const entry = shippingOf(run, troop);
-  if (!(entry.lift > 0)) return "its country has no ships to carry it over the sea";
+  if (!(entry.lift > 0)) return ORDER_REASON_TEXTS.noShips;
   if (entry.used >= entry.lift) return EMBARK_FULL;
   entry.used += 1;
   return "";

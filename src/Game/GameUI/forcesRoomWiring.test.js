@@ -151,7 +151,7 @@ test("Advance: an arrow dragged on the map, an arrow a formation drawn while it 
 });
 
 test("the room writes through its own seam, and a shared game's host writes the same op for the asker's country only", () => {
-  assert.match(panel, /return await sendForcesOp\(op, \{ turnRunning: isSimulationBusy, fieldable, men \}\);/);
+  assert.match(panel, /return await sendForcesOp\(op, \{ turnRunning: isSimulationBusy, fieldable, men: peopleMen \}\);/);
   assert.doesNotMatch(panel, /mutateWorldState|writeWorldState|readWorldState\(/, "the panel never writes the world itself");
   const writes = read("../../runtime/forcesWrites.js");
   // (An order one of the player's generals gave for him is told as the general's: forcesGeneralWiring.test.js.)

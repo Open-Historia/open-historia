@@ -201,7 +201,7 @@ const placeName = (run, lng, lat) => {
 };
 
 // A reason written on an order, once: the same said the same day is not said again.
-const note = (run, order, text) => {
+export const note = (run, order, text) => {
   const date = run.dateOf(run.day);
   if (!Array.isArray(order.notes)) order.notes = [];
   if (order.notes.some((entry) => entry.date === date && entry.text === text)) return;

@@ -67,7 +67,7 @@ import { nameKey } from "./parties.js";
 import { troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
 import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, marches, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, sendsAway, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
-import { ORDER_REASON_TEXTS } from "./orderWords.js";
+import { ORDER_REASON_TEXTS, ORDER_REFUSAL_TEXTS } from "./orderWords.js";
 
 export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing", "airborne"]);
 // What a player may tell a fleet himself (a transport is sent by a landing).
@@ -268,7 +268,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     if (sent.kind === "man" && !sent.line) return { error: "That order needs a line to man." };
     // (What does not march is left out of an order that sends it anywhere: state.js marches. All of them so, it is refused.)
     const under = all.formations.filter((formation) => mine(formation) && (picked.includes(formation.id) || (army && formation.army === army.id)));
-    if (sendsAway(sent) && under.length > 0 && !under.some(marches)) return { error: "A garrison does not march: it holds where it stands." };
+    if (sendsAway(sent) && under.length > 0 && !under.some(marches)) return { error: ORDER_REFUSAL_TEXTS.garrison };
     const [next, order] = withOrder(all, { ...sent, owner: spelled, by: by === "general" ? "general" : "player", units: picked, army: army?.id ?? "" }, { date });
     return order ? { forces: next, order } : { error: "That order could not be given." };
   }
