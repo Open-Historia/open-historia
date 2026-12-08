@@ -318,3 +318,25 @@ test("an event's strike is flown that day only: the mission is done that evening
   assert.equal(kept.mission.state, "done");
   assert.ok(kept.ready > 90, `rested since: ${kept.ready}`);
 });
+
+test("an airlift takes up only formations within reach of a transport wing's base, to a place within its reach, and the wing flies the sortie", () => {
+  const lifter = normalizeUnitTypes([{ name: "Short lifter", base: "air", role: "transport", range: 600, carries: { what: "troops", count: 3 } }]);
+  // Aland's lifter at the far west of a long land; its formations at the east end of it; Borduria far over the sea.
+  const world = worldOf({ layout: ["AAAAAAAAAA" + "~".repeat(28) + "BB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const wing = world.wing("Aland", 0, 0, { unitType: lifter[0].id, kind: "transport" });
+  const far = world.stand("Aland", 0, 9);
+  const near = world.stand("Aland", 0, 2);
+  const run = world.begin({ arms: false, unitTypes: lifter, players: ["Aland", "Borduria"] });
+  const overSea = { region: world.region(0, 39), at: world.place(0, 39) };
+  const refused = airlift(run, "Aland", run.troops.filter((troop) => troop.id === far.id), overSea);
+  assert.equal(refused.flown.length, 0, "2,000 km over the sea is beyond its reach");
+  assert.match(refused.reason, /within reach/);
+  const inland = { region: world.region(0, 5), at: world.place(0, 5) };
+  assert.equal(airlift(run, "Aland", run.troops.filter((troop) => troop.id === far.id), inland).flown.length, 0, "nor are formations beyond its reach taken up");
+  const sent = airlift(run, "Aland", run.troops.filter((troop) => troop.id === near.id), inland);
+  assert.equal(sent.flown.length, 1);
+  run.step();
+  const flown = run.wings.find((entry) => entry.id === wing.id);
+  assert.ok(flown.ready < 100, `the wing flew a sortie: ready ${flown.ready}`);
+  assert.equal(run.troops.find((troop) => troop.id === near.id).region, world.region(0, 5));
+});

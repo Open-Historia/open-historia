@@ -10,7 +10,9 @@
 // lane can be held.
 //
 // AIRLIFT. A country's wings of a type that carries troops fly its formations, so many at once (their type's `carries`
-// at their strength), straight over anything, as far as their range in a day: they land where they were sent, on an
+// at their strength): only formations within range of a wing's base, to a place within range of it, and the wing
+// flies a sortie for them (it is worn as any wing that flies). They go straight over anything, as far as the wing's
+// range in a day, wait while the weather where they are bound grounds aircraft, and land where they were sent, on an
 // enemy's ground conquering as a landing does.
 //
 // INTERCEPTION. Each day, a formation afloat (sailing by itself or aboard a transport) or flying may be caught: by the
@@ -27,7 +29,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { weaponOn } from "./arms.js";
-import { PLAIN_RANGE_KM, inRange, sendWings } from "./airWar.js";
+import { PLAIN_RANGE_KM, READY_LEAST, inRange, sendWings } from "./airWar.js";
 import { FULL_STRENGTH } from "./constants.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { seaHeld } from "./naval.js";
@@ -137,19 +139,34 @@ export const mayEmbark = (run, troop) => {
 
 // ---- airlift ----------------------------------------------------------------------------
 
-// What carries a country's troops by air: its wings of a type that carries troops, fit to fly, as { km, most }: how far
-// they fly in a day (the farthest one's range) and how many formations they take at once (each its type's count at
-// its strength). null for a country with none.
-export const airliftOf = (run, owner = "") => {
+// What carries a country's troops by air: its wings of a type that carries troops, fit to fly (not stood down, ready
+// enough to fly a sortie), each as { wing, km, room }: how far it flies from its base (its type's range) and how many
+// formations it takes at once (its type's count at its strength, less those it has in the air now).
+const liftersOf = (run, owner) => {
   const key = nameKey(owner);
+  const aloft = new Map();
+  for (const troop of run.troops) if (!troop.gone && troop.flight?.wing) aloft.set(troop.flight.wing, (aloft.get(troop.flight.wing) ?? 0) + 1);
+  const found = [];
+  for (const wing of run.wings ?? []) {
+    if (wing.gone || wing.key !== key || !(wing.fig.lift > 0) || wing.mission?.kind === "grounded" || !(wing.strength > 0) || wing.ready < READY_LEAST) continue;
+    const most = Math.max(1, Math.floor(wing.fig.lift * (wing.strength / FULL_STRENGTH)));
+    found.push({ wing, km: wing.fig.range || PLAIN_RANGE_KM, most, room: most - (aloft.get(wing.id) ?? 0) });
+  }
+  return found.sort((one, other) => (one.wing.id < other.wing.id ? -1 : 1));
+};
+
+// What carries a country's troops by air, wherever they are: { km, most }, the farthest any flies from its base and
+// how many formations they take at once (in all, those in the air now among them). null for a country with none.
+export const airliftOf = (run, owner = "") => {
+  const lifters = liftersOf(run, owner);
+  if (lifters.length === 0) return null;
   let km = 0;
   let most = 0;
-  for (const wing of run.wings ?? []) {
-    if (wing.gone || wing.key !== key || !(wing.fig.lift > 0) || wing.mission?.kind === "grounded") continue;
-    km = Math.max(km, wing.fig.range || PLAIN_RANGE_KM);
-    most += wing.fig.lift * (wing.strength / FULL_STRENGTH);
+  for (const lifter of lifters) {
+    km = Math.max(km, lifter.km);
+    most += lifter.most;
   }
-  return most > 0 ? { km, most: Math.max(1, Math.floor(most)) } : null;
+  return most > 0 ? { km, most } : null;
 };
 
 // How many formations a country can have in the air at once.
@@ -157,31 +174,46 @@ export const airliftMost = (run, owner) => airliftOf(run, owner)?.most ?? 0;
 
 // Formations of a country flown to a place. Returns the formations taken up, or a reason none could be.
 //   troops   the formations to fly, nearest first; place { region, at }
+// Each is taken up by a wing that carries troops whose base both it and the place lie within range of, with room for
+// it (the wings nearest it first): the wing flies the sortie, and is worn by it as by any (flyTroops).
 export const airlift = (run, owner, troops, place) => {
-  const carrier = airliftOf(run, owner);
-  if (!carrier) return { flown: [], reason: "it has no aircraft that carry troops" };
+  const lifters = liftersOf(run, owner);
+  if (lifters.length === 0) return { flown: [], reason: "it has no aircraft that carry troops fit to fly" };
   const key = nameKey(owner);
-  const most = carrier.most;
-  let aloft = 0;
-  for (const troop of run.troops) if (!troop.gone && troop.key === key && troop.flight) aloft += 1;
+  const measure = run.atlas.measure;
+  const reaches = lifters.filter((lifter) => inRange(run, lifter.wing, place.at));
+  if (reaches.length === 0) return { flown: [], reason: "none of its aircraft that carry troops is based within reach of there" };
   const flown = [];
+  let near = false;
   for (const troop of troops) {
-    if (aloft >= most) break;
     if (troop.gone || troop.flight || troop.aboard || troop.region < 0 || troop.key !== key) continue;
-    troop.flight = { to: [...place.at], region: place.region, km: carrier.km, from: troop.region };
+    const able = reaches.filter((lifter) => lifter.room > 0 && inRange(run, lifter.wing, [troop.lng, troop.lat]));
+    if (able.length > 0) near = true;
+    if (able.length === 0) continue;
+    able.sort((one, other) => kmBetween(one.wing.baseLng, one.wing.baseLat, troop.lng, troop.lat, measure) - kmBetween(other.wing.baseLng, other.wing.baseLat, troop.lng, troop.lat, measure) || (one.wing.id < other.wing.id ? -1 : 1));
+    const lifter = able[0];
+    lifter.room -= 1;
+    troop.flight = { to: [...place.at], region: place.region, km: lifter.km, from: troop.region, wing: lifter.wing.id };
     troop.route = null;
     run.say({ k: "airlifted", id: troop.id, owner: troop.owner, at: troop.region, to: place.region });
-    aloft += 1;
     flown.push(troop);
   }
-  return flown.length > 0 ? { flown } : { flown, reason: `it can fly no more than ${most} at once` };
+  if (flown.length > 0) return { flown };
+  const most = reaches.reduce((sum, lifter) => sum + Math.max(0, lifter.room), 0);
+  return { flown, reason: near || most === 0 ? `it can fly no more than ${airliftMost(run, owner)} at once` : "its aircraft that carry troops are based too far from those formations" };
 };
 
-// The day's flying: each formation aloft goes straight on, and lands where it was sent.
+// The day's flying: each formation aloft goes straight on, as far as the wing that carries it flies in a day, and
+// lands where it was sent. Weather that grounds aircraft where it is bound keeps it where it is (on the ground, where it
+// has not yet left it). The wing that carries it flies a sortie for it (airWar.js wingsEvening).
 export const flyTroops = (run) => {
+  const wings = new Map((run.wings ?? []).map((wing) => [wing.id, wing]));
   for (const troop of run.troops) {
     if (troop.gone || !troop.flight) continue;
     const { to, region, km } = troop.flight;
+    if (fliesAt(run, region) <= 0) continue;
+    const wing = wings.get(troop.flight.wing);
+    if (wing && !wing.gone) wing.flew = true;
     if (troop.region >= 0) troop.region = -1;
     const left = kmBetween(troop.lng, troop.lat, to[0], to[1], run.atlas.measure);
     troop.fromLng = troop.lng;
