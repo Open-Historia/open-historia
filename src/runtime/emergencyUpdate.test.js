@@ -210,7 +210,7 @@ test("the game's parts register what an update must wait for and save", async ()
   assert.equal(typeof registerUpdateGuard(null), "function");
   // The single-player game, the account's statistics, the achievements and a shared game each register their own.
   assert.match(read("../main.jsx"), /registerUpdateGuard\(\{ busy: isGenerating \}\);/);
-  assert.match(read("../account/stats.js"), /registerUpdateGuard\(\{ save: \(\) => flushStats\(\) \}\);/);
+  assert.match(read("../account/stats.js"), /registerUpdateGuard\(\{ save: \(\) => sendStats\(\) \}\);/);
   assert.match(read("./achievements/profileStore.js"), /registerUpdateGuard\(\{ save: \(\) => flushAchievementProfile\(\) \}\);/);
 });
 

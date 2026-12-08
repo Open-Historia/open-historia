@@ -122,12 +122,12 @@ OH_SYNC_TOTAL_INDEX_MB = "300"
 # for one account and for everyone together. A network address gets two
 # accounts' worth; past half of a total, an account keeps a fifth of its share.
 #   PUTS   R2 class A operations (a pack stored: one a sync): R2 bills them
-#          past 1,000,000 a month; 20,000 a day with the cron's own (listings,
-#          profiles) stays under it
+#          past 1,000,000 a month; 15,000 a day with the cron's own (listings,
+#          and a profile a day for each account that reported) stays under it
 #   READS  R2 class B operations (a HEAD, a downloaded pack): 10,000,000 a month free
 #   ROWS   D1 rows the sync store writes: D1 allows 100,000 a day in all
 OH_SYNC_PUTS_PER_DAY = "200"
-OH_SYNC_PUTS_PER_DAY_TOTAL = "20000"
+OH_SYNC_PUTS_PER_DAY_TOTAL = "15000"
 OH_SYNC_READS_PER_DAY = "2000"
 OH_SYNC_READS_PER_DAY_TOTAL = "200000"
 OH_SYNC_ROWS_PER_DAY = "3000"

@@ -97,6 +97,20 @@ export const toSendRows = (toSend) => SEND_ORDER
   .map((kind) => ({ kind, count: Number(toSend?.kinds?.[kind]) || 0 }))
   .filter((row) => row.count > 0);
 
+// A day in the device's own date format ("15 Jan 2027", "15.01.2027"), from
+// the cloud's seconds or milliseconds. "" for what is not a moment.
+export const localDate = (at, { locale, timeZone } = {}) => {
+  const number = Number(at) || 0;
+  if (number <= 0) return "";
+  const when = new Date(number < 1e12 ? number * 1000 : number);
+  if (Number.isNaN(when.getTime())) return "";
+  try {
+    return when.toLocaleDateString(locale, { dateStyle: "medium", ...(timeZone ? { timeZone } : {}) });
+  } catch {
+    return when.toISOString().slice(0, 10);
+  }
+};
+
 // A moment in the player's own date format (their device's): "15 January
 // 2027 at 12:00". "" for what is not a moment.
 export const localMoment = (at, { locale, timeZone } = {}) => {
@@ -130,7 +144,16 @@ export const boardRows = (leaderboard, board, ownId = "") => {
   const rows = Array.isArray(leaderboard?.boards?.[board]) ? leaderboard.boards[board] : [];
   return rows
     .filter((row) => row && row.id && row.name)
-    .map((row, index) => ({ rank: Number(row.rank) || index + 1, id: String(row.id), name: String(row.name), value: Number(row.value) || 0, version: Number(row.v) || 0, own: Boolean(ownId) && row.id === ownId }));
+    .map((row, index) => ({
+      rank: Number(row.rank) || index + 1,
+      id: String(row.id),
+      name: String(row.name),
+      value: Number(row.value) || 0,
+      version: Number(row.v) || 0,
+      own: Boolean(ownId) && row.id === ownId,
+      // When this player's numbers were last updated (the cloud's seconds), as a day in the device's own format.
+      updated: localDate(Number(row.at) || 0),
+    }));
 };
 
 // A public profile's achievements, ready to draw: the unlocked ones newest

@@ -67,7 +67,10 @@ const limitWrites = async (env, auth) => {
   if (!success) fail(429, "slow-down", "Too many changes at once. Wait a minute and try again.");
 };
 
-// [method, pattern, handler(request, env, config, ctx, url, match), needs auth, a limited write: "sync" | "change"]
+// [method, pattern, handler(request, env, config, ctx, url, match), needs auth, a limited write: "sync" | "change" | "report"]
+// ("report": the leaderboard's daily report, which stats.js holds to one in 24
+// hours itself, refusing a second after one read and before any write: it is
+// not counted among the day's changes, which would be a row written each time.)
 const ROUTES = [
   ["POST", /^\/v1\/auth\/prelogin$/, (r, e, c) => prelogin(r, e, c)],
   ["POST", /^\/v1\/auth\/signup$/, (r, e, c) => signup(r, e, c)],
@@ -93,8 +96,8 @@ const ROUTES = [
   ["POST", /^\/v1\/sync\/pack\/([A-Za-z0-9_-]{24})$/, (r, e, c, x, u, m, a) => uploadPack(r, e, c, a, m[1]), true, "sync"],
   ["POST", /^\/v1\/sync\/packs\/get$/, (r, e, c, x, u, m, a) => downloadPacks(r, e, c, a), true, "sync"],
   ["POST", /^\/v1\/sync\/commit$/, (r, e, c, x, u, m, a) => commitItems(r, e, c, a), true, "sync"],
-  ["POST", /^\/v1\/stats$/, (r, e, c, x, u, m, a) => reportStats(r, e, c, a, x), true, "change"],
-  ["POST", /^\/v1\/profile\/achievements$/, (r, e, c, x, u, m, a) => reportAchievements(r, e, c, a, x), true, "change"],
+  ["POST", /^\/v1\/stats$/, (r, e, c, x, u, m, a) => reportStats(r, e, c, a), true, "report"],
+  ["POST", /^\/v1\/profile\/achievements$/, (r, e, c, x, u, m, a) => reportAchievements(r, e, c, a), true, "report"],
   ["POST", /^\/v1\/hub\/claim$/, (r, e, c, x, u, m, a) => claimScenario(r, e, c, a), true, "change"],
   ["POST", /^\/v1\/reports$/, (r, e, c, x, u, m, a) => fileReport(r, e, c, a), true, "change"],
   ["GET", /^\/v1\/mod\/reports$/, (r, e, c, x, u, m, a) => listReports(r, e, c, a, u), true],
@@ -167,9 +170,11 @@ export const handleRequest = async (request, env, ctx) => {
 const HOURLY_CRON = "0 * * * *";
 
 // Profiles a light run writes (the hourly one writes stats.js PROFILES_A_RUN):
-// 210 an hour in all, which with the packs and the cron's listings stays
-// under R2's free million class A operations a month (SETUP.md).
-const LIGHT_PROFILES = 10;
+// 420 an hour in all (an account's profile changes at most once a day, with
+// its daily report, so that is ten thousand accounts a day), which with the
+// packs and the cron's listings stays under R2's free million class A
+// operations a month (SETUP.md).
+const LIGHT_PROFILES = 20;
 
 export const runScheduled = async (env, { at = Date.now(), light = false } = {}) => {
   const now = Math.floor(at / 1000);
@@ -189,7 +194,6 @@ export const runScheduled = async (env, { at = Date.now(), light = false } = {})
       sessions: () => db.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now).run(), // 1
       resets: () => db.prepare("DELETE FROM resets WHERE expires_at < ?").bind(now).run(), // 1
       profiles: () => writeStaleProfiles(env), // 2
-      daily: () => db.prepare("DELETE FROM stats_daily WHERE day < ?").bind(utcDay(now - 3 * 86_400)).run(), // 1
       stored: () => countStored(db, now), // 1
       spend: () => pruneSpend(db, now), // 1
       ...(new Date(at).getUTCHours() === 3 ? { moderation: () => pruneModeration(env, now), tombstones: () => pruneTombstones(env, { now }) } : {}), // 3 + 2

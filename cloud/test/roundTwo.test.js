@@ -75,7 +75,7 @@ test("M2: a ban that came with an unverified address says so to the player and t
 
 // --- M3 -----------------------------------------------------------------------------------
 
-test("M3: the same achievements reported again write nothing, and no number of reports makes more than one R2 write", async () => {
+test("M3: achievements reported again inside a day write nothing, and no number of reports makes more than one R2 write", async () => {
   __clearPublicMemory();
   const env = fakeEnv();
   const ada = await makeAccount(env, { email: "ada@example.test", name: "Ada" });
@@ -83,21 +83,22 @@ test("M3: the same achievements reported again write nothing, and no number of r
     token: ada.token,
     body: { unlocked: [{ key: "global:first", title, at: "2026-12-01T10:00:00.000Z" }], progress: [], globalTotal: 1 },
   });
-  assert.equal((await report("First steps")).status, 200);
   const r2 = env.BLOBS.ops.a;
+  assert.equal((await report("First steps")).status, 200);
+  assert.equal(env.BLOBS.ops.a, r2, "a report writes no file itself");
   const d1 = env.DB.writes;
-  for (let index = 0; index < 20; index += 1) assert.equal((await report("First steps")).status, 200);
-  assert.equal(env.BLOBS.ops.a, r2, "no R2 write for a report that changes nothing");
-  // Only the day's count of changes is written: one row a request.
-  assert.equal(env.DB.writes - d1, 20);
-  // Different each time: still no R2 write by the requests themselves…
-  for (let index = 0; index < 20; index += 1) await report(`Title ${index}`);
+  // The same again, or different each time: one report a day, so each is
+  // refused having written nothing at all.
+  for (let index = 0; index < 20; index += 1) assert.equal((await report("First steps")).status, 429);
+  for (let index = 0; index < 20; index += 1) assert.equal((await report(`Title ${index}`)).status, 429);
+  assert.equal(env.DB.writes, d1);
   assert.equal(env.BLOBS.ops.a, r2);
-  // …the cron writes the profile once.
+  // The cron writes the profile once.
   await runScheduled(env);
   __clearPublicMemory();
   const profile = await call(env, "GET", `/v1/profiles/${ada.id}`);
-  assert.equal(profile.data.achievements.unlocked[0].title, "Title 19");
+  assert.equal(profile.data.achievements.unlocked[0].title, "First steps");
+  assert.equal([...env.BLOBS.objects.keys()].filter((key) => key.startsWith("public/profiles/")).length, 1);
 });
 
 test("M3: an account's other signed-in writes are counted per day, the leaderboard switch among them", async () => {
@@ -107,16 +108,18 @@ test("M3: an account's other signed-in writes are counted per day, the leaderboa
   for (let index = 0; index < 12; index += 1) statuses.push((await call(env, "PATCH", "/v1/account", { token: ada.token, body: { listed: index % 2 === 0 } })).status);
   assert.deepEqual(statuses.slice(0, 10), Array(10).fill(200));
   assert.deepEqual(statuses.slice(10), [429, 429]);
-  const over = await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 1 } });
+  const writes = env.DB.writes;
+  const over = await call(env, "POST", "/v1/hub/claim", { token: ada.token, body: { key: "abcdefgh-1234" } });
   assert.equal(over.status, 429);
   assert.equal(over.data.error, "daily-limit");
-  const writes = env.DB.writes;
-  await call(env, "POST", "/v1/hub/claim", { token: ada.token, body: { key: "abcdefgh-1234" } });
   assert.equal(env.DB.writes, writes, "a refused change writes nothing");
+  // The leaderboard's daily report has its own bound (one in 24 hours), and
+  // is not one of these: it is still taken.
+  assert.equal((await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 1 } })).status, 200);
   // Reading is never counted, and the next day starts again.
   assert.equal((await call(env, "GET", "/v1/account", { token: ada.token })).status, 200);
   env.DB.sqlite.prepare("UPDATE sync_users SET put_day = '2000-01-01'").run();
-  assert.equal((await call(env, "POST", "/v1/stats", { token: ada.token, body: { turns: 1 } })).status, 200);
+  assert.equal((await call(env, "POST", "/v1/hub/claim", { token: ada.token, body: { key: "abcdefgh-1234" } })).status, 200);
 });
 
 // --- I5 -----------------------------------------------------------------------------------
