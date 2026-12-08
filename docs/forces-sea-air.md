@@ -93,7 +93,9 @@ These are the sea and air steps, in their place among the land steps of `run.js`
 13. Ground is taken. Airfields and harbours on taken ground change hands with it.
 14. **Evening**. Ships worn to nothing sink. A fleet whose harbour was taken moves to its side's nearest harbour, and is lost if it is lying in port with nowhere to go. Wings that flew lose readiness and wings on the ground recover it. A wing whose airfield was taken, or whose carrier sank, moves to its side's nearest airfield, and is lost if there is none. Blockades are tallied.
 
-Every mission, bombardment and battery shot is kept as a **path**:
+Every attack that happened (a strike, support or interdiction flown by a country at war, a bombardment, a battery
+shot) is kept as a **path**; a patrol or a scout flight only where it met the enemy in the sky. Routine flights, a
+wing moving base, an airlift and a fleet sailing draw none, and nothing is drawn at peace:
 `{ d, k, o, v, f, t, r, n, p }` (day, kind, owner, victim, from, to, result, count, place name). A run keeps at most
 1200 paths. Paths sharing a day, base and target are merged. Trial copies and rehearsals keep no paths.
 

@@ -51,6 +51,21 @@ test("the side that holds the sky over its army fights the harder: its enemy los
   assert.deepEqual(attack(12, [["Aland", 1, "Fighter", 3], ["Aland", 0, "Fighter", 3]]).result.forces.wings, winged.result.forces.wings);
 });
 
+test("a path is drawn for an attack or a fight that happened, never for a routine flight: at peace nothing is drawn, and a patrol that meets nobody draws none", () => {
+  const flown = (wars) => {
+    const world = worldOf({ layout: land(), legend, step: 1, wars });
+    for (const row of [0, 1, 2]) world.stand("Borduria", row, 5);
+    world.wing("Aland", 1, 1, { unitType: id("Fighter"), mission: mission("patrol", world.place(1, 3)) });
+    world.wing("Aland", 0, 1, { unitType: id("Bomber"), kind: "bomber", mission: mission("strike", world.place(0, 5)) });
+    world.wing("Aland", 2, 1, { unitType: id("Fighter"), mission: mission("support", world.place(2, 5)) });
+    return world.run(3, input({ players: ["Aland", "Borduria"] })).forces.paths;
+  };
+  assert.deepEqual(flown([]), [], "at peace: no strike, no support, no patrol drawn");
+  const atWar = flown([war("Aland", "Borduria")]);
+  assert.ok(atWar.some((path) => path.k === "strike") && atWar.some((path) => path.k === "support"), "at war the strike and the support are drawn");
+  assert.ok(!atWar.some((path) => path.k === "patrol"), "a patrol over its own ground that met no enemy is not");
+});
+
 test("close support and interdiction are by superiority and cover, never more than their most", () => {
   const world = worldOf({ layout: land(), legend, step: 1, wars: [war("Aland", "Borduria")] });
   for (const row of [0, 1, 2]) world.stand("Aland", row, 3);

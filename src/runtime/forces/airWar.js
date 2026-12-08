@@ -332,9 +332,12 @@ export const airMissions = (run) => {
   for (const wing of [...aloft].sort((one, other) => (one.id < other.id ? -1 : 1))) {
     if (!(wing.strength > 0)) continue;
     const mission = wing.mission.kind;
+    // (A path is drawn for an attack or a fight that happened, never for a routine flight: a patrol or a scout's has
+    // one only where it met the enemy in the sky; a wing of a country at war with nobody draws none, nor a strike that
+    // fell on nothing of an enemy's.)
     if (mission === "patrol" || mission === "scout") {
       wing.flew = true;
-      addPath(run, { kind: mission, owner: wing.owner, from: [wing.baseLng, wing.baseLat], to: [wing.lng, wing.lat], result: "", by: wing.id, thing: wing });
+      if (sky.get(wing.id).theirs > 0) addPath(run, { kind: mission, owner: wing.owner, from: [wing.baseLng, wing.baseLat], to: [wing.lng, wing.lat], result: "", by: wing.id, thing: wing });
       continue;
     }
     // Its target: troops, a base or a fleet.
@@ -359,7 +362,9 @@ export const airMissions = (run) => {
     else if (fleet) result = hitFleet(run, wing, fleet, through);
     else result = mission === "strike" ? bombPlace(run, wing, at, through) : hitTroops(run, wing, wing.region, through * (mission === "interdict" ? 0.5 : mission === "support" ? 0.6 : 1));
     const region = run.atlas.regionAt(at[0], at[1]);
-    addPath(run, { kind: mission, owner: wing.owner, victim: fleet ? fleet.owner : region >= 0 ? run.holders.holder(region) : "", from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id, place: fleet ? "" : region >= 0 ? run.atlas.regions[region].name : "", thing: wing });
+    const victim = fleet ? fleet.owner : region >= 0 ? run.holders.holder(region) : "";
+    if (!run.relations.fights(wing.owner) || (mission === "strike" && result === "missed" && !fleet && !(victim && run.relations.hostile(wing.owner, victim)))) continue;
+    addPath(run, { kind: mission, owner: wing.owner, victim, from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id, place: fleet ? "" : region >= 0 ? run.atlas.regions[region].name : "", thing: wing });
   }
 };
 

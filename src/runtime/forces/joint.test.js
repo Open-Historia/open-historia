@@ -74,7 +74,9 @@ test("troops dropped from the air: flown by the wings that carry them to the gro
   const result = world.run(4, { arms: false, unitTypes: carrierAge, players: ["Aland", "Isla"] });
   assert.equal(result.forces.drops.length, 0, "flown, the drop is done");
   assert.ok(paratroops.some((troop) => result.at(troop.id)?.lng > world.place(0, 6)[0]), "they landed where they were sent");
-  assert.ok(result.forces.paths.some((path) => path.k === "patrol" && path.by === escort.id), "their escort held the sky over the drop");
+  // (Sent to hold the sky over the drop; with no enemy in that sky it fought nobody, and no path is drawn for it.)
+  assert.deepEqual([result.forces.wings.find((wing) => wing.id === escort.id).mission?.kind, result.forces.wings.find((wing) => wing.id === escort.id).mission?.to], ["patrol", drop], "their escort held the sky over the drop");
+  assert.ok(!result.forces.paths.some((path) => path.by === escort.id), "a patrol that met nobody draws no path");
   assert.equal(applyForcesOp(world.forces, { op: "airborne", units: [paratroops[0].id], region: world.id(0, 7), at: drop }, { player: "Isla", date: "d0", unitTypes: carrierAge }).error, "None of your formations was picked out.");
 });
 
