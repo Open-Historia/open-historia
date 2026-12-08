@@ -460,3 +460,28 @@ test("quiet ground: a band with nothing to take under it is not worked out, and 
   assert.equal(held("Aland"), true);
   assert.equal(JSON.stringify(ground.write()), JSON.stringify(quiet.write()), "the same ground with the band left out as without");
 });
+
+// "a 10 km brush, as the engine means it, paints out to 6.2 km on a factor-0.6 projection, 19.1 km on a 111 km/deg flat
+// sheet at 60°N, and 3.4 km on a 20 km/deg sheet" (review, 2026-12-08): a band is as broad as every other distance the
+// engine takes on its map, the map's own kilometres, not the globe's.
+test("a band is painted in the map's own kilometres: on a scaled projection and on flat sheets as on the globe", async () => {
+  const { buildAtlas } = await import("./atlas.js");
+  const { squareMap } = await import("./testMap.js");
+  for (const [label, measure] of [["globe", null], ["a projection's scale line, 0.6", { factor: 0.6 }], ["a flat sheet, 111 km a degree", { flat: true, scale: 111.32 }], ["a flat sheet, 20 km a degree", { flat: true, scale: 20 }]]) {
+    const made = squareMap({ layout: ["AAA", "ABA", "AAA"], legend, step: 3, west: 20, north: 62 });
+    const atlas = buildAtlas(made.regions, { map: measure });
+    const ground = createGround(atlas, holdersOf(atlas, { controllerOf: (id) => made.owners.get(id) }));
+    const region = atlas.indexOf.get(made.idAt(1, 1));
+    const [lng, lat] = made.centreOf(1, 1);
+    ground.claim("Aland", [lng, lat - 1], [lng, lat + 1], 10, [region]);
+    let edge = 0;
+    for (let d = 0; d < 3; d += 0.001) {
+      if (ground.holderAt(lng + d, lat, region) !== "Aland") {
+        edge = d;
+        break;
+      }
+    }
+    const km = kmBetween(lng, lat, lng + edge, lat, atlas.measure);
+    assert.ok(Math.abs(km - 10) < 0.6, `${label}: a 10 km brush painted out to ${km.toFixed(2)} km`);
+  }
+});

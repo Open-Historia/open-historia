@@ -55,7 +55,7 @@ import { readOldGround } from "./oldGround.js";
 import { nameKey } from "./parties.js";
 import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, SEA, anyPainted, baseTree, bordersIn, cloneTree, mapOf, codeOf, cornersOf, countOf, cutRegion, ensure, forEachLeafIn, forEachLeafOf, forEachSideOf, holdIn, locate, mergeAll, nodeHolding, regionBox as regionBoxOf, regionsIn, setHoldIn, split, stampOf, uncut } from "./tree/bintree.js";
 import { laidOver, outlineOfCells, readCells, writeCells, writeFlags } from "./tree/painted.js";
-import { UNIT_KM, X_TURN, kmPerUnitAt, toLat, toLng, toX, toY } from "./tree/project.js";
+import { SIDE, UNIT_KM, X_TURN, kmPerUnitOn, toLat, toLng, toX, toY } from "./tree/project.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -64,6 +64,8 @@ const round = (value, places) => Math.round(value * places) / places;
 export const SPOTS_MOST = 4;
 // How many spacings of a region's places out a place is looked for round a point.
 const PLACE_NEAR_STEPS = 8;
+// The finest triangle's area, in square units of the flat world.
+const CELL_UNITS2 = (SIDE * SIDE) / 2 / CELLS[0];
 // Of the ways painted along, a place is kept for every square this many kilometres across (supply.js: carts go the way
 // troops went).
 const WAY_KM = 5;
@@ -89,15 +91,15 @@ const crosses = (ax, ay, bx, by, cx, cy, dx, dy) => {
   const d4 = turnOf(ax, ay, bx, by, dx, dy);
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 };
-// A band: the way it covers and its breadth, in kilometres east and north of its first end, at the scale of the flat
-// world where it lies; its box in units. `shift` moves it a turn of the world (a band over the 180th meridian is
-// painted on both sides of it).
-const bandOf = (from, to, km, shift = 0) => {
+// A band: the way it covers and its breadth, in kilometres east and north of its first end as the map measures them
+// (`measure`: globe.js measureOf) where it lies; its box in units. `shift` moves it a turn of the world (a band over the
+// 180th meridian is painted on both sides of it).
+const bandOf = (from, to, km, measure, shift = 0) => {
   const lng0 = Number(from[0]);
   const lat0 = Number(from[1]);
   const lng1 = lng0 + homeLng(Number(to[0]) - lng0);
   const lat1 = Number(to[1]);
-  const [sx, sy] = kmPerUnitAt((lat0 + lat1) / 2);
+  const [sx, sy] = kmPerUnitOn(measure, (lat0 + lat1) / 2);
   const x0 = toX(homeLng(lng0)) + shift;
   const y0 = toY(lat0);
   // (A way of no length is the place it stood.)
@@ -198,6 +200,15 @@ export const createGround = (atlas, holders, stored = {}) => {
   const codes = new Map(s.names.map((name, code) => [nameKey(name), code]));
   codes.delete("");
   const v = new Float64Array(6);
+  // Kilometres a unit of the flat world east and north at a latitude, and a leaf's area in square kilometres, as the
+  // map measures them (tree/project.js kmPerUnitOn): what every breadth and size the engine gives the ground is in.
+  const { measure } = atlas;
+  const kmPerUnit = (lat) => kmPerUnitOn(measure, lat);
+  const leafKm2 = (n) => {
+    cornersOf(s.t, n, v);
+    const [sx, sy] = kmPerUnit(toLat((v[1] + v[3] + v[5]) / 3));
+    return CELLS[s.t.depth[n]] * CELL_UNITS2 * sx * sy;
+  };
 
   const codeFor = (name) => {
     const key = nameKey(name);
@@ -549,7 +560,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // Whether a band may cover any of a region: their boxes meet (what it covers of it is found leaf by leaf: claim).
   const reaches = (region, from, to, breadth) => {
     const record = atlas.regions[region];
-    const band = bandOf(from, to, breadth);
+    const band = bandOf(from, to, breadth, measure);
     for (const shape of record.shapes) {
       for (const turn of [0, -360, 360]) {
         const west = toX(shape.west + turn);
@@ -610,11 +621,11 @@ export const createGround = (atlas, holders, stored = {}) => {
   // (`wantOf(region, hold)`: where no leaf of any square under the band has ground it would take, it paints nothing,
   // halves nothing and notes no edge, and the tree is not gone down: quiet ground.)
   const paintBand = (from, to, breadth, want, changed, painted, edge, wantOf = null) => {
-    const band = bandOf(from, to, breadth);
+    const band = bandOf(from, to, breadth, measure);
     if (wantOf && noPair(band.west, band.south, band.east, band.north, (region, hold) => wantOf(region, hold) >= 0, true)) return;
     paint(band, want, changed, painted, edge);
-    if (band.west < 0) paint(bandOf(from, to, breadth, X_TURN), want, changed, painted, edge);
-    if (band.east > X_TURN) paint(bandOf(from, to, breadth, -X_TURN), want, changed, painted, edge);
+    if (band.west < 0) paint(bandOf(from, to, breadth, measure, X_TURN), want, changed, painted, edge);
+    if (band.east > X_TURN) paint(bandOf(from, to, breadth, measure, -X_TURN), want, changed, painted, edge);
   };
   // Whether a leaf, or a node it was halved from today, lay partly under the edge of a painter's band today.
   const onEdge = (edge, n) => {
@@ -892,7 +903,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   // A leaf's short side, in kilometres at the scale where it lies.
   const legKm = (n) => {
     cornersOf(s.t, n, v);
-    const [sx, sy] = kmPerUnitAt(toLat((v[1] + v[3] + v[5]) / 3));
+    const [sx, sy] = kmPerUnit(toLat((v[1] + v[3] + v[5]) / 3));
     const ex = (v[2] - v[0]) * sx;
     const ey = (v[3] - v[1]) * sy;
     return Math.sqrt(ex * ex + ey * ey);
@@ -1024,7 +1035,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       return true;
     };
     const clear = (px, py, holder) => {
-      const [sx, sy] = kmPerUnitAt(toLat(py));
+      const [sx, sy] = kmPerUnit(toLat(py));
       const rx = half / sx;
       if (!clearIn(px, py, sx, sy, holder)) return false;
       // (Near the 180th meridian, its other side too.)
@@ -1043,7 +1054,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       cornersOf(s.t, n, corner);
       const mx = (corner[0] + corner[2] + corner[4]) / 3;
       const my = (corner[1] + corner[3] + corner[5]) / 3;
-      const [sx, sy] = kmPerUnitAt(toLat(my));
+      const [sx, sy] = kmPerUnit(toLat(my));
       const ex = (corner[2] - corner[0]) * sx;
       const ey = (corner[3] - corner[1]) * sy;
       const leg = Math.sqrt(ex * ex + ey * ey);
@@ -1126,7 +1137,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       for (let step = 0; step < near.length; step += 1) {
         const n = near[step];
         const [ox, oy, painter, seedLeg] = origin.get(n);
-        const [sx, sy] = kmPerUnitAt(toLat(oy));
+        const [sx, sy] = kmPerUnit(toLat(oy));
         middleOf(n, point);
         const fx = (point[0] - ox) * sx;
         const fy = (point[1] - oy) * sy;
@@ -1153,7 +1164,7 @@ export const createGround = (atlas, holders, stored = {}) => {
         // The room: deep leaves joined to it, till the way out is reached, or ground known open.
         const room = [core];
         const inRoom = new Set([core]);
-        let roomCells = CELLS[s.t.depth[core]];
+        let roomKm2 = leafKm2(core);
         let open = false;
         for (let step = 0; step < room.length && !open; step += 1) {
           const n = room[step];
@@ -1165,8 +1176,8 @@ export const createGround = (atlas, holders, stored = {}) => {
             else if (kind === 1 && deep(next, holder)) {
               inRoom.add(next);
               room.push(next);
-              roomCells += CELLS[s.t.depth[next]];
-              if (room.length > most || roomCells * CELL_KM2 > mostKm2) open = true;
+              roomKm2 += leafKm2(next);
+              if (room.length > most || roomKm2 > mostKm2) open = true;
             }
           }
         }
@@ -1184,7 +1195,7 @@ export const createGround = (atlas, holders, stored = {}) => {
             if (next < 0 || source.has(next) || roomOf.has(next) || taken.has(next) || deepKept.get(next) === true || kindOf(next, holder) !== 1) continue;
             const from = source.get(n);
             middleOf(next, point);
-            const [nx, ny] = kmPerUnitAt(toLat(point[1]));
+            const [nx, ny] = kmPerUnit(toLat(point[1]));
             if (kmToTriangle(point[0], point[1], cornersOf(s.t, from, w), nx, ny) > half) continue;
             source.set(next, from);
             leaves.push(next);
@@ -1220,21 +1231,21 @@ export const createGround = (atlas, holders, stored = {}) => {
             }
           }
         }
-        let cells = 0;
+        let km2 = 0;
         let west = Infinity;
         let east = -Infinity;
         let south = Infinity;
         let north = -Infinity;
         for (const n of leaves) {
           taken.add(n);
-          cells += CELLS[s.t.depth[n]];
+          km2 += leafKm2(n);
           cornersOf(s.t, n, w);
           west = Math.min(west, w[0], w[2], w[4]);
           east = Math.max(east, w[0], w[2], w[4]);
           south = Math.min(south, w[1], w[3], w[5]);
           north = Math.max(north, w[1], w[3], w[5]);
         }
-        found.push({ holder, to: painter, leaves, km2: cells * CELL_KM2, box: [toLng(west), toLat(south), toLng(east), toLat(north)] });
+        found.push({ holder, to: painter, leaves, km2, box: [toLng(west), toLat(south), toLng(east), toLat(north)] });
       }
     }
     return found;
