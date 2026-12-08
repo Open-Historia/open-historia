@@ -1,6 +1,7 @@
 /*! Open Historia — signed access tokens, refresh tokens and the small crypto helpers of the cloud © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// An access token is a JWT (HS256) the Worker and the lobby's Durable Object
-// both check with OH_SESSION_SECRET, without a database read:
+// An access token is a JWT (HS256) signed with OH_SESSION_SECRET. The Worker
+// checks it and then reads its session (index.js requireAuth); the lobby
+// checks it alone, without a database read:
 //
 //   { sub: account id, name: display name, role: "user" | "mod" | "admin",
 //     sid: its session (read at every signed-in request), iat, exp,

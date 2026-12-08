@@ -46,3 +46,16 @@ test("M2: a batch whose answer was lost is sent again as the same batch, and cou
   const account = session.getAccountState().account.id;
   assert.equal(await env.DB.prepare("SELECT turns FROM stats WHERE account_id = ?").bind(account).first("turns"), 5);
 });
+
+test("M4: a profile with more achievements than one report may carry sends its newest", async () => {
+  const { fitPublicAchievements, PUBLIC_ACHIEVEMENTS_BYTES } = await import("./stats.js");
+  const row = (index) => ({ key: `scenario:great-war:a${index}`, title: `Achievement ${index}`, description: "x".repeat(200), icon: "crown", at: `2026-12-01T10:00:${String(index % 60).padStart(2, "0")}.000Z`, scenario: "The Great War" });
+  const small = { unlocked: [row(1), row(2)], progress: [], globalTotal: 40 };
+  assert.equal(fitPublicAchievements(small), small, "one that fits is sent as it is");
+  const large = { unlocked: Array.from({ length: 2000 }, (_, index) => row(index)), progress: [], globalTotal: 40 };
+  const fitted = fitPublicAchievements(large);
+  assert.ok(new TextEncoder().encode(JSON.stringify(fitted)).length <= PUBLIC_ACHIEVEMENTS_BYTES);
+  assert.ok(fitted.unlocked.length > 200, `${fitted.unlocked.length} kept`);
+  assert.deepEqual(fitted.unlocked[0], large.unlocked[0], "the newest come first and stay");
+  assert.equal(fitted.globalTotal, 40);
+});
