@@ -40,7 +40,7 @@ import { fleetOrderOf, fleetRecord, liftOf } from "./fleets.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
-import { OFFSHORE_KM, harboursOf, joinsSea, nearestHarbour, offshoreOf, openWater, seaWay } from "./sealanes.js";
+import { OFFSHORE_KM, harbourNearest, harboursOf, joinsSea, nearestHarbour, offshoreOf, openWater, seaWay } from "./sealanes.js";
 import { keepApart, separationKm } from "./separation.js";
 import { BLOCKADE_LEAST, dayPressure, seaShareOf, stationsOf } from "../naval/blockade.js";
 
@@ -424,7 +424,7 @@ const goalOf = (run, ship) => {
   if (order.kind === "bombard") {
     // Its station: off the coast nearest the place it is to shell (fires.js fires once its guns reach it).
     if (!order.station) {
-      const harbour = nearestHarbour(run.atlas, order.to[0], order.to[1]);
+      const harbour = harbourNearest(run.atlas, order.to[0], order.to[1]);
       order.station = harbour ? offshoreOf(run.atlas, harbour) : null;
     }
     return order.station ?? null;

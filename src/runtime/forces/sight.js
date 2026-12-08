@@ -9,8 +9,9 @@
 //   submarines   a fleet hidden until hunted, by `sees.submarines` only: nothing else finds it at all
 //   aircraft     a wing aloft, by `sees.aircraft`; a low one from half as far
 //
-// What finds: a side's fleets where they lie, its wings where they flew today (wings.js) and from their base, and its
-// coast: a harbour a country holds watches the water off it COAST_SEES_KM out, for ships plain to see. A side shares
+// What finds: a side's fleets where they lie, its wings where they flew today (wings.js) and from their base, its shore
+// batteries as far as their guns reach, and its coast: a harbour a country holds watches the water off it
+// COAST_SEES_KM out, for ships plain to see. A side shares
 // what it finds: what one finds, those it fights beside have found (run.found).
 //
 // Only countries at war look, and only for what their enemies have afloat or aloft: a world at peace costs nothing.
@@ -95,6 +96,14 @@ export const seeDay = (run) => {
     // (From where it flew today, and from its base: a wing on the ground still has its eyes about its field.)
     if (wing.aloft) look(wing.owner, wing.lng, wing.lat, wing.fig);
     if (wing.baseLng !== wing.lng || wing.baseLat !== wing.lat) look(wing.owner, wing.baseLng, wing.baseLat, wing.fig);
+  }
+  // Shore batteries watch the water and the sky as far as their guns reach (arms.js `shore`).
+  if (run.arms?.shore?.size > 0) {
+    for (const troop of run.troops ?? []) {
+      if (troop.gone || troop.region < 0 || !run.arms.shore.has(troop.unitType) || !warring(troop.owner)) continue;
+      const fig = run.arms.shore.get(troop.unitType);
+      look(troop.owner, troop.lng, troop.lat, { seesShips: fig.weapons.ships?.reach ?? 0, seesSubmarines: 0, seesAircraft: fig.weapons.aircraft?.reach ?? 0 });
+    }
   }
   // The coast's watchers: ships plain to see off a harbour of their enemy's.
   const harbours = harbourSheetOf(run.atlas);
