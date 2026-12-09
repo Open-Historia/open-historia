@@ -499,17 +499,17 @@ export const reclaims = (troop) => !troop.gone && !troop.out && troop.region >= 
 // A copy of the war trying a plan works it out coarsely: one band along each way, as broad as its whole front, and one
 // band between two going abreast (constants.js TRIAL_FIDELITY).
 //
-// Crossing, each day: the formations as columns (their places, owners, modes, strength, brush, where their day began,
-// and what each keeps through the run for its taking: the way it faces, where it stood, the clock it last laid at,
-// where its parts ended the day), told again whole; the day's lines as their two formations and the regions each passes
+// Crossing, each day: the formations as columns of the run's store in the core (store.js: their places, owners, modes,
+// strength, brush, where their day began), told again whole; what each keeps through the run for its taking (the way it
+// faces, where it stood, the clock it last laid at, where its parts ended the day) is the core's, kept in the store from
+// day to day and never told; the day's lines as their two formations and the regions each passes
 // near; the run's rules as tables (rulesOf); its ground; and the squares it files its formations in (nearby.js), or
-// where the map is measured its own way, its formations by region. Back: what each formation keeps, the bands laid today
+// where the map is measured its own way, its formations by region. Back: the bands laid today
 // (run.laidToday, for the narrow ground they close round to be looked for: closeNarrow), and the claims made, which the
 // ground keeps by name (ground.js claimed: the ways, and the regions touched). Where each line ended the day is kept in
 // the core with the run.
 const takingKept = new WeakMap();
 const letTakingGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
-const stagedForces = new WeakMap();
 const MODES = { conquer: 1, defend: 2, attack: 3 };
 const KINDS = ["", "web", "line", "neck"];
 // (The columns' flags: forces.rs.)
@@ -518,12 +518,6 @@ const OUT = 2;
 const FOUGHT = 4;
 const SUPPLIED = 8;
 const BACK = 16;
-const FACING = 1;
-const STOOD = 2;
-const PARTS_KEPT = 4;
-const WROTE_FACING = 1;
-const WROTE_STOOD = 2;
-const WROTE_PARTS = 4;
 // A formation paints as so many parts of it, abreast across its front (taking.rs PARTS).
 export const PARTS = 4;
 const takingOf = (run) => {
@@ -639,18 +633,14 @@ export const claimGround = (run) => {
   // holds each region.)
   const rules = rulesOf(run);
   const ruled = rulesKept.get(run);
-  // The formations, as columns.
-  let forces = stagedForces.get(kept.core);
-  if (!forces) {
-    forces = kept.core.forces();
-    stagedForces.set(kept.core, forces);
-  }
+  // The formations, as columns of the run's store (what each keeps through the run is there already).
+  const { store } = run;
   const count = troops.length;
   // (Each formation's id told the core first: telling one may grow the module's memory, and the columns' views with
   // it would be left behind.)
   const ids = new Uint32Array(count);
   for (let at = 0; at < count; at += 1) ids[at] = idNumber(kept, troops[at].id);
-  const c = forces.writeAll(count);
+  const c = store.writeAll(count);
   for (let at = 0; at < count; at += 1) {
     const troop = troops[at];
     c.lng[at] = troop.lng;
@@ -668,31 +658,6 @@ export const claimGround = (run) => {
     c.fromLng[at] = from ? troop.fromLng : 0;
     c.fromLat[at] = from ? troop.fromLat : 0;
     c.id[at] = ids[at];
-    let flags2 = 0;
-    if (troop.facing != null) {
-      flags2 |= FACING;
-      c.facing[at * 2] = troop.facing[0];
-      c.facing[at * 2 + 1] = troop.facing[1];
-    }
-    if (typeof troop.stood === "string" && troop.stood !== "") {
-      const parts = troop.stood.split("|");
-      if (parts.length === 3) {
-        flags2 |= STOOD;
-        for (let k = 0; k < 3; k += 1) c.stood[at * 3 + k] = Number(parts[k]);
-      }
-    }
-    c.laidOn[at] = troop.laidOn;
-    c.partDay[at] = troop.partDay;
-    if (Array.isArray(troop.partEnds)) {
-      if (troop.partEnds.length > PARTS) throw new Error(`A formation keeps the ends of ${troop.partEnds.length} parts; the engine's core keeps ${PARTS}.`);
-      flags2 |= PARTS_KEPT;
-      c.partCount[at] = troop.partEnds.length;
-      for (let k = 0; k < troop.partEnds.length; k += 1) {
-        c.partEnds[at * 8 + k * 2] = troop.partEnds[k][0];
-        c.partEnds[at * 8 + k * 2 + 1] = troop.partEnds[k][1];
-      }
-    } else c.partCount[at] = 0;
-    c.flags2[at] = flags2;
     if (takes(troop) || reclaims(troop)) rowOf(run, ruled, owner);
   }
   // (Whom the story gives a region to: the rules read whom he is with. And, but in a copy of the war trying a plan,
@@ -710,28 +675,7 @@ export const claimGround = (run) => {
     for (const place of entry.front) ends.push(place[0], place[1]);
   }
   taking.lineEnds(ends);
-  taking.claim(rules, ground.core(), forces, sheet, [TAKE_KM[era], CONTACT_KM[era], LINK_KM[era], TRIAL_FRONT_OF_BRUSH, run.day, ground.clock(), trial ? 1 : 0]);
-  // What each formation keeps, handed back.
-  const touched = taking.touched();
-  if (touched.length > 0) {
-    const back = forces.readAll(count);
-    for (let at = 0; at < touched.length; at += 2) {
-      const n = touched[at];
-      const what = touched[at + 1];
-      const troop = troops[n];
-      if (what & WROTE_FACING) troop.facing = [back.facing[n * 2], back.facing[n * 2 + 1]];
-      if (what & WROTE_STOOD) {
-        troop.stood = back.flags2[n] & STOOD ? `${back.stood[n * 3]}|${back.stood[n * 3 + 1]}|${back.stood[n * 3 + 2]}` : "";
-        troop.laidOn = back.laidOn[n];
-      }
-      if (what & WROTE_PARTS) {
-        const ends = [];
-        for (let part = 0; part < back.partCount[n]; part += 1) ends.push([back.partEnds[n * 8 + part * 2], back.partEnds[n * 8 + part * 2 + 1]]);
-        troop.partEnds = ends;
-        troop.partDay = back.partDay[n];
-      }
-    }
-  }
+  taking.claim(rules, ground.core(), store.forces, sheet, [TAKE_KM[era], CONTACT_KM[era], LINK_KM[era], TRIAL_FRONT_OF_BRUSH, run.day, ground.clock(), trial ? 1 : 0]);
   // The claims kept by name, in the order they were made (the holds the core made for new painters named first, as
   // each was first written).
   const claims = taking.claims();

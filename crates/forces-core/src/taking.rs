@@ -4,9 +4,9 @@
 // every one defending or attacking does so where it takes ground of its side's back; the lines
 // between those going forward abreast are swept, and the gaps between what a side took run
 // together (necks). What each formation keeps through the run (the way it faces, where it
-// stood, where its parts ended the day) is read from the formations' columns and written back
-// there; the door (taking.js) hands it back to the formations, and does the ground's
-// bookkeeping by name (ground.js claimed) from the claims made, in order.
+// stood, where its parts ended the day) is read from the run's store of its formations and
+// written back there, where it stays from day to day (store.js); the door (taking.js) does the
+// ground's bookkeeping by name (ground.js claimed) from the claims made, in order.
 //
 // The rules are the run's (rules.rs: its relations as tables by owner, who holds each region in
 // the records, the story's word), the ground is the run's own, and what stands near a place is
@@ -35,11 +35,6 @@ pub const KIND_NONE: u8 = 0;
 pub const KIND_WEB: u8 = 1;
 pub const KIND_LINE: u8 = 2;
 pub const KIND_NECK: u8 = 3;
-
-/// What was written back of a formation (`touched`).
-pub const WROTE_FACING: u32 = 1;
-pub const WROTE_STOOD: u32 = 2;
-pub const WROTE_PARTS: u32 = 4;
 
 pub const PARTS: usize = 4;
 const PART_SPACING: f64 = 0.35;
@@ -129,10 +124,9 @@ pub struct Taking {
     pub by_offsets: Vec<i32>,
     pub by_list: Vec<i32>,
     /// What the day did: the bands laid, the claims made ([owner, troop, from lng, lat, to lng, lat, n, then n times
-    /// region and 1 where it changed]), and the formations written back ([at, what, ...]).
+    /// region and 1 where it changed]).
     pub laid: Vec<Laid>,
     pub claims: Vec<f64>,
-    pub touched: Vec<u32>,
     pub numbers: Vec<f64>,
     // (Scratch.)
     text: Vec<u16>,
@@ -175,7 +169,6 @@ impl Taking {
             by_list: Vec::new(),
             laid: Vec::new(),
             claims: Vec::new(),
-            touched: Vec::new(),
             numbers: Vec::new(),
             text: Vec::new(),
             marks: Vec::new(),
@@ -256,7 +249,6 @@ pub struct DayOf {
 pub fn claim_ground(taking: &mut Taking, ground: &mut Ground, world: &mut World, rules: &Rules, forces: &mut Forces, sheet: Option<&mut Sheet>, day: &DayOf) {
     taking.laid.clear();
     taking.claims.clear();
-    taking.touched.clear();
     taking.spans.clear();
     taking.views.clear();
     taking.views.resize(rules.owners, 0);
@@ -708,17 +700,6 @@ impl Claimer<'_> {
         self.forces.flags[t] & (GONE | OUT | BACK) == 0 && self.forces.region[t] >= 0 && (mode == MODE_DEFEND || mode == MODE_ATTACK) && self.forces.flags[t] & SUPPLIED != 0 && !(self.forces.brush[t] <= 0.0)
     }
 
-    fn touch(&mut self, t: usize, what: u32) {
-        let touched = &mut self.t.touched;
-        let count = touched.len();
-        if count >= 2 && touched[count - 2] == t as u32 {
-            touched[count - 1] |= what;
-        } else {
-            touched.push(t as u32);
-            touched.push(what);
-        }
-    }
-
     fn run(&mut self) {
         let base = self.d.base;
         let contact = self.d.contact;
@@ -740,7 +721,6 @@ impl Claimer<'_> {
                 self.forces.facing[t * 2] = ex / length;
                 self.forces.facing[t * 2 + 1] = ey / length;
                 self.forces.flags2[t] |= FACING;
-                self.touch(t, WROTE_FACING);
             }
             let (fx, fy) = if self.forces.flags2[t] & FACING != 0 { (self.forces.facing[t * 2], self.forces.facing[t * 2 + 1]) } else { (0.0, 1.0) };
             let brush = self.forces.brush[t];
@@ -797,7 +777,6 @@ impl Claimer<'_> {
                 }
             }
             self.forces.laid_on[t] = self.d.clock as f64;
-            self.touch(t, WROTE_STOOD);
             if trial {
                 let from = if going { start } else { here };
                 self.lay(t, from, here, km * self.d.trial_front, true, 0.0, KIND_NONE);
@@ -864,7 +843,6 @@ impl Claimer<'_> {
             self.forces.part_count[t] = part_ends.len() as u8;
             self.forces.part_day[t] = day;
             self.forces.flags2[t] |= PARTS_KEPT;
-            self.touch(t, WROTE_PARTS);
             for part in 0..ways.len().saturating_sub(1) {
                 let (one, other) = (ways[part].clone(), ways[part + 1].clone());
                 self.web_between(t, &one, &other);

@@ -1,15 +1,16 @@
 /*! Open Historia — forces core: the run's formations as arrays © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The formations of a run (run.js `run.troops`), a column for each thing the core asks of
-// them, a row for each formation in the order of the run's list. The door writes them from
-// the run's formations whenever it files them (run.js index: the morning, after the troops
-// are called up, and after they have moved), and the parts of the day the core works out read
-// them from here. Owners are the ground's own numbers (ground.js ownerOf: one registry for
-// the run).
+// them, a row for each formation in the order of the run's list: one store a run, kept across
+// its days (store.js). The door writes where each stands whenever the run files them (run.js
+// index: the morning, after the troops are called up, and after they have moved), and the
+// parts of the day the core works out read them from here. Owners are the ground's own numbers
+// (ground.js ownerOf: one registry for the run).
 //
 // The day's taking (taking.rs) reads more of each (`resize_all`): its mode, strength, brush,
-// how far it went today and from where, and what it keeps through the run for its taking (the
-// way it faces, where it stood and how broadly, the clock it last laid at, where its parts
-// ended the day), and writes back what it changed of the last.
+// how far it went today and from where, written as it begins; and what each keeps through the
+// run for its taking (the way it faces, where it stood and how broadly, the clock it last laid
+// at, where its parts ended the day), which is the core's alone: written by the taking, kept
+// here from day to day (a row added starts with none), copied out only for a checkpoint.
 
 use crate::sheet::Sheet;
 

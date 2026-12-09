@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 16;
+export const FORCES_CORE_VERSION = 17;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -535,8 +535,9 @@ const coreOf = (x) => {
         free: () => x.fc_sheet_free(handle),
       };
     },
-    // The run's formations as the core keeps them, a column each (forces.rs): `write(count)` makes room for so many and
-    // gives the columns to be written in place ({ lng, lat, region, owner, flags }), good until the next call.
+    // The run's formations as the core keeps them, a column each (forces.rs; one store a run, store.js): `write(count)`
+    // makes room for so many and gives the columns to be written in place ({ lng, lat, region, owner, flags }), good
+    // until the next call.
     forces: () => {
       const handle = x.fc_forces_new();
       const columns = (count) => ({
@@ -552,8 +553,8 @@ const coreOf = (x) => {
           x.fc_forces_resize(handle, count);
           return columns(count);
         },
-        // (And the columns the day's taking reads and writes back, forces.rs resize_all: `read(count)` gives them again,
-        // as they are after a call.)
+        // (And the columns the day's taking reads and writes back, forces.rs resize_all, what each keeps through the run
+        // left as it was: `readAll(count)` gives them again, as they are after a call.)
         writeAll: (count) => {
           x.fc_forces_resize_all(handle, count);
           return forcesAll(handle, count, columns(count));
@@ -565,7 +566,7 @@ const coreOf = (x) => {
     // What a run keeps for its day's taking (taking.rs), on a map's measure: its seed and its formations' ids told
     // once, the day's lines and (where the map is measured its own way) the formations by region told each day, and
     // `claim(...)` the day's taking (taking.js claimGround) in one call: [TAKE_KM, CONTACT_KM, LINK_KM,
-    // TRIAL_FRONT_OF_BRUSH, day, clock, trial]. What it did: `laid()` (10 numbers a band), `claims()`, `touched()`.
+    // TRIAL_FRONT_OF_BRUSH, day, clock, trial]. What it did: `laid()` (10 numbers a band), `claims()`.
     taking: (measure) => {
       const metric = measure?.metric ?? null;
       let handle;
@@ -623,7 +624,6 @@ const coreOf = (x) => {
         lineEndsOn: (day) => out(x.fc_taking_out(handle, 2, day)),
         laid: () => out(x.fc_taking_out(handle, 0, 0)),
         claims: () => out(x.fc_taking_out(handle, 1, 0)),
-        touched: () => u32(x.fc_taking_touched_at(handle), x.fc_taking_touched(handle)).slice(),
         // (How many nets its evenings laid to read narrow ground on.)
         nets: () => x.fc_taking_nets(handle),
         // The day's lines among the formations standing in one (lines.rs; lines.js drawLines): `numbers` [reach, count,

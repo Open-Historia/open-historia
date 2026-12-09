@@ -147,22 +147,14 @@ const sheetIn = (core, measure, degrees, filed = null, lasting = false) => {
 // (run.js index): those not gone and on land. { near(lng, lat, km) => [troop...], nearWhere, anyWhere, kept }, or null
 // where the map is measured its own way. `was`: what a checkpoint of a run kept of a filing (`kept`), filed again as it
 // was.
-// (The formations' owners are the run's numbers: its ground's, ground.js ownerOf.)
-const staged = new WeakMap();
-const stagedIn = (core) => {
-  let forces = staged.get(core);
-  if (!forces) {
-    forces = core.forces();
-    staged.set(core, forces);
-  }
-  return forces;
-};
+// (The formations' owners are the run's numbers: its ground's, ground.js ownerOf. They are written to the run's store
+// of its formations in the core, store.js, which the sheet is filed from.)
 const ownerNumbers = new WeakMap();
 export const fileForces = (run, was = null) => {
   const { measure } = run.atlas;
   if (measure?.metric) return null;
   const core = forcesCore();
-  const forces = stagedIn(core);
+  const { store } = run;
   let kept = was;
   if (!kept) {
     const troops = run.troops.slice();
@@ -187,14 +179,14 @@ export const fileForces = (run, was = null) => {
       kept.flags[at] = troop.gone ? 1 : 0;
     }
   }
-  const columns = forces.write(kept.things.length);
+  const columns = store.write(kept.things.length);
   columns.lng.set(kept.lng);
   columns.lat.set(kept.lat);
   columns.region.set(kept.region);
   columns.owner.set(kept.owner);
   columns.flags.set(kept.flags);
   // (Kept by the run until it files its formations again, and let go then: run.js index.)
-  const sheet = sheetIn(core, measure, SQUARE_DEGREES, { things: kept.things, owners: Array.from(kept.owner), forces }, true);
+  const sheet = sheetIn(core, measure, SQUARE_DEGREES, { things: kept.things, owners: Array.from(kept.owner), forces: store.forces }, true);
   return { near: sheet.near, nearWhere: sheet.nearWhere, anyWhere: sheet.anyWhere, kept: () => kept, release: sheet.release, core: sheet.core };
 };
 

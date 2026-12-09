@@ -63,6 +63,7 @@ import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, makeupOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
 import { keepRunApart } from "./separation.js";
+import { createStore } from "./store.js";
 import { hiddenSeen, seeDay } from "./sight.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, sendsAway } from "./state.js";
 import { consume, feedTroops, keptNets, readLevels, resumeNets, writeLevels } from "./supply.js";
@@ -347,6 +348,9 @@ export const createForcesRun = (input = {}, from = null) => {
   run.ground = was
     ? createGround(atlas, run.holders, { resume: was.ground, daily: run.fidelity !== TRIAL_FIDELITY })
     : createGround(atlas, run.holders, { clock: stored.clock, tree: stored.tree, claims: stored.claims, bases: stored.bases, state: input.groundState ?? null, daily: run.fidelity !== TRIAL_FIDELITY });
+  // The run's formations in the engine's core, a row each, kept across its days (store.js): what every part of the day
+  // worked out in the core reads of them.
+  run.store = createStore();
   // Each town with who holds the ground it stands on, to tell the day that changes.
   for (const [region, found] of towns) for (const town of found) town.holder = run.ground.holderAt(town.lng, town.lat, region);
   run.townsIn = (region) => towns.get(region) ?? [];
@@ -1253,6 +1257,7 @@ export const createForcesRun = (input = {}, from = null) => {
     run.fleetSheet?.release?.();
     releaseRules(run);
     run.ground.release?.();
+    run.store.release();
   };
 
   run.result = ({ theatre = false } = {}) => {
@@ -1430,6 +1435,8 @@ export const createForcesRun = (input = {}, from = null) => {
       grown,
       holders: copy(run.holders.kept()),
       nearby: run.nearby ? copy(run.nearby.kept()) : null,
+      // (What each formation keeps through the run for its taking, the core's: store.js.)
+      store: run.store.kept(),
       // (Each side's supply net, kept in the engine's core: supply.js networkOf.)
       nets: copy(keptNets(run)),
       tracker: run.tracker ? ways : null,
@@ -1471,6 +1478,7 @@ export const createForcesRun = (input = {}, from = null) => {
     // (The joint staff looks again the morning the wars change: as this run's relations, those it read are the same.)
     if (was.own.admiralty === "current") run.admiraltyRead = run.relations;
     else if (was.own.admiralty === "stale") run.admiraltyRead = {};
+    run.store.put(was.store);
     run.nearby = was.nearby ? fileForces(run, was.nearby) : null;
     resumeNets(run, was.nets);
     run.tracker = input.recordTracks === true
@@ -1495,7 +1503,7 @@ export const createForcesRun = (input = {}, from = null) => {
 // as whether they are the run's own: naval.js, jointStaff.js. Nor the ground's going and the weather, read from the input
 // alone and made again with it, the day's weather worked out again from the date: conditions.js. Nor the readers of
 // the run's unit types, made again from its input: naval.js enlistFleets.)
-const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "seen", "found", "skyOver", "portRegions", "fleetSheet", "landingsDue", "arms", "ice", "groundPace", "groundDefence", "barred"]);
+const UNKEPT = new Set(["input", "atlas", "relations", "warRelations", "holders", "ground", "store", "tracker", "nearby", "trialSetting", "seaSheet", "admiraltyRead", "skies", "seen", "found", "skyOver", "portRegions", "fleetSheet", "landingsDue", "arms", "ice", "groundPace", "groundDefence", "barred"]);
 
 // What a run's histories are that only grow, each entry as it was once the day it was made is done (a log entry, a flip
 // of a region, a town taken, an incident, the sea's log, a path flown or fired, of the day it was flown): a checkpoint

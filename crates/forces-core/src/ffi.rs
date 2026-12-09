@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    16
+    17
 }
 
 #[unsafe(no_mangle)]
@@ -1440,17 +1440,6 @@ pub unsafe extern "C" fn fc_taking_out(taking: *mut Taking, which: u32, day: f64
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_taking_numbers(taking: *mut Taking) -> *const f64 {
     unsafe { &*taking }.numbers.as_ptr()
-}
-
-/// The formations written back: [at, what, ...] (taking.rs WROTE_*). Returns how many numbers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_taking_touched(taking: *mut Taking) -> usize {
-    unsafe { &*taking }.touched.len()
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_taking_touched_at(taking: *mut Taking) -> *const u32 {
-    unsafe { &*taking }.touched.as_ptr()
 }
 
 // ---- narrow ground surrounded (narrow.rs) ---------------------------------------------------------------------------
