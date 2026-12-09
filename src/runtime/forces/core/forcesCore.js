@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 13;
+export const FORCES_CORE_VERSION = 14;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -836,6 +836,24 @@ const coreOf = (x) => {
             return x.fc_march_go_on(handle, rules.handle, ground.handle, sheet || 0, at, answer.length) === 1;
           },
           out: () => f64(x.fc_march_out(handle), x.fc_march_out_length(handle)).slice(),
+          // (Today's crossings of frozen water, [{ water, a, b, from, to, km }], or null where the run has none.)
+          ice: (crossings) => {
+            if (!crossings) {
+              x.fc_march_ice(handle, 0, 0, 0);
+              return;
+            }
+            const numbers = [];
+            for (const crossing of crossings) numbers.push(crossing.water, crossing.a, crossing.b, crossing.from[0], crossing.from[1], crossing.to[0], crossing.to[1], crossing.km);
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            x.fc_march_ice(handle, 1, at, numbers.length);
+          },
+          // (The ways planned today: [at, passed, found, ice water, landing, points, then each point, then each leg's
+          // region] each.)
+          planned: () => {
+            const length = x.fc_march_planned_length(handle);
+            return f64(x.fc_march_planned(handle), length).slice();
+          },
           events: () => f64(x.fc_march_events(handle), x.fc_march_events_length(handle)).slice(),
           // A formation's pace in a region today (march.rs pace_in): `numbers` as ffi.rs fc_march_pace reads them.
           pace: (rules, ground, numbers) => {
@@ -1118,6 +1136,13 @@ const coreOf = (x) => {
           f64(at, numbers.length).set(numbers);
           x.fc_sea_tell(handle, at, numbers.length);
           x.fc_free(at, numbers.length * 8 + 8);
+        },
+        // Where a formation at sea with nowhere to go makes for (march.js homePort): [lng, lat], or null.
+        homePort: (taking, rules, owner, lng, lat) => {
+          const count = x.fc_sea_home_port(handle, taking.handle, rules.handle, owner, lng, lat);
+          if (count === 0) return null;
+          const out = f64(x.fc_world_numbers(handle), 2);
+          return [out[0], out[1]];
         },
         sea: {
           // [lng, lat, region, shore, off lng, off lat] each.

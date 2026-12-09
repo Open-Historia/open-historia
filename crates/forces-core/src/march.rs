@@ -18,10 +18,13 @@
 // Where the JavaScript asked something only the door knows, the core stops and hands back (`Pending`), as the narrow
 // reading stops for the pocket rule, and goes on from there with the answer:
 //   - a thaw (the ice gone under one crossing it: it gets back to the shore, and loses of itself doing it);
-//   - a way to be found (march.js planRoute: overland in the core, by sea and over the ice at the door);
 //   - embarking (air.js embarkRefusal: whether its country has the ships).
 // What a march says (embarked, landed, gone onto ground it had no leave to be on) is kept in order (`events`), and the
 // door tells it at each stop and at the end, so the log is written in the order the JavaScript wrote it.
+//
+// A way to be found is found here (`plan`, the twin of march.js planRoute, bySea, byIce and harbourRegions): overland
+// by the map's routes (route.rs route_kept), over frozen water by the day's crossings (told: conditions.js iceOf), by
+// sea by the map's sea (sea.rs); each way planned is handed back (`planned`) for the door to keep on its formation.
 //
 // Sum for sum as march.js was: read side by side.
 
@@ -75,6 +78,8 @@ pub const ROUTE_GONE: u32 = 64;
 pub const WORKS_LEFT: u32 = 128;
 /// It had a way at some time today: its leg is to be written back.
 pub const LEG_SET: u32 = 256;
+/// A way was planned for it today (`planned`: what it is).
+pub const ROUTE_PLANNED: u32 = 512;
 
 /// Why it is stuck.
 pub const STUCK_NONE: u8 = 0;
@@ -246,6 +251,34 @@ pub struct Route {
     pub landing: i32,
 }
 
+/// A crossing of frozen water (conditions.js iceOf), today's: its water, its two regions and shores, and its length.
+#[derive(Clone, Copy)]
+pub struct Ice {
+    pub water: i32,
+    pub a: i32,
+    pub b: i32,
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    pub km: f64,
+}
+
+// (A way planned: its places and legs' regions, where it lands (-1), the water it crosses the ice of (-1), and how far it
+// is as a route weighs it.)
+struct Planned {
+    points: Vec<[f64; 2]>,
+    regions: Vec<i32>,
+    landing: i32,
+    ice: i32,
+    km: f64,
+}
+
+// A way over the ice is taken where it comes to less than this of the way round by land; of the crossings nearest by a
+// first guess, so many are tried; a formation looks so many borders out for a harbour, and tries so many (march.js).
+const ICE_SHORTER: f64 = 0.8;
+const ICE_TRIED: usize = 2;
+const HARBOUR_STEPS: usize = 8;
+const HARBOURS_TRIED: usize = 5;
+
 /// One formation's march today.
 pub struct Order {
     pub at: usize,
@@ -282,8 +315,8 @@ enum Phase {
     Done,
 }
 
-/// What the door is asked (`out`): [0] done; [1, at] a thaw; [2, at, lng, lat, region, goal lng, goal lat, how many
-/// places of its way it has passed (the goal the last of them, or its first where none)] a way to be found; [3, at, lng, lat, region] whether it may sail; [4, region] the day's sky there (what it does to a march).
+/// What the door is asked (`out`): [0] done; [1, at] a thaw; [3, at, lng, lat, region] whether it may sail; [4, region]
+/// the day's sky there (what it does to a march). (`Plan`, a way to be found, is answered in the core: `plan`.)
 enum Pending {
     Thaw,
     Plan,
@@ -305,6 +338,8 @@ pub struct Reads<'a> {
     pub link_b: &'a [i32],
     pub link_offsets: &'a [i32],
     pub link_regions: &'a [i32],
+    /// What each region's ground makes of a kilometre marched (the run's taking's weights: march.js groundPaceOf).
+    pub weights: &'a [f64],
     pub links_drawn: bool,
     /// The formations filed by region, where nothing is filed by squares.
     pub by_offsets: &'a [i32],
@@ -344,6 +379,11 @@ pub struct March {
     pub out: Vec<f64>,
     pub events: Vec<f64>,
     text: Vec<u16>,
+    /// Today's crossings of frozen water (run.iceToday), or None where the run has no ice.
+    pub ice: Option<Vec<Ice>>,
+    /// The ways planned today, in order: [at, the places of its way it had passed, found, ice water, landing, points,
+    /// then each point's lng, lat, then each leg's region] each.
+    pub planned: Vec<f64>,
 }
 
 impl March {
@@ -433,6 +473,7 @@ impl March {
         self.cursor = 0;
         self.phase = Phase::Start;
         self.events.clear();
+        self.planned.clear();
         self.stamp = self.stamp.wrapping_add(1);
     }
 
@@ -506,8 +547,8 @@ impl March {
         (Route { points, regions, landing }, k)
     }
 
-    /// The door's answer to what it was asked: a thaw ([gone, lng, lat]), a way found ([found, then the way as
-    /// read_route reads it]), or whether it sails ([0 it sails, 1 its ships are all carrying others, 2 it may not]).
+    /// The door's answer to what it was asked: a thaw ([gone, lng, lat]), or whether it sails ([0 it sails, 1 its ships
+    /// are all carrying others, 2 it may not]).
     pub fn answer(&mut self, n: &[f64]) {
         self.events.clear();
         let c = self.cursor;
@@ -520,13 +561,6 @@ impl March {
                 self.lng[at] = n[1];
                 self.lat[at] = n[2];
                 self.orders[c].route = None;
-            }
-            Phase::Planned | Phase::LoopPlanned => {
-                let order = &mut self.orders[c];
-                order.route = if n[0] == 1.0 { Some(Self::read_route(n, 1).0) } else { None };
-                order.leg = 0;
-                order.route_goal = Some(self.goal);
-                order.out_bits |= LEG_SET;
             }
             Phase::Embarking => {
                 let order = &mut self.orders[c];
@@ -559,6 +593,11 @@ impl March {
     pub fn go(&mut self, r: &mut Reads) -> bool {
         while self.cursor < self.orders.len() {
             if let Some(pending) = self.step(r) {
+                // (A way is planned here, and the day goes on: march.js planRoute was.)
+                if let Pending::Plan = pending {
+                    self.plan(r);
+                    continue;
+                }
                 self.ask(pending);
                 return true;
             }
@@ -575,7 +614,7 @@ impl March {
         self.out.clear();
         match pending {
             Pending::Thaw => self.out.extend_from_slice(&[1.0, at as f64]),
-            Pending::Plan => self.out.extend_from_slice(&[2.0, at as f64, self.lng[at], self.lat[at], self.region[at] as f64, self.goal[0], self.goal[1], self.onward as f64]),
+            Pending::Plan => {}
             Pending::Embark => self.out.extend_from_slice(&[3.0, at as f64, self.lng[at], self.lat[at], self.region[at] as f64]),
             Pending::Sky => self.out.extend_from_slice(&[4.0, self.sky_asked as f64]),
         }
@@ -729,6 +768,227 @@ impl March {
             return Some(Pending::Plan);
         }
         None
+    }
+
+    /// Where the formation at the cursor may stand (the rules' may_stand; outside the map, anywhere).
+    fn may_stand_at(&self, r: &Reads, c: usize, region: i32) -> bool {
+        let order = &self.orders[c];
+        region < 0 || r.rules.may_stand(self.owner[order.at], order.fig.back, order.bits & TRESPASS != 0, region as usize)
+    }
+
+    /// The way overland for the formation at the cursor (march.js overland): the core's routes kept with the map, through
+    /// the regions it may stand on, each weighed by what its ground makes of a kilometre (`weights`).
+    fn overland(&self, r: &mut Reads, c: usize, from: [f64; 2], start: i32, to: [f64; 2], goal: i32) -> Option<crate::route::Route> {
+        let order = &self.orders[c];
+        let enter = crate::route::Enter::Stands(self.owner[order.at], order.fig.back, order.bits & TRESPASS != 0);
+        let mut ask = crate::route::Ask::new(r.world, Some(r.rules), enter, Some(r.weights), true, r.measure);
+        crate::route::route_kept(&mut ask, from, start, to, goal)
+    }
+
+    /// The regions with a harbour that can be got to overland from one, the nearest first (itself first of all)
+    /// (march.js harbourRegions).
+    fn harbour_regions(&self, r: &Reads, c: usize, start: i32) -> Vec<i32> {
+        let mut found = Vec::new();
+        let mut seen: crate::fast::HashSet<i32> = crate::fast::HashSet::default();
+        seen.insert(start);
+        let mut edge = vec![start];
+        let mut step = 0;
+        while step <= HARBOUR_STEPS && !edge.is_empty() && found.len() < HARBOURS_TRIED {
+            let mut next = Vec::new();
+            for region in &edge {
+                if r.world.sea.by_region.get(*region as usize).is_some_and(|nodes| !nodes.is_empty()) {
+                    found.push(*region);
+                }
+                for link in &r.world.links.of_region[*region as usize] {
+                    let other = r.world.links.across(*link as usize, *region as u32) as i32;
+                    if seen.contains(&other) || !self.may_stand_at(r, c, other) {
+                        continue;
+                    }
+                    seen.insert(other);
+                    next.push(other);
+                }
+            }
+            next.sort_unstable();
+            edge = next;
+            step += 1;
+        }
+        found.truncate(HARBOURS_TRIED);
+        found
+    }
+
+    /// A way that crosses frozen water: overland to a shore, over the ice to another, and overland on (march.js byIce).
+    fn by_ice(&self, r: &mut Reads, c: usize, goal: [f64; 2], land: Option<&crate::route::Route>) -> Option<Planned> {
+        let crossings = self.ice.as_deref().unwrap_or(&[]);
+        if crossings.is_empty() {
+            return None;
+        }
+        let at = self.orders[c].at;
+        let (lng, lat, region) = (self.lng[at], self.lat[at], self.region[at]);
+        let measure = r.measure;
+        let speed = self.era.ice_speed;
+        let mut ends: Vec<(Ice, [f64; 2], [f64; 2], i32, i32, f64)> = Vec::new();
+        for crossing in crossings {
+            for (from, to, start, end) in [(crossing.from, crossing.to, crossing.a, crossing.b), (crossing.to, crossing.from, crossing.b, crossing.a)] {
+                let guess = km_between(lng, lat, from[0], from[1], measure) + crossing.km / speed + km_between(to[0], to[1], goal[0], goal[1], measure);
+                if land.is_some_and(|land| guess >= land.km * ICE_SHORTER) {
+                    continue;
+                }
+                ends.push((*crossing, from, to, start, end, guess));
+            }
+        }
+        ends.sort_by(|one, other| (one.5 - other.5).partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal).then(one.0.a.cmp(&other.0.a)).then(one.0.b.cmp(&other.0.b)));
+        let mut best: Option<Planned> = None;
+        for (crossing, from, to, start, end, _) in ends.into_iter().take(ICE_TRIED) {
+            if !self.may_stand_at(r, c, end) {
+                continue;
+            }
+            let first = if start == region && km_between(lng, lat, from[0], from[1], measure) <= self.era.arrived {
+                Some(crate::route::Route { points: vec![[lng, lat]], regions: Vec::new(), km: 0.0 })
+            } else {
+                self.overland(r, c, [lng, lat], region, from, start)
+            };
+            let Some(first) = first else { continue };
+            let Some(then) = self.overland(r, c, to, end, goal, -1) else { continue };
+            let km = first.km + crossing.km / speed + then.km;
+            if land.is_some_and(|land| km >= land.km * ICE_SHORTER) || best.as_ref().is_some_and(|best| km >= best.km) {
+                continue;
+            }
+            let mut points = vec![[lng, lat]];
+            let mut regions = Vec::new();
+            for leg in 0..first.regions.len() {
+                points.push(first.points[leg + 1]);
+                regions.push(first.regions[leg]);
+            }
+            points.push(to);
+            regions.push(ICE_LEG);
+            for leg in 0..then.regions.len() {
+                points.push(then.points[leg + 1]);
+                regions.push(then.regions[leg]);
+            }
+            best = Some(Planned { points, regions, landing: -1, ice: crossing.water, km });
+        }
+        best
+    }
+
+    /// A way that goes by sea: overland to a harbour, from coast to coast, and overland on from where it lands; one
+    /// already at sea sails from where it is, by the nearest harbour it has open water to (march.js bySea).
+    fn by_sea(&self, r: &mut Reads, c: usize, goal: [f64; 2], afloat: bool) -> Option<Planned> {
+        let at = self.orders[c].at;
+        let (lng, lat, region) = (self.lng[at], self.lat[at], self.region[at]);
+        let goal_region = r.world.places.region_at(goal[0], goal[1]);
+        if goal_region < 0 {
+            return None;
+        }
+        let landings: Vec<i32> = self.harbour_regions(r, c, goal_region).into_iter().filter(|landing| self.may_stand_at(r, c, *landing)).collect();
+        let first = if afloat {
+            let crate::bintree::World { places, links, coasts, sea, .. } = &mut *r.world;
+            let mut ask = crate::sea::Ask { places, links, coasts, measure: r.measure };
+            let at = sea.nearest_harbour(&mut ask, lng, lat, None);
+            if at < 0 {
+                return None;
+            }
+            Some(sea.nodes[at as usize])
+        } else {
+            None
+        };
+        let ports = match first {
+            Some(node) => vec![node.region],
+            None => self.harbour_regions(r, c, region),
+        };
+        for port in &ports {
+            for landing in &landings {
+                let mut points = vec![[lng, lat]];
+                let mut regions: Vec<i32> = Vec::new();
+                let sail = |points: &mut Vec<[f64; 2]>, regions: &mut Vec<i32>, place: [f64; 2]| {
+                    let last = points[points.len() - 1];
+                    if last[0] == place[0] && last[1] == place[1] {
+                        return;
+                    }
+                    points.push(place);
+                    regions.push(SEA_LEG);
+                };
+                if let Some(node) = first {
+                    sail(&mut points, &mut regions, [node.lng, node.lat]);
+                }
+                if port != landing {
+                    let way = {
+                        let crate::bintree::World { places, links, coasts, sea, .. } = &mut *r.world;
+                        let mut ask = crate::sea::Ask { places, links, coasts, measure: r.measure };
+                        sea.sea_way(&mut ask, *port, *landing, Some([lng, lat]), Some(goal), None, None)
+                    };
+                    let Some(way) = way else { continue };
+                    if afloat {
+                        sail(&mut points, &mut regions, way.points[0]);
+                    } else {
+                        let quay = way.points[0];
+                        let Some(ashore) = self.overland(r, c, [lng, lat], region, quay, *port) else { continue };
+                        for leg in 0..ashore.regions.len() {
+                            points.push(ashore.points[leg + 1]);
+                            regions.push(ashore.regions[leg]);
+                        }
+                    }
+                    for leg in 1..way.points.len() {
+                        sail(&mut points, &mut regions, way.points[leg]);
+                    }
+                } else if !afloat {
+                    continue;
+                }
+                if regions.is_empty() {
+                    continue;
+                }
+                let beach = points[points.len() - 1];
+                match self.overland(r, c, beach, *landing, goal, -1) {
+                    Some(inland) => {
+                        for leg in 0..inland.regions.len() {
+                            points.push(inland.points[leg + 1]);
+                            regions.push(inland.regions[leg]);
+                        }
+                    }
+                    // (Where it cannot get on from the beach it has at least landed.)
+                    None => {
+                        points.push(beach);
+                        regions.push(*landing);
+                    }
+                }
+                return Some(Planned { points, regions, landing: *landing, ice: -1, km: f64::NAN });
+            }
+        }
+        None
+    }
+
+    /// A way planned for the formation at the cursor to the goal it makes for (march.js planRoute): overland; in a
+    /// winter that freezes the water, over the ice where that is much the shorter way; else by sea. Kept as its way, and
+    /// handed back with what it had passed (`planned`).
+    fn plan(&mut self, r: &mut Reads) {
+        let c = self.cursor;
+        let at = self.orders[c].at;
+        let goal = self.goal;
+        let afloat = self.region[at] < 0;
+        let land = if afloat { None } else { self.overland(r, c, [self.lng[at], self.lat[at]], self.region[at], goal, -1) };
+        let iced = if afloat || self.ice.is_none() { None } else { self.by_ice(r, c, goal, land.as_ref()) };
+        let planned = match iced {
+            Some(iced) => Some(iced),
+            None => match land {
+                Some(land) => Some(Planned { points: land.points, regions: land.regions, landing: -1, ice: -1, km: land.km }),
+                None => self.by_sea(r, c, goal, afloat),
+            },
+        };
+        self.planned.extend_from_slice(&[at as f64, self.onward as f64, planned.is_some() as u8 as f64]);
+        match &planned {
+            None => self.planned.extend_from_slice(&[-1.0, -1.0, 0.0]),
+            Some(way) => {
+                self.planned.extend_from_slice(&[way.ice as f64, way.landing as f64, way.points.len() as f64]);
+                for point in &way.points {
+                    self.planned.extend_from_slice(point);
+                }
+                self.planned.extend(way.regions.iter().map(|region| *region as f64));
+            }
+        }
+        let order = &mut self.orders[c];
+        order.route = planned.map(|way| Route { points: way.points, regions: way.regions, landing: way.landing });
+        order.leg = 0;
+        order.route_goal = Some(goal);
+        order.out_bits |= LEG_SET | ROUTE_PLANNED;
     }
 
     /// Whether the way it kept is still open to it: every region ahead of it on the way one it may go onto today.

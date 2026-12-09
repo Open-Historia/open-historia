@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    13
+    14
 }
 
 #[unsafe(no_mangle)]
@@ -2361,7 +2361,7 @@ pub unsafe extern "C" fn fc_march_works(taking: *mut Taking, numbers: *const f64
 macro_rules! march_reads {
     ($taking:expr, $rules:expr, $session:expr, $sheet:expr) => {{
         let (session, world) = parts!($session);
-        let Taking { march, measure, seed, ids, link_a, link_b, link_offsets, link_regions, links_drawn, by_offsets, by_list, .. } = unsafe { &mut *$taking };
+        let Taking { march, measure, seed, ids, link_a, link_b, link_offsets, link_regions, links_drawn, by_offsets, by_list, weights, .. } = unsafe { &mut *$taking };
         let reads = crate::march::Reads {
             world,
             ground: &mut session.ground,
@@ -2374,6 +2374,7 @@ macro_rules! march_reads {
             link_b,
             link_offsets,
             link_regions,
+            weights,
             links_drawn: *links_drawn,
             by_offsets,
             by_list,
@@ -2399,6 +2400,51 @@ pub unsafe extern "C" fn fc_march_go_on(taking: *mut Taking, rules: *mut Rules, 
     let (march, mut reads) = march_reads!(taking, rules, session, sheet);
     march.answer(unsafe { list(answer, length) });
     march.go(&mut reads) as i32
+}
+
+/// Today's crossings of frozen water (run.iceToday): `told` 0 where the run has no ice; else [water, a, b, from lng, from
+/// lat, to lng, to lat, km] each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_ice(taking: *mut Taking, told: i32, numbers: *const f64, length: usize) {
+    let march = &mut unsafe { &mut *taking }.march;
+    march.ice = if told == 0 {
+        None
+    } else {
+        Some(unsafe { list(numbers, length) }.chunks_exact(8).map(|n| crate::march::Ice { water: n[0] as i32, a: n[1] as i32, b: n[2] as i32, from: [n[3], n[4]], to: [n[5], n[6]], km: n[7] }).collect())
+    };
+}
+
+/// The ways planned today (march.rs `planned`): how many numbers, at fc_march_planned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_planned_length(taking: *mut Taking) -> usize {
+    unsafe { &*taking }.march.planned.len()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_planned(taking: *mut Taking) -> *const f64 {
+    unsafe { &*taking }.march.planned.as_ptr()
+}
+
+/// Where a formation at sea with nowhere to go makes for (march.js homePort): of the harbours of its own side's (the
+/// rules' together row of `owner` with each region's holder), the nearest it has open water to, a little in from the
+/// quay: at fc_world_numbers, 2 numbers, or 0 for none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_home_port(world: *mut WorldHandle, taking: *mut Taking, rules: *mut Rules, owner: u32, lng: f64, lat: f64) -> usize {
+    let rules = unsafe { &*rules };
+    unsafe {
+        with_sea(world, taking, |sea, ask, out| {
+            out.clear();
+            let table: Vec<u8> = rules.holder.iter().map(|holder| (*holder != 0 && rules.together(owner, *holder)) as u8).collect();
+            let at = sea.nearest_harbour(ask, lng, lat, Some(&table));
+            if at < 0 {
+                return 0;
+            }
+            let port = sea.nodes[at as usize];
+            let inside = ask.coasts[port.region as usize].at;
+            out.extend_from_slice(&globe::point_between(port.lng, port.lat, inside[0], inside[1], 0.1, ask.measure));
+            2
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
