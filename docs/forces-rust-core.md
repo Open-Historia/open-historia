@@ -299,6 +299,8 @@ The whole run, stepping CPU of `eq.mjs` (every day's hashes made, which writes t
 | World at war, 6 days, pair 1 | 65.7 s | 64.4 s | 1.02× |
 | World at war, 6 days, pair 2 | 125.8 s | 121.4 s | 1.04× |
 
+After the one ground engine (`c32d95923`), side by side again, the machine heavily loaded (both runs slowed alike): Mexico 45.2 s fix-all against 40.1 s (1.13×), the world 112.4 s against 106.5 s (1.06×); per-day hashes equal on both.
+
 The ground's own work, a recording's claims and evenings (`kernel.mjs`, best of 3; native by `fc-replay bench`):
 
 | Recording | fix-all JS | wasm, a call a claim | wasm, one call | native |
@@ -311,7 +313,7 @@ The arena's smoke match (`tools/forces-arena/smoke.mjs`) gives the same margins 
 Why the whole run gains little yet: alpha's JavaScript ground grew much faster after stage 1 was measured (quiet ground skips most bands), and the day's loops round the ground (`claimGround`, `settleGround`, `closeNarrow` in taking.js: the regions near each band, the brushes, the nets) are still JavaScript, as is the rest of the day (march, supply, staff). The gains come with the next stages.
 
 - **A freshness check for the committed module** (`50cbed3fa`): `build.mjs` writes into `BUILD.json` a hash of what the module is built from (`scripts/forces-core/sources.mjs`: `crates/forces-core`, the workspace's `Cargo.toml` and `Cargo.lock`, the toolchain's channel; LF line ends). `src/runtime/forces/core/forcesCoreBuild.test.js`, part of the forces suites, makes it again and fails where the module is stale; it also checks the module's bytes against `BUILD.json` and its door's version. No Rust needed.
-- **One ground engine** (this step): the JavaScript tree is gone. `tree/bintree.js` and `core/coreTree.js` are deleted; everything that read a tree reads the core:
+- **One ground engine** (`c32d95923`): the JavaScript tree is gone. `tree/bintree.js` and `core/coreTree.js` are deleted; everything that read a tree reads the core:
   - the map's drawing (`Game/Map/forcesGroundTree.js regionLeaves`): a ground of the core nobody paints, once a map (`fc_region_leaves`: the region cut, its painted leaves made where it is coarser, its leaves and those reaching into it); triangles from codes in one call (`cornersOfCodeBatch`, `forcesTreeShapes.js`, `painted.js outlineOfCells`); a place's code (`painted.js codeOfPlace`, the core's `code_at`);
   - the reports' and the map's reading of kept ground (`tree/saved.js`): a leaf's share of a region (`part_of_code`) and a region's whole (`region_cells_of`) in the core;
   - worlds from before the tree (`oldGround.js`): its records are parsed into numbers (`packOldGround`: owners as numbers, outlines unpacked) and read by the core (`old.rs`, the twin of the old reader: bands, parts, days with their odd places, fills with and without outlines); `convertRecords` lays them into the tree in the core (`Ground::convert`; a tie between holders goes to the first of their names as compared, handed over as a rank by owner); `readOldGround` asks the core for the map and the reports (`holderAt`, `holderOfPlace`, `regions`). Converted, four kinds of old worlds (bands, a shaped band with a part, a day with odd places, fills with and without outlines) write the same ground as fix-all's JavaScript, string for string.
