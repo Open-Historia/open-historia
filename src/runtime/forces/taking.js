@@ -182,7 +182,7 @@ const changeHands = (run, region, taker, by, how) => {
   const captor = captorOf(run, taker, region);
   const againstGroup = Boolean(group) && relations.hostile(taker, group);
   const againstLand = Boolean(land) && relations.hostile(taker, land);
-  const flip = { day: run.day, date: run.dateOf(run.day), regionId: id, name: atlas.regions[region].name, towns: run.townsOf(region), capital: run.capitalIn(region), by, how };
+  const flip = { day: run.day, date: run.dateOf(run.day), regionId: id, name: run.regionName(region), towns: run.townsOf(region), capital: run.capitalIn(region), by, how };
   const before = holders.holder(region);
   if (holders.isGroup(captor)) {
     // A group takes an area: never one of a group it is not at war with.
@@ -218,7 +218,7 @@ const changeHands = (run, region, taker, by, how) => {
   run.level[region] = 0;
   run.networksStale = true;
   run.cutOff.delete(region);
-  run.say({ k: how, region: id, name: atlas.regions[region].name, from: before, to: after, by: taker, towns: run.townsOf(region) });
+  run.say({ k: how, region: id, name: run.regionName(region), from: before, to: after, by: taker, towns: run.townsOf(region) });
   return true;
 };
 
@@ -399,7 +399,7 @@ export const claimGround = (run) => {
     const reach = km + kmBetween(from[0], from[1], to[0], to[1], measure);
     const regions = atlas.regionsNear(from[0], from[1], reach).filter((region) => mayPaint(troop, region) && ground.reaches(region, from, to, km));
     if (regions.length === 0) return;
-    const painted = ground.claim(troop.owner, from, to, km, regions, null, (name) => run.relations.hostile(troop.owner, name)) > 0;
+    const painted = ground.claim(troop.owner, from, to, km, regions, (name) => run.relations.hostile(troop.owner, name)) > 0;
     if (!inner) run.laidToday.push({ owner: troop.owner, troop, from, to, km, side, kind, painted });
   };
   // (Those that painted today, each with the way it went and the breadth it held: the lines among them are swept.)
@@ -921,7 +921,7 @@ const closeRings = (run) => {
     if (run.drawFills) for (const region of made.regions) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[region].id, cells: made.cells.get(region) });
     run.filled.push({ at: run.dateOf(run.day), from: room.holder, to: room.to, regions: ids, whole: [] });
     const first = atlas.regions[made.regions[0]];
-    run.say({ k: "pocket", region: first.id, name: first.name, from: room.holder, to: room.to, regions: ids });
+    run.say({ k: "pocket", region: first.id, name: run.regionName(first.index), from: room.holder, to: room.to, regions: ids });
   }
 };
 
@@ -1330,7 +1330,7 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
       }
       if (fallen.regions.length > 0) run.filled.push(fallen);
       narrow?.forget();
-      run.say({ k: "pocket", region: atlas.regions[area[0].region].id, name: atlas.regions[area[0].region].name, from: start.holder, to, regions: [...new Set(area.map((node) => atlas.regions[node.region].id))] });
+      run.say({ k: "pocket", region: atlas.regions[area[0].region].id, name: run.regionName(area[0].region), from: start.holder, to, regions: [...new Set(area.map((node) => atlas.regions[node.region].id))] });
     }
   }
 };
@@ -1648,7 +1648,7 @@ const narrowReader = (run) => {
     if (fallen.regions.length === 0) return;
     run.filled.push(fallen);
     const first = found.cells[0].region;
-    run.say({ k: "pocket", region: atlas.regions[first].id, name: atlas.regions[first].name, from: found.side, to, regions: fallen.regions });
+    run.say({ k: "pocket", region: atlas.regions[first].id, name: run.regionName(first), from: found.side, to, regions: fallen.regions });
     for (const shape of shapes) edgeOf(to, shape);
   };
   // What a fill leaves of its side's ground at its edge, narrower than the net (the tip of a wedge that ran on past
@@ -1778,6 +1778,29 @@ const narrowReader = (run) => {
     // (A sliver is no news: it falls without a word, as part of the ground round it.)
     if (fallen.regions.length > 0) run.filled.push(fallen);
   };
+  // Small ground of the enemy's the day's bands shut in round a place, that is no band's edge (ground.js closeSpecks):
+  // read as the tree now holds it (ground.js shutAt), exactly shut in by the painter's own ground, and falls by the
+  // pocket rule (fallsAs) as narrow ground does. (Read finely from a place in it, a step of the fine net crosses the
+  // hair of the painter's ground that may shut it in, and finds it open.)
+  const shut = (owner, region, lng, lat) => {
+    const found = ground.shutAt(owner, region, lng, lat, (name) => relations.hostile(owner, name));
+    if (!found) return;
+    const round = new Map([[nameKey(owner), { owner, count: 1, took: found.took }]]);
+    const places = [...found.regions.values()].flat();
+    // (Its side: the one most of it is held in. A pocket of several holders falls as one, by the rule for its first.)
+    const side = found.sides[0];
+    const to = fallsAs(side, round, [...found.regions.keys()], places[places.length >> 1], Math.sqrt(places.length) * net * FINE_OF_NET, found.inside, owner);
+    if (!to) return;
+    const fallen = { at: run.dateOf(run.day), from: side, to, regions: [], whole: [] };
+    for (const [at, starts] of [...found.regions].sort((one, other) => one[0] - other[0])) {
+      const made = ground.fill(to, at, [], found.sides, { starts, within: found.inside });
+      if (!made) continue;
+      fallen.regions.push(atlas.regions[at].id);
+      if (run.drawFills) run.fillsMade.push({ pocket: run.filled.length, region: atlas.regions[at].id, cells: made.cells });
+    }
+    // (A sliver is no news: it falls without a word, as part of the ground round it.)
+    if (fallen.regions.length > 0) run.filled.push(fallen);
+  };
   // Ground the regions' reading found surrounded, in regions with ground taken in them, read again here from its
   // places: what this reading finds closed falls or stands by its rule, and what it finds open is no pocket.
   // Returns "open" where some of it is joined to ground beyond (no pocket), "settled" where all of it was read here,
@@ -1818,7 +1841,7 @@ const narrowReader = (run) => {
     nets.clear();
     fellRound.length = 0;
   };
-  return { look, lookAt, edgeOf, decide, forget, net, quiet, leaveOut };
+  return { look, lookAt, shut, edgeOf, decide, forget, net, quiet, leaveOut };
 };
 
 // The narrow ground a band laid today closed round (narrowReader): looked for all round each band laid today that
@@ -1837,7 +1860,7 @@ const LOOK_FINE = [true, false, false];
 // How far beyond the outermost ring a look reads: the point of the net nearest it, in steps of the net.
 const LOOK_NEAREST = 2;
 const closeNarrow = (run, narrow) => {
-  const { measure } = run.atlas;
+  const { atlas: { measure }, relations } = run;
   const { net, look, lookAt } = narrow;
   run.ground.quietLook();
   // The places round a band that are looked at, each told to `visit(lng, lat, fine)`, in their order.
@@ -1884,6 +1907,11 @@ const closeNarrow = (run, narrow) => {
     }
     eachLook(from, to, km, (lng, lat, fine) => look(owner, lng, lat, fine));
   }
+  // The small ground of anybody's the day left shut in by his enemy's, in the regions changed today and beside them
+  // (ground.js shutToday): read where the tree says it lies (narrowReader shut). The looks round a band are a step of the
+  // net apart along it, and a gap between two bands shorter than that lay between two of them, never read: an islet of
+  // the enemy's inside the front ("no sliver of the enemy's, however small").
+  for (const { owner, region, lng, lat } of run.ground.shutToday((one, other) => relations.hostile(one, other))) narrow.shut(owner, region, lng, lat);
   // Ground its defenders left today: a pocket of it with nobody in it any more falls tonight, as it would have when the
   // enemy next painted beside it. (Read where each formation that went today began its day, and where each that was
   // destroyed or gave up today stood, in a region with ground taken in it: lookAt.)
@@ -1919,7 +1947,7 @@ export const settleGround = (run) => {
         const record = atlas.regions[region];
         // (All but a part of a country outside it, which is that country's still.)
         const outside = bystanderTo(relations, [said.to, holders.holder(region)]);
-        ground.claim(said.to, record.at, record.at, 3 * record.spanKm, [region], null, (name) => !outside(name));
+        ground.claim(said.to, record.at, record.at, 3 * record.spanKm, [region], (name) => !outside(name));
       }
       continue;
     }
@@ -2015,7 +2043,7 @@ export const settleGround = (run) => {
       if (nameKey(holder) === nameKey(before)) continue;
       town.holder = holder;
       if (!holder || !before || !relations.hostile(holder, before)) continue;
-      run.captures.push({ day: run.day, date: run.dateOf(run.day), town: town.name, capital: town.capital, regionId: atlas.regions[region].id, name: atlas.regions[region].name, from: before, to: holder });
+      run.captures.push({ day: run.day, date: run.dateOf(run.day), town: town.name, capital: town.capital, regionId: atlas.regions[region].id, name: run.regionName(region), from: before, to: holder });
       run.say({ k: "town", town: town.name, capital: town.capital, region: atlas.regions[region].id, from: before, to: holder });
     }
   }
@@ -2031,7 +2059,7 @@ export const settleGround = (run) => {
       if (!holder || !relations.hostile(holder, line.owner)) continue;
       line.open[stretch] = 1;
       line.worn[stretch] = 1;
-      run.say({ k: "line-lost", line: line.id, name: line.name, owner: line.owner, stretch, to: holder });
+      run.say({ k: "line-lost", line: line.id, name: line.name, ...(line.before ? { before: line.before } : {}), owner: line.owner, stretch, to: holder });
     }
   }
 };

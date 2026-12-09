@@ -44,8 +44,9 @@
 //                 its id (a country's call-up of no type is raised as its mix is)
 //     parts       [{ due, owner, by, units, order, marks, under }]: parts of formations laid out by a staff or
 //                 the story that wait to step off (deploy.js; partsOf below)
-//     staffs      [{ owner, looked, foes, struck, mobilised }]: what each staff of a country nobody plays last did
-//                 (staff.js; staffsOf below)
+//     staffs      [{ owner, looked, foes, struck, mobilised, last }]: what each staff of a country nobody plays last
+//                 did (staff.js; staffsOf below), and how its war stood at its commander's last look (`last`: { home,
+//                 taken, strength }, planner.js), read by its next look, in this turn or the next
 //     mustered    [name, ...]: who has been given the army it keeps in peace
 //                 (begin.js). Nobody is given one twice: an army that is
 //                 destroyed is not there again the next turn
@@ -151,7 +152,7 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, MARCH_KM, ORDERS_MOST } from "./constants.js";
 import { roleOf } from "./arms.js";
 import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
@@ -159,6 +160,7 @@ import { readCells, writeCells } from "./tree/painted.js";
 import { fleetRecord, fleetsOf } from "./fleets.js";
 import { FULL_READY, wingRecord, wingsOf } from "./wings.js";
 import { emptyTracks, tracksOf } from "./tracks.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 export const FORCES_VERSION = 1;
 export const MODES = Object.freeze(["ease", "station", "defend", "attack", "conquer"]);
@@ -327,8 +329,11 @@ const READ_FROM = new WeakMap();
 // names of the fields; a world's forces passed seven megabytes at the start of a game, and a shared game sends every
 // player its world. As a row, with the fields at the end that say nothing (no name, at ease, ready) left off, one is
 // about a third of that. formationRecord reads a row as it reads a record, and every reader goes through it.
-export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket"]);
-const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0 });
+// The row is every field formationRecord reads and keeps, and nothing else: state.test.js holds the two together, so
+// a field kept in memory cannot be dropped on disk (a beachhead's `beach` once was, and the formation starved after
+// every save). Saves are rows in this order, so a new field only ever goes on the end.
+export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach"]);
+const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "" });
 export const formationRow = (formation) => {
   const row = FORMATION_ROW.map((field) => (field === "mode" ? modeOf(formation) : formation[field]));
   while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && (row[row.length - 1] === undefined || row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]])) row.pop();
@@ -742,6 +747,9 @@ const partsOf = (value) => {
 // mobilisation, staff.js). Each turn's run began with every staff looking on its first day, whenever it had looked
 // last: what a staff had just decided (a withdrawal, a line) was decided again, often otherwise.
 const STAFFS_MOST = 4000;
+// (What a commander's look reads of how the war moved since the last: planner.js LAST_LOOK_NAMES. Named here too, so
+// this file imports nothing of the commander's.)
+const LAST_LOOK = Object.freeze(["home", "taken", "strength"]);
 const staffsOf = (value) => {
   const out = [];
   const seen = new Set();
@@ -752,7 +760,11 @@ const staffsOf = (value) => {
     seen.add(key);
     const record = { owner, looked: clean(entry?.looked, 40), foes: clean(entry?.foes, 2000), struck: clean(entry?.struck, 2000) };
     const mobilised = clean(entry?.mobilised, 40);
-    out.push({ ...record, ...(mobilised ? { mobilised } : {}) });
+    // (How its war stood at its commander's last look, each a share from 0 to 1: all of them, or none.)
+    const last = isRecord(entry?.last) && LAST_LOOK.every((name) => Number.isFinite(Number(entry.last[name])))
+      ? Object.fromEntries(LAST_LOOK.map((name) => [name, Math.max(0, Math.min(1, Number(entry.last[name])))]))
+      : null;
+    out.push({ ...record, ...(mobilised ? { mobilised } : {}), ...(last ? { last } : {}) });
   }
   return out;
 };
@@ -1109,14 +1121,24 @@ export const withArmy = (forces, { owner, name = "", general = "", units = [] } 
   return [READ.has(forces) ? read(next) : next, army];
 };
 
+// What cannot move is given no order to: whether formations of a kind march at all (a garrison does not: MARCH_KM; a
+// troop type's speed is a share of its base kind's pace, so one based on a garrison does not either), and whether an
+// order sends those under it anywhere (all do but a hold or a dig given no place, which stand where they are). One
+// rule, wherever an order is given (withOrder, run.js give): a formation that does not march is left out of an order
+// that sends it anywhere, and an order left with none is not given.
+export const marches = (formation) => (MARCH_KM[formation?.kind] ?? MARCH_KM.infantry).some((km) => km > 0);
+export const sendsAway = (order) => !((order?.kind === "hold" || order?.kind === "dig") && !order.to && !order.path && !order.slots);
+
 // The forces with an order given: [forces, order]. The formations it names (those
 // of an army, where it names one) come under it and leave whatever order they
-// were under; an order left with nobody under it is closed as superseded.
+// were under; an order left with nobody under it is closed as superseded. (Those that do not march are left out of
+// an order that sends them anywhere: marches.)
 export const withOrder = (forces, given, { date = "" } = {}) => {
   const owner = clean(given?.owner);
   const army = clean(given?.army, 40);
   const named = new Set(list(given?.units));
-  const mine = forces.formations.filter((formation) => formation.owner === owner && (named.has(formation.id) || (army && formation.army === army)));
+  const away = sendsAway(given);
+  const mine = forces.formations.filter((formation) => formation.owner === owner && (named.has(formation.id) || (army && formation.army === army)) && (!away || marches(formation)));
   if (mine.length === 0) return [forces, null];
   const next = { ...forces };
   const order = orderRecord({ ...given, id: mint(next, "o"), units: mine.map((formation) => formation.id), issued: given?.issued || date, state: "standing", reason: "", closed: "" });
@@ -1127,7 +1149,7 @@ export const withOrder = (forces, given, { date = "" } = {}) => {
   const followed = new Set(next.formations.map((formation) => formation.order).filter(Boolean));
   next.orders = [
     ...forces.orders.map((other) => ((other.state === "standing" || other.state === "under-way") && !followed.has(other.id)
-      ? { ...other, state: "stopped", reason: "superseded by a later order", closed: date }
+      ? { ...other, state: "stopped", reason: ORDER_REASON_TEXTS.superseded, closed: date }
       : other)),
     order,
   ];

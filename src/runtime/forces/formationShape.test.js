@@ -155,10 +155,22 @@ test("with none picked out, the player's own nearest the shape go: no garrison, 
   assert.ok(two.places.every((place) => [made[0].id, made[1].id, made[2].id].includes(place.unit)));
   // More asked for than there are: all there are.
   assert.equal(planFormation({ shape, forces, player: "Aland", count: 50 }).count, 5);
-  // Picked out: those, whatever they are, and as many as are picked by default.
-  const picked = planFormation({ shape, forces, player: "Aland", picked: [made[4].id, made[5].id, made[8].id] });
-  assert.deepEqual(picked.places.map((place) => place.unit).sort(), [made[4].id, made[5].id].sort(), "the player's own of those picked");
+  // Picked out: those, and as many as are picked by default; but a garrison picked out does not march, and is given no
+  // place (state.js marches).
+  const picked = planFormation({ shape, forces, player: "Aland", picked: [made[4].id, made[5].id, made[8].id, made[0].id] });
+  assert.deepEqual(picked.places.map((place) => place.unit).sort(), [made[4].id, made[0].id].sort(), "the player's own of those picked that march");
   assert.equal(picked.count, 2);
+});
+
+test("the room reckons a march at the formation's troop type's speed, as the engine marches it", () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", lng: 20, lat: 50 },
+    { owner: "Aland", lng: 20, lat: 50, unitType: "fast" },
+  ]);
+  const unitTypes = [{ id: "fast", name: "Fast", base: "infantry", speed: 2 }];
+  const plain = marchDays(forces.formations.find((formation) => formation.id === made[0].id), [21, 50], { era: 2, unitTypes });
+  const fast = marchDays(forces.formations.find((formation) => formation.id === made[1].id), [21, 50], { era: 2, unitTypes });
+  assert.ok(Math.abs(fast - plain / 2) < 1e-9, `${fast} days against ${plain}`);
 });
 
 test("no two formations' ways to their places cross, on a line or round a ring, and the same drawing gives the same places", () => {

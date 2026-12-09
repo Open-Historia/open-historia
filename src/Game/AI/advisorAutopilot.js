@@ -158,6 +158,8 @@ export const advisorAutopilotTurnText = ({ player = "", date = "", kinds = null,
     ...(on.diplomacy ? [] : ["letters, deals and peace"]),
     ...(on.plans ? [] : ["the Projects board"]),
     ...(on.statements || !statements ? [] : ["public statements"]),
+    // (Kept, the army is the player's: no order of the advisor's moves it, and no operation it opens sends it.)
+    ...(on.army || !(on.actions || on.plans) ? [] : ["the army: every order that moves, raises or stands down troops, and every military operation"]),
   ];
   const arms = [...(on.army ? ["army"] : []), ...(on.navy ? ["fleets"] : []), ...(on.air ? ["air force"] : [])];
   const said = (words) => (words.length > 2 ? `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}` : words.join(" and "));
@@ -168,7 +170,7 @@ export const advisorAutopilotTurnText = ({ player = "", date = "", kinds = null,
     ...(on.plans ? ["Open, fund or call off plans on the Projects board in the projects block where the situation calls for it."] : []),
     ...(kept.length ? [`${name} keeps ${said(kept)} in their own hands: carry out and change none of those, though you may say what you would do.`] : []),
     ...(arms.length ? [`${name}'s ${said(arms)} ${arms.length === 1 && arms[0] !== "fleets" ? "is" : "are"} led in the field by the general staff: write no order that moves, raises or stands down troops.`] : []),
-    ...(ask ? [advisorAskDirective({ player: name, peace: on.diplomacy === true, plans: on.plans === true })] : []),
+    ...(ask ? [advisorAskDirective({ player: name, peace: on.diplomacy === true, plans: on.plans === true, army: on.army === true })] : []),
     ...(answered.length ? [
       `[The player's answers] ${name} answered what was asked of them in their own words. Act on each in this reply:`,
       ...answered.map((note) => `- ${note.question ? `Asked: ${note.question} ` : ""}Answered: ${note.answer}`),
@@ -343,8 +345,9 @@ export const advisorQuestionWords = (question) => {
     : `Whether ${question.owner} calls up men beyond the army it keeps in peace, against ${foes}.`;
 };
 
-// What the player answered in their own words, as the order of theirs the next time skip reads: where the advisor's
-// own turn is not still to come this round (GameUI/advisor.jsx answerQuestion).
+// What the player answered in their own words, as the order of theirs the next time skip reads: always for a war's
+// question (the advisor moves no troops), and for any other where the advisor's own turn is not still to come this
+// round (GameUI/advisor.jsx answerQuestion).
 // i18n-ignore: the order as the model reads it.
 export const advisorOwnAnswerOrder = (question, answer) => `${clean(answer)} (My decision on: ${advisorQuestionWords(question)})`;
 // A decision as the advisor's conversation keeps it for the model to read: what was asked, and what was decided.
@@ -362,8 +365,11 @@ export const advisorDecisionLine = (question, answer, note = "") => `[Decision] 
 //                                       next turn to read (otherwise it went another way: an order for the skip)
 //   { read: true }         the advisor has read what the player answered in their own words
 // A war's answer is kept as the decision it is, for the engine to fight by (advisedForces). An answer in the player's
-// own words to a war's question decides it as waiting does (its first choice), so it is not asked every turn. The
-// record it was given comes back where nothing changes.
+// own words to a war's question decides nothing of it: words are no choice, and nothing here reads them for one. They
+// are the player's own order to the next time skip, whose story carries them out with the player's own troops (GameUI/
+// advisor.jsx answerQuestion: advisorOwnAnswerOrder), never a note for the advisor, which moves no troops; the
+// question is taken off the list, and the engine asks it again only where it still would. The record it was given
+// comes back where nothing changes.
 export const applyAutopilotOp = (value, op) => {
   const was = isRecord(value) ? value : {};
   if (!isRecord(op)) return was;
@@ -382,8 +388,8 @@ export const applyAutopilotOp = (value, op) => {
     const other = cut(op.answer.other, OTHER_MAX_CHARS);
     const next = { ...was, questions: questions.filter((entry) => entry !== question) };
     if (question.source === "war") {
-      const choices = WAR_CHOICES[question.kind];
-      const choice = other ? choices[0] : choices.find((entry) => entry === clean(op.answer.choice)) ?? "";
+      if (other) return next;
+      const choice = WAR_CHOICES[question.kind].find((entry) => entry === clean(op.answer.choice)) ?? "";
       if (!choice) return was;
       next.war = { ...(isRecord(was.war) ? was.war : {}), answers: [...warAnswersOf(was).filter((entry) => entry.key !== question.key), { key: question.key, choice }].slice(-WAR_ANSWERS_MOST) };
     } else if (!other && !question.options[Number(op.answer.option)]) return was;
@@ -461,11 +467,12 @@ export const ADVISOR_ASK_FENCE = "ask";
 // its words.
 //   peace   it handles diplomacy: peace is then always the player's to decide
 //   plans   it handles the Projects board: an option may hold projects entries
-export function advisorAskDirective({ player = "", peace = true, plans = true } = {}) {
+//   army    it leads the army: an option's projects may open an operation
+export function advisorAskDirective({ player = "", peace = true, plans = true, army = true } = {}) {
   const name = clean(player) || "the player";
   return [
     `[Large decisions are ${name}'s] Handle the small and middling business yourself, as above. A decision you judge large (one that sets the country on a new course, or that could not be taken back next turn) you do not carry out: you put it to ${name} in one fenced \`\`\`${ADVISOR_ASK_FENCE} block, a JSON array of at most ${ADVISOR_QUESTIONS_A_REPLY} questions, each`,
-    `{"header":"<one or two words>","question":"<the decision, in one sentence>","recommended":<the place of the option you would choose, from 1>,"options":[{"label":"<two to five words>","description":"<one line: what choosing it does>","carryout":[<entries exactly as the carryout block writes them: orders${peace ? ", letters and peace" : ""} only>]${plans ? ',"projects":[<entries exactly as the projects block writes them>]' : ""}}]}`,
+    `{"header":"<one or two words>","question":"<the decision, in one sentence>","recommended":<the place of the option you would choose, from 1>,"options":[{"label":"<two to five words>","description":"<one line: what choosing it does>","carryout":[<entries exactly as the carryout block writes them: orders${peace ? ", letters and peace" : ""} only>]${plans ? `,"projects":[<entries exactly as the projects block writes them${army ? "" : ", none of them an operation"}>]` : ""}}]}`,
     `with two to four options that differ in what they do; an option that does nothing has an empty carryout. Each option holds everything choosing it does, complete: the game carries it out the moment ${name} picks it, with no further word from you, and ${name} may answer in their own words instead.${peace ? ` Peace is always ${name}'s to decide: put it in this block, never in the carryout block.` : ""} Put nothing of a question in this reply's own carryout or projects blocks. Ask nothing ${name} has already been asked and not answered. The block is STRICT JSON, as the carryout block is, and hidden from ${name}; omit it when nothing is large.`,
   ].join("\n");
 }
@@ -474,8 +481,8 @@ export function advisorAskDirective({ player = "", peace = true, plans = true } 
 // are kept (the recommended option first), and why an entry was not taken. `json` is the fence's parsed value: null
 // when there was no block.
 //   idOf     (place) => the question's id; asked, round: the game's date and round
-//   peace, plans   as the directive: what an option may hold
-export const readAdvisorAskBlock = (json, { idOf = (at) => `ask-${at}`, asked = "", round = 0, peace = true, plans = true } = {}) => {
+//   peace, plans, army   as the directive: what an option may hold
+export const readAdvisorAskBlock = (json, { idOf = (at) => `ask-${at}`, asked = "", round = 0, peace = true, plans = true, army = true } = {}) => {
   if (json === null || json === undefined) return { questions: [], problems: [] };
   if (!Array.isArray(json)) return { questions: [], problems: ["The questions block was not a list, so nothing was asked."] };
   const questions = [];
@@ -490,7 +497,8 @@ export const readAdvisorAskBlock = (json, { idOf = (at) => `ask-${at}`, asked = 
         // (Held to what an option may hold by its entries' kind, a closed list: advisorCarryOut.js reads each when
         // it is carried out.)
         carryout: list(option.carryout).filter((entry) => isRecord(entry) && (fold(entry.kind) === "order" || (peace && (fold(entry.kind) === "letter" || fold(entry.kind) === "peace")))),
-        projects: plans ? list(option.projects).filter(isRecord) : [],
+        // (No operation, with the army kept in the player's own hands: advisorProjectsOfReply.)
+        projects: plans ? list(option.projects).filter((entry) => isRecord(entry) && (army || !opensOperation(entry))) : [],
       },
     }));
     // The recommended option first, and marked: its place is counted from 1.
@@ -522,6 +530,67 @@ export const advisorKindsOfReply = (carryOut, { kinds = null, ask = false } = {}
     else deeds.push(deed);
   }
   return { orders, deeds, peace, problems: list(carryOut?.problems) };
+};
+
+// Whether a projects block's entry opens a military operation (or makes an entry one): an operation with a place on
+// the map sends the country's troops (runtime/forces/operations.js). By the entry's kind alone.
+export const opensOperation = (op) => {
+  if (!isRecord(op)) return false;
+  const verb = fold(op.op);
+  const body = verb === "create" ? (isRecord(op.project) ? op.project : op) : (isRecord(op.patch) ? op.patch : isRecord(op.project) ? op.project : op);
+  return (verb === "create" || verb === "update") && fold(body?.kind) === "operation";
+};
+
+// A reply's projects block held to who leads the army (the Army switch is the one gate on the player's troops):
+//   ops      the block's entries (extractProjectBlocks)
+//   kinds    advisorAutopilotKinds; ask: the large decisions are the player's
+// With the army kept in the player's own hands, an operation the advisor would open is not opened (`refused`, the
+// entries): it would send their troops. With the army handed over and the large decisions the player's, each is put
+// to them instead (`operations`, for askOfOperation), as an offensive of the engine's own is. Every other entry
+// stands (`ops`). By each entry's kind alone.
+export const advisorProjectsOfReply = (ops, { kinds = null, ask = false } = {}) => {
+  const on = kinds && typeof kinds === "object" ? kinds : kindsOf({});
+  const kept = [];
+  const operations = [];
+  const refused = [];
+  for (const op of list(ops)) {
+    if (!opensOperation(op)) kept.push(op);
+    else if (!on.army) refused.push(op);
+    else if (ask) operations.push(op);
+    else kept.push(op);
+  }
+  return { ops: kept, operations, refused };
+};
+
+// An operation the advisor would open, as the question it is put to the player as: its first option opens it (what
+// the advisor would do), its second does nothing. The words are the panel's (`words`: { header, question, open,
+// openNote, wait, waitNote }, in the player's language).
+export const askOfOperation = (op, { id = "", asked = "", round = 0, words = {} } = {}) => questionOf({
+  id,
+  source: "advisor",
+  header: words.header,
+  question: words.question,
+  recommended: true,
+  asked,
+  round,
+  options: [
+    { label: words.open, description: words.openNote, does: { projects: [op] } },
+    { label: words.wait, description: words.waitNote, does: {} },
+  ],
+});
+
+// The name an operation's entry gives itself, for its question's words ("" where it gives none).
+export const operationNameOf = (op) => clean((isRecord(op?.project) ? op.project : op)?.name);
+
+// Whether an order of the player's queue commands their own troops when a time skip resolves it (gameplay.js
+// orderOwners: forcesTurn.js forcesMoments `commander`): every order the player gave; one the advisor gave on its
+// own only where its player has handed it the army (the Army switch, the one gate on their troops). Off, the
+// story's troop lines for that order are refused as any country's a player commands (storyOrders.js).
+//   owner   the country whose order it is (a shared game's seat, by its menu)
+export const orderCommandsTroops = (action, game, owner = "") => {
+  if (action?.byAdvisor !== true) return true;
+  const menu = autopilotRecordOf(game, owner);
+  return menu.on === true && kindsOf(menu).army === true;
 };
 
 // A peace the advisor would have put, as the question it is put to the player as: its first option offers those

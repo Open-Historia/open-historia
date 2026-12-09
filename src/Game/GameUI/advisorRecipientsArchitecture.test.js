@@ -39,7 +39,8 @@ test("Chief and minister Actions require player review, unless the reply carries
   // validated here; only the carry-out ones are approved by the reply itself,
   // through the same approval as Proceed (AI/advisorCarryOut.js).
   assert.match(ui, /reviewAdvisorActionProposals\(reviewedOps, replyId,/);
-  assert.match(ui, /byAdvisor: true,/);
+  // The advisor's own carry-out is marked as its own; an option the player picks is the player's (advisorActionByAdvisor.test.js).
+  assert.match(ui, /byAdvisor = true \}\) =>/);
   assert.match(ui, /await readJson\(JSON_URLS\.actions, \{ force: true \}\)/);
   assert.match(ui, /await approveAdvisorAction\(/);
   assert.match(ui, /onDiscussAction=\{handleDiscussAction\}/);

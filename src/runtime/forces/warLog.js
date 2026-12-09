@@ -122,7 +122,9 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
       if (war && clean(said.name)) moment(war, { d: clean(said.date), k: "ring", s: sideIn(war, said.to), at: clean(said.name) });
     } else if (said?.k === "line-lost") {
       const war = warBetween(live, said.to, said.owner);
-      if (war && clean(said.name)) moment(war, { d: clean(said.date), k: "breached", s: sideIn(war, said.to), at: clean(said.name) });
+      // (A line a staff asked for is told by the place it stands before.)
+      const at = clean(said.name) || clean(said.before);
+      if (war && at) moment(war, { d: clean(said.date), k: "breached", s: sideIn(war, said.to), at });
     }
   }
   for (const battle of list(result.battles)) {
@@ -161,7 +163,7 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
     const key = `${clean(war?.id, 64)}|${path.o}|${path.p}`;
     if (!war || struck.has(key)) continue;
     struck.add(key);
-    moment(war, { d: clean(result.dateOf?.(path.d) ?? date), k: "bombed", s: sideIn(war, path.o), at: clean(path.p) });
+    moment(war, { d: clean(list(result.dates)[path.d] ?? date), k: "bombed", s: sideIn(war, path.o), at: clean(path.p) });
   }
   // What each side lost, in men: a country's losses count in every war it is in.
   for (const loss of list(result.losses)) {

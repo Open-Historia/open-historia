@@ -25,7 +25,7 @@ import { LINE_DAYS } from "../../runtime/forces/constants.js";
 import { addGameDays, formatGameDateReadable } from "../../runtime/gameDates.js";
 import { SAFE_BOTTOM, SAFE_LEFT } from "../../runtime/mobileUi.js";
 import { normalizeFortifications } from "../../runtime/warGeography.js";
-import { lineColour, stillBuilding } from "../Map/warRoomMarks.js";
+import { lineColour, lineNameOf, stillBuilding } from "../Map/warRoomMarks.js";
 import { useWarRoom } from "../Map/warRoomStore.js";
 import { AMBER, BONE, BONE_SOFT, BRASS, STEEL, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 
@@ -189,7 +189,7 @@ export const LinesList = ({ world, country, gameDate, locked, onStop }) => {
         return (
           <div key={line.id} data-oh-war-room-line={line.id} style={{ ...trayStyle(false), borderLeft: `3px solid ${lineColour(line.level)}`, marginTop: "0.3rem", padding: "0.4rem 0.5rem" }}>
             <div style={{ fontSize: "0.8rem", fontWeight: 700 }}>
-              {line.name ? <span data-no-translate>{line.name}</span> : <LevelWord level={line.level} />}
+              {lineNameOf(line) ? <span data-no-translate>{lineNameOf(line)}</span> : <LevelWord level={line.level} />}
             </div>
             <div style={softText}>
               Level {line.level} · {km} km

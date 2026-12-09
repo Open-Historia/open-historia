@@ -61,3 +61,33 @@ test("the Actions board and the advisor's cards draw the advisor's orders in its
   const look = readFileSync(new URL("./advisorDoneLook.js", import.meta.url), "utf8");
   assert.match(look, /rgba\(43,193,243,/, "the accent, #2bc1f3");
 });
+
+// An option of the advisor's question the player PICKS (ask mode) is the player's own decision: its orders are not
+// marked as the advisor's, so with the Army switch off they still move the player's troops. Only an order the
+// advisor queued by itself is gated (AI/advisorAutopilot.js orderCommandsTroops), in single player and on a host.
+test("an option the player picks is the player's own order and moves troops with Army off; one the advisor queues by itself does not", async () => {
+  const { orderCommandsTroops, withAdvisorAutopilot, withAdvisorAutopilotKind } = await import("../AI/advisorAutopilot.js");
+  const { hostRequestForProposal } = await import("./advisorActionApproval.js");
+  const { PLAYER_REQUESTS } = await import("../../multiplayer/game/messages.js");
+  const { validate } = await import("../../multiplayer/protocol/validate.js");
+  const armyKept = withAdvisorAutopilotKind(withAdvisorAutopilot({ country: "Syldavia" }, true), "army", false);
+  const picked = planApprovedAdvisorAction([], create, normalizeActionEntry, { byAdvisor: false }).next[0];
+  const queued = planApprovedAdvisorAction([], create, normalizeActionEntry, { byAdvisor: true }).next[0];
+  assert.equal(orderCommandsTroops(picked, armyKept, "Syldavia"), true, "the player's pick moves their troops");
+  assert.equal(orderCommandsTroops(queued, armyKept, "Syldavia"), false, "the advisor's own does not");
+  // The panel: a picked option's orders are approved as the player's, with no advisor's mark on them.
+  const advisor = readFileSync(new URL("./advisor.jsx", import.meta.url), "utf8");
+  const answer = advisor.slice(advisor.indexOf("const answerQuestion = async"), advisor.indexOf("useEffect(() => { messagesRef.current = messages; }, [messages]);"));
+  assert.match(answer, /proposals = reviewed\.proposals;/);
+  assert.doesNotMatch(answer, /byAdvisor: true/);
+  assert.match(answer, /await carryOutReply\(\{ threadId: CHIEF_ADVISOR_THREAD, replyId, proposals, deeds, round, leftCampaign, byAdvisor: false \}\);/);
+  assert.match(advisor, /const carryOutReply = async \(\{ threadId, replyId, proposals, deeds, round, leftCampaign, byAdvisor = true \}\)/);
+  // A shared game: the host is told which orders the advisor queued by itself, and keeps the mark.
+  const [kind, request] = hostRequestForProposal(create, { byAdvisor: true });
+  assert.equal(kind, "order");
+  assert.equal(request.byAdvisor, true);
+  assert.equal("byAdvisor" in hostRequestForProposal(create)[1], false, "a pick or a Proceed is the player's");
+  assert.equal(validate(PLAYER_REQUESTS.order, { t: "order", id: "0123456789abcdef", ...request }).ok, true);
+  const host = readFileSync(new URL("../../multiplayer/host/gameHost.js", import.meta.url), "utf8");
+  assert.match(host, /\.\.\.\(byAdvisor === true \? \{ byAdvisor: true \} : \{\}\),\s+ownerCode: seat\.country,/);
+});

@@ -109,7 +109,10 @@ test("an old game is fought with the figures it had: the North Sea of 1916 fight
   // (Fought with the carried-over types and nothing read off a date, this run was the era tables' own battle for battle
   // when ships became types (commit 34e2f84b1: d0, d14 United Kingdom; d28, d31, d45 Germany; d49 United Kingdom; the
   // blockade 0.594). Since then a fleet fights only what its side has found, and a staff sweeps for an enemy it has not:
-  // the figures are the same, the battles are those of fleets that must find each other first.)
+  // the figures are the same, the battles are those of fleets that must find each other first. And since each fleet
+  // is ordered from its own port (jointStaff.js), Britain's escorts keep their own North Sea ports instead of being
+  // sent to the harbour nearest London on the far coast, find the U-boats lying off Dover and drive them off for a
+  // while: the blockade is pressed the less, some 0.2.)
   const layout = ["UUU~~~~~~~DDDD", "UUU~~~~~~~DDDD", "UUU~~~~~~~GGGG", "UUU~~~~~~~GGGG", "UUU~~~~~~~GGGG"];
   const world = worldOf({ layout, legend: { U: "United Kingdom", G: "Germany", D: "Denmark" }, step: 1, west: 20, north: 57, wars: [war("Germany", "United Kingdom")], seas: [{ name: "North Sea", aliases: [], point: [26.5, 55.5] }], era: 2, stock: 10 });
   for (let row = 0; row < 5; row += 1) for (const col of [0, 1]) world.stand("United Kingdom", row, col);
@@ -132,7 +135,7 @@ test("an old game is fought with the figures it had: the North Sea of 1916 fight
   const result = run.result();
   assert.ok(result.seas.battles.length >= 3, "the fleets found each other and fought");
   assert.equal(result.seas.blockades[0]?.country, "United Kingdom", "the U-boats pressed their blockade");
-  assert.ok(result.seas.blockades[0].pressure > 0.3);
+  assert.ok(result.seas.blockades[0].pressure > 0.15);
   assert.ok(result.forces.fleets.every((fleet) => fleet.unitType), "every fleet is of one of the types written into the save");
   // (The same world and orders fight the same war.)
   const again = world.begin();

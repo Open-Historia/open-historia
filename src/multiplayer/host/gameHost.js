@@ -65,7 +65,8 @@ import { armySizeOf } from "../../runtime/forces/muster.js";
 import { frontWorldReaders } from "../../Game/AI/frontTurn.js";
 import { getActiveFeatures, isFeatureEnabled, transportMediaOf } from "../../runtime/gameFeatures.js";
 import { transportFiguresOf } from "../../runtime/militaryStats.js";
-import { eraSettingOf } from "../../runtime/warSettings.js";
+import { eraSettingOf, warSettingsOf } from "../../runtime/warSettings.js";
+import { menOfPeople } from "../../Game/AI/forcesTurn.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
@@ -1395,7 +1396,7 @@ export const createGameHost = ({
       round.revealedBy(seat.country, message.round);
       return "";
     },
-    order: async (connection, { text, ref, title, source, kind, invitees, chatStarter }, seat, { store }) => {
+    order: async (connection, { text, ref, title, source, kind, invitees, chatStarter, byAdvisor }, seat, { store }) => {
       if (!started()) return "Orders are taken while a round is being planned.";
       const body = clean(text).slice(0, ORDER_MAX_CHARS);
       if (!body) return "An order needs words.";
@@ -1431,6 +1432,9 @@ export const createGameHost = ({
           text: body,
           rawInput: body,
           ...(chat ? { invitees: invited, chatStarter: clean(chatStarter).slice(0, ORDER_MAX_CHARS) } : {}),
+          // (Queued by the seat's advisor by itself: it commands the seat's troops only where its player handed it the
+          // army, Game/AI/advisorAutopilot.js orderCommandsTroops.)
+          ...(byAdvisor === true ? { byAdvisor: true } : {}),
           ownerCode: seat.country,
           createdAt: new Date(now()).toISOString(),
         }];
@@ -1615,9 +1619,12 @@ export const createGameHost = ({
       if (!sent) return "Nothing was asked.";
       let refusal = "";
       await store.updateForces(({ world, game }) => {
-        const fieldable = sent.op === "callup" ? armySizeOf(frontWorldReaders(world, { groups: isFeatureEnabled(features ?? getActiveFeatures(), "groups") }).strengthOf(seat.country)) : 0;
+        // (A call-up: as many as the seat's country can field, and its people can give: forces/ops.js reserveLeft.)
+        const readers = sent.op === "callup" ? frontWorldReaders(world, { groups: isFeatureEnabled(features ?? getActiveFeatures(), "groups") }) : null;
+        const fieldable = readers ? armySizeOf(readers.strengthOf(seat.country)) : 0;
+        const men = readers ? menOfPeople(readers, { military: warSettingsOf(world).mechanics.military === true })(seat.country) : Infinity;
         // (An order one of the seat's own generals gave for it is told as his: that, or the seat's own, and nothing else.)
-        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, by: general === true ? "general" : "player", era: eraOf(clean(game?.gameDate), eraSettingOf(world)), atWar: atWarWith(world?.wars, seat.country), unitTypes: armsOf(world, { era: eraOf(clean(game?.gameDate), eraSettingOf(world)), date: clean(game?.gameDate) }).unitTypes });
+        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, men, by: general === true ? "general" : "player", era: eraOf(clean(game?.gameDate), eraSettingOf(world)), atWar: atWarWith(world?.wars, seat.country), unitTypes: armsOf(world, { era: eraOf(clean(game?.gameDate), eraSettingOf(world)), date: clean(game?.gameDate) }).unitTypes });
         if (result.error) {
           refusal = result.error;
           return null;

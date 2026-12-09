@@ -85,3 +85,22 @@ test("a missile-age carrier group against a coast with shore missiles and surfac
   assert.ok(!wing || wing.strength < 100, "and the SAMs over the target hurt it");
   assert.ok((result.at(target.id)?.strength ?? 0) < 100, "what got through hit the troops");
 });
+
+test("nothing is shelled, nor drawn, at a place no enemy holds: at peace, or of a country it is not at war with, a bombardment is over", () => {
+  const shell = (wars) => {
+    const world = worldOf({ layout: ["AAA~~", "AAA~~", "III~~"], legend, step: 1, wars });
+    const ship = world.fleet("Aland", 2, 3, { unitType: id("Battleship"), kind: "capital" });
+    world.forces.fleets.find((entry) => entry.id === ship.id).order = { kind: "bombard", to: world.place(2, 2), by: "player", state: "standing" };
+    world.stand("Isla", 2, 2);
+    const result = world.run(4, input);
+    return { paths: (result.forces.paths ?? []).filter((path) => path.k === "bombard"), order: result.forces.fleets.find((entry) => entry.id === ship.id).order };
+  };
+  const peace = shell([]);
+  assert.deepEqual(peace.paths, [], "nothing drawn into a neighbour at peace");
+  assert.equal(peace.order.state, "stopped");
+  assert.match(peace.order.reason, /no enemy/);
+  const elsewhere = shell([war("Aland", "Borduria")]);
+  assert.deepEqual(elsewhere.paths, [], "nor into a country it is not at war with");
+  const atWar = shell([war("Aland", "Isla")]);
+  assert.ok(atWar.paths.length > 0, "at war it shells");
+});

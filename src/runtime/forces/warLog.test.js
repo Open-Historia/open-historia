@@ -55,6 +55,18 @@ test("each turn's run is kept war by war: towns, regions taken whole, rings clos
   assert.equal(logForcesWars(null, { wars: [], result: turn }), null);
 });
 
+// A place struck from the air is told on the day it was struck, by the result's own dates: it was dated by a way of
+// asking the result carried, which the land war's worker could not send, and every strike of a skip fought there was
+// dated its last day.
+test("a place struck from the air is a moment on the day it was struck, wherever the war was fought", () => {
+  const result = structuredClone({
+    dates: ["1941-06-01", "1941-06-02", "1941-06-03", "1941-06-04"],
+    forces: { paths: [{ d: 1, k: "strike", o: "Aland", v: "Borduria", r: "hit", p: "Brod" }, { d: 2, k: "bombard", o: "Borduria", v: "Aland", r: "hit", p: "Alna" }, { d: 2, k: "strike", o: "Aland", v: "Borduria", r: "missed", p: "Brod" }] },
+  });
+  const log = logForcesWars(null, { wars: [war], result, date: "1941-06-04" });
+  assert.deepEqual(log.w1.moments.map((moment) => [moment.d, moment.k, moment.s, moment.at]), [["1941-06-02", "bombed", 0, "Brod"], ["1941-06-03", "bombed", 1, "Alna"]]);
+});
+
 test("a battle at sea won is a moment of the war it was fought in, by the side that won it, with the fleets it sank", () => {
   const battle = (over) => ({ id: "sea:1941-06-09:0", date: "1941-06-09", place: "in the Baltic", warId: "w1", sides: [["Borduria"], ["Aland"]], fleets: [[{ name: "B1", owner: "Borduria", sunk: true }], [{ name: "A1", owner: "Aland" }, { name: "A2", owner: "Aland", sunk: true }]], winner: 1, ...over });
   const seas = { battles: [

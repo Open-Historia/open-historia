@@ -54,6 +54,9 @@ const Moment = ({ moment, names }) => {
   const enemy = <Who name={names[1 - moment.s] ?? ""} />;
   const at = <Place at={moment.at} />;
   switch (moment.k) {
+    // ("offensive" and "counter", and "the whole line", are written only by the battlefields' engine
+    // (runtime/fronts/engine.js), never by the forces engine's war log (runtime/forces/warLog.js): kept for the war
+    // logs of games played on it.)
     case "offensive": return moment.at === "the whole line" ? <>{who} went over to the attack along the whole line.</> : <>{who} went over to the attack in the <Place at={moment.at} />.</>;
     case "counter": return <>{who} answered a breakthrough at {at} with a counter-offensive.</>;
     case "city": return moment.capital ? <>{who} took {at}, a capital.</> : <>{who} took {at}.</>;

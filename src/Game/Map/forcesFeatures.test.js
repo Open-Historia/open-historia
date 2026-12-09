@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyForces, withFormations, withOrder } from "../../runtime/forces/state.js";
 import { readFileSync } from "node:fs";
-import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, armyFeatures, formationFeatures, groundFeatures, orderFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, armyFeatures, formationFeatures, groundFeatures, orderFeatures } from "./forcesFeatures.js";
 import { forcesGroundSettled, getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { getForcesGroundIds, getGroundWantedIds, resetFrontGroundForTest, setForcesGroundIds, setGroundWantedIds, subscribeForcesGroundIds } from "./frontGround.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
@@ -140,12 +140,6 @@ test("the ground taken is drawn part by part: filled only where the map has hidd
   assert.deepEqual(some.outlines.features[0].properties, { group: "The Rising", color: "group:The Rising" });
   assert.equal(some.outlines.features[0].geometry.coordinates.length, 2);
   assert.equal(groundFeatures([]).fills.features.length, 0);
-});
-
-test("the player's ground with no supply line laid in full is shaded, a region each", () => {
-  const data = supplyFeatures({ r1: 0.25, r2: 0, r3: 0.9 }, { holds: (id) => id !== "r3", polygonsOf: (id) => (id === "r2" ? null : [[[[0, 0], [1, 0], [1, 1], [0, 0]]]]) });
-  assert.deepEqual(data.features.map((feature) => feature.properties), [{ region: "r1", level: 0.25 }], "its own, and only where the map has the shape");
-  assert.equal(supplyFeatures(null).features.length, 0);
 });
 
 test("the regions drawn here are told to the political map beside the battlefields', and their shapes worked out once", async () => {

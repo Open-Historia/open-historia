@@ -4,12 +4,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { AIR_INTERDICT, AIR_SUPPORT } from "./airWar.js";
-import { airlift, airliftMost, yearOf } from "./air.js";
+import { airlift, airliftMost, storyBomb, yearOf } from "./air.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
 import { forceOrderLine, readForceOrder } from "../forceOrders.js";
 import { normalizeUnitTypes } from "../unitTypes.js";
 import { setTypes } from "../unitTypeSets.js";
 import { war, worldOf } from "./testKit.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 const legend = { A: "Aland", B: "Borduria", I: "Isla" };
 const land = () => ["AAAABBBB", "AAAABBBB", "AAAABBBB"];
@@ -175,6 +176,16 @@ test("a formation crosses the sea only carried: with no ships to spare it waits 
   assert.equal(voyage({ seaWorthOf: () => 0 }), 0);
 });
 
+test("a formation at the quay of a country with no ships at all is stuck there, and its order is given up saying why", () => {
+  const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+  const troops = [world.stand("Aland", 0, 1), world.stand("Aland", 2, 1)];
+  const order = world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(1, 10)] });
+  const result = world.run(12, { navies: true, players: ["Aland"] });
+  const given = result.order(order.id);
+  assert.equal(given.state, "stopped");
+  assert.equal(given.reason, ORDER_REASON_TEXTS.noShips);
+});
+
 test("troops at sea are caught by the enemy's aircraft that reach and find them, the more by those sent against shipping, the less with cover", () => {
   const crossing = (wings) => {
     const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
@@ -296,4 +307,116 @@ test("the designer's airfields: one added where there is no town, a town's taken
   // In a run the designer's marks are the airfields too: a wing whose field is taken goes to the added one.
   const run = world.begin({ ...input({ players: ["Aland", "Borduria"] }), airfields: marks });
   assert.deepEqual((await import("./airWar.js")).nearestAirfield(run, "Aland", [21.4, 50.4]), [21.5, 50.5]);
+});
+
+test("an event's strike is flown that day only: the mission is done that evening and the wing is its staff's again", () => {
+  const world = worldOf({ layout: ["AAABBB", "AAABBB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const wing = world.wing("Aland", 0, 0, { unitType: id("Bomber"), kind: "bomber" });
+  for (let at = 0; at < 4; at += 1) world.stand("Borduria", at % 2, 4 + (at % 2));
+  const run = world.begin(input({ players: ["Aland", "Borduria"] }));
+  assert.equal(storyBomb(run, { owner: "Aland", place: { at: world.place(0, 4) }, count: 1 }), true);
+  const flown = [];
+  for (let day = 0; day < 6; day += 1) {
+    run.step();
+    const now = run.wings.find((entry) => entry.id === wing.id);
+    if (now.flew) flown.push(day);
+    assert.notEqual(now.mission?.state, "standing", `day ${day}: the strike stands no more`);
+  }
+  assert.deepEqual(flown, [0], "flown on its day");
+  const result = run.result();
+  assert.deepEqual((result.forces.paths ?? []).filter((path) => path.k === "strike").map((path) => path.d), [0]);
+  const kept = result.forces.wings.find((entry) => entry.id === wing.id);
+  assert.equal(kept.mission.state, "done");
+  assert.ok(kept.ready > 90, `rested since: ${kept.ready}`);
+});
+
+test("an airlift takes up only formations within reach of a transport wing's base, to a place within its reach, and the wing flies the sortie", () => {
+  const lifter = normalizeUnitTypes([{ name: "Short lifter", base: "air", role: "transport", range: 600, carries: { what: "troops", count: 3 } }]);
+  // Aland's lifter at the far west of a long land; its formations at the east end of it; Borduria far over the sea.
+  const world = worldOf({ layout: ["AAAAAAAAAA" + "~".repeat(28) + "BB"], legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const wing = world.wing("Aland", 0, 0, { unitType: lifter[0].id, kind: "transport" });
+  const far = world.stand("Aland", 0, 9);
+  const near = world.stand("Aland", 0, 2);
+  const run = world.begin({ arms: false, unitTypes: lifter, players: ["Aland", "Borduria"] });
+  const overSea = { region: world.region(0, 39), at: world.place(0, 39) };
+  const refused = airlift(run, "Aland", run.troops.filter((troop) => troop.id === far.id), overSea);
+  assert.equal(refused.flown.length, 0, "2,000 km over the sea is beyond its reach");
+  assert.match(refused.reason, /within reach/);
+  const inland = { region: world.region(0, 5), at: world.place(0, 5) };
+  assert.equal(airlift(run, "Aland", run.troops.filter((troop) => troop.id === far.id), inland).flown.length, 0, "nor are formations beyond its reach taken up");
+  const sent = airlift(run, "Aland", run.troops.filter((troop) => troop.id === near.id), inland);
+  assert.equal(sent.flown.length, 1);
+  run.step();
+  const flown = run.wings.find((entry) => entry.id === wing.id);
+  assert.ok(flown.ready < 100, `the wing flew a sortie: ready ${flown.ready}`);
+  assert.equal(run.troops.find((troop) => troop.id === near.id).region, world.region(0, 5));
+});
+
+test("an aircraft type based anywhere lies where it is sent on its side's own ground; one based at airfields at the field nearest", () => {
+  const drones = normalizeUnitTypes([
+    { name: "Drone", base: "air", role: "strike", range: 600, basing: "anywhere", weapons: [hit("troops", 0.5)] },
+    { name: "Plane", base: "air", role: "strike", range: 600, weapons: [hit("troops", 0.5)] },
+  ]);
+  const world = worldOf({ layout: ["AAAABBBB"], legend, step: 1, wars: [war("Aland", "Borduria")], cities: [{ name: "Town", lng: 20.5, lat: 51.5, population: 50000, capital: true }] });
+  const drone = world.wing("Aland", 0, 0, { unitType: drones[0].id, kind: "strike" });
+  const plane = world.wing("Aland", 0, 0, { unitType: drones[1].id, kind: "strike" });
+  const run = world.begin({ arms: false, unitTypes: drones, players: ["Aland", "Borduria"] });
+  const field = world.place(0, 3, 0.3, 0.2);
+  assert.equal(run.rebaseWing(run.wings.find((wing) => wing.id === drone.id), { to: field }), true);
+  assert.deepEqual([run.wings.find((wing) => wing.id === drone.id).baseLng, run.wings.find((wing) => wing.id === drone.id).baseLat], field);
+  assert.equal(run.rebaseWing(run.wings.find((wing) => wing.id === plane.id), { to: field }), true);
+  assert.notDeepEqual([run.wings.find((wing) => wing.id === plane.id).baseLng, run.wings.find((wing) => wing.id === plane.id).baseLat], field, "the plane goes to an airfield");
+  assert.equal(run.rebaseWing(run.wings.find((wing) => wing.id === drone.id), { to: world.place(0, 6) }), true);
+  assert.ok(run.wings.find((wing) => wing.id === drone.id).baseLng < world.place(0, 4)[0], "never on the enemy's ground");
+});
+
+test("a hidden aircraft type is found and fought only by what finds the hidden: the fighters and flak that set on a plain bomber let it through", () => {
+  const stealthy = normalizeUnitTypes([
+    { name: "Fighter", base: "air", role: "fighter", range: 600, weapons: [hit("aircraft", 1.2)], sees: { aircraft: 150 } },
+    { name: "Bomber", base: "air", role: "bomber", range: 900, weapons: [hit("troops", 1)] },
+    { name: "Stealth bomber", base: "air", role: "bomber", range: 900, seen: "hidden", weapons: [hit("troops", 1)] },
+    { name: "Hunter", base: "air", role: "fighter", range: 600, weapons: [hit("aircraft", 1.2)], sees: { aircraft: 150, submarines: 150 } },
+    { name: "Flak", base: "garrison", weapons: [hit("aircraft", 2, 20)], ground: 0 },
+  ]);
+  const of = (name) => stealthy.find((type) => type.name === name).id;
+  const raid = (kind, defender) => {
+    const world = worldOf({ layout: land(), legend, step: 1, wars: [war("Aland", "Borduria")] });
+    world.stand("Borduria", 1, 6);
+    world.stand("Borduria", 1, 6, { unitType: of("Flak"), kind: "garrison" });
+    const bomber = world.wing("Aland", 1, 0, { unitType: of(kind), kind: "bomber", mission: mission("strike", world.place(1, 6)) });
+    for (let at = 0; at < 2; at += 1) world.wing("Borduria", 1, 7, { unitType: of(defender), mission: mission("patrol", world.place(1, 6)) });
+    const result = world.run(3, { arms: false, unitTypes: stealthy, players: ["Aland", "Borduria"] });
+    return result.forces.wings.find((wing) => wing.id === bomber.id)?.strength ?? 0;
+  };
+  const plain = raid("Bomber", "Fighter");
+  const hidden = raid("Stealth bomber", "Fighter");
+  const hunted = raid("Stealth bomber", "Hunter");
+  assert.ok(plain < 100, `the plain bomber is hurt: ${plain}`);
+  assert.equal(hidden, 100, "the hidden one is not found, nor fired on");
+  assert.ok(hunted < 100, `by fighters that find the hidden it is: ${hunted}`);
+});
+
+test("troops at sea are caught only by wings free to go after them that find them: one busy striking elsewhere does not, and one sent from its base flies a sortie", () => {
+  const crossing = (kind) => {
+    const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+    const troops = [world.stand("Aland", 0, 1), world.stand("Aland", 1, 1), world.stand("Aland", 2, 1)];
+    world.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [world.id(1, 10)] });
+    world.stand("Aland", 2, 0);
+    const wings = [0, 1, 2].map(() => world.wing("Isla", 1, 11, { unitType: id("Torpedo bomber"), kind: "strike", ...(kind ? { mission: mission(kind, kind === "strike" ? world.place(2, 0) : world.place(1, 6)) } : {}) }));
+    const run = world.begin(input({ players: ["Aland", "Isla"] }));
+    let ready = 100;
+    for (let day = 0; day < 12; day += 1) {
+      run.step();
+      for (const wing of wings) ready = Math.min(ready, run.wings.find((entry) => entry.id === wing.id)?.ready ?? 100);
+    }
+    return { caught: run.result().log.filter((entry) => entry.k === "intercepted").length, ready };
+  };
+  const hunting = crossing("ships");
+  const idle = crossing(null);
+  const busy = crossing("strike");
+  const grounded = crossing("grounded");
+  assert.ok(hunting.caught > 0, "sent against shipping it catches them");
+  assert.ok(idle.ready < 100, `idle at its base it goes after them, and flies a sortie for it: ready ${idle.ready}`);
+  assert.equal(grounded.caught, 0, "stood down it catches nothing");
+  assert.ok(busy.caught < hunting.caught, `busy striking elsewhere it catches less: ${busy.caught} against ${hunting.caught}`);
 });

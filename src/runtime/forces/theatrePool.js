@@ -22,6 +22,7 @@
 //              or { kind: "failed", id, error }; `abort()` takes it out of the queue, or tells its worker
 //              { kind: "abort", id }
 //   pool.run(message, options)   the same, its `done`
+//   pool.size  how many cores it fights on: a worker lost is made again (until LOSSES_MOST are), and 0 once closed
 //   pool.post(message)   the message to every worker there is (a forecast's checkpoints let go)
 //   pool.close()
 //
@@ -52,6 +53,8 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
   const queue = [];
   let made = 0;
   let losses = 0;
+  // (Each worker's place, never given twice: a worker made in place of a lost one is another, without what it kept.)
+  let spawned = 0;
   let resting = null;
   let closed = typeof spawn !== "function" || most < 1 || !map;
 
@@ -76,7 +79,20 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
     }, idleMs);
     resting?.unref?.();
   };
-  // A worker lost: what it was fighting is fought again on another (or by the caller, where none is left).
+  // A worker made, and sent the map at once.
+  const make = () => {
+    const worker = { core: spawn(spawned), at: spawned, job: null, gone: false };
+    spawned += 1;
+    worker.core.onmessage = (event) => heard(worker, event?.data);
+    worker.core.onerror = (error) => lost(worker, error);
+    worker.core.onmessageerror = (error) => lost(worker, error);
+    worker.core.postMessage({ kind: "map", key: map.key, regions: map.regions, options: map.options ?? {} });
+    workers.push(worker);
+    return worker;
+  };
+  // A worker lost: what it was fighting is fought again on another (or by the caller, where none is left), and another
+  // is made in its place: left one short, the pool still said it had `size` cores, and a war split into theatres for
+  // them was fought one theatre after another on those left, which costs more than the one run.
   const lost = (worker, error) => {
     if (worker.gone) return;
     worker.gone = true;
@@ -97,6 +113,14 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
       return;
     }
     if (job) job.reject(error ?? new Error("The theatre's worker failed."));
+    if (workers.length > 0) {
+      try {
+        make();
+      } catch {
+        // (None could be made: the pool is as many as are left, `size`.)
+      }
+      serve();
+    }
   };
   const heard = (worker, data) => {
     const job = worker.job;
@@ -115,14 +139,7 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
     if (closed) return false;
     if (workers.length > 0) return true;
     try {
-      for (let index = 0; index < most; index += 1) {
-        const worker = { core: spawn(index), at: index, job: null, gone: false };
-        worker.core.onmessage = (event) => heard(worker, event?.data);
-        worker.core.onerror = (error) => lost(worker, error);
-        worker.core.onmessageerror = (error) => lost(worker, error);
-        worker.core.postMessage({ kind: "map", key: map.key, regions: map.regions, options: map.options ?? {} });
-        workers.push(worker);
-      }
+      for (let index = 0; index < most; index += 1) make();
     } catch {
       // (Workers may not be had here at all.)
       closed = true;
@@ -151,8 +168,10 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
     if (queue.length === 0 && workers.every((worker) => !worker.job)) rest();
   };
   return {
+    // (How many cores there are: `most` while none has been made yet, or they were let go resting, as they are made
+    // again when next needed; else those there are.)
     get size() {
-      return closed ? 0 : most;
+      return closed ? 0 : workers.length > 0 ? workers.length : most;
     },
     start: (message, { at = null, onDay = null } = {}) => {
       made += 1;

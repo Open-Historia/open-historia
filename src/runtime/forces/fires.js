@@ -2,7 +2,8 @@
 // "ships attacking land should show visual paths" (the owner, 2026-12-07). The day's step 10, sea and shore fire, in
 // one exchange, after the air's missions and before the land's battles (which feel what it did):
 //
-//   BOMBARDMENT   a fleet ordered to bombard a place (fleets.js `bombard`) lies off the coast nearest it and, once its
+//   BOMBARDMENT   a fleet ordered to bombard a place an enemy holds (fleets.js `bombard`; a place nobody it is at war
+//                 with holds ends the order) lies off the coast nearest it and, once its
 //                 weapon for troops reaches the place, fires on the enemy's formations within that reach of it, shared
 //                 among them (half on one dug in); its weapon for bases falls on the airfields and harbours there. A
 //                 ship whose weapon reaches far inland (a cruise missile) fires from wherever it lies
@@ -22,6 +23,7 @@ import { landingDue } from "./naval.js";
 import { FULL_STRENGTH } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 import { harboursOf } from "./sealanes.js";
 
 // What a full fleet's guns of power 1 take of the troops within reach, shared among them; of the wings on a field,
@@ -62,6 +64,15 @@ const bombard = (run) => {
   for (const ship of run.fleets) {
     if (ship.gone || ship.refit > 0 || ship.order?.kind !== "bombard" || !LIVE.has(ship.order.state) || !ship.order.to) continue;
     const at = ship.order.to;
+    // (Only a place an enemy holds is shelled: at peace, after its war has ended, or of a country it is not at war
+    // with, the order is over, and nothing is fired or drawn.)
+    const target = run.atlas.regionAt(at[0], at[1]);
+    const holder = target >= 0 ? run.holders.holder(target) : "";
+    if (!holder || !run.relations.hostile(ship.owner, holder)) {
+      ship.order.state = "stopped";
+      ship.order.reason = ORDER_REASON_TEXTS.noEnemyToShell;
+      continue;
+    }
     // (One shelling a beach for a landing fires from the day before it: naval.js landingDue.)
     if (!landingDue(run, ship.owner, ship.order.landing)) continue;
     const troopsGun = weaponOn(ship.fig, "troops");
@@ -106,7 +117,7 @@ const bombard = (run) => {
     if (!fired) continue;
     ship.shelled = true;
     const shelled = run.atlas.regionAt(at[0], at[1]);
-    addPath(run, { kind: "bombard", owner: ship.owner, victim: shelled >= 0 ? run.holders.holder(shelled) : "", place: shelled >= 0 ? run.atlas.regions[shelled].name : "", from: [ship.lng, ship.lat], to: aim, result: hit ? "hit" : "missed", by: ship.id, thing: ship });
+    addPath(run, { kind: "bombard", owner: ship.owner, victim: shelled >= 0 ? run.holders.holder(shelled) : "", place: run.regionName(shelled), from: [ship.lng, ship.lat], to: aim, result: hit ? "hit" : "missed", by: ship.id, thing: ship });
   }
 };
 
@@ -173,10 +184,6 @@ const coastFires = (run) => {
     }
     if (!best) continue;
     best.strength = Math.max(0, best.strength - (SHORE_HITS * battery.gun.power * battery.weight) / best.toughness);
-    best.struck = true;
     addPath(run, { kind: "coast", owner: battery.owner, victim: best.owner, from: [battery.lng, battery.lat], to: [best.lng, best.lat], result: "hit", by: battery.id });
   }
 };
-
-// Ships worn to nothing by fire from the air or the shore go down at the day's end (naval.js sinks them as its own).
-export const struckShips = (run) => run.fleets?.filter((ship) => !ship.gone && ship.struck && ship.strength <= 0) ?? [];

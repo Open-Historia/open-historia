@@ -276,10 +276,13 @@ test("its formations go to the help of one of their own that the enemy attacks",
   assert.ok(helped.order.notes.some((entry) => entry.text.startsWith("Went to the aid of")), "told");
 });
 
+// (Over several wars' chances: waiting by how far ahead it stood in the morning, the armour went its whole day up to
+// most of a link ahead and the day's march took it past the link, and on the old seed's chances it happened not to.
+// intent.js holdTogether)
 test("the group keeps its front: the fast do not run on ahead of the slow beside them", () => {
   // Armour and infantry by turns across the way, sent east abreast through Borduria's empty ground.
-  const make = (by) => {
-    const kit = worldOf({ layout: ["ABBBBBBBBBBBBBB", "ABBBBBBBBBBBBBB", "ABBBBBBBBBBBBBB"], legend, wars: atWar, north: NORTH, era: ERA });
+  const make = (by, seed) => {
+    const kit = worldOf({ layout: ["ABBBBBBBBBBBBBB", "ABBBBBBBBBBBBBB", "ABBBBBBBBBBBBBB"], legend, wars: atWar, north: NORTH, era: ERA, seed });
     const m = kit.atlas.measure;
     const [sx, sy] = kit.place(1, 0);
     const group = [0, 1, 2, 3].map((index) => {
@@ -298,11 +301,13 @@ test("the group keeps its front: the fast do not run on ahead of the slow beside
     }
     return ahead;
   };
-  const together = make("player");
-  const apart = make("story");
-  // (Within a link of it, as a line is linked: lines.js.)
-  assert.ok(together < LINK_KM[ERA], `the line holds (the first ${together.toFixed(1)} km ahead; ${apart.toFixed(1)} followed to the letter)`);
-  assert.ok(apart > together + 25, `followed to the letter the armour runs on (${apart.toFixed(1)} km ahead)`);
+  for (const seed of ["test", "one", "two", "three", "a", "b"]) {
+    const together = make("player", seed);
+    const apart = make("story", seed);
+    // (Within a link of it, as a line is linked: lines.js.)
+    assert.ok(together < LINK_KM[ERA], `${seed}: the line holds (the first ${together.toFixed(1)} km ahead; ${apart.toFixed(1)} followed to the letter)`);
+    assert.ok(apart > LINK_KM[ERA] && apart > together + 25, `${seed}: followed to the letter the armour runs on (${apart.toFixed(1)} km ahead)`);
+  }
 });
 
 test("why they turned aside is kept with the order from turn to turn, and a general is told it", () => {

@@ -3,6 +3,9 @@
 // more much more detailed information to to make it truely dynamic rather than
 // just like picking from things to do" (the owner, 2026-11-15).
 //
+// The arena's alone: no game loads it (it never learnt enough to lead a war), so it lives here, beside the tools
+// that train and measure it (mind-*.mjs), and reads the engine from src/runtime/forces.
+//
 // The commander of planner.js reads the whole war and picks one plan for the
 // whole army. This one decides for every formation separately, and what it
 // decides between is not a list of plans: it is the things that formation
@@ -54,13 +57,13 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { LINK_KM, SEEK_KM, STOCK_DAYS } from "./constants.js";
-import { bearingOf, cosine, kmBetween, sine } from "./globe.js";
+import { LINK_KM, SEEK_KM, STOCK_DAYS } from "../../src/runtime/forces/constants.js";
+import { bearingOf, cosine, kmBetween, sine } from "../../src/runtime/forces/globe.js";
 import { MIND_WEIGHTS } from "./mindWeights.js";
-import { nameKey } from "./parties.js";
-import { situationOf, standingOf } from "./planner.js";
-import { holdBorder, lineWants, mobilise, plainStaff, readWar } from "./staff.js";
-import { pointOf } from "./state.js";
+import { nameKey } from "../../src/runtime/forces/parties.js";
+import { situationOf, standingOf } from "../../src/runtime/forces/planner.js";
+import { holdBorder, lineWants, mobilise, plainStaff, readWar } from "../../src/runtime/forces/staff.js";
+import { pointOf } from "../../src/runtime/forces/state.js";
 
 // What a formation may be sent to do, in the order the network is told them.
 export const CANDIDATES = Object.freeze(["keep", "dig", "line", "cover", "nearest", "weakest", "intruder", "ground", "soft", "front", "drive", "gap", "left", "right", "retake", "fallback"]);

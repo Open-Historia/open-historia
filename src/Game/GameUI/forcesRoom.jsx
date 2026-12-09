@@ -95,7 +95,7 @@ import { isTransport } from "../../runtime/forces/fleets.js";
 import { mayFieldUnitType } from "../../runtime/unitTypes.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
 import { FortifyPlate, LinesList } from "./warRoomFortify.jsx";
-import { ALARM, BONE, BONE_FAINT, BONE_SOFT, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
+import { ALARM, AMBER, BONE, BONE_FAINT, BONE_SOFT, keyStyle, linkStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
 import { useTurnRunning } from "./useTurnRunning.js";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 
@@ -364,7 +364,9 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const men = useMemo(() => Math.round(mine.reduce((sum, formation) => sum + (formation.strength / 100) * MEN_PER_FORMATION[era], 0) / 1000) * 1000, [mine, era]);
   const strength = mine.length > 0 ? Math.round(mine.reduce((sum, formation) => sum + formation.strength, 0) / mine.length) : 0;
   const fieldable = useMemo(() => (view && player ? armySizeOf(view.weightOf(player)) : 0), [view, player]);
-  const reserve = useMemo(() => reserveLeft(forces, player, fieldable), [forces, player, fieldable]);
+  // (And never more than its people can still give: the men they can give under arms, less those under arms already.)
+  const peopleMen = useMemo(() => (view?.menOf && player ? Number(view.menOf(player)) : Infinity), [view, player]);
+  const reserve = useMemo(() => reserveLeft(forces, player, fieldable, { men: peopleMen, era }), [forces, player, fieldable, peopleMen, era]);
   const coming = useMemo(() => {
     const key = nameKey(player);
     return (forces?.callups ?? NO_ROWS).reduce((sum, callup) => sum + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
@@ -522,14 +524,14 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
     setBusy(true);
     setNotice("");
     try {
-      return await sendForcesOp(op, { turnRunning: isSimulationBusy, fieldable });
+      return await sendForcesOp(op, { turnRunning: isSimulationBusy, fieldable, men: peopleMen });
     } catch (error) {
       setNotice(String(error?.message || error));
       return null;
     } finally {
       setBusy(false);
     }
-  }, [fieldable]);
+  }, [fieldable, peopleMen]);
   // The fortified lines have a seam of their own (runtime/warRoomWrites.js).
   const orderWith = useCallback(async (send, op) => {
     setBusy(true);
@@ -886,8 +888,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   // ordered or let go. Any of them added, taken away, drawn again or given another count, who goes where in all of
   // them is chosen again (runtime/forces/formationShape.js planFormations).
   const formationPlans = useMemo(
-    () => (drawnFormations.length > 0 ? planFormations({ shapes: drawnFormations.map(({ shape, count }) => ({ shape, count })), forces, player, picked: pickedOwn, era, measure: view?.atlas?.measure }) : null),
-    [drawnFormations, forces, player, pickedOwn, era, view],
+    () => (drawnFormations.length > 0 ? planFormations({ shapes: drawnFormations.map(({ shape, count }) => ({ shape, count })), forces, player, picked: pickedOwn, era, measure: view?.atlas?.measure, unitTypes: troopTypes }) : null),
+    [drawnFormations, forces, player, pickedOwn, era, view, troopTypes],
   );
   useEffect(() => {
     setWarRoom({ formations: open && formationPlans ? drawnFormations.map((entry, at) => ({ number: entry.number, way: entry.shape.way, closed: entry.shape.closed, places: formationPlans.plans[at].places, again: entry.number === redrawing })) : [] });
@@ -1378,7 +1380,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
 
         {/* The head: what this is, and the way out. */}
         <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.1)", display: "flex", gap: "0.55rem", padding: "0.65rem 0.8rem" }}>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--oh-ui-accent, #8ecbe8)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={`var(--oh-ui-accent, ${AMBER})`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" /><path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
           </svg>
           <div style={{ minWidth: 0 }}>
@@ -1406,7 +1408,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
         )}
         {!foldedNow && !talkArmy && (
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
-            {isMobile && notice && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
+            {isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
 
             {/* A game begun on the old engine: its armies are moved over only when its player says so. */}
             {onBattlefields && (
@@ -1427,7 +1429,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                     </>
                   )}
                 </div>}
-                {!isMobile && notice && <div role="alert" data-no-translate style={{ color: ALARM, fontSize: "0.74rem", marginTop: "0.4rem" }}>{notice}</div>}
+                {!isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.74rem", marginTop: "0.4rem" }}>{notice}</div>}
               </div>
             )}
 
@@ -1604,15 +1606,17 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                         {home && <button type="button" className="oh-tap" disabled={locked} onClick={() => sendBack(order)} data-oh-war-room-send-back="" style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Send back</button>}
                         <button type="button" className="oh-tap" disabled={locked} onClick={() => act({ op: "cancel", order: order.id })} style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Call off</button>
                       </div>
-                      {/* What its formations last turned aside for on the way (runtime/forces/intent.js), in the engine's words. */}
-                      {Array.isArray(order.notes) && order.notes.length > 0 && <div data-oh-war-room-order-aside="" style={{ ...softText, marginTop: "0.2rem" }}><Name>{order.notes[order.notes.length - 1].text}</Name></div>}
+                      {/* What its formations last turned aside for on the way (runtime/forces/intent.js): a sentence of the
+                          engine's tables (runtime/forces/orderWords.js), read in the player's language by its pattern. */}
+                      {Array.isArray(order.notes) && order.notes.length > 0 && <div data-oh-war-room-order-aside="" style={{ ...softText, marginTop: "0.2rem" }}><span>{order.notes[order.notes.length - 1].text}</span></div>}
                     </div>
                     );
                   })}
                   {orders.ended.map((order) => (
                     <div key={order.id} data-oh-war-room-order-ended={order.id} style={{ ...row, opacity: 0.75 }}>
                       <div style={{ fontSize: "0.78rem", fontWeight: 650 }}><OrderWords order={order} names={names} /></div>
-                      <div style={softText}><OrderState state={order.state} />{order.reason && <>: <Name>{order.reason}</Name></>}</div>
+                      {/* (Why it ended: a sentence of runtime/forces/orderWords.js, read in the player's language by its pattern.) */}
+                      <div style={softText}><OrderState state={order.state} />{order.reason && <>: <span>{order.reason}</span></>}</div>
                     </div>
                   ))}
                 </div>

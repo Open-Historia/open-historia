@@ -55,6 +55,8 @@ const read = async () => {
       groupOf: (id) => String(groupAreas[id] ?? "").replace(/\s+/g, " ").trim(),
       isGroup: (name) => readers.isGroup(name),
       weightOf: setting.weightOf,
+      // All the men a country's people can give under arms: what a call-up is held to (runtime/forces/ops.js reserveLeft).
+      menOf: setting.menOf,
       capitalOf: readers.capitalOf,
       // Whether a country lets another's troops onto its ground (they are bound to defend one another).
       access: setting.access,
@@ -90,5 +92,5 @@ const subscribe = (listener) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-// { atlas, cities, era, landOf, sovereignOf, groupOf, isGroup, weightOf, capitalOf, access, kinOf, readers }, or null until it is read.
+// { atlas, cities, era, landOf, sovereignOf, groupOf, isGroup, weightOf, menOf, capitalOf, access, kinOf, readers }, or null until it is read.
 export const useForcesView = () => useSyncExternalStore(subscribe, getForcesView, () => null);

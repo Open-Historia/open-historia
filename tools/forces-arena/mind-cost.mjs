@@ -3,7 +3,7 @@
 //
 //   node tools/forces-arena/mind-cost.mjs [weights.json] [days]
 //
-// A look is everything the commander of src/runtime/forces/mind.js does for one country on one morning: the war
+// A look is everything the commander of tools/forces-arena/mind.js does for one country on one morning: the war
 // read, every free formation's candidates made and told to the network, and the orders given. It happens once
 // every few days a country (constants.js STAFF_EVERY_DAYS), in the middle of a day of the war. Timed here on
 // real theatres, three ways:
@@ -23,7 +23,7 @@ import { HABITS, PAIRS, REPO, createCommander, duel, theatreOf } from "./arena.m
 import { freshNet, plainNet } from "./mind-net.mjs";
 import { readJson } from "./mind-pool.mjs";
 
-const mind = await import(pathToFileURL(path.join(REPO, "src/runtime/forces/mind.js")).href);
+const mind = await import(pathToFileURL(path.join(REPO, "tools/forces-arena/mind.js")).href);
 const given = process.argv[2] && process.argv[2] !== "-" ? readJson(path.resolve(process.argv[2])) : null;
 const days = Number(process.argv[3] || 60);
 const weights = given ?? plainNet(freshNet([mind.INPUT_SIZE, 32, 16, 1], 5), "drawn at random, for timing");

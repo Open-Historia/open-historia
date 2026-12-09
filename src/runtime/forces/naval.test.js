@@ -9,6 +9,7 @@ import { fleetCourse } from "./naval.js";
 import { harboursOf } from "./sealanes.js";
 import { seaMoved } from "./supply.js";
 import { normalizeWorldState } from "../gameState.js";
+import { normalizeUnitTypes } from "../unitTypes.js";
 import { beginForces } from "./begin.js";
 import { applyForcesOp, atWarWith } from "./ops.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
@@ -379,4 +380,52 @@ test("an old save's land units and fleets are carried over once: the units as fo
   assert.equal(again.forces.fleets.length, began.forces.fleets.length);
   // Without navies none is made.
   assert.equal(beginForces({ world: saved, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2 }).forces.fleets.length, 0);
+});
+
+test("a transport lands on the beach the sea leads to from where it is, and one laden with nowhere to go turns back and lands them in port", () => {
+  // Borduria's south-eastern region has a shore on the lake and one on the ocean; Aland's transport is on the ocean.
+  const lake = ["~~~~~~~~~~~~", "~AAAAABBBBB~", "~AA~~~~~~BB~", "~AA~~~~~~BB~", "~AAAAABBBBB~", "~~~~~~~~~~~~"];
+  const world = worldOf({ layout: lake, legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const ship = world.fleet("Aland", 0, 1, { kind: "transport" });
+  const troop = world.stand("Aland", 1, 1);
+  const run = world.begin();
+  run.landTroops("Aland", { troops: [run.troops.find((entry) => entry.id === troop.id)], region: world.region(4, 6), by: "player", escorts: 0 });
+  let landed = -1;
+  for (let day = 0; day < 12 && landed < 0; day += 1) {
+    run.step();
+    const formation = run.troops.find((entry) => entry.id === troop.id);
+    if (!formation.aboard && formation.region >= 0 && run.fleets.find((entry) => entry.id === ship.id).order?.kind === "port") landed = day;
+  }
+  assert.ok(landed >= 0, "landed from the ocean, not left aboard off the lake shore");
+  // A save's transport stopped at sea with troops aboard: it makes for its port and puts them ashore there.
+  const stuck = worldOf({ layout: lake, legend, step: 1 });
+  const port = stuck.place(0, 2);
+  const laden = stuck.fleet("Aland", 0, 6, { kind: "transport", port });
+  const aboard = stuck.stand("Aland", 1, 1);
+  const kept = stuck.forces.fleets.find((entry) => entry.id === laden.id);
+  kept.cargo = [aboard.id];
+  kept.order = { kind: "transport", by: "player", landing: stuck.id(4, 6), carry: [aboard.id], sailed: true, to: stuck.place(3, 4), state: "stopped", reason: "no sea leads there from where it is" };
+  const after = stuck.begin();
+  for (let day = 0; day < 12; day += 1) after.step();
+  const formation = after.troops.find((entry) => entry.id === aboard.id);
+  assert.ok(!formation.aboard && formation.region >= 0, `ashore again in its port (${formation.region}, aboard ${formation.aboard})`);
+  assert.equal(after.fleets.find((entry) => entry.id === laden.id).cargo.length, 0);
+});
+
+test("a ship of a type with a range keeps within it of a harbour its side holds: a galley does not cross an ocean", () => {
+  const galleys = normalizeUnitTypes([{ name: "Galley", base: "naval", role: "capital", pace: 200, range: 200, share: 1, weapons: [{ hits: "ships", power: 1, reach: 1 }], sees: { ships: 30 } }]);
+  const sail = (col) => {
+    const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+    const fleet = world.fleet("Aland", 1, 2, { unitType: galleys[0].id, kind: "capital", port: world.place(1, 2) });
+    world.forces.fleets.find((entry) => entry.id === fleet.id).order = { kind: "sail", to: world.place(1, col), by: "player", state: "standing" };
+    const run = world.begin({ arms: false, unitTypes: galleys, players: ["Aland", "Isla"] });
+    for (let day = 0; day < 4; day += 1) run.step();
+    return run.fleets.find((entry) => entry.id === fleet.id);
+  };
+  const across = sail(8);
+  assert.equal(across.order.state, "stopped", "400 km out from its own coast is beyond its range");
+  assert.match(across.order.reason, /friendly harbour/);
+  assert.ok(across.lng < 23.5, `it stayed by its coast: ${across.lng}`);
+  const along = sail(3);
+  assert.notEqual(along.order.state, "stopped", along.order.reason ?? "");
 });

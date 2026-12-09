@@ -46,6 +46,23 @@ test("the war room is always there: its button does not wait for a battlefield, 
   assert.match(button, /data-oh-war-room-button=""/);
 });
 
+test("what the room tells the player goes through the translation: an order refused, a problem, never kept from it", () => {
+  // The translation leaves alone all that lies under [data-no-translate] (runtime/translator.js): names, not the
+  // game's own sentences. The room's refusals ("There is no land there.") were under it, in English in every language.
+  for (const file of ["forcesRoom.jsx", "forcesRail.jsx", "forcesGeneral.jsx"]) {
+    const alerts = read(file).match(/<[A-Za-z]+\b[^>]*role="alert"[^>]*>/g) ?? [];
+    assert.ok(alerts.length > 0, `${file} says something`);
+    for (const tag of alerts) assert.doesNotMatch(tag, /data-no-translate/, `${file}: ${tag}`);
+  }
+});
+
+test("the room's accent, where the theme does not give one, is the game's: #2bc1f3", () => {
+  assert.equal(look.AMBER, "#2bc1f3");
+  for (const file of ["forcesRoom.jsx", "forcesRail.jsx", "forcesGeneral.jsx", "forcesPlates.jsx"]) {
+    for (const [, fallback] of read(file).matchAll(/--oh-ui-accent,\s*([^)]+)\)/g)) assert.ok(["#2bc1f3", "${AMBER}"].includes(fallback.trim()), `${file}: ${fallback}`);
+  }
+});
+
 test("the room is in the game's own style: glass and flat grey, nothing of steel, and no gradient anywhere", () => {
   for (const file of ["forcesRoom.jsx", "forcesRail.jsx", "forcesPlates.jsx", "warRoomLook.js"]) {
     const text = read(file);
@@ -134,16 +151,16 @@ test("Advance: an arrow dragged on the map, an arrow a formation drawn while it 
 });
 
 test("the room writes through its own seam, and a shared game's host writes the same op for the asker's country only", () => {
-  assert.match(panel, /return await sendForcesOp\(op, \{ turnRunning: isSimulationBusy, fieldable \}\);/);
+  assert.match(panel, /return await sendForcesOp\(op, \{ turnRunning: isSimulationBusy, fieldable, men: peopleMen \}\);/);
   assert.doesNotMatch(panel, /mutateWorldState|writeWorldState|readWorldState\(/, "the panel never writes the world itself");
   const writes = read("../../runtime/forcesWrites.js");
   // (An order one of the player's generals gave for him is told as the general's: forcesGeneralWiring.test.js.)
   assert.match(writes, /if \(inSharedGame\(\)\) \{\s*const answer = await requestFromHost\("forces", \{ op: sent, \.\.\.\(general \? \{ general: true \} : \{\}\) \}\);/);
   assert.match(writes, /if \(turnRunning\(\)\) throw new Error\(FORCES_TURN_RUNNING\);/);
-  assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable, by: general \? "general" : "player", era: eraOf\(String\(game\?\.gameDate \?\? ""\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, game\?\.country\), unitTypes: armsOf\(world, .*?\)\.unitTypes \}\);/);
+  assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable, men, by: general \? "general" : "player", era: eraOf\(String\(game\?\.gameDate \?\? ""\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, game\?\.country\), unitTypes: armsOf\(world, .*?\)\.unitTypes \}\);/);
   const host = read("../../multiplayer/host/gameHost.js");
   assert.match(host, /forces: async \(connection, \{ op, general \}, seat, \{ store \}\) => \{\s*if \(round\.status\(\)\.phase === "resolving"\) return "The round is being resolved: orders are taken once it has landed\.";\s*const sent = cleanForcesOp\(op\);/);
-  assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, by: general === true \? "general" : "player", era: eraOf\(clean\(game\?\.gameDate\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, seat\.country\), unitTypes: armsOf\(world, .*?\)\.unitTypes \}\);/, "whose formations they are is the seat's country");
+  assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, men, by: general === true \? "general" : "player", era: eraOf\(clean\(game\?\.gameDate\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, seat\.country\), unitTypes: armsOf\(world, .*?\)\.unitTypes \}\);/, "whose formations they are is the seat's country");
   assert.match(read("../../multiplayer/game/messages.js"), /forces: obj\(\{ t: literal\("forces"\), id: REQUEST_ID, op: json\(4\), general: bool\(\) \}, \["general"\]\),/);
   // Troops are sent onto ground they have no leave to be on only on the player's word.
   // (Several orders given at once are asked about once: every country whose ground any of them goes onto.)
@@ -207,8 +224,8 @@ test("formations drawn wait beside the rail and on the map, several at once, and
   assert.match(panel, /return \[\.\.\.now, \{ number, shape: drawn, count: null \}\];/, "another drawn waits beside the others");
   assert.match(panel, /if \(at >= 0\) return now\.map\(\(entry, index\) => \(index === at \? \{ number: entry\.number, shape: drawn, count: null \} : entry\)\);/, "one drawn again takes its place");
   // Who goes where, for all of them together, again whenever any changes.
-  assert.match(panel, /planFormations\(\{ shapes: drawnFormations\.map\(\(\{ shape, count \}\) => \(\{ shape, count \}\)\), forces, player, picked: pickedOwn, era, measure: view\?\.atlas\?\.measure \}\)/);
-  assert.match(panel, /\[drawnFormations, forces, player, pickedOwn, era, view\],/);
+  assert.match(panel, /planFormations\(\{ shapes: drawnFormations\.map\(\(\{ shape, count \}\) => \(\{ shape, count \}\)\), forces, player, picked: pickedOwn, era, measure: view\?\.atlas\?\.measure, unitTypes: troopTypes \}\)/);
+  assert.match(panel, /\[drawnFormations, forces, player, pickedOwn, era, view, troopTypes\],/);
   assert.match(panel, /const orders = drawnFormations\.map\(\(entry, at\) => formationOrder\(entry\.shape, formationPlans\?\.plans\[at\]\)\)\.filter\(Boolean\);\s*if \(orders\.length > 0\) await giveOrders\(orders\);/, "one Confirm, one order each, asked about together");
   assert.match(panel, /setWarRoom\(\{ formations: open && formationPlans \? drawnFormations\.map\(/);
   const plate = read("forcesFormation.jsx");

@@ -56,7 +56,7 @@ import { getShownRelief, subscribeShownRelief } from "./scenarioTerrain.js";
 import { DIPLOMATIC_DIMMED_SHARE, DIPLOMATIC_FILL_OPACITY_STOPS, POLITICAL_FILL_OPACITY_STOPS, POLITY_BOUNDARY_SHADOW_BLUR_STOPS, POLITY_BOUNDARY_SHADOW_WIDTH_STOPS, POLITY_BOUNDARY_WIDTH_STOPS } from "./vnext/presentationPolicy.js";
 import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
-import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
+import { forcesGroundSettled, getForcesGround, setForcesGroundFocus, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundAt, groundJobs } from "./forcesGroundJobs.js";
 import SeaAirMarks from "./SeaAirMarks.jsx";
 import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures } from "./forcesFeatures.js";
@@ -67,7 +67,7 @@ import ForcesArrows from "./ForcesArrows.jsx";
 import { MOVING_TROOP_SOURCE, TROOP_SOURCE, useMarchReplay } from "./useMarchReplay.js";
 import { groundDayOf, isFresh, onGroundDay, playingOf, runKeyOf } from "./forcesPlay.js";
 import { pocketsDue } from "./forcesReveal.js";
-import { takingOf } from "./forcesTaking.js";
+import { takingKept } from "./forcesTaking.js";
 import { useGroundTaking } from "./useGroundTaking.js";
 import { motionReduced } from "../../runtime/motion.js";
 import { eraOf } from "../../runtime/unitMotion.js";
@@ -268,9 +268,11 @@ const ForcesLayers = () => {
   // (The era, for how far a formation's brush reaches: a day's taking is played by where the troops went that day:
   // forcesTaking.js passedAt.)
   const era = useMemo(() => eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), [game?.gameDate, world]);
+  // (Kept by what it is made of: forcesTaking.js takingKept. The world written again in the middle of a run being
+  // played brings the same run back as new objects.)
   const taking = useMemo(
-    () => takingOf({ days: begun ? days : null, tracks, formations, era, skip: handedOver, atlas: view?.atlas ?? null }),
-    [begun, days, tracks, formations, era, handedOver, view?.atlas],
+    () => takingKept({ days: begun ? days : null, tracks, formations, era, skip: handedOver, skipKey: handedKey, atlas: view?.atlas ?? null }),
+    [begun, days, tracks, formations, era, handedOver, handedKey, view?.atlas],
   );
   const runRegions = useMemo(() => new Set(taking.regions.keys()), [taking]);
   useEffect(() => {
@@ -278,9 +280,29 @@ const ForcesLayers = () => {
       setForcesGroundJobs([]);
       return;
     }
+    // (Only the day the clock is at as this runs. A run that has just come in is read whole by the render it comes in
+    // with (no playing of it yet: groundDayOf, its end); the clock is sent to its first day by ForcesArrows' effect,
+    // which runs before this one, and the render after reads that day. Its end was asked for first, drawn as the end
+    // before the troops had moved, and held up the asking for its first day behind it.)
+    if (groundDayOf(runKey) !== groundDay) return;
     const shown = new Map([...groundNow].filter(([id]) => !handedOver(id) || runRegions.has(id)));
-    setForcesGroundJobs(groundJobs({ atlas: view.atlas, ground: shown, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup, also: runRegions }), groundDay, { atlas: view.atlas });
-  }, [begun, view, groundNow, handedOver, runRegions, groundDay]);
+    setForcesGroundJobs(groundJobs({ atlas: view.atlas, ground: shown, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup, also: runRegions }), groundDay, { atlas: view.atlas }, runKey);
+  }, [begun, view, groundNow, handedOver, runRegions, groundDay, runKey]);
+  // The regions on the screen are worked out first.
+  useEffect(() => {
+    if (!map?.on || !begun) return undefined;
+    const tell = () => {
+      try {
+        const bounds = map.getBounds();
+        setForcesGroundFocus([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
+      } catch {
+        setForcesGroundFocus(null);
+      }
+    };
+    tell();
+    map.on("moveend", tell);
+    return () => map.off("moveend", tell);
+  }, [map, begun]);
   const ground = useSyncExternalStore(subscribeForcesGround, getForcesGround, getForcesGround);
   // The regions drawn here are told to the political map, which hides their fills and leaves their borders out.
   useEffect(() => {

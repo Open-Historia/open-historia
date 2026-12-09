@@ -334,7 +334,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
             <>{picked.length} picked out. <button type="button" onClick={onClear} style={linkStyle}>Clear</button></>
           )}
           {drawing && !turnRunning && <> <button type="button" onClick={() => onTool("pan")} style={linkStyle}>Cancel</button></>}
-          {notice && <div role="alert" data-no-translate style={{ color: ALARM, marginTop: turnRunning || drawing || !none ? "0.25rem" : 0 }}>{notice}</div>}
+          {notice && <div role="alert" style={{ color: ALARM, marginTop: turnRunning || drawing || !none ? "0.25rem" : 0 }}>{notice}</div>}
         </div>
       )}
     </>

@@ -14,7 +14,8 @@
 //     ready      0 to 100: how fit it is to fly. Each day it flies costs some, each day on the ground gives some back;
 //                a wing whose field is struck is set back (airWar.js)
 //     mission    what it was sent to do, or null (then the staff, a player's advisor, or nothing gives it one):
-//                { kind, to, against, by, issued, state, reason }
+//                { kind, to, against, by, issued, state, reason, once }: `once`, a mission of one day (an event's
+//                strike): it is done that evening, flown or not, and the wing goes back to its staff
 //     rebase     a place: the war room asked it moved to its side's airfield nearest there (done as the next run
 //                begins: airWar.js enlistAir), or absent
 //     board      the id of a carrier of its side's it was asked to go aboard, likewise, or absent
@@ -70,6 +71,7 @@ export const wingMissionOf = (value) => {
     ...(clean(value.landing, 80) ? { landing: clean(value.landing, 80) } : {}),
     state: WING_MISSION_STATES.includes(value.state) ? value.state : "standing",
     ...(clean(value.reason, 200) ? { reason: clean(value.reason, 200) } : {}),
+    ...(value.once === true ? { once: true } : {}),
   };
 };
 

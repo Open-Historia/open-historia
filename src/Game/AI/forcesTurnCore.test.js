@@ -5,6 +5,7 @@ import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { withWings } from "../../runtime/forces/state.js";
+import { sizeOf } from "../../runtime/forces/copy.js";
 import { applyTurn, checkpointEveryOf, forecastTurn, forgetForecast, watchedWorld, worldPrintOf } from "./forcesTurnCore.js";
 import { answerTurn } from "./forcesTurnWorkerCore.js";
 import { forcesInput, forcesPlanOf, groundFidelityOf, resumeDayOf } from "./forcesTurn.js";
@@ -28,7 +29,7 @@ const setup = () => {
   return { kit, world, game, front, regions: kit.map.regions };
 };
 
-const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces }, dateOf: undefined });
+const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces } });
 const turn = (setup, extra = {}) => ({ world: setup.world, game: setup.game, campaignId: "c", toDate: TO, requestedDays: DAYS, front: setup.front, atlas: setup.kit.atlas, mapKey: "kit", players: [], ...extra });
 const applied = (setup, extra = {}) => turn(setup, { round: 2, ...extra });
 
@@ -123,6 +124,32 @@ test("a forecast's checkpoints share the ground tree's pages that did not change
   assert.equal(same(autoWar), same(allWar));
 });
 
+// What the checkpoints hold is all of each, the engine's run's and the turn's (what is counted beside it): counted by the
+// engine's alone, they held more than the budget they were given.
+test("a turn's checkpoints are held to their budget whole, the turn's part of each with the engine's", async () => {
+  const kit = setup();
+  const { runTurnForces } = await import("./forcesTurn.js");
+  const args = { world: kit.world, atlas: kit.kit.atlas, cities: kit.front.map.cities, readers: { controllerOf: (id) => kit.kit.map.owners.get(id) ?? "", sovereignOf: (id) => kit.kit.map.owners.get(id) ?? "", groupAreas: {}, isGroup: () => false, groupOwnerOf: () => "", strengthOf: () => 1, militaryOf: () => null }, fromDate: FROM, toDate: TO, seed: "s", era: 2, players: [] };
+  const all = await runTurnForces({ ...args, checkpointEvery: 1 });
+  const turnBytes = all.checkpoints.reduce((sum, entry) => sum + sizeOf([entry.checkpoint.turn]), 0);
+  const engineBytes = all.checkpoints.reduce((sum, entry) => sum + entry.checkpoint.engine.bytes, 0);
+  assert.ok(turnBytes > 0, "the turn keeps something of its own");
+  assert.equal(all.peak, engineBytes + turnBytes, "none let go, the most held is all of every one");
+});
+
+// The forecast's checkpoints serve the applied run of its turn once: then they are let go, not held through the next
+// turn's reading.
+test("once the applied run has gone on from the forecast, the forecast's checkpoints are let go", async () => {
+  const kit = setup();
+  forgetForecast();
+  await forecastTurn(turn(kit));
+  const first = await applyTurn(applied(kit));
+  assert.equal(first.resumedFrom, DAYS);
+  const again = await applyTurn(applied(kit));
+  assert.equal(again.resumedFrom, null);
+  assert.equal(same(again.result), same(first.result));
+});
+
 test("a war the ledger ends on day 10 is the same war gone on with as fought whole", async () => {
   const ended = [{ ...war("Aland", "Borduria", { startedDate: FROM }), status: "ended", endedDate: "1941-07-02" }];
   const resumed = await bothWays({ warsAfter: ended });
@@ -201,6 +228,9 @@ test("the war fought in the worker, sent as data, is the war fought on the page;
   assert.deepEqual(replies.filter((reply) => reply.kind === "day" && reply.id === 2).map((reply) => reply.day), Array.from({ length: DAYS }, (_, at) => at + 1));
   assert.equal(same(forecastAway.value.result), same(forecastHere.result));
   assert.equal(forecastAway.value.block, forecastHere.block);
+  // (The date of each of its days comes back with it, as data: the war log dates what it tells by a day's number by it.)
+  assert.deepEqual(forecastAway.value.result.dates, Array.from({ length: DAYS + 1 }, (_, day) => forecastHere.result.dates[day]));
+  assert.equal(forecastAway.value.result.dates[0], FROM);
   await answerTurn(structuredClone({ kind: "apply", id: 3, key: "kit", args: data(applied(kit, { events })) }), ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done");

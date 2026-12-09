@@ -389,7 +389,8 @@ export const buildAtlas = (regionList, { water = null, map = null, seaMarks = nu
     regions.push({
       index,
       id,
-      name: clean(source?.name) || id,
+      // (Its own name only: one the map gives none of has none here, and is never told by its id: regionNamer.)
+      name: clean(source?.name),
       typeId: clean(source?.typeId),
       shapes,
       areaKm2,
@@ -639,9 +640,26 @@ export const buildAtlas = (regionList, { water = null, map = null, seaMarks = nu
   // What is left free is coast (or the edge of the map): how much of it a
   // region has, and a few places along it. Each place with the SHORE it is on
   // (`coastRuns`, a number of the region's own): the free edges of a ring that
-  // follow one another without a border between them are one shore, so two
-  // places on one shore are on one water, and a region with a coast on the sea
-  // and another on a lake has two (sealanes.js).
+  // follow one another without a border between them are one shore.
+  // Every free edge is also kept for the map (`shoreline`), in the way its ring is drawn, with whether its region lies
+  // to the left of it: the waters are worked out from them (waters.js).
+  const shoreline = { ax: [], ay: [], bx: [], by: [], region: [], landLeft: [] };
+  const keepEdge = (edge) => {
+    const ax = flat ? edge.ax : homeLng(edge.ax);
+    const bx = ax + (edge.bx - edge.ax);
+    // (Its region's side of it: a place a hair to its left asked of the shape.)
+    const dx = edge.bx - edge.ax;
+    const dy = edge.by - edge.ay;
+    const long = Math.sqrt(dx * dx + dy * dy);
+    const hair = long > 0 ? Math.min(1e-6, long * 1e-3) / long : 0;
+    const left = long > 0 && insideShape(edge.shape, (edge.ax + edge.bx) / 2 - dy * hair, (edge.ay + edge.by) / 2 + dx * hair);
+    shoreline.ax.push(ax);
+    shoreline.ay.push(edge.ay);
+    shoreline.bx.push(bx);
+    shoreline.by.push(edge.by);
+    shoreline.region.push(edge.region);
+    shoreline.landLeft.push(left);
+  };
   for (const region of regions) {
     const places = [];
     let run = -1;
@@ -658,6 +676,7 @@ export const buildAtlas = (regionList, { water = null, map = null, seaMarks = nu
         edge.run = run;
         last = edge;
         places.push(edge);
+        keepEdge(edge);
       }
       // (A ring's last free edges and its first are one shore where the ring closes between them.)
       for (const [id, first] of firstOfRun) {
@@ -808,7 +827,7 @@ export const buildAtlas = (regionList, { water = null, map = null, seaMarks = nu
     return seen.length > 1 ? seen.sort((a, b) => a - b) : seen;
   };
 
-  return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, squareAt, spans: new Map(), ...(Array.isArray(seaMarks) && seaMarks.length > 0 ? { seaMarks } : {}) };
+  return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, squareAt, spans: new Map(), shoreline, ...(Array.isArray(seaMarks) && seaMarks.length > 0 ? { seaMarks } : {}) };
 };
 
 // A number from 0 up to 1 that fills its range evenly as the index grows: the index written in a base, mirrored.
@@ -847,6 +866,28 @@ export const samplesOf = (atlas, region) => {
   if (places.length === 0) places.push(record.at[0], record.at[1]);
   record.samples = Float64Array.from(places);
   return record.samples;
+};
+
+// What a region is called wherever anybody is told of it (the model and the player see names, never ids), as
+// (region) => name: its own name; where the map gives it none (a hand-drawn map), the largest town in it
+// (`townIn(region)`: its name, or ""); else the name of the country whose land it is (`landOf(region)`), with its
+// place among that country's regions that have neither ("Borduria 2"). Counted once, as it is made: the lands as
+// they stand then. "" for a region of nobody's land with no name and no town.
+export const regionNamer = (atlas, { townIn = () => "", landOf = () => "" } = {}) => {
+  const unnamed = new Map();
+  const counted = new Map();
+  for (const record of atlas.regions) {
+    if (record.name || clean(townIn(record.index))) continue;
+    const land = clean(landOf(record.index));
+    const number = (counted.get(land) ?? 0) + 1;
+    counted.set(land, number);
+    unnamed.set(record.index, land ? `${land} ${number}` : "");
+  }
+  return (region) => {
+    const record = region >= 0 ? atlas.regions[region] : null;
+    if (!record) return "";
+    return record.name || clean(townIn(region)) || unnamed.get(region) || "";
+  };
 };
 
 // The region across a link from one of its two.

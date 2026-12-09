@@ -28,6 +28,7 @@
 //
 // Pure, and runs in bare node.
 
+import { regionNamer } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, STOCK_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { savedGround } from "./tree/saved.js";
@@ -59,8 +60,15 @@ export const readGround = ({ atlas, cities = [], capitalOf = null, forces = null
     if (!name || region < 0) continue;
     towns.push({ name, lng, lat, region, capital: city.capital === true, population: Number(city.population) || 0 });
   }
-  return { atlas, holders, ground, towns, capitalOf: typeof capitalOf === "function" ? capitalOf : null };
+  // (What each region is called: atlas.js regionNamer, never its id.)
+  const largest = new Map();
+  for (const town of towns) if (!largest.has(town.region) || town.population + (town.capital ? 1e12 : 0) > largest.get(town.region).weight) largest.set(town.region, { name: town.name, weight: town.population + (town.capital ? 1e12 : 0) });
+  const nameOf = regionNamer(atlas, { townIn: (region) => largest.get(region)?.name ?? "", landOf: (region) => holders.land(region) || holders.holder(region) });
+  return { atlas, holders, ground, towns, nameOf, capitalOf: typeof capitalOf === "function" ? capitalOf : null };
 };
+
+// What a reading calls a region (readGround's nameOf; a reading made otherwise, its own name).
+const namerOf = (ground) => (typeof ground.nameOf === "function" ? ground.nameOf : (region) => clean(ground.atlas.regions[region]?.name));
 
 // Whole regions and parts of regions, by holder: [{ name, whole, part }], the most first.
 const tallied = (map) => [...map].map(([, entry]) => entry).sort((one, other) => other.whole - one.whole || other.part - one.part || (one.name < other.name ? -1 : 1));
@@ -81,6 +89,7 @@ const tally = (map, name, whole) => {
 // it holds, whole regions and parts.
 export const holdingsOf = (ground, name) => {
   const { atlas, holders, towns } = ground;
+  const nameOf = namerOf(ground);
   const key = nameKey(name);
   let own = 0;
   let ownWhole = 0;
@@ -107,10 +116,10 @@ export const holdingsOf = (ground, name) => {
         tally(lost, entry.owner, entry.share >= WHOLE_SHARE);
         any = true;
       }
-      if (any && lostRegions.length < NAMES_MOST) lostRegions.push(atlas.regions[region].name);
+      if (any && lostRegions.length < NAMES_MOST) lostRegions.push(nameOf(region));
     } else {
       tally(taken, lawful, mine >= WHOLE_SHARE);
-      if (takenRegions.length < NAMES_MOST) takenRegions.push(atlas.regions[region].name);
+      if (takenRegions.length < NAMES_MOST) takenRegions.push(nameOf(region));
     }
   }
   // Its capital: the town the game names, else the one marked a capital on its lawful land. Held by whoever holds the ground it stands on.
@@ -167,6 +176,7 @@ export const warStanding = (ground, war, forces) => {
 // and some on ground the enemy holds.
 export const bodyReport = (ground, formations, { forces = null, wars = [], era = 2 } = {}) => {
   const { atlas, towns } = ground;
+  const nameOf = namerOf(ground);
   const body = list(formations);
   if (body.length === 0) return { count: 0, strength: 0, stock: 0, stockDays: STOCK_DAYS[era], states: {}, regions: [], towns: [], facing: [], orders: [] };
   const owner = body[0].owner;
@@ -183,7 +193,7 @@ export const bodyReport = (ground, formations, { forces = null, wars = [], era =
     if (region < 0) continue;
     const heldBy = ground.ground.holderAt(formation.lng, formation.lat, region);
     const key = `${region}|${nameKey(heldBy)}`;
-    const entry = standing.get(key) ?? { region, name: atlas.regions[region].name, heldBy, formations: 0 };
+    const entry = standing.get(key) ?? { region, name: nameOf(region), heldBy, formations: 0 };
     entry.formations += 1;
     standing.set(key, entry);
   }
@@ -209,7 +219,7 @@ export const bodyReport = (ground, formations, { forces = null, wars = [], era =
   }
   const mine = new Set(body.map((formation) => formation.id));
   const orders = list(forces?.orders).filter((order) => order.units.some((id) => mine.has(id)))
-    .map((order) => ({ id: order.id, kind: order.kind, state: order.state, reason: order.reason, regions: order.regions.map((id) => atlas.regions[atlas.indexOf.get(id)]?.name ?? "").filter(Boolean), formations: order.units.filter((id) => mine.has(id)).length }));
+    .map((order) => ({ id: order.id, kind: order.kind, state: order.state, reason: order.reason, regions: order.regions.map((id) => (atlas.indexOf.has(id) ? nameOf(atlas.indexOf.get(id)) : "")).filter(Boolean), formations: order.units.filter((id) => mine.has(id)).length }));
   return {
     count: body.length,
     strength: Math.round(strength / body.length),

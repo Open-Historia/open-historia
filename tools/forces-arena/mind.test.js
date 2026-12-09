@@ -1,12 +1,12 @@
-// Run: node --test src/runtime/forces/mind.test.js
+// Run: node --test tools/forces-arena/mind.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BASE_SIZE, CANDIDATES, CANDIDATE_SIZE, INPUT_SIZE, candidatesOf, createMindCommander, decideAll, doingOf, inputOf, learnt, lookOf, scoreOf } from "./mind.js";
 import { MIND_WEIGHTS } from "./mindWeights.js";
-import { PLANS } from "./planner.js";
-import { createStaff, readWar } from "./staff.js";
-import { war, worldOf } from "./testKit.js";
+import { PLANS } from "../../src/runtime/forces/planner.js";
+import { createStaff, readWar } from "../../src/runtime/forces/staff.js";
+import { war, worldOf } from "../../src/runtime/forces/testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const atWar = [war("Aland", "Borduria")];

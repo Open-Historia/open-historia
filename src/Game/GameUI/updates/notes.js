@@ -54,6 +54,26 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The fixes from the review of the whole war engine (2026-12-08): what a player would notice of them.
+    id: "2026-12-war-engine-fixes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "War engine fixes",
+        items: [
+          "Ground taken in a war now shows on the map as the troops take it, without reloading the game.",
+          "A region handed over whole stays its new holder's, small regions taken whole count as taken, and troops landed from the sea keep their supply after a game is loaded.",
+          "Fleets pass between seas through the real straits and never sail over land, each fights from its own ports, and troops that cannot land are brought back ashore.",
+          "Commanders weigh the odds by real fighting strength, and a call-up the country cannot fill is cut back.",
+          "War news and the war room's reasons are in your language, with dates written out.",
+          "With the army kept in your hands, Autopilot no longer moves your troops.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-sea-and-air",
     kind: "major",
     date: "2026-12-08",
