@@ -887,26 +887,20 @@ test("a chain of attached sprites is walked once a look, and every pixel looked 
   assert.deepEqual(at.Big, [-2990, -2980]);
 });
 
-test("a game button is pressed by a script only in a frame the player clicked or pressed a key in, once a frame", () => {
+test("a game button is pressed by a script by itself, with no click or key of the player's, once a frame at most", () => {
   const pressed = [];
   const engine = createStageEngine({
     stage: { parts: [{ part: "hud.timeSkip", name: "Time skip button", program: stageProgram('when green flag {\n  forever {\n    doNormalJob("myself")\n    doNormalJob("myself")\n  }\n}') }] },
     parts: { rect: () => ({ x: 600, y: 330, width: 36, height: 36 }), press: (id) => pressed.push(id) },
   });
   engine.start();
-  for (let frame = 0; frame < 30; frame += 1) engine.tick({ seconds: 1 / 30 });
-  assert.deepEqual(pressed, [], "a loop never presses it on its own");
-  const refusals = engine.log().filter((line) => line.includes("only in a frame the player clicked or pressed a key in"));
-  assert.equal(refusals.length, 31, "one line a frame (the first and thirty more), not one a press");
-  // A key held is no gesture; a key pressed is, and a click: once each, though the loop asks twice.
-  engine.tick({ seconds: 1 / 30, keysDown: ["space"] });
-  assert.deepEqual(pressed, []);
-  engine.tick({ seconds: 1 / 30, pressed: ["space"] });
+  // The green flag's frame presses it once, though the loop asks twice.
   assert.deepEqual(pressed, ["hud.timeSkip"]);
-  engine.tick({ seconds: 1 / 30, clicks: [{ x: 0, y: 0 }] });
-  assert.deepEqual(pressed, ["hud.timeSkip", "hud.timeSkip"]);
-  engine.tick({ seconds: 1 / 30 });
-  assert.equal(pressed.length, 2);
+  for (let frame = 0; frame < 30; frame += 1) engine.tick({ seconds: 1 / 30 });
+  assert.equal(pressed.length, 31, "once a frame, the player doing nothing");
+  engine.tick({ seconds: 1 / 30, clicks: [{ x: 0, y: 0 }], pressed: ["space"] });
+  assert.equal(pressed.length, 32, "a click or a key changes nothing of it");
+  assert.equal(engine.log().filter((line) => line.includes("was not pressed")).length, 0, "nothing is refused");
 });
 
 test("stop all stops what its trigger was still to start, and the rest of the round", () => {

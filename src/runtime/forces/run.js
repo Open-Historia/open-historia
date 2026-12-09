@@ -16,7 +16,8 @@
 // A day:
 //   1. what happens today      the orders, wars and changes the caller put on this day (`onDay`), and what the
 //                              story has said of the ground: the troops it sends, the region that is another's
-//                              from today (director.js)
+//                              from today (director.js); the strikes whose day it is, from outside the countries'
+//                              own forces or the story's by aircraft (strikeFire.js)
 //   2. the staffs              a country nobody plays looks at its war and orders its own formations (`staff`)
 //   3. the lines               which formations stand in a line with which (lines.js)
 //   4. supply comes up         lines are laid a day further, every formation's supply is worked out (supply.js)
@@ -74,6 +75,7 @@ import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "./works.js";
 import { ORDER_REASON_TEXTS } from "./orderWords.js";
+import { enlistStrikes, fireStrikes, strikesLeft } from "./strikeFire.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -158,6 +160,8 @@ const terrainOf = (atlas, areas) => {
 //                    makes it so (director.js)
 //   players          the countries people play: the script orders none of their formations
 //   onDay            (run, day) => what the caller puts on this day (orders through run.give, wars through run.setWars)
+//   strikes          strike orders for this run alone, besides those the forces keep (strikeOrders.js: each on its
+//                    day; the turn's onDay may also push the day's onto run.strikes, as the story's by aircraft)
 //   staff            (run, day) => the orders of countries nobody plays
 //   heldOff          (owner, region) => whether the story pulled owner's troops back from that region, so its staff
 //                    sends none there (staff.js readWar)
@@ -496,6 +500,9 @@ export const createForcesRun = (input = {}, from = null) => {
   // aircraft are (`airOf`: 0 for a country with no air force: its wings fly as an ordinary country's).
   // (And the formations a player asked flown in, as time passes: air.js dropTroops.)
   run.drops = list(stored.drops);
+  // (And the strikes from outside the countries' own forces, a mod's, waiting for their day, with any the caller hands
+  // this run (`strikes`): strikeOrders.js, carried out by strikeFire.js each morning.)
+  enlistStrikes(run, stored, input.strikes);
   // (The minefields on the sea lanes: mines.js.)
   run.mines = list(stored.mines).map((field) => ({ ...field }));
   enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince, airfields: input.airfields });
@@ -1147,6 +1154,8 @@ export const createForcesRun = (input = {}, from = null) => {
   // A day is its morning, the staffs' looks, and the rest of it (`step`).
   const morning = () => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);
+    // (The strikes whose day it is, the story's the day's moments gave among them: strikeFire.js.)
+    if (run.strikes.length > 0) fireStrikes(run);
     index();
     direct(run);
     // (The parts of formations laid out on an earlier day, or an earlier turn, whose day has come step off: deploy.js.
@@ -1302,6 +1311,7 @@ export const createForcesRun = (input = {}, from = null) => {
       airs: stored.airs,
       hangars: run.hangars.map(({ began: _began, ...entry }) => entry),
       drops: run.drops,
+      strikes: strikesLeft(run),
       mines: run.mines,
       paths: run.fidelity === TRIAL_FIDELITY ? [] : run.airPaths,
       sightings: hiddenSeen(run),

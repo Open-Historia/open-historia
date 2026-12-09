@@ -293,9 +293,11 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   box it is cut to and whether it is on the screen are worked out once (`steady`); outside a look a
   chain of attached sprites is walked once a level, never once a coordinate. `stopAll` ends the
   frame's round: the rest of its trigger's scripts and what was queued do not start. A game
-  button's `doNormalJob` presses it only in a frame in which the player clicked or pressed a key
-  (a player gesture, as a browser asks for one), and each button once a frame at most; a press
-  refused is one line of the log a frame, so a loop never presses the time skip on its own. A sprite, a game part's sprite, a sprite's copies and a sound are each found by name through
+  button's `doNormalJob` presses it whenever a script asks, with or without a click or key of the
+  player's ("mods should be able to do this", the owner, 2026-12-08: the rule that waited for the
+  player's gesture is gone), each button once a frame at most, so a loop presses the time skip once
+  a frame and never thousands of times; the player's way out is never pressed (`uiParts.js`
+  `pressPart`). A sprite, a game part's sprite, a sprite's copies and a sound are each found by name through
   a map kept as sprites come and go (two map reads, hit or miss), never by a pass over the sprites. A
   sprite cannot be named `edge`, `mouse`, `myself` or `random` (`reserved-sprite-name`). It reads the
   world and never writes it: `sendToGame` reaches the mod's game side; sprites whose scripts read
@@ -422,19 +424,38 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   flown and the script carrying straight on). What it does is whatever the script does next,
   usually `sendToGame`, for the mod's game side to answer with the world-changing actions. One was
   added for it: `damageUnitsNear(lat, lon, km, by)` (a mod's programs only; `writes: true`; its
-  block reads "air wings within … lose … strength"), which takes `by` points of strength off the up
-  to twelve nearest air wings within `km` (500 at most) through the event door's own `strength` op,
-  where a wing left with none is destroyed. Since the forces engine (2026-12), `world.units` holds
-  only air wings (`gameState.js` `isWorldUnit`): armies and fleets are the forces engine's, and a
-  strike does not reach them. The engine has no door that takes strength off formations or fleets at
-  a place from outside its turn's run: the story's `lose` order (`forceOrders.js`, carried out by
-  `forces/storyOrders.js`) loses whole formations, and an event's aircraft strikes are flown by the
-  striker's own wings (`forces/air.js` `storyBomb`), both only inside the time skip's forces run for
-  that turn's own events (`Game/AI/forcesTurn.js forcesMoments`). Reaching armies and fleets would
-  need such a door made in the forces engine (a pure `withLossesNear(forces, { lng, lat, km, most,
-  by })` in `forces/state.js` that lowers formations' and fleets' `strength`, drops those left with
-  none and is told in the war log), then called here. Nothing of the war engine or the War Room is
-  touched or needed. These are not the game's own strikes (`Game/Map/StrikeLayers.jsx`, what an
+  block reads "units within … lose … strength"), which takes `by` points of strength off the up
+  to twelve nearest air wings within `km` (500 at most) at once, through the event door's own
+  `strength` op (a wing left with none is destroyed), and strikes the armies and fleets within `km`
+  as time next passes. And `strikeForces(target, hits, by, striker, days)` (the same; its block reads
+  "strike the … of … for … strength, by …, in … days") strikes the armies, the fleets or both
+  (`hits`, the pick `strikeHits`) of a unit by its name, of a region or of a country (`unit: X`,
+  `region: X`, `country: X` where a plain name is several; a plain name is a unit's first, then a
+  region's, then a country's), `days` (0 to 30) after time next begins to pass, struck by a country
+  whose own are spared, or by nobody.
+- **Strikes on armies and fleets** go through the forces engine's own door, as data
+  (`forces/strikeOrders.js`, where the order's format is written). Armies and fleets are the forces
+  engine's (`world.units` holds only air wings, `gameState.js` `isWorldUnit`) and change only inside
+  its run. Its one door for a strike from outside the countries' own forces had been the story's
+  (`forces/air.js` `storyBomb`), a closure `Game/AI/forcesTurn.js` called inside the run on an
+  event's day: fire from outside was not part of the run's data. Now a STRIKE ORDER is: the action
+  writes `{ by, ref, hits, power, day, place? | at, km? | of? | units? }` into `world.forces.strikes`
+  through `queueStrike` (read through its bounds: `STRIKES_MOST` 24 waiting at once, power 1 to
+  100, `km` to 500, `day` to 30, units to 12; refused as `not-an-order`, `too-many-strikes`, or
+  `no-units` where nothing there answers to it), and the next run carries it out on its day, each
+  morning straight after the day's moments (`forces/strikeFire.js fireStrikes`, called by
+  `forces/run.js`), by the engine's own rules: an army loses the power off its strength through
+  `run.lose` (half dug in or in a line, `airWar.js SHELTERED`; worn to nothing it is destroyed or
+  made prisoner), one worn below `BREAK_AT` breaks and falls back (`combat.js refugeOf`), and a
+  fleet loses the power over its toughness and goes down in the evening when worn to nothing
+  (`naval.js fleetEvening`). The run's log tells each (`{ k: "strike", by, ref, armies, fleets }`).
+  The story's strikes by aircraft are the same orders (`fly`: flown by the striker's wings,
+  `storyBomb`), pushed on their day by the turn. No chance is drawn: the same forces and orders give
+  the same result on every machine (the host of a shared game runs mods and the turn), and with no
+  orders the run does nothing more. A theatre's run (`forces/theatres.js`) is given every order and
+  hits its own countries with it. A refusal is the action's (`no-such-kind`, `no-change`,
+  `no-country`, `no-target`, and the door's). Nothing of the War Room is touched.
+- These are not the game's own strikes (`Game/Map/StrikeLayers.jsx`, what an
   event told of), which a mod cannot make.
 - The editor has no map: a map sprite is shown, dragged and run on the world laid flat over the
   stage (`boardMap`), "Stays by" offers **On the map**, and drawings show only in a game.

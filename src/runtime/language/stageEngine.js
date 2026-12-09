@@ -268,13 +268,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
   let carried = [];
   let toGameThisFrame = 0;
   let toModsThisFrame = 0;
-  // The player's gesture: whether the player clicked or pressed a key this frame. A game's own
-  // button is pressed (doNormalJob) only in such a frame, as a browser lets a page do what costs the
-  // player something only on their gesture, and each button at most once a frame: a script that
-  // presses the time skip forever presses it never, not thousands of times.
-  let gesture = false;
+  // The game's own buttons a script pressed this frame (doNormalJob). A mod presses them by itself, as
+  // the player would ("mods should be able to do this", the owner, 2026-12-08), each at most once a
+  // frame: a script that presses a button in a loop presses it once a frame, not thousands of times.
   let pressedThisFrame = new Set();
-  let refusalNoted = false;
   // "Stop all" ran in this frame: no more of its triggers start anything.
   let halted = false;
   let current = null;
@@ -1148,14 +1145,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         place(sprite, x, y);
         break;
       }
-      // One of the game's own buttons does what it always does: only on the player's gesture, once a frame.
+      // One of the game's own buttons does what it always does, once a frame at most. (The player's way
+      // out is never pressed: runtime/ui/uiParts.js pressPart refuses it.)
       case "doNormalJob":
         if (!sprite.part || pressedThisFrame.has(sprite.part)) break;
-        if (!gesture) {
-          if (!refusalNoted) note(`${current?.entry?.key ?? "A script"}: a game button does its job only in a frame the player clicked or pressed a key in: "${sprite.name}" was not pressed.`);
-          refusalNoted = true;
-          break;
-        }
         pressedThisFrame.add(sprite.part);
         parts?.press?.(sprite.part);
         break;
@@ -1525,9 +1518,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       beginFrame();
       toGameThisFrame = 0;
       toModsThisFrame = 0;
-      gesture = false;
       pressedThisFrame = new Set();
-      refusalNoted = false;
       halted = false;
       readWorld();
       within(() => {
@@ -1557,10 +1548,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       beginFrame();
       toGameThisFrame = 0;
       toModsThisFrame = 0;
-      // The player clicked or pressed a key in this frame (a click on a sprite, the screen or a game button).
-      gesture = (Array.isArray(input.clicks) && input.clicks.length > 0) || (Array.isArray(input.pressed) && input.pressed.length > 0);
       pressedThisFrame = new Set();
-      refusalNoted = false;
       halted = false;
       rects = new Map();
       // The map may have moved: every place on it is asked again.

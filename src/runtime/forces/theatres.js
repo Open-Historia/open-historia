@@ -919,6 +919,8 @@ export const mergeTheatres = (parts, { input }) => {
     airs: stored.airs,
     hangars: sameOrder(field("hangars")),
     drops: sameOrder(field("drops")),
+    // (Every theatre is given every strike and hits its own countries' with it; each leaves the same ones waiting.)
+    strikes: field("strikes")[0] ?? [],
     mines: sameOrder(field("mines")),
     paths: sameOrder(field("paths")),
     sightings: Object.assign({}, ...fields.map((entry) => entry.sightings ?? {})),
