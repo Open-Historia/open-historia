@@ -1122,12 +1122,27 @@ export const forEachLeaf = (t, visit) => {
 };
 // Every leaf whose triangle meets a box (in units; the box may reach past the 180th meridian, round the world), in the
 // tree's order, each once.
+// (The box is one or two stretches of x in the world's one turn, the second where it reaches past an edge of it; the
+// walk goes down the tree once, so each leaf is told once.)
 export const forEachLeafIn = (t, west, south, east, north, visit) => {
-  const v = new Float64Array(6);
-  const pieces = east - west >= X_MOST ? [[0, X_MOST]] : [[west, east]];
-  if (pieces.length === 1 && west < 0) pieces.splice(0, 1, [0, east], [west + X_MOST, X_MOST]);
-  else if (pieces.length === 1 && east > X_MOST) pieces.splice(0, 1, [0, east - X_MOST], [west, X_MOST]);
-  const seen = pieces.length > 1 ? new Set() : null;
+  const v = forEachScratch;
+  let from0 = west;
+  let to0 = east;
+  let from1 = 1;
+  let to1 = 0;
+  if (east - west >= X_MOST) {
+    from0 = 0;
+    to0 = X_MOST;
+  } else if (west < 0) {
+    from0 = 0;
+    from1 = west + X_MOST;
+    to1 = X_MOST;
+  } else if (east > X_MOST) {
+    to0 = east - X_MOST;
+    from1 = west;
+    to1 = X_MOST;
+    from0 = 0;
+  }
   const stack = [];
   for (let n = ROOTS - 1; n >= 0; n -= 1) stack.push(n);
   while (stack.length > 0) {
@@ -1136,20 +1151,16 @@ export const forEachLeafIn = (t, west, south, east, north, visit) => {
     const left = Math.min(v[0], v[2], v[4]);
     const right = Math.max(v[0], v[2], v[4]);
     if (Math.max(v[1], v[3], v[5]) < south || Math.min(v[1], v[3], v[5]) > north) continue;
-    if (!pieces.some(([from, to]) => !(right < from || left > to))) continue;
+    if ((right < from0 || left > to0) && (from1 > to1 || right < from1 || left > to1)) continue;
     const c = t.kid[n];
-    if (c < 0) {
-      if (seen) {
-        if (seen.has(n)) continue;
-        seen.add(n);
-      }
-      visit(n);
-    } else {
+    if (c < 0) visit(n);
+    else {
       stack.push(c + 1);
       stack.push(c);
     }
   }
 };
+const forEachScratch = new Float64Array(6);
 // How many leaves, and nodes in use.
 export const countOf = (t) => {
   let leaves = 0;
