@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 5;
+export const FORCES_CORE_VERSION = 6;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -272,6 +272,18 @@ const coreOf = (x) => {
         return out;
       },
       handOver: (region, from, code) => x.fc_hand_over(session, region, from, code) === 1,
+      // What an owner painted today in each of `regions`, noted at the door's clock; and whether anybody a table by
+      // owner says yes to painted in a region at the clock `since` or after.
+      noteLaid: (regions, owner, clock) => {
+        const at = roomFor(regions.length * 4);
+        i32(at, regions.length).set(regions);
+        x.fc_note_laid(session, at, regions.length, owner, clock);
+      },
+      laidSince: (region, since, wanted) => {
+        const at = roomFor(wanted.length);
+        u8(at, wanted.length).set(wanted);
+        return x.fc_laid_since(session, region, since, at, wanted.length) === 1;
+      },
       // (`keep`: a 1 or 0 by owner, or null for nothing kept.)
       drop: (region, keep) => {
         if (!keep) return x.fc_drop(session, region, 0, 0);

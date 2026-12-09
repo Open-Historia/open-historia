@@ -320,6 +320,9 @@ pub struct Ground {
     /// How many times a leaf was given another holder: what a copy of the tree made earlier is told by (snapshot).
     pub gave: u32,
     last_leaf: i32,
+    /// Of each region, what was painted there when, and by whom (ground.js laidSince): each entry the clock it was
+    /// painted at (the door's: ground.js s.clock) and the owners who painted, in the order they first did that day.
+    pub laid: HashMap<u16, Vec<(u32, Vec<u32>)>>,
 }
 
 impl Ground {
@@ -348,6 +351,7 @@ impl Ground {
             evening: HashMap::default(),
             gave: 0,
             last_leaf: -1,
+            laid: HashMap::default(),
         }
     }
 
@@ -382,6 +386,7 @@ impl Ground {
             evening: HashMap::default(),
             gave: 0,
             last_leaf: -1,
+            laid: HashMap::default(),
         }
     }
 
@@ -1007,7 +1012,56 @@ impl Ground {
             w.u8s(&painted.depths);
             w.u16s(&painted.holds);
         }
+        let mut regions: Vec<&u16> = self.laid.keys().collect();
+        regions.sort_unstable();
+        let mut laid: Vec<u32> = Vec::new();
+        for region in regions {
+            let each = &self.laid[region];
+            laid.push(*region as u32);
+            laid.push(each.len() as u32);
+            for (clock, owners) in each {
+                laid.push(*clock);
+                laid.push(owners.len() as u32);
+                laid.extend_from_slice(owners);
+            }
+        }
+        w.u32s(&laid);
         w.0
+    }
+
+    /// What was painted in a region today (at the door's `clock`) by an owner, noted (ground.js noteLaid).
+    pub fn note_laid(&mut self, region: u16, owner: u32, clock: u32) {
+        let each = self.laid.entry(region).or_default();
+        if let Some((at, owners)) = each.last_mut()
+            && *at == clock
+        {
+            if !owners.contains(&owner) {
+                owners.push(owner);
+            }
+            return;
+        }
+        each.push((clock, vec![owner]));
+    }
+
+    /// Whether anybody a table says yes to (a 1 or 0 by owner) painted in a region at the clock `since` or after.
+    pub fn laid_since(&self, region: u16, since: f64, wanted: &[u8]) -> bool {
+        let Some(each) = self.laid.get(&region) else { return false };
+        each.iter().any(|(at, owners)| *at as f64 >= since && owners.iter().any(|owner| wanted.get(*owner as usize).copied().unwrap_or(0) == 1))
+    }
+
+    /// One holder's painting of a region noted as another's (ground.js handOver).
+    pub fn laid_handed(&mut self, region: u16, from: u32, to: u32) {
+        let Some(each) = self.laid.get_mut(&region) else { return };
+        for (_, owners) in each.iter_mut() {
+            let mut kept: Vec<u32> = Vec::with_capacity(owners.len());
+            for owner in owners.iter() {
+                let now = if *owner == from { to } else { *owner };
+                if !kept.contains(&now) {
+                    kept.push(now);
+                }
+            }
+            *owners = kept;
+        }
     }
 
     /// A ground read back from what write made, on the map it was made on.
@@ -1086,6 +1140,21 @@ impl Ground {
             let depths = r.u8s();
             let holds = r.u16s();
             ground.evening.insert(region, Painted { codes, depths, holds });
+        }
+        let laid = if r.at < bytes.len() { r.u32s() } else { Vec::new() };
+        let mut at = 0;
+        while at + 1 < laid.len() {
+            let region = laid[at] as u16;
+            let entries = laid[at + 1] as usize;
+            at += 2;
+            let mut each = Vec::with_capacity(entries);
+            for _ in 0..entries {
+                let clock = laid[at];
+                let count = laid[at + 1] as usize;
+                each.push((clock, laid[at + 2..at + 2 + count].to_vec()));
+                at += 2 + count;
+            }
+            ground.laid.insert(region, each);
         }
         Ok(ground)
     }

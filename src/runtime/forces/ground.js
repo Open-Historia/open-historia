@@ -124,7 +124,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     clock: Math.max(0, Math.round(Number(stored?.clock) || 0)),
     versions: new Map(),
     touched: new Set(),
-    laid: new Map(),
     ways: new Map(),
     settled: new Set(),
     // (The days: the holder each region had in the records the evening before (each region's painted ground as it left
@@ -430,14 +429,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     inside.tris = tris;
     return { sides: [...sides], regions, took: found.took, inside };
   };
-  // What was painted where, for laidSince and waysOf.
-  const noteLaid = (region, name) => {
-    const each = s.laid.get(region) ?? s.laid.set(region, []).get(region);
-    const last = each[each.length - 1];
-    if (last && last.t === s.clock) {
-      if (!last.names.includes(name)) last.names.push(name);
-    } else each.push({ t: s.clock, names: [name] });
-  };
+  // The ways painted along, for waysOf. (What was painted where when, for laidSince: kept by the core, g.noteLaid.)
   const noteWay = (region, name, lng, lat) => {
     const record = atlas.regions[region];
     const cell = `${Math.floor((homeLng(lng) * record.kx) / WAY_KM)}|${Math.floor((lat * record.ky) / WAY_KM)}|${nameKey(name)}`;
@@ -471,8 +463,9 @@ export const createGround = (atlas, holders, stored = {}) => {
       const region = atlas.regionAt(lng, lat);
       if (allowed.has(region)) noteWay(region, name, lng, lat);
     }
+    // (Painted there today, by him: the core keeps it, laidSince.)
+    g.noteLaid([...allowed], ownerOf(name), s.clock);
     for (const region of allowed) {
-      noteLaid(region, name);
       if (changed.has(region)) {
         s.settled.delete(region);
         touch(region);
@@ -519,7 +512,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       const each = s.fallen.get(region) ?? s.fallen.set(region, []).get(region);
       for (let at = 0; at < cells.length; at += 2) each.push(cells[at], cells[at] + CELLS[cells[at + 1]]);
     }
-    noteLaid(region, name);
+    g.noteLaid([region], ownerOf(name), s.clock);
     s.settled.delete(region);
     touch(region);
     return { fill: true, o: name, places: taken, cells, shape: outline ? outlineOfCells(cells) : [] };
@@ -579,7 +572,7 @@ export const createGround = (atlas, holders, stored = {}) => {
         const fallen = s.fallen.get(region) ?? s.fallen.set(region, []).get(region);
         for (let k = 0; k < each.length; k += 2) fallen.push(each[k], each[k] + CELLS[each[k + 1]]);
       }
-      noteLaid(region, name);
+      g.noteLaid([region], ownerOf(name), s.clock);
       s.settled.delete(region);
       touch(region);
     }
@@ -595,15 +588,15 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (!fromKey || !name) return;
     const code = codeFor(name);
     syncBase();
+    // (In the core: and what he painted there is noted as the new holder's, laidSince.)
     const any = g.handOver(region, ownerOf(fromName), code);
-    for (const entry of s.laid.get(region) ?? []) entry.names = [...new Set(entry.names.map((other) => (nameKey(other) === fromKey ? name : other)))];
     if (any) touch(region);
   };
   // Of a region's painted ground, what a test does not keep is its holder's in the records again.
   const drop = (region, keep = null) => {
     syncBase();
+    // (In the core: and what was painted there when is forgotten, laidSince.)
     g.drop(region, keep ? tableOf(keep) : null);
-    s.laid.delete(region);
     s.ways.delete(region);
     touch(region);
   };
@@ -621,9 +614,9 @@ export const createGround = (atlas, holders, stored = {}) => {
   // records is its own again (0), the rest is kept as it is.
   const settle = (region) => {
     syncBase();
+    // (In the core: and what was painted there when is forgotten, laidSince.)
     g.settle(region);
     s.settled.add(region);
-    s.laid.delete(region);
     touch(region);
   };
 
@@ -846,10 +839,9 @@ export const createGround = (atlas, holders, stored = {}) => {
     namesOf,
     version: versionOf,
     has,
-    laidSince: (region, day, wanted) => {
-      for (const { t: on, names } of s.laid.get(region) ?? []) if (on >= day && names.some(wanted)) return true;
-      return false;
-    },
+    // Whether anybody `wanted` says yes to painted in a region on the ground's day `day` or after (the core keeps
+    // what was painted where when: ground.rs laid).
+    laidSince: (region, day, wanted) => g.laidSince(region, Number(day), tableOf(wanted)),
     regions,
     waysOf: (region, wanted) => {
       const found = [];

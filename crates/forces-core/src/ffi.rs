@@ -59,7 +59,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    5
+    6
 }
 
 #[unsafe(no_mangle)]
@@ -569,7 +569,11 @@ pub unsafe extern "C" fn fc_rooms_closed(session: *mut Session, together: *const
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_hand_over(session: *mut Session, region: u32, from: u32, code: u32) -> i32 {
     let (session, world) = parts!(session);
-    session.ground.hand_over(world, region as u16, from, code as u16) as i32
+    let any = session.ground.hand_over(world, region as u16, from, code as u16);
+    // (What `from` painted there is noted as the new holder's: ground.js laidSince.)
+    let to = session.ground.names[code as usize];
+    session.ground.laid_handed(region as u16, from, to);
+    any as i32
 }
 
 /// Of a region's painted ground, what `keep` (a 1 or 0 by owner; null: nothing) does not keep let go (ground.rs drop_region).
@@ -578,6 +582,7 @@ pub unsafe extern "C" fn fc_drop(session: *mut Session, region: u32, keep: *cons
     let (session, world) = parts!(session);
     let keep = if keep.is_null() { None } else { Some(unsafe { list(keep, length) }) };
     session.ground.drop_region(world, region as u16, keep);
+    session.ground.laid.remove(&(region as u16));
 }
 
 #[unsafe(no_mangle)]
@@ -590,6 +595,7 @@ pub unsafe extern "C" fn fc_pin(session: *mut Session, region: u32, code: u32) {
 pub unsafe extern "C" fn fc_settle(session: *mut Session, region: u32) {
     let (session, world) = parts!(session);
     session.ground.settle(world, region as u16);
+    session.ground.laid.remove(&(region as u16));
 }
 
 /// The regions a room's nodes reach and those beside them (ground.rs regions_round): fc_out. Returns how many.
@@ -1244,4 +1250,20 @@ pub unsafe extern "C" fn fc_rules_ask(rules: *mut Rules, session: *mut Session, 
         1 => rules.reclaimable(&mut session.ground, world, owner, region),
         _ => rules.wholly_ours(&mut session.ground, world, owner, region),
     }) as i32
+}
+
+/// What an owner painted today in each of `regions`, noted at the door's `clock` (ground.js noteLaid).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_note_laid(session: *mut Session, regions: *const i32, count: usize, owner: u32, clock: u32) {
+    let session = unsafe { &mut *session };
+    for region in unsafe { list(regions, count) } {
+        session.ground.note_laid(*region as u16, owner, clock);
+    }
+}
+
+/// 1 where anybody `wanted` says yes to (a 1 or 0 by owner) painted in a region at the clock `since` or after.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_laid_since(session: *mut Session, region: u32, since: f64, wanted: *const u8, length: usize) -> i32 {
+    let session = unsafe { &*session };
+    session.ground.laid_since(region as u16, since, unsafe { list(wanted, length) }) as i32
 }
