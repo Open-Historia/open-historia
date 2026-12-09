@@ -191,8 +191,6 @@ const STUCK = ["", ORDER_REASON_TEXTS.noWay, ORDER_REASON_TEXTS.noSupply];
 const EMBARKED = 1;
 const LANDED = 2;
 const ENTERED = 3;
-const GONE = 1;
-const OUT = 2;
 const ASKED_THAW = 1;
 const ASKED_SAIL = 3;
 const ASKED_SKY = 4;
@@ -273,17 +271,12 @@ export const moveTroops = (run) => {
   seaOf(atlas);
   march.ice(typeof run.iceToday === "function" ? run.iceToday() : null);
   // (Each side's regions the enemy is about in are the core's, marked this morning: markDanger.)
-  // The formations, and the regions' ground, sky and rail.
-  march.size(count, regionCount);
-  const c = march.columns(count, regionCount);
-  for (let at = 0; at < count; at += 1) {
-    const troop = troops[at];
-    c.lng[at] = troop.lng;
-    c.lat[at] = troop.lat;
-    c.region[at] = troop.region >= 0 ? troop.region : -1;
-    c.owner[at] = owners[at];
-    c.flags[at] = (troop.gone ? GONE : 0) | (troop.out ? OUT : 0);
-  }
+  // The formations are the run's store's, as the day has kept it (store.js: where each stands, whose it is, whether it
+  // is gone or broken), lent to the march for each call: it moves them there. The regions' ground, sky and rail.
+  const { store } = run;
+  store.sync(run);
+  march.size(regionCount);
+  const c = march.columns(regionCount);
   if (run.groundPace || run.terrain) for (let region = 0; region < regionCount; region += 1) c.pace[region] = groundPaceOf(run, region);
   else c.pace.fill(1);
   if (run.level) c.level.set(run.level);
@@ -296,7 +289,7 @@ export const moveTroops = (run) => {
   const needSky = (region) => {
     if (calm || !(region >= 0 && region < regionCount) || skyKnown[region] === 1) return;
     skyKnown[region] = 1;
-    if (skies.length === 0) skies = march.columns(count, regionCount).sky;
+    if (skies.length === 0) skies = march.columns(regionCount).sky;
     skies[region] = skyPace(run, region);
   };
   // Each marching formation's order.
@@ -359,7 +352,7 @@ export const moveTroops = (run) => {
       } else if (events[k] === ENTERED) run.entered(troop, region);
     }
   };
-  let pending = march.begin(rules, g, sheet, [...eraOf(run), run.day].map(Number), numbers.map(Number));
+  let pending = march.begin(rules, g, sheet, store.forces, [...eraOf(run), run.day].map(Number), numbers.map(Number));
   for (;;) {
     tell(march.events());
     if (!pending) break;
@@ -377,6 +370,7 @@ export const moveTroops = (run) => {
         const shore = troop.route.points[troop.leg];
         troop.lng = shore[0];
         troop.lat = shore[1];
+        store.place(troop);
         troop.route = null;
         run.say({ k: "thaw", id: troop.id, owner: troop.owner, at: troop.region });
         run.lose(troop, troop.strength * THAW_LOSS);
@@ -398,7 +392,7 @@ export const moveTroops = (run) => {
         answer = [refused ? (refused === EMBARK_FULL ? 1 : 2) : 0];
       }
     }
-    pending = march.goOn(rules, g, sheet, answer.map(Number));
+    pending = march.goOn(rules, g, sheet, store.forces, answer.map(Number));
   }
   // The ways planned today, kept on their formations (the goal each made for: the first, or the place of its way it had
   // got to, the very place its order holds).

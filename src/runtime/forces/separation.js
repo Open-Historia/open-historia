@@ -115,10 +115,13 @@ export const keepRunApart = (run, { fresh = null } = {}) => {
     move: (troop, place, region) => {
       troop.lng = place[0];
       troop.lat = place[1];
-      if (region === troop.region) return;
-      if (region >= 0 && troop.region >= 0 && typeof run.entered === "function") run.entered(troop, region);
-      troop.region = region;
-      troop.route = null;
+      if (region !== troop.region) {
+        if (region >= 0 && troop.region >= 0 && typeof run.entered === "function") run.entered(troop, region);
+        troop.region = region;
+        troop.route = null;
+      }
+      // (The run's store of its formations kept as they stand: store.js.)
+      run.store.place(troop);
     },
   });
 };

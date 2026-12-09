@@ -1017,6 +1017,7 @@ export const createForcesRun = (input = {}, from = null) => {
   run.finish = (troop, fate) => {
     if (troop.gone) return;
     troop.gone = true;
+    run.store.place(troop);
     troop.fate = fate;
     ledger(run.losses, troop)[fate] += 1;
     ledger(run.losses, troop).strength += troop.strength;
@@ -1055,7 +1056,9 @@ export const createForcesRun = (input = {}, from = null) => {
     }
   };
 
-  const index = () => {
+  // (`whole`: the morning, when the run's store of its formations is written whole from them, store.js; through the day
+  // the store is kept as the day moves them, and written only where the list has grown.)
+  const index = (whole = false) => {
     run.byRegion = new Map();
     for (const troop of run.troops) {
       if (troop.gone || troop.region < 0) continue;
@@ -1066,7 +1069,7 @@ export const createForcesRun = (input = {}, from = null) => {
     // (And by the square of the map each stands in, for asking who is near a place: the formations handed to the core
     // and filed there, nearby.js.)
     run.nearby?.release?.();
-    run.nearby = fileForces(run);
+    run.nearby = fileForces(run, null, whole);
   };
 
   const evening = () => {
@@ -1132,6 +1135,7 @@ export const createForcesRun = (input = {}, from = null) => {
       const leaving = Boolean(settledOn?.settled) && run.relations.hostile(troop.owner, settledOn.to);
       if (troop.out && !leaving && (troop.strength >= RALLY_AT || troop.quiet >= RALLY_DAYS)) {
         troop.out = false;
+        run.store.place(troop);
         troop.refuge = null;
         troop.route = null;
       }
@@ -1159,7 +1163,7 @@ export const createForcesRun = (input = {}, from = null) => {
   // A day is its morning, the staffs' looks, and the rest of it (`step`).
   const morning = () => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);
-    index();
+    index(true);
     direct(run);
     // (The parts of formations laid out on an earlier day, or an earlier turn, whose day has come step off: deploy.js.
     // The run gives them, whoever laid them out: a played country's the story sent in a formation as much as a staff's.)
@@ -1480,6 +1484,8 @@ export const createForcesRun = (input = {}, from = null) => {
     else if (was.own.admiralty === "stale") run.admiraltyRead = {};
     run.store.put(was.store);
     run.nearby = was.nearby ? fileForces(run, was.nearby) : null;
+    // (The store as the formations stand, the filing as it was made.)
+    run.store.sync(run, true);
     resumeNets(run, was.nets);
     run.tracker = input.recordTracks === true
       ? createTrackRecorder(new Map((was.tracker ?? []).map(([id, way, length]) => [id, { days: way.days.slice(0, length), lngs: way.lngs.slice(0, length), lats: way.lats.slice(0, length), back: way.back.slice(0, length) }])))

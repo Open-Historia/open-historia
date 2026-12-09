@@ -252,6 +252,7 @@ export const enlistFleets = (run, stored, { unitTypes = [], qualityOf, daysSince
       troop.region = -1;
       troop.lng = ship.lng;
       troop.lat = ship.lat;
+      run.store.place(troop);
     }
   }
   // Ships being built, each dated from the day it began (as a call-up is).
@@ -681,6 +682,7 @@ const embark = (run, ship) => {
       troop.region = -1;
       troop.lng = ship.lng;
       troop.lat = ship.lat;
+      run.store.place(troop);
       troop.route = null;
       run.say({ k: "embarked", id: troop.id, owner: troop.owner, on: ship.id });
       continue;
@@ -804,6 +806,7 @@ export const stowCargo = (run) => {
       troop.lng = ship.lng;
       troop.lat = ship.lat;
       troop.region = -1;
+      run.store.place(troop);
       troop.moved = 0;
     }
   }
@@ -852,6 +855,7 @@ const putAshore = (run, ship, region, from) => {
     troop.lng = at[0];
     troop.lat = at[1];
     troop.region = region;
+    run.store.place(troop);
     troop.aboard = "";
     troop.route = null;
     troop.works = 0;

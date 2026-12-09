@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    19
+    20
 }
 
 #[unsafe(no_mangle)]
@@ -1250,6 +1250,13 @@ pub unsafe extern "C" fn fc_forces_column(forces: *mut Forces, which: u32) -> *m
     }
 }
 
+/// Where one formation now stands and whether it is gone (1) or broken (2), as a part of the day the door works out moved
+/// it (forces.rs place; store.js place).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_forces_place(forces: *mut Forces, at: usize, lng: f64, lat: f64, region: i32, bits: u32) {
+    unsafe { &mut *forces }.place(at, lng, lat, region, bits as u8);
+}
+
 /// Every formation on land and not gone filed in a sheet by its place in the run's list.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_forces_file(forces: *mut Forces, sheet: *mut Sheet) {
@@ -2371,23 +2378,18 @@ pub unsafe extern "C" fn fc_stays_inside(taking: *mut Taking, world: *mut WorldH
 
 // ---- a day's marching (march.rs) -------------------------------------------------------------------------------------
 
-/// Room for the run's formations and the map's regions as the march reads them (march.rs March size).
+/// Room for the map's regions as the march reads them (march.rs March size). The formations are the run's store's.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_march_size(taking: *mut Taking, count: usize, regions: usize) {
-    unsafe { &mut *taking }.march.size(count, regions);
+pub unsafe extern "C" fn fc_march_size(taking: *mut Taking, regions: usize) {
+    unsafe { &mut *taking }.march.size(regions);
 }
 
-/// A column to be written in place: 0 lng, 1 lat, 2 region (i32), 3 owner (u32), 4 flags (u8: forces.rs GONE, OUT), 5
-/// the ground's pace by region, 6 the day's sky by region, 7 the rail's level by region (f64 each).
+/// A column to be written in place: 5 the ground's pace by region, 6 the day's sky by region, 7 the rail's level by
+/// region (f64 each).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_march_column(taking: *mut Taking, which: u32) -> *mut u8 {
     let march = &mut unsafe { &mut *taking }.march;
     match which {
-        0 => march.lng.as_mut_ptr() as *mut u8,
-        1 => march.lat.as_mut_ptr() as *mut u8,
-        2 => march.region.as_mut_ptr() as *mut u8,
-        3 => march.owner.as_mut_ptr() as *mut u8,
-        4 => march.flags.as_mut_ptr(),
         5 => march.pace.as_mut_ptr() as *mut u8,
         6 => march.sky.as_mut_ptr() as *mut u8,
         _ => march.level.as_mut_ptr() as *mut u8,
@@ -2450,20 +2452,29 @@ macro_rules! march_reads {
 /// The day's marching begun (march.rs March begin, go): `header` [CONTACT_KM, WARY_KM, ARRIVED_KM, RAIL_KM,
 /// UNOPPOSED_PACE, ICE_SPEED, FORCED_PACE, the merchant shipping's km, STRETCH_KM, day], `numbers` the orders. 1 where it
 /// stopped for the door (fc_march_out says what), 0 where it is done (fc_march_out is each order's result); what it
-/// said on the way is fc_march_events.
+/// said on the way is fc_march_events. The formations are the run's store's (`forces`: where each stands, whose it is,
+/// whether it is gone or broken), lent to the march for the call: it moves them there.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_march_begin(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, header: *const f64, numbers: *const f64, length: usize) -> i32 {
+pub unsafe extern "C" fn fc_march_begin(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, forces: *mut Forces, header: *const f64, numbers: *const f64, length: usize) -> i32 {
+    let forces = unsafe { &mut *forces };
     let (march, mut reads) = march_reads!(taking, rules, session, sheet);
+    march.lend(forces);
     march.begin(unsafe { list(header, 10) }, unsafe { list(numbers, length) }, &reads);
-    march.go(&mut reads) as i32
+    let stopped = march.go(&mut reads) as i32;
+    march.lend(forces);
+    stopped
 }
 
 /// The door's answer to what the march stopped for, and on (march.rs March answer, go).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_march_go_on(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, answer: *const f64, length: usize) -> i32 {
+pub unsafe extern "C" fn fc_march_go_on(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, forces: *mut Forces, answer: *const f64, length: usize) -> i32 {
+    let forces = unsafe { &mut *forces };
     let (march, mut reads) = march_reads!(taking, rules, session, sheet);
+    march.lend(forces);
     march.answer(unsafe { list(answer, length) });
-    march.go(&mut reads) as i32
+    let stopped = march.go(&mut reads) as i32;
+    march.lend(forces);
+    stopped
 }
 
 /// Today's crossings of frozen water (run.iceToday): `told` 0 where the run has no ice; else [water, a, b, from lng, from
@@ -2585,21 +2596,20 @@ pub unsafe extern "C" fn fc_settle_out_length(taking: *mut Taking) -> usize {
 
 // ---- a day's fighting (fight.rs) ------------------------------------------------------------------------------------
 
-/// Room for the run's formations and the map's regions as the fight reads them.
+/// Room for the run's formations and the map's regions as the fight reads them (where each stands and whose it is are
+/// the run's store's, lent for each call: fight.rs lend).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_fight_size(taking: *mut Taking, count: usize, regions: usize) {
     unsafe { &mut *taking }.fight.size(count, regions);
 }
 
-/// A column to be written in place: 0 lng, 1 lat, 2 strength, 3 attack, 4 defence, 5 ready, 6 works, 7 ground, 8 front
-/// x, 9 front y, 10 the day it last faced (f64 each), 11 region (i32), 12 owner (u32), 13 id (u32), 14 flags (u8), 15
+/// A column to be written in place: 2 strength, 3 attack, 4 defence, 5 ready, 6 works, 7 ground, 8 front
+/// x, 9 front y, 10 the day it last faced (f64 each), 13 id (u32), 14 flags (u8), 15
 /// the sky's attack by region (f64); for the ground given, 16 give flags (u16), 17 moved, 18 advance, 19 speed (f64).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_fight_column(taking: *mut Taking, which: u32) -> *mut u8 {
     let fight = &mut unsafe { &mut *taking }.fight;
     match which {
-        0 => fight.lng.as_mut_ptr() as *mut u8,
-        1 => fight.lat.as_mut_ptr() as *mut u8,
         2 => fight.strength.as_mut_ptr() as *mut u8,
         3 => fight.attack.as_mut_ptr() as *mut u8,
         4 => fight.defence.as_mut_ptr() as *mut u8,
@@ -2609,8 +2619,6 @@ pub unsafe extern "C" fn fc_fight_column(taking: *mut Taking, which: u32) -> *mu
         8 => fight.front_x.as_mut_ptr() as *mut u8,
         9 => fight.front_y.as_mut_ptr() as *mut u8,
         10 => fight.front_day.as_mut_ptr() as *mut u8,
-        11 => fight.region.as_mut_ptr() as *mut u8,
-        12 => fight.owner.as_mut_ptr() as *mut u8,
         13 => fight.id.as_mut_ptr() as *mut u8,
         14 => fight.flags.as_mut_ptr(),
         15 => fight.sky.as_mut_ptr() as *mut u8,
@@ -2626,7 +2634,8 @@ pub unsafe extern "C" fn fc_fight_column(taking: *mut Taking, which: u32) -> *mu
 /// walls' numbers' length, then those (one assaulting, how many man the stretch, then each)]. fc_fight_out is [those in
 /// a pair, then each]. Returns how many numbers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_fight_pairs(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, numbers: *const f64, length: usize) -> usize {
+pub unsafe extern "C" fn fc_fight_pairs(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, forces: *mut Forces, numbers: *const f64, length: usize) -> usize {
+    let forces = unsafe { &mut *forces };
     let world = &mut unsafe { &mut *world }.world;
     let Taking { fight, measure, seed, ids, link_a, link_b, .. } = unsafe { &mut *taking };
     let n = unsafe { list(numbers, length) };
@@ -2648,19 +2657,24 @@ pub unsafe extern "C" fn fc_fight_pairs(taking: *mut Taking, world: *mut WorldHa
     k += 1;
     let walls_list = &n[k..k + walls];
     let mut reads = crate::fight::Reads { world, rules: unsafe { &*rules }, measure, seed, ids, link_a, link_b };
+    fight.lend(forces);
     fight.pairs(&mut reads, &numbers, &offsets, &by_list, barred_list, walls_list);
+    fight.lend(forces);
     fight.out.len()
 }
 
 /// The day's blows (fight.rs Fight strike), what those in a pair fight with told: `date` the day's date as UTF-16 units.
 /// fc_fight_out is what it did. Returns how many numbers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_fight_strike(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, date: *const u16, length: usize) -> usize {
+pub unsafe extern "C" fn fc_fight_strike(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, forces: *mut Forces, date: *const u16, length: usize) -> usize {
+    let forces = unsafe { &mut *forces };
     let world = &mut unsafe { &mut *world }.world;
     let Taking { fight, measure, seed, ids, link_a, link_b, .. } = unsafe { &mut *taking };
     let date = unsafe { list(date, length) }.to_vec();
     let mut reads = crate::fight::Reads { world, rules: unsafe { &*rules }, measure, seed, ids, link_a, link_b };
+    fight.lend(forces);
     fight.strike(&mut reads, &date);
+    fight.lend(forces);
     fight.out.len()
 }
 
@@ -2672,20 +2686,26 @@ pub unsafe extern "C" fn fc_fight_out(taking: *mut Taking) -> *const f64 {
 /// Ground given by the odds (fight.rs Fight give), after the day's toll was taken at the door: `numbers` [GIVE_FROM_ODDS,
 /// GIVE_GAIN, GIVE_SOFTNESS, STRETCH_KM, then the fortified lines]. fc_fight_out is what moved. Returns how many numbers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_fight_give(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, numbers: *const f64, length: usize) -> usize {
+pub unsafe extern "C" fn fc_fight_give(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, forces: *mut Forces, numbers: *const f64, length: usize) -> usize {
+    let forces = unsafe { &mut *forces };
     let world = &mut unsafe { &mut *world }.world;
     let Taking { fight, measure, .. } = unsafe { &mut *taking };
+    fight.lend(forces);
     fight.give(world, unsafe { &*rules }, measure, unsafe { list(numbers, length) });
+    fight.lend(forces);
     fight.out.len()
 }
 
 /// The day's toll taken, and who breaks and where for (fight.rs Fight take_toll): `numbers` as it reads them. fc_fight_out
 /// is each entry's [place, lost, fate, broke, refuge lng, lat]. Returns how many numbers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_fight_toll(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, numbers: *const f64, length: usize) -> usize {
+pub unsafe extern "C" fn fc_fight_toll(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, forces: *mut Forces, numbers: *const f64, length: usize) -> usize {
+    let forces = unsafe { &mut *forces };
     let world = &mut unsafe { &mut *world }.world;
     let Taking { fight, measure, .. } = unsafe { &mut *taking };
+    fight.lend(forces);
     fight.take_toll(world, unsafe { &*rules }, measure, unsafe { list(numbers, length) });
+    fight.lend(forces);
     fight.out.len()
 }
 

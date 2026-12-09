@@ -230,6 +230,7 @@ export const flyTroops = (run) => {
       troop.lat = to[1];
       troop.flight = null;
       troop.region = region;
+      run.store.place(troop);
       run.entered(troop, region);
       run.say({ k: "landed", id: troop.id, owner: troop.owner, at: region, on: run.holders.holder(region), by: "air" });
       continue;
@@ -237,6 +238,7 @@ export const flyTroops = (run) => {
     const next = pointBetween(troop.lng, troop.lat, to[0], to[1], km / left, run.atlas.measure);
     troop.lng = next[0];
     troop.lat = next[1];
+    run.store.place(troop);
     troop.moved = km;
   }
 };

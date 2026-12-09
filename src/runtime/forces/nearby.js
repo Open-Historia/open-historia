@@ -143,48 +143,30 @@ const sheetIn = (core, measure, degrees, filed = null, lasting = false) => {
   return made;
 };
 
-// The run's formations written to its store in the core (store.js: where each stands, whose it is, whether it is gone)
-// and filed by the squares they stand in, each by its place in the run's list (run.js index): those not gone and on
-// land. { near(lng, lat, km) => [troop...], nearWhere, anyWhere, kept }, or null (the store written all the same) where
-// the map is measured its own way. `was`: what a checkpoint of a run kept of a filing (`kept`), filed again as it
-// was.
-// (The formations' owners are the run's numbers: its ground's, ground.js ownerOf. They are written to the run's store
-// of its formations in the core, store.js, which the sheet is filed from.)
-const ownerNumbers = new WeakMap();
-export const fileForces = (run, was = null) => {
+// The run's formations filed by the squares they stand in, each by its place in the run's list (run.js index): those
+// not gone and on land, as the run's store in the core holds them (store.js: where each stands, whose it is, whether it
+// is gone), written first where it is to be (`whole`: the morning; else only rows the list has gained). { near(lng,
+// lat, km) => [troop...], nearWhere, anyWhere, kept }, or null where the map is measured its own way. `was`: what a
+// checkpoint of a run kept of a filing (`kept`), filed again as it was.
+export const fileForces = (run, was = null, whole = false) => {
   const { measure } = run.atlas;
   const { store } = run;
   let kept = was;
-  if (!kept) {
-    const troops = run.troops.slice();
-    const count = troops.length;
-    let numbers = ownerNumbers.get(run.ground);
-    if (!numbers) {
-      numbers = new Map();
-      ownerNumbers.set(run.ground, numbers);
-    }
-    kept = { things: troops, lng: new Float64Array(count), lat: new Float64Array(count), region: new Int32Array(count), owner: new Uint32Array(count), flags: new Uint8Array(count) };
-    for (let at = 0; at < count; at += 1) {
-      const troop = troops[at];
-      kept.lng[at] = troop.lng;
-      kept.lat[at] = troop.lat;
-      kept.region[at] = troop.region >= 0 ? troop.region : -1;
-      let owner = numbers.get(troop.key);
-      if (owner === undefined) {
-        owner = run.ground.ownerOf(troop.owner);
-        numbers.set(troop.key, owner);
-      }
-      kept.owner[at] = owner;
-      kept.flags[at] = troop.gone ? 1 : 0;
-    }
-  }
-  const columns = store.write(kept.things.length);
-  columns.lng.set(kept.lng);
-  columns.lat.set(kept.lat);
-  columns.region.set(kept.region);
-  columns.owner.set(kept.owner);
-  columns.flags.set(kept.flags);
+  if (kept) {
+    const columns = store.write(kept.things.length);
+    columns.lng.set(kept.lng);
+    columns.lat.set(kept.lat);
+    columns.region.set(kept.region);
+    columns.owner.set(kept.owner);
+    columns.flags.set(kept.flags);
+  } else store.sync(run, whole);
   if (measure?.metric) return null;
+  if (!kept) {
+    // (What was filed, kept for a checkpoint: the store's columns as they are now.)
+    const count = run.troops.length;
+    const c = store.write(count);
+    kept = { things: run.troops.slice(), lng: c.lng.slice(), lat: c.lat.slice(), region: c.region.slice(), owner: c.owner.slice(), flags: c.flags.slice() };
+  }
   const core = forcesCore();
   // (Kept by the run until it files its formations again, and let go then: run.js index.)
   const sheet = sheetIn(core, measure, SQUARE_DEGREES, { things: kept.things, owners: Array.from(kept.owner), forces: store.forces }, true);

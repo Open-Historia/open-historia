@@ -171,11 +171,9 @@ pub struct Reads<'a> {
 impl Fight {
     pub fn size(&mut self, count: usize, regions: usize) {
         self.count = count;
-        for column in [&mut self.lng, &mut self.lat, &mut self.strength, &mut self.attack, &mut self.defence, &mut self.ready, &mut self.works, &mut self.ground, &mut self.front_x, &mut self.front_y, &mut self.front_day] {
+        for column in [&mut self.strength, &mut self.attack, &mut self.defence, &mut self.ready, &mut self.works, &mut self.ground, &mut self.front_x, &mut self.front_y, &mut self.front_day] {
             column.resize(count, 0.0);
         }
-        self.region.resize(count, -1);
-        self.owner.resize(count, 0);
         self.id.resize(count, 0);
         self.flags.resize(count, 0);
         self.sky.resize(regions, 1.0);
@@ -183,6 +181,12 @@ impl Fight {
         for column in [&mut self.moved, &mut self.advance, &mut self.speed] {
             column.resize(count, 0.0);
         }
+    }
+
+    /// The run's store's columns of where each formation stands and whose it is, lent to the fight for a call: lent
+    /// again, they go back (forces.rs lend). Ground given moves the store's own.
+    pub fn lend(&mut self, forces: &mut crate::forces::Forces) {
+        forces.lend(&mut self.lng, &mut self.lat, &mut self.region, &mut self.owner, None);
     }
 
     #[inline]
@@ -1024,6 +1028,8 @@ mod tests {
         let measure = Measure::PLAIN;
         let mut fight = Fight::default();
         fight.size(2, 1);
+        fight.lng.resize(2, 0.0);
+        fight.lat.resize(2, 0.0);
         let (lng, lat) = (20.0, 50.0);
         // A defender facing west, dug in (field works, level 2: 1.6), with the defender's edge (1.25), on plain ground.
         fight.lng[0] = lng;

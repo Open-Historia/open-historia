@@ -91,6 +91,31 @@ impl Forces {
         self.part_ends.resize(count * 8, 0.0);
     }
 
+    /// Where one formation now stands and whether it is gone or broken, as a part of the day the door works out moved it
+    /// (store.js place): the other flags are left as they were. A row not yet in the store is left to the next sync.
+    pub fn place(&mut self, at: usize, lng: f64, lat: f64, region: i32, bits: u8) {
+        if at >= self.count {
+            return;
+        }
+        self.lng[at] = lng;
+        self.lat[at] = lat;
+        self.region[at] = region;
+        self.flags[at] = (self.flags[at] & !(GONE | OUT)) | (bits & (GONE | OUT));
+    }
+
+    /// The columns of where each stands and whose it is lent to a part of the day for a call, and taken back by the same
+    /// call (swapped, never copied): the part reads and moves the store's own (march.rs, fight.rs). `flags` too where
+    /// the part reads only GONE and OUT of them.
+    pub fn lend(&mut self, lng: &mut Vec<f64>, lat: &mut Vec<f64>, region: &mut Vec<i32>, owner: &mut Vec<u32>, flags: Option<&mut Vec<u8>>) {
+        std::mem::swap(&mut self.lng, lng);
+        std::mem::swap(&mut self.lat, lat);
+        std::mem::swap(&mut self.region, region);
+        std::mem::swap(&mut self.owner, owner);
+        if let Some(flags) = flags {
+            std::mem::swap(&mut self.flags, flags);
+        }
+    }
+
     /// Whether a formation is filed by place: not gone, and on land (run.js index).
     #[inline]
     pub fn filed(&self, at: usize) -> bool {

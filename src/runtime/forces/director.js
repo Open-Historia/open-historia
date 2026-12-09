@@ -138,6 +138,7 @@ export const createDirector = ({ script = [], players = [], settled = [] } = {})
       if (troop.gone) return;
       troop.refuge = refuge;
       troop.out = true;
+      run.store.place(troop);
       troop.quiet = 0;
       troop.works = 0;
       troop.route = null;

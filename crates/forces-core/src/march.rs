@@ -350,7 +350,7 @@ pub struct Reads<'a> {
 pub struct March {
     pub era: Era,
     pub day: f64,
-    // ---- the run's formations, as they stand now ----
+    // ---- the run's formations, as they stand now: the run's store's own, lent for a call (lend) ----
     pub count: usize,
     pub lng: Vec<f64>,
     pub lat: Vec<f64>,
@@ -387,17 +387,19 @@ pub struct March {
 }
 
 impl March {
-    /// Room for so many formations and regions (each column written in place by the door).
-    pub fn size(&mut self, count: usize, regions: usize) {
-        self.count = count;
-        self.lng.resize(count, 0.0);
-        self.lat.resize(count, 0.0);
-        self.region.resize(count, -1);
-        self.owner.resize(count, 0);
-        self.flags.resize(count, 0);
+    /// Room for so many regions (each column written in place by the door). The formations are the run's store's, lent
+    /// for each call (`lend`).
+    pub fn size(&mut self, regions: usize) {
         self.pace.resize(regions, 1.0);
         self.sky.resize(regions, 1.0);
         self.level.resize(regions, 0.0);
+    }
+
+    /// The run's store's columns of where each formation stands, whose it is and whether it is gone or broken, lent to
+    /// the march for a call: lent again, they go back (forces.rs lend). The march moves the store's own.
+    pub fn lend(&mut self, forces: &mut Forces) {
+        self.count = forces.count;
+        forces.lend(&mut self.lng, &mut self.lat, &mut self.region, &mut self.owner, Some(&mut self.flags));
     }
 
     pub fn danger_clear(&mut self) {

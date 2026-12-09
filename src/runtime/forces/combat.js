@@ -175,19 +175,19 @@ const fightInCore = (run) => {
   }
   numbers.push(barred.length / 3, ...barred, walls.length, ...walls);
   const fight = taking.fight;
+  // (Where each stands and whose it is are the run's store's, as the day has kept it: store.js. Lent to the fight for
+  // each call.)
+  const { store } = run;
+  store.sync(run);
   fight.size(count, regionCount);
   let c = fight.columns(count, regionCount);
   for (let at = 0; at < count; at += 1) {
     const troop = troops[at];
-    c.lng[at] = troop.lng;
-    c.lat[at] = troop.lat;
-    c.region[at] = troop.region >= 0 ? troop.region : -1;
-    c.owner[at] = owners[at];
     c.id[at] = ids[at];
     c.flags[at] = (troop.gone ? 1 : 0) | (troop.out ? 2 : 0) | (troop.idle ? 4 : 0) | (troop.rested ? 8 : 0) | (troop.drive ? 16 : 0) | (presses(troop) ? 32 : 0);
   }
   const world = worldOf(atlas);
-  const members = fight.pairs(world, rules, numbers.map(Number));
+  const members = fight.pairs(world, rules, store.forces, numbers.map(Number));
   // What those in a pair fight with: by the formulae the commanders read too.
   c = fight.columns(count, regionCount);
   const skyKnown = new Uint8Array(regionCount);
@@ -210,7 +210,7 @@ const fightInCore = (run) => {
       c.sky[region] = typeof run.sky === "function" ? run.sky(region).attack : 1;
     }
   }
-  const out = fight.strike(world, rules, run.dateOf(run.day));
+  const out = fight.strike(world, rules, store.forces, run.dateOf(run.day));
   // What it did, as fightDay reads it.
   let k = 0;
   const live = [];
@@ -306,7 +306,7 @@ export const fightDay = (run) => {
     const sides = new Set();
     for (const troop of toll.keys()) sides.add(ownerNumberOf(run, troop.owner));
     const { taking, rules } = rulesFor(run, sides);
-    const out = taking.fight.toll(worldOf(atlas), rules, numbers.map(Number));
+    const out = taking.fight.toll(worldOf(atlas), rules, run.store.forces, numbers.map(Number));
     for (let k = 0; k < out.length; k += 6) {
       const troop = troops[out[k]];
       if (troop.gone) continue;
@@ -315,6 +315,7 @@ export const fightDay = (run) => {
       if (out[k + 3] !== 1) continue;
       troop.refuge = [out[k + 4], out[k + 5]];
       troop.out = true;
+      run.store.place(troop);
       troop.quiet = 0;
       troop.works = 0;
       troop.route = null;
@@ -375,7 +376,7 @@ const giveGround = (run, blows) => {
     tell(upon);
     for (const blow of list) tell(blow.from);
   }
-  const out = fight.give(worldOf(atlas), rules, [GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, STRETCH_KM, ...told].map(Number));
+  const out = fight.give(worldOf(atlas), rules, run.store.forces, [GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, STRETCH_KM, ...told].map(Number));
   let k = 0;
   const moved = out[k++];
   for (let at = 0; at < moved; at += 1, k += 6) {

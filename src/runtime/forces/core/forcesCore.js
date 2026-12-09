@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 19;
+export const FORCES_CORE_VERSION = 20;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -562,6 +562,8 @@ const coreOf = (x) => {
           return forcesAll(handle, count, columns(count));
         },
         readAll: (count) => forcesAll(handle, count, columns(count)),
+        // (Where one formation now stands and whether it is gone or broken, `bits` 1 gone, 2 broken: forces.rs place.)
+        place: (at, lng, lat, region, bits) => x.fc_forces_place(handle, at, lng, lat, region, bits),
         free: () => x.fc_forces_free(handle),
       };
     },
@@ -820,21 +822,16 @@ const coreOf = (x) => {
           const regions = Array.from(raw.subarray(3 + count * 2, 3 + count * 2 + Math.max(0, count - 1)));
           return { points, regions, km: raw[1] };
         },
-        // The day's marching (march.rs; march.js moveTroops). `size(count, regions)` room for the run's formations and the
-        // map's regions, and `columns(count, regions)` their columns to be written in place (lng, lat, region, owner,
-        // flags; by region pace, sky and level), good until the next call; `markDanger(rules, ground, forces, regions)` each
+        // The day's marching (march.rs; march.js moveTroops). `size(regions)` room for the map's regions, and
+        // `columns(regions)` their columns to be written in place (pace, sky and level), good until the next call (the
+        // formations are the run's store's, `forces`, lent to the march for each call: it moves them there); `markDanger(rules, ground, forces, regions)` each
         // side's regions the enemy is about in marked of the formations in the run's store (how many owners' rows: `marked(owner,
         // regions)` each, a view good until the next call, or null); `works(numbers)` the fortified lines; `begin(...)` and
         // `goOn(...)` true where the march stopped for the door (`out()` says what), false where it is done (`out()` the
         // results); `events()` what it said since the last call.
         march: {
-          size: (count, regions) => x.fc_march_size(handle, count, regions),
-          columns: (count, regions) => ({
-            lng: f64(x.fc_march_column(handle, 0), count),
-            lat: f64(x.fc_march_column(handle, 1), count),
-            region: i32(x.fc_march_column(handle, 2), count),
-            owner: u32(x.fc_march_column(handle, 3), count),
-            flags: u8(x.fc_march_column(handle, 4), count),
+          size: (regions) => x.fc_march_size(handle, regions),
+          columns: (regions) => ({
             pace: f64(x.fc_march_column(handle, 5), regions),
             sky: f64(x.fc_march_column(handle, 6), regions),
             level: f64(x.fc_march_column(handle, 7), regions),
@@ -849,16 +846,16 @@ const coreOf = (x) => {
             f64(at, numbers.length).set(numbers);
             x.fc_march_works(handle, at, numbers.length);
           },
-          begin: (rules, ground, sheet, header, numbers) => {
+          begin: (rules, ground, sheet, forces, header, numbers) => {
             const at = roomFor((header.length + numbers.length) * 8 + 8);
             f64(at, header.length).set(header);
             f64(at + header.length * 8, numbers.length).set(numbers);
-            return x.fc_march_begin(handle, rules.handle, ground.handle, sheet || 0, at, at + header.length * 8, numbers.length) === 1;
+            return x.fc_march_begin(handle, rules.handle, ground.handle, sheet || 0, forces.handle, at, at + header.length * 8, numbers.length) === 1;
           },
-          goOn: (rules, ground, sheet, answer) => {
+          goOn: (rules, ground, sheet, forces, answer) => {
             const at = roomFor(answer.length * 8 + 8);
             f64(at, answer.length).set(answer);
-            return x.fc_march_go_on(handle, rules.handle, ground.handle, sheet || 0, at, answer.length) === 1;
+            return x.fc_march_go_on(handle, rules.handle, ground.handle, sheet || 0, forces.handle, at, answer.length) === 1;
           },
           out: () => f64(x.fc_march_out(handle), x.fc_march_out_length(handle)).slice(),
           // (Today's crossings of frozen water, [{ water, a, b, from, to, km }], or null where the run has none.)
@@ -906,15 +903,14 @@ const coreOf = (x) => {
           out: () => f64(x.fc_settle_out(handle), x.fc_settle_out_length(handle)).slice(),
         },
         // The day's fighting (fight.rs; combat.js fightDay): `size(count, regions)` room, `columns(count, regions)` the
-        // columns to be written in place; `pairs(world, rules, numbers)` the day's pairs ([those in one, then each]),
+        // columns to be written in place (where each stands and whose it is are the run's store's, `forces`, lent to the
+        // fight for each call: ground given moves them there); `pairs(world, rules, numbers)` the day's pairs ([those in one, then each]),
         // then `strike(world, rules, date)` their blows, what those in a pair fight with written first.
         fight: {
           size: (count, regions) => x.fc_fight_size(handle, count, regions),
           columns: (count, regions) => {
             const column = (which) => x.fc_fight_column(handle, which);
             return {
-              lng: f64(column(0), count),
-              lat: f64(column(1), count),
               strength: f64(column(2), count),
               attack: f64(column(3), count),
               defence: f64(column(4), count),
@@ -924,8 +920,6 @@ const coreOf = (x) => {
               frontX: f64(column(8), count),
               frontY: f64(column(9), count),
               frontDay: f64(column(10), count),
-              region: i32(column(11), count),
-              owner: u32(column(12), count),
               id: u32(column(13), count),
               flags: u8(column(14), count),
               sky: f64(column(15), regions),
@@ -937,32 +931,32 @@ const coreOf = (x) => {
           },
           // Ground given by the odds (fight.rs give), after the day's toll: [moved, then each (at, lng, lat, region, moved,
           // gave)], [entered, then each (at, from, to)], [shifted, then each].
-          give: (world, rules, numbers) => {
+          give: (world, rules, forces, numbers) => {
             const at = roomFor(numbers.length * 8 + 8);
             f64(at, numbers.length).set(numbers);
-            const length = x.fc_fight_give(handle, world.handle, rules.handle, at, numbers.length);
+            const length = x.fc_fight_give(handle, world.handle, rules.handle, forces.handle, at, numbers.length);
             return f64(x.fc_fight_out(handle), length).slice();
           },
           // The day's toll taken, and who breaks and where for (fight.rs take_toll): each entry's [at, lost, fate (0, 1
           // destroyed, 2 surrendered), broke, refuge lng, lat].
-          toll: (world, rules, numbers) => {
+          toll: (world, rules, forces, numbers) => {
             const at = roomFor(numbers.length * 8 + 8);
             f64(at, numbers.length).set(numbers);
-            const length = x.fc_fight_toll(handle, world.handle, rules.handle, at, numbers.length);
+            const length = x.fc_fight_toll(handle, world.handle, rules.handle, forces.handle, at, numbers.length);
             return f64(x.fc_fight_out(handle), length).slice();
           },
-          pairs: (world, rules, numbers) => {
+          pairs: (world, rules, forces, numbers) => {
             const at = roomFor(numbers.length * 8 + 8);
             f64(at, numbers.length).set(numbers);
-            const length = x.fc_fight_pairs(handle, world.handle, rules.handle, at, numbers.length);
+            const length = x.fc_fight_pairs(handle, world.handle, rules.handle, forces.handle, at, numbers.length);
             return f64(x.fc_fight_out(handle), length).slice();
           },
-          strike: (world, rules, date) => {
+          strike: (world, rules, forces, date) => {
             const text = String(date);
             const at = roomFor(text.length * 2 + 8);
             const units = new Uint16Array(memory.buffer, at, text.length);
             for (let k = 0; k < text.length; k += 1) units[k] = text.charCodeAt(k);
-            const length = x.fc_fight_strike(handle, world.handle, rules.handle, at, text.length);
+            const length = x.fc_fight_strike(handle, world.handle, rules.handle, forces.handle, at, text.length);
             return f64(x.fc_fight_out(handle), length).slice();
           },
         },
