@@ -283,6 +283,15 @@ const ask = (run, what, owner, region) => {
   if (kept.said[region] !== 0) rowOf(run, kept, kept.saidTo[region]);
   return rules.ask(run.ground.core(), what, number, region);
 };
+// The run's taking in the core and its rules with the together rows of these owners told: what drawing the day's lines
+// asks of (lines.js drawLines).
+export const linesOf = (run, owners) => {
+  const taking = takingOf(run).taking;
+  const rules = rulesOf(run);
+  const kept = rulesKept.get(run);
+  for (const owner of owners) togetherRowOf(run, kept, owner);
+  return { taking, rules };
+};
 // What the run keeps in the core for its rules, let go (run.js release).
 export const releaseRules = (run) => {
   releaseTaking(run);

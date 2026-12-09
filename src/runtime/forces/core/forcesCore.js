@@ -614,6 +614,22 @@ const coreOf = (x) => {
         touched: () => u32(x.fc_taking_touched_at(handle), x.fc_taking_touched(handle)).slice(),
         // (How many nets its evenings laid to read narrow ground on.)
         nets: () => x.fc_taking_nets(handle),
+        // The day's lines among the formations standing in one (lines.rs; lines.js drawLines): `numbers` [reach, count,
+        // then each (lng, lat, at, owner, region)], who may be linked the rules' together rows. [links, then each (a, b,
+        // km, mid lng, mid lat, regions, then those regions)].
+        drawLines: (rules, ground, numbers) => {
+          const at = roomFor(numbers.length * 8 + 8);
+          f64(at, numbers.length).set(numbers);
+          return out(x.fc_draw_lines(handle, rules.handle, ground.handle, at, numbers.length));
+        },
+        // The links among places (lines.rs; lines.js linksAmong): `table` whether two owners may be linked, `owners` ×
+        // `owners`; `numbers` as drawLines'. [links, then each (a, b, km, mid lng, mid lat)].
+        linksAmong: (table, owners, numbers) => {
+          const at = roomFor(numbers.length * 8 + table.length + 8);
+          f64(at, numbers.length).set(numbers);
+          u8(at + numbers.length * 8, table.length).set(table);
+          return out(x.fc_links_among(handle, at + numbers.length * 8, owners, at, numbers.length));
+        },
         free: () => x.fc_taking_free(handle),
       };
     },

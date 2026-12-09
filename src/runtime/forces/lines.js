@@ -28,8 +28,11 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { LINK_KM } from "./constants.js";
-import { fileNearby, foeViewOf } from "./nearby.js";
-import { kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
+import { forcesCore } from "./core/forcesCoreReady.js";
+import { foeViewOf } from "./nearby.js";
+import { localKm, localKmAround } from "./globe.js";
+import { nameKey } from "./parties.js";
+import { linesOf } from "./taking.js";
 
 // How far a point is from the stretch between two others, all as plain kilometres on one patch.
 export const kmFromStretch = (px, py, ax, ay, bx, by) => {
@@ -53,9 +56,10 @@ export const stretchesCross = (ax, ay, bx, by, cx, cy, dx, dy) => {
   return ((one > 0 && two < 0) || (one < 0 && two > 0)) && ((three > 0 && four < 0) || (three < 0 && four > 0));
 };
 
-// The links among formations given as places: [{ a, b, km }] with a before b in the list.
-//   places     [{ lng, lat, ... }]
-//   linked     (one, other) => whether the two may be linked at all (of one side, both standing)
+// The links among formations given as places: [{ a, b, km, mid }] with a before b in the list.
+//   places     [{ lng, lat, at, owner, ... }]: `at` a place's place in the list it stands in
+//   linked     (one, other) => whether the two may be linked at all, asked of their owners alone (of one side): asked
+//              once of the first place of each two owners
 //   reach      how far apart two may be, in kilometres
 // Two are linked when no third that could be linked to both stands between
 // them (inside the circle that has the stretch between them for its width).
@@ -64,58 +68,42 @@ export const stretchesCross = (ax, ay, bx, by, cx, cy, dx, dy) => {
 // "make it so there are 4 times the troops again" (the owner, 2026-11-26): where an army stands in bases, every one
 // of its formations has hundreds of its own within reach, and measuring each of them along the globe was most of
 // the time a commander took to try his plans.
-// (Those found round one are put in order of how far they are by rings RINGS_OF_REACH to the reach, nearest ring first
-// and each ring as found: one that stands between two is within the circle's far side of the first of them, and a
-// ring wholly beyond that holds none. A third beyond it is never between, so those of the last ring looked at that
-// are beyond it change nothing. In a crowd of hundreds, sorting them all was most of what drawing the lines cost.)
-const RINGS_OF_REACH = 64;
-export const linksAmong = (places, { linked, reach, measure, near = null }) => {
-  const links = [];
-  const ring = reach / RINGS_OF_REACH;
-  const counts = new Int32Array(RINGS_OF_REACH + 2);
-  for (let at = 0; at < places.length; at += 1) {
-    const one = places[at];
-    const found = [];
-    const others = typeof near === "function" ? near(one) : places;
-    const from = localKmAround(one.lng, one.lat, measure);
-    for (const other of others) {
-      if (other === one || !linked(one, other)) continue;
-      const [x, y] = from(other.lng, other.lat);
-      const r = Math.sqrt(x * x + y * y);
-      if (r > reach) continue;
-      found.push({ other, x, y, r });
-    }
-    // (Nearest ring first: one that stands between two is nearer the first of them than the circle's far side, so the
-    // rings beyond need not be looked at, and in a crowd one between is found among the first.)
-    counts.fill(0);
-    for (const entry of found) counts[Math.min(RINGS_OF_REACH, Math.floor(entry.r / ring)) + 1] += 1;
-    for (let at2 = 1; at2 < counts.length; at2 += 1) counts[at2] += counts[at2 - 1];
-    const nearest = new Array(found.length);
-    for (const entry of found) {
-      const band = Math.min(RINGS_OF_REACH, Math.floor(entry.r / ring));
-      nearest[counts[band]] = entry;
-      counts[band] += 1;
-    }
-    for (const entry of found) {
-      if (entry.other.at <= one.at) continue;
-      const mx = entry.x / 2;
-      const my = entry.y / 2;
-      const half = entry.r / 2;
-      const within = entry.r / 2 + half + 1e-6;
-      let between = false;
-      for (const third of nearest) {
-        if (third.r > within + ring) break;
-        if (third === entry) continue;
-        const dx = third.x - mx;
-        const dy = third.y - my;
-        if (dx * dx + dy * dy < half * half - 1e-9 && linked(third.other, entry.other)) {
-          between = true;
-          break;
-        }
-      }
-      if (!between) links.push({ a: one, b: entry.other, km: kmBetween(one.lng, one.lat, entry.other.lng, entry.other.lat, measure), mid: offsetBy(one.lng, one.lat, mx, my, measure) });
-    }
+// (Worked out in the engine's core, lines.rs links_among, the twin of what was here sum for sum, on a taking of the
+// measure's own: the places cross as numbers, and whom each may be linked with as a table by owner.)
+const PLAIN_MEASURE = {};
+const takings = new WeakMap();
+const letTakingsGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
+const takingFor = (measure) => {
+  const key = measure ?? PLAIN_MEASURE;
+  let taking = takings.get(key);
+  if (!taking) {
+    taking = forcesCore().taking(measure);
+    takings.set(key, taking);
+    if (letTakingsGo && key !== PLAIN_MEASURE) letTakingsGo.register(key, taking.free);
   }
+  return taking;
+};
+export const linksAmong = (places, { linked, reach, measure }) => {
+  // (Each owner as a number, by the name as it is compared, and its first place, which `linked` is asked of.)
+  const owners = new Map();
+  const first = [null];
+  const told = [reach, places.length];
+  for (const place of places) {
+    const key = nameKey(place.owner);
+    let owner = owners.get(key);
+    if (owner === undefined) {
+      owner = first.length;
+      owners.set(key, owner);
+      first.push(place);
+    }
+    told.push(place.lng, place.lat, place.at, owner, -1);
+  }
+  const count = first.length;
+  const table = new Uint8Array(count * count);
+  for (let one = 1; one < count; one += 1) for (let other = 1; other < count; other += 1) table[one * count + other] = linked(first[one], first[other]) ? 1 : 0;
+  const raw = takingFor(measure).linksAmong(table, count, told);
+  const links = [];
+  for (let k = 1; k < raw.length; k += 5) links.push({ a: places[raw[k]], b: places[raw[k + 1]], km: raw[k + 2], mid: [raw[k + 3], raw[k + 4]] });
   return links;
 };
 
@@ -124,10 +112,14 @@ export const linksAmong = (places, { linked, reach, measure, near = null }) => {
 // (troops at ease are in their quarters, not in a line: whoever wants a front held puts them to it). drawLines reads it,
 // for each formation of the day: `standing`.
 
-// The day's lines: run.links ([{ a, b, km, mid }]) and, for looking them up by
+// The day's lines: run.links ([{ a, b, km, mid, regions }]) and, for looking them up by
 // place, run.linksBy (region -> the links that pass near it).
+// (Worked out in the engine's core, lines.rs: the standing formations cross as their places, places in the run's list,
+// owners and regions; who is with whom as the rules' together rows; what stands near one is asked of a sheet of squares
+// the core files them on, or region by region where the map is measured its own way. Back come the links, by the
+// formations' places among those standing, and the regions each passes near.)
 export const drawLines = (run) => {
-  const { atlas, relations, era } = run;
+  const { era, ground } = run;
   const reach = LINK_KM[era];
   // (Whether each country fights, asked once a country.)
   const fighting = new Map();
@@ -140,35 +132,26 @@ export const drawLines = (run) => {
     return known;
   };
   const standing = run.troops.filter((troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode !== "ease" && fights(troop));
-  // (Who stands is asked once a day, and the standing of each region are kept together: each formation's
-  // neighbours are asked for region by region, and a region of a base holds hundreds.)
-  const standingIn = new Map();
+  // (Each owner as the run's ground numbers him, asked once a country.)
+  const numbers = new Map();
+  const told = [reach, standing.length];
   for (const troop of standing) {
-    const here = standingIn.get(troop.region);
-    if (here) here.push(troop);
-    else standingIn.set(troop.region, [troop]);
+    let owner = numbers.get(troop.key);
+    if (owner === undefined) {
+      owner = ground.ownerOf(troop.owner);
+      numbers.set(troop.key, owner);
+    }
+    told.push(troop.lng, troop.lat, troop.at, owner, troop.region);
   }
-  const filed = fileNearby(standing, atlas.measure);
-  // (One's own are always its side: most of a formation's neighbours are its own country's.)
-  const linked = (one, other) => one.key === other.key || relations.together(one.owner, other.owner);
-  run.links = linksAmong(standing, {
-    reach,
-    measure: atlas.measure,
-    linked,
-    // (Of those filed near it, its own side's alone: a view of the filing for each country, nearby.js nearWhere.)
-    near: (troop) => {
-      if (filed) return filed.nearWhere(troop.lng, troop.lat, reach, troop.key, (other) => linked(troop, other));
-      const found = [];
-      for (const region of atlas.regionsNear(troop.lng, troop.lat, reach)) {
-        for (const other of standingIn.get(region) ?? []) found.push(other);
-      }
-      return found;
-    },
-  });
+  const { taking, rules } = linesOf(run, numbers.values());
+  const raw = taking.drawLines(rules, ground.core(), told);
+  run.links = [];
   run.linksBy = new Map();
-  for (const link of run.links) {
-    // (And the regions it passes near kept with it: how near the enemy's lines are, taking.rs enemy_near_shape.)
-    link.regions = atlas.regionsNear(link.mid[0], link.mid[1], link.km / 2 + reach / 4);
+  for (let k = 1; k < raw.length;) {
+    const count = raw[k + 5];
+    const link = { a: standing[raw[k]], b: standing[raw[k + 1]], km: raw[k + 2], mid: [raw[k + 3], raw[k + 4]], regions: Array.from(raw.subarray(k + 6, k + 6 + count)) };
+    k += 6 + count;
+    run.links.push(link);
     for (const region of link.regions) {
       const here = run.linksBy.get(region);
       if (here) here.push(link);

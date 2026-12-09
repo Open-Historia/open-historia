@@ -18,6 +18,7 @@ use crate::bintree::{Tree, World, code_at, corners_of_code};
 use crate::globe::{self, Measure};
 use crate::forces::Forces;
 use crate::ground::Ground;
+use crate::lines;
 use crate::project;
 use crate::record;
 use crate::rules::Rules;
@@ -1667,4 +1668,57 @@ pub unsafe extern "C" fn fc_surround_found(surround: *mut SurroundHandle) -> usi
 pub unsafe extern "C" fn fc_surround_node_at(surround: *mut SurroundHandle, session: *mut Session, region: u32, lng: f64, lat: f64) -> i32 {
     let (session, world) = parts!(session);
     unsafe { &mut *surround }.surround.node_at(&mut session.ground, world, region as u16, lng, lat)
+}
+
+// ---- the lines formations make (lines.rs) --------------------------------------------------------------------------
+
+fn places_of(numbers: &[f64]) -> Vec<lines::Place> {
+    numbers.chunks_exact(5).map(|each| lines::Place { lng: each[0], lat: each[1], at: each[2], owner: each[3] as u32, region: each[4] as i32 }).collect()
+}
+
+/// The day's lines among the formations standing in one (lines.js drawLines), on the run's measure: `numbers` [reach,
+/// count, then each (lng, lat, at, owner, region)]; who may be linked the rules' together rows; what stands near one
+/// filed by squares, or by region where the map is measured its own way. fc_taking_numbers is [links, then each (a, b,
+/// km, the middle's lng and lat, regions near it, then those regions)]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_draw_lines(taking: *mut Taking, rules: *mut Rules, session: *mut Session, numbers: *const f64, length: usize) -> usize {
+    let (_, world) = parts!(session);
+    let taking = unsafe { &mut *taking };
+    let rules = unsafe { &*rules };
+    let numbers = unsafe { list(numbers, length) };
+    let reach = numbers[0];
+    let places = places_of(&numbers[2..2 + numbers[1] as usize * 5]);
+    let near = if taking.measure.metric.is_some() { lines::Near::Regions } else { lines::Near::Squares };
+    let links = lines::links_among(&places, |one, other| rules.together(one, other), reach, &taking.measure, near, Some(&mut world.places));
+    let out = &mut taking.numbers;
+    out.clear();
+    out.push(links.len() as f64);
+    let mut regions = Vec::new();
+    for link in &links {
+        // (And the regions it passes near kept with it: how near the enemy's lines are, taking.rs enemy_near_shape.)
+        world.places.regions_near(link.mid[0], link.mid[1], link.km / 2.0 + reach / 4.0, &mut regions);
+        out.extend_from_slice(&[link.a as f64, link.b as f64, link.km, link.mid[0], link.mid[1], regions.len() as f64]);
+        out.extend(regions.iter().map(|region| *region as f64));
+    }
+    out.len()
+}
+
+/// The links among places (lines.js linksAmong), on a measure's taking: `numbers` [reach, count, then each (lng, lat,
+/// at, owner, region)], `table` whether two owners may be linked, `owners` × `owners`. fc_taking_numbers is [links,
+/// then each (a, b, km, the middle's lng and lat)]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_links_among(taking: *mut Taking, table: *const u8, owners: usize, numbers: *const f64, length: usize) -> usize {
+    let taking = unsafe { &mut *taking };
+    let table = unsafe { list(table, owners * owners) };
+    let numbers = unsafe { list(numbers, length) };
+    let places = places_of(&numbers[2..2 + numbers[1] as usize * 5]);
+    let linked = |one: u32, other: u32| (one as usize) < owners && (other as usize) < owners && table[one as usize * owners + other as usize] == 1;
+    let links = lines::links_among(&places, linked, numbers[0], &taking.measure, lines::Near::All, None);
+    let out = &mut taking.numbers;
+    out.clear();
+    out.push(links.len() as f64);
+    for link in &links {
+        out.extend_from_slice(&[link.a as f64, link.b as f64, link.km, link.mid[0], link.mid[1]]);
+    }
+    out.len()
 }
