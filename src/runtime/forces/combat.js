@@ -46,124 +46,49 @@
 // Nothing here takes ground (the ground given is taken by those that walk onto it: taking.js). A fight can be about
 // nothing but the fight.
 //
+// The fight itself is the engine's core's (crates/forces-core fight.rs, the twin of what was here sum for sum): the
+// pairs, how many bear on one, which way each faces, every blow and what each costs, in two calls a day; this file is its
+// door. What each formation fights with is told it as numbers made by the formulae below (attackOf, defenceOf and what
+// standing its ground adds, presses, thinOf), which the commanders' planning reads as well. What follows the toll (the
+// lines worn, losses taken, breaking, the battles told, ground given) is still here.
+//
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
 import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, STILL_EDGE, STILL_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, POCKET_ATTACK, POCKET_DEFENCE, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, assaultLossPerDay } from "./constants.js";
 import { guardLeft, punchLeft } from "./conditions.js";
-import { drawFrom, kmApartAtLeast, kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
+import { kmBetween, localKmAround, offsetBy } from "./globe.js";
 import { mayStand } from "./march.js";
+import { worldOf } from "./core/worlds.js";
+import { idOf, ownerNumberOf, rulesFor, tellDayOf } from "./taking.js";
 import { keepRunApart } from "./separation.js";
 import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween, siegeWorth, wearLines, worksDefence } from "./works.js";
 
 const tiredFactor = (troop) => punchLeft(troop.tired);
-// The odds a fight is weighed at, held between ODDS_LEAST and ODDS_MOST: past them, more does not tell.
-const oddsHeld = (odds) => (odds < ODDS_LEAST ? ODDS_LEAST : odds > ODDS_MOST ? ODDS_MOST : odds);
-// Coming into a fight from several ways at once, a formation faces them all where what they bring comes from one way
-// more than this share; else the strongest of them.
-const FACE_HELD = 0.25;
-// What a day's fight at these odds costs, before fortune and the story: { hurt } to the one pressed, and { cost } to
-// those that pressed it, between them, where it stood and fought back.
-export const dayLosses = (odds) => ({ hurt: FIGHT_LOSS * Math.sqrt(oddsHeld(odds)), cost: FIGHT_LOSS * ATTACK_COST * Math.sqrt(oddsHeld(1 / odds)) });
-
 // Shut in a pocket a formation fights at a share of itself (pockets.js).
 const pocketed = (troop, share) => (troop.cornered === "pocket" ? share : 1);
 // What a formation brings to a fight it presses, before it is shared out.
 // (And the sky over it: close support where its side holds it, air.js; and shut in a pocket it fights weaker, pockets.js.)
 export const attackOf = (troop) => (troop.strength / 100) * troop.attack * troop.quality * (KIND_ATTACK[troop.kind] ?? 1) * stockFactor(troop, STARVED_ATTACK) * tiredFactor(troop) * (troop.airPunch ?? 1) * pocketed(troop, POCKET_ATTACK);
-// Which side of a formation one at a place comes at: 1 its front, else what it is worth there (FLANKED_DEFENCE beside
-// it, SURROUNDED_DEFENCE behind it). A formation with no front (none set: faceUp) has none to be turned.
-export const sideOf = (troop, lng, lat, measure) => {
-  const front = troop.front;
-  if (!front) return 1;
-  const [x, y] = localKm(lng, lat, troop.lng, troop.lat, measure);
-  const apart = Math.sqrt(x * x + y * y);
-  if (!(apart > 0)) return 1;
-  const toward = (x * front[0] + y * front[1]) / apart;
-  return toward < FLANK_REAR_COS ? SURROUNDED_DEFENCE : toward < FLANK_SIDE_COS ? FLANKED_DEFENCE : 1;
-};
-// What it takes to hurt it: standing its ground (behind its works or its line, on its ground), or met in the open;
-// and, struck by `from`, the less where that one has come round beside or behind it, where its works count for nothing.
-export const defenceOf = (run, troop, standing, from = null) => {
-  const turned = from ? sideOf(troop, from.lng, from.lat, run.atlas.measure) : 1;
-  // (Tired, it stands a little less well: conditions.js guardLeft. Its own side's aircraft over it, air.js, and shut in a
-  // pocket, pockets.js, it stands the better and the worse whichever way it is struck from.)
-  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE) * guardLeft(troop.tired) * (troop.airGuard ?? 1) * pocketed(troop, POCKET_DEFENCE) * turned;
+// What standing its ground adds to what it takes to hurt a formation: a defender's readiness (troops at ease are caught
+// as they are: the ground helps them, a defender's readiness does not), its works or its line, and its ground (the
+// region's type and the scenario's hard ground over it, conditions.js groundOf). [ready, works, ground].
+export const standingOf = (run, troop) => [
+  troop.mode === "ease" ? 1 : DEFENDER_EDGE,
+  worksDefence(Math.max(troop.works, troop.lineLevel)),
+  troop.region < 0 ? 1 : run.groundDefence ? run.groundDefence[troop.region] : 1 + TERRAIN_DEFENCE_PER_LEVEL * run.terrain[troop.region],
+];
+// What it takes to hurt a formation: standing its ground (behind its works or its line, on its ground), or met in the
+// open. (Tired, it stands a little less well: conditions.js guardLeft. Its own side's aircraft over it, air.js, and shut
+// in a pocket, pockets.js, it stands the better and the worse.) Struck from beside or behind it stands the worse, and
+// its works count for nothing: that the day's fight works out with the way it faces (fight.rs side_of, defence_of).
+export const defenceOf = (run, troop, standing) => {
+  const base = troop.toughness * (KIND_DEFENCE[troop.kind] ?? 1) * stockFactor(troop, STARVED_DEFENCE) * guardLeft(troop.tired) * (troop.airGuard ?? 1) * pocketed(troop, POCKET_DEFENCE);
   if (!standing) return base;
-  // (Its ground: the region's type and the scenario's hard ground over it, conditions.js groundOf.)
-  const ground = troop.region < 0 ? 1 : run.groundDefence ? run.groundDefence[troop.region] : 1 + TERRAIN_DEFENCE_PER_LEVEL * run.terrain[troop.region];
-  // (Troops at ease are caught as they are: the ground helps them, a defender's readiness does not.)
-  const ready = troop.mode === "ease" ? 1 : DEFENDER_EDGE;
-  return base * ready * (turned === 1 ? worksDefence(Math.max(troop.works, troop.lineLevel)) : 1) * ground;
-};
-
-// Which way each formation in a fight today faces: its FRONT, a way as plain east and north. It is kept from day to
-// day while it stays in the fight, so that an enemy who comes round it later comes at its side or its rear. Coming
-// into a fight it faces the enemies it fights, by what each brings; standing in a line with its own side's (lines.js)
-// it faces straight out from that line, toward them: a line struck from its end is struck in the flank.
-const faceUp = (run, live) => {
-  const { measure } = run.atlas;
-  const enemies = new Map();
-  for (const pair of live) {
-    (enemies.get(pair.a) ?? enemies.set(pair.a, []).get(pair.a)).push(pair.b);
-    (enemies.get(pair.b) ?? enemies.set(pair.b, []).get(pair.b)).push(pair.a);
-  }
-  let partners = null;
-  for (const [troop, them] of enemies) {
-    if (troop.out) {
-      troop.front = null;
-      continue;
-    }
-    const local = localKmAround(troop.lng, troop.lat, measure);
-    let face = troop.front && troop.frontDay === run.day - 1 ? troop.front : null;
-    if (!face) {
-      let east = 0;
-      let north = 0;
-      let total = 0;
-      let strongest = null;
-      for (const enemy of them) {
-        const [x, y] = local(enemy.lng, enemy.lat);
-        const apart = Math.sqrt(x * x + y * y);
-        if (!(apart > 0)) continue;
-        const weight = attackOf(enemy) + 1e-3;
-        east += (weight * x) / apart;
-        north += (weight * y) / apart;
-        total += weight;
-        if (!strongest || weight > strongest.weight) strongest = { weight, x: x / apart, y: y / apart };
-      }
-      const length = Math.sqrt(east * east + north * north);
-      // (Come at from all round at once, it faces the strongest of them.)
-      face = length > FACE_HELD * total ? [east / length, north / length] : strongest ? [strongest.x, strongest.y] : null;
-    }
-    if (face) {
-      if (!partners) {
-        partners = new Map();
-        for (const link of run.links ?? []) {
-          (partners.get(link.a) ?? partners.set(link.a, []).get(link.a)).push(link.b);
-          (partners.get(link.b) ?? partners.set(link.b, []).get(link.b)).push(link.a);
-        }
-      }
-      // The way its line runs through it, each neighbour's way turned to run with the first's; and straight out from it.
-      let along = null;
-      for (const other of partners.get(troop) ?? []) {
-        if (other.gone) continue;
-        const [x, y] = local(other.lng, other.lat);
-        const apart = Math.sqrt(x * x + y * y);
-        if (!(apart > 0)) continue;
-        const way = along && along[0] * x + along[1] * y < 0 ? [-x / apart, -y / apart] : [x / apart, y / apart];
-        along = along ? [along[0] + way[0], along[1] + way[1]] : way;
-      }
-      const length = along ? Math.sqrt(along[0] * along[0] + along[1] * along[1]) : 0;
-      if (length > 0) {
-        const out = [-along[1] / length, along[0] / length];
-        face = out[0] * face[0] + out[1] * face[1] >= 0 ? out : [-out[0], -out[1]];
-      }
-    }
-    troop.front = face;
-    troop.frontDay = run.day;
-  }
+  const [ready, works, ground] = standingOf(run, troop);
+  return base * ready * works * ground;
 };
 
 // Whether a formation could press a fight at all, whatever it means to do: not gone or falling back, and not worn
@@ -215,11 +140,137 @@ export const refugeOf = (run, troop) => {
   return way ? best : null;
 };
 
+// The day's fight in the engine's core (fight.rs): every pair in contact of which one means to fight (a formation idle
+// today looks for nobody, and one that has come within contact of it since is found by his own looking), those barred
+// at the enemy's line (who fight the nearer of the two that hold that stretch of it, the thinner there the longer the
+// stretch) and those assaulting a stretch of a fortified line (who fight whoever mans it); no more than FRONTAGE pressing
+// on one, the strongest; which way each faces (kept from day to day while it stays in the fight; coming into one it faces
+// the enemies it fights by what each brings, and standing in a line with its own side's it faces straight out from that
+// line); every blow (what the one pressing brings, its share of itself where it presses more than one, the stronger
+// where it did not advance yesterday, blunted by its weather and across a strait, against what the one pressed stands
+// with, the less where struck from beside or behind); and what each costs (a day's loss at even odds by the square root
+// of the odds, the one pressed by the odds against it, and those that pressed it, where it stood and fought back,
+// ATTACK_COST times what the odds the other way come to, shared among them by what each brought; fortune moves each blow
+// a little, drawn from the run's seed; what the story has said is to happen tilts what is lost: director.js).
+// Back: { live, struck, blows, toll, noted }, as fightDay read them.
+const fightInCore = (run) => {
+  const { atlas, troops } = run;
+  const count = troops.length;
+  const regionCount = atlas.regions.length;
+  // Every owner's number first, the rules with the rows of those in the field told, every id, and the day's lines.
+  const owners = new Uint32Array(count);
+  const sides = new Set();
+  for (let at = 0; at < count; at += 1) {
+    owners[at] = ownerNumberOf(run, troops[at].owner);
+    if (!troops[at].gone) sides.add(owners[at]);
+  }
+  const { taking, rules } = rulesFor(run, sides);
+  const ids = new Uint32Array(count);
+  for (let at = 0; at < count; at += 1) ids[at] = idOf(run, troops[at].id);
+  tellDayOf(run);
+  const atOf = new Map();
+  for (let at = 0; at < count; at += 1) atOf.set(troops[at], at);
+  const numbers = [CONTACT_KM[run.era], FRONTAGE, STILL_EDGE, STRAIT_ATTACK, FIGHT_LOSS, ATTACK_COST, ODDS_LEAST, ODDS_MOST, LUCK, DRIVE_TILT, PURSUIT_SHARE, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, SURROUNDED_DEFENCE, run.day];
+  // (The formations by region, as the run filed them.)
+  numbers.push(regionCount);
+  const filed = [];
+  for (let region = 0; region < regionCount; region += 1) {
+    numbers.push(filed.length);
+    for (const troop of run.byRegion.get(region) ?? []) filed.push(atOf.get(troop));
+  }
+  numbers.push(filed.length, filed.length, ...filed);
+  const barred = [];
+  const walls = [];
+  for (let at = 0; at < count; at += 1) {
+    const troop = troops[at];
+    if (troop.barred) barred.push(at, atOf.get(troop.barred.holder), thinOf(run.era, troop.barred.link.km));
+    if (troop.wall && !troop.wall.line.open[troop.wall.stretch]) {
+      const garrison = troop.wall.line.garrison[troop.wall.stretch];
+      walls.push(at, garrison.length);
+      for (const defender of garrison) walls.push(atOf.get(defender));
+    }
+  }
+  numbers.push(barred.length / 3, ...barred, walls.length, ...walls);
+  const fight = taking.fight;
+  fight.size(count, regionCount);
+  let c = fight.columns(count, regionCount);
+  for (let at = 0; at < count; at += 1) {
+    const troop = troops[at];
+    c.lng[at] = troop.lng;
+    c.lat[at] = troop.lat;
+    c.region[at] = troop.region >= 0 ? troop.region : -1;
+    c.owner[at] = owners[at];
+    c.id[at] = ids[at];
+    c.flags[at] = (troop.gone ? 1 : 0) | (troop.out ? 2 : 0) | (troop.idle ? 4 : 0) | (troop.rested ? 8 : 0) | (troop.drive ? 16 : 0) | (presses(troop) ? 32 : 0);
+  }
+  const world = worldOf(atlas);
+  const members = fight.pairs(world, rules, numbers.map(Number));
+  // What those in a pair fight with: by the formulae the commanders read too.
+  c = fight.columns(count, regionCount);
+  const skyKnown = new Uint8Array(regionCount);
+  for (let k = 1; k <= members[0]; k += 1) {
+    const at = members[k];
+    const troop = troops[at];
+    c.strength[at] = troop.strength;
+    c.attack[at] = attackOf(troop);
+    c.defence[at] = defenceOf(run, troop, false);
+    const [ready, works, ground] = standingOf(run, troop);
+    c.ready[at] = ready;
+    c.works[at] = works;
+    c.ground[at] = ground;
+    c.frontX[at] = troop.front ? troop.front[0] : NaN;
+    c.frontY[at] = troop.front ? troop.front[1] : NaN;
+    c.frontDay[at] = Number.isFinite(troop.frontDay) ? troop.frontDay : NaN;
+    const region = troop.region;
+    if (region >= 0 && skyKnown[region] === 0) {
+      skyKnown[region] = 1;
+      c.sky[region] = typeof run.sky === "function" ? run.sky(region).attack : 1;
+    }
+  }
+  const out = fight.strike(world, rules, run.dateOf(run.day));
+  // What it did, as fightDay reads it.
+  let k = 0;
+  const live = [];
+  const struck = [];
+  const noted = new Map();
+  const liveCount = out[k++];
+  for (let at = 0; at < liveCount; at += 1, k += 7) {
+    const pair = { a: troops[out[k]], b: troops[out[k + 1]], aWants: out[k + 2] === 1, bWants: out[k + 3] === 1 };
+    live.push(pair);
+    if (out[k + 4] === 1) struck.push(pair);
+    noted.set(pair, [out[k + 5], out[k + 6]]);
+  }
+  const faced = out[k++];
+  for (let at = 0; at < faced; at += 1, k += 6) {
+    const troop = troops[out[k]];
+    troop.pairs = out[k + 1];
+    troop.pressed = out[k + 2];
+    if (out[k + 3] === 0) troop.front = null;
+    else {
+      troop.front = out[k + 3] === 1 ? [out[k + 4], out[k + 5]] : null;
+      troop.frontDay = run.day;
+    }
+  }
+  const blows = new Map();
+  const upons = out[k++];
+  for (let at = 0; at < upons; at += 1) {
+    const upon = troops[out[k]];
+    upon.odds = out[k + 1];
+    const list = [];
+    const length = out[k + 2];
+    k += 3;
+    for (let blow = 0; blow < length; blow += 1, k += 4) list.push({ from: troops[out[k]], pair: live[out[k + 1]], odds: out[k + 2], back: out[k + 3] === 1 });
+    blows.set(upon, list);
+  }
+  const toll = new Map();
+  const tolls = out[k++];
+  for (let at = 0; at < tolls; at += 1, k += 2) toll.set(troops[out[k]], out[k + 1]);
+  return { live, struck, blows, toll, noted };
+};
+
 // The day's fighting. Fills each formation's `fought`, takes losses through
 // run.lose, breaks those worn down, wears the lines assaulted, and notes each fight for the telling.
 export const fightDay = (run) => {
-  const { atlas, relations } = run;
-  const reach = CONTACT_KM[run.era];
   for (const troop of run.troops) {
     troop.fought = false;
     troop.pairs = 0;
@@ -229,148 +280,9 @@ export const fightDay = (run) => {
     // (And the ground it gave today by them: giveGround.)
     troop.gave = 0;
   }
-  // Every pair in contact of which one means to fight. `a` comes before `b` in the list.
-  const pairs = [];
-  const add = (a, b, aWants, bWants, thin = null) => {
-    if (!aWants && !bWants) return null;
-    const pair = { a, b, aWants, bWants, thin };
-    pairs.push(pair);
-    return pair;
-  };
-  // (A formation idle today, run.js markIdle, looks for nobody: none of the enemy stood within reach of it this
-  // morning, and one that has come within contact of it since is found by his own looking, and the pair put where the
-  // idle one's looking would have put it, had it looked. Two idle formations are never in contact.)
-  let behind = false;
-  for (const troop of run.troops) {
-    if (troop.gone || troop.region < 0 || troop.idle) continue;
-    const regions = atlas.regionsNear(troop.lng, troop.lat, reach);
-    for (let near = 0; near < regions.length; near += 1) {
-      const here = run.byRegion.get(regions[near]) ?? [];
-      for (let slot = 0; slot < here.length; slot += 1) {
-        const other = here[slot];
-        if (other.gone || other === troop || other.key === troop.key || (other.at <= troop.at && !other.idle) || !relations.hostile(troop.owner, other.owner)) continue;
-        if (kmApartAtLeast(troop.lat, other.lat, atlas.measure) > reach || kmBetween(troop.lng, troop.lat, other.lng, other.lat, atlas.measure) > reach) continue;
-        if (other.at > troop.at) {
-          const pair = add(troop, other, presses(troop), presses(other));
-          if (pair) pair.order = [troop.at, near, slot];
-          continue;
-        }
-        // (An idle one before him in the list: found where its own looking would have found him, if it would have.)
-        const rank = atlas.regionsNear(other.lng, other.lat, reach).indexOf(troop.region);
-        if (rank < 0) continue;
-        const pair = add(other, troop, presses(other), presses(troop));
-        if (pair) {
-          pair.order = [other.at, rank, (run.byRegion.get(troop.region) ?? []).indexOf(troop)];
-          behind = true;
-        }
-      }
-    }
-  }
-  if (behind) pairs.sort((one, other) => one.order[0] - other.order[0] || one.order[1] - other.order[1] || one.order[2] - other.order[2]);
-  const known = new Set(pairs.map((pair) => pair.a.at * 65536 + pair.b.at));
-  // One stopped at the enemy's line fights the nearer of the two that hold that stretch of it, who is the
-  // thinner there the longer the stretch.
-  for (const troop of run.troops) {
-    const bar = troop.barred;
-    if (troop.gone || !bar || !presses(troop)) continue;
-    const holder = bar.holder;
-    if (holder.gone || holder.out || !relations.hostile(troop.owner, holder.owner)) continue;
-    const first = troop.at < holder.at ? troop : holder;
-    const second = first === troop ? holder : troop;
-    const key = first.at * 65536 + second.at;
-    if (known.has(key)) continue;
-    known.add(key);
-    add(first, second, first === troop || presses(holder), second === troop || presses(holder), { of: holder, share: thinOf(run.era, bar.link.km) });
-  }
-  // One assaulting a stretch of a fortified line fights whoever mans it, however far along it they stand.
-  for (const troop of run.troops) {
-    if (troop.gone || !troop.wall || !presses(troop) || troop.wall.line.open[troop.wall.stretch]) continue;
-    troop.wall.line.assault[troop.wall.stretch].push(troop);
-    for (const defender of troop.wall.line.garrison[troop.wall.stretch]) {
-      if (defender.gone || defender.out || !relations.hostile(troop.owner, defender.owner)) continue;
-      const first = troop.at < defender.at ? troop : defender;
-      const second = first === troop ? defender : troop;
-      const key = first.at * 65536 + second.at;
-      if (known.has(key)) continue;
-      known.add(key);
-      add(first, second, first === troop, second === troop);
-    }
-  }
-  // No more than FRONTAGE press on one: the strongest do, and the rest wait.
-  const pressing = new Map();
-  for (const pair of pairs) {
-    if (pair.aWants) (pressing.get(pair.b) ?? pressing.set(pair.b, []).get(pair.b)).push(pair);
-    if (pair.bWants) (pressing.get(pair.a) ?? pressing.set(pair.a, []).get(pair.a)).push(pair);
-  }
-  for (const [defender, upon] of pressing) {
-    if (upon.length <= FRONTAGE) continue;
-    const attackerOf = (pair) => (pair.a === defender ? pair.b : pair.a);
-    upon.sort((one, other) => attackOf(attackerOf(other)) - attackOf(attackerOf(one)) || attackerOf(one).at - attackerOf(other).at);
-    for (const pair of upon.slice(FRONTAGE)) {
-      if (pair.a === defender) pair.bWants = false;
-      else pair.aWants = false;
-    }
-  }
-  const live = pairs.filter((pair) => pair.aWants || pair.bWants);
-  for (const pair of live) {
-    pair.a.pairs += 1;
-    pair.b.pairs += 1;
-    if (pair.aWants) pair.a.pressed += 1;
-    if (pair.bWants) pair.b.pressed += 1;
-  }
-  faceUp(run, live);
-  const date = run.dateOf(run.day);
-  // Every blow of the day, by the one it falls on: a formation pressing another, at the odds of that blow, what the
-  // one pressing brings (its share of itself, where it presses more than one) against what the one pressed stands
-  // against it with. (One falling back presses nobody, and gives nothing.)
-  const blows = new Map();
-  // (And the pairs a blow was struck between: a pair with none fought no fight.)
-  const struck = new Set();
-  for (const pair of live) {
-    for (const [from, upon, wants, back] of [[pair.a, pair.b, pair.aWants, pair.bWants], [pair.b, pair.a, pair.bWants, pair.aWants]]) {
-      if (!wants || from.out) continue;
-      // (One that did not advance yesterday comes at it, or stands, the stronger for it: STILL_EDGE.)
-      let weight = (attackOf(from) / from.pressed) * (from.rested ? 1 + STILL_EDGE : 1);
-      // (Its weather blunts it: fog, mud, storms, a blizzard. conditions.js skyOn)
-      if (from.region >= 0 && run.sky) weight *= run.sky(from.region).attack;
-      if (from.region !== upon.region && from.region >= 0 && upon.region >= 0 && atlas.linkOf(from.region, upon.region)?.kind === "strait") weight *= STRAIT_ATTACK;
-      // (Where the line was struck between two of its formations, the one that answers for that stretch is spread along it.)
-      if (pair.thin && pair.thin.of === from) weight *= pair.thin.share;
-      // (A blow of no weight is no blow: a sky or a dated event that stops all fighting where it would be struck from.)
-      if (!(weight > 0)) continue;
-      const stands = (upon.strength / 100) * defenceOf(run, upon, !back && !upon.out, from) * (pair.thin && pair.thin.of === upon ? pair.thin.share : 1) * (upon.rested ? 1 + STILL_EDGE : 1);
-      const list = blows.get(upon) ?? blows.set(upon, []).get(upon);
-      list.push({ from, pair, odds: weight / Math.max(1e-6, stands), back });
-      struck.add(pair);
-    }
-  }
-  // What a blow does is a day's loss at even odds, by the square root of the odds: the one pressed loses by the odds
-  // against it, and those that pressed it, where it stood and fought back, pay ATTACK_COST times what the odds the
-  // other way come to, as the old engine had it (fronts/combat.js), shared among them by what each brought: what one
-  // formation fights back with is spread over all that come at it, so that more of them pay less each. By the odds
-  // themselves, every attacker of a side that outnumbers the other wears the defender down by the whole of its
-  // advantage, and a day's fight cost three to five times what it did. What the story has said is to happen tilts
-  // what is lost, not the odds: its troops strike the harder and are struck the less (director.js). Fortune moves
-  // each blow a little.
-  const fortune = (from, upon) => 1 + LUCK * (2 * drawFrom(`${run.seed}|${date}|${from.id}|${upon.id}`) - 1);
-  const tilt = (from, upon) => (from.drive && !upon.drive ? DRIVE_TILT : upon.drive && !from.drive ? 1 / DRIVE_TILT : 1);
-  const toll = new Map();
-  const noted = new Map(live.map((pair) => [pair, [0, 0]]));
-  const take = (troop, pair, lost) => {
-    toll.set(troop, (toll.get(troop) ?? 0) + lost);
-    noted.get(pair)[troop === pair.a ? 0 : 1] += lost;
-  };
-  for (const [upon, list] of blows) {
-    let odds = 0;
-    for (const blow of list) odds += blow.odds;
-    upon.odds = odds;
-    const { hurt, cost } = dayLosses(odds);
-    for (const blow of list) {
-      take(upon, blow.pair, hurt * (upon.out ? PURSUIT_SHARE : 1) * (blow.odds / odds) * fortune(blow.from, upon) * tilt(blow.from, upon));
-      // (Two that press each other meet in the open: each loses by the odds against it, and neither pays for an assault.)
-      if (!blow.back && !upon.out) take(blow.from, blow.pair, cost * (blow.odds / odds) * fortune(upon, blow.from) * tilt(upon, blow.from));
-    }
-  }
+  // (One assaulting a stretch of a fortified line is among its assailants today: works.js wearLines.)
+  for (const troop of run.troops) if (!troop.gone && troop.wall && presses(troop) && !troop.wall.line.open[troop.wall.stretch]) troop.wall.line.assault[troop.wall.stretch].push(troop);
+  const { struck, blows, toll, noted } = fightInCore(run);
   for (const pair of struck) {
     pair.a.fought = true;
     pair.b.fought = true;

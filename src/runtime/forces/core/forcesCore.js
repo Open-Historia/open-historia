@@ -794,6 +794,47 @@ const coreOf = (x) => {
           goOn: (rules, ground) => x.fc_settle_go_on(handle, rules.handle, ground.handle) === 1,
           out: () => f64(x.fc_settle_out(handle), x.fc_settle_out_length(handle)).slice(),
         },
+        // The day's fighting (fight.rs; combat.js fightDay): `size(count, regions)` room, `columns(count, regions)` the
+        // columns to be written in place; `pairs(world, rules, numbers)` the day's pairs ([those in one, then each]),
+        // then `strike(world, rules, date)` their blows, what those in a pair fight with written first.
+        fight: {
+          size: (count, regions) => x.fc_fight_size(handle, count, regions),
+          columns: (count, regions) => {
+            const column = (which) => x.fc_fight_column(handle, which);
+            return {
+              lng: f64(column(0), count),
+              lat: f64(column(1), count),
+              strength: f64(column(2), count),
+              attack: f64(column(3), count),
+              defence: f64(column(4), count),
+              ready: f64(column(5), count),
+              works: f64(column(6), count),
+              ground: f64(column(7), count),
+              frontX: f64(column(8), count),
+              frontY: f64(column(9), count),
+              frontDay: f64(column(10), count),
+              region: i32(column(11), count),
+              owner: u32(column(12), count),
+              id: u32(column(13), count),
+              flags: u8(column(14), count),
+              sky: f64(column(15), regions),
+            };
+          },
+          pairs: (world, rules, numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            const length = x.fc_fight_pairs(handle, world.handle, rules.handle, at, numbers.length);
+            return f64(x.fc_fight_out(handle), length).slice();
+          },
+          strike: (world, rules, date) => {
+            const text = String(date);
+            const at = roomFor(text.length * 2 + 8);
+            const units = new Uint16Array(memory.buffer, at, text.length);
+            for (let k = 0; k < text.length; k += 1) units[k] = text.charCodeAt(k);
+            const length = x.fc_fight_strike(handle, world.handle, rules.handle, at, text.length);
+            return f64(x.fc_fight_out(handle), length).slice();
+          },
+        },
         free: () => x.fc_taking_free(handle),
       };
     },

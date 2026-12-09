@@ -152,6 +152,8 @@ pub struct Taking {
     pub march: crate::march::March,
     /// The evening's reading of the regions with ground taken in them (settle.rs; taking.js settleGround).
     pub settle: crate::settle::Settle,
+    /// The day's fighting (fight.rs; combat.js fightDay).
+    pub fight: crate::fight::Fight,
 }
 
 impl Taking {
@@ -185,6 +187,7 @@ impl Taking {
             weights: Vec::new(),
             march: Default::default(),
             settle: Default::default(),
+            fight: Default::default(),
         }
     }
 

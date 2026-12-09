@@ -1,8 +1,7 @@
 // Run: node --test src/runtime/forces/combat.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ADVANCE_KM, ATTACK_COST, FIGHT_LOSS, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, LUCK, ODDS_MOST, REPLACE_IN_FIGHT } from "./constants.js";
-import { dayLosses } from "./combat.js";
+import { ADVANCE_KM, ATTACK_COST, FIGHT_LOSS, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, LUCK, ODDS_LEAST, ODDS_MOST, REPLACE_IN_FIGHT } from "./constants.js";
 import { kmBetween, offsetBy } from "./globe.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -58,17 +57,12 @@ test("reserves make good a little of a formation in a fight where supply reaches
   assert.equal(cut.strength, cutOff({ menLeft: () => 0 }).strength, "with no supply reaching it nothing is made good");
 });
 
-test("a day's fight goes by the square root of the odds: the one pressed by them, those pressing it half again the other way", () => {
-  const even = dayLosses(1);
-  assert.equal(even.hurt, FIGHT_LOSS);
-  assert.equal(even.cost, FIGHT_LOSS * ATTACK_COST);
-  const three = dayLosses(3);
-  assert.ok(Math.abs(three.hurt - FIGHT_LOSS * Math.sqrt(3)) < 1e-9);
-  assert.ok(Math.abs(three.cost - FIGHT_LOSS * ATTACK_COST / Math.sqrt(3)) < 1e-9);
-  // Past the odds that tell, more tells nothing.
-  assert.equal(dayLosses(ODDS_MOST * 4).hurt, dayLosses(ODDS_MOST).hurt);
-  assert.equal(dayLosses(1 / (ODDS_MOST * 4)).cost, dayLosses(1 / ODDS_MOST).cost);
-});
+// What a day's fight at these odds costs, as the engine's core works it out (fight.rs day_losses; its own tests hold it to
+// the square root of the odds): the one pressed by the odds against it, those pressing it half again the other way.
+const dayLosses = (odds) => {
+  const held = (value) => (value < ODDS_LEAST ? ODDS_LEAST : value > ODDS_MOST ? ODDS_MOST : value);
+  return { hurt: FIGHT_LOSS * Math.sqrt(held(odds)), cost: FIGHT_LOSS * ATTACK_COST * Math.sqrt(held(1 / odds)) };
+};
 
 test("one against one standing its ground: a few points a day, not the old engine's three to five times", () => {
   const { defender, attackers } = contact();
@@ -115,31 +109,6 @@ test("flank and rear: a formation faces the enemy it fights, and one that comes 
   // 2 to 1: by their square roots, a quarter and two fifths more lost.)
   assert.ok(side.lost > front.lost * 1.15, `struck in the flank it loses more (${side.lost.toFixed(2)} against ${front.lost.toFixed(2)})`);
   assert.ok(rear.lost > side.lost * 1.05, `and from behind more still (${rear.lost.toFixed(2)} against ${side.lost.toFixed(2)})`);
-});
-
-test("flank and rear: works count only against a blow at the front, and a side or rear blow cuts what the formation stands with", async () => {
-  const { sideOf, defenceOf } = await import("./combat.js");
-  const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar });
-  const run = world.begin();
-  const measure = world.atlas.measure;
-  const [lng, lat] = world.place(0, 1);
-  const troop = { lng, lat, front: [-1, 0], toughness: 1, kind: "infantry", stock: 10, works: 2, lineLevel: 0, mode: "defend", region: world.region(0, 1) };
-  const at = (east, north) => {
-    const [x, y] = offsetBy(lng, lat, east, north, measure);
-    return { lng: x, lat: y };
-  };
-  assert.equal(sideOf(troop, at(-10, 0).lng, at(-10, 0).lat, measure), 1);
-  assert.equal(sideOf(troop, at(-5, 9).lng, at(-5, 9).lat, measure), 1, "60 degrees off its front is still its front");
-  assert.equal(sideOf(troop, at(0, 10).lng, at(0, 10).lat, measure), 1, "and so, just, is straight beside it");
-  assert.equal(sideOf(troop, at(4, 10).lng, at(4, 10).lat, measure), 0.75);
-  assert.equal(sideOf(troop, at(10, 0).lng, at(10, 0).lat, measure), 0.55);
-  const fromFront = defenceOf(run, troop, true, at(-10, 0));
-  const fromRear = defenceOf(run, troop, true, at(10, 0));
-  // In front: the defender's edge and its works (field works, level 2). Behind: the edge alone, and the rear's share.
-  assert.ok(Math.abs(fromFront - 1.25 * 1.6) < 1e-9);
-  assert.ok(Math.abs(fromRear - 1.25 * 0.55) < 1e-9);
-  // With no front (not yet in a fight) nothing is turned.
-  assert.equal(defenceOf(run, { ...troop, front: null }, true, at(10, 0)), fromFront);
 });
 
 // A defender of Borduria holding (not to the last) in the middle of its first square, and `count` of Aland's coming at it

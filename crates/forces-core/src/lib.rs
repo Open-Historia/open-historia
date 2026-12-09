@@ -27,6 +27,7 @@
 //   apart     no two formations on one place                              (forces/separation.js placeApart, keepApart)
 //   route     the way overland from one place to another                  (forces/atlas.js findRoute)
 //   march     a day's marching                                              (forces/march.js moveTroops, paceIn)
+//   fight     a day's fighting, to the toll                                  (forces/combat.js fightDay)
 //   settle    the evening's reading of the regions with ground taken in them (forces/taking.js settleGround)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
@@ -42,6 +43,7 @@
 pub mod apart;
 pub mod bintree;
 pub mod fast;
+pub mod fight;
 pub mod ffi;
 pub mod forces;
 pub mod globe;
