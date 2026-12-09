@@ -105,7 +105,7 @@ const tellSupply = (run, owners) => {
   if (kept.taking !== taking) {
     kept.taking = taking;
     kept.danger = undefined;
-    for (const [region, ways] of run.ground.waysChanged(true)) supply.ways(region, ways);
+    supply.ways(run.ground.core(), true);
   }
   const { era } = run;
   supply.era([CORRIDOR_KM, CORRIDOR_TROOPS_KM[era], CORRIDOR_COST, HAUL_KM[era], FORWARD_KM[era], SUPPLY_FULL_KM[era], SUPPLY_FAR, SUPPLY_LEAST, TAKE_KM[era], run.fidelity === TRIAL_FIDELITY ? 1 : 0]);
@@ -429,7 +429,7 @@ export const seaMoved = (run) => {
 // dearer under the enemy's guns; one standing on ground its side does not hold is reached from the nearest such ground
 // while it is close behind it (FORWARD_KM). It reads each side's net and the railheads where the core keeps them
 // (networkOf, layLines), and is told the lines' levels, the ways each region's troops went (as they change: ground.js
-// waysChanged), and the rules' rows of the sides (whose ground feeds whom, who is whose enemy).
+// ways_changed, told in the core), and the rules' rows of the sides (whose ground feeds whom, who is whose enemy).
 export const feedTroops = (run) => {
   if (run.networksStale) {
     dropNets(run);
@@ -458,7 +458,7 @@ export const feedTroops = (run) => {
       fed.push([troop, net]);
     }
     const { taking, supply, rules, ground, sheet } = tellSupply(run, [...new Set(owners.values())]);
-    for (const [region, ways] of run.ground.waysChanged()) supply.ways(region, ways);
+    supply.ways(ground, false);
     taking.supplyNets.level(count).set(run.level);
     const { feeds, seas } = supply.feed(rules, ground, sheet, run.day, asked);
     const bySea = new Map();

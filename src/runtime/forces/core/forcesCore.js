@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 20;
+export const FORCES_CORE_VERSION = 21;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -301,6 +301,12 @@ const coreOf = (x) => {
         const at = roomFor(regions.length * 4);
         i32(at, regions.length).set(regions);
         x.fc_note_laid(session, at, regions.length, owner, clock);
+      },
+      // The way a band was laid along, kept where carts can go (ground.rs note_way): `regions` those it was let paint.
+      noteWay: (owner, from, to, regions) => {
+        const at = roomFor(regions.length * 4);
+        i32(at, regions.length).set(regions);
+        x.fc_note_way(session, owner, from[0], from[1], to[0], to[1], at, regions.length);
       },
       laidSince: (region, since, wanted) => {
         const at = roomFor(wanted.length);
@@ -654,11 +660,9 @@ const coreOf = (x) => {
           // (`told` false: the run marks none. Else an owner's row, `count` long, to be written in place.)
           danger: (told, owner = 0, count = 0) => (told ? u8(x.fc_supply_danger(handle, 1, owner, count), count) : x.fc_supply_danger(handle, 0, 0, 0)),
           dangerClear: () => x.fc_supply_danger_clear(handle),
-          ways: (region, numbers) => {
-            const at = roomFor(numbers.length * 8 + 8);
-            f64(at, numbers.length).set(numbers);
-            x.fc_supply_ways(handle, region, at, numbers.length);
-          },
+          // (The ways troops went, as the ground keeps them, of each region whose ways changed since last told; `all`:
+          // every region's.)
+          ways: (ground, all) => x.fc_supply_ways(handle, ground.handle, all ? 1 : 0),
           // (Kept for the day by `kind`, `a` and `b`: -1 nothing, 0 a region's inside, 1 a place of a border, 2 a
           // railhead, 3 the place itself. `sheet` the run's core sheet, or 0.)
           guns: (rules, ground, sheet, day, side, lng, lat, kind, a, b) => x.fc_supply_guns(handle, rules.handle, ground.handle, sheet, day, side, lng, lat, kind, a, b) === 1,

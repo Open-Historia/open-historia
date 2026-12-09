@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    20
+    21
 }
 
 #[unsafe(no_mangle)]
@@ -619,6 +619,7 @@ pub unsafe extern "C" fn fc_drop(session: *mut Session, region: u32, keep: *cons
     let keep = if keep.is_null() { None } else { Some(unsafe { list(keep, length) }) };
     session.ground.drop_region(world, region as u16, keep);
     session.ground.laid.remove(&(region as u16));
+    session.ground.ways_drop(region as u16);
 }
 
 #[unsafe(no_mangle)]
@@ -1333,6 +1334,13 @@ pub unsafe extern "C" fn fc_note_laid(session: *mut Session, regions: *const i32
     }
 }
 
+/// The way a band was laid along noted, a place every WAY_KM in each region it was let paint (ground.rs note_way).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_note_way(session: *mut Session, owner: u32, from_lng: f64, from_lat: f64, to_lng: f64, to_lat: f64, regions: *const i32, count: usize) {
+    let (session, world) = parts!(session);
+    session.ground.note_way(world, owner, [from_lng, from_lat], [to_lng, to_lat], unsafe { list(regions, count) });
+}
+
 /// 1 where anybody `wanted` says yes to (a 1 or 0 by owner) painted in a region at the clock `since` or after.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_laid_since(session: *mut Session, region: u32, since: f64, wanted: *const u8, length: usize) -> i32 {
@@ -1795,10 +1803,15 @@ pub unsafe extern "C" fn fc_supply_danger_clear(taking: *mut Taking) {
     supply.told();
 }
 
-/// The ways a region's troops went, [lng, lat, owner, ...] (ground.js waysChanged), as they now are.
+/// The ways troops went, as the ground keeps them (ground.rs ways_changed), told the run's supply: of each region whose
+/// ways changed since it was last told (`all` 1: every region's that has any), as they now are.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_supply_ways(taking: *mut Taking, region: u32, numbers: *const f64, length: usize) {
-    unsafe { &mut *taking }.supply.set_ways(region as usize, unsafe { list(numbers, length) });
+pub unsafe extern "C" fn fc_supply_ways(taking: *mut Taking, session: *mut Session, all: i32) {
+    let session = unsafe { &mut *session };
+    let supply = &mut unsafe { &mut *taking }.supply;
+    for (region, ways) in session.ground.ways_changed(all != 0) {
+        supply.set_ways(region as usize, &ways);
+    }
 }
 
 /// Whether a place is under `side`'s enemies' guns (supply.js underGuns), kept for the day by `kind`, `a` and `b`

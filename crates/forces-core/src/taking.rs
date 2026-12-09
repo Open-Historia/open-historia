@@ -653,6 +653,8 @@ impl Claimer<'_> {
         for region in &allowed {
             self.ground.note_laid(*region as u16, owner, self.d.clock);
         }
+        // (And the way it was laid along, where carts can go: ground.rs note_way.)
+        self.ground.note_way(self.world, owner, from, to, &allowed);
         let claims = &mut self.t.claims;
         claims.extend_from_slice(&[owner as f64, t as f64, from[0], from[1], to[0], to[1], allowed.len() as f64]);
         for region in &allowed {

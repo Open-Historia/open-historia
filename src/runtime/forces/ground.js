@@ -73,9 +73,6 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const round = (value, places) => Math.round(value * places) / places;
 // Of a region held in parts, so many places deep inside each holder's ground are written (`spots`).
 export const SPOTS_MOST = 4;
-// Of the ways painted along, a place is kept for every square this many kilometres across (supply.js: carts go the way
-// troops went).
-const WAY_KM = 5;
 // ---- sums of the flat world ----------------------------------------------------------------------------------------
 
 const offStretch = (px, py, ax, ay, bx, by) => {
@@ -131,7 +128,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     clock: Math.max(0, Math.round(Number(stored?.clock) || 0)),
     versions: new Map(),
     touched: new Set(),
-    ways: new Map(),
     settled: new Set(),
     // (The days: the holder each region had in the records the evening before (each region's painted ground as it left
     // it is the core's), the regions changed today, what fell in pockets today, and what the run's days changed.)
@@ -403,20 +399,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     // (Whether a place lies in it is the core's, from its leaves as data: ground.rs Within::Tris.)
     return { sides: [...sides], regions, took: found.took, inside: { tris } };
   };
-  // The ways painted along, for the core's supply (waysChanged). (What was painted where when, for laidSince: kept by the core, g.noteLaid.)
-  // (The regions whose ways changed since the core's supply was last told them: waysChanged. All of them, as a ground is
-  // made or gone on with.)
-  const waysDirty = new Set(s.ways.keys());
-  const noteWay = (region, name, lng, lat) => {
-    const record = atlas.regions[region];
-    const cell = `${Math.floor((homeLng(lng) * record.kx) / WAY_KM)}|${Math.floor((lat * record.ky) / WAY_KM)}|${nameKey(name)}`;
-    const each = s.ways.get(region) ?? s.ways.set(region, new Map()).get(region);
-    if (!each.has(cell)) {
-      each.set(cell, [lng, lat, name]);
-      waysDirty.add(region);
-    }
-  };
-
   // A band taken: from one place to another, so many kilometres to each side, in the regions given; with `takes`, only
   // of those it takes ground of.
   // (Returns how many leaves it painted: 0 where it changed nothing.)
@@ -429,27 +411,17 @@ export const createGround = (atlas, holders, stored = {}) => {
     syncBase();
     // (In the core: the band painted, leaf by leaf, and the specks it left shut in, ground.rs claim.)
     const made = g.claim(ownerOf(name), [Number(from[0]), Number(from[1])], [Number(to[0]), Number(to[1])], breadth, [...allowed], takes ? g.setTakes(0, tableOf(takes)) : -1);
-    // (Painted there today, by him: the core keeps it, laidSince.)
+    // (Painted there today, by him, and the way it was laid along, where carts can go: the core keeps them, laidSince
+    // and ground.rs note_way.)
     g.noteLaid([...allowed], ownerOf(name), s.clock);
-    claimed(name, from, to, [...allowed], new Set(made.changed));
+    g.noteWay(ownerOf(name), [Number(from[0]), Number(from[1])], [Number(to[0]), Number(to[1])], [...allowed]);
+    claimed([...allowed], new Set(made.changed));
     return made.painted.length;
   };
-  // What is kept by name of a band taken in the core: the way it was laid along, a place every WAY_KM, in each region of
-  // it painted (where carts can go), and each region it changed touched. (Of a claim made here, or by the core's day of
-  // taking: taking.js claimGround, which notes what it laid in the core itself.)
-  const claimed = (owner, from, to, allowed, changed) => {
-    const name = clean(owner);
-    const { kx, ky } = atlas.regions[allowed[0]];
-    const ex = homeLng(to[0] - from[0]) * kx;
-    const ey = (to[1] - from[1]) * ky;
-    const length = Math.sqrt(ex * ex + ey * ey);
-    const steps = Math.min(64, Math.max(1, Math.ceil(length / WAY_KM)));
-    for (let step = 0; step <= steps; step += 1) {
-      const lng = from[0] + (homeLng(to[0] - from[0]) * step) / steps;
-      const lat = from[1] + ((to[1] - from[1]) * step) / steps;
-      const region = atlas.regionAt(lng, lat);
-      if (allowed.includes(region)) noteWay(region, name, lng, lat);
-    }
+  // What is kept by name of a band taken in the core: each region it changed touched. (Of a claim made here, or by the
+  // core's day of taking: taking.js claimGround. What was laid where, and the way it was laid along, the core notes
+  // itself.)
+  const claimed = (allowed, changed) => {
     for (const region of allowed) {
       if (changed.has(region)) {
         s.settled.delete(region);
@@ -570,7 +542,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     syncBase();
     // (In the core: and what was painted there when is forgotten, laidSince.)
     g.drop(region, keep ? tableOf(keep) : null);
-    if (s.ways.delete(region)) waysDirty.add(region);
     touch(region);
   };
   // A region's ground its holder in the records holds by being so (a leaf's hold 0) painted as that holder's, by name:
@@ -833,19 +804,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     // what was painted where when: ground.rs laid).
     laidSince: (region, day, wanted) => g.laidSince(region, Number(day), tableOf(wanted)),
     regions,
-    // The ways painted along in each region whose ways changed since this was last asked (all of them the first time),
-    // as the core's supply is told them (supply.rs): [[region, [lng, lat, owner's number, ...]], ...], in their order.
-    // (`all`: every region's that has any, for a supply told nothing yet.)
-    waysChanged: (all = false) => {
-      const out = [];
-      for (const region of [...(all ? s.ways.keys() : waysDirty)].sort((one, other) => one - other)) {
-        const found = [];
-        for (const [lng, lat, name] of s.ways.get(region)?.values() ?? []) found.push(lng, lat, ownerOf(name));
-        out.push([region, found]);
-      }
-      waysDirty.clear();
-      return out;
-    },
     drop,
     touch,
     changed: () => {

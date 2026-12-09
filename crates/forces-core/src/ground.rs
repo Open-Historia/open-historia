@@ -324,6 +324,22 @@ pub struct Ground {
     /// Of each region, what was painted there when, and by whom (ground.js laidSince): each entry the clock it was
     /// painted at (the door's: ground.js s.clock) and the owners who painted, in the order they first did that day.
     pub laid: HashMap<u16, Vec<(u32, Vec<u32>)>>,
+    /// The ways painted along (note_way), each region's in the order noted, and the regions whose ways changed since
+    /// the run's supply was last told them (ways_changed).
+    pub ways: HashMap<u16, Ways>,
+    pub ways_dirty: HashSet<u16>,
+}
+
+/// Of the ways painted along, a place is kept for every square this many kilometres across, of each owner (supply.rs:
+/// carts go the way troops went).
+pub const WAY_KM: f64 = 5.0;
+
+/// A region's ways painted along: each place kept, [its square across, its square up, its owner, lng, lat], in the
+/// order noted, and the squares (with owners) it has one in.
+#[derive(Default, Clone)]
+pub struct Ways {
+    pub list: Vec<(i64, i64, u32, f64, f64)>,
+    keys: HashSet<(i64, i64, u32)>,
 }
 
 impl Ground {
@@ -353,6 +369,8 @@ impl Ground {
             gave: 0,
             last_leaf: -1,
             laid: HashMap::default(),
+            ways: HashMap::default(),
+            ways_dirty: HashSet::default(),
         }
     }
 
@@ -395,6 +413,8 @@ impl Ground {
             gave: 0,
             last_leaf: -1,
             laid: HashMap::default(),
+            ways: HashMap::default(),
+            ways_dirty: HashSet::default(),
         }
     }
 
@@ -1034,7 +1054,75 @@ impl Ground {
             }
         }
         w.u32s(&laid);
+        let mut regions: Vec<&u16> = self.ways.keys().collect();
+        regions.sort_unstable();
+        let mut ways: Vec<i64> = Vec::new();
+        for region in regions {
+            let each = &self.ways[region];
+            ways.push(*region as i64);
+            ways.push(each.list.len() as i64);
+            for &(a, b, owner, lng, lat) in &each.list {
+                ways.extend_from_slice(&[a, b, owner as i64, lng.to_bits() as i64, lat.to_bits() as i64]);
+            }
+        }
+        w.i64s(&ways);
         w.0
+    }
+
+    /// The way a band was laid along, noted (ground.js claimed was): a place every WAY_KM of it, in each region of it the
+    /// band was let paint (`allowed`, the first measuring the steps), its square in that region's own kilometres kept
+    /// once for each owner. What the run's supply reads of where carts can go (supply.rs ways).
+    pub fn note_way(&mut self, world: &mut World, owner: u32, from: [f64; 2], to: [f64; 2], allowed: &[i32]) {
+        let Some(&first) = allowed.first() else { return };
+        let (kx, ky) = (world.regions.facts[first as usize].kx, world.regions.facts[first as usize].ky);
+        let dx = home_lng(to[0] - from[0]);
+        let ex = dx * kx;
+        let ey = (to[1] - from[1]) * ky;
+        let length = sqrt(ex * ex + ey * ey);
+        let steps = min(64.0, max(1.0, crate::num::ceil(length / WAY_KM)));
+        let mut step = 0.0;
+        while step <= steps {
+            let lng = from[0] + (dx * step) / steps;
+            let lat = from[1] + ((to[1] - from[1]) * step) / steps;
+            let region = world.places.region_at(lng, lat);
+            if allowed.contains(&region) {
+                let record = &world.regions.facts[region as usize];
+                let key = (floor((home_lng(lng) * record.kx) / WAY_KM) as i64, floor((lat * record.ky) / WAY_KM) as i64, owner);
+                let each = self.ways.entry(region as u16).or_default();
+                if each.keys.insert(key) {
+                    each.list.push((key.0, key.1, owner, lng, lat));
+                    self.ways_dirty.insert(region as u16);
+                }
+            }
+            step += 1.0;
+        }
+    }
+
+    /// A region's ways forgotten (ground.js drop).
+    pub fn ways_drop(&mut self, region: u16) {
+        if self.ways.remove(&region).is_some() {
+            self.ways_dirty.insert(region);
+        }
+    }
+
+    /// The ways of each region whose ways changed since this was last asked (`all`: of every region that has any), in
+    /// the regions' order: [lng, lat, owner, ...] each, as the run's supply reads them.
+    pub fn ways_changed(&mut self, all: bool) -> Vec<(u16, Vec<f64>)> {
+        let mut regions: Vec<u16> = if all { self.ways.keys().copied().collect() } else { self.ways_dirty.iter().copied().collect() };
+        regions.sort_unstable();
+        self.ways_dirty.clear();
+        regions
+            .into_iter()
+            .map(|region| {
+                let mut found = Vec::new();
+                if let Some(each) = self.ways.get(&region) {
+                    for &(_, _, owner, lng, lat) in &each.list {
+                        found.extend_from_slice(&[lng, lat, owner as f64]);
+                    }
+                }
+                (region, found)
+            })
+            .collect()
     }
 
     /// What was painted in a region today (at the door's `clock`) by an owner, noted (ground.js noteLaid).
@@ -1163,6 +1251,23 @@ impl Ground {
                 at += 2 + count;
             }
             ground.laid.insert(region, each);
+        }
+        let ways = if r.at < bytes.len() { r.i64s() } else { Vec::new() };
+        let mut at = 0;
+        while at + 1 < ways.len() {
+            let region = ways[at] as u16;
+            let entries = ways[at + 1] as usize;
+            at += 2;
+            let mut each = Ways::default();
+            for _ in 0..entries {
+                let (a, b, owner) = (ways[at], ways[at + 1], ways[at + 2] as u32);
+                each.keys.insert((a, b, owner));
+                each.list.push((a, b, owner, f64::from_bits(ways[at + 3] as u64), f64::from_bits(ways[at + 4] as u64)));
+                at += 5;
+            }
+            ground.ways.insert(region, each);
+            // (A ground gone on with tells its supply every region's ways: ground.js made them all changed.)
+            ground.ways_dirty.insert(region);
         }
         Ok(ground)
     }

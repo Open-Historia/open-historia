@@ -506,7 +506,8 @@ export const reclaims = (troop) => !troop.gone && !troop.out && troop.region >= 
 // near; the run's rules as tables (rulesOf); its ground; and the squares it files its formations in (nearby.js), or
 // where the map is measured its own way, its formations by region. Back: the bands laid today
 // (run.laidToday, for the narrow ground they close round to be looked for: closeNarrow), and the claims made, which the
-// ground keeps by name (ground.js claimed: the ways, and the regions touched). Where each line ended the day is kept in
+// ground keeps (ground.js claimed: the regions touched; the ways laid along are noted in the core as it claims, ground.rs
+// note_way). Where each line ended the day is kept in
 // the core with the run.
 const takingKept = new WeakMap();
 const letTakingGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
@@ -676,7 +677,6 @@ export const claimGround = (run) => {
   for (let at = 0; at < claims.length; at += 7 + 2 * claims[at + 6]) if (!firstName.has(claims[at])) firstName.set(claims[at], troops[claims[at + 1]].owner);
   ground.learnHolds((owner) => firstName.get(owner) ?? ground.ownerNames()[owner]);
   for (let at = 0; at < claims.length;) {
-    const troop = troops[claims[at + 1]];
     const n = claims[at + 6];
     const allowed = [];
     const changed = new Set();
@@ -685,7 +685,7 @@ export const claimGround = (run) => {
       allowed.push(region);
       if (claims[at + 8 + 2 * k2] === 1) changed.add(region);
     }
-    ground.claimed(troop.owner, [claims[at + 2], claims[at + 3]], [claims[at + 4], claims[at + 5]], allowed, changed);
+    ground.claimed(allowed, changed);
     at += 7 + 2 * n;
   }
   // Where the lines ended today (and those of earlier days, which nothing reads, gone). (A copy of the war trying a plan
