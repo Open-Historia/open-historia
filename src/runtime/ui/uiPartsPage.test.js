@@ -25,7 +25,7 @@ Object.assign(globalThis, {
 });
 
 const { captureLook, wipeOldLooks } = await import("./partLooks.js");
-const { RESERVED_PART_IDS, applyParts, guardReservedParts, isReservedPart, modMayChange, partRules, pressAt, pressPart, reservedAt, watchPartClicks, MOD_LAYER_ATTRIBUTE } = await import("./uiParts.js");
+const { RESERVED_PART_IDS, applyParts, rememberLayout, guardReservedParts, isReservedPart, modMayChange, partRules, pressAt, pressPart, reservedAt, watchPartClicks, MOD_LAYER_ATTRIBUTE } = await import("./uiParts.js");
 
 // An element of the page standing at a place (jsdom lays nothing out).
 const placed = (element, [left, top, width, height]) => {
@@ -152,4 +152,40 @@ test("a click handed on is the pointer's own: pressed, let go and clicked, at th
   assert.deepEqual(heard.map((row) => row[0]), ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]);
   assert.ok(heard.every((row) => row[1] === 12 && row[2] === 34 && row[3] === true), JSON.stringify(heard));
   holder.remove();
+});
+
+test("the game's layout is noted only as the game made it: never while a mod changes a part, nor while it slides back", () => {
+  // The owner, 2026-12-08: a new mod's stage showed Diplomacy out of the dock, where a deleted mod had put it.
+  const holder = make('<div data-oh-part="hud.dock"><button data-oh-part="hud.diplomacy">D</button><button data-oh-part="hud.actions">A</button></div>');
+  placed(holder.querySelector('[data-oh-part="hud.dock"]'), [8, 648, 205, 64]);
+  const diplomacy = placed(holder.querySelector('[data-oh-part="hud.diplomacy"]'), [19, 654, 53, 53]);
+  placed(holder.querySelector('[data-oh-part="hud.actions"]'), [84, 654, 53, 53]);
+  Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true });
+  Object.defineProperty(window, "innerHeight", { value: 720, configurable: true });
+  localStorage.clear();
+  localStorage.setItem("oh:ui-part-layout", JSON.stringify({ width: 1280, height: 720, boxes: { "hud.diplomacy": [19, 540, 53, 53] } }));
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  try {
+    // A mod moves the dock: the buttons in it are moved with it, and nothing of the page is noted.
+    applyParts([{ part: "hud.dock", x: 0, y: 114 }]);
+    placed(diplomacy, [19, 540, 53, 53]);
+    rememberLayout();
+    assert.equal(localStorage.getItem("oh:ui-part-layout:2"), null, "nothing noted while a mod changes a part");
+    // The mod is gone: the buttons slide home, and nothing is noted until they are there.
+    applyParts([]);
+    placed(diplomacy, [19, 600, 53, 53]);
+    rememberLayout();
+    assert.equal(localStorage.getItem("oh:ui-part-layout:2"), null, "nothing noted while it slides back");
+    clock += 2500;
+    placed(diplomacy, [19, 654, 53, 53]);
+    rememberLayout();
+    const noted = JSON.parse(localStorage.getItem("oh:ui-part-layout:2"));
+    assert.deepEqual(noted.boxes["hud.diplomacy"], [19, 654, 53, 53], "noted at home once settled");
+    assert.equal(localStorage.getItem("oh:ui-part-layout"), null, "the first version, which could hold a moved part, is dropped unread");
+  } finally {
+    Date.now = realNow;
+    holder.remove();
+  }
 });

@@ -995,7 +995,12 @@ export const isReservedPart = (id) => RESERVED.has(String(id ?? ""));
 
 const ATTRIBUTE = "data-oh-part";
 const STYLE_ID = "oh-part-overrides";
-const LAYOUT_KEY = "oh:ui-part-layout";
+// (Its first version could hold a part where a mod had moved it, or the box around it: dropped unread.)
+const LAYOUT_KEY = "oh:ui-part-layout:2";
+const OLD_LAYOUT_KEY = "oh:ui-part-layout";
+// How long after a mod last changed the parts the page is let settle (the game's buttons ease every change) before it is noted again.
+const SETTLE_MS = 2000;
+let settledAt = 0;
 // Set once the player has opened the mod editor's sprites board on this device: only then are the
 // game's parts noted for it (rememberLayout).
 const BOARD_OPENED_KEY = "oh:ui-part-board-opened";
@@ -1098,6 +1103,77 @@ const ruleFor = (part) => {
   return own.length ? `${selector} { ${own.join("; ")}; }\n${rules}` : rules;
 };
 
+// --- a part moved off what it stood on takes that ground with it -------------------------------
+// Many of the game's buttons are near see-through: what the player sees of one is the dark glass
+// of what holds it (the dock behind Diplomacy, Actions and Rostra). Moved out of that, over the
+// map, it would all but vanish, though the editor (on its dark stage) showed it whole. So a part a
+// mod moves past the edge of the nearest box that paints anything behind it is given that box's
+// ground under its own: the box's colour with its own laid over it, as the page lays them, and the
+// box's blur. Only that box's: what shows through it on the screen is not its parents' (the dock's
+// parent is the whole screen, painted under the map, not over it). Inside its box a part is left as
+// it is (it already stands on that ground).
+
+// "rgb(1, 2, 3)" / "rgba(1, 2, 3, 0.5)" → [r, g, b, a], or null.
+export const rgbaOf = (text) => {
+  const match = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(String(text ?? "").trim());
+  if (!match) return null;
+  const alpha = match[4] === undefined ? 1 : match[4].endsWith("%") ? Number.parseFloat(match[4]) / 100 : Number(match[4]);
+  const rgba = [Number(match[1]), Number(match[2]), Number(match[3]), alpha];
+  return rgba.every(Number.isFinite) ? rgba : null;
+};
+// `top` laid over `bottom` (both [r, g, b, a]), as the page composes them.
+export const layOver = (top, bottom) => {
+  const alpha = top[3] + bottom[3] * (1 - top[3]);
+  if (alpha <= 0) return [0, 0, 0, 0];
+  const channel = (index) => (top[index] * top[3] + bottom[index] * bottom[3] * (1 - top[3])) / alpha;
+  return [channel(0), channel(1), channel(2), alpha];
+};
+const cssOf = ([r, g, b, a]) => `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Math.round(a * 1000) / 1000})`;
+const MOST_GROUND_LAYERS = 12;
+
+/**
+ * The ground a part stands on: { colour: [r, g, b, a] (the part's own background laid over that of
+ * the nearest ancestor that paints anything), backdrop: that ancestor's blur or "", box: its
+ * rectangle } — or null where nothing behind it paints, or its own face is solid.
+ * `styleOf(element)` and `rectOf(element)` are the page's (getComputedStyle,
+ * getBoundingClientRect), handed in so this is tested without one.
+ */
+export const groundOf = (element, { styleOf, rectOf }) => {
+  const own = rgbaOf(styleOf(element)?.backgroundColor) ?? [0, 0, 0, 0];
+  if (own[3] >= 0.99) return null;
+  let at = element?.parentElement ?? null;
+  for (let step = 0; at && step < MOST_GROUND_LAYERS; step += 1, at = at.parentElement) {
+    const style = styleOf(at);
+    const layer = rgbaOf(style?.backgroundColor);
+    const blur = String(style?.backdropFilter || style?.webkitBackdropFilter || "");
+    const blurred = Boolean(blur) && blur !== "none";
+    if (!(layer && layer[3] > 0) && !blurred) continue;
+    return { colour: layer && layer[3] > 0 ? layOver(own, layer) : own, backdrop: blurred ? blur : "", box: rectOf(at) };
+  }
+  return null;
+};
+// Whether a box ({ left, top, width, height }) lies wholly inside another (a pixel's slack).
+const inside = (box, outer) => box.left >= outer.left - 1 && box.top >= outer.top - 1 && box.left + box.width <= outer.left + outer.width + 1 && box.top + box.height <= outer.top + outer.height + 1;
+
+/**
+ * The rule that gives a moved part its ground, or "" — where it stands now is worked out from its
+ * box less the move it shows at this moment (a move may still be sliding: the game's buttons ease
+ * every change), plus the move the mod asks for.
+ */
+export const groundRule = (part, element, { styleOf, rectOf }) => {
+  if (!element || !(part?.x || part?.y) || part.picture || part.tint || part.shown === false) return "";
+  const ground = groundOf(element, { styleOf, rectOf });
+  if (!ground) return "";
+  const now = rectOf(element);
+  const showing = String(styleOf(element)?.translate ?? "none").match(/-?[\d.]+(?=px)/g)?.map(Number) ?? [];
+  const home = { left: now.left - (showing[0] || 0), top: now.top - (showing[1] || 0), width: now.width, height: now.height };
+  const there = { ...home, left: home.left + Math.round(part.x), top: home.top - Math.round(part.y) };
+  if (inside(there, ground.box)) return "";
+  const backdrop = ground.backdrop && /^[a-z0-9(),.\s%-]+$/i.test(ground.backdrop) ? `; backdrop-filter: ${ground.backdrop}; -webkit-backdrop-filter: ${ground.backdrop}` : "";
+  return `[${ATTRIBUTE}="${part.part}"] { background-color: ${cssOf(ground.colour)} !important${backdrop}; }\n`;
+};
+const PAGE_GROUND = typeof window === "undefined" ? null : { styleOf: (element) => window.getComputedStyle(element), rectOf: (element) => element.getBoundingClientRect() };
+
 // The style sheet for what the mods' sprites say of the parts: only parts of the list a mod may change.
 export const partRules = (parts = [], holds = () => false) => (Array.isArray(parts) ? parts : []).filter((part) => modMayChange(part?.part, holds)).map(ruleFor).join("");
 // Whether a part (as the page has it now) holds one of the player's way out: hiding or moving it would take that too.
@@ -1110,8 +1186,12 @@ export const applyParts = (parts = []) => {
   const allowed = (Array.isArray(parts) ? parts : []).filter((part) => modMayChange(part?.part) && !(ruleFor(part) && holdsReserved(part.part)));
   applied = new Map(allowed.map((part) => [part.part, part]));
   changed = new Set(allowed.filter((part) => ruleFor(part)).map((part) => part.part));
-  const css = partRules(allowed);
+  // (A part moved off what holds it takes that ground along: groundRule.)
+  const grounds = PAGE_GROUND ? allowed.map((part) => groundRule(part, elementOf(part.part), PAGE_GROUND)).join("") : "";
+  const css = partRules(allowed) + grounds;
   let style = document.getElementById(STYLE_ID);
+  // (What a mod changes, or stops changing, takes a moment to slide into place: the layout is not noted meanwhile.)
+  if (css !== (style?.textContent ?? "")) settledAt = Date.now() + SETTLE_MS;
   if (!css) {
     style?.remove();
     return;
@@ -1211,6 +1291,12 @@ export const whenIdle = (work, most = 2000) => {
 // the page is idle; written only when something changed.
 export const rememberLayout = () => {
   if (typeof document === "undefined") return;
+  // Only the game as it made itself is noted: never while a mod changes any part (a part inside one it moved
+  // is moved too), nor while what one changed is still sliding back.
+  if (changed.size || document.getElementById(STYLE_ID) || Date.now() < settledAt) return;
+  try {
+    globalThis.localStorage?.removeItem(OLD_LAYOUT_KEY);
+  } catch { /* nothing kept */ }
   const width = window.innerWidth;
   const height = window.innerHeight;
   if (width < 900) return;
