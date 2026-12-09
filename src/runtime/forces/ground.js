@@ -392,22 +392,8 @@ export const createGround = (atlas, holders, stored = {}) => {
       (regions.get(at) ?? regions.set(at, []).get(at)).push([(tri[0] + tri[2] + tri[4]) / 3, (tri[1] + tri[3] + tri[5]) / 3]);
       sides.add(who > 0 ? s.names[who] : baseName(-1 - who));
     }
-    // (A place in one of its leaves: on the same side of each of a leaf's edges, as they run round it, or on them.)
-    const inTri = (tri, x, y) => {
-      let sign = 0;
-      for (let at = 0; at < 6; at += 2) {
-        const [ax, ay, bx, by] = [tri[at], tri[at + 1], tri[(at + 2) % 6], tri[(at + 3) % 6]];
-        const cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-        if (cross === 0) continue;
-        if (sign === 0) sign = Math.sign(cross);
-        else if (Math.sign(cross) !== sign) return false;
-      }
-      return true;
-    };
-    const inside = (x, y) => tris.some((tri) => inTri(tri, homeLng(x), y));
-    // (As data too, for a fill made by it to read in the core.)
-    inside.tris = tris;
-    return { sides: [...sides], regions, took: found.took, inside };
+    // (Whether a place lies in it is the core's, from its leaves as data: ground.rs Within::Tris.)
+    return { sides: [...sides], regions, took: found.took, inside: { tris } };
   };
   // The ways painted along, for the core's supply (waysChanged). (What was painted where when, for laidSince: kept by the core, g.noteLaid.)
   // (The regions whose ways changed since the core's supply was last told them: waysChanged. All of them, as a ground is
@@ -476,7 +462,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     ready(region);
     const all = samplesOf(atlas, region);
     const taken = new Set(list(places).filter((place) => Number.isInteger(place) && place >= 0 && place < all.length / 2));
-    const narrow = typeof within === "function" && Array.isArray(starts) && starts.length > 0;
+    const narrow = Boolean(within?.net || within?.tris) && Array.isArray(starts) && starts.length > 0;
     if (!name || fromList.length === 0 || (taken.size === 0 && !narrow)) return null;
     syncBase();
     // (What was closed round crosses as data: the points of a net it was found at, or the triangles of a speck.)

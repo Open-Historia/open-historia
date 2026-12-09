@@ -2205,14 +2205,17 @@ pub unsafe extern "C" fn fc_pocket_land(taking: *mut Taking, rules: *mut Rules, 
     unsafe { &mut *taking }.pocket.land_of(&mut session.ground, world, unsafe { &*rules }, side)
 }
 
-/// Whoever ground shut in falls to (pocket.rs falls_as; taking.js fallsAs): 0 where it does not fall. `numbers` [side,
-/// by, middle lng, lat, span, rounds, then each (owner, count, 1 took today), regions, then each region, then what it
-/// was closed round as within_of reads it].
+/// Whoever ground shut in falls to (pocket.rs falls_as, falls_to; taking.js fallsAs, fallsTo): 0 where it does not
+/// fall. `numbers` [seat (-1 none asked: fallsAs alone; 0 no capital town; 1 one), capital lng, lat, region, cells, net,
+/// side, by, middle lng, lat, span, rounds, then each (owner, count, 1 took today), regions, then each region, then what
+/// it was closed round as within_of reads it].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_pocket_falls(taking: *mut Taking, rules: *mut Rules, session: *mut Session, numbers: *const f64, length: usize) -> u32 {
     let (session, world) = parts!(session);
     let taking = unsafe { &mut *taking };
-    let n = unsafe { list(numbers, length) };
+    let all = unsafe { list(numbers, length) };
+    let seat = (all[0] >= 0.0).then(|| crate::pocket::Seat { capital: (all[0] == 1.0).then_some(([all[1], all[2]], all[3] as i32)), cells: all[4], net: all[5] });
+    let n = &all[6..];
     let rounds = n[5] as usize;
     let round: Vec<(u32, f64, bool)> = n[6..6 + rounds * 3].chunks_exact(3).map(|each| (each[0] as u32, each[1], each[2] == 1.0)).collect();
     let mut at = 6 + rounds * 3;
@@ -2222,7 +2225,23 @@ pub unsafe extern "C" fn fc_pocket_falls(taking: *mut Taking, rules: *mut Rules,
     at += count;
     let Some(within) = within_of(&n[at..]) else { return 0 };
     let found = crate::pocket::Found { side: n[0] as u32, round: &round, regions: &regions, middle: [n[2], n[3]], span: n[4], within: &within, by: n[1] as u32 };
-    taking.pocket.falls_as(&mut session.ground, world, unsafe { &*rules }, &taking.measure, &found)
+    match seat {
+        Some(seat) => taking.pocket.falls_to(&mut session.ground, world, unsafe { &*rules }, &taking.measure, &found, &seat),
+        None => taking.pocket.falls_as(&mut session.ground, world, unsafe { &*rules }, &taking.measure, &found),
+    }
+}
+
+/// The places of a region where a pocket falls (pocket.rs places_in; taking.js fall): `numbers` what it was closed round
+/// as within_of reads it. Their indexes at fc_taking_numbers; returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_pocket_places(taking: *mut Taking, rules: *mut Rules, session: *mut Session, side: u32, to: u32, region: u32, numbers: *const f64, length: usize) -> usize {
+    let (session, world) = parts!(session);
+    let taking = unsafe { &mut *taking };
+    let Some(within) = within_of(unsafe { list(numbers, length) }) else { return 0 };
+    let places = taking.pocket.places_in(&mut session.ground, world, unsafe { &*rules }, side, to, region as usize, &within);
+    taking.numbers.clear();
+    taking.numbers.extend(places.iter().map(|at| *at as f64));
+    taking.numbers.len()
 }
 
 // ---- no two formations on one place (apart.rs) ----------------------------------------------------------------------

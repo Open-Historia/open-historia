@@ -140,6 +140,51 @@ impl Pockets {
     }
 }
 
+/// What a flood read must pass before the rule is asked of it (taking.js fallsTo): not its side's seat (the capital town
+/// on the region its seat is in, where its side holds that region in the records: `capital`, its place and region), or,
+/// with no seat it holds there, no more than half of what its side holds in all (`cells` points of the net, `net` km
+/// apart).
+pub struct Seat {
+    pub capital: Option<([f64; 2], i32)>,
+    pub cells: f64,
+    pub net: f64,
+}
+
+impl Pockets {
+    /// Whoever a flood read falls to (taking.js fallsTo, past its open and empty-round tests): 0 where it does not fall.
+    pub fn falls_to(&mut self, ground: &mut Ground, world: &mut World, rules: &Rules, measure: &Measure, found: &Found, seat: &Seat) -> u32 {
+        let side = found.side;
+        let town = seat.capital.filter(|(place, region)| rules.together(owner_at(ground, place[0], place[1], *region), side));
+        if let Some((place, _)) = town {
+            if found.within.holds(place[0], place[1]) {
+                return 0;
+            }
+        }
+        if town.is_none() && seat.cells * seat.net * seat.net >= 0.5 * self.land_of(ground, world, rules, side) {
+            return 0;
+        }
+        self.falls_as(ground, world, rules, measure, found)
+    }
+
+    /// The places of a region (its samples) where a pocket falls (taking.js fall): within what was closed round, held
+    /// by its side, by those of it hostile to its taker. Their indexes, in order.
+    pub fn places_in(&self, ground: &mut Ground, world: &mut World, rules: &Rules, side: u32, to: u32, region: usize, within: &Within) -> Vec<u32> {
+        let places = world.samples_of(region).to_vec();
+        let mut out = Vec::new();
+        for at in 0..places.len() / 2 {
+            let (lng, lat) = (places[at * 2], places[at * 2 + 1]);
+            if !within.holds(lng, lat) {
+                continue;
+            }
+            let holder = owner_at(ground, lng, lat, region as i32);
+            if rules.together(holder, side) && rules.hostile(to, holder) {
+                out.push(at as u32);
+            }
+        }
+        out
+    }
+}
+
 /// The share of a region those `wanted` hold (ground.js sharesOf, then shareOf): its holder's unpainted share first, then
 /// each hold's in the tree's order, an owner's summed where met again; summed over those wanted in that order.
 pub fn share_of(ground: &Ground, rules: &Rules, region: usize, wanted: &dyn Fn(u32) -> bool) -> f64 {

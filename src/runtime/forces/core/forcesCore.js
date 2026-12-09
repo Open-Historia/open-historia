@@ -683,6 +683,12 @@ const coreOf = (x) => {
             f64(at, numbers.length).set(numbers);
             return x.fc_pocket_falls(handle, rules.handle, ground.handle, at, numbers.length);
           },
+          // (The places of a region where a pocket falls: their indexes among the region's samples.)
+          places: (rules, ground, side, to, region, within) => {
+            const at = roomFor(within.length * 8 + 8);
+            f64(at, within.length).set(within);
+            return Array.from(out(x.fc_pocket_places(handle, rules.handle, ground.handle, side, to, region, at, within.length)));
+          },
         },
         // Each side's supply net, the lines laid and the regions cut off (nets.rs; supply.js networkOf, layLines; taking.js
         // joinedToCountry). `ground` the run's (or null: the war room's morning, its borders' holders `told`), `world` the

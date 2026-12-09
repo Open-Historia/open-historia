@@ -1116,23 +1116,17 @@ const narrowReader = (run) => {
   // What a side holds in all, in square kilometres, as the ground has it (a region half taken counts half): the core's,
   // kept for the evening the first time it is asked (pocket.rs land_of).
   const landOf = (side) => kept.taking.pocket.land(ready(), g, ownerNumber(run, side));
-  // Whether a place lies within ground a look found: a point of its net within a step of it is (as data too, `net`, for
-  // the ground's fill to read in the engine's core: ground.js fill).
-  const within = (found) => {
-    const own = new Set();
-    for (let at = 0; at < found.points.length; at += 2) own.add(`${found.points[at]}|${found.points[at + 1]}`);
-    const inside = (lng, lat) => {
-      const col = Math.floor(lng / found.stepX);
-      const row = Math.floor(lat / found.stepY);
-      for (let dc = -1; dc <= 2; dc += 1) {
-        for (let dr = -1; dr <= 2; dr += 1) {
-          if (own.has(`${col + dc}|${row + dr}`)) return true;
-        }
-      }
-      return false;
-    };
-    inside.net = { lng0: 0, lat0: 0, stepX: found.stepX, stepY: found.stepY, rounded: false, from: -1, to: 2, points: found.points };
-    return inside;
+  // What ground a look found was closed round, as data (ground.rs Within): a place lies within it where a point of its
+  // net within a step of it is one of the look's own (`net`), for the core's rule and fills to read.
+  const within = (found) => ({ net: { lng0: 0, lat0: 0, stepX: found.stepX, stepY: found.stepY, rounded: false, from: -1, to: 2, points: found.points } });
+  // (As the core reads it: ffi.rs within_of.)
+  const closedRound = (inside) => {
+    if (inside.net) {
+      const { lng0, lat0, stepX, stepY, rounded, from, to, points } = inside.net;
+      return [1, lng0, lat0, stepX, stepY, rounded ? 1 : 0, from, to, ...points];
+    }
+    if (inside.tris) return [2, ...inside.tris.flat()];
+    throw new Error("What a pocket was closed round is told to the core as data (a net's points or triangles), never as a test.");
   };
   // Whoever ground shut in falls to (the enemy most of what lies round it is), by the rule pockets fall by: nobody
   // of its side stands on it; it is the taker's own land given back, which needs nobody to march for it, or what
@@ -1144,34 +1138,27 @@ const narrowReader = (run) => {
   // Decided in the engine's core (pocket.rs falls_as, the twin of what was here sum for sum): told what was found (its
   // side, the round, its regions, middle and span, what it was closed round as data, who closed it today) and handing
   // back the taker, named here as the round names him.
-  const fallsAs = (side, round, regions, middle, span, inside, by = "") => {
+  // (`seat`, for a flood read: fallsTo's.)
+  const fallsAs = (side, round, regions, middle, span, inside, by = "", seat = null) => {
     const entries = [...round.values()];
-    const told = [ownerNumber(run, side), by ? ownerNumber(run, by) : 0, middle[0], middle[1], span, entries.length];
+    const told = seat ? [seat.capital ? 1 : 0, seat.capital ? seat.capital.lng : 0, seat.capital ? seat.capital.lat : 0, seat.region, seat.cells, net] : [-1, 0, 0, 0, 0, 0];
+    told.push(ownerNumber(run, side), by ? ownerNumber(run, by) : 0, middle[0], middle[1], span, entries.length);
     for (const entry of entries) told.push(ownerNumber(run, entry.owner), entry.count, entry.took ? 1 : 0);
-    told.push(regions.length, ...regions);
-    if (inside.net) {
-      const { lng0, lat0, stepX, stepY, rounded, from, to, points } = inside.net;
-      told.push(1, lng0, lat0, stepX, stepY, rounded ? 1 : 0, from, to, ...points);
-    } else if (inside.tris) told.push(2, ...inside.tris.flat());
-    else throw new Error("What a pocket was closed round is told to the core as data (a net's points or triangles), never as a test.");
+    told.push(regions.length, ...regions, ...closedRound(inside));
     const to = kept.taking.pocket.falls(ready(), g, told);
     return to > 0 ? (entries.find((entry) => ownerNumber(run, entry.owner) === to)?.owner ?? "") : "";
   };
+  // A flood read: not open, with somebody round it; and not its side's seat: the part of the region its capital stands
+  // on, or, with no seat known (or one it has lost), the most of what it holds (the core's: pocket.rs falls_to). The
+  // seat is asked here, where it always was (run.capitalRegionOf keeps it by name the first time it is asked).
   const fallsTo = (found, by = "") => {
     const { side, cells } = found;
     if (found.open || found.round.size === 0) return "";
-    const inside = within(found);
-    // Not its side's seat: the part of the region its capital stands on, or, with no seat known (or one it has
-    // lost), the most of what it holds.
     const known = run.capitalRegionOf(side);
-    // (Its seat lost in the records or on the ground, what it holds most of is its seat: fillSurrounded.)
+    // (Its seat lost in the records, what it holds most of is its seat: fillSurrounded.)
     const capital = known >= 0 && relations.together(holders.holder(known), side) ? run.townsIn(known).find((entry) => entry.capital) ?? null : null;
-    const town = capital && relations.together(ground.holderAt(capital.lng, capital.lat, known), side) ? capital : null;
-    if (town && inside(town.lng, town.lat)) return "";
-    if (!town && cells.length * net * net >= 0.5 * landOf(side)) return "";
     const middle = cells[cells.length >> 1];
-    // (Whether ground a look found is a pocket, and falls: to whom, or "".)
-    return fallsAs(side, found.round, [...new Set(cells.map((cell) => cell.region))], [middle.lng, middle.lat], Math.sqrt(cells.length) * net, inside, by);
+    return fallsAs(side, found.round, [...new Set(cells.map((cell) => cell.region))], [middle.lng, middle.lat], Math.sqrt(cells.length) * net, within(found), by, { capital, region: known, cells: cells.length });
   };
   // It falls: in each region it lies in, as one fill.
   const fall = (found, to) => {
@@ -1189,17 +1176,13 @@ const narrowReader = (run) => {
       entry.from.add(cell.holder);
       byRegion.set(cell.region, entry);
     }
+    const side = ownerNumber(run, found.side);
+    const taker = ownerNumber(run, to);
+    const told = closedRound(inside);
     for (const [region, entry] of [...byRegion].sort((one, other) => one[0] - other[0])) {
-      // (The places of the region's own that lie in it, held by its side: by those of it at war with its taker.)
-      const places = [];
-      const all = samplesOf(atlas, region);
-      for (let place = 0; place < all.length / 2; place += 1) {
-        const lng = all[place * 2];
-        const lat = all[place * 2 + 1];
-        if (!inside(lng, lat)) continue;
-        const holder = ground.holderAt(lng, lat, region);
-        if (relations.together(holder, found.side) && relations.hostile(to, holder)) places.push(place);
-      }
+      // (The places of the region's own that lie in it, held by its side: by those of it at war with its taker. The
+      // core's: pocket.rs places_in.)
+      const places = kept.taking.pocket.places(ready(), g, side, taker, region, told);
       // (It falls by what was found closed round, `inside`, from the places of the net it was found at; its outline, for
       // what it left at its edge narrower than the net.)
       const made = ground.fill(to, region, places, [...entry.from], { outline: true, starts: entry.starts, within: inside });
@@ -1245,14 +1228,8 @@ const narrowReader = (run) => {
     const cells = cellsOf(numbers, 9, count);
     const round = roundOf(numbers, 9 + count * 6, rounds);
     const side = cells[0].holder;
-    const own = new Set(cells.map((cell) => `${cell.col}|${cell.row}`));
-    const inside = (plng, plat) => {
-      const col = Math.round((plng - lng) / stepX);
-      const row = Math.round((plat - lat) / stepY);
-      for (let dc = -1; dc <= 1; dc += 1) for (let dr = -1; dr <= 1; dr += 1) if (own.has(`${col + dc}|${row + dr}`)) return true;
-      return false;
-    };
-    inside.net = { lng0: lng, lat0: lat, stepX, stepY, rounded: true, from: -1, to: 1, points: cells.flatMap((cell) => [cell.col, cell.row]) };
+    // (What it was closed round: a place within a step of one of its own points of the fine reading, by the nearest.)
+    const inside = { net: { lng0: lng, lat0: lat, stepX, stepY, rounded: true, from: -1, to: 1, points: cells.flatMap((cell) => [cell.col, cell.row]) } };
     const regions = [...new Set(cells.map((cell) => cell.region))];
     const to = fallsAs(side, round, regions, [lng, lat], Math.sqrt(cells.length) * step, inside, owner);
     if (!to) return;
