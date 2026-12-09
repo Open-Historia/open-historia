@@ -79,7 +79,8 @@ fn bits(value: f64) -> u64 {
     (value + 0.0).to_bits()
 }
 
-/// A heap entry: the least cost first, and the lower node first of equals (atlas.js heapPush, heapPop).
+/// A heap entry: the least cost first, and the lower node first of equals (as atlas.js heapPush and heapPop were; the
+/// supply nets and the sea's ways keep the same order: nets.rs, sea.rs).
 #[derive(PartialEq)]
 pub(crate) struct Entry(pub f64, pub i64);
 

@@ -2014,6 +2014,182 @@ pub unsafe extern "C" fn fc_nets_told(taking: *mut Taking, count: usize, has: *c
     nets.told = Some(crate::nets::Told::read(count, unsafe { list(has, count) }, unsafe { list(entries, length) }));
 }
 
+// ---- the sea (sea.rs) -------------------------------------------------------------------------------------------------
+
+/// What the map tells of its sea, once (sea.rs Told::read; sealanes.js seaFacts): what was worked out of an earlier
+/// telling is let go.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_tell(world: *mut WorldHandle, numbers: *const f64, length: usize) {
+    let handle = unsafe { &mut *world };
+    handle.world.sea = crate::sea::Sea::default();
+    handle.world.sea.told = Some(crate::sea::Told::read(unsafe { list(numbers, length) }));
+}
+
+// (The sea of a map, asked on a taking's measure.)
+unsafe fn with_sea<R>(world: *mut WorldHandle, taking: *mut Taking, run: impl FnOnce(&mut crate::sea::Sea, &mut crate::sea::Ask, &mut Vec<f64>) -> R) -> R {
+    let handle = unsafe { &mut *world };
+    let taking = unsafe { &*taking };
+    let World { places, links, coasts, sea, .. } = &mut handle.world;
+    let mut ask = crate::sea::Ask { places, links, coasts, measure: &taking.measure };
+    run(sea, &mut ask, &mut handle.numbers)
+}
+
+/// The harbours and the open sea's own places (sealanes.js harboursOf) at fc_world_numbers: [lng, lat, region, shore,
+/// off lng, off lat] each. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_harbours(world: *mut WorldHandle, taking: *mut Taking) -> usize {
+    unsafe {
+        with_sea(world, taking, |sea, ask, out| {
+            sea.harbours(ask);
+            out.clear();
+            for node in &sea.nodes {
+                out.extend_from_slice(&[node.lng, node.lat, node.region as f64, node.shore, node.off[0], node.off[1]]);
+            }
+            out.len()
+        })
+    }
+}
+
+/// Whether the course between two places is over water all the way (waters.js clearWater): 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_clear(world: *mut WorldHandle, taking: *mut Taking, a_lng: f64, a_lat: f64, b_lng: f64, b_lat: f64) -> i32 {
+    unsafe { with_sea(world, taking, |sea, ask, _| sea.clear_water(ask, [a_lng, a_lat], [b_lng, b_lat]) as i32) }
+}
+
+/// Whether a place lies on water a fleet may lie on (sealanes.js atOpenSea): 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_open_at(world: *mut WorldHandle, taking: *mut Taking, lng: f64, lat: f64) -> i32 {
+    unsafe { with_sea(world, taking, |sea, ask, _| sea.at_open_sea(ask, lng, lat) as i32) }
+}
+
+/// The place a little out to sea from a coast place of a region (sealanes.js offshoreOf) at fc_world_numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_offshore(world: *mut WorldHandle, taking: *mut Taking, lng: f64, lat: f64, region: i32, km: f64) -> usize {
+    unsafe {
+        with_sea(world, taking, |_, ask, out| {
+            let place = crate::sea::Sea::offshore_of(ask, lng, lat, region, km);
+            out.clear();
+            out.extend_from_slice(&place);
+            2
+        })
+    }
+}
+
+/// The water a harbour or place of the open sea lies on (`at` its index; sealanes.js waterOf), or a place at sea
+/// (`at` -2; waterAt): -1 none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_water(world: *mut WorldHandle, taking: *mut Taking, at: i32, lng: f64, lat: f64) -> i32 {
+    unsafe { with_sea(world, taking, |sea, ask, _| if at == -2 { sea.water_at(ask, lng, lat) } else { sea.water_of(ask, at as i64) }) }
+}
+
+/// The place of a water nearest a place within `km` (sealanes.js waterNear) at fc_world_numbers: 2 numbers, or 0 for
+/// none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_water_near(world: *mut WorldHandle, taking: *mut Taking, lng: f64, lat: f64, water: i32, km: f64) -> usize {
+    unsafe {
+        with_sea(world, taking, |sea, ask, out| {
+            out.clear();
+            if let Some(place) = sea.water_near(ask, [lng, lat], water, km) {
+                out.extend_from_slice(&place);
+            }
+            out.len()
+        })
+    }
+}
+
+/// The course between two places at sea (sealanes.js seaCourse) at fc_world_numbers, [lng, lat] each: -1 where no
+/// water joins them.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_course(world: *mut WorldHandle, taking: *mut Taking, from_lng: f64, from_lat: f64, to_lng: f64, to_lat: f64) -> i32 {
+    unsafe {
+        with_sea(world, taking, |sea, ask, out| {
+            out.clear();
+            match sea.sea_course(ask, [from_lng, from_lat], [to_lng, to_lat]) {
+                None => -1,
+                Some(points) => {
+                    for point in points {
+                        out.extend_from_slice(&point);
+                    }
+                    out.len() as i32
+                }
+            }
+        })
+    }
+}
+
+/// The way by sea from one region's coast to another's (sealanes.js seaWay) at fc_world_numbers: [km, then each point's
+/// lng, lat]; -1 where no water joins them. `given` 1 near, plus 2 toward, plus 4 from a water, plus 8 to one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_way(world: *mut WorldHandle, taking: *mut Taking, from: i32, to: i32, given: u32, near_lng: f64, near_lat: f64, toward_lng: f64, toward_lat: f64, from_water: i32, to_water: i32) -> i32 {
+    let near = (given & 1 == 1).then_some([near_lng, near_lat]);
+    let toward = (given & 2 == 2).then_some([toward_lng, toward_lat]);
+    let from_water = (given & 4 == 4).then_some(from_water);
+    let to_water = (given & 8 == 8).then_some(to_water);
+    unsafe {
+        with_sea(world, taking, |sea, ask, out| {
+            out.clear();
+            match sea.sea_way(ask, from, to, near, toward, from_water, to_water) {
+                None => -1,
+                Some(way) => {
+                    out.push(way.km);
+                    for point in way.points {
+                        out.extend_from_slice(&point);
+                    }
+                    out.len() as i32
+                }
+            }
+        })
+    }
+}
+
+/// The harbour nearest a place: as the crow flies (`open` 0, sealanes.js harbourNearest) or the nearest it has open
+/// water to (`open` 1, nearestHarbour), of the regions `table` says yes to (by region; null every region): its index,
+/// or -1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_harbour(world: *mut WorldHandle, taking: *mut Taking, open: i32, lng: f64, lat: f64, table: *const u8, length: usize) -> i32 {
+    let wanted = if table.is_null() { None } else { Some(unsafe { list(table, length) }) };
+    unsafe { with_sea(world, taking, |sea, ask, _| (if open == 1 { sea.nearest_harbour(ask, lng, lat, wanted) } else { sea.harbour_nearest(ask, lng, lat, wanted) }) as i32) }
+}
+
+/// Whether a harbour sees the open sea (sealanes.js seesOpenSea): 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_sees(world: *mut WorldHandle, taking: *mut Taking, at: u32) -> i32 {
+    unsafe { with_sea(world, taking, |sea, ask, _| sea.sees_open_sea(ask, at) as i32) }
+}
+
+/// The lanes worked out so far, in the order they were (sealanes.js `sea.lanes`) at fc_world_numbers: [from, lanes, then
+/// each (to, km)] each. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_lanes(world: *mut WorldHandle) -> usize {
+    let handle = unsafe { &mut *world };
+    let sea = &handle.world.sea;
+    let out = &mut handle.numbers;
+    out.clear();
+    for from in &sea.lanes_order {
+        let lanes = &sea.lanes[from];
+        out.push(*from as f64);
+        out.push(lanes.len() as f64);
+        for (to, km) in lanes {
+            out.push(*to as f64);
+            out.push(*km);
+        }
+    }
+    out.len()
+}
+
+/// The shoreline's sizes (waters.js shorelineOf): [stretches, shores, rays, corners, legs] at fc_world_numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sea_shore(world: *mut WorldHandle, taking: *mut Taking) -> usize {
+    unsafe {
+        with_sea(world, taking, |sea, ask, out| {
+            let sizes = sea.shore_sizes(ask);
+            out.clear();
+            out.extend(sizes.iter().map(|size| *size as f64));
+            out.len()
+        })
+    }
+}
+
 // ---- no two formations on one place (apart.rs) ----------------------------------------------------------------------
 
 /// Things kept apart (apart.rs keep_apart; separation.js keepApart), on a taking's measure and a map: `things` as

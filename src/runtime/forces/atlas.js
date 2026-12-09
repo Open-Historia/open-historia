@@ -872,43 +872,6 @@ export const linkPlace = (link, region) => (link.a === region ? link.from : link
 // The neighbours of a region: [{ region, link }], in the order of the links.
 export const neighboursOf = (atlas, region) => (atlas.regions[region]?.links ?? []).map((at) => ({ region: acrossLink(atlas.links[at], region), link: atlas.links[at] }));
 
-// A heap of [cost, node], the least cost first and the lower node first of equals.
-export const heapPush = (heap, cost, node) => {
-  let at = heap.length;
-  heap.push(cost, node);
-  while (at > 0) {
-    const parent = (((at >> 1) - 1) >> 1) << 1;
-    if (heap[parent] < cost || (heap[parent] === cost && heap[parent + 1] <= node)) break;
-    heap[at] = heap[parent];
-    heap[at + 1] = heap[parent + 1];
-    at = parent;
-  }
-  heap[at] = cost;
-  heap[at + 1] = node;
-};
-export const heapPop = (heap) => {
-  const cost = heap[0];
-  const node = heap[1];
-  const lastNode = heap.pop();
-  const lastCost = heap.pop();
-  const size = heap.length;
-  if (size > 0) {
-    let at = 0;
-    for (;;) {
-      let child = 2 * at + 2;
-      if (child >= size) break;
-      if (child + 2 < size && (heap[child + 2] < heap[child] || (heap[child + 2] === heap[child] && heap[child + 3] < heap[child + 1]))) child += 2;
-      if (lastCost < heap[child] || (lastCost === heap[child] && lastNode <= heap[child + 1])) break;
-      heap[at] = heap[child];
-      heap[at + 1] = heap[child + 1];
-      at = child;
-    }
-    heap[at] = lastCost;
-    heap[at + 1] = lastNode;
-  }
-  return [cost, node];
-};
-
 // Whether a place lies in one given region (the engine's core: places.rs in_region, by the square of the map it lies in
 // where that lies wholly in one region or none, else by its shapes).
 export const inRegion = (atlas, region, lng, lat) => Number.isInteger(region) && region >= 0 && region < atlas.regions.length && worldOf(atlas).inRegion(region, Number(lng), Number(lat));

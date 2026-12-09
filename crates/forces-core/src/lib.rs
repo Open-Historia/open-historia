@@ -62,6 +62,7 @@ pub mod record;
 pub mod rooms;
 pub mod route;
 pub mod rules;
+pub mod sea;
 pub mod settle;
 pub mod sheet;
 pub mod supply;

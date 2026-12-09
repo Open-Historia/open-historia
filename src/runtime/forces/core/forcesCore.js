@@ -1111,6 +1111,84 @@ const coreOf = (x) => {
         // Whether a place lies in one given region.
         inRegion: (region, lng, lat) => x.fc_in_region(handle, region, lng, lat) === 1,
         // The map's links as supply reads them (worlds.js linkFacts), once.
+        // The map's sea (sea.rs; waters.js and sealanes.js are its doors), each asked on a taking of the map's measure:
+        // told once (`tellSea(numbers)`: sealanes.js seaFacts), then worked out as asked and kept with the map.
+        tellSea: (numbers) => {
+          const at = x.fc_alloc(numbers.length * 8 + 8);
+          f64(at, numbers.length).set(numbers);
+          x.fc_sea_tell(handle, at, numbers.length);
+          x.fc_free(at, numbers.length * 8 + 8);
+        },
+        sea: {
+          // [lng, lat, region, shore, off lng, off lat] each.
+          harbours: (taking) => {
+            const count = x.fc_sea_harbours(handle, taking.handle);
+            return f64(x.fc_world_numbers(handle), count).slice();
+          },
+          clear: (taking, a, b) => x.fc_sea_clear(handle, taking.handle, a[0], a[1], b[0], b[1]) === 1,
+          openAt: (taking, lng, lat) => x.fc_sea_open_at(handle, taking.handle, lng, lat) === 1,
+          offshore: (taking, lng, lat, region, km) => {
+            x.fc_sea_offshore(handle, taking.handle, lng, lat, region, km);
+            const out = f64(x.fc_world_numbers(handle), 2);
+            return [out[0], out[1]];
+          },
+          waterOf: (taking, at) => x.fc_sea_water(handle, taking.handle, at, 0, 0),
+          waterAt: (taking, lng, lat) => x.fc_sea_water(handle, taking.handle, -2, lng, lat),
+          waterNear: (taking, lng, lat, water, km) => {
+            const count = x.fc_sea_water_near(handle, taking.handle, lng, lat, water, km);
+            if (count === 0) return null;
+            const out = f64(x.fc_world_numbers(handle), 2);
+            return [out[0], out[1]];
+          },
+          // [[lng, lat]...], or null.
+          course: (taking, from, to) => {
+            const count = x.fc_sea_course(handle, taking.handle, from[0], from[1], to[0], to[1]);
+            if (count < 0) return null;
+            const out = f64(x.fc_world_numbers(handle), count);
+            const points = [];
+            for (let at = 0; at < count; at += 2) points.push([out[at], out[at + 1]]);
+            return points;
+          },
+          // { points, km }, or null.
+          way: (taking, from, to, near, toward, fromWater, toWater) => {
+            const given = (near ? 1 : 0) + (toward ? 2 : 0) + (fromWater === null ? 0 : 4) + (toWater === null ? 0 : 8);
+            const count = x.fc_sea_way(handle, taking.handle, from, to, given, near ? near[0] : 0, near ? near[1] : 0, toward ? toward[0] : 0, toward ? toward[1] : 0, fromWater ?? 0, toWater ?? 0);
+            if (count < 0) return null;
+            const out = f64(x.fc_world_numbers(handle), count);
+            const points = [];
+            for (let at = 1; at < count; at += 2) points.push([out[at], out[at + 1]]);
+            return { points, km: out[0] };
+          },
+          // The harbour nearest a place (`open` false as the crow flies, true by open water) of the regions `table` says
+          // yes to (a Uint8Array by region, or null): its index, or -1.
+          harbour: (taking, open, lng, lat, table) => {
+            if (!table) return x.fc_sea_harbour(handle, taking.handle, open ? 1 : 0, lng, lat, 0, 0);
+            const at = roomFor(table.length + 8);
+            u8(at, table.length).set(table);
+            return x.fc_sea_harbour(handle, taking.handle, open ? 1 : 0, lng, lat, at, table.length);
+          },
+          sees: (taking, at) => x.fc_sea_sees(handle, taking.handle, at) === 1,
+          // The lanes worked out so far, in the order they were: [[from, [{ to, km }...]]...].
+          lanes: () => {
+            const count = x.fc_sea_lanes(handle);
+            const out = f64(x.fc_world_numbers(handle), count).slice();
+            const lanes = [];
+            for (let at = 0; at < count;) {
+              const from = out[at];
+              const many = out[at + 1];
+              at += 2;
+              const list = [];
+              for (let k = 0; k < many; k += 1, at += 2) list.push({ to: out[at], km: out[at + 1] });
+              lanes.push([from, list]);
+            }
+            return lanes;
+          },
+          // [stretches, shores, rays, corners, legs].
+          shore: (taking) => {
+            const count = x.fc_sea_shore(handle, taking.handle);
+            return Array.from(f64(x.fc_world_numbers(handle), count));
+          },
+        },
         tellCoasts: (numbers) => {
           const at = x.fc_alloc(numbers.length * 8 + 8);
           f64(at, numbers.length).set(numbers);
