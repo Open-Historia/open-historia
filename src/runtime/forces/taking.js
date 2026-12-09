@@ -1510,9 +1510,14 @@ const narrowReader = (run) => {
   const lookAt = (lng, lat) => {
     if (reading.lookAt(ready(), g, lng, lat)) resolve();
   };
+  // The small ground the day left shut in (ground.js shutToday), each read where the tree says it lies: who is hostile
+  // to whom the rules' rows, every owner's told.
+  const shutToday = () => {
+    for (const { owner, region, lng, lat } of ground.shutToday(ready())) shut(owner, region, lng, lat);
+  };
   // (Ground changed by the regions' reading since: asked again. No point is kept as it was before any ground fell.)
   const forget = () => reading.forget();
-  return { looks, lookAt, shut, edgeOf, decide, forget, net, release: reading.free };
+  return { looks, lookAt, shut, shutToday, edgeOf, decide, forget, net, release: reading.free };
 };
 
 // The narrow ground a band laid today closed round (narrowReader): looked for all round each band laid today that
@@ -1525,13 +1530,12 @@ const narrowReader = (run) => {
 // none of its enemy's ground within reach of its looks is left out, and read when ground falls near it (quiet ground).
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.71, 0.71], [0.71, -0.71], [-0.71, 0.71], [-0.71, -0.71]];
 const closeNarrow = (run, narrow) => {
-  const { relations } = run;
   narrow.looks();
   // The small ground of anybody's the day left shut in by his enemy's, in the regions changed today and beside them
   // (ground.js shutToday): read where the tree says it lies (narrowReader shut). The looks round a band are a step of the
   // net apart along it, and a gap between two bands shorter than that lay between two of them, never read: an islet of
   // the enemy's inside the front ("no sliver of the enemy's, however small").
-  for (const { owner, region, lng, lat } of run.ground.shutToday((one, other) => relations.hostile(one, other))) narrow.shut(owner, region, lng, lat);
+  narrow.shutToday();
   // Ground its defenders left today: a pocket of it with nobody in it any more falls tonight, as it would have when the
   // enemy next painted beside it. (Read where each formation that went today began its day, and where each that was
   // destroyed or gave up today stood, in a region with ground taken in it: lookAt.)

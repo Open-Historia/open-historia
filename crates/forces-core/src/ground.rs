@@ -17,6 +17,7 @@
 
 use crate::bintree::{FRONT_DEPTH, MIXED, ROOTS, SEA, Tree, World};
 use crate::quiet::Quiet;
+use crate::rules::Rules;
 use crate::globe::{Measure, home_lng};
 use crate::num::{floor, max, max3, min, min3, round, sqrt};
 use crate::project::{X_TURN, km_per_unit_on, to_lat, to_lng, to_x, to_y};
@@ -1211,14 +1212,14 @@ impl Ground {
 
     /// The small ground of anybody's shut in on every side by the ground of one hostile to him, in the regions given
     /// (those changed today and those beside them, in order), as the tree now stands (ground.js shutToday).
-    /// `hostile`: a 1 or 0 for each pair of owners, [one * owners + other]. Returns [(who shut it in, region, lng,
-    /// lat), ...]: who as who_in tells it, and the middle of a leaf of it.
-    pub fn shut_today(&mut self, world: &mut World, near: &[i32], hostile: &[u8], owners: usize) -> Vec<(i32, u16, f64, f64)> {
+    /// Who is hostile to whom: the rules' hostile rows, every owner's told (taking.js narrowReader ready). Returns
+    /// [(who shut it in, region, lng, lat), ...]: who as who_in tells it, and the middle of a leaf of it.
+    pub fn shut_today(&mut self, world: &mut World, near: &[i32], rules: &Rules) -> Vec<(i32, u16, f64, f64)> {
         let least = self.paint_depth - SPECK_DEPTH_UNDER;
         let mut found = Vec::new();
         let mut tried = PairMarks::default();
         tried.begin(self.tree.kid.len());
-        let foe = |one: u32, other: u32| -> bool { (one as usize) < owners && (other as usize) < owners && hostile[one as usize * owners + other as usize] != 0 };
+        let foe = |one: u32, other: u32| -> bool { rules.hostile(one, other) };
         let mut leaves: Vec<i32> = Vec::new();
         let mut boxed: Vec<i32> = Vec::new();
         let mut regions: Vec<u16> = Vec::new();

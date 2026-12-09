@@ -267,14 +267,13 @@ const coreOf = (x) => {
       },
       room: () => x.fc_tree_room(session),
       has: (region) => x.fc_has(session, region) === 1,
-      // The small ground shut in by one hostile to its holder, in the regions `near` (in order); `hostile` a 1 or 0 for
-      // each pair of `owners` owners. [[who, region, lng, lat], ...]: who a hold, or -1 less the region for its holder
-      // in the records.
-      shutToday: (near, hostile, owners) => {
-        const at = roomFor(near.length * 4 + hostile.length);
+      // The small ground shut in by one hostile to its holder, in the regions `near` (in order); who is hostile to whom
+      // read from `rules`' hostile rows (rules(), every owner's row told). [[who, region, lng, lat], ...]: who a hold,
+      // or -1 less the region for its holder in the records.
+      shutToday: (near, rules) => {
+        const at = roomFor(near.length * 4);
         i32(at, near.length).set(near);
-        u8(at + near.length * 4, hostile.length).set(hostile);
-        const count = x.fc_shut_today(session, at, near.length, at + near.length * 4, owners);
+        const count = x.fc_shut_today(session, at, near.length, rules.handle);
         const raw = f64(x.fc_numbers(session), count * 4);
         const out = [];
         for (let k = 0; k < count; k += 1) out.push([raw[k * 4], raw[k * 4 + 1], raw[k * 4 + 2], raw[k * 4 + 3]]);

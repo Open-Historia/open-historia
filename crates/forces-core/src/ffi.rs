@@ -490,11 +490,12 @@ pub unsafe extern "C" fn fc_has(session: *mut Session, region: u32) -> i32 {
 }
 
 /// The small ground shut in by one hostile to its holder (ground.rs shut_today), in the regions `near` (in order);
-/// `hostile` a 1 or 0 for each pair of owners. fc_numbers is [who, region, lng, lat, ...]. Returns how many.
+/// who is hostile to whom read from the rules' hostile rows. fc_numbers is [who, region, lng, lat, ...]. Returns how
+/// many.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_shut_today(session: *mut Session, near: *const i32, count: usize, hostile: *const u8, owners: usize) -> usize {
+pub unsafe extern "C" fn fc_shut_today(session: *mut Session, near: *const i32, count: usize, rules: *mut Rules) -> usize {
     let (session, world) = parts!(session);
-    let found = session.ground.shut_today(world, unsafe { list(near, count) }, unsafe { list(hostile, owners * owners) }, owners);
+    let found = session.ground.shut_today(world, unsafe { list(near, count) }, unsafe { &*rules });
     session.numbers.clear();
     for (who, region, lng, lat) in &found {
         session.numbers.extend_from_slice(&[*who as f64, *region as f64, *lng, *lat]);

@@ -377,7 +377,8 @@ export const createGround = (atlas, holders, stored = {}) => {
   // (taking.js closeNarrow, by shutAt). [{ owner, region, lng, lat }]: who shut it in, and the middle of a leaf of it.
   // (Looked for at points along the bands' sides a step of the net apart, a gap shorter than that between two of them
   // was never read, and stood: an islet of the enemy's within the front. "no sliver of the enemy's, however small")
-  const shutToday = (hostile) => {
+  // `rules`: the run's rules in the core (taking.js rulesOf), every owner's hostile row told (narrowReader ready).
+  const shutToday = (rules) => {
     const near = new Set();
     for (const region of s.today) {
       if (region < 0 || region >= atlas.regions.length) continue;
@@ -388,12 +389,8 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
     }
     syncBase();
-    // (Who is hostile to whom, by owners: each pair asked once.)
-    const owners = s.owners.length;
-    const foes = new Uint8Array(owners * owners);
-    for (let one = 1; one < owners; one += 1) for (let other = 1; other < owners; other += 1) foes[one * owners + other] = hostile(s.owners[one], s.owners[other]) ? 1 : 0;
-    // (In the core: ground.rs shut_today.)
-    return g.shutToday([...near].sort((one, other) => one - other), foes, owners).map(([who, region, lng, lat]) => ({ owner: who > 0 ? s.names[who] : baseName(-1 - who), region, lng, lat }));
+    // (In the core: ground.rs shut_today, reading who is hostile to whom from the rules' rows.)
+    return g.shutToday([...near].sort((one, other) => one - other), rules).map(([who, region, lng, lat]) => ({ owner: who > 0 ? s.names[who] : baseName(-1 - who), region, lng, lat }));
   };
   // The small ground a place lies in, as the tree now stands, shut in on every side by `owner`'s ground (by the rule
   // closeSpecks reads it by), where it is ground `takes(name)` says he may take: { sides, regions: Map region -> places,
