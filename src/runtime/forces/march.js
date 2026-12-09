@@ -79,24 +79,17 @@ export const markDanger = (run) => {
   const count = troops.length;
   const regionCount = atlas.regions.length;
   // (Every owner's number, and the rules with the hostile rows of those in the field told.)
-  const owners = new Uint32Array(count);
   const sides = new Set();
   for (let at = 0; at < count; at += 1) {
     const troop = troops[at];
-    owners[at] = ownerNumberOf(run, troop.owner);
-    if (!troop.gone && troop.region >= 0) sides.add(owners[at]);
+    const owner = ownerNumberOf(run, troop.owner);
+    if (!troop.gone && troop.region >= 0) sides.add(owner);
   }
   const { taking, rules } = rulesFor(run, sides);
   const march = taking.march;
-  march.size(count, regionCount);
-  const c = march.columns(count, regionCount);
-  for (let at = 0; at < count; at += 1) {
-    const troop = troops[at];
-    c.region[at] = troop.region >= 0 ? troop.region : -1;
-    c.owner[at] = owners[at];
-    c.flags[at] = troop.gone ? GONE : 0;
-  }
-  const rows = march.markDanger(rules, run.ground.core(), regionCount);
+  // (Of the formations as the run's store holds them, written as the run filed them this morning: run.js index.)
+  if (run.store.count() !== count) throw new Error("The run's store of its formations is not of its list as it stands.");
+  const rows = march.markDanger(rules, run.ground.core(), run.store.forces, regionCount);
   // (The marks as the JavaScript reads them, by the name as compared: the evening's tiredness, paceIn, the joint staff,
   // supply where nothing is filed by place, and a checkpoint. The day's march reads the core's own.)
   run.danger = new Map();

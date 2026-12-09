@@ -1036,17 +1036,12 @@ const narrowReader = (run) => {
     });
     reading.falling(ready(), g, places);
   };
-  // What the rule pockets fall by reads of the evening (pocket.rs): the run's formations as they stand, those conquering
-  // as the reading begins (their places read as they now stand), LINK_KM, and each owner's rank by name as names compare
-  // (the ties of those round a pocket).
+  // What the rule pockets fall by reads of the evening (pocket.rs): the run's formations as they stand (its store, as
+  // the day's taking wrote it: nothing writes it again before the evening is read), those conquering as the reading
+  // begins (found there), LINK_KM, and each owner's rank by name as names compare (the ties of those round a pocket).
   {
-    const told = [LINK_KM[era], run.troops.length];
-    const conquering = [];
-    run.troops.forEach((troop, at) => {
-      told.push(troop.lng, troop.lat, troop.region >= 0 ? troop.region : -1, ownerNumber(run, troop.owner), troop.gone ? 1 : 0);
-      if (!troop.gone && !troop.out && troop.region >= 0 && troop.mode === "conquer") conquering.push(at);
-    });
-    told.push(conquering.length, ...conquering);
+    if (run.store.count() !== run.troops.length) throw new Error("The run's store of its formations is not of its list as it stands.");
+    const told = [LINK_KM[era]];
     const names = ground.ownerNames();
     const order = names.map((name, owner) => owner).sort((one, other) => (nameKey(names[one]) < nameKey(names[other]) ? -1 : nameKey(names[one]) > nameKey(names[other]) ? 1 : one - other));
     const rank = new Array(names.length).fill(0);
@@ -1054,7 +1049,7 @@ const narrowReader = (run) => {
       rank[owner] = at;
     });
     told.push(names.length, ...rank);
-    kept.taking.pocket.tell(told);
+    kept.taking.pocket.tell(run.store.forces, told);
   }
   // What a side holds in all, in square kilometres, as the ground has it (a region half taken counts half): the core's,
   // kept for the evening the first time it is asked (pocket.rs land_of).
@@ -1088,7 +1083,7 @@ const narrowReader = (run) => {
     told.push(ownerNumber(run, side), by ? ownerNumber(run, by) : 0, middle[0], middle[1], span, entries.length);
     for (const entry of entries) told.push(ownerNumber(run, entry.owner), entry.count, entry.took ? 1 : 0);
     told.push(regions.length, ...regions, ...closedRound(inside));
-    const to = kept.taking.pocket.falls(ready(), g, told);
+    const to = kept.taking.pocket.falls(ready(), g, run.store.forces, told);
     return to > 0 ? (entries.find((entry) => ownerNumber(run, entry.owner) === to)?.owner ?? "") : "";
   };
   // A flood read: not open, with somebody round it; and not its side's seat: the part of the region its capital stands

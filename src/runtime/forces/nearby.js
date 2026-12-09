@@ -143,17 +143,16 @@ const sheetIn = (core, measure, degrees, filed = null, lasting = false) => {
   return made;
 };
 
-// The run's formations handed to the core and filed by the squares they stand in, each by its place in the run's list
-// (run.js index): those not gone and on land. { near(lng, lat, km) => [troop...], nearWhere, anyWhere, kept }, or null
-// where the map is measured its own way. `was`: what a checkpoint of a run kept of a filing (`kept`), filed again as it
+// The run's formations written to its store in the core (store.js: where each stands, whose it is, whether it is gone)
+// and filed by the squares they stand in, each by its place in the run's list (run.js index): those not gone and on
+// land. { near(lng, lat, km) => [troop...], nearWhere, anyWhere, kept }, or null (the store written all the same) where
+// the map is measured its own way. `was`: what a checkpoint of a run kept of a filing (`kept`), filed again as it
 // was.
 // (The formations' owners are the run's numbers: its ground's, ground.js ownerOf. They are written to the run's store
 // of its formations in the core, store.js, which the sheet is filed from.)
 const ownerNumbers = new WeakMap();
 export const fileForces = (run, was = null) => {
   const { measure } = run.atlas;
-  if (measure?.metric) return null;
-  const core = forcesCore();
   const { store } = run;
   let kept = was;
   if (!kept) {
@@ -185,6 +184,8 @@ export const fileForces = (run, was = null) => {
   columns.region.set(kept.region);
   columns.owner.set(kept.owner);
   columns.flags.set(kept.flags);
+  if (measure?.metric) return null;
+  const core = forcesCore();
   // (Kept by the run until it files its formations again, and let go then: run.js index.)
   const sheet = sheetIn(core, measure, SQUARE_DEGREES, { things: kept.things, owners: Array.from(kept.owner), forces: store.forces }, true);
   return { near: sheet.near, nearWhere: sheet.nearWhere, anyWhere: sheet.anyWhere, kept: () => kept, release: sheet.release, core: sheet.core };

@@ -4,9 +4,10 @@
 // (taking.js) hands the core what a look found (its side, the round of those about it, its regions, its middle and
 // span, what it was closed round, who closed it today) and names the taker the core gives back.
 //
-// What the rule reads, told once an evening (`tell`): the run's formations as they stand (place, region, owner, gone),
-// those conquering as the evening's reading began (their places read as they now stand), LINK_KM, and each owner's
-// rank by name as names compare (the round's ties). The rest is the run's own in the core: the rules' rows and columns
+// What the rule reads: the run's formations as they stand (place, region, owner, gone: the run's store, forces.rs, as
+// the day's taking wrote it, which nothing writes again before the evening is read), those conquering as the evening's
+// reading began (found in the store when it is told, `tell`, once an evening), LINK_KM, and each owner's rank by name
+// as names compare (the round's ties). The rest is the run's own in the core: the rules' rows and columns
 // (whom each is with, takeable, the story's word, lawful owners), the ground (who holds a place, the shares of a
 // region), and the map's regions' areas.
 //
@@ -14,18 +15,15 @@
 
 use crate::bintree::World;
 use crate::fast::HashMap;
+use crate::forces::{Forces, GONE, OUT};
 use crate::globe::{km_between, Measure};
 use crate::ground::{Ground, Within};
 use crate::rules::{Rules, SAID_NOTHING};
 use crate::supply::owner_at;
+use crate::taking::MODE_CONQUER;
 
 #[derive(Default)]
 pub struct Pockets {
-    lng: Vec<f64>,
-    lat: Vec<f64>,
-    region: Vec<i32>,
-    owner: Vec<u32>,
-    gone: Vec<bool>,
     conquering: Vec<u32>,
     link_km: f64,
     rank: Vec<u32>,
@@ -45,32 +43,13 @@ pub struct Found<'a> {
 }
 
 impl Pockets {
-    /// The evening's: [LINK_KM, formations, then each (lng, lat, region, owner, gone), conquering, then each one's place
-    /// in the list, owners, then each one's rank by name].
-    pub fn tell(&mut self, numbers: &[f64]) {
+    /// The evening's: [LINK_KM, owners, then each one's rank by name]; those conquering as it begins (not gone, not
+    /// falling back, on land, conquering), of the run's store.
+    pub fn tell(&mut self, numbers: &[f64], forces: &Forces) {
         self.link_km = numbers[0];
-        let count = numbers[1] as usize;
-        let mut at = 2;
-        self.lng.clear();
-        self.lat.clear();
-        self.region.clear();
-        self.owner.clear();
-        self.gone.clear();
-        for _ in 0..count {
-            self.lng.push(numbers[at]);
-            self.lat.push(numbers[at + 1]);
-            self.region.push(numbers[at + 2] as i32);
-            self.owner.push(numbers[at + 3] as u32);
-            self.gone.push(numbers[at + 4] == 1.0);
-            at += 5;
-        }
-        let conquering = numbers[at] as usize;
-        at += 1;
-        self.conquering = numbers[at..at + conquering].iter().map(|at| *at as u32).collect();
-        at += conquering;
-        let owners = numbers[at] as usize;
-        at += 1;
-        self.rank = numbers[at..at + owners].iter().map(|rank| *rank as u32).collect();
+        self.conquering = (0..forces.count).filter(|&at| forces.flags[at] & (GONE | OUT) == 0 && forces.region[at] >= 0 && forces.mode[at] == MODE_CONQUER).map(|at| at as u32).collect();
+        let owners = numbers[1] as usize;
+        self.rank = numbers[2..2 + owners].iter().map(|rank| *rank as u32).collect();
         self.lands.clear();
     }
 
@@ -100,13 +79,14 @@ impl Pockets {
     /// advance today, or formations of his conquering stand near it; and it is his to take, and the story has not given
     /// any of it to another.
     #[allow(clippy::too_many_arguments)]
-    pub fn falls_as(&self, ground: &mut Ground, world: &mut World, rules: &Rules, measure: &Measure, found: &Found) -> u32 {
+    pub fn falls_as(&self, forces: &Forces, ground: &mut Ground, world: &mut World, rules: &Rules, measure: &Measure, found: &Found) -> u32 {
         let side = found.side;
-        for at in 0..self.owner.len() {
-            if self.gone[at] || !rules.together(self.owner[at], side) || self.region[at] < 0 {
+        let f = forces;
+        for at in 0..f.count {
+            if f.flags[at] & GONE != 0 || !rules.together(f.owner[at], side) || f.region[at] < 0 {
                 continue;
             }
-            if rules.together(owner_at(ground, self.lng[at], self.lat[at], self.region[at]), side) && found.within.holds(self.lng[at], self.lat[at]) {
+            if rules.together(owner_at(ground, f.lng[at], f.lat[at], f.region[at]), side) && found.within.holds(f.lng[at], f.lat[at]) {
                 return 0;
             }
         }
@@ -124,7 +104,7 @@ impl Pockets {
         if !homecoming && !advanced {
             let near = self.conquering.iter().any(|at| {
                 let at = *at as usize;
-                rules.together(self.owner[at], to) && km_between(self.lng[at], self.lat[at], found.middle[0], found.middle[1], measure) <= self.link_km + found.span
+                rules.together(f.owner[at], to) && km_between(f.lng[at], f.lat[at], found.middle[0], found.middle[1], measure) <= self.link_km + found.span
             });
             if !near {
                 return 0;
@@ -152,7 +132,8 @@ pub struct Seat {
 
 impl Pockets {
     /// Whoever a flood read falls to (taking.js fallsTo, past its open and empty-round tests): 0 where it does not fall.
-    pub fn falls_to(&mut self, ground: &mut Ground, world: &mut World, rules: &Rules, measure: &Measure, found: &Found, seat: &Seat) -> u32 {
+    #[allow(clippy::too_many_arguments)]
+    pub fn falls_to(&mut self, forces: &Forces, ground: &mut Ground, world: &mut World, rules: &Rules, measure: &Measure, found: &Found, seat: &Seat) -> u32 {
         let side = found.side;
         let town = seat.capital.filter(|(place, region)| rules.together(owner_at(ground, place[0], place[1], *region), side));
         if let Some((place, _)) = town {
@@ -163,7 +144,7 @@ impl Pockets {
         if town.is_none() && seat.cells * seat.net * seat.net >= 0.5 * self.land_of(ground, world, rules, side) {
             return 0;
         }
-        self.falls_as(ground, world, rules, measure, found)
+        self.falls_as(forces, ground, world, rules, measure, found)
     }
 
     /// The places of a region (its samples) where a pocket falls (taking.js fall): within what was closed round, held

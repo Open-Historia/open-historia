@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    17
+    18
 }
 
 #[unsafe(no_mangle)]
@@ -2194,10 +2194,10 @@ pub unsafe extern "C" fn fc_sea_shore(world: *mut WorldHandle, taking: *mut Taki
 
 // ---- the rule pockets fall by (pocket.rs) ----------------------------------------------------------------------------
 
-/// What the rule reads of the evening (pocket.rs Pockets::tell).
+/// What the rule reads of the evening (pocket.rs Pockets::tell): its numbers, and those conquering in the run's store.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_pocket_tell(taking: *mut Taking, numbers: *const f64, length: usize) {
-    unsafe { &mut *taking }.pocket.tell(unsafe { list(numbers, length) });
+pub unsafe extern "C" fn fc_pocket_tell(taking: *mut Taking, forces: *mut Forces, numbers: *const f64, length: usize) {
+    unsafe { &mut *taking }.pocket.tell(unsafe { list(numbers, length) }, unsafe { &*forces });
 }
 
 /// What a side holds in all, in square kilometres, as the ground has it (pocket.rs land_of; taking.js landOf).
@@ -2212,7 +2212,7 @@ pub unsafe extern "C" fn fc_pocket_land(taking: *mut Taking, rules: *mut Rules, 
 /// side, by, middle lng, lat, span, rounds, then each (owner, count, 1 took today), regions, then each region, then what
 /// it was closed round as within_of reads it].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_pocket_falls(taking: *mut Taking, rules: *mut Rules, session: *mut Session, numbers: *const f64, length: usize) -> u32 {
+pub unsafe extern "C" fn fc_pocket_falls(taking: *mut Taking, rules: *mut Rules, session: *mut Session, forces: *mut Forces, numbers: *const f64, length: usize) -> u32 {
     let (session, world) = parts!(session);
     let taking = unsafe { &mut *taking };
     let all = unsafe { list(numbers, length) };
@@ -2228,8 +2228,8 @@ pub unsafe extern "C" fn fc_pocket_falls(taking: *mut Taking, rules: *mut Rules,
     let Some(within) = within_of(&n[at..]) else { return 0 };
     let found = crate::pocket::Found { side: n[0] as u32, round: &round, regions: &regions, middle: [n[2], n[3]], span: n[4], within: &within, by: n[1] as u32 };
     match seat {
-        Some(seat) => taking.pocket.falls_to(&mut session.ground, world, unsafe { &*rules }, &taking.measure, &found, &seat),
-        None => taking.pocket.falls_as(&mut session.ground, world, unsafe { &*rules }, &taking.measure, &found),
+        Some(seat) => taking.pocket.falls_to(unsafe { &*forces }, &mut session.ground, world, unsafe { &*rules }, &taking.measure, &found, &seat),
+        None => taking.pocket.falls_as(unsafe { &*forces }, &mut session.ground, world, unsafe { &*rules }, &taking.measure, &found),
     }
 }
 
@@ -2386,14 +2386,14 @@ pub unsafe extern "C" fn fc_march_column(taking: *mut Taking, which: u32) -> *mu
     }
 }
 
-/// Each side's regions the enemy is about in, marked in the core (march.rs mark_danger) of the formations written in
-/// the march's columns (fc_march_size, region, owner and flags); kept for the day's march. Returns how many owners' rows
+/// Each side's regions the enemy is about in, marked in the core (march.rs mark_danger) of the formations in the run's
+/// store (region, owner and flags, as the run filed them); kept for the day's march. Returns how many owners' rows
 /// there are (fc_march_marked gives each).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_march_mark_danger(taking: *mut Taking, rules: *mut Rules, session: *mut Session, regions: usize) -> usize {
+pub unsafe extern "C" fn fc_march_mark_danger(taking: *mut Taking, rules: *mut Rules, session: *mut Session, forces: *mut Forces, regions: usize) -> usize {
     let (_, world) = parts!(session);
     let march = &mut unsafe { &mut *taking }.march;
-    march.mark_danger(world, unsafe { &*rules }, regions);
+    march.mark_danger(unsafe { &*forces }, world, unsafe { &*rules }, regions);
     march.danger.len()
 }
 

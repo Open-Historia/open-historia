@@ -29,7 +29,7 @@
 // Sum for sum as march.js was: read side by side.
 
 use crate::bintree::World;
-use crate::forces::{GONE, OUT};
+use crate::forces::{Forces, GONE, OUT};
 use crate::globe::{draw_from, km_apart_at_least, km_between, local_km, point_between, unwrap_lng, Measure};
 use crate::ground::Ground;
 use crate::num::{ceil, floor, max, min, round};
@@ -406,19 +406,19 @@ impl March {
         }
     }
 
-    /// Each side's regions the enemy is about in (march.js markDanger), of the formations as the columns hold them (size
-    /// and the region, owner and flags columns): every formation not gone and on land marks its region and those its
+    /// Each side's regions the enemy is about in (march.js markDanger), of the formations as the run's store holds them
+    /// (forces.rs: written as the run filed them this morning): every formation not gone and on land marks its region and those its
     /// links lead to for each owner its own is hostile to (the rules' hostile rows: parties.js foesOf, by the keys the
     /// relations give). Kept for the day's march; an owner none marks has an empty row.
-    pub fn mark_danger(&mut self, world: &World, rules: &Rules, regions: usize) {
+    pub fn mark_danger(&mut self, forces: &Forces, world: &World, rules: &Rules, regions: usize) {
         self.danger_clear();
         let owners = rules.owners;
         // (Each owner's foes found once, as the JavaScript asked foesOf once a country.)
         let mut foes: Vec<Option<Vec<usize>>> = vec![None; owners];
-        for at in 0..self.count {
-            let region = self.region[at];
-            let owner = self.owner[at] as usize;
-            if self.flags[at] & GONE != 0 || region < 0 || owner >= owners {
+        for at in 0..forces.count {
+            let region = forces.region[at];
+            let owner = forces.owner[at] as usize;
+            if forces.flags[at] & GONE != 0 || region < 0 || owner >= owners {
                 continue;
             }
             let list = foes[owner].get_or_insert_with(|| (1..owners).filter(|&other| rules.hostile[owner * owners + other] == 1).collect());

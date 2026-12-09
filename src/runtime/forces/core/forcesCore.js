@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 17;
+export const FORCES_CORE_VERSION = 18;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -668,20 +668,21 @@ const coreOf = (x) => {
             return { feeds: f64(x.fc_supply_feeds(handle), count).slice(), seas: u8(x.fc_supply_seas(handle), count).slice() };
           },
         },
-        // The rule pockets fall by (pocket.rs; taking.js narrowReader): `tell(numbers)` what it reads of the evening,
-        // `land(rules, ground, side)` what a side holds in all, `falls(rules, ground, numbers)` whoever ground shut in falls
-        // to (0 nobody), `numbers` as ffi.rs fc_pocket_falls reads them.
+        // The rule pockets fall by (pocket.rs; taking.js narrowReader): `tell(forces, numbers)` what it reads of the
+        // evening (the formations: the run's store, store.js), `land(rules, ground, side)` what a side holds in all,
+        // `falls(rules, ground, forces, numbers)` whoever ground shut in falls to (0 nobody), `numbers` as ffi.rs
+        // fc_pocket_falls reads them.
         pocket: {
-          tell: (numbers) => {
+          tell: (forces, numbers) => {
             const at = roomFor(numbers.length * 8 + 8);
             f64(at, numbers.length).set(numbers);
-            x.fc_pocket_tell(handle, at, numbers.length);
+            x.fc_pocket_tell(handle, forces.handle, at, numbers.length);
           },
           land: (rules, ground, side) => x.fc_pocket_land(handle, rules.handle, ground.handle, side),
-          falls: (rules, ground, numbers) => {
+          falls: (rules, ground, forces, numbers) => {
             const at = roomFor(numbers.length * 8 + 8);
             f64(at, numbers.length).set(numbers);
-            return x.fc_pocket_falls(handle, rules.handle, ground.handle, at, numbers.length);
+            return x.fc_pocket_falls(handle, rules.handle, ground.handle, forces.handle, at, numbers.length);
           },
           // (The places of a region where a pocket falls: their indexes among the region's samples.)
           places: (rules, ground, side, to, region, within) => {
@@ -819,8 +820,8 @@ const coreOf = (x) => {
         },
         // The day's marching (march.rs; march.js moveTroops). `size(count, regions)` room for the run's formations and the
         // map's regions, and `columns(count, regions)` their columns to be written in place (lng, lat, region, owner,
-        // flags; by region pace, sky and level), good until the next call; `markDanger(rules, ground, regions)` each side's
-        // regions the enemy is about in marked of the formations in those columns (how many owners' rows: `marked(owner,
+        // flags; by region pace, sky and level), good until the next call; `markDanger(rules, ground, forces, regions)` each
+        // side's regions the enemy is about in marked of the formations in the run's store (how many owners' rows: `marked(owner,
         // regions)` each, a view good until the next call, or null); `works(numbers)` the fortified lines; `begin(...)` and
         // `goOn(...)` true where the march stopped for the door (`out()` says what), false where it is done (`out()` the
         // results); `events()` what it said since the last call.
@@ -836,7 +837,7 @@ const coreOf = (x) => {
             sky: f64(x.fc_march_column(handle, 6), regions),
             level: f64(x.fc_march_column(handle, 7), regions),
           }),
-          markDanger: (rules, ground, regions) => x.fc_march_mark_danger(handle, rules.handle, ground.handle, regions),
+          markDanger: (rules, ground, forces, regions) => x.fc_march_mark_danger(handle, rules.handle, ground.handle, forces.handle, regions),
           marked: (owner, regions) => {
             const at = x.fc_march_marked(handle, owner);
             return at === 0 ? null : u8(at, regions);

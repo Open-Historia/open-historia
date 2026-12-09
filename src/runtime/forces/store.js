@@ -19,7 +19,9 @@ const letGo = typeof FinalizationRegistry === "function" ? new FinalizationRegis
 
 export const createStore = () => {
   const forces = forcesCore().forces();
-  // (How many rows the taking's columns have room for: what a checkpoint copies.)
+  // (How many rows the columns of where each stands were last written for, and how many the taking's have room for:
+  // what a checkpoint copies.)
+  let count = 0;
   let rows = 0;
   let freed = false;
   const free = () => {
@@ -30,12 +32,17 @@ export const createStore = () => {
   const store = {
     forces,
     // Room for so many formations in the columns of where each stands, to be written in place (nearby.js fileForces).
-    write: (count) => forces.write(count),
-    // ...and in every column, those the taking reads with them; what each keeps through the run stays as it was.
-    writeAll: (count) => {
-      rows = Math.max(rows, count);
-      return forces.writeAll(count);
+    write: (length) => {
+      count = length;
+      return forces.write(length);
     },
+    // ...and in every column, those the taking reads with them; what each keeps through the run stays as it was.
+    writeAll: (length) => {
+      count = length;
+      rows = Math.max(rows, length);
+      return forces.writeAll(length);
+    },
+    count: () => count,
     // What each formation keeps through the run for its taking, copied out of the core: for a checkpoint (run.js).
     kept: () => {
       if (rows === 0) return null;
