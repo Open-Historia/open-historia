@@ -380,25 +380,7 @@ impl March {
     /// The fortified lines: [count, then each (owner, standing, west, east, south, north, stretches, points, then each
     /// point's x, y and how far along it is, then each stretch's 1 where it is open)].
     pub fn set_works(&mut self, numbers: &[f64]) {
-        self.works.clear();
-        let mut k = 1;
-        for _ in 0..numbers.first().copied().unwrap_or(0.0) as usize {
-            let stretches = numbers[k + 6] as usize;
-            let points = numbers[k + 7] as usize;
-            let mut line = Works { owner: numbers[k] as u32, standing: numbers[k + 1] == 1.0, west: numbers[k + 2], east: numbers[k + 3], south: numbers[k + 4], north: numbers[k + 5], count: stretches as f64, xs: Vec::with_capacity(points), ys: Vec::with_capacity(points), at: Vec::with_capacity(points), open: Vec::with_capacity(stretches) };
-            k += 8;
-            for _ in 0..points {
-                line.xs.push(numbers[k]);
-                line.ys.push(numbers[k + 1]);
-                line.at.push(numbers[k + 2]);
-                k += 3;
-            }
-            for _ in 0..stretches {
-                line.open.push(numbers[k] as u8);
-                k += 1;
-            }
-            self.works.push(line);
-        }
+        self.works = works_of(numbers);
     }
 
     /// The day's orders, in the order of the run's list (march.js moveTroops): `header` the era's numbers and the day;
@@ -877,43 +859,9 @@ impl March {
         best
     }
 
-    /// The first standing stretch of an enemy's fortified line a march from one place to another crosses (works.js
-    /// barrierBetween): the line and the stretch.
+    /// The first standing stretch of an enemy's fortified line a march from one place to another crosses.
     fn barrier_between(&self, rules: &Rules, measure: &Measure, owner: u32, from: [f64; 2], to: [f64; 2]) -> Option<(usize, f64)> {
-        let mut found: Option<(usize, f64, f64)> = None;
-        let ax = from[0];
-        let bx = if measure.flat { to[0] } else { unwrap_lng(to[0], ax) };
-        let ay = from[1];
-        let by = to[1];
-        for (index, line) in self.works.iter().enumerate() {
-            if !(line.standing && rules.hostile(owner, line.owner)) {
-                continue;
-            }
-            let shift = if measure.flat { 0.0 } else { round((ax - (line.west + line.east) / 2.0) / 360.0) * 360.0 };
-            if max(ax, bx) < line.west + shift || min(ax, bx) > line.east + shift || max(ay, by) < line.south || min(ay, by) > line.north {
-                continue;
-            }
-            let mut leg = 0;
-            while leg + 1 < line.xs.len() {
-                let cx = line.xs[leg] + shift;
-                let cy = line.ys[leg];
-                let dx = line.xs[leg + 1] + shift;
-                let dy = line.ys[leg + 1];
-                let across = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
-                if across != 0.0 {
-                    let t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / across;
-                    let u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / across;
-                    if !(t < 0.0 || t > 1.0 || u < 0.0 || u > 1.0) {
-                        let stretch = max(0.0, min(line.count - 1.0, floor((line.at[leg] + (line.at[leg + 1] - line.at[leg]) * u) / self.era.stretch_km)));
-                        if line.open[stretch as usize] == 0 && found.is_none_or(|(_, _, share)| t < share) {
-                            found = Some((index, stretch, t));
-                        }
-                    }
-                }
-                leg += 1;
-            }
-        }
-        found.map(|(line, stretch, _)| (line, stretch))
+        barrier_between(&self.works, self.era.stretch_km, rules, measure, owner, from, to)
     }
 
     /// What paceIn reads of a region, from the day's tables.
@@ -1076,6 +1024,70 @@ impl March {
             }
         }
     }
+}
+
+/// Fortified lines from their numbers: [count, then each (owner, standing, west, east, south, north, stretches, points,
+/// then each point's x, y and how far along it is, then each stretch's 1 where it is open)].
+pub fn works_of(numbers: &[f64]) -> Vec<Works> {
+    let mut works = Vec::new();
+    let mut k = 1;
+    for _ in 0..numbers.first().copied().unwrap_or(0.0) as usize {
+        let stretches = numbers[k + 6] as usize;
+        let points = numbers[k + 7] as usize;
+        let mut line = Works { owner: numbers[k] as u32, standing: numbers[k + 1] == 1.0, west: numbers[k + 2], east: numbers[k + 3], south: numbers[k + 4], north: numbers[k + 5], count: stretches as f64, xs: Vec::with_capacity(points), ys: Vec::with_capacity(points), at: Vec::with_capacity(points), open: Vec::with_capacity(stretches) };
+        k += 8;
+        for _ in 0..points {
+            line.xs.push(numbers[k]);
+            line.ys.push(numbers[k + 1]);
+            line.at.push(numbers[k + 2]);
+            k += 3;
+        }
+        for _ in 0..stretches {
+            line.open.push(numbers[k] as u8);
+            k += 1;
+        }
+        works.push(line);
+    }
+    works
+}
+
+/// The first standing stretch of a fortified line of `owner`'s enemy that a march from one place to another crosses
+/// (works.js barrierBetween): the line and the stretch.
+pub fn barrier_between(works: &[Works], stretch_km: f64, rules: &Rules, measure: &Measure, owner: u32, from: [f64; 2], to: [f64; 2]) -> Option<(usize, f64)> {
+    let mut found: Option<(usize, f64, f64)> = None;
+    let ax = from[0];
+    let bx = if measure.flat { to[0] } else { unwrap_lng(to[0], ax) };
+    let ay = from[1];
+    let by = to[1];
+    for (index, line) in works.iter().enumerate() {
+        if !(line.standing && rules.hostile(owner, line.owner)) {
+            continue;
+        }
+        let shift = if measure.flat { 0.0 } else { round((ax - (line.west + line.east) / 2.0) / 360.0) * 360.0 };
+        if max(ax, bx) < line.west + shift || min(ax, bx) > line.east + shift || max(ay, by) < line.south || min(ay, by) > line.north {
+            continue;
+        }
+        let mut leg = 0;
+        while leg + 1 < line.xs.len() {
+            let cx = line.xs[leg] + shift;
+            let cy = line.ys[leg];
+            let dx = line.xs[leg + 1] + shift;
+            let dy = line.ys[leg + 1];
+            let across = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+            if across != 0.0 {
+                let t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / across;
+                let u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / across;
+                if !(t < 0.0 || t > 1.0 || u < 0.0 || u > 1.0) {
+                    let stretch = max(0.0, min(line.count - 1.0, floor((line.at[leg] + (line.at[leg + 1] - line.at[leg]) * u) / stretch_km)));
+                    if line.open[stretch as usize] == 0 && found.is_none_or(|(_, _, share)| t < share) {
+                        found = Some((index, stretch, t));
+                    }
+                }
+            }
+            leg += 1;
+        }
+    }
+    found.map(|(line, stretch, _)| (line, stretch))
 }
 
 /// A whole number as JavaScript writes it.

@@ -19,8 +19,8 @@
 
 use crate::bintree::World;
 use crate::fast::HashMap;
-use crate::globe::{draw_from, km_apart_at_least, km_between, local_km, Measure};
-use crate::num::{max, sqrt};
+use crate::globe::{draw_from, km_apart_at_least, km_between, local_km, offset_by, Measure};
+use crate::num::{ceil, max, min, sqrt};
 use crate::rules::Rules;
 
 /// A formation's `flags`.
@@ -131,7 +131,31 @@ pub struct Fight {
     text: Vec<u16>,
     numbers: Numbers,
     pairs: Vec<Pair>,
+    // ---- what giving ground reads (give) ----
+    /// Of those struck, the blows in their order, and the odds against each; how many each pressed.
+    blows: Vec<(usize, Vec<Blow>)>,
+    odds: Vec<f64>,
+    pressed: Vec<f64>,
+    /// GIVE_* below, told after the toll: whether it is gone, broken, told to stand, driven, conquering, fed, falling
+    /// back, trespassing, behind a fortified line; how far it went today; its kind's advance in the era; its speed.
+    pub give_flags: Vec<u16>,
+    pub moved: Vec<f64>,
+    pub advance: Vec<f64>,
+    pub speed: Vec<f64>,
 }
+
+/// A formation's `give_flags`.
+pub const GIVE_GONE: u16 = 1;
+pub const GIVE_OUT: u16 = 2;
+pub const GIVE_STAND: u16 = 4;
+pub const GIVE_DRIVEN: u16 = 8;
+pub const GIVE_CONQUERS: u16 = 16;
+pub const GIVE_FED: u16 = 32;
+pub const GIVE_BACK: u16 = 64;
+pub const GIVE_TRESPASS: u16 = 128;
+pub const GIVE_LINE: u16 = 256;
+// How far apart the places are that ground given is walked over: each one's region is asked of.
+const GIVE_STEP_KM: f64 = 1.0;
 
 /// What the fight reads of the run and the map, borrowed for a call.
 pub struct Reads<'a> {
@@ -155,6 +179,10 @@ impl Fight {
         self.id.resize(count, 0);
         self.flags.resize(count, 0);
         self.sky.resize(regions, 1.0);
+        self.give_flags.resize(count, 0);
+        for column in [&mut self.moved, &mut self.advance, &mut self.speed] {
+            column.resize(count, 0.0);
+        }
     }
 
     #[inline]
@@ -194,7 +222,13 @@ impl Fight {
         base * self.ready[t] * (if turned == 1.0 { self.works[t] } else { 1.0 }) * self.ground[t]
     }
 
-    /// The region a link across joins two regions by is a strait (atlas.js linkOf).
+    /// Whether the map has a land link between two regions (atlas.js linkOf(a, b).kind === "land").
+fn land_between(world: &World, a: i32, b: i32) -> bool {
+    let links = &world.links;
+    a >= 0 && links.of_region.get(a as usize).is_some_and(|list| list.iter().any(|link| links.across(*link as usize, a as u32) == b as u32 && links.land[*link as usize]))
+}
+
+/// The region a link across joins two regions by is a strait (atlas.js linkOf).
     fn strait_between(world: &World, a: i32, b: i32) -> bool {
         let links = &world.links;
         links.of_region.get(a as usize).is_some_and(|list| list.iter().any(|link| links.across(*link as usize, a as u32) == b as u32 && links.strait[*link as usize]))
@@ -511,6 +545,153 @@ impl Fight {
         for (t, lost) in &toll {
             out.extend_from_slice(&[*t as f64, *lost]);
         }
+        // (Kept for the ground given, after the toll is taken at the door.)
+        self.odds = vec![0.0; count];
+        for (upon, odds) in &odds_of {
+            self.odds[*upon] = *odds;
+        }
+        self.pressed = pressed;
+        self.blows = blows;
+    }
+
+    /// A formation moved by a day's fight a way ([east, north] as a share of a kilometre) as far as `km`, over the ground
+    /// as a march goes over it (combat.js walkGiven): a kilometre at a time, onto land only, over a border only where the
+    /// map has a land link between the two regions, and only onto a region `may` says it may go into. Each region it
+    /// crosses into is noted (`entered`: [at, from, to]). Returns how far it went.
+    fn walk<F: Fn(i32) -> bool>(&mut self, world: &mut World, measure: &Measure, t: usize, way: [f64; 2], km: f64, may: F, entered: &mut Vec<f64>) -> f64 {
+        let pieces = max(1.0, ceil(km / GIVE_STEP_KM));
+        let mut gone = 0.0;
+        let mut piece = 1.0;
+        while piece <= pieces {
+            let up_to = (km * piece) / pieces;
+            let place = offset_by(self.lng[t], self.lat[t], way[0] * (up_to - gone), way[1] * (up_to - gone), measure);
+            let region = world.places.region_at(place[0], place[1]);
+            if region < 0 {
+                break;
+            }
+            if region != self.region[t] && (!Self::land_between(world, self.region[t], region) || !may(region)) {
+                break;
+            }
+            // (Moved there: its region, and the run's lists kept with it. combat.js shift)
+            self.lng[t] = place[0];
+            self.lat[t] = place[1];
+            self.moved[t] += up_to - gone;
+            if region != self.region[t] {
+                entered.extend_from_slice(&[t as f64, self.region[t] as f64, region as f64]);
+                self.region[t] = region;
+            }
+            gone = up_to;
+            piece += 1.0;
+        }
+        gone
+    }
+
+    /// Ground given by the odds (combat.js giveGround), of the blows the day's fight struck: `numbers` [GIVE_FROM_ODDS,
+    /// GIVE_GAIN, GIVE_SOFTNESS, STRETCH_KM, then the fortified lines as march.rs works_of reads them]. `out` is [those
+    /// moved, then each (at, lng, lat, region, moved, gave)], [regions entered, then each (at, from, to)], [those
+    /// shifted, then each], in the order the JavaScript met them.
+    pub fn give(&mut self, world: &mut World, rules: &Rules, measure: &Measure, numbers: &[f64]) {
+        let (from_odds, gain_of, softness, stretch_km) = (numbers[0], numbers[1], numbers[2], numbers[3]);
+        let works = crate::march::works_of(&numbers[4..]);
+        let blows = std::mem::take(&mut self.blows);
+        let struck_upon: crate::fast::HashSet<usize> = blows.iter().map(|(upon, _)| *upon).collect();
+        let flag = |this: &Fight, t: usize, which: u16| this.give_flags[t] & which != 0;
+        let mut shifted: Vec<usize> = Vec::new();
+        let mut gave_by: Vec<(usize, f64)> = Vec::new();
+        let mut entered: Vec<f64> = Vec::new();
+        let mut touched: Vec<usize> = Vec::new();
+        let note = |list: &mut Vec<usize>, t: usize| {
+            if !list.contains(&t) {
+                list.push(t);
+            }
+        };
+        for (upon, list) in &blows {
+            let upon = *upon;
+            let odds = self.odds[upon];
+            if flag(self, upon, GIVE_GONE) || flag(self, upon, GIVE_OUT) || flag(self, upon, GIVE_STAND) || flag(self, upon, GIVE_DRIVEN) || flag(self, upon, GIVE_LINE) || self.region[upon] < 0 || !(odds > from_odds) {
+                continue;
+            }
+            let (lng, lat) = (self.lng[upon], self.lat[upon]);
+            let (mut east, mut north, mut pace, mut driving) = (0.0, 0.0, 0.0, 0.0);
+            let mut ways: Vec<(usize, [f64; 2])> = Vec::new();
+            let land = rules.land[self.region[upon] as usize];
+            for blow in list {
+                let [x, y] = local_km(self.lng[blow.from], self.lat[blow.from], lng, lat, measure);
+                let apart = sqrt(x * x + y * y);
+                if !(apart > 0.0) {
+                    continue;
+                }
+                ways.push((blow.from, [-x / apart, -y / apart]));
+                // Ground is given to those that mean to take it: conquering, or taking back their own side's land.
+                if !flag(self, blow.from, GIVE_CONQUERS) && !rules.together(self.owner[blow.from], land) {
+                    continue;
+                }
+                east -= (blow.odds * x) / apart;
+                north -= (blow.odds * y) / apart;
+                pace += blow.odds * self.advance[blow.from] * self.speed[blow.from];
+                driving += blow.odds;
+            }
+            let length = sqrt(east * east + north * north);
+            if !(length > 0.0) {
+                continue;
+            }
+            let gain = min(1.0, (gain_of * (odds - from_odds)) / (odds + softness));
+            let km = gain * (pace / driving) * (length / odds);
+            if km < 0.05 {
+                continue;
+            }
+            let away = [east / length, north / length];
+            // (Only with supply reaching it: one cut off has its enemy's ground behind it.)
+            if !flag(self, upon, GIVE_FED) {
+                continue;
+            }
+            let owner = self.owner[upon];
+            let (back, trespass) = (flag(self, upon, GIVE_BACK), flag(self, upon, GIVE_TRESPASS));
+            let gave = self.walk(world, measure, upon, away, km, |region| rules.may_stand(owner, back, trespass, region as usize) && rules.together(owner, rules.holder[region as usize]), &mut entered);
+            note(&mut touched, upon);
+            if !(gave > 0.0) {
+                continue;
+            }
+            gave_by.push((upon, gave));
+            note(&mut shifted, upon);
+            // Those that pressed it alone, and are pressed by nobody, come on after it, as far as it gave; never through a
+            // standing stretch of a fortified line of the enemy's.
+            for blow in list {
+                let from = blow.from;
+                let Some(way) = ways.iter().find(|(one, _)| *one == from).map(|(_, way)| *way) else {
+                    continue;
+                };
+                if flag(self, from, GIVE_GONE) || flag(self, from, GIVE_OUT) || self.pressed[from] != 1.0 || struck_upon.contains(&from) || self.region[from] < 0 {
+                    continue;
+                }
+                let owner = self.owner[from];
+                let (back, trespass, conquers) = (flag(self, from, GIVE_BACK), flag(self, from, GIVE_TRESPASS), flag(self, from, GIVE_CONQUERS));
+                let onto = |region: i32| rules.may_stand(owner, back, trespass, region as usize) && (conquers || rules.together(owner, rules.holder[region as usize]));
+                let after = offset_by(self.lng[from], self.lat[from], way[0] * gave, way[1] * gave, measure);
+                if !onto(self.region[from]) {
+                    continue;
+                }
+                if !works.is_empty() && crate::march::barrier_between(&works, stretch_km, rules, measure, owner, [self.lng[from], self.lat[from]], after).is_some() {
+                    continue;
+                }
+                let went = self.walk(world, measure, from, way, gave, onto, &mut entered);
+                note(&mut touched, from);
+                if went > 0.0 {
+                    note(&mut shifted, from);
+                }
+            }
+        }
+        let out = &mut self.out;
+        out.clear();
+        out.push(touched.len() as f64);
+        for t in &touched {
+            let gave = gave_by.iter().find(|(one, _)| one == t).map_or(0.0, |(_, gave)| *gave);
+            out.extend_from_slice(&[*t as f64, self.lng[*t], self.lat[*t], self.region[*t] as f64, self.moved[*t], gave]);
+        }
+        out.push((entered.len() / 3) as f64);
+        out.extend_from_slice(&entered);
+        out.push(shifted.len() as f64);
+        out.extend(shifted.iter().map(|t| *t as f64));
     }
 
     /// Which way each formation in a fight today faces (combat.js faceUp), in the order each was first met among the

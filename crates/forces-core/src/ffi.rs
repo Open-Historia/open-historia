@@ -2144,7 +2144,7 @@ pub unsafe extern "C" fn fc_fight_size(taking: *mut Taking, count: usize, region
 
 /// A column to be written in place: 0 lng, 1 lat, 2 strength, 3 attack, 4 defence, 5 ready, 6 works, 7 ground, 8 front
 /// x, 9 front y, 10 the day it last faced (f64 each), 11 region (i32), 12 owner (u32), 13 id (u32), 14 flags (u8), 15
-/// the sky's attack by region (f64).
+/// the sky's attack by region (f64); for the ground given, 16 give flags (u16), 17 moved, 18 advance, 19 speed (f64).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_fight_column(taking: *mut Taking, which: u32) -> *mut u8 {
     let fight = &mut unsafe { &mut *taking }.fight;
@@ -2164,7 +2164,11 @@ pub unsafe extern "C" fn fc_fight_column(taking: *mut Taking, which: u32) -> *mu
         12 => fight.owner.as_mut_ptr() as *mut u8,
         13 => fight.id.as_mut_ptr() as *mut u8,
         14 => fight.flags.as_mut_ptr(),
-        _ => fight.sky.as_mut_ptr() as *mut u8,
+        15 => fight.sky.as_mut_ptr() as *mut u8,
+        16 => fight.give_flags.as_mut_ptr() as *mut u8,
+        17 => fight.moved.as_mut_ptr() as *mut u8,
+        18 => fight.advance.as_mut_ptr() as *mut u8,
+        _ => fight.speed.as_mut_ptr() as *mut u8,
     }
 }
 
@@ -2214,4 +2218,14 @@ pub unsafe extern "C" fn fc_fight_strike(taking: *mut Taking, world: *mut WorldH
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_fight_out(taking: *mut Taking) -> *const f64 {
     unsafe { &*taking }.fight.out.as_ptr()
+}
+
+/// Ground given by the odds (fight.rs Fight give), after the day's toll was taken at the door: `numbers` [GIVE_FROM_ODDS,
+/// GIVE_GAIN, GIVE_SOFTNESS, STRETCH_KM, then the fortified lines]. fc_fight_out is what moved. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_fight_give(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, numbers: *const f64, length: usize) -> usize {
+    let world = &mut unsafe { &mut *world }.world;
+    let Taking { fight, measure, .. } = unsafe { &mut *taking };
+    fight.give(world, unsafe { &*rules }, measure, unsafe { list(numbers, length) });
+    fight.out.len()
 }

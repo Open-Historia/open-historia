@@ -350,6 +350,20 @@ const ASKED_WAY = 2;
 const ASKED_SAIL = 3;
 const ASKED_SKY = 4;
 
+// The run's fortified lines as the core reads them (march.rs works_of): whose, whether each stands today, its points
+// (each one's place along it) and which of its stretches are open (works.js). Asked before the rules: a line's owner may
+// be one the run's ground meets for the first time.
+export const worksOf = (run) => {
+  const works = Array.isArray(run.lines) ? run.lines : [];
+  const told = [works.length];
+  for (const line of works) {
+    told.push(ownerNumberOf(run, line.owner), run.standing(line) ? 1 : 0, line.west, line.east, line.south, line.north, line.count, line.points.length);
+    for (let point = 0; point < line.points.length; point += 1) told.push(line.xs[point], line.points[point][1], line.at[point]);
+    for (let stretch = 0; stretch < line.count; stretch += 1) told.push(line.open[stretch] ? 1 : 0);
+  }
+  return told;
+};
+
 // A way as the core reads it: [landing, points, then each point's lng and lat, then each leg's region].
 const pushRoute = (route, out) => {
   out.push(Number.isInteger(route.landing) ? route.landing : -1, route.points.length);
@@ -399,21 +413,13 @@ export const moveTroops = (run) => {
   const owners = new Uint32Array(count);
   for (let at = 0; at < count; at += 1) owners[at] = ownerNumberOf(run, troops[at].owner);
   const works = Array.isArray(run.lines) ? run.lines : [];
-  const workOwners = works.map((line) => ownerNumberOf(run, line.owner));
+  const toldWorks = worksOf(run);
   const sides = new Set();
   for (const { at } of marching) sides.add(owners[at]);
   const { taking, rules } = rulesFor(run, sides);
   const march = taking.march;
   const ids = marching.map(({ troop }) => idOf(run, troop.id));
   const sheet = tellDayOf(run);
-  // The fortified lines: whose, whether each stands today, its points and which stretches are open (works.js).
-  const toldWorks = [works.length];
-  for (let k = 0; k < works.length; k += 1) {
-    const line = works[k];
-    toldWorks.push(workOwners[k], run.standing(line) ? 1 : 0, line.west, line.east, line.south, line.north, line.count, line.points.length);
-    for (let point = 0; point < line.points.length; point += 1) toldWorks.push(line.xs[point], line.points[point][1], line.at[point]);
-    for (let stretch = 0; stretch < line.count; stretch += 1) toldWorks.push(line.open[stretch] ? 1 : 0);
-  }
   march.works(toldWorks);
   // Each side's regions the enemy is about in (markDanger).
   march.dangerClear();

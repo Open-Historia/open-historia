@@ -818,7 +818,19 @@ const coreOf = (x) => {
               id: u32(column(13), count),
               flags: u8(column(14), count),
               sky: f64(column(15), regions),
+              giveFlags: new Uint16Array(memory.buffer, column(16), count),
+              moved: f64(column(17), count),
+              advance: f64(column(18), count),
+              speed: f64(column(19), count),
             };
+          },
+          // Ground given by the odds (fight.rs give), after the day's toll: [moved, then each (at, lng, lat, region, moved,
+          // gave)], [entered, then each (at, from, to)], [shifted, then each].
+          give: (world, rules, numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            const length = x.fc_fight_give(handle, world.handle, rules.handle, at, numbers.length);
+            return f64(x.fc_fight_out(handle), length).slice();
           },
           pairs: (world, rules, numbers) => {
             const at = roomFor(numbers.length * 8 + 8);

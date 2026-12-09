@@ -144,37 +144,6 @@ export const againstLine = (line, lng, lat, measure) => {
 
 export const stretchAt = (line, km) => Math.max(0, Math.min(line.count - 1, Math.floor(km / STRETCH_KM)));
 
-// The first standing stretch of a line that a march from one place to another
-// crosses: { line, stretch, share } (`share` how far along the march), or null.
-// `bars(line)` says whether a line bars the one marching at all.
-export const barrierBetween = (lines, from, to, bars, measure) => {
-  let found = null;
-  const ax = from[0];
-  const bx = measure.flat ? to[0] : unwrapLng(to[0], ax);
-  const ay = from[1];
-  const by = to[1];
-  for (const line of lines) {
-    if (!bars(line)) continue;
-    const shift = measure.flat ? 0 : Math.round((ax - (line.west + line.east) / 2) / 360) * 360;
-    if (Math.max(ax, bx) < line.west + shift || Math.min(ax, bx) > line.east + shift || Math.max(ay, by) < line.south || Math.min(ay, by) > line.north) continue;
-    for (let leg = 0; leg + 1 < line.points.length; leg += 1) {
-      const cx = line.xs[leg] + shift;
-      const cy = line.points[leg][1];
-      const dx = line.xs[leg + 1] + shift;
-      const dy = line.points[leg + 1][1];
-      const across = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
-      if (across === 0) continue;
-      const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / across;
-      const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / across;
-      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-      const stretch = stretchAt(line, line.at[leg] + (line.at[leg + 1] - line.at[leg]) * u);
-      if (line.open[stretch]) continue;
-      if (!found || t < found.share) found = { line, stretch, share: t };
-    }
-  }
-  return found;
-};
-
 // How much a level of works multiplies the defence of those behind it.
 export const worksDefence = (level) => 1 + DEFENCE_PER_LEVEL * Math.max(0, level);
 
