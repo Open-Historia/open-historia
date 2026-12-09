@@ -48,15 +48,66 @@ Both front ends talk to the core the same way: JSON commands in (`{"cmd": "move"
 `editor::Command`), JSON state out, SVG to draw. Drags carry a `gesture` id so a whole drag is one
 undo step.
 
+### Commands
+
+Every command is one JSON object; the reply is `{ok, error?, state, guides?}`. A command that fails
+changes nothing. Those with a `gesture` join the undo step of the last command with the same
+gesture, until `endGesture`.
+
+| Command | What it does |
+|---|---|
+| `template`, `ratio` | start over from a starting design; change the flag's shape |
+| `add` | a rectangle, ellipse, polygon, star, symbol or text. Takes `x`, `y`, `size`, and any field of a `set` patch (`w`, `h`, `rot`, `sides`, `points`, `inner`, `corner`, `stroke`, `strokeWidth`, `strokeJoin`, `strokeCap`, `opacity`, `name`) and a `gesture`: the drawing tools add a shape as the drag begins and `set` its box as it goes on |
+| `addPath` | a path from anchors in flag units: `nodes: {subpaths: [{anchors: [{p: [x, y], in?: [x, y], out?: [x, y]}], closed}]}`, a `fill` (an open path gets none unless one is given) and a patch's outline fields. The pen and line tools |
+| `freehand` | `points: [[x, y], ...]` (at most 5,000), `closed`: smoothed (VectorCraft's `simplify_with`: smoothing 6, tolerance 2, corners past 50°) into a path. The pencil |
+| `set` | a patch of fields on layers |
+| `move` | by `dx`, `dy`; `snap` (flag units) snaps the moved box to the flag's edges, thirds and centre lines and the other layers, `grid` to a grid too |
+| `scale`, `rotate` | layers about a point (`ox`, `oy`) by `sx`, `sy` (`strokes` scales outlines too) or by `angle` degrees. With a `gesture`, from the layers as the gesture began, so a drag never compounds |
+| `setNodes` | a layer's outline replaced by anchors (it becomes a path, keeping its turn and paint) |
+| `moveNodes`, `moveHandle` | anchors (`[subpath, anchor]`) by `dx`, `dy`, or one handle to `x`, `y` (`independent`: a smooth point becomes a corner). With a `gesture`, from where they were as it began |
+| `insertNode`, `deleteNodes`, `smoothNode` | a point added on `segment` at `t`; points removed (the last two of a path remove the layer); a point made smooth or a corner |
+| `toPath`, `outlineStroke` | shapes, symbols and text made paths; an outline made a filled path (grouped with the fill, or replacing a layer that was only an outline) |
+| `boolean` | unite, subtract, intersect, exclude (VectorCraft's pathops) |
+| `group`, `ungroup`, `align`, `distribute`, `arrange`, `reorder`, `mirror` | as named; `distribute` spaces three or more evenly along `axis` |
+| `duplicate`, `delete`, `paste` | `paste` takes layers as the state carries them (checked as a saved flag's are), offset by `dx`, `dy`, as a new group where they were one |
+| `select`, `undo`, `redo`, `endGesture`, `import`, `trace` | as before |
+
+Queries besides `apply` (the WebAssembly's `FlagEditor`; the same methods on `flagcraft::Editor`):
+`hit(x, y)`, `nodes(id)` (a layer's outline as anchors in flag units, JSON), `nearest(id, x, y)` (the
+nearest point of its outline: `{segment, t, x, y, distance}`) and `snap(x, y, tol, grid, excludeJson)`
+(a point snapped as `move` snaps a box: `{x, y, guides}`).
+
+**Compatibility.** Every command and field of 2026-12-02 is unchanged; what came with the drawing
+tools is new commands and new optional fields. The native front end (branch `native`) still sends
+only the old ones, which work as before.
+
 ### The flag document
 
 A flag is `ratio.h` by `ratio.w` (flag notation, height first), drawn in a space 600 units high.
 Layers are boxes (`x`, `y` centre, `w`, `h`, `rot`, `flipX`, `flipY`) holding a rectangle, ellipse,
 polygon, star, path (unit-box path data), symbol (by id), text (outlined in the game's fonts),
-imported artwork (sanitised SVG markup) or a trace picture (never saved). Fills are a colour or a
-linear or radial gradient. `crates/flagcraft/src/doc.rs` documents every field; anything read back
-is validated (`FlagDoc::validated`): numbers clamped, colours normalised, unknown symbols and
-unreadable paths dropped, artwork sanitised again.
+imported artwork (sanitised SVG markup) or a trace picture (never saved). Fills are a colour, a
+linear or radial gradient, or `"none"`. `crates/flagcraft/src/doc.rs` documents every field; anything
+read back is validated (`FlagDoc::validated`): numbers clamped, colours normalised, unknown symbols
+and unreadable paths dropped, artwork sanitised again.
+
+A path may be open (a line, a pen or pencil stroke): its box is fitted to it, and a level or upright
+line gets a box half a unit across. Path layers drawn or edited by hand keep their unit-box data to
+four decimals (combined ones to three, as before).
+
+**Version 2** (2026-12-08, the drawing tools) added, all optional:
+
+- `fill: "none"`;
+- `strokeJoin`: `"miter"`, `"round"` (what every outline was before; written as absent) or `"bevel"`;
+- `strokeCap`: `"butt"` (SVG's own; written as absent), `"round"` or `"square"`;
+- `group`: a group id (the id's characters, at most 24). Version 1 builds read and ignore it.
+
+A saved flag is written as the oldest version that holds it (`FlagDoc::needed_version`): 1 unless a
+layer uses no fill, a join or an end, so a flag that uses none of them still opens in builds of
+before. Builds of before refuse a version 2 flag as newer than they read. Every flag saved before
+opens and saves again byte for byte (`fixtures/v1-flags.json`, written once by
+`scripts/flagcraft/write-v1-fixtures.mjs` with the WebAssembly of 2026-12-07). The saved JSON's
+numbers read back exactly (serde_json's `float_roundtrip`).
 
 ### What is saved
 
@@ -211,7 +262,9 @@ No SVG is shared anywhere (the owner, 2026-12-03). A flag is shared through the 
 
 `design` is the flag document, read field by field against a closed list (`readFlagDesign`): numbers
 in range, flags, `#rrggbb` colours, linear or radial fills of such colours, path data of path letters
-and numbers only, plain names and text with no `<` or `>`; unknown fields are left out, and a layer
+and numbers only, plain names and text with no `<` or `>`, a group id; from design version 2 also a
+fill of `"none"` and `strokeJoin` and `strokeCap` of the listed words (the file's own `version` is
+still 1). Unknown fields are left out, and a layer
 of imported artwork (which keeps SVG markup) or a trace picture is refused. `picture` is the flag
 drawn once as a PNG (`src/runtime/flagPicture.js`, from the cleaned SVG through an `<img>`).
 
@@ -250,7 +303,39 @@ as its cleaned SVG (see above), which stays on that device or in that game.
   (`crates/flagcraft/src/symbols.rs`) from VectorCraft's shapes and booleans: none is traced or
   copied. They are part of the game's source, AGPL-3.0-or-later; the catalog records the source and
   licence of each.
-- **Shapes**: rectangle (with corner rounding), ellipse, polygon, star (points and inner size).
+- **Tools** (the bar beside the flag; a letter is its key, ignored while typing in a field). Each
+  shows its hint in the line above the flag; the tool's settings sit in the same line:
+  - **Select** (V): click to select (a group's members together), drag to move, drag across empty
+    space for a marquee, Shift to add or take away. One layer shows its turned box with eight
+    handles and a rotate handle; several show one box round them all. Handles resize (a side
+    stretches; a corner keeps a symbol's or star's proportions, a plain shape's with Shift; Alt about
+    the centre); the rotate handle turns (Shift in 15° steps). Double-click a path to edit its
+    points.
+  - **Edit points** (A): a path's points and, for those selected, their handles. Drag a point
+    (Shift-click for several) or a handle (Alt breaks a smooth point's handles apart, Shift keeps
+    45°); click the outline to add a point; double-click a point to make it smooth or a corner;
+    Delete removes points; arrows move them. A shape, symbol or text has a **Convert to path** button
+    here first.
+  - **Rectangle** (M), **Ellipse** (L), **Polygon**, **Star**: drag out the box (Shift: square or
+    circle; Alt: from the centre); a click makes one of a standard size. Corner radius, sides,
+    points and inner size are set in the tool's line before drawing, with the arrow keys while
+    drawing (up and down: sides or points; left and right: a star's inner size), or after, in the
+    panel.
+  - **Line** (\\): drag (Shift: 45° steps; Alt: from the centre).
+  - **Pen** (P): click for a corner, drag for a curve (Alt: a cusp), Shift for 45°; click the first
+    point to close, the last point, Enter or Esc to finish, Backspace or Ctrl+Z to take back a point.
+    On a touch screen the tool's line has **Finish**, **Close path** and **Remove last point**.
+  - **Pencil** (N): draw freely; the stroke is smoothed, and closes when it ends near its start.
+  - **Eyedropper** (I): click a layer to take its fill and outline onto the selection and the
+    drawing style.
+  - **Hand** (H, or Space held with any tool, or the middle button): move the view. The wheel zooms
+    about the pointer (Shift+wheel pans), two fingers pinch and pan; the zoom buttons, the percentage
+    (100%), **Fit the flag**, `+`, `-`, Ctrl+0 and Ctrl+1 do the same.
+  - **Snapping** (on by default) snaps drawn points, dragged handles and moved layers to the flag's
+    edges, thirds and centre lines and the other layers' edges and centres, and with **Grid** on to a
+    25-unit grid, with guides drawn; Alt moves a layer without it.
+- **Drawing style**: with nothing selected, the panel's Fill and Outline are what the tools draw
+  next. Lines take the outline colour (else the fill's).
 - **Text**: Cinzel and EB Garamond, the typefaces the game ships, shaped with rustybuzz and saved as
   outlines (an SVG shown as an image cannot reach the game's fonts). The TrueType files in
   `public/flagcraft/fonts` are the shipped `src/assets/fonts` WOFF2 files decompressed
@@ -258,13 +343,17 @@ as its cleaned SVG (see above), which stays on that device or in that game.
 - **Import**: open an SVG (a simple one is taken apart into editable shapes, any other kept whole as
   artwork), place an SVG on the flag, trace over the current flag (a half-seen, locked picture that
   is never saved), or edit the current flag when it is an SVG.
-- **Editing**: layers (show, lock, reorder), fill (palette, any colour, gradients), outline,
-  opacity, position and rotation, arrange, mirror and mirror copy, align, combine (unite, subtract,
-  intersect, exclude), duplicate, delete; undo and redo; snapping to the flag's edges, centre and
-  thirds and to other layers (hold Alt to move freely). Keys: Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z,
-  Delete, Ctrl+D, arrows (Shift for bigger steps), Escape.
-- Phones get the same creator full screen: the flag on top, the panels in tabs below, handles sized
-  for a finger.
+- **Editing**: layers (show, lock, reorder; a group's members marked), fill (none, a colour from
+  the palette or any, linear or radial gradients), outline (colour, width, sharp, round or cut
+  corners, flat, round or square ends), opacity, X, Y, W, H and turn of one layer or the box of
+  several, flip, mirror copy, scale outlines with the shape, arrange, group and ungroup, align,
+  space evenly, unite, subtract, intersect and exclude, convert to path, outline to shape, copy,
+  cut, paste, duplicate, delete; undo and redo of every step. Keys: Ctrl+Z, Ctrl+Y or
+  Ctrl+Shift+Z, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D, Ctrl+A, Ctrl+G and Ctrl+Shift+G, Ctrl+] and Ctrl+[
+  (Shift: to the front or back), Delete, arrows (1 unit, Shift 10), Escape (clear the selection,
+  then back to Select, then close).
+- Phones get the same creator full screen: the tool bar and the tool's line above the flag, the
+  panels in tabs below, handles sized for a finger, two-finger pinch and pan.
 
 ## Size and loading
 
@@ -274,8 +363,8 @@ web build:
 
 | | Size | gzip |
 |---|---|---|
-| `FlagCreator-*.js` (the interface and the wasm-bindgen glue) | 53 KB | 18 KB |
-| `flagcraft_bg-*.wasm` | 1.31 MB | 490 KB |
+| `FlagCreator-*.js` (the interface and the wasm-bindgen glue) | 81 KB | 26 KB |
+| `flagcraft_bg-*.wasm` | 1.57 MB | 572 KB |
 | fonts, on first use of text | 580 KB | |
 
 ## Building
@@ -304,9 +393,21 @@ manifest; `--verify-upstream` the manifest against VectorCraft fetched at the pi
 
 ## Tests
 
-- `cargo test -p flagcraft` (in `crates/`): documents, colours, geometry, every symbol and template,
-  the sanitiser, SVG in and out, lettering, and the editor end to end (round trip, undo of drags,
-  snapping, ratios, booleans, align, import, trace, bad commands).
+- `cargo test -p flagcraft` (in `crates/`): documents (version 2's fields bounded and raising the
+  version only when used), colours, geometry (paths refitted keeping their turn, level lines),
+  every symbol and template, the sanitiser, SVG in and out, lettering, and the editor end to end
+  (round trip, undo of drags, snapping to the flag, layers and the grid, ratios, booleans, align,
+  import, trace, shapes drawn as one step, the pen and pencil, points moved without drift, handles,
+  points added, smoothed and deleted, every kind converted to a path, outlines to shapes, groups,
+  scale, rotate, distribute, paste, bad commands).
+- `src/Editor/FlagCreator/flagGeometry.test.js`: the resize handles on every kind of layer, turned
+  and not (the fix of 2026-12-08: the core leaves `rot` out of an unturned layer's JSON), ratios,
+  resizing about the centre, the rotate handle.
+- `src/Editor/FlagCreator/flagCreatorTools.test.js`: flags saved before the tools opening and saving
+  again byte for byte, the tools' keys and maths, and every tool's commands through the shipped
+  WebAssembly (shapes as one undo step, line, pen, pencil, point editing, the four path operations,
+  outline to shape, groups, distribute, scale, rotate, paste, version 2 through the flag file reader).
+- `server/flagFile.test.js`: the flag file reader, version 2 designs among them.
 - `server/flagSvg.test.js`: the sanitiser (scripts, external references, DOCTYPE, oversize,
   metadata), every built-in flag passing intact, flag values, the policy JSON in step.
 - `src/Editor/FlagCreator/flagCreator.test.js`: the shipped WebAssembly against its manifest, a

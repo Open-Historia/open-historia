@@ -54,6 +54,55 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "the whole [flag] editor needs a rework, make it so you can draw your own shapes and lines and things, and
+    // so you can freeform, and so you dont just press a button to add a rectangle, but rather make the rectangle
+    // with a rectangle creation tool like in actual vector art editors" (the owner, 2026-12-08); and the fix of
+    // the handles that did not resize. docs/flag-creator.md.
+    id: "2026-12-flag-drawing-tools",
+    kind: "major",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "flagCreator",
+        scene: "tools",
+        title: "Draw your flag",
+        subtitle: "The flag creator is now a real drawing studio",
+        lead: "Pick a tool and draw: drag out rectangles, ellipses, polygons and stars, draw lines, lay down curves with the pen or draw freely with the pencil, then shape any of it point by point.",
+        sections: [
+          {
+            heading: "Tools to draw with",
+            icon: "star",
+            items: [
+              "Rectangle, ellipse, polygon and star tools: drag to draw, Shift for even sides, Alt from the centre",
+              "Lines, the pen for corners and curves, and the pencil for drawing freely, smoothed as you go",
+              "Edit points: move them, pull out their curves, add or remove them, make them smooth or sharp",
+              "An eyedropper, snapping to the flag, to other shapes and to a grid, and zoom with the wheel or two fingers",
+            ],
+          },
+          {
+            heading: "Shape and arrange",
+            icon: "flag",
+            items: [
+              "Resize from any handle, turn in steps, flip, and type exact positions and sizes",
+              "Select several with Shift or by dragging round them; group, align and space them evenly",
+              "Unite, subtract, intersect and exclude shapes, turn anything into a path, or an outline into a shape",
+              "Shapes with no fill, outlines with sharp, round or cut corners and flat, round or square ends",
+            ],
+          },
+          {
+            heading: "Fixed",
+            icon: "book",
+            items: [
+              "Dragging a selected symbol's or shape's handles resizes it again",
+              "Copy, cut and paste, keyboard shortcuts for every tool, and undo for every step",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     // The fixes from the review of the whole war engine (2026-12-08): what a player would notice of them.
     id: "2026-12-war-engine-fixes",
     kind: "minor",
