@@ -9,6 +9,7 @@ import { FULL_FIDELITY, IDLE_WAKE_OF_SEEK, SEEK_KM, TRIAL_FIDELITY } from "./con
 import { fightDay } from "./combat.js";
 import { copyOf, createCommander, forgetTryouts } from "./planner.js";
 import { createStaff } from "./staff.js";
+import { netsLaid } from "./taking.js";
 import { war, worldOf } from "./testKit.js";
 // How deep fronts are painted (crates/forces-core bintree.rs FRONT_DEPTH).
 const FRONT_DEPTH = 26;
@@ -31,7 +32,7 @@ test("a run works its ground out in full, and a commander's copy of the war coar
   assert.equal(full.fidelity, FULL_FIDELITY);
   for (let day = 0; day < 3; day += 1) full.step();
   assert.ok(full.laidToday.length > 0, "a real day keeps the edges it laid, for the narrow ground they shut in to be looked for");
-  assert.ok(full.atlas.netRegions instanceof Map, "and looks for narrow ground over the net");
+  assert.ok(netsLaid(full) > 0, "and looks for narrow ground over the net");
 
   const kit = advance();
   const trial = kit.begin({ fidelity: TRIAL_FIDELITY });
@@ -46,7 +47,7 @@ test("a run works its ground out in full, and a commander's copy of the war coar
       assert.ok(cells.depths.every((depth) => depth <= FRONT_DEPTH - 4), `no leaf finer than a copy paints: ${Math.max(...cells.depths)}`);
     }
   }
-  assert.equal(kit.atlas.netRegions, undefined, "no net was ever laid to look for narrow ground on");
+  assert.equal(netsLaid(trial), 0, "no net was ever laid to look for narrow ground on");
   assert.equal(trial.lineEnds, undefined, "no line was swept between formations");
   assert.ok(trial.ground.shareOf(kit.region(0, 3), (name) => name === "Aland") > 0, "and it takes ground all the same");
 

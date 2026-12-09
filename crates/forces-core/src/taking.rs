@@ -142,6 +142,8 @@ pub struct Taking {
     spans: HashMap<u32, Option<Sheet>>,
     views: Vec<u8>,
     links_in: Option<Vec<Vec<u32>>>,
+    /// The region of each point of the evening's nets (narrow.rs), kept with the run.
+    pub net_regions: crate::narrow::NetRegions,
 }
 
 impl Taking {
@@ -170,6 +172,7 @@ impl Taking {
             spans: HashMap::default(),
             views: Vec::new(),
             links_in: None,
+            net_regions: crate::narrow::NetRegions::default(),
         }
     }
 

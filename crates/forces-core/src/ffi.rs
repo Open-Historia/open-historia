@@ -23,6 +23,7 @@ use crate::record;
 use crate::rules::Rules;
 use crate::sheet::Sheet;
 use crate::taking::{self, DayOf, Taking};
+use crate::narrow::{Cell, Narrow, Pending, Reading, Round};
 use std::slice;
 
 pub struct WorldHandle {
@@ -1245,7 +1246,7 @@ pub unsafe extern "C" fn fc_rules_size(rules: *mut Rules, owners: usize, regions
     rules.set_regions(regions);
 }
 
-/// Where a table lies, to be written in place: 0 together, 1 hostile (owners × owners, u8); 2 holder, 3 land,
+/// Where a table lies, to be written in place: 0 together, 1 hostile, 7 feeds (owners × owners, u8); 2 holder, 3 land,
 /// 4 sovereign, 6 said_to (u32 by region); 5 said (u8 by region).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_rules_column(rules: *mut Rules, which: u32) -> *mut u8 {
@@ -1253,6 +1254,7 @@ pub unsafe extern "C" fn fc_rules_column(rules: *mut Rules, which: u32) -> *mut 
     match which {
         0 => rules.together.as_mut_ptr(),
         1 => rules.hostile.as_mut_ptr(),
+        7 => rules.feeds.as_mut_ptr(),
         2 => rules.holder.as_mut_ptr() as *mut u8,
         3 => rules.land.as_mut_ptr() as *mut u8,
         4 => rules.sovereign.as_mut_ptr() as *mut u8,
@@ -1376,6 +1378,12 @@ pub unsafe extern "C" fn fc_claim_ground(taking: *mut Taking, rules: *mut Rules,
     taking.claims.len()
 }
 
+/// How many nets a run's evenings laid to read narrow ground on (narrow.rs NetRegions).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_nets(taking: *mut Taking) -> usize {
+    unsafe { &*taking }.net_regions.nets()
+}
+
 /// Where the lines ended yesterday (taking.rs set_line_ends: [a, b, day, n, then n times lng and lat, ...]).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_taking_line_ends(taking: *mut Taking, numbers: *const f64, length: usize) {
@@ -1413,4 +1421,141 @@ pub unsafe extern "C" fn fc_taking_touched(taking: *mut Taking) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_taking_touched_at(taking: *mut Taking) -> *const u32 {
     unsafe { &*taking }.touched.as_ptr()
+}
+
+// ---- narrow ground surrounded (narrow.rs) ---------------------------------------------------------------------------
+
+pub struct NarrowHandle {
+    narrow: Narrow,
+    numbers: Vec<f64>,
+}
+
+macro_rules! reading {
+    ($taking:expr, $rules:expr, $session:expr) => {{
+        let (session, world) = parts!($session);
+        let taking = unsafe { &mut *$taking };
+        Reading { ground: &mut session.ground, world, rules: unsafe { &*$rules }, regions: &mut taking.net_regions }
+    }};
+}
+
+fn cells_out(out: &mut Vec<f64>, cells: &[Cell]) {
+    for cell in cells {
+        out.extend_from_slice(&[cell.col as f64, cell.row as f64, cell.lng, cell.lat, cell.region as f64, cell.hold as f64]);
+    }
+}
+
+fn round_out(out: &mut Vec<f64>, round: &[Round]) {
+    for entry in round {
+        out.extend_from_slice(&[entry.owner as f64, entry.count as f64, if entry.took { 1.0 } else { 0.0 }, entry.first.hold as f64, entry.first.region as f64]);
+    }
+}
+
+/// An evening's reading of narrow ground (narrow.rs), on the run's measure, its net TAKE_KM × NARROW_OF_TAKE.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_new(taking: *mut Taking, base: f64) -> *mut NarrowHandle {
+    let measure = unsafe { &*taking }.measure.clone();
+    Box::into_raw(Box::new(NarrowHandle { narrow: Narrow::new(measure, base), numbers: Vec::new() }))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_free(narrow: *mut NarrowHandle) {
+    if !narrow.is_null() {
+        drop(unsafe { Box::from_raw(narrow) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_forget(narrow: *mut NarrowHandle) {
+    unsafe { &mut *narrow }.narrow.forget();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_numbers(narrow: *mut NarrowHandle) -> *const f64 {
+    unsafe { &*narrow }.numbers.as_ptr()
+}
+
+/// The looks round the bands the day laid that painted (taking.rs laid), from the first: quiet ground's look begun.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_begin(narrow: *mut NarrowHandle, taking: *mut Taking, session: *mut Session) {
+    let session = unsafe { &mut *session };
+    session.ground.quiet.looks += 1;
+    let taking = unsafe { &*taking };
+    unsafe { &mut *narrow }.narrow.begin(&taking.laid);
+}
+
+/// The looks gone on with: 1 where one stopped for the door (fc_narrow_pending), 0 when all are done.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_go_on(narrow: *mut NarrowHandle, taking: *mut Taking, rules: *mut Rules, session: *mut Session) -> i32 {
+    let mut r = reading!(taking, rules, session);
+    unsafe { &mut *narrow }.narrow.go_on(&mut r) as i32
+}
+
+/// A look at the ground a place lies in (taking.js lookAt): 1 where it stopped for the door.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_look_at(narrow: *mut NarrowHandle, taking: *mut Taking, rules: *mut Rules, session: *mut Session, lng: f64, lat: f64) -> i32 {
+    let mut r = reading!(taking, rules, session);
+    unsafe { &mut *narrow }.narrow.look_at(lng, lat, &mut r) as i32
+}
+
+/// A place read finely (taking.js fineLook): 1 where a sliver was found shut in, for the door (fc_narrow_pending).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_fine_look(narrow: *mut NarrowHandle, taking: *mut Taking, rules: *mut Rules, session: *mut Session, owner: u32, lng: f64, lat: f64, near: i32) -> i32 {
+    let mut r = reading!(taking, rules, session);
+    unsafe { &mut *narrow }.narrow.fine_look(owner, lng, lat, near, &mut r) as i32
+}
+
+/// The ground of a side joined to a point near a place (taking.js floodAt): its flood's number, or -1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_flood_at(narrow: *mut NarrowHandle, taking: *mut Taking, rules: *mut Rules, session: *mut Session, lng: f64, lat: f64, side: u32, deep_ends: i32) -> i32 {
+    let mut r = reading!(taking, rules, session);
+    unsafe { &mut *narrow }.narrow.flood_at(lng, lat, side, deep_ends != 0, &mut r).map(|flood| flood as i32).unwrap_or(-1)
+}
+
+/// Ground about to fall at these places ([lng, lat, ...]): the bands left out near them read first.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_falling(narrow: *mut NarrowHandle, taking: *mut Taking, rules: *mut Rules, session: *mut Session, places: *const f64, count: usize) {
+    let mut r = reading!(taking, rules, session);
+    let places: Vec<[f64; 2]> = unsafe { list(places, count * 2) }.chunks_exact(2).map(|each| [each[0], each[1]]).collect();
+    unsafe { &mut *narrow }.narrow.falling(&places, &mut r);
+}
+
+/// Where the reading stopped, as numbers at fc_narrow_numbers: [1, flood, by] for a flood to decide, [2, owner, lng0,
+/// lat0, step x, step y, step, cells, round, then the cells (col, row, lng, lat, region, hold) and who stands round
+/// (owner, count, took, hold, region)] for a sliver; [0] for nothing. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_pending(narrow: *mut NarrowHandle) -> usize {
+    let handle = unsafe { &mut *narrow };
+    let out = &mut handle.numbers;
+    out.clear();
+    match handle.narrow.pending.take() {
+        None => out.push(0.0),
+        Some(Pending::Falls { flood, by }) => out.extend_from_slice(&[1.0, flood as f64, by as f64]),
+        Some(Pending::Sliver { owner, cells, round, lng0, lat0, step_x, step_y, step }) => {
+            out.extend_from_slice(&[2.0, owner as f64, lng0, lat0, step_x, step_y, step, cells.len() as f64, round.len() as f64]);
+            cells_out(out, &cells);
+            round_out(out, &round);
+        }
+    }
+    out.len()
+}
+
+/// A flood as numbers at fc_narrow_numbers: [side, open, capped, step x, step y, cells, round, points, then the cells
+/// (col, row, lng, lat, region, hold), who stands round (owner, count, took, hold, region), and the points of the net
+/// still its own (col, row)]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_flood(narrow: *mut NarrowHandle, flood: u32) -> usize {
+    let handle = unsafe { &mut *narrow };
+    let at = flood as usize;
+    let points = handle.narrow.points_of(at);
+    let (step_x, step_y) = handle.narrow.steps_of(at);
+    let found = &handle.narrow.floods[at];
+    let out = &mut handle.numbers;
+    out.clear();
+    out.extend_from_slice(&[found.side as f64, found.open as u8 as f64, found.capped as u8 as f64, step_x, step_y, found.cells.len() as f64, found.round.len() as f64, points.len() as f64]);
+    cells_out(out, &found.cells);
+    round_out(out, &found.round);
+    for (col, row) in points {
+        out.extend_from_slice(&[col as f64, row as f64]);
+    }
+    out.len()
 }

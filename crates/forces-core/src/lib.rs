@@ -19,6 +19,7 @@
 //   rules     who may take ground where                                     (forces/taking.js takeable...)
 //   sheet     what stands near a place, by a sheet of squares               (forces/nearby.js, as was)
 //   taking    the day's taking of ground                                    (forces/taking.js claimGround)
+//   narrow    narrow ground surrounded, read over a net                     (forces/taking.js narrowReader)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
@@ -36,6 +37,7 @@ pub mod ffi;
 pub mod forces;
 pub mod globe;
 pub mod ground;
+pub mod narrow;
 pub mod num;
 pub mod old;
 pub mod places;

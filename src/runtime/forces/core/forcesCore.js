@@ -617,7 +617,33 @@ const coreOf = (x) => {
         laid: () => out(x.fc_taking_out(handle, 0, 0)),
         claims: () => out(x.fc_taking_out(handle, 1, 0)),
         touched: () => u32(x.fc_taking_touched_at(handle), x.fc_taking_touched(handle)).slice(),
+        // (How many nets its evenings laid to read narrow ground on.)
+        nets: () => x.fc_taking_nets(handle),
         free: () => x.fc_taking_free(handle),
+      };
+    },
+    // An evening's reading of narrow ground (narrow.rs), on a run's taking's measure, its net TAKE_KM × NARROW_OF_TAKE:
+    // the looks round the day's bands gone through until one stops for the door (`goOn()`: true, and `pending()` says
+    // why), a place looked at or read finely, the ground of a side joined to a place (`floodAt`: its flood's number or
+    // -1), a flood as numbers (`flood(n)`), and ground about to fall told (`falling([lng, lat, ...])`).
+    narrow: (taking, base) => {
+      const handle = x.fc_narrow_new(taking.handle, base);
+      const out = (count) => f64(x.fc_narrow_numbers(handle), count).slice();
+      return {
+        begin: (ground) => x.fc_narrow_begin(handle, taking.handle, ground.handle),
+        goOn: (rules, ground) => x.fc_narrow_go_on(handle, taking.handle, rules.handle, ground.handle) === 1,
+        lookAt: (rules, ground, lng, lat) => x.fc_narrow_look_at(handle, taking.handle, rules.handle, ground.handle, lng, lat) === 1,
+        fineLook: (rules, ground, owner, lng, lat, near) => x.fc_narrow_fine_look(handle, taking.handle, rules.handle, ground.handle, owner, lng, lat, near) === 1,
+        floodAt: (rules, ground, lng, lat, side, deepEnds) => x.fc_narrow_flood_at(handle, taking.handle, rules.handle, ground.handle, lng, lat, side, deepEnds ? 1 : 0),
+        falling: (rules, ground, places) => {
+          const at = roomFor(places.length * 8 + 8);
+          f64(at, places.length).set(places);
+          x.fc_narrow_falling(handle, taking.handle, rules.handle, ground.handle, at, places.length / 2);
+        },
+        pending: () => out(x.fc_narrow_pending(handle)),
+        flood: (n) => out(x.fc_narrow_flood(handle, n)),
+        forget: () => x.fc_narrow_forget(handle),
+        free: () => x.fc_narrow_free(handle),
       };
     },
     // Who may take ground where (rules.rs): the run's relations, holders and the story's word, told as tables
@@ -639,7 +665,7 @@ const coreOf = (x) => {
             saidTo: u32(x.fc_rules_column(handle, 6), regions),
           };
         },
-        // (One owner's row of a relations table, `owners` long, to be written in place: 0 together, 1 hostile.)
+        // (One owner's row of a relations table, `owners` long, to be written in place: 0 together, 1 hostile, 7 feeds.)
         row: (which, owner, owners) => u8(x.fc_rules_column(handle, which) + owner * owners, owners),
         ask: (ground, what, owner, region) => x.fc_rules_ask(handle, ground.handle, what, owner, region) === 1,
         handle,
