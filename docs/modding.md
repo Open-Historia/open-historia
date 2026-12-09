@@ -293,9 +293,11 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   box it is cut to and whether it is on the screen are worked out once (`steady`); outside a look a
   chain of attached sprites is walked once a level, never once a coordinate. `stopAll` ends the
   frame's round: the rest of its trigger's scripts and what was queued do not start. A game
-  button's `doNormalJob` presses it only in a frame in which the player clicked or pressed a key
-  (a player gesture, as a browser asks for one), and each button once a frame at most; a press
-  refused is one line of the log a frame, so a loop never presses the time skip on its own. A sprite, a game part's sprite, a sprite's copies and a sound are each found by name through
+  button's `doNormalJob` presses it whenever a script asks, with or without a click or key of the
+  player's ("mods should be able to do this", the owner, 2026-12-08: the rule that waited for the
+  player's gesture is gone), each button once a frame at most, so a loop presses the time skip once
+  a frame and never thousands of times; the player's way out is never pressed (`uiParts.js`
+  `pressPart`). A sprite, a game part's sprite, a sprite's copies and a sound are each found by name through
   a map kept as sprites come and go (two map reads, hit or miss), never by a pass over the sprites. A
   sprite cannot be named `edge`, `mouse`, `myself` or `random` (`reserved-sprite-name`). It reads the
   world and never writes it: `sendToGame` reaches the mod's game side; sprites whose scripts read

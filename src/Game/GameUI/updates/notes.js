@@ -54,7 +54,8 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
-    // Mods' strikes reach armies and fleets through the war engine's own rules (2026-12-08).
+    // Mods' strikes reach armies and fleets through the war engine's own rules, and mods press the game's buttons by
+    // themselves again (2026-12-08).
     id: "2026-12-mod-strikes",
     kind: "minor",
     date: "2026-12-08",
@@ -66,6 +67,7 @@ const NEW_UPDATES = [
           "A mod's strike now hits the armies and fleets where it lands, not only air wings, when time next passes.",
           "Mods can strike the armies, the fleets or both of a unit, a region or a country, now or some days later.",
           "Strikes follow the war's own rules: troops dug in lose less, worn-down troops fall back, and wrecked fleets sink.",
+          "Mods can press the game's buttons by themselves again, such as the time skip, without waiting for your click.",
         ],
       },
     ],

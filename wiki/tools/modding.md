@@ -42,7 +42,8 @@ tiles, or find one by name. Move it, size it, turn it, hide it or change its scr
 To change its look, open **Costumes** and **Replace the picture**: its first costume, "original", is
 the look the game gave it, and the costume you leave chosen is the one it starts in. Its script
 starts as "when this sprite is clicked, it does its normal job", so anything you leave alone works as
-it always has. (The War Room is not included. The game menu and the Exit Game button can be read and
+it always has. Any script can make a button do its normal job by itself, without the player clicking
+it, once a frame at most. (The War Room is not included. The game menu and the Exit Game button can be read and
 attached to, but never changed.)
 
 In the editor, the game's buttons and menus are drawn exactly as your game shows them. The game notes
