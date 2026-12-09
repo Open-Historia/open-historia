@@ -1,6 +1,7 @@
 /*! Open Historia — the flag creator's canvas © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { C } from "./flagCreatorStyle.js";
+import { KEEP_ASPECT, resizePatch, rotateValue } from "./flagGeometry.js";
 
 // The flag is drawn from the core's SVG as a picture (an <img>-style decode
 // onto a canvas, so nothing in it can run), and a second SVG on top holds the
@@ -8,9 +9,6 @@ import { C } from "./flagCreatorStyle.js";
 // come in as pointer events.
 
 const HANDLES = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
-// Symbols, stars and the like keep their shape when a corner is dragged (Shift
-// frees them); stripes and plain shapes stretch freely (Shift keeps them).
-const KEEP_ASPECT = new Set(["symbol", "text", "star", "polygon", "artwork", "image"]);
 const SNAP_PX = 8;
 // Handles a finger can hold on a touch screen; small ones under a mouse.
 const coarsePointer = () => typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
@@ -126,37 +124,16 @@ const FlagCanvas = ({ editor, state, svg, guides, run, multi }) => {
             if (moved) d.at = { x: moved.x, y: moved.y };
             return;
         }
-        const L = d.layer;
-        const rad = (L.rot * Math.PI) / 180;
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
         if (d.kind === "rotate") {
-            let rot = (Math.atan2(p.y - L.y, p.x - L.x) * 180) / Math.PI + 90;
-            if (event.shiftKey) rot = Math.round(rot / 15) * 15;
-            else {
-                const near = Math.round(rot / 45) * 45;
-                if (Math.abs(rot - near) < 3) rot = near;
-            }
-            rot = ((rot + 180) % 360 + 360) % 360 - 180;
             d.moved = true;
-            run({ cmd: "set", ids: [d.id], patch: { rot }, gesture: d.gesture });
+            run({ cmd: "set", ids: [d.id], patch: { rot: rotateValue(d.layer, p, { steps: event.shiftKey }) }, gesture: d.gesture });
             return;
         }
-        const v = { x: p.x - L.x, y: p.y - L.y };
-        const local = { x: v.x * cos + v.y * sin, y: -v.x * sin + v.y * cos };
-        const anchor = { x: (-d.hx * L.w) / 2, y: (-d.hy * L.h) / 2 };
-        let w = d.hx ? Math.max(2, Math.abs(local.x - anchor.x)) : L.w;
-        let h = d.hy ? Math.max(2, Math.abs(local.y - anchor.y)) : L.h;
-        if (d.hx && d.hy && KEEP_ASPECT.has(L.kind) !== event.shiftKey) {
-            const s = Math.max(w / L.w, h / L.h);
-            w = L.w * s;
-            h = L.h * s;
-        }
-        const sx = d.hx ? (Math.sign(local.x - anchor.x) || d.hx) : 0;
-        const sy = d.hy ? (Math.sign(local.y - anchor.y) || d.hy) : 0;
-        const c = { x: d.hx ? anchor.x + (sx * w) / 2 : 0, y: d.hy ? anchor.y + (sy * h) / 2 : 0 };
+        // Stripes and plain shapes stretch freely (Shift keeps them); symbols, stars and the
+        // like keep their shape at a corner (Shift frees them).
+        const keepRatio = !!(d.hx && d.hy) && KEEP_ASPECT.has(d.layer.kind) !== event.shiftKey;
         d.moved = true;
-        run({ cmd: "set", ids: [d.id], patch: { x: L.x + c.x * cos - c.y * sin, y: L.y + c.x * sin + c.y * cos, w, h }, gesture: d.gesture });
+        run({ cmd: "set", ids: [d.id], patch: resizePatch(d.layer, d.hx, d.hy, p, { keepRatio }), gesture: d.gesture });
     };
 
     const onPointerUp = () => {
