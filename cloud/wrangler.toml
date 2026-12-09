@@ -1,8 +1,8 @@
 # Open Historia — the optional cloud Worker (accounts, encrypted sync, leaderboard,
 # reports and moderation, public multiplayer lobby). © 2026 Nicholas Krol, AGPL-3.0-or-later.
 #
-# NOTHING HERE IS DEPLOYED YET. Every id below is a placeholder. SETUP.md lists,
-# in order, what to create and where each value comes from. The values that are
+# Deployed 2026-12-09 (SETUP.md lists, in order, what was created and where each
+# value comes from). The values that are
 # secrets (OH_SESSION_SECRET, OH_PEPPER, the Google client secret, the Turnstile
 # secret, TURN secrets) are never written in this file: `wrangler secret put`.
 name = "open-historia-cloud"
@@ -12,13 +12,13 @@ compatibility_date = "2025-09-01"
 # The custom domain matters: the Cache API (the edge copy of the leaderboard,
 # profiles and the lobby list) does nothing on a workers.dev address. Uncomment
 # once the zone is chosen (SETUP.md step 7).
-# routes = [{ pattern = "api.openhistoria.com", custom_domain = true }]
+routes = [{ pattern = "api.openhistoria.com", custom_domain = true }]
 
 # Accounts, sessions, the sync index, stats, reports, moderation (migrations/).
 [[d1_databases]]
 binding = "DB"
 database_name = "oh-cloud"
-database_id = "PLACEHOLDER-D1-DATABASE-ID"
+database_id = "a9fa9a25-9597-4211-b595-fabdab0d2d6a"
 migrations_dir = "migrations"
 
 # Encrypted sync packs (u/<account>/p/<pack>: a sync's chunks together) and the public JSON the cron
@@ -60,9 +60,9 @@ simple = { limit = 120, period = 60 }
 # A Worker cannot reach another Worker of the same account by its workers.dev
 # address, so it is bound directly. Leave it commented out if the counter is
 # not deployed: the Imports column then stays at 0.
-# [[services]]
-# binding = "IMPORT_COUNTER"
-# service = "oh-import-counter"
+[[services]]
+binding = "IMPORT_COUNTER"
+service = "oh-import-counter"
 
 # Once an hour (minute 0): the leaderboard is made into one JSON file, imports
 # of posted scenarios are counted, sync garbage is collected, the profiles that
@@ -84,7 +84,7 @@ OH_APP_ORIGINS = "https://openhistoria.com,https://www.openhistoria.com,http://a
 # Google sign-in (OAuth 2.0 web client id). Empty: the Google button is hidden.
 OH_GOOGLE_CLIENT_ID = ""
 # Cloudflare Turnstile site key. Empty: Turnstile is not asked for (development).
-OH_TURNSTILE_SITE_KEY = ""
+OH_TURNSTILE_SITE_KEY = "0x4AAAAAAGm_2enjKEORo74X"
 # Administrators are NOT set here: this file is public, and an email in it
 # would tell everyone which address to claim. They are secrets (SETUP.md
 # step 8), and nobody can become one by signing up:
