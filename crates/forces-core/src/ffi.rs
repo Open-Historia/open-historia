@@ -1722,3 +1722,28 @@ pub unsafe extern "C" fn fc_links_among(taking: *mut Taking, table: *const u8, o
     }
     out.len()
 }
+
+// ---- the pieces of a region's ground a side holds (held.rs) ---------------------------------------------------------
+
+/// The morning's pieces let go (supply.js feedTroops).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_held_clear(taking: *mut Taking) {
+    unsafe { &mut *taking }.held.clear();
+}
+
+/// The pieces of a region's ground `side` holds (held.rs; supply.js piecesOf), whose ground feeds it the rules' feeds
+/// row of its owner; `ways` [lng, lat, ...] the places its side's troops went. Returns their number, for fc_held_joined.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_held_pieces(taking: *mut Taking, rules: *mut Rules, session: *mut Session, region: u32, side: u32, ways: *const f64, length: usize) -> u32 {
+    let (session, world) = parts!(session);
+    let taking = unsafe { &mut *taking };
+    let held = crate::held::Held::of(&mut session.ground, world, unsafe { &*rules }, region as u16, side, unsafe { list(ways, length) });
+    taking.held.push(held);
+    (taking.held.len() - 1) as u32
+}
+
+/// Whether two places of a region are joined over the ground a side holds (held.rs; supply.js joinedOver): 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_held_joined(taking: *mut Taking, pieces: u32, from_lng: f64, from_lat: f64, to_lng: f64, to_lat: f64) -> i32 {
+    unsafe { &*taking }.held[pieces as usize].joined([from_lng, from_lat], [to_lng, to_lat]) as i32
+}

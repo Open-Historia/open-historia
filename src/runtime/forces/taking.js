@@ -292,6 +292,16 @@ export const linesOf = (run, owners) => {
   for (const owner of owners) togetherRowOf(run, kept, owner);
   return { taking, rules };
 };
+// The run's taking in the core.
+export const takingCoreOf = (run) => takingOf(run).taking;
+// The run's taking in the core and its rules with whose ground feeds an owner's troops told: what the pieces of held
+// ground carts go along are read with (supply.js piecesOf).
+export const heldOf = (run, owner) => {
+  const taking = takingOf(run).taking;
+  const rules = rulesOf(run);
+  letsRowOf(run, rulesKept.get(run), owner);
+  return { taking, rules };
+};
 // What the run keeps in the core for its rules, let go (run.js release).
 export const releaseRules = (run) => {
   releaseTaking(run);

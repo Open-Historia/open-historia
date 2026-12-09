@@ -19,6 +19,7 @@
 //   rules     who may take ground where                                     (forces/taking.js takeable...)
 //   sheet     what stands near a place, by a sheet of squares               (forces/nearby.js, as was)
 //   taking    the day's taking of ground                                    (forces/taking.js claimGround)
+//   held      the pieces of a region's ground a side holds                  (forces/supply.js piecesOf, joinedOver)
 //   lines     the lines formations make with their neighbours               (forces/lines.js linksAmong, drawLines)
 //   narrow    narrow ground surrounded, read over a net                     (forces/taking.js narrowReader)
 //   surround  ground surrounded, read by the regions' own places            (forces/taking.js fillSurrounded, atlas.js samplesOf)
@@ -39,6 +40,7 @@ pub mod ffi;
 pub mod forces;
 pub mod globe;
 pub mod ground;
+pub mod held;
 pub mod lines;
 pub mod narrow;
 pub mod num;

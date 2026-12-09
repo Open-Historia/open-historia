@@ -622,6 +622,16 @@ const coreOf = (x) => {
           f64(at, numbers.length).set(numbers);
           return out(x.fc_draw_lines(handle, rules.handle, ground.handle, at, numbers.length));
         },
+        // The pieces of a region's ground a side holds this morning (held.rs; supply.js piecesOf): `clearHeld()` lets
+        // the morning's go, `heldPieces(rules, ground, region, side, ways)` gives their number, `joined(n, from, to)`
+        // whether two places are joined over them.
+        clearHeld: () => x.fc_held_clear(handle),
+        heldPieces: (rules, ground, region, side, ways) => {
+          const at = roomFor(ways.length * 8 + 8);
+          f64(at, ways.length).set(ways);
+          return x.fc_held_pieces(handle, rules.handle, ground.handle, region, side, at, ways.length);
+        },
+        joined: (pieces, from, to) => x.fc_held_joined(handle, pieces, from[0], from[1], to[0], to[1]) === 1,
         // The links among places (lines.rs; lines.js linksAmong): `table` whether two owners may be linked, `owners` ×
         // `owners`; `numbers` as drawLines'. [links, then each (a, b, km, mid lng, mid lat)].
         linksAmong: (table, owners, numbers) => {
