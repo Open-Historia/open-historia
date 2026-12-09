@@ -549,6 +549,8 @@ const coreOf = (x) => {
             saidTo: u32(x.fc_rules_column(handle, 6), regions),
           };
         },
+        // (One owner's row of a relations table, `owners` long, to be written in place: 0 together, 1 hostile.)
+        row: (which, owner, owners) => u8(x.fc_rules_column(handle, which) + owner * owners, owners),
         ask: (ground, what, owner, region) => x.fc_rules_ask(handle, ground.handle, what, owner, region) === 1,
         free: () => x.fc_rules_free(handle),
       };

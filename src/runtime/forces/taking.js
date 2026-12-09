@@ -128,7 +128,7 @@ const rulesOf = (run) => {
   if (!kept) {
     const rules = forcesCore().rules();
     const count = atlas.regions.length;
-    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), tables: null };
+    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), rows: null };
     rulesKept.set(run, kept);
     if (letRulesGo) letRulesGo.register(run, rules.free, kept);
   }
@@ -162,14 +162,10 @@ const rulesOf = (run) => {
   const stamp = typeof run.incursionStamp === "function" ? run.incursionStamp() : 0;
   const owners = names.length;
   if (owners !== kept.owners || relations !== kept.relations || stamp !== kept.stamp) {
-    kept.tables = kept.rules.tables(owners, count);
-    const { together, hostile } = kept.tables;
-    for (let one = 1; one < owners; one += 1) {
-      for (let other = 1; other < owners; other += 1) {
-        together[one * owners + other] = relations.together(names[one], names[other]) ? 1 : 0;
-        hostile[one * owners + other] = relations.hostile(names[one], names[other]) ? 1 : 0;
-      }
-    }
+    // (Cleared, and each owner's row told when a rule is first asked of him: rowOf. A copy of the war trying a plan
+    // asks of a few owners, of hundreds.)
+    kept.rules.tables(owners, count);
+    kept.rows = new Uint8Array(owners);
     kept.owners = owners;
     kept.relations = relations;
     kept.stamp = stamp;
@@ -188,9 +184,37 @@ const rulesOf = (run) => {
   ground.syncBase();
   return kept.rules;
 };
+const ownerNumbers = new WeakMap();
+// An owner's rows of the relations told (whom he is together with, and hostile to), if they were not yet.
+const rowOf = (run, kept, owner) => {
+  if (owner <= 0 || owner >= kept.owners || kept.rows[owner] === 1) return;
+  kept.rows[owner] = 1;
+  const names = run.ground.ownerNames();
+  const { relations } = run;
+  const together = kept.rules.row(0, owner, kept.owners);
+  for (let other = 1; other < kept.owners; other += 1) together[other] = relations.together(names[owner], names[other]) ? 1 : 0;
+  const hostile = kept.rules.row(1, owner, kept.owners);
+  for (let other = 1; other < kept.owners; other += 1) hostile[other] = relations.hostile(names[owner], names[other]) ? 1 : 0;
+};
 const ask = (run, what, owner, region) => {
+  // (His number first: one met for the first time makes the tables longer. Kept by the name as written: asked of the
+  // same few names thousands of times a day.)
+  let numbers = ownerNumbers.get(run.ground);
+  if (!numbers) {
+    numbers = new Map();
+    ownerNumbers.set(run.ground, numbers);
+  }
+  let number = numbers.get(owner);
+  if (number === undefined) {
+    number = run.ground.ownerOf(owner);
+    numbers.set(owner, number);
+  }
   const rules = rulesOf(run);
-  return rules.ask(run.ground.core(), what, run.ground.ownerOf(owner), region);
+  const kept = rulesKept.get(run);
+  rowOf(run, kept, number);
+  // (The rules read the row of whom the story gives a region to as well: rules.rs takeable.)
+  if (kept.said[region] !== 0) rowOf(run, kept, kept.saidTo[region]);
+  return rules.ask(run.ground.core(), what, number, region);
 };
 // What the run keeps in the core for its rules, let go (run.js release).
 export const releaseRules = (run) => {
