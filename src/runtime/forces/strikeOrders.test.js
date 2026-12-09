@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { STRIKES_MOST, queueStrike, readStrike } from "./strikeOrders.js";
 import { normalizeForces } from "./state.js";
 import { worldOf } from "./testKit.js";
+import { strikeNow } from "./strikeFire.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 // Aland and Borduria at peace, a strip of sea to the south of them.
@@ -128,4 +129,61 @@ test("with no orders nothing changes: the run is the run it always was", () => {
   assert.equal(plain.forces.strikes, undefined);
   assert.equal(lostBy(plain, "Borduria"), 0);
   assert.ok(!plain.log.some((entry) => entry.k === "strike"));
+});
+
+// An order that could not be carried out (a throw) took the whole morning with it, and with it the period's war; the
+// story's bombing runs had been alone (Game/AI/forcesTurn.js alone) before they went through this door.
+test("an order that cannot be carried out fails alone: the others are carried out and the run goes on", () => {
+  const world = worldOf({ layout: layoutOf(), legend, step: 1 });
+  const first = world.stand("Borduria", 0, 2);
+  const second = world.stand("Borduria", 1, 3);
+  queue(world, { ref: "Broken", hits: "armies", power: 30, units: [first.id] });
+  queue(world, { ref: "Fine", hits: "armies", power: 30, units: [second.id] });
+  let thrown = false;
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const result = world.run(2, {
+      onDay: (run, day) => {
+        if (day !== 0) return;
+        const lose = run.lose;
+        run.lose = (troop, ...rest) => {
+          if (troop.id === first.id && !thrown) {
+            thrown = true;
+            throw new Error("boom");
+          }
+          return lose(troop, ...rest);
+        };
+      },
+    });
+    assert.ok(thrown);
+    assert.ok(result.at(second.id).strength < 100, "the next order was carried out");
+    assert.ok(result.log.some((entry) => entry.k === "strike" && entry.ref === "Fine"));
+    assert.ok(!result.log.some((entry) => entry.k === "strike" && entry.ref === "Broken"));
+  } finally {
+    console.warn = warn;
+  }
+});
+
+// The story's bombing runs were flown in their moment's turn among the day's moments (a war declared after one on the
+// same day was not yet declared as it flew), and one on a place the map has not got was flown nowhere and told nowhere.
+test("the story's strike by aircraft is flown at once, in its moment, and one on a place not there adds no line", () => {
+  const world = worldOf({ layout: layoutOf(), legend, step: 1 });
+  world.stand("Borduria", 0, 2);
+  const wing = world.wing("Aland", 0, 1);
+  const seen = [];
+  const result = world.run(2, {
+    onDay: (run, day) => {
+      if (day !== 0) return;
+      const before = run.log.length;
+      strikeNow(run, { by: "Aland", place: "region: Atlantis", fly: 2, ref: "e0|1" });
+      seen.push(run.log.length - before);
+      strikeNow(run, { by: "Aland", place: world.id(0, 2), fly: 2, ref: "e1|1" });
+      seen.push(run.wings.find((entry) => entry.id === wing.id)?.mission?.kind ?? null);
+      seen.push(run.strikes.length);
+    },
+  });
+  assert.deepEqual(seen, [0, "strike", 0], "nothing told of the place not there; the wing sent at once; nothing left waiting");
+  assert.ok(!result.log.some((entry) => entry.k === "strike refused"));
+  assert.equal(result.forces.strikes, undefined);
 });

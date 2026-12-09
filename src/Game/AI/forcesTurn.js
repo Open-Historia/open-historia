@@ -51,6 +51,7 @@ import { forewarnStaff } from "../../runtime/forces/intel.js";
 import { carryOutOperations } from "../../runtime/forces/operations.js";
 import { FOLLOWED_OPS, followersOf } from "../../runtime/forces/coalition.js";
 import { carryOutStoryOrder, placeOf } from "../../runtime/forces/storyOrders.js";
+import { strikeNow } from "../../runtime/forces/strikeFire.js";
 import { scenarioStances } from "../../runtime/forces/scenarioFronts.js";
 import { holdersOf, nameKey } from "../../runtime/forces/parties.js";
 import { createTheatreRecorder, memberTest, restrictInput, runTheatres, theatreName, theatrePartOf, theatreSnapshot } from "../../runtime/forces/theatres.js";
@@ -509,9 +510,10 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
         if (moment.wars) run.setWars(warsOf(moment.wars));
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
         if (moment.posture) lean(run, moment.posture.owner, moment.posture.posture, day);
-        // (A strike the story tells of by aircraft is an order of the day's like any strike from outside: the run flies
-        // it this morning by the country's wings that reach the place, runtime/forces/strikeFire.js.)
-        if (moment.bomb) run.strikes.push({ by: moment.bomb.owner, place: clean(moment.bomb.target), fly: Math.max(1, Math.round(Number(moment.bomb.count) || 1)), day, ref: clean(moment.bomb.ref) });
+        // (A strike the story tells of by aircraft is flown now, in its moment's turn, by the country's wings that reach
+        // the place, through the run's one door for strikes from outside (runtime/forces/strikeFire.js strikeNow); a
+        // line that cannot be carried out fails alone, never the period's war.)
+        if (moment.bomb) alone(() => strikeNow(run, { by: moment.bomb.owner, place: clean(moment.bomb.target), fly: Math.max(1, Math.round(Number(moment.bomb.count) || 1)), ref: clean(moment.bomb.ref) }), () => null);
         if (moment.order) {
           const came = carry(run, day, moment.order, moment.commander ?? "");
           run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came, ...(moment.commander ? { player: true } : {}) });

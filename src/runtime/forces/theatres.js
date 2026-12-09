@@ -311,10 +311,17 @@ export const restrictInput = (input = {}, job = {}) => {
     drops: ofMine(stored.drops),
     mines: ofMine(stored.mines),
     sightings: Object.fromEntries(Object.entries(stored.sightings ?? {}).filter(([name]) => mine(name))),
+    // (The strikes waiting are handed to the run whole, below: kept in its forces, those naming units would be cut to
+    // the theatre's own as they are read, and each theatre would leave others waiting.)
+    strikes: [],
   };
   return {
     ...input,
     forces,
+    // Every strike waiting, whole, in every theatre (each hits its own countries' with it: strikeOrders.js answers), in
+    // place of its forces' (run.js `waitingStrikes`): every theatre leaves the same ones waiting, and the merge keeps
+    // them once (mergeTheatres).
+    waitingStrikes: list(stored.strikes),
     wars: list(input.wars).filter((war) => sidesOf(war).some(mine)),
     script: list(input.script).filter((entry) => mine(entry?.land) || (entry?.from && mine(entry.from))),
     ids: { ...(input.ids ?? {}), offset: Number(job.offset) || 0, step: Number(job.step) || 1 },
@@ -796,6 +803,50 @@ export const seasTogether = (values) => {
   return { ...seas, battles: byDayStable(seas.battles, (battle) => Number(battle.day) || 0).slice(0, SEA_BATTLES_MOST) };
 };
 
+// The log laid together with each strike told once (strikeFire.js fireOne: { k: "strike" | "strike refused" }), as the
+// one run tells it: every theatre carries out every strike (restrictInput), each on the same day and in the same order,
+// so the n-th strike line of a day in one theatre is that of every other. The first theatre's line is kept where it
+// stands, with what every theatre's hit counted together.
+//   log      the theatres' logs laid together by day, each theatre's lines in its theatres' order (byDayStable)
+//   count    how many theatres
+const strikeLine = (entry) => entry?.k === "strike" || entry?.k === "strike refused";
+export const strikesToldOnce = (log, count) => {
+  if (count < 2 || !log.some(strikeLine)) return log;
+  // Each day's strike lines, in order, theatre by theatre: the theatres' logs are laid by day with each theatre's
+  // lines in the theatres' order, so a day's strike lines come in `count` runs of the same length.
+  const byDay = new Map();
+  for (const entry of log) if (strikeLine(entry)) (byDay.get(entry.day) ?? byDay.set(entry.day, []).get(entry.day)).push(entry);
+  const kept = new Map();
+  for (const lines of byDay.values()) {
+    const each = lines.length / count;
+    if (!Number.isInteger(each)) {
+      // (Not as every theatre told them: told as they are, rather than guessed together.)
+      for (const line of lines) kept.set(line, line);
+      continue;
+    }
+    for (let at = 0; at < each; at += 1) {
+      const first = lines[at];
+      if (first.k !== "strike") {
+        kept.set(first, first);
+        continue;
+      }
+      let armies = 0;
+      let fleets = 0;
+      for (let theatre = 0; theatre < count; theatre += 1) {
+        armies += Number(lines[theatre * each + at].armies) || 0;
+        fleets += Number(lines[theatre * each + at].fleets) || 0;
+      }
+      kept.set(first, { ...first, armies, fleets });
+    }
+  }
+  const out = [];
+  for (const entry of log) {
+    if (!strikeLine(entry)) out.push(entry);
+    else if (kept.has(entry)) out.push(kept.get(entry));
+  }
+  return out;
+};
+
 // The theatres' runs laid together into the result of the one run (run.js result), as written.
 //   parts     each theatre's part (theatrePartOf), in the theatres' order
 //   input     the whole run's input
@@ -919,7 +970,8 @@ export const mergeTheatres = (parts, { input }) => {
     airs: stored.airs,
     hangars: sameOrder(field("hangars")),
     drops: sameOrder(field("drops")),
-    // (Every theatre is given every strike and hits its own countries' with it; each leaves the same ones waiting.)
+    // (Every theatre is given every strike whole and hits its own countries' with it (restrictInput); each leaves the
+    // same ones waiting, the same days on, and they are kept once.)
     strikes: field("strikes")[0] ?? [],
     mines: sameOrder(field("mines")),
     paths: sameOrder(field("paths")),
@@ -937,7 +989,7 @@ export const mergeTheatres = (parts, { input }) => {
     captures: byDay("captures"),
     storyOrders: byDay("storyOrders"),
     founded: results.flatMap((result) => list(result.founded)),
-    log: byDay("log"),
+    log: strikesToldOnce(byDay("log"), results.length),
     incidents: byDay("incidents"),
     incursions,
     battles,

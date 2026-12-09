@@ -8,7 +8,8 @@
 // It is now. A STRIKE ORDER is data: kept in the world's forces as `strikes` (state.js), each carried out by the run
 // on its day through one door (strikeFire.js fireStrikes, called each morning straight after the day's own moments), and
 // never applied from outside a run. The story's strikes by aircraft go through the same door (`fly`): the turn hands
-// them to the run on their day as orders, and the run flies them by the country's wings (storyBomb). A mod (language/
+// each to the run in its moment's turn among the day's moments (strikeFire.js strikeNow), and the run flies it by the
+// country's wings (storyBomb). A mod (language/
 // actions.js) writes its orders through queueStrike, which reads, bounds and refuses them.
 //
 // The order, as the forces keep it (all names as the map spells them; ids are the forces' own, never shown):
@@ -43,7 +44,7 @@
 // machine, and the host of a shared game carries them out for every player. With no orders a run does nothing more.
 //
 // The data and its bounds are here (state.js reads them through strikesOf); the run's door is strikeFire.js.
-// The Rust core (crates/forces-core) takes the same orders as the same data.
+// The orders are plain data, shaped so the forces' Rust core can take them as they are.
 //
 // Pure, the same on every machine, and runs in bare node.
 

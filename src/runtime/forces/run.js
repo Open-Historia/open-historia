@@ -161,7 +161,9 @@ const terrainOf = (atlas, areas) => {
 //   players          the countries people play: the script orders none of their formations
 //   onDay            (run, day) => what the caller puts on this day (orders through run.give, wars through run.setWars)
 //   strikes          strike orders for this run alone, besides those the forces keep (strikeOrders.js: each on its
-//                    day; the turn's onDay may also push the day's onto run.strikes, as the story's by aircraft)
+//                    day)
+//   waitingStrikes   the orders waiting, in place of the forces' own (a theatre's run is given them whole, not cut to
+//                    its own units as its forces are read: theatres.js restrictInput)
 //   staff            (run, day) => the orders of countries nobody plays
 //   heldOff          (owner, region) => whether the story pulled owner's troops back from that region, so its staff
 //                    sends none there (staff.js readWar)
@@ -502,7 +504,7 @@ export const createForcesRun = (input = {}, from = null) => {
   run.drops = list(stored.drops);
   // (And the strikes from outside the countries' own forces, a mod's, waiting for their day, with any the caller hands
   // this run (`strikes`): strikeOrders.js, carried out by strikeFire.js each morning.)
-  enlistStrikes(run, stored, input.strikes);
+  enlistStrikes(run, Array.isArray(input.waitingStrikes) ? input.waitingStrikes : stored.strikes, input.strikes);
   // (The minefields on the sea lanes: mines.js.)
   run.mines = list(stored.mines).map((field) => ({ ...field }));
   enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince, airfields: input.airfields });
@@ -1154,7 +1156,7 @@ export const createForcesRun = (input = {}, from = null) => {
   // A day is its morning, the staffs' looks, and the rest of it (`step`).
   const morning = () => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);
-    // (The strikes whose day it is, the story's the day's moments gave among them: strikeFire.js.)
+    // (The strikes from outside whose day it is, after the day's moments: strikeFire.js.)
     if (run.strikes.length > 0) fireStrikes(run);
     index();
     direct(run);
