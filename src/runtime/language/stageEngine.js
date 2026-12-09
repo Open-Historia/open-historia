@@ -114,7 +114,8 @@ const finite = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const toBool = (value) => value === true || (typeof value === "number" && value !== 0);
 const radians = (degrees) => (degrees * Math.PI) / 180;
-const normalDirection = (degrees) => {
+// A direction in degrees as Scratch keeps one: -180 (exclusive) to 180, 90 is right; 270 is -90.
+export const normalDirection = (degrees) => {
   let d = finite(degrees, 90) % 360;
   if (d > 180) d -= 360;
   if (d <= -180) d += 360;
@@ -268,13 +269,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
   let carried = [];
   let toGameThisFrame = 0;
   let toModsThisFrame = 0;
-  // The player's gesture: whether the player clicked or pressed a key this frame. A game's own
-  // button is pressed (doNormalJob) only in such a frame, as a browser lets a page do what costs the
-  // player something only on their gesture, and each button at most once a frame: a script that
-  // presses the time skip forever presses it never, not thousands of times.
-  let gesture = false;
+  // The game's own buttons a script pressed this frame (doNormalJob). A mod presses them by itself, as
+  // the player would ("mods should be able to do this", the owner, 2026-12-08), each at most once a
+  // frame: a script that presses a button in a loop presses it once a frame, not thousands of times.
   let pressedThisFrame = new Set();
-  let refusalNoted = false;
   // "Stop all" ran in this frame: no more of its triggers start anything.
   let halted = false;
   let current = null;
@@ -844,12 +842,18 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     if (sprite.part || sprites.size >= MAX_STAGE_SPRITES) return;
     let name = clean(wantedName, 60);
     if (!name) {
-      do {
+      // "<original> copy <n>": the original's name is cut before the counter
+      // goes on, so the counter always survives, and a name taken (a sprite
+      // the mod named so) passes to the next number, each try paid for. A
+      // free name turns up within as many tries as there are sprites.
+      for (let tries = 0; tries <= MAX_STAGE_SPRITES && (!name || spriteOf(name)); tries += 1) {
         cloneCount += 1;
-        name = `${sprite.original} copy ${cloneCount}`.slice(0, 60);
-      } while (spriteOf(name));
+        const counter = ` copy ${cloneCount}`;
+        name = `${clean(sprite.original, 60 - counter.length)}${counter}`;
+        labour(PIXELS_PER_STEP);
+      }
     }
-    if (spriteOf(name)) return;
+    if (!name || spriteOf(name)) return;
     addSprite({ ...sprite, name, clone: true, original: sprite.original, say: "", follow: sprite.follow ? { ...sprite.follow } : null, map: sprite.map ? { ...sprite.map } : null, spot: null, spotAt: -1 });
     // Just under the sprite it was copied from, as Scratch puts a clone.
     labour(order.length);
@@ -1148,14 +1152,10 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
         place(sprite, x, y);
         break;
       }
-      // One of the game's own buttons does what it always does: only on the player's gesture, once a frame.
+      // One of the game's own buttons does what it always does, once a frame at most. (The player's way
+      // out is never pressed: runtime/ui/uiParts.js pressPart refuses it.)
       case "doNormalJob":
         if (!sprite.part || pressedThisFrame.has(sprite.part)) break;
-        if (!gesture) {
-          if (!refusalNoted) note(`${current?.entry?.key ?? "A script"}: a game button does its job only in a frame the player clicked or pressed a key in: "${sprite.name}" was not pressed.`);
-          refusalNoted = true;
-          break;
-        }
         pressedThisFrame.add(sprite.part);
         parts?.press?.(sprite.part);
         break;
@@ -1221,11 +1221,19 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       }
       case "askAndWait":
         if (asks.length >= 8) return null;
-        asks.push({ id, question: clean(args.question, 200) });
+        asks.push({ id, question: clean(args.question, 200), owner: current?.owner ?? "" });
         return { on: "ask", ask: id };
       default:
         return null;
     }
+  };
+  // The questions still asked: those a script still waits on. A script
+  // stopped (stop all, stop other scripts, its clone deleted, a message
+  // starting it again) leaves no question open behind it.
+  const closeOrphanedAsks = () => {
+    if (!asks.length) return;
+    const waited = new Set(threads.map((record) => (record.thread?.wait?.kind === "host" && record.thread.wait.on === "ask" ? record.thread.wait.ask : null)).filter((id) => id !== null));
+    asks = asks.filter((ask) => waited.has(ask.id));
   };
   const waitOver = (record) => {
     switch (record.on) {
@@ -1525,9 +1533,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       beginFrame();
       toGameThisFrame = 0;
       toModsThisFrame = 0;
-      gesture = false;
       pressedThisFrame = new Set();
-      refusalNoted = false;
       halted = false;
       readWorld();
       within(() => {
@@ -1557,10 +1563,7 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       beginFrame();
       toGameThisFrame = 0;
       toModsThisFrame = 0;
-      // The player clicked or pressed a key in this frame (a click on a sprite, the screen or a game button).
-      gesture = (Array.isArray(input.clicks) && input.clicks.length > 0) || (Array.isArray(input.pressed) && input.pressed.length > 0);
       pressedThisFrame = new Set();
-      refusalNoted = false;
       halted = false;
       rects = new Map();
       // The map may have moved: every place on it is asked again.
@@ -1658,8 +1661,12 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       if (type === "mod_message") queue(type, { from: clean(payload?.from, 80), text: clean(payload?.text, 600) });
     },
     // The question the player is asked now ({ id, question }), and their answer to it.
-    asking: () => asks[0] ?? null,
+    asking: () => {
+      closeOrphanedAsks();
+      return asks[0] ? { id: asks[0].id, question: asks[0].question } : null;
+    },
     answer(text) {
+      closeOrphanedAsks();
       const ask = asks.shift();
       if (!ask) return;
       typed = clean(text, 200);

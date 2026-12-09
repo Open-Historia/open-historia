@@ -51,6 +51,7 @@ import { scenarioModsOf } from "./scenarioMods.js";
 import { installedMod, loadModLibrary } from "../mods/modStore.js";
 import { setActiveGameMods } from "../mods/activeGameMods.js";
 import { getWorldPlaceIndex } from "../placeSearch.js";
+import { unseenEvents } from "../unseenEvents.js";
 
 // A program's words to the player: detail { kind: "toast" | "notice", title, text, source: { kind, name } }.
 export const PROGRAM_MESSAGE_EVENT = "oh:program-message";
@@ -102,6 +103,14 @@ const pageIo = () => ({
   regions: async (world) => filterToRenderedRegions(await loadRegionCatalog().catch(() => []), world),
   direction: () => getActiveWorldDirection(),
   markVoid: (by, detail) => markAchievementsVoid(by, detail),
+  // How many of the newest turn's events the player has not been shown yet.
+  unseenCount: (world) => {
+    try {
+      return unseenEvents.unseenFor(world)?.size ?? 0;
+    } catch {
+      return 0;
+    }
+  },
   events: typeof window !== "undefined" ? window : null,
 });
 
@@ -289,7 +298,7 @@ export const startProgramRuntime = (game = {}, { io: ioOverrides = null } = {}) 
     const direction = io.direction();
     const programEvents = Array.isArray(direction?.programEvents) ? direction.programEvents : [];
     session = createProgramSession({
-      game: { id: clean(game.id), seed: clean(game.id) },
+      game: { id: clean(game.id), seed: clean(game.id), shared: Boolean(game.shared) },
       programEvents,
       mods,
       scriptedEvents: [...(direction?.scriptedEvents ?? []), ...programEvents],
@@ -391,10 +400,12 @@ export const startProgramRuntime = (game = {}, { io: ioOverrides = null } = {}) 
       if (!session) return null;
       const docs = readings();
       if (!docs.world || !docs.game) return null;
+      // The newest skip's events not all shown yet: its finances are not either (financeReads.js).
+      const financeHidden = io.unseenCount(docs.world) > 0;
       const seen = stageSeen.get(modId);
-      if (seen && seen.world === docs.world && seen.game === docs.game && seen.events === docs.events && seen.chats === docs.chats) return seen.context;
-      const context = session.stageContext(docs, modId);
-      stageSeen.set(modId, { ...docs, context });
+      if (seen && seen.world === docs.world && seen.game === docs.game && seen.events === docs.events && seen.chats === docs.chats && seen.financeHidden === financeHidden) return seen.context;
+      const context = session.stageContext(docs, modId, { financeHidden });
+      stageSeen.set(modId, { ...docs, financeHidden, context });
       return context;
     },
   };

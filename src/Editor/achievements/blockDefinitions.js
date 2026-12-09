@@ -314,7 +314,8 @@ export const BLOCK_TEXT = Object.freeze({
   eraseDrawing: { blockLabel: "rub out the drawing {{name}}" },
   eraseAllDrawings: { blockLabel: "rub out every drawing" },
   strike: { blockLabel: "fly a strike from latitude {{fromLat}} longitude {{fromLon}} to latitude {{toLat}} longitude {{toLon}} in {{seconds}} seconds in {{colour}}" },
-  damageUnitsNear: { blockLabel: "air wings within {{km}} km of latitude {{lat}} longitude {{lon}} lose {{by}} strength" },
+  damageUnitsNear: { blockLabel: "units within {{km}} km of latitude {{lat}} longitude {{lon}} lose {{by}} strength" },
+  strikeForces: { blockLabel: "strike the {{hits}} of {{target}} for {{by}} strength, by {{striker}}, in {{days}} days" },
   // Blocks of the author's own.
   define: { blockLabel: "define the block {{name}} with the inputs {{params}}" },
   runBlock: { blockLabel: "run my block {{name}} with {{a}} {{b}} {{c}} {{d}}" },
@@ -491,8 +492,12 @@ export const OPTION_TEXT = Object.freeze({
   projectStatus: [ANY_OPTION, { value: "open", optionLabel: "under way" }, { value: "complete", optionLabel: "complete" }, { value: "failed", optionLabel: "failed" }, { value: "cancelled", optionLabel: "cancelled" }, { value: "planning", optionLabel: "planning" }, { value: "active", optionLabel: "active" }, { value: "stalled", optionLabel: "stalled" }, { value: "paused", optionLabel: "paused" }],
   eventImportance: [{ value: "minor", optionLabel: "minor" }, { value: "major", optionLabel: "major" }],
   // Who a public statement is made to (runtime/publicCommunications.js PUBLIC_AUDIENCES).
+  // What a strike hits (runtime/forces/strikeOrders.js STRIKE_HITS).
+  strikeHits: [{ value: "armies", optionLabel: "armies" }, { value: "fleets", optionLabel: "fleets" }, { value: "both", optionLabel: "armies and fleets" }],
   statementAudience: [{ value: "domestic", optionLabel: "its own people" }, { value: "foreign-public", optionLabel: "another country's people" },
     { value: "worldwide", optionLabel: "the whole world" }, { value: "institution", optionLabel: "an institution" }],
+  // What kind of loan was taken (achievements/worldFacts.js facts.loans `kind`).
+  loanKind: [{ value: "market", optionLabel: "from the market" }, { value: "recorded", optionLabel: "from the historical record" }, { value: "project", optionLabel: "to finance projects" }],
   // The treaty types (Game/AI/nativeDiplomaticDirector.js AGREEMENT_TYPE_VALUES; the test holds them alike).
   treatyType: [ANY_OPTION, { value: "alliance", optionLabel: "alliance" }, { value: "mutual_defense", optionLabel: "mutual defence" }, { value: "guarantee", optionLabel: "guarantee" },
     { value: "non_aggression", optionLabel: "non-aggression pact" }, { value: "friendship_consultation", optionLabel: "friendship and consultation" },
@@ -602,7 +607,7 @@ const FAMILY_OF_STATEMENT = Object.freeze({
   waitSeconds: "control", forever: "control", repeatUntil: "control",
   goToPlace: "onMap", setAltitude: "onMap", changeLongitude: "onMap", changeLatitude: "onMap", goToCountry: "onMap", goToRegion: "onMap",
   leaveMap: "onMap", pointTowardsPlace: "onMap", flyTo: "onMap", lookAt: "onMap", drawLine: "onMap", drawCircle: "onMap",
-  paintRegion: "onMap", paintCountry: "onMap", eraseDrawing: "onMap", eraseAllDrawings: "onMap", strike: "onMap", damageUnitsNear: "actions",
+  paintRegion: "onMap", paintCountry: "onMap", eraseDrawing: "onMap", eraseAllDrawings: "onMap", strike: "onMap", damageUnitsNear: "actions", strikeForces: "actions",
 });
 export const familyOfValue = (op) => FAMILY_OF_VALUE[op] ?? "values";
 export const familyOfStatement = (op) => FAMILY_OF_STATEMENT[op] ?? "control";

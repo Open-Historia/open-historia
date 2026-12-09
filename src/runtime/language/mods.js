@@ -42,7 +42,7 @@
 import { checkProgram, programHash } from "./check.js";
 import { programWrites } from "./writes.js";
 import { ACHIEVEMENT_ICONS } from "../achievements/definitions.js";
-import { ANCHORS, mapPlace } from "./stageEngine.js";
+import { ANCHORS, mapPlace, normalDirection } from "./stageEngine.js";
 import { UI_PARTS, uiPart } from "../ui/uiParts.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -331,7 +331,10 @@ export const normalizeMod = (raw) => {
     list(rows).slice(0, MOD_LIMITS.sounds).forEach((row, index) => {
       const soundName = clean(row?.name, MOD_LIMITS.partName);
       const sound = isRecord(row) ? modSoundOf(row.sound) : "";
-      if (!soundName || !sound || names.has(soundName.toLowerCase())) return void problems.push(problem([...path, index], "bad-sound"));
+      // Each said as it is: a sound with no name, two of one name, a file that is no sound.
+      if (!soundName) return void problems.push(problem([...path, index, "name"], "bad-sound-name"));
+      if (names.has(soundName.toLowerCase())) return void problems.push(problem([...path, index, "name"], "duplicate-sound", soundName));
+      if (!sound) return void problems.push(problem([...path, index], "bad-sound"));
       names.add(soundName.toLowerCase());
       pictureChars += sound.length;
       out.push({ name: soundName, sound });
@@ -370,7 +373,7 @@ export const normalizeMod = (raw) => {
           x: finiteOr(row.x, 0, -10000, 10000),
           y: finiteOr(row.y, 0, -10000, 10000),
           size: finiteOr(row.size, 100, 1, 1000),
-          direction: finiteOr(row.direction, 90, -180, 180),
+          direction: normalDirection(row.direction ?? 90),
           shown: row.shown !== false,
           costumes,
           costume: finiteOr(Math.floor(Number(row.costume)), 1, 1, Math.max(1, costumes.length)),
@@ -396,7 +399,7 @@ export const normalizeMod = (raw) => {
           x: finiteOr(row.x, 0, -10000, 10000),
           y: finiteOr(row.y, 0, -10000, 10000),
           size: finiteOr(row.size, 100, 1, 1000),
-          direction: finiteOr(row.direction, 90, -180, 180),
+          direction: normalDirection(row.direction ?? 90),
           shown: row.shown !== false,
           costumes: partPictures,
           // Counted from 1 over the game's own look and then the mod's pictures.

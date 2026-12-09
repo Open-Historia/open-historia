@@ -275,12 +275,19 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
 
   facts.events = new Map(list(events).filter((event) => clean(event?.id)).map((event) => [clean(event.id), event]));
   // Public statements a government made: the events the game writes for them (runtime/publicCommunications.js
-  // planPublicPublication), told by their record, never their words: who made it, and to whom.
+  // planPublicPublication), told by their record, never their words: who made it, and to whom. Only
+  // a statement that is final: the player may withdraw one until the next time skip takes it in
+  // (publicCommunications.js canCancelPublicStatement: made today, and not yet heard by a skip), and
+  // a withdrawn one leaves no trace in the history, so it is never counted, nor heard as made.
   facts.statements = new Map();
+  const lastSkip = list(w.simulationHistory).find((row) => row?.mode === "jump" || row?.mode === "auto");
+  const statementCursor = Number.isSafeInteger(w.publicStatementCursor) ? w.publicStatementCursor : 0;
+  const heardFrom = Math.max(Number(lastSkip?.round) || 0, statementCursor);
+  const withdrawable = (event, row) => clean(event.date) === date && Number.isSafeInteger(row.round) && row.round >= heardFrom && row.round <= facts.round && !event.audience?.length;
   for (const [id, event] of facts.events) {
     const row = event?.source === PUBLICATION_SOURCE && isRecord(event.publicStatement) ? event.publicStatement : null;
     const country = clean(toCountryName(clean(row?.polity)));
-    if (!country) continue;
+    if (!country || withdrawable(event, row)) continue;
     const audience = lower(row.audience?.kind);
     const target = clean(row.audience?.target);
     // The country or institution it was made to, by its name ("" for its own people or the whole world).
@@ -288,7 +295,10 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
     facts.statements.set(id, { country, audience: STATEMENT_AUDIENCES.includes(audience) ? audience : "", to });
   }
   // Loans a government took: the financing agreements it signed (runtime/projectFinance.js, an "authorize"
-  // receipt each), as the Government Finances page lists them.
+  // receipt each), as the Government Finances page lists them. Of three kinds (`kind`): "market" (borrowed
+  // from the domestic or international market), "recorded" (a loan from the historical record, with
+  // the date its contract was made) and "project" (a lender financing projects, repaid from their
+  // allowance). Its years run from the contract's date, for a recorded loan booked later.
   facts.loans = new Map();
   for (const receipt of list(w.projectFinance?.receipts)) {
     if (receipt?.type !== "authorize" || !clean(receipt.facilityId)) continue;
@@ -296,7 +306,8 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
     if (!country) continue;
     const kind = lower(receipt.lenderKind);
     const lender = kind === "polity" ? clean(toCountryName(clean(receipt.lenderId))) : kind === "institution" ? clean(institutionName(w, receipt.lenderId)) : "";
-    const days = diffGameDays(clean(receipt.date), clean(receipt.maturity));
+    const recorded = Boolean(clean(receipt.contractDate));
+    const days = diffGameDays(clean(receipt.contractDate) || clean(receipt.date), clean(receipt.maturity));
     facts.loans.set(clean(receipt.facilityId), {
       country,
       // Millions of 2026 US dollars (cents in the ledger), a percentage a year, whole years.
@@ -304,6 +315,7 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
       interest: Math.round(Number(receipt.annualRateBps) || 0) / 100,
       years: Number.isFinite(days) ? Math.max(0, Math.round(days / 365)) : 0,
       fromMarket: kind === "market",
+      kind: recorded ? "recorded" : kind === "market" ? "market" : "project",
       lender,
     });
   }

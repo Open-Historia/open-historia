@@ -995,7 +995,13 @@ export const isReservedPart = (id) => RESERVED.has(String(id ?? ""));
 
 const ATTRIBUTE = "data-oh-part";
 const STYLE_ID = "oh-part-overrides";
-const LAYOUT_KEY = "oh:ui-part-layout";
+// (Its first version could hold a part where a mod had moved it, or the box around it: dropped unread.)
+const LAYOUT_KEY = "oh:ui-part-layout:2";
+const OLD_LAYOUT_KEY = "oh:ui-part-layout";
+// How long a part a mod stopped changing is let settle (the game's buttons ease every change) before it is noted again.
+const SETTLE_MS = 2000;
+// The parts a mod stopped changing, and when.
+let released = new Map();
 // Set once the player has opened the mod editor's sprites board on this device: only then are the
 // game's parts noted for it (rememberLayout).
 const BOARD_OPENED_KEY = "oh:ui-part-board-opened";
@@ -1067,8 +1073,15 @@ export const pressAt = (element, x, y) => {
   }
   return true;
 };
-// Whether an event is one the page is handing on now (pressAt), not the player's own.
-export const handedOn = () => handing;
+// Whether an event is one the page is handing on now, not the player's own: a click passed on to
+// what lies under a see-through sprite (pressAt), or a mod pressing a game button by itself
+// (pressPart: doNormalJob). Neither is held for a sprite, nor counted as the player's.
+export const handedOn = () => handing || pressing;
+
+// Whether an event was made by the pointer, at its point: a click made by the keyboard (or by a
+// script) has no point of its own (its clientX and clientY are the screen's corner), only the
+// element it was made on.
+const madeByPointer = (event) => (event.type !== "click" && event.type !== "dblclick" && event.type !== "auxclick") || (event.detail ?? 0) > 0;
 
 // Whether a mod's sprites may change how a part stands and what a click on it does: a part of the
 // list, and not one of the player's way out, nor one holding one (`holds(id)`: the page looks).
@@ -1078,7 +1091,9 @@ export const modMayChange = (id, holds = () => false) => Boolean(uiPart(id)) && 
 const ruleFor = (part) => {
   const selector = `[${ATTRIBUTE}="${part.part}"]`;
   const own = [];
-  if (part.shown === false) own.push("display: none !important");
+  // Hidden, it keeps its place, as a sprite does: what stands beside it does not close the gap (the editor's
+  // stage, which draws every part where it is, could not show that).
+  if (part.shown === false) own.push("visibility: hidden !important");
   if (part.x || part.y) own.push(`translate: ${Math.round(part.x)}px ${Math.round(-part.y)}px`);
   if (part.size && part.size !== 100) own.push(`scale: ${part.size / 100}`);
   if (part.direction !== undefined && part.direction !== 90) own.push(`rotate: ${part.direction - 90}deg`);
@@ -1098,6 +1113,77 @@ const ruleFor = (part) => {
   return own.length ? `${selector} { ${own.join("; ")}; }\n${rules}` : rules;
 };
 
+// --- a part moved off what it stood on takes that ground with it -------------------------------
+// Many of the game's buttons are near see-through: what the player sees of one is the dark glass
+// of what holds it (the dock behind Diplomacy, Actions and Rostra). Moved out of that, over the
+// map, it would all but vanish, though the editor (on its dark stage) showed it whole. So a part a
+// mod moves past the edge of the nearest box that paints anything behind it is given that box's
+// ground under its own: the box's colour with its own laid over it, as the page lays them, and the
+// box's blur. Only that box's: what shows through it on the screen is not its parents' (the dock's
+// parent is the whole screen, painted under the map, not over it). Inside its box a part is left as
+// it is (it already stands on that ground).
+
+// "rgb(1, 2, 3)" / "rgba(1, 2, 3, 0.5)" → [r, g, b, a], or null.
+export const rgbaOf = (text) => {
+  const match = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(String(text ?? "").trim());
+  if (!match) return null;
+  const alpha = match[4] === undefined ? 1 : match[4].endsWith("%") ? Number.parseFloat(match[4]) / 100 : Number(match[4]);
+  const rgba = [Number(match[1]), Number(match[2]), Number(match[3]), alpha];
+  return rgba.every(Number.isFinite) ? rgba : null;
+};
+// `top` laid over `bottom` (both [r, g, b, a]), as the page composes them.
+export const layOver = (top, bottom) => {
+  const alpha = top[3] + bottom[3] * (1 - top[3]);
+  if (alpha <= 0) return [0, 0, 0, 0];
+  const channel = (index) => (top[index] * top[3] + bottom[index] * bottom[3] * (1 - top[3])) / alpha;
+  return [channel(0), channel(1), channel(2), alpha];
+};
+const cssOf = ([r, g, b, a]) => `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Math.round(a * 1000) / 1000})`;
+const MOST_GROUND_LAYERS = 12;
+
+/**
+ * The ground a part stands on: { colour: [r, g, b, a] (the part's own background laid over that of
+ * the nearest ancestor that paints anything), backdrop: that ancestor's blur or "", box: its
+ * rectangle } — or null where nothing behind it paints, or its own face is solid.
+ * `styleOf(element)` and `rectOf(element)` are the page's (getComputedStyle,
+ * getBoundingClientRect), handed in so this is tested without one.
+ */
+export const groundOf = (element, { styleOf, rectOf }) => {
+  const own = rgbaOf(styleOf(element)?.backgroundColor) ?? [0, 0, 0, 0];
+  if (own[3] >= 0.99) return null;
+  let at = element?.parentElement ?? null;
+  for (let step = 0; at && step < MOST_GROUND_LAYERS; step += 1, at = at.parentElement) {
+    const style = styleOf(at);
+    const layer = rgbaOf(style?.backgroundColor);
+    const blur = String(style?.backdropFilter || style?.webkitBackdropFilter || "");
+    const blurred = Boolean(blur) && blur !== "none";
+    if (!(layer && layer[3] > 0) && !blurred) continue;
+    return { colour: layer && layer[3] > 0 ? layOver(own, layer) : own, backdrop: blurred ? blur : "", box: rectOf(at) };
+  }
+  return null;
+};
+// Whether a box ({ left, top, width, height }) lies wholly inside another (a pixel's slack).
+const inside = (box, outer) => box.left >= outer.left - 1 && box.top >= outer.top - 1 && box.left + box.width <= outer.left + outer.width + 1 && box.top + box.height <= outer.top + outer.height + 1;
+
+/**
+ * The rule that gives a moved part its ground, or "" — where it stands now is worked out from its
+ * box less the move it shows at this moment (a move may still be sliding: the game's buttons ease
+ * every change), plus the move the mod asks for.
+ */
+export const groundRule = (part, element, { styleOf, rectOf }) => {
+  if (!element || !(part?.x || part?.y) || part.picture || part.tint || part.shown === false) return "";
+  const ground = groundOf(element, { styleOf, rectOf });
+  if (!ground) return "";
+  const now = rectOf(element);
+  const showing = String(styleOf(element)?.translate ?? "none").match(/-?[\d.]+(?=px)/g)?.map(Number) ?? [];
+  const home = { left: now.left - (showing[0] || 0), top: now.top - (showing[1] || 0), width: now.width, height: now.height };
+  const there = { ...home, left: home.left + Math.round(part.x), top: home.top - Math.round(part.y) };
+  if (inside(there, ground.box)) return "";
+  const backdrop = ground.backdrop && /^[a-z0-9(),.\s%-]+$/i.test(ground.backdrop) ? `; backdrop-filter: ${ground.backdrop}; -webkit-backdrop-filter: ${ground.backdrop}` : "";
+  return `[${ATTRIBUTE}="${part.part}"] { background-color: ${cssOf(ground.colour)} !important${backdrop}; }\n`;
+};
+const PAGE_GROUND = typeof window === "undefined" ? null : { styleOf: (element) => window.getComputedStyle(element), rectOf: (element) => element.getBoundingClientRect() };
+
 // The style sheet for what the mods' sprites say of the parts: only parts of the list a mod may change.
 export const partRules = (parts = [], holds = () => false) => (Array.isArray(parts) ? parts : []).filter((part) => modMayChange(part?.part, holds)).map(ruleFor).join("");
 // Whether a part (as the page has it now) holds one of the player's way out: hiding or moving it would take that too.
@@ -1109,8 +1195,15 @@ export const applyParts = (parts = []) => {
   // (The page is asked whether a part holds the way out only for a part a sprite would change.)
   const allowed = (Array.isArray(parts) ? parts : []).filter((part) => modMayChange(part?.part) && !(ruleFor(part) && holdsReserved(part.part)));
   applied = new Map(allowed.map((part) => [part.part, part]));
+  const before = changed;
   changed = new Set(allowed.filter((part) => ruleFor(part)).map((part) => part.part));
-  const css = partRules(allowed);
+  // (A part a mod stops changing slides home for a moment: it is not noted meanwhile, rememberLayout.)
+  const now = Date.now();
+  for (const id of before) if (!changed.has(id)) released.set(id, now);
+  for (const id of changed) released.delete(id);
+  // (A part moved off what holds it takes that ground along: groundRule.)
+  const grounds = PAGE_GROUND ? allowed.map((part) => groundRule(part, elementOf(part.part), PAGE_GROUND)).join("") : "";
+  const css = partRules(allowed) + grounds;
   let style = document.getElementById(STYLE_ID);
   if (!css) {
     style?.remove();
@@ -1125,13 +1218,17 @@ export const applyParts = (parts = []) => {
 };
 
 // Clicks on the parts in `ids` go to `onClick(id, { x, y })` instead of the button; never a click
-// on one of the player's way out, nor one inside it. Returns the function that stops it.
+// on one of the player's way out, nor one inside it, nor one at a point where one of them lies
+// (a part a mod moved over it: guardReservedParts hands that click to the way out). Returns the
+// function that stops it.
 export const watchPartClicks = (ids, onClick) => {
   if (typeof document === "undefined") return () => {};
   const watched = new Set((Array.isArray(ids) ? ids : []).filter((id) => modMayChange(id)));
   if (!watched.size) return () => {};
   const listener = (event) => {
     if (pressing || event.target?.closest?.(RESERVED_SELECTOR)) return;
+    // (What lies at the point of a click the pointer made; one by the keyboard is its target's alone, above.)
+    if (madeByPointer(event) && reservedAt(event.clientX, event.clientY)) return;
     const element = event.target?.closest?.(`[${ATTRIBUTE}]`);
     const id = element?.getAttribute(ATTRIBUTE);
     if (!id || !watched.has(id)) return;
@@ -1158,13 +1255,18 @@ export const reservedAt = (x, y) => {
   return document.elementsFromPoint(x, y).find((element) => element.closest?.(RESERVED_SELECTOR)) ?? null;
 };
 // The player's way out is never covered by a mod: a press on a mod's sprite, or on a part a mod
-// moved, where one of those parts lies under it goes to that part instead. Returns the function that stops it.
+// moved, where one of those parts lies under it goes to that part instead. It listens on the
+// window, in the capture phase, so it hears a press before any listener of the document (a
+// mod's scripted buttons' among them, whatever order they were added in) can take it.
+// Returns the function that stops it.
 export const guardReservedParts = () => {
-  if (typeof document === "undefined") return () => {};
+  if (typeof document === "undefined" || typeof window === "undefined") return () => {};
   const guard = (event) => {
     if (handedOn(event)) return;
     const target = event.target;
     if (!target?.closest || target.closest(RESERVED_SELECTOR) || !byMod(target)) return;
+    // (A click by the keyboard was made on the part itself, never on what lies at the screen's corner.)
+    if (!madeByPointer(event)) return;
     const under = reservedAt(event.clientX, event.clientY);
     if (!under) return;
     event.preventDefault();
@@ -1172,9 +1274,9 @@ export const guardReservedParts = () => {
     if (event.type === "click") pressAt(under, event.clientX, event.clientY);
   };
   const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
-  for (const type of types) document.addEventListener(type, guard, true);
+  for (const type of types) window.addEventListener(type, guard, true);
   return () => {
-    for (const type of types) document.removeEventListener(type, guard, true);
+    for (const type of types) window.removeEventListener(type, guard, true);
   };
 };
 
@@ -1211,19 +1313,28 @@ export const whenIdle = (work, most = 2000) => {
 // the page is idle; written only when something changed.
 export const rememberLayout = () => {
   if (typeof document === "undefined") return;
+  // Only the game as it made itself is noted: never a part a mod changes, nor one inside it (a part inside one
+  // it moved is moved too), nor one still sliding back from a change. Every other part is, mods or none.
+  const now = Date.now();
+  for (const [id, at] of released) if (now - at >= SETTLE_MS) released.delete(id);
+  const unsettled = [...changed, ...released.keys()].map((id) => `[${ATTRIBUTE}="${id}"]`).join(", ");
+  const untouched = (element) => Boolean(element) && (!unsettled || !element.closest(unsettled));
+  try {
+    globalThis.localStorage?.removeItem(OLD_LAYOUT_KEY);
+  } catch { /* nothing kept */ }
   const width = window.innerWidth;
   const height = window.innerHeight;
   if (width < 900) return;
   const boxes = {};
   for (const element of document.querySelectorAll(`[${ATTRIBUTE}]`)) {
     const id = element.getAttribute(ATTRIBUTE);
-    if (!BY_ID.has(id) || boxes[id] || applied.has(id)) continue;
+    if (!BY_ID.has(id) || boxes[id] || !untouched(element)) continue;
     const box = element.getBoundingClientRect();
     if (onScreen(box, width, height)) boxes[id] = [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)];
   }
   if (!Object.keys(boxes).length) return;
   // And how each looks, a few at a time: the editor draws the game's parts as the game does.
-  rememberLooks({ known: (id) => BY_ID.has(id), skip: (id) => applied.has(id) });
+  rememberLooks({ known: (id) => BY_ID.has(id), skip: (id) => !untouched(elementOf(id)) });
   try {
     const kept = localStorage.getItem(LAYOUT_KEY);
     const before = JSON.parse(kept || "null");
@@ -1235,11 +1346,18 @@ export const rememberLayout = () => {
   }
 };
 
+// The window's size where there is one (the editor runs in the game's window), or null.
+const currentScreen = () => {
+  const width = Number(globalThis.window?.innerWidth);
+  const height = Number(globalThis.window?.innerHeight);
+  return width >= 320 && height >= 240 ? { width: Math.round(width), height: Math.round(height) } : null;
+};
+
 // The board's parts: [{ id, name, group, box: [left, top, width, height], look }] on a board of
 // { width, height }. Each part is where, and as, this device's game last showed it; one this
 // device has not seen is as the look the game ships with (`shipped`: readShippedLooks) shows it;
 // one in neither keeps its usual place and has no look.
-export const boardLayout = (shipped = null) => {
+export const boardLayout = (shipped = null, screen = currentScreen()) => {
   let seen = null;
   try {
     seen = JSON.parse(globalThis.localStorage?.getItem(LAYOUT_KEY) || "null");
@@ -1247,10 +1365,12 @@ export const boardLayout = (shipped = null) => {
     seen = null;
   }
   const real = seen && Number(seen.width) >= 900 && Number(seen.height) >= 500 && seen.boxes && typeof seen.boxes === "object";
-  const width = real ? Number(seen.width) : shipped?.width ?? 1280;
-  const height = real ? Number(seen.height) : shipped?.height ?? 720;
+  // The player's own screen: the editor is in the window the game is played in, so the stage is that window's
+  // size, and a part moved so many pixels on the stage is moved as far, and as far from the edges, in a game.
+  const width = screen?.width ?? (real ? Number(seen.width) : shipped?.width ?? 1280);
+  const height = screen?.height ?? (real ? Number(seen.height) : shipped?.height ?? 720);
   const own = real ? storedLooks() : null;
-  const ownLooks = own && own.width === width && own.height === height ? own.looks : {};
+  const ownLooks = own && own.width === Number(seen.width) && own.height === Number(seen.height) ? own.looks : {};
   // A place noted on another size of screen, measured from the nearest corner of this one.
   const carried = ([left, top, w, h], fromWidth, fromHeight) => [left + w / 2 > fromWidth / 2 ? width - (fromWidth - left) : left, top + h / 2 > fromHeight / 2 ? height - (fromHeight - top) : top, w, h];
   return {
@@ -1259,7 +1379,7 @@ export const boardLayout = (shipped = null) => {
     measured: Boolean(real),
     parts: UI_PARTS.map((part) => {
       const box = real && Array.isArray(seen.boxes[part.id]) && seen.boxes[part.id].length === 4 ? seen.boxes[part.id].map(Number) : null;
-      if (box) return { ...part, box, seen: true, look: ownLooks[part.id] ?? null };
+      if (box) return { ...part, box: carried(box, Number(seen.width), Number(seen.height)), seen: true, look: ownLooks[part.id] ?? null };
       const usual = shipped?.boxes?.[part.id];
       const look = shipped?.looks?.[part.id] ?? null;
       if (usual) return { ...part, box: carried(usual, shipped.width, shipped.height), seen: true, look };

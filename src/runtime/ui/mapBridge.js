@@ -178,12 +178,27 @@ export const paintedRegions = (byMod, idsOf) => {
 
 let live = null;
 let host = null;
+const defaultClock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 // Whether the player has the map in hand now (dragging, zooming, turning it): no mod moves the camera then.
 let playerMoving = false;
+// When the player last touched the map (a press, a drag, the wheel, a pinch, a move of theirs, its
+// glide after a fling), by the registered map's clock.
+let playerTouchedAt = -Infinity;
+// Whether a move of the camera the game itself began (search's "go to", a jump to an event) is under
+// way: no mod cuts it off.
+let gameMoving = false;
+// The map's events that begin a move of the player's own when they come from an event of the page
+// (the move lasts until the map stands still), and those that are only a touch of it (a press, a
+// wheel turn: a press with no drag never ends in a stand-still).
 const GRAB_EVENTS = ["dragstart", "zoomstart", "rotatestart", "pitchstart"];
+const TOUCH_EVENTS = ["mousedown", "touchstart", "wheel"];
 export const playerMovingMap = () => playerMoving;
 // The least time between two moves of the camera by one mod (lookAt, flyTo), in milliseconds.
 export const CAMERA_GAP_MS = 500;
+// How long after the player's last touch of the map no mod moves the camera, in milliseconds:
+// counted from the player's last input (not from the map standing still), so a script that looks
+// somewhere forever cannot snap the view back as soon as the player lets go.
+export const PLAYER_QUIET_MS = 4000;
 const mapListeners = new Set();
 const moveListeners = new Set();
 const clickListeners = new Set();
@@ -224,16 +239,35 @@ export const setModDrawings = (modId, drawings) => {
  * The game's map is here. `map`: the MapLibre map; `whatIsAt(point)`: the names of the country and the
  * region under a point of the map ({ country, region }, "" over the sea). Returns the call that takes it away.
  */
-export const registerModMap = (map, { whatIsAt = null } = {}) => {
-  const entry = { map, whatIsAt };
-  const moved = () => tell(moveListeners);
-  // The player's own hand on the map (a drag, a wheel or a pinch: what comes from an event of the
-  // page), until the map stands still again. No mod moves the camera meanwhile.
-  const grabbed = (event) => {
-    if (event?.originalEvent || event?.type === "dragstart") playerMoving = true;
+export const registerModMap = (map, { whatIsAt = null, clock = defaultClock } = {}) => {
+  const entry = { map, whatIsAt, clock };
+  // The player's own hand on the map (a press, a drag, a wheel or a pinch: what comes from an event
+  // of the page), until the map stands still again, and PLAYER_QUIET_MS after their last input.
+  const touched = () => {
+    playerTouchedAt = clock();
   };
-  const stood = () => {
+  const grabbed = (event) => {
+    if (!event?.originalEvent && event?.type !== "dragstart") return;
+    playerMoving = true;
+    touched();
+  };
+  const pressed = (event) => {
+    if (event?.originalEvent) touched();
+  };
+  const moved = (event) => {
+    if (event?.originalEvent) touched();
+    tell(moveListeners);
+  };
+  const resized = () => tell(moveListeners);
+  // A move with no event of the page and not a mod's: the game's own.
+  const started = (event) => {
+    if (event?.originalEvent) grabbed(event);
+    else if (!event?.ohModCamera) gameMoving = true;
+  };
+  const stood = (event) => {
+    if (event?.originalEvent) touched();
     playerMoving = false;
+    gameMoving = false;
   };
   const clicked = (event) => {
     if (!clickListeners.size || !event?.lngLat) return;
@@ -245,22 +279,29 @@ export const registerModMap = (map, { whatIsAt = null } = {}) => {
   };
   live = entry;
   playerMoving = false;
+  gameMoving = false;
+  playerTouchedAt = -Infinity;
   map.on("move", moved);
-  map.on("resize", moved);
+  map.on("resize", resized);
+  map.on("movestart", started);
   // Beside the game's own answer to the click, never in its place.
   map.on("click", clicked);
   for (const type of GRAB_EVENTS) map.on(type, grabbed);
+  for (const type of TOUCH_EVENTS) map.on(type, pressed);
   map.on("moveend", stood);
   tell(mapListeners);
   return () => {
     map.off("move", moved);
-    map.off("resize", moved);
+    map.off("resize", resized);
+    map.off("movestart", started);
     map.off("click", clicked);
     for (const type of GRAB_EVENTS) map.off(type, grabbed);
+    for (const type of TOUCH_EVENTS) map.off(type, pressed);
     map.off("moveend", stood);
     if (live !== entry) return;
     live = null;
     playerMoving = false;
+    gameMoving = false;
     host?.remove();
     host = null;
     tell(mapListeners);
@@ -305,14 +346,18 @@ const TRUSTED_PX = 24;
  * The `map` a stage engine takes, over the live map. `placeOf(kind, name)`: where a country or a region
  * is ({ lat, lon } | null); `reduceMotion()`: the player wants no flying; `clock()`: milliseconds.
  * flyTo and lookAt take who asks (a mod's id) last: one mod moves the camera at most once every
- * CAMERA_GAP_MS, and no mod moves it while the player has the map in hand; a move refused is
- * nothing (flyTo takes 0 seconds), so a script that looks somewhere forever never holds the map.
+ * CAMERA_GAP_MS; no mod moves it while the player has the map in hand, nor for PLAYER_QUIET_MS
+ * after the player's last input on it, nor while a move the game itself began is under way; a move
+ * refused is nothing (flyTo takes 0 seconds), so a script that looks somewhere forever never holds
+ * the map.
  */
 export const createMapBridge = ({ placeOf = () => null, reduceMotion = () => false, clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now()) } = {}) => {
   // When each mod last moved the camera.
   const movedAt = new Map();
   const cameraFree = (who) => {
-    if (playerMoving) return false;
+    if (playerMoving || gameMoving) return false;
+    const touchedClock = live?.clock ?? clock;
+    if (touchedClock() - playerTouchedAt < PLAYER_QUIET_MS) return false;
     const at = clock();
     const key = String(who ?? "");
     if (movedAt.has(key) && at - movedAt.get(key) < CAMERA_GAP_MS) return false;

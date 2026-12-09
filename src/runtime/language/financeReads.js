@@ -6,9 +6,14 @@
 //
 // Only the books the game shows the player: those of the player's own country.
 // The game shows no other government's (the Treasury card calls them
-// classified), and none in a shared game (nationalTreasuryView.js), so neither
-// does a program: another country's is none, as a figure a sheet lacks is none.
-// The same for a game without money, and for a Treasury not opened yet.
+// classified), and none in a shared game (nationalTreasuryView.js, `shared`),
+// so neither does a program: another country's is none, as a figure a sheet
+// lacks is none. The same for a game without money, and for a Treasury not
+// opened yet. And, as the Treasury card and the Projects panel hide every
+// figure while the newest time skip's events are still being shown (its money
+// settles all at once, before the reveal), `hidden` says none meanwhile: the
+// sprites' reads (on the screen beside the card) pass it; a game side's
+// programs run once the turn lands, as the rest of the world they read.
 //
 // Money is in millions of 2026 US dollars, the game's own accounting unit,
 // whatever currency the player has the figures shown in; rates and budget lines
@@ -44,7 +49,9 @@ const sum = (rows, select) => rows.reduce((total, row) => {
 
 // The reads, over one reading: `world` the world as it stands, `game` the game document (the
 // player's country and the date).
-export const createFinanceReader = ({ world = {}, game = null } = {}) => {
+// `shared`: a shared game (no books at all); `hidden`: the newest time skip's events are not all
+// shown yet (no books until they are).
+export const createFinanceReader = ({ world = {}, game = null, shared = false, hidden = false } = {}) => {
   const memo = new Map();
   // The books of `country` as the player sees them, or null where the game shows none.
   const booksOf = (country) => {
@@ -52,7 +59,7 @@ export const createFinanceReader = ({ world = {}, game = null } = {}) => {
     if (memo.has(key)) return memo.get(key);
     let books = null;
     try {
-      const view = game && key ? nationalTreasuryView(world, game, { target: country }) : null;
+      const view = game && key && !hidden ? nationalTreasuryView(world, game, { target: country, shared: Boolean(shared) }) : null;
       if (view?.owner && view.status !== "nonmonetary") {
         const facilities = projectFinanceSnapshot(world?.projectFinance, game.gameDate).filter((row) => row?.terms?.borrower === view.owner);
         books = { view, facilities };

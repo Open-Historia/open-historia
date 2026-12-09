@@ -837,7 +837,7 @@ const ForcesLayers = () => {
           {/* A fleet: a counter of its own, larger, its edge the colour of the sea; worn down it fades. Seen from further off
               than a formation, as a fleet is the more there is of it. (Among the counters, still or moving: a fleet that
               sails in a run being played goes with the moving, as smoothly as a formation marches.) */}
-          {/* Fleets in harbour, stacked: one counter a harbour on the harbour's square (SeaAirMarks.jsx), with the edge
+          {/* Fleets in harbour, stacked: one counter a harbour where the harbour is (no square under it), with the edge
               of another under it for a stack of more than one, and how many on its face. */}
           <Layer
             id={`forces-fleets-stack${suffix}`}

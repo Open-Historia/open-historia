@@ -66,3 +66,22 @@ test("a kept block put into a program takes a name free in any case, and one the
   const named = withMyBlock({ format: "oh-mod-program", version: 1, variables: [], scripts: [{ when: { trigger: "turn" }, do: [{ op: "runBlock", name: long }] }], blocks: [{ name: long, params: [], do: [] }] }, { name: long, params: [], do: [], kind: "mod" });
   assert.equal(checkProgram(named, { kind: "mod" }).ok, true, JSON.stringify(checkProgram(named, { kind: "mod" }).problems));
 });
+
+// Review of 2026-12-08: "Add to this program" in the text view printed the whole program anew over
+// the player's text, and dropped what did not read yet.
+test("a kept block put into a program written as text goes at the end of the text as it stands", async () => {
+  const { textWithMyBlock } = await import("./myBlocks.js");
+  const program = checkProgram(parseProgramText("var n = 0\nwhen turn {\n  n += 1\n}", { kind: "mod" }).program, { kind: "mod" }).program;
+  const unread = "var n = 0\nwhen turn {\n  n += \n";
+  const kept = { name: "bump", params: ["by"], do: [{ op: "changeVar", name: "n", by: { op: "param", name: "by" } }] };
+  const text = textWithMyBlock(unread, program, kept);
+  assert.ok(text.startsWith("var n = 0\nwhen turn {\n  n +="), "what the player wrote is kept, as written");
+  assert.match(text, /define bump\(by\) \{\n {2}n \+= by\n\}\n$/u);
+  // Once the player's text reads, the whole reads back with the block in it.
+  const fixed = textWithMyBlock("var n = 0\nwhen turn {\n  n += 1\n}", program, kept);
+  const back = checkProgram(parseProgramText(fixed, { kind: "mod" }).program, { kind: "mod" });
+  assert.equal(back.ok, true, JSON.stringify(back.problems));
+  assert.deepEqual(back.program.blocks.map((block) => block.name), ["bump"]);
+  // A block that cannot go in leaves the text alone.
+  assert.equal(textWithMyBlock(unread, program, { name: "<bad>", params: [], do: [] }), unread);
+});

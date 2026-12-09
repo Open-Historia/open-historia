@@ -103,6 +103,45 @@ const NEW_UPDATES = [
     ],
   },
   {
+    // Mods' strikes reach armies and fleets through the war engine's own rules, and mods press the game's buttons by
+    // themselves again (2026-12-08).
+    id: "2026-12-mod-strikes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Mods can strike armies and fleets",
+        items: [
+          "A mod's strike now hits the armies and fleets where it lands, not only air wings, when time next passes.",
+          "Mods can strike the armies, the fleets or both of a unit, a region or a country, now or some days later.",
+          "Strikes follow the war's own rules: troops dug in lose less, worn-down troops fall back, and wrecked fleets sink.",
+          "Mods can press the game's buttons by themselves again, such as the time skip, without waiting for your click.",
+        ],
+      },
+    ],
+  },
+  {
+    // The fixes from the review of the mods' sprites, editors and new reads (2026-12-08): what a player would notice of them.
+    id: "2026-12-mod-fixes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Mod fixes",
+        items: [
+          "A mod's sprite only takes the mouse where its picture is solid: through its see-through parts you drag, scroll and click the map and menus underneath.",
+          "Exit Game and the game menu always take your click, whatever a mod puts over them.",
+          "After you move the map, mods leave it alone for a few seconds, and never cut off the game's own moves such as a search's go to.",
+          "A mod's question says which mod is asking and never takes your keyboard: click into it to answer.",
+          "Text you have not finished in the mod editor is kept when you switch section, and renaming a sprite or a sound renames it in every script.",
+          "Mods no longer read government finances in shared games, or before a time skip's events have been shown.",
+        ],
+      },
+    ],
+  },
+  {
     // The fixes from the review of the whole war engine (2026-12-08): what a player would notice of them.
     id: "2026-12-war-engine-fixes",
     kind: "minor",

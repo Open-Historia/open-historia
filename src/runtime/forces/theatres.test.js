@@ -271,3 +271,51 @@ test("the battles at sea of theatres laid together are as many as the one run ke
   assert.deepEqual(seas.battles.slice(0, 4).map((battle) => battle.id), ["a0", "b0", "a1", "b1"]);
   assert.equal(seasTogether([null, null]), null);
 });
+
+// A strike waiting on named units was cut, in each theatre's run, to that theatre's units, and the merge kept the first
+// theatre's leftovers: one on a unit of another theatre, due past the turn, was lost. And every theatre told every
+// strike, so the log had one line of it per theatre, each with that theatre's count.
+test("strikes waiting through theatres: one due past the turn on another theatre's unit waits on, one due in it lands once, each told once", async () => {
+  const kit = setup();
+  const of = (owner) => kit.forces.formations.filter((formation) => formation.owner === owner).map((formation) => formation.id);
+  const [carpathian] = of("Carpathia");
+  const [dalmatian] = of("Dalmatia");
+  kit.forces = {
+    ...kit.forces,
+    strikes: [
+      { ref: "Late", hits: "armies", power: 20, units: [carpathian], day: DAYS + 10 },
+      { ref: "Soon", hits: "armies", power: 30, units: [dalmatian], day: 2 },
+      { ref: "Wide", hits: "armies", power: 5, at: kit.place(0, 5), km: 500, day: 1 },
+      { ref: "Nowhere", hits: "armies", power: 5, place: "region: Atlantis", day: 1 },
+    ],
+  };
+  const { out, one } = await againstOne(kit);
+  assert.equal(out.theatres.length, 3, "fought in theatres");
+  const merged = out.result;
+  const whole = one.result();
+  assert.deepEqual(merged.forces.strikes?.map((entry) => [entry.ref, entry.day, entry.units]), [["Late", 10, [carpathian]]], "the late one waits, its days counted once");
+  assert.deepEqual(merged.forces.strikes, whole.forces.strikes);
+  const told = (result) => result.log.filter((entry) => entry.k === "strike" || entry.k === "strike refused");
+  assert.equal(told(merged).filter((entry) => entry.ref === "Soon").length, 1, "the one due in the turn lands once");
+  assert.equal(told(merged).find((entry) => entry.ref === "Soon").armies, 1);
+  assert.ok(told(whole).find((entry) => entry.ref === "Wide").armies > 1, "the wide one hit more than one theatre's");
+  assert.deepEqual(canon(told(merged)), canon(told(whole)), "each told once, with the whole count");
+  assert.deepEqual(canon(merged.losses), canon(whole.losses));
+});
+
+test("strikesToldOnce: the n-th strike line of a day in every theatre is one line, counts together", async () => {
+  const { strikesToldOnce } = await import("./theatres.js");
+  const log = [
+    { k: "strike", day: 0, ref: "a", armies: 1, fleets: 0 },
+    { k: "strike", day: 0, ref: "b", armies: 0, fleets: 0 },
+    { k: "moved", day: 0 },
+    { k: "strike", day: 0, ref: "a", armies: 2, fleets: 1 },
+    { k: "strike", day: 0, ref: "b", armies: 0, fleets: 3 },
+  ];
+  assert.deepEqual(strikesToldOnce(log, 2), [
+    { k: "strike", day: 0, ref: "a", armies: 3, fleets: 1 },
+    { k: "strike", day: 0, ref: "b", armies: 0, fleets: 3 },
+    { k: "moved", day: 0 },
+  ]);
+  assert.equal(strikesToldOnce(log, 1), log);
+});
