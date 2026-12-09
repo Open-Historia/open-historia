@@ -83,13 +83,11 @@ const coreOf = (x) => {
   const forcesAll = (handle, count, columns) => ({
     ...columns,
     mode: u8(x.fc_forces_column(handle, 5), count),
-    strength: f64(x.fc_forces_column(handle, 6), count),
     brush: f64(x.fc_forces_column(handle, 7), count),
     moved: f64(x.fc_forces_column(handle, 8), count),
     fromLng: f64(x.fc_forces_column(handle, 9), count),
     fromLat: f64(x.fc_forces_column(handle, 10), count),
     fromRegion: i32(x.fc_forces_column(handle, 11), count),
-    id: u32(x.fc_forces_column(handle, 12), count),
     flags2: u8(x.fc_forces_column(handle, 13), count),
     facing: f64(x.fc_forces_column(handle, 14), count * 2),
     stood: f64(x.fc_forces_column(handle, 15), count * 3),
@@ -548,6 +546,8 @@ const coreOf = (x) => {
         region: i32(x.fc_forces_column(handle, 2), count),
         owner: u32(x.fc_forces_column(handle, 3), count),
         flags: u8(x.fc_forces_column(handle, 4), count),
+        strength: f64(x.fc_forces_column(handle, 6), count),
+        id: u32(x.fc_forces_column(handle, 12), count),
       });
       return {
         handle,
@@ -562,8 +562,9 @@ const coreOf = (x) => {
           return forcesAll(handle, count, columns(count));
         },
         readAll: (count) => forcesAll(handle, count, columns(count)),
-        // (Where one formation now stands and whether it is gone or broken, `bits` 1 gone, 2 broken: forces.rs place.)
-        place: (at, lng, lat, region, bits) => x.fc_forces_place(handle, at, lng, lat, region, bits),
+        // (Where one formation now stands, whether it is gone or broken, `bits` 1 gone, 2 broken, and its strength:
+        // forces.rs place.)
+        place: (at, lng, lat, region, bits, strength) => x.fc_forces_place(handle, at, lng, lat, region, bits, strength),
         free: () => x.fc_forces_free(handle),
       };
     },
@@ -911,7 +912,6 @@ const coreOf = (x) => {
           columns: (count, regions) => {
             const column = (which) => x.fc_fight_column(handle, which);
             return {
-              strength: f64(column(2), count),
               attack: f64(column(3), count),
               defence: f64(column(4), count),
               ready: f64(column(5), count),
@@ -920,7 +920,6 @@ const coreOf = (x) => {
               frontX: f64(column(8), count),
               frontY: f64(column(9), count),
               frontDay: f64(column(10), count),
-              id: u32(column(13), count),
               flags: u8(column(14), count),
               sky: f64(column(15), regions),
               giveFlags: new Uint16Array(memory.buffer, column(16), count),

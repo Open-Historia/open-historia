@@ -1219,9 +1219,9 @@ pub unsafe extern "C" fn fc_forces_resize_all(forces: *mut Forces, count: usize)
     unsafe { &mut *forces }.resize_all(count);
 }
 
-/// Where a column lies, to be written in place: 0 lng, 1 lat (f64), 2 region (i32), 3 owner (u32), 4 flags (u8);
-/// and those of resize_all: 5 mode (u8), 6 strength, 7 brush, 8 moved, 9 from_lng, 10 from_lat (f64), 11
-/// from_region (i32), 12 id (u32), 13 flags2 (u8), 14 facing (2 f64 each), 15 stood (3 f64 each), 16 laid_on, 17
+/// Where a column lies, to be written in place: 0 lng, 1 lat (f64), 2 region (i32), 3 owner (u32), 4 flags (u8), 6
+/// strength (f64), 12 id (u32); and those of resize_all: 5 mode (u8), 7 brush, 8 moved, 9 from_lng, 10 from_lat (f64), 11
+/// from_region (i32), 13 flags2 (u8), 14 facing (2 f64 each), 15 stood (3 f64 each), 16 laid_on, 17
 /// part_day (f64), 18 part_count (u8), 19 part_ends (8 f64 each).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_forces_column(forces: *mut Forces, which: u32) -> *mut u8 {
@@ -1250,11 +1250,11 @@ pub unsafe extern "C" fn fc_forces_column(forces: *mut Forces, which: u32) -> *m
     }
 }
 
-/// Where one formation now stands and whether it is gone (1) or broken (2), as a part of the day the door works out moved
-/// it (forces.rs place; store.js place).
+/// Where one formation now stands, whether it is gone (1) or broken (2), and its strength, as a part of the day the door
+/// works out changed it (forces.rs place; store.js place).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_forces_place(forces: *mut Forces, at: usize, lng: f64, lat: f64, region: i32, bits: u32) {
-    unsafe { &mut *forces }.place(at, lng, lat, region, bits as u8);
+pub unsafe extern "C" fn fc_forces_place(forces: *mut Forces, at: usize, lng: f64, lat: f64, region: i32, bits: u32, strength: f64) {
+    unsafe { &mut *forces }.place(at, lng, lat, region, bits as u8, strength);
 }
 
 /// Every formation on land and not gone filed in a sheet by its place in the run's list.
@@ -2596,21 +2596,20 @@ pub unsafe extern "C" fn fc_settle_out_length(taking: *mut Taking) -> usize {
 
 // ---- a day's fighting (fight.rs) ------------------------------------------------------------------------------------
 
-/// Room for the run's formations and the map's regions as the fight reads them (where each stands and whose it is are
-/// the run's store's, lent for each call: fight.rs lend).
+/// Room for the run's formations and the map's regions as the fight reads them (where each stands, whose it is, its
+/// strength and its id's number are the run's store's, lent for each call: fight.rs lend).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_fight_size(taking: *mut Taking, count: usize, regions: usize) {
     unsafe { &mut *taking }.fight.size(count, regions);
 }
 
-/// A column to be written in place: 2 strength, 3 attack, 4 defence, 5 ready, 6 works, 7 ground, 8 front
-/// x, 9 front y, 10 the day it last faced (f64 each), 13 id (u32), 14 flags (u8), 15
+/// A column to be written in place: 3 attack, 4 defence, 5 ready, 6 works, 7 ground, 8 front
+/// x, 9 front y, 10 the day it last faced (f64 each), 14 flags (u8), 15
 /// the sky's attack by region (f64); for the ground given, 16 give flags (u16), 17 moved, 18 advance, 19 speed (f64).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_fight_column(taking: *mut Taking, which: u32) -> *mut u8 {
     let fight = &mut unsafe { &mut *taking }.fight;
     match which {
-        2 => fight.strength.as_mut_ptr() as *mut u8,
         3 => fight.attack.as_mut_ptr() as *mut u8,
         4 => fight.defence.as_mut_ptr() as *mut u8,
         5 => fight.ready.as_mut_ptr() as *mut u8,
@@ -2619,7 +2618,6 @@ pub unsafe extern "C" fn fc_fight_column(taking: *mut Taking, which: u32) -> *mu
         8 => fight.front_x.as_mut_ptr() as *mut u8,
         9 => fight.front_y.as_mut_ptr() as *mut u8,
         10 => fight.front_day.as_mut_ptr() as *mut u8,
-        13 => fight.id.as_mut_ptr() as *mut u8,
         14 => fight.flags.as_mut_ptr(),
         15 => fight.sky.as_mut_ptr() as *mut u8,
         16 => fight.give_flags.as_mut_ptr() as *mut u8,

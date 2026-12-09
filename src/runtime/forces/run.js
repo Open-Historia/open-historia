@@ -994,6 +994,7 @@ export const createForcesRun = (input = {}, from = null) => {
     ledger(run.losses, troop).strength += lost;
     // With no supply reaching it and nowhere to go it is made prisoner; else it is destroyed in the field.
     if (troop.strength <= GONE_AT) run.finish(troop, troop.feed > 0 ? "destroyed" : "surrendered");
+    else run.store.place(troop);
   };
   // What a day's toll took of a formation, as the engine's core worked it out of run.lose's sums (fight.rs take_toll):
   // what it lost, in the ledger, and its end where it came to one ("destroyed" or "surrendered", else "").
@@ -1001,6 +1002,7 @@ export const createForcesRun = (input = {}, from = null) => {
     troop.strength -= lost;
     ledger(run.losses, troop).strength += lost;
     if (fate) run.finish(troop, fate);
+    else run.store.place(troop);
   };
   // Whether an enemy formation is at hand: within three times the distance of contact.
   run.enemyNear = (troop) => {
@@ -1017,11 +1019,11 @@ export const createForcesRun = (input = {}, from = null) => {
   run.finish = (troop, fate) => {
     if (troop.gone) return;
     troop.gone = true;
-    run.store.place(troop);
     troop.fate = fate;
     ledger(run.losses, troop)[fate] += 1;
     ledger(run.losses, troop).strength += troop.strength;
     troop.strength = 0;
+    run.store.place(troop);
     run.say({ k: fate, id: troop.id, owner: troop.owner, at: troop.region });
   };
   // A formation that went onto ground it had no leave to be on: told once for each country it does it to.
@@ -1125,6 +1127,7 @@ export const createForcesRun = (input = {}, from = null) => {
         const entry = run.drawn.get(troop.key) ?? { owner: troop.owner, men: 0 };
         if (menLeft(troop.owner) - entry.men - claimed(troop.key) >= men) {
           troop.strength += wanted;
+          run.store.place(troop);
           entry.men += men;
           run.drawn.set(troop.key, entry);
         }

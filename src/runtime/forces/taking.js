@@ -633,31 +633,24 @@ export const claimGround = (run) => {
   // holds each region.)
   const rules = rulesOf(run);
   const ruled = rulesKept.get(run);
-  // The formations, as columns of the run's store (what each keeps through the run is there already).
+  // The formations, as columns of the run's store: where each stands, whose it is, whether it is gone or broken, its
+  // strength and its id's number are there as the day has kept them, and what each keeps through the run; the rest of
+  // what the taking reads of each is written here.
   const { store } = run;
   const count = troops.length;
-  // (Each formation's id told the core first: telling one may grow the module's memory, and the columns' views with
-  // it would be left behind.)
-  const ids = new Uint32Array(count);
-  for (let at = 0; at < count; at += 1) ids[at] = idNumber(kept, troops[at].id);
+  store.sync(run);
   const c = store.writeAll(count);
   for (let at = 0; at < count; at += 1) {
     const troop = troops[at];
-    c.lng[at] = troop.lng;
-    c.lat[at] = troop.lat;
-    c.region[at] = troop.region >= 0 ? troop.region : -1;
-    const owner = ownerNumber(run, troop.owner);
-    c.owner[at] = owner;
-    c.flags[at] = (troop.gone ? GONE : 0) | (troop.out ? OUT : 0) | (troop.fought || troop.pinned ? FOUGHT : 0) | (troop.stock > 0 || Boolean(troop.drive) ? SUPPLIED : 0) | (troop.task?.kind === "back" ? BACK : 0);
+    const owner = c.owner[at];
+    c.flags[at] = (c.flags[at] & (GONE | OUT)) | (troop.fought || troop.pinned ? FOUGHT : 0) | (troop.stock > 0 || Boolean(troop.drive) ? SUPPLIED : 0) | (troop.task?.kind === "back" ? BACK : 0);
     c.mode[at] = MODES[troop.mode] ?? 0;
-    c.strength[at] = troop.strength;
     c.brush[at] = troop.brush ?? 1;
     c.moved[at] = troop.moved;
     const from = troop.fromRegion >= 0;
     c.fromRegion[at] = from ? troop.fromRegion : -1;
     c.fromLng[at] = from ? troop.fromLng : 0;
     c.fromLat[at] = from ? troop.fromLat : 0;
-    c.id[at] = ids[at];
     if (takes(troop) || reclaims(troop)) rowOf(run, ruled, owner);
   }
   // (Whom the story gives a region to: the rules read whom he is with. And, but in a copy of the war trying a plan,

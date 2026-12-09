@@ -64,7 +64,7 @@ import { seaOf } from "./waters.js";
 import { stockFactor } from "./supply.js";
 import { ORDER_REASON_TEXTS } from "./orderWords.js";
 import { nameKey } from "./parties.js";
-import { idOf, linesOf, mayStandOn, ownerNumberOf, rulesFor, tellDayOf } from "./taking.js";
+import { linesOf, mayStandOn, ownerNumberOf, rulesFor, tellDayOf } from "./taking.js";
 
 // The mark of a leg over the sea in a way's list of regions (-1 is a strait's crossing), and of one over frozen water
 // (march.rs SEA_LEG, ICE_LEG).
@@ -78,17 +78,15 @@ export const markDanger = (run) => {
   const { atlas, troops } = run;
   const count = troops.length;
   const regionCount = atlas.regions.length;
-  // (Every owner's number, and the rules with the hostile rows of those in the field told.)
+  // (Of the formations as the run's store holds them, as the day has kept it: store.js. Every owner's number is there;
+  // the rules with the hostile rows of those in the field told.)
+  const { store } = run;
+  store.sync(run);
+  const state = store.view();
   const sides = new Set();
-  for (let at = 0; at < count; at += 1) {
-    const troop = troops[at];
-    const owner = ownerNumberOf(run, troop.owner);
-    if (!troop.gone && troop.region >= 0) sides.add(owner);
-  }
+  for (let at = 0; at < count; at += 1) if ((state.flags[at] & 1) === 0 && state.region[at] >= 0) sides.add(state.owner[at]);
   const { taking, rules } = rulesFor(run, sides);
   const march = taking.march;
-  // (Of the formations as the run's store holds them, written as the run filed them this morning: run.js index.)
-  if (run.store.count() !== count) throw new Error("The run's store of its formations is not of its list as it stands.");
   const rows = march.markDanger(rules, run.ground.core(), run.store.forces, regionCount);
   // (The marks as the JavaScript reads them, by the name as compared: the evening's tiredness, paceIn, the joint staff,
   // supply where nothing is filed by place, and a checkpoint. The day's march reads the core's own.)
@@ -253,17 +251,20 @@ export const moveTroops = (run) => {
     marching.push({ troop, at, wall, goal: null });
   }
   if (marching.length === 0) return;
-  // Every owner's number first (one met for the first time makes the rules' tables longer), then the rules with the
-  // rows of those marching told, their ids, and the day's lines.
-  const owners = new Uint32Array(count);
-  for (let at = 0; at < count; at += 1) owners[at] = ownerNumberOf(run, troops[at].owner);
+  // The formations are the run's store's, as the day has kept it (store.js: where each stands, whose it is, whether it
+  // is gone or broken, its id's number), lent to the march for each call: it moves them there. Every owner's number is
+  // there (one met for the first time makes the rules' tables longer); then the rules with the rows of those marching
+  // told, and the day's lines.
+  const { store } = run;
+  store.sync(run);
   const works = Array.isArray(run.lines) ? run.lines : [];
   const toldWorks = worksOf(run);
+  const state = store.view();
   const sides = new Set();
-  for (const { at } of marching) sides.add(owners[at]);
+  for (const { at } of marching) sides.add(state.owner[at]);
+  const ids = marching.map(({ at }) => state.id[at]);
   const { taking, rules } = rulesFor(run, sides);
   const march = taking.march;
-  const ids = marching.map(({ troop }) => idOf(run, troop.id));
   const sheet = tellDayOf(run);
   march.works(toldWorks);
   // (What a way planned reads: the ground's weights, the map's sea, and the day's crossings of frozen water.)
@@ -271,10 +272,7 @@ export const moveTroops = (run) => {
   seaOf(atlas);
   march.ice(typeof run.iceToday === "function" ? run.iceToday() : null);
   // (Each side's regions the enemy is about in are the core's, marked this morning: markDanger.)
-  // The formations are the run's store's, as the day has kept it (store.js: where each stands, whose it is, whether it
-  // is gone or broken), lent to the march for each call: it moves them there. The regions' ground, sky and rail.
-  const { store } = run;
-  store.sync(run);
+  // The regions' ground, sky and rail.
   march.size(regionCount);
   const c = march.columns(regionCount);
   if (run.groundPace || run.terrain) for (let region = 0; region < regionCount; region += 1) c.pace[region] = groundPaceOf(run, region);

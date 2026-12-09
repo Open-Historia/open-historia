@@ -28,16 +28,19 @@ pub const PARTS_KEPT: u8 = 4;
 #[derive(Default)]
 pub struct Forces {
     pub count: usize,
+    // ---- the formations' state through the day (store.js): kept as the day changes it ----
     pub lng: Vec<f64>,
     pub lat: Vec<f64>,
     /// The region it stands in; -1 at sea, or nowhere.
     pub region: Vec<i32>,
     pub owner: Vec<u32>,
     pub flags: Vec<u8>,
+    pub strength: Vec<f64>,
+    /// Its id's number (taking.rs Taking ids).
+    pub id: Vec<u32>,
     // ---- what the taking reads (resize_all) ----
     /// taking.rs MODE_*: 1 conquer, 2 defend, 3 attack, 0 any other.
     pub mode: Vec<u8>,
-    pub strength: Vec<f64>,
     /// Its troop type's brush (1 an ordinary formation's).
     pub brush: Vec<f64>,
     /// How far it went today (NaN where it was not told).
@@ -46,8 +49,6 @@ pub struct Forces {
     pub from_lng: Vec<f64>,
     pub from_lat: Vec<f64>,
     pub from_region: Vec<i32>,
-    /// Its id's number (taking.rs Taking ids).
-    pub id: Vec<u32>,
     pub flags2: Vec<u8>,
     /// [x, y] each: the way it faces.
     pub facing: Vec<f64>,
@@ -69,19 +70,19 @@ impl Forces {
         self.region.resize(count, -1);
         self.owner.resize(count, 0);
         self.flags.resize(count, 0);
+        self.strength.resize(count, 0.0);
+        self.id.resize(count, 0);
     }
 
     /// The same, the columns the taking reads with them.
     pub fn resize_all(&mut self, count: usize) {
         self.resize(count);
         self.mode.resize(count, 0);
-        self.strength.resize(count, 0.0);
         self.brush.resize(count, 1.0);
         self.moved.resize(count, f64::NAN);
         self.from_lng.resize(count, 0.0);
         self.from_lat.resize(count, 0.0);
         self.from_region.resize(count, -1);
-        self.id.resize(count, 0);
         self.flags2.resize(count, 0);
         self.facing.resize(count * 2, 0.0);
         self.stood.resize(count * 3, 0.0);
@@ -91,9 +92,10 @@ impl Forces {
         self.part_ends.resize(count * 8, 0.0);
     }
 
-    /// Where one formation now stands and whether it is gone or broken, as a part of the day the door works out moved it
-    /// (store.js place): the other flags are left as they were. A row not yet in the store is left to the next sync.
-    pub fn place(&mut self, at: usize, lng: f64, lat: f64, region: i32, bits: u8) {
+    /// Where one formation now stands, whether it is gone or broken, and its strength, as a part of the day the door
+    /// works out changed it (store.js place): the other flags are left as they were. A row not yet in the store is left
+    /// to the next sync.
+    pub fn place(&mut self, at: usize, lng: f64, lat: f64, region: i32, bits: u8, strength: f64) {
         if at >= self.count {
             return;
         }
@@ -101,19 +103,7 @@ impl Forces {
         self.lat[at] = lat;
         self.region[at] = region;
         self.flags[at] = (self.flags[at] & !(GONE | OUT)) | (bits & (GONE | OUT));
-    }
-
-    /// The columns of where each stands and whose it is lent to a part of the day for a call, and taken back by the same
-    /// call (swapped, never copied): the part reads and moves the store's own (march.rs, fight.rs). `flags` too where
-    /// the part reads only GONE and OUT of them.
-    pub fn lend(&mut self, lng: &mut Vec<f64>, lat: &mut Vec<f64>, region: &mut Vec<i32>, owner: &mut Vec<u32>, flags: Option<&mut Vec<u8>>) {
-        std::mem::swap(&mut self.lng, lng);
-        std::mem::swap(&mut self.lat, lat);
-        std::mem::swap(&mut self.region, region);
-        std::mem::swap(&mut self.owner, owner);
-        if let Some(flags) = flags {
-            std::mem::swap(&mut self.flags, flags);
-        }
+        self.strength[at] = strength;
     }
 
     /// Whether a formation is filed by place: not gone, and on land (run.js index).

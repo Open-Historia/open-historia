@@ -18,6 +18,7 @@
 // (run.release), or when nothing points at the run any more.
 
 import { forcesCore } from "./core/forcesCoreReady.js";
+import { idOf } from "./taking.js";
 
 // Its flags: gone, broken (falling back) (forces.rs GONE, OUT).
 const GONE = 1;
@@ -25,7 +26,7 @@ const OUT = 2;
 // (FORCES_STORE_CHECK=1: every time the store is read as the formations' state it is held to them, and a part that
 // moved one without writing it here is found at once. For tests and the equality runs.)
 const CHECK = typeof process === "object" && process?.env?.FORCES_STORE_CHECK === "1";
-const placeOf = (troop) => [troop.lng, troop.lat, troop.region >= 0 ? troop.region : -1, (troop.gone ? GONE : 0) | (troop.out ? OUT : 0)];
+const placeOf = (troop) => [troop.lng, troop.lat, troop.region >= 0 ? troop.region : -1, (troop.gone ? GONE : 0) | (troop.out ? OUT : 0), troop.strength];
 
 const letGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
 
@@ -66,19 +67,29 @@ export const createStore = () => {
         if (CHECK) store.check(run);
         return false;
       }
+      // (Each owner's and id's number first: telling the core one may grow its memory, and leave the columns' views
+      // behind.)
+      const owners = new Uint32Array(troops.length);
+      const ids = new Uint32Array(troops.length);
+      for (let at = 0; at < troops.length; at += 1) {
+        owners[at] = ownerNumber(run, troops[at]);
+        ids[at] = idOf(run, troops[at].id);
+      }
       const c = store.write(troops.length);
       for (let at = 0; at < troops.length; at += 1) {
-        const troop = troops[at];
-        const [lng, lat, region, flags] = placeOf(troop);
+        const [lng, lat, region, flags, strength] = placeOf(troops[at]);
         c.lng[at] = lng;
         c.lat[at] = lat;
         c.region[at] = region;
-        c.owner[at] = ownerNumber(run, troop);
         c.flags[at] = flags;
+        c.strength[at] = strength;
       }
+      c.owner.set(owners);
+      c.id.set(ids);
       return true;
     },
-    // Where one formation now stands, and whether it is gone or broken, as a part of the day in JavaScript changed it.
+    // Where one formation now stands, whether it is gone or broken, and its strength, as a part of the day in JavaScript
+    // changed it.
     place: (troop) => {
       if (troop.at < count) forces.place(troop.at, ...placeOf(troop));
     },
@@ -86,12 +97,14 @@ export const createStore = () => {
     check: (run) => {
       const { troops } = run;
       if (count !== troops.length) throw new Error(`The run's store has ${count} formations and its list ${troops.length}.`);
+      const owners = troops.map((troop) => ownerNumber(run, troop));
+      const ids = troops.map((troop) => idOf(run, troop.id));
       const c = forces.write(count);
       for (let at = 0; at < count; at += 1) {
         const troop = troops[at];
-        const [lng, lat, region, flags] = placeOf(troop);
-        if (!Object.is(c.lng[at], Number(lng)) || !Object.is(c.lat[at], Number(lat)) || c.region[at] !== region || (c.flags[at] & (GONE | OUT)) !== flags || c.owner[at] !== ownerNumber(run, troop)) {
-          throw new Error(`The run's store is not its formations: ${troop.id} (${at}) stands at ${[lng, lat, region, flags]} and the store has ${[c.lng[at], c.lat[at], c.region[at], c.flags[at] & (GONE | OUT), c.owner[at]]} (day ${run.day}).`);
+        const [lng, lat, region, flags, strength] = placeOf(troop);
+        if (!Object.is(c.lng[at], Number(lng)) || !Object.is(c.lat[at], Number(lat)) || c.region[at] !== region || (c.flags[at] & (GONE | OUT)) !== flags || !Object.is(c.strength[at], Number(strength)) || c.owner[at] !== owners[at] || c.id[at] !== ids[at]) {
+          throw new Error(`The run's store is not its formations: ${troop.id} (${at}) stands at ${[lng, lat, region, flags, strength, owners[at], ids[at]]} and the store has ${[c.lng[at], c.lat[at], c.region[at], c.flags[at] & (GONE | OUT), c.strength[at], c.owner[at], c.id[at]]} (day ${run.day}).`);
         }
       }
     },
@@ -107,6 +120,9 @@ export const createStore = () => {
       return forces.writeAll(length);
     },
     count: () => count,
+    // The columns of the formations' state as they are ({ lng, lat, region, owner, flags, strength, id }), good until the
+    // next call into the core.
+    view: () => forces.write(count),
     // What each formation keeps through the run for its taking, copied out of the core: for a checkpoint (run.js).
     kept: () => {
       if (rows === 0) return null;

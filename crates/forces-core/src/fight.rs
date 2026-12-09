@@ -171,10 +171,9 @@ pub struct Reads<'a> {
 impl Fight {
     pub fn size(&mut self, count: usize, regions: usize) {
         self.count = count;
-        for column in [&mut self.strength, &mut self.attack, &mut self.defence, &mut self.ready, &mut self.works, &mut self.ground, &mut self.front_x, &mut self.front_y, &mut self.front_day] {
+        for column in [&mut self.attack, &mut self.defence, &mut self.ready, &mut self.works, &mut self.ground, &mut self.front_x, &mut self.front_y, &mut self.front_day] {
             column.resize(count, 0.0);
         }
-        self.id.resize(count, 0);
         self.flags.resize(count, 0);
         self.sky.resize(regions, 1.0);
         self.give_flags.resize(count, 0);
@@ -183,10 +182,16 @@ impl Fight {
         }
     }
 
-    /// The run's store's columns of where each formation stands and whose it is, lent to the fight for a call: lent
-    /// again, they go back (forces.rs lend). Ground given moves the store's own.
+    /// The run's store's columns of where each formation stands, whose it is, its strength and its id's number, lent to
+    /// the fight for a call (swapped, never copied): lent again, they go back. Ground given moves the store's own, and
+    /// the toll takes its losses there.
     pub fn lend(&mut self, forces: &mut crate::forces::Forces) {
-        forces.lend(&mut self.lng, &mut self.lat, &mut self.region, &mut self.owner, None);
+        std::mem::swap(&mut self.lng, &mut forces.lng);
+        std::mem::swap(&mut self.lat, &mut forces.lat);
+        std::mem::swap(&mut self.region, &mut forces.region);
+        std::mem::swap(&mut self.owner, &mut forces.owner);
+        std::mem::swap(&mut self.strength, &mut forces.strength);
+        std::mem::swap(&mut self.id, &mut forces.id);
     }
 
     #[inline]
@@ -818,7 +823,7 @@ impl Fight {
     /// not told to stand, not broken already) and where for (refuge_of: one with nowhere to go stands). A formation gone
     /// earlier in the toll no longer stands in the way of a later one's refuge. `numbers` [BREAK_AT, GONE_AT, regions, then
     /// each region's offset into the filing and one more, then the filing (run.byRegion: each its place in the run's list),
-    /// then entries, each (its place, the points it loses, its strength, told to stand (1 or 0), fed (1 or 0))]. `out` each
+    /// then entries, each (its place, the points it loses, told to stand (1 or 0), fed (1 or 0))]. `out` each
     /// entry's [place, lost, 0 standing / 1 destroyed / 2 surrendered, broke (1 or 0), its refuge's lng and lat (NaN none)].
     pub fn take_toll(&mut self, world: &mut World, rules: &Rules, measure: &Measure, numbers: &[f64]) {
         let (break_at, gone_at) = (numbers[0], numbers[1]);
@@ -832,16 +837,21 @@ impl Fight {
         let mut out = std::mem::take(&mut self.out);
         out.clear();
         for _ in 0..entries {
-            let (t, points, strength, stand, fed) = (numbers[at] as usize, numbers[at + 1], numbers[at + 2], numbers[at + 3] == 1.0, numbers[at + 4] == 1.0);
-            at += 5;
+            let (t, points, stand, fed) = (numbers[at] as usize, numbers[at + 1], numbers[at + 2] == 1.0, numbers[at + 3] == 1.0);
+            at += 4;
             if self.flags[t] & GONE != 0 {
                 out.extend_from_slice(&[t as f64, 0.0, 0.0, 0.0, f64::NAN, f64::NAN]);
                 continue;
             }
             // (run.lose)
+            // (Of the strength the run's store holds, and taken there: run.took, run.finish.)
+            let strength = self.strength[t];
             let lost = if points > 0.0 { min(strength, points) } else { 0.0 };
             let left = strength - lost;
             let fate = if points > 0.0 && left <= gone_at { if fed { 1.0 } else { 2.0 } } else { 0.0 };
+            if points > 0.0 {
+                self.strength[t] = if fate > 0.0 { 0.0 } else { left };
+            }
             let mut refuge = [f64::NAN, f64::NAN];
             let mut broke = 0.0;
             if fate > 0.0 {

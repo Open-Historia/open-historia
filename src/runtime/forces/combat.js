@@ -58,7 +58,7 @@ import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_ED
 import { guardLeft, punchLeft } from "./conditions.js";
 import { worksOf } from "./march.js";
 import { worldOf } from "./core/worlds.js";
-import { idOf, ownerNumberOf, rulesFor, tellDayOf } from "./taking.js";
+import { ownerNumberOf, rulesFor, tellDayOf } from "./taking.js";
 import { keepRunApart } from "./separation.js";
 import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
@@ -140,50 +140,46 @@ const fightInCore = (run) => {
   const { atlas, troops } = run;
   const count = troops.length;
   const regionCount = atlas.regions.length;
-  // Every owner's number first, the rules with the rows of those in the field told, every id, and the day's lines.
-  const owners = new Uint32Array(count);
+  // (Where each stands, whose it is, its strength and its id's number are the run's store's, as the day has kept it:
+  // store.js. Lent to the fight for each call.)
+  const { store } = run;
+  store.sync(run);
+  // The rules with the rows of those in the field told, and the day's lines.
   const sides = new Set();
-  for (let at = 0; at < count; at += 1) {
-    owners[at] = ownerNumberOf(run, troops[at].owner);
-    if (!troops[at].gone) sides.add(owners[at]);
-  }
+  const state = store.view();
+  for (let at = 0; at < count; at += 1) if ((state.flags[at] & 1) === 0) sides.add(state.owner[at]);
   const { taking, rules } = rulesFor(run, sides);
-  const ids = new Uint32Array(count);
-  for (let at = 0; at < count; at += 1) ids[at] = idOf(run, troops[at].id);
   tellDayOf(run);
-  const atOf = new Map();
-  for (let at = 0; at < count; at += 1) atOf.set(troops[at], at);
+  const atOf = (troop) => {
+    if (troops[troop.at] !== troop) throw new Error("A formation's place in the run's list is not its own (run.js enlist).");
+    return troop.at;
+  };
   const numbers = [CONTACT_KM[run.era], FRONTAGE, STILL_EDGE, STRAIT_ATTACK, FIGHT_LOSS, ATTACK_COST, ODDS_LEAST, ODDS_MOST, LUCK, DRIVE_TILT, PURSUIT_SHARE, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, SURROUNDED_DEFENCE, run.day];
   // (The formations by region, as the run filed them.)
   numbers.push(regionCount);
   const filed = [];
   for (let region = 0; region < regionCount; region += 1) {
     numbers.push(filed.length);
-    for (const troop of run.byRegion.get(region) ?? []) filed.push(atOf.get(troop));
+    for (const troop of run.byRegion.get(region) ?? []) filed.push(atOf(troop));
   }
   numbers.push(filed.length, filed.length, ...filed);
   const barred = [];
   const walls = [];
   for (let at = 0; at < count; at += 1) {
     const troop = troops[at];
-    if (troop.barred) barred.push(at, atOf.get(troop.barred.holder), thinOf(run.era, troop.barred.link.km));
+    if (troop.barred) barred.push(at, atOf(troop.barred.holder), thinOf(run.era, troop.barred.link.km));
     if (troop.wall && !troop.wall.line.open[troop.wall.stretch]) {
       const garrison = troop.wall.line.garrison[troop.wall.stretch];
       walls.push(at, garrison.length);
-      for (const defender of garrison) walls.push(atOf.get(defender));
+      for (const defender of garrison) walls.push(atOf(defender));
     }
   }
   numbers.push(barred.length / 3, ...barred, walls.length, ...walls);
   const fight = taking.fight;
-  // (Where each stands and whose it is are the run's store's, as the day has kept it: store.js. Lent to the fight for
-  // each call.)
-  const { store } = run;
-  store.sync(run);
   fight.size(count, regionCount);
   let c = fight.columns(count, regionCount);
   for (let at = 0; at < count; at += 1) {
     const troop = troops[at];
-    c.id[at] = ids[at];
     c.flags[at] = (troop.gone ? 1 : 0) | (troop.out ? 2 : 0) | (troop.idle ? 4 : 0) | (troop.rested ? 8 : 0) | (troop.drive ? 16 : 0) | (presses(troop) ? 32 : 0);
   }
   const world = worldOf(atlas);
@@ -194,7 +190,6 @@ const fightInCore = (run) => {
   for (let k = 1; k <= members[0]; k += 1) {
     const at = members[k];
     const troop = troops[at];
-    c.strength[at] = troop.strength;
     c.attack[at] = attackOf(troop);
     c.defence[at] = defenceOf(run, troop, false);
     const [ready, works, ground] = standingOf(run, troop);
@@ -301,7 +296,7 @@ export const fightDay = (run) => {
     numbers.push(filed.length, ...filed, toll.size);
     for (const [troop, lost] of toll) {
       if (troops[troop.at] !== troop) throw new Error("A formation's place in the run's list is not its own (run.js enlist).");
-      numbers.push(troop.at, lost, troop.strength, troop.stand ? 1 : 0, troop.feed > 0 ? 1 : 0);
+      numbers.push(troop.at, lost, troop.stand ? 1 : 0, troop.feed > 0 ? 1 : 0);
     }
     const sides = new Set();
     for (const troop of toll.keys()) sides.add(ownerNumberOf(run, troop.owner));

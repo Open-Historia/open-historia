@@ -396,10 +396,14 @@ impl March {
     }
 
     /// The run's store's columns of where each formation stands, whose it is and whether it is gone or broken, lent to
-    /// the march for a call: lent again, they go back (forces.rs lend). The march moves the store's own.
+    /// the march for a call (swapped, never copied): lent again, they go back. The march moves the store's own.
     pub fn lend(&mut self, forces: &mut Forces) {
         self.count = forces.count;
-        forces.lend(&mut self.lng, &mut self.lat, &mut self.region, &mut self.owner, Some(&mut self.flags));
+        std::mem::swap(&mut self.lng, &mut forces.lng);
+        std::mem::swap(&mut self.lat, &mut forces.lat);
+        std::mem::swap(&mut self.region, &mut forces.region);
+        std::mem::swap(&mut self.owner, &mut forces.owner);
+        std::mem::swap(&mut self.flags, &mut forces.flags);
     }
 
     pub fn danger_clear(&mut self) {
