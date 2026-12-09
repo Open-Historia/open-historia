@@ -852,6 +852,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
       return known;
     };
+    const maysOf = new Map();
     for (const region of [...near].sort((one, other) => one - other)) {
       if (!has(region)) continue;
       // (Its leaves as small as a speck's, and those of others its border runs through: a leaf's ground of a region is
@@ -867,25 +868,37 @@ export const createGround = (atlas, holders, stored = {}) => {
         if (tried.has(n, region)) continue;
         const side = whoIn(n, region);
         if (!nameOfWho(side)) continue;
-        // (Shut in by whom: one hostile to it beside it.)
+        // (Shut in by whom: one hostile to it beside it. Ground beside it held as it is, as nearly all is, is asked of
+        // once.)
         let by = "";
+        let selfFoe = -1;
         for (let across = 0; across < 3 && !by; across += 1) {
           const next = tree.nb[n * 3 + across];
           if (next < 0) continue;
           for (const other of regionsOf(next)) {
             const who = whoIn(next, other);
-            if (foeByWho(side, who)) {
-              by = nameOfWho(who);
-              break;
-            }
+            if (who === side) {
+              if (selfFoe < 0) selfFoe = foeByWho(side, side) ? 1 : 0;
+              if (selfFoe === 0) continue;
+            } else if (!foeByWho(side, who)) continue;
+            by = nameOfWho(who);
+            break;
           }
         }
         if (!by) continue;
         const key = nameKey(by);
         const code = codes.get(key) ?? -1;
+        // (What of a leaf he may take, by who holds it: each holder asked once a look.)
+        const takes = maysOf.get(by) ?? maysOf.set(by, new Map()).get(by);
         const may = (leaf, at) => {
-          const name = nameIn(leaf, at);
-          return Boolean(name) && nameKey(name) !== key && foe(by, name);
+          const who = whoIn(leaf, at);
+          let known = takes.get(who);
+          if (known === undefined) {
+            const name = nameOfWho(who);
+            known = Boolean(name) && nameKey(name) !== key && foe(by, name);
+            takes.set(who, known);
+          }
+          return known;
         };
         const mine = (leaf, at) => heldBy(leaf, at, key, code);
         const { shut, speck } = speckFrom(n, region, may, mine, null);
