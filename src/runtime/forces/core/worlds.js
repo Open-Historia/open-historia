@@ -5,11 +5,36 @@
 import { forcesCore } from "./forcesCoreReady.js";
 import { packWorld } from "./recording.js";
 
+// What the map says of each region beyond its shapes, as numbers (surround.rs tell_regions): its place (`at`), its
+// kilometres a degree across and up, its area, and its links in order, each the region across and its crossings: a
+// place on this side and the place across (a land border's places along it, each both; a strait's or a sea lane's
+// two ends).
+export const regionFacts = (atlas) => {
+  const out = [];
+  for (const record of atlas.regions) {
+    const links = record.links ?? [];
+    out.push(record.at[0], record.at[1], record.kx, record.ky, record.areaKm2, links.length);
+    for (const index of links) {
+      const link = atlas.links[index];
+      const other = link.a === record.index ? link.b : link.a;
+      const land = link.kind === "land";
+      const places = land && Array.isArray(link.places) && link.places.length > 0 ? link.places : [link.a === record.index ? link.from : link.to];
+      out.push(other, places.length);
+      for (const place of places) {
+        const across = land ? place : link.a === other ? link.from : link.to;
+        out.push(place[0], place[1], across[0], across[1]);
+      }
+    }
+  }
+  return out;
+};
+
 const worlds = new WeakMap();
 export const worldOf = (atlas) => {
   let made = worlds.get(atlas);
   if (!made) {
     made = forcesCore().world(packWorld(atlas));
+    made.tellRegions(regionFacts(atlas));
     worlds.set(atlas, made);
   }
   return made;

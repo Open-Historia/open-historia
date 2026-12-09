@@ -22,6 +22,7 @@ use crate::project;
 use crate::record;
 use crate::rules::Rules;
 use crate::sheet::Sheet;
+use crate::surround::Surround;
 use crate::taking::{self, DayOf, Taking};
 use crate::narrow::{Cell, Narrow, Pending, Reading, Round};
 use std::slice;
@@ -30,6 +31,7 @@ pub struct WorldHandle {
     world: World,
     out: Vec<i32>,
     offsets: Vec<i32>,
+    numbers: Vec<f64>,
 }
 
 pub struct Session {
@@ -61,7 +63,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    7
+    8
 }
 
 #[unsafe(no_mangle)]
@@ -206,7 +208,7 @@ pub unsafe extern "C" fn fc_corners_of_code(code: f64, depth: u32, out: *mut f64
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_world_new(numbers: *const f64, length: usize) -> *mut WorldHandle {
     let world = record::world_of(unsafe { list(numbers, length) });
-    Box::into_raw(Box::new(WorldHandle { world, out: Vec::new(), offsets: Vec::new() }))
+    Box::into_raw(Box::new(WorldHandle { world, out: Vec::new(), offsets: Vec::new(), numbers: Vec::new() }))
 }
 
 #[unsafe(no_mangle)]
@@ -224,6 +226,28 @@ pub unsafe extern "C" fn fc_world_out(world: *mut WorldHandle) -> *const i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_world_offsets(world: *mut WorldHandle) -> *const i32 {
     unsafe { &*world }.offsets.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_world_numbers(world: *mut WorldHandle) -> *const f64 {
+    unsafe { &*world }.numbers.as_ptr()
+}
+
+/// What the map tells of its regions (surround.rs tell_regions; worlds.js regionFacts), once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_world_regions(world: *mut WorldHandle, numbers: *const f64, length: usize) {
+    unsafe { &mut *world }.world.tell_regions(unsafe { list(numbers, length) });
+}
+
+/// The places a region is measured at (surround.rs samples_of; atlas.js samplesOf) at fc_world_numbers, [lng, lat,
+/// ...]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_world_samples(world: *mut WorldHandle, region: u32) -> usize {
+    let handle = unsafe { &mut *world };
+    let places = handle.world.samples_of(region as usize);
+    handle.numbers.clear();
+    handle.numbers.extend_from_slice(places);
+    handle.numbers.len()
 }
 
 #[unsafe(no_mangle)]
@@ -1247,8 +1271,8 @@ pub unsafe extern "C" fn fc_rules_size(rules: *mut Rules, owners: usize, regions
     rules.set_regions(regions);
 }
 
-/// Where a table lies, to be written in place: 0 together, 1 hostile, 7 feeds (owners × owners, u8); 2 holder, 3 land,
-/// 4 sovereign, 6 said_to (u32 by region); 5 said (u8 by region).
+/// Where a table lies, to be written in place: 0 together, 1 hostile, 7 feeds (owners × owners, u8); 8 fights (u8 by
+/// owner); 2 holder, 3 land, 4 sovereign, 6 said_to (u32 by region); 5 said (u8 by region).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_rules_column(rules: *mut Rules, which: u32) -> *mut u8 {
     let rules = unsafe { &mut *rules };
@@ -1256,6 +1280,7 @@ pub unsafe extern "C" fn fc_rules_column(rules: *mut Rules, which: u32) -> *mut 
         0 => rules.together.as_mut_ptr(),
         1 => rules.hostile.as_mut_ptr(),
         7 => rules.feeds.as_mut_ptr(),
+        8 => rules.fights.as_mut_ptr(),
         2 => rules.holder.as_mut_ptr() as *mut u8,
         3 => rules.land.as_mut_ptr() as *mut u8,
         4 => rules.sovereign.as_mut_ptr() as *mut u8,
@@ -1559,4 +1584,87 @@ pub unsafe extern "C" fn fc_narrow_flood(narrow: *mut NarrowHandle, flood: u32) 
         out.extend_from_slice(&[col as f64, row as f64]);
     }
     out.len()
+}
+
+// ---- ground surrounded, by the regions' own places (surround.rs) ----------------------------------------------------
+
+pub struct SurroundHandle {
+    surround: Surround,
+    numbers: Vec<f64>,
+}
+
+/// An evening's reading of ground surrounded (surround.rs; taking.js fillSurrounded).
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_surround_new() -> *mut SurroundHandle {
+    Box::into_raw(Box::new(SurroundHandle { surround: Surround::default(), numbers: Vec::new() }))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_surround_free(surround: *mut SurroundHandle) {
+    if !surround.is_null() {
+        drop(unsafe { Box::from_raw(surround) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_surround_numbers(surround: *mut SurroundHandle) -> *const f64 {
+    unsafe { &*surround }.numbers.as_ptr()
+}
+
+/// The reading begun: `numbers` [reach, painted, the regions painted as the evening began..., conquering, their places
+/// (lng, lat)..., standing, the run's formations by region (region, lng, lat, owner, gone)...]. 1 where anything is
+/// looked at.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_surround_begin(surround: *mut SurroundHandle, session: *mut Session, numbers: *const f64, length: usize) -> i32 {
+    let (session, world) = parts!(session);
+    let numbers = unsafe { list(numbers, length) };
+    let reach = numbers[0];
+    let mut at = 1;
+    let painted: Vec<i32> = numbers[at + 1..at + 1 + numbers[at] as usize].iter().map(|region| *region as i32).collect();
+    at += 1 + painted.len();
+    let conquering = &numbers[at + 1..at + 1 + numbers[at] as usize * 2];
+    at += 1 + conquering.len();
+    let standing = &numbers[at + 1..at + 1 + numbers[at] as usize * 5];
+    unsafe { &mut *surround }.surround.begin(&mut session.ground, world, reach, &painted, conquering, standing) as i32
+}
+
+/// The reading gone on with: 1 where ground was found closed round (fc_surround_found), 0 when it is done.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_surround_go_on(surround: *mut SurroundHandle, session: *mut Session, rules: *mut Rules) -> i32 {
+    let (session, world) = parts!(session);
+    unsafe { &mut *surround }.surround.go_on(&mut session.ground, world, unsafe { &*rules }) as i32
+}
+
+/// What was found, as numbers at fc_surround_numbers: [held, pieces, round, then each piece (region, index, hold,
+/// places or -1 for a whole region, then its places), then who holds what lies round it (hold, region, count)].
+/// Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_surround_found(surround: *mut SurroundHandle) -> usize {
+    let handle = unsafe { &mut *surround };
+    let out = &mut handle.numbers;
+    out.clear();
+    let Some(found) = handle.surround.found.as_ref() else { return 0 };
+    out.extend_from_slice(&[found.held as u8 as f64, found.area.len() as f64, found.round.len() as f64]);
+    for (region, index) in &found.area {
+        let node = handle.surround.node(*region, *index);
+        out.extend_from_slice(&[*region as f64, *index as f64, node.hold as f64]);
+        match &node.members {
+            None => out.push(-1.0),
+            Some(members) => {
+                out.push(members.len() as f64);
+                out.extend(members.iter().map(|at| *at as f64));
+            }
+        }
+    }
+    for (_, hold, region, count) in &found.round {
+        out.extend_from_slice(&[*hold as f64, *region as f64, *count as f64]);
+    }
+    out.len()
+}
+
+/// The piece of a region a place is in (taking.js nodeAt): its index, or -1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_surround_node_at(surround: *mut SurroundHandle, session: *mut Session, region: u32, lng: f64, lat: f64) -> i32 {
+    let (session, world) = parts!(session);
+    unsafe { &mut *surround }.surround.node_at(&mut session.ground, world, region as u16, lng, lat)
 }

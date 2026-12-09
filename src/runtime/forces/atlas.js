@@ -26,7 +26,7 @@
 // Built once for a map and kept while it is played. Pure, the same on every
 // machine (globe.js), and runs in bare node.
 
-import { SAMPLES_LEAST, SAMPLES_MOST, SAMPLE_KM2 } from "./constants.js";
+import { worldOf } from "./core/worlds.js";
 import { KM_PER_DEGREE, cosineOfDegrees, homeLng, kmBetween, measureOf, planeY, sineOfDegrees, unwrapLng } from "./globe.js";
 
 // Free borders this close together are the same border (a map drawn by hand).
@@ -830,41 +830,17 @@ export const buildAtlas = (regionList, { water = null, map = null, seaMarks = nu
   return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, squareAt, spans: new Map(), shoreline, ...(Array.isArray(seaMarks) && seaMarks.length > 0 ? { seaMarks } : {}) };
 };
 
-// A number from 0 up to 1 that fills its range evenly as the index grows: the index written in a base, mirrored.
-const evenly = (index, base) => {
-  let share = 1;
-  let value = 0;
-  for (let rest = index; rest > 0; rest = Math.floor(rest / base)) {
-    share /= base;
-    value += share * (rest % base);
-  }
-  return value;
-};
-
 // The places of a region at which who holds how much of it is measured: spread
 // evenly through its shapes, more of them the larger it is, as a flat list
 // [lng, lat, lng, lat...]. They are places to ask at, and nothing is kept in
-// them: the ground itself is free shapes (ground.js). Worked out once a region.
+// them: the ground itself is free shapes (ground.js). Worked out once a region,
+// in the engine's core (crates/forces-core surround.rs samples_of: its shapes'
+// boxes filled by an even sequence, as many to a shape as its share of the
+// region's area), which keeps them with the map for its own readings.
 export const samplesOf = (atlas, region) => {
   const record = atlas.regions[region];
   if (!record) return new Float64Array(0);
-  if (record.samples) return record.samples;
-  const { flat } = atlas.measure;
-  const wanted = Math.max(SAMPLES_LEAST, Math.min(SAMPLES_MOST, Math.round(record.areaKm2 / SAMPLE_KM2)));
-  const places = [];
-  for (const shape of record.shapes) {
-    const count = Math.round(wanted * (record.areaKm2 > 0 ? shape.areaKm2 / record.areaKm2 : 1 / record.shapes.length));
-    let found = 0;
-    for (let turn = 1; turn <= count * 40 && found < count; turn += 1) {
-      const x = shape.west + (shape.east - shape.west) * evenly(turn, 2);
-      const y = shape.south + (shape.north - shape.south) * evenly(turn, 3);
-      if (!insideShape(shape, x, y)) continue;
-      places.push(flat ? x : homeLng(x), y);
-      found += 1;
-    }
-  }
-  if (places.length === 0) places.push(record.at[0], record.at[1]);
-  record.samples = Float64Array.from(places);
+  if (!record.samples) record.samples = worldOf(atlas).samples(region);
   return record.samples;
 };
 

@@ -96,6 +96,8 @@ pub struct World {
     /// Whether a corner of the tree lies in a region (bintree.js cornerIn), by region and corner.
     corners: HashMap<(u16, i64, i64), bool>,
     pieces: Vec<f64>,
+    /// What the map tells of its regions, and their places as the regions' reading asks of them (surround.rs).
+    pub regions: crate::surround::Regions,
 }
 
 impl World {
@@ -194,7 +196,7 @@ impl World {
                 gy += 1.0;
             }
         }
-        World { places, count, flat, x0, y0, x1, y1, a: side_a, b: side_b, left_a, left_b, inner, edge_count, grid, boxes: vec![None; count], by_region: None, met: vec![0; edge_count], looks: 0, base: None, parts: HashMap::default(), corners: HashMap::default(), pieces: Vec::new() }
+        World { places, count, flat, x0, y0, x1, y1, a: side_a, b: side_b, left_a, left_b, inner, edge_count, grid, boxes: vec![None; count], by_region: None, met: vec![0; edge_count], looks: 0, base: None, parts: HashMap::default(), corners: HashMap::default(), pieces: Vec::new(), regions: Default::default() }
     }
 
     #[inline]

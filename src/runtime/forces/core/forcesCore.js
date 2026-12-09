@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 7;
+export const FORCES_CORE_VERSION = 8;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -641,6 +641,38 @@ const coreOf = (x) => {
         free: () => x.fc_narrow_free(handle),
       };
     },
+    // An evening's reading of ground surrounded by the regions' own places (surround.rs): begun on a ground
+    // (`begin(ground, numbers)`: false where nothing is looked at), gone on with until it finds ground closed round
+    // (`goOn(rules, ground)`: true, and `found()` says what), and the piece of a region a place is in (`nodeAt`).
+    surround: () => {
+      const handle = x.fc_surround_new();
+      return {
+        begin: (ground, numbers) => {
+          const at = roomFor(numbers.length * 8 + 8);
+          f64(at, numbers.length).set(numbers);
+          return x.fc_surround_begin(handle, ground.handle, at, numbers.length) === 1;
+        },
+        goOn: (rules, ground) => x.fc_surround_go_on(handle, ground.handle, rules.handle) === 1,
+        // { held, area: [{ region, index, hold, members (the places it holds, or null for a whole region) }], round:
+        // [{ hold, region, count }] }: who holds a piece, and what lies round it, as a hold of the ground and its region.
+        found: () => {
+          const count = x.fc_surround_found(handle);
+          const raw = f64(x.fc_surround_numbers(handle), count).slice();
+          const area = [];
+          let k = 3;
+          for (let n = 0; n < raw[1]; n += 1) {
+            const members = raw[k + 3] < 0 ? null : Array.from(raw.subarray(k + 4, k + 4 + raw[k + 3]));
+            area.push({ region: raw[k], index: raw[k + 1], hold: raw[k + 2], members });
+            k += 4 + (members ? members.length : 0);
+          }
+          const round = [];
+          for (let n = 0; n < raw[2]; n += 1, k += 3) round.push({ hold: raw[k], region: raw[k + 1], count: raw[k + 2] });
+          return { held: raw[0] === 1, area, round };
+        },
+        nodeAt: (ground, region, lng, lat) => x.fc_surround_node_at(handle, ground.handle, region, lng, lat),
+        free: () => x.fc_surround_free(handle),
+      };
+    },
     // Who may take ground where (rules.rs): the run's relations, holders and the story's word, told as tables
     // (`tables(owners, regions)`: made the size asked, the relations cleared, each given to be written in place, good
     // until the next call), and asked of a ground: `ask(ground, what, owner, region)`, what 0 takeable, 1 reclaimable,
@@ -662,6 +694,8 @@ const coreOf = (x) => {
         },
         // (One owner's row of a relations table, `owners` long, to be written in place: 0 together, 1 hostile, 7 feeds.)
         row: (which, owner, owners) => u8(x.fc_rules_column(handle, which) + owner * owners, owners),
+        // (Whether each owner fights, at war or in an incursion: by owner, to be written in place.)
+        fights: (owners) => u8(x.fc_rules_column(handle, 8), owners),
         ask: (ground, what, owner, region) => x.fc_rules_ask(handle, ground.handle, what, owner, region) === 1,
         handle,
         free: () => x.fc_rules_free(handle),
@@ -755,6 +789,19 @@ const coreOf = (x) => {
         },
         // Whether a band may cover any of a region: their boxes meet.
         reaches: (region, from, to, breadth) => x.fc_reaches(handle, region, from[0], from[1], to[0], to[1], breadth) === 1,
+        // What the map tells of its regions, once (worlds.js regionFacts).
+        tellRegions: (numbers) => {
+          const at = x.fc_alloc(numbers.length * 8);
+          f64(at, numbers.length).set(numbers);
+          x.fc_world_regions(handle, at, numbers.length);
+          x.fc_free(at, numbers.length * 8);
+        },
+        // The places a region is measured at (surround.rs samples_of): a Float64Array [lng, lat, ...] of its own.
+        samples: (region) => {
+          const count = x.fc_world_samples(handle, region);
+          return f64(x.fc_world_numbers(handle), count).slice();
+        },
+        handle,
         free: () => x.fc_world_free(handle),
       };
       return world;

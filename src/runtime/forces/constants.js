@@ -209,11 +209,8 @@ export const FINISH_SHARE = 0.85;
 export const MOP_UP_DAYS = 5;
 // ...and ground an enemy took of a region is forgotten when he holds no more than this share of it.
 export const CLEAR_SHARE = 0.02;
-// How much of a region each holder has is measured at places spread through
-// it: one to this many square kilometres, no fewer and no more than these.
-export const SAMPLE_KM2 = 120;
-export const SAMPLES_LEAST = 24;
-export const SAMPLES_MOST = 300;
+// (How much of a region each holder has is measured at places spread through it, one to so many square kilometres:
+// the core's, crates/forces-core surround.rs SAMPLE_KM2, SAMPLES_LEAST, SAMPLES_MOST.)
 // What a war's run keeps of its days for the map (ground.js writeDays: the ground of each region it changed as it
 // began, and each day the leaves whose holder changed), in the numbers a world writes of it. Past this its first days
 // are laid together into the ground it began from, and the map plays those days as one; nothing taken is forgotten.

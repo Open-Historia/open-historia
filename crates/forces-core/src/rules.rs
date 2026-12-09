@@ -24,6 +24,8 @@ pub struct Rules {
     /// owners × owners, 1 where the second's ground and lines feed the first's troops: one of its own side, or one that
     /// has given it leave and is not its enemy (parties.js feeds).
     pub feeds: Vec<u8>,
+    /// By owner, 1 where it is at war or in an incursion (parties.js fights).
+    pub fights: Vec<u8>,
     /// By region, as owners' numbers (0 nobody): its holder in the records, its land, its lawful owner.
     pub holder: Vec<u32>,
     pub land: Vec<u32>,
@@ -42,6 +44,8 @@ impl Rules {
         self.hostile.resize(owners * owners, 0);
         self.feeds.clear();
         self.feeds.resize(owners * owners, 0);
+        self.fights.clear();
+        self.fights.resize(owners, 0);
     }
 
     pub fn set_regions(&mut self, count: usize) {
@@ -62,6 +66,11 @@ impl Rules {
     pub fn hostile(&self, a: u32, b: u32) -> bool {
         let (a, b) = (a as usize, b as usize);
         a < self.owners && b < self.owners && self.hostile[a * self.owners + b] == 1
+    }
+
+    #[inline]
+    pub fn fights(&self, owner: u32) -> bool {
+        (owner as usize) < self.owners && self.fights[owner as usize] == 1
     }
 
     #[inline]

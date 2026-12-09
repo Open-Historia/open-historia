@@ -103,9 +103,9 @@
 // Pure, and runs in bare node.
 
 import { forceGroupName } from "../groups.js";
-import { acrossLink, linkPlace, samplesOf } from "./atlas.js";
+import { acrossLink, samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
-import { homeLng, kmBetween, localKm, offsetBy } from "./globe.js";
+import { homeLng, kmBetween, offsetBy } from "./globe.js";
 import { forcesCore } from "./core/forcesCoreReady.js";
 import { nameKey } from "./parties.js";
 import { crossingHeld, networkOf } from "./supply.js";
@@ -206,6 +206,8 @@ const hostileRowOf = (run, kept, owner) => {
   kept.foes[owner] = 1;
   const names = run.ground.ownerNames();
   const { relations } = run;
+  // (And whether he fights at all, at war or in an incursion: it turns on what his hostility does. parties.js fights)
+  if (typeof relations.fights === "function") kept.rules.fights(kept.owners)[owner] = relations.fights(names[owner]) ? 1 : 0;
   const hostile = kept.rules.row(1, owner, kept.owners);
   // (By the keys of those he is hostile to, where the relations give them: a few, not every owner asked. parties.js)
   const keys = typeof relations.hostileKeys === "function" ? relations.hostileKeys(names[owner]) : null;
@@ -715,12 +717,9 @@ export const claimGround = (run) => {
   }
 };
 
-// Samples of a region this many of their own spacings apart are one piece of ground.
-const PIECE_NEAR = 1.8;
-// A crossing counts for a piece of ground when it is no farther from it than this (and no nearer than the spacing asks).
-const CROSSING_NEAR_KM = 30;
-// Ground of one side joined over more than this many pieces and regions is no pocket: it is a country.
-const SURROUNDED_MOST = 40;
+// (Samples of a region so many of their own spacings apart are one piece of ground; a crossing counts for a piece no
+// farther from it than so many kilometres; ground joined over more than so many pieces and regions is a country: the
+// core's, surround.rs PIECE_NEAR, CROSSING_NEAR_KM, SURROUNDED_MOST.)
 
 // Rings all but closed: "if you surround an area and there are no enemy troops in it it just fills it in" (the owner).
 // Ground of the enemy's beside what was taken today that a formation's brush, going through, would take from side to
@@ -818,298 +817,52 @@ const closeRings = (run) => {
 // ground itself (narrowReader, below), and that reading decides it.
 //   painted   the regions that had ground taken in them as the evening began (some may have been handed over since)
 //   narrow    the evening's narrowReader
-// A square of a region's places by its column and row, as one number (each well within SQUARE_SPAN of the region's
-// first place: a region is never a million of its spacings across).
-const SQUARE_SPAN = 1 << 22;
-const squareKey = (column, row) => (column + SQUARE_SPAN / 2) * SQUARE_SPAN + (row + SQUARE_SPAN / 2);
+// The reading of the regions' own places is the engine's core's (surround.rs, the twin of what was here sum for sum):
+// the places each region is measured at (atlas.js samplesOf), which of them lie beside one another and what lies just
+// across the region's outline from each (kept with the map), each region looked at read as pieces of one holder's
+// ground, and the ground of one side joined over pieces and regions with who holds what lies round it. Where it finds
+// ground closed round, the core stops and says so, and this door decides by the pocket rule (the narrow reading, the
+// seat, the troops, the story) and lets it fall, then the core goes on from the next piece. Who holds a piece crosses
+// as its hold, named here as the ground names it, as it was when the piece was read.
 const fillSurrounded = (run, painted = [], narrow = null) => {
   const { atlas, ground, relations, holders, era } = run;
   const { measure } = atlas;
   // Where it is looked for: round the formations that are conquering, and in every region with ground taken in it.
-  const reach = 2 * LINK_KM[era];
-  const looked = new Set(ground.regions());
+  // (Each formation's owner as the ground numbers him, before the rules are told: one not met yet makes them longer.)
+  const told = [2 * LINK_KM[era], painted.length, ...painted];
   const conquering = [];
   for (const troop of run.troops) {
     if (troop.gone || troop.out || troop.region < 0 || troop.mode !== "conquer") continue;
     conquering.push(troop);
-    for (const region of atlas.regionsNear(troop.lng, troop.lat, reach)) looked.add(region);
   }
-  if (looked.size === 0) return;
-
-  // Each region looked at as its pieces: [{ region, holder, key, members, at }], with which piece each place is in.
-  const piecesOf = new Map();
-  const readRegion = (region) => {
-    if (piecesOf.has(region)) return piecesOf.get(region);
-    const record = atlas.regions[region];
-    let read;
-    if (!ground.has(region)) {
-      const holder = holders.holder(region);
-      read = { whole: true, nodes: [{ region, holder, key: nameKey(holder), members: null, index: 0 }], piece: null, places: null, spacing: 0 };
-    } else {
-      const places = samplesOf(atlas, region);
-      const count = places.length / 2;
-      const spacing = Math.sqrt(record.areaKm2 / Math.max(1, count));
-      if (!record.beside) {
-        const near = PIECE_NEAR * spacing;
-        record.beside = Array.from({ length: count }, () => []);
-        for (let one = 0; one < count; one += 1) {
-          for (let other = one + 1; other < count; other += 1) {
-            const [x, y] = localKm(places[other * 2], places[other * 2 + 1], places[one * 2], places[one * 2 + 1], measure);
-            if (x * x + y * y > near * near) continue;
-            record.beside[one].push(other);
-            record.beside[other].push(one);
-          }
-        }
-      }
-      const names = ground.namesOf(region) ?? [];
-      const base = holders.holder(region);
-      const nameAt = (at) => names[at] ?? base;
-      const piece = new Int32Array(count).fill(-1);
-      const nodes = [];
-      for (let at = 0; at < count; at += 1) {
-        if (piece[at] >= 0) continue;
-        const key = nameKey(nameAt(at));
-        const members = [at];
-        piece[at] = nodes.length;
-        for (let turn = 0; turn < members.length; turn += 1) {
-          for (const next of record.beside[members[turn]]) {
-            if (piece[next] >= 0 || nameKey(nameAt(next)) !== key) continue;
-            piece[next] = nodes.length;
-            members.push(next);
-          }
-        }
-        nodes.push({ region, holder: nameAt(at), key, members, index: nodes.length });
-      }
-      // (Its places filed by squares a spacing across, so that the nearest to a place is looked for only round it.)
-      const { kx, ky } = record;
-      const origin = [places[0], places[1]];
-      const filed = new Map();
-      for (let at = 0; at < count; at += 1) {
-        const key = squareKey(Math.floor(((places[at * 2] - origin[0]) * kx) / spacing), Math.floor(((places[at * 2 + 1] - origin[1]) * ky) / spacing));
-        const bucket = filed.get(key);
-        if (bucket) bucket.push(at);
-        else filed.set(key, [at]);
-      }
-      read = { whole: false, nodes, piece, places, spacing, origin, filed };
-    }
-    piecesOf.set(region, read);
-    return read;
-  };
-  // The piece of a region a place is in (the nearest of its measured places, near enough), or null.
-  const nodeAt = (region, lng, lat) => {
-    const read = readRegion(region);
-    if (read.whole) return read.nodes[0];
-    const { kx, ky } = atlas.regions[region];
-    const near = Math.max(PIECE_NEAR * read.spacing, CROSSING_NEAR_KM);
-    const cx = Math.floor(((lng - read.origin[0]) * kx) / read.spacing);
-    const cy = Math.floor(((lat - read.origin[1]) * ky) / read.spacing);
-    const steps = Math.ceil(near / read.spacing) + 1;
-    let best = -1;
-    let least = near * near;
-    for (let dx = -steps; dx <= steps; dx += 1) {
-      for (let dy = -steps; dy <= steps; dy += 1) {
-        for (const at of read.filed.get(squareKey(cx + dx, cy + dy)) ?? []) {
-          const x = (read.places[at * 2] - lng) * kx;
-          const y = (read.places[at * 2 + 1] - lat) * ky;
-          const far = x * x + y * y;
-          if (far < least || (far === least && at < best)) {
-            least = far;
-            best = at;
-          }
-        }
-      }
-    }
-    return best >= 0 ? read.nodes[read.piece[best]] : null;
-  };
-  // Each border of a region, crossing by crossing: the piece of it on this side and what lies across, worked out
-  // once a day.
-  const crossingsOf = (region) => {
-    const read = readRegion(region);
-    if (read.crossings) return read.crossings;
-    read.crossings = [];
-    for (const index of atlas.regions[region].links) {
-      const link = atlas.links[index];
-      const other = acrossLink(link, region);
-      const places = link.kind === "land" && Array.isArray(link.places) && link.places.length > 0 ? link.places : [linkPlace(link, region)];
-      for (const place of places) {
-        const across = link.kind === "land" ? place : linkPlace(link, other);
-        read.crossings.push({ mine: nodeAt(region, place[0], place[1]), other, across });
-      }
-    }
-    return read.crossings;
-  };
-  // The places a region is measured at that lie near its outline, each with the place just across the outline
-  // from it ([lng, lat]), the rest null. Worked out once a map (kept with the region).
-  const edgesOf = (region, places, spacing) => {
-    const record = atlas.regions[region];
-    if (record.edges) return record.edges;
-    const { kx, ky } = record;
-    const near = PIECE_NEAR * spacing * 0.75;
-    const count = places.length / 2;
-    const edges = new Array(count).fill(null);
-    // (A long outline is looked at a few hundred points of it at a time: the places are kilometres apart.)
-    const outline = [];
-    for (const shape of record.shapes) {
-      for (const { xs, ys } of shape.rings) {
-        const stride = Math.max(1, Math.ceil(xs.length / 400));
-        const ring = [];
-        for (let at = 0; at < xs.length; at += stride) ring.push([xs[at], ys[at]]);
-        outline.push(ring);
-      }
-    }
-    for (let at = 0; at < count; at += 1) {
-      const px = places[at * 2];
-      const py = places[at * 2 + 1];
-      let least = near * near;
-      let best = null;
-      for (const ring of outline) {
-        for (let point = 0; point < ring.length; point += 1) {
-          const [ax, ay] = ring[point];
-          const [bx, by] = ring[(point + 1) % ring.length];
-          const ex = (bx - ax) * kx;
-          const ey = (by - ay) * ky;
-          const length = ex * ex + ey * ey;
-          let share = length > 0 ? ((px - ax) * kx * ex + (py - ay) * ky * ey) / length : 0;
-          share = share < 0 ? 0 : share > 1 ? 1 : share;
-          const qx = ax + (bx - ax) * share;
-          const qy = ay + (by - ay) * share;
-          const dx = (qx - px) * kx;
-          const dy = (qy - py) * ky;
-          if (dx * dx + dy * dy < least) {
-            least = dx * dx + dy * dy;
-            best = [qx, qy, dx, dy];
-          }
-        }
-      }
-      if (!best) continue;
-      // A kilometre past the outline, the way from the place to it.
-      const [qx, qy, dx, dy] = best;
-      const far = Math.sqrt(dx * dx + dy * dy) || 1;
-      const lng = qx + dx / far / kx;
-      const lat = qy + dy / far / ky;
-      // (And the region across there, which the map never changes.)
-      edges[at] = [lng, lat, atlas.regionAt(lng, lat)];
-    }
-    record.edges = edges;
-    return edges;
-  };
-  // What lies beside a piece: the other pieces of its region next to it, and across each border at the crossings
-  // it holds, the piece there. Each as { node } within the regions looked at, or { holder } beyond them.
-  const besideKept = new Map();
-  const besideOf = (node) => {
-    const keptKey = `${node.region}|${node.index}`;
-    if (besideKept.has(keptKey)) return besideKept.get(keptKey);
-    const found = [];
-    besideKept.set(keptKey, found);
-    const read = readRegion(node.region);
-    if (!read.whole) {
-      const record = atlas.regions[node.region];
-      const seen = new Set([node.index]);
-      for (const at of node.members) {
-        for (const next of record.beside[at]) {
-          const other = read.piece[next];
-          if (seen.has(other)) continue;
-          seen.add(other);
-          found.push({ node: read.nodes[other] });
-        }
-      }
-    }
-    const acrossAt = (other, place) => {
-      if (looked.has(other)) {
-        const there = nodeAt(other, place[0], place[1]);
-        if (there) found.push({ node: there });
-      } else found.push({ holder: ground.holderAt(place[0], place[1], other) });
-    };
-    for (const { mine, other, across } of crossingsOf(node.region)) if (mine === node) acrossAt(other, across);
-    // And all along the border, not at its crossings alone: from each of its places near the region's outline,
-    // what lies just across it there (the sea, where nothing does)...
-    if (!read.whole) {
-      const edges = edgesOf(node.region, read.places, read.spacing);
-      for (const at of node.members) {
-        const edge = edges[at];
-        if (!edge) continue;
-        const other = edge[2];
-        if (other >= 0 && other !== node.region) acrossAt(other, edge);
-      }
-    } else {
-      // ...and for a region nobody has taken any of, the pieces of the regions round it that lie along its border.
-      for (const index of atlas.regions[node.region].links) {
-        const other = acrossLink(atlas.links[index], node.region);
-        if (!looked.has(other) || !ground.has(other)) continue;
-        const there = readRegion(other);
-        const edges = edgesOf(other, there.places, there.spacing);
-        const seen = new Set();
-        for (let at = 0; at < edges.length; at += 1) {
-          if (edges[at]?.[2] !== node.region || seen.has(there.piece[at])) continue;
-          seen.add(there.piece[at]);
-          found.push({ node: there.nodes[there.piece[at]] });
-        }
-      }
-    }
-    return found;
-  };
-  const standing = (node) => (run.byRegion.get(node.region) ?? []).filter((troop) => !troop.gone && relations.together(troop.owner, node.holder)
-    && (node.members === null || nodeAt(node.region, troop.lng, troop.lat) === node));
-
-  const done = new Set();
-  const nodeKey = (node) => `${node.region}|${node.index}`;
-  // (A ring is closed by troops painting: it is looked for from the regions with ground taken in them and those
-  // beside them, and goes on into whatever it holds.)
-  const starts = new Set();
-  for (const region of new Set([...ground.regions(), ...painted])) {
-    if (!looked.has(region)) continue;
-    starts.add(region);
-    for (const index of atlas.regions[region].links) {
-      const other = acrossLink(atlas.links[index], region);
-      if (looked.has(other)) starts.add(other);
-    }
-  }
-  for (const region of [...starts].sort((a, b) => a - b)) {
-    for (const start of readRegion(region).nodes) {
-      if (done.has(nodeKey(start)) || !start.holder || !relations.fights(start.holder)) continue;
-      // The ground of its side joined to it, and who holds what lies round it.
-      const area = [start];
-      const inArea = new Set([nodeKey(start)]);
-      const round = new Map();
-      let open = false;
-      let held = false;
-      for (let turn = 0; turn < area.length && !open; turn += 1) {
-        const node = area[turn];
-        done.add(nodeKey(node));
-        if (standing(node).length > 0) held = true;
-        for (const next of besideOf(node)) {
-          const holder = next.node ? next.node.holder : next.holder;
-          if (next.node && relations.together(holder, start.holder)) {
-            const key = nodeKey(next.node);
-            if (inArea.has(key)) continue;
-            inArea.add(key);
-            area.push(next.node);
-            if (area.length > SURROUNDED_MOST) open = true;
-            continue;
-          }
-          // A country outside the war is a wall like the sea, unless it lets the ground's side through.
-          if (!holder || !relations.hostile(holder, start.holder)) {
-            if (holder && relations.feeds(start.holder, holder)) {
-              open = true;
-              break;
-            }
-            continue;
-          }
-          const entry = round.get(nameKey(holder)) ?? { owner: holder, count: 0 };
-          entry.count += 1;
-          round.set(nameKey(holder), entry);
-        }
-      }
-      for (const node of area) done.add(nodeKey(node));
-      if (open || round.size === 0) continue;
+  told.push(conquering.length);
+  for (const troop of conquering) told.push(troop.lng, troop.lat);
+  const standing = [];
+  for (const [region, troops] of run.byRegion) for (const troop of troops) standing.push(region, troop.lng, troop.lat, ground.ownerOf(troop.owner), troop.gone ? 1 : 0);
+  told.push(standing.length / 5, ...standing);
+  const g = ground.core();
+  everyRowOf(run);
+  const reading = forcesCore().surround();
+  try {
+    if (!reading.begin(g, told)) return;
+    // (A region that changed hands in the reading: who held it, as its pieces read before were named.)
+    const before = new Map();
+    const nameOf = (hold, region) => (hold < 0 ? "" : hold ? ground.names()[hold] : before.has(region) ? before.get(region) : holders.holder(region));
+    while (reading.goOn(everyRowOf(run), g)) {
+      const found = reading.found();
+      const { held, area } = found;
+      for (const node of area) node.holder = nameOf(node.hold, node.region);
+      const start = area[0];
+      // (Who holds what lies round it, each as first met, and how often.)
+      const round = found.round.map((entry) => ({ owner: nameOf(entry.hold, entry.region), count: entry.count }));
       // Ground all in regions with ground taken in them is read again on the ground itself (narrowReader), which
       // sees what lies between these places: whether it is joined to ground beyond, who stands on it, and its
       // outline. What that reading settles stands; only ground too large for it is judged here.
       if (narrow && area.every((node) => node.members !== null)) {
         const places = [];
         for (const node of area) {
-          const read = readRegion(node.region);
-          for (const at of node.members) places.push([read.places[at * 2], read.places[at * 2 + 1]]);
+          const samples = samplesOf(atlas, node.region);
+          for (const at of node.members) places.push([samples[at * 2], samples[at * 2 + 1]]);
         }
         if (narrow.decide(start.holder, places) !== "") continue;
       }
@@ -1124,7 +877,7 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
       const capital = known >= 0 ? run.townsIn(known).find((entry) => entry.capital) ?? null : null;
       const seat = known >= 0 && relations.together(holders.holder(known), start.holder) && (!capital || relations.together(ground.holderAt(capital.lng, capital.lat, known), start.holder)) ? known : -1;
       const town = seat >= 0 ? capital : null;
-      if (seat >= 0 && area.some((node) => node.region === seat && (node.members === null || !town || nodeAt(seat, town.lng, town.lat) === node))) continue;
+      if (seat >= 0 && area.some((node) => node.region === seat && (node.members === null || !town || reading.nodeAt(g, seat, town.lng, town.lat) === node.index))) continue;
       if (seat < 0) {
         // (What its side holds, as the ground has it: a region half taken counts half.)
         const ours = (name) => Boolean(name) && relations.together(name, start.holder);
@@ -1132,12 +885,11 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
         for (let other = 0; other < atlas.regions.length; other += 1) all += atlas.regions[other].areaKm2 * (ground.has(other) ? ground.shareOf(other, ours) : ours(holders.holder(other)) ? 1 : 0);
         let mine = 0;
         for (const node of area) {
-          const read = readRegion(node.region);
-          mine += node.members === null ? atlas.regions[node.region].areaKm2 : (atlas.regions[node.region].areaKm2 * node.members.length) / (read.places.length / 2);
+          mine += node.members === null ? atlas.regions[node.region].areaKm2 : (atlas.regions[node.region].areaKm2 * node.members.length) / (samplesOf(atlas, node.region).length / 2);
         }
         if (mine >= 0.5 * all) continue;
       }
-      const to = [...round.values()].sort((one, other) => other.count - one.count || (nameKey(one.owner) < nameKey(other.owner) ? -1 : 1))[0].owner;
+      const to = round.sort((one, other) => other.count - one.count || (nameKey(one.owner) < nameKey(other.owner) ? -1 : 1))[0].owner;
       // Its own land given back needs nobody to march for it; anything else needs the enemy round it to be conquering near it.
       const homecoming = area.every((node) => relations.together(to, holders.sovereign(node.region)));
       const near = (node) => {
@@ -1153,6 +905,8 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
       const parts = new Map();
       for (const node of area) {
         if (node.members === null) {
+          // (Who held it named as it was read: nameOf.)
+          if (!before.has(node.region)) before.set(node.region, holders.holder(node.region));
           if (changeHands(run, node.region, to, [], "surrounded")) {
             fallen.regions.push(atlas.regions[node.region].id);
             fallen.whole.push(atlas.regions[node.region].id);
@@ -1181,6 +935,8 @@ const fillSurrounded = (run, painted = [], narrow = null) => {
       narrow?.forget();
       run.say({ k: "pocket", region: atlas.regions[area[0].region].id, name: run.regionName(area[0].region), from: start.holder, to, regions: [...new Set(area.map((node) => atlas.regions[node.region].id))] });
     }
+  } finally {
+    reading.free();
   }
 };
 

@@ -142,7 +142,7 @@ fn edge_in(shape: &Shape, west: f64, south: f64, east: f64, north: f64) -> bool 
 }
 
 /// Whether a place is inside a shape.
-fn inside_shape(shape: &Shape, lng: f64, lat: f64) -> bool {
+pub(crate) fn inside_shape(shape: &Shape, lng: f64, lat: f64) -> bool {
     if let Some(filed) = &shape.strips {
         if !(lat >= shape.south && lat <= shape.north) {
             return false;

@@ -20,6 +20,7 @@
 //   sheet     what stands near a place, by a sheet of squares               (forces/nearby.js, as was)
 //   taking    the day's taking of ground                                    (forces/taking.js claimGround)
 //   narrow    narrow ground surrounded, read over a net                     (forces/taking.js narrowReader)
+//   surround  ground surrounded, read by the regions' own places            (forces/taking.js fillSurrounded, atlas.js samplesOf)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
@@ -47,4 +48,5 @@ pub mod record;
 pub mod rooms;
 pub mod rules;
 pub mod sheet;
+pub mod surround;
 pub mod taking;
