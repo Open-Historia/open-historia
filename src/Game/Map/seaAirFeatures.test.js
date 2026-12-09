@@ -7,7 +7,7 @@ import { PATH_FADE_DAYS, baseMarkFeatures, pathFeatures, portStacks, wingFeature
 
 const fleet = (id, owner, state, port, more = {}) => ({ id, owner, kind: "capital", strength: 100, lng: port[0] + 0.1, lat: port[1], port, state, ...more });
 
-test("fleets in harbour lie stacked on its square, one counter a harbour; those at sea stand where they are", () => {
+test("fleets in harbour lie stacked, one counter a harbour with no square round it; those at sea stand where they are", () => {
   const port = [10, 50];
   const forces = { formations: [], fleets: [fleet("f1", "Aland", "in-port", port), fleet("f2", "Aland", "in-port", port), fleet("f3", "Aland", "at-sea", port, { lng: 12, lat: 51 })] };
   assert.equal(portStacks(forces.fleets).length, 1);
@@ -16,11 +16,14 @@ test("fleets in harbour lie stacked on its square, one counter a harbour; those 
   const stack = counters.find((feature) => feature.properties.stack === 2);
   assert.deepEqual(stack.geometry.coordinates, port);
   assert.equal(stack.properties.label, "2");
-  const marks = baseMarkFeatures(forces).features;
+  // A harbour with fleets lying in it shows only their counter; its square comes back once they are all at sea.
+  assert.equal(baseMarkFeatures(forces).features.length, 0);
+  const sailed = { formations: [], fleets: forces.fleets.map((one) => ({ ...one, state: "at-sea", lng: 12, lat: 51 })) };
+  const marks = baseMarkFeatures(sailed).features;
   assert.equal(marks.length, 1);
   assert.equal(marks[0].properties.kind, "harbour");
-  // Drawn as a stacked counter on the square: the square under it, wider than it, the edge of another counter under it,
-  // and how many on its face, where neither its kind nor its name is written.
+  // Drawn as a stacked counter: the edge of another counter under it, and how many on its face, where neither its kind
+  // nor its name is written.
   const layers = fs.readFileSync(new URL("./ForcesLayers.jsx", import.meta.url), "utf8");
   const marksJsx = fs.readFileSync(new URL("./SeaAirMarks.jsx", import.meta.url), "utf8");
   assert.match(layers, /id=\{`forces-fleets-stack\$\{suffix\}`\}[\s\S]*?filter=\{STACKED\}[\s\S]*?"circle-translate": \[3, -3\][\s\S]*?id=\{`forces-fleets\$\{suffix\}`\}[\s\S]*?id=\{`forces-fleets-count\$\{suffix\}`\}[\s\S]*?filter=\{STACKED\}[\s\S]*?"text-field": \["get", "label"\]/);
