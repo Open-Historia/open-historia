@@ -549,14 +549,14 @@ pub unsafe extern "C" fn fc_evening(session: *mut Session, due: *const u32, coun
     out.len()
 }
 
-/// Ground a ring has all but closed round today (rooms.rs rooms_closed). `together`, `hostile`, `lets`: a 1 or 0 for
-/// each pair of `owners` owners. fc_numbers is, of each room, [holder (a hold, or -1 less a region), the painter's
+/// Ground a ring has all but closed round today (rooms.rs rooms_closed), whose side each owner is on read from the
+/// rules' rows (together, hostile, and feeds as whom each lets through). fc_numbers is, of each room, [holder (a hold, or -1 less a region), the painter's
 /// hold, leaves, km2, west, south, east, north, then its leaves]. Returns how many numbers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_rooms_closed(session: *mut Session, together: *const u8, hostile: *const u8, lets: *const u8, owners: usize, width_km: f64, most_km2: f64, most: usize) -> usize {
+pub unsafe extern "C" fn fc_rooms_closed(session: *mut Session, rules: *mut Rules, width_km: f64, most_km2: f64, most: usize) -> usize {
     let (session, world) = parts!(session);
-    let size = owners * owners;
-    let sides = crate::rooms::Sides { owners, together: unsafe { list(together, size) }, hostile: unsafe { list(hostile, size) }, lets: unsafe { list(lets, size) } };
+    let rules = unsafe { &*rules };
+    let sides = crate::rooms::Sides { owners: rules.owners, together: &rules.together, hostile: &rules.hostile, lets: &rules.feeds };
     let rooms = session.ground.rooms_closed(world, &sides, width_km, most_km2, most);
     let out = &mut session.numbers;
     out.clear();

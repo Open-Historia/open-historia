@@ -279,15 +279,11 @@ const coreOf = (x) => {
         for (let k = 0; k < count; k += 1) out.push([raw[k * 4], raw[k * 4 + 1], raw[k * 4 + 2], raw[k * 4 + 3]]);
         return out;
       },
-      // Ground a ring has all but closed round today: `together`, `hostile`, `lets` a 1 or 0 for each pair of
-      // `owners` owners. [{ holder (a hold, or -1 less a region), to (a hold), leaves, km2, box }, ...].
-      roomsClosed: (together, hostile, lets, owners, widthKm, mostKm2, most) => {
-        const size = owners * owners;
-        const at = roomFor(size * 3);
-        u8(at, size).set(together);
-        u8(at + size, size).set(hostile);
-        u8(at + size * 2, size).set(lets);
-        const length = x.fc_rooms_closed(session, at, at + size, at + size * 2, owners, widthKm, mostKm2, most);
+      // Ground a ring has all but closed round today: whose side each owner is on read from `rules`' rows (together,
+      // hostile, feeds; rules(), every owner's told). [{ holder (a hold, or -1 less a region), to (a hold), leaves,
+      // km2, box }, ...].
+      roomsClosed: (rules, widthKm, mostKm2, most) => {
+        const length = x.fc_rooms_closed(session, rules.handle, widthKm, mostKm2, most);
         const raw = f64(x.fc_numbers(session), length);
         const out = [];
         let k = 0;

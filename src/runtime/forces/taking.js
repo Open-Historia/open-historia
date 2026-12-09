@@ -250,6 +250,17 @@ const letsRowOf = (run, kept, owner) => {
   const lets = kept.rules.row(7, owner, kept.owners);
   for (let other = 1; other < kept.owners; other += 1) lets[other] = together[other] === 1 || (hostile[other] === 0 && leave[other] === 1) ? 1 : 0;
 };
+// The rules as they stand, with every owner's rows told (whom he is with, is hostile to and lets through): what reads
+// ground of anybody's asks of any owner (the narrow reading, the rooms a ring all but closed, the small ground shut in).
+const everyRowOf = (run) => {
+  const rules = rulesOf(run);
+  const ruled = rulesKept.get(run);
+  for (let owner = 1; owner < ruled.owners; owner += 1) {
+    rowOf(run, ruled, owner);
+    letsRowOf(run, ruled, owner);
+  }
+  return rules;
+};
 const ask = (run, what, owner, region) => {
   // (His number first: one met for the first time makes the tables longer. Kept by the name as written: asked of the
   // same few names thousands of times a day.)
@@ -724,12 +735,8 @@ const ROOM_LEAST = 3.14;
 const ROOM_MOST = 15;
 const closeRings = (run) => {
   const { atlas, ground, relations, holders, era } = run;
-  const sides = {
-    together: (one, other) => relations.together(one, other),
-    hostile: (one, other) => relations.hostile(one, other),
-    lets: (holder, other) => relations.feeds(holder, other),
-  };
-  for (const room of ground.roomsClosed(sides, TAKE_KM[era], ROOM_MOST * TAKE_KM[era] * TAKE_KM[era])) {
+  // (Whose side each owner is on: the rules' rows, every owner's told.)
+  for (const room of ground.roomsClosed(everyRowOf(run), TAKE_KM[era], ROOM_MOST * TAKE_KM[era] * TAKE_KM[era])) {
     // (Ground no broader than a few brushes is narrow ground, not a room: closeNarrow's.)
     if (room.km2 < ROOM_LEAST * TAKE_KM[era] * TAKE_KM[era]) continue;
     const inRoom = new Set(room.leaves);
@@ -1232,15 +1239,7 @@ const narrowReader = (run) => {
   const g = ground.core();
   // The rules as they stand, and every owner's rows told: a point of the net may be anybody's, and whom he is with, is
   // hostile to and lets through are asked of him.
-  const ready = () => {
-    const rules = rulesOf(run);
-    const ruled = rulesKept.get(run);
-    for (let owner = 1; owner < ruled.owners; owner += 1) {
-      rowOf(run, ruled, owner);
-      letsRowOf(run, ruled, owner);
-    }
-    return rules;
-  };
+  const ready = () => everyRowOf(run);
   // A point's holder as the ground names it (ground.js holderAt).
   const nameOf = (hold, region) => (hold < 0 ? "" : hold ? ground.names()[hold] : holders.holder(region));
   const cellsOf = (numbers, at, count) => {

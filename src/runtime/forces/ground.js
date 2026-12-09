@@ -530,25 +530,14 @@ export const createGround = (atlas, holders, stored = {}) => {
   // room's own shape, never one made up). A room is closed where none of it reaches ground of its side's that nobody
   // has painted (the country behind it) nor runs on past `mostKm2` (more than a ring all but closed: what is surrounded
   // whole is taking.js fillSurrounded's) or `most` leaves.
-  //   sides   { together(one, other), hostile(one, other), lets(holder, other) (other lets the holder's side through) }
+  //   rules   the run's rules in the core (taking.js rulesOf), every owner's rows told: whom each is together with,
+  //           hostile to, and lets through (the second's ground lets the first's side through: feeds)
   // Returns [{ holder, to, leaves, km2, box }] in the order found: `to` the painter whose ground today closed it, `box`
   // [west, south, east, north] what it covers (in the world's one turn, its west maybe past the 180th meridian's east).
-  // (Worked out in the core, rooms.rs, whose side each owner is on told it as tables by owner.)
-  const roomsClosed = (sides, widthKm, mostKm2, most = 800) => {
+  // (Worked out in the core, rooms.rs, reading whose side each owner is on from the rules' rows.)
+  const roomsClosed = (rules, widthKm, mostKm2, most = 800) => {
     syncBase();
-    const owners = s.owners.length;
-    const together = new Uint8Array(owners * owners);
-    const hostile = new Uint8Array(owners * owners);
-    const lets = new Uint8Array(owners * owners);
-    for (let one = 1; one < owners; one += 1) {
-      for (let other = 1; other < owners; other += 1) {
-        const at = one * owners + other;
-        together[at] = sides.together(s.owners[one], s.owners[other]) ? 1 : 0;
-        hostile[at] = sides.hostile(s.owners[one], s.owners[other]) ? 1 : 0;
-        lets[at] = sides.lets(s.owners[one], s.owners[other]) ? 1 : 0;
-      }
-    }
-    const found = g.roomsClosed(together, hostile, lets, owners, widthKm, mostKm2, most);
+    const found = g.roomsClosed(rules, widthKm, mostKm2, most);
     return found.map((room) => ({ holder: room.holder > 0 ? s.names[room.holder] : baseName(-1 - room.holder), to: s.names[room.to], leaves: room.leaves, km2: room.km2, box: room.box }));
   };
   // A room's leaves given to the one who closed it (taking.js closeRings), in the regions `may(region)` lets him take:
