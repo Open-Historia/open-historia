@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    11
+    12
 }
 
 #[unsafe(no_mangle)]
@@ -2237,4 +2237,38 @@ pub unsafe extern "C" fn fc_fight_give(taking: *mut Taking, world: *mut WorldHan
     let Taking { fight, measure, .. } = unsafe { &mut *taking };
     fight.give(world, unsafe { &*rules }, measure, unsafe { list(numbers, length) });
     fight.out.len()
+}
+
+/// The day's toll taken, and who breaks and where for (fight.rs Fight take_toll): `numbers` as it reads them. fc_fight_out
+/// is each entry's [place, lost, fate, broke, refuge lng, lat]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_fight_toll(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, numbers: *const f64, length: usize) -> usize {
+    let world = &mut unsafe { &mut *world }.world;
+    let Taking { fight, measure, .. } = unsafe { &mut *taking };
+    fight.take_toll(world, unsafe { &*rules }, measure, unsafe { list(numbers, length) });
+    fight.out.len()
+}
+
+/// Where a broken formation makes for (fight.rs refuge_asked; combat.js refugeOf): `numbers` as it reads them.
+/// fc_taking_numbers is [found (1 or 0), lng, lat]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_refuge(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, numbers: *const f64, length: usize) -> usize {
+    let world = &mut unsafe { &mut *world }.world;
+    let taking = unsafe { &mut *taking };
+    let found = crate::fight::refuge_asked(world, unsafe { &*rules }, &taking.measure, unsafe { list(numbers, length) });
+    taking.numbers.clear();
+    match found {
+        Some(place) => taking.numbers.extend_from_slice(&[1.0, place[0], place[1]]),
+        None => taking.numbers.extend_from_slice(&[0.0, 0.0, 0.0]),
+    }
+    3
+}
+
+/// The fortified lines worn by a day's assaults, and mended (fight.rs wear_lines; works.js wearLines): `numbers` as it
+/// reads them. fc_taking_numbers is what it gives. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_wear_lines(taking: *mut Taking, numbers: *const f64, length: usize) -> usize {
+    let taking = unsafe { &mut *taking };
+    crate::fight::wear_lines(unsafe { list(numbers, length) }, &mut taking.numbers);
+    taking.numbers.len()
 }

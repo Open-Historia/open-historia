@@ -54,10 +54,8 @@
 //
 // Pure, and runs in bare node.
 
-import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, STILL_EDGE, STILL_KM, STRETCH_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, POCKET_ATTACK, POCKET_DEFENCE, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, assaultLossPerDay } from "./constants.js";
+import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, STILL_EDGE, STILL_KM, STRETCH_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, POCKET_ATTACK, POCKET_DEFENCE, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, GONE_AT, assaultLossPerDay } from "./constants.js";
 import { guardLeft, punchLeft } from "./conditions.js";
-import { kmBetween } from "./globe.js";
 import { worksOf } from "./march.js";
 import { worldOf } from "./core/worlds.js";
 import { idOf, ownerNumberOf, rulesFor, tellDayOf } from "./taking.js";
@@ -106,38 +104,23 @@ export const thinOf = (era, km) => Math.max(THIN_LEAST, Math.min(1, LINE_FULL_KM
 // and supplies that it can get to without crossing the enemy's. null where
 // there is none (it is cut off, and stands).
 export const refugeOf = (run, troop) => {
-  const { atlas, holders, relations } = run;
   if (troop.region < 0) return null;
-  const friendly = (region) => relations.together(troop.owner, holders.holder(region));
-  let best = null;
-  let least = Infinity;
-  const seen = new Set([troop.region]);
-  let edge = [troop.region];
-  for (let step = 0; step < 6 && edge.length > 0 && !best; step += 1) {
-    const next = [];
-    for (const region of edge) {
-      for (const at of atlas.regions[region].links) {
-        const link = atlas.links[at];
-        const other = link.a === region ? link.b : link.a;
-        if (seen.has(other)) continue;
-        seen.add(other);
-        if (!friendly(other)) continue;
-        next.push(other);
-        // Not one with the enemy standing in it.
-        if ((run.byRegion.get(other) ?? []).some((there) => !there.gone && relations.hostile(troop.owner, there.owner))) continue;
-        const place = atlas.regions[other].at;
-        const km = kmBetween(troop.lng, troop.lat, place[0], place[1], atlas.measure);
-        if (km < least) {
-          least = km;
-          best = place;
-        }
-      }
-    }
-    edge = next;
+  // (Worked out in the engine's core, fight.rs refuge_of: the run's filing by region told as each one's owner and
+  // whether it is gone, and the rules' rows of its owner; the way there is the core's find_route.)
+  const { atlas } = run;
+  const regionCount = atlas.regions.length;
+  const owner = ownerNumberOf(run, troop.owner);
+  const numbers = [troop.lng, troop.lat, troop.region, owner, regionCount];
+  const filed = [];
+  for (let region = 0; region < regionCount; region += 1) {
+    numbers.push(filed.length / 2);
+    for (const there of run.byRegion.get(region) ?? []) filed.push(ownerNumberOf(run, there.owner), there.gone ? 1 : 0);
   }
-  if (!best) return null;
-  const way = findRoute(atlas, { lng: troop.lng, lat: troop.lat, region: troop.region }, { lng: best[0], lat: best[1] }, { enter: (region) => region === troop.region || friendly(region) });
-  return way ? best : null;
+  numbers.push(filed.length / 2);
+  for (const value of filed) numbers.push(value);
+  const { taking, rules } = rulesFor(run, [owner]);
+  const out = taking.refuge(worldOf(atlas), rules, numbers.map(Number));
+  return out[0] === 1 ? [out[1], out[2]] : null;
 };
 
 // The day's fight in the engine's core (fight.rs): every pair in contact of which one means to fight (a formation idle
@@ -304,18 +287,39 @@ export const fightDay = (run) => {
   });
   // (What each had before the day's losses: what it lost in each fight is its share of what it really lost.)
   const had = new Map();
-  for (const [troop, lost] of toll) {
-    if (troop.gone) continue;
-    had.set(troop, troop.strength);
-    run.lose(troop, lost);
-    if (troop.gone || troop.out || troop.strength >= BREAK_AT || troop.stand) continue;
-    troop.refuge = refugeOf(run, troop);
-    if (!troop.refuge) continue;
-    troop.out = true;
-    troop.quiet = 0;
-    troop.works = 0;
-    troop.route = null;
-    run.say({ k: "broke", id: troop.id, owner: troop.owner, at: troop.region });
+  // The toll taken, in its order, and who breaks and where for: worked out in the engine's core (fight.rs take_toll:
+  // run.lose's sums, and refugeOf), and done here as run.lose and the breaking did it (the ledger, what is said).
+  if (toll.size > 0) {
+    const { atlas, troops } = run;
+    const regionCount = atlas.regions.length;
+    const numbers = [BREAK_AT, GONE_AT, regionCount];
+    const filed = [];
+    for (let region = 0; region < regionCount; region += 1) {
+      numbers.push(filed.length);
+      for (const troop of run.byRegion.get(region) ?? []) filed.push(troop.at);
+    }
+    numbers.push(filed.length, ...filed, toll.size);
+    for (const [troop, lost] of toll) {
+      if (troops[troop.at] !== troop) throw new Error("A formation's place in the run's list is not its own (run.js enlist).");
+      numbers.push(troop.at, lost, troop.strength, troop.stand ? 1 : 0, troop.feed > 0 ? 1 : 0);
+    }
+    const sides = new Set();
+    for (const troop of toll.keys()) sides.add(ownerNumberOf(run, troop.owner));
+    const { taking, rules } = rulesFor(run, sides);
+    const out = taking.fight.toll(worldOf(atlas), rules, numbers.map(Number));
+    for (let k = 0; k < out.length; k += 6) {
+      const troop = troops[out[k]];
+      if (troop.gone) continue;
+      had.set(troop, troop.strength);
+      if (toll.get(troop) > 0) run.took(troop, out[k + 1], out[k + 2] === 1 ? "destroyed" : out[k + 2] === 2 ? "surrendered" : "");
+      if (out[k + 3] !== 1) continue;
+      troop.refuge = [out[k + 4], out[k + 5]];
+      troop.out = true;
+      troop.quiet = 0;
+      troop.works = 0;
+      troop.route = null;
+      run.say({ k: "broke", id: troop.id, owner: troop.owner, at: troop.region });
+    }
   }
   // Each fight noted for the telling, with what each side lost in it: its share of the day's toll of what the formation
   // really lost that day (run.lose: never more than it had, however many fights it was in, and all it had where it was

@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 11;
+export const FORCES_CORE_VERSION = 12;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -582,6 +582,18 @@ const coreOf = (x) => {
       return {
         handle,
         seed: (text) => x.fc_taking_seed(handle, ...textIn(text)),
+        // Where a broken formation makes for (fight.rs refuge_asked; combat.js refugeOf): [found, lng, lat].
+        refuge: (world, rules, numbers) => {
+          const at = roomFor(numbers.length * 8 + 8);
+          f64(at, numbers.length).set(numbers);
+          return out(x.fc_refuge(handle, world.handle, rules.handle, at, numbers.length));
+        },
+        // The fortified lines worn by a day's assaults, and mended (fight.rs wear_lines): `numbers` as it reads them.
+        wearLines: (numbers) => {
+          const at = roomFor(numbers.length * 8 + 8);
+          f64(at, numbers.length).set(numbers);
+          return out(x.fc_wear_lines(handle, at, numbers.length));
+        },
         id: (number, text) => x.fc_taking_id(handle, number, ...textIn(text)),
         // (Room for the day's lines and the regions they pass near, and the formations by region: each column to be
         // written in place, good until the next call.)
@@ -834,6 +846,14 @@ const coreOf = (x) => {
             const at = roomFor(numbers.length * 8 + 8);
             f64(at, numbers.length).set(numbers);
             const length = x.fc_fight_give(handle, world.handle, rules.handle, at, numbers.length);
+            return f64(x.fc_fight_out(handle), length).slice();
+          },
+          // The day's toll taken, and who breaks and where for (fight.rs take_toll): each entry's [at, lost, fate (0, 1
+          // destroyed, 2 surrendered), broke, refuge lng, lat].
+          toll: (world, rules, numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            const length = x.fc_fight_toll(handle, world.handle, rules.handle, at, numbers.length);
             return f64(x.fc_fight_out(handle), length).slice();
           },
           pairs: (world, rules, numbers) => {

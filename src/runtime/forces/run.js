@@ -992,6 +992,13 @@ export const createForcesRun = (input = {}, from = null) => {
     // With no supply reaching it and nowhere to go it is made prisoner; else it is destroyed in the field.
     if (troop.strength <= GONE_AT) run.finish(troop, troop.feed > 0 ? "destroyed" : "surrendered");
   };
+  // What a day's toll took of a formation, as the engine's core worked it out of run.lose's sums (fight.rs take_toll):
+  // what it lost, in the ledger, and its end where it came to one ("destroyed" or "surrendered", else "").
+  run.took = (troop, lost, fate) => {
+    troop.strength -= lost;
+    ledger(run.losses, troop).strength += lost;
+    if (fate) run.finish(troop, fate);
+  };
   // Whether an enemy formation is at hand: within three times the distance of contact.
   run.enemyNear = (troop) => {
     if (troop.region < 0) return false;

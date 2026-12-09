@@ -807,10 +807,197 @@ enum Front {
     None,
 }
 
+impl Fight {
+    /// The day's toll taken, in the order the door has it (the fight's, then those assaulting a fortified line: combat.js
+    /// fightDay), with what follows of it: what each really loses (run.lose: never more than it has), whether it is gone
+    /// (at GONE_AT or less: destroyed where supply reaches it, else made prisoner), and whether it breaks (below BREAK_AT,
+    /// not told to stand, not broken already) and where for (refuge_of: one with nowhere to go stands). A formation gone
+    /// earlier in the toll no longer stands in the way of a later one's refuge. `numbers` [BREAK_AT, GONE_AT, regions, then
+    /// each region's offset into the filing and one more, then the filing (run.byRegion: each its place in the run's list),
+    /// then entries, each (its place, the points it loses, its strength, told to stand (1 or 0), fed (1 or 0))]. `out` each
+    /// entry's [place, lost, 0 standing / 1 destroyed / 2 surrendered, broke (1 or 0), its refuge's lng and lat (NaN none)].
+    pub fn take_toll(&mut self, world: &mut World, rules: &Rules, measure: &Measure, numbers: &[f64]) {
+        let (break_at, gone_at) = (numbers[0], numbers[1]);
+        let regions = numbers[2] as usize;
+        let offsets: Vec<usize> = numbers[3..3 + regions + 1].iter().map(|n| *n as usize).collect();
+        let filed_from = 3 + regions + 1;
+        let filed: Vec<usize> = numbers[filed_from..filed_from + offsets[regions]].iter().map(|n| *n as usize).collect();
+        let mut at = filed_from + offsets[regions];
+        let entries = numbers[at] as usize;
+        at += 1;
+        let mut out = std::mem::take(&mut self.out);
+        out.clear();
+        for _ in 0..entries {
+            let (t, points, strength, stand, fed) = (numbers[at] as usize, numbers[at + 1], numbers[at + 2], numbers[at + 3] == 1.0, numbers[at + 4] == 1.0);
+            at += 5;
+            if self.flags[t] & GONE != 0 {
+                out.extend_from_slice(&[t as f64, 0.0, 0.0, 0.0, f64::NAN, f64::NAN]);
+                continue;
+            }
+            // (run.lose)
+            let lost = if points > 0.0 { min(strength, points) } else { 0.0 };
+            let left = strength - lost;
+            let fate = if points > 0.0 && left <= gone_at { if fed { 1.0 } else { 2.0 } } else { 0.0 };
+            let mut refuge = [f64::NAN, f64::NAN];
+            let mut broke = 0.0;
+            if fate > 0.0 {
+                self.flags[t] |= GONE;
+            } else if self.flags[t] & OUT == 0 && left < break_at && !stand {
+                let (owners, flags) = (&self.owner, &self.flags);
+            let enemy_at = |k: usize| flags[filed[k]] & GONE == 0 && rules.hostile(self.owner[t], owners[filed[k]]);
+            if let Some(place) = refuge_of(world, rules, measure, self.lng[t], self.lat[t], self.region[t], self.owner[t], &offsets, enemy_at) {
+                    refuge = place;
+                    broke = 1.0;
+                    self.flags[t] |= OUT;
+                }
+            }
+            out.extend_from_slice(&[t as f64, lost, fate, broke, refuge[0], refuge[1]]);
+        }
+        self.out = out;
+    }
+}
+
+/// Where a broken formation makes for (combat.js refugeOf): the nearest ground its own side holds in the records, within
+/// six links, that the enemy does not stand in, by the regions' own places; and only where it can get there over its
+/// side's ground (route.rs find_route). None where there is none: it is cut off, and stands. `offsets` each region's
+/// into the run's filing by region and one more; `enemy_at(k)` whether the `k`th filed stands and is its enemy.
+#[allow(clippy::too_many_arguments)]
+pub fn refuge_of(world: &mut World, rules: &Rules, measure: &Measure, lng: f64, lat: f64, region: i32, owner: u32, offsets: &[usize], enemy_at: impl Fn(usize) -> bool) -> Option<[f64; 2]> {
+    if region < 0 {
+        return None;
+    }
+    let start = region as u32;
+    let friendly = |region: u32| rules.together(owner, rules.holder[region as usize]);
+    let mut best: Option<[f64; 2]> = None;
+    let mut least = f64::INFINITY;
+    let mut seen: crate::fast::HashSet<u32> = crate::fast::HashSet::default();
+    seen.insert(start);
+    let mut edge = vec![start];
+    let mut step = 0;
+    while step < 6 && !edge.is_empty() && best.is_none() {
+        let mut next = Vec::new();
+        for &region in &edge {
+            for &link in &world.links.of_region[region as usize] {
+                let other = world.links.across(link as usize, region);
+                if !seen.insert(other) || !friendly(other) {
+                    continue;
+                }
+                next.push(other);
+                // Not one with the enemy standing in it.
+                if (offsets[other as usize]..offsets[other as usize + 1]).any(&enemy_at) {
+                    continue;
+                }
+                let place = world.regions.facts[other as usize].at;
+                let km = km_between(lng, lat, place[0], place[1], measure);
+                if km < least {
+                    least = km;
+                    best = Some(place);
+                }
+            }
+        }
+        edge = next;
+        step += 1;
+    }
+    let best = best?;
+    let mut ask = crate::route::Ask::new(world, Some(rules), crate::route::Enter::Together(owner, region), None, true, measure);
+    crate::route::find_route(&mut ask, [lng, lat], region, best, -1).map(|_| best)
+}
+
+/// combat.js refugeOf asked of one formation: `numbers` [lng, lat, region, owner, regions, then each region's offset into
+/// the filing and one more, then each filed one's (owner, gone (1 or 0))].
+pub fn refuge_asked(world: &mut World, rules: &Rules, measure: &Measure, numbers: &[f64]) -> Option<[f64; 2]> {
+    let (lng, lat, region, owner) = (numbers[0], numbers[1], numbers[2] as i32, numbers[3] as u32);
+    let regions = numbers[4] as usize;
+    let offsets: Vec<usize> = numbers[5..5 + regions + 1].iter().map(|n| *n as usize).collect();
+    let filed = &numbers[5 + regions + 1..];
+    refuge_of(world, rules, measure, lng, lat, region, owner, &offsets, |k| filed[k * 2 + 1] == 0.0 && rules.hostile(owner, filed[k * 2] as u32))
+}
+
+/// The twin of works.js wearLines: each stretch of each fortified line worn by those assaulting it (the strongest
+/// FRONTAGE of them, each by what it bears), the less where nobody mans it, broken through at 1 (level 10's never); and
+/// one its own side mans that nobody presses mended, SEAL_SPEED as fast, sealed again at half worn. `numbers` [FRONTAGE,
+/// UNMANNED_SHARE, SEAL_SPEED, lines, then each line's (days, as LINE_DAYS has it: Infinity for level 10; stretches, then
+/// each stretch's (worn, open, manned, pressed, assailants, then each one's bearing))]. `out` each stretch's (worn, open),
+/// line by line, then the events' count, then each (1 breached or 2 sealed, line, stretch).
+pub fn wear_lines(numbers: &[f64], out: &mut Vec<f64>) {
+    let (frontage, unmanned, seal) = (numbers[0], numbers[1], numbers[2]);
+    let lines = numbers[3] as usize;
+    let mut at = 4;
+    let mut events: Vec<f64> = Vec::new();
+    out.clear();
+    for line in 0..lines {
+        let days = numbers[at];
+        let stretches = numbers[at + 1] as usize;
+        at += 2;
+        for stretch in 0..stretches {
+            let (mut worn, mut open, manned, pressed) = (numbers[at], numbers[at + 1] == 1.0, numbers[at + 2] == 1.0, numbers[at + 3] == 1.0);
+            let attackers = numbers[at + 4] as usize;
+            let bearings = &numbers[at + 5..at + 5 + attackers];
+            at += 5 + attackers;
+            if attackers > 0 && !open {
+                if days != f64::INFINITY {
+                    // The strongest FRONTAGE of them are all that can come at one stretch.
+                    let mut weights = bearings.to_vec();
+                    weights.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+                    weights.truncate(frontage as usize);
+                    let weight = weights.iter().fold(0.0, |sum, value| sum + value) / frontage;
+                    worn += weight / (days * if manned { 1.0 } else { unmanned });
+                    if worn >= 1.0 {
+                        worn = 1.0;
+                        open = true;
+                        events.extend_from_slice(&[1.0, line as f64, stretch as f64]);
+                    }
+                }
+            } else if worn > 0.0 && manned && !pressed {
+                worn = max(0.0, worn - seal / (if days == f64::INFINITY { 50.0 } else { days }));
+                if open && worn <= 0.5 {
+                    open = false;
+                    events.extend_from_slice(&[2.0, line as f64, stretch as f64]);
+                }
+            }
+            out.extend_from_slice(&[worn, if open { 1.0 } else { 0.0 }]);
+        }
+    }
+    out.push((events.len() / 3) as f64);
+    out.extend_from_slice(&events);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::globe::offset_by;
+
+    // works.js wearLines (works.test.js holds the door to the line's own rules): a manned stretch of a line of 20 days
+    // pressed by FRONTAGE at full bearing breaks on the 20th day, not before; unmanned, UNMANNED_SHARE of that; at level
+    // 10 (Infinity days) never; and one its side mans that nobody presses mends, sealed again at half worn.
+    #[test]
+    fn lines_wear_and_mend() {
+        let (frontage, unmanned, seal) = (3.0, 0.5, 2.0);
+        let day = |days: f64, worn: f64, open: f64, manned: f64, pressed: f64, bearings: &[f64]| {
+            let mut numbers = vec![frontage, unmanned, seal, 1.0, days, 1.0, worn, open, manned, pressed, bearings.len() as f64];
+            numbers.extend_from_slice(bearings);
+            let mut out = Vec::new();
+            wear_lines(&numbers, &mut out);
+            out
+        };
+        let mut worn = 0.0;
+        let mut broke = 0;
+        for at in 1..=25 {
+            let out = day(20.0, worn, 0.0, 1.0, 1.0, &[1.0, 1.0, 1.0, 0.2]);
+            worn = out[0];
+            if out[2] == 1.0 {
+                broke = at;
+                assert_eq!(out[3..6], [1.0, 0.0, 0.0]);
+                break;
+            }
+        }
+        assert_eq!(broke, 20);
+        assert_eq!(day(20.0, 0.0, 0.0, 0.0, 1.0, &[1.0, 1.0, 1.0])[0], 1.0 / 10.0);
+        assert_eq!(day(f64::INFINITY, 0.25, 0.0, 1.0, 1.0, &[1.0, 1.0, 1.0])[0..3], [0.25, 0.0, 0.0]);
+        let mended = day(20.0, 0.6, 1.0, 1.0, 0.0, &[]);
+        assert_eq!(mended[0..2], [0.5, 0.0]);
+        assert_eq!(mended[2..6], [1.0, 2.0, 0.0, 0.0]);
+    }
 
     /// constants.js's.
     fn numbers() -> Numbers {

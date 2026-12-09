@@ -36,6 +36,7 @@
 
 import { BASE_WORKS_MOST, DEFENCE_PER_LEVEL, DIG_DAYS, FIELD_WORKS_HOLDING, FIELD_WORKS_MOST, FRONTAGE, LINE_DAYS, LINE_LEVEL_LEAST, LINE_LEVEL_MOST, MAN_KM, SEAL_SPEED, SIEGE_TRAIN, STRETCH_KM, UNMANNED_SHARE } from "./constants.js";
 import { kmBetween, localKm, pointBetween, unwrapLng } from "./globe.js";
+import { takingFor } from "./core/worlds.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -199,33 +200,27 @@ export const manLines = (lines, troops, { friendly, standing, measure }) => {
 //   bearing(troop)   what a formation brings to an assault, 0 to 1 (its strength, supply and tiredness)
 //   pressed(line, stretch)   whether an enemy is on a stretch (it is not mended under fire)
 export const wearLines = (lines, { bearing, pressed, tell }) => {
+  // (Worked out in the engine's core, fight.rs wear_lines: each stretch's wear, whether it is manned and pressed, and
+  // what each of its assailants bears, told; what is worn and open handed back, and the breaches and seals said here.)
+  const numbers = [FRONTAGE, UNMANNED_SHARE, SEAL_SPEED, lines.length];
   for (const line of lines) {
-    const days = LINE_DAYS[line.level] ?? Infinity;
+    numbers.push(LINE_DAYS[line.level] ?? Infinity, line.count);
     for (let stretch = 0; stretch < line.count; stretch += 1) {
       const attackers = line.assault[stretch];
-      if (attackers.length > 0 && !line.open[stretch]) {
-        if (days === Infinity) continue;
-        // The strongest FRONTAGE of them are all that can come at one stretch.
-        const weights = attackers.map(bearing).sort((a, b) => b - a).slice(0, FRONTAGE);
-        const weight = weights.reduce((sum, value) => sum + value, 0) / FRONTAGE;
-        const manned = line.garrison[stretch].length > 0;
-        line.worn[stretch] += weight / (days * (manned ? 1 : UNMANNED_SHARE));
-        if (line.worn[stretch] >= 1) {
-          line.worn[stretch] = 1;
-          line.open[stretch] = 1;
-          tell("breach", line, stretch);
-        }
-        continue;
-      }
-      if (line.worn[stretch] > 0 && line.garrison[stretch].length > 0 && !pressed(line, stretch)) {
-        line.worn[stretch] = Math.max(0, line.worn[stretch] - SEAL_SPEED / (days === Infinity ? 50 : days));
-        if (line.open[stretch] && line.worn[stretch] <= 0.5) {
-          line.open[stretch] = 0;
-          tell("sealed", line, stretch);
-        }
-      }
+      numbers.push(line.worn[stretch], line.open[stretch] ? 1 : 0, line.garrison[stretch].length > 0 ? 1 : 0, pressed(line, stretch) ? 1 : 0, attackers.length);
+      for (const troop of attackers) numbers.push(bearing(troop));
     }
   }
+  const out = takingFor(null).wearLines(numbers.map(Number));
+  let k = 0;
+  for (const line of lines) {
+    for (let stretch = 0; stretch < line.count; stretch += 1, k += 2) {
+      line.worn[stretch] = out[k];
+      line.open[stretch] = out[k + 1];
+    }
+  }
+  const events = out[k++];
+  for (let at = 0; at < events; at += 1, k += 3) tell(out[k] === 1 ? "breach" : "sealed", lines[out[k + 1]], out[k + 2]);
 };
 
 // The lines as the world keeps them again: what is worn off each stretch, and its open stretches as kilometres.
