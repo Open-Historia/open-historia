@@ -291,7 +291,23 @@ export const createForcesRun = (input = {}, from = null) => {
   // input again for a run gone on with from a checkpoint (UNKEPT): the same input, the same weather.
   run.skies = createSkies(atlas, input.weather);
   run.weatherAt = (region, day = run.day) => skyOn(run.skies, region, dateOf(day));
-  run.sky = (region) => run.weatherAt(region, run.day);
+  // (Today's, kept by region for the day: the evening asks it of every formation, and the date's sums are not small.)
+  let skyDay = -1;
+  let skyFor = null;
+  let skyKept = null;
+  run.sky = (region) => {
+    if (skyDay !== run.day || skyFor !== run.skies) {
+      skyDay = run.day;
+      skyFor = run.skies;
+      skyKept = new Map();
+    }
+    let sky = skyKept.get(region);
+    if (sky === undefined) {
+      sky = run.weatherAt(region, run.day);
+      skyKept.set(region, sky);
+    }
+    return sky;
+  };
   run.grounded = (region) => !(run.weatherAt(region, run.day).air > 0);
   // The water the scenario lets freeze, and the crossings of it that are frozen today (conditions.js iceOf): walked
   // over in winter, at ICE_SPEED (march.js).
