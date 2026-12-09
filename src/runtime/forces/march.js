@@ -63,6 +63,7 @@ import { EMBARK_FULL, embarkRefusal } from "./air.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { ORDER_REASON_TEXTS } from "./orderWords.js";
+import { nameKey } from "./parties.js";
 import { worldOf } from "./core/worlds.js";
 import { idOf, mayStandOn, ownerNumberOf, rulesFor, tellDayOf } from "./taking.js";
 
@@ -82,29 +83,35 @@ const HARBOURS_TRIED = 5;
 // enemy formation, or next to one that does. Nobody is looked for elsewhere; there, a formation marching asks whether
 // the enemy is within WARY_KM of where it is (wary): if he is, its march is an advance and looks out for contact.
 export const markDanger = (run) => {
-  const { atlas, relations } = run;
+  const { atlas, troops } = run;
+  const count = troops.length;
+  const regionCount = atlas.regions.length;
+  // (Every owner's number, and the rules with the hostile rows of those in the field told.)
+  const owners = new Uint32Array(count);
+  const sides = new Set();
+  for (let at = 0; at < count; at += 1) {
+    const troop = troops[at];
+    owners[at] = ownerNumberOf(run, troop.owner);
+    if (!troop.gone && troop.region >= 0) sides.add(owners[at]);
+  }
+  const { taking, rules } = rulesFor(run, sides);
+  const march = taking.march;
+  march.size(count, regionCount);
+  const c = march.columns(count, regionCount);
+  for (let at = 0; at < count; at += 1) {
+    const troop = troops[at];
+    c.region[at] = troop.region >= 0 ? troop.region : -1;
+    c.owner[at] = owners[at];
+    c.flags[at] = troop.gone ? GONE : 0;
+  }
+  const rows = march.markDanger(rules, run.ground.core(), regionCount);
+  // (The marks as the JavaScript reads them, by the name as compared: the evening's tiredness, paceIn, the joint staff,
+  // supply where nothing is filed by place, and a checkpoint. The day's march reads the core's own.)
   run.danger = new Map();
-  // (Each country's enemies, asked once a day and not once a formation.)
-  const enemiesOf = new Map();
-  for (const troop of run.troops) {
-    if (troop.gone || troop.region < 0) continue;
-    let enemies = enemiesOf.get(troop.key);
-    if (!enemies) {
-      enemies = relations.foesOf(troop.owner);
-      enemiesOf.set(troop.key, enemies);
-    }
-    for (const enemy of enemies) {
-      let marked = run.danger.get(enemy);
-      if (!marked) {
-        marked = new Uint8Array(atlas.regions.length);
-        run.danger.set(enemy, marked);
-      }
-      marked[troop.region] = 1;
-      for (const at of atlas.regions[troop.region].links) {
-        const link = atlas.links[at];
-        marked[link.a === troop.region ? link.b : link.a] = 1;
-      }
-    }
+  const names = run.ground.ownerNames();
+  for (let owner = 1; owner < rows; owner += 1) {
+    const marked = march.marked(owner, regionCount);
+    if (marked) run.danger.set(nameKey(names[owner]), marked.slice());
   }
 };
 
@@ -421,16 +428,7 @@ export const moveTroops = (run) => {
   const ids = marching.map(({ troop }) => idOf(run, troop.id));
   const sheet = tellDayOf(run);
   march.works(toldWorks);
-  // Each side's regions the enemy is about in (markDanger).
-  march.dangerClear();
-  const marked = new Set();
-  for (const { troop, at } of marching) {
-    const owner = owners[at];
-    if (marked.has(owner)) continue;
-    marked.add(owner);
-    const marks = run.danger?.get(troop.key);
-    if (marks) march.danger(owner, regionCount).set(marks);
-  }
+  // (Each side's regions the enemy is about in are the core's, marked this morning: markDanger.)
   // The formations, and the regions' ground, sky and rail.
   march.size(count, regionCount);
   const c = march.columns(count, regionCount);

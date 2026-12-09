@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    10
+    11
 }
 
 #[unsafe(no_mangle)]
@@ -2000,16 +2000,25 @@ pub unsafe extern "C" fn fc_march_column(taking: *mut Taking, which: u32) -> *mu
     }
 }
 
-/// An owner's regions the enemy is about in (march.js markDanger), `regions` long, to be written in place; `told` 0: every
-/// owner's let go.
+/// Each side's regions the enemy is about in, marked in the core (march.rs mark_danger) of the formations written in
+/// the march's columns (fc_march_size, region, owner and flags); kept for the day's march. Returns how many owners' rows
+/// there are (fc_march_marked gives each).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_march_danger(taking: *mut Taking, told: u32, owner: u32, regions: usize) -> *mut u8 {
+pub unsafe extern "C" fn fc_march_mark_danger(taking: *mut Taking, rules: *mut Rules, session: *mut Session, regions: usize) -> usize {
+    let (_, world) = parts!(session);
     let march = &mut unsafe { &mut *taking }.march;
-    if told == 0 {
-        march.danger_clear();
-        return std::ptr::null_mut();
+    march.mark_danger(world, unsafe { &*rules }, regions);
+    march.danger.len()
+}
+
+/// An owner's marks as the core made them: null where it has none (fc_march_mark_danger), else `regions` long.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_marked(taking: *mut Taking, owner: u32) -> *const u8 {
+    let march = &unsafe { &*taking }.march;
+    match march.danger.get(owner as usize) {
+        Some(row) if !row.is_empty() => row.as_ptr(),
+        _ => std::ptr::null(),
     }
-    march.danger_row(owner as usize, regions).as_mut_ptr()
 }
 
 /// The fortified lines (march.rs set_works).

@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 10;
+export const FORCES_CORE_VERSION = 11;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -733,8 +733,9 @@ const coreOf = (x) => {
         },
         // The day's marching (march.rs; march.js moveTroops). `size(count, regions)` room for the run's formations and the
         // map's regions, and `columns(count, regions)` their columns to be written in place (lng, lat, region, owner,
-        // flags; by region pace, sky and level), good until the next call; `danger(owner, regions)` an owner's row of
-        // regions the enemy is about in, to be written in place; `works(numbers)` the fortified lines; `begin(...)` and
+        // flags; by region pace, sky and level), good until the next call; `markDanger(rules, ground, regions)` each side's
+        // regions the enemy is about in marked of the formations in those columns (how many owners' rows: `marked(owner,
+        // regions)` each, a view good until the next call, or null); `works(numbers)` the fortified lines; `begin(...)` and
         // `goOn(...)` true where the march stopped for the door (`out()` says what), false where it is done (`out()` the
         // results); `events()` what it said since the last call.
         march: {
@@ -749,8 +750,11 @@ const coreOf = (x) => {
             sky: f64(x.fc_march_column(handle, 6), regions),
             level: f64(x.fc_march_column(handle, 7), regions),
           }),
-          danger: (owner, regions) => u8(x.fc_march_danger(handle, 1, owner, regions), regions),
-          dangerClear: () => x.fc_march_danger(handle, 0, 0, 0),
+          markDanger: (rules, ground, regions) => x.fc_march_mark_danger(handle, rules.handle, ground.handle, regions),
+          marked: (owner, regions) => {
+            const at = x.fc_march_marked(handle, owner);
+            return at === 0 ? null : u8(at, regions);
+          },
           works: (numbers) => {
             const at = roomFor(numbers.length * 8 + 8);
             f64(at, numbers.length).set(numbers);

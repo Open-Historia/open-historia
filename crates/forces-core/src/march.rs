@@ -360,20 +360,43 @@ impl March {
         self.level.resize(regions, 0.0);
     }
 
-    /// An owner's regions the enemy is about in, `regions` long, to be written in place.
-    pub fn danger_row(&mut self, owner: usize, regions: usize) -> &mut Vec<u8> {
-        if self.danger.len() <= owner {
-            self.danger.resize(owner + 1, Vec::new());
-        }
-        let row = &mut self.danger[owner];
-        row.clear();
-        row.resize(regions, 0);
-        row
-    }
-
     pub fn danger_clear(&mut self) {
         for row in &mut self.danger {
             row.clear();
+        }
+    }
+
+    /// Each side's regions the enemy is about in (march.js markDanger), of the formations as the columns hold them (size
+    /// and the region, owner and flags columns): every formation not gone and on land marks its region and those its
+    /// links lead to for each owner its own is hostile to (the rules' hostile rows: parties.js foesOf, by the keys the
+    /// relations give). Kept for the day's march; an owner none marks has an empty row.
+    pub fn mark_danger(&mut self, world: &World, rules: &Rules, regions: usize) {
+        self.danger_clear();
+        let owners = rules.owners;
+        // (Each owner's foes found once, as the JavaScript asked foesOf once a country.)
+        let mut foes: Vec<Option<Vec<usize>>> = vec![None; owners];
+        for at in 0..self.count {
+            let region = self.region[at];
+            let owner = self.owner[at] as usize;
+            if self.flags[at] & GONE != 0 || region < 0 || owner >= owners {
+                continue;
+            }
+            let list = foes[owner].get_or_insert_with(|| (1..owners).filter(|&other| rules.hostile[owner * owners + other] == 1).collect());
+            let here = region as usize;
+            for &enemy in list.iter() {
+                if self.danger.len() <= enemy {
+                    self.danger.resize(enemy + 1, Vec::new());
+                }
+                let row = &mut self.danger[enemy];
+                if row.len() != regions {
+                    row.clear();
+                    row.resize(regions, 0);
+                }
+                row[here] = 1;
+                for &link in &world.links.of_region[here] {
+                    row[world.links.across(link as usize, here as u32) as usize] = 1;
+                }
+            }
         }
     }
 

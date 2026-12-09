@@ -522,6 +522,29 @@ Stepping CPU of `eq.mjs` (hashes on), fix-all's frozen JavaScript and this branc
 
 Per-day hashes equal on every pair. Run alone, Mexico's stepping was 14.9 s. The world at war is the commander's: a profile at `16e098ec6` puts 40.8 s of its 49 s profiled under `staff.js look` (planner.js `trialOf`, copies of the war trying plans), whose own JavaScript (`copyFromPacket`, `readWar`, `deployDefence`, the sea lanes' `seaWay` and `netOf`, `regionAt`/`squareAt` in atlas.js) is stage 6's; the day's parts in the core are a small share of it.
 
+### Stage 5: plan and progress
+
+Where the time is at the start of stage 5 (2026-12-09, `ae7039f60`; a profile of Mexico, 30 days, 10.5 s of stepping profiled): 6.1 s is the core's own work (the claims and their `locate`, keeping apart, the narrow reading's looks, `shutToday`, the rooms, supply's feed); the JavaScript left in the day is 4.4 s spread thin over some sixty functions, none above 0.5 s (run.js's own loops 0.9 s, taking.js's door 0.7 s, then separation, supply, combat, atlas, tasks, parties at 0.2 to 0.3 s each). The world at war is the commander's: 40 of its 49 s are under `staff.js look` (stage 6). So stage 5's gain is not in any one loop: it comes from the JavaScript of the day and its crossings going as a whole, and from the formation state living in the core instead of being told again by each call (the taking, the fight, the march, supply and keeping apart each stage their own columns today).
+
+The steps, each held to the per-day hashes on both runs and each JavaScript twin deleted once wired:
+
+1. **The together rows from the relations' own keys** (done, below).
+2. **The danger marks in the core** (march.js `markDanger`): each side's regions the enemy is about in, made from the run's filed formations and the rules' hostile rows, kept with the run's taking; the march and supply read them there instead of being told them, and the JavaScript that reads them (the evening's tiredness, `paceIn`, the joint staff) asks the core.
+3. **Combat's leftovers** (combat.js `fightDay` after the strike): the assault's toll and `works.js wearLines` (the lines' wear as numbers in the core), the toll taken (`run.lose` as numbers: strength, GONE_AT, destroyed or surrendered by feed), the breaking (`refugeOf`: the regions round by the run's filing and the rules' rows, then the core's `find_route`), who rested. At the door, by design: the battles noted by name (`run.noteFight`), what is said (`run.say`), the losses' ledger by name.
+4. **The supply nets in the core** (supply.js `networkOf`, `layLines`, `crossingHeld`): the nets as arrays by side, the seats and the coasts' command as tables; then settleGround's cut-off reading (`joinedToCountry`) in the core.
+5. **The sea and ice ways** (sealanes.js `seaWay`, `netOf`; march.js `bySea`, `byIce`, `harbourRegions`, `homePort`): the sea's net kept with the map in the core. The staffs' trial copies ask them too, so this also serves stage 6.
+6. **The pocket rule in the core** (taking.js `fallsAs`, `fallsTo`, `fall`, `edgeOf`, `shut`, `decide`, `landOf`): towns and seats as tables by region and owner, the story's word as the rules' columns; the fills' bookkeeping by name stays at the door.
+7. **One formation store**: the run's formations as columns in the core, one per run, kept across the day, which every call reads (replacing the taking's, the fight's, the march's, supply's and keeping apart's own stagings); the JavaScript formations read and write it.
+8. **The day in the core**: `run.step` (`rest`) as one call that runs the day's parts in order and stops and hands back where JavaScript must act (the staffs and planner until stage 6, the story, the call-ups, the fleets and the air until they move), returning the day's record.
+
+The staffs and the planner (`staff.js`, `planner.js`, the trial copies) are stage 6: where the day calls them, it stops and hands back to JavaScript.
+
+#### Done
+
+- **The together rows** (`1ca16dd12`): the rules' rows of whom each owner is together with were made by asking `relations.together` of every two owners (0.85 s of the world run). They are now made from what the relations hold, as the hostile rows are: `parties.js togetherKeys(name)` (itself, its kin, its partners in an open war) and `kinKey(name)` (whose kin each other owner is), less its enemies in the wars (`enemiesOf`), exactly `togetherOf`. Checked against `relations.together` pair by pair over Mexico (8 days), the world (2 days) and every forces suite before the check was taken out. A relations object without them is asked pair by pair as before. Per-day hashes equal on both runs; side by side: Mexico 24.8 s fix-all against 17.2 s (1.44×), the world 78.5 s against 72.0 s (1.09×).
+
+- **The danger marks in the core** (`march.rs mark_danger`; march.js `markDanger` is its door, its JavaScript loop gone, and the march's door no longer tells the rows): of the run's formations as the march's columns (region, owner, gone) and the rules' hostile rows of the owners in the field (`foesOf`, by the relations' keys), every formation on land marks its region and those its links lead to for each owner its own is hostile to; the day's march reads the core's marks. They are copied back as `run.danger` (by the name as compared) for what JavaScript still reads of them: the evening's tiredness, `paceIn` (asked by the staffs before the morning's marks, so it reads yesterday's, as before), the joint staff, supply where nothing is filed by place, and checkpoints. A foe met by no formation and holding no region (so with no owner's number yet) has no row: nothing reads one. Door version 11. Per-day hashes equal on both runs; suites (662) pass.
+
 ### How to check a step
 
 ```bash
