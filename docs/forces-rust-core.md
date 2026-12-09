@@ -389,6 +389,18 @@ Stepping CPU of `eq.mjs`, fix-all's frozen JavaScript and this branch side by si
 
 Per-day hashes equal on both (Mexico `4ca214040488`, the world `c0d61944a0b4`). A profile of Mexico (13.8 s profiled): `settleGround` 4.4 s (of it `closeNarrow` 2.9: the core's looks 1.1, the door's `shutToday` table 0.8, see below; `closeRings` 0.9, `fillSurrounded` about 0.5), `claimGround` 2.4 (2.1 of it in the core, 1.4 of that the ground's own claims), `keepRunApart` (separation.js) 1.9, `feedTroops` (supply.js) 1.1, `fightDay` 0.7, `moveTroops` 0.4, `drawLines` 0.15.
 
+#### Timings (2026-12-09, after `1f6ca44eb`: the evening's tables as rows, fillSurrounded, the lines and the held pieces in the core)
+
+Stepping CPU of `eq.mjs` (hashes on), fix-all's frozen JavaScript and this branch side by side, at the same time (the machine loaded; both slowed alike within a pair):
+
+| Run | fix-all (JS) | rust-core | |
+|---|---:|---:|---:|
+| Mexico, 30 days, pair 1 | 37.1 s | 24.6 s | 1.51× |
+| Mexico, 30 days, pair 2 | 44.0 s | 28.5 s | 1.54× |
+| World at war, 6 days | 100.0 s | 86.9 s | 1.15× |
+
+Per-day hashes equal on both (Mexico `4ca214040488`, the world `c0d61944a0b4`). A profile of Mexico now: `closeRings` is the core's rooms all but entirely (0.78 of 0.80 s), `shutToday` the core's own reading (0.9 s, no table built), `fillSurrounded` 0.8 s of which its reading in the core is 0.1 and the rest the fills and the narrow reading's door; the largest JavaScript left is `keepRunApart` (2 to 3 s), `feedTroops` (about 1 s), `fightDay` and `moveTroops`.
+
 #### What is left of taking.js, and the next step
 
 - **Wired:** `claimGround` (one call a day, `taking.rs`) and the narrow reading (`narrow.rs`, a call to begin the looks and one each time the door has decided a pocket). Their JavaScript is gone.
