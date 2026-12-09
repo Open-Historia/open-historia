@@ -2,7 +2,7 @@
 
 The owner's ruling (2026-12-08): every version of the game runs one war engine, written in Rust. The Godot app links it as native code. The web site, the desktop (Electron) app and the Android app (a web view) load the same code compiled to WebAssembly. This page covers what exists today, the architecture, how each platform uses the core, what crosses between JavaScript and Rust, how a single source of truth is kept while the engine moves, build and CI, risks, and the order of the port with an effort and speed-up estimate for each stage.
 
-Stage 1, the kernel, is built: `crates/forces-core`. It is not yet wired into the engine.
+Stage 1, the kernel, is built: `crates/forces-core`. Stage 2 has wired the ground into it: the engine's ground (`ground.js`) is a door to the core, and its tree and what is worked out on it are Rust (see "Stage 2: progress").
 
 ## What the native app has for war today
 
@@ -73,14 +73,14 @@ When the branches meet, `crates/Cargo.toml` lists `flagcraft`, `flagcraft-wasm` 
 
 | Platform | Loads | Notes |
 |---|---|---|
-| **Web worker (site, desktop, Android web view)** | `forces_core.wasm`, imported with Vite's `?url` (as `ort-wasm-simd-threaded.wasm` already is) and compiled once per worker | The tree lives inside the worker's wasm memory for the whole skip. Per day, only claims go in and painted leaves and changed regions come back (see the data boundary). No `SharedArrayBuffer`, so no cross-origin isolation (COOP/COEP) is needed, which the website does not have. Results reach the main thread as now: the run's written days, posted. |
+| **Web worker (site, desktop, Android web view)** | `src/runtime/forces/core/wasm/forces_core.wasm` (committed), fetched by `forcesCoreReady.js` as `new URL("./wasm/forces_core.wasm", import.meta.url)` (Vite emits it as an asset) and compiled once per worker | The tree lives inside the worker's wasm memory for the whole skip. Per day, only claims go in and painted leaves and changed regions come back (see the data boundary). No `SharedArrayBuffer`, so no cross-origin isolation (COOP/COEP) is needed, which the website does not have. Results reach the main thread as now: the run's written days, posted. |
 | **Electron** | the same bundle from `dist/` | Nothing new: the worker is the web worker. |
 | **Android (Capacitor web view)** | the same | WebView has run wasm since Android 5 / Chrome 57. |
 | **Godot app** | the crate as an `rlib` inside `oh_gdext`, or inside a forces host beside `ohfronts-host` | The JS forces engine must first reach the native branch: the sidecar still runs `src/`. Until the whole day loop is in Rust, the native app's sidecar can load the `.wasm` exactly as Node does. A native link pays off once the day loop moves (stage 5). |
-| **Multiplayer host (`server-mp`, Node)** | the `.wasm` via `forcesCoreNode.js` | Every client and the host run the same bits, so the shared-game guarantee (the same result on every machine) holds as it does now. |
-| **Node tests, the arena, training** | the `.wasm` (`forcesCoreNode.js`) now; a native Rust trainer later | Training speed matters most: the commander will be retrained. Native is 1.2 to 2.5× faster than wasm on the ground step (table below), and a Rust arena avoids every JS↔wasm crossing. Stage 6 makes that the arena. |
+| **Multiplayer host (`server-mp`, Node)** | the `.wasm` via `forcesCoreReady.js` (read synchronously in Node) | Every client and the host run the same bits, so the shared-game guarantee (the same result on every machine) holds as it does now. |
+| **Node tests, the arena, training** | the `.wasm`, read on first use by `forcesCoreReady.js`; a native Rust trainer later (stage 6) | Training speed matters most: the commander will be retrained. Native is 1.2 to 2.5× faster than wasm on the ground step (table below), and a Rust arena avoids every JS↔wasm crossing. Stage 6 makes that the arena. |
 
-**When WebAssembly is unavailable.** Every target supports wasm (Chrome/Edge/Firefox/Safari 11+, Electron, Android WebView 57+, Node). The choice is whether the JavaScript module stays as a fallback once its Rust twin is equal (see the open questions). Recommended: no fallback. If the module fails to compile, the skip reports it as it reports any engine failure, rather than keeping a second engine alive.
+**When WebAssembly is unavailable.** Every target supports wasm (Chrome/Edge/Firefox/Safari 11+, Electron, Android WebView 57+, Node). The owner's ruling: no fallback. If the module fails to load, the skip reports it as it reports any engine failure, rather than keeping a second engine alive.
 
 ## The data boundary
 
@@ -123,16 +123,16 @@ When the branches meet, `crates/Cargo.toml` lists `flagcraft`, `flagcraft-wasm` 
 
 ## Build and CI
 
-- **Build:** `node scripts/forces-core/build.mjs` builds the wasm module into `crates/forces-core/pkg/` (gitignored) and `fc-replay` natively. `--wasm` builds the module only. It needs the toolchain named in `crates/rust-toolchain.toml` (rustup installs it, with the wasm target, from that file). It needs no `wasm-bindgen`, `wasm-pack` or `wasm-opt`.
+- **Build:** `node scripts/forces-core/build.mjs` builds the wasm module into `src/runtime/forces/core/wasm/forces_core.wasm` (committed, with `BUILD.json`: bytes, sha256, rustc) and `fc-replay` natively. Rebuild and commit the module with every change to the crate: no game build needs Rust. `--wasm` builds the module only. It needs the toolchain named in `crates/rust-toolchain.toml` (rustup installs it, with the wasm target, from that file). It needs no `wasm-bindgen`, `wasm-pack` or `wasm-opt`.
 - **Size:** `forces_core.wasm` is 204 KB, or 72 KB gzipped. Compare onnxruntime's wasm, which the game already ships at several MB. `wasm-opt -O3` (binaryen, not installed here) would take another 10 to 20% off.
-- **Vite:** `import coreUrl from ".../forces_core.wasm?url"` in the turn worker, then `WebAssembly.compileStreaming(fetch(coreUrl))`. The game sets no Content-Security-Policy today. If one is ever added, it must allow `wasm-unsafe-eval`, which ORT's wasm needs as well. Electron and Android use the same bundle.
+- **Vite:** `forcesCoreReady.js` fetches `new URL("./wasm/forces_core.wasm", import.meta.url)`, which Vite emits as an asset (checked with a build of that file alone; a library build inlines it). The game sets no Content-Security-Policy today. If one is ever added, it must allow `wasm-unsafe-eval`, which ORT's wasm needs as well. Electron and Android use the same bundle.
 - **CI:** a job installs the toolchain (`rustup show` in `crates/`), runs the build, then `cargo clippy --release` and `node --test src/runtime/forces/core/forcesCore.test.js`. Without a built module, the test reports why and skips. Recordings are large (4 to 7 MB each; most of that is the map), so CI regenerates a short one per run (`record.mjs --days 3`, about 2 minutes) instead of storing them. The native branch's release workflow adds `-p forces-core` where it builds `ohfronts`.
 
 ## Risks
 
 - **Debugging.** A wasm stack shows Rust symbols (the module is built with names kept). `fc-replay` replays a recording natively under a debugger, and `treeDifference` names the first array and index where the trees part. Keep the twins readable side by side.
 - **Bundle size.** 72 KB gzipped now. A whole-engine core might reach 400 to 600 KB, which is still small beside the map tiles and ORT.
-- **Mods and blockcode.** Mods change the engine's rules through hooks in JavaScript today. Once a module moves into Rust, a hook inside it would cross the boundary on every call. Hooks must instead be data: numbers and tables handed to the core per run (weights, multipliers, allowed targets), checked before the run. Code calling back per band defeats the purpose. This needs a ruling (open questions).
+- **Mods and blockcode.** Mods change the engine's rules through hooks in JavaScript today. Once a module moves into Rust, a hook inside it would cross the boundary on every call. Hooks must instead be data: numbers and tables handed to the core per run (weights, multipliers, allowed targets), checked before the run. Code calling back per band defeats the purpose. The owner's ruling: data only.
 - **Licences.** The crate has no dependencies. Any future one must be AGPL-3.0-compatible: MIT, Apache-2.0, BSD, ISC, zlib or MPL-2.0 are fine; SSPL, proprietary or "non-commercial" licences are not. Check each with `cargo deny`.
 - **A twin left behind.** While other agents keep changing `ground.js`, the Rust twin must be updated before each switch, and the recorded runs re-made. The equality test is the guard.
 - **Cross-machine determinism.** Covered by the operations allowed (above). Verified so far on x86_64 Windows (native and V8 wasm). An arm64 run of `fc-replay check` (macOS CI, or Android) is still owed.
@@ -244,7 +244,7 @@ node scripts/forces-core/bench.mjs recordings/world20.rec --markdown
 
 ## The seam for wiring the ground step (stage 2)
 
-Nothing in the engine calls the core yet. The next change wires the ground, and only `ground.js` and the `taking.js` loops change:
+(Done in stage 2, except the taking.js loops: see "Stage 2: progress". Kept as the plan it was.)
 
 1. **`createGround` takes a core world.** `run.js` creates it once per map (`core.world(packWorld(atlas))`, cached the way `mapOf` is) and passes it in. The ground keeps its tree in the core (`world.ground(base)`) instead of `s.t`. `s.t`'s readers get the core's views (`tree.field(name)`, `regionCells`, `held`, `sides`). Those views are valid until the tree next changes, so readers must not hold them across a claim.
 2. **Names become owner numbers at the door.** A `createOwners()` per run maps names to numbers. `holders.holder(region)` becomes the core's `base`, which is pushed again when the records change (the core needs an `fc_set_base(region, owner)`). `run.relations.hostile(owner, name)` becomes a takes list per owner, made once per day (relations do not change within a day) and registered with `ground.takes`.
@@ -284,9 +284,31 @@ A running record, so that a successor can take over. Commits on `rust-core`, new
   - The wasm ships committed in `src/runtime/forces/core/wasm/` with `BUILD.json` (bytes, sha256, rustc), as the flag creator's does; `node scripts/forces-core/build.mjs` writes both. `forcesCoreReady.js` loads it: `readyForcesCore()` fetches it in a page or worker (`new URL("./wasm/forces_core.wasm", import.meta.url)`, which Vite emits) and reads it synchronously in node (`process.getBuiltinModule`); `forcesCore()` returns it, loading in node on first use. Awaited at every entry: `answerTurn` (page workers and node `worker_threads`, so the turn's worker and the theatre pool), `runTurnForces` (a turn fought on the page's thread), `treeWorldForces` (old saves converted on the page). The arena and tests are node, loaded on first use. `server/` is untouched (no forces there).
 - **The evening's days and the ground as a world keeps it** (`e96cf3e1d`): `evening_of` (the leaves whose holder changed since the morning; each region's painted ground as the evening before left it is kept by the core and in its bytes), `evening_begin`, `rows_of` (writeTree's leaf walk). The door puts the names back and keeps `days` (history only grows; checkpoints point at it).
 - **Rings all but closed** (`0d89365de`): `roomsClosed` in `rooms.rs`; together, hostile and lets as three owners × owners tables, made once an evening.
-- **Pockets, specks, and region-wide changes** (this commit): `fill` (with `Within`: what was closed round crosses as data, the points of the net taking.js found it at, `inside.net`, or the triangles of a speck, `inside.tris`; the region's places, area and measure handed over), `shutAt`, `has`, `handOver`, `drop` (keep as a table), `pin`, `settle`, `fillRoom` (may as a table by region, asked only of the regions round the room: `regions_round`), `readTree` (`read_row`). `planner.js trialOf` lets a copy's ground go at once (`ground.release()`); others are let go by a `FinalizationRegistry`.
+- **Pockets, specks, and region-wide changes** (`891f2cedb`): `fill` (with `Within`: what was closed round crosses as data, the points of the net taking.js found it at, `inside.net`, or the triangles of a speck, `inside.tris`; the region's places, area and measure handed over), `shutAt`, `has`, `handOver`, `drop` (keep as a table), `pin`, `settle`, `fillRoom` (may as a table by region, asked only of the regions round the room: `regions_round`), `readTree` (`read_row`). `planner.js trialOf` lets a copy's ground go at once (`ground.release()`); others are let go by a `FinalizationRegistry`.
 
 Every step: per-day state hashes of `eq.mjs` equal fix-all's pure JavaScript on Mexico (30 days, result `4ca214040488`) and the world at war (6 days, result `c0d61944a0b4`), and the forces suites pass.
+
+### Timings (2026-12-08)
+
+The whole run, stepping CPU of `eq.mjs` (every day's hashes made, which writes the ground each day), the fix-all reference and this branch run **side by side, at the same time**, twice (another heavy process was running on the machine during the second pair, which doubled both):
+
+| Run | fix-all (JS) | rust-core (wasm ground) | |
+|---|---:|---:|---:|
+| Mexico, 30 days, pair 1 | 23.5 s | 21.2 s | 1.11× |
+| Mexico, 30 days, pair 2 | 29.9 s | 26.9 s | 1.11× |
+| World at war, 6 days, pair 1 | 65.7 s | 64.4 s | 1.02× |
+| World at war, 6 days, pair 2 | 125.8 s | 121.4 s | 1.04× |
+
+The ground's own work, a recording's claims and evenings (`kernel.mjs`, best of 3; native by `fc-replay bench`):
+
+| Recording | fix-all JS | wasm, a call a claim | wasm, one call | native |
+|---|---:|---:|---:|---:|
+| Mexico, 30 days (23,248 claims) | 105.5 µs | 83.3 µs (1.27×) | 71.2 µs (1.48×) | 53.9 µs (1.96×) |
+| World, 6 days (15,298 claims) | 74.7 µs | 42.9 µs (1.74×) | 39.8 µs (1.88×) | 35.2 µs (2.12×) |
+
+The arena's smoke match (`tools/forces-arena/smoke.mjs`) gives the same margins as fix-all; its teacher match took 26.7 s against 33.9 s.
+
+Why the whole run gains little yet: alpha's JavaScript ground grew much faster after stage 1 was measured (quiet ground skips most bands), and the day's loops round the ground (`claimGround`, `settleGround`, `closeNarrow` in taking.js: the regions near each band, the brushes, the nets) are still JavaScript, as is the rest of the day (march, supply, staff). The gains come with the next stages.
 
 ### What is left in ground.js (JavaScript)
 

@@ -619,12 +619,13 @@ pub unsafe extern "C" fn fc_fill_room(session: *mut Session, code: u32, leaves: 
 /// What was closed round, from its numbers: [] none; [1, lng0, lat0, stepX, stepY, rounded, from, to, then points
 /// (col, row) each] a net; [2, then triangles (lng, lat) x 3 each].
 fn within_of(numbers: &[f64]) -> Option<crate::ground::Within> {
-    match numbers.first().copied() {
-        Some(kind) if kind == 1.0 => {
+    let kind = numbers.first().copied().unwrap_or(0.0);
+    match () {
+        _ if kind == 1.0 => {
             let points = numbers[8..].chunks_exact(2).map(|each| (each[0] as i64, each[1] as i64)).collect();
             Some(crate::ground::Within::Net { lng0: numbers[1], lat0: numbers[2], step_x: numbers[3], step_y: numbers[4], rounded: numbers[5] != 0.0, from: numbers[6] as i64, to: numbers[7] as i64, points })
         }
-        Some(kind) if kind == 2.0 => Some(crate::ground::Within::Tris(numbers[1..].chunks_exact(6).map(|each| [each[0], each[1], each[2], each[3], each[4], each[5]]).collect())),
+        _ if kind == 2.0 => Some(crate::ground::Within::Tris(numbers[1..].chunks_exact(6).map(|each| [each[0], each[1], each[2], each[3], each[4], each[5]]).collect())),
         _ => None,
     }
 }

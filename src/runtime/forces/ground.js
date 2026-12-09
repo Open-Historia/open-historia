@@ -50,6 +50,13 @@
 // it (tree/painted.js, tree/saved.js): the map, an event, a general, supply, a
 // fortified line, a rule.
 //
+// The tree and what is worked out on it are the engine's core in Rust
+// (crates/forces-core: ground.rs, quiet.rs, rooms.rs, bintree.rs), loaded as
+// WebAssembly wherever the engine runs (core/forcesCoreReady.js). This file is
+// the door to it: names become owners' numbers here, tests by names cross as
+// tables by owner, and what is kept by name (the ways laid, the days for the
+// map, the shares by holder) is kept here.
+//
 // Pure, the same on every machine, and runs in bare node.
 
 import { samplesOf } from "./atlas.js";

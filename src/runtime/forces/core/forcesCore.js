@@ -2,9 +2,10 @@
 // The forces engine is moving to one core in Rust that every version of the game
 // shares (crates/forces-core, docs/forces-rust-core.md): WebAssembly here, native
 // code in the Godot app. This file loads the module and gives its functions as
-// plain JavaScript ones. Nothing of the engine calls it yet: each part of the
-// core is first held bit for bit to the JavaScript it is the twin of
-// (forcesCore.test.js), and the engine is moved over to it a part at a time.
+// plain JavaScript ones. The engine's ground calls it (ground.js, the door):
+// each part of the core was first held bit for bit to the JavaScript it is the
+// twin of (forcesCore.test.js, eq runs), and the engine moved over to it a part
+// at a time.
 //
 //   const core = await instantiateForcesCore(bytes)     the module's bytes (a build's own file)
 //   core.kmBetween(lngA, latA, lngB, latB)              the globe's sums, one at a time...
@@ -20,7 +21,7 @@
 // Owners are whole numbers here (0 nobody): the core is told no names.
 //
 // Pure, and runs in a page, a worker and bare node alike: it is handed the
-// module's bytes and reads no file itself (forcesCoreNode.js does, in node).
+// module's bytes and reads no file itself (forcesCoreReady.js loads it).
 
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 

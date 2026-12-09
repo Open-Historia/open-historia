@@ -23,7 +23,7 @@
 
 // (Written as the JavaScript is, sum for sum and test for test, so that the two can be read side by side: where the
 // linter would have another way of saying the same, the JavaScript's way is kept.)
-#![allow(clippy::approx_constant, clippy::too_many_arguments, clippy::neg_cmp_op_on_partial_ord, clippy::manual_range_contains, clippy::manual_clamp, clippy::needless_range_loop, clippy::should_implement_trait, clippy::type_complexity, clippy::collapsible_if, clippy::collapsible_else_if, clippy::manual_is_multiple_of, clippy::manual_slice_size_calculation)]
+#![allow(clippy::approx_constant, clippy::too_many_arguments, clippy::neg_cmp_op_on_partial_ord, clippy::manual_range_contains, clippy::manual_clamp, clippy::needless_range_loop, clippy::should_implement_trait, clippy::type_complexity, clippy::collapsible_if, clippy::collapsible_else_if, clippy::manual_is_multiple_of, clippy::manual_slice_size_calculation, clippy::chunks_exact_to_as_chunks)]
 
 pub mod bintree;
 pub mod ffi;

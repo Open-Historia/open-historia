@@ -166,7 +166,7 @@ const madeUpRun = (atlas, ownerOf, boxes, seed, claims) => {
   return { world: packWorld(atlas), base, takes, ops: Float64Array.from(ops), points: Float64Array.from(points) };
 };
 
-test("a made-up run paints the same ground in the core as in the JavaScript, claim for claim and evening for evening", { skip }, () => {
+test("a made-up run paints the same ground through the ground's door (ground.js, names at the door) as in the core asked directly, claim for claim and evening for evening", { skip }, () => {
   const { atlas, ownerOf, boxes } = seedRegions();
   const recording = readRecording(writeRecording(madeUpRun(atlas, ownerOf, boxes, "ground", 900)));
   const replayed = atlasOfWorld(recording.world, buildAtlas);
