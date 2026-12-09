@@ -268,6 +268,15 @@ export const createGround = (atlas, holders, stored = {}) => {
     const hold = holdIn(s.t, n, region);
     return hold ? s.names[hold] : baseName(region);
   };
+  // Whether a leaf's ground of a region is held by the holder of a name as it is compared (`key`), `code` its code in
+  // the ground's list (-1 where it has none): a leaf's hold is its code (each name is in the list once), else the
+  // region's holder in the records holds it, by name. (Asked of every leaf round a speck: no name read where a code
+  // tells it.)
+  const heldBy = (n, region, key, code) => {
+    if (region === SEA) return false;
+    const hold = holdIn(s.t, n, region);
+    return hold ? hold === code : nameKey(baseName(region)) === key;
+  };
   // The hold a leaf's ground of a region is given for a holder: 0 where that is the region's holder in the records.
   const holdFor = (region, code) => (code && nameKey(s.names[code]) === nameKey(baseName(region)) ? 0 : code);
   // Of a leaf the regions it holds ground of: its own, and where a border runs through it, those across the border.
@@ -838,11 +847,12 @@ export const createGround = (atlas, holders, stored = {}) => {
         }
         if (!by) continue;
         const key = nameKey(by);
+        const code = codes.get(key) ?? -1;
         const may = (leaf, at) => {
           const name = nameIn(leaf, at);
           return Boolean(name) && nameKey(name) !== key && foe(by, name);
         };
-        const mine = (leaf, at) => at !== SEA && nameKey(nameIn(leaf, at)) === key;
+        const mine = (leaf, at) => heldBy(leaf, at, key, code);
         const { shut, speck } = speckFrom(n, region, may, mine, null);
         for (const entry of speck) tried.add(entry.n, entry.region);
         if (!shut) continue;
@@ -865,7 +875,8 @@ export const createGround = (atlas, holders, stored = {}) => {
       return Boolean(name) && nameKey(name) !== key && takes(name);
     };
     if (!may(first, region)) return null;
-    const mine = (n, at) => at !== SEA && nameKey(nameIn(n, at)) === key;
+    const code = codes.get(key) ?? -1;
+    const mine = (n, at) => heldBy(n, at, key, code);
     const { shut, speck } = speckFrom(first, region, may, mine, null);
     if (!shut) return null;
     const tris = [];
@@ -926,9 +937,24 @@ export const createGround = (atlas, holders, stored = {}) => {
     const allowed = new Set(list(regions));
     if (allowed.size === 0) return 0;
     for (const region of allowed) ready(region);
-    // (What a leaf's ground of a region takes under the band, by the hold it has: its new hold, or -1 for none.)
+    // (What a leaf's ground of a region takes under the band, by the hold it has: its new hold, or -1 for none. The same
+    // all through the band, for a region and a hold: each worked out once.)
+    const wanted = new Map();
     const wantOf = (region, held) => {
       if (region === SEA || !allowed.has(region)) return -1;
+      let row = wanted.get(region);
+      if (!row) {
+        row = [];
+        wanted.set(region, row);
+      }
+      let known = row[held];
+      if (known === undefined) {
+        known = wantFresh(region, held);
+        row[held] = known;
+      }
+      return known;
+    };
+    const wantFresh = (region, held) => {
       const hold = holdFor(region, code);
       if (hold === held) return -1;
       const now = held ? s.names[held] : baseName(region);
@@ -937,7 +963,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       return hold;
     };
     const want = (n, region) => (region === SEA || !allowed.has(region) ? -1 : wantOf(region, holdIn(s.t, n, region)));
-    const isMine = (n, region) => region !== SEA && nameKey(nameIn(n, region)) === key;
+    const isMine = (n, region) => heldBy(n, region, key, code);
     const changed = new Set();
     const painted = [];
     const edge = s.edges.get(code) ?? s.edges.set(code, new Set()).get(code);
