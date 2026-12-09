@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 18;
+export const FORCES_CORE_VERSION = 19;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -225,6 +225,8 @@ const coreOf = (x) => {
         return u32(at + count * 16, count).slice();
       },
       clone: () => groundOf(x.fc_ground_clone(session), world),
+      // (A ground on this one's tree alone, copied in the core's memory: what readGround makes of its bytes tree only.)
+      copyTree: () => groundOf(x.fc_ground_copy_tree(session), world),
       free: () => x.fc_ground_free(session),
       // ---- what ground.js asks of it (the door: ground.js) ----
       // Who holds a region in the records, as an owner's number.

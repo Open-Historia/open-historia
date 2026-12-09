@@ -677,6 +677,33 @@ impl Tree {
         }
     }
 
+    /// The tree copied in the core's memory, as written out and read back (ground.rs write, read) would make it: its
+    /// arrays as long as it is, the rest as it is, and nothing of what a walk of it keeps as it goes (a copy of a war
+    /// made on another's tree, ground.rs copy_tree).
+    pub fn copied(&self) -> Tree {
+        let size = self.size;
+        let mut t = Tree::empty(self.region_cells.len());
+        t.size = size;
+        t.kid = self.kid[..size].to_vec();
+        t.up = self.up[..size].to_vec();
+        t.nb = self.nb[..size * 3].to_vec();
+        t.ax = self.ax[..size].to_vec();
+        t.ay = self.ay[..size].to_vec();
+        t.dir = self.dir[..size].to_vec();
+        t.depth = self.depth[..size].to_vec();
+        t.reg = self.reg[..size].to_vec();
+        t.hold = self.hold[..size].to_vec();
+        t.flag = self.flag[..size].to_vec();
+        t.free = self.free.clone();
+        t.region_cells = self.region_cells.clone();
+        t.held = self.held.clone();
+        t.side = self.side.clone();
+        t.sides = self.sides.clone();
+        t.cut = self.cut.clone();
+        t.stamps = self.stamps.clone();
+        t
+    }
+
     fn grow(&mut self, need: usize) {
         if need <= self.kid.len() {
             return;

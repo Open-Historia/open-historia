@@ -356,6 +356,13 @@ impl Ground {
         }
     }
 
+    /// A ground on this one's tree alone, copied in the core's memory: what a ground written out and read back tree only
+    /// would be (ffi.rs fc_ground_read), without the bytes between (a copy of a war trying a plan, made on the war's
+    /// tree as it stood: ground.js snapshot).
+    pub fn copy_tree(&self) -> Ground {
+        Ground::of_tree(self.tree.copied(), self.names.clone(), self.base.clone(), self.trial)
+    }
+
     /// A ground on a tree given whole (a copy of a war made on another's tree, or one read back): `names` its holds'
     /// owners.
     pub fn of_tree(tree: Tree, names: Vec<u32>, base: Vec<u32>, trial: bool) -> Ground {
@@ -2023,5 +2030,39 @@ impl Ground {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::places::{Places, Ring};
+
+    // Two square regions side by side (lng 10 to 11 and 11 to 12, lat 50 to 51), owned by 1 and 2.
+    fn two_squares() -> World {
+        let square = |west: f64| vec![vec![Ring { xs: vec![west, west + 1.0, west + 1.0, west, west], ys: vec![50.0, 50.0, 51.0, 51.0, 50.0] }]];
+        World::new(Places::new(vec![square(10.0), square(11.0)], Measure::new(false, 111.32, 1.0)))
+    }
+
+    #[test]
+    fn a_tree_copied_in_the_core_is_the_tree_written_and_read_back() {
+        let mut world = two_squares();
+        let mut ground = Ground::new(&mut world, vec![1, 2], false);
+        // Each takes a band of the other's ground across the border, and the evening joins what it can.
+        ground.claim(&mut world, 1, [10.8, 50.5], [11.4, 50.5], 6.0, &[0, 1], None);
+        ground.claim(&mut world, 2, [11.2, 50.2], [10.6, 50.2], 4.0, &[0, 1], None);
+        ground.tick(&mut world);
+        ground.claim(&mut world, 1, [10.9, 50.8], [11.3, 50.8], 3.0, &[0, 1], None);
+        let copied = ground.copy_tree();
+        let read = Ground::read(&mut world, &ground.write()).unwrap();
+        let read = Ground::of_tree(read.tree, read.names, read.base, read.trial);
+        // (Written again, the two are the same bytes: every array of the tree, its holds and its records' holders.)
+        assert_eq!(copied.write(), read.write());
+        assert!(copied.tree.size > 0 && copied.tree.held.iter().any(|each| !each.is_empty()));
+        // (And they go on alike: the same claim paints the same.)
+        let (mut copied, mut read) = (copied, read);
+        copied.claim(&mut world, 2, [11.5, 50.6], [10.7, 50.6], 5.0, &[0, 1], None);
+        read.claim(&mut world, 2, [11.5, 50.6], [10.7, 50.6], 5.0, &[0, 1], None);
+        assert_eq!(copied.write(), read.write());
     }
 }

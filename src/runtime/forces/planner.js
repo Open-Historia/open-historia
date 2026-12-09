@@ -569,7 +569,8 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     base: data.base,
     forces: data.forces,
     wars: run.wars,
-    // (The ground goes with the copy as the tree itself, copied once: ground.js snapshot.)
+    // (The ground goes with the copy as the tree itself, copied once a morning in the engine's core and again for each
+    // copy there, no bytes between: ground.js snapshot. All but it is plain data.)
     groundState: run.ground.snapshot(),
     placed: data.live.map((troop) => [troop.id, troop.region]),
     midst: data.midst,

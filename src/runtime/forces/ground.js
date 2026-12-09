@@ -95,6 +95,13 @@ const QUIET_UNITS = 32768;
 
 // (A ground the core keeps is let go when nothing points at its JavaScript any more.)
 const letGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
+// (A ground's core, and the copy of its tree it keeps for the copies of the war made on it (snapshot), let go: made here,
+// so that what is let go points at nothing of the door's.)
+const freeing = (g, kept) => () => {
+  g.free();
+  kept.tree?.free();
+  kept.tree = null;
+};
 
 // The ground of a world. Its tree and what is worked out on it are kept in the engine's core in Rust
 // (docs/forces-rust-core.md): this is the door to it. Names never cross into the core: each name, as it is compared
@@ -107,7 +114,7 @@ const letGo = typeof FinalizationRegistry === "function" ? new FinalizationRegis
 //             oldGround.js) is read into the tree once (convertRecords). `daily`: the ground of a war's run, whose days
 //             are kept for the map (`days`); a copy of the war trying a plan (`daily` false) paints four halvings
 //             coarser and joins nothing. `resume`: the ground as a checkpoint of it left it. `state`: the tree of the
-//             war a copy is made of (snapshot), copied, not read again
+//             war a copy is made of (snapshot), copied in the core's memory, not read again
 export const createGround = (atlas, holders, stored = {}) => {
   const resume = stored?.resume ?? null;
   const given = stored?.state?.core ? stored.state : null;
@@ -175,7 +182,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   const made = resume
     ? world.readGround(resume.core)
     : given
-      ? world.readGround(given.core, { treeOnly: true })
+      ? given.core.copyTree()
       : world.ground(baseOwners(), { trial });
   if (!made) throw new Error("The ground could not be read back into the engine's core.");
   made.setTrial(trial);
@@ -263,8 +270,9 @@ export const createGround = (atlas, holders, stored = {}) => {
     syncBase();
     return g.noneHeld(west, south, east, north, tableOf(wanted));
   };
-  // (The tree as it stands, copied, while nothing changes: snapshot.)
+  // (The tree as it stands, copied, while nothing changes: snapshot. Its copy in the core is `kept.tree`.)
   let copied = null;
+  const kept = { tree: null };
   const leafAt = (lng, lat) => g.leafAt(Number(lng), Number(lat));
 
   // Who holds a place: its region's ground in the leaf it lies in, painted, else the region's holder in the records.
@@ -768,11 +776,16 @@ export const createGround = (atlas, holders, stored = {}) => {
       if (!days) return { shared: [], state: { ...copy(rest), core: g.write() } };
       return { shared: [days.each, days.start], state: { ...copy(rest), core: g.write(), days: { each: days.each, start: days.start, kept: [days.each.length, days.start.size] } } };
     },
-    // The tree as it stands, copied, for a copy of the war to be made on (planner.js trialPacketOf): { core, names,
-    // owners }, plain data that may be posted to another worker. (One a morning: every copy made before the ground
-    // changes is made on the same.)
+    // The tree as it stands, copied in the core's memory, for a copy of the war to be made on (planner.js
+    // trialPacketOf): { core, names, owners }, `core` the core's copy of the tree (each copy of the war copies it again,
+    // createGround's `state`: no bytes between), good until the ground is copied again or let go. (One a morning: every
+    // copy made before the ground changes is made on the same.)
     snapshot: () => {
-      if (!copied || copied.clock !== s.clock || copied.gave !== g.gave()) copied = { clock: s.clock, gave: g.gave(), state: { core: g.write(), names: [...s.names], owners: [...s.owners] } };
+      if (!copied || copied.clock !== s.clock || copied.gave !== g.gave()) {
+        kept.tree?.free();
+        kept.tree = g.copyTree();
+        copied = { clock: s.clock, gave: g.gave(), state: { core: kept.tree, names: [...s.names], owners: [...s.owners] } };
+      }
       return copied.state;
     },
     holderAt,
@@ -867,9 +880,9 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (released) return;
     released = true;
     if (letGo) letGo.unregister(door);
-    g.free();
+    freeing(g, kept)();
   };
-  if (letGo) letGo.register(door, g.free, door);
+  if (letGo) letGo.register(door, freeing(g, kept), door);
   return door;
 };
 

@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    18
+    19
 }
 
 #[unsafe(no_mangle)]
@@ -331,6 +331,14 @@ pub unsafe extern "C" fn fc_ground_new(world: *mut WorldHandle, base: *const u32
 pub unsafe extern "C" fn fc_ground_clone(session: *mut Session) -> *mut Session {
     let from = unsafe { &*session };
     Box::into_raw(Box::new(Session { world: from.world, ground: from.ground.clone(), takes: from.takes.clone(), out: Vec::new(), hash: [0, 0], bytes: Vec::new(), numbers: Vec::new() }))
+}
+
+/// A ground on another's tree alone, copied in the core's memory (ground.rs copy_tree): what fc_ground_read makes of
+/// its bytes tree only, without the bytes (a copy of a war trying a plan, made on the war's tree).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ground_copy_tree(session: *mut Session) -> *mut Session {
+    let from = unsafe { &*session };
+    Box::into_raw(Box::new(Session { world: from.world, ground: from.ground.copy_tree(), takes: Vec::new(), out: Vec::new(), hash: [0, 0], bytes: Vec::new(), numbers: Vec::new() }))
 }
 
 /// The ground written out as bytes (ground.rs write): how many; they are fc_bytes, until the next call asks again.
