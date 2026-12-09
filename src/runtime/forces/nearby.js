@@ -136,7 +136,8 @@ const sheetIn = (core, measure, degrees, filed = null, lasting = false) => {
   const nearWhere = (lng, lat, km, view, keep) => sheet.nearWhere(lng, lat, km, viewOf(view, keep), things);
   // Whether any of those nearWhere gives passes `test`.
   const anyWhere = (lng, lat, km, view, keep, test) => nearWhere(lng, lat, km, view, keep).some(test);
-  const made = { add, addSpan, near, nearWhere, anyWhere, release: free };
+  // (`handle`: the core's own sheet, for a part of the day worked out in the core to ask of: taking.js claimGround.)
+  const made = { add, addSpan, near, nearWhere, anyWhere, release: free, core: () => (freed ? null : sheet.handle) };
   if (!lasting && scopes.length > 0) scopes[scopes.length - 1].push(made);
   else if (letGo) letGo.register(made, free);
   return made;
@@ -194,7 +195,7 @@ export const fileForces = (run, was = null) => {
   columns.flags.set(kept.flags);
   // (Kept by the run until it files its formations again, and let go then: run.js index.)
   const sheet = sheetIn(core, measure, SQUARE_DEGREES, { things: kept.things, owners: Array.from(kept.owner), forces }, true);
-  return { near: sheet.near, nearWhere: sheet.nearWhere, anyWhere: sheet.anyWhere, kept: () => kept, release: sheet.release };
+  return { near: sheet.near, nearWhere: sheet.nearWhere, anyWhere: sheet.anyWhere, kept: () => kept, release: sheet.release, core: sheet.core };
 };
 
 // Things filed by place (each with lng and lat): { near, nearWhere, anyWhere, release }, or null where the map is

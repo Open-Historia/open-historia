@@ -3,7 +3,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CONTACT_KM, LINK_KM, TAKE_KM } from "./constants.js";
 import { drawFrom, localKm, offsetBy } from "./globe.js";
-import { lineNeighbours } from "./taking.js";
 import { war, worldOf } from "./testKit.js";
 
 // The owner's playtest of 2026-11-28, the United States invading Mexico: "the US's taken ground in Mexico comes out
@@ -166,31 +165,7 @@ test("a Move in lanes takes one front, as broad as its lanes", () => {
   }
 });
 
-// A painter as claimGround reads one: where its day began, where it ends it, the way it went.
-const painter = (id, [x, y], [ex, ey], { going = true, key = "aland" } = {}) => {
-  const measure = { flat: false, scale: 111.32, factor: 1, metric: null };
-  const here = offsetBy(20, 50, x, y, measure);
-  const start = offsetBy(20, 50, x - ex, y - ey, measure);
-  const length = Math.hypot(ex, ey) || 1;
-  return { troop: { id, key, fought: false, pinned: false }, start, here, fx: ex / length, fy: ey / length, going };
-};
-const linkNames = (painters) => lineNeighbours(painters, { reach: LINK_KM[ERA], measure: { flat: false, scale: 111.32, factor: 1, metric: null } }).map(({ a, b }) => `${a.troop.id}-${b.troop.id}`);
-
-test("a line links each formation going forward to its nearest neighbour abreast on either side, within a line's reach", () => {
-  // Three abreast going east, 30 km apart north to south: two links, not the long one across the middle one.
-  assert.deepEqual(linkNames([painter("a", [0, 30], [15, 0]), painter("b", [0, 0], [15, 0]), painter("c", [0, -30], [15, 0])]), ["a-b", "b-c"]);
-  // Farther apart than LINK_KM: none.
-  assert.deepEqual(linkNames([painter("a", [0, LINK_KM[ERA] + 5], [15, 0]), painter("b", [0, 0], [15, 0])]), []);
-  // One behind the other on its way is a column, not a line; a little behind and well to one side is abreast.
-  assert.deepEqual(linkNames([painter("a", [0, 0], [15, 0]), painter("b", [-30, 10], [15, 0])]), []);
-  assert.deepEqual(linkNames([painter("a", [0, 0], [15, 0]), painter("b", [-10, 30], [15, 0])]), ["a-b"]);
-  // One that stopped today, or turned away, or of another country, holds no line with it.
-  assert.deepEqual(linkNames([painter("a", [0, 0], [15, 0]), painter("b", [0, 30], [0, 0], { going: false })]), []);
-  assert.deepEqual(linkNames([painter("a", [0, 0], [15, 0]), painter("b", [0, 30], [0, 15])]), []);
-  assert.deepEqual(linkNames([painter("a", [0, 0], [15, 0]), painter("b", [0, 30], [15, 0], { key: "cisland" })]), []);
-  // Two that crossed each other's way today swept nothing between them.
-  assert.deepEqual(linkNames([painter("a", [0, 0], [15, -40]), painter("b", [0, 20], [15, 40])]), []);
-});
+// (Which formations going forward abreast make a line: the engine's core's own tests, taking.rs line_neighbours.)
 
 test("neighbours that drift apart past a line's reach are a line no more: the ground between them beyond is not swept", () => {
   const kit = worldOf({ layout: ["ABBB", "ABBB", "ABBB", "ABBB"], legend, step: 1, wars: atWar, era: ERA });

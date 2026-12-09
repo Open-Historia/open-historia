@@ -18,6 +18,7 @@
 //   forces    the run's formations as arrays                                (forces/run.js troops)
 //   rules     who may take ground where                                     (forces/taking.js takeable...)
 //   sheet     what stands near a place, by a sheet of squares               (forces/nearby.js, as was)
+//   taking    the day's taking of ground                                    (forces/taking.js claimGround)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
@@ -44,3 +45,4 @@ pub mod record;
 pub mod rooms;
 pub mod rules;
 pub mod sheet;
+pub mod taking;

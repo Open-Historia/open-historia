@@ -22,6 +22,7 @@ use crate::project;
 use crate::record;
 use crate::rules::Rules;
 use crate::sheet::Sheet;
+use crate::taking::{self, DayOf, Taking};
 use std::slice;
 
 pub struct WorldHandle {
@@ -59,7 +60,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    6
+    7
 }
 
 #[unsafe(no_mangle)]
@@ -1177,7 +1178,16 @@ pub unsafe extern "C" fn fc_forces_resize(forces: *mut Forces, count: usize) {
     unsafe { &mut *forces }.resize(count);
 }
 
-/// Where a column lies, to be written in place: 0 lng, 1 lat (f64), 2 region (i32), 3 owner (u32), 4 flags (u8).
+/// Room for so many formations in every column, those the taking reads with them (forces.rs resize_all).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_forces_resize_all(forces: *mut Forces, count: usize) {
+    unsafe { &mut *forces }.resize_all(count);
+}
+
+/// Where a column lies, to be written in place: 0 lng, 1 lat (f64), 2 region (i32), 3 owner (u32), 4 flags (u8);
+/// and those of resize_all: 5 mode (u8), 6 strength, 7 brush, 8 moved, 9 from_lng, 10 from_lat (f64), 11
+/// from_region (i32), 12 id (u32), 13 flags2 (u8), 14 facing (2 f64 each), 15 stood (3 f64 each), 16 laid_on, 17
+/// part_day (f64), 18 part_count (u8), 19 part_ends (8 f64 each).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_forces_column(forces: *mut Forces, which: u32) -> *mut u8 {
     let forces = unsafe { &mut *forces };
@@ -1186,6 +1196,21 @@ pub unsafe extern "C" fn fc_forces_column(forces: *mut Forces, which: u32) -> *m
         1 => forces.lat.as_mut_ptr() as *mut u8,
         2 => forces.region.as_mut_ptr() as *mut u8,
         3 => forces.owner.as_mut_ptr() as *mut u8,
+        5 => forces.mode.as_mut_ptr(),
+        6 => forces.strength.as_mut_ptr() as *mut u8,
+        7 => forces.brush.as_mut_ptr() as *mut u8,
+        8 => forces.moved.as_mut_ptr() as *mut u8,
+        9 => forces.from_lng.as_mut_ptr() as *mut u8,
+        10 => forces.from_lat.as_mut_ptr() as *mut u8,
+        11 => forces.from_region.as_mut_ptr() as *mut u8,
+        12 => forces.id.as_mut_ptr() as *mut u8,
+        13 => forces.flags2.as_mut_ptr(),
+        14 => forces.facing.as_mut_ptr() as *mut u8,
+        15 => forces.stood.as_mut_ptr() as *mut u8,
+        16 => forces.laid_on.as_mut_ptr() as *mut u8,
+        17 => forces.part_day.as_mut_ptr() as *mut u8,
+        18 => forces.part_count.as_mut_ptr(),
+        19 => forces.part_ends.as_mut_ptr() as *mut u8,
         _ => forces.flags.as_mut_ptr(),
     }
 }
@@ -1266,4 +1291,126 @@ pub unsafe extern "C" fn fc_note_laid(session: *mut Session, regions: *const i32
 pub unsafe extern "C" fn fc_laid_since(session: *mut Session, region: u32, since: f64, wanted: *const u8, length: usize) -> i32 {
     let session = unsafe { &*session };
     session.ground.laid_since(region as u16, since, unsafe { list(wanted, length) }) as i32
+}
+
+// ---- the day's taking (taking.rs) ----------------------------------------------------------------------------------
+
+/// What a run keeps for its taking, on a map's measure: `metric` 1 for a world projection whose tables (`kx`, `m`,
+/// `from`, `step`) are read.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_new(flat: i32, scale: f64, factor: f64, metric: i32, kx: *const f64, kx_length: usize, m: *const f64, m_length: usize, from: f64, step: f64) -> *mut Taking {
+    let mut measure = Measure::new(flat != 0, scale, factor);
+    let mut tables = None;
+    if metric != 0 {
+        let (kx, m) = unsafe { (list(kx, kx_length).to_vec(), list(m, m_length).to_vec()) };
+        measure.metric = Some(globe::Metric { kx: kx.clone(), m: m.clone(), from, step });
+        tables = Some((kx, m, step));
+    }
+    Box::into_raw(Box::new(Taking::new(measure, tables)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_free(taking: *mut Taking) {
+    if !taking.is_null() {
+        drop(unsafe { Box::from_raw(taking) });
+    }
+}
+
+/// The run's seed, as UTF-16 units.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_seed(taking: *mut Taking, text: *const u16, length: usize) {
+    unsafe { &mut *taking }.seed = unsafe { list(text, length) }.to_vec();
+}
+
+/// A formation's id (UTF-16 units) as the number its `id` column gives.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_id(taking: *mut Taking, number: u32, text: *const u16, length: usize) {
+    let taking = unsafe { &mut *taking };
+    let at = number as usize;
+    if taking.ids.len() <= at {
+        taking.ids.resize(at + 1, Vec::new());
+    }
+    taking.ids[at] = unsafe { list(text, length) }.to_vec();
+}
+
+/// Room for the day's lines (`drawn` 0 where the run drew none) and the regions they pass near, and for the
+/// formations filed by region (`regions` 0 where they are filed by squares).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_size(taking: *mut Taking, drawn: i32, links: usize, link_regions: usize, regions: usize, filed: usize) {
+    let taking = unsafe { &mut *taking };
+    taking.links_drawn = drawn != 0;
+    taking.link_a.resize(links, 0);
+    taking.link_b.resize(links, 0);
+    taking.link_offsets.resize(links + 1, 0);
+    taking.link_regions.resize(link_regions, 0);
+    taking.by_offsets.resize(if regions > 0 { regions + 1 } else { 0 }, 0);
+    taking.by_list.resize(filed, 0);
+}
+
+/// Where a column lies, to be written in place (i32 each): 0 link_a, 1 link_b, 2 link_offsets, 3 link_regions, 4
+/// by_offsets, 5 by_list.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_column(taking: *mut Taking, which: u32) -> *mut i32 {
+    let taking = unsafe { &mut *taking };
+    match which {
+        0 => taking.link_a.as_mut_ptr(),
+        1 => taking.link_b.as_mut_ptr(),
+        2 => taking.link_offsets.as_mut_ptr(),
+        3 => taking.link_regions.as_mut_ptr(),
+        4 => taking.by_offsets.as_mut_ptr(),
+        _ => taking.by_list.as_mut_ptr(),
+    }
+}
+
+/// The day's taking (taking.rs claim_ground). `sheet`: the run's formations filed by squares, or null. `day`: [TAKE_KM,
+/// CONTACT_KM, LINK_KM, TRIAL_FRONT_OF_BRUSH, the run's day, the ground's clock at the door, 1 for a trial]. Returns
+/// how many claims it made.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_claim_ground(taking: *mut Taking, rules: *mut Rules, session: *mut Session, forces: *mut Forces, sheet: *mut Sheet, day: *const f64) -> usize {
+    let (session, world) = parts!(session);
+    let numbers = unsafe { list(day, 7) };
+    let day = DayOf { base: numbers[0], contact: numbers[1], link_km: numbers[2], trial_front: numbers[3], day: numbers[4], clock: numbers[5] as u32, trial: numbers[6] != 0.0 };
+    let taking = unsafe { &mut *taking };
+    let sheet = if sheet.is_null() { None } else { Some(unsafe { &mut *sheet }) };
+    taking::claim_ground(taking, &mut session.ground, world, unsafe { &*rules }, unsafe { &mut *forces }, sheet, &day);
+    taking.claims.len()
+}
+
+/// Where the lines ended yesterday (taking.rs set_line_ends: [a, b, day, n, then n times lng and lat, ...]).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_line_ends(taking: *mut Taking, numbers: *const f64, length: usize) {
+    unsafe { &mut *taking }.set_line_ends(unsafe { list(numbers, length) });
+}
+
+/// What the day's taking did: 0 the bands laid (taking.rs laid_numbers: 10 numbers a band), 1 the claims, 2 where the
+/// lines ended on the day `day` (as fc_taking_line_ends takes them), as numbers; how many numbers, at
+/// fc_taking_numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_out(taking: *mut Taking, which: u32, day: f64) -> usize {
+    let taking = unsafe { &mut *taking };
+    match which {
+        0 => taking.laid_numbers(),
+        1 => {
+            taking.numbers.clear();
+            taking.numbers.extend_from_slice(&taking.claims);
+            taking.numbers.len()
+        }
+        _ => taking.line_ends_numbers(day),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_numbers(taking: *mut Taking) -> *const f64 {
+    unsafe { &*taking }.numbers.as_ptr()
+}
+
+/// The formations written back: [at, what, ...] (taking.rs WROTE_*). Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_touched(taking: *mut Taking) -> usize {
+    unsafe { &*taking }.touched.len()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_touched_at(taking: *mut Taking) -> *const u32 {
+    unsafe { &*taking }.touched.as_ptr()
 }

@@ -105,9 +105,7 @@
 import { forceGroupName } from "../groups.js";
 import { acrossLink, inRegion, linkPlace, samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
-import { cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
-import { enemyNearShape } from "./lines.js";
-import { foesNear, sheetOf } from "./nearby.js";
+import { homeLng, kmBetween, localKm, offsetBy, pointBetween } from "./globe.js";
 import { forcesCore } from "./core/forcesCoreReady.js";
 import { nameKey } from "./parties.js";
 import { crossingHeld, networkOf } from "./supply.js";
@@ -128,7 +126,7 @@ const rulesOf = (run) => {
   if (!kept) {
     const rules = forcesCore().rules();
     const count = atlas.regions.length;
-    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), rows: null };
+    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), rows: null, foes: null };
     rulesKept.set(run, kept);
     if (letRulesGo) letRulesGo.register(run, rules.free, kept);
   }
@@ -161,15 +159,21 @@ const rulesOf = (run) => {
   const names = ground.ownerNames();
   const stamp = typeof run.incursionStamp === "function" ? run.incursionStamp() : 0;
   const owners = names.length;
-  if (owners !== kept.owners || relations !== kept.relations || stamp !== kept.stamp) {
+  if (owners !== kept.owners || relations !== kept.relations) {
     // (Cleared, and each owner's row told when a rule is first asked of him: rowOf. A copy of the war trying a plan
     // asks of a few owners, of hundreds.)
     kept.rules.tables(owners, count);
     kept.rows = new Uint8Array(owners);
+    kept.foes = new Uint8Array(owners);
     kept.owners = owners;
     kept.relations = relations;
     kept.stamp = stamp;
     regionsChanged = true;
+  } else if (stamp !== kept.stamp) {
+    // (The incursions moved: whom each is hostile to is told again. Whom each is together with turns on the wars and
+    // kin alone, and stands: parties.js together.)
+    kept.foes = new Uint8Array(owners);
+    kept.stamp = stamp;
   }
   if (regionsChanged) {
     // (The tables are views of the core's memory: made again, as it may have moved.)
@@ -186,15 +190,25 @@ const rulesOf = (run) => {
 };
 const ownerNumbers = new WeakMap();
 // An owner's rows of the relations told (whom he is together with, and hostile to), if they were not yet.
-const rowOf = (run, kept, owner) => {
+const togetherRowOf = (run, kept, owner) => {
   if (owner <= 0 || owner >= kept.owners || kept.rows[owner] === 1) return;
   kept.rows[owner] = 1;
   const names = run.ground.ownerNames();
   const { relations } = run;
   const together = kept.rules.row(0, owner, kept.owners);
   for (let other = 1; other < kept.owners; other += 1) together[other] = relations.together(names[owner], names[other]) ? 1 : 0;
+};
+const hostileRowOf = (run, kept, owner) => {
+  if (owner <= 0 || owner >= kept.owners || kept.foes[owner] === 1) return;
+  kept.foes[owner] = 1;
+  const names = run.ground.ownerNames();
+  const { relations } = run;
   const hostile = kept.rules.row(1, owner, kept.owners);
   for (let other = 1; other < kept.owners; other += 1) hostile[other] = relations.hostile(names[owner], names[other]) ? 1 : 0;
+};
+const rowOf = (run, kept, owner) => {
+  togetherRowOf(run, kept, owner);
+  hostileRowOf(run, kept, owner);
 };
 const ask = (run, what, owner, region) => {
   // (His number first: one met for the first time makes the tables longer. Kept by the name as written: asked of the
@@ -218,6 +232,7 @@ const ask = (run, what, owner, region) => {
 };
 // What the run keeps in the core for its rules, let go (run.js release).
 export const releaseRules = (run) => {
+  releaseTaking(run);
   const kept = rulesKept.get(run);
   if (!kept) return;
   rulesKept.delete(run);
@@ -366,9 +381,6 @@ export const takes = (troop) => !troop.gone && !troop.out && troop.region >= 0 &
 // not broken nor withdrawing (leaving, it takes nothing back on its way), and has supply.
 export const reclaims = (troop) => !troop.gone && !troop.out && troop.region >= 0 && (troop.mode === "defend" || troop.mode === "attack") && troop.task?.kind !== "back" && (troop.stock > 0 || Boolean(troop.drive)) && paints(troop);
 
-// The least breadth of ground that is taken at all, in kilometres.
-const HOLD_LEAST_KM = 2;
-
 // Quiet ground (ground.js): the box of the map everything within `km` of a way from one place to another lies in, and
 // a little more ([west, south, east, north] in degrees), or null across the 180th meridian, where nothing is said to
 // be quiet. And whether two such boxes meet.
@@ -409,547 +421,284 @@ const foesOfIn = (run) => {
     return known;
   };
 };
-// A formation paints as so many parts of it, abreast across its front.
+// The day's taking is the engine's core's (crates/forces-core taking.rs claim_ground, its twin sum for sum), one call a
+// day: every formation that is conquering paints the ground its parts walked over today, or stood on, and every one
+// defending or attacking does so where it takes ground of its side's back (reclaimable).
+//
+//   its way      a formation is not a point but a body of men: PARTS of it abreast across its front, each going its
+//                own way through the day, a little ahead of the rest or behind them, a little to one side or the other,
+//                by chance drawn from the run's seed (the same on every machine), each taking the ground round its own
+//                way. Going, only its outer parts paint ("fewer painters per formation", the owner's list,
+//                2026-12-08), and the web between them holds what lies between where they wander apart
+//   its brush    how far to each side it paints is the front it holds: TAKE_KM alone, and crowded by its own side's
+//                abreast of it, about half the way to the nearest of them across its way; as broad as its troop type
+//                says ("make it so they have customizable area of land they can take", the owner, 2026-11-29)
+//   standing     one that has not moved today holds what it stands on, the same from one day to the next while it
+//                stands there ("why are my troops not properly taking territory despite being in conquour mode", the
+//                owner, 2026-11-27)
+//   the enemy    it takes no nearer than half way to the nearest enemy formation or line (lines.js links): where two
+//                armies face each other the border runs between them ("what happens when 2 conquering troops face
+//                each other?", the owner, 2026-11-15)
+//   lines        two formations going forward abreast within a line's reach paint the ground between them as they go
+//                (an advance is a front, not a row of fingers: "the US's taken ground in Mexico comes out as separate
+//                long fingers", the owner, 2026-11-28), each line going on from where it ended yesterday
+//   necks        where what a side took today comes within a neck's reach of more of its side's ground, across a gap
+//                of the enemy's with nobody of his in it, the two run together like droplets ("when they get close
+//                they bridge the gap to each other", the owner, 2026-11-28)
+//
+// A copy of the war trying a plan works it out coarsely: one band along each way, as broad as its whole front, and one
+// band between two going abreast (constants.js TRIAL_FIDELITY).
+//
+// Crossing, each day: the formations as columns (their places, owners, modes, strength, brush, where their day began,
+// and what each keeps through the run for its taking: the way it faces, where it stood, the clock it last laid at,
+// where its parts ended the day), told again whole; the day's lines as their two formations and the regions each passes
+// near; the run's rules as tables (rulesOf); its ground; and the squares it files its formations in (nearby.js), or
+// where the map is measured its own way, its formations by region. Back: what each formation keeps, the bands laid today
+// (run.laidToday, for the narrow ground they close round to be looked for: closeNarrow), and the claims made, which the
+// ground keeps by name (ground.js claimed: the ways, and the regions touched). Where each line ended the day is kept in
+// the core with the run.
+const takingKept = new WeakMap();
+const letTakingGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
+const stagedForces = new WeakMap();
+const MODES = { conquer: 1, defend: 2, attack: 3 };
+const KINDS = ["", "web", "line", "neck"];
+// (The columns' flags: forces.rs.)
+const GONE = 1;
+const OUT = 2;
+const FOUGHT = 4;
+const SUPPLIED = 8;
+const BACK = 16;
+const FACING = 1;
+const STOOD = 2;
+const PARTS_KEPT = 4;
+const WROTE_FACING = 1;
+const WROTE_STOOD = 2;
+const WROTE_PARTS = 4;
+// A formation paints as so many parts of it, abreast across its front (taking.rs PARTS).
 export const PARTS = 4;
-// How far apart its parts go across its front, and how far each strays from its place there, as shares of its
-// breadth; how far ahead of the formation's own place or behind it a part may be; and how far round its own way
-// each paints, least and more by chance, as shares of the formation's breadth.
-const PART_SPACING = 0.35;
-const PART_STRAY = 0.12;
-const PART_LEAD = 0.3;
-const PART_REACH_LEAST = 0.5;
-const PART_REACH_MORE = 0.15;
-// A formation that went less than this today has not gone forward: it holds where it stands.
-const MOVED_LEAST_KM = 0.5;
-// A part's way through a day bends at a place every so many of the formation's breadths of it (at least once,
-// at most PART_BENDS_MOST times), each bend to one side or the other by up to PART_WANDER of the breadth and
-// PART_WANDER_FAR of the day's way.
-const PART_BEND_EVERY = 2.5;
-const PART_BENDS_MOST = 3;
-const PART_WANDER = 0.25;
-const PART_WANDER_FAR = 0.08;
-// A formation's brush is this share of the way to the nearest of its own side's abreast of it (between TAKE_KM and
-// half of it).
-const BRUSH_OF_SPACING = 0.58;
-// How far a part of a formation lies from its middle at most, and paints round itself, as shares of its brush: so
-// far round it a formation may paint, and regions farther off are not asked about.
-const PAINT_REACH_MOST = (PART_SPACING * (PARTS - 1)) / 2 + PART_STRAY + PART_LEAD + PART_REACH_LEAST + PART_REACH_MORE;
+const takingOf = (run) => {
+  let kept = takingKept.get(run);
+  if (!kept) {
+    const core = forcesCore();
+    const taking = core.taking(run.atlas.measure);
+    taking.seed(String(run.seed));
+    kept = { core, taking, ids: new Map(), texts: [] };
+    takingKept.set(run, kept);
+    if (letTakingGo) letTakingGo.register(run, taking.free, kept);
+  }
+  return kept;
+};
+// A formation's id's number, told the core the first time.
+const idNumber = (kept, id) => {
+  let number = kept.ids.get(id);
+  if (number === undefined) {
+    number = kept.ids.size;
+    kept.ids.set(id, number);
+    kept.texts.push(String(id));
+    kept.taking.id(number, String(id));
+  }
+  return number;
+};
+const releaseTaking = (run) => {
+  const kept = takingKept.get(run);
+  if (!kept) return;
+  takingKept.delete(run);
+  if (letTakingGo) letTakingGo.unregister(kept);
+  kept.taking.free();
+};
+// An owner's number for a name as written (the run's ground's, kept by the name: asked of the same few names).
+const ownerNumber = (run, owner) => {
+  let numbers = ownerNumbers.get(run.ground);
+  if (!numbers) {
+    numbers = new Map();
+    ownerNumbers.set(run.ground, numbers);
+  }
+  let number = numbers.get(owner);
+  if (number === undefined) {
+    number = run.ground.ownerOf(owner);
+    numbers.set(owner, number);
+  }
+  return number;
+};
 
-// The day's taking: every formation that is conquering paints the ground its parts walked over today, or stood on;
-// and every one defending or attacking does so where it takes ground of its side's back (reclaimable).
 export const claimGround = (run) => {
-  const { atlas, ground, era } = run;
-  const { measure } = atlas;
-  const base = TAKE_KM[era];
-  const contact = CONTACT_KM[era];
+  const { atlas, ground, era, troops } = run;
   const trial = run.fidelity === TRIAL_FIDELITY;
-  // (The bands laid today, for the narrow ground they close round to be looked for: closeNarrow.)
-  run.laidToday = [];
-  ground.quietLook();
-  // How broad a formation's brush is: TAKE_KM, the front a formation of its time can hold, where it is alone;
-  // crowded by its own side's abreast of it, about half the way to the nearest of them across its way (so that a
-  // line of them paints its whole front and no more, and two that go abreast leave no strip between them), and
-  // never under half of TAKE_KM; less for a worn one. (The old engine's troops had theirs so: "a troop among
-  // hundreds paints a strip and not a province".) One ahead of it or behind it on its way holds no front beside
-  // it: a hundred formations sent along a way in lanes 19 km apart were crowded by those of their own lane, 8 to 10
-  // km ahead or behind, painted at half of TAKE_KM, 7 km to each side, and left a strip of Mexico 5 km broad
-  // between every two lanes (2026-11-27). Of a troop type, as broad as its type says against that (troop.brush:
-  // troopTypes.js), crowded or not: a type twice as broad paints twice the breadth wherever it goes.
-  const breadthOf = (troop, fx, fy) => {
-    let nearest = Infinity;
-    const reach = 2 * base / BRUSH_OF_SPACING;
-    // (By the squares the run files its formations in, where it does: nearby.js.)
-    const near = run.nearby ? run.nearby.near(troop.lng, troop.lat, reach) : atlas.regionsNear(troop.lng, troop.lat, reach).flatMap((region) => run.byRegion.get(region) ?? []);
-    for (const other of near) {
-      if (other === troop || other.gone || other.out || !run.relations.together(troop.owner, other.owner)) continue;
-      const [x, y] = localKm(other.lng, other.lat, troop.lng, troop.lat, measure);
-      const across = Math.abs(x * fy - y * fx);
-      const along = Math.abs(x * fx + y * fy);
-      if (along > across) continue;
-      const km = Math.sqrt(x * x + y * y);
-      if (km < nearest) nearest = km;
+  const kept = takingOf(run);
+  const { taking } = kept;
+  // (The rules told as the run now stands, and the rows of the relations the day asks of: a copy of the war trying a
+  // plan, those of its painters and of whom the story gives a region to; the war, everybody's, for its necks ask who
+  // holds each region.)
+  const rules = rulesOf(run);
+  const ruled = rulesKept.get(run);
+  // The formations, as columns.
+  let forces = stagedForces.get(kept.core);
+  if (!forces) {
+    forces = kept.core.forces();
+    stagedForces.set(kept.core, forces);
+  }
+  const count = troops.length;
+  // (Each formation's id told the core first: telling one may grow the module's memory, and the columns' views with
+  // it would be left behind.)
+  const ids = new Uint32Array(count);
+  for (let at = 0; at < count; at += 1) ids[at] = idNumber(kept, troops[at].id);
+  const c = forces.writeAll(count);
+  for (let at = 0; at < count; at += 1) {
+    const troop = troops[at];
+    c.lng[at] = troop.lng;
+    c.lat[at] = troop.lat;
+    c.region[at] = troop.region >= 0 ? troop.region : -1;
+    const owner = ownerNumber(run, troop.owner);
+    c.owner[at] = owner;
+    c.flags[at] = (troop.gone ? GONE : 0) | (troop.out ? OUT : 0) | (troop.fought || troop.pinned ? FOUGHT : 0) | (troop.stock > 0 || Boolean(troop.drive) ? SUPPLIED : 0) | (troop.task?.kind === "back" ? BACK : 0);
+    c.mode[at] = MODES[troop.mode] ?? 0;
+    c.strength[at] = troop.strength;
+    c.brush[at] = troop.brush ?? 1;
+    c.moved[at] = troop.moved;
+    const from = troop.fromRegion >= 0;
+    c.fromRegion[at] = from ? troop.fromRegion : -1;
+    c.fromLng[at] = from ? troop.fromLng : 0;
+    c.fromLat[at] = from ? troop.fromLat : 0;
+    c.id[at] = ids[at];
+    let flags2 = 0;
+    if (troop.facing != null) {
+      flags2 |= FACING;
+      c.facing[at * 2] = troop.facing[0];
+      c.facing[at * 2 + 1] = troop.facing[1];
     }
-    const brush = Math.min(base, Math.max(base * 0.5, nearest * BRUSH_OF_SPACING));
-    return brush * Math.max(0.6, Math.sqrt(troop.strength / 100)) * (troop.brush ?? 1);
-  };
-  // From where its day began (where it came ashore, if it began the day at sea).
-  const startOf = (troop) => (troop.fromRegion >= 0 ? [troop.fromLng, troop.fromLat] : [troop.lng, troop.lat]);
-  // The regions round a place a formation may paint in today: those its country may take ground in, or, defending
-  // or attacking, take its side's back in.
-  const mayPaint = (troop, region) => (troop.mode === "conquer" ? takeable(run, troop.owner, region) : reclaimable(run, troop.owner, region));
-  // A band laid for a formation along a way, so many kilometres to each side, in every region it reaches that it
-  // may paint in.
-  // (`inner`: a band that closes nothing round itself the formation's others do not, one of its inner parts' as it
-  // goes. `side`: of an outer part's, the side of its way the formation's ground ends on, 1 to the right and -1 to
-  // the left; 0 standing, all round.)
-  // (Of what it covers, it takes its enemies' ground alone: an ally's, or a part a country outside the war owns, under
-  // it stays theirs. ground.js claim)
-  const lay = (troop, from, to, km, inner = false, side = 0, kind = "") => {
-    const reach = km + kmBetween(from[0], from[1], to[0], to[1], measure);
-    const regions = atlas.regionsNear(from[0], from[1], reach).filter((region) => mayPaint(troop, region) && ground.reaches(region, from, to, km));
-    if (regions.length === 0) return;
-    const painted = ground.claim(troop.owner, from, to, km, regions, hostileTo(troop.owner)) > 0;
-    if (!inner) run.laidToday.push({ owner: troop.owner, troop, from, to, km, side, kind, painted });
-  };
-  // (Those that painted today, each with the way it went and the breadth it held: the lines among them are swept.)
-  const painters = [];
-  // What a part of a formation does on a day, by chance from the run's seed: a number from 0 to 1. (Standing, the
-  // same every day: what it holds where it stands is the same ground, laid again over itself.)
-  const chance = (troop, part, day, what) => drawFrom(`${run.seed}|paint|${troop.id}|${part}|${day}|${what}`);
-  // (Whose ground a formation's owner takes: his enemies', one test an owner, kept as a table by the ground.)
-  const hostileTo = (owner) => (typeof run.relations.hostileTo === "function" ? run.relations.hostileTo(owner) : (name) => run.relations.hostile(owner, name));
-  for (const troop of run.troops) {
-    const conquering = takes(troop);
-    if (!conquering && !reclaims(troop)) continue;
-    const start = startOf(troop);
-    const here = [troop.lng, troop.lat];
-    const going = troop.moved >= MOVED_LEAST_KM;
-    // The way it went, and across it, in kilometres east and north: its parts are abreast across that way. Standing,
-    // across the way it last went (kept with it through the run), else facing north.
-    const [ex, ey] = going ? localKm(here[0], here[1], start[0], start[1], measure) : [0, 0];
-    const length = Math.sqrt(ex * ex + ey * ey);
-    if (length > 0) troop.facing = [ex / length, ey / length];
-    const [fx, fy] = troop.facing ?? [0, 1];
-    // (Nowhere near ground it may paint in: nothing to do. A troop type broader than an ordinary formation reaches
-    // the farther.)
-    const most = base * Math.max(1, troop.brush ?? 1) * PAINT_REACH_MOST + length;
-    if (!atlas.regionsNear(here[0], here[1], most).some((region) => mayPaint(troop, region))) continue;
-    const own = breadthOf(troop, fx, fy);
-    const enemy = enemyNearShape(run, troop.owner, [here], own + contact);
-    // (In contact it holds half way to the enemy and no more; out of contact it keeps clear of him.)
-    const km = troop.fought || troop.pinned ? Math.min(own, enemy / 2) : Math.min(own, Math.max(own * 0.5, enemy - contact / 2));
-    // (Locked together with the enemy at a few kilometres, it takes nothing new: a patch too small to hold is none. Of
-    // a troop type narrower than an ordinary formation, a patch as much smaller is its own breadth, and is held.)
-    if (km < HOLD_LEAST_KM * Math.min(1, troop.brush ?? 1)) continue;
-    const painter = { troop, start, here, going, length, fx, fy, km, ways: [] };
-    painters.push(painter);
-    const placeOf = (place, aside, lead) => offsetBy(place[0], place[1], fy * aside + fx * lead, -fx * aside + fy * lead, measure);
-    // (Where it stands and how broadly, kept with it through the run: standing so again tomorrow, it lays the same.)
-    const still = going ? "" : `${Math.round(here[0] * 1e4)}|${Math.round(here[1] * 1e4)}|${Math.round(km * 10)}`;
-    const again = Boolean(still) && still === troop.stood;
-    // (Standing where it stood, as broadly, with nothing of the enemy's laid near it since it last laid its own, and
-    // the ground under each of its parts none of the enemy's: what it holds is as it was, and laying it again would
-    // change nothing. Ground let go since, a region cleared or handed over, is laid again: let go, it was never laid
-    // again while the formation stood, and the formation held nothing it stood on.)
-    const enemyOf = (name) => run.relations.hostile(troop.owner, name);
-    const stillHeld = () => (troop.partEnds ?? []).every(([lng, lat]) => {
-      const region = atlas.regionAt(lng, lat);
-      return region < 0 || !mayPaint(troop, region) || !enemyOf(ground.holderAt(lng, lat, region));
-    });
-    if (again && !atlas.regionsNear(here[0], here[1], most).some((region) => ground.laidSince(region, troop.laidOn, enemyOf)) && stillHeld()) continue;
-    troop.stood = still;
-    troop.laidOn = ground.clock();
-    // (A copy of the war trying a plan, worked out coarsely: one band along its way, as broad as its whole front.
-    // constants.js TRIAL_FIDELITY)
-    if (trial) {
-      lay(troop, going ? start : here, here, km * TRIAL_FRONT_OF_BRUSH, true);
-      continue;
-    }
-    // (Where each part ended its day, kept with the formation through the run: tomorrow it goes on from there, and
-    // not from where its place across a front it has since turned would put it. Begun anew, the ends of two days
-    // stood apart when it turned, and the ground between them was left a sliver of the enemy's.)
-    const ends = troop.partDay === run.day - 1 && Array.isArray(troop.partEnds) ? troop.partEnds : null;
-    troop.partEnds = [];
-    troop.partDay = run.day;
-    const ways = [];
-    for (let part = 0; part < PARTS; part += 1) {
-      const slot = (part - (PARTS - 1) / 2) * PART_SPACING;
-      const asideOf = (day) => (slot + (chance(troop, part, day, "aside") * 2 - 1) * PART_STRAY) * km;
-      if (!going) {
-        // Standing: a band of no length round its own place across its front.
-        const at = placeOf(here, asideOf(-1), 0);
-        lay(troop, at, at, km * (PART_REACH_LEAST + PART_REACH_MORE * chance(troop, part, -1, "reach")), again);
-        troop.partEnds.push(at);
-        continue;
+    if (typeof troop.stood === "string" && troop.stood !== "") {
+      const parts = troop.stood.split("|");
+      if (parts.length === 3) {
+        flags2 |= STOOD;
+        for (let k = 0; k < 3; k += 1) c.stood[at * 3 + k] = Number(parts[k]);
       }
-      const leadOf = (day) => (chance(troop, part, day, "lead") * 2 - 1) * PART_LEAD * km;
-      const from = ends?.[part] ?? placeOf(start, asideOf(run.day - 1), leadOf(run.day - 1));
-      const to = placeOf(here, asideOf(run.day), leadOf(run.day));
-      troop.partEnds.push(to);
-      // (Going, only its outer parts paint: "fewer painters per formation" (the owner's list, 2026-12-08). Its inner
-      // parts' bands lay in the middle of what the outer two all but covered; the ground between the two is held by
-      // the web between them where they wander apart (webBetween), as it was between each two abreast. Where each
-      // inner part is going is kept all the same: it goes on from there tomorrow, and stands there if it halts.)
-      if (part > 0 && part < PARTS - 1) continue;
-      const reach = km * (PART_REACH_LEAST + PART_REACH_MORE * chance(troop, part, run.day, "reach"));
-      // Its way through the day is its own: it wanders to one side and the other of the straight way, the more
-      // the farther it goes, bending at a place or a few (nobody marches a ruled line).
-      const pieces = Math.min(PART_BENDS_MOST + 1, Math.max(2, Math.ceil(length / (PART_BEND_EVERY * km))));
-      const way = [from];
-      for (let piece = 1; piece <= pieces; piece += 1) {
-        let next = to;
-        if (piece < pieces) {
-          const share = piece / pieces;
-          const along = pointBetween(from[0], from[1], to[0], to[1], share, measure);
-          const wander = (chance(troop, part, run.day, `bend${piece}`) * 2 - 1) * (PART_WANDER * km + PART_WANDER_FAR * length);
-          next = offsetBy(along[0], along[1], fy * wander, -fx * wander, measure);
-        }
-        // (Of a formation going, the bands of its outer parts are the edges of what it took today: what they closed
-        // round is looked for from them.)
-        lay(troop, way[way.length - 1], next, reach, false, part === 0 ? -1 : 1);
-        way.push(next);
+    }
+    c.laidOn[at] = troop.laidOn;
+    c.partDay[at] = troop.partDay;
+    if (Array.isArray(troop.partEnds)) {
+      if (troop.partEnds.length > PARTS) throw new Error(`A formation keeps the ends of ${troop.partEnds.length} parts; the engine's core keeps ${PARTS}.`);
+      flags2 |= PARTS_KEPT;
+      c.partCount[at] = troop.partEnds.length;
+      for (let k = 0; k < troop.partEnds.length; k += 1) {
+        c.partEnds[at * 8 + k * 2] = troop.partEnds[k][0];
+        c.partEnds[at * 8 + k * 2 + 1] = troop.partEnds[k][1];
       }
-      ways.push({ way, reach });
-    }
-    // Two parts abreast that wandered so far apart that their bands no longer meet hold the ground between them
-    // all the same: they are one body of men (webBetween). (Going, the two are its outer parts.)
-    for (let part = 0; part + 1 < ways.length; part += 1) webBetween(troop, ways[part], ways[part + 1], lay, measure);
-    painter.ways = ways;
+    } else c.partCount[at] = 0;
+    c.flags2[at] = flags2;
+    if (takes(troop) || reclaims(troop)) rowOf(run, ruled, owner);
   }
-  const paint = { lay, chance, contact };
-  if (trial) {
-    trialLines(run, painters, paint);
-    return;
+  // (Whom the story gives a region to: the rules read whom he is with. And, but in a copy of the war trying a plan,
+  // whom each region's holder is with: a neck reads it, of any region it crosses into.)
+  for (let region = 0; region < ruled.regions; region += 1) if (ruled.said[region] !== 0) togetherRowOf(run, ruled, ruled.saidTo[region]);
+  if (!trial) for (let owner = 1; owner < ruled.owners; owner += 1) togetherRowOf(run, ruled, owner);
+  // The day's lines, and (where nothing is filed by squares) the formations by region.
+  const links = Array.isArray(run.links) ? run.links : [];
+  const filedBySquares = Boolean(run.nearby);
+  let indexOf = null;
+  if (links.length > 0 || !filedBySquares) {
+    indexOf = new Map();
+    for (let at = 0; at < count; at += 1) indexOf.set(troops[at], at);
   }
-  sweepLines(run, painters, paint);
-  bridgeGaps(run, mayPaint, paint);
-};
-
-// The lines of a copy of the war trying a plan, worked out coarsely (constants.js TRIAL_FIDELITY): two formations
-// going forward abreast of each other (lineNeighbours) take one band between them, along the way half way between
-// where each began the day and where each ends it, as broad as half what they stand apart and the brush of the
-// nearer, and no nearer the enemy than half way to him. No parts, nothing webbed, no droplets run together.
-const trialLines = (run, painters, { lay, contact }) => {
-  const { atlas, era } = run;
-  const { measure } = atlas;
-  const reach = LINK_KM[era];
-  const going = painters.filter((painter) => painter.going);
-  if (going.length < 2) return;
-  const sheet = sheetOf(measure);
-  for (const painter of going) sheet.add({ lng: painter.here[0], lat: painter.here[1], painter });
-  const near = (one) => sheet.near(one.here[0], one.here[1], reach).map((entry) => entry.painter);
-  for (const { a, b, km: span } of lineNeighbours(painters, { reach, measure, near })) {
-    const from = pointBetween(a.start[0], a.start[1], b.start[0], b.start[1], 0.5, measure);
-    const to = pointBetween(a.here[0], a.here[1], b.here[0], b.here[1], 0.5, measure);
-    const broad = span / 2 + Math.min(a.km, b.km) * 0.5;
-    const km = Math.min(broad, Math.max(broad * 0.5, enemyNearShape(run, a.troop.owner, [to], broad + contact) - contact / 2));
-    if (km >= HOLD_LEAST_KM) lay(a.troop, from, to, km, true);
-  }
-};
-
-// Two ways laid abreast today by one body of men, as places along each ({ way: [[lng, lat]...], reach }: a
-// formation's two parts side by side, or two places of a line, or a formation's outer part and the line beside
-// it, or two necks side by side): where they lie so far apart that their bands may not meet, the ground between
-// them is laid as well, along the way half way between them, each stretch of it as broad as half what they lie
-// apart there. It reaches no farther across than they do, and leaves no sliver between them. (A way of two places
-// beside one of more is read at as many places. Where they spread apart, the way between is read in pieces short
-// enough that a piece as broad as they lie apart at its far end stands out round its near end by no more than a
-// breadth of theirs: laid as broad as the most they lay apart anywhere, it stood out round the near ends as a disc.)
-const WEB_SLACK = 0.9;
-const WEB_MORE_KM = 0.05;
-const WEB_PIECES_MOST = 12;
-const webBetween = (troop, one, other, lay, measure) => {
-  let a = one.way;
-  let b = other.way;
-  if (a.length !== b.length) {
-    const spread = (way, count) => Array.from({ length: count }, (_, at) => pointBetween(way[0][0], way[0][1], way[1][0], way[1][1], at / (count - 1), measure));
-    if (a.length === 2) a = spread(a, b.length);
-    else if (b.length === 2) b = spread(b, a.length);
-    else return;
-  }
-  const meet = (one.reach + other.reach) * WEB_SLACK;
-  const apart = a.map((place, at) => kmBetween(place[0], place[1], b[at][0], b[at][1], measure));
-  if (Math.max(...apart) <= meet) return;
-  const least = Math.max(0.5, Math.min(one.reach, other.reach));
-  for (let at = 1; at < a.length; at += 1) {
-    if (Math.max(apart[at - 1], apart[at]) <= meet) continue;
-    const pieces = Math.min(WEB_PIECES_MOST, Math.max(1, Math.ceil(Math.abs(apart[at] - apart[at - 1]) / least)));
-    const placeOf = (way, share) => pointBetween(way[at - 1][0], way[at - 1][1], way[at][0], way[at][1], share, measure);
-    let near = [placeOf(a, 0), placeOf(b, 0)];
-    for (let piece = 1; piece <= pieces; piece += 1) {
-      const far = [placeOf(a, piece / pieces), placeOf(b, piece / pieces)];
-      const broad = Math.max(kmBetween(near[0][0], near[0][1], near[1][0], near[1][1], measure), kmBetween(far[0][0], far[0][1], far[1][0], far[1][1], measure));
-      if (broad > meet) {
-        const from = pointBetween(near[0][0], near[0][1], near[1][0], near[1][1], 0.5, measure);
-        const to = pointBetween(far[0][0], far[0][1], far[1][0], far[1][1], 0.5, measure);
-        lay(troop, from, to, broad / 2 + WEB_MORE_KM, false, 0, "web");
-      }
-      near = far;
-    }
-  }
-};
-
-// A line is not two formations and the enemy's ground between them. "with the
-// next formation of its line the whole ground the line between them passed
-// over" was how a line took ground until the troops came to paint it
-// (32f557bbe): the straight-sided shapes swept between linked formations went
-// with the stamped discs, and the brush by spacing was to make a line paint its
-// whole front. It does only where its formations stand within two brushes of
-// one another (LINE_GAP): an advance of formations further apart than that, each
-// on its own arrow, took a finger of ground each, with strips of the enemy's
-// between them as wide as the gap less two brushes, open at their far ends, and
-// nothing ever closed them. "the US's taken ground in Mexico comes out as
-// separate long fingers" (the owner, 2026-11-28).
-//
-// So two formations that go forward abreast of one another are a line again,
-// by the line's own rule (lines.js, constants.js LINK_KM: "the ground between
-// them is theirs to hold or to take"):
-//
-//   neighbours   each formation painting today, going forward, is linked to
-//                the nearest of its own country's painting formations to each
-//                side of it, within LINK_KM: abreast of it (farther across the
-//                way they go than along it: one behind or ahead of it is a
-//                column, not a line) and going the same way (within
-//                LINE_SAME_WAY of each other). Whatever order sent them, or
-//                none, for the player and every staff alike
-//   broken       a link is made each day from where they are: two that drift
-//                farther apart than LINK_KM, or turn apart, or one of which
-//                stops, holds a fight or breaks, are no line that day
-//   the ground   the line between them is men too, and paints as a
-//                formation's parts do: parts strung along it LINE_PART_SPACING
-//                of the breadth apart, each along the way its place on the
-//                line went today (on from the line's front of yesterday, where
-//                it was a line then, to where it ends today), a little ahead
-//                or behind by chance, each as
-//                broad as the formation nearer it paints, and each no nearer
-//                the enemy than half way to him. So the front between them
-//                is as ragged as theirs, and nothing straight is drawn
-//
-// Each part is its nearer formation's, and takes only where that formation may.
-const LINE_PART_SPACING = 0.6;
-const LINE_SAME_WAY = 0.7;
-// How much farther than a line's places reach the enemy is looked for round its middle, as a share and in kilometres
-// (the line's places lie on the way between its two, measured another way).
-const FOES_SLACK = 0.02;
-const FOES_SLACK_KM = 2;
-// The links of the day's line among formations painting today (lineNeighbours): [{ a, b, km }], a before b by id,
-// in the order of their ids. Each painter { troop, start, here, fx, fy, going } (where its day began and where it
-// ends it, the way it went, and whether it went forward); `near(painter)` gives those to look among (all, unasked).
-export const lineNeighbours = (painters, { reach, measure, near = null }) => {
-  const going = painters.filter((painter) => painter.going && !painter.troop.fought && !painter.troop.pinned);
-  const pairs = new Map();
-  for (const one of going) {
-    const sides = [null, null];
-    for (const other of near ? near(one) : going) {
-      if (other === one || !other.going || other.troop.fought || other.troop.pinned || other.troop.key !== one.troop.key) continue;
-      if (one.fx * other.fx + one.fy * other.fy < LINE_SAME_WAY) continue;
-      const [x, y] = localKm(other.here[0], other.here[1], one.here[0], one.here[1], measure);
-      const km = Math.sqrt(x * x + y * y);
-      if (km > reach || km < 1e-6) continue;
-      // (Across and along the way the two go together.)
-      let ax = one.fx + other.fx;
-      let ay = one.fy + other.fy;
-      const norm = Math.sqrt(ax * ax + ay * ay) || 1;
-      ax /= norm;
-      ay /= norm;
-      const along = x * ax + y * ay;
-      const across = x * ay - y * ax;
-      if (Math.abs(along) > Math.abs(across)) continue;
-      // (Abreast where the day began too, on the same side: two that crossed each other's way swept nothing between.)
-      const [sx, sy] = localKm(other.start[0], other.start[1], one.start[0], one.start[1], measure);
-      const acrossBefore = sx * ay - sy * ax;
-      if (acrossBefore * across <= 0 || Math.sqrt(sx * sx + sy * sy) > reach) continue;
-      const side = across > 0 ? 1 : 0;
-      if (!sides[side] || km < sides[side].km || (km === sides[side].km && other.troop.id < sides[side].other.troop.id)) sides[side] = { other, km };
-    }
-    for (const found of sides) {
-      if (!found) continue;
-      const [a, b] = one.troop.id < found.other.troop.id ? [one, found.other] : [found.other, one];
-      pairs.set(`${a.troop.id}|${b.troop.id}`, { a, b, km: found.km });
-    }
-  }
-  return [...pairs.keys()].sort().map((key) => pairs.get(key));
-};
-const sweepLines = (run, painters, { lay, chance }) => {
-  const { atlas, era } = run;
-  const { measure } = atlas;
-  const reach = LINK_KM[era];
-  // (Filed by the squares of the map they stand in, nearby.js: each looks for its neighbours among those within a
-  // line's reach of it, and not among every painter of every region near it, hundreds of them where a country's
-  // whole army goes forward.)
-  const sheet = sheetOf(measure);
+  let linkRegions = 0;
+  for (const link of links) linkRegions += link.regions?.length ?? 0;
+  const regions = filedBySquares ? 0 : atlas.regions.length;
   let filed = 0;
-  for (const painter of painters) {
-    if (!painter.going) continue;
-    sheet.add({ lng: painter.here[0], lat: painter.here[1], painter });
-    filed += 1;
+  if (!filedBySquares) for (const here of run.byRegion?.values() ?? []) filed += here.length;
+  const told = taking.size(Boolean(run.linksBy), links.length, linkRegions, regions, filed);
+  let k = 0;
+  for (let at = 0; at < links.length; at += 1) {
+    const link = links[at];
+    told.linkA[at] = indexOf.get(link.a);
+    told.linkB[at] = indexOf.get(link.b);
+    told.linkOffsets[at] = k;
+    for (const region of link.regions ?? []) told.linkRegions[k++] = region;
   }
-  if (filed === 0) return;
-  const near = (one) => sheet.near(one.here[0], one.here[1], reach).map((entry) => entry.painter);
-  const links = lineNeighbours(painters, { reach, measure, near });
-  const enemyKm = (owner, place, km, among) => enemyNearShape(run, owner, [place], km, among);
-  if (!run.lineEnds) run.lineEnds = new Map();
-  // (Of a formation's outer parts, the one on the side of a place: the line beside it is webbed to that one.)
-  const outerToward = (painter, place) => {
-    const { ways } = painter;
-    if (ways.length === 0) return null;
-    const ends = [ways[0], ways[ways.length - 1]];
-    const off = (entry) => kmBetween(entry.way[entry.way.length - 1][0], entry.way[entry.way.length - 1][1], place[0], place[1], measure);
-    return { ...(off(ends[0]) <= off(ends[1]) ? ends[0] : ends[1]), troop: painter.troop };
-  };
-  for (const { a, b, km: span } of links) {
-    const key = `${a.troop.id}|${b.troop.id}`;
-    const least = Math.min(a.km, b.km);
-    const count = Math.ceil(span / (LINE_PART_SPACING * least));
-    // (The line's places in order from the one to the other, each { way, reach, troop }, or null where it did not
-    // close: webbed to each other and to the two at its ends.)
-    const laid = [];
-    // (Where the line ended yesterday, from the one to the other, if it was a line then: it goes on from there today,
-    // each of its places from the point of yesterday's front at its share. Begun anew from between the two, a hair of
-    // the enemy's ground was left between yesterday's front and today's where the two did not meet exactly.)
-    const kept = run.lineEnds.get(key);
-    const before = kept && kept.day === run.day - 1 ? kept.front : null;
-    const front = [a.here];
-    // (The enemy's formations within reach of any place of the line, found once for it: each of its places looks among
-    // them, and not among every formation filed near it, its own side's hundreds with them, where a country's whole
-    // army goes forward.)
-    let among = null;
-    if (run.nearby) {
-      const middle = pointBetween(a.here[0], a.here[1], b.here[0], b.here[1], 0.5, measure);
-      const within = (span / 2 + 2 * Math.max(a.km, b.km)) * (1 + FOES_SLACK) + FOES_SLACK_KM;
-      // (The two are of one country: lineNeighbours. Its enemies alone are asked after: nearby.js foesNear.)
-      among = foesNear(run, a.troop.owner, middle[0], middle[1], within).filter((other) => !other.gone && !other.out && (run.relations.hostile(a.troop.owner, other.owner) || run.relations.hostile(b.troop.owner, other.owner)));
+  told.linkOffsets[links.length] = k;
+  if (!filedBySquares) {
+    k = 0;
+    for (let region = 0; region < regions; region += 1) {
+      told.byOffsets[region] = k;
+      for (const troop of run.byRegion?.get(region) ?? []) told.byList[k++] = indexOf.get(troop);
     }
-    const fromBefore = (share) => {
-      const place = share * (before.length - 1);
-      const low = Math.floor(place);
-      const high = Math.min(before.length - 1, low + 1);
-      return pointBetween(before[low][0], before[low][1], before[high][0], before[high][1], place - low, measure);
-    };
-    for (let at = 1; at < count; at += 1) {
-      const share = at / count;
-      const nearer = share <= 0.5 ? a : b;
-      const breadth = a.km + (b.km - a.km) * share;
-      const from = pointBetween(a.start[0], a.start[1], b.start[0], b.start[1], share, measure);
-      const to = pointBetween(a.here[0], a.here[1], b.here[0], b.here[1], share, measure);
-      // (No nearer the enemy than half way to him: with one of his on the line, it does not close there.)
-      const enemy = enemyKm(nearer.troop.owner, to, 2 * breadth, among);
-      const km = Math.min(breadth, enemy / 2);
-      if (km < HOLD_LEAST_KM) {
-        front.push(to);
-        laid.push(null);
-        continue;
+    told.byOffsets[regions] = k;
+  }
+  // (The run's filing is of its list as it stood then: the same formations, in the same places, as now.)
+  let sheet = 0;
+  if (filedBySquares) {
+    const things = run.nearby.kept().things;
+    if (things.length > count) throw new Error("The formations filed by place are more than the run has.");
+    for (let at = 0; at < things.length; at += 1) if (things[at] !== troops[at]) throw new Error("The formations filed by place are not the run's list.");
+    sheet = run.nearby.core();
+    if (!sheet) throw new Error("The formations filed by place were let go.");
+  }
+  // Where the lines ended yesterday (run.lineEnds: `${a.id}|${b.id}` -> { day, front, ids }, kept by a checkpoint).
+  const ends = [];
+  for (const [key, entry] of run.lineEnds ?? []) {
+    if (entry.day !== run.day - 1) continue;
+    const [a, b] = Array.isArray(entry.ids) ? entry.ids : key.split("|");
+    ends.push(idNumber(kept, a), idNumber(kept, b), entry.day, entry.front.length);
+    for (const place of entry.front) ends.push(place[0], place[1]);
+  }
+  taking.lineEnds(ends);
+  taking.claim(rules, ground.core(), forces, sheet, [TAKE_KM[era], CONTACT_KM[era], LINK_KM[era], TRIAL_FRONT_OF_BRUSH, run.day, ground.clock(), trial ? 1 : 0]);
+  // What each formation keeps, handed back.
+  const touched = taking.touched();
+  if (touched.length > 0) {
+    const back = forces.readAll(count);
+    for (let at = 0; at < touched.length; at += 2) {
+      const n = touched[at];
+      const what = touched[at + 1];
+      const troop = troops[n];
+      if (what & WROTE_FACING) troop.facing = [back.facing[n * 2], back.facing[n * 2 + 1]];
+      if (what & WROTE_STOOD) {
+        troop.stood = back.flags2[n] & STOOD ? `${back.stood[n * 3]}|${back.stood[n * 3 + 1]}|${back.stood[n * 3 + 2]}` : "";
+        troop.laidOn = back.laidOn[n];
       }
-      const [ex, ey] = localKm(to[0], to[1], from[0], from[1], measure);
-      const length = Math.sqrt(ex * ex + ey * ey) || 1;
-      const ux = ex / length;
-      const uy = ey / length;
-      const tag = `line|${a.troop.id}|${b.troop.id}|${at}`;
-      const draw = (what) => chance(a.troop, tag, run.day, what);
-      // Its way begins on yesterday's front at its share, where the two were a line yesterday (else a little behind
-      // where the line began the day, over what they took before), and ends a little ahead of where it ends it or
-      // behind.
-      const back = draw("back") * PART_LEAD * km;
-      const lead = (draw("lead") * 2 - 1) * PART_LEAD * km;
-      const start = before ? fromBefore(share) : offsetBy(from[0], from[1], -ux * back, -uy * back, measure);
-      const end = offsetBy(to[0], to[1], ux * lead, uy * lead, measure);
-      const reach = km * (PART_REACH_LEAST + PART_REACH_MORE * draw("reach"));
-      // (What the line shut in behind it and ahead of it is looked for round it, as round any band: closeNarrow.)
-      lay(nearer.troop, start, end, reach, false, 0, "line");
-      laid.push({ way: [start, end], reach, troop: nearer.troop });
-      front.push(end);
-    }
-    front.push(b.here);
-    run.lineEnds.set(key, { day: run.day, front });
-    const ends = [outerToward(a, b.here), ...laid, outerToward(b, a.here)];
-    for (let at = 0; at + 1 < ends.length; at += 1) {
-      const one = ends[at];
-      const other = ends[at + 1];
-      if (!one || !other) continue;
-      webBetween(one.troop, one, other, lay, measure);
-    }
-  }
-};
-
-// "for the disconnected lines in advancing troops make it so like 2 droplets of
-// water, when they get close they bridge the gap to each other" (the owner,
-// 2026-11-28). Ground a side took is not a set of strokes each by itself: where
-// what it took today comes within BRIDGE_OF_TAKE of TAKE_KM (the front one
-// formation holds, a brush to each side of it) of more of its side's ground,
-// across a gap of the enemy's, the gap is bridged: a neck of ground across it,
-// and the two run together into one body as they close.
-//
-//   looked for   from the outer edges of what each formation took today (and all
-//                round where one stands), as narrow ground is (closeNarrow):
-//                straight out from the edge, over its side's ground if the edge
-//                lies under more of it, across the enemy's, to its side's ground
-//                beyond
-//   the neck     a band across the gap from its side's ground to its side's
-//                ground, at every place it is looked for along the edge, as
-//                broad as the looks are apart and more the narrower the gap.
-//                So a neck is first drawn where two pieces come within reach of
-//                each other, at their nearest, and grows broader day by day as
-//                more of their edges come within reach and the gap narrows,
-//                until there is no gap
-//   never        across the sea, a country outside the war or ground its side
-//                may not take there (the formation's own rule: conquering,
-//                the enemy's; defending or attacking, its side's own taken back);
-//                nor where one of the enemy's formations or lines stands within
-//                half his contact of the neck: he holds it
-//
-// The bridge is its taker's who looked.
-const BRIDGE_OF_TAKE = 2;
-const bridgeGaps = (run, mayPaint, { lay, contact }) => {
-  const { atlas, ground, relations, holders, era } = run;
-  const { measure } = atlas;
-  const base = TAKE_KM[era];
-  const bridge = BRIDGE_OF_TAKE * base;
-  const step = base * NARROW_OF_TAKE;
-  const most = Math.ceil((bridge + base) / step);
-  const looks = [];
-  // (Looks along one edge, in turn: two beside each other that both bridge are webbed, below.)
-  let edge = 0;
-  for (const { troop, from, to, km, side, kind } of run.laidToday ?? []) {
-    // (A line's places lie between two formations of it: its edges are theirs. A neck is not looked out from.)
-    if (kind) continue;
-    if (!side) {
-      edge += 1;
-      for (const [dx, dy] of AROUND) looks.push({ troop, edge, at: offsetBy(from[0], from[1], dx * km, dy * km, measure), dx, dy });
-      continue;
-    }
-    const [ex, ey] = localKm(to[0], to[1], from[0], from[1], measure);
-    const length = Math.sqrt(ex * ex + ey * ey) || 1;
-    const ax = (side * ey) / length;
-    const ay = (-side * ex) / length;
-    const pieces = Math.ceil(length / (2 * step));
-    edge += 1;
-    for (let piece = 0; piece <= pieces; piece += 1) {
-      const along = pointBetween(from[0], from[1], to[0], to[1], piece / pieces, measure);
-      looks.push({ troop, edge, at: offsetBy(along[0], along[1], ax * km, ay * km, measure), dx: ax, dy: ay });
-    }
-    for (const [ahead, aside] of [[1, 0], [0.71, 0.71]]) {
-      const dx = (ahead * ex) / length + aside * ax;
-      const dy = (ahead * ey) / length + aside * ay;
-      looks.push({ troop, edge, at: offsetBy(to[0], to[1], dx * km, dy * km, measure), dx, dy });
-    }
-  }
-  let before = null;
-  for (const { troop, edge: along, at, dx, dy } of looks) {
-    const last = before;
-    before = null;
-    const ours = (name) => Boolean(name) && relations.together(troop.owner, name);
-    // Out from the edge a step at a time: over its side's ground, then across the enemy's, to its side's beyond.
-    let opened = -1;
-    let closed = -1;
-    for (let turn = 1; turn <= most; turn += 1) {
-      const place = offsetBy(at[0], at[1], dx * step * turn, dy * step * turn, measure);
-      const region = atlas.regionAt(place[0], place[1]);
-      if (region < 0) break;
-      const holder = ground.holderAt(place[0], place[1], region);
-      if (ours(holder)) {
-        if (opened < 0) continue;
-        // (Across to ground its side took, not to its own country: a strip between an advance and its own border is
-        // the enemy's until it is cut off, and a droplet runs together with another, not with the sea it fell from.)
-        if (ground.has(region) && !relations.together(holders.holder(region), holder)) closed = turn;
-        break;
+      if (what & WROTE_PARTS) {
+        const ends = [];
+        for (let part = 0; part < back.partCount[n]; part += 1) ends.push([back.partEnds[n * 8 + part * 2], back.partEnds[n * 8 + part * 2 + 1]]);
+        troop.partEnds = ends;
+        troop.partDay = back.partDay[n];
       }
-      if (!holder || !relations.hostile(troop.owner, holder) || !mayPaint(troop, region)) break;
-      if (opened < 0) opened = turn;
-      if ((turn - opened + 1) * step > bridge) break;
     }
-    if (closed < 0) continue;
-    const gap = (closed - opened) * step;
-    const breadth = step * (1 + (bridge - gap) / bridge);
-    const one = offsetBy(at[0], at[1], dx * step * (opened - 1), dy * step * (opened - 1), measure);
-    const other = offsetBy(at[0], at[1], dx * step * closed, dy * step * closed, measure);
-    if (enemyNearShape(run, troop.owner, [one, other], breadth + contact / 2) < Infinity) continue;
-    // (What it shut in to either side of it is looked for round it: closeNarrow.)
-    lay(troop, one, other, breadth, false, 0, "neck");
-    // Two necks beside each other on one edge, across one gap (their far ends no farther apart than their near ends
-    // and two steps more), are one: the ways out from a bent edge part, and what lay between them far out was left a
-    // sliver (webBetween). Two that crossed to ground far apart are two necks, and nothing between them is taken.
-    before = { way: [one, other], reach: breadth, edge: along };
-    if (last && last.edge === along && kmBetween(last.way[1][0], last.way[1][1], other[0], other[1], measure) <= kmBetween(last.way[0][0], last.way[0][1], one[0], one[1], measure) + 2 * step) webBetween(troop, last, before, lay, measure);
+  }
+  // The claims kept by name, in the order they were made (the holds the core made for new painters named first, as
+  // each was first written).
+  const claims = taking.claims();
+  const firstName = new Map();
+  for (let at = 0; at < claims.length; at += 7 + 2 * claims[at + 6]) if (!firstName.has(claims[at])) firstName.set(claims[at], troops[claims[at + 1]].owner);
+  ground.learnHolds((owner) => firstName.get(owner) ?? ground.ownerNames()[owner]);
+  for (let at = 0; at < claims.length;) {
+    const troop = troops[claims[at + 1]];
+    const n = claims[at + 6];
+    const allowed = [];
+    const changed = new Set();
+    for (let k2 = 0; k2 < n; k2 += 1) {
+      const region = claims[at + 7 + 2 * k2];
+      allowed.push(region);
+      if (claims[at + 8 + 2 * k2] === 1) changed.add(region);
+    }
+    ground.claimed(troop.owner, [claims[at + 2], claims[at + 3]], [claims[at + 4], claims[at + 5]], allowed, changed);
+    at += 7 + 2 * n;
+  }
+  // Where the lines ended today (and those of earlier days, which nothing reads, gone). (A copy of the war trying a plan
+  // sweeps no lines.)
+  const today = trial ? [] : taking.lineEndsOn(run.day);
+  if (!trial) run.lineEnds = new Map();
+  for (let at = 0; at < today.length;) {
+    const a = kept.texts[today[at]];
+    const b = kept.texts[today[at + 1]];
+    const front = [];
+    for (let k2 = 0; k2 < today[at + 3]; k2 += 1) front.push([today[at + 4 + k2 * 2], today[at + 5 + k2 * 2]]);
+    run.lineEnds.set(`${a}|${b}`, { day: today[at + 2], front, ids: [a, b] });
+    at += 4 + 2 * today[at + 3];
+  }
+  // The bands laid today.
+  const laid = taking.laid();
+  run.laidToday = [];
+  for (let at = 0; at < laid.length; at += 10) {
+    const troop = troops[laid[at]];
+    run.laidToday.push({ owner: troop.owner, troop, from: [laid[at + 2], laid[at + 3]], to: [laid[at + 4], laid[at + 5]], km: laid[at + 6], side: laid[at + 7], kind: KINDS[laid[at + 8]], painted: laid[at + 9] === 1 });
   }
 };
 

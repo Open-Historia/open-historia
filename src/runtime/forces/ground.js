@@ -449,10 +449,17 @@ export const createGround = (atlas, holders, stored = {}) => {
     syncBase();
     // (In the core: the band painted, leaf by leaf, and the specks it left shut in, ground.rs claim.)
     const made = g.claim(ownerOf(name), [Number(from[0]), Number(from[1])], [Number(to[0]), Number(to[1])], breadth, [...allowed], takes ? g.setTakes(0, tableOf(takes)) : -1);
-    const changed = new Set(made.changed);
-    const painted = made.painted;
-    // (The way it was laid along, a place every WAY_KM, in each region of it painted: where carts can go.)
-    const { kx, ky } = atlas.regions[[...allowed][0]];
+    // (Painted there today, by him: the core keeps it, laidSince.)
+    g.noteLaid([...allowed], ownerOf(name), s.clock);
+    claimed(name, from, to, [...allowed], new Set(made.changed));
+    return made.painted.length;
+  };
+  // What is kept by name of a band taken in the core: the way it was laid along, a place every WAY_KM, in each region of
+  // it painted (where carts can go), and each region it changed touched. (Of a claim made here, or by the core's day of
+  // taking: taking.js claimGround, which notes what it laid in the core itself.)
+  const claimed = (owner, from, to, allowed, changed) => {
+    const name = clean(owner);
+    const { kx, ky } = atlas.regions[allowed[0]];
     const ex = homeLng(to[0] - from[0]) * kx;
     const ey = (to[1] - from[1]) * ky;
     const length = Math.sqrt(ex * ex + ey * ey);
@@ -461,17 +468,14 @@ export const createGround = (atlas, holders, stored = {}) => {
       const lng = from[0] + (homeLng(to[0] - from[0]) * step) / steps;
       const lat = from[1] + ((to[1] - from[1]) * step) / steps;
       const region = atlas.regionAt(lng, lat);
-      if (allowed.has(region)) noteWay(region, name, lng, lat);
+      if (allowed.includes(region)) noteWay(region, name, lng, lat);
     }
-    // (Painted there today, by him: the core keeps it, laidSince.)
-    g.noteLaid([...allowed], ownerOf(name), s.clock);
     for (const region of allowed) {
       if (changed.has(region)) {
         s.settled.delete(region);
         touch(region);
       }
     }
-    return painted.length;
   };
 
   // Ground a ring closed round falls: in a region, from the places it took (indices into samplesOf; and `starts`,
@@ -780,6 +784,18 @@ export const createGround = (atlas, holders, stored = {}) => {
     ownerOf,
     ownerNames: () => s.owners,
     syncBase,
+    // A claim the core made (taking.js claimGround), kept by name as claim keeps its own: `name` the painter's as
+    // written, `allowed` its regions in order, `changed` those it changed (a Set). And the holds the core made for the
+    // owners it painted for, named: `nameOf(owner)` the name to keep for one (as a painter wrote it).
+    claimed,
+    learnHolds: (nameOf) => {
+      const made = g.names();
+      for (let code = s.names.length; code < made.length; code += 1) {
+        const name = clean(nameOf(made[code]));
+        s.names.push(name);
+        codes.set(nameKey(name), code);
+      }
+    },
     // (The days are history that only grows, each day's record and each region's first evening made once and never
     // changed: pointed at with how far they had come, as the run's log is, and not copied. Copied, a checkpoint on day k
     // held k days of them, and a skip's checkpoints days² of them.)

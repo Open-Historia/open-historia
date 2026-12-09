@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 6;
+export const FORCES_CORE_VERSION = 7;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -78,6 +78,34 @@ const coreOf = (x) => {
     if (measure === undefined) run(at, count, out);
     else run(at, count, out, ...measureOf(measure));
     return f64(out, count * perOut).slice();
+  };
+
+  const forcesAll = (handle, count, columns) => ({
+    ...columns,
+    mode: u8(x.fc_forces_column(handle, 5), count),
+    strength: f64(x.fc_forces_column(handle, 6), count),
+    brush: f64(x.fc_forces_column(handle, 7), count),
+    moved: f64(x.fc_forces_column(handle, 8), count),
+    fromLng: f64(x.fc_forces_column(handle, 9), count),
+    fromLat: f64(x.fc_forces_column(handle, 10), count),
+    fromRegion: i32(x.fc_forces_column(handle, 11), count),
+    id: u32(x.fc_forces_column(handle, 12), count),
+    flags2: u8(x.fc_forces_column(handle, 13), count),
+    facing: f64(x.fc_forces_column(handle, 14), count * 2),
+    stood: f64(x.fc_forces_column(handle, 15), count * 3),
+    laidOn: f64(x.fc_forces_column(handle, 16), count),
+    partDay: f64(x.fc_forces_column(handle, 17), count),
+    partCount: u8(x.fc_forces_column(handle, 18), count),
+    partEnds: f64(x.fc_forces_column(handle, 19), count * 8),
+  });
+  const u16 = (at, length) => new Uint16Array(memory.buffer, at, length);
+  // A text handed over as its UTF-16 units (as JavaScript reads it), in the room.
+  const textIn = (text) => {
+    const value = String(text);
+    const at = roomFor(value.length * 2 + 2);
+    const units = u16(at, value.length);
+    for (let k = 0; k < value.length; k += 1) units[k] = value.charCodeAt(k);
+    return [at, value.length];
   };
 
   const groundOf = (session, world) => {
@@ -487,6 +515,7 @@ const coreOf = (x) => {
         return found;
       };
       return {
+        handle,
         everything: x.fc_sheet_everything(handle) === 1,
         add: (id, lng, lat, owner = 0) => x.fc_sheet_add(handle, id, lng, lat, owner),
         addSpan: (id, lngA, latA, lngB, latB, owner = 0) => x.fc_sheet_add_span(handle, id, lngA, latA, lngB, latB, owner),
@@ -515,19 +544,80 @@ const coreOf = (x) => {
     // gives the columns to be written in place ({ lng, lat, region, owner, flags }), good until the next call.
     forces: () => {
       const handle = x.fc_forces_new();
+      const columns = (count) => ({
+        lng: f64(x.fc_forces_column(handle, 0), count),
+        lat: f64(x.fc_forces_column(handle, 1), count),
+        region: i32(x.fc_forces_column(handle, 2), count),
+        owner: u32(x.fc_forces_column(handle, 3), count),
+        flags: u8(x.fc_forces_column(handle, 4), count),
+      });
       return {
         handle,
         write: (count) => {
           x.fc_forces_resize(handle, count);
+          return columns(count);
+        },
+        // (And the columns the day's taking reads and writes back, forces.rs resize_all: `read(count)` gives them again,
+        // as they are after a call.)
+        writeAll: (count) => {
+          x.fc_forces_resize_all(handle, count);
+          return forcesAll(handle, count, columns(count));
+        },
+        readAll: (count) => forcesAll(handle, count, columns(count)),
+        free: () => x.fc_forces_free(handle),
+      };
+    },
+    // What a run keeps for its day's taking (taking.rs), on a map's measure: its seed and its formations' ids told
+    // once, the day's lines and (where the map is measured its own way) the formations by region told each day, and
+    // `claim(...)` the day's taking (taking.js claimGround) in one call: [TAKE_KM, CONTACT_KM, LINK_KM,
+    // TRIAL_FRONT_OF_BRUSH, day, clock, trial]. What it did: `laid()` (10 numbers a band), `claims()`, `touched()`.
+    taking: (measure) => {
+      const metric = measure?.metric ?? null;
+      let handle;
+      if (metric) {
+        const kx = Float64Array.from(metric.kx ?? [], Number);
+        const m = Float64Array.from(metric.m ?? [], Number);
+        const at = x.fc_alloc((kx.length + m.length) * 8 + 8);
+        f64(at, kx.length).set(kx);
+        f64(at + kx.length * 8, m.length).set(m);
+        handle = x.fc_taking_new(...measureOf(measure), 1, at, kx.length, at + kx.length * 8, m.length, Number(metric.from), Number(metric.step));
+        x.fc_free(at, (kx.length + m.length) * 8 + 8);
+      } else handle = x.fc_taking_new(...measureOf(measure), 0, 0, 0, 0, 0, 0, 0);
+      const out = (count) => f64(x.fc_taking_numbers(handle), count).slice();
+      return {
+        handle,
+        seed: (text) => x.fc_taking_seed(handle, ...textIn(text)),
+        id: (number, text) => x.fc_taking_id(handle, number, ...textIn(text)),
+        // (Room for the day's lines and the regions they pass near, and the formations by region: each column to be
+        // written in place, good until the next call.)
+        size: (drawn, links, linkRegions, regions, filed) => {
+          x.fc_taking_size(handle, drawn ? 1 : 0, links, linkRegions, regions, filed);
           return {
-            lng: f64(x.fc_forces_column(handle, 0), count),
-            lat: f64(x.fc_forces_column(handle, 1), count),
-            region: i32(x.fc_forces_column(handle, 2), count),
-            owner: u32(x.fc_forces_column(handle, 3), count),
-            flags: u8(x.fc_forces_column(handle, 4), count),
+            linkA: i32(x.fc_taking_column(handle, 0), links),
+            linkB: i32(x.fc_taking_column(handle, 1), links),
+            linkOffsets: i32(x.fc_taking_column(handle, 2), links + 1),
+            linkRegions: i32(x.fc_taking_column(handle, 3), linkRegions),
+            byOffsets: i32(x.fc_taking_column(handle, 4), regions > 0 ? regions + 1 : 0),
+            byList: i32(x.fc_taking_column(handle, 5), filed),
           };
         },
-        free: () => x.fc_forces_free(handle),
+        claim: (rules, ground, forces, sheetHandle, numbers) => {
+          const at = roomFor(numbers.length * 8);
+          f64(at, numbers.length).set(numbers);
+          return x.fc_claim_ground(handle, rules.handle, ground.handle, forces.handle, sheetHandle || 0, at);
+        },
+        // (Where the lines ended yesterday, and where they ended on a day: [a, b, day, n, then n times lng and lat, ...],
+        // a and b the numbers of the two formations' ids.)
+        lineEnds: (numbers) => {
+          const at = roomFor(numbers.length * 8 + 8);
+          f64(at, numbers.length).set(numbers);
+          x.fc_taking_line_ends(handle, at, numbers.length);
+        },
+        lineEndsOn: (day) => out(x.fc_taking_out(handle, 2, day)),
+        laid: () => out(x.fc_taking_out(handle, 0, 0)),
+        claims: () => out(x.fc_taking_out(handle, 1, 0)),
+        touched: () => u32(x.fc_taking_touched_at(handle), x.fc_taking_touched(handle)).slice(),
+        free: () => x.fc_taking_free(handle),
       };
     },
     // Who may take ground where (rules.rs): the run's relations, holders and the story's word, told as tables
@@ -552,6 +642,7 @@ const coreOf = (x) => {
         // (One owner's row of a relations table, `owners` long, to be written in place: 0 together, 1 hostile.)
         row: (which, owner, owners) => u8(x.fc_rules_column(handle, which) + owner * owners, owners),
         ask: (ground, what, owner, region) => x.fc_rules_ask(handle, ground.handle, what, owner, region) === 1,
+        handle,
         free: () => x.fc_rules_free(handle),
       };
     },
