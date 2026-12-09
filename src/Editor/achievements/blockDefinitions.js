@@ -496,6 +496,8 @@ export const OPTION_TEXT = Object.freeze({
   strikeHits: [{ value: "armies", optionLabel: "armies" }, { value: "fleets", optionLabel: "fleets" }, { value: "both", optionLabel: "armies and fleets" }],
   statementAudience: [{ value: "domestic", optionLabel: "its own people" }, { value: "foreign-public", optionLabel: "another country's people" },
     { value: "worldwide", optionLabel: "the whole world" }, { value: "institution", optionLabel: "an institution" }],
+  // What kind of loan was taken (achievements/worldFacts.js facts.loans `kind`).
+  loanKind: [{ value: "market", optionLabel: "from the market" }, { value: "recorded", optionLabel: "from the historical record" }, { value: "project", optionLabel: "to finance projects" }],
   // The treaty types (Game/AI/nativeDiplomaticDirector.js AGREEMENT_TYPE_VALUES; the test holds them alike).
   treatyType: [ANY_OPTION, { value: "alliance", optionLabel: "alliance" }, { value: "mutual_defense", optionLabel: "mutual defence" }, { value: "guarantee", optionLabel: "guarantee" },
     { value: "non_aggression", optionLabel: "non-aggression pact" }, { value: "friendship_consultation", optionLabel: "friendship and consultation" },

@@ -135,7 +135,10 @@ size and direction, and every sprite as a tile. <strong>Add a sprite</strong>, g
 JPEG, GIF or WebP pictures, or quick shapes) and sounds (MP3, WAV or Ogg), drag it to where it
 starts, and write its scripts in blocks or text. The <strong>flag</strong> runs the sprites right on the stage.</p>
 <p>A button is a sprite: &quot;when this sprite is clicked&quot; can show another sprite, which is how a menu or a
-mini-game appears. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
+mini-game appears. A sprite only takes the mouse where its picture is solid: through its
+see-through parts you click, drag, scroll and point at the game underneath as if it were not there.
+When a sprite asks a question, the box says which mod is asking, and it never takes your keyboard:
+click into it to answer. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
 play sounds, ask a question, and check keys, the mouse, what they touch and a timer. A sprite can
 read the game, but changes nothing itself: <strong>tell the game</strong> sends the mod a message, and the mod&#39;s
 programs may change the world from it.</p>
@@ -183,7 +186,9 @@ the screen again. The editor has no map, so there the world is laid flat over th
 <p><strong>Clicks and the camera.</strong> &quot;when the map is clicked&quot; runs with the latitude and longitude of the
 click and the names of the country and region there (empty over the sea); the game still answers
 the click as usual. &quot;fly the map to …&quot; moves your view there and the script waits until it
-arrives; &quot;look at …&quot; jumps there at once.</p>
+arrives; &quot;look at …&quot; jumps there at once. The map stays yours: a mod moves it at most twice a
+second, never while you are moving it, nor for 4 seconds after you last touched it, and never in
+the middle of a move the game makes itself (such as a search&#39;s &quot;go to&quot;).</p>
 <p><strong>Drawing on the map.</strong> &quot;draw the line …&quot; and &quot;draw the circle …&quot; put a line or a circle on the map
 under a name; draw it again under the same name to change it. &quot;paint the region …&quot; and &quot;paint …&quot;
 (a country) tint land in a colour. Colours are written like <code>#2BC1F3</code>. &quot;rub out the drawing …&quot;
@@ -244,8 +249,12 @@ wars, treaties, relations and units, an event written into the history, a line t
 page shows them: the cash in the Treasury, revenue and ordinary spending per 30 days, a line of the
 budget by its name, what you owe on loans, how many loans and their interest, and what is left
 unpaid. Money is in millions of 2026 US dollars. Only your own country&#39;s books can be read, as only
-yours are shown to you. &quot;when a loan is taken&quot; and &quot;when a public statement is made&quot; run when they
-happen, and a program can count the public statements a country has made.</li>
+yours are shown to you, and none in a shared game; a sprite reads them only once the newest time
+skip&#39;s events have all been shown. &quot;when a loan is taken&quot; runs for a loan from the market, a loan
+from the historical record and a loan that finances projects, and says which kind it is. &quot;when a
+public statement is made&quot; runs once the statement is final, when the next time skip takes it in:
+until then you can still withdraw it, and a withdrawn statement is never heard or counted. A
+program can count the public statements a country has made.</li>
 <li><strong>Statistics</strong>: the figures of a scenario&#39;s own statistics sheet are in the figure menu by their
 names.</li>
 </ul>

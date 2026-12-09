@@ -116,15 +116,29 @@ list is a `note` statement, a grey block). `as` is the name the text form gives 
   (the ledger's cents, to the hundredth). Only the player's own country: the game shows no other
   government's books (classified on the card) and none in a shared game, so another country's, a
   game without money and a Treasury not opened yet read none (null), as a figure a sheet lacks
-  does. `stat(country, "economy.publicDebt")` was already there.
+  does. A shared game passes `shared` to `nationalTreasuryView` (the session's `game.shared`, set by
+  the host engine's runtime), so every finance read is none there. The sprites' reads also pass the
+  Treasury card's and the Projects panel's check (`financeHidden`: the newest skip's events not all
+  shown yet, `unseenEvents`): none until the reveal is done, then the books as the card shows them.
+  A game side's programs run once a turn has landed, before its reveal, as for everything else they
+  read of that turn; they are not given that check (their finance reads would be none on every
+  turn). `stat(country, "economy.publicDebt")` was already there.
 - **Public statements** are events the game writes with `source: "player-publication"`
   (`publicCommunications.js`); `worldFacts.js` keeps them as `facts.statements` by record (who, the
-  audience, to whom by name), never their words. `statementCount(country)` counts them, and the
-  world trigger `statement_made` (`country`, `audience`: domestic | foreign-public | worldwide |
-  institution, `to`, `isPlayer`) fires once for each new one.
-- **Loans**: `facts.loans` from `world.projectFinance` (an `authorize` receipt per agreement: a market
-  loan or a recorded one), and the world trigger `loan_taken` (`country`, `amount` in millions,
-  `interest`, `years`, `fromMarket`, `lender` by name, `isPlayer`).
+  audience, to whom by name), never their words, and only once each is final: the player may withdraw
+  a statement until the next time skip takes it in (`canCancelPublicStatement`: made on the game's
+  date and still pending), and a withdrawn one leaves the history (`planPublicCancellation`). So a
+  statement is heard and counted only once a skip has taken it in (`worldFacts.js` mirrors the
+  pending rule; a test holds it to `canCancelPublicStatement`): `statementCount(country)` never drops,
+  and the world trigger `statement_made` (`country`, `audience`: domestic | foreign-public | worldwide |
+  institution, `to`, `isPlayer`) fires once for each, never for one withdrawn.
+- **Loans**: `facts.loans` from `world.projectFinance` (an `authorize` receipt per agreement), and the
+  world trigger `loan_taken` (`country`, `amount` in millions, `interest`, `years`, `fromMarket`,
+  `kind`, `lender` by name, `isPlayer`). `kind` is one of three: `market` (borrowed from the domestic
+  or international market), `recorded` (a loan of the historical record, with its `contractDate`;
+  repaid from the Treasury, from a market or a government) and `project` (a government or an
+  institution financing projects, repaid from their allowance). `years` runs from the contract's date
+  for a recorded loan (a 1900 to 1930 loan booked in 1912 is 30), from the booking otherwise.
 - **Statistics V1.5**: a scenario's own statistics are `customStats.<key>` paths `stat` already read;
   the mod editor's figure menu now lists them by the names the scenario's sheet gives them
   (`statPathsOf`), as the Workshop's achievements did. A breakdown (a composition, shares of a
@@ -244,8 +258,15 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   `sin`, `cos`, `tan`, `ln`, `letterOf`, `textLength`, `textContains`.
 - **Make a block** (events, mods, sprites): a program's `blocks: [{ name, params, do }]`, written
   `define hop(times, height) { ... }`, run as `hop(3, 20)` (`runBlock`), its inputs read by name
-  (`param`). At most 32, four inputs each, 48 deep. `runtime/language/myBlocks.js` keeps blocks on the
-  device ("My blocks", the program editor's bar) and puts one into another program.
+  (`param`). At most 32, four inputs each, 48 deep. An input never has the name of one of the
+  program's variables (`input-is-variable`): the text form reads a bare name inside the block as its
+  input, so a round trip would turn a read of the variable into a read of the input; refusing the
+  clash keeps the text form as it is. A block's steps may read the fields of the triggers they wait
+  for (`wait for mod message (m) if m.text == word`), as a script's do; the filter reads the block's
+  inputs. `runtime/language/myBlocks.js` keeps blocks on the device ("My blocks", the program
+  editor's bar) and puts one into another program (an input named as one of its variables takes a
+  free name; in the text view the block's definition is written at the end of the text as it
+  stands, `textWithMyBlock`, never printed over it).
 - **Coordinates**: the real screen, 0 0 its middle, y up, one unit a CSS pixel. A sprite starts at its
   `anchor` (a corner, an edge or the middle) plus `x`, `y`, so it sits right on every screen.
 - **The game's buttons** (`runtime/ui/uiParts.js`): each carries `data-oh-part` where the game draws
@@ -276,14 +297,22 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   that holds one on the page is left alone too), and `doNormalJob` never presses it. It is never
   covered: those parts are drawn above the sprites' layer (z 9996 and up against 66), and a press on
   a mod's sprite (`data-oh-mod-layer`) or on a part a mod moved, where one of them lies, goes to it
-  (`guardReservedParts`). The editor says so in one line when such a part is chosen. The map's
-  camera: one mod moves it (`lookAt`, `flyTo`) at most once every `CAMERA_GAP_MS` (500 ms), and no
-  mod moves it while the player has the map in hand (a drag, a wheel, a pinch or a turn, until the
-  map stands still: `mapBridge.js`); a move refused is nothing, and `flyTo` then waits no time. So a
-  script that looks somewhere every frame cannot hold the map.
+  (`guardReservedParts`, on the window in the capture phase, so it hears a press before any listener
+  of the document; and `watchPartClicks` lets a click through wherever one of those parts lies under
+  the point, whatever was added first). The editor says so in one line when such a part is chosen.
+  The map's camera: one mod moves it (`lookAt`, `flyTo`) at most once every `CAMERA_GAP_MS` (500 ms);
+  no mod moves it while the player has the map in hand (a drag, a wheel, a pinch or a turn, until the
+  map stands still), nor for `PLAYER_QUIET_MS` (4 seconds) after the player's last input on the map
+  (a press, a wheel turn, a move of theirs, the glide after a fling; counted from that input, not from
+  the map standing still), nor while a move the game itself began is under way (`movestart` with no
+  page event and no `MOD_CAMERA` mark, until `moveend`: a search's go to): `mapBridge.js`. A move
+  refused is nothing, and `flyTo` then waits no time. So a script that looks somewhere every frame
+  cannot hold the map.
 - **The engine** (`language/stageEngine.js`, plain Node): `start`, `tick({ seconds, keysDown, pressed,
   clicks, mouse })`, `receive`, `hear`, `asking`/`answer`, `hitAt`, `snapshot` (`sprites`, `parts`,
-  `texts`). Budgets: a script's run; 60,000 steps a frame (`FRAME_STEPS`; 120,000 took 44 to 60 ms of
+  `texts`). A question whose script is gone (stop all, stop other scripts, its copy deleted) is
+  closed. An unnamed copy is "<original> copy <n>", the original's name cut first so the number always
+  survives the 60-letter limit, a taken name passing to the next number, each try paid for. Budgets: a script's run; 60,000 steps a frame (`FRAME_STEPS`; 120,000 took 44 to 60 ms of
   a frame's 33), and a frame that has run past `FRAME_MS` (12 ms by the page's clock, `now`) lets the
   rest wait for the next, stopping none; collisions paid for by their pixels (every point sampled,
   whether or not it lies inside the box an attached sprite is cut to, and every sprite looked under
@@ -303,10 +332,18 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   world and never writes it: `sendToGame` reaches the mod's game side; sprites whose scripts read
   nothing of the world (`stageReadsWorld`) are never handed it, and the world they are handed is read
   again only once a document has changed (`programRuntime.js` `stageContext`).
-- **The page** (`programs/SpriteLayer.jsx`): sprites as pictures over the game, a click on a
-  see-through pixel passed on to what is under it as the pointer's own (`pressAt`: pointer and
-  mouse down and up, then the click, at the point, so the map's canvas and an icon's shape hear it),
-  sounds through `Audio`, the ask box, `rememberLayout` (where this device's game puts its buttons,
+- **The page** (`programs/SpriteLayer.jsx`): sprites as pictures over the game with no pointer of
+  their own (`pointer-events: none`); whether the pointer is on one is asked of the engines by its
+  opaque pixels (`runtime/ui/spriteHits.js`: `registerSpriteHits`, `spriteOwnerAt`,
+  `holdPointerForSprites` on the window in the capture phase). Through a see-through pixel
+  everything reaches the game as if the sprite were not there: a click, a drag of the map, the wheel,
+  a scroll, hover and a right click. On an opaque pixel the topmost sprite there, of whichever mod
+  (mods are drawn in their order), takes the press and all of it until it is let go, and the wheel
+  and hover over it; the other mods' sprites do not hear it. A drag the player began off the sprites
+  carries on over them; the player's way out is always the game's. Sounds through `Audio`; the ask
+  box (`ModQuestion.jsx`), which names the asking mod and never takes the keyboard (the player
+  clicks into it: a mod cannot steal what the player is typing elsewhere, nor pass for the game);
+  `rememberLayout` (where this device's game puts its buttons,
   for the editor's board: only on a device whose player has opened the Sprites tab, `noteBoardOpened`,
   only while the page is idle, `requestIdleCallback`, every four seconds, and written only when it
   changed; on any other device a game with no mod pays nothing for it).
@@ -316,6 +353,15 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   dragged into place, the flag runs it there); under it the chosen sprite's name, x, y, show, size and
   direction, and every sprite as a tile, the mod's and the game's in one list (found by name or by
   menu); beside them the Screen, for scripts of no sprite. No panel is special to the game's parts.
+  Text of a Code tab that does not read yet is kept in the mod editor's memory (`stageEdits.js`
+  `createEditorMemory`, held by `ModEditor.jsx`), so it outlives a switch of sprite, tab or section
+  (the Programs section's editors keep theirs there too); "Take the sprites away" and "Give this mod
+  sprites" forget the board's. A game button nobody changed becomes one of the mod's parts only by a
+  change that makes it differ from the game's own (`partsWith`): opening its editor, or clicking its
+  only costume, adds nothing; and the text editor's first reading is never handed on as a change.
+  Sounds are named as costumes are (empty or two alike refused in the box; `bad-sound-name`,
+  `duplicate-sound` in the mod), and renaming a sprite or a sound renames it in every script that
+  names it as a text (`stageRenames.js`).
 - **The parts' real looks** (`runtime/ui/partLooks.js`, drawn by `programs/PartLook.jsx`; the owner,
   2026-12-07: "the default sprites be the same as the ones in game ... the exact same opacity and
   everything"). Nothing of the game is drawn a second time: while a game is open each part on the
@@ -371,7 +417,10 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   (`actions.js`), game side to sprites through `PROGRAM_UI_EVENT` (`action: "modMessage"`), sprites
   to sprites on the page (`SpriteLayer.jsx`) and to game sides through `sendStageMessageToMods`
   (queued per sender like `stage_message`). In a shared game the mod programs run on the host as
-  before; nothing new goes over the network.
+  before; nothing new goes over the network. A shared game's sprites run on no seat: its programs'
+  runtime runs on the host's engine window alone, which draws nothing, and the game's pages (the
+  host's screen and every guest's) never start it, so they have no active mods and draw no sprites,
+  and no sprite's `sendToGame` or `sendToMods` reaches a game side once per seat (`sharedSeats.test.js`).
 - **Copy and paste of blocks** (`Editor/achievements/blockClipboard.js`; the owner, 2026-12-08): Ctrl
   or Cmd with C, X and V in the block editor, Copy and Cut in a block's menu, Paste in the
   workspace's, and Copy and Paste buttons beside Tidy up. A copy is the block with everything inside

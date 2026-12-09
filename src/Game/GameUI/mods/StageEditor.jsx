@@ -33,6 +33,8 @@ import PartLook from "../programs/PartLook.jsx";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { acceptFor } from "../../../runtime/fileAccept.js";
 import ColorPicker from "../../../runtime/ColorPicker.jsx";
+import { renameInStage } from "../../../runtime/language/stageRenames.js";
+import { createEditorMemory, partsWith } from "./stageEdits.js";
 
 const ProgramEditor = lazy(() => import("../../../Editor/language/ProgramEditor.jsx"));
 const ModSprites = lazy(() => import("../programs/SpriteLayer.jsx").then((module) => ({ default: module.ModSprites })));
@@ -195,12 +197,12 @@ const NameField = ({ value, onCommit, problemOf, boxStyle, ...rest }) => {
 };
 const PART_NAMES = new Set(UI_PARTS.map((part) => part.name.toLowerCase()));
 // Why a name cannot be kept ("" when it can): `others` are the names it must differ from, in any case.
-const nameProblem = (name, others, { sprite = false } = {}) => {
+const nameProblem = (name, others, { sprite = false, sound = false } = {}) => {
   const wanted = String(name ?? "").trim().toLowerCase();
   if (!wanted) return "A name cannot be empty.";
   if (sprite && RESERVED_SPRITE_NAMES.has(wanted)) return "A sprite cannot be named edge, mouse, myself or random: the scripts already use those words.";
-  if (PART_NAMES.has(wanted)) return "That is the name of one of the game's own buttons.";
-  if (others.some((other) => String(other ?? "").trim().toLowerCase() === wanted)) return sprite ? "Another sprite already has that name." : "Another costume of this sprite already has that name.";
+  if (!sound && PART_NAMES.has(wanted)) return "That is the name of one of the game's own buttons.";
+  if (others.some((other) => String(other ?? "").trim().toLowerCase() === wanted)) return sprite ? "Another sprite already has that name." : sound ? "Another sound of this sprite already has that name." : "Another costume of this sprite already has that name.";
   return "";
 };
 
@@ -598,7 +600,7 @@ const SoundsTab = ({ entry, onChange, onProblem, height, isMobile }) => {
           <>
             <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
               <span style={label}>Sound</span>
-              <input aria-label="The sound's name" data-no-translate="" maxLength={MOD_LIMITS.partName} onChange={(event) => onChange({ sounds: list.map((row, place) => (place === current ? { ...row, name: event.target.value } : row)) })} style={{ ...input, maxWidth: "12rem" }} value={chosen.name} />
+              <NameField aria-label="The sound's name" boxStyle={{ maxWidth: "12rem" }} data-no-translate="" key={current} maxLength={MOD_LIMITS.partName} onCommit={(name) => onChange({ sounds: list.map((row, place) => (place === current ? { ...row, name } : row)) }, { pick: "sound", from: chosen.name, to: name })} problemOf={(name) => nameProblem(name, list.filter((_, place) => place !== current).map((row) => row.name), { sound: true })} style={input} value={chosen.name} />
               {shape ? <span data-no-translate="" style={hint}>{`${shape.seconds.toFixed(2)} s`}</span> : null}
             </div>
             <div style={{ background: "rgba(43,193,243,0.07)", border: "1px solid rgba(43,193,243,0.3)", borderRadius: "10px", height: isMobile ? "8rem" : "13rem", overflow: "hidden" }}>
@@ -637,7 +639,9 @@ const tabStyle = (on) => ({ alignItems: "center", background: on ? "rgba(255,255
 const spriteTile = (on) => ({ ...sideTile(on), width: "4.9rem" });
 const numberBox = { ...input, padding: "0.3rem 0.5rem", textAlign: "center", width: "4.4rem" };
 
-export const StageSection = ({ mod, set, scenarioNames }) => {
+// `memory`: the mod editor's (stageEdits.js createEditorMemory), kept while it is open, so the drafts
+// of the sprites' scripts outlive a switch to another section of the mod.
+export const StageSection = ({ mod, set, scenarioNames, memory = null }) => {
   const isMobile = useIsMobile();
   const stage = mod.stage ?? null;
   // The look the game ships with, for what this device's own game has not shown yet.
@@ -665,39 +669,43 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
   // Each sprite's editors are its own: a key that stays with the sprite whatever its place in the list
   // (kept here, never in the mod), and a count for each game part put back as the game made it, so an
   // editor never shows one sprite's scripts and writes them into another's.
-  const spriteIds = useRef([]);
-  const lastId = useRef(0);
-  const partVersions = useRef(new Map());
-  // Text of the Code tab that does not read yet, by editor, kept while another sprite or tab is open.
-  const drafts = useRef(new Map());
+  // (Kept in the mod editor's memory: see `memory`. Text of the Code tab that does not read yet, by
+  // editor, is kept there too while another sprite, tab or section is open.)
+  const ownMemory = useRef(null);
+  if (!memory && !ownMemory.current) ownMemory.current = createEditorMemory();
+  const kept = memory ?? ownMemory.current;
   if (!stage) {
     return (
       <div style={{ ...pane, display: "grid", gap: "0.6rem", justifyItems: "start", padding: "0.85rem" }}>
         <div style={title}>Sprites on the game's screen</div>
         <div style={hint}>A mod can put sprites of its own on the game's screen: pictures with scripts. A button is a sprite; a menu is a sprite a button shows; a mini-game is sprites that move. Every button and menu of the game is a sprite too: move it, hide it, change its picture or change what it does.</div>
-        <button onClick={() => set({ stage: blankStage() })} style={accentButton} type="button">Give this mod sprites</button>
+        <button onClick={() => { kept.forgetStage(); set({ stage: blankStage() }); }} style={accentButton} type="button">Give this mod sprites</button>
       </div>
     );
   }
-  const setStage = (patch) => set({ stage: { ...stage, ...patch } });
+  // A change of the stage; `renamed` ({ pick, from, to }): a sprite or a sound renamed, which every
+  // script that names it follows (stageRenames.js).
+  const setStage = (patch, renamed = null) => {
+    const next = { ...stage, ...patch };
+    set({ stage: renamed ? renameInStage(next, renamed.pick, renamed.from, renamed.to) : next });
+  };
   const sprites = stage.sprites ?? [];
   const parts = stage.parts ?? [];
   const freshId = () => {
-    lastId.current += 1;
-    return lastId.current;
+    kept.lastId += 1;
+    return kept.lastId;
   };
   // The sprites changed other than here (another mod opened, a file read): every one is an editor anew.
-  if (spriteIds.current.length !== sprites.length) spriteIds.current = sprites.map(() => freshId());
-  const editorKey = (row) => (row.kind === "sprite" ? `sprite-${spriteIds.current[row.key]}` : row.kind === "part" ? `part-${row.key}-${partVersions.current.get(row.key) ?? 0}` : "screen");
-  const draftOf = (key) => ({
-    get: () => drafts.current.get(key) ?? null,
-    set: (state) => (state ? drafts.current.set(key, state) : drafts.current.delete(key)),
-  });
-  const setSprite = (index, patch) => setStage({ sprites: sprites.map((row, at) => (at === index ? { ...row, ...patch } : row)) });
-  // A game button the mod has not touched yet becomes one of its parts when first changed.
-  const setPart = (id, patch) => {
-    const has = parts.some((row) => row.part === id);
-    setStage({ parts: has ? parts.map((row) => (row.part === id ? { ...row, ...patch } : row)) : [...parts, { part: id, x: 0, y: 0, size: 100, direction: 90, shown: true, costumes: [], costume: 1, sounds: [], program: DEFAULT_PART_PROGRAM, ...patch }] });
+  if (kept.spriteIds.length !== sprites.length) kept.spriteIds = sprites.map(() => freshId());
+  // (The keys of the drafts of this board start "stage:", so taking the sprites away forgets them all.)
+  const editorKey = (row) => (row.kind === "sprite" ? `stage:sprite-${kept.spriteIds[row.key]}` : row.kind === "part" ? `stage:part-${row.key}-${kept.partVersions.get(row.key) ?? 0}` : "stage:screen");
+  const draftOf = (key) => kept.draftOf(key);
+  const setSprite = (index, patch, renamed = null) => setStage({ sprites: sprites.map((row, at) => (at === index ? { ...row, ...patch } : row)) }, renamed);
+  // A game button the mod has not touched yet becomes one of its parts when first changed: only when
+  // the change makes it differ from the game's own (stageEdits.js partsWith).
+  const setPart = (id, patch, renamed = null) => {
+    const next = partsWith(parts, id, patch);
+    if (next !== parts || renamed) setStage({ parts: next }, renamed);
   };
 
   // Every sprite, read alike: the mod's own, then the game's.
@@ -706,10 +714,10 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
   const entry = selected.kind === "sprite"
     ? (sprites[selected.key] ? spriteEntry(sprites[selected.key], selected.key) : null)
     : selected.kind === "part" && uiPart(selected.key) ? partEntry(uiPart(selected.key)) : null;
-  const change = (patch) => {
+  const change = (patch, renamed = null) => {
     if (!entry) return;
-    if (entry.kind === "sprite") setSprite(entry.key, patch);
-    else setPart(entry.key, patch);
+    if (entry.kind === "sprite") setSprite(entry.key, patch, renamed);
+    else setPart(entry.key, patch, renamed);
   };
   const wanted = find.trim().toLowerCase();
   const found = [
@@ -745,19 +753,19 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
 
   const addSprite = () => {
     const name = freeName([...sprites.map((row) => row.name), ...UI_PARTS.map((part) => part.name)], "Sprite");
-    spriteIds.current = [...spriteIds.current, freshId()];
+    kept.spriteIds = [...kept.spriteIds, freshId()];
     setStage({ sprites: [...sprites, { name, anchor: "center", x: 0, y: 0, size: 100, direction: 90, shown: true, costumes: [{ name: "button", picture: shapePicture("button", ACCENT) }], costume: 1, sounds: [], program: EMPTY_PROGRAM }] });
     setSelected({ kind: "sprite", key: sprites.length });
   };
   const remove = (row) => {
-    drafts.current.delete(editorKey(row));
+    kept.drafts.delete(editorKey(row));
     if (row.kind === "sprite") {
-      spriteIds.current = spriteIds.current.filter((_, at) => at !== row.key);
+      kept.spriteIds = kept.spriteIds.filter((_, at) => at !== row.key);
       setStage({ sprites: sprites.filter((_, at) => at !== row.key) });
       setSelected({ kind: "sprite", key: Math.max(0, row.key - 1) });
     } else {
       // Put back as the game made it: its editor opens on the game's own script again.
-      partVersions.current.set(row.key, (partVersions.current.get(row.key) ?? 0) + 1);
+      kept.partVersions.set(row.key, (kept.partVersions.get(row.key) ?? 0) + 1);
       setStage({ parts: parts.filter((kept) => kept.part !== row.key) });
     }
   };
@@ -780,7 +788,7 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
         <div style={{ padding: "0.6rem" }}>
           <div style={{ ...hint, marginBottom: "0.5rem" }}>The screen's own scripts belong to no sprite: they hear every trigger, and name the sprites they move.</div>
           <Suspense fallback={<div style={hint}>Opening the editor…</div>}>
-            <ProgramEditor draft={draftOf("screen")} height={height} key="screen" kind="stage" names={names} onChange={(report) => setStage({ programs: [{ id: screenProgram?.id ?? "screen", name: screenProgram?.name ?? "Screen", program: report.program }] })} program={screenProgram?.program ?? EMPTY_PROGRAM} />
+            <ProgramEditor draft={draftOf("stage:screen")} height={height} key="stage:screen" kind="stage" names={names} onChange={(report) => setStage({ programs: [{ id: screenProgram?.id ?? "screen", name: screenProgram?.name ?? "Screen", program: report.program }] })} program={screenProgram?.program ?? EMPTY_PROGRAM} />
           </Suspense>
         </div>
       ) : !entry ? (
@@ -836,7 +844,7 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
         <div style={{ alignItems: "center", borderBottom: `1px solid ${LINE}`, display: "flex", flexWrap: "wrap", gap: "0.45rem 0.6rem", padding: "0.6rem" }}>
           <label style={{ alignItems: "center", display: "flex", flex: "1 1 11rem", gap: "0.4rem", minWidth: 0 }}>
             <span style={label}>Sprite</span>
-            <NameField boxStyle={{ flex: 1 }} data-no-translate="" disabled={entry?.kind !== "sprite"} key={entry ? editorKey(entry) : "none"} maxLength={MOD_LIMITS.partName} onCommit={(name) => change({ name })} problemOf={(name) => nameProblem(name, sprites.filter((_, at) => !(entry?.kind === "sprite" && at === entry.key)).map((row) => row.name), { sprite: true })} style={{ ...input, opacity: entry ? 1 : 0.5 }} value={entry?.name ?? ""} />
+            <NameField boxStyle={{ flex: 1 }} data-no-translate="" disabled={entry?.kind !== "sprite"} key={entry ? editorKey(entry) : "none"} maxLength={MOD_LIMITS.partName} onCommit={(name) => change({ name }, entry?.kind === "sprite" ? { pick: "sprite", from: entry.name, to: name } : null)} problemOf={(name) => nameProblem(name, sprites.filter((_, at) => !(entry?.kind === "sprite" && at === entry.key)).map((row) => row.name), { sprite: true })} style={{ ...input, opacity: entry ? 1 : 0.5 }} value={entry?.name ?? ""} />
           </label>
           {onMap ? (
             <>
@@ -918,7 +926,7 @@ export const StageSection = ({ mod, set, scenarioNames }) => {
         </div>
       )}
       <div>
-        <button onClick={() => { if (window.confirm("Take this mod's sprites away, with their pictures, sounds and scripts, and put the game's buttons back?")) set({ stage: null }); }} style={dangerButton} type="button">Take the sprites away</button>
+        <button onClick={() => { if (window.confirm("Take this mod's sprites away, with their pictures, sounds and scripts, and put the game's buttons back?")) { kept.forgetStage(); set({ stage: null }); } }} style={dangerButton} type="button">Take the sprites away</button>
       </div>
     </div>
   );

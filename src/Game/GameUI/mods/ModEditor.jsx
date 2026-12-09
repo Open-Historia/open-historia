@@ -11,7 +11,7 @@
 // written (language/writes.js) and said at the top, with what it means: a game
 // using a mod that changes the world earns only its scenario's achievements.
 
-import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { ACHIEVEMENT_ICONS } from "../../../runtime/achievements/definitions.js";
 import { MOD_LIMITS, modIdFromName, modWorldChanges, normalizeMod } from "../../../runtime/language/mods.js";
 import { problemText } from "../../../runtime/language/problems.js";
@@ -28,6 +28,7 @@ import { pickerRegionRows } from "../scriptedEventAuthoring.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { exportModFile, publishMod } from "../../../runtime/mods/communityMods.js";
 import { AchievementIcon } from "../achievements/achievementIcons.jsx";
+import { createEditorMemory } from "./stageEdits.js";
 
 const ProgramEditor = lazy(() => import("../../../Editor/language/ProgramEditor.jsx"));
 const StageSection = lazy(() => import("./StageEditor.jsx").then((module) => ({ default: module.StageSection })));
@@ -221,6 +222,10 @@ const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose, saveWords = 
   const isMobile = useIsMobile();
   const [mod, setMod] = useState(initial);
   const [section, setSection] = useState("about");
+  // What the editors keep while this mod is open, whichever section is shown: the text of a program
+  // or a sprite's scripts that does not read yet, kept across a switch of section (stageEdits.js).
+  const memory = useRef(null);
+  if (!memory.current) memory.current = createEditorMemory();
   const [programId, setProgramId] = useState(initial.programs[0]?.id ?? "");
   const [scenarioId, setScenarioId] = useState(scenarios[0]?.id ?? "");
   const [status, setStatus] = useState("");
@@ -325,10 +330,11 @@ const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose, saveWords = 
                 <div style={{ flex: "1 1 14rem" }}>
                   <Field title="Program name"><input data-no-translate="" maxLength={MOD_LIMITS.programName} onChange={(event) => set({ programs: mod.programs.map((entry) => (entry.id === program.id ? { ...entry, name: event.target.value } : entry)) })} style={input} value={program.name} /></Field>
                 </div>
-                <button disabled={mod.programs.length <= 1} onClick={() => { set({ programs: mod.programs.filter((entry) => entry.id !== program.id) }); setProgramId(""); }} style={dangerButton} type="button">Delete this program</button>
+                <button disabled={mod.programs.length <= 1} onClick={() => { memory.current.drafts.delete(`program:${program.id}`); set({ programs: mod.programs.filter((entry) => entry.id !== program.id) }); setProgramId(""); }} style={dangerButton} type="button">Delete this program</button>
               </div>
               <Suspense fallback={<div style={hint}>Opening the editor…</div>}>
                 <ProgramEditor
+                  draft={memory.current.draftOf(`program:${program.id}`)}
                   height={isMobile ? "60vh" : "32rem"}
                   key={program.id}
                   kind="mod"
@@ -423,7 +429,7 @@ const ModEditor = ({ mod: initial, scenarios = [], onSave, onClose, saveWords = 
 
       {section === "stage" ? (
         <Suspense fallback={<div style={hint}>Opening the stage…</div>}>
-          <StageSection mod={mod} scenarioNames={scenario.names} set={set} />
+          <StageSection memory={memory.current} mod={mod} scenarioNames={scenario.names} set={set} />
         </Suspense>
       ) : null}
 

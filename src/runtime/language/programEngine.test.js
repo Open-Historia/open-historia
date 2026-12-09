@@ -261,3 +261,22 @@ test("a block's input reads only what the call gave it: never a name every objec
   engine.start();
   assert.deepEqual(engine.variables("p"), { z: "hello", w: "" });
 });
+
+// Review of 2026-12-08: a "wait for ... if" inside a block of the author's own
+// was refused by the checker (its fields unknown there), and once let through
+// it read the block's inputs as "" and never resumed.
+test("a wait for a trigger with a filter, inside a block of one's own, is checked as in a script and resumes on its inputs", () => {
+  const text = 'when turn {\n  await("x")\n}\ndefine await(word) {\n  wait for mod message (m) if m.text == word\n  message(join("got ", m.text))\n}';
+  const inScript = parseProgramText('when turn {\n  wait for mod message (m) if m.text == "x"\n  message("got")\n}', { kind: "mod" });
+  assert.equal(checkProgram(inScript.program, { kind: "mod" }).ok, true, "in a script");
+  const program = compile(text, "mod");
+  assert.equal(checkProgram(parseProgramText('when turn {\n  later()\n}\ndefine later() {\n  wait for mod message (m) if m.text == "x"\n}', { kind: "mod" }).program, { kind: "mod" }).ok, true, "in a block, as in a script");
+  // A field of no trigger the block waits for is still refused there.
+  assert.equal(checkProgram(parseProgramText('when turn {\n  later()\n}\ndefine later() {\n  message(m.text)\n}', { kind: "mod" }).program ?? {}, { kind: "mod" }).ok, false);
+  const engine = createProgramEngine({ entries: [{ key: "mod:w", kind: "mod", program, source: { kind: "mod", name: "Waiter", modId: "w" } }], seed: "s" });
+  engine.process([{ type: "turn", payload: {} }], context());
+  const other = engine.process([{ type: "mod_message", fromMod: "b", payload: { from: "B", text: "y" } }], context());
+  assert.deepEqual(other.actions, [], "another word: still waiting");
+  const heard = engine.process([{ type: "mod_message", fromMod: "b", payload: { from: "B", text: "x" } }], context());
+  assert.deepEqual(heard.actions.map((action) => [action.op, action.args.text]), [["message", "got x"]]);
+});

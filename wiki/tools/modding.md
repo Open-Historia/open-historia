@@ -28,7 +28,10 @@ JPEG, GIF or WebP pictures, or quick shapes) and sounds (MP3, WAV or Ogg), drag 
 starts, and write its scripts in blocks or text. The **flag** runs the sprites right on the stage.
 
 A button is a sprite: "when this sprite is clicked" can show another sprite, which is how a menu or a
-mini-game appears. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
+mini-game appears. A sprite only takes the mouse where its picture is solid: through its
+see-through parts you click, drag, scroll and point at the game underneath as if it were not there.
+When a sprite asks a question, the box says which mod is asking, and it never takes your keyboard:
+click into it to answer. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
 play sounds, ask a question, and check keys, the mouse, what they touch and a timer. A sprite can
 read the game, but changes nothing itself: **tell the game** sends the mod a message, and the mod's
 programs may change the world from it.
@@ -83,7 +86,9 @@ the screen again. The editor has no map, so there the world is laid flat over th
 **Clicks and the camera.** "when the map is clicked" runs with the latitude and longitude of the
 click and the names of the country and region there (empty over the sea); the game still answers
 the click as usual. "fly the map to …" moves your view there and the script waits until it
-arrives; "look at …" jumps there at once.
+arrives; "look at …" jumps there at once. The map stays yours: a mod moves it at most twice a
+second, never while you are moving it, nor for 4 seconds after you last touched it, and never in
+the middle of a move the game makes itself (such as a search's "go to").
 
 **Drawing on the map.** "draw the line …" and "draw the circle …" put a line or a circle on the map
 under a name; draw it again under the same name to change it. "paint the region …" and "paint …"
@@ -156,8 +161,12 @@ made with, the game says so and carries on: without the missing one, and with th
   page shows them: the cash in the Treasury, revenue and ordinary spending per 30 days, a line of the
   budget by its name, what you owe on loans, how many loans and their interest, and what is left
   unpaid. Money is in millions of 2026 US dollars. Only your own country's books can be read, as only
-  yours are shown to you. "when a loan is taken" and "when a public statement is made" run when they
-  happen, and a program can count the public statements a country has made.
+  yours are shown to you, and none in a shared game; a sprite reads them only once the newest time
+  skip's events have all been shown. "when a loan is taken" runs for a loan from the market, a loan
+  from the historical record and a loan that finances projects, and says which kind it is. "when a
+  public statement is made" runs once the statement is final, when the next time skip takes it in:
+  until then you can still withdraw it, and a withdrawn statement is never heard or counted. A
+  program can count the public statements a country has made.
 * **Statistics**: the figures of a scenario's own statistics sheet are in the figure menu by their
   names.
 

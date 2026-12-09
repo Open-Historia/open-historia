@@ -439,7 +439,8 @@ export const waitMatches = (program, thread, event, env) => {
   const statement = statementAt(program, wait.at);
   if (!statement) return false;
   if (!statement.filter) return true;
-  return truthy(statement.filter, { ...env, payload: event.payload });
+  // The filter reads the inputs of the block the thread waits in, as the rest of its statements do.
+  return truthy(statement.filter, { ...env, args: argsOf(thread), payload: event.payload });
 };
 
 // A waiting thread looked at again once the world has changed: what its wait

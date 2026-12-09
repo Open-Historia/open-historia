@@ -112,7 +112,7 @@ export const TRIGGERS = Object.freeze({
   // A government took a loan (borrowed on a capital market, or a loan agreement recorded): how much,
   // in millions of 2026 US dollars, its interest in percent a year, for how many years, and from whom
   // (a country or an institution by its name; none for a market).
-  loan_taken: { fields: { country: NAME, amount: NUM, interest: NUM, years: NUM, fromMarket: BOOL, lender: NAME, isPlayer: BOOL } },
+  loan_taken: { fields: { country: NAME, amount: NUM, interest: NUM, years: NUM, fromMarket: BOOL, kind: f("text", "loanKind"), lender: NAME, isPlayer: BOOL } },
   // An achievement of this device was unlocked (the game's own, by its id).
   achievement_unlocked: { fields: { achievement: f("text", "achievement"), global: BOOL } },
 });

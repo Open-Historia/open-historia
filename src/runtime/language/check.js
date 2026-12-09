@@ -164,6 +164,11 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
       if (params.length > MAX_BLOCK_PARAMS || params.some((param) => !isOwnBlockName(param)) || new Set(params.map((param) => param.toLowerCase())).size !== params.length) {
         return void problems.push(problem([...path, "params"], "bad-block-inputs", name));
       }
+      // An input never shares a variable's name: the text form reads a bare
+      // name inside the block as its input, so the variable would come back
+      // as the input from a round trip through the text.
+      const clash = params.find((param) => variableOf(param));
+      if (clash) problems.push(problem([...path, "params"], "input-is-variable", clash));
       ownBlocks.set(name.toLowerCase(), { name, params, raw: entry, index });
     });
   }
@@ -353,6 +358,24 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
     return out;
   };
 
+  // The fields a list of statements can read: those of its trigger (none for
+  // a block of the author's own) and of the triggers it waits for, and a
+  // question's answer.
+  const fieldsHeard = (trigger, list) => {
+    const fields = new Map();
+    for (const name of [trigger, ...collectWaitTriggers(list)]) {
+      if (!name || !has(ALL_TRIGGERS, name)) continue;
+      for (const field of Object.keys(ALL_TRIGGERS[name].fields)) {
+        if (!fields.has(field)) fields.set(field, triggerFieldType(name, field));
+      }
+    }
+    if (containsOp(list, "ask")) {
+      if (!fields.has("choice")) fields.set("choice", "text");
+      if (!fields.has("question")) fields.set("question", "text");
+    }
+    return fields;
+  };
+
   const scripts = [];
   const rawScripts = raw.scripts;
   if (!Array.isArray(rawScripts) || rawScripts.length === 0) problems.push(problem(["scripts"], "no-scripts"));
@@ -363,18 +386,7 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
       if (!isRecord(script)) return void problems.push(problem(path, "bad-script"));
       const when = checkTrigger(script.when, [...path, "when"]);
       // Every field the script's triggers can give: its own, and those it waits for.
-      const scriptFields = new Map();
-      for (const trigger of [when?.trigger, ...collectWaitTriggers(script.do)]) {
-        if (!trigger || !has(ALL_TRIGGERS, trigger)) continue;
-        for (const name of Object.keys(ALL_TRIGGERS[trigger].fields)) {
-          if (!scriptFields.has(name)) scriptFields.set(name, triggerFieldType(trigger, name));
-        }
-      }
-      // A question's answer (ask) comes back as a trigger's details too.
-      if (containsOp(script.do, "ask")) {
-        if (!scriptFields.has("choice")) scriptFields.set("choice", "text");
-        if (!scriptFields.has("question")) scriptFields.set("question", "text");
-      }
+      const scriptFields = fieldsHeard(when?.trigger, script.do);
       const out = { when: when ? { trigger: when.trigger, ...(has(when, "date") ? { date: when.date } : {}) } : { trigger: "" }, do: [] };
       if (when && isRecord(script.when) && script.when.filter !== undefined && script.when.filter !== null) {
         const filter = checkValue(script.when.filter, [...path, "when", "filter"], 1, scriptFields, "bool");
@@ -390,11 +402,13 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
       scripts.push(out);
     });
   }
-  // The blocks' own steps: they hear no trigger, and read their inputs.
+  // The blocks' own steps: they hear no trigger of their own, and read their
+  // inputs, and the fields of what they wait for themselves (a "wait for ...
+  // if" inside a block reads its trigger's fields as it does in a script).
   const blocks = [];
   for (const block of ownBlocks.values()) {
     inputs = block.params;
-    const out = { name: block.name, params: [...block.params], do: checkList(block.raw.do, ["blocks", block.index, "do"], 1, new Map()) };
+    const out = { name: block.name, params: [...block.params], do: checkList(block.raw.do, ["blocks", block.index, "do"], 1, fieldsHeard(null, block.raw.do)) };
     if (block.raw.note !== undefined && block.raw.note !== null) {
       const note = noteText(block.raw.note, budget.note);
       if (note) out.note = note;

@@ -13,6 +13,7 @@
 // carries on without it when the browser keeps nothing. Pure but for that.
 
 import { NAME_MOST, isOwnBlockName } from "./check.js";
+import { printProgramText } from "./text.js";
 import { MAX_BLOCK_PARAMS } from "./vocabulary.js";
 
 const KEY = "oh:my-blocks";
@@ -82,12 +83,38 @@ export const freeBlockName = (name, taken) => {
 export const renameCalls = (steps, from, to) => JSON.parse(JSON.stringify(steps), (key, value) => (isRecord(value) && value.op === "runBlock" && String(value.name).toLowerCase() === from.toLowerCase() ? { ...value, name: to } : value));
 
 // The program with a kept block's definition added, under a name the program does not use yet.
+// A block's steps with every read of input `from` made a read of `to`.
+const renameInput = (steps, from, to) => JSON.parse(JSON.stringify(steps), (key, value) => (isRecord(value) && value.op === "param" && String(value.name).toLowerCase() === from.toLowerCase() ? { ...value, name: to } : value));
+
 export const withMyBlock = (program, kept) => {
   const block = readMyBlock(kept);
   if (!block || !isRecord(program)) return program;
   const name = freeBlockName(block.name, (program.blocks ?? []).map((entry) => entry?.name ?? ""));
   if (!name) return program;
   // Where the block runs itself, it runs itself under its new name too.
-  const renamed = name === block.name ? block.do : renameCalls(block.do, block.name, name);
-  return { ...program, blocks: [...(program.blocks ?? []), { name, params: [...block.params], do: renamed, ...(block.note ? { note: block.note } : {}) }] };
+  let steps = name === block.name ? block.do : renameCalls(block.do, block.name, name);
+  // An input named as one of the program's variables takes a free name (the
+  // checker refuses the two alike: the text form could not tell them apart).
+  const variables = (Array.isArray(program.variables) ? program.variables : []).map((variable) => String(variable?.name ?? ""));
+  const params = [];
+  for (const param of block.params) {
+    const taken = [...variables, ...params, ...block.params.filter((other) => other !== param)];
+    const free = variables.some((variable) => variable.toLowerCase() === param.toLowerCase()) ? freeBlockName(param, taken) : param;
+    if (!free) return program;
+    if (free !== param) steps = renameInput(steps, param, free);
+    params.push(free);
+  }
+  return { ...program, blocks: [...(program.blocks ?? []), { name, params, do: steps, ...(block.note ? { note: block.note } : {}) }] };
+};
+
+// A kept block put into a program being written as text: the text as it stands, with the block's
+// definition written at its end (under the name withMyBlock gives it), never the program printed anew
+// over what the player wrote, which may not read yet. → the text (the same when the block cannot go in).
+export const textWithMyBlock = (text, program, kept) => {
+  const next = withMyBlock(program, kept);
+  if (next === program) return text;
+  const added = next.blocks?.[next.blocks.length - 1];
+  if (!added) return text;
+  const definition = printProgramText({ ...next, variables: [], scripts: [], blocks: [added] }).trim();
+  return `${String(text ?? "").replace(/\s+$/u, "")}\n\n${definition}\n`;
 };

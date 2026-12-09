@@ -17,7 +17,7 @@
 import React, { Suspense, lazy, useMemo, useRef, useState } from "react";
 import { printProgramText, printableProgram } from "../../runtime/language/text.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
-import { deleteMyBlock, loadMyBlocks, saveMyBlock, withMyBlock } from "../../runtime/language/myBlocks.js";
+import { deleteMyBlock, loadMyBlocks, saveMyBlock, textWithMyBlock, withMyBlock } from "../../runtime/language/myBlocks.js";
 
 const AchievementBlockEditor = lazy(() => import("../achievements/AchievementBlockEditor.jsx"));
 const ProgramTextEditor = lazy(() => import("./ProgramTextEditor.jsx"));
@@ -98,7 +98,7 @@ const MyBlocksBar = ({ kind, program, onPut }) => {
           {kept.map((block) => (
             <div key={`kept-${block.name}`} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
               <code data-no-translate="" style={{ color: "#f4f4f5", fontSize: "0.76rem" }}>{`${block.name}(${block.params.join(", ")})`}</code>
-              <button onClick={() => onPut(withMyBlock(program, block))} style={small} type="button">Add to this program</button>
+              <button onClick={() => onPut(block)} style={small} type="button">Add to this program</button>
               <button aria-label={`Delete ${block.name} from my blocks`} onClick={() => setKept(deleteMyBlock(block.name))} style={small} type="button">Delete</button>
             </div>
           ))}
@@ -131,6 +131,14 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
     setText(next);
     draft?.set?.({ text: next });
   };
+  // Whether the player has typed in the text since it opened: a reading of text nobody changed (the
+  // text editor reads it as it opens) is never handed on as a change (it would make a game button
+  // nobody touched one of a mod's parts, or write an old draft into a new program).
+  const typed = useRef(false);
+  const typeText = (next) => {
+    typed.current = true;
+    keepText(next);
+  };
   const [describing, setDescribing] = useState(false);
   const [blockReport, setBlockReport] = useState(null);
   const printable = useMemo(() => printableProgram(program), [program]);
@@ -139,6 +147,7 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
 
   const toText = () => {
     if (view === "text") return;
+    typed.current = false;
     keepText(printProgramText(program));
     setReading(null);
     setView("text");
@@ -153,6 +162,19 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
     onViewChange?.("blocks");
   };
   const blocked = view === "text" && Boolean(reading?.parseError);
+
+  // A kept block put into the program ("My blocks"): in the blocks, the program with it; in the text,
+  // its definition written at the end of the text as it stands, never the text printed anew over
+  // what the player wrote (which may not read yet).
+  const putBlock = (kept) => {
+    if (view === "text") {
+      const next = textWithMyBlock(text, program, kept);
+      if (next !== text) typeText(next);
+      return;
+    }
+    const next = withMyBlock(program, kept);
+    if (next !== program) accept(next);
+  };
 
   // A program from Describe it: kept, and opened as blocks for the player to look at.
   const accept = (next) => {
@@ -180,7 +202,7 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
           </button>
         ) : null}
       </div>
-      {kind !== "achievement" ? <MyBlocksBar kind={kind} onPut={accept} program={program} /> : null}
+      {kind !== "achievement" ? <MyBlocksBar kind={kind} onPut={putBlock} program={program} /> : null}
       {view === "blocks" ? (
         <Suspense fallback={loading(height)}>
           <AchievementBlockEditor
@@ -210,11 +232,12 @@ const ProgramEditor = ({ kind = "achievement", program, onChange, names = {}, va
             height={isMobile ? "60vh" : height}
             kind={kind}
             names={{ ...names, variables: (program?.variables ?? []).map((variable) => variable.name) }}
-            onChange={keepText}
+            onChange={typeText}
             onStatus={(next) => {
               setReading(next);
-              // Text that reads is the program: kept as it is written, its problems beside it.
-              if (!next.parseError) onChange?.({ program: next.program, problems: next.problems });
+              // Text that reads is the program: kept as it is written, its problems beside it (once
+              // the player has typed in it).
+              if (!next.parseError && typed.current) onChange?.({ program: next.program, problems: next.problems });
             }}
             value={text}
           />
