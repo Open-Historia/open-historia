@@ -7,15 +7,20 @@
  ],
  "files": {
   "server/flagFile.js": "dfca13460fede9cf992c037f1793c1af0279e8739e88a34a3ce6fef18e717d48",
-  "src/runtime/achievements/definitions.js": "e51fce5b2e7b75cfa4ba0bc16c73cb59f647c86f915efd152ee1836779af7996",
+  "server/nameKey.js": "4e1929a82958eae9fdfbc818fa71793dbce3cee1628bb8a95937406bb1c57b88",
+  "src/runtime/achievements/definitions.js": "b3de6391404b389bf7c2ae43631d4552ed4083fa5a35d9ca569c69b1115eb08e",
+  "src/runtime/achievements/interpreter.js": "c053285b3a24f10b1809f4e699d80c39e501be68711a773ef5dbec0864e25f69",
   "src/runtime/achievements/programFormat.js": "26c1db856b32640f3f64e1fd8809b06e5463f8c4186c8206f2655edc00e036ae",
-  "src/runtime/achievements/triggers.js": "aa2c00848f0ee4054faf7ed9f0adce4917c913131e4b2075250494e9317b0492",
-  "src/runtime/language/check.js": "4559003a20866dcea34a8c7745e3c4b99345c3c674abae110aaed33e54dd187d",
-  "src/runtime/language/mods.js": "8f1a19d546a1d9fd1f5e2648ea88b624afded27d76e7f70da97813f337d7996d",
-  "src/runtime/language/problems.js": "9b038781dcfe80ecae0305aa4a43cdde844ab8592fafbaa6fc5a0c63675ba260",
-  "src/runtime/language/vocabulary.js": "7d36e21ee6eae5032e9ee580becc51966f5b0347331bbc1db93708a43942e627",
-  "src/runtime/language/writes.js": "5a7f53e484213515e8986d5c56be66d5a60506083c0ff599521bc4ac7344d6da",
-  "src/runtime/mods/modFile.js": "4e09a385ad9f2697d3316e93594e5a4112ab2fec6393c5279ac59686ad82ab70"
+  "src/runtime/achievements/triggers.js": "fc37b22174ffd7fa530a41f241cbd2947078e789762e6078fc4e648c3f3ffc95",
+  "src/runtime/gameDates.js": "0b37ff5d83dc02eba27627a83f57d41958479bccb9e83090126d7cc594106813",
+  "src/runtime/language/check.js": "cf3fad3c149901a02f954f3f6277ff7ea3a155b3a837a460ea2e8655209c870b",
+  "src/runtime/language/mods.js": "2e1472a8a197ae1691779355ab8eb745cf92b1578e124b7f0d10ce1fa0764cdb",
+  "src/runtime/language/problems.js": "317f396fd6c282cf325414d1703032382cf6dd84377098ff74bbfc8ffba51a77",
+  "src/runtime/language/stageEngine.js": "029ff979343a96a4cdbc8d55ba46ab86552963912591d6d25b39497b46e0a331",
+  "src/runtime/language/vocabulary.js": "146218cb20688720ed24087886f31c8c76c34315cd4c8841b1941b09a89c57d8",
+  "src/runtime/language/writes.js": "cb8a83dbcdbb182bc43094521527fa9785dbb22cdb4946036342f21e16ae6204",
+  "src/runtime/mods/modFile.js": "4e09a385ad9f2697d3316e93594e5a4112ab2fec6393c5279ac59686ad82ab70",
+  "src/runtime/ui/uiPartCatalog.js": "2a5c2c683a9c174b05d1da0192292325a160ebfff6b9f572338cc9127ed964dc"
  },
  "samples": "101a682e9d19402b6edbaef68d33b7c05babb5d5c25a2887395fa0f460fdf856"
 }

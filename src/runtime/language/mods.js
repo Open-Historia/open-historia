@@ -43,7 +43,7 @@ import { checkProgram, programHash } from "./check.js";
 import { programWrites } from "./writes.js";
 import { ACHIEVEMENT_ICONS } from "../achievements/definitions.js";
 import { ANCHORS, mapPlace, normalDirection } from "./stageEngine.js";
-import { UI_PARTS, uiPart } from "../ui/uiParts.js";
+import { UI_PARTS, uiPart } from "../ui/uiPartCatalog.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();

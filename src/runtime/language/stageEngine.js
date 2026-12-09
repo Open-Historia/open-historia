@@ -64,7 +64,7 @@
 
 import { StepBudgetError, releaseWait, reviewWait, runThread, startThread, stepBudget, truthy } from "../achievements/interpreter.js";
 import { KINDS, STAGE_LIMITS } from "./vocabulary.js";
-import { uiPart, uiPartByName } from "../ui/uiParts.js";
+import { uiPart, uiPartByName } from "../ui/uiPartCatalog.js";
 
 // The screen a mod is laid out on in the editor (the sprites' own measure is the real screen's).
 export const STAGE_WIDTH = 1280;
