@@ -338,9 +338,17 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   `holdPointerForSprites` on the window in the capture phase). Through a see-through pixel
   everything reaches the game as if the sprite were not there: a click, a drag of the map, the wheel,
   a scroll, hover and a right click. On an opaque pixel the topmost sprite there, of whichever mod
-  (mods are drawn in their order), takes the press and all of it until it is let go, and the wheel
-  and hover over it; the other mods' sprites do not hear it. A drag the player began off the sprites
-  carries on over them; the player's way out is always the game's. Sounds through `Audio`; the ask
+  (mods are drawn in their order), takes the press and all of it until it is let go (the click and
+  the double click after it among it: the map never zooms under a sprite), and the wheel and hover
+  over it; the other mods' sprites do not hear it. Each pointer's press is its own (by `pointerId`:
+  a pen on a sprite and a finger panning the map at once). A drag the player began off the sprites
+  carries on over them; the player's way out is always the game's. What the page hands on itself
+  (`uiParts.js handedOn`: a click passed through a see-through sprite, or a mod's `doNormalJob`
+  pressing a button, `pressPart`) is never held, whatever the player is pressing; nor is a click made
+  by the keyboard (`detail` 0), which is checked on the element it was made on, never at its point
+  (0, 0). One movement's events (`pointermove`, `mousemove`, `pointerover`, `mouseover`) ask the
+  sprites once (`spriteOwnerAt` keeps its answer at a point for a frame), and the page what of the
+  way out lies there only where a sprite is. Sounds through `Audio`; the ask
   box (`ModQuestion.jsx`), which names the asking mod and never takes the keyboard (the player
   clicks into it: a mod cannot steal what the player is typing elsewhere, nor pass for the game);
   `rememberLayout` (where this device's game puts its buttons,
@@ -498,11 +506,16 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   made prisoner), one worn below `BREAK_AT` breaks and falls back (`combat.js refugeOf`), and a
   fleet loses the power over its toughness and goes down in the evening when worn to nothing
   (`naval.js fleetEvening`). The run's log tells each (`{ k: "strike", by, ref, armies, fleets }`).
-  The story's strikes by aircraft are the same orders (`fly`: flown by the striker's wings,
-  `storyBomb`), pushed on their day by the turn. No chance is drawn: the same forces and orders give
-  the same result on every machine (the host of a shared game runs mods and the turn), and with no
-  orders the run does nothing more. A theatre's run (`forces/theatres.js`) is given every order and
-  hits its own countries with it. A refusal is the action's (`no-such-kind`, `no-change`,
+  The story's strikes by aircraft go through the same door (`fly`: flown by the striker's wings,
+  `storyBomb`), each in its moment's turn among the day's moments as it always was
+  (`strikeFire.js strikeNow`); a place the map has not got is flown nowhere and told nowhere. Each
+  order is carried out alone: one that throws fails that order only, never the period's war. No
+  chance is drawn: the same forces and orders give the same result on every machine (the host of a
+  shared game runs mods and the turn), and with no orders the run does nothing more. A theatre's run
+  (`forces/theatres.js restrictInput`) is given every waiting order whole (`waitingStrikes`, not cut
+  to its own units as its forces are read) and hits its own countries with it; every theatre leaves
+  the same ones waiting, kept once, and each strike is told once in the log with every theatre's
+  count together (`strikesToldOnce`). A refusal is the action's (`no-such-kind`, `no-change`,
   `no-country`, `no-target`, and the door's). Nothing of the War Room is touched.
 - These are not the game's own strikes (`Game/Map/StrikeLayers.jsx`, what an
   event told of), which a mod cannot make.

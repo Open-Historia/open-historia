@@ -134,7 +134,7 @@ test("on the page: the way out is never hidden, pressed or intercepted, and a mo
   const stopGuard = guardReservedParts();
   let spriteHeard = 0;
   sprite.addEventListener("click", () => { spriteHeard += 1; });
-  sprite.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+  sprite.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 20, clientY: 20, detail: 1 }));
   assert.equal(spriteHeard, 0, "the sprite did not get it");
   assert.equal(menuClicks, 2, "the game menu button did");
   stopGuard();
@@ -165,11 +165,11 @@ test("a scripted button moved over the way out never takes its click, whichever 
     const guard = () => stops.push(guardReservedParts());
     if (order === "watch first") { watch(); guard(); } else { guard(); watch(); }
     document.elementsFromPoint = (x) => (x < 100 ? [date, menu, document.body] : [date, document.body]);
-    date.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    date.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 20, clientY: 20, detail: 1 }));
     assert.deepEqual(heard, [], `${order}: the mod's script did not hear it`);
     assert.equal(menuClicks, 1, `${order}: the game menu button got it`);
     // Away from the way out, the script hears its button as before.
-    date.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 300, clientY: 20 }));
+    date.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 300, clientY: 20, detail: 1 }));
     assert.deepEqual(heard, ["hud.date"], order);
     assert.equal(dateClicks, 0, `${order}: the script took it in place of the button`);
     for (const stop of stops) stop();
@@ -224,4 +224,29 @@ test("the game's layout is noted only as the game made it: never while a mod cha
     Date.now = realNow;
     holder.remove();
   }
+});
+
+// Review of 2026-12-08 (pre-push): a click made by the keyboard has no point of its own (0, 0, the
+// screen's corner). It was checked there for the way out: with the game menu in that corner, Enter on
+// a button a mod gave scripts went to the game menu, and its script never heard it.
+test("a keyboard click is checked on the button it was made on, never at the screen's corner", () => {
+  const holder = make(`
+    <button data-oh-part="hud.gameMenu" id="menu">menu</button>
+    <button data-oh-part="hud.date" id="date">date</button>`);
+  const menu = holder.querySelector("#menu");
+  const date = holder.querySelector("#date");
+  let menuClicks = 0;
+  menu.addEventListener("click", () => { menuClicks += 1; });
+  applyParts([{ part: "hud.date", x: 300, y: 0 }]);
+  const heard = [];
+  const stops = [guardReservedParts(), watchPartClicks(["hud.date"], (id) => heard.push(id))];
+  // The game menu in the screen's corner.
+  document.elementsFromPoint = (x, y) => (x < 50 && y < 50 ? [menu, document.body] : [date, document.body]);
+  date.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+  assert.deepEqual(heard, ["hud.date"], "its script heard the keyboard's click");
+  assert.equal(menuClicks, 0, "the game menu was not pressed");
+  for (const stop of stops) stop();
+  delete document.elementsFromPoint;
+  applyParts([]);
+  holder.remove();
 });

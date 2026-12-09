@@ -1072,8 +1072,15 @@ export const pressAt = (element, x, y) => {
   }
   return true;
 };
-// Whether an event is one the page is handing on now (pressAt), not the player's own.
-export const handedOn = () => handing;
+// Whether an event is one the page is handing on now, not the player's own: a click passed on to
+// what lies under a see-through sprite (pressAt), or a mod pressing a game button by itself
+// (pressPart: doNormalJob). Neither is held for a sprite, nor counted as the player's.
+export const handedOn = () => handing || pressing;
+
+// Whether an event was made by the pointer, at its point: a click made by the keyboard (or by a
+// script) has no point of its own (its clientX and clientY are the screen's corner), only the
+// element it was made on.
+const madeByPointer = (event) => (event.type !== "click" && event.type !== "dblclick" && event.type !== "auxclick") || (event.detail ?? 0) > 0;
 
 // Whether a mod's sprites may change how a part stands and what a click on it does: a part of the
 // list, and not one of the player's way out, nor one holding one (`holds(id)`: the page looks).
@@ -1214,7 +1221,8 @@ export const watchPartClicks = (ids, onClick) => {
   if (!watched.size) return () => {};
   const listener = (event) => {
     if (pressing || event.target?.closest?.(RESERVED_SELECTOR)) return;
-    if (reservedAt(event.clientX, event.clientY)) return;
+    // (What lies at the point of a click the pointer made; one by the keyboard is its target's alone, above.)
+    if (madeByPointer(event) && reservedAt(event.clientX, event.clientY)) return;
     const element = event.target?.closest?.(`[${ATTRIBUTE}]`);
     const id = element?.getAttribute(ATTRIBUTE);
     if (!id || !watched.has(id)) return;
@@ -1251,6 +1259,8 @@ export const guardReservedParts = () => {
     if (handedOn(event)) return;
     const target = event.target;
     if (!target?.closest || target.closest(RESERVED_SELECTOR) || !byMod(target)) return;
+    // (A click by the keyboard was made on the part itself, never on what lies at the screen's corner.)
+    if (!madeByPointer(event)) return;
     const under = reservedAt(event.clientX, event.clientY);
     if (!under) return;
     event.preventDefault();
