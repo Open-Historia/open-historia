@@ -865,6 +865,21 @@ export const createGround = (atlas, holders, stored = {}) => {
         if (tree.reg[n] === region || (tree.flag[n] & MIXED && !(uncut(tree, n) && tree.cut.has(region)) && regionsIn(tree, map, n).includes(region))) leaves.push(n);
       });
       for (const n of leaves) {
+        // (A leaf of the region's own no border runs through, each leaf beside it of the region too and held as it is,
+        // as nearly every leaf inside painted ground is: nobody beside it but its own holder, and nothing is asked of
+        // it unless one may be hostile to himself.)
+        if (!(tree.flag[n] & MIXED)) {
+          const hold = tree.hold[n];
+          let alike = true;
+          for (let across = 0; across < 3 && alike; across += 1) {
+            const next = tree.nb[n * 3 + across];
+            alike = next >= 0 && !(tree.flag[next] & MIXED) && tree.reg[next] === region && tree.hold[next] === hold;
+          }
+          if (alike) {
+            const who = hold || -1 - region;
+            if (!foeByWho(who, who)) continue;
+          }
+        }
         if (tried.has(n, region)) continue;
         const side = whoIn(n, region);
         if (!nameOfWho(side)) continue;
