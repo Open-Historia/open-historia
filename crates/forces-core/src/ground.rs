@@ -824,7 +824,7 @@ impl Ground {
                 }
             }
         }
-        self.last_leaf = t.locate(x, y);
+        self.last_leaf = self.tree.locate_near(x, y);
         self.last_leaf
     }
 
@@ -2147,6 +2147,42 @@ mod tests {
     fn two_squares() -> World {
         let square = |west: f64| vec![vec![Ring { xs: vec![west, west + 1.0, west + 1.0, west, west], ys: vec![50.0, 50.0, 51.0, 51.0, 50.0] }]];
         World::new(Places::new(vec![square(10.0), square(11.0)], Measure::new(false, 111.32, 1.0)))
+    }
+
+    #[test]
+    fn locate_near_finds_the_leaf_locate_finds() {
+        let mut world = two_squares();
+        let mut ground = Ground::new(&mut world, vec![1, 2], false);
+        // (A tree halved finely along bands, then partly joined again in the evening, then halved again.)
+        let mut seed = 12345u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut asked = 0;
+        for round in 0..6 {
+            for _ in 0..4 {
+                let (a, b) = ([10.0 + 2.0 * next(), 50.0 + next()], [10.0 + 2.0 * next(), 50.0 + next()]);
+                ground.claim(&mut world, 1 + (round % 2), a, b, 1.0 + 4.0 * next(), &[0, 1], None);
+            }
+            // Places near one another (a few metres to a few kilometres), on corners and edges of leaves, far apart.
+            let mut at = [10.0 + 2.0 * next(), 50.0 + next()];
+            for k in 0..4000 {
+                let reach = [1e-7, 1e-5, 1e-3, 0.05, 1.0][k % 5];
+                at = [at[0] + reach * (next() - 0.5), at[1] + reach * (next() - 0.5)];
+                let (x, y) = (to_x(home_lng(at[0])), to_y(at[1]));
+                for (px, py) in [(x, y), (x.floor(), y), (x, y.floor()), (x.floor(), y.floor())] {
+                    assert_eq!(ground.tree.locate_near(px, py), ground.tree.locate(px, py), "at {px} {py}");
+                    asked += 1;
+                }
+                if k % 97 == 0 {
+                    // (Halves made between: the way's leaf may have been halved.)
+                    ground.claim(&mut world, 2 - (round % 2), at, [at[0] + 0.01, at[1]], 0.5, &[0, 1], None);
+                }
+            }
+            ground.tick(&mut world);
+        }
+        assert!(asked > 90000);
     }
 
     #[test]

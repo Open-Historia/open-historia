@@ -48,6 +48,34 @@ pub fn cells(depth: u8) -> i64 {
 
 pub const TOP: f64 = 1073741824.0;
 
+// What locate_near keeps of the way down it went last (Way): how far, in units, any place's own sums may be off (the
+// differences of numbers below 2^28, each rounded once, and theirs rounded once more, are within 2^-24 of the true;
+// counted as 2^-20), and how much more than the distance between two places the way's last choices must have stood
+// clear of the line they were made by to be made again without being asked (2^-10 of a unit, about half a millimetre).
+const OFF_MOST: f64 = 1.0 / 1048576.0;
+const CLEAR: f64 = 1.0 / 1024.0;
+
+/// The way down the tree locate_near went last: the place, the node at each depth, and of each choice made on it, the
+/// least of how far that place and every one above it stood from the lines they were chosen by (a sure lower bound, in
+/// units). Good while no node is joined (`joins`): halving only gives leaves halves, and the way's nodes above its leaf
+/// keep theirs.
+#[derive(Clone)]
+pub struct Way {
+    joins: u32,
+    root: i32,
+    px: f64,
+    y: f64,
+    len: usize,
+    nodes: [i32; MAX_DEPTH + 2],
+    clear: [f64; MAX_DEPTH + 2],
+}
+
+impl Default for Way {
+    fn default() -> Way {
+        Way { joins: u32::MAX, root: -1, px: 0.0, y: 0.0, len: 0, nodes: [-1; MAX_DEPTH + 2], clear: [0.0; MAX_DEPTH + 2] }
+    }
+}
+
 /// The finest triangle's area, in square kilometres.
 pub fn cell_km2() -> f64 {
     let side_km = flat().side_km;
@@ -644,6 +672,9 @@ pub struct Tree {
     pub stamps: Vec<u32>,
     /// The nodes halved since it was last emptied, where asked (split's `onSplit`).
     pub split_log: Vec<i32>,
+    /// How many times nodes were joined (a node let go may be made again elsewhere), and locate_near's last way down.
+    joins: u32,
+    way: Way,
     scratch_list: Vec<i32>,
     seen: Vec<u32>,
     seen_now: u32,
@@ -671,6 +702,8 @@ impl Tree {
             cut: vec![false; count],
             stamps: vec![0; count],
             split_log: Vec::new(),
+            joins: 0,
+            way: Way::default(),
             scratch_list: Vec::new(),
             seen: Vec::new(),
             seen_now: 0,
@@ -778,10 +811,65 @@ impl Tree {
             if kid < 0 {
                 return n;
             }
-            let m = mag(self.depth[at]);
-            let d = self.dir[at] as usize;
-            let side = DX[d] * m * (y - self.ay[at] as f64) - DY[d] * m * (px - self.ax[at] as f64);
-            n = if side >= 0.0 { kid } else { kid + 1 };
+            // (bintree.js asks whether DX·m·(y − ay) − DY·m·(x − ax) ≥ 0. m is a power of two, DX and DY are −1, 0 or 1,
+            // and every place here is finite, so both products are exact, and a correctly rounded difference is ≥ 0
+            // exactly where the first is at least the second: the same answer, to the last bit, without m.)
+            let d = (self.dir[at] & 7) as usize;
+            let first = DX[d] * (y - self.ay[at] as f64) >= DY[d] * (px - self.ax[at] as f64);
+            n = kid + (!first) as i32;
+        }
+    }
+
+    /// The same leaf as locate, found from the way down it went for the place before: where this place lies on the
+    /// same side of every line that way's first choices were made by, by more than its sums could be off, those choices
+    /// are this place's too, and only the rest are made again (locate's own sums, so its own answers).
+    ///
+    /// (Why it is the same: a choice is the sign of g = DX·(y − ay) − DY·(x − ax), its sums within 2^-24 of the true.
+    /// The way keeps, for each depth, a sure lower bound of |g| at its place: |g| as summed less OFF_MOST, and, for a
+    /// choice taken over from the place before, the bound kept less how far apart the two places are. g moves by at most
+    /// |dx| + |dy| between two places, so where the bound is more than that and CLEAR, both g have the same sign and
+    /// each is further from 0 than its sums can be off: both places' sums choose alike.)
+    pub fn locate_near(&mut self, x: f64, y: f64) -> i32 {
+        let px = wrap_x(x);
+        let root = root_of(px, y);
+        if root < 0 {
+            return -1;
+        }
+        let way = &mut self.way;
+        let mut level = 0;
+        if way.joins == self.joins && way.root == root {
+            let apart = (px - way.px).abs() + (y - way.y).abs() + CLEAR;
+            while level < way.len && way.clear[level] > apart {
+                way.clear[level] -= apart;
+                level += 1;
+            }
+        } else {
+            way.joins = self.joins;
+            way.root = root;
+            way.nodes[0] = root;
+        }
+        way.px = px;
+        way.y = y;
+        let mut n = way.nodes[level];
+        let mut least = if level == 0 { f64::INFINITY } else { way.clear[level - 1] };
+        loop {
+            let at = n as usize;
+            way.nodes[level] = n;
+            let kid = self.kid[at];
+            if kid < 0 {
+                way.len = level;
+                return n;
+            }
+            let d = (self.dir[at] & 7) as usize;
+            let along = DX[d] * (y - self.ay[at] as f64);
+            let across = DY[d] * (px - self.ax[at] as f64);
+            let clear = (along - across).abs() - OFF_MOST;
+            if clear < least {
+                least = clear;
+            }
+            way.clear[level] = least;
+            level += 1;
+            n = kid + !(along >= across) as i32;
         }
     }
 
@@ -1234,6 +1322,7 @@ impl Tree {
         self.add_held(reg, hold, part);
         self.kid[at] = -1;
         self.free.push(c);
+        self.joins = self.joins.wrapping_add(1);
     }
 
     fn partner_of(&self, n: i32) -> i32 {
