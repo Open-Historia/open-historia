@@ -301,6 +301,9 @@ pub struct Ground {
     pub pending: Ordered,
     /// Of each painter, the leaves his bands lay partly under today and did not take.
     edges: HashMap<u16, HashSet<i32>>,
+    /// Of each node, how many painters' edges hold it (0, or past the end, where none does): on_edge asks a painter's
+    /// edges only of the nodes some edge holds.
+    edged: Vec<u16>,
     /// The leaves painted today, each with its painter: [leaf, hold, ...].
     pub today_laid: Vec<i32>,
     pub clock: u32,
@@ -353,6 +356,7 @@ impl Ground {
             base,
             pending: Ordered::default(),
             edges: HashMap::default(),
+            edged: Vec::new(),
             today_laid: Vec::new(),
             clock: 0,
             trial,
@@ -397,6 +401,7 @@ impl Ground {
             base,
             pending: Ordered::default(),
             edges: HashMap::default(),
+            edged: Vec::new(),
             today_laid: Vec::new(),
             clock: 0,
             trial,
@@ -597,7 +602,7 @@ impl Ground {
             }
             if lie == 1 && !band.middle_under(&v) {
                 if regions.iter().any(|region| self.want(want, n, *region) >= 0) {
-                    self.edges.entry(want.code).or_default().insert(n);
+                    self.note_edge(want.code, n);
                 }
                 continue;
             }
@@ -620,11 +625,22 @@ impl Ground {
         self.stack = stack;
     }
 
+    /// A leaf a painter's band lay partly under today and did not take.
+    fn note_edge(&mut self, code: u16, n: i32) {
+        if self.edges.entry(code).or_default().insert(n) {
+            let at = n as usize;
+            if self.edged.len() <= at {
+                self.edged.resize(at + 1, 0);
+            }
+            self.edged[at] += 1;
+        }
+    }
+
     fn on_edge(&self, code: u16, n: i32) -> bool {
         let Some(edge) = self.edges.get(&code) else { return false };
         let mut k = n;
         while k >= 0 {
-            if edge.contains(&k) {
+            if self.edged.get(k as usize).is_some_and(|count| *count > 0) && edge.contains(&k) {
                 return true;
             }
             k = self.tree.up[k as usize];
@@ -795,6 +811,7 @@ impl Ground {
         let joined = if self.trial { 0 } else { self.tree.merge_all(world, &self.pending.list) };
         self.pending.clear();
         self.edges.clear();
+        self.edged.clear();
         self.today_laid.clear();
         self.clock += 1;
         joined
@@ -1223,7 +1240,9 @@ impl Ground {
         while at < edges.len() {
             let code = edges[at] as u16;
             let count = edges[at + 1] as usize;
-            ground.edges.insert(code, edges[at + 2..at + 2 + count].iter().copied().collect());
+            for &n in &edges[at + 2..at + 2 + count] {
+                ground.note_edge(code, n);
+            }
             at += 2 + count;
         }
         ground.today_laid = today_laid;
@@ -2195,6 +2214,14 @@ mod tests {
         ground.tick(&mut world);
         ground.claim(&mut world, 1, [10.9, 50.8], [11.3, 50.8], 3.0, &[0, 1], None);
         let copied = ground.copy_tree();
+        // (Read back mid-day, the day's edges are asked as they were: every node, of every painter.)
+        let again = Ground::read(&mut world, &ground.write()).unwrap();
+        assert!(!ground.edges.is_empty());
+        for code in 0..ground.names.len() as u16 {
+            for n in 0..ground.tree.size as i32 {
+                assert_eq!(again.on_edge(code, n), ground.on_edge(code, n));
+            }
+        }
         let read = Ground::read(&mut world, &ground.write()).unwrap();
         let read = Ground::of_tree(read.tree, read.names, read.base, read.trial);
         // (Written again, the two are the same bytes: every array of the tree, its holds and its records' holders.)
