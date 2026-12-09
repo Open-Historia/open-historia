@@ -67,7 +67,7 @@ import { hiddenSeen, seeDay } from "./sight.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, sendsAway } from "./state.js";
 import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
 import { copier, mapParts, pager } from "./copy.js";
-import { bystanderTo, claimGround, settleGround } from "./taking.js";
+import { bystanderTo, claimGround, releaseRules, settleGround } from "./taking.js";
 import { readEdge } from "./tilt.js";
 import { assignTasks } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
@@ -1245,6 +1245,7 @@ export const createForcesRun = (input = {}, from = null) => {
     run.nearby?.release?.();
     run.seaSheet?.release?.();
     run.fleetSheet?.release?.();
+    releaseRules(run);
     run.ground.release?.();
   };
 

@@ -782,8 +782,11 @@ export const createGround = (atlas, holders, stored = {}) => {
     leafRegion: (n) => g.tree.field("reg")[n],
     names: () => s.names,
     // An owner's number for a name, as the core is told it (one registry for the run: the formations the core is
-    // handed are owned by these numbers too, nearby.js fileForces).
+    // handed are owned by these numbers too, nearby.js fileForces; and the rules of taking, taking.js rulesOf), each
+    // number's name as first met, and the core's ground told who holds each region in the records as they now stand.
     ownerOf,
+    ownerNames: () => s.owners,
+    syncBase,
     // (The days are history that only grows, each day's record and each region's first evening made once and never
     // changed: pointed at with how far they had come, as the run's log is, and not copied. Copied, a checkpoint on day k
     // held k days of them, and a skip's checkpoints days² of them.)

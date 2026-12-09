@@ -108,49 +108,114 @@ import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, T
 import { cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, pointBetween, sine } from "./globe.js";
 import { enemyNearShape } from "./lines.js";
 import { foesNear, sheetOf } from "./nearby.js";
+import { forcesCore } from "./core/forcesCoreReady.js";
 import { nameKey } from "./parties.js";
 import { crossingHeld, networkOf } from "./supply.js";
 
 const PI = 3.141592653589793;
 
-// Whether a formation's country may take ground in a region: nobody holds it,
-// or its holder is one it is at war with, or it is its own side's with ground
-// an enemy has taken of it (that is taken back). Never of a region the story
-// has settled on somebody it is not with: that stands for the rest of the
-// period. And of a region the story is handing from one country to another,
-// only by those two and whoever is with either: it is theirs to fight over
-// until its date, and nobody else's to take a piece of (director.js).
-export const takeable = (run, owner, region) => {
-  const { holders, relations, ground } = run;
-  const said = run.driven.get(region);
-  if (said?.settled && !relations.together(owner, said.to)) return false;
-  const holder = holders.holder(region);
-  if (said && !said.settled && holder && !relations.together(said.to, holder) && !relations.together(owner, said.to) && !relations.together(owner, holder)) return false;
-  if (!holder) return true;
-  if (relations.hostile(owner, holder) || relations.hostile(owner, holders.land(region))) return true;
-  return relations.together(owner, holder) && ground.has(region) && ground.shareOf(region, (name) => relations.hostile(owner, name)) > 0;
+// The rules of taking are the engine's core's (crates/forces-core rules.rs): the run's relations, holders and the
+// story's word are told to it as tables, by the owners' numbers of the run's ground (ground.js ownerOf), whenever
+// one of them has changed since it was last told (the relations replaced, or their incursions; the holders' version;
+// the story's word for the day), and the rule is asked of the run's ground there.
+const rulesKept = new WeakMap();
+const letRulesGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
+const SAID_GOING = 1;
+const SAID_SETTLED = 2;
+const rulesOf = (run) => {
+  const { atlas, ground, holders, relations } = run;
+  let kept = rulesKept.get(run);
+  if (!kept) {
+    const rules = forcesCore().rules();
+    const count = atlas.regions.length;
+    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), tables: null };
+    rulesKept.set(run, kept);
+    if (letRulesGo) letRulesGo.register(run, rules.free, kept);
+  }
+  const { regions: count } = kept;
+  const ownerOf = ground.ownerOf;
+  let regionsChanged = false;
+  const version = typeof holders.version === "function" ? holders.version() : NaN;
+  if (!(version === kept.holders)) {
+    kept.holders = version;
+    for (let region = 0; region < count; region += 1) {
+      kept.holder[region] = ownerOf(holders.holder(region));
+      kept.land[region] = ownerOf(holders.land(region));
+      kept.sovereign[region] = ownerOf(holders.sovereign(region));
+    }
+    regionsChanged = true;
+  }
+  const driven = run.driven;
+  if (driven !== kept.driven || driven.size !== kept.drivenSize) {
+    kept.driven = driven;
+    kept.drivenSize = driven.size;
+    kept.said.fill(0);
+    kept.saidTo.fill(0);
+    for (const [region, said] of driven) {
+      if (!(region >= 0 && region < count)) continue;
+      kept.said[region] = said.settled ? SAID_SETTLED : SAID_GOING;
+      kept.saidTo[region] = ownerOf(said.to);
+    }
+    regionsChanged = true;
+  }
+  const names = ground.ownerNames();
+  const stamp = typeof run.incursionStamp === "function" ? run.incursionStamp() : 0;
+  const owners = names.length;
+  if (owners !== kept.owners || relations !== kept.relations || stamp !== kept.stamp) {
+    kept.tables = kept.rules.tables(owners, count);
+    const { together, hostile } = kept.tables;
+    for (let one = 1; one < owners; one += 1) {
+      for (let other = 1; other < owners; other += 1) {
+        together[one * owners + other] = relations.together(names[one], names[other]) ? 1 : 0;
+        hostile[one * owners + other] = relations.hostile(names[one], names[other]) ? 1 : 0;
+      }
+    }
+    kept.owners = owners;
+    kept.relations = relations;
+    kept.stamp = stamp;
+    regionsChanged = true;
+  }
+  if (regionsChanged) {
+    // (The tables are views of the core's memory: made again, as it may have moved.)
+    const tables = kept.rules.tables(owners, count);
+    tables.holder.set(kept.holder);
+    tables.land.set(kept.land);
+    tables.sovereign.set(kept.sovereign);
+    tables.said.set(kept.said);
+    tables.saidTo.set(kept.saidTo);
+  }
+  // (The core's ground told who holds each region in the records, as the rules were.)
+  ground.syncBase();
+  return kept.rules;
 };
+const ask = (run, what, owner, region) => {
+  const rules = rulesOf(run);
+  return rules.ask(run.ground.core(), what, run.ground.ownerOf(owner), region);
+};
+// What the run keeps in the core for its rules, let go (run.js release).
+export const releaseRules = (run) => {
+  const kept = rulesKept.get(run);
+  if (!kept) return;
+  rulesKept.delete(run);
+  if (letRulesGo) letRulesGo.unregister(kept);
+  kept.rules.free();
+};
+
+// Whether a formation's country may take ground in a region: nobody holds it, or its holder is one it is at war with,
+// or it is its own side's with ground an enemy has taken of it (that is taken back). Never of a region the story has
+// settled on somebody it is not with: that stands for the rest of the period. And of a region the story is handing
+// from one country to another, only by those two and whoever is with either: it is theirs to fight over until its
+// date, and nobody else's to take a piece of (director.js). (rules.rs takeable)
+export const takeable = (run, owner, region) => ask(run, 0, owner, region);
 // Whether a formation of a country that is defending or attacking takes ground back in a region: it is its own
 // side's in the records and an enemy has taken ground of it, or it is its side's lawfully (its sovereign) and an
 // enemy holds it in the records (an occupation). Never where the story has spoken (director.js). Its band there
 // covers its side's ground and the enemy's, and takes the enemy's alone: the rest, its side's own and a third
-// country's part of it, stays as it is (ground.js claim, `takes`).
-export const reclaimable = (run, owner, region) => {
-  const { holders, relations, ground } = run;
-  if (run.driven.has(region)) return false;
-  const holder = holders.holder(region);
-  if (!holder) return false;
-  const ours = (name) => Boolean(name) && relations.together(owner, name);
-  if (ours(holder)) return ground.has(region) && ground.shareOf(region, (name) => relations.hostile(owner, name)) > 0;
-  return ours(holders.sovereign(region)) && relations.hostile(owner, holder);
-};
+// country's part of it, stays as it is (ground.js claim, `takes`). (rules.rs reclaimable)
+export const reclaimable = (run, owner, region) => ask(run, 1, owner, region);
 // Whether a region is wholly its own side's: held by it in the records, with nothing of it taken by an enemy.
-export const whollyOurs = (run, owner, region) => {
-  const { holders, relations, ground } = run;
-  const holder = holders.holder(region);
-  if (!holder || !relations.together(owner, holder)) return false;
-  return !ground.has(region) || !(ground.shareOf(region, (name) => relations.hostile(owner, name)) > 0);
-};
+// (rules.rs wholly_ours)
+export const whollyOurs = (run, owner, region) => ask(run, 2, owner, region);
 
 // Of those holding ground in a region, whether one is none of `sides` (its holder, who takes it, those it is cleared
 // of) and at war with none of them: a country outside what is done with the region. Its ground there is owned, and

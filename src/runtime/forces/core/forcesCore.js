@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 4;
+export const FORCES_CORE_VERSION = 5;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -151,6 +151,8 @@ const coreOf = (x) => {
     };
     return {
       tree,
+      // (Its number in the module, for what is asked of it with another of the core's: rules().)
+      handle: session,
       // A list of whose ground a painter may take (a 1 or 0 for each owner's number): its number, for claim.
       takes: (may) => {
         const at = roomFor(may.length);
@@ -514,6 +516,29 @@ const coreOf = (x) => {
           };
         },
         free: () => x.fc_forces_free(handle),
+      };
+    },
+    // Who may take ground where (rules.rs): the run's relations, holders and the story's word, told as tables
+    // (`tables(owners, regions)`: made the size asked, the relations cleared, each given to be written in place, good
+    // until the next call), and asked of a ground: `ask(ground, what, owner, region)`, what 0 takeable, 1 reclaimable,
+    // 2 wholly the owner's side's.
+    rules: () => {
+      const handle = x.fc_rules_new();
+      return {
+        tables: (owners, regions) => {
+          x.fc_rules_size(handle, owners, regions);
+          return {
+            together: u8(x.fc_rules_column(handle, 0), owners * owners),
+            hostile: u8(x.fc_rules_column(handle, 1), owners * owners),
+            holder: u32(x.fc_rules_column(handle, 2), regions),
+            land: u32(x.fc_rules_column(handle, 3), regions),
+            sovereign: u32(x.fc_rules_column(handle, 4), regions),
+            said: u8(x.fc_rules_column(handle, 5), regions),
+            saidTo: u32(x.fc_rules_column(handle, 6), regions),
+          };
+        },
+        ask: (ground, what, owner, region) => x.fc_rules_ask(handle, ground.handle, what, owner, region) === 1,
+        free: () => x.fc_rules_free(handle),
       };
     },
     // A map from its numbers (recording.js packWorld).

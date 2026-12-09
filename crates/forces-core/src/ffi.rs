@@ -20,6 +20,7 @@ use crate::forces::Forces;
 use crate::ground::Ground;
 use crate::project;
 use crate::record;
+use crate::rules::Rules;
 use crate::sheet::Sheet;
 use std::slice;
 
@@ -58,7 +59,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    4
+    5
 }
 
 #[unsafe(no_mangle)]
@@ -1187,4 +1188,60 @@ pub unsafe extern "C" fn fc_forces_column(forces: *mut Forces, which: u32) -> *m
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_forces_file(forces: *mut Forces, sheet: *mut Sheet) {
     unsafe { &*forces }.file(unsafe { &mut *sheet });
+}
+
+// ---- who may take ground where (rules.rs) --------------------------------------------------------------------------
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_rules_new() -> *mut Rules {
+    Box::into_raw(Box::new(Rules::default()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_rules_free(rules: *mut Rules) {
+    if !rules.is_null() {
+        drop(unsafe { Box::from_raw(rules) });
+    }
+}
+
+/// Room for the relations of so many owners (both tables cleared), and for so many regions.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_rules_size(rules: *mut Rules, owners: usize, regions: usize) {
+    let rules = unsafe { &mut *rules };
+    if rules.owners != owners {
+        rules.set_owners(owners);
+    }
+    rules.set_regions(regions);
+}
+
+/// Where a table lies, to be written in place: 0 together, 1 hostile (owners × owners, u8); 2 holder, 3 land,
+/// 4 sovereign, 6 said_to (u32 by region); 5 said (u8 by region).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_rules_column(rules: *mut Rules, which: u32) -> *mut u8 {
+    let rules = unsafe { &mut *rules };
+    match which {
+        0 => rules.together.as_mut_ptr(),
+        1 => rules.hostile.as_mut_ptr(),
+        2 => rules.holder.as_mut_ptr() as *mut u8,
+        3 => rules.land.as_mut_ptr() as *mut u8,
+        4 => rules.sovereign.as_mut_ptr() as *mut u8,
+        5 => rules.said.as_mut_ptr(),
+        _ => rules.said_to.as_mut_ptr() as *mut u8,
+    }
+}
+
+/// 0 takeable, 1 reclaimable, 2 wholly its side's: 1 where it is.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_rules_ask(rules: *mut Rules, session: *mut Session, what: u32, owner: u32, region: u32) -> i32 {
+    let rules = unsafe { &*rules };
+    let (session, world) = parts!(session);
+    let region = region as usize;
+    if region >= rules.holder.len() {
+        return 0;
+    }
+    (match what {
+        0 => rules.takeable(&mut session.ground, world, owner, region),
+        1 => rules.reclaimable(&mut session.ground, world, owner, region),
+        _ => rules.wholly_ours(&mut session.ground, world, owner, region),
+    }) as i32
 }
