@@ -1359,6 +1359,67 @@ const closeNarrow = (run, narrow) => {
 // (A formation that went less than this today left nothing behind it.)
 const LEFT_LEAST_KM = 0.5;
 
+// What the evening's reading of the regions with ground taken in them asks done (settle.rs).
+const READ_STORY = 1;
+const READ_DROP = 2;
+const READ_SETTLE = 3;
+const READ_TAKEN = 4;
+const READ_CLEAR = 5;
+// The regions with ground taken on them, read in the engine's core (settle.rs) for what becomes of each tonight, in the
+// ground's order: what the core decides is done here, where regions are handed over in the world's records.
+//   the story's   a region the story has spoken of changes hands on its date and not before (director.js). Until then,
+//                 where the one it is to go to has all but the last of it and nobody of the enemy's stands in it, the
+//                 rest of its ground falls to him as the rest of any region does: only the records wait for the date
+//   its holder's  nothing of anyone else's on it (of the records, not of its measured places alone: a strip between
+//                 them is somebody's ground too): all of it is its holder's in the records
+//   settled       not fought over (no two of those holding ground in it at war, nor any of them with an enemy standing
+//                 in it): settled, but in a copy of the war trying a plan (tracing its outlines is the war's,
+//                 constants.js TRIAL_FIDELITY)
+//   taken         the one at war with its holder who has most of it, with those of its side (allies taking the same
+//                 region take it together), has FINISH_SHARE of it and nobody of the enemy's stands in it
+//   cleared       nobody at war with its holder has more than a trace of it (CLEAR_SHARE), or stands in it: what was
+//                 taken of it is forgotten (its holder's and its enemies' strokes are let go; a part of a country at war
+//                 with none of them stays its own)
+// (Who stands in each region: those of run.byRegion not gone nor broken, as owners' numbers. Each owner's rank by name as
+// names compare, for ties between equal shares. The rules are told again before the reading goes on: a region read
+// after another changed hands reads the records as they now stand.)
+const readRegions = (run, regions, standingIn) => {
+  const { atlas, holders, relations, ground } = run;
+  const told = [FINISH_SHARE, CLEAR_SHARE, run.fidelity === TRIAL_FIDELITY ? 1 : 0];
+  const standing = regions.map((region) => standingIn(region, () => true).map((troop) => ownerNumber(run, troop.owner)));
+  const names = ground.ownerNames();
+  const order = names.map((name, owner) => owner).sort((one, other) => (nameKey(names[one]) < nameKey(names[other]) ? -1 : nameKey(names[one]) > nameKey(names[other]) ? 1 : one - other));
+  const rank = new Array(names.length).fill(0);
+  order.forEach((owner, at) => {
+    rank[owner] = at;
+  });
+  told.push(names.length, ...rank, regions.length);
+  regions.forEach((region, at) => told.push(region, ground.settled(region) ? 1 : 0, standing[at].length, ...standing[at]));
+  const { taking } = takingOf(run);
+  // (An owner's name as the region's shares have it: ground.js sharesOf.)
+  const nameIn = (region, owner) => ground.presentIn(region).find((entry) => ownerNumber(run, entry.owner) === owner)?.owner ?? "";
+  let doing = taking.settle.begin(everyRowOf(run), ground.core(), told);
+  while (doing) {
+    const [what, region, ...more] = taking.settle.out();
+    if (what === READ_STORY) {
+      const said = run.driven.get(region);
+      const record = atlas.regions[region];
+      // (All but a part of a country outside it, which is that country's still.)
+      const outside = bystanderTo(relations, [said.to, holders.holder(region)]);
+      ground.claim(said.to, record.at, record.at, 3 * record.spanKm, [region], (name) => !outside(name));
+    } else if (what === READ_DROP) ground.drop(region);
+    else if (what === READ_SETTLE) settleRegion(run, region, ground.presentIn(region));
+    else if (what === READ_TAKEN) {
+      const taker = nameIn(region, more[0]);
+      changeHands(run, region, taker, standingIn(region, (owner) => relations.together(taker, owner)).map((troop) => troop.id), "taken");
+    } else if (what === READ_CLEAR) {
+      const sides = [holders.holder(region), ...more.slice(2, 1 + more[0]).map((owner) => nameIn(region, owner))];
+      ground.drop(region, bystanderTo(relations, sides));
+    }
+    doing = taking.settle.goOn(everyRowOf(run), ground.core());
+  }
+};
+
 // The evening's reckoning of the ground: regions finished, cleared and fallen,
 // pockets closed, towns taken, stretches of line lost.
 export const settleGround = (run) => {
@@ -1368,54 +1429,7 @@ export const settleGround = (run) => {
   const standingIn = (region, wanted) => (run.byRegion.get(region) ?? []).filter((troop) => !troop.gone && !troop.out && wanted(troop.owner));
 
   // The regions with ground taken on them: while fought over, finished or cleared; once no longer, settled.
-  for (const region of ground.regions()) {
-    // A region the story has spoken of changes hands on its date and not before (director.js). Until then,
-    // where the one it is to go to has all but the last of it and nobody of the enemy's stands in it, the rest
-    // of its ground falls to him as the rest of any region does: only the records wait for the date.
-    const said = run.driven.get(region);
-    if (said) {
-      if (said.settled) continue;
-      const theirs = ground.shareOf(region, (name) => Boolean(name) && relations.together(said.to, name));
-      if (theirs >= FINISH_SHARE && theirs < 1 && standingIn(region, (owner) => relations.hostile(said.to, owner)).length === 0) {
-        const record = atlas.regions[region];
-        // (All but a part of a country outside it, which is that country's still.)
-        const outside = bystanderTo(relations, [said.to, holders.holder(region)]);
-        ground.claim(said.to, record.at, record.at, 3 * record.spanKm, [region], (name) => !outside(name));
-      }
-      continue;
-    }
-    const holder = holders.holder(region);
-    // (Of the records, not of its measured places alone: a strip between them is somebody's ground too.)
-    const present = ground.presentIn(region);
-    // Nothing of anyone else's on it: all of it is its holder's in the records.
-    if (present.every((entry) => nameKey(entry.owner) === nameKey(holder))) {
-      ground.drop(region);
-      continue;
-    }
-    // Fought over: two of those holding ground in it are at war, or one of them has an enemy standing in it.
-    const fought = present.some((one) => present.some((other) => relations.hostile(one.owner, other.owner)))
-      || standingIn(region, (owner) => present.some((entry) => relations.hostile(owner, entry.owner))).length > 0;
-    if (!fought) {
-      // (A copy of the war trying a plan leaves it as it is: tracing its outlines is the war's, constants.js TRIAL_FIDELITY.)
-      if (!ground.settled(region) && run.fidelity !== TRIAL_FIDELITY) settleRegion(run, region, present);
-      continue;
-    }
-    const shares = present.filter((entry) => !holder || relations.hostile(entry.owner, holder) || relations.hostile(entry.owner, holders.land(region)));
-    shares.sort((one, other) => other.share - one.share || (nameKey(one.owner) < nameKey(other.owner) ? -1 : 1));
-    const taker = shares[0];
-    if (taker) {
-      // With those of its side: allies taking the same region take it together.
-      const theirs = ground.shareOf(region, (name) => Boolean(name) && relations.together(taker.owner, name));
-      if (theirs >= FINISH_SHARE && standingIn(region, (owner) => relations.hostile(taker.owner, owner)).length === 0) {
-        changeHands(run, region, taker.owner, standingIn(region, (owner) => relations.together(taker.owner, owner)).map((troop) => troop.id), "taken");
-        continue;
-      }
-    }
-    // Nobody at war with its holder has more than a trace of it, or stands in it: what was taken of it is forgotten.
-    // (Its holder's and its enemies' strokes are let go; a part of a country at war with none of them stays its own.)
-    const taken = shares.reduce((sum, entry) => sum + entry.share, 0);
-    if (holder && taken <= CLEAR_SHARE && standingIn(region, (owner) => relations.hostile(owner, holder)).length === 0) ground.drop(region, bystanderTo(relations, [holder, ...shares.map((entry) => entry.owner)]));
-  }
+  readRegions(run, painted, standingIn);
 
   // The regions cut off from their holder's country, with none of its troops in them: they fall.
   for (let region = 0; region < atlas.regions.length; region += 1) {

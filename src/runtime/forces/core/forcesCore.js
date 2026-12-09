@@ -782,6 +782,18 @@ const coreOf = (x) => {
             return x.fc_march_contact(handle, rules.handle, owner, lng, lat, reach, at, candidates.length / 4) === 1;
           },
         },
+        // The evening's reading of the regions with ground taken in them (settle.rs; taking.js settleGround): `begin(rules,
+        // ground, numbers)` and `goOn(rules, ground)` true where a region has something to be done (`out()` says what),
+        // false where every one is read.
+        settle: {
+          begin: (rules, ground, numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            return x.fc_settle_begin(handle, rules.handle, ground.handle, at, numbers.length) === 1;
+          },
+          goOn: (rules, ground) => x.fc_settle_go_on(handle, rules.handle, ground.handle) === 1,
+          out: () => f64(x.fc_settle_out(handle), x.fc_settle_out_length(handle)).slice(),
+        },
         free: () => x.fc_taking_free(handle),
       };
     },

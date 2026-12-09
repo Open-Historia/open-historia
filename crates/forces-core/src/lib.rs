@@ -27,6 +27,7 @@
 //   apart     no two formations on one place                              (forces/separation.js placeApart, keepApart)
 //   route     the way overland from one place to another                  (forces/atlas.js findRoute)
 //   march     a day's marching                                              (forces/march.js moveTroops, paceIn)
+//   settle    the evening's reading of the regions with ground taken in them (forces/taking.js settleGround)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
@@ -58,6 +59,7 @@ pub mod record;
 pub mod rooms;
 pub mod route;
 pub mod rules;
+pub mod settle;
 pub mod sheet;
 pub mod supply;
 pub mod surround;

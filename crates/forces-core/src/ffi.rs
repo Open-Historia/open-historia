@@ -2104,3 +2104,32 @@ pub unsafe extern "C" fn fc_march_contact(taking: *mut Taking, rules: *mut Rules
     let each = list.chunks_exact(4).map(|c| (c[0], c[1], c[2] == 1.0, c[3] as u32));
     crate::march::in_contact(unsafe { &*rules }, measure, owner, lng, lat, reach, each) as i32
 }
+
+// ---- the evening's reading of the regions with ground taken in them (settle.rs) -------------------------------------
+
+/// The reading begun (settle.rs Settle begin) and gone on with until a region has something to be done: 1, and
+/// fc_settle_out says what; 0 where every region is read.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_settle_begin(taking: *mut Taking, rules: *mut Rules, session: *mut Session, numbers: *const f64, length: usize) -> i32 {
+    let (session, _) = parts!(session);
+    let settle = &mut unsafe { &mut *taking }.settle;
+    settle.begin(unsafe { list(numbers, length) });
+    settle.go_on(unsafe { &*rules }, &session.ground) as i32
+}
+
+/// What was asked done, and on from the next region.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_settle_go_on(taking: *mut Taking, rules: *mut Rules, session: *mut Session) -> i32 {
+    let (session, _) = parts!(session);
+    unsafe { &mut *taking }.settle.go_on(unsafe { &*rules }, &session.ground) as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_settle_out(taking: *mut Taking) -> *const f64 {
+    unsafe { &*taking }.settle.out.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_settle_out_length(taking: *mut Taking) -> usize {
+    unsafe { &*taking }.settle.out.len()
+}
