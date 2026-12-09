@@ -1,7 +1,7 @@
 // Open Historia — the forces engine's arena: fitting the commander's network.
 // © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE).
 //
-// The network of src/runtime/forces/mind.js as a trainer has it: one small stack of layers, told a formation and
+// The network of tools/forces-arena/mind.js as a trainer has it: one small stack of layers, told a formation and
 // one of the things it could do, that gives that thing a number. It is fitted so that the number says what
 // doing that thing is worth: how far short of the best the war came out with the formation doing it.
 //
@@ -390,7 +390,7 @@ export const plainNet = (net, trained) => ({
 // And back: a network to go on fitting from what a game keeps.
 export const netFrom = (plain) => ({ layers: plain.layers.map((layer) => ({ into: layer.into, out: layer.out, w: Float64Array.from(layer.w), b: Float64Array.from(layer.b) })) });
 
-// The file a game loads the network from (src/runtime/forces/mindWeights.js), as text.
+// The file a game loads the network from (tools/forces-arena/mindWeights.js), as text.
 export const shippedText = (weights) => `/*! Open Historia — forces: what the commander's network has learnt © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The weights of mind.js's network: its layers, each a row of weights a unit and a number to add. Written by
 // tools/forces-arena/mind-train.mjs from its training: do not edit by hand. With none trained yet (\`trained\`

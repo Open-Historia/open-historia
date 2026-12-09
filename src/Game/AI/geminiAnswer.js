@@ -1,4 +1,6 @@
 /*! Open Historia — how a Gemini task's answer is asked for © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { TIMELINE_CONSEQUENCE_TOOL_NAME, collectTimelineConsequenceToolCalls } from "./timelineConsequenceWire.js";
+import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
 // The requests behind one Gemini call that has an output function (a task) or
 // none (a plain reply): which form each is sent in, and what is read back from
 // it. main.jsx callGemini hands it everything that is the provider's business
@@ -111,9 +113,17 @@ export function joinGeminiParts(parts) {
 }
 
 export function extractGeminiToolInput(data, tool) {
-    const call = (data?.candidates?.[0]?.content?.parts ?? [])
-    .map((part) => part?.functionCall)
-    .find((entry) => entry?.name === tool?.name);
+    const calls = (data?.candidates?.[0]?.content?.parts ?? [])
+        .map((part) => part?.functionCall)
+        .filter((entry) => entry?.name === tool?.name);
+    if (!calls.length) return null;
+    if (tool?.name === TIMELINE_CONSEQUENCE_TOOL_NAME || isPoliticalActorTool(tool)) {
+        const adapted = calls.map((entry) => ({ function: { name: entry.name, arguments: entry.args } }));
+        return tool.name === TIMELINE_CONSEQUENCE_TOOL_NAME
+            ? collectTimelineConsequenceToolCalls(adapted, tool)
+            : collectPoliticalActorToolCalls(adapted, tool);
+    }
+    const call = calls[0];
     return call?.args && typeof call.args === "object" ? call.args : null;
 }
 
@@ -343,7 +353,6 @@ export async function askGeminiAnswer(io, {
             if (jsonInput) return { rawText: replyText, toolInput: jsonInput, answeredAsText: true };
             const toolInput = form === "call" ? extractGeminiToolInput(data, tool) : null;
             if (toolInput) return { rawText: replyText, toolInput };
-            io.failIfClosedEarly(data, replyText);
             // Not the answer but a question: the model called lookup functions.
             // Handed back to callAI, which answers them and asks again.
             if (roundCalls.length) return { rawText: replyText, toolInput: null, lookupCalls: roundCalls };
@@ -351,6 +360,7 @@ export async function askGeminiAnswer(io, {
                 const lookupCalls = lookupCallsFromGemini(data, tool.name);
                 if (lookupCalls.length) return { rawText: replyText, toolInput: null, lookupCalls };
             }
+            io.failIfClosedEarly(data, replyText);
 
             // Now that tool calls stream, an overloaded model can refuse INSIDE
             // the stream — HTTP 200, an error frame, no function call — where the
@@ -359,11 +369,13 @@ export async function askGeminiAnswer(io, {
             // the canned fallback, which is what the buffered path protected them
             // from. (Mirrors the OpenAI-compatible path.)
             const streamedError = data?.error;
-            if (!replyText && isBusyErrorPayload(streamedError) && !retriedAfterOverload && attempt < retries
+            if (!replyText && streamedError && await io.retryStreamQuota?.(streamedError,attempt)) continue;
+            if (!replyText && isBusyErrorPayload(streamedError) && !retriedAfterOverload
                 && io.canRetryBeforeDeadline(io.overloadedRetryDelay)) {
                 retriedAfterOverload = true;
                 console.warn(`[ai] Gemini reported "${errorPayloadText(streamedError)}" mid-stream; retrying once in ${io.overloadedRetryDelay / 1000}s`);
                 await io.sleep(io.overloadedRetryDelay);
+                attempt -= 1;
                 continue;
             }
             // Fragments that stopped partway assemble into a valid object missing
@@ -382,6 +394,18 @@ export async function askGeminiAnswer(io, {
         io.keepProseClosedEarly(data?.closedEarly, replyText);
 
         if (!replyText) {
+            const streamedError = data?.error;
+            if (streamedError) {
+                if (await io.retryStreamQuota?.(streamedError, attempt)) continue;
+                if (isBusyErrorPayload(streamedError) && !retriedAfterOverload && io.canRetryBeforeDeadline(io.overloadedRetryDelay)) {
+                    retriedAfterOverload = true;
+                    console.warn(`[ai] Gemini reported "${errorPayloadText(streamedError)}" mid-stream; retrying once in ${io.overloadedRetryDelay / 1000}s`);
+                    await io.sleep(io.overloadedRetryDelay);
+                    attempt -= 1;
+                    continue;
+                }
+                throw toolStreamRefusalError("Gemini", streamedError, retriedAfterOverload);
+            }
             throw new Error("Gemini response did not contain text.");
         }
 

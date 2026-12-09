@@ -134,6 +134,9 @@ test("a call-up is the country's: more over a longer time, fewer when it is shor
   const fast = calledIn({ days: 7, mechanics: { muster: true }, musterOf: () => curve(10) });
   const slow = calledIn({ days: 7, mechanics: { muster: true }, musterOf: () => curve(365) });
   assert.ok(fast > slow, `${fast} mustering fast, ${slow} slowly`);
+  const ready = calledIn({ days: 7, mechanics: { muster: true }, musterOf: () => ({ ...curve(30), readinessDuration: 150 }) });
+  const unready = calledIn({ days: 7, mechanics: { muster: true }, musterOf: () => ({ ...curve(30), readinessDuration: 250 }) });
+  assert.ok(ready > unready, "readiness changes the pace of a fresh call-up");
 });
 
 test("a deployment calls up only the men there are, and says so when there are none", () => {

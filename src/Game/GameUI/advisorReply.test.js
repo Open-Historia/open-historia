@@ -440,3 +440,113 @@ test("an order the advisor already gave is not queued again, and the advisor is 
   assert.deepEqual(items.map((item) => item.title), ["Build roads"]);
   assert.match(problems[0], /"Raise taxes" is already queued \(a1\)/);
 });
+
+test("STATS9-002 multiple diplomatic fences bind to their own preceding letters, not the last quote in the reply", () => {
+  const reply = [
+    "First bilateral partner",
+    "> Dear Thailand, our delegation is ready.",
+    fence("senddraft", '[{"targetType":"private","country":"Thailand"}]'),
+    "Second bilateral partner",
+    "> Dear Belarus, the port access proposal is ready.",
+    fence("senddraft", '[{"targetType":"private","country":"Belarus"}]'),
+    "Later quotation for discussion",
+    "> This is not a diplomatic draft.",
+  ].join("\n");
+  const parsed = parseAdvisorReply(reply);
+  assert.deepEqual(parsed.messageDrafts.map(({country,text,quoteIndex})=>[country,text,quoteIndex]), [
+    ["Thailand","Dear Thailand, our delegation is ready.",0],
+    ["Belarus","Dear Belarus, the port access proposal is ready.",1],
+  ]);
+  assert.doesNotMatch(parsed.text,/targetType|\x60\x60\x60senddraft/);
+  assert.deepEqual(parsed.draftProblems,[]);
+});
+
+test("STATS9-002 later fence with no local letter cannot reuse the previous letter",()=>{
+  const parsed=parseAdvisorReply([
+    "> A letter for France.",
+    fence("senddraft",'[{"country":"France"}]'),
+    "No new letter.",
+    fence("senddraft",'[{"country":"Spain"}]'),
+  ].join("\n"));
+  assert.deepEqual(parsed.messageDrafts.map(d=>[d.country,d.text]),[["France","A letter for France."]]);
+  assert.match(parsed.draftProblems.join(" "),/Spain.*no > blockquote/);
+});
+
+test("STATS9-002 consecutive quoted letters stay separate after removing fences; a truncated fence stays hidden",()=>{
+  const parsed=parseAdvisorReply([
+    "> First letter.",
+    fence("senddraft",'[{"country":"France"}]'),
+    "> Second letter.",
+    fence("senddraft",'[{"country":"Spain"}]'),
+    "> Unfinished letter.",
+    "\x60\x60\x60senddraft\n[{",
+  ].join("\n"));
+  assert.deepEqual(parsed.messageDrafts.map(d=>[d.country,d.text,d.quoteIndex]),[
+    ["France","First letter.",0],["Spain","Second letter.",1],
+  ]);
+  assert.doesNotMatch(parsed.text,/\x60\x60\x60senddraft/);
+  assert.match(parsed.draftProblems.join(" "),/cut off/);
+});
+
+test("STATS9-002 typed institution drafts coexist with separately bound private letters",()=>{
+  const parsed=parseAdvisorReply([
+    "> First letter.",
+    fence("senddraft",'[{"country":"France"}]'),
+    fence("institutiondraft",'[{"type":"vote","institutionId":"league","proposalId":"p1","choice":"yes"}]'),
+    "> Second letter.",
+    fence("senddraft",'[{"country":"Spain"}]'),
+  ].join("\n"));
+  assert.deepEqual(parsed.messageDrafts.map(d=>[d.country,d.text,d.quoteIndex]),[
+    ["France","First letter.",0],["Spain","Second letter.",1],
+  ]);
+  assert.equal(parsed.institutionDrafts.length,1);
+  assert.equal(parsed.institutionDrafts[0].institutionId,"league");
+  assert.doesNotMatch(parsed.text,/proposalId|\x60\x60\x60senddraft|\x60\x60\x60institutiondraft/);
+});
+test("STATS9-002 insufficient local quotes cannot positionally assign one letter among multiple recipients",()=>{
+  const parsed=parseAdvisorReply([
+    "> Only one letter.",
+    fence("senddraft",'[{"country":"France"},{"country":"Spain"}]'),
+  ].join("\n"));
+  assert.deepEqual(parsed.messageDrafts,[]);
+  assert.equal(parsed.draftProblems.length,2);
+});
+
+test("N028: a nonexecuting official's deployment is advice only, with an explicit receipt",()=>{
+ const raw="Recommended placement.\n"+fence("deploy",JSON.stringify([{type:"air",name:"Reserve",composition:"One wing",strength:100,lng:24,lat:57}]));
+ const chief=parseAdvisorReply(raw,{canPlaceDeployments:true});
+ assert.equal(chief.deployments.length,1);
+ assert.deepEqual(chief.deployProblems,[]);
+ const minister=parseAdvisorReply(raw,{canPlaceDeployments:false});
+ assert.equal(minister.deployments,null);
+ assert.equal(minister.text,chief.text);
+ assert.equal(minister.deployProblems.length,1);
+ assert.match(minister.deployProblems[0],/chief advisor.*Forces panel/);
+ assert.match(describeReplyProblems(minister)[0],/no placement button/);
+ assert.equal(parseAdvisorReply(raw,{canPlaceDeployments:false,streaming:true}).deployments,null);
+ assert.deepEqual(parseAdvisorReply("General advice.",{canPlaceDeployments:false}).deployProblems,[]);
+ const malformed=parseAdvisorReply(fence("deploy","not JSON"),{canPlaceDeployments:false});
+ assert.equal(malformed.deployments,null);
+ assert.match(malformed.deployProblems[0],/invalid JSON/);
+});
+test("N028: both group routes persist refused placement without blocking unrelated advice",async()=>{
+ const {prepareAdvisorGroupMemberReply,stageAdvisorGroupBatch}=await import("./advisorGroupOrders.js");
+ const text="Recommend a reserve.\n"+fence("deploy",JSON.stringify([{type:"air",name:"Reserve",lng:24,lat:57}]));
+ const record={speakerId:"chief",text};
+ const id="advisor-reply-n028-group-123";
+ const single=await prepareAdvisorGroupMemberReply({...record,recipient:null,replyId:id,currentActions:[]});
+ const batch=stageAdvisorGroupBatch([record],{makeReplyId:()=>id,currentActions:[]})[0];
+ assert.equal(single.text,text);
+ assert.deepEqual(single.deployProblems,batch.deployProblems);
+ assert.match(single.deployProblems[0],/chief advisor.*Forces panel/);
+ assert.equal(single.actionProposals,undefined);
+});
+test("N028: prompt, rendering and persisted diagnostics agree with the existing placement authority",()=>{
+ const panel=readFileSync(new URL("./advisor.jsx",import.meta.url),"utf8");
+ const main=readFileSync(new URL("../AI/main.jsx",import.meta.url),"utf8");
+ assert.match(main,/discussionOnly \|\| meetingMode \? "" : recipient \? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE/);
+ assert.match(panel,/canPlaceDeployments: canExecute/);
+ assert.match(panel,/canPlaceDeployments: threadId === CHIEF_ADVISOR_THREAD/);
+ assert.match(panel,/deployProblems\?\.length > 0/);
+ assert.match(panel,/activeThreadIdRef.current !== CHIEF_ADVISOR_THREAD/);
+});

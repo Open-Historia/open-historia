@@ -311,13 +311,15 @@ const linkedRecordTouchesEvent = (records, eventIndex, eventId = "") =>
     || normalizeArray(entry?.eventIndexes).some((value) => Number(value) === eventIndex)
   );
 
-const eventCanonicalConsequenceChannels = (candidate, eventIndex) => {
+const eventCanonicalConsequenceChannels = (candidate, eventIndex, fiscalConsequenceIds) => {
   const event = normalizeArray(candidate?.events)[eventIndex];
   if (!event || typeof event !== "object") return [];
   const eventId = normalizeString(event?.id);
 
   const impacts = event?.impacts && typeof event.impacts === "object" ? event.impacts : {};
   const channels = [];
+  // Only native provisional admission may supply this channel.
+  if(fiscalConsequenceIds?.has(eventId))channels.push("fiscal");
 
   for (const field of [
     "regionTransfers",
@@ -363,17 +365,17 @@ const eventLooksStrategicallyMajor = (event) => {
 // A crisis that runs on is a Storyline by definition, and the skip is told to
 // open one for it (jumpSegments.js STORYLINE_INSTRUCTION): an event tied to one
 // has a consequence of its own here. Its words no longer make it a crisis.
-const eventRestsOnBoardConsequence = (candidate, index, board, playerCountry) => {
+const eventRestsOnBoardConsequence = (candidate, index, board, playerCountry, fiscalConsequenceIds) => {
   const event = normalizeArray(candidate?.events)[index];
   if (!eventLooksStrategicallyMajor(event)) return false;
-  if (eventCanonicalConsequenceChannels(candidate, index).length) return false;
+  if (eventCanonicalConsequenceChannels(candidate, index, fiscalConsequenceIds).length) return false;
   return boardEntriesConcernedByEvent(event, board, { playerCountry }).length > 0;
 };
 
-export const boardProvisionalConsequenceIndexes = (candidate, { board = [], playerCountry = "" } = {}) =>
+export const boardProvisionalConsequenceIndexes = (candidate, { board = [], playerCountry = "", fiscalConsequenceIds } = {}) =>
   normalizeArray(candidate?.events)
     .map((_, index) => index)
-    .filter((index) => eventRestsOnBoardConsequence(candidate, index, board, playerCountry));
+    .filter((index) => eventRestsOnBoardConsequence(candidate, index, board, playerCountry, fiscalConsequenceIds));
 
 // A strict pass's one consequence rule: an event the model rated major or
 // notable changes something on record. A pass "dominated by administrative
@@ -386,6 +388,7 @@ export const validateWorldEventConsequencePayload = (
     strict = true,
     board = [],
     playerCountry = "",
+    fiscalConsequenceIds,
   } = {},
 ) => {
   if (!strict) return "";
@@ -393,12 +396,12 @@ export const validateWorldEventConsequencePayload = (
 
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index];
-    const channels = eventCanonicalConsequenceChannels(candidate, index);
+    const channels = eventCanonicalConsequenceChannels(candidate, index, fiscalConsequenceIds);
 
     if (
       eventLooksStrategicallyMajor(event) &&
       channels.length === 0 &&
-      !eventRestsOnBoardConsequence(candidate, index, board, playerCountry)
+      !eventRestsOnBoardConsequence(candidate, index, board, playerCountry, fiscalConsequenceIds)
     ) {
       const boardOwner = normalizeArray(board).some(isProjectOpen) ? ", a Board entry named exactly as the Board names it" : "";
       return `Strategically major event ${index + 1} ("${normalizeString(event?.title)}") has no canonical consequence at all. Keep the event only if something materially changes in an existing owner (storyline, Stats, relations, agreements, units, war, territory/control, polity metadata, markers${boardOwner}, or a created diplomatic chat); otherwise downgrade/drop the card instead of narrating a consequence-free crisis.`;
@@ -2459,6 +2462,19 @@ export const validateWorldStorylinePayload = (
   return "";
 };
 
+// Use the original storyline validator, but retain the preceding valid rows
+// when a later row is malformed. The previous native storyline remains intact.
+export const settleGeneratedStorylineUpdates = (candidate,options) => {
+  const kept=[],refused=[];
+  for(const update of decodeWorldStorylineUpdates(candidate?.storylineUpdates)){
+    const error=validateWorldStorylinePayload({...candidate,storylineUpdates:[...kept,update]},options);
+    if(error)refused.push({id:update.id,error});
+    else kept.push(update);
+  }
+  candidate.storylineUpdates=kept;
+  return refused;
+};
+
 export const applyWorldStorylineUpdates = ({
   world,
   updates,
@@ -3184,9 +3200,9 @@ export const buildWorldInitiativeContext = (
     diplomaticAttention.text,
     "",
     "[Storyline Records]",
-    "storylineUpdates is ONE string: one record per line, at most 16, fields separated by ~ (never inside a field):",
+    "Put storylineUpdates on the event that moves the process, one record per line, at most 16 in the answer, fields separated by ~ (never inside a field):",
     "id~status~pressure~momentum~startedDate~kind~title~participantsCSV~eventNumbersCSV~state",
-    `status is active, dormant or resolved. kind is one of ${STORYLINE_KIND_LIST_TEXT}. pressure (how much is at stake) and momentum (how fast it is changing) run 0-100. startedDate is YYYY-MM-DD for a new storyline; an existing one may leave kind, title and participants blank; eventNumbersCSV names the events that move it; state says what is true on the stop date. Open a new storyline when an event starts something that will run over several turns — a crisis, an insurgency, a standoff, a war — never for a one-off announcement, and never for an effort on the Projects board.`,
+    `status is active, dormant or resolved. kind is one of ${STORYLINE_KIND_LIST_TEXT}. pressure (how much is at stake) and momentum (how fast it is changing) run 0-100. startedDate is YYYY-MM-DD for a new storyline; an existing one may leave kind, title and participants blank; Leave eventNumbersCSV empty; native code binds the enclosing event. One update per storyline ID on the latest causal event. Quiet updates with no causal event may go at answer level, also with a blank event slot. State says what is true on the stop date. Open a new storyline when an event starts something that will run over several turns — a crisis, an insurgency, a standoff, a war — never for a one-off announcement, and never for an effort on the Projects board.`,
     `An active war or high-pressure storyline with no visible development for ${STAGNATION_BACKSTOP_DAYS} days may not stand still: it must ${describeAntiStasisObjectiveRule()}.`,
   ].join("\n");
 

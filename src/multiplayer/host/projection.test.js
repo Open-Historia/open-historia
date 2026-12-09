@@ -183,6 +183,23 @@ test("every world key is public, filtered for the viewer, or the host's alone, a
   assert.deepEqual(missing, [], "classify these world keys in projection.js");
 });
 
+test("optional national treasury cash stays host-only in multiplayer projections", () => {
+  assert.ok(HOST_ONLY_WORLD_KEYS.includes("nationalTreasury"), "new cash records must be classified as host-only");
+  const docs = state();
+  docs.world.nationalTreasury = {
+    version: 1, accountingUnit: "USD_2026_CENTS",
+    accounts: [{
+      owner: LATVIA, cashAsOfDate: "2026-01-01", liquidCashMinor: 250000,
+      source: { kind: "scenario", id: "CANARY-TREASURY-LV" },
+    }],
+  };
+  for (const seat of [LATVIA, RUSSIA]) {
+    const projected = projectForViewer(docs, seat).world;
+    assert.equal(Object.hasOwn(projected, "nationalTreasury"), false);
+    assert.equal(JSON.stringify(projected).includes("CANARY-TREASURY-LV"), false);
+  }
+});
+
 test("nothing private of the second player reaches the host's view", () => {
   const view = text(projectForViewer(state(), LATVIA));
   for (const canary of [
@@ -561,6 +578,34 @@ test("another country's fleets and air wings are seen as its formations are: nev
   assert.equal(ru.forces.fleets.find((fleet) => fleet.id === "f2").order?.landing, "CANARY-LANDING");
 });
 
+// Submarines and the paths of fire: an enemy's submarine is seen only where the viewer's side found it; a path of fire
+// by the side that fired it, the side it fell on, and a side that found what fired it; and what each found is its own.
+test("an undetected enemy submarine is hidden from the other player, and a path is seen only by those who fired, were hit, or found it", () => {
+  const docs = state();
+  docs.world.forces = {
+    formations: [],
+    fleets: [
+      { id: "sub-ru", owner: RUSSIA, kind: "submarine", lng: 20, lat: 58, strength: 100, hidden: true },
+      { id: "sub-ru-2", owner: RUSSIA, kind: "submarine", lng: 21, lat: 58, strength: 100, hidden: true },
+      { id: "line-ru", owner: RUSSIA, kind: "capital", lng: 22, lat: 58, strength: 100 },
+    ],
+    sightings: { [LATVIA]: ["sub-ru-2"], [RUSSIA]: ["CANARY-SEEN"] },
+    paths: [
+      { d: 1, k: "strike", o: RUSSIA, v: ESTONIA, f: [30, 57], t: [25, 58], r: "hit", n: 1 },
+      { d: 2, k: "bombard", o: RUSSIA, v: ESTONIA, f: [22, 58], t: [24, 59], r: "hit", n: 1, w: [LATVIA] },
+    ],
+  };
+  const lv = projectForViewer(docs, LATVIA).world.forces;
+  assert.deepEqual(lv.fleets.map((fleet) => fleet.id).sort(), ["line-ru", "sub-ru-2"], "only the submarine its side found");
+  assert.deepEqual(lv.paths.map((path) => path.k), ["bombard"], "only the path of what its side found");
+  assert.deepEqual(Object.keys(lv.sightings), [LATVIA]);
+  const ru = projectForViewer(docs, RUSSIA).world.forces;
+  assert.equal(ru.fleets.length, 3, "its own submarines it sees");
+  assert.equal(ru.paths.length, 2);
+  assert.equal(JSON.stringify(projectForViewer(docs, ESTONIA).world.forces).includes("CANARY-SEEN"), false);
+  assert.equal(projectForViewer(docs, ESTONIA).world.forces.paths.length, 2, "both fell on Estonia");
+});
+
 // The same of a world as the store keeps it (normalizeWorldState): the mission a player gave its air unit is kept, for
 // the engine to fly it on, and is still its owner's alone.
 test("an air unit's mission survives the world being normalised, and is still seen by its owner only", () => {
@@ -598,7 +643,7 @@ const NOT_THE_WORLD = new Map([
   // runtime/forces/testKit.js: a test world's own helpers.
   ["army", "forces test kit"], ["begin", "forces test kit"], ["id", "forces test kit"], ["input", "forces test kit"],
   ["order", "forces test kit"], ["place", "forces test kit"], ["region", "forces test kit"], ["run", "forces test kit"],
-  ["stand", "forces test kit"], ["fleet", "forces test kit"],
+  ["stand", "forces test kit"], ["fleet", "forces test kit"], ["wing", "forces test kit"],
   // Game/Map/seasonTint.js: a colour and how strongly it tints.
   ["rgb", "a season's tint"], ["strength", "a season's tint"],
 ]);
@@ -805,6 +850,29 @@ test("the Game Master's standing reminders reach every view, so every device's A
   const whole = normalizeWorldState(docs.world).simulationReminders;
   assert.ok(Array.isArray(whole) && whole.length === 1, "the save keeps them");
   for (const viewer of [LATVIA, RUSSIA, ESTONIA]) assert.deepEqual(projectForViewer(docs, viewer).world.simulationReminders, whole);
+});
+
+test("G5F: solo assessment provenance cannot leak through public shared country sheets", () => {
+  const docs = state();
+  docs.world.countryStats[RUSSIA].statAssessmentReceipts = [{
+    version: 1, id: "stat-assessment-v1:1", date: "2014-01-01", round: 1,
+    kind: "manual-custom", shownCount: 1, evidenceRefs: [{ id: "CANARY-PRIVATE-ASSESSMENT-EVENT", digest: "a".repeat(64) }],
+    changes: [{ metric: "customStats.prestige", before: 4000, after: 4242 }],
+  }];
+  const canonical = normalizeWorldState(docs.world);
+  assert.equal(canonical.countryStats[RUSSIA].statAssessmentReceipts.length, 1);
+  for (const seat of [LATVIA, RUSSIA]) {
+    const projected = projectForViewer(docs, seat);
+    assert.equal(projected.world.countryStats[RUSSIA].statAssessmentReceipts, undefined);
+    assert.equal(projected.world.countryStats[RUSSIA].customStats.prestige, 4242);
+    assert.equal(JSON.stringify(projected).includes("CANARY-PRIVATE-ASSESSMENT-EVENT"), false);
+  }
+});
+
+test("scenario-only opening statistics never leave the host, even on an old or malformed world",()=>{
+ const docs=state();
+ docs.world.startingStatBaselines={[RUSSIA]:{customStats:{prestige:4242}}};
+ for(const viewer of [RUSSIA,LATVIA,ESTONIA])assert.equal(projectForViewer(docs,viewer).world.startingStatBaselines,undefined);
 });
 
 // A country's orders are its own; of another's, a player is sent only what its own agents carried off

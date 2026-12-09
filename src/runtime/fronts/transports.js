@@ -14,7 +14,7 @@
 // way every time for the same map, and it then goes along it day by day. On
 // the way it may be INTERCEPTED: by its enemies' ships and aircraft near it,
 // from a shore they hold, and above all by whoever was told to go after it
-// (an aircraft only over its enemies' ground, as an air strike is: airliftIntercepts).
+// (an aircraft only over its enemies' ground: airliftIntercepts).
 // What is hit is lost with the troops aboard. What arrives puts its troops
 // down: on their own ground as reinforcements, on the enemy's as a landing
 // that opens a battlefield there, and in a country that was in no war as an
@@ -39,7 +39,6 @@
 
 import { hashSeed } from "../unitMotion.js";
 import { AIR_REACH_KM } from "./air.js";
-import { AIR_FIND, INTERCEPTORS_MOST } from "./airStrike.js";
 import { BATTLEFIELD_NAME_MAX } from "./constants.js";
 import { MEDIA, WAY_POINTS_MOST, findWay } from "./wayfinder.js";
 import { kmBetween, placeAlong } from "./worldGrid.js";
@@ -487,11 +486,11 @@ export const struck = (transport, draw, date = "") => {
 // ---- an airlift over enemy ground --------------------------------------------------------
 
 // An AIRLIFT (medium "air") goes over anything, and is caught only where it
-// flies over ground its enemies hold, and there as an air strike is
-// (airStrike.js): each air unit of a country at war with its owner whose base
-// lies within its era's reach (air.js AIR_REACH_KM) of what it flies over of
-// theirs rises, the nearest first and INTERCEPTORS_MOST at most, and finds it at
-// AIR_FIND of the era (radar from 1945). A unit of a country with no air arm
+// flies over ground its enemies hold: each air unit of a country at war with
+// its owner whose base lies within its era's reach (air.js AIR_REACH_KM) of
+// what it flies over of theirs rises, the nearest first and INTERCEPTORS_MOST
+// at most, and finds it at AIR_FIND of the era (before 1500, 1500-1849,
+// 1850-1944, from 1945: radar from 1945). A unit of a country with no air arm
 // (military.js airWorth 0) does not rise. Where no unit on the map finds it,
 // the AIR ARM of whoever holds the ground below and has no air unit of its own
 // on the map (most countries' are on no map: air.js) finds it at
@@ -499,6 +498,8 @@ export const struck = (transport, draw, date = "") => {
 // AIRLIFT_ARM_WORTH_MOST). Each that finds it is a hit (struck): a share of
 // what is aboard is lost, or all of it. Troops flown into enemy land are put
 // down there all the same, and fight as any landing does (engine.js landTransport).
+export const AIR_FIND = Object.freeze([0, 0, 0.6, 0.85]);
+export const INTERCEPTORS_MOST = 3;
 export const AIRLIFT_ARM_FIND = Object.freeze([0, 0, 0.2, 0.3]);
 export const AIRLIFT_ARM_WORTH_MOST = 1.5;
 // How finely a day's flight is looked at for the ground under it, and the most points that is.

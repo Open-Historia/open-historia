@@ -19,7 +19,8 @@
 //                  of its own side's about cut it up (naval.js). One aboard a
 //                  transport does not march: it goes where the ship goes. It sails
 //                  only where its country has the ships to carry it (air.js
-//                  mayEmbark): with none to spare it waits at the quay
+//                  embarkRefusal): with none to spare it waits at the quay,
+//                  and with none at all it is stuck there
 //   what stops it  an enemy formation: nobody walks past one. It halts in
 //                  contact, and fights if either means to (combat.js). The
 //                  enemy's line: nobody walks between two of his formations
@@ -46,15 +47,16 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, SEALIFT_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
+import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
 import { legsLeft } from "./conditions.js";
 import { drawFrom, kmApartAtLeast, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
 import { anyFoeNear, foesNear } from "./nearby.js";
-import { mayEmbark } from "./air.js";
+import { EMBARK_FULL, embarkRefusal } from "./air.js";
 import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween } from "./works.js";
+import { ORDER_REASON_TEXTS } from "./orderWords.js";
 
 // A goal that has moved less than this keeps the way already found to it.
 const SAME_GOAL_KM = 4;
@@ -154,7 +156,8 @@ export const paceIn = (run, troop, region, own = -1, about = null) => {
   const { era, holders, relations, level } = run;
   const kind = Object.hasOwn(MARCH_KM, troop.kind) ? troop.kind : "infantry";
   let base;
-  if (region === SEA_LEG) return SEALIFT_KM[era];
+  // (By sea, as fast as the scenario's merchant shipping sails: runtime/unitTypeSets.js.)
+  if (region === SEA_LEG) return run.merchant.km;
   // (Over frozen water, a march at ICE_SPEED: conditions.js iceOf.)
   if (region === ICE_LEG) base = MARCH_KM[kind][era] * ICE_SPEED;
   else if (region < 0) base = ADVANCE_KM[kind][era];
@@ -378,6 +381,17 @@ const byIce = (run, troop, goal, land) => {
   return best;
 };
 
+// Whether the way a formation kept from an earlier day is still open to it: every region ahead of it on the way one it
+// may go onto today (mayStand). A war ended, leave withdrawn, a region handed over or settled by the story since it was
+// found closes it, and the way is found again, as overland finds its kept routes again where an answer has changed.
+const stillOpen = (run, troop, route) => {
+  for (let leg = troop.leg; leg < route.regions.length; leg += 1) {
+    const region = route.regions[leg];
+    if (region >= 0 && region !== troop.region && !mayStand(run, troop, region)) return false;
+  }
+  return true;
+};
+
 const planRoute = (run, troop, goal) => {
   const afloat = troop.region < 0;
   const land = afloat ? null : overland(run, troop, { lng: troop.lng, lat: troop.lat, region: troop.region }, { lng: goal[0], lat: goal[1] });
@@ -400,16 +414,13 @@ const homePort = (run, troop) => {
 };
 
 // One formation's day on the road. Sets where it is, how far it went, and
-// what stopped it: `pinned` (the enemy), `wall` (a fortified line), `stuck` (no way).
-const marchOne = (run, troop) => {
+// what stopped it: `pinned` (the enemy), `wall` (a fortified line), `stuck` (no way). (`wall`: the stretch of a
+// fortified line it was at yesterday, for one held in contact before it today.)
+const marchOne = (run, troop, wall) => {
   const { atlas } = run;
   const { measure } = atlas;
   const { task } = troop;
-  troop.pinned = false;
-  troop.barred = null;
-  troop.stuck = "";
   troop.forced = task.forced;
-  troop.wary = false;
   const afloat = troop.region < 0;
   // At sea with nowhere to go, it makes for the nearest harbour of its own side's.
   let goal = task.goal ?? (afloat ? homePort(run, troop) : null);
@@ -429,19 +440,20 @@ const marchOne = (run, troop) => {
   // In contact already: it stays where it is and fights, or stands off.
   if (!afloat && !leaving && run.danger.get(troop.key)?.[troop.region] === 1 && inContactAt(run, troop, troop.lng, troop.lat).length > 0) {
     troop.pinned = true;
+    // (Held before the stretch of a fortified line it was assaulting, it goes on assaulting it: it still means to pass.)
+    if (wall && run.standing(wall.line) && run.relations.hostile(troop.owner, wall.line.owner)) troop.wall = wall;
     return;
   }
   let route = troop.route;
-  if (!route || !troop.routeGoal || kmBetween(troop.routeGoal[0], troop.routeGoal[1], goal[0], goal[1], measure) > SAME_GOAL_KM) route = planRoute(run, troop, goal);
+  if (!route || !troop.routeGoal || kmBetween(troop.routeGoal[0], troop.routeGoal[1], goal[0], goal[1], measure) > SAME_GOAL_KM || !stillOpen(run, troop, route)) route = planRoute(run, troop, goal);
   if (!route) {
-    troop.stuck = "there is no way to where it was sent, overland or by sea";
+    troop.stuck = ORDER_REASON_TEXTS.noWay;
     return;
   }
   const bars = (line) => run.standing(line) && run.relations.hostile(troop.owner, line.owner);
   const step = CONTACT_KM[run.era] / 2;
   // (On an order's first day it sets off when it is ready: tasks.js.)
   let share = troop.wait > 0 && troop.wait < 1 ? 1 - troop.wait : 1;
-  troop.wall = null;
   while (share > 1e-6) {
     if (troop.leg + 1 >= route.points.length) {
       // Got to the place it made for: on along the way, where there is more of it.
@@ -449,7 +461,7 @@ const marchOne = (run, troop) => {
       passOn();
       route = planRoute(run, troop, goal);
       if (!route) {
-        troop.stuck = "there is no way to where it was sent, overland or by sea";
+        troop.stuck = ORDER_REASON_TEXTS.noWay;
         break;
       }
       continue;
@@ -469,7 +481,7 @@ const marchOne = (run, troop) => {
     if (!(pace > 0)) {
       // (With what it carries spent it goes no further onto the enemy's ground. Where supply still reaches it,
       // it waits for that to come up and goes on; where nothing does, it is stuck, and its order is given up.)
-      if (region >= 0 && troop.stock <= 0 && !(troop.feed > 0)) troop.stuck = "it has no supply left to go forward on";
+      if (region >= 0 && troop.stock <= 0 && !(troop.feed > 0)) troop.stuck = ORDER_REASON_TEXTS.noSupply;
       break;
     }
     const reach = Math.min(left, pace * share, own > 1 ? own : Infinity, marked && !about ? WARY_KM[run.era] - CONTACT_KM[run.era] : Infinity);
@@ -513,10 +525,13 @@ const marchOne = (run, troop) => {
       troop.leg += 1;
       const into = troop.leg < route.regions.length ? route.regions[troop.leg] : region === SEA_LEG ? route.landing ?? -1 : troop.region;
       if (into === SEA_LEG) {
-        // At the quay it sails only where its country has the ships to carry it (air.js mayEmbark); else it waits there.
-        if (troop.region >= 0 && !mayEmbark(run, troop)) {
+        // At the quay it sails only where its country has the ships to carry it (air.js embarkRefusal). Where they are
+        // carrying others it waits there for them; where it has none, or the sea is not its side's, it is stuck, and
+        // its order is given up with the reason (run.js evening).
+        const refused = troop.region >= 0 ? embarkRefusal(run, troop) : "";
+        if (refused) {
           troop.leg -= 1;
-          troop.waiting = "ships";
+          if (refused !== EMBARK_FULL) troop.stuck = refused;
           break;
         }
         // Embarked: at sea it stands in no region.
@@ -525,7 +540,10 @@ const marchOne = (run, troop) => {
         troop.works = 0;
       } else {
         const entered = into >= 0 ? into : atlas.regionAt(troop.lng, troop.lat);
-        if (entered >= 0 && troop.region < 0) run.say({ k: "landed", id: troop.id, owner: troop.owner, at: entered, on: run.holders.holder(entered) });
+        if (entered >= 0 && troop.region < 0) {
+          run.say({ k: "landed", id: troop.id, owner: troop.owner, at: entered, on: run.holders.holder(entered) });
+          troop.beach = atlas.regions[entered].id;
+        }
         if (entered >= 0 && entered !== troop.region) run.entered(troop, entered);
         if (entered >= 0) troop.region = entered;
       }
@@ -549,32 +567,33 @@ const BORDER_STEP_KM = 0.01;
 
 // The day's marching, every formation in the order of the list. (One idle today, run.js markIdle, with nowhere to go
 // stands where it is, as marchOne leaves one with no goal, and its pace for the day is never asked.)
+// What stopped a formation (`pinned`, `barred`, `wall`, `stuck`) is that day's march's, and nothing else's: it is
+// cleared for every formation each day before anything else, so that one with nowhere to go today, idle, aboard or in
+// the air is stopped by nothing, and assaults no line it was at on an earlier day.
 export const moveTroops = (run) => {
   for (const troop of run.troops) {
     if (troop.gone) continue;
-    // (One aboard a transport goes where the ship goes: naval.js. One in the air flies: air.js.)
+    const wall = troop.wall;
     troop.wary = false;
+    troop.pinned = false;
+    troop.barred = null;
+    troop.wall = null;
+    troop.stuck = "";
+    troop.moved = 0;
+    // (One aboard a transport goes where the ship goes: naval.js. One in the air flies: air.js.)
     if (troop.aboard || troop.flight) {
-      troop.moved = 0;
       troop.fromLng = troop.lng;
       troop.fromLat = troop.lat;
       troop.fromRegion = troop.region;
-      troop.pinned = false;
-      troop.stuck = "";
       continue;
     }
     if (troop.idle && !troop.task.goal && !Array.isArray(troop.task.then)) {
-      troop.moved = 0;
       troop.fromLng = troop.lng;
       troop.fromLat = troop.lat;
       troop.fromRegion = troop.region;
-      troop.pinned = false;
-      troop.barred = null;
-      troop.stuck = "";
       troop.forced = troop.task.forced;
       continue;
     }
-    troop.moved = 0;
     // On frozen water that has thawed: it gets back to the shore it set out from, and loses THAW_LOSS of itself doing it.
     if (troop.route && troop.route.regions[troop.leg] === ICE_LEG && !(run.iceToday?.() ?? []).some((crossing) => crossing.water === troop.route.ice)) {
       const shore = troop.route.points[troop.leg];
@@ -591,6 +610,6 @@ export const moveTroops = (run) => {
     troop.fromLng = troop.lng;
     troop.fromLat = troop.lat;
     troop.fromRegion = troop.region;
-    marchOne(run, troop);
+    marchOne(run, troop, wall);
   }
 };

@@ -5,6 +5,10 @@ import { BREAK_AT, FRONTAGE, LINE_DAYS, POCKET_DAYS, STOCK_DAYS, SURRENDER_DAYS,
 import { kmBetween } from "./globe.js";
 import { normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
+import { createStaff } from "./staff.js";
+import { createForcesRun } from "./run.js";
+import { sizeOf } from "./copy.js";
+import v8 from "node:v8";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland", N: "Neutralia" };
 const atWar = [war("Aland", "Borduria")];
@@ -505,4 +509,143 @@ test("a war ended or stilled by a ceasefire is no incursion: those on the other'
     const closed = run.orders.find((entry) => entry.id === order.id);
     assert.deepEqual([closed.state, closed.reason], ["stopped", "the war it was given for is over"]);
   }
+});
+
+test("on a world of two wars, a run gone on with from a checkpoint of any morning, sent as bytes, is the run fought whole", () => {
+  // (Two fronts and their staffs: ground painted across borders, leaves a border runs through halved and joined, lines
+  // drawn and measured. A run gone on with keeps none of what was asked of the ground before: what it asks again must be
+  // what the whole run was told, and nothing the whole run kept between its looks may outlive them.)
+  const both = { ...legend, D: "Dalmatia" };
+  const build = () => {
+    const world = worldOf({ layout: ["AAABBB", "AAABBB", "CCCDDD", "CCCDDD"], legend: both, step: 0.5, wars: [war("Aland", "Borduria"), war("Cisland", "Dalmatia")], seed: "two-fronts" });
+    const side = (owner, rows, cols) => rows.flatMap((row) => cols.flatMap((col) => [-0.2, 0.2].map((north) => world.stand(owner, row, col, { north }).id)));
+    world.order({ owner: "Aland", kind: "take", units: side("Aland", [0, 1], [2]), regions: [world.id(0, 3), world.id(1, 3), world.id(1, 4)] });
+    side("Borduria", [0, 1], [3]);
+    world.order({ owner: "Dalmatia", kind: "take", units: side("Dalmatia", [2, 3], [3]), regions: [world.id(2, 2), world.id(3, 2), world.id(3, 1)] });
+    side("Cisland", [2, 3], [2]);
+    return world;
+  };
+  const DAYS = 12;
+  const world = build();
+  const inputOf = () => world.input({ staff: createStaff(), armySizeOf: () => 0, recordTracks: true, drawFills: true });
+  const whole = createForcesRun(inputOf());
+  const mornings = [];
+  // (What the ground tells of every region, its shares, whether anybody but its holder holds any and who holds each of
+  // its places, as the run has asked it day after day, and as a run made from a checkpoint asks it the first time.)
+  const told = (run) => JSON.stringify(run.atlas.regions.map((_, region) => [[...run.ground.sharesOf(region)], run.ground.has(region), run.ground.namesOf(region)]));
+  for (let day = 0; day < DAYS; day += 1) {
+    mornings.push(v8.serialize(whole.checkpoint()));
+    assert.equal(told(createForcesRun(inputOf(), v8.deserialize(mornings[day]))), told(whole), `the ground as told on day ${day}`);
+    whole.step();
+  }
+  const end = JSON.stringify(whole.result());
+  assert.ok(whole.result().flips.length + whole.ground.regions().length > 0, "the wars moved ground");
+  for (let day = 1; day < DAYS; day += 1) {
+    const resumed = createForcesRun(inputOf(), v8.deserialize(mornings[day]));
+    assert.equal(resumed.day, day);
+    while (resumed.day < DAYS) resumed.step();
+    assert.equal(JSON.stringify(resumed.result()), end, `gone on with from day ${day}`);
+  }
+});
+
+// A checkpoint points at the run's histories, which only grow (the ground's days, the log, the flips, the battles that
+// are over), with how far each had come: copied, one on day k held k days of them, and a skip's checkpoints days² of
+// them. And a run gone on with from one, kept in memory while the run it was taken of went on growing them, takes only
+// as much as there was.
+test("a checkpoint copies none of the run's history, and a run gone on with from one in memory is the run fought whole", () => {
+  const two = { A: "Aland", B: "Borduria" };
+  const world = worldOf({ layout: ["AAAABBBB", "AAAABBBB", "AAAABBBB", "AAAABBBB"], legend: two, step: 0.5, wars: [war("Aland", "Borduria")], seed: "g" });
+  const sent = [];
+  for (let row = 0; row < 4; row += 1) for (const col of [2, 3]) for (const north of [-0.2, 0.2]) sent.push(world.stand("Aland", row, col, { north }).id);
+  for (let row = 0; row < 4; row += 1) for (const north of [-0.2, 0.2]) world.stand("Borduria", row, 4, { north });
+  // (And one weak formation of Borduria's caught among them, worn to nothing in its first days: a battle over, whatever
+  // the war's own battles come to.)
+  world.stand("Borduria", 0, 2, { strength: 12 });
+  world.order({ owner: "Aland", kind: "take", units: sent, regions: [0, 1, 2, 3].flatMap((row) => [4, 5, 6, 7].map((col) => world.id(row, col))) });
+  const DAYS = 30;
+  const inputOf = () => world.input({ staff: createStaff(), armySizeOf: () => 0, recordTracks: true, drawFills: true });
+  const whole = createForcesRun(inputOf());
+  const mornings = [];
+  // (What a checkpoint holds of the histories itself, past what it points at.)
+  const history = (checkpoint) => sizeOf([checkpoint.ground.days, checkpoint.grown], checkpoint.shared);
+  for (let day = 0; day < DAYS; day += 1) {
+    mornings.push(whole.checkpoint());
+    whole.step();
+  }
+  assert.ok(whole.ground.daysRaw().each.length === DAYS && whole.log.length > 0, "the run made history: days and a log");
+  assert.equal(history(mornings.at(-1)), history(mornings[1]), "the last morning's checkpoint holds no more of the history than the first's");
+  // (A battle over is pointed at as it is: it is never fought in again.)
+  const over = whole.battles.filter((battle) => battle.to < DAYS - 2);
+  assert.ok(over.length > 0 && over.every((battle) => mornings.at(-1).shared.includes(battle)), "battles over, pointed at");
+  const end = JSON.stringify(whole.result());
+  for (const day of [1, 12, 25]) {
+    const resumed = createForcesRun(inputOf(), mornings[day]);
+    while (resumed.day < DAYS) resumed.step();
+    assert.equal(JSON.stringify(resumed.result()), end, `gone on with from day ${day}`);
+  }
+// (And again from one already gone on from: a checkpoint is never changed by the runs made from it.)
+  const again = createForcesRun(inputOf(), mornings[3]);
+  while (again.day < DAYS) again.step();
+  assert.equal(JSON.stringify(again.result()), end);
+});
+
+test("a broken formation's place to fall back to is kept while its refuge is the same place, gone on with from a checkpoint sent as bytes as in the run fought whole", () => {
+  // (A refuge is a region's own middle, the map's: a checkpoint copies it, and a run gone on with, told the map's own
+  // middle again, took it for another refuge and chose its place to fall back to anew. tasks.js samePlace)
+  const world = worldOf({ layout: ["AABB", "AABB"], legend, step: 1, wars: atWar });
+  const broken = world.stand("Aland", 0, 1, { east: 0.3 });
+  for (const north of [-0.2, 0.2]) world.stand("Borduria", 0, 2, { east: -0.2, north });
+  const home = world.region(1, 0);
+  const tell = (run) => {
+    const troop = run.troops.find((one) => one.id === broken.id);
+    troop.out = true;
+    troop.refuge = run.atlas.regions[home].at;
+  };
+  const whole = world.begin({ armySizeOf: () => 0 });
+  tell(whole);
+  whole.step();
+  const resumed = createForcesRun(world.input({ armySizeOf: () => 0 }), v8.deserialize(v8.serialize(whole.checkpoint())));
+  for (const run of [whole, resumed]) {
+    tell(run);
+    run.step();
+  }
+  const placeOf = (run) => run.troops.find((one) => one.id === broken.id).backTo.place;
+  assert.deepEqual(placeOf(resumed), placeOf(whole));
+  assert.equal(JSON.stringify(resumed.result()), JSON.stringify(whole.result()));
+});
+
+test("a call-up is a claim on men: what its people cannot give is given up and said, what is claimed is not spent on replacements, and nothing is counted that will not come", async () => {
+  const { MEN_PER_FORMATION } = await import("./constants.js");
+  const { strengthOdds } = await import("./staff.js");
+  const world = worldOf({ layout: ["AAAABBBB"], legend: { A: "Aland", B: "Borduria" }, wars: [war("Aland", "Borduria")], era: 2 });
+  for (let at = 0; at < 3; at += 1) world.stand("Aland", 0, 1, { north: (at - 1) * 0.12 });
+  for (let at = 0; at < 6; at += 1) world.stand("Borduria", 0, 6, { north: ((at % 3) - 1) * 0.12, east: (Math.floor(at / 3) - 0.5) * 0.15 });
+  // Its people can give two formations more, and it is asked for ten (as a player's call-up of an old save was).
+  const run = world.begin({ armySizeOf: () => 50, menLeft: (owner) => (owner === "Aland" ? 2 * MEN_PER_FORMATION[2] : Infinity) });
+  run.callups.push({ owner: "Aland", since: "d0", want: 10, raised: 0, began: 0 });
+  run.step();
+  assert.ok(run.log.some((entry) => entry.k === "call-up cut" && entry.owner === "Aland" && entry.count === 8 && entry.why === "people"), "the eight its people cannot give are given up, and said");
+  assert.ok(run.callups.every((callup) => callup.want - callup.raised <= 2));
+  for (let day = 0; day < 60; day += 1) run.step();
+  assert.deepEqual(run.result().forces.callups, [], "it is over once its men have come");
+  assert.equal(run.troops.filter((troop) => !troop.gone && troop.owner === "Aland").length, 5);
+  assert.ok(strengthOdds(run, "Aland") < 1, `the odds are what stands, five against six: ${strengthOdds(run, "Aland")}`);
+  // What a call-up has claimed is not spent on replacements meanwhile: one formation worn down, the claim still comes in whole.
+  const worn = worldOf({ layout: ["AAAA"], legend: { A: "Aland" }, era: 2 });
+  worn.stand("Aland", 0, 1, { strength: 50 });
+  const quiet = worn.begin({ armySizeOf: () => 50, menLeft: () => 2 * MEN_PER_FORMATION[2] });
+  assert.equal(quiet.callUp("Aland", 2), 2);
+  for (let day = 0; day < 60; day += 1) quiet.step();
+  assert.equal(quiet.troops.filter((troop) => !troop.gone).length, 3, "both called up came");
+  assert.equal(quiet.troops[0].strength, 50, "and no man of theirs went to the worn one");
+});
+
+test("a call-up of a country with no ground left to form up on is given up, and said", () => {
+  const world = worldOf({ layout: ["AB"], legend: { A: "Aland", B: "Borduria" }, wars: [war("Aland", "Borduria")], control: { "A0-0": "Borduria" } });
+  world.stand("Aland", 0, 1);
+  const run = world.begin({ armySizeOf: () => 50 });
+  run.callups.push({ owner: "Aland", since: "d0", want: 4, raised: 0, began: 0 });
+  run.step();
+  assert.deepEqual(run.callups, []);
+  assert.ok(run.log.some((entry) => entry.k === "call-up cut" && entry.why === "ground" && entry.count === 4));
 });

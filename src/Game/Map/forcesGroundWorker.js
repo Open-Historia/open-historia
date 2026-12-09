@@ -4,7 +4,10 @@
 // forcesTreeShapes.js), on the map's own tree: made here, once a map, a few
 // seconds for the whole world, and never on the page. The page sends the map
 // once ("map": what the engine's map was built from, forcesApply.js), then the
-// regions that have changed (forcesGround.js), and is sent their shapes back.
+// regions that have changed (forcesGround.js), and is sent their shapes back:
+// first word that it is at work on the request, then each region's shapes as it is
+// drawn, then word that the request is done. The page gives each of those a
+// deadline, and a worker that misses one is let go and another made.
 
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { drawRegion } from "./forcesGroundTree.js";
@@ -36,16 +39,19 @@ self.onmessage = async ({ data }) => {
     const atlas = atlases.get(map);
     if (!atlas) throw new Error("the map was not sent");
     const clip = await loadClipper();
-    const results = [];
+    // (Ready, and at work on it.)
+    self.postMessage({ requestId, started: true });
     for (const entry of Array.isArray(jobs) ? jobs : []) {
+      let result;
       try {
-        results.push({ id: entry.id, key: entry.key, shapes: drawRegion(clip, atlas, entry.job) });
+        result = { id: entry.id, key: entry.key, shapes: drawRegion(clip, atlas, entry.job) };
       } catch (error) {
         // (One region that cannot be drawn keeps what it was drawn as before: the others are drawn.)
-        results.push({ id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) });
+        result = { id: entry.id, key: entry.key, error: error instanceof Error ? error.message : String(error) };
       }
+      self.postMessage({ requestId, results: [result] });
     }
-    self.postMessage({ requestId, results });
+    self.postMessage({ requestId, results: [], done: true });
   } catch (error) {
     self.postMessage({ requestId, error: error instanceof Error ? error.message : String(error) });
   }

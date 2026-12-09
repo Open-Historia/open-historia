@@ -36,7 +36,7 @@ test("Continuum-10 Advisor keeps streaming safety and institution draft actions 
   // The reply's fences are read in advisorReply.js (parseAdvisorReply), where
   // the panel's parser moved; the streaming option travels with it.
   const reply = read("src/Game/GameUI/advisorReply.js");
-  assert.match(reply, /extractFencedJson\(afterDrafts, "institutiondraft", \{ streaming \}\)/);
+  assert.match(reply, /extractFencedJson\(afterPublic, "institutiondraft", \{ streaming \}\)/);
   assert.match(advisor, /parseAdvisorReply\(msg\.text, \{[^}]*streaming: Boolean\(msg\.streaming\) \}\)/);
   assert.match(advisor, /onExecuteInstitutionDraft/);
 });

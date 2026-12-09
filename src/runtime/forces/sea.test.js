@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/sea.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SEALIFT_KM } from "./constants.js";
+import { armsOfEra } from "./testKit.js";
 import { kmBetween } from "./globe.js";
 import { harboursOf, openWater, seaWay } from "./sealanes.js";
 import { war, worldOf } from "./testKit.js";
@@ -14,17 +14,18 @@ test("harbours are on the coasts, a lane is open water, and the way by sea goes 
   const sea = harboursOf(world.atlas);
   assert.ok(sea.byRegion.has(world.region(1, 0)));
   assert.ok(sea.byRegion.has(world.region(3, 4)));
-  // Straight across the top the neck is in the way; along the bottom it is open.
-  assert.equal(openWater(world.atlas, world.place(1, 0, 0.5), world.place(1, 4, -0.5)), false);
-  assert.equal(openWater(world.atlas, world.place(3, 0, 0.5), world.place(3, 4, -0.5)), true);
+  // Straight across the top the neck is in the way; along the bottom it is open. (Asked from a little off each coast:
+  // a place on the shore itself is on no water.)
+  assert.equal(openWater(world.atlas, world.place(1, 0, 0.6), world.place(1, 4, -0.6)), false);
+  assert.equal(openWater(world.atlas, world.place(3, 0, 0.6), world.place(3, 4, -0.6)), true);
+  assert.equal(openWater(world.atlas, world.place(3, 0, 0.5), world.place(3, 4, -0.5)), false, "from the shore itself");
   const way = seaWay(world.atlas, world.region(1, 0), world.region(1, 4));
   assert.ok(way);
-  assert.ok(way.points.length >= 3, "it does not go straight through the neck");
-  // Every leg of it is open water, or a short passage between two harbours of one region (its narrows).
-  const regionOf = (place) => sea.nodes.find((node) => node.lng === place[0] && node.lat === place[1]).region;
-  for (let leg = 0; leg + 1 < way.points.length; leg += 1) {
-    assert.ok(openWater(world.atlas, way.points[leg], way.points[leg + 1]) || regionOf(way.points[leg]) === regionOf(way.points[leg + 1]), `leg ${leg}`);
-  }
+  assert.ok(way.points.length >= 4, "it does not go straight through the neck");
+  // It goes from the quay out to the place off it, sails, and comes in to the quay: every leg at sea is open water.
+  const quays = sea.nodes.filter((node) => node.region >= 0);
+  assert.ok(quays.some((node) => node.lng === way.points[0][0] && node.lat === way.points[0][1] && node.off[0] === way.points[1][0] && node.off[1] === way.points[1][1]));
+  for (let leg = 1; leg + 2 < way.points.length; leg += 1) assert.ok(openWater(world.atlas, way.points[leg], way.points[leg + 1]), `leg ${leg}`);
   assert.ok(way.km > kmBetween(...world.place(1, 0, 0.5), ...world.place(1, 4, -0.5)));
   // The same voyage asked again is the same, and is kept.
   assert.equal(seaWay(world.atlas, world.region(1, 0), world.region(1, 4)), way);
@@ -65,7 +66,7 @@ test("with no way overland, troops march to a harbour, sail, and come ashore: an
   const result = run.result();
   assert.equal(result.forces.orders.find((entry) => entry.id === order.id).state === "stopped", false);
   // The sea is some 210 km wide: at 400 km a day it is a day or two's crossing, not a week's.
-  assert.ok(landed - sailed <= Math.ceil(400 / SEALIFT_KM[2]) + 1, `${landed - sailed} days at sea`);
+  assert.ok(landed - sailed <= Math.ceil(400 / armsOfEra(2).shipping.km) + 1, `${landed - sailed} days at sea`);
 });
 
 test("troops at sea are kept as such between turns and sail on; with nowhere to go they make for home", () => {

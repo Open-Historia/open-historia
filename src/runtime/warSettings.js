@@ -40,6 +40,7 @@
 // A country may say otherwise for itself: its military stats (militaryStats.js).
 
 import { gameDateYear } from "./gameDates.js";
+import { normalizeShipping } from "./unitTypeSets.js";
 import { normalizeWarOutcomes } from "./warOutcomes.js";
 
 export const WAR_MECHANICS = Object.freeze(["fatigue", "weather", "terrain", "walls", "muster", "military", "air", "supply", "attrition", "marching"]);
@@ -81,6 +82,42 @@ export const normalizeMusterPoints = (value) => {
 // How a scenario's wars are fought as it keeps it: "front", "swarm", or null for "by the date".
 export const normalizeWarfare = (value) => (WARFARE_FORMS.includes(value) ? value : null);
 
+// The designer's word on what is water for a navy (runtime/forces/sealanes.js): [{ lng, lat, km, water }], every coast
+// within `km` of a mark a harbour where `water` is true (a river port, a canal the map draws as a hairline), and none
+// where it is false (a hole in the map that is no lake). At most SEA_MARKS_MOST.
+export const SEA_MARKS_MOST = 200;
+export const SEA_MARK_KM_MOST = 3000;
+export const normalizeSeaMarks = (value) => {
+  const marks = [];
+  for (const entry of Array.isArray(value) ? value : []) {
+    const lng = numberIn(entry?.lng, -540, 540);
+    const lat = numberIn(entry?.lat, -90, 90);
+    if (lng === null || lat === null || marks.length >= SEA_MARKS_MOST) continue;
+    const km = numberIn(entry?.km, 1, SEA_MARK_KM_MOST);
+    marks.push({ lng: Math.round(lng * 1e4) / 1e4, lat: Math.round(lat * 1e4) / 1e4, km: km === null ? 40 : Math.round(km), water: entry?.water !== false });
+  }
+  return marks;
+};
+export const seaMarksOf = (world) => normalizeSeaMarks(world?.warSettings?.seaMarks);
+
+// The designer's word on airfields (runtime/forces/airWar.js, airForces.js): every town on ground a country holds is one
+// of its airfields, and these add one where `off` is not set (a field with no town) and take away every town's within
+// AIRFIELD_OFF_KM where it is ([{ lng, lat, off?, name? }]). At most AIRFIELDS_MOST.
+export const AIRFIELDS_MOST = 300;
+export const AIRFIELD_OFF_KM = 25;
+export const normalizeAirfields = (value) => {
+  const fields = [];
+  for (const entry of Array.isArray(value) ? value : []) {
+    const lng = numberIn(entry?.lng, -540, 540);
+    const lat = numberIn(entry?.lat, -90, 90);
+    if (lng === null || lat === null || fields.length >= AIRFIELDS_MOST) continue;
+    const name = typeof entry?.name === "string" ? entry.name.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+    fields.push({ lng: Math.round(lng * 1e4) / 1e4, lat: Math.round(lat * 1e4) / 1e4, ...(entry?.off === true ? { off: true } : {}), ...(name ? { name } : {}) });
+  }
+  return fields;
+};
+export const airfieldsOf = (world) => normalizeAirfields(world?.warSettings?.airfields);
+
 // The settings as they are kept: null where a scenario set nothing at all.
 export const normalizeWarSettings = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -90,6 +127,8 @@ export const normalizeWarSettings = (value) => {
   const share = numberIn(value.manpowerShare, 1, 100);
   const weight = numberIn(value.technologyWeight, 0, TECHNOLOGY_WEIGHT_MOST);
   const outcomes = normalizeWarOutcomes(value.outcomes);
+  const seaMarks = normalizeSeaMarks(value.seaMarks);
+  const airfields = normalizeAirfields(value.airfields);
   return {
     mechanics,
     era: normalizeEra(value.era),
@@ -97,7 +136,13 @@ export const normalizeWarSettings = (value) => {
     manpowerShare: share === null ? null : Math.round(share * 10) / 10,
     technologyWeight: weight === null ? null : Math.round(weight * 10) / 10,
     muster: normalizeMusterPoints(value.muster),
+    ...(value.readinessMuster === true ? { readinessMuster: true } : {}),
     ...(outcomes.length > 0 ? { outcomes } : {}),
+    ...(seaMarks.length > 0 ? { seaMarks } : {}),
+    ...(airfields.length > 0 ? { airfields } : {}),
+    // (Where its sea and air unit types came from, and its merchant shipping: runtime/unitTypeSets.js.)
+    ...(typeof value.arms === "string" && value.arms.trim() ? { arms: value.arms.trim().slice(0, 60) } : {}),
+    ...(normalizeShipping(value.shipping) ? { shipping: normalizeShipping(value.shipping) } : {}),
     ...(normalizeWarfare(value.warfare) ? { warfare: normalizeWarfare(value.warfare) } : {}),
   };
 };

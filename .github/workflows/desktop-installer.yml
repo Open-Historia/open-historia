@@ -11,6 +11,10 @@ on:
         description: Release tag to publish the installers to
         required: false
         default: desktop-stable
+      emergency:
+        description: "Emergency update: every older install must update at once, with no way to skip (docs/emergency-updates.md)"
+        type: boolean
+        default: false
   push:
     tags:
       - "desktop-v*"
@@ -327,6 +331,17 @@ jobs:
             "linuxDeb": "$B/Open-Historia-amd64.deb"
           }
           JSON
+            # An emergency update (docs/emergency-updates.md). With the input ticked
+            # this build becomes the oldest safe one, and every older install must
+            # take it. Otherwise the mark the published feed carries is kept, so an
+            # install older than an earlier emergency is still made to update.
+            # No pipe into grep: under pipefail a grep that stops early fails the
+            # pipe, and the mark would be dropped without a word.
+            published="$(gh release view "$TAG" --json assets --jq '.assets[].name' | tr -d '\r')"
+            if grep -qx latest.json <<<"$published"; then
+              gh release download "$TAG" -p latest.json -O previous-feed.json --clobber
+            fi
+            node scripts/emergency-update.mjs feed --file latest.json --previous previous-feed.json ${{ inputs.emergency == true && '--mark' || '' }}
             files+=(latest.json)
           fi
           gh release upload "$TAG" "${files[@]}" --clobber

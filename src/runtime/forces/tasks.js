@@ -66,12 +66,13 @@ import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, h
 import { ashore } from "./ashore.js";
 import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
 import { mayStand } from "./march.js";
-import { intentDay, intentMorning, keepToIntent } from "./intent.js";
+import { intentDay, intentMorning, keepToIntent, note } from "./intent.js";
 import { nameKey } from "./parties.js";
 import { foeTroopsOf } from "./nearby.js";
 import { placeApart, separationKm } from "./separation.js";
 import { takeable, whollyOurs } from "./taking.js";
 import { placeOnLine } from "./works.js";
+import { ORDER_NOTE_TEXTS, ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 
 // How far an attack order with no regions named looks for the enemy.
 export const HUNT_KM = 300;
@@ -92,8 +93,9 @@ const WAIT_MOST = 0.6;
 const STANDING = Object.freeze({ kind: "stand", goal: null, region: -1, regions: null, prey: null, forced: false, trespass: false });
 
 // What a formation makes of its place in an order, by chance: a number from -1 to 1, kept for the order's life
-// (the same order and formation give the same, on every machine), so that it does not change its mind daily.
-const strayOf = (order, troop, what) => 2 * drawFrom(`${order.id}|${troop.id}|${what}`) - 1;
+// (the same war, order and formation give the same, on every machine: drawn from the run's seed), so that it does not
+// change its mind daily.
+const strayOf = (run, order, troop, what) => 2 * drawFrom(`${run.seed}|${order.id}|${troop.id}|${what}`) - 1;
 
 // The place the `index`th of several formations sent to one place stands at:
 // the first on it, the rest round it, each at its own place on the golden
@@ -216,8 +218,8 @@ const abreast = (run, order) => {
   for (const [lane, entries] of byLane) {
     entries.sort((one, other) => other.along - one.along || one.at - other.at);
     entries.forEach((entry, row) => {
-      const across = lane + STRAY * strayOf(order, entry.troop, "across") * gap;
-      const back = (row + STRAY * strayOf(order, entry.troop, "back")) * gap;
+      const across = lane + STRAY * strayOf(run, order, entry.troop, "across") * gap;
+      const back = (row + STRAY * strayOf(run, order, entry.troop, "back")) * gap;
       const place = offsetBy(to[0], to[1], across * fy - back * fx, -across * fx - back * fy, measure);
       goals[entry.index] = atlas.regionAt(place[0], place[1]) >= 0 ? place : to;
     });
@@ -281,14 +283,14 @@ const alongPath = (run, order) => {
   const share = total / ranked.length;
   const aside = TAKE_KM[run.era];
   ranked.forEach((entry, slot) => {
-    const km = Math.min(total, Math.max(0, (slot + 0.5 + STRAY * strayOf(order, entry.troop, "along")) * share));
+    const km = Math.min(total, Math.max(0, (slot + 0.5 + STRAY * strayOf(run, order, entry.troop, "along")) * share));
     const place = placeAlong(path, km, measure);
     if (!place) return;
     // (To one side of the line, across its own stretch of it.)
     const leg = Math.min(path.length - 2, Math.max(0, place.leg));
     const [lx, ly] = localKm(path[leg + 1][0], path[leg + 1][1], path[leg][0], path[leg][1], measure);
     const length = Math.sqrt(lx * lx + ly * ly);
-    const off = STRAY * aside * strayOf(order, entry.troop, "aside");
+    const off = STRAY * aside * strayOf(run, order, entry.troop, "aside");
     const moved = length > 0 ? offsetBy(place.lng, place.lat, (ly / length) * off, (-lx / length) * off, measure) : [place.lng, place.lat];
     goals[entry.index] = run.atlas.regionAt(moved[0], moved[1]) >= 0 ? moved : [place.lng, place.lat];
   });
@@ -305,7 +307,7 @@ const ownPlaces = (run, order, goals) => {
   return order.troops.map((troop, index) => {
     const slot = order.slots[troop.id];
     if (!slot) return goals[index];
-    const moved = offsetBy(slot[0], slot[1], STRAY * gap * strayOf(order, troop, "east") / 2, STRAY * gap * strayOf(order, troop, "north") / 2, measure);
+    const moved = offsetBy(slot[0], slot[1], STRAY * gap * strayOf(run, order, troop, "east") / 2, STRAY * gap * strayOf(run, order, troop, "north") / 2, measure);
     return run.atlas.regionAt(moved[0], moved[1]) >= 0 ? moved : slot;
   });
 };
@@ -335,7 +337,7 @@ export const wayAhead = (run, order, ends) => {
       const after = via[at + 1] ?? to ?? point;
       const [lx, ly] = localKm(after[0], after[1], before[0], before[1], measure);
       const length = Math.sqrt(lx * lx + ly * ly);
-      const off = lane + aside * strayOf(order, troop, "aside");
+      const off = lane + aside * strayOf(run, order, troop, "aside");
       const moved = length > 0 ? offsetBy(point[0], point[1], (ly / length) * off, (-lx / length) * off, measure) : point;
       const region = run.atlas.regionAt(moved[0], moved[1]);
       ahead.push(region >= 0 && (lane === 0 || region === run.atlas.regionAt(point[0], point[1]) || mayGo(run, troop, order, region)) ? moved : point);
@@ -374,7 +376,7 @@ const lineOrPlaceGoals = (run, order) => {
   if (!order.to) return order.troops.map(() => null);
   if (order.troops.length > 1 && order.troops.some((troop) => troop.mode === "conquer")) return abreast(run, order);
   if (order.troops.length === 1) return [order.to];
-  return order.troops.map((troop, index) => spreadPlace(run, order.to, index, { far: strayOf(order, troop, "far"), turn: strayOf(order, troop, "turn") }));
+  return order.troops.map((troop, index) => spreadPlace(run, order.to, index, { far: strayOf(run, order, troop, "far"), turn: strayOf(run, order, troop, "turn") }));
 };
 
 const taskOfTake = (run, order) => {
@@ -382,7 +384,7 @@ const taskOfTake = (run, order) => {
   const { measure } = atlas;
   const wanted = order.regions.map((id) => atlas.indexOf.get(id)).filter((region) => region !== undefined);
   if (wanted.length === 0) {
-    close(run, order, "stopped", "no region of the map was named to take");
+    close(run, order, "stopped", ORDER_REASON_TEXTS.noRegion);
     return;
   }
   const open = wanted.filter((region) => !whollyOurs(run, order.owner, region) && takeable(run, order.owner, region));
@@ -391,9 +393,9 @@ const taskOfTake = (run, order) => {
     const holder = barred.length > 0 ? run.holders.holder(barred[0]) : "";
     // (A region the story has settled on the enemy stands as it left it for the rest of the period: director.js.)
     if (barred.length > 0 && run.driven.get(barred[0])?.settled && (run.relations.hostile(order.owner, holder) || run.relations.hostile(order.owner, run.holders.land(barred[0])))) {
-      close(run, order, "stopped", `${atlas.regions[barred[0]].name} is ${holder}'s by what has just happened there, and is not to be taken for now`);
-    } else if (barred.length > 0) close(run, order, "stopped", `not at war with ${holder}, who holds ${atlas.regions[barred[0]].name}`);
-    else close(run, order, "done", "every region named is held");
+      close(run, order, "stopped", orderWords(ORDER_REASON_TEXTS.heldByEvents, { region: run.regionName(barred[0]), holder }));
+    } else if (barred.length > 0) close(run, order, "stopped", orderWords(ORDER_REASON_TEXTS.notAtWar, { holder, region: run.regionName(barred[0]) }));
+    else close(run, order, "done", ORDER_REASON_TEXTS.allHeld);
     return;
   }
   const named = new Set(wanted);
@@ -640,12 +642,12 @@ const taskOfTake = (run, order) => {
     rows.set(lead, row);
     entry.troop.sweepGoal = null;
     // (Each a little off its place behind the line, as it comes.)
-    const back = (row + STRAY * strayOf(order, entry.troop, "back")) * gap;
+    const back = (row + STRAY * strayOf(run, order, entry.troop, "back")) * gap;
     if (entry.along >= lead.along - back) {
       give(entry.troop, null, null);
       return;
     }
-    const aside = STRAY * strayOf(order, entry.troop, "across") * gap;
+    const aside = STRAY * strayOf(run, order, entry.troop, "across") * gap;
     const place = offsetBy(lead.troop.lng, lead.troop.lat, -back * fx + aside * fy, -back * fy - aside * fx, measure);
     give(entry.troop, atlas.regionAt(place[0], place[1]) >= 0 ? place : null, null);
   };
@@ -684,7 +686,7 @@ const taskOfAttack = (run, order) => {
     troop.task = { kind: "hunt", goal: [found.lng, found.lat], region: -1, regions: null, prey: found, forced: order.pace === "forced", trespass: order.trespass };
   }, scoped ? Infinity : HUNT_KM);
   if (any) order.state = "under-way";
-  else close(run, order, "done", "no enemy formation is left there to fight");
+  else close(run, order, "done", ORDER_REASON_TEXTS.noEnemyLeft);
 };
 
 // A formation given a way drawn on the map joins it where it already is. The war room draws the way from where the
@@ -745,7 +747,7 @@ const arrivals = (run) => {
       if ((goal && kmBetween(troop.lng, troop.lat, goal[0], goal[1], measure) > ARRIVED_KM) || (Array.isArray(then) && then.length > 0)) arrived = false;
     });
     if (order.kind === "move" || order.kind === "withdraw") {
-      if (arrived) close(run, order, "done", order.to || order.path || order.slots ? "arrived" : "nowhere was named to go to");
+      if (arrived) close(run, order, "done", order.to || order.path || order.slots ? ORDER_REASON_TEXTS.arrived : ORDER_REASON_TEXTS.nowhere);
       else order.state = "under-way";
     } else order.state = arrived ? "standing" : "under-way";
   }
@@ -754,11 +756,11 @@ const arrivals = (run) => {
 const taskOfMan = (run, order) => {
   const line = run.lines.find((other) => other.id === order.line);
   if (!line) {
-    close(run, order, "stopped", "the fortified line it was to man is not on the map");
+    close(run, order, "stopped", ORDER_REASON_TEXTS.noLine);
     return;
   }
   if (!run.relations.together(order.owner, line.owner)) {
-    close(run, order, "stopped", `the line is ${line.owner}'s`);
+    close(run, order, "stopped", orderWords(ORDER_REASON_TEXTS.othersLine, { owner: line.owner }));
     return;
   }
   order.troops.forEach((troop, index) => {
@@ -887,7 +889,7 @@ const formUp = (run) => {
       const { radius, angles } = rowOf(entry.troop.post.row);
       // (Each a little off its place round him, as it comes: never further in than contact, nor round past the
       // next place.)
-      const chance = (what) => 2 * drawFrom(`${prey.id}|${entry.troop.id}|${what}`) - 1;
+      const chance = (what) => 2 * drawFrom(`${run.seed}|${prey.id}|${entry.troop.id}|${what}`) - 1;
       const step = angles.length > 1 ? Math.abs(angles[1] - angles[0]) : gap / radius;
       const at = toward + angles[entry.troop.post.slot] + 0.4 * STRAY * step * chance("turn");
       const far = entry.troop.post.row === 0 ? radius * (1 - 0.5 * STRAY * Math.abs(chance("far"))) : radius + STRAY * gap * chance("far");
@@ -1014,6 +1016,9 @@ export const standApart = (run) => {
   }
 };
 
+// Whether two places ([lng, lat], or null) are the same place.
+const samePlace = (one, other) => one === other || (Array.isArray(one) && Array.isArray(other) && one[0] === other[0] && one[1] === other[1]);
+
 // The morning's reading of every order into tasks. Orders with nobody left under them are closed.
 export const assignTasks = (run) => {
   const { atlas, relations } = run;
@@ -1036,11 +1041,20 @@ export const assignTasks = (run) => {
     if (order.state !== "standing" && order.state !== "under-way") continue;
     order.troops = order.troops.filter((troop) => !troop.gone && troop.orderId === order.id);
     if (order.troops.length === 0) {
-      close(run, order, "stopped", "none of the formations it was given to is left under it");
+      close(run, order, "stopped", ORDER_REASON_TEXTS.noFormations);
       continue;
     }
+    // A take whose formations take no ground (a troop type of the scenario's of ground 0: troopTypes.js), whoever
+    // gave it and whenever it came to be so, is what they can do of it: an attack on the enemy in those regions. (Taken
+    // as given, it was never over: nothing it named was ever taken.) Among others that take ground they go with them.
+    // (Its notes say so: intent.js note.)
+    if (order.kind === "take" && order.troops.every((troop) => !(troop.brush > 0))) {
+      order.kind = "attack";
+      for (const troop of order.troops) troop.mode = "attack";
+      note(run, order, ORDER_NOTE_TEXTS.takesNoGround);
+    }
     // On the day it is given, each of its formations sets off when it is ready: not all at once.
-    if (order.troops.length > 1 && order.issued === today) for (const troop of order.troops) troop.wait = WAIT_MOST * drawFrom(`${order.id}|${troop.id}|wait`);
+    if (order.troops.length > 1 && order.issued === today) for (const troop of order.troops) troop.wait = WAIT_MOST * drawFrom(`${run.seed}|${order.id}|${troop.id}|wait`);
     if (order.kind === "take") taskOfTake(run, order);
     else if (order.kind === "attack") taskOfAttack(run, order);
     else if (order.kind === "move") taskOfPlace(run, order, "go");
@@ -1050,7 +1064,7 @@ export const assignTasks = (run) => {
     // An attack its formations are too weak to press is said so, once, and they stand.
     if ((order.kind === "take" || order.kind === "attack") && order.state === "under-way" && order.troops.every((troop) => troop.strength < ATTACK_STOP)) {
       for (const troop of order.troops) troop.task = STANDING;
-      close(run, order, "stopped", "its formations are too weak to go on attacking");
+      close(run, order, "stopped", ORDER_REASON_TEXTS.tooWeak);
     }
   }
   // One that is attacking, under no order, goes for the nearest of the enemy within reach of it. (One idle today has
@@ -1072,10 +1086,13 @@ export const assignTasks = (run) => {
   // Those conquering keep their rank and their room, and are pressed aside by strong defenders ahead (front.js).
   keepTheFront(run);
   // A broken formation falls back, whatever it was told: to one place, straight back where it can (front.js
-  // fallBackPlace), chosen once each time it breaks.
+  // fallBackPlace), chosen once each time it breaks. (Each time its refuge is another place: told by the place, not
+  // by the list it is kept in. A refuge is a region's own middle, the map's: a checkpoint copies it, and a run gone
+  // on with from one, told by the list, found its refuge another each time it was told the map's again, and chose
+  // its place anew where the run fought whole went on to the old one.)
   for (const troop of run.troops) {
     if (troop.gone || !troop.out) continue;
-    if (!troop.backTo || troop.backTo.refuge !== troop.refuge) troop.backTo = { refuge: troop.refuge, place: fallBackPlace(run, troop) };
+    if (!troop.backTo || !samePlace(troop.backTo.refuge, troop.refuge)) troop.backTo = { refuge: troop.refuge, place: fallBackPlace(run, troop) };
     troop.task = { kind: "back", goal: troop.backTo.place ?? null, region: -1, regions: null, prey: null, forced: false, trespass: true };
   }
   formUp(run);

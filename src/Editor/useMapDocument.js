@@ -13,11 +13,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { migrateDocumentOwners, OWNER_SCHEMA } from "./documentMigration.js";
 import { normalizeTagList } from "../runtime/countryTags.js";
 import { findPolityKey, renamePolityInDocument } from "../../server/polityRename.js";
+import { flagValueForStorage } from "../../server/flagSvg.js";
+import { drawableFlags, storableFlags } from "../runtime/flagDoor.js";
 import { mergeCityMarkers } from "./cityMarkers.js";
 import { mergePolityRoster } from "./polityRoster.js";
 import { withoutPolities } from "./scenarioPuppets.js";
 import { mergeStartingRelationEdit, rekeyStartingRelations, settleStartingRelationEdits, withoutStartingRelations } from "./scenarioStartingRelations.js";
-import { warGeographyOf } from "./warGeographyDoc.js";
+import { withSeaAirList, warGeographyOf } from "./warGeographyDoc.js";
 import {
   stageGovernmentEdit, rekeyGovernmentEdits, removeGovernmentEdits,
   settleGovernmentEditRows,
@@ -135,6 +137,10 @@ export const createDocument = ({ name = "Untitled Map", kind = "import-world" } 
     fortifications: [],
     climateZones: [],
     freezingRegions: [],
+    // The scenario's war settings as its world keeps them, null for none
+    // (warGeographyDoc.js): the Sea and air tab's harbour, water and airfield
+    // marks are kept in them.
+    warSettings: null,
   };
 };
 
@@ -162,7 +168,10 @@ export const openStoredDocument = (stored) => {
       // existed has neither key, and setColorOverride/setFlag spread the current
       // value.
       colorOverrides: doc.colorOverrides || {},
-      flags: doc.flags || {},
+      // A document opened from a file keeps its flags only as the flag door
+      // keeps one (runtime/flagDoor.js): an SVG cleaned, no address but a
+      // built-in flag's.
+      flags: storableFlags(doc.flags),
       tags: doc.tags || {},
       polities: doc.polities || {},
       units: Array.isArray(doc.units) ? doc.units : [],
@@ -243,17 +252,29 @@ export const useMapDocument = (initial) => {
     setSaveStatus("dirty");
   }, [setSaveStatus]);
 
-  // Set (or clear, with null) one country's flag. The value is an already
-  // downscaled PNG data URL — see flagImage.js; we never store the raw upload.
+  // Set (or clear, with null) one country's flag: the Workshop's one door for
+  // flags (a pick, a paste or import, a reviewed suggestion). An upload is an
+  // already downscaled PNG (flagImage.js); an SVG flag, a flag-creator design
+  // or one from anywhere else, is cleaned to the flag SVG policy as the game's
+  // own door cleans it (server/flagSvg.js). One that cannot be used is not set,
+  // and false says so.
   const setFlag = useCallback((country, dataUrl) => {
     const owner = String(country || "").trim();
-    if (!owner) return;
+    if (!owner) return false;
+    let value = dataUrl;
+    try {
+      value = dataUrl ? flagValueForStorage(dataUrl) : dataUrl;
+    } catch (error) {
+      console.warn(`[editor] the flag for ${owner} was not set:`, error?.message || error);
+      return false;
+    }
     setDoc((d) => {
       const next = { ...(d.flags || {}) };
-      if (dataUrl) next[owner] = dataUrl; else delete next[owner];
+      if (value) next[owner] = value; else delete next[owner];
       return { ...d, flags: next };
     });
     setSaveStatus("dirty");
+    return true;
   }, [setSaveStatus]);
 
   // Set (or clear) one country's tags. Note the .length check rather than the
@@ -320,6 +341,7 @@ export const useMapDocument = (initial) => {
       try {
         const renamed = renamePolityInDocument(d, from, to);
         const fromKey = findPolityKey(d.polities, from) || from;
+        queueMicrotask(() => setSaveStatus("dirty"));
         return {
           ...renamed,
           relations: rekeyStartingRelations(d.relations, fromKey, to),
@@ -332,7 +354,6 @@ export const useMapDocument = (initial) => {
         return d;
       }
     });
-    setSaveStatus("dirty");
   }, [setSaveStatus]);
 
   // Drops the first `count` logged renames once a scenario save has applied
@@ -497,6 +518,16 @@ export const useMapDocument = (initial) => {
     setDoc((d) => ({ ...d, freezingRegions: typeof updater === "function" ? updater(d.freezingRegions || []) : (updater || []) }));
     setSaveStatus("dirty");
   }, [setSaveStatus]);
+  // The sea and air marks, each list a value or an updater, kept in the war
+  // settings (warGeographyDoc.js withSeaAirList).
+  const setSeaMarks = useCallback((updater) => {
+    setDoc((d) => ({ ...d, warSettings: withSeaAirList(d.warSettings, "seaMarks", updater) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  const setAirfields = useCallback((updater) => {
+    setDoc((d) => ({ ...d, warSettings: withSeaAirList(d.warSettings, "airfields", updater) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
 
   const paintColors = useMemo(() => ({ ...colors, ...(doc.colorOverrides || {}) }), [colors, doc.colorOverrides]);
 
@@ -512,7 +543,8 @@ export const useMapDocument = (initial) => {
     basePalette: colors,
     colorOverrides: doc.colorOverrides || {},
     setColorOverride,
-    flags: doc.flags || {},
+    // As they may be drawn: every panel of the Workshop draws from this map.
+    flags: drawableFlags(doc.flags),
     setFlag,
     tags: doc.tags || {},
     setTags,
@@ -552,6 +584,11 @@ export const useMapDocument = (initial) => {
     setClimateZones,
     freezingRegions: doc.freezingRegions || NO_ROWS,
     setFreezingRegions,
+    warSettings: doc.warSettings ?? null,
+    seaMarks: Array.isArray(doc.warSettings?.seaMarks) ? doc.warSettings.seaMarks : NO_ROWS,
+    setSeaMarks,
+    airfields: Array.isArray(doc.warSettings?.airfields) ? doc.warSettings.airfields : NO_ROWS,
+    setAirfields,
     metadata: doc.metadata,
     basemap: doc.metadata.basemap,
     setBasemap,

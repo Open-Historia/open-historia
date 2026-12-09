@@ -165,7 +165,7 @@ export const stationsOf = (atlas, owner, { cities = [], holderOf } = {}) => {
   }
   if (stations.length === 0) {
     for (const region of atlas.regions) {
-      if (mine(region.index)) stations.push({ lng: region.at[0], lat: region.at[1], region: region.index, weight: Math.sqrt(Math.max(1, region.areaKm2)), name: region.name });
+      if (mine(region.index)) stations.push({ lng: region.at[0], lat: region.at[1], region: region.index, weight: Math.sqrt(Math.max(1, region.areaKm2)), name: region.name || region.id });
     }
   }
   stations.sort((one, other) => other.weight - one.weight || (one.name < other.name ? -1 : one.name > other.name ? 1 : one.region - other.region));

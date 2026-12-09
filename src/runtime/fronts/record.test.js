@@ -268,3 +268,30 @@ test("a saved side's troops are cut at a whole troop in either layout, and a sid
   assert.equal(kept.sides[0].length, 10, "ten members seated, not eight");
   assert.deepEqual(decodeTroops(kept.troops[0]).map((troop) => troop.owner), troops.map((troop) => troop.owner), "the stray letters are cut, the troops kept");
 });
+
+test("legacy front renaming reserves space for unique numeric suffixes at the name limit", () => {
+  const sides = [["Republic of Aland"], ["Democratic Autonomous Administration of the Eastern and Southern Territories of Borduria"]];
+  const plain = (sides[0][0] + " - " + sides[1][0] + " front").slice(0, 80).trim();
+  assert.equal(plain.length, 80);
+  const occupied = Array.from({ length: 8 }, (_, i) => battlefield({
+    name: plain.slice(0, 78).trimEnd() + " " + (i + 2), sides
+  }));
+  const world = {
+    battlefields: [battlefield({ name: plain.toUpperCase(), sides }), ...occupied,
+      battlefield({ name: "war-long-1", warId: "war-long-1", sides }),
+      battlefield({ name: "war-long-2", warId: "war-long-2", sides })],
+    units: [{ id: "u", committedTo: "WAR-LONG-1" }],
+    transports: [{ id: "t", battlefield: "war-long-2", embark: { battlefield: "war-long-1" } }]
+  };
+  const mended = withWarIdFrontsRenamed(world);
+  const names = mended.battlefields.map(row => row.name);
+  assert.equal(new Set(names.map(name => name.toLowerCase())).size, names.length);
+  assert.ok(names.every(name => name.length <= 80));
+  assert.ok(names.at(-2).endsWith(" 10"));
+  assert.ok(names.at(-1).endsWith(" 11"));
+  assert.equal(mended.units[0].committedTo, names.at(-2));
+  assert.equal(mended.transports[0].battlefield, names.at(-1));
+  assert.equal(mended.transports[0].embark.battlefield, names.at(-2));
+  assert.equal(normalizeBattlefields(mended.battlefields).length, names.length);
+  assert.equal(withWarIdFrontsRenamed(mended), mended);
+});

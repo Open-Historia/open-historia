@@ -239,7 +239,17 @@ export const playerFocusShortfall = (events, { focus, isPlayerEvent: playersEven
 export const actionNeedsEvent = (action) => asText(action?.kind) !== "chat" && !action?.unitRevert;
 
 export const settleOrders = (actions, events, { round } = {}) => {
-  const answered = new Set(asArray(events).flatMap((event) => asArray(event?.impacts?.actionIds)).map(asText).filter(Boolean));
+  // A citation still proves which order the event was about; it does not
+  // prove that a refused political consequence happened. Keep such orders
+  // queued. A separately reviewed fiscal outcome is settled by its own native
+  // transaction; never leave its paid Action queued for a second payment.
+  const cited = asArray(events);
+  const fiscalActions = new Set(asArray(actions).filter(action=>action?.fiscalIntent!==undefined).map(action=>asText(action.id)));
+  const fiscal = new Set(cited.filter(event=>fiscalActions.has(asText(event?.fiscalOutcome?.actionId)) && event?.fiscalOutcome?.actionId &&
+    asArray(event.impacts?.actionIds).includes(event.fiscalOutcome.actionId))
+    .map(event=>asText(event.fiscalOutcome.actionId)));
+  const answered = new Set(cited.flatMap(event=>asArray(event?.impacts?.actionIds)
+    .map(asText).filter(id=>id&&(event?.politicalOutcomeIncomplete!==true||fiscal.has(id)))));
   // The round an order was carried out in, so the advisor can tell an order it
   // just gave from one it gave months ago (repeatedOrder below).
   const stamp = Number.isInteger(round) ? { resolvedRound: round } : {};

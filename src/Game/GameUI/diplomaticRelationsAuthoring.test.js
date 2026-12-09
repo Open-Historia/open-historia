@@ -31,9 +31,9 @@ test("N022 stale pair, duplicates, malformed summaries and unresolved identities
  assert.equal(updated.relations[2].a,"Unknown");
 });
 test("N022 scenario Politics manager loads latest scenario and writes only relations",()=>{
- const library=readFileSync(new URL("./libraryBar.jsx",import.meta.url),"utf8");
+ const designer=readFileSync(new URL("./AdvancedScenarioDesigner.jsx",import.meta.url),"utf8");
  const panel=readFileSync(new URL("./DiplomaticRelationsAuthoringPanel.jsx",import.meta.url),"utf8");
- assert.match(library,/editorSection === "politics" && kind === "scenario"[\s\S]*?<DiplomaticRelationsAuthoringPanel/);
+ assert.match(designer,/diplomacyTab==="relations"&&<DiplomaticRelationsAuthoringPanel/);
  assert.match(panel,/Manage Diplomatic Relations/);assert.match(panel,/Search relationships/);assert.match(panel,/Filter by polity/);
  assert.match(panel,/loadScenarioDetails\(scenarioId\)/);
   assert.match(panel, /worldPatch:\s*\{\s*relations:\s*plan\.relations\s*\}/);

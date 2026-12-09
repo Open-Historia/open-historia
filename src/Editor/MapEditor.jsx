@@ -9,10 +9,11 @@
 // wired to the document state hook. Kept isolated from the game (its own React
 // tree, its own map instance) so it can't disturb the game's MapLibre map.
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import "ol/ol.css";
 import OlMap from "./OlMap.jsx";
+import { editorShortcutKey,editorShortcutBlocked,isEditorTextInput } from "../runtime/editorShortcutKey.js";
 import EditorSidebar, { SIDEBAR_WIDTH } from "./EditorSidebar.jsx";
 import EditorToolDock from "./EditorToolDock.jsx";
 import { selectedCountryFromMap } from "./selectedCountryFromMap.js";
@@ -31,6 +32,7 @@ import ReferencePanel from "./ReferencePanel.jsx";
 import FeatureManager from "./FeatureManager.jsx";
 import UnitsPanel from "./UnitsPanel.jsx";
 import UnitPopup from "./UnitPopup.jsx";
+import { startingUnitMovePatch } from "../runtime/startingUnitAuthoring.js";
 import ClipboardPanel from "./ClipboardPanel.jsx";
 import {
   buildClipboardPayload,
@@ -49,7 +51,7 @@ import MarkerPopup from "./MarkerPopup.jsx";
 import { isMapFeature, markerToFeature, newMapFeature } from "./mapFeatures.js";
 import { addRowStep, membershipStep, patchRowStep, removeRowStep, removeRowsStep, replaceRowsStep } from "./documentUndo.js";
 import WarMapPanel from "./WarMapPanel.jsx";
-import { WAR_LISTS, isWarTool, newClimateZone, newFortification, newTerrainArea, warGeographyOf } from "./warGeographyDoc.js";
+import { SEA_AIR_KINDS, SEA_AIR_TAB, SEA_AIR_TOOL, WAR_LISTS, WATER_MARK_KM, isWarTool, newClimateZone, newFortification, newSeaAirMark, newTerrainArea, warGeographyOf } from "./warGeographyDoc.js";
 import SearchBar from "./SearchBar.jsx";
 import BasemapPicker from "./BasemapPicker.jsx";
 import FlagPicker from "./FlagPicker.jsx";
@@ -79,6 +81,7 @@ import FmgPanel from "./fmg/FmgPanel.jsx";
 import SuggestionReviewPanel, { useSuggestionMarkup, useSuggestionReview } from "./SuggestionReviewPanel.jsx";
 import { checkFmgAvailable, generateFmgWorld } from "./fmg/fmgDriver.js";
 import { fmgToEditorSeed } from "./fmg/fmgImport.js";
+import { noteOpenEditor } from "../account/sync/openEditors.js";
 import { planGeneratedMapReplacement } from "./fmgReplacementPlan.js";
 import { generatedWorldReplacementId, settleGeneratedWorldReplacement } from "./scenarioWorldReplacement.js";
 import {
@@ -140,6 +143,15 @@ const WAR_TOOL_HINTS = {
   terrain: "Click to draw an area and double-click to finish (shift-drag draws freehand). Click an outline to pick an area, drag its points to reshape it, and press Delete to remove it.",
   fortification: "Click to draw a line and double-click to finish. Click a line to pick it, drag its points to reshape it, and press Delete to remove it.",
   climate: "Click to draw a zone and double-click to finish (shift-drag draws freehand). Click an outline to pick a zone, drag its points to reshape it, and press Delete to remove it.",
+};
+// The Sea and air tool's, by the kind of mark it places (warGeographyDoc.js SEA_AIR_KINDS).
+const SEA_AIR_TOOL_HINTS = {
+  harbour: "Click a coast to make a harbour there. Click a mark to pick it, and press Delete to remove it.",
+  "no-harbour": "Click a coast to take its harbours away. Click a mark to pick it, and press Delete to remove it.",
+  water: "Click to mark the water around the click navigable, as far as the size set in the panel. Click a mark to pick it, and press Delete to remove it.",
+  "not-water": "Click to mark the area around the click as no water for ships, as far as the size set in the panel. Click a mark to pick it, and press Delete to remove it.",
+  airfield: "Click the map to add an airfield there. Click a mark to pick it, and press Delete to remove it.",
+  "no-airfield": "Click a town to take its airfield away, with every other within 25 km. Click a mark to pick it, and press Delete to remove it.",
 };
 
 // review: a suggestion to review in this map (libraryBar.jsx, from the Suggested
@@ -222,6 +234,10 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const [hydrated, setHydrated] = useState(false);
   const hydratedRef = useRef(false);
   const [cityPopup, setCityPopup] = useState(null); // {id, x, y, isNew} — inline city editor
+  const deploymentHandled=useRef(false);
+  const [deploymentFocus,setDeploymentFocus]=useState("");
+  const [movingUnitId,setMovingUnitId]=useState("");
+  const [unitMoveError,setUnitMoveError]=useState("");
   const [unitPopup, setUnitPopup] = useState(null); // {id, x, y, isNew} — inline unit editor
   const [featureSelection, setFeatureSelection] = useState([]); // feature ids ticked in the Features panel or box-selected on the map
   const [customBg, setCustomBg] = useState(null); // live background applied to the map
@@ -269,13 +285,18 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   // where the suggestion says. Nothing is drawn again, so it happens at once,
   // and taking it back is the same call the other way round.
   const customBgRef = useRef(null);
-  customBgRef.current = customBg;
+  useLayoutEffect(() => {
+    customBgRef.current = customBg;
+  });
   // The war geography's terrain areas, fortified lines and climate zones move
   // with the regions, as the cities and units do (projectionConvert.js).
   const moveWarGeography = (from, to) => {
     d.setTerrainAreas((list) => moveWarShapes(list, from, to));
     d.setFortifications((list) => moveWarShapes(list, from, to));
     d.setClimateZones((list) => moveWarShapes(list, from, to));
+    // The sea and air marks too, each kept as { lng, lat } like a unit.
+    if (d.seaMarks.length) d.setSeaMarks((list) => moveUnits(list, from, to));
+    if (d.airfields.length) d.setAirfields((list) => moveUnits(list, from, to));
   };
   const convertForReview = useCallback((source, target, bounds = null) => {
     if (!api) return;
@@ -333,6 +354,32 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   useEffect(() => {
     if (hydrated && reviewSource) setOpenPanel("suggestions");
   }, [hydrated, reviewSource]);
+  const {units:deploymentUnits,setActiveTool:setDeploymentTool,activeTool:deploymentTool}=d;
+  useEffect(()=>{
+    const intent=initialMap?.deploymentIntent;
+    if(!hydrated||!api||!intent||reviewSource||deploymentHandled.current)return;
+    deploymentHandled.current=true;
+    setOpenPanel("units");
+    api.setLayerVisibility?.("units",true);
+    if(intent.mode==="place"){setDeploymentTool("unit");return;}
+    const unit=deploymentUnits.find(u=>u.id===intent.id);
+    if(!unit)return;
+    setDeploymentFocus(unit.id);
+    api.locateFeature?.([unit.lng,unit.lat]);
+    if(intent.mode==="move"){setMovingUnitId(unit.id);setDeploymentTool("unit");}
+  },[hydrated,api,initialMap,reviewSource,deploymentUnits,setDeploymentTool]);
+  useEffect(()=>{
+    if(movingUnitId&&(deploymentTool!=="unit"||openPanel!=="units")){
+      setMovingUnitId("");setUnitMoveError("");
+      if(deploymentTool==="unit")setDeploymentTool("select");
+    }
+  },[movingUnitId,deploymentTool,openPanel,setDeploymentTool]);
+  const startUnitMove=id=>{
+    if(!d.units.some(u=>u.id===id))return;
+    setUnitPopup(null);setMovingUnitId(id);setUnitMoveError("");d.setActiveTool("unit");
+    api?.setLayerVisibility?.("units",true);
+  };
+  const cancelUnitMove=()=>{setMovingUnitId("");setUnitMoveError("");d.setActiveTool("select");};
 
   // ---- the region clipboard: pieces of one map pasted into another ----------
   // The clipboard lives in regionClipboard.js (IndexedDB behind a module
@@ -355,7 +402,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const pastingClipboardRef = useRef(false);
   const removingAllUnitsRef = useRef(false);
   const liveClipboardContextRef = useRef({ api, d, pasteSimplified });
-  liveClipboardContextRef.current = { api, d, pasteSimplified };
+  useLayoutEffect(() => {
+    liveClipboardContextRef.current = { api, d, pasteSimplified };
+  });
   const pasteClipboard = async () => {
     if (pastingClipboardRef.current) return false;
     const confirmedClipboard = getRegionClipboard() || clipboard;
@@ -410,21 +459,22 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   };
   const clipboardKeysRef = useRef({ copy: copySelectionToClipboard, paste: pasteClipboard, canPaste: () => false });
-  clipboardKeysRef.current = {
-    copy: copySelectionToClipboard,
-    paste: pasteClipboard,
-    canPaste: () => Boolean(api && !pastingClipboardRef.current && (getRegionClipboard()?.regions?.features?.length || clipboardCount) > 0),
-  };
+  useLayoutEffect(() => {
+    clipboardKeysRef.current = {
+      copy: copySelectionToClipboard,
+      paste: pasteClipboard,
+      canPaste: () => Boolean(api && !pastingClipboardRef.current && (getRegionClipboard()?.regions?.features?.length || clipboardCount) > 0),
+    };
+  });
   useEffect(() => {
     // Ctrl/Cmd+C copies the selected regions, Ctrl/Cmd+V pastes — unless the
     // author is typing in a field, a modal dialog is open, or text is selected.
     const onKeyDown = (e) => {
-      if (hasOpenUiDialog()) return;
+      if (hasOpenUiDialog() || editorShortcutBlocked(e)) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      const key = e.key.toLowerCase();
+      const key = editorShortcutKey(e);
       if (key !== "c" && key !== "v") return;
-      const active = document.activeElement;
-      if (active && (/^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName) || active.isContentEditable)) return;
+      if (isEditorTextInput(e.target) || isEditorTextInput(document.activeElement)) return;
       if (key === "c") {
         if (String(window.getSelection?.()?.toString() || "").length) return;
         if (clipboardKeysRef.current.copy()) e.preventDefault();
@@ -489,10 +539,49 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const workingOnWar = (kind) => d.activeTool === kind || (openPanel === "war" && warTab === kind);
   // Picking one of the war tools opens the War map panel on its tab.
   useEffect(() => {
-    if (!isWarTool(d.activeTool)) return;
-    setWarTab(d.activeTool);
+    if (!isWarTool(d.activeTool) && d.activeTool !== SEA_AIR_TOOL) return;
+    setWarTab(d.activeTool === SEA_AIR_TOOL ? SEA_AIR_TAB : d.activeTool);
     setOpenPanel("war");
   }, [d.activeTool]);
+
+  // ---- the sea and air marks (warGeographyDoc.js) --------------------------
+  // Kept in the document's war settings: harbours placed and taken away, areas
+  // of water marked navigable or not (warSettings.seaMarks), airfields added
+  // and taken away (warSettings.airfields). The mark picked ({ list, id } or
+  // null), the kind the Sea and air tool places, and the size it gives an area
+  // of water. Placing and removing a mark is a step on the map's undo stack;
+  // what the panel changes about one is made as it is typed, as the other
+  // tabs' edits are.
+  const [seaAirSelection, setSeaAirSelection] = useState(null);
+  const [seaAirKind, setSeaAirKind] = useState("harbour");
+  const [waterMarkKm, setWaterMarkKm] = useState(WATER_MARK_KM);
+  const seaAirSetters = { seaMarks: d.setSeaMarks, airfields: d.setAirfields };
+  const seaAirRows = { seaMarks: d.seaMarks, airfields: d.airfields };
+  const pickSeaAirMark = (choice) => {
+    setSeaAirSelection(choice);
+    if (!choice) return;
+    setWarTab(SEA_AIR_TAB);
+    setOpenPanel("war");
+  };
+  const placeSeaAirMark = (point) => {
+    const list = SEA_AIR_KINDS[seaAirKind]?.list;
+    if (!list) return null;
+    const row = newSeaAirMark(newId(list === "airfields" ? "airfield" : "sea"), seaAirKind, point, waterMarkKm);
+    const step = addRowStep(seaAirSetters[list], row);
+    setSeaAirSelection({ list, id: row.id });
+    return step;
+  };
+  const removeSeaAirMark = (list, id) => {
+    if (!seaAirSetters[list]) return null;
+    const step = removeRowStep(seaAirRows[list], seaAirSetters[list], id);
+    setSeaAirSelection((current) => (current?.list === list && current.id === id ? null : current));
+    return step;
+  };
+  // A mark picked is gone once an undo or a delete takes it away.
+  const seaAirPickedRow = seaAirSelection ? (seaAirRows[seaAirSelection.list] || []).find((row) => row.id === seaAirSelection.id) : null;
+  useEffect(() => {
+    if (seaAirSelection && !seaAirPickedRow) setSeaAirSelection(null);
+  }, [seaAirSelection, seaAirPickedRow]);
   // Water regions marked or unmarked Can freeze (the region inspector), one
   // undo step each time.
   const setRegionsFreezing = (ids, on) => {
@@ -880,6 +969,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     fortifications: d.fortifications,
     climateZones: d.climateZones,
     freezingRegions: d.freezingRegions,
+    // The scenario's war settings, its sea and air marks in them (warGeographyDoc.js).
+    warSettings: d.warSettings,
     // Without this the marker never persists, so a document migrates on every open,
     // forever — and, far worse, a document saved after being migrated still reads
     // as legacy to everything downstream.
@@ -990,6 +1081,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     const note = await cleanBorders({ mode });
     let canonicalSaved = false;
     try {
+      const d = dRef.current;
       const authoringOps = polityAuthoringOpsRef.current.slice();
       const startingRelationEdits = d.relationEdits.slice();
       const actorGovernmentEdits = d.actorGovernmentEdits.slice();
@@ -1099,6 +1191,11 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     docIdRef.current = id;
     setDocId(id);
   };
+  // Sync never writes under the map open here (account/sync/openEditors.js).
+  useEffect(() => {
+    noteOpenEditor("workshop", docId);
+    return () => noteOpenEditor("workshop", null);
+  }, [docId]);
   // d.editCount() when the document last matched what is stored.
   const savedEditsRef = useRef(0);
   // Why the last save failed (the store's own words), for the "Save failed"
@@ -1144,17 +1241,19 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   };
   const attemptSaveRef = useRef(attemptSave);
-  attemptSaveRef.current = attemptSave;
   const runSaveRef = useRef(null);
-  if (!runSaveRef.current) runSaveRef.current = createSaveRunner(() => attemptSaveRef.current());
   const saveNow = () => runSaveRef.current();
 
   // The unload/visibility listeners below are registered once, so a closure would
   // freeze whatever the document was at that moment and flush THAT on the way out
   // — the same stale-closure bug the autosave effect above documents, except its
-  // victim is the user's last edits. Refs re-point every render instead.
+  // victim is the user's last edits. Refs re-point after every commit instead.
   const dRef = useRef(d);
-  dRef.current = d;
+  useLayoutEffect(() => {
+    attemptSaveRef.current = attemptSave;
+    if (!runSaveRef.current) runSaveRef.current = createSaveRunner(() => attemptSaveRef.current());
+    dRef.current = d;
+  });
 
   // Country creation/rename is a single authoring transaction across the
   // canonical document and the native region source. Every prospective
@@ -1282,7 +1381,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   };
   const saveNowRef = useRef(saveNow);
-  saveNowRef.current = saveNow;
+  useLayoutEffect(() => {
+    saveNowRef.current = saveNow;
+  });
 
   // The two files the Documents menu writes: the document, map and all, and
   // the game's seed. The id is read from the ref because a first autosave can
@@ -1379,7 +1480,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       confirm: (text) => confirmDialog(text, { danger: true, confirmLabel: "Continue" }),
       question,
     });
-    if (ok) await runSaveRef.current.idle();
+    if (ok) await runSaveRef.current?.idle();
     return ok;
   };
 
@@ -1595,6 +1696,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         type: String(u.type || "infantry"),
         // One of the scenario's own unit types, by its id (runtime/unitTypes.js).
         ...(String(u.unitType || "").trim() ? { unitType: String(u.unitType).trim() } : {}),
+        // An air unit put on a ship's deck: that naval unit's id (exportPreset.js).
+        ...(String(u.type || "") === "air" && String(u.deck || "").trim() ? { deck: String(u.deck).trim() } : {}),
         ownerCode: String(u.ownerCode || ""),
         lng: Number(u.lng),
         lat: Number(u.lat),
@@ -1893,6 +1996,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     </div>
   ) : isWarTool(d.activeTool) ? (
     <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.7))" }}>{WAR_TOOL_HINTS[d.activeTool]}</div>
+  ) : d.activeTool === SEA_AIR_TOOL ? (
+    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.7))" }}>{SEA_AIR_TOOL_HINTS[seaAirKind]}</div>
   ) : d.activeTool === "select" ? (
     <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.7))" }}>Click a region to select it, Shift-click to add more, and double-click to select its whole polity.</div>
   ) : d.activeTool === "region-box" ? (
@@ -1976,11 +2081,22 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           return step;
         }}
         onUnitCreate={({ pixel, ...partial }) => {
+          if(movingUnitId){
+            const patch=startingUnitMovePatch(partial.lng,partial.lat);
+            if(!patch){setUnitMoveError("Choose a valid map position.");return;}
+            const step=patchRowStep(d.units,d.setUnits,movingUnitId,patch);
+            if(step)api?.pushStep?.(step);
+            cancelUnitMove();
+            return;
+          }
           const id = newId("unit");
           d.setUnits((list) => [...list, { id, name: "New unit", type: "infantry", strength: 100, composition: "", note: "", ...partial }]);
           setUnitPopup({ id, x: pixel?.[0] ?? 80, y: pixel?.[1] ?? 80, isNew: true });
         }}
-        onUnitEdit={({ id, pixel }) => setUnitPopup({ id, x: pixel[0], y: pixel[1], isNew: false })}
+        onUnitEdit={({ id, pixel }) => {
+          if(movingUnitId){setUnitMoveError("Choose an empty point on the map for the new position.");return;}
+          setUnitPopup({ id, x: pixel[0], y: pixel[1], isNew: false });
+        }}
         onUnitRemove={(id) => {
           const step = removeRowStep(d.units, d.setUnits, id);
           setUnitPopup((p) => (p?.id === id ? null : p));
@@ -2004,6 +2120,12 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         onWarShapeCreate={createWarShape}
         onWarShapeChange={changeWarShape}
         onWarShapeRemove={removeWarShape}
+        seaMarks={d.seaMarks}
+        airfields={d.airfields}
+        seaAirSelection={seaAirPickedRow ? seaAirSelection : null}
+        onSeaAirSelect={pickSeaAirMark}
+        onSeaAirPlace={placeSeaAirMark}
+        onSeaAirRemove={removeSeaAirMark}
         onReferenceSnapped={() => setRefImage((current) => (current ? { ...current, locked: true } : current))}
         scaleLine={shownScale}
         scaleLabel={shownScaleLabel}
@@ -2023,8 +2145,10 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           tab={warTab}
           onTab={(kind) => {
             setWarTab(kind);
-            // Drawing goes on with the new tab's kind of shape.
-            if (isWarTool(d.activeTool)) d.setActiveTool(kind);
+            // Drawing goes on with the new tab's kind of shape; placing marks
+            // stops with their tab, and is never what drawing turns into.
+            if (d.activeTool === SEA_AIR_TOOL) d.setActiveTool("select");
+            else if (isWarTool(d.activeTool)) d.setActiveTool(kind === SEA_AIR_TAB ? "select" : kind);
           }}
           terrainAreas={d.terrainAreas}
           fortifications={d.fortifications}
@@ -2052,9 +2176,28 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           owners={polityChoices}
           groupNames={Object.keys(normalizeGroups(d.groups)).sort((a, b) => a.localeCompare(b))}
           freezingCount={freezingCount}
+          seaMarks={d.seaMarks}
+          airfields={d.airfields}
+          setSeaMarks={d.setSeaMarks}
+          setAirfields={d.setAirfields}
+          seaAirSelection={seaAirPickedRow ? seaAirSelection : null}
+          onSeaAirPick={(choice) => {
+            pickSeaAirMark(choice);
+            const row = choice ? (seaAirRows[choice.list] || []).find((entry) => entry.id === choice.id) : null;
+            if (row) api?.locateFeature?.([row.lng, row.lat]);
+          }}
+          onSeaAirLocate={(row) => api?.locateFeature?.([row.lng, row.lat])}
+          onSeaAirRemove={(list, id) => {
+            const step = removeSeaAirMark(list, id);
+            if (step) api?.pushStep(step);
+          }}
+          seaAirKind={seaAirKind}
+          onSeaAirKind={setSeaAirKind}
+          waterMarkKm={waterMarkKm}
+          onWaterMarkKm={setWaterMarkKm}
           onClose={() => {
             setOpenPanel(null);
-            if (isWarTool(d.activeTool)) d.setActiveTool("select");
+            if (isWarTool(d.activeTool) || d.activeTool === SEA_AIR_TOOL) d.setActiveTool("select");
           }}
         />
       )}
@@ -2227,6 +2370,11 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         <UnitsPanel
           units={d.units}
           unitTypes={initialMap?.unitTypes ?? []}
+          initialFocused={deploymentFocus}
+          movingId={movingUnitId}
+          moveError={unitMoveError}
+          onMove={startUnitMove}
+          onCancelMove={cancelUnitMove}
           polityName={(key) => String(d.polities?.[key]?.name || key || "")}
           activeTool={d.activeTool}
           setActiveTool={d.setActiveTool}
@@ -2358,6 +2506,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           isNew={unitPopup.isNew}
           polities={polityChoices}
           unitTypes={initialMap?.unitTypes ?? []}
+          units={d.units}
           onChange={(patch) => d.setUnits((list) => list.map((u) => (u.id === unitPopup.id ? { ...u, ...patch } : u)))}
           onDelete={() => {
             d.setUnits((list) => list.filter((u) => u.id !== unitPopup.id));
@@ -2477,7 +2626,10 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         open={basemapPickerOpen}
         onClose={() => setBasemapPickerOpen(false)}
         onUpload={uploadBasemap}
-        currentVectorGeojson={normalizeBackground(customBg)?.kind === "vector" ? normalizeBackground(customBg).geojson : null}
+        currentVectorGeojson={basemapPickerOpen ? (() => {
+          const normalized = normalizeBackground(customBg);
+          return normalized?.kind === "vector" ? normalized.geojson : null;
+        })() : null}
         maps={scenarioMapList}
         onAddBuiltin={addBuiltinToMaps}
         onAddLibrary={addLibraryToMaps}

@@ -33,7 +33,10 @@ test("flags in the Country drawer and region popup show the whole image without 
 
 test("custom index metrics share the section grid and keep scenario order", () => {
   assert.match(stats, /definition\.sections[\s\S]*?sections\.map\(\(section, sectionIndex\)/);
-  assert.match(stats, /section\.stats\.map\(\(stat\) => \(\s*<CustomStatCard/);
+  // Every authored row retains its place; only its value source differs.
+  assert.match(stats, /section\.stats\.map\(\(stat\) => \{/);
+  assert.match(stats, /resolveNationalStatReading\(stat, sheet\)/);
+  assert.match(stats, /return <CustomStatCard key=\{stat\.key\} stat=\{stat\} value=\{reading \? reading\.value : values\[stat\.key\]\} displayCurrency=\{displayCurrency\}/);
   assert.match(stats, /if \(stat\.kind === "index"\) \{\s*return <IndexMetricCard/);
   assert.doesNotMatch(stats, /stat\.kind === "index"[\s\S]{0,160}gridColumn: "1 \/ -1"/);
 });

@@ -1,18 +1,24 @@
 // Run: node --test src/runtime/forces/naval.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COMMAND_KM, FLEET_KM, SUNK_AT } from "./constants.js";
+import { armsReader, navyOf } from "./arms.js";
+import { SUNK_AT } from "./constants.js";
 import { kmBetween } from "./globe.js";
-import { admiralty } from "./admiralty.js";
-import { fleetCourse, navyKinds } from "./naval.js";
+import { jointStaff } from "./jointStaff.js";
+import { fleetCourse } from "./naval.js";
 import { harboursOf } from "./sealanes.js";
 import { seaMoved } from "./supply.js";
 import { normalizeWorldState } from "../gameState.js";
+import { normalizeUnitTypes } from "../unitTypes.js";
 import { beginForces } from "./begin.js";
 import { applyForcesOp, atWarWith } from "./ops.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
 import { forceOrderLine, readForceOrder } from "../forceOrders.js";
-import { war, worldOf } from "./testKit.js";
+import { armsOfEra, war, worldOf } from "./testKit.js";
+
+// What an old save of an age fought with, as unit types (runtime/unitTypeSets.js): the figures these tests fight with.
+const typesOf = (era) => armsOfEra(era).types;
+const capital = (era) => armsReader(typesOf(era)).seaRole("capital", "");
 
 const legend = { A: "Aland", I: "Isla", B: "Borduria" };
 // Aland in the west, Isla across a sea of eight squares (a degree each: some 550 km at 52 degrees north).
@@ -29,10 +35,12 @@ test("a fleet's course goes over open water, and round the land where the land i
   assert.deepEqual(open, [world.place(3, 0), world.place(3, 4)]);
 });
 
-test("a navy is raised in its era's shares", () => {
-  assert.deepEqual(navyKinds(4, 2).sort(), ["battleline", "escorts", "submarines", "transports"].sort());
-  assert.ok(!navyKinds(10, 1).includes("submarines"), "no submarines before steam");
-  assert.equal(navyKinds(10, 3).length, 10);
+test("a navy is raised of its country's sea types, in their shares; a scenario with none has no navy", () => {
+  const roles = (era, count) => navyOf(armsReader(typesOf(era)), "Aland", count).map((type) => type.role);
+  assert.deepEqual(roles(2, 4).sort(), ["capital", "escort", "submarine", "transport"]);
+  assert.ok(!roles(1, 10).includes("submarine"), "an age of sail's save has no submarine type");
+  assert.equal(roles(3, 10).length, 10);
+  assert.deepEqual(navyOf(armsReader([]), "Aland", 6), []);
 });
 
 test("hostile fleets in contact are brought to battle: the weaker side loses more, breaks off for port or goes down", () => {
@@ -73,7 +81,7 @@ test("a fleet blockading an island presses on it, a share of its coast closed ea
   // Its station is off Isla's coast.
   const station = result.fleet(fleets[0].id);
   const harbours = harboursOf(world.atlas).nodes.filter((node) => node.region >= 0 && world.map.owners.get(world.atlas.regions[node.region].id) === "Isla");
-  assert.ok(harbours.some((node) => kmBetween(node.lng, node.lat, station.lng, station.lat) < COMMAND_KM[2]), "it lies off Isla's coast");
+  assert.ok(harbours.some((node) => kmBetween(node.lng, node.lat, station.lng, station.lat) < capital(2).seesShips), "it lies off Isla's coast");
 });
 
 test("supply by sea comes only through a coast its side keeps open: an army overseas starves when the enemy commands the water", () => {
@@ -224,23 +232,23 @@ test("troops crossing the sea unescorted are cut up by an enemy fleet; escorted,
   assert.ok(alone.result.seas.log.some((entry) => entry.k === "convoy"));
 });
 
-test("a country nobody plays orders its fleets: the stronger seeks battle, the weaker keeps its own waters, submarines raid", () => {
+test("a country nobody plays orders its fleets from its joint staff's look: the stronger seeks battle, the weaker keeps its own waters, submarines raid", () => {
   const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
   const big = [world.fleet("Aland", 0, 2), world.fleet("Aland", 1, 2), world.fleet("Aland", 2, 2, { kind: "submarines" })];
   const small = world.fleet("Isla", 1, 9, { strength: 50 });
   const run = world.begin();
-  // (The admiralties' orders of the first morning, before anybody sails.)
-  admiralty(run);
+  // (The joint staffs' orders of the first morning, before anybody sails, from what each side has found.)
+  run.step();
   const order = (id) => run.fleets.find((ship) => ship.id === id).order;
   assert.equal(order(big[0].id).kind, "attack");
   assert.equal(order(big[2].id).kind, "blockade");
   assert.equal(order(big[2].id).against, "Isla");
-  assert.equal(order(small.id).kind, "patrol");
+  assert.ok(["patrol", "port"].includes(order(small.id).kind), "the weaker keeps its own waters");
   // A player's own fleets are his: none is ordered.
   const played = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
   const mine = played.fleet("Aland", 1, 2);
   const playedRun = played.begin({ players: ["Aland"] });
-  admiralty(playedRun, { played: new Set(["aland"]) });
+  jointStaff(playedRun, { played: { sea: new Set(["aland"]), air: new Set(["aland"]) } });
   assert.equal(playedRun.fleets.find((ship) => ship.id === mine.id).order, null);
 });
 
@@ -253,7 +261,7 @@ test("fleets, their orders and those aboard are kept between turns, with their w
   const kept = first.fleet(fleet.id);
   assert.equal(kept.order.kind, "sail");
   assert.ok(kept.lng > world.place(1, 2)[0], "it sailed east");
-  assert.ok(kmBetween(...world.place(1, 2), kept.lng, kept.lat) <= FLEET_KM[1] * 1.01, "no further than a day's sailing");
+  assert.ok(kmBetween(...world.place(1, 2), kept.lng, kept.lat) <= capital(1).pace * 1.01, "no further than a day's sailing");
   assert.ok(first.forces.tracks.t[fleet.id], "its way is kept for the replay");
   world.forces = first.forces;
   const second = world.run(4);
@@ -261,14 +269,16 @@ test("fleets, their orders and those aboard are kept between turns, with their w
   assert.ok(kmBetween(there.lng, there.lat, ...world.place(1, 8)) < 10, "the next turn it got there");
 });
 
-test("the story's naval lines are read whole, in any order of aim and kind, and written back the same", () => {
+test("the story's naval lines are read whole, the type of ship by the scenario's own name for it, and written back the same", () => {
   assert.deepEqual(readForceOrder("fleet~Germany~4~sea: North Sea~blockade"), { op: "fleet", country: "Germany", count: 4, aim: "blockade", place: "sea: North Sea" });
-  assert.deepEqual(readForceOrder("fleet~Germany~all~submarines~sea: North Sea~blockade"), { op: "fleet", country: "Germany", count: 0, aim: "blockade", place: "sea: North Sea", kind: "submarines" });
+  assert.deepEqual(readForceOrder("fleet~Germany~all~sea: North Sea~blockade~Type VII U-boat"), { op: "fleet", country: "Germany", count: 0, aim: "blockade", place: "sea: North Sea", kind: "Type VII U-boat" });
   assert.deepEqual(readForceOrder("fleet~Germany~2~sea: North Sea"), { op: "fleet", country: "Germany", count: 2, aim: "patrol", place: "sea: North Sea" });
-  assert.deepEqual(readForceOrder("fleet~Germany~3~city: Kiel~build~U-boats"), { op: "fleet", country: "Germany", count: 3, aim: "build", place: "city: Kiel", kind: "submarines" });
+  assert.deepEqual(readForceOrder("fleet~Germany~3~city: Kiel~build~U-boats"), { op: "fleet", country: "Germany", count: 3, aim: "build", place: "city: Kiel", kind: "U-boats" });
+  assert.deepEqual(readForceOrder("fleet~Germany~2~~build~Submarines"), { op: "fleet", country: "Germany", count: 2, aim: "build", kind: "Submarines" });
+  assert.deepEqual(readForceOrder("fleet~Germany~all~port"), { op: "fleet", country: "Germany", count: 0, aim: "port" });
   assert.deepEqual(readForceOrder("land~Germany~10~region: Normandy"), { op: "land", country: "Germany", count: 10, place: "region: Normandy" });
   assert.equal(readForceOrder("land~Germany~10"), null, "a landing says where");
-  assert.equal(forceOrderLine(readForceOrder("fleet~Germany~all~submarines~sea: North Sea~blockade")), "fleet~Germany~all~sea: North Sea~blockade~submarines");
+  assert.equal(forceOrderLine(readForceOrder("fleet~Germany~all~sea: North Sea~blockade~Submarines")), "fleet~Germany~all~sea: North Sea~blockade~Submarines");
 });
 
 test("the story's fleet lines are carried out: fleets sent to blockade, to patrol a sea it names, ships laid down; a landing taken", () => {
@@ -279,7 +289,7 @@ test("the story's fleet lines are carried out: fleets sent to blockade, to patro
   const run = world.begin();
   const played = new Set();
   const order = (line) => carryOutStoryOrder(run, line, { played });
-  assert.deepEqual(order("fleet~Aland~1~submarines~country: Isla~blockade"), { done: true, sent: 1 });
+  assert.deepEqual(order("fleet~Aland~1~country: Isla~blockade~Submarines"), { done: true, sent: 1 });
   const sub = run.fleets.find((ship) => ship.id === fleets[1].id);
   assert.equal(sub.order.kind, "blockade");
   assert.equal(sub.order.against, "Isla");
@@ -290,7 +300,7 @@ test("the story's fleet lines are carried out: fleets sent to blockade, to patro
   assert.deepEqual(line.order.to, [25.5, 50.5]);
   assert.equal(line.order.sea, "Narrow Sea");
   assert.equal(order("fleet~Aland~2~city: Atlantis~patrol").done, false, "a place the map has not");
-  assert.deepEqual(order("fleet~Aland~2~region: Aland 1-1~build~escorts"), { done: true, laid: 2 });
+  assert.deepEqual(order("fleet~Aland~2~region: Aland 1-1~build~Cruisers and destroyers"), { done: true, laid: 2 });
   assert.equal(run.yards.length, 2);
   const landing = order(`land~Aland~2~region: Isla 1-10`);
   assert.equal(landing.done, true);
@@ -309,7 +319,7 @@ test("the story's fleet lines are carried out: fleets sent to blockade, to patro
   assert.ok(run.log.filter((entry) => entry.k === "landed").length >= 2);
   assert.ok(run.ground.has(target) || run.holders.holder(target) === "Aland", "and took ground there");
   const result = run.result();
-  assert.deepEqual(result.forces.yards.map((entry) => entry.kind), ["escorts", "escorts"], "the ships laid down are building");
+  assert.deepEqual(result.forces.yards.map((entry) => entry.kind), ["escort", "escort"], "the ships laid down are building");
 });
 
 test("the war room commands the player's own fleets: an order, a blockade only of an enemy, a landing the engine carries out, ships laid down", () => {
@@ -319,7 +329,7 @@ test("the war room commands the player's own fleets: an order, a blockade only o
   // (Too weak to come out: it keeps its own waters.)
   const theirs = world.fleet("Isla", 1, 11, { strength: 30 });
   const troops = [world.stand("Aland", 0, 1), world.stand("Aland", 1, 1)];
-  const ask = (op) => applyForcesOp(world.forces, op, { player: "Aland", date: "d0", era: 2, atWar: atWarWith(world.wars, "Aland") });
+  const ask = (op) => applyForcesOp(world.forces, op, { player: "Aland", date: "d0", unitTypes: typesOf(2), atWar: atWarWith(world.wars, "Aland") });
   assert.equal(ask({ op: "fleet", fleets: [theirs.id], order: { kind: "port" } }).error, "None of your fleets was picked out.");
   assert.equal(ask({ op: "fleet", fleets: [mine.id], order: { kind: "blockade", against: "Borduria" } }).error, "You are at war with no such country.");
   const blockade = ask({ op: "fleet", fleets: [mine.id], order: { kind: "blockade", against: "Isla" } });
@@ -329,8 +339,9 @@ test("the war room commands the player's own fleets: an order, a blockade only o
   world.forces = landing.forces;
   assert.equal(world.forces.fleets.find((fleet) => fleet.id === mine.id).order.kind, "escort");
   assert.deepEqual(world.forces.fleets.find((fleet) => fleet.id === transport.id).order.carry, troops.map((troop) => troop.id));
-  const built = ask({ op: "build", kind: "submarines", count: 2 });
-  assert.equal(built.forces.yards.length, 2);
+  const built = ask({ op: "build", kind: "Submarines", count: 2 });
+  assert.deepEqual(built.forces.yards.map((entry) => [entry.kind, entry.unitType, entry.days]), [["submarine", "submarines", 240], ["submarine", "submarines", 240]], "by the scenario's name for the type, in its type's days");
+  assert.equal(ask({ op: "build", kind: "Dreadnought", count: 1 }).error, "Your country builds no such ship.");
   // The landing is carried out when time next passes: the shore found, the troops aboard, put ashore in Isla.
   const result = world.run(12);
   assert.ok(result.run.log.filter((entry) => entry.k === "landed").length >= 2, "they were landed");
@@ -352,19 +363,69 @@ test("an old save's land units and fleets are carried over once: the units as fo
   // Read again, it is the same: nothing is lost or carried twice.
   assert.deepEqual(normalizeWorldState(saved).formerUnits, saved.formerUnits);
   const holderOf = (region) => world.map.owners.get(world.atlas.regions[region].id) ?? "";
-  const began = beginForces({ world: saved, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2, navies: true });
+  const began = beginForces({ world: saved, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2, navies: true, unitTypes: typesOf(2) });
   const army = began.forces.formations.find((formation) => formation.name === "1st Army");
   assert.ok(army && army.owner === "Aland" && army.strength === 80, "the army is a formation");
   const fleet = began.forces.fleets.find((entry) => entry.name === "Home Fleet");
-  assert.deepEqual([fleet.owner, fleet.kind, fleet.strength, fleet.order.kind], ["Aland", "escorts", 70, "patrol"]);
+  // (What its ships were was a line of free text, "destroyers": no word of it is matched. It is of its country's capital ships.)
+  assert.deepEqual([fleet.owner, fleet.kind, fleet.unitType, fleet.strength, fleet.order.kind], ["Aland", "capital", "battleships", 70, "patrol"]);
+  assert.ok(began.forces.fleets.every((entry) => entry.unitType), "every fleet is of a type of the scenario's");
   assert.ok(fleet.port, "with a port of its country's");
   // Isla, which had no fleet, is given the navy it keeps in peace; Aland, which had one, is given none more.
   assert.ok(began.forces.fleets.some((entry) => entry.owner === "Isla"));
   assert.equal(began.forces.fleets.filter((entry) => entry.owner === "Aland").length, 1);
   assert.deepEqual([...began.forces.navies].sort(), ["Aland", "Isla"]);
   // Begun again from what it made, nothing more is made.
-  const again = beginForces({ world: { ...saved, forces: began.forces, formerUnits: [] }, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2, navies: true });
+  const again = beginForces({ world: { ...saved, forces: began.forces, formerUnits: [] }, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2, navies: true, unitTypes: typesOf(2) });
   assert.equal(again.forces.fleets.length, began.forces.fleets.length);
   // Without navies none is made.
   assert.equal(beginForces({ world: saved, atlas: world.atlas, holderOf, weightOf: () => 4, era: 2 }).forces.fleets.length, 0);
+});
+
+test("a transport lands on the beach the sea leads to from where it is, and one laden with nowhere to go turns back and lands them in port", () => {
+  // Borduria's south-eastern region has a shore on the lake and one on the ocean; Aland's transport is on the ocean.
+  const lake = ["~~~~~~~~~~~~", "~AAAAABBBBB~", "~AA~~~~~~BB~", "~AA~~~~~~BB~", "~AAAAABBBBB~", "~~~~~~~~~~~~"];
+  const world = worldOf({ layout: lake, legend, step: 1, wars: [war("Aland", "Borduria")] });
+  const ship = world.fleet("Aland", 0, 1, { kind: "transport" });
+  const troop = world.stand("Aland", 1, 1);
+  const run = world.begin();
+  run.landTroops("Aland", { troops: [run.troops.find((entry) => entry.id === troop.id)], region: world.region(4, 6), by: "player", escorts: 0 });
+  let landed = -1;
+  for (let day = 0; day < 12 && landed < 0; day += 1) {
+    run.step();
+    const formation = run.troops.find((entry) => entry.id === troop.id);
+    if (!formation.aboard && formation.region >= 0 && run.fleets.find((entry) => entry.id === ship.id).order?.kind === "port") landed = day;
+  }
+  assert.ok(landed >= 0, "landed from the ocean, not left aboard off the lake shore");
+  // A save's transport stopped at sea with troops aboard: it makes for its port and puts them ashore there.
+  const stuck = worldOf({ layout: lake, legend, step: 1 });
+  const port = stuck.place(0, 2);
+  const laden = stuck.fleet("Aland", 0, 6, { kind: "transport", port });
+  const aboard = stuck.stand("Aland", 1, 1);
+  const kept = stuck.forces.fleets.find((entry) => entry.id === laden.id);
+  kept.cargo = [aboard.id];
+  kept.order = { kind: "transport", by: "player", landing: stuck.id(4, 6), carry: [aboard.id], sailed: true, to: stuck.place(3, 4), state: "stopped", reason: "no sea leads there from where it is" };
+  const after = stuck.begin();
+  for (let day = 0; day < 12; day += 1) after.step();
+  const formation = after.troops.find((entry) => entry.id === aboard.id);
+  assert.ok(!formation.aboard && formation.region >= 0, `ashore again in its port (${formation.region}, aboard ${formation.aboard})`);
+  assert.equal(after.fleets.find((entry) => entry.id === laden.id).cargo.length, 0);
+});
+
+test("a ship of a type with a range keeps within it of a harbour its side holds: a galley does not cross an ocean", () => {
+  const galleys = normalizeUnitTypes([{ name: "Galley", base: "naval", role: "capital", pace: 200, range: 200, share: 1, weapons: [{ hits: "ships", power: 1, reach: 1 }], sees: { ships: 30 } }]);
+  const sail = (col) => {
+    const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+    const fleet = world.fleet("Aland", 1, 2, { unitType: galleys[0].id, kind: "capital", port: world.place(1, 2) });
+    world.forces.fleets.find((entry) => entry.id === fleet.id).order = { kind: "sail", to: world.place(1, col), by: "player", state: "standing" };
+    const run = world.begin({ arms: false, unitTypes: galleys, players: ["Aland", "Isla"] });
+    for (let day = 0; day < 4; day += 1) run.step();
+    return run.fleets.find((entry) => entry.id === fleet.id);
+  };
+  const across = sail(8);
+  assert.equal(across.order.state, "stopped", "400 km out from its own coast is beyond its range");
+  assert.match(across.order.reason, /friendly harbour/);
+  assert.ok(across.lng < 23.5, `it stayed by its coast: ${across.lng}`);
+  const along = sail(3);
+  assert.notEqual(along.order.state, "stopped", along.order.reason ?? "");
 });

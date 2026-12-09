@@ -511,7 +511,7 @@ const RowsTable = ({ rows, firstHeader }) => (
 
 // --- Main component --------------------------------------------------------------
 
-export const DebugConsole = ({ open, onClose }) => {
+export const DebugConsole = ({ open, onClose, allowWorldExport=true }) => {
     const [activeTab, setActiveTab] = useState("generations");
     const [records, setRecords] = useState([]);
     const [selectedId, setSelectedId] = useState(null);
@@ -666,7 +666,15 @@ export const DebugConsole = ({ open, onClose }) => {
     // home indicator, with no frame around it: the frame's margin was room the
     // four tabs and the list did not have.
     return (
-        <div style={{ position: "fixed", inset: 0, zIndex: 10001, backgroundColor: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 0 : "1rem", boxSizing: "border-box", fontFamily: "sans-serif" }}>
+        <div role="dialog" aria-modal="true" aria-label="AI debug console" onKeyDown={event=>{
+            if(event.key==="Escape"){event.preventDefault();event.stopPropagation();onClose();return;}
+            if(event.key==="Tab"){
+                const focusable=[...event.currentTarget.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);
+                if(focusable.length&&((event.shiftKey&&document.activeElement===focusable[0])||(!event.shiftKey&&document.activeElement===focusable.at(-1)))){
+                    event.preventDefault();(event.shiftKey?focusable.at(-1):focusable[0]).focus();
+                }
+            }
+        }} style={{ position: "fixed", inset: 0, zIndex: 10070, backgroundColor: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 0 : "1rem", boxSizing: "border-box", fontFamily: "sans-serif" }}>
             <div style={{ width: "100%", height: "100%", maxWidth: "1600px", backgroundColor: COLORS.bg, border: `2px solid ${COLORS.border}`, borderRadius: "14px", boxShadow: "0 0 80px rgba(0,0,0,0.9)", display: "flex", flexDirection: "column", overflow: "hidden", ...(isMobile ? { border: "none", borderRadius: 0, boxShadow: "none", boxSizing: "border-box", paddingBottom: SAFE_BOTTOM, paddingLeft: SAFE_LEFT, paddingRight: SAFE_RIGHT, paddingTop: SAFE_TOP } : null) }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.6rem 1rem", backgroundColor: COLORS.raised, borderBottom: `2px solid ${COLORS.border}`, flexShrink: 0, ...(isMobile ? { flexWrap: "wrap", gap: "0.4rem", padding: "0.5rem 0.75rem" } : null) }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
@@ -677,7 +685,7 @@ export const DebugConsole = ({ open, onClose }) => {
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
                         <button type="button" className="oh-tap-row" onClick={refresh} title="Refresh" style={buttonStyle}>Refresh</button>
-                        <button type="button" className="oh-tap" onClick={onClose} title="Close" aria-label="Close the AI debug console" style={buttonStyle}>✕ Close</button>
+                        <button type="button" className="oh-tap" autoFocus onClick={onClose} title="Close" aria-label="Close the AI debug console" style={buttonStyle}>✕ Close</button>
                     </div>
                 </div>
 
@@ -812,7 +820,7 @@ export const DebugConsole = ({ open, onClose }) => {
                                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.6rem" }}>
                                     <button type="button" className="oh-tap-row" onClick={handleExportJson} style={primaryButtonStyle}>All generations (JSON, raw prompts)</button>
                                     <button type="button" className="oh-tap-row" onClick={handleExportCsv} style={buttonStyle}>Summary (CSV)</button>
-                                    <button type="button" className="oh-tap-row" onClick={handleExportWorld} style={buttonStyle}>World state (JSON)</button>
+                                    {allowWorldExport&&<button type="button" className="oh-tap-row" onClick={handleExportWorld} style={buttonStyle}>World state (JSON)</button>}
                                     <button type="button" className="oh-tap-row" onClick={handleClear} style={{ ...buttonStyle, color: "#ff7b72" }}>Clear all telemetry</button>
                                 </div>
                                 <div style={{ fontSize: "0.66rem", color: COLORS.muted, marginTop: "0.7rem", lineHeight: 1.5 }}>

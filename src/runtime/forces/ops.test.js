@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyForcesOp, cleanForcesOp, reserveLeft } from "./ops.js";
 import { emptyForces, withFormations } from "./state.js";
+import { ORDER_REFUSAL_TEXTS } from "./orderWords.js";
 
 const army = () => {
   const [forces, made] = withFormations(emptyForces(), [
@@ -142,4 +143,30 @@ test("formations stood down are no more, and an order left with nobody is closed
   const named = applyForcesOp(forces, { op: "name", unit: ids[1], name: "1st Panzer" }, context);
   assert.equal(named.forces.formations.find((formation) => formation.id === ids[1]).name, "1st Panzer");
   assert.equal(applyForcesOp(forces, { op: "name", unit: ids[3], name: "Mine now" }, context).error, "That formation is not yours.");
+});
+
+test("what does not march is given no order that sends it anywhere: a garrison alone is refused, among others left out, and may hold where it stands", () => {
+  const [forces, made] = withFormations(emptyForces(), [
+    { owner: "Aland", kind: "garrison", lng: 1, lat: 1, strength: 100 },
+    { owner: "Aland", kind: "infantry", lng: 1.1, lat: 1, strength: 100 },
+  ]);
+  const [guard, foot] = made.map((formation) => formation.id);
+  assert.equal(applyForcesOp(forces, { op: "order", kind: "move", units: [guard], to: [3, 1] }, context).error, ORDER_REFUSAL_TEXTS.garrison);
+  const both = applyForcesOp(forces, { op: "order", kind: "take", units: [guard, foot], regions: ["X"] }, context);
+  assert.deepEqual(both.order.units, [foot], "the garrison is left out of it");
+  assert.equal(both.forces.formations.find((formation) => formation.id === guard).order, "");
+  const held = applyForcesOp(forces, { op: "order", kind: "hold", units: [guard] }, context);
+  assert.deepEqual(held.order.units, [guard], "holding where it stands sends it nowhere");
+});
+
+test("a player's call-up is held to the men his country's people can still give, as a run's is", async () => {
+  const { MEN_PER_FORMATION } = await import("./constants.js");
+  const { forces } = army();
+  // Three formations under arms (240 of strength), and men for so many more.
+  const men = (100 + 80 + 60) / 100 * MEN_PER_FORMATION[2] + 2.5 * MEN_PER_FORMATION[2];
+  assert.equal(reserveLeft(forces, "Aland", 10, { men, era: 2 }), 2);
+  assert.equal(reserveLeft(forces, "Aland", 10), 7, "where nobody counts the men, all it can field");
+  const called = applyForcesOp(forces, { op: "callup", count: 5 }, { ...context, men, era: 2 });
+  assert.equal(called.called, 2);
+  assert.match(applyForcesOp(called.forces, { op: "callup", count: 1 }, { ...context, men, era: 2 }).error, /nobody left/);
 });

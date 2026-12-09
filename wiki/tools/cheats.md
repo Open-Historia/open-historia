@@ -7,6 +7,9 @@ when the simulation drifts, or how you author a world deliberately.
 
 Open it from the game menu: **☰ → Tools → Cheats**.
 
+**A game the cheats change earns no more [achievements](/wiki/achievements/).** The first change any
+tool here makes to the world marks the game for good; what you unlocked before stays unlocked.
+
 <p class="beta-note"><b>On beta there are nineteen.</b> <b>Groups</b> and <b>Puppet States</b> join
 the Countries &amp; Territory tools; both are described below.</p>
 

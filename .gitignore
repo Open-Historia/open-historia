@@ -80,6 +80,15 @@ electron/channel.json
 # Relocatable wiki preview (scripts/build-wiki-preview.mjs) — a build output, like dist-site.
 dist-wiki-preview/
 
+# The cloud Worker's local development state and secrets (cloud/SETUP.md).
+cloud/.dev.vars
+cloud/.wrangler/
+
+# The flag creator's Rust build output (scripts/flagcraft/build-wasm.mjs writes the
+# WebAssembly it ships into src/Editor/FlagCreator/wasm/, which is committed).
+/crates/target/
+# Temporary desktop-packaging bundle (scripts/package-desktop.mjs)
+server/scenarioDiplomacyReview.generated.mjs
 # What the forces arena writes while it trains (tools/forces-arena): logs, and each round's weights.
 /tools/forces-arena/runs/
 

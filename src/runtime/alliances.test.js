@@ -49,7 +49,7 @@ test("who is bound to defend a country: its allies, its guarantor, and the full 
   assert.deepEqual(names(defendersOf(state, "aland")), ["Borduria", "Cisland", "Dorland", "Hland"]);
   // By what: the first bond found, an agreement before an institution.
   const byAlly = Object.fromEntries(defendersOf(state, "Aland").map((entry) => [entry.ally, entry.via]));
-  assert.deepEqual(byAlly.Borduria, { kind: "agreement", id: "entente", title: "The entente treaty" });
+  assert.deepEqual(byAlly.Borduria, { kind: "agreement", id: "entente", title: "The entente treaty", refVersion:1 });
   assert.deepEqual(byAlly.Hland, { kind: "institution", id: "nato", title: "NATO" });
   // A guarantee runs one way: the guaranteed owes its guarantor nothing.
   assert.deepEqual(names(defendersOf(state, "Dorland")), []);

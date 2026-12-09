@@ -14,12 +14,16 @@
 // runs it on the page where no worker can be had: the same functions, the
 // same war.
 //
-// One war a skip: the forecast is checkpointed every few mornings
-// (runtime/forces/run.js checkpoint) and kept. The applied run of the same
-// turn, of the same world, goes on from the last checkpoint before the first
-// day the story changes anything the engine reads (forcesTurn.js resumeDayOf),
-// and where it changes nothing the forecast's war is the applied war, to the
-// last day. Its result is the very result of fighting the applied war whole.
+// One war a skip: the forecast is checkpointed every few mornings, as few as
+// cost the least (forcesTurn.js checkpointGap; runtime/forces/run.js
+// checkpoint, the ground tree's pages shared with the checkpoint before:
+// copy.js pager) and kept. The applied run of the same turn, of the same world,
+// goes on from the last checkpoint on or before the morning the story first
+// changes anything the engine reads (forcesTurn.js resumeDayOf), and where it
+// changes nothing the forecast's war is the applied war, to the last day: no
+// day is fought twice. Its result is the very result of fighting the applied
+// war whole. (Where a long war's checkpoints would hold more than the device
+// should give them, every other is let go: checkpointBytesOf.)
 //
 // What "the same world" is: everything the run read of it, as it read it. The
 // world the forecast is fought on is watched (watchedWorld): the fields it
@@ -32,18 +36,18 @@ import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
 import { isBoundToDefend } from "../../runtime/alliances.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf, warSettingsOf } from "../../runtime/warSettings.js";
-import { mixOf, readMilitary, seaWorth } from "../../runtime/fronts/military.js";
-import { resolveAirStrikes } from "../../runtime/fronts/airStrike.js";
-import { airArmsForOrders } from "../../runtime/fronts/airStrikeOps.js";
+import { airWorth, mixOf, readMilitary, seaWorth } from "../../runtime/fronts/military.js";
 import { difficultyMeta, normalizeDifficulty } from "../../runtime/difficulty.js";
 import { normalizeBlockades, shortageOfBlockade } from "../../runtime/naval/blockade.js";
 import { shortagesTogether, wearinessGoingIn, wearyShortage } from "../../runtime/warWeariness.js";
 import { normalizeWarResources, resourceShortage } from "../../runtime/warResources.js";
 import { describeUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js";
+import { armsOf } from "../../runtime/unitTypeSets.js";
 import { warWeatherOf } from "../../runtime/forces/warWeather.js";
 import { beginForces } from "../../runtime/forces/begin.js";
+import { regionNamer } from "../../runtime/forces/atlas.js";
 import { LEAD_MEMBER_RULE } from "../../runtime/forces/coalition.js";
-import { fleetKindName } from "../../runtime/forces/fleetNames.js";
+import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { formationLineName, formationPhrase } from "../../runtime/forces/formationNames.js";
 import { FAIR_EDGE, edgeOfDifficulty, shortEdge } from "../../runtime/forces/tilt.js";
@@ -51,7 +55,8 @@ import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js"
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { frontWorldReaders } from "./frontTurn.js";
 import { seasForMap } from "./placement.js";
-import { facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, resumeDayOf, runTurnForces } from "./forcesTurn.js";
+import { facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, regionHoldersOf, resumeDayOf, runTurnForces, runTurnTheatre } from "./forcesTurn.js";
+import { theatreName } from "../../runtime/forces/theatres.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 import { advisedForces } from "./advisorAutopilot.js";
 
@@ -170,6 +175,9 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
   return {
     atlas,
     readers,
+    // (The unit types the war at sea and in the air is fought with: the scenario's own, with the figures an old save was
+    // already fighting with where it has never said. runtime/unitTypeSets.js)
+    unitTypes: armsOf(world, { era, date: clean(game?.gameDate) }).unitTypes,
     cities: list(front.map?.cities),
     era,
     military,
@@ -207,6 +215,7 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     navies: navies === true,
     air: air === true,
     seaWorthOf: (owner) => (military ? seaWorth(readMilitary(readers.militaryOf(owner))) : 1),
+    airWorthOf: (owner) => (military ? airWorth(readMilitary(readers.militaryOf(owner))) : 1),
     seas: seasForMap({ regionAt: (point) => atlas.regionAt(Number(point?.[0]), Number(point?.[1])) >= 0, declared: world?.seas }),
   };
 };
@@ -225,40 +234,34 @@ export const beginWith = (world, setting) => {
     menOf: setting.menOf,
     era: setting.era,
     navies: setting.navies,
+    unitTypes: setting.unitTypes,
     seaWorthOf: setting.seaWorthOf,
+    air: setting.air,
+    airWorthOf: setting.airWorthOf,
     // (A played country's army is never brought down when the armies of an older save are: forces/begin.js.)
     players: setting.players,
   });
-  if (setting.navies || (began.forces.fleets.length === 0 && began.forces.yards.length === 0)) return began;
-  return { ...began, forces: normalizeForces({ ...began.forces, fleets: [], yards: [] }) };
+  // (Nor has one fought without aircraft any wings.)
+  let forces = began.forces;
+  if (!setting.navies && (forces.fleets.length > 0 || forces.yards.length > 0)) forces = normalizeForces({ ...forces, fleets: [], yards: [] });
+  if (!setting.air && forces.wings.length > 0) forces = normalizeForces({ ...forces, wings: [] });
+  return forces === began.forces ? began : { ...began, forces };
 };
 
-// The war room's air strikes as they fall as the period begins (runtime/fronts/airStrike.js, flown the same, from the
-// same seed, as the strikes the map shows): their bombs, for the run to drop on the formations where they fall. Data,
-// made from the world wherever the war is fought.
-const bombsOf = (world, setting, { seed, fromDate }) => {
-  if (!setting.air || list(world?.airStrikeOrders).length === 0) return [];
-  const flown = resolveAirStrikes({
-    orders: world.airStrikeOrders,
-    units: [...list(world?.units), ...airArmsForOrders(world)],
-    wars: list(world?.wars),
-    seed,
-    era: setting.era,
-    measure: setting.atlas.measure,
-    militaryOf: setting.military ? setting.readers.militaryOf : null,
-    markers: list(world?.markers),
-    peopleOf: setting.readers.peopleOf,
-    date: fromDate,
-    unitTypes: normalizeUnitTypes(world?.unitTypes),
-  });
-  return list(flown.moments).filter((moment) => moment?.type === "airstrike").map((moment) => ({ ref: moment.ref, owner: moment.owner, lng: moment.lng, lat: moment.lat, km: moment.km, hit: moment.hit, day: Number(moment.day) || 0 }));
+// How many days apart a period's run is checkpointed: as many as cost the least, the checkpoints and the days the
+// applied run fights again together, by what each has cost so far (forcesTurn.js checkpointGap: every second or third
+// morning, where four checkpoints a period were; a war of a world, 12,000 formations at war on five fronts, is some
+// 40 MB a checkpoint, the ground tree's pages shared with the one before).
+export const checkpointEveryOf = () => "auto";
+// The most a forecast's checkpoints may hold, in bytes as copy.js guesses them: an eighth of the device's memory where
+// the browser tells it (navigator.deviceMemory, in gigabytes, which tells no more than 8), between 96 and 512 MB;
+// 384 MB where it does not (bare node, a desktop). Past it every other checkpoint is let go (forcesTurn.js
+// runTurnForces), and the applied run is fought again from the morning before at most.
+export const checkpointBytesOf = (memory = globalThis.navigator?.deviceMemory) => {
+  const gigabytes = Number(memory);
+  if (!(gigabytes > 0)) return 384 * 2 ** 20;
+  return Math.min(512, Math.max(96, (gigabytes * 1024) / 8)) * 2 ** 20;
 };
-
-// How many days apart a period's run is checkpointed: so that a season's war keeps a handful (each a copy of the
-// whole war as it stood: some 40 MB of a world of 8,000 formations at war on five fronts), and the applied run is
-// fought again at most so many days less one. With the last evening's, CHECKPOINTS_MOST in all.
-export const CHECKPOINTS_MOST = 4;
-export const checkpointEveryOf = (days) => Math.max(1, Math.ceil(Math.max(1, Number(days) || 1) / CHECKPOINTS_MOST));
 
 // Who gave each of the players' orders, as the run reads it (forcesTurn.js forcesMoments `orderOwners`): sent to the
 // worker as data, { [order id]: country } (forcesApply.js applyTurnForces makes it on the page, where the turn's
@@ -290,9 +293,9 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   // The same turn of the same campaign is the same run, whoever fights it and how often.
   const seed = `${clean(campaignId)}|${round}|${fromDate}`;
   return {
-  // (What the run reads of the world beside its forces: its wars, its lines, its kinds of troops, and its units, whose
-  // air wings fly over the war: forcesTurn.js wingsOf.)
-  world: { forces: beginWith(world, setting).forces, wars: world.wars, fortifications: world.fortifications, unitTypes: world.unitTypes, units: setting.air ? world.units : [] },
+  // (What the run reads of the world beside its forces: its wars, its lines and its kinds of troops. Its wings are the
+  // forces' own: runtime/forces/wings.js.)
+  world: { forces: beginWith(world, setting).forces, wars: world.wars, fortifications: world.fortifications, unitTypes: world.unitTypes },
   atlas: setting.atlas,
   cities: setting.cities,
   readers: setting.readers,
@@ -315,13 +318,12 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   // read with the fleets' command of each coast (runtime/forces/naval.js commandSea).
   seaOpen: setting.seaOpen,
   edgeOf: setting.shortEdgeOf,
-  // The war at sea and in the air (runtime/forces/naval.js, air.js): what each country's ships are worth, the seas the
-  // map names, whether navies carry the troops overseas, the air wings, and the war room's strikes as they fall.
+  // The war at sea and in the air (runtime/forces/naval.js, airWar.js): what each country's ships are worth, the seas
+  // the map names, whether navies carry the troops overseas, and whether the wings fly.
   seaWorthOf: setting.seaWorthOf,
   seas: setting.seas,
   navies: setting.navies,
   air: setting.air,
-  bombs: bombsOf(world, setting, { seed, fromDate }),
   terrainAreas: setting.terrainAreas,
   weather: setting.weather,
   // (The agents a country nobody plays has inside its enemies' countries tell it what they mean to do: it digs in
@@ -344,9 +346,10 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
 //   pause     () => Promise, between days: where an abort is heard, and the page given way to
 //   onDay     (day, days) => void, as each day is done
 //   espionage, operations, orderOwners   as extrasOf
-export const fightTurn = async ({ world, setting, campaignId = "", fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null }) => {
+//   theatres  how a war fought in theatres is fought (forcesTurn.js runTurnForces): in this thread where none is given
+export const fightTurn = async ({ world, setting, campaignId = "", fromDate, toDate, requestedDays, round, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null, theatres = {} }) => {
   const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
-  return runTurnForces(runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, pause, onDay }));
+  return runTurnForces({ ...runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, pause, onDay }), theatres });
 };
 
 // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
@@ -365,8 +368,11 @@ const drawn = async (result, atlas) => {
 };
 
 // The forecast kept for the applied run of the same turn: its checkpoints, what it was told on which day, and the
-// print of the world it was fought on. One (the last forecast made): each checkpoint is the whole war.
+// print of the world it was fought on. One (the last forecast made): each checkpoint is the whole war, or, for a war
+// fought in theatres (runtime/forces/theatres.js), each theatre's checkpoints are kept with what that theatre was told
+// (`theatres`: where its core keeps them, `at`, or the checkpoints themselves where it was fought in this thread).
 let kept = null;
+let forecasts = 0;
 export const forgetForecast = () => {
   kept = null;
 };
@@ -377,36 +383,161 @@ export const forgetForecast = () => {
 // command is no checkpoint of the applied war.)
 const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) => JSON.stringify([clean(campaignId), round, fromDate, setting.players, setting.advised, setting.era, setting.military, clean(mapKey), groups !== false, setting.navies, setting.air, hashOf(JSON.stringify(setting.weather ?? null))]);
 
+// A turn's run as forecastTurn, applyTurn and rehearseTurn fight it, from what each is asked with (all of it data, as a
+// worker is sent it): { runArgs, setting, extras, plan, ... }. The one making: a core fighting a theatre of the turn
+// (theatreTurn) makes the same run of it.
+const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round = null, days = 30, front, atlas, players = [], groups = true, navies = false, air = false, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null } = {}) => {
+  const fromDate = clean(game?.gameDate);
+  if (what === "rehearse") {
+    const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
+    const extras = extrasOf(world, setting, { espionage, operations });
+    return { setting, extras, fromDate, runArgs: runArgsOf({ world, setting, extras, campaignId, round: (Number(game?.round) || 1) + 1, fromDate, toDate: "", requestedDays: days }) };
+  }
+  if (what === "forecast") {
+    const target = clean(toDate) || fromDate;
+    const next = (Number(game?.round) || 1) + 1;
+    const watched = watchedWorld(world);
+    const setting = settingFrom({ world: watched.world, game, campaignId, front, atlas, players, groups, navies, air });
+    const extras = extrasOf(watched.world, setting, { espionage, operations });
+    const plan = forcesPlanOf({ fromDate, toDate: target, requestedDays, events: [], warsBefore: world?.wars, fixed: extras.fixed });
+    return {
+      setting, extras, plan, watched, fromDate, target, round: next,
+      runArgs: runArgsOf({ world: watched.world, setting, extras, campaignId, round: next, fromDate, toDate: target, requestedDays, fidelity: groundFidelityOf(plan.days) }),
+      checkpointEvery: checkpointEveryOf(plan.days),
+      checkpointBytes: checkpointBytesOf(),
+    };
+  }
+  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
+  const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
+  const plan = forcesPlanOf({ fromDate, toDate, requestedDays, events, warsBefore: world?.wars, warsAfter, postures, orderOwners: extras.orderOwners, fixed: extras.fixed });
+  return { setting, extras, plan, fromDate, round, runArgs: runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, fidelity: groundFidelityOf(plan.days) }) };
+};
+
+// What a theatre of a turn was told of its days (forcesTurn.js forcesPlanOf `within`), as the forecast and the applied
+// run of it are laid side by side (resumeDayOf).
+const theatrePlanOf = (what, args, made, theatre) => forcesPlanOf({
+  fromDate: made.fromDate,
+  toDate: what === "forecast" ? made.target : args.toDate,
+  requestedDays: args.requestedDays,
+  events: what === "forecast" ? [] : args.events,
+  warsBefore: args.world?.wars,
+  warsAfter: what === "forecast" ? null : args.warsAfter,
+  postures: what === "forecast" ? [] : args.postures,
+  orderOwners: made.extras.orderOwners,
+  fixed: made.extras.fixed,
+  within: theatre,
+  regionHolders: regionHoldersOf(made.setting.readers),
+});
+
+// Whether a turn's war may be fought in theatres at all: only where at least two of them can be fought at once, on the
+// turn worker's cores (`pool`, theatrePool.js: at least THEATRES_AT_ONCE of them). One after another on one thread
+// they cost more than the one run (each theatre made and stepped by itself, and one joined on a later day fought
+// again from the first: the world's five wars, 30 days, 91 s against 81 s), so a device with fewer cores, or the
+// memory for fewer (theatrePool.js theatreThreadsOf: a phone of 4 GB), fights the one run, as before. (A war of one
+// theatre is fought as one run wherever it is: forcesTurn.js runTurnForces.) The forecast's choice is kept for the
+// applied run of the same turn (forecastTurn), so that both are the same war, and the one goes on from the other.
+export const THEATRES_AT_ONCE = 2;
+export const theatresAllowed = (pool) => Boolean(pool) && Number(pool.size) >= THEATRES_AT_ONCE;
+
+// How a turn's theatres are fought (forcesTurn.js runTurnForces `theatres`): on the turn worker's cores (`pool`,
+// theatrePool.js, sent { kind: "theatre", what, key, args, job, token, from } and fought there by theatreTurn), else in
+// this thread. `from`: Map(theatre's name => where its forecast's checkpoint is: { at, day, token } on a core, or what
+// runTurnTheatre goes on from, here). `begin`: the forecast's theatres as it ended, the applied run's to begin with.
+const theatresOf = ({ pool = null, what, args, key = "", token = 0, from = null, begin = null }) => {
+  if (!pool || !args) return { begin, from: from ? (name) => from.get(name) ?? null : null };
+  return {
+    begin,
+    // (What the cores kept of the theatres let go: a war that came to be one theatre is fought as the one run.)
+    forget: () => pool.post({ kind: "forget" }),
+    execute: (job, { onDay }) => {
+      const resume = from?.get(theatreName(job)) ?? null;
+      const started = pool.start({ kind: "theatre", what, key, args, job, token, from: resume ? { token: resume.token, day: resume.day } : null }, { at: resume?.at ?? null, onDay: (data) => onDay(data.record) });
+      return {
+        done: started.done.then(({ value, at }) => {
+          if (value?.extra?.kept) value.extra.kept.at = at;
+          return value;
+        }),
+        abort: started.abort,
+      };
+    },
+  };
+};
+
+// One theatre of a turn fought on a core of its own (forcesTurnWorkerCore.js, { kind: "theatre" }): the turn made as
+// the turn worker made it (turnOf), and the theatre's run of it (forcesTurn.js runTurnTheatre). A forecast's
+// checkpoints are kept here (`state.theatreKept`, of the forecast `token`), and the part says only which days they are
+// of; an applied theatre goes on from the one of the day it is told (`from`), where it is still here.
+export const theatreTurn = async (what, args, job, { onDay = null, pause = null, from = null, token = 0, state = {} } = {}) => {
+  const made = turnOf(what, args);
+  const name = theatreName(job);
+  const kept = from && state.theatreKept?.token === from.token ? state.theatreKept.byName.get(name) : null;
+  const checkpoint = kept?.checkpoints?.find((entry) => entry.day === from.day) ?? null;
+  const part = await runTurnTheatre(made.runArgs, job, {
+    onDay,
+    pause,
+    pauseEvery: 1,
+    checkpointEvery: made.checkpointEvery ?? 0,
+    checkpointBytes: made.checkpointBytes ? made.checkpointBytes / Math.max(1, Number(job.step) || 1) : Infinity,
+    from: checkpoint ? { before: kept.before, checkpoint } : null,
+  });
+  if (what === "forecast") {
+    if (state.theatreKept?.token !== token) state.theatreKept = { token, byName: new Map() };
+    if (part.extra?.kept) {
+      state.theatreKept.byName.set(name, part.extra.kept);
+      part.extra.kept = { days: part.extra.kept.checkpoints.map((entry) => entry.day), token };
+    }
+    part.extra.read = [...made.watched.read];
+  }
+  return part;
+};
+
 // The period a turn is ABOUT to cover, fought under the orders that stand, and kept for the applied run.
 // { fromDate, toDate, days, result, news, block, reading } or null where there is no whole day to run.
 //   front, atlas, players, groups    as settingFrom
-//   mapKey    the map's own key (frontApply.js readFrontMap)
+//   mapKey    the map's key as the engine reads it: the map's own and its waters' (forcesApply.js forcesMapKeyOf)
 //   player    the game's country; posts: whether Rostra's posts are written (the [Forces] block)
 //   espionage, operations             as extrasOf
 //   navies, air                       as settingFrom
+//   pool, data, key   the turn worker's cores, what it was asked with and its map's key: where a war fought in theatres
+//                     is fought (theatresOf). None: in this thread
 // `reading`: what the [Forces] block reads of the map, as data (readingOf), for the page to make it again for some of
 // the period's days (forcesApply.js forcesForecastBetween) where the map is not.
-export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, front, atlas, mapKey = "", players = [], groups = true, navies = false, air = false, player = "", posts = false, espionage = false, operations = null, pause = null, onDay = null }) => {
-  const fromDate = clean(game?.gameDate);
-  const target = clean(toDate) || fromDate;
-  const round = (Number(game?.round) || 1) + 1;
+export const forecastTurn = async ({ pool = null, data = null, key = "", pause = null, onDay = null, ...args }) => {
+  const { world = {}, campaignId = "", atlas, mapKey = "", groups = true, player = "", posts = false } = args;
   // (The last forecast's checkpoints let go before this one makes its own: never two wars' worth held at once.)
   kept = null;
-  const watched = watchedWorld(world);
-  const setting = settingFrom({ world: watched.world, game, campaignId, front, atlas, players, groups, navies, air });
-  const extras = extrasOf(watched.world, setting, { espionage, operations });
-  const plan = forcesPlanOf({ fromDate, toDate: target, requestedDays, events: [], warsBefore: world?.wars, fixed: extras.fixed });
+  forecasts += 1;
+  const token = forecasts;
+  pool?.post({ kind: "forget" });
+  const made = turnOf("forecast", args);
+  const { setting, plan, watched, fromDate, target, round } = made;
+  const allowed = theatresAllowed(pool);
   const result = await runTurnForces({
-    ...runArgsOf({ world: watched.world, setting, extras, campaignId, round, fromDate, toDate: target, requestedDays, fidelity: groundFidelityOf(plan.days), pause, onDay }),
-    checkpointEvery: checkpointEveryOf(plan.days),
+    ...made.runArgs,
+    pause,
+    onDay,
+    checkpointEvery: made.checkpointEvery,
+    checkpointBytes: made.checkpointBytes,
+    theatres: allowed ? theatresOf({ pool, what: "forecast", args: data, key, token }) : null,
   });
-  const { checkpoints = [], ...fought } = result;
+  const { checkpoints = [], peak: _peak, theatres = null, joined: _joined, ...fought } = result;
+  // (What the theatres' cores read of the world too: the applied run's world must be the same in it.)
+  const fields = new Set(watched.read);
+  for (const entry of theatres ?? []) for (const field of list(entry.read)) fields.add(field);
   kept = {
     nonWorld: nonWorldOf({ campaignId, round, fromDate, setting, mapKey, groups }),
-    fields: new Set(watched.read),
-    print: worldPrintOf(world, watched.read),
+    fields,
+    print: worldPrintOf(world, fields),
     plan,
     checkpoints,
+    // (Whether it was fought where theatres may be: theatresAllowed. The applied run of the same turn is fought the same way.)
+    allowed,
+    ...(theatres ? {
+      theatres: theatres.map((entry) => ({ ...entry, plan: theatrePlanOf("forecast", args, made, entry.theatre) })),
+      // (The theatres as the forecast ended, whole (their countries and their ids): the applied run begins with them,
+      // so that each finds its forecast's checkpoints by its name, and its ids are the forecast's.)
+      begin: theatres.map((entry) => entry.theatre),
+    } : {}),
   };
   await drawn(fought, atlas);
   if (!(fought.days > 0)) return null;
@@ -421,39 +552,70 @@ export const forecastTurn = async ({ world = {}, game = {}, campaignId = "", toD
 
 // A turn being applied: the period fought with what its story and its war ledger put on their days, gone on with
 // from the forecast where it is the same war up to a day. { result, players, resumedFrom, days } where `resumedFrom`
-// is the morning it went on from (null: fought whole) and `days` the days fought here.
+// is the morning it went on from (null: fought whole) and `days` the days fought here (of a war fought in theatres, of
+// the theatre that went on from the earliest morning; `theatres`, each theatre's countries and the morning it went on
+// from).
 //   events       the turn's events, as the run is to be told them (forcesApply.js strips and converts them)
 //   warsAfter    the wars as the ledger leaves them, or null
 //   espionage, operations, orderOwners   as extrasOf: what differs from the forecast's (a player's own command on an
 //                event's day, other operations, other agents, another difficulty) is a change from the day it takes
 //                effect (forcesTurn.js forcesPlanOf, resumeDayOf)
-export const applyTurn = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round, front, atlas, mapKey = "", players = [], groups = true, navies = false, air = false, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, pause = null, onDay = null }) => {
-  const fromDate = clean(game?.gameDate);
-  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
-  const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
-  const plan = forcesPlanOf({ fromDate, toDate, requestedDays, events, warsBefore: world?.wars, warsAfter, postures, orderOwners: extras.orderOwners, fixed: extras.fixed });
+//   pool, data, key   as forecastTurn
+export const applyTurn = async ({ pool = null, data = null, key = "", pause = null, onDay = null, ...args }) => {
+  const { world = {}, campaignId = "", atlas, mapKey = "", groups = true, round } = args;
+  const made = turnOf("apply", args);
+  const { setting, plan, fromDate } = made;
   // The forecast of this very turn, of this very world: gone on with from its last checkpoint before the story first
-  // changes anything.
+  // changes anything (of a war fought in theatres, each theatre from its own: before the story first changes anything
+  // of its countries).
   let from = null;
-  if (kept && kept.nonWorld === nonWorldOf({ campaignId, round, fromDate, setting, mapKey, groups }) && kept.print === worldPrintOf(world, kept.fields) && groundFidelityOf(kept.plan.days) === groundFidelityOf(plan.days)) {
+  let fromTheatres = null;
+  const same = kept && kept.nonWorld === nonWorldOf({ campaignId, round, fromDate, setting, mapKey, groups }) && kept.print === worldPrintOf(world, kept.fields) && groundFidelityOf(kept.plan.days) === groundFidelityOf(plan.days);
+  if (same && kept.theatres) {
+    fromTheatres = new Map();
+    for (const entry of kept.theatres) {
+      if (!entry.kept) continue;
+      const upTo = resumeDayOf(entry.plan, theatrePlanOf("apply", args, made, entry.theatre));
+      if (Array.isArray(entry.kept.checkpoints)) {
+        let best = null;
+        for (const checkpoint of entry.kept.checkpoints) if (checkpoint.day <= upTo && (!best || checkpoint.day > best.day)) best = checkpoint;
+        if (best) fromTheatres.set(entry.name, { before: entry.kept.before, checkpoint: best });
+      } else {
+        const day = Math.max(-1, ...list(entry.kept.days).filter((at) => at <= upTo));
+        if (day >= 0) fromTheatres.set(entry.name, { at: entry.kept.at ?? null, day, token: entry.kept.token });
+      }
+    }
+  } else if (same) {
     const upTo = resumeDayOf(kept.plan, plan);
     for (const entry of kept.checkpoints) if (entry.day <= upTo && (!from || entry.day > from.day)) from = entry;
   }
   const result = await runTurnForces({
-    ...runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, fidelity: groundFidelityOf(plan.days), pause, onDay }),
+    ...made.runArgs,
+    pause,
+    onDay,
     from: from?.checkpoint ?? null,
+    // (As the forecast was fought, where it is gone on with: in theatres or as one run, whatever cores there are now. A
+    // theatre with no core now is fought on this thread: the same war.)
+    theatres: (same ? kept.allowed === true : theatresAllowed(pool)) ? theatresOf({ pool: theatresAllowed(pool) ? pool : null, what: "apply", args: data, key, from: fromTheatres, begin: same ? kept.begin ?? null : null }) : null,
   });
-  await drawn(result, atlas);
-  return { result, players: setting.players, resumedFrom: from ? from.day : null, days: result.days - (from ? from.day : 0) };
+  const { theatres = null, joined: _joined, ...fought } = result;
+  // (The forecast's checkpoints have served: let go, here and on the cores, rather than held through the turn's reading
+  // until the next forecast.)
+  kept = null;
+  pool?.post({ kind: "forget" });
+  await drawn(fought, atlas);
+  const resumed = theatres ? theatres.map((entry) => entry.resumed) : [from ? from.day : null];
+  const earliest = resumed.some((day) => day === null) ? null : Math.min(...resumed);
+  return { result: fought, players: setting.players, resumedFrom: earliest, days: fought.days - (earliest ?? 0), ...(theatres ? { theatres: theatres.map((entry) => ({ keys: entry.theatre.keys, rest: entry.theatre.rest === true, resumedFrom: entry.resumed })) } : {}) };
 };
 
 // The war room's rehearsal: the days ahead under the orders that stand, nothing kept.
-export const rehearseTurn = async ({ world = {}, game = {}, campaignId = "", days = 30, front, atlas, players = [], groups = true, navies = false, air = false, espionage = false, operations = null, pause = null }) => {
-  const fromDate = clean(game?.gameDate);
-  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
-  const result = await fightTurn({ world, setting, campaignId, fromDate, toDate: "", requestedDays: days, round: (Number(game?.round) || 1) + 1, espionage, operations, pause });
-  await drawn(result, atlas);
-  return { fromDate, days: result.days, result };
+//   pool, data, key   as forecastTurn
+export const rehearseTurn = async ({ pool = null, data = null, key = "", pause = null, ...args }) => {
+  const made = turnOf("rehearse", args);
+  const { theatres: _theatres, joined: _joined, ...result } = await runTurnForces({ ...made.runArgs, pause, theatres: theatresAllowed(pool) ? theatresOf({ pool, what: "rehearse", args: data, key }) : null });
+  await drawn(result, args.atlas);
+  return { fromDate: made.fromDate, days: result.days, result };
 };
 
 // The most the [Forces] block holds, in characters: about the old [Fronts] block's room (frontPrompt.js
@@ -528,9 +690,17 @@ export const readingOf = (result, { world = {}, atlas = null, cities = [], reade
   if (!result || !atlas) return null;
   const forces = result.forces ?? {};
   const names = {};
+  // (What each region is called, never its id: atlas.js regionNamer, by the largest town in it and whose land it is.)
+  const largest = new Map();
+  for (const city of list(cities)) {
+    const region = atlas.regionAt(Number(city?.lng), Number(city?.lat));
+    const weight = (Number(city?.population) || 0) + (city?.capital ? 1e12 : 0);
+    if (region >= 0 && clean(city?.name) && !(largest.get(region)?.weight >= weight)) largest.set(region, { name: clean(city.name), weight });
+  }
+  const regionName = regionNamer(atlas, { townIn: (region) => largest.get(region)?.name ?? "", landOf: (region) => (typeof readers?.sovereignOf === "function" ? clean(readers.sovereignOf(atlas.regions[region].id)) : "") });
   const nameOf = (id) => {
     const at = atlas.indexOf?.get(clean(id));
-    return at === undefined ? "" : clean(atlas.regions[at]?.name);
+    return at === undefined ? "" : regionName(at);
   };
   for (const order of list(forces.orders)) for (const id of list(order?.regions)) if (!(clean(id) in names)) names[clean(id)] = nameOf(id);
   for (const entry of list(forces.holdOff)) if (!(clean(entry?.regionId) in names)) names[clean(entry.regionId)] = nameOf(entry.regionId);
@@ -539,7 +709,7 @@ export const readingOf = (result, { world = {}, atlas = null, cities = [], reade
     const key = pointKey(lng, lat);
     if (key in at) return;
     const index = atlas.regionAt(Number(lng), Number(lat));
-    at[key] = index >= 0 ? clean(atlas.regions[index]?.name) : "";
+    at[key] = regionName(index);
   };
   for (const formation of list(forces.formations)) if (formation.state === "cut-off" && formation.dry > 0) placeAt(formation.lng, formation.lat);
   for (const order of list(forces.orders)) if (Array.isArray(order?.to)) placeAt(order.to[0], order.to[1]);
@@ -693,6 +863,14 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   }
   const landings = ordered(list(seas?.log).filter((entry) => entry?.k === "landing"), (entry) => [entry.owner], (entry) => Number(entry.formations) || 0);
   if (landings.length > 0) parts.push(listPart(landings, (names) => `Landings: ${some(landings, (entry) => `${entry.date} ${entry.owner} put ${entry.formations === 1 ? "1 formation" : `${entry.formations} formations`} ashore in ${entry.name}`, names)}.`));
+  // (An older save's fleets that lay on land, or in a gap of the map that is no water: forces/begin.js berthFleets.)
+  const berthed = list(seas?.log).filter((entry) => entry?.k === "berthed");
+  if (berthed.length > 0) {
+    const owners = [...new Set(berthed.map((entry) => clean(entry.owner)))];
+    parts.push(`Fleets that lay where there is no water were moved to their countries' nearest harbours: ${owners.map((owner) => `${owner} (${berthed.filter((entry) => clean(entry.owner) === owner).length})`).join(", ")}.`);
+  }
+  const struck = list(seas?.log).filter((entry) => entry?.k === "struck");
+  if (struck.length > 0) parts.push(`Struck off, their countries having no harbour: the fleets of ${[...new Set(struck.map((entry) => clean(entry.owner)))].join(", ")}.`);
   const caught = new Map();
   for (const entry of list(seas?.log)) {
     if (entry?.k !== "convoy") continue;
@@ -770,15 +948,46 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
     const atWar = new Set();
     for (const war of activeWars) for (const name of [...list(war.sideA), ...list(war.sideB)]) if (clean(name)) atWar.add(fold(name));
     const afloat = new Map();
+    // (Each by the name its scenario gives its type of ship.)
+    const seaTypes = armsOf(world, { era: Number.isFinite(Number(forecast.era)) ? Number(forecast.era) : 2, date: forecast.fromDate }).unitTypes;
     for (const fleet of list(result.forces?.fleets)) {
       if (!atWar.has(fold(fleet?.owner))) continue;
       const entry = afloat.get(fold(fleet.owner)) ?? afloat.set(fold(fleet.owner), { owner: clean(fleet.owner), kinds: new Map(), count: 0 }).get(fold(fleet.owner));
-      entry.kinds.set(fleet.kind, (entry.kinds.get(fleet.kind) ?? 0) + 1);
+      const called = fleetTypeName(seaTypes, fleet);
+      entry.kinds.set(called, (entry.kinds.get(called) ?? 0) + 1);
       entry.count += 1;
     }
     const navies = ordered([...afloat.values()], (entry) => [entry.owner], (entry) => entry.count);
-    const era = Number.isFinite(Number(forecast.era)) ? Number(forecast.era) : 2;
-    if (navies.length > 0) parts.push(listPart(navies, (names) => `Fleets at sea as the period ends: ${some(navies, (entry) => `${entry.owner}: ${[...entry.kinds].map(([kind, count]) => `${count} ${count === 1 ? "fleet" : "fleets"} of ${fleetKindName(kind, era)}`).join(", ")}`, names)}.`));
+    if (navies.length > 0) parts.push(listPart(navies, (names) => `Fleets at sea as the period ends: ${some(navies, (entry) => `${entry.owner}: ${[...entry.kinds].map(([kind, count]) => `${count} ${count === 1 ? "fleet" : "fleets"} of ${kind}`).join(", ")}`, names)}.`));
+  }
+  // In the air, and between the sea and the shore: what each country's wings flew and hit, its ships shelled, its
+  // shore fired on, and its wings lost (runtime/forces/airWar.js, fires.js: the run's paths), the places by name.
+  {
+    const fired = new Map();
+    const entryOf = (owner) => fired.get(fold(owner)) ?? fired.set(fold(owner), { owner: clean(owner), missions: 0, hits: 0, struck: new Set(), shelled: new Set(), coast: 0 }).get(fold(owner));
+    for (const path of list(result.forces?.paths)) {
+      if (!clean(path?.o)) continue;
+      const entry = entryOf(path.o);
+      const times = Number(path.n) || 1;
+      if (path.k === "bombard") {
+        if (path.r === "hit" && clean(path.p)) entry.shelled.add(clean(path.p));
+      } else if (path.k === "coast") entry.coast += times;
+      else {
+        entry.missions += times;
+        if (path.r === "hit") {
+          entry.hits += times;
+          if (clean(path.p)) entry.struck.add(clean(path.p));
+        }
+      }
+    }
+    const air = ordered([...fired.values()].filter((entry) => entry.missions > 0), (entry) => [entry.owner], (entry) => entry.missions);
+    if (air.length > 0) parts.push(listPart(air, (names) => `In the air: ${some(air, (entry) => `${entry.owner} flew ${entry.missions} ${entry.missions === 1 ? "mission" : "missions"}, ${entry.hits} hitting their targets${entry.struck.size > 0 ? ` (${[...entry.struck].slice(0, 4).join(", ")})` : ""}`, names)}.`));
+    const shore = ordered([...fired.values()].filter((entry) => entry.shelled.size > 0 || entry.coast > 0), (entry) => [entry.owner], (entry) => entry.shelled.size + entry.coast);
+    if (shore.length > 0) parts.push(listPart(shore, (names) => `Between the sea and the shore: ${some(shore, (entry) => [entry.shelled.size > 0 ? `${entry.owner}'s ships shelled ${[...entry.shelled].slice(0, 4).join(", ")}` : "", entry.coast > 0 ? `${entry.owner}'s coast fired on enemy ships ${entry.coast} ${entry.coast === 1 ? "time" : "times"}` : ""].filter(Boolean).join("; "), names)}.`));
+    const lost = new Map();
+    for (const said of list(result.log)) if (said?.k === "wing lost" && clean(said.owner)) lost.set(fold(said.owner), { owner: clean(said.owner), count: (lost.get(fold(said.owner))?.count ?? 0) + 1 });
+    const losses = ordered([...lost.values()], (entry) => [entry.owner], (entry) => entry.count);
+    if (losses.length > 0) parts.push(listPart(losses, (names) => `Air wings lost: ${some(losses, (entry) => `${entry.owner} ${entry.count}`, names)}.`));
   }
 
   // How the countries nobody plays deployed their troops in the period: the formation each deployment was laid out

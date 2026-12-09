@@ -187,3 +187,13 @@ test("custom rankings omit unavailable figures and include recorded zeros", () =
   assert.deepEqual(result.rows.map((r) => r.value), [25, 0, 0]);
   assert.equal(result.unranked, 7);
 });
+
+test("G5M ranking uses monthly projections, excluding conflicted or absent readings",()=>{
+ const stat={key:"monthly",label:"Monthly GDP growth",kind:"percentage",nativeMetric:"gdpGrowthMonthly"};
+ const m=rankingMetricsFor({definition:{custom:true},rows:[stat]})[0];
+ const w={countryStats:{Aland:{economy:{gdpGrowth:12}},Borduria:{economy:{gdpGrowth:-12}},Cisland:{economy:{gdpGrowth:30},customStats:{monthly:9}},Dorland:{economy:{gdpGrowth:0}}}};
+ const r=buildRanking({world:w,countries,metric:m,catalog});
+ assert.deepEqual(r.rows.map(x=>x.key),["Aland","Dorland","Borduria"]);
+ assert.equal(r.rows[0].value,Math.expm1(Math.log1p(.12)/12)*100);
+ assert.equal(r.rows[1].value,0);assert.equal(r.unranked,1);
+});

@@ -39,6 +39,17 @@ const officeholderName = (value) => {
   return clean(value.name || value.id);
 };
 
+// Formal offices come only from the Political Actor's government record.
+// A legacy singular leader is not evidence that they hold either office.
+export const buildExecutiveOfficePresentation = (profile, fallbackLeader = "") => {
+  const government = profile?.government || {};
+  const headOfState = officeholderName(government.headOfState);
+  const headOfGovernment = officeholderName(government.headOfGovernment);
+  const leader = !headOfState && !headOfGovernment
+    ? officeholderName(profile ? profile.leader : fallbackLeader) : "";
+  return {headOfState, headOfGovernment, leader};
+};
+
 const publicPartyRow = (party, index) => {
   if (!party || typeof party !== "object" || Array.isArray(party)) return null;
   const name = clean(party.name);

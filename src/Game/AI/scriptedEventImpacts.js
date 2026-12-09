@@ -58,7 +58,9 @@ export const mergeAuthoredImpacts = (impactsInput, authoredInput) => {
     let kept = theirs;
     if (family === "regionTransfers" || family === "regionControlOps") {
       const taken = new Set(mine.flatMap(regionKeys));
-      kept = theirs.filter((entry) => !regionKeys(entry).some((key) => taken.has(key)));
+      kept = theirs.filter((entry) => !regionKeys(entry).some((key) => taken.has(key))
+        && !(family==="regionTransfers"&&entry?.wholeCountry===true&&text(entry.fromCode)&&text(entry.toCode)&&
+          mine.some(row=>row.wholeCountry===true&&text(row.fromCode)===text(entry.fromCode)&&text(row.toCode)===text(entry.toCode))));
     } else if (family === "forces") {
       const taken = new Set(mine.map(forceKey));
       kept = theirs.filter((line) => !taken.has(forceKey(line)));

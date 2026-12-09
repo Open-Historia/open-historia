@@ -11,9 +11,10 @@
 //   - with a placing tool, a click names a place: where the troops picked out
 //     are to be carried (Transport), where the fleet picked out is to sail or
 //     patrol (Fleet), where the player's new troops gather as a swarm
-//     (Deploy, as a swarm), or what the air unit picked out is to strike
-//     (Deploy Aircraft: a ring the size of where its bombs fall follows the
-//     pointer). A drag moves the map and names nothing.
+//     (Deploy, as a swarm), or where the wing picked out flies its mission,
+//     or the airfield it moves to (Aircraft: a mark follows the pointer, with
+//     the line to it from where the wing flies). A drag moves the map and
+//     names nothing.
 //
 // While a tool is in hand a sheet lies over the map and takes the pointer, so
 // the map does not pan under a drag and a region is not opened by the click
@@ -34,6 +35,7 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { lineColour } from "./warRoomMarks.js";
 import { passToMap } from "./mapGestures.js";
 import { useMapScreen } from "./mapScreen.js";
+import { kmBetween } from "../../runtime/forces/globe.js";
 import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
 
 const NONE = Object.freeze([]);
@@ -136,16 +138,10 @@ const WarRoomTools = () => {
   const [draft, setDraft] = useState(null);
   // Where places are on the screen as the map is now (mapScreen.js): what is being drawn is drawn again as the map moves.
   const screen = useMapScreen(map, Boolean(draft));
-  // Where an air strike would fall if the pointer were clicked: { x, y, r } in px of the map, or null.
+  // Where a wing's mission would be flown if the pointer were clicked, and the line to it from where the wing flies:
+  // { x, y, from: { x, y } | null, reaches } in px of the map, or null.
   const [aim, setAim] = useState(null);
   const sheetRef = useRef(null);
-  // The ring is as wide as the strike radius set (the store's `blast`): set on the aircraft's slider while the
-  // pointer stands still (from the keyboard), it grows or shrinks where it is.
-  const blast = useWarRoom((state) => state.blast);
-  const ringAtRef = useRef(null);
-  useEffect(() => {
-    setAim((now) => (now && ringAtRef.current ? ringAtRef.current([now.x, now.y]) : now));
-  }, [blast]);
 
   // The battlefield fitted into what the drawer leaves of the map: when the war
   // room opens, when another battlefield is shown, and when the panel asks.
@@ -223,19 +219,19 @@ const WarRoomTools = () => {
       });
       return best;
     };
-    // The ring where the bombs of a strike there would fall: as far as they fall (the store's `blast`, km), in px.
-    const ringAt = ([x, y]) => {
-      const km = Number(getWarRoom().blast);
-      if (!(km > 0)) return null;
+    // The line from where the wing picked out flies (the store's `aimFrom`) to the pointer, and whether the place is
+    // within its reach (`aimReach`, km): the engine's own measure of the way (runtime/forces/globe.js kmBetween).
+    const aimAt = ([x, y]) => {
       try {
         const place = map.unproject([x, y]);
-        const east = map.project([place.lng + km / (111.32 * Math.max(0.05, Math.cos((place.lat * Math.PI) / 180))), place.lat]);
-        return { x, y, r: Math.max(4, Math.sqrt((east.x - x) * (east.x - x) + (east.y - y) * (east.y - y))) };
+        const { aimFrom, aimReach } = getWarRoom();
+        if (!Array.isArray(aimFrom)) return { x, y, from: null, reaches: true };
+        const from = onScreen(aimFrom);
+        return { x, y, from: { x: from.x, y: from.y }, reaches: kmBetween(aimFrom[0], aimFrom[1], place.lng, place.lat) <= Number(aimReach) };
       } catch {
         return null;
       }
     };
-    ringAtRef.current = ringAt;
     const down = (event) => {
       if (event.button !== undefined && event.button !== 0) return;
       event.preventDefault();
@@ -247,8 +243,8 @@ const WarRoomTools = () => {
       setDraft(tool === "select" ? { from: place, to: place } : placing ? null : [place]);
     };
     const move = (event) => {
-      // (With Deploy Aircraft in hand, the ring follows the pointer.)
-      if (tool === "aircraft") setAim(ringAt(at(event)));
+      // (With the aircraft tool in hand, the aim follows the pointer.)
+      if (tool === "aircraft") setAim(aimAt(at(event)));
       if (!held || event.pointerId !== held.id) return;
       const point = at(event);
       if (placing) {
@@ -318,10 +314,10 @@ const WarRoomTools = () => {
       if (tool === "aircraft") {
         if ((done.moved ?? 0) >= CLICK_PX) return;
         const place = map.unproject(point);
-        // (Read from the store now: which air unit, what it is to strike, and over how wide a circle.)
-        const { wing, strikeKind, strikeRadius } = getWarRoom();
+        // (Read from the store now: which wing, and what the click names for it.)
+        const { wing, station } = getWarRoom();
         takeTool("pan");
-        reportWarRoomWay("aircraft", [[unwrapLng(place.lng, 0), place.lat]], { wing, kind: strikeKind, radius: strikeRadius });
+        reportWarRoomWay("aircraft", [[unwrapLng(place.lng, 0), place.lat]], { wing, station });
         return;
       }
       if (tool === "fleet") {
@@ -389,7 +385,6 @@ const WarRoomTools = () => {
       // A tool put down in the middle of a drag leaves nothing half drawn.
       setDraft(null);
       setAim(null);
-      ringAtRef.current = null;
     };
   }, [drawing, map, tool, side, replan, medium, deployForm]);
 
@@ -426,7 +421,7 @@ const WarRoomTools = () => {
         )}
         {tool === "aircraft" && aim && (
           <g data-oh-war-room-aim="">
-            <circle cx={aim.x} cy={aim.y} r={aim.r} fill="rgba(43, 193, 243, 0.14)" stroke={ACCENT} strokeWidth="1.6" strokeDasharray="5 4" />
+            {aim.from && <line x1={aim.from.x} y1={aim.from.y} x2={aim.x} y2={aim.y} stroke={aim.reaches ? ACCENT : "#8a8f98"} strokeWidth="2" strokeDasharray={aim.reaches ? undefined : "6 5"} strokeLinecap="round" />}
             <path d={`M${aim.x - 7} ${aim.y}H${aim.x + 7}M${aim.x} ${aim.y - 7}V${aim.y + 7}`} stroke={ACCENT} strokeWidth="1.6" />
           </g>
         )}

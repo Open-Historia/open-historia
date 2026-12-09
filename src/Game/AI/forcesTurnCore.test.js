@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
+import { withWings } from "../../runtime/forces/state.js";
+import { sizeOf } from "../../runtime/forces/copy.js";
 import { applyTurn, checkpointEveryOf, forecastTurn, forgetForecast, watchedWorld, worldPrintOf } from "./forcesTurnCore.js";
 import { answerTurn } from "./forcesTurnWorkerCore.js";
 import { forcesInput, forcesPlanOf, groundFidelityOf, resumeDayOf } from "./forcesTurn.js";
@@ -27,7 +29,7 @@ const setup = () => {
   return { kit, world, game, front, regions: kit.map.regions };
 };
 
-const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces }, dateOf: undefined });
+const same = (result) => JSON.stringify({ ...result, forces: { ...result.forces } });
 const turn = (setup, extra = {}) => ({ world: setup.world, game: setup.game, campaignId: "c", toDate: TO, requestedDays: DAYS, front: setup.front, atlas: setup.kit.atlas, mapKey: "kit", players: [], ...extra });
 const applied = (setup, extra = {}) => turn(setup, { round: 2, ...extra });
 
@@ -67,11 +69,85 @@ test("where the story changes nothing the applied war is the forecast's war, and
   assert.equal(resumed.days, 0);
 });
 
-test("where the story changes the war on day 10 the applied run goes on from the last checkpoint before it, and comes to the same war as fought whole", async () => {
+test("where the story changes the war on day 10 the applied run goes on from the last checkpoint on or before it, and comes to the same war as fought whole", async () => {
   const resumed = await bothWays({ events: [{ id: "e1", date: "1941-07-02", impacts: { forces: ["raise~Borduria~2"] } }] });
+  // (Checkpointed as often as costs the least: a few days before at most.)
+  assert.equal(checkpointEveryOf(DAYS), "auto");
   assert.ok(resumed.resumedFrom > 0 && resumed.resumedFrom <= 10, `resumed from ${resumed.resumedFrom}`);
-  assert.equal(resumed.resumedFrom % checkpointEveryOf(DAYS), 0);
   assert.equal(resumed.days, DAYS - resumed.resumedFrom);
+});
+
+test("a forecast's checkpoints share the ground tree's pages that did not change, are taken as far apart as costs the least, and past what they may hold every other is let go", async () => {
+  // (A pager's copies of a large typed array keep it in pages; a page as it was the last copy's is that very page.)
+  const { pager, copier } = await import("../../runtime/forces/copy.js");
+  const pages = pager();
+  const big = Int32Array.from({ length: 100000 }, (_, at) => at);
+  const one = pages([])({ big });
+  big[50000] = -1;
+  const two = pages([])({ big });
+  assert.equal(two.big.pages.filter((page, at) => page === one.big.pages[at]).length, one.big.pages.length - 1);
+  assert.equal(copier()(two).big[50000], -1);
+  assert.equal(copier()(one).big[50000], 50000, "a copy is never changed once made");
+  assert.ok(copier()(two).big instanceof Int32Array);
+  const kit = setup();
+  const inputOf = () => forcesInput({ world: kit.world, atlas: kit.kit.atlas, cities: kit.front.map.cities, readers: { controllerOf: (id) => kit.kit.map.owners.get(id) ?? "", sovereignOf: (id) => kit.kit.map.owners.get(id) ?? "", groupAreas: {}, isGroup: () => false, groupOwnerOf: () => "", strengthOf: () => 1, militaryOf: () => null }, fromDate: FROM, toDate: TO, seed: "s", era: 2, players: [], drawFills: true, recordTracks: true });
+  const run = createForcesRun(inputOf());
+  const first = run.checkpoint();
+  run.step();
+  const after = run.checkpoint();
+  assert.ok(after.bytes > 0, "a checkpoint tells what it made");
+  // (Each is gone on from as the war fought whole: the first and the one after a day.)
+  const whole = createForcesRun(inputOf());
+  for (let day = 0; day < DAYS; day += 1) whole.step();
+  for (const [made, day] of [[first, 0], [after, 1]]) {
+    const resumed = createForcesRun(inputOf(), made);
+    assert.equal(resumed.day, day);
+    while (resumed.day < DAYS) resumed.step();
+    assert.equal(same(resumed.result()), same(whole.result()), `from day ${day}`);
+  }
+  // As far apart as costs the least: a checkpoint a tenth of a day's cost, a month's war, every second morning.
+  const { checkpointGap, runTurnForces } = await import("./forcesTurn.js");
+  assert.deepEqual([checkpointGap(30, 0), checkpointGap(30, 0.1), checkpointGap(30, 0.04), checkpointGap(30, 1), checkpointGap(1, 0.1)], [1, 2, 2, 8, 1]);
+  const args = { world: kit.world, atlas: kit.kit.atlas, cities: kit.front.map.cities, readers: { controllerOf: (id) => kit.kit.map.owners.get(id) ?? "", sovereignOf: (id) => kit.kit.map.owners.get(id) ?? "", groupAreas: {}, isGroup: () => false, groupOwnerOf: () => "", strengthOf: () => 1, militaryOf: () => null }, fromDate: FROM, toDate: TO, seed: "s", era: 2, players: [] };
+  const all = await runTurnForces({ ...args, checkpointEvery: 1 });
+  assert.deepEqual(all.checkpoints.map((entry) => entry.day), Array.from({ length: DAYS }, (_, at) => at + 1));
+  const few = await runTurnForces({ ...args, checkpointEvery: 1, checkpointBytes: all.peak / 3 });
+  const days = few.checkpoints.map((entry) => entry.day);
+  assert.ok(days.length < DAYS && days.at(-1) === DAYS && days.slice(0, -1).every((day) => day % 2 === 0), days.join(","));
+  assert.ok(few.peak <= all.peak);
+  // (Which mornings are checkpointed changes nothing of the war.)
+  const auto = await runTurnForces({ ...args, checkpointEvery: "auto" });
+  assert.equal(auto.checkpoints[0].day, 1);
+  assert.equal(auto.checkpoints.at(-1).day, DAYS);
+  const { checkpoints: _all, peak: _a, ...allWar } = all;
+  const { checkpoints: _auto, peak: _b, ...autoWar } = auto;
+  assert.equal(same(autoWar), same(allWar));
+});
+
+// What the checkpoints hold is all of each, the engine's run's and the turn's (what is counted beside it): counted by the
+// engine's alone, they held more than the budget they were given.
+test("a turn's checkpoints are held to their budget whole, the turn's part of each with the engine's", async () => {
+  const kit = setup();
+  const { runTurnForces } = await import("./forcesTurn.js");
+  const args = { world: kit.world, atlas: kit.kit.atlas, cities: kit.front.map.cities, readers: { controllerOf: (id) => kit.kit.map.owners.get(id) ?? "", sovereignOf: (id) => kit.kit.map.owners.get(id) ?? "", groupAreas: {}, isGroup: () => false, groupOwnerOf: () => "", strengthOf: () => 1, militaryOf: () => null }, fromDate: FROM, toDate: TO, seed: "s", era: 2, players: [] };
+  const all = await runTurnForces({ ...args, checkpointEvery: 1 });
+  const turnBytes = all.checkpoints.reduce((sum, entry) => sum + sizeOf([entry.checkpoint.turn]), 0);
+  const engineBytes = all.checkpoints.reduce((sum, entry) => sum + entry.checkpoint.engine.bytes, 0);
+  assert.ok(turnBytes > 0, "the turn keeps something of its own");
+  assert.equal(all.peak, engineBytes + turnBytes, "none let go, the most held is all of every one");
+});
+
+// The forecast's checkpoints serve the applied run of its turn once: then they are let go, not held through the next
+// turn's reading.
+test("once the applied run has gone on from the forecast, the forecast's checkpoints are let go", async () => {
+  const kit = setup();
+  forgetForecast();
+  await forecastTurn(turn(kit));
+  const first = await applyTurn(applied(kit));
+  assert.equal(first.resumedFrom, DAYS);
+  const again = await applyTurn(applied(kit));
+  assert.equal(again.resumedFrom, null);
+  assert.equal(same(again.result), same(first.result));
 });
 
 test("a war the ledger ends on day 10 is the same war gone on with as fought whole", async () => {
@@ -80,9 +156,9 @@ test("a war the ledger ends on day 10 is the same war gone on with as fought who
   assert.ok(resumed.resumedFrom > 0 && resumed.resumedFrom <= 10);
 });
 
-test("a change on day 1, or ground the story hands over (told before the first day), is fought whole: no checkpoint is kept of the first morning", async () => {
+test("a change on day 1 goes on from the second morning; ground the story hands over (told before the first day) is fought whole: no checkpoint is kept of the first morning", async () => {
   const early = await bothWays({ events: [{ id: "e1", date: "1941-06-23", impacts: { forces: ["raise~Borduria~2"] } }] });
-  assert.equal(early.resumedFrom, null);
+  assert.equal(early.resumedFrom, 1);
   const kit = setup();
   const scripted = await bothWays({ events: [{ id: "e2", date: "1941-07-02", impacts: { regionControlOps: [{ op: "control", regionId: kit.kit.id(1, 3), toCode: "Aland" }] } }] });
   assert.equal(scripted.resumedFrom, null);
@@ -152,10 +228,14 @@ test("the war fought in the worker, sent as data, is the war fought on the page;
   assert.deepEqual(replies.filter((reply) => reply.kind === "day" && reply.id === 2).map((reply) => reply.day), Array.from({ length: DAYS }, (_, at) => at + 1));
   assert.equal(same(forecastAway.value.result), same(forecastHere.result));
   assert.equal(forecastAway.value.block, forecastHere.block);
+  // (The date of each of its days comes back with it, as data: the war log dates what it tells by a day's number by it.)
+  assert.deepEqual(forecastAway.value.result.dates, Array.from({ length: DAYS + 1 }, (_, day) => forecastHere.result.dates[day]));
+  assert.equal(forecastAway.value.result.dates[0], FROM);
   await answerTurn(structuredClone({ kind: "apply", id: 3, key: "kit", args: data(applied(kit, { events })) }), ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done");
-  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  // (Gone on with from the forecast too, whichever morning: which mornings are checkpointed is timed as it goes.)
+  assert.ok(appliedAway.value.resumedFrom > 0 && (appliedHere.resumedFrom > 0) === (appliedAway.value.resumedFrom > 0));
   assert.equal(same(appliedAway.value.result), same(appliedHere.result));
   // Called off: stopped at the end of its day.
   state.aborted.add(4);
@@ -219,7 +299,8 @@ test("with the difficulty, standing postures, a Board's operation and a player's
   await answerTurn({ kind: "apply", id: 2, key: "kit", args: data(applied(kit, { ...common, events, orderOwners: owners })) }, ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done", appliedAway.error);
-  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  // (Gone on with from the forecast too, whichever morning: which mornings are checkpointed is timed as it goes.)
+  assert.ok(appliedAway.value.resumedFrom > 0 && (appliedHere.resumedFrom > 0) === (appliedAway.value.resumedFrom > 0));
   assert.equal(same(appliedAway.value.result), same(appliedHere.result));
 
   // The difficulty, or the Boards' operations, other than the forecast's: nothing is gone on with.
@@ -249,13 +330,13 @@ const seaSetup = () => {
   kit.fleet("Isla", 1, 7, { port: kit.place(1, 9) });
   const [lng, lat] = kit.place(1, 0);
   const world = {
-    forces: kit.forces,
+    // (Aland's air force: two wings at its airfield, of its fighters: runtime/forces/wings.js.)
+    forces: { ...withWings(kit.forces, [{ owner: "Aland", kind: "fighter", name: "1st Air Wing", base: [lng, lat], strength: 100 }, { owner: "Aland", kind: "fighter", name: "2nd Air Wing", base: [lng + 0.3, lat], strength: 100 }])[0], airs: ["Aland", "Borduria", "Isla"] },
     wars,
     fortifications: [],
     unitTypes: [],
     countryStats: {},
-    // The air wings of the world's list of units (forcesTurn.js wingsOf), and a blockade the world records.
-    units: [{ id: "wing-1", type: "air", ownerCode: "Aland", name: "1st Air Wing", lng, lat, strength: 100 }, { id: "wing-2", type: "air", ownerCode: "Aland", name: "2nd Air Wing", lng: lng + 0.3, lat, strength: 100 }],
+    // A blockade the world records.
     blockades: [{ country: "Isla", by: ["Aland"], pressure: 0.6, covered: 0.9, days: 10, since: "1941-06-12" }],
     seas: [{ name: "Narrow Sea", point: kit.place(1, 5) }],
   };
@@ -317,15 +398,16 @@ test("with fleets, a recorded blockade and air wings in play, the war fought in 
   assert.equal(same(appliedHere.result), same(wholeHere.result), "gone on with from a checkpoint, the very war fought whole");
   // What was in play reached the run: the fleets, the story's fleet line, the wings, and the [Forces] block tells the sea.
   assert.ok(appliedHere.result.forces.fleets.length > 0);
-  assert.ok(appliedHere.result.storyOrders.some((entry) => entry.line.startsWith("fleet~Aland") && entry.done), "the story's fleet line was carried out");
+  assert.ok(appliedHere.result.storyOrders.some((entry) => entry.line.startsWith("fleet~Aland") && entry.done), "the story's fleet line was carried out: " + JSON.stringify(appliedHere.result.storyOrders));
   assert.ok(appliedHere.result.air, "the wings flew");
   assert.match(forecastHere.block, /Fleets at sea as the period ends: /);
   assert.ok(forecastHere.block.length <= 14000);
-  // A story line at sea on a day is a change from that day: nothing of the forecast is gone on with past it.
+  // A story line at sea on a day is a change from that day: nothing of the forecast is gone on with past it. (The
+  // first morning after the first is always checkpointed: a line on day 1 goes on from that morning, and no further.)
   forgetForecast();
   await forecastTurn(seaTurn(setup));
   const early = await applyTurn(seaApplied(setup, { events: [{ id: "e3", date: "1941-06-23", impacts: { forces: ["fleet~Aland~all~sea: Narrow Sea~attack"] } }] }));
-  assert.equal(early.resumedFrom, null);
+  assert.equal(early.resumedFrom, 1);
   // Navies or aircraft other than the forecast's: nothing is gone on with.
   forgetForecast();
   await forecastTurn(seaTurn(setup));
@@ -349,7 +431,8 @@ test("with fleets, a recorded blockade and air wings in play, the war fought in 
   await answerTurn({ kind: "apply", id: 2, key: "sea-kit", args: data(seaApplied(setup, { events })) }, ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done", appliedAway.error);
-  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  // (Gone on with from the forecast too, whichever morning: which mornings are checkpointed is timed as it goes.)
+  assert.ok(appliedAway.value.resumedFrom > 0 && (appliedHere.resumedFrom > 0) === (appliedAway.value.resumedFrom > 0));
   assert.equal(same(appliedAway.value.result), same(appliedHere.result));
 });
 
@@ -373,12 +456,11 @@ const winterSetup = () => {
   kit.fleet("Isla", 1, 7, { port: kit.place(1, 9) });
   const [lng, lat] = kit.place(2, 0);
   const world = {
-    forces: kit.forces,
+    forces: { ...withWings(kit.forces, [{ owner: "Aland", kind: "fighter", name: "1st Air Wing", base: [lng, lat], strength: 100 }, { owner: "Aland", kind: "fighter", name: "2nd Air Wing", base: [lng + 0.3, lat], strength: 100 }])[0], airs: ["Aland", "Borduria", "Isla"] },
     wars,
     fortifications: [],
     unitTypes: [],
     countryStats: {},
-    units: [{ id: "wing-1", type: "air", ownerCode: "Aland", name: "1st Air Wing", lng, lat, strength: 100 }, { id: "wing-2", type: "air", ownerCode: "Aland", name: "2nd Air Wing", lng: lng + 0.3, lat, strength: 100 }],
     blockades: [{ country: "Isla", by: ["Aland"], pressure: 0.6, covered: 0.9, days: 10, since: "1941-11-30" }],
     seas: [{ name: "Narrow Sea", point: kit.place(1, 5) }],
     climateZones: [{
@@ -433,7 +515,8 @@ test("with the weather, a pocket, tiredness, fleets and air wings all in play, t
   await answerTurn({ kind: "apply", id: 2, key: "winter-kit", args: data(winterApplied(setup, { events })) }, ports);
   const appliedAway = replies.at(-1);
   assert.equal(appliedAway.kind, "done", appliedAway.error);
-  assert.equal(appliedAway.value.resumedFrom, appliedHere.resumedFrom);
+  // (Gone on with from the forecast too, whichever morning: which mornings are checkpointed is timed as it goes.)
+  assert.ok(appliedAway.value.resumedFrom > 0 && (appliedHere.resumedFrom > 0) === (appliedAway.value.resumedFrom > 0));
   assert.equal(same(appliedAway.value.result), same(appliedHere.result));
   // Another campaign's weather is another war: nothing of the forecast is gone on with.
   forgetForecast();

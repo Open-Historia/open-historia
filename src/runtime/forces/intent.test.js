@@ -202,6 +202,10 @@ test("only a formation closing a ring may stray past its corridor, and only unti
     return { kit, run: kit.begin({ players: ["Aland"] }) };
   };
   const corridor = corridorKm(ERA);
+  // (Out to its corridor's edge, or past it: a place past the edge is drawn back to it, and where it then stands is a
+  // hair either side of the edge. Its outer parts alone painting as it goes, taking.js PARTS, the closer that walks
+  // out to it stood 4e-6 km short of it.)
+  const EDGE_KM = 1e-3;
   // Followed day by day: those sent to close a ring, whether one went past its corridor on that errand (and the day it
   // was), and how each errand ended.
   const { run } = make();
@@ -213,7 +217,7 @@ test("only a formation closing a ring may stray past its corridor, and only unti
     for (const troop of run.troops) {
       if (strays(troop)) {
         closing.add(troop);
-        if (sentOn < 0 && nearestOnWay(run.atlas.measure, troop.detour.way, troop.lng, troop.lat).km > corridor) sentOn = run.day;
+        if (sentOn < 0 && nearestOnWay(run.atlas.measure, troop.detour.way, troop.lng, troop.lat).km > corridor - EDGE_KM) sentOn = run.day;
       } else if (closing.has(troop)) done.add(troop);
     }
   }
@@ -225,7 +229,7 @@ test("only a formation closing a ring may stray past its corridor, and only unti
   // morning; the closer's own, still walking and the ring not sealed, is not.
   const { kit, run: again } = make();
   while (again.day < sentOn) again.step();
-  const troop = again.troops.find((each) => strays(each) && nearestOnWay(again.atlas.measure, each.detour.way, each.lng, each.lat).km > corridor);
+  const troop = again.troops.find((each) => strays(each) && nearestOnWay(again.atlas.measure, each.detour.way, each.lng, each.lat).km > corridor - EDGE_KM);
   assert.ok(troop);
   const ring = troop.detour;
   const far = offsetBy(troop.lng, troop.lat, 0, corridor + 15, again.atlas.measure);
@@ -272,10 +276,13 @@ test("its formations go to the help of one of their own that the enemy attacks",
   assert.ok(helped.order.notes.some((entry) => entry.text.startsWith("Went to the aid of")), "told");
 });
 
+// (Over several wars' chances: waiting by how far ahead it stood in the morning, the armour went its whole day up to
+// most of a link ahead and the day's march took it past the link, and on the old seed's chances it happened not to.
+// intent.js holdTogether)
 test("the group keeps its front: the fast do not run on ahead of the slow beside them", () => {
   // Armour and infantry by turns across the way, sent east abreast through Borduria's empty ground.
-  const make = (by) => {
-    const kit = worldOf({ layout: ["ABBBBBBBBBBBBBB", "ABBBBBBBBBBBBBB", "ABBBBBBBBBBBBBB"], legend, wars: atWar, north: NORTH, era: ERA });
+  const make = (by, seed) => {
+    const kit = worldOf({ layout: ["ABBBBBBBBBBBBBB", "ABBBBBBBBBBBBBB", "ABBBBBBBBBBBBBB"], legend, wars: atWar, north: NORTH, era: ERA, seed });
     const m = kit.atlas.measure;
     const [sx, sy] = kit.place(1, 0);
     const group = [0, 1, 2, 3].map((index) => {
@@ -294,11 +301,13 @@ test("the group keeps its front: the fast do not run on ahead of the slow beside
     }
     return ahead;
   };
-  const together = make("player");
-  const apart = make("story");
-  // (Within a link of it, as a line is linked: lines.js.)
-  assert.ok(together < LINK_KM[ERA], `the line holds (the first ${together.toFixed(1)} km ahead; ${apart.toFixed(1)} followed to the letter)`);
-  assert.ok(apart > together + 25, `followed to the letter the armour runs on (${apart.toFixed(1)} km ahead)`);
+  for (const seed of ["test", "one", "two", "three", "a", "b"]) {
+    const together = make("player", seed);
+    const apart = make("story", seed);
+    // (Within a link of it, as a line is linked: lines.js.)
+    assert.ok(together < LINK_KM[ERA], `${seed}: the line holds (the first ${together.toFixed(1)} km ahead; ${apart.toFixed(1)} followed to the letter)`);
+    assert.ok(apart > LINK_KM[ERA] && apart > together + 25, `${seed}: followed to the letter the armour runs on (${apart.toFixed(1)} km ahead)`);
+  }
 });
 
 test("why they turned aside is kept with the order from turn to turn, and a general is told it", () => {

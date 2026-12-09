@@ -1,4 +1,5 @@
 /*! Open Historia — a scripted event's impacts, written as rows instead of prose © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, {useEffect,useState} from "react";
 import { downloadScenarioJsonAsset } from "../../runtime/library.js";
 import { capitalCityOptions } from "../../runtime/capitalSeats.js";
@@ -11,7 +12,7 @@ import {
   scriptedImpactType,
   isNativeScriptedImpact,
 } from "../../../server/scriptedImpacts.js";
-import { regionNameList, scriptedEventPickerLabel, scriptedEventPickerValue } from "./scriptedEventAuthoring.js";
+import { regionNameList, scriptedEventPartyOptions, scriptedEventPickerLabel, scriptedEventPickerValue } from "./scriptedEventAuthoring.js";
 
 const array = (value) => (Array.isArray(value) ? value : []);
 const optionStyle = { backgroundColor: "#1a1b1f", color: "#f8fafc" };
@@ -30,6 +31,11 @@ const TYPE_LABELS = {
   create: "A new country is founded",
   rename: "A country is renamed",
   leader: "New leader or government",
+  appoint_officeholder: "Appoint officeholder",
+  vacate_office: "Vacate office",
+  set_party_seats: "Set party seats",
+  set_party_support: "Set party support",
+  dissolve_party: "Dissolve party",
   raise: "A country raises troops",
   send: "A country sends troops",
   posture: "A country changes how it fights",
@@ -94,6 +100,10 @@ const fieldLabel = (type, field) => {
   if (field === "loyalty") return "Loyalty (0-100)";
   if (field === "secrecy") return "Visibility";
   if (field === "leader") return "New leader";
+  if (field === "office") return "Office";
+  if (field === "partyId") return "Party";
+  if (field === "seats") return "Legislative seats";
+  if (field === "percent") return "Popular support (%)";
   if (field === "government") return "New government";
   if (field === "to") {
     if (type === "control") return "Occupier";
@@ -162,7 +172,7 @@ const CapitalCityInput = ({ value, cityName, options, loading, failed, styles, o
 };
 
 //   unitTypeOptions   the names of the scenario's own troop types (runtime/forces/troopTypes.js), which a raise may be of
-const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], unitTypeOptions = [], citySource = {}, styles, onChange, onPickRegions }) => {
+const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], unitTypeOptions = [], world = {}, citySource = {}, styles, onChange, onPickRegions }) => {
   const rows = array(rowsInput);
   const needsCities = rows.some((row) => row.type === "relocate_capital");
   const { scenarioId = "", renames } = citySource;
@@ -242,7 +252,7 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                   return (
                     <div key={field} style={{ flex: "0 0 4.5rem" }}>
                       <label style={styles.fieldLabelStyle}>{label}</label>
-                      <input aria-label={label} type="color" style={{ ...styles.inputStyle, boxSizing: "border-box", cursor: "pointer", padding: "0.1rem", width: "100%" }} value={row.color || "#808080"} onChange={(event) => patchRow(index, { color: event.target.value })} />
+                      <ColorPicker aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", cursor: "pointer", padding: "0.1rem", width: "100%" }} value={row.color || "#808080"} onChange={nextColor => patchRow(index, { color: nextColor })} />
                     </div>
                   );
                 }
@@ -252,6 +262,19 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                     <CapitalCityInput value={row.cityId} cityName={row.cityName} {...cities} styles={styles} onChange={patch=>patchRow(index,patch)}/>
                   </div>
                 );
+                if (field === "partyId") {
+                  const parties = scriptedEventPartyOptions(world, row.polity);
+                  return (
+                    <div key={field} style={{flex:"2 1 12rem",minWidth:0}}>
+                      <label style={styles.fieldLabelStyle}>{label}</label>
+                      <select aria-label={label} style={{...styles.inputStyle,width:"100%"}} value={row.partyId || ""} onChange={event=>patchRow(index,{partyId:event.target.value})}>
+                        <option value="">{parties.length ? "Choose a party" : "No known parties in this country"}</option>
+                        {row.partyId && !parties.some(p=>p.id===row.partyId) && <option value={row.partyId}>{row.partyId} (unresolved)</option>}
+                        {parties.map(p=><option key={p.id} value={p.id} style={optionStyle}>{p.label} ({p.id})</option>)}
+                      </select>
+                    </div>
+                  );
+                }
                 if (field === "formation") {
                   const kinds = scriptedFormationsFor(row.aim);
                   return (
@@ -292,8 +315,10 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                     </div>
                   );
                 }
-                if (field === "kind" || field === "secrecy") {
-                  const values = field === "kind"
+                if (field === "office" || field === "kind" || field === "secrecy") {
+                  const values = field === "office"
+                    ? [["headOfState","Head of state"],["headOfGovernment","Head of government"]]
+                    : field === "kind"
                     ? [["client","Client state"],["protectorate","Protectorate"],["satellite","Puppet state"]]
                     : [["open","Public"],["covert","Covert"]];
                   return (
@@ -311,9 +336,9 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                   <div key={field} style={{ flex: "1 1 10rem", minWidth: 0 }}>
                     <label style={styles.fieldLabelStyle}>{label}</label>
                     {polityField ? (
-                      <PolityInput ariaLabel={label} listId={listId} options={polityOptions} styles={styles} value={row[field] || ""} onChange={(value) => patchRow(index, { [field]: value })} />
+                      <PolityInput ariaLabel={label} listId={listId} options={polityOptions} styles={styles} value={row[field] || ""} onChange={(value) => patchRow(index, { [field]: value, ...(field === "polity" && definition.fields.includes("partyId") && value !== row.polity ? {partyId:""} : {}) })} />
                     ) : (
-                      <input aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", minWidth: 0, width: "100%" }} value={row[field] || ""} onChange={(event) => patchRow(index, { [field]: event.target.value })} />
+                      <input aria-label={label} inputMode={field === "seats" ? "numeric" : field === "percent" ? "decimal" : undefined} maxLength={definition.type === "appoint_officeholder" && field === "leader" ? 160 : undefined} style={{ ...styles.inputStyle, boxSizing: "border-box", minWidth: 0, width: "100%" }} value={row[field] || ""} onChange={(event) => patchRow(index, { [field]: event.target.value })} />
                     )}
                   </div>
                 );

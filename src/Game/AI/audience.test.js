@@ -161,3 +161,12 @@ test("a country that caught an agent sees none of its orders, and not its owner 
   assert.equal(own.status, "dead");
   assert.deepEqual(own.operations, tasked.operations);
 });
+
+test("explicit diplomatic ownership does not transfer with the implicit player",()=>{
+ const thread={...chat("Angola"),player:"Latvia"};
+ assert.equal(audienceSeesChat(viewerAudience("Luxembourg"),thread,{player:"Luxembourg"}),false);
+ assert.equal(audienceSeesChat(viewerAudience("Latvia"),thread,{player:"Luxembourg"}),true);
+ assert.equal(audienceSeesChat(angola,thread),true);
+ assert.equal(audienceSeesChat(SIMULATION_AUDIENCE,thread),true);
+ assert.equal(audienceSeesChat(angola,{...thread,player:42}),false);
+});

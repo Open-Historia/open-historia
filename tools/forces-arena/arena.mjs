@@ -52,16 +52,54 @@ export const theatreOf = ([a, b]) => {
   const { geo, cities } = mapOf();
   const owners = new Map();
   const regions = [];
+  // (The two countries' ground, and the land round it as it is on the world map, its own holders' and at peace: a
+  // theatre cut out by itself made a coast of every border with a neighbour, and a harbour of every such "coast".)
+  const boxOf = (geometry) => {
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    const walk = (value) => {
+      if (typeof value[0] === "number") {
+        if (value[0] < box[0]) box[0] = value[0];
+        if (value[1] < box[1]) box[1] = value[1];
+        if (value[0] > box[2]) box[2] = value[0];
+        if (value[1] > box[3]) box[3] = value[1];
+      } else for (const each of value) walk(each);
+    };
+    walk(geometry.coordinates);
+    return box;
+  };
+  const theirs = [Infinity, Infinity, -Infinity, -Infinity];
+  const boxes = new Map();
   for (const feature of geo.features) {
+    const box = boxOf(feature.geometry);
+    boxes.set(feature, box);
     const owner = feature.properties.owner;
+    // (A country's far islands are no part of the frame: only what lies within a few degrees of the rest.)
     if (owner !== a && owner !== b) continue;
     owners.set(feature.properties.id, owner);
     regions.push({ id: feature.properties.id, name: feature.properties.name, geometry: feature.geometry });
+    if (box[2] - box[0] > 180) continue;
+    theirs[0] = Math.min(theirs[0], box[0]);
+    theirs[1] = Math.min(theirs[1], box[1]);
+    theirs[2] = Math.max(theirs[2], box[2]);
+    theirs[3] = Math.max(theirs[3], box[3]);
+  }
+  const fought = regions.length;
+  if (fought >= 4 && theirs[2] - theirs[0] < 60 && !process.env.ARENA_BARE) {
+    const PAD = 1;
+    for (const feature of geo.features) {
+      const owner = feature.properties.owner;
+      if (owner === a || owner === b) continue;
+      const box = boxes.get(feature);
+      if (box[2] - box[0] > 180 || box[2] < theirs[0] - PAD || box[0] > theirs[2] + PAD || box[3] < theirs[1] - PAD || box[1] > theirs[3] + PAD) continue;
+      owners.set(feature.properties.id, owner || "nobody");
+      regions.push({ id: feature.properties.id, name: feature.properties.name, geometry: feature.geometry });
+    }
   }
   let made = null;
-  if (regions.length >= 4) {
+  if (fought >= 4) {
     const atlas = buildAtlas(regions);
-    const borders = atlas.links.some((link) => owners.get(atlas.regions[link.a].id) !== owners.get(atlas.regions[link.b].id));
+    const of = (region) => owners.get(atlas.regions[region].id);
+    const borders = atlas.links.some((link) => (of(link.a) === a && of(link.b) === b) || (of(link.a) === b && of(link.b) === a));
     if (borders) made = { a, b, atlas, owners, cities: cities.filter((city) => atlas.regionAt(city.lng, city.lat) >= 0) };
   }
   theatres.set(key, made);

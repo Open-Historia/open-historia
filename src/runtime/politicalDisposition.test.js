@@ -186,3 +186,14 @@ test("ground held by groups or foreign powers raises regime vulnerability and th
   assert.ok(pressed.threatPerception > (calm.threatPerception ?? 0));
   assert.ok(pressed.escalationPressure > (calm.escalationPressure ?? 0));
 });
+
+test("B3 incomplete coalition polling and party-state polling cannot impersonate regime vulnerability",()=>{
+  const actor=makeActor();
+  actor.government={form:"Republic",approval:60,rulingPartyIds:["gov"],coalitionPartyIds:["opp"]};
+  delete actor.parties[1].support;
+  const partial=derivePoliticalDispositionForActor(actor);
+  assert.equal(partial.regimeVulnerability,40);
+  actor.politicalSystem={type:"one_party_state",representation:"party_state"};
+  actor.parties[1].support={percent:1};
+  assert.equal(derivePoliticalDispositionForActor(actor).regimeVulnerability,40);
+});

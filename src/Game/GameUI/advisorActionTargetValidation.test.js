@@ -122,8 +122,44 @@ test("production paths use current native Action state and old-card Discuss avoi
   // The actions block's proposals, with the carry-out block's orders after them (AI/advisorCarryOut.js).
   assert.match(panel, /reviewAdvisorActionProposals\(reviewedOps, replyId,/);
   assert.match(panel, /currentActions: await readJson\(JSON_URLS\.actions, \{ force: true \}\)/);
-  assert.match(group, /reviewAdvisorActionProposals\(parsed\.actionsProposal, replyId, currentActions\)/);
-  assert.match(group, /reviewAdvisorActionProposals\(actionsProposal, replyId, currentActions\)/);
+  assert.match(group, /reviewAdvisorActionProposals\(parsed\.actionsProposal, replyId, currentActions, \{ round \}\)/);
+  assert.match(group, /reviewAdvisorActionProposals\(actionsProposal, replyId, currentActions, \{ round \}\)/);
   assert.match(panel, /Do not reuse an old order ID or treat an Action's normal resolution as a system failure/);
   assert.doesNotMatch(panel, /If this is genuinely new work, propose a new Action for my approval instead of editing a missing or resolved order/);
+});
+
+test("N027: queued and recently resolved duplicate titles never become new proposal cards",()=>{
+ const orders=[planned,resolved,{...resolved,id:"old",title:"Older work",resolvedRound:260},{...resolved,id:"undated",title:"Legacy work",resolvedRound:undefined}];
+ const before=JSON.stringify(orders);
+ const review=reviewAdvisorActionProposals([
+  {title:"  ALREADY  QUEUED ",text:"Repeat old work."},
+  {title:resolved.title,text:"Reissue the settled order."},
+  {title:"Older work",text:"A new round of work."},
+  {title:"Legacy work",text:"A new request."},
+  {id:planned.id,text:"Amend existing work."},
+  {title:"Genuinely separate order",text:"New work."}
+ ],replyId,orders,{round:281});
+ assert.deepEqual(review.proposals.map(p=>p.id),["proposal-2","proposal-3","proposal-4","proposal-5"]);
+ assert.equal(review.repeatProblems.length,2);
+ assert.match(review.repeatProblems[0],/already queued/);
+ assert.match(review.repeatProblems[1],/recent skip/);
+ assert.deepEqual(review.problems,[]);
+ assert.equal(JSON.stringify(orders),before);
+ // Unknown round cannot establish recency; queued state is still authoritative.
+ const unknown=reviewAdvisorActionProposals([{title:resolved.title}],replyId,orders);
+ assert.equal(unknown.proposals.length,1);
+});
+test("N027: benign repeats in a cabinet batch do not discard peers or valid new proposals",async()=>{
+ const recipient={id:"advisor-boris",recipientType:"advisor-minister",archived:false};
+ const text="Review completed work.\n"+["\x60\x60\x60actions",JSON.stringify([{title:planned.title,text:"Repeat."},{title:resolved.title,text:"Repeat."},{title:"New follow-up",text:"Distinct work."}]),"\x60\x60\x60"].join("\n");
+ const record={speakerId:recipient.id,text};
+ const opts={currentActions:[planned,resolved],round:281};
+ const one=await prepareAdvisorGroupMemberReply({...record,...opts,recipient,replyId});
+ const batch=stageAdvisorGroupBatch([record,{speakerId:"chief",text:"No further orders."}],{...opts,makeReplyId:()=>replyId});
+ assert.equal(batch.length,2);
+ assert.deepEqual(one.actionProposals.map(p=>p.id),["proposal-2"]);
+ assert.deepEqual(batch[0].actionProposals,one.actionProposals);
+ assert.deepEqual(batch[0].actionsProblems,one.actionsProblems);
+ assert.equal(one.actionsProblems.length,2);
+ assert.equal(batch[1].text,"No further orders.");
 });

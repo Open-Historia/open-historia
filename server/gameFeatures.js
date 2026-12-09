@@ -33,7 +33,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
   // (legacyEnabledSetting). It costs no request: the orders ride in the one
   // answer a time skip already gives, and the engine asks nobody.
   //   battlefields   land war on battlefields (src/runtime/fronts/; frontTurn.js runs it)
-  //   air            air units: raised, flown over battlefields and sent to strike (fronts/air.js, airStrikes.js)
+  //   air            air units: raised and flown over battlefields (fronts/air.js) and on their missions (forces/airWar.js)
   //   navies         fleets: raised, fighting at sea, blockading and carrying troops by sea (runtime/naval/)
   Object.freeze({
     key: "fronts",
@@ -382,6 +382,14 @@ const normalizeScriptedTrigger = (value) => {
     return { mode: "rules", operator: "all", conditions: [], percent: 100 };
   }
 
+  // An event whose program decides when it happens (src/runtime/language/: a
+  // scripted event written as blocks or text). Its conditions are kept, for
+  // the program to read (rulesHold()), and the time skip's dated planner never
+  // takes it (worldDirectionOf below gives it apart).
+  if (mode === "program") {
+    return { mode: "program", ...normalizeScriptedRuleGroup(source) };
+  }
+
   // Unknown trigger modes survive normalization as invalid rather than falling
   // through to an unconditional event. The runtime fails closed.
   return { mode: mode.slice(0, 32) || "invalid" };
@@ -413,6 +421,23 @@ const normalizeScriptedOutcomes = (value, parentId) => {
     outcomes.push({ id, title, text: body, weight: normalizeScriptedOutcomeWeight(entry.weight, 1), ...scriptedImpactFields(entry) });
   }
   return outcomes;
+};
+
+// A scripted event's program, kept as the data it is: a plain JSON tree, held to
+// a size. It is checked by the language's own checker before the game runs it
+// (src/runtime/language/check.js); nothing here ever runs it, and the server
+// never reads into it.
+export const SCRIPTED_PROGRAM_MOST_BYTES = 300000;
+const scriptedProgramOf = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  let text;
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    return null;
+  }
+  if (!text || text.length > SCRIPTED_PROGRAM_MOST_BYTES) return null;
+  return JSON.parse(text);
 };
 
 export const normalizeScriptedEvents = (value) => {
@@ -451,15 +476,18 @@ export const normalizeScriptedEvents = (value) => {
     const id = seen ? `${baseId}-${seen + 1}`.slice(0, 160) : baseId;
     const title = String(entry.title ?? "").replace(/\s+/g, " ").trim().slice(0, 140) || scriptedEventTitle(body);
     const outcomes = normalizeScriptedOutcomes(entry.outcomes, id);
+    const trigger = normalizeScriptedTrigger(entry.trigger);
+    const program = trigger.mode === "program" ? scriptedProgramOf(entry.program) : null;
     events.push({
       id,
       date,
       title,
       text: body,
       textMode: normalizeScriptedTextMode(entry.textMode ?? entry.wordingMode ?? entry.presentationMode),
-      trigger: normalizeScriptedTrigger(entry.trigger),
+      trigger,
       ...(outcomes.length ? { outcomes } : {}),
       ...scriptedImpactFields(entry),
+      ...(program ? { program } : {}),
     });
   }
   return events.sort((left, right) => scriptedEventDateKey(left.date) - scriptedEventDateKey(right.date));
@@ -611,11 +639,15 @@ export const worldDirectionOf = (features) => {
   const direction = features?.worldDirection;
   if (!direction || direction.enabled === false) return null;
   const percent = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+  const authored = normalizeScriptedEvents(direction.scriptedEvents);
   return {
     eventPace: percent(direction.eventPace, 100),
     worldShare: percent(direction.worldShare, 35),
     priorityRules: typeof direction.priorityRules === "string" ? direction.priorityRules.trim() : "",
-    scriptedEvents: normalizeScriptedEvents(direction.scriptedEvents),
+    // The dated beats the time skip plans and tells: every event but those a program decides.
+    scriptedEvents: authored.filter((event) => event.trigger?.mode !== "program"),
+    // The events a program decides (src/runtime/language/programRuntime.js runs them).
+    programEvents: authored.filter((event) => event.trigger?.mode === "program" && event.program),
     territoryTempo: percent(direction.territoryTempo, 0),
   };
 };

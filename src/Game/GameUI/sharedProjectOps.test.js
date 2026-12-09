@@ -37,7 +37,7 @@ test("in a shared game the advisor's projects are worked out on the view for its
   await inSharedGame(async (asked) => {
     let wrote = 0;
     const mutateWorldState = async (change) => {
-      const next = change({ projects: [] });
+      const next = await change({ projects: [] });
       if (next) wrote += 1;
     };
     const proposal = [{ op: "create", name: "Northern Fleet refit", plan }];
@@ -121,4 +121,20 @@ test("a completed project cedes no region a person holds, unless the project is 
   // A person's own project gives its own land as it likes; with nobody playing, nothing is held back.
   assert.equal(cessionsPeopleKeep({ transfers, owner: "Latvia", people: ["Latvia"], world, catalog }).refused.length, 0);
   assert.equal(cessionsPeopleKeep({ transfers, owner: "Russia", people: [], world, catalog }).kept.length, 4);
+});
+
+test("STATS8-008 advisor routes real player owner for domestic plan admission, including group batches",async()=>{
+ const initial={polityOverrides:{France:{code:"France",name:"French Republic"}},projects:[]};
+ let current=initial;
+ const mutateWorldState=async change=>{const next=await change(current);if(next)current=next;};
+ const self={type:"relation",country:"French Republic",change:3},other={type:"relation",country:"Germany",change:2};
+ const draft=name=>[{op:"create",name,plan:{durationDays:540,monthlyCost:12000000,effects:[self,other]}}];
+ const context={gameDate:"1912-01-01",round:1,playerCountry:"France",mutateWorldState,applyProjectOpsToWorld};
+ const result=await applyAdvisorProjectProposal({...context,proposal:draft("Domestic organization")});
+ assert.equal(result[0].change,"opened");
+ await applyAdvisorGroupProjectBatch({...context,entries:[{speakerId:"a",proposal:draft("Other organization")}]});
+ assert.equal(current.projects.length,2);
+ for(const project of current.projects)assert.deepEqual(project.plan.effects,[other]);
+ const foreign=await applyAdvisorProjectProposal({...context,proposal:[{...draft("Foreign work")[0],ownerCode:"Germany"}]});
+ assert.equal(foreign,null);assert.equal(current.projects.length,2);
 });

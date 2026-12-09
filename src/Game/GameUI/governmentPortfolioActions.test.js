@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+const read = (name) => fs.readFileSync(new URL(name, import.meta.url), "utf8");
+const actions = read("./actions.jsx");
+test("the shared Actions/Projects panel is widened but bounded to the available viewport", () => {
+  assert.match(actions, /className="oh-government-portfolio"/);
+  assert.match(actions, /width: "min\(35rem, calc\(100vw - 1rem\)\)"/);
+  assert.match(actions, /boxSizing: "border-box"/);
+  assert.match(actions, /className="oh-government-scroll"[\s\S]*?overflowY: "auto"/);
+  assert.match(actions, /<PanelResizeHandle panelRef=\{panelRef\}/);
+  assert.match(actions, /<ProjectsBoard isOpen=\{isOpen && tab === "projects"\}/);
+});
+test("submitted action disclosure renders the exact original text and keeps edit/delete/overdue accessible", () => {
+  const card = actions.slice(actions.indexOf("const ActionItem ="), actions.indexOf("// The caret of every collapsible part"));
+  assert.match(card, /const \[expanded, setExpanded\] = React.useState\(false\)/);
+  assert.match(card, /buildActionDisplayText\(normalized\)/);
+  assert.match(card, /className="oh-order-body" data-expanded=\{expanded\}[\s\S]*?\{label\}/);
+  assert.match(card, /aria-expanded=\{expanded\}/);
+  assert.match(card, /data-action-edit="true"/);
+  assert.match(card, /disabled=\{Boolean\(editBlock\)\}/);
+  assert.match(card, /onClick=\{onDelete\} disabled=\{locked\}/);
+  assert.match(card, /\{normalized.overdue &&/);
+  assert.match(card, /refusal\?\.note/);
+  assert.doesNotMatch(card, /pointerEvents:|opacity: showControls/);
+});
+test("goal assessment remains exact and explicitly expandable; progress follows the theme", () => {
+  const card = actions.slice(actions.indexOf("const GoalProgress ="), actions.indexOf("const StandingGoal ="));
+  assert.match(card, /className="oh-goal-summary" data-expanded=\{open\}/);
+  assert.match(card, /\{progress.summary\}/);
+  assert.match(card, /aria-expanded=\{open\}/);
+  assert.match(card, /list\("Reached", progress.achieved\)/);
+  assert.match(card, /list\("In the way", progress.obstacles\)/);
+  assert.match(card, /list\("Next steps", progress.nextSteps\)/);
+  assert.match(card, /background: "var\(--oh-ui-accent, #7dd3fc\)"/);
+  assert.match(card, /assessGoalProgress\(\)/);
+  const css = read("./governmentPortfolio.css");
+  assert.match(css, /-webkit-line-clamp: 3/);
+  assert.match(css, /@media \(pointer: coarse\)/);
+  assert.match(css, /min-height: 44px/);
+  assert.match(css, /:focus-visible/);
+});

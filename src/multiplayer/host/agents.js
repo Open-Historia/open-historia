@@ -69,7 +69,7 @@ export const agentOrderFor = (world, board, seat, { op, target, spy, story } = {
   const withSpies = withSealFor({ ...world, spies: next }, me, { gameCountry: host });
   // The asker's own agents on the asker's own board: one with no owner is the
   // host seat's, never a guest's to stand on its board.
-  const ops = spyOperationOps(normalizeSpies(next).filter(mine), list(board), { date, playerPolity: me });
+  const ops = spyOperationOps(normalizeSpies(next).filter(mine), list(board), { date, playerPolity: me, recoveryArchive: withSpies.projectRecoveryArchive, recoveryBoard: same(me, host) ? "world" : `seat:${me}` });
   const nextBoard = ops.length
     ? applyProjectOpsToWorld({ actor: "engine", date, ops, playerCountry: me, world: { ...withSpies, projects: list(board) } }).world.projects
     : list(board);

@@ -9,7 +9,7 @@ import { readOldGround } from "../oldGround.js";
 import { holdersOf } from "../parties.js";
 import { createForcesRun } from "../run.js";
 import { war, worldOf } from "../testKit.js";
-import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, mapOf, mergeAll, regionBox, split } from "./bintree.js";
+import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, forEachLeafOf, mapOf, mergeAll, regionBox, regionCellsOf, split, stampOf } from "./bintree.js";
 import { COS_TRUE, X_MOST, kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
@@ -188,7 +188,7 @@ test("the ground on the tree: a place is held by its leaf, painted, else by its 
   ground.handOver(region, "Aland", "Neutralia");
   assert.equal(ground.holderAt(lng - 0.4, lat), "Neutralia");
   assert.equal(ground.holderAt(lng, lat), "Borduria");
-  ground.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 30, [region], null, (name) => name === "Borduria");
+  ground.claim("Aland", [lng - 0.5, lat], [lng + 0.5, lat], 30, [region], (name) => name === "Borduria");
   assert.equal(ground.holderAt(lng, lat), "Aland");
   assert.equal(ground.holderAt(lng - 0.4, lat), "Neutralia");
   assert.equal(ground.holderAt(lng, lat + 0.35), "Borduria", "past its breadth");
@@ -309,4 +309,184 @@ test("a war fought on the tree: deterministic, and gone on with from a checkpoin
     for (let day = 5; day < days; day += 1) goneOn.step();
     assert.equal(JSON.stringify(goneOn.result()), result, `time ${time}`);
   }
+});
+
+test("whenever what is painted of a region is counted otherwise, by a stroke of paint or a leaf its border runs through halved or joined, the region's count of changes moves", () => {
+  // (What is asked of a region's ground is kept by it, ground.js versionOf: a split leaf on a border rounds its halves'
+  // ground of each region to whole cells, the region's ground in all with it, and a region beside the fighting had its
+  // share kept from before.)
+  const kit = worldOf({ layout: ["AB", "NB"], legend, step: 1.37, west: 20.29, north: 51.83 });
+  const holders = holdersOf(kit.atlas, kit.input());
+  const ground = createGround(kit.atlas, holders);
+  const regions = [kit.region(0, 0), kit.region(0, 1), kit.region(1, 0), kit.region(1, 1)];
+  const [lng, lat] = kit.place(0, 1);
+  const border = lng - 0.685;
+  const painted = (region) => {
+    const t = ground.tree();
+    const side = [];
+    for (const [n, each] of t.side) if (each.has(region)) side.push([n, each.get(region)]);
+    return JSON.stringify([[...(t.held.get(region) ?? [])], side, t.regionCells[region]]);
+  };
+  const look = () => regions.map((region) => [painted(region), stampOf(ground.tree(), region)]);
+  let moved = 0;
+  const check = (before, what) => {
+    look().forEach(([now, stamp], at) => {
+      if (now === before[at][0]) return;
+      moved += 1;
+      assert.notEqual(stamp, before[at][1], `${what}: region ${regions[at]} counted otherwise, its count unmoved`);
+    });
+  };
+  for (let step = 0; step < 12; step += 1) {
+    const y = lat - 0.8 + step * 0.13;
+    let before = look();
+    ground.claim("Aland", [border - 0.05, y], [border + 0.3, y + 0.05], 3 + step, regions);
+    check(before, `Aland's stroke ${step}`);
+    before = look();
+    ground.claim("Neutralia", [border - 0.3, y + 0.02], [border + 0.05, y - 0.04], 2 + (step % 3), regions);
+    check(before, `Neutralia's stroke ${step}`);
+    before = look();
+    ground.tick();
+    check(before, `evening ${step}`);
+  }
+  assert.ok(moved > 10, `${moved} changes looked at`);
+});
+
+// "a 4°x2° region in two polygons at 176-180 and -180 to -176 gets a box from 0.000 to 1.000 of the world's width ... one
+// walk of that region's leaves visits 40,881 leaves to find its own 4,500" (review, 2026-12-08).
+test("a region a file cuts in two at the 180th meridian has one box across it, not one round the whole world", () => {
+  const square = (x1, x2, y1, y2) => [[[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]]];
+  const atlas = buildAtlas([
+    { id: "C", geometry: { type: "MultiPolygon", coordinates: [square(176, 180, 64, 66), square(-180, -176, 64, 66)] } },
+    { id: "R", geometry: { type: "Polygon", coordinates: square(30, 40, 60, 70) } },
+  ]);
+  const holders = holdersOf(atlas, { controllerOf: (id) => (id === "C" ? "Rusland" : "Esland") });
+  const ground = createGround(atlas, holders);
+  const [C, R] = [atlas.indexOf.get("C"), atlas.indexOf.get("R")];
+  // Ground painted far off in the same band of latitude, and over the meridian in C.
+  for (let k = 0; k < 40; k += 1) ground.claim("Esland", [30.5 + k * 0.2, 61 + (k % 8)], [30.7 + k * 0.2, 61.4 + (k % 8)], 4, [R]);
+  ground.claim("Esland", [178, 65], [-178, 65], 5, [C]);
+  const [west, , east] = regionBox(ground.map, C);
+  assert.ok((east - west) / X_MOST < 0.03, `C's box is ${(((east - west) / X_MOST) * 100).toFixed(1)}% of the world across`);
+  const t = ground.tree();
+  let own = 0;
+  forEachLeaf(t, (n) => {
+    if (t.reg[n] === C) own += 1;
+  });
+  let walked = 0;
+  let found = 0;
+  forEachLeafOf(t, ground.map, C, (n, mine) => {
+    walked += 1;
+    if (mine) found += 1;
+  }, true);
+  assert.equal(found, own, "every leaf of C is walked, both sides of the meridian");
+  assert.ok(walked < own * 1.2, `${walked} leaves walked for C's ${own}`);
+  assert.equal(ground.holderAt(179.5, 65), "Esland");
+  assert.equal(ground.holderAt(-179.5, 65), "Esland");
+  assert.equal(ground.holderAt(177, 65.9), "Rusland");
+});
+
+// "Region shares compare the wrong areas: ground held in neighbouring leaves is never counted, border leaves count whole
+// to the region their middle lies in, and the total comes from the atlas" (review, 2026-12-08): each leaf's ground of
+// each region it reaches is the region's outline clipped by it, so a region's ground in the tree, cut only as its
+// borders ask (not to the front's depth), is its area.
+test("a region's ground in the tree, leaf by leaf through its border, is its area on the map, small regions too", () => {
+  const atlas = realAtlas(-104, 17, -96, 23);
+  const { t: base, map } = baseTree(atlas);
+  const t = cloneTree(base);
+  for (let region = 0; region < atlas.regions.length; region += 1) cutRegion(t, map, region);
+  assert.ok(atlas.regions.length > 5);
+  for (let region = 0; region < atlas.regions.length; region += 1) {
+    const { areaKm2 } = atlas.regions[region];
+    const off = Math.abs(t.regionCells[region] * CELL_KM2 - areaKm2) / areaKm2;
+    assert.ok(off < 1e-4, `${atlas.regions[region].name}: ${(off * 100).toFixed(4)}% off its ${areaKm2.toFixed(0)} km2`);
+    assert.ok(Math.abs(regionCellsOf(map, region) * CELL_KM2 - areaKm2) / areaKm2 < 1e-6);
+  }
+  // Halved down to the front's depth and joined again, the totals come back to the cell.
+  const before = t.regionCells.slice();
+  const pending = new Set();
+  const [west, south, east, north] = regionBox(map, 0);
+  for (let pass = 0; pass < 6; pass += 1) {
+    const coarse = [];
+    forEachLeafIn(t, west, south, east, north, (n) => {
+      if (t.flag[n] & MIXED && t.depth[n] < 24) coarse.push(n);
+    });
+    for (const n of coarse) if (t.kid[n] < 0) split(t, map, n, (m) => pending.add(m));
+  }
+  for (let region = 0; region < atlas.regions.length; region += 1) assert.ok(Math.abs(t.regionCells[region] - before[region]) / before[region] < 1e-4);
+  mergeAll(t, map, pending);
+  assert.deepEqual([...t.regionCells], [...before]);
+});
+
+// "inside a large region the leaves are coarse (hundreds of km). A typical old band (a 5-12 km brush) that crosses such a
+// leaf without touching any of its four sample points converts to the region's holder" (review, 2026-12-08): converted
+// from the records' geometry, narrow ground comes through whole.
+test("a world's ground from before the tree keeps its narrow bands and outlines when read into it", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 4 });
+  const holders = holdersOf(kit.atlas, kit.input());
+  const region = kit.region(0, 1);
+  const id = kit.id(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  // An 8 km band off the middle of a 4-degree region, and a strip of a settled part 0.05 degrees broad.
+  const pack = (ring) => [[ring.flatMap(([x, y], at) => (at === 0 ? [Math.round(x * 1e5), Math.round(y * 1e5)] : [Math.round((x - ring[at - 1][0]) * 1e5), Math.round((y - ring[at - 1][1]) * 1e5)]))]];
+  const strip = [[lng - 1, lat - 0.8], [lng + 1, lat - 0.8], [lng + 1, lat - 0.75], [lng - 1, lat - 0.75], [lng - 1, lat - 0.8]];
+  const stored = {
+    claims: {
+      [id]: [
+        ["Aland", lng - 0.6, lat + 0.37, lng + 0.6, lat + 0.37, 8, 3],
+        ["Neutralia", "part", 4, [[strip]]],
+        ["Aland", "day", 5, pack([[lng + 1.2, lat + 1.2], [lng + 1.6, lat + 1.2], [lng + 1.6, lat + 1.23], [lng + 1.2, lat + 1.23]]), []],
+      ],
+    },
+    bases: { [id]: "Borduria" },
+  };
+  const old = readOldGround(kit.atlas, holders, stored);
+  const tree = createGround(kit.atlas, holders, stored);
+  const across = (from, to, at, step = 0.005) => {
+    let same = 0;
+    let all = 0;
+    for (let x = from; x <= to; x += step) {
+      const [px, py] = at(x);
+      all += 1;
+      if (tree.holderAt(px, py, region) === old.holderAt(px, py, region)) same += 1;
+    }
+    return same / all;
+  };
+  assert.equal(across(-0.6, 0.6, (x) => [lng + x, lat + 0.37]), 1, "along the band");
+  assert.ok(across(-0.2, 0.2, (y) => [lng + 0.1, lat + 0.37 + y], 0.002) > 0.97, "across the band");
+  assert.equal(across(-0.95, 0.95, (x) => [lng + x, lat - 0.775]), 1, "along the strip");
+  assert.equal(across(1.22, 1.58, (x) => [lng + x, lat + 1.215]), 1, "along the day's outline");
+  assert.equal(tree.holderAt(lng, lat + 0.37, region), "Aland");
+  assert.equal(tree.holderAt(lng, lat - 0.775, region), "Neutralia");
+  assert.equal(tree.holderAt(lng, lat, region), "Borduria");
+  const aland = tree.shareOf(region, (name) => name === "Aland");
+  assert.ok(aland > 0.008 && aland < 0.02, `${aland}`);
+});
+
+// "in an old world the region's own places named in `odd` were held against the outline. Converted, those places follow
+// the outline" (review, 2026-12-08).
+test("a day's odd places of a world from before the tree are held as they were, read into it", () => {
+  const kit = worldOf({ layout: ["AB"], legend, step: 2 });
+  const holders = holdersOf(kit.atlas, kit.input());
+  const region = kit.region(0, 1);
+  const id = kit.id(0, 1);
+  const [lng, lat] = kit.place(0, 1);
+  const places = samplesOf(kit.atlas, region);
+  // A day's outline over the western half of the region; of its places, one inside it named odd (not held) and one
+  // outside it named odd (held).
+  const west = [];
+  const east = [];
+  for (let at = 0; at < places.length; at += 2) (places[at] < lng ? west : east).push(at / 2);
+  const ring = [[lng - 1.1, lat - 1.1], [lng, lat - 1.1], [lng, lat + 1.1], [lng - 1.1, lat + 1.1]];
+  const packed = [[ring.flatMap(([x, y], at) => (at === 0 ? [Math.round(x * 1e5), Math.round(y * 1e5)] : [Math.round((x - ring[at - 1][0]) * 1e5), Math.round((y - ring[at - 1][1]) * 1e5)]))]];
+  const odd = [west[0], east[0]];
+  const stored = { claims: { [id]: [["Aland", "day", 2, packed, odd]] }, bases: { [id]: "Borduria" } };
+  const old = readOldGround(kit.atlas, holders, stored);
+  const tree = createGround(kit.atlas, holders, stored);
+  for (const place of odd) {
+    const at = [places[place * 2], places[place * 2 + 1]];
+    assert.notEqual(old.holderOfPlace(region, place), old.holderAt(...at, region), "(held against the outline)");
+    assert.equal(tree.holderAt(...at, region), old.holderOfPlace(region, place), `place ${place}`);
+  }
+  // Every place of the region as the old engine measured it.
+  for (let place = 0; place < places.length / 2; place += 1) assert.equal(tree.namesOf(region)[place], old.holderOfPlace(region, place));
 });

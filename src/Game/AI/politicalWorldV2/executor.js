@@ -1,8 +1,12 @@
 /*! Open Historia Continuum — Political World v2 real domain job executor */
 
 import { callAI } from "../main.jsx";
+import { structuredAnswerKind } from "../transportDiagnostics.js";
+import { actorStageAttemptKey } from "./stagedActorWork.js";
 import { toolResponsePayload } from "../toolResponsePayload.js";
 import { generatePoliticalWorldProposals } from "../politicalWorldGenerator.js";
+import { FACT_ACTOR_CONTRACT, executeFactActorTask } from "../politicalWorldV3/factActorTask.js";
+import { foundationCompletenessIssues } from "../politicalWorldV3/foundationReviewPolicy.js";
 import { generatePoliticalGoverningAlignmentRepair } from "../politicalGoverningAlignmentRepair.js";
 import {
   applyGeopoliticalInstitutionGovernanceBaseline,
@@ -45,7 +49,7 @@ const targetPolityObjects = (inputs = {}, targets = []) => {
   return allPolityObjects(inputs).filter((entry) => wanted.has(clean(typeof entry === "string" ? entry : entry?.polityKey)));
 };
 
-const boundedCallModel = (baseCallModel, consumeModelCall, maxCalls = 1) => {
+const boundedCallModel = (baseCallModel, consumeModelCall, maxCalls = 1, recordCallMetrics = null, beforeProviderRequest = null) => {
   let calls = 0;
   const limit = Math.max(1, Math.trunc(Number(maxCalls) || 1));
   return async (...args) => {
@@ -56,8 +60,16 @@ const boundedCallModel = (baseCallModel, consumeModelCall, maxCalls = 1) => {
     }
     await consumeModelCall();
     calls += 1;
+    const [system, history, options] = args;
+    const sink = {};
+    const started = Date.now();
+    let outcome = "error", replyChars;
     try {
-      return await baseCallModel(...args);
+      const answer = await baseCallModel(system, history, { ...options, __metricsSink: sink, ...(beforeProviderRequest?{politicalWorldBeforeProviderRequest:beforeProviderRequest}:{}) });
+      sink.answerKind ||= structuredAnswerKind(answer);
+      outcome = sink.answerKind === "empty" || sink.answerKind === "reasoning-only" ? "empty" : "answered";
+      try { replyChars = typeof answer === "string" ? answer.length : String(answer?.rawText || (answer?.toolInput ? JSON.stringify(answer.toolInput) : "")).length; } catch { /* optional */ }
+      return answer;
     } catch (error) {
       // Marks a failure of the provider call itself (quota, network, key), which
       // pauses the run without penalizing the targets. A throw without this mark
@@ -67,6 +79,8 @@ const boundedCallModel = (baseCallModel, consumeModelCall, maxCalls = 1) => {
         : new Error(String(error?.message || error), { cause: error });
       marked.politicalWorldV2ProviderCall = true;
       throw marked;
+    } finally {
+      try { recordCallMetrics?.({ ...sink, outcome, elapsedMs: Date.now() - started, systemChars: String(system ?? "").length, userChars: JSON.stringify(history ?? []).length, replyChars }); } catch { /* optional */ }
     }
   };
 };
@@ -130,14 +144,16 @@ const applyPoliticalGenerationToWorld = (world, generation, scenarioDate, option
   };
 };
 
-const generationEntriesForTargets = (checkpoint, targets) => {
+const generationEntriesForTargets = (checkpoint, targets, inputs) => {
   const wanted = new Set(unique(targets));
   const byKey = new Map();
   for (const [polity, entry] of Object.entries(checkpoint?.generationEntriesByPolity || {})) {
     const key = clean(polity || entry?.item?.polityKey);
     if (!key || !wanted.has(key)) continue;
     const stagedActor = checkpoint?.stagedWorld?.politicalActors?.byPolity?.[key];
-    byKey.set(key, rebasePoliticalWorldVerificationEntry(entry, stagedActor));
+    const baseline = inputs?.politicalActors?.byPolity;
+    const rebased = rebasePoliticalWorldVerificationEntry(entry, stagedActor, baseline ? { baselineActor: baseline[key] || null } : {});
+    if (Object.keys(rebased?.proposal?.actorPatch || {}).length) byKey.set(key, rebased);
   }
   // Checkpoints saved by the old job runner kept their proposals on jobs.
   // Current runs never write jobs; this only reads those older saves.
@@ -145,7 +161,11 @@ const generationEntriesForTargets = (checkpoint, targets) => {
     const proposals = array(job?.result?.generation?.proposals);
     for (const entry of proposals) {
       const key = clean(entry?.item?.polityKey);
-      if (key && wanted.has(key) && !byKey.has(key)) byKey.set(key, entry);
+      if (key && wanted.has(key) && !byKey.has(key)) {
+        const baseline = inputs?.politicalActors?.byPolity;
+        const rebased = rebasePoliticalWorldVerificationEntry(entry, checkpoint?.stagedWorld?.politicalActors?.byPolity?.[key], baseline ? { baselineActor: baseline[key] || null } : {});
+        if (Object.keys(rebased?.proposal?.actorPatch || {}).length) byKey.set(key, rebased);
+      }
     }
   }
   return [...byKey.values()];
@@ -169,8 +189,11 @@ export const createPoliticalWorldV2Executor = ({
       ]).filter(([, allowed]) => allowed),
   );
 
-  const executeJob = async (job, checkpoint, { consumeModelCall } = {}) => {
-    const trackedCallModel = boundedCallModel(callModel, consumeModelCall, taskProviderCallCeiling(job.type));
+  const executeJob = async (job, checkpoint, { consumeModelCall, recordCallMetrics, beforeProviderRequest } = {}) => {
+    let lastCallMetrics=null;
+    const trackedCallModel = boundedCallModel(callModel, consumeModelCall, taskProviderCallCeiling(job.type), row=>{
+      lastCallMetrics=row;recordCallMetrics?.(row);
+    }, beforeProviderRequest);
     const stagedWorld = checkpoint?.stagedWorld || inputs?.world || {};
 
     if (job.type === "institution-discovery") {
@@ -236,6 +259,12 @@ export const createPoliticalWorldV2Executor = ({
     }
 
     if (job.type === "political-actor") {
+      if(checkpoint?.actorGenerationContract===FACT_ACTOR_CONTRACT){
+        if(job.targets.length!==1)throw new Error("V3 requires a single actor target");
+        return executeFactActorTask({inputs,checkpoint,polityKey:job.targets[0],allowEntityExpansion,callModel:trackedCallModel,getCallMetrics:()=>lastCallMetrics,signal});
+      }
+      const stagedWorkByPolity = job.payload?.actorStage && job.payload.actorStage!=="coverage" ? job.payload.actorWorkByPolity : null;
+      const stageFeedback = stagedWorkByPolity ? Object.fromEntries(job.targets.map(polity=>[polity,[...new Set((stagedWorkByPolity[polity]?.units||[]).flatMap(u=>array(checkpoint?.actorStageFeedback?.[actorStageAttemptKey(polity,stagedWorkByPolity[polity].stage,u.id)])))]])) : null;
       const generation = await generatePoliticalWorldProposals({
         scenarioDate,
         historyAuthority: inputs?.historyAuthority || null,
@@ -254,7 +283,12 @@ export const createPoliticalWorldV2Executor = ({
         verifyHistoricalIdentity: false,
         behaviorallyCompleteStandard: true,
         requireRepresentationCoverage: true,
-        retryErrorsByPolity: checkpoint?.retryContext?.politicalActor || {},
+        reviewLegislativeCoverage: allowEntityExpansion === true,
+        retainIncomplete: true,
+        stagedWorkByPolity,
+        scenarioWorld: inputs?.world,
+        legislatureScopeByPolity: inputs?.actorLegislatureScopeByPolity || {},
+        retryErrorsByPolity: stageFeedback || checkpoint?.retryContext?.politicalActor || {},
         politicalSystemLocksByPolity: checkpoint?.retryContext?.politicalSystemLocks || {},
         callModel: trackedCallModel,
         signal,
@@ -350,7 +384,7 @@ export const createPoliticalWorldV2Executor = ({
     }
 
     if (job.type === "temporal-sentinel") {
-      const entries = generationEntriesForTargets(checkpoint, job.targets);
+      const entries = generationEntriesForTargets(checkpoint, job.targets, inputs);
       const generatedKeys = new Set(entries.map((entry) => clean(entry?.item?.polityKey)));
       const missingActorTargets = job.targets.filter((target) => !generatedKeys.has(target) && !stagedWorld?.politicalActors?.byPolity?.[target]);
       const missingActorSet = new Set(missingActorTargets);
@@ -376,13 +410,12 @@ export const createPoliticalWorldV2Executor = ({
       });
       const response = await trackedCallModel(prompt.systemPrompt, [{ role: "user", parts: [{ text: prompt.userMessage }] }], {
         signal,
-        reasoningEnabled: false,
         taskKey: "politicalWorldVerification",
         logLabel: "political world v2 temporal sentinel",
         tool: POLITICAL_WORLD_TEMPORAL_SENTINEL_TOOL,
       });
       const payload = sourcePayload(response, POLITICAL_WORLD_TEMPORAL_SENTINEL_TOOL.name) || {};
-      const checked = validateTemporalSentinelPayload({ payload, entries });
+      const checked = validateTemporalSentinelPayload({ payload, entries, requireExplicitAttestation: true });
       const clearPolities = unique([...checked.clearPolities, ...authoredOrUnchanged]);
       const challengePolities = [...checked.challenges.keys()];
       return {
@@ -399,7 +432,7 @@ export const createPoliticalWorldV2Executor = ({
     }
 
     if (job.type === "historical-verification") {
-      const entries = generationEntriesForTargets(checkpoint, job.targets);
+      const entries = generationEntriesForTargets(checkpoint, job.targets, inputs);
       if (!entries.length) {
         return { kind: job.type, acceptedPolities: [...job.targets], unresolvedPolities: [], confirmedPolities: [...job.targets], correctedPolities: [], warnings: [] };
       }
@@ -426,7 +459,6 @@ export const createPoliticalWorldV2Executor = ({
       });
       const response = await trackedCallModel(prompt.systemPrompt, [{ role: "user", parts: [{ text: prompt.userMessage }] }], {
         signal,
-        reasoningEnabled: false,
         taskKey: "politicalWorldVerification",
         logLabel: "political world v2 exact-date verification",
         tool: POLITICAL_WORLD_HISTORICAL_VERIFICATION_TOOL,
@@ -445,14 +477,21 @@ export const createPoliticalWorldV2Executor = ({
           politicalActors: inputs?.politicalActors,
           allowEntityExpansionByPolity,
           correctionRequiredPolities,
+          requireOwnedCorrections: true,
+          behaviorallyCompleteStandard: true,
+          requireRepresentationCoverage: true,
+          reviewLegislativeCoverage: allowEntityExpansion === true,
         },
       });
       const confirmedPolities = array(checked.confirmed).map((entry) => clean(entry?.item?.polityKey)).filter(Boolean);
-      const correctedPolities = array(checked.corrected).map((entry) => clean(entry?.item?.polityKey)).filter(Boolean);
-      const unresolvedPolities = array(checked.unresolved).map((entry) => clean(entry?.entry?.item?.polityKey)).filter(Boolean);
+      const corrections=array(checked.corrected);
+      const rejectedCorrections=checkpoint?.actorGenerationContract===FACT_ACTOR_CONTRACT?corrections.filter(entry=>foundationCompletenessIssues(entry.validation.actor,entry.validation.actor).length):[];
+      const safeCorrections=corrections.filter(entry=>!rejectedCorrections.includes(entry));
+      const correctedPolities=safeCorrections.map(entry=>clean(entry?.item?.polityKey)).filter(Boolean);
+      const unresolvedPolities=unique([...array(checked.unresolved).map(entry=>clean(entry?.entry?.item?.polityKey)),...rejectedCorrections.map(entry=>clean(entry?.item?.polityKey))].filter(Boolean));
       return {
         kind: job.type,
-        verificationEntries: [...array(checked.confirmed), ...array(checked.corrected)],
+        verificationEntries: [...array(checked.confirmed), ...safeCorrections],
         confirmedPolities,
         correctedPolities,
         acceptedPolities: unique([...confirmedPolities, ...correctedPolities]),
@@ -460,6 +499,7 @@ export const createPoliticalWorldV2Executor = ({
         diagnostics: checked.diagnostics,
         warnings: [
           ...array(checked.warnings),
+          ...rejectedCorrections.map(entry=>`Rejected historical correction to ${entry.item.polityKey}: explicit foundation completeness would regress.`),
           ...staleCorrectionObligations.map((polityKey) => `Discarded stale temporal-correction obligation for ${polityKey} because the challenged generated fact changed in current staged canon; exact-date verification rechecked the new candidate.`),
         ],
       };
@@ -490,7 +530,8 @@ export const createPoliticalWorldV2Executor = ({
     }
 
     if (job.type === "political-actor") {
-      const applied = applyPoliticalGenerationToWorld(stagedWorld, result.generation, scenarioDate, {
+      const generation = { ...result.generation, proposals: [...array(result.generation?.proposals), ...array(result.generation?.partialProposals)] };
+      const applied = applyPoliticalGenerationToWorld(stagedWorld, generation, scenarioDate, {
         allowEntityExpansion,
         allowEntityExpansionByPolity,
       });

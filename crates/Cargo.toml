@@ -1,14 +1,14 @@
-# Open Historia: the Rust code every version of the game shares (docs/forces-rust-core.md).
-# `forces-core` is the forces war engine's core: WebAssembly in the web, desktop and Android
-# (web view) builds, native code linked into the Godot app's GDExtension, and a plain library
-# for tests, the arena and training.
+# Open Historia: the Rust code every version of the game shares.
 #
-# (The `native` branch keeps the flag creator's crates in this same workspace: when the two
-# meet, `members` lists them all and the flag creator keeps its own size-first profile as a
-# per-package override.)
+# - `forces-core` is the forces war engine's core (docs/forces-rust-core.md): WebAssembly in the
+#   web, desktop and Android (web view) builds, native code linked into the Godot app's
+#   GDExtension, and a plain library for tests, the arena and training.
+# - `flagcraft` is the flag creator's editor core (docs/flag-creator.md), shared by the web build
+#   (through `flagcraft-wasm`, compiled to WebAssembly) and the native app (linked into its
+#   GDExtension). The VectorCraft crates it builds on are vendored under third_party/.
 [workspace]
 resolver = "3"
-members = ["forces-core"]
+members = ["flagcraft", "flagcraft-wasm", "forces-core"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,7 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 rust-version = "1.95"
 
+# The war core is built for speed; the flag creator keeps its size-first build per package.
 [profile.release]
 opt-level = 3
 lto = true
@@ -23,3 +24,9 @@ codegen-units = 1
 panic = "abort"
 debug = false
 strip = "debuginfo"
+
+[profile.release.package.flagcraft]
+opt-level = "z"
+
+[profile.release.package.flagcraft-wasm]
+opt-level = "z"

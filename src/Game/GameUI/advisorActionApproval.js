@@ -14,7 +14,9 @@ import { ORDER_TITLE_MAX } from "../../multiplayer/game/messages.js";
 // shared game: an order by the proposal's own id (the host queues it once,
 // however often it is asked, so a lost answer can be asked again), a queued
 // order given other words, or one withdrawn.
-export const hostRequestForProposal = (proposal, { cancel = false } = {}) => {
+// `byAdvisor`: the advisor queued it by itself (its autopilot): the host keeps the mark, as the game does in single
+// player, so its order commands the seat's troops only where its player handed it the army.
+export const hostRequestForProposal = (proposal, { cancel = false, byAdvisor = false } = {}) => {
   if (cancel) return ["unorder", { order: proposal.actionId }];
   if (proposal.operation === "create") {
     // The words go whole: a proposal longer than the host's order takes is
@@ -26,6 +28,7 @@ export const hostRequestForProposal = (proposal, { cancel = false } = {}) => {
       ref: proposal.actionId,
       source: "advisor",
       kind: proposal.kind === "chat" ? "chat" : "action",
+      ...(byAdvisor ? { byAdvisor: true } : {}),
     }];
   }
   if (proposal.operation === "edit") {
@@ -147,6 +150,7 @@ export const approveAdvisorAction = async ({
   readActions = null,
   requestFromHost = null,
   assertReady = () => {},
+  assertFiscalAvailable = null,
   // The advisor carrying out the player's task (AI/advisorCarryOut.js): the
   // same approval, made by the reply rather than the Proceed button, and the
   // order marked as the advisor's.
@@ -160,10 +164,15 @@ export const approveAdvisorAction = async ({
   const previous = message.actionReceipts?.[proposalId];
   if (previous && previous.status !== "cancelled") return previous;
 
+  if(proposal.fiscalIntent!==undefined){
+    if(sharedGame||typeof assertFiscalAvailable!=="function")throw new Error("Native fiscal Actions require an available solo government Treasury.");
+    await assertFiscalAvailable();
+    assertReady();
+  }
   const planned = await changeQueue(
     { sharedGame, readActions, requestFromHost, mutateActionsState, assertReady },
     (current) => planApprovedAdvisorAction(current, proposal, normalizeAction, { repeatOf, byAdvisor }),
-    hostRequestForProposal(proposal),
+    hostRequestForProposal(proposal, { byAdvisor }),
   );
   if (!planned) throw new Error("The Action mutation did not produce an accepted result.");
   // A queue write completed (or the same deterministic Action ID already

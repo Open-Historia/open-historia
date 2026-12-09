@@ -1,0 +1,23 @@
+{
+  "name": "open-historia-cloud",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open Historia's optional cloud: accounts, end-to-end encrypted sync, the leaderboard and public profiles, reports and moderation, and the public multiplayer lobby (a Cloudflare Worker with D1, R2 and a Durable Object).",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "dev": "wrangler dev --local",
+    "migrate:local": "wrangler d1 migrations apply oh-cloud --local",
+    "migrate:remote": "wrangler d1 migrations apply oh-cloud --remote",
+    "deploy": "wrangler deploy",
+    "smoke": "node dev/smoke.mjs http://127.0.0.1:8787"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

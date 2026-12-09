@@ -199,7 +199,8 @@ test("the panel sends each kind through the door the player would have used", ()
   assert.match(doors, /\.\.\.\(inSharedGame\(\) \? \{\} : \{ deal: \(\{ to, text \}\) => proposeAdvisorDeal\(\{ name: to\[0\], text \}\) \}\)/);
   // Orders: the Proceed button's own approval, marked as the advisor's.
   const reply = advisorSource.slice(advisorSource.indexOf("const carryOutReply = async"), advisorSource.indexOf("const askAdvisor = async"));
-  assert.match(reply, /await approveAdvisorAction\(\{[\s\S]*?byAdvisor: true,/);
+  assert.match(reply, /const carryOutReply = async \(\{ threadId, replyId, proposals, deeds, round, leftCampaign, byAdvisor = true \}\)/);
+  assert.match(reply, /await approveAdvisorAction\(\{[\s\S]*?byAdvisor,/);
   assert.match(reply, /carryOutAdvisorDeeds\(deeds, carryOutDoors, \{ threadId, replyId \}\)/);
   // The orders join the proposals after the actions block's own, marked.
   assert.match(advisorSource, /const reviewedOps = actionsProposal === null && !handed\.orders\.length \? null : \[\.\.\.proposedOps, \.\.\.handed\.orders\];/);
@@ -249,7 +250,7 @@ test("a deal reaches the chat's own Propose deal door, as the advisor's proposal
   assert.match(deal, /answerTreatyInChat\(\{ speaker: sent\.to, line: sent\.treaty, chatId: normalizeString\(sent\.chat\?\.id\), proposal: terms \}\)/);
   // The one-off leader request is asked as a proposal, like the chat's.
   assert.match(gameplaySource, /proposal: proposal === true,/);
-  assert.match(mainSource, /buildDiplomaticSystemPrompt\(participantNames \|\| \[\], playerCountry, speakingAs, \{ chatId, proposal \}\)/);
+  assert.match(mainSource, /buildDiplomaticSystemPrompt\(participantNames \|\| \[\], playerCountry, speakingAs, \{ chatId, proposal, onIdentity: value => \{ identity = value; \} \}\)/);
   // No number of the game's own in it.
   assert.doesNotMatch(deal, /\d/);
   // Peace keeps its own door.

@@ -44,7 +44,8 @@
 import { LINE_GAP, MARCH_KM, TAKE_KM } from "./constants.js";
 import { arcTan2, drawFrom, kmBetween, localKm, offsetBy, placeAlong, wayKm } from "./globe.js";
 import { nameKey } from "./parties.js";
-import { ORDER_UNITS_MOST, PATH_POINTS_MOST, pointOf } from "./state.js";
+import { ORDER_UNITS_MOST, PATH_POINTS_MOST, marches, pointOf } from "./state.js";
+import { troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
 
 const PI = 3.141592653589793;
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -304,25 +305,22 @@ const bearingOfFlat = (east, north) => ((arcTan2(east, north) * 180) / PI + 360)
 const eraAt = (era) => Math.max(0, Math.min(TAKE_KM.length - 1, Math.round(Number(era) || 0)));
 const byId = (one, other) => (one.id < other.id ? -1 : one.id > other.id ? 1 : 0);
 
-// A formation's pace on the march, in km a day: the engine's own figure for its kind (MARCH_KM). One whose kind does
-// not march (a garrison picked out) is reckoned at a foot soldier's.
-const paceOf = (formation, era) => {
-  const at = eraAt(era);
-  const pace = (MARCH_KM[formation?.kind] ?? MARCH_KM.infantry)[at];
-  return pace > 0 ? pace : MARCH_KM.infantry[at];
-};
+// A formation's pace on the march, in km a day, as the engine has it (march.js paceIn): its kind's figure (MARCH_KM)
+// times its troop type's speed (`types`: the scenario's troop types, troopTypes.js). One that does not march is never
+// in the pool (poolOf).
+const paceOf = (formation, era, types) => (MARCH_KM[formation?.kind] ?? MARCH_KM.infantry)[eraAt(era)] * troopFigures(troopTypeOf(types, formation?.unitType)).speed;
 
 // The days a formation's march to a place comes to, as the room reckons it before anything moves: the way there
 // straight, at its pace on the march.
-export const marchDays = (formation, place, { era = 2, measure } = {}) => kmBetween(formation.lng, formation.lat, place[0], place[1], measure) / paceOf(formation, era);
+export const marchDays = (formation, place, { era = 2, measure, unitTypes = [] } = {}) => kmBetween(formation.lng, formation.lat, place[0], place[1], measure) / paceOf(formation, era, troopTypesOf(unitTypes));
 
-// Who may be sent, by their ids: of the formations picked out, the player's own; with none picked out, those
-// formationCandidates names.
+// Who may be sent, by their ids: of the formations picked out, the player's own that march (a garrison picked out is
+// given no order that sends it anywhere: state.js marches); with none picked out, those formationCandidates names.
 const poolOf = (forces, player, picked) => {
   const key = nameKey(player);
   const chosen = new Set(list(picked));
   const pool = chosen.size > 0
-    ? list(forces?.formations).filter((formation) => chosen.has(formation.id) && nameKey(formation.owner) === key && Number.isFinite(formation.lng) && Number.isFinite(formation.lat))
+    ? list(forces?.formations).filter((formation) => chosen.has(formation.id) && nameKey(formation.owner) === key && marches(formation) && Number.isFinite(formation.lng) && Number.isFinite(formation.lat))
     : formationCandidates(forces, player);
   return [...pool].sort(byId);
 };
@@ -564,12 +562,15 @@ const shapeSeed = (shape) => `${shape.closed ? "ring" : "line"}|${shape.way.map(
 //   player    the country commanding
 //   picked    the formations picked out, by their ids: these are the ones sent where there are any
 //   era, measure   the engine's
+//   unitTypes the scenario's unit types: a formation of a troop type marches at its type's speed
 // Each formation goes to one place at most, of one shape, and those that go are the ones whose marches come to the
 // fewest days in all (marchDays, jointAssignment); then, within each shape, any two whose ways cross change places.
 // Returns { plans: [{ fit, count, most, places: [{ unit, from: [lng, lat], at: [lng, lat], facing }] }], pool, days }:
 // a plan for each shape in turn (`most` how many it could be given, `places` in the order of the formations' ids),
 // how many formations could go in all, and the days their marches come to in all.
-export const planFormations = ({ shapes = [], forces, player, picked = [], era = 2, measure } = {}) => {
+export const planFormations = ({ shapes = [], forces, player, picked = [], era = 2, measure, unitTypes = [] } = {}) => {
+  const types = troopTypesOf(unitTypes);
+  const days = (formation, place) => kmBetween(formation.lng, formation.lat, place[0], place[1], measure) / paceOf(formation, era, types);
   const entries = list(shapes).map((entry) => ({ shape: entry?.shape && entry.shape.km > 0 ? entry.shape : null, count: entry?.count ?? null }));
   const pool = poolOf(forces, player, picked);
   const fits = entries.map((entry) => formationFit(entry.shape, era));
@@ -586,10 +587,10 @@ export const planFormations = ({ shapes = [], forces, player, picked = [], era =
   const spotsOf = entries.map((entry, at) => (counts[at] > 0 ? formationPlaces(entry.shape, counts[at], { measure, era, seed: shapeSeed(entry.shape) }) : []));
   const slots = [];
   spotsOf.forEach((spots, shape) => spots.forEach((spot) => slots.push({ shape, spot })));
-  const given = jointAssignment(slots.length, pool.length, (row, column) => marchDays(pool[column], slots[row].spot, { era, measure }));
-  let days = 0;
+  const given = jointAssignment(slots.length, pool.length, (row, column) => days(pool[column], slots[row].spot));
+  let total = 0;
   slots.forEach((slot, row) => {
-    if (given[row] >= 0) days += marchDays(pool[given[row]], slot.spot, { era, measure });
+    if (given[row] >= 0) total += days(pool[given[row]], slot.spot);
   });
   const plans = entries.map((entry, at) => {
     const fit = fits[at];
@@ -605,7 +606,7 @@ export const planFormations = ({ shapes = [], forces, player, picked = [], era =
     if (!entry.shape || troops.length === 0) return { fit, count: 0, most: most[at], places: [] };
     return { fit, count: troops.length, most: most[at], places: standIn(entry.shape, troops, mine, measure) };
   });
-  return { plans, pool: pool.length, days };
+  return { plans, pool: pool.length, days: total };
 };
 
 // The formations chosen for a shape at its places (troop k at spot k, as chosen), with no two ways crossing, and the
@@ -645,8 +646,8 @@ const standIn = (shape, troops, spots, measure) => {
 //   count     how many are wanted; left out, as many as fill the shape (formationFit), or all those picked out, and
 //             never more than there are
 // Returns { fit, count, most, places }: `most` is how many could be sent.
-export const planFormation = ({ shape, forces, player, picked = [], count = null, era = 2, measure } = {}) => {
-  const [plan] = planFormations({ shapes: [{ shape, count }], forces, player, picked, era, measure }).plans;
+export const planFormation = ({ shape, forces, player, picked = [], count = null, era = 2, measure, unitTypes = [] } = {}) => {
+  const [plan] = planFormations({ shapes: [{ shape, count }], forces, player, picked, era, measure, unitTypes }).plans;
   return plan;
 };
 

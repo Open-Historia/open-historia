@@ -137,7 +137,10 @@ test("a formation sent over a border whose place is taken is given one on that s
   const troops = Array.from({ length: 20 }, (_, at) => kit.stand("Aland", 0, 1 + (at % 4), { north: 0.1 * Math.floor(at / 4) - 0.2, mode: "conquer" }));
   kit.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), slots: Object.fromEntries(troops.map((troop) => [troop.id, spot])) });
   const run = kit.begin();
-  const sideOf = (place) => run.holders.land(run.atlas.regionAt(place[0], place[1]));
+  // (Whose side of the border a place is on as the order was given: they conquer as they go, and the land they take
+  // is theirs on the map after.)
+  const lands = run.atlas.regions.map((_, region) => run.holders.land(region));
+  const sideOf = (place) => lands[run.atlas.regionAt(place[0], place[1])];
   for (let day = 0; day < 20; day += 1) {
     run.step();
     for (const troop of run.troops) {

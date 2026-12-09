@@ -4234,3 +4234,156 @@ test("PWv2 ideology field requests political labels, not narrative program descr
   assert.doesNotMatch(prompt.systemPrompt, /ideology \(a concise freeform description/i);
   assert.match(prompt.systemPrompt, /Do not force parties into a Kaiserreich ideology taxonomy/);
 });
+
+test("V2 response coverage uses bounded corrections instead of accepting inert or malformed issue profiles", async () => {
+  const actor = {
+    polityKey: "A", politicalSystem: { type: "parliamentary_republic", representation: "electoral", regimeCharacter: "democratic" },
+    government: { form: "Parliamentary republic", ideology: "Pragmatic", rulingPartyIds: ["gov"] },
+    parties: [{ id: "gov", name: "Government Party", support: { percent: 95 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { organization: 70 } }],
+    traits: { pragmatism: 60 }, goals: ["Maintain national security"], fears: ["Strategic isolation"], ambitions: ["Improve regional influence"],
+    domesticPressures: ["Budget constraints"], perceptions: { B: { threat: 25 } },
+  };
+  const invalidCases = [
+    { organization: 99 },
+    { issues: { reform: { position: null, sensitivity: "", strainResponse: false } } },
+    { issues: { "cost-of-living": { position: 10, sensitivity: 50, strainResponse: 0 }, cost_of_living: { position: -10, sensitivity: 50, strainResponse: 0 } } },
+    { issues: [{ issue: "cost-of-living", position: 10, sensitivity: 50, strainResponse: 0 }, { issue: "cost_of_living", position: 20, sensitivity: 50, strainResponse: 0 }] },
+  ];
+  for (const invalid of invalidCases) {
+    let calls = 0;
+    const result = await generatePoliticalWorldProposalsCore({
+      scenarioDate: "2014-03-22", polities: ["A"], politicalActors: { byPolity: { A: actor } },
+      behaviorallyCompleteStandard: true, requireRepresentationCoverage: true, maxAttempts: 2,
+      callModel: async (systemPrompt, history) => {
+        calls++;
+        assert.match(systemPrompt, /cost_of_living: negative=price stability; positive=cost-of-living pressure/);
+        assert.match(JSON.stringify(history), /gov/);
+        return { toolInput: { proposals: [{ polityKey: "A", actorPatch: { parties: [{ id: "gov", politicalResponse: calls === 1 ? invalid : { issues: { "cost-of-living": { position: 0, sensitivity: 60, strainResponse: 0 } } } }] } }] } };
+      },
+    });
+    assert.equal(calls, 2);
+    assert.equal(result.generatedPolities, 1, JSON.stringify(result.failures));
+    const profile = result.proposals[0].validation.actor.parties[0].politicalResponse;
+    assert.equal(profile.organization, 70);
+    assert.deepEqual(profile.issues.cost_of_living, { position: 0, sensitivity: 60, strainResponse: 0 });
+  }
+});
+
+test("B3 quantitative fast path fills mixed rosters in one call without shrinking independent strengths", async () => {
+  const polityKey="Mixed Republic";
+  const actor={politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",headOfGovernment:"Premier",rulingPartyIds:["p"]},
+    parties:[{id:"p",name:"Party P",support:{percent:55}},{id:"q",name:"Party Q"}],
+    powerBlocs:[{id:"army",name:"Army",influence:{percent:90}},{id:"court",name:"Court"}]};
+  let calls=0;
+  const result=await generatePoliticalWorldProposalsCore({
+    scenarioDate:"2014-03-22",polities:[polityKey],politicalActors:{byPolity:{[polityKey]:actor}},
+    maxAttempts:1,generatedAt:fixedNow,
+    callModel:async(system,messages,opts)=>{
+      calls++;
+      assert.equal(opts.tool.name,POLITICAL_WORLD_LANDSCAPE_FAST_TOOL.name);
+      const prompt=messages[0].parts[0].text;
+      assert.match(prompt,/q \| Party Q \| represented \| parties\/support/);
+      assert.match(prompt,/court \| Court \| represented \| powerBlocs\/influence/);
+      assert.match(system,/strengths can overlap/);
+      return {toolInput:{landscapes:[{polityKey,landscapeJson:JSON.stringify({p:20,q:40,army:30,court:85})}]}};
+    }
+  });
+  assert.equal(calls,1);
+  assert.equal(result.generatedPolities,1,JSON.stringify(result.failures));
+  const patch=result.proposals[0].proposal.actorPatch;
+  assert.equal(patch.parties.find(p=>p.id==="q").support.percent,40);
+  assert.equal(patch.powerBlocs.find(p=>p.id==="court").influence.percent,85);
+  assert.equal(actor.parties[0].support.percent,55);
+  assert.equal(actor.powerBlocs[0].influence.percent,90);
+});
+
+test("PW-G2 enrichment context keeps complete roster and prose even beyond the old 4500 character boundary",()=>{
+  const actor={government:{form:"Republic",rulingPartyIds:["late"]},politicalSystem:{type:"parliamentary_republic",representation:"electoral"},goals:["x".repeat(9000)],generationProvenance:{secretBookkeeping:"not political context"},politicalPressures:{issues:{reform:{salience:70}}},parties:[{id:"first",name:"First Party",publicDescription:"y".repeat(7000)},{id:"late",name:"Late Party",publicDescription:"Preserved final paragraph"}],powerBlocs:[{id:"last-bloc",name:"Last bloc",publicPriorities:["Preserve constitutional independence"]}]};
+  const {userMessage}=buildPoliticalWorldGenerationPrompt({scenarioDate:"2026-01-01",behaviorallyCompleteStandard:true,items:[{polityKey:"A",depth:"full",needs:[POLITICAL_GENERATION_NEEDS.ENTITY_PUBLIC_CONTEXT]}],politicalActors:{byPolity:{A:actor}}});
+  const section=userMessage.split("EXISTING CANONICAL POLITICAL STATE (preserve it; do not repeat fields unless needed to complete a requested nested structure):")[1].split("POLITY-SPECIFIC SCENARIO CONTEXT:")[0].trim();
+  const context=JSON.parse(section);
+  assert.deepEqual(context.parties,actor.parties);
+  assert.deepEqual(context.powerBlocs,actor.powerBlocs);
+  assert.deepEqual(context.government,actor.government);
+  assert.deepEqual(context.goals,actor.goals);
+  assert.equal(context.generationProvenance,undefined);
+  assert.equal(context.politicalPressures,undefined);
+  assert.match(userMessage,/parties\/late: publicPriorities, publicForeignPolicy/);
+  assert.match(userMessage,/powerBlocs\/last-bloc: publicDescription, publicForeignPolicy/);
+});
+
+test("PW-G2 Full public context is projected, validated and corrected without replacing authored fields",async()=>{
+  const actor={politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",ideology:"Pragmatic",rulingPartyIds:["a"]},
+    parties:[{id:"a",name:"Party A",support:{percent:90},ideology:"Agrarian",publicDescription:"Authored description",publicPriorities:["Defend rural schools"],politicalResponse:{issues:{reform:{position:30}}}}],
+    powerBlocs:[{id:"b",name:"Civil service",influence:{percent:70},publicDescription:"Authored bloc",publicPriorities:["Protect neutrality"],politicalResponse:{issues:{reform:{position:-20}}}}],
+    traits:{pragmatism:60},goals:["Secure energy"],fears:["Isolation"],ambitions:["Trade"],perceptions:{B:{threat:25}},domesticPressures:["Prices"]};
+  const flags={behaviorallyCompleteStandard:true,requireRepresentationCoverage:true};
+  let calls=0;
+  const result=await generatePoliticalWorldProposalsCore({scenarioDate:"2026-01-01",polities:["A"],relevanceByPolity:{A:{depth:"full"}},politicalActors:{byPolity:{A:actor}},...flags,maxAttempts:2,verifyHistoricalIdentity:false,generatedAt:fixedNow,
+    callModel:async(_system,messages)=>{
+      calls++;
+      const prompt=messages[0].parts[0].text;
+      assert.match(prompt,/parties\/a: publicForeignPolicy/);
+      assert.match(prompt,/powerBlocs\/b: publicForeignPolicy/);
+      if(calls===2)assert.match(prompt,/powerBlocs\/b: publicForeignPolicy/);
+      return {toolInput:{proposals:[{polityKey:"A",actorPatch:{parties:[{id:"a",publicDescription:"Attempted replacement",publicForeignPolicy:["Maintain regional trade agreements"],seats:99}],powerBlocs:[{id:"b",...(calls===1?{}:{publicForeignPolicy:["No independent foreign-policy mandate"]})}]}}]}};
+    }});
+  assert.equal(calls,2);
+  assert.equal(result.generatedPolities,1,JSON.stringify(result.failures));
+  const merged=result.proposals[0].validation.actor;
+  assert.equal(merged.parties[0].publicDescription,"Authored description");
+  assert.equal(merged.parties[0].seats,undefined);
+  assert.deepEqual(merged.parties[0].publicForeignPolicy,["Maintain regional trade agreements"]);
+  assert.deepEqual(merged.powerBlocs[0].publicForeignPolicy,["No independent foreign-policy mandate"]);
+  assert.deepEqual(merged.government.rulingPartyIds,["a"]);
+});
+
+test("PW-G3 authorized seat reconciliation cannot pass shallow new parties or overwrite seats and support",async()=>{
+  const actor={politicalSystem:{type:"parliamentary_republic",representation:"electoral"},government:{form:"Republic",legislatureSeats:100,ideology:"Pragmatic",rulingPartyIds:["a"]},parties:[{id:"a",name:"Party A",seats:73,support:{percent:90},ideology:"Agrarian",publicDescription:"Authored A",publicPriorities:["Defend rural schools"],publicForeignPolicy:["Regional trade"],politicalResponse:{issues:{reform:{position:30}}}}],traits:{pragmatism:60},goals:["Energy"],fears:["Isolation"],ambitions:["Trade"],perceptions:{B:{threat:25}},domesticPressures:["Prices"]};
+  let calls=0;
+  const result=await generatePoliticalWorldProposalsCore({scenarioDate:"2026-01-01",polities:["A"],relevanceByPolity:{A:{depth:"full"}},politicalActors:{byPolity:{A:actor}},behaviorallyCompleteStandard:true,requireRepresentationCoverage:true,reviewLegislativeCoverage:true,allowEntityExpansionByPolity:{A:true},maxAttempts:2,verifyHistoricalIdentity:false,
+    callModel:async(_system,messages)=>{
+      calls++;
+      assert.match(messages[0].parts[0].text,/73\/100 recorded seats; 27 unaccounted/);
+      return {toolInput:{proposals:[{polityKey:"A",actorPatch:{parties:[{id:"a",seats:50,supportEstimate:50},{id:"b",name:"Party B",seats:27,supportEstimate:8,...(calls===1?{}:{publicDescription:"A regional party representing industrial districts",publicPriorities:["Reopen freight rail"],publicForeignPolicy:["Support regional trade treaties"],politicalResponse:{issues:{reform:{position:20,sensitivity:60,strainResponse:10}}}})}]}}]}};
+    }});
+  assert.equal(calls,2);
+  assert.equal(result.generatedPolities,1,JSON.stringify(result.failures));
+  const a=result.proposals[0].validation.actor;
+  assert.equal(a.parties[0].seats,73);
+  assert.equal(a.parties[0].support.percent,90);
+  assert.equal(a.parties[1].seats,27);
+  assert.equal(a.parties[1].support.percent,8);
+});
+
+test("large temporal candidates retain every fact and require explicit attestations in V2",async()=>{
+  const {validateTemporalSentinelPayload}=await import("./politicalWorldGeneratorCore.js");
+  const actorPatch={government:{legislatureSeats:100,nextElection:"2026-10-03",legislatureVacancies:0},parties:Array.from({length:50},(_,i)=>({id:"p"+i,name:"Party "+i,seats:i===49?1:0,role:"opposition",founded:"2020",publicDescription:"Distinct political context ".repeat(20)}))};
+  const entry={item:{polityKey:"A",depth:"full",needs:[]},proposal:{polityKey:"A",actorPatch},validation:{actor:actorPatch}};
+  const args={scenarioDate:"2026-01-01",entries:[entry]};
+  const sentinel=buildPoliticalWorldTemporalSentinelPrompt(args).userMessage;
+  const ids=[...sentinel.matchAll(/^F(\d+) \[/gm)].map(m=>"F"+m[1]);
+  assert.ok(ids.length>96);
+  assert.match(sentinel,/government.nextElection/);
+  assert.match(sentinel,/Party 49/);
+  const focused=buildPoliticalWorldHistoricalVerificationPrompt(args).userMessage;
+  assert.match(focused,/Party 49/);
+  const verify=checkedFactIds=>validateTemporalSentinelPayload({entries:[entry],requireExplicitAttestation:true,payload:{checks:[{polityKey:"A",verdict:"clear",confidence:"high",checkedFactIds}]}});
+  assert.ok(verify(ids).clearPolities.has("A"));
+  assert.equal(verify(ids.slice(0,-1)).clearPolities.has("A"),false);
+  assert.equal(validateTemporalSentinelPayload({entries:[entry],requireExplicitAttestation:true,payload:{verifications:[{polityKey:"A",verdict:"confirmed"}]}}).clearPolities.has("A"),false);
+});
+
+test("strict exact-date repair accepts a generated seat correction but cannot rename an authored party",async()=>{
+  const {validateHistoricalVerificationPayload}=await import("./politicalWorldGeneratorCore.js");
+  const baseline={polityKey:"A",government:{form:"Republic",legislatureSeats:100},politicalSystem:{type:"parliamentary_republic",representation:"electoral"},parties:[{id:"p",name:"Authored Party",support:{percent:90}}]};
+  const entry={item:{polityKey:"A",depth:"full",needs:[]},proposal:{schemaVersion:1,polityKey:"A",scenarioDate:"2026-01-01",depth:"full",provenance:{source:"generated",confidence:"high"},actorPatch:{parties:[{id:"p",seats:70}]}},validation:{appliedPaths:["parties[p].seats"]}};
+  const context={scenarioDate:"2026-01-01",politicalActors:{byPolity:{A:baseline}},requireOwnedCorrections:true,correctionRequiredPolities:new Set(["A"])};
+  const check=(patch,issueKind="temporal")=>validateHistoricalVerificationPayload({entries:[entry],context,payload:{verifications:[{polityKey:"A",verdict:"corrected",confidence:"high",issueKind,issue:"Seat result was incorrect on the start date.",correctionScopes:["representation_roster"],replaceRepresentationEntities:false,correctedIdentityJson:JSON.stringify(patch)}]}});
+  const result=check({parties:[{id:"p",seats:73}]});
+  assert.equal(result.corrected.length,1,JSON.stringify(result.unresolved));
+  assert.equal(result.corrected[0].validation.actor.parties[0].seats,73);
+  assert.equal(result.corrected[0].validation.actor.parties[0].name,"Authored Party");
+  assert.equal(check({parties:[{id:"p",seats:73,name:"Unauthorized rename"}]}).corrected.length,0);
+  assert.equal(check({parties:[{id:"p",seats:73}]},"naming").confirmed.length,0);
+});

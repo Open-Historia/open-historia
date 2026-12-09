@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyForces, withFormations, withOrder } from "../../runtime/forces/state.js";
 import { readFileSync } from "node:fs";
-import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, armyFeatures, formationFeatures, groundFeatures, orderFeatures, skyFeatures, supplyFeatures } from "./forcesFeatures.js";
+import { FORMATION_GLYPH, ORDER_COLOURS, advanceFeatures, armyFeatures, formationFeatures, groundFeatures, orderFeatures } from "./forcesFeatures.js";
 import { forcesGroundSettled, getForcesGround, resetForcesGroundForTest, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { getForcesGroundIds, getGroundWantedIds, resetFrontGroundForTest, setForcesGroundIds, setGroundWantedIds, subscribeForcesGroundIds } from "./frontGround.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
@@ -142,12 +142,6 @@ test("the ground taken is drawn part by part: filled only where the map has hidd
   assert.equal(groundFeatures([]).fills.features.length, 0);
 });
 
-test("the player's ground with no supply line laid in full is shaded, a region each", () => {
-  const data = supplyFeatures({ r1: 0.25, r2: 0, r3: 0.9 }, { holds: (id) => id !== "r3", polygonsOf: (id) => (id === "r2" ? null : [[[[0, 0], [1, 0], [1, 1], [0, 0]]]]) });
-  assert.deepEqual(data.features.map((feature) => feature.properties), [{ region: "r1", level: 0.25 }], "its own, and only where the map has the shape");
-  assert.equal(supplyFeatures(null).features.length, 0);
-});
-
 test("the regions drawn here are told to the political map beside the battlefields', and their shapes worked out once", async () => {
   resetFrontGroundForTest();
   resetForcesGroundForTest();
@@ -223,38 +217,28 @@ test("the forces engine's layers have their place on the map", () => {
   assert.ok(index("forces-troops-lit") < index("forces-troops") && index("forces-troops-picked") > index("forces-troops"));
 });
 
-test("wings circling are drawn: an orbit round each area a country's wings flew over, its aircraft going round it, two countries apart", () => {
-  const forces = { skies: [["Aland", 20, 50, 2, "strike"], ["Borduria", 20, 50, 6, "support"], ["Aland", 30, 50, 0, "support"]] };
-  const at = (turn) => skyFeatures(forces, { colorOf: (owner) => (owner === "Aland" ? "rgb(1, 2, 3)" : "rgb(4, 5, 6)"), turn });
-  const still = at(0);
-  assert.equal(still.orbits.features.length, 2);
-  assert.deepEqual(still.orbits.features.map((feature) => [feature.properties.owner, feature.properties.mission]), [["Aland", "strike"], ["Borduria", "support"]]);
-  // As many aircraft as wings, four at most, each on its orbit.
-  assert.deepEqual(still.planes.features.map((feature) => feature.properties.owner), ["Aland", "Aland", "Borduria", "Borduria", "Borduria", "Borduria"]);
-  // The second country's orbit is the wider, and its aircraft go round the other way.
-  const span = (feature) => Math.max(...feature.geometry.coordinates.map((point) => point[1])) - 50;
-  assert.ok(span(still.orbits.features[1]) > span(still.orbits.features[0]));
-  const later = at(0.25);
-  assert.notDeepEqual(later.planes.features[0].geometry.coordinates, still.planes.features[0].geometry.coordinates);
-  assert.deepEqual(skyFeatures({}).orbits.features, []);
+test("no orbit is drawn for wings, and no timer turns one: nothing of the map's is a ring of a range", () => {
+  const layers = readFileSync(new URL("./ForcesLayers.jsx", import.meta.url), "utf8");
+  const features = readFileSync(new URL("./forcesFeatures.js", import.meta.url), "utf8");
+  for (const gone of ["forces-sky", "skyFeatures", "ORBIT_"]) assert.ok(!layers.includes(gone), `${gone} is still in the layers`);
+  for (const gone of ["skyFeatures", "discOf", "ORBIT_KM"]) assert.ok(!features.includes(gone), `${gone} is still among the features`);
+  assert.ok(!MAP_LAYER_ORDER.some((id) => id.startsWith("forces-sky")));
 });
 
 test("those carried by sea or air wear a hull round their counter, under it", () => {
   const layers = readFileSync(new URL("./ForcesLayers.jsx", import.meta.url), "utf8");
   // (Among the counters' layers, which are drawn twice: those standing still in a run being played, and those moving.)
   assert.match(layers, /id=\{`forces-carriers\$\{suffix\}`\}[\s\S]*?filter=\{\["any", \["==", \["get", "state"\], "at-sea"\], \["==", \["get", "state"\], "flying"\]\]\}[\s\S]*?id=\{`forces-troops\$\{suffix\}`\}[\s\S]*?filter=\{\["!", \["has", "fleet"\]\]\}[\s\S]*?id=\{`forces-fleets\$\{suffix\}`\}[\s\S]*?filter=\{\["has", "fleet"\]\}/);
-  assert.match(layers, /id="forces-sky-orbits"[\s\S]*?id="forces-sky-planes"/);
   assert.match(layers, /motionReduced\("troops"\)/);
 });
 
 test("the fleets and the wings circling have their place on the map, still and moving", () => {
   const index = (id) => MAP_LAYER_ORDER.indexOf(id);
-  for (const id of ["forces-sky-orbits", "forces-sky-planes", "forces-carriers", "forces-fleets", "forces-carriers-moving", "forces-fleets-moving"]) {
+  for (const id of ["forces-carriers", "forces-fleets", "forces-carriers-moving", "forces-fleets-moving"]) {
     assert.ok(index(id) >= 0, `${id} is missing from the map's order`);
   }
   // No discs of commanded water are drawn (the owner, 2026-12-07); the wings under the counters; each hull under its counter, a fleet's over the formations'.
   assert.equal(index("forces-sea"), -1);
-  assert.ok(index("forces-sky-planes") > index("forces-sky-orbits") && index("forces-sky-planes") < index("forces-troops"));
   for (const suffix of ["", "-moving"]) {
     assert.ok(index(`forces-carriers${suffix}`) < index(`forces-troops${suffix}`));
     assert.ok(index(`forces-fleets${suffix}`) > index(`forces-troops${suffix}`) && index(`forces-fleets${suffix}`) < index(`forces-troops-mode${suffix}`));

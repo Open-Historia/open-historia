@@ -162,10 +162,11 @@ test("a division sent across an ocean arrives in weeks, on later skips, at the p
     [unit({ type: "armor", ...texas })],
     [],
     [{ op: "move", unitId: "unit-1", toLng: korea.lng, toLat: korea.lat, seaShare: 0.6, posture: "transit" }],
-    { gameDate: "2016-03-01", elapsedDays: 5 },
+    // (Its scenario's merchant shipping, as a missile-age set has it: runtime/unitTypeSets.js.)
+    { gameDate: "2016-03-01", elapsedDays: 5, shipping: { km: 650, lift: 30, feeds: 160 } },
   );
   assert.equal(orders.length, 1, "five days do not carry it there");
-  let world = advanceStandingOrders({ units, pendingUnitOrders: orders }, { fromDate: "2016-03-05", toDate: "2016-03-30", round: 2 });
+  let world = advanceStandingOrders({ units, pendingUnitOrders: orders, warSettings: { shipping: { km: 650, lift: 30, feeds: 160 } } }, { fromDate: "2016-03-05", toDate: "2016-03-30", round: 2 });
   assert.equal(world.pendingUnitOrders.length, 0, "it has arrived within the month");
   assert.equal(world.units[0].lng, korea.lng);
   assert.equal(world.units[0].status, "idle");

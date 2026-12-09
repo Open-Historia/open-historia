@@ -46,7 +46,39 @@ const broadestRun = (run, lng, [south, north], name, step = 0.004) => {
 };
 
 // Pieces of a country's ground on a box of points (step degrees apart), joined four ways, that do not reach the
-// box's edge and have none of its formations on them: their areas in km2.
+// box's edge and have none of its formations on them: their areas in km2. (A piece read so is read again round it, a
+// FINE_READ of the step apart: one that is joined to more of the country's ground through a neck the box's points
+// pass either side of is no piece. The points of the box alone found a corner of the country's ground beside a band,
+// joined to the rest by a neck half a kilometre broad, shut in.)
+const FINE_READ = 1 / 8;
+const shutFinely = (run, name, cells, cols, [west, south], step) => {
+  let [c0, c1, r0, r1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const cell of cells) {
+    const row = Math.floor(cell / cols);
+    const col = cell % cols;
+    [c0, c1, r0, r1] = [Math.min(c0, col), Math.max(c1, col), Math.min(r0, row), Math.max(r1, row)];
+  }
+  // (Read over the piece and a step of the box round it: reaching that ring, it is joined to ground beyond.)
+  const fine = step * FINE_READ;
+  const [x0, x1, y0, y1] = [west + (c0 - 1) * step, west + (c1 + 2) * step, south + (r0 - 1) * step, south + (r1 + 2) * step];
+  const across = Math.round((x1 - x0) / fine);
+  const up = Math.round((y1 - y0) / fine);
+  // (Its points a fine step apart from the ring's corner: the box's own point of the piece is one of them.)
+  const start = [Math.round(((cells[0] % cols) + 1.5 - c0) / FINE_READ), Math.round((Math.floor(cells[0] / cols) + 1.5 - r0) / FINE_READ)];
+  const seen = new Set([start.join("|")]);
+  const todo = [start];
+  for (let turn = 0; turn < todo.length; turn += 1) {
+    const [col, row] = todo[turn];
+    if (col <= 0 || row <= 0 || col >= across - 1 || row >= up - 1) return false;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const key = `${col + dc}|${row + dr}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (run.ground.holderAt(x0 + (col + dc) * fine, y0 + (row + dr) * fine) === name) todo.push([col + dc, row + dr]);
+    }
+  }
+  return true;
+};
 const sliversOf = (run, [west, south, east, north], name, step = 0.01) => {
   const cols = Math.ceil((east - west) / step);
   const rows = Math.ceil((north - south) / step);
@@ -77,7 +109,7 @@ const sliversOf = (run, [west, south, east, north], name, step = 0.01) => {
       }
     }
     const lat = south + (Math.floor(cells[0] / cols) + 0.5) * step;
-    if (!edge && !troops) found.push(cells.length * (step * 111.2) * (step * 111.2 * Math.cos((lat * Math.PI) / 180)));
+    if (!edge && !troops && shutFinely(run, name, cells, cols, [west, south], step)) found.push(cells.length * (step * 111.2) * (step * 111.2 * Math.cos((lat * Math.PI) / 180)));
   }
   return found;
 };
@@ -113,17 +145,25 @@ test("ten formations advancing abreast, each on its own arrow, take one front: n
   assert.deepEqual(sliversOf(run, [20.95, 46.05, 22.7, 51.95], "Borduria"), [], "and nothing of Borduria's shut in with nobody on it");
 });
 
+// (Over several wars' chances. Between its lanes: from the first lane to the last of the formations that have gone
+// past the meridian, as the order gave them their lanes. Its outermost formations go aside to close the ring round what
+// is left of a region beyond them (intent.js), and where they stood that day is no lane: read between where the
+// formations east of the meridian stood, the strip was the region beyond the lanes, never taken by them.)
 test("a Move in lanes takes one front, as broad as its lanes", () => {
-  const kit = worldOf({ layout: ["BBBBB", "ABBBB", "ABBBB", "ABBBB", "BBBBB"], legend, step: 1, wars: atWar, era: ERA });
-  const troops = Array.from({ length: 10 }, (_, index) => kit.stand("Aland", 2, 0, { lng: 20.3 + (index % 5) * 0.12, lat: 49.5 + (Math.floor(index / 5) - 0.5) * 0.15, mode: "conquer" }));
-  kit.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), via: [[21.4, 49.5]], to: [23.4, 49.5] });
-  const run = kit.begin({ players: ["Aland"], drawFills: true });
-  steps(run, 10);
-  const lats = run.troops.filter((troop) => troop.owner === "Aland" && troop.lng > 22).map((troop) => troop.lat);
-  assert.ok(lats.length >= 3, "the lanes went on east");
-  const span = [Math.min(...lats), Math.max(...lats)];
-  assert.ok(broadestRun(run, 22.2, span, "Borduria") < 2, "no strip between its lanes");
-  assert.deepEqual(sliversOf(run, [20.95, 47.05, 23.95, 51.95], "Borduria"), []);
+  for (const seed of ["test", "a", "b", "c", "d", "e", "f", "g", "h"]) {
+    const kit = worldOf({ layout: ["BBBBB", "ABBBB", "ABBBB", "ABBBB", "BBBBB"], legend, step: 1, wars: atWar, era: ERA, seed });
+    const troops = Array.from({ length: 10 }, (_, index) => kit.stand("Aland", 2, 0, { lng: 20.3 + (index % 5) * 0.12, lat: 49.5 + (Math.floor(index / 5) - 0.5) * 0.15, mode: "conquer" }));
+    const order = kit.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), via: [[21.4, 49.5]], to: [23.4, 49.5] });
+    const run = kit.begin({ players: ["Aland"], drawFills: true });
+    steps(run, 10);
+    assert.ok(run.troops.filter((troop) => troop.owner === "Aland" && troop.lng > 22).length >= 3, `${seed}: the lanes went on east`);
+    const laneOf = run.orders.find((entry) => entry.id === order.id).lanes;
+    const lanes = run.troops.filter((troop) => troop.owner === "Aland" && troop.lng > 22.2).map((troop) => laneOf[troop.id]);
+    // (A lane is so many kilometres to the right of the way, east: to the south.)
+    const span = [49.5 - Math.max(...lanes) / 111.2, 49.5 - Math.min(...lanes) / 111.2];
+    assert.ok(broadestRun(run, 22.2, span, "Borduria") < 2, `${seed}: no strip between its lanes`);
+    assert.deepEqual(sliversOf(run, [20.95, 47.05, 23.95, 51.95], "Borduria"), [], seed);
+  }
 });
 
 // A painter as claimGround reads one: where its day began, where it ends it, the way it went.
@@ -266,8 +306,13 @@ test("formations taking back their own side's ground abreast sweep the ground be
   }
 });
 
+// (Over several wars' chances: three let a sliver stand where a gap between two bands lay between two of the looks
+// along them, and the chances of three other seeds hid it: ground.js closeSpecks.) A sliver is smaller than a brush's
+// breadth squared; ground of the enemy's larger than that shut in by two columns is a pocket, and falls by its rule
+// (taking.js fallsAs).
 test("no sliver of the enemy's, however small, survives a day of advances strewn by chance", () => {
-  for (const seed of ["one", "two", "three"]) {
+  const sliver = TAKE_KM[ERA] * TAKE_KM[ERA];
+  for (const seed of ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]) {
     const kit = worldOf({ layout: ["ABBB", "ABBB", "ABBB", "ABBB"], legend, step: 1, wars: atWar, era: ERA, seed });
     const { measure } = kit.atlas;
     const count = 6 + Math.floor(drawFrom(`${seed}|n`) * 6);
@@ -288,7 +333,7 @@ test("no sliver of the enemy's, however small, survives a day of advances strewn
     const run = kit.begin({ players: ["Aland"], drawFills: true });
     for (let day = 1; day <= 8; day += 1) {
       run.step();
-      if (day % 2 === 0) assert.deepEqual(sliversOf(run, [20.95, 47.05, 23.95, 51.95], "Borduria"), [], `${seed}, day ${day}`);
+      if (day % 2 === 0) assert.deepEqual(sliversOf(run, [20.95, 47.05, 23.95, 51.95], "Borduria").filter((km2) => km2 < sliver), [], `${seed}, day ${day}`);
     }
   }
 });

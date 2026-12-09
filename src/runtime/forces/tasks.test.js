@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { CONTACT_KM, FRONTAGE, LINE_GAP, SPREAD_KM, TAKE_KM } from "./constants.js";
 import { GOLDEN_ANGLE, kmBetween, spiralStep } from "./globe.js";
 import { APART_SHARE } from "./tasks.js";
+import { ORDER_NOTE_TEXTS } from "./orderWords.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -38,7 +39,8 @@ test("those that go for one enemy formation form up round him: as many as can be
   assert.equal(far.filter((km) => km <= CONTACT_KM[ERA]).length, FRONTAGE, `as many are in contact with him as can bear on him (${far.map(Math.round)})`);
   const waiting = far.slice(FRONTAGE);
   assert.ok(waiting.every((km) => km > CONTACT_KM[ERA] + TAKE_KM[ERA] && km < CONTACT_KM[ERA] + 2.5 * TAKE_KM[ERA]), `the rest wait a breadth behind (${waiting.map(Math.round)})`);
-  assert.ok(closest(run, mine) > 8, `nobody stands on another (${closest(run, mine).toFixed(1)} km)`);
+  // (Another's place, as the engine holds places apart: within APART_SHARE of its spacing, standApart.)
+  assert.ok(closest(run, mine) > APART_SHARE * SPREAD_KM[ERA], `nobody stands on another (${closest(run, mine).toFixed(1)} km)`);
   // Each keeps its place: those waiting are where they were four days on, and the same three are in contact.
   const places = new Map(mine.map((troop) => [troop.id, [troop.lng, troop.lat, between(run, troop, stood) <= CONTACT_KM[ERA]]]));
   steps(run, 4);
@@ -120,7 +122,10 @@ test("an advance has no more lanes than its ground takes: the rest follow behind
   assert.deepEqual([1, 2, 3].map((col) => run.holders.holder(kit.region(0, col))), ["Aland", "Aland", "Aland"]);
   // (A step aside to its own place is no march back: a few kilometres at most.)
   assert.ok(back > -0.05, `nobody was marched back to be behind another (${back.toFixed(3)})`);
-  assert.ok(closest(run, of(run, "Aland")) > 0.3 * gap, `they end spread out, not in a heap (${closest(run, of(run, "Aland")).toFixed(1)} km)`);
+  // (A heap is counters on one place. Two of the reserve, each following its own formation of the line and closing up
+  // as far forward as their places, may stand a few kilometres apart: with each region's shares measured leaf by leaf
+  // through its border, the last region falls a day later than it did and the reserve closes up nearer.)
+  assert.ok(closest(run, of(run, "Aland")) > 0.2 * gap, `they end spread out, not in a heap (${closest(run, of(run, "Aland")).toFixed(1)} km)`);
 });
 
 test("formations sent along a way drawn go to each place on it in turn, each by itself, and on to its end, across turns", () => {
@@ -309,4 +314,24 @@ test("a place drawn over the water is taken at the nearest land: a way across a 
     assert.equal(out.forces.orders[0].state, "standing", "every formation got to a place of its own on land");
     assert.equal(out.run.troops.filter((troop) => troop.stuck).length, 0, "nobody stuck at the shore");
   }
+});
+
+test("a take given to formations that take no ground is what they can do of it: an attack on the enemy there, which ends", () => {
+  const unitTypes = [{ id: "raiders", name: "Raiders", base: "infantry", ground: 0 }];
+  const kit = worldOf({ layout: ["AAB"], legend, wars: atWar });
+  const raiders = [0, 1].map((at) => kit.stand("Aland", 0, 1, { north: (at - 0.5) * 0.1, unitType: "raiders", mode: "conquer" }));
+  const enemy = kit.stand("Borduria", 0, 2, { mode: "defend" });
+  const order = kit.order({ owner: "Aland", kind: "take", units: raiders.map((troop) => troop.id), regions: [kit.id(0, 2)] });
+  const run = kit.begin({ unitTypes });
+  run.step();
+  const given = run.orders.find((entry) => entry.id === order.id);
+  assert.equal(given.kind, "attack");
+  assert.deepEqual(given.notes.map((entry) => entry.text), [ORDER_NOTE_TEXTS.takesNoGround], "and its notes say why");
+  assert.ok(run.troops.filter((troop) => troop.owner === "Aland").every((troop) => troop.mode === "attack" && troop.task.prey?.id === enemy.id), "they go for the enemy there");
+  // With nobody of the enemy's there, it is over.
+  const empty = worldOf({ layout: ["AAB"], legend, wars: atWar });
+  const alone = [0, 1].map((at) => empty.stand("Aland", 0, 1, { north: (at - 0.5) * 0.1, unitType: "raiders", mode: "conquer" }));
+  const sent = empty.order({ owner: "Aland", kind: "take", units: alone.map((troop) => troop.id), regions: [empty.id(0, 2)] });
+  const result = empty.run(5, { unitTypes });
+  assert.equal(result.order(sent.id).state, "done");
 });

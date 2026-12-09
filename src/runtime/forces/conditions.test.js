@@ -162,6 +162,20 @@ test("weather: each region's day is its zone's weather, drawn from the campaign'
   assert.equal(skyOn(open, 0, "1941-07-10").freezes, false);
 });
 
+// A zone the designer reshapes, point for point, holds the regions now inside it: the map is kept the whole sitting.
+test("weather: a climate zone moved without a point more or less holds the regions it now covers", () => {
+  const world = worldOf({ layout: ["AAAA"], legend, step: 1 });
+  const zone = (west, east) => normalizeClimateZones([{ id: "steppe", name: "Steppe", rings: [[[west, 49], [east, 49], [east, 54], [west, 54], [west, 49]]], blendKm: 0, transitionDays: 0, seasons: [{ name: "Long winter", start: "01-01", end: "12-31", weather: { blizzard: 1 }, effects: {} }] }]);
+  const [west] = world.atlas.regions[world.region(0, 0)].at;
+  const [east] = world.atlas.regions[world.region(0, 3)].at;
+  const first = createSkies(world.atlas, { seed: "campaign", zones: zone(west - 0.1, west + 0.1) });
+  assert.equal(first.zoneOf[world.region(0, 0)], 0);
+  assert.equal(first.zoneOf[world.region(0, 3)], -1);
+  const moved = createSkies(world.atlas, { seed: "campaign", zones: zone(east - 0.1, east + 0.1) });
+  assert.equal(moved.zoneOf[world.region(0, 0)], -1, "the region it left");
+  assert.equal(moved.zoneOf[world.region(0, 3)], 0, "the region it now covers");
+});
+
 test("weather: a blizzard slows a march to a third and blunts an attack, mud slows it, and the cold wears troops out in it", () => {
   // (Aland at war, its formation in the field: at peace, or in its base, it is under a roof.)
   const march = (weather, wars = atWar) => {

@@ -34,6 +34,7 @@
 // roster and applies the resulting events (runtime/chatThreads.js).
 
 import { firstSentence } from "../../../server/sentences.js";
+import { POLL_OPTION_LIMIT } from "../../runtime/chatThreads.js";
 
 export const CHAT_ACTION_KINDS = Object.freeze([
     "send_message",
@@ -86,7 +87,38 @@ export const stripRedundantChatSpeakerPrefix = (content, actorName) => {
 // marks and digits of any script: kept to a-z and 0-9, "Принять" and "Отказать"
 // both came out empty, and a poll whose options were written as bare strings in
 // the player's language lost them all, and with them the poll and its votes.
-const refFromLabel = (label) => fold(asText(label).normalize("NFKC")).replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 40);
+const refFromLabel = (label, max = 40) => fold(asText(label).normalize("NFKC")).replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, max);
+const fullRefFromLabel = (label) => refFromLabel(label, Infinity);
+
+// Explicit wire fields only. A supplied canonical ref takes precedence;
+// multiple disagreeing alias fields do not establish an option.
+export const pollVoteOptionReference = (entry) => {
+    if (entry?.optionRef !== undefined) return typeof entry.optionRef === "string" ? asText(entry.optionRef) : "";
+    const aliases = [entry?.voteChoice, entry?.vote, entry?.choice].filter(value => value !== undefined);
+    if (!aliases.length || aliases.some(value => typeof value !== "string" || !asText(value))) return "";
+    const refs = [...new Set(aliases.map(asText))];
+    return refs.length === 1 ? refs[0] : "";
+};
+
+// Resolve only within the addressed poll. Labels and their existing
+// normalized refs are exact lexical identities, not interpretations of votes.
+const resolvePollOption = (options, pollId, reference) => {
+    const key = fold(reference), slug = fullRefFromLabel(reference);
+    // Canonical identity is authoritative even if another option has a
+    // display label resembling that ID.
+    const exactIds = new Set(options.map(option => asText(option?.id)).filter(id => id && fold(id) === key));
+    if (exactIds.size) return { id: exactIds.size === 1 ? [...exactIds][0] : "", ambiguous: exactIds.size > 1 };
+    const matches = new Set();
+    for (const option of options) {
+        const id = asText(option?.id), label = asText(option?.label), ref = asText(option?.optionRef);
+        if (!id) continue;
+        const short = id.startsWith(pollId + "-") ? id.slice(pollId.length + 1) : "";
+        if ((ref && fold(ref) === key) || (label && fold(label) === key)
+            || (label && (key === refFromLabel(label) || (slug && fullRefFromLabel(label) === slug)))
+            || (/^o[1-9][0-9]*$/.test(short) && short === key)) matches.add(id);
+    }
+    return { id: matches.size === 1 ? [...matches][0] : "", ambiguous: matches.size > 1 };
+};
 
 // ---------------------------------------------------------------------------
 // Reading one action
@@ -135,7 +167,7 @@ export const normalizeChatAction = (entry) => {
                 return { optionRef: explicit || refFromLabel(label), label };
             })
             .filter((option) => option.optionRef && option.label);
-        if (!pollRef || !question || options.length < 2) return null;
+        if (!pollRef || !question || options.length < 2 || options.length > POLL_OPTION_LIMIT) return null;
         return { ...base, pollRef, question, options, allowCustom: entry.allowCustom === true };
     }
     if (type === "add_poll_option") {
@@ -146,7 +178,7 @@ export const normalizeChatAction = (entry) => {
     }
     // poll_vote
     const pollRef = asText(entry.pollRef ?? entry.ref);
-    const optionRef = asText(entry.optionRef);
+    const optionRef = pollVoteOptionReference(entry);
     return pollRef && optionRef ? { ...base, pollRef, optionRef } : null;
 };
 
@@ -179,7 +211,8 @@ export const applyChatActionBatch = (actions, roster = {}, { time = "", takenIds
     const rejected = [];
     // What this batch invented: ref -> the id the engine minted for it.
     const pollIdByRef = new Map();
-    const optionIdByRef = new Map();
+    const optionsByPoll = new Map();
+    const votesByPoll = new Map();
     // Polls of THIS batch, and who has voted in them, for the binding rule.
     const pollsThisBatch = new Map();
     const membersNow = new Set([...ai.map(fold), ...humans.map(fold)]);
@@ -198,7 +231,12 @@ export const applyChatActionBatch = (actions, roster = {}, { time = "", takenIds
 
     for (const raw of asArray(actions).slice(0, MAX_ACTIONS_PER_BATCH)) {
         const action = normalizeChatAction(raw);
-        if (!action) { refuse(raw, "not a chat action, or missing what its type needs"); continue; }
+        if (!action) {
+            refuse(raw, fold(raw?.type) === "poll_vote"
+                ? "poll_vote needs a pollRef and one explicit option reference (optionRef)"
+                : "not a chat action, or missing what its type needs");
+            continue;
+        }
 
         // An actor must be an AI participant of THIS thread. A model may never
         // speak for a human, and never for a polity that is not in the room.
@@ -266,16 +304,17 @@ export const applyChatActionBatch = (actions, roster = {}, { time = "", takenIds
         }
 
         if (action.type === "create_poll") {
-            if (pollIdByRef.has(action.pollRef)) { refuse(action, `the poll ref "${action.pollRef}" was already used in this batch`); continue; }
+            if (pollIdByRef.has(action.pollRef) || asArray(roster.polls).some(p => fold(p?.id) === fold(action.pollRef))) { refuse(action, `the poll ref "${action.pollRef}" is already used`); continue; }
             const pollId = nextId("poll");
             const options = action.options.map((option, index) => {
                 const optionId = `${pollId}-o${index + 1}`;
                 // Addressable by the ref it was given AND by what it says on the
                 // ballot: a model that writes `optionRef: "Accept"` on the vote
                 // means the option labelled Accept, and always did.
-                optionIdByRef.set(`${action.pollRef}/${option.optionRef}`, optionId);
-                optionIdByRef.set(`${action.pollRef}/${fold(option.label)}`, optionId);
-                optionIdByRef.set(`${action.pollRef}/${refFromLabel(option.label)}`, optionId);
+                // Keep all candidates so a collision cannot select the last option.
+                const rows = optionsByPoll.get(pollId) ?? [];
+                rows.push({ id: optionId, label: option.label, optionRef: option.optionRef });
+                optionsByPoll.set(pollId, rows);
                 return { id: optionId, label: option.label };
             });
             pollIdByRef.set(action.pollRef, pollId);
@@ -300,24 +339,41 @@ export const applyChatActionBatch = (actions, roster = {}, { time = "", takenIds
             // the one id "<poll>--". An id is made once, here, and read back
             // from the thread afterwards, so options already saved keep theirs.
             const optionId = `${pollId}-${asText(action.optionRef).replace(/[^\p{L}\p{M}\p{N}-]+/gu, "-")}`;
-            optionIdByRef.set(`${action.pollRef}/${action.optionRef}`, optionId);
+            const rows = optionsByPoll.get(pollId) ?? [];
+            if (asArray(openPoll?.options).length + rows.length >= POLL_OPTION_LIMIT) {
+                refuse(action, "this poll has reached its option limit");
+                continue;
+            }
+            if ([...asArray(openPoll?.options), ...rows].some(option => option.id === optionId)) {
+                refuse(action, "that option id is already used in this poll");
+                continue;
+            }
+            rows.push({ id: optionId, label: action.label, optionRef: action.optionRef });
+            optionsByPoll.set(pollId, rows);
             events.push({ id: nextId("pollopt"), kind: "poll_option_added", time, by: actor, pollId, optionId, label: action.label });
             applied.push({ ...action, actorName: actor, pollId, optionId });
             continue;
         }
 
         // poll_vote
-        const optionId = optionIdByRef.get(`${action.pollRef}/${action.optionRef}`)
-            ?? optionIdByRef.get(`${action.pollRef}/${fold(action.optionRef)}`)
-            ?? optionIdByRef.get(`${action.pollRef}/${refFromLabel(action.optionRef)}`)
-            ?? asArray(openPoll?.options).find((option) => fold(option?.id) === fold(action.optionRef) || fold(option?.label) === fold(action.optionRef))?.id;
-        if (!optionId) { refuse(action, `poll "${action.pollRef}" has no option "${action.optionRef}"`); continue; }
+        const options = [...asArray(openPoll?.options), ...(optionsByPoll.get(pollId) ?? [])];
+        const resolved = resolvePollOption(options, pollId, action.optionRef);
+        const optionId = resolved.id;
+        if (!optionId) {
+            refuse(action, resolved.ambiguous
+                ? `poll "${action.pollRef}" has an ambiguous option "${action.optionRef}"; use its exact id`
+                : `poll "${action.pollRef}" has no option "${action.optionRef}"`);
+            continue;
+        }
         const batchPoll = pollsThisBatch.get(pollId);
-        if (batchPoll?.voters.has(fold(actor))) { refuse(action, `${actor} has already voted in this poll; the first vote stands`); continue; }
+        const voters = votesByPoll.get(pollId) ?? new Set();
+        if (voters.has(fold(actor))) { refuse(action, `${actor} has already voted in this poll; the first vote stands`); continue; }
         if (openPoll?.votes && Object.keys(openPoll.votes).some((voter) => fold(voter) === fold(actor))) {
             refuse(action, `${actor} has already voted in this poll; the first vote stands`);
             continue;
         }
+        voters.add(fold(actor));
+        votesByPoll.set(pollId, voters);
         batchPoll?.voters.add(fold(actor));
         events.push({ id: nextId("vote"), kind: "poll_vote_cast", time, by: actor, pollId, optionId });
         applied.push({ ...action, actorName: actor, pollId, optionId });

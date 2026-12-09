@@ -64,8 +64,8 @@
       "src/Game/GameUI/fallbackSwitchNotice.jsx",
       "src/Game/AI/requestBudget.js",
       "src/Game/AI/contextWindow.js",
-      "src/Game/AI/agentConnection.js",
-      "server/agentFolder.js",
+      "src/Game/AI/harnessConnection.js",
+      "server/harness/registry.js",
       "src/Game/GameUI/time.jsx",
       "src/Game/GameUI/social.jsx"
     ],
@@ -381,7 +381,7 @@
       "src/Game/AI/telemetry.js",
       "public/lang",
       "src/Game/AI/structuredMode.js",
-      "src/Game/AI/agentConnection.js",
+      "src/Game/AI/harnessConnection.js",
       "src/runtime/ambientMusic.js",
       "src/runtime/keptMusic.js",
       "src/runtime/appUpdateManualCheck.js",
@@ -403,7 +403,8 @@
       "src/runtime/difficulty.js",
       "src/runtime/puppets.js",
       "src/runtime/groups.js",
-      "src/Editor/scenarioPuppets.js"
+      "src/Editor/scenarioPuppets.js",
+      "src/runtime/achievements/cheatMark.js"
     ],
     "tools/saves.md": [
       "src/runtime/gameState.js",
@@ -582,6 +583,31 @@
       "src/Game/AI/frontApply.js",
       "src/runtime/warWeariness.js",
       "src/runtime/warResources.js"
+    ],
+    "play/achievements.md": [
+      "src/runtime/achievements/globalAchievements.js",
+      "src/runtime/achievements/worldFacts.js",
+      "src/runtime/achievements/eligibility.js",
+      "src/runtime/achievements/cheatMark.js",
+      "src/Game/GameUI/achievements/AchievementsScreen.jsx",
+      "src/Game/GameUI/ScenarioAchievementsPanel.jsx",
+      "src/Editor/achievements/blockDefinitions.js",
+      "src/runtime/language/writes.js"
+    ],
+    "tools/modding.md": [
+      "src/runtime/language/vocabulary.js",
+      "src/runtime/language/text.js",
+      "src/runtime/language/mods.js",
+      "src/runtime/language/writes.js",
+      "src/runtime/language/aiBuilder.js",
+      "src/runtime/language/programRuntime.js",
+      "src/runtime/mods/modStore.js",
+      "src/runtime/mods/communityMods.js",
+      "src/Game/GameUI/mods/ModdingScreen.jsx",
+      "src/Game/GameUI/mods/ModEditor.jsx",
+      "src/Editor/language/ProgramEditor.jsx",
+      "src/Editor/language/DescribeDialog.jsx",
+      "src/multiplayer/host/gameHost.js"
     ]
   },
   "images": {

@@ -13,7 +13,7 @@ const numberOrBlank = (value) => {
 };
 const words = (value) => clean(value).replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
-export default function DayOneFactEditor({ row, fact, problems = [], onChange, onChangeType, onReciprocalChange, onRemove, disabled = false }) {
+export default function DayOneFactEditor({ row, fact, problems = [], onChange, onChangeType, onReciprocalChange, onRemove, disabled = false, expanded = false }) {
   const canonicalAgreement = row.family === "worldAgreements";
   const kind = row.family === "canonicalUpdates" ? fact?.kind
     : ({ relationUpdates: "relation", agreementUpdates: "agreement", storylineUpdates: "storyline", worldAgreements: "agreement" }[row.family]);
@@ -79,7 +79,7 @@ export default function DayOneFactEditor({ row, fact, problems = [], onChange, o
     ? [fact?.a, fact?.b].map(clean).filter(Boolean).join(" / ") || "New relationship"
     : clean(fact?.title) || ("New " + description.toLowerCase());
   return (
-    <details style={{ border: "1px solid rgba(255,255,255,0.09)", borderRadius: 10, padding: "0.5rem 0.65rem" }}>
+    <details open={expanded?true:undefined} style={{ border: "1px solid rgba(255,255,255,0.09)", borderRadius: 10, padding: "0.5rem 0.65rem" }}>
       <summary className="oh-tap-row" style={{ color: "#f4f4f5", cursor: "pointer", fontSize: "0.73rem", fontWeight: 750, overflowWrap: "anywhere" }}>
         {description + ": " + title}
       </summary>

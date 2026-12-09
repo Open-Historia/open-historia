@@ -86,7 +86,7 @@ test("the drawer takes the line drawn and the place clicked, and sends them thro
   assert.match(panel, /\} else if \(drawn === "fortify"\) \{[\s\S]*?setWarRoom\(\{ draft: way \}\);/);
   // A fleet's place clicked is an order of the forces engine's (runtime/forces/ops.js): the water to hold or to seek the
   // enemy in, or the coast the formations picked out are landed on.
-  assert.match(room, /else if \(named === "fleet" && extra\?\.fleet && place\) \{[\s\S]*?actRef\.current\(\{ op: "landing", units: pickedRef\.current, region, fleets: \[extra\.fleet\] \}\)[\s\S]*?actRef\.current\(\{ op: "fleet", fleets: \[extra\.fleet\], order: \{ kind: extra\.station === "attack" \|\| extra\.station === "hunt" \? extra\.station : "patrol", to: place \} \}\)/);
+  assert.match(room, /else if \(named === "fleet" && extra\?\.fleet && place\) \{[\s\S]*?actRef\.current\(\{ op: "landing", units: pickedRef\.current, region, fleets: \[extra\.fleet\], at: place, \.\.\.jointRef\.current\(place, extra\.fleet\) \}\)[\s\S]*?actRef\.current\(\{ op: "fleet", fleets: \[extra\.fleet\], order: \{ kind: \["attack", "hunt", "bombard", "home", "mine"\]\.includes\(extra\.station\) \? extra\.station : "patrol", to: place \} \}\)/);
   assert.match(panel, /if \(await orderWith\(sendFortifyOp, \{ op: "fortify", points, level: height, name: title \}\)\) setWarRoom\(\{ draft: null \}\);/);
   assert.match(panel, /await send\(op, \{ turnRunning: isSimulationBusy, readChart: \(\) => warRoomChart\(\) \}\);/);
   assert.match(room, /onOrder=\{\(order\) => act\(\{ op: "fleet", fleets: \[pickedFleet\], order \}\)\}/);
@@ -126,7 +126,7 @@ test("the line's plate says how long it is, what it holds, and how long it takes
   assert.match(fleets, /onClick=\{\(\) => onPlace\("landing"\)\}/);
   assert.match(fleets, /onClick=\{\(\) => onBuild\(building, 1\)\}/);
   // Names are the game's own text: not translated.
-  assert.match(fleets, /<span data-no-translate style=\{\{ flex: 1, [^}]*\}\}>\{fleetTitle\(entry, era\)\}<\/span>/);
+  assert.match(fleets, /<span data-no-translate style=\{\{ flex: 1, [^}]*\}\}>\{fleetTitle\(entry, types\)\}<\/span>/);
 });
 
 test("a shared game carries a line as a request of its own, and a fleet's order as a forces op, held to their size", () => {
@@ -143,8 +143,7 @@ test("on the map: the lines lie under the planned movements, and the marks on th
   const index = (id) => MAP_LAYER_ORDER.indexOf(id);
   const marks = read("../Map/WarRoomMarks.jsx");
   const drawn = [...marks.matchAll(/id="([a-z-]+)"/g)].map((match) => match[1]).filter((id) => !id.endsWith("-source"));
-  // (And the air strikes' marks, Deploy Aircraft: warRoomAircraft.test.js.)
-  assert.deepEqual(drawn, ["warroom-lines-casing", "warroom-lines-draft", "warroom-lines-label", "warroom-fleets-station", "warroom-fleets-course", "warroom-fleets-head", "warroom-fleets-ring", "warroom-air-reach", "warroom-air-blast", "warroom-air-edge", "warroom-air-target"]);
+  assert.deepEqual(drawn, ["warroom-lines-casing", "warroom-lines-draft", "warroom-lines-label", "warroom-fleets-course", "warroom-fleets-head", "warroom-fleets-ring"]);
   // The lines themselves are the map's own, in the war room as out of it, with their breaches (WarGeographyLayers.jsx).
   assert.match(marks, /id="warroom-lines-casing"\s*type="line"\s*filter=\{IS\("draft"\)\}/);
   for (const id of drawn) assert.ok(index(id) >= 0, `${id} is missing from the map's order`);

@@ -138,14 +138,20 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
   let stamp = stamped ? incursionStamp() : 0;
   const struck = pairsOf();
   const entering = pairsOf();
+  // (Whether two names, as they were written, are hostile or together: asked of the same few hundred names written
+  // the same few ways a million times a day, each pair is told once, by the very texts asked, and kept while what it
+  // turns on stands: the wars, for as long as these relations do; the incursions, while their stamp is the same.)
+  const hostileKept = pairsOf();
+  const togetherKept = pairsOf();
   const fresh = () => {
     const now = incursionStamp();
     if (now === stamp) return;
     stamp = now;
     struck.clear();
     entering.clear();
+    hostileKept.clear();
   };
-  const hostile = (a, b) => {
+  const hostileOf = (a, b) => {
     const one = nameKey(a);
     const other = nameKey(b);
     if (!one || !other || one === other) return false;
@@ -156,13 +162,26 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     const known = struck.get(one, other);
     return known !== undefined ? known : struck.set(one, other, incursion(one, other) === true || incursion(other, one) === true);
   };
-  const together = (a, b) => {
+  // (Kept only where what it turns on is known to stand: no incursions read, or read with a stamp.)
+  const keepsHostile = typeof incursion !== "function" || stamped;
+  const hostile = (a, b) => {
+    if (!keepsHostile || typeof a !== "string" || typeof b !== "string") return hostileOf(a, b);
+    if (stamped) fresh();
+    const known = hostileKept.get(a, b);
+    return known !== undefined ? known : hostileKept.set(a, b, hostileOf(a, b));
+  };
+  const togetherOf = (a, b) => {
     const one = nameKey(a);
     const other = nameKey(b);
     if (!one || !other) return false;
     if (one === other) return true;
     if (enemies.get(one)?.has(other)) return false;
     return kin(a) === other || kin(b) === one || partners.get(one)?.has(other) === true;
+  };
+  const together = (a, b) => {
+    if (typeof a !== "string" || typeof b !== "string") return togetherOf(a, b);
+    const known = togetherKept.get(a, b);
+    return known !== undefined ? known : togetherKept.set(a, b, togetherOf(a, b));
   };
   // Whether a host has let a's troops onto its ground: what `access` says, asked once a pair for as long as these
   // relations stand (it is the world's, and does not change within them). Keeping formations apart asks it at every
@@ -215,7 +234,9 @@ export const pressingModes = (modes) => list(modes).some(pressing);
 
 // The countries at peace with `owner` that a reading finds: each once, as first met, with the names of the regions
 // of its it was met in. `leave`: whether a host that has let the owner's troops onto its ground is passed over.
-const finder = ({ owner, relations, atlas, holders, holderAt }) => {
+//   nameOf   (region) => what it is called (run.js regionName: never its id); its own name where not given
+const finder = ({ owner, relations, atlas, holders, holderAt, nameOf = null }) => {
+  const named = (region) => clean(typeof nameOf === "function" ? nameOf(region) : atlas.regions[region]?.name);
   const found = new Map();
   const meets = (holder, land, regionName, { leave = true } = {}) => {
     if (!nameKey(holder) || relations.together(owner, holder)) return;
@@ -233,12 +254,12 @@ const finder = ({ owner, relations, atlas, holders, holderAt }) => {
     const region = atlas.regionAt(Number(place[0]), Number(place[1]));
     if (region < 0) return;
     const at = typeof holderAt === "function" ? clean(holderAt(place, region)) : "";
-    const name = clean(atlas.regions[region]?.name);
+    const name = named(region);
     meets(at || holders.holder(region), holders.land(region), name);
     // (Ground it has taken inside a region still the other's in the records is on that country's land.)
     if (at && nameKey(at) !== nameKey(holders.holder(region))) meets(holders.holder(region), holders.land(region), name);
   };
-  return { found, meets, meetsAt };
+  return { found, meets, meetsAt, named };
 };
 const readyFor = ({ owner, relations, atlas, holders }) => Boolean(nameKey(owner) && relations && atlas && holders);
 
@@ -256,14 +277,14 @@ const readyFor = ({ owner, relations, atlas, holders }) => Boolean(nameKey(owner
 //              it is known
 // Returns [{ name, regions }]: each holder once, as the order first names it, with the names of the regions of its
 // that the order names or sends its formations to. [] where the order makes none.
-export const incursionsOf = (order, { owner = "", modes = [], relations, atlas, holders, holderAt = null } = {}) => {
+export const incursionsOf = (order, { owner = "", modes = [], relations, atlas, holders, holderAt = null, nameOf = null } = {}) => {
   if (!readyFor({ owner, relations, atlas, holders }) || !order || order.kind === "withdraw" || !pressingModes(modes)) return [];
-  const { found, meets, meetsAt } = finder({ owner, relations, atlas, holders, holderAt });
+  const { found, meets, meetsAt, named } = finder({ owner, relations, atlas, holders, holderAt, nameOf });
   // What it names to be taken or attacked.
   for (const id of list(order.regions)) {
     const region = atlas.indexOf.get(id);
     if (region === undefined) continue;
-    meets(holders.holder(region), holders.land(region), clean(atlas.regions[region]?.name), { leave: false });
+    meets(holders.holder(region), holders.land(region), named(region), { leave: false });
   }
   if (clean(order.target)) meets(order.target, "", "", { leave: false });
   // Where it sends them: each place on the way, the one place, a line's places and each formation's own place in one drawn.
@@ -278,9 +299,9 @@ export const incursionsOf = (order, { owner = "", modes = [], relations, atlas, 
 // whose ground (each place of `places`, [lng, lat]) they stand without leave. The caller asks it only of formations
 // that are conquering or attacking (run.js), or are about to be put in such a mode (GameUI/forcesRoom.jsx).
 // Returns [{ name, regions }] as incursionsOf does.
-export const incursionsWhere = (places, { owner = "", relations, atlas, holders, holderAt = null } = {}) => {
+export const incursionsWhere = (places, { owner = "", relations, atlas, holders, holderAt = null, nameOf = null } = {}) => {
   if (!readyFor({ owner, relations, atlas, holders })) return [];
-  const { found, meetsAt } = finder({ owner, relations, atlas, holders, holderAt });
+  const { found, meetsAt } = finder({ owner, relations, atlas, holders, holderAt, nameOf });
   for (const place of list(places)) meetsAt(place);
   return [...found.values()];
 };

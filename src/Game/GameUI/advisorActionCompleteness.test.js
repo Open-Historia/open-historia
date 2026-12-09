@@ -210,8 +210,18 @@ test("1912 German public address: validated statement is delivered, not missing 
   assert.equal(parseAdvisorReply(mixed.reply).actionsProposal.length,1);
   assert.deepEqual(parseAdvisorReply(mixed.reply).publicDrafts,[draft]);
   const malformed=reply.replace('"worldwide"','"invented-audience"');
-  await completeAdvisorActionReply({reply:malformed,canPropose:true,check:async ({delivered})=>{
-    assert.equal(delivered.publicStatements,0);
-    return "NO_MISSING_ACTION";
-  }});
+  const invalid = await completeAdvisorActionReply({reply:malformed,canPropose:true,check:async ()=>assert.fail("invalid public draft is not Action paperwork")});
+  assert.equal(invalid.status,"skipped");
+});
+
+test("STATS8-011 complete public wording without audience never invokes the Action repair",async()=>{
+ const fence=String.fromCharCode(96).repeat(3);
+ const speech={title:"Address to the nation",body:"Citizens, we will build a stronger country.",issuerId:"leader"};
+ const reply="I prepared the address for your review.\n"+fence+"publicstatement\n"+JSON.stringify([speech])+"\n"+fence;
+ let calls=0;
+ const result=await completeAdvisorActionReply({reply,canPropose:true,check:async()=>{calls++;return "UNRESOLVED_ACTION";}});
+ assert.equal(calls,0);assert.equal(result.reply,reply);assert.equal(result.problem,"");assert.equal(result.status,"skipped");
+ assert.equal(parseAdvisorReply(result.reply).publicDrafts[0].body,speech.body);
+ const mixed=await completeAdvisorActionReply({reply:reply+"\n"+actionBlock,canPropose:true,check:async()=>assert.fail("existing Action")});
+ assert.equal(parseAdvisorReply(mixed.reply).actionsProposal.length,1);
 });

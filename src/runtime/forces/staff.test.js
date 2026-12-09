@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { FORMATIONS_PER_OWNER_MOST, MEN_PER_FORMATION } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { BASE_SIZE, FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, armyAtHome, armySizeOf, baseGap, calledUp, kindsOf, shareOut, standingSizeOf, stationPlace, stationsOf } from "./muster.js";
-import { createStaff, judgedPosture, mobilise as mobiliseOf } from "./staff.js";
+import { createStaff, judgedPosture, mobilise as mobiliseOf, strengthOdds } from "./staff.js";
 import { scenarioStances } from "./scenarioFronts.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -40,7 +40,7 @@ test("a staff does not look again at the start of every turn: when it last looke
   assert.ok(looks.includes("Aland f1"), "a war begun is looked at the day it begins");
 });
 
-test("a staff judges its stance by whether its country began the war and how its strength stands: the side that began it attacks at even strength, the other holds unless it has 1.2", () => {
+test("a staff judges its stance by whether its country began the war and how its strength stands: the side that began it attacks at even strength, the other wherever it would not", () => {
   // (Lower than the old engine's 1.25 and 1.5, which had its probes between: "lower the attack threshold, the game
   // should be engaging", the owner, 2026-12-01.)
   const stanceWith = ({ aland, borduria, began = "Aland", capitalLost = false, coming = 0, theirsComing = 0 }) => {
@@ -56,13 +56,36 @@ test("a staff judges its stance by whether its country began the war and how its
   };
   assert.equal(stanceWith({ aland: 10, borduria: 10 }), "attack", "began it, even: attacks");
   assert.equal(stanceWith({ aland: 9, borduria: 10 }), "defend", "began it, 0.9 to 1: holds");
-  assert.equal(stanceWith({ aland: 11, borduria: 10, began: "Borduria" }), "defend", "had it begun on it, 1.1 to 1: holds");
-  assert.equal(stanceWith({ aland: 12, borduria: 10, began: "Borduria" }), "attack", "and 1.2 to 1: attacks");
+  assert.equal(stanceWith({ aland: 10, borduria: 10, began: "Borduria" }), "defend", "had it begun on it, even: holds");
+  assert.equal(stanceWith({ aland: 11, borduria: 10, began: "Borduria" }), "attack", "and 1.1 to 1, where the other would hold: attacks");
   assert.equal(stanceWith({ aland: 4, borduria: 10 }), "defend", "outmatched, it holds whoever began it");
   assert.equal(stanceWith({ aland: 8, borduria: 10, began: "Borduria", capitalLost: true }), "attack", "its capital lost, it goes for it at 0.7 and better");
   // Those called up and still on their way count, its own and the enemy's.
   assert.equal(stanceWith({ aland: 6, borduria: 10, coming: 5 }), "attack", "six under arms and five coming against ten: attacks");
   assert.equal(stanceWith({ aland: 10, borduria: 6, theirsComing: 6 }), "defend", "ten against six and six of his coming: holds");
+  // No band of even wars where both hold: in every war between these strengths one of the two sides may attack.
+  for (const [aland, borduria] of [[9, 10], [10, 11], [10, 12], [11, 10], [5, 6], [6, 5], [10, 10]]) {
+    const theirs = stanceWith({ aland: borduria, borduria: aland, began: "Borduria" });
+    assert.ok(stanceWith({ aland, borduria }) === "attack" || theirs === "attack", `${aland} against ${borduria}: one side attacks`);
+  }
+});
+
+test("a staff's odds are the fight's, not a headcount: troops too worn or starved to press count for nothing in attack, and a troop type's figures count", () => {
+  const oddsWith = ({ worn = false, unitTypes = [], type = "" }) => {
+    const kit = worldOf({ layout: ["AAAABBBB"], legend, wars: atWar, step: 0.5 });
+    for (let at = 0; at < 4; at += 1) kit.stand("Aland", 0, 1, { north: at * 0.05, strength: worn ? 60 : 100, stock: worn ? 0 : 10 });
+    kit.stand("Borduria", 0, 6, { ...(type ? { unitType: type } : {}) });
+    const run = kit.begin({ unitTypes });
+    return { aland: strengthOdds(run, "Aland"), borduria: strengthOdds(run, "Borduria"), posture: judgedPosture(run, "Aland") };
+  };
+  const plain = oddsWith({});
+  assert.ok(Math.abs(plain.aland - 4) < 1e-9 && Math.abs(plain.borduria - 1 / 4) < 1e-9, `four ordinary against one: 4 to 1 (${plain.aland})`);
+  const worn = oddsWith({ worn: true });
+  assert.equal(worn.aland, 0, "worn below where an attack is pressed and out of supply, it can attack nobody");
+  assert.equal(worn.posture, "defend");
+  assert.equal(worn.borduria, Infinity);
+  const knights = oddsWith({ unitTypes: [{ id: "knights", name: "Knights", base: "infantry", attack: 10, toughness: 10 }], type: "knights" });
+  assert.ok(knights.aland < 0.5 && knights.posture === "defend", `one formation of ten times the attack and toughness outweighs four: ${knights.aland}`);
 });
 
 test("a staff fights in what the story told it, else the stance the scenario gave it, else its own judgement; the staff keeps none of them itself", () => {
@@ -348,4 +371,15 @@ test("a country at war that an incursion is also made on takes nothing of the on
   const taking = run.orders.filter((order) => order.owner === "Borduria" && order.kind === "take");
   assert.ok(taking.length > 0, "it goes on with its own war");
   assert.ok(taking.every((order) => order.regions.every((id) => run.holders.sovereign(run.atlas.indexOf.get(id)) !== "Neutralia")), "and goes onto Aland's ground for it, never Neutralia's");
+});
+
+test("a country at war with no formation on land still calls up its reserve, under the plain staff and the commander alike", async () => {
+  const { createCommander } = await import("./planner.js");
+  for (const command of [undefined, createCommander()]) {
+    const kit = worldOf({ layout: ["AAAABBBB", "AAAABBBB"], legend, step: 1, wars: atWar });
+    for (let at = 0; at < 6; at += 1) kit.stand("Aland", at % 2, at % 4);
+    const run = kit.begin({ menLeft: () => 1e9, armySizeOf: () => 10, staff: createStaff(command ? { command } : {}) });
+    for (let day = 0; day < 20; day += 1) run.step();
+    assert.equal(run.troops.filter((troop) => !troop.gone && troop.owner === "Borduria").length, 10, command ? "the commander's" : "the plain staff's");
+  }
 });

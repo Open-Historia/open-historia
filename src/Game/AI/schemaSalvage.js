@@ -101,6 +101,16 @@ const applyRemoval = (root, removal) => {
 
 export const SCHEMA_SALVAGE_MAX_REMOVALS = 24;
 
+// The name an item carries in its own fields: `name`, or that of the thing it
+// builds or raises (`marker`, `unit`). "" for none.
+const nameOfItem = (item) => {
+    if (!isRecord(item)) return "";
+    for (const candidate of [item.name, item.marker?.name, item.unit?.name]) {
+        if (typeof candidate === "string" && candidate.trim()) return candidate.trim().slice(0, 120);
+    }
+    return "";
+};
+
 // validate(value) → { valid, error }. `value` is repaired IN PLACE (the caller
 // owns it: it is a fresh parse of the model's answer) and also returned.
 //
@@ -112,11 +122,13 @@ export const SCHEMA_SALVAGE_MAX_REMOVALS = 24;
 // returns the path of the list item a fault sits in that may go whole (the Game
 // Master's: one operation of one event, answerImpactOps.js), or null, and a null
 // ends the salvage with the original error, as an unsalvageable answer does.
+// Returning undefined delegates to the ordinary smallest-removal planner.
 export const salvageBySchema = (value, validate, {
     maxRemovals = SCHEMA_SALVAGE_MAX_REMOVALS,
     describe = null,
     protectedPathPrefixes = [],
     confineTo = null,
+    allowRemoval = null,
 } = {}) => {
     const removed = [];
     let verdict = validate(value);
@@ -127,8 +139,9 @@ export const salvageBySchema = (value, validate, {
         const parsed = parseErrorPath(verdict.error);
         if (!parsed) break;
         let removal;
-        if (typeof confineTo === "function") {
-            const itemPath = confineTo(parsed.segments);
+        const confined = typeof confineTo === "function" ? confineTo(parsed.segments, value) : undefined;
+        if (confined !== undefined) {
+            const itemPath = confined;
             const list = Array.isArray(itemPath) ? valueAt(value, itemPath.slice(0, -1)) : null;
             const itemIndex = Array.isArray(itemPath) ? itemPath.at(-1) : -1;
             removal = Array.isArray(list) && itemIndex >= 0 && itemIndex < list.length ? { kind: "item", path: itemPath } : null;
@@ -144,13 +157,16 @@ export const salvageBySchema = (value, validate, {
                 || removalPath.startsWith(`${normalized}[`)
                 || removalPath.startsWith(`${normalized}.`);
         });
-        if (protectedRemoval) break;
+        if (protectedRemoval || (typeof allowRemoval === "function" && !allowRemoval(removal, parsed, value))) break;
         let label = "";
         try {
             label = describe ? String(describe(value, removal.path) ?? "") : "";
         } catch {
             label = "";
         }
+        // A list item left out whole is named by its own name field, where it
+        // has one (a structure's, a unit's), so the player is told what was lost.
+        const name = removal.kind === "item" ? nameOfItem(valueAt(value, removal.path)) : "";
         applyRemoval(value, removal);
         removed.push({
             kind: removal.kind,
@@ -158,6 +174,7 @@ export const salvageBySchema = (value, validate, {
             error: String(verdict.error),
             ...(removal.kind === "truncate" ? { removedCount: removal.removedCount } : {}),
             ...(label ? { label } : {}),
+            ...(name ? { name } : {}),
         });
         verdict = validate(value);
     }

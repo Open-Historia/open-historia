@@ -12,7 +12,8 @@
 //   world.forcesWarLog   { [warId]: { title, sides: [[...], [...]], opened, closed, moments, strength, lost, regions } }
 //     moments    [{ d, k, s, at, capital?, days? }]: the date, what happened (city: a town taken; region: a region
 //                taken whole; ring: ground a ring closed round fell; breached: a fortified line lost; battle: a fight
-//                of some days; sea: a battle at sea won), the side (0 or 1) it was done by, and where, by name (at
+//                of some days; sea: a battle at sea won; landed: troops put ashore; bombed: a place struck from the air or
+//                shelled from the sea), the side (0 or 1) it was done by, and where, by name (at
 //                sea, as naval.js seaPlaceName tells it: "in the Baltic", "off Danzig"); `sunk`, the fleets of the
 //                other side a battle at sea sent down
 //     strength   [[date, formations of side 0, of side 1, % strength of side 0, of side 1]], a point a turn
@@ -32,7 +33,7 @@ const whole = (value) => (Number.isFinite(Number(value)) ? Math.max(0, Math.roun
 export const WAR_LOG_WARS_MOST = 24;
 export const WAR_LOG_MOMENTS_MOST = 160;
 export const WAR_LOG_STRENGTH_MOST = 48;
-const KINDS = new Set(["city", "region", "ring", "breached", "battle", "sea"]);
+const KINDS = new Set(["city", "region", "ring", "breached", "battle", "sea", "landed", "bombed"]);
 // A fight of fewer days than this, with little lost, is not kept as a moment of the war.
 const BATTLE_DAYS_LEAST = 2;
 
@@ -121,7 +122,9 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
       if (war && clean(said.name)) moment(war, { d: clean(said.date), k: "ring", s: sideIn(war, said.to), at: clean(said.name) });
     } else if (said?.k === "line-lost") {
       const war = warBetween(live, said.to, said.owner);
-      if (war && clean(said.name)) moment(war, { d: clean(said.date), k: "breached", s: sideIn(war, said.to), at: clean(said.name) });
+      // (A line a staff asked for is told by the place it stands before.)
+      const at = clean(said.name) || clean(said.before);
+      if (war && at) moment(war, { d: clean(said.date), k: "breached", s: sideIn(war, said.to), at });
     }
   }
   for (const battle of list(result.battles)) {
@@ -145,6 +148,22 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
     if (side < 0 || sideIn(war, losers[0]) !== 1 - side) continue;
     const sunk = list(battle.fleets?.[1 - battle.winner]).filter((fleet) => fleet?.sunk === true).length;
     moment(war, { d: clean(battle.date), k: "sea", s: side, at: clean(battle.place), ...(sunk > 0 ? { sunk } : {}) });
+  }
+  // The landings the run made (naval.js landCargo), and the places struck from the air or shelled from the sea that
+  // were hit (airWar.js, fires.js paths): one moment a place a side, its first day.
+  for (const said of list(result.seas?.log)) {
+    if (said?.k !== "landing" || !clean(said.name)) continue;
+    const war = warBetween(live, said.owner, said.on || said.holder || "") ?? live.find((one) => sideIn(one, said.owner) >= 0);
+    if (war) moment(war, { d: clean(said.date), k: "landed", s: sideIn(war, said.owner), at: clean(said.name) });
+  }
+  const struck = new Set();
+  for (const path of list(result.forces?.paths)) {
+    if (path?.r !== "hit" || !clean(path.p) || !clean(path.v) || !["strike", "support", "interdict", "bombard"].includes(path.k)) continue;
+    const war = warBetween(live, path.o, path.v);
+    const key = `${clean(war?.id, 64)}|${path.o}|${path.p}`;
+    if (!war || struck.has(key)) continue;
+    struck.add(key);
+    moment(war, { d: clean(list(result.dates)[path.d] ?? date), k: "bombed", s: sideIn(war, path.o), at: clean(path.p) });
   }
   // What each side lost, in men: a country's losses count in every war it is in.
   for (const loss of list(result.losses)) {

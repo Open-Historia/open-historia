@@ -23,11 +23,16 @@
 //                  likes; one nobody plays as the story's, which its staff
 //                  does not take back for plans of its own
 //   the stance     of a country nobody plays at war: the posture its staff
-//                  fights under from the game's first day (defend for "hold"
-//                  and "dig in", attack for "advance"), kept with the forces
-//                  as the story's postures are (state.js `postures`). It
-//                  stands until an event changes it: a posture the story gives
-//                  that country, or its being at war no more (forcesTurn.js)
+//                  fights under from the game's first day (defend for "dig
+//                  in", attack for "advance"), kept with the forces as the
+//                  story's postures are (state.js `postures`). It stands until
+//                  an event changes it: a posture the story gives that
+//                  country, or its being at war no more (forcesTurn.js).
+//                  "hold", the Workshop's own for a front not yet told
+//                  otherwise, is the opening order only: its staff then
+//                  fights by its own judgement (staff.js judgedPosture), so
+//                  that a front left as it was added does not keep both sides
+//                  passive for the whole war
 //   the war        a front at war with no war between its sides in the ledger
 //                  has one written (fronts/scenarioFronts.js scenarioFrontWars)
 //
@@ -46,8 +51,8 @@ import { PATH_POINTS_MOST, formationRecord, normalizeForces, withFormations, wit
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
-// The stance a staff fights under, for what a front's side is told.
-export const STANCE_POSTURES = Object.freeze({ hold: "defend", "dig in": "defend", advance: "attack" });
+// The stance a staff fights under, for what a front's side is told: none for "hold", the opening order only.
+export const STANCE_POSTURES = Object.freeze({ hold: "", "dig in": "defend", advance: "attack" });
 // The stances a scenario's author gave the sides of its fronts (world.scenarioFronts), as a staff's stance (staff.js
 // createStaff `stanceOf`): (name) => the posture of its side's stance (STANCE_POSTURES), "" for a country no front names.
 // The first front that names a country says. A staff fights under it where the story has told it nothing that stands
@@ -168,7 +173,7 @@ export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, w
           : { owner: spelled, by, kind, units, path: lineOf(stretch.places) };
         const [ordered] = withOrder(next, given, { date });
         next = ordered;
-        if (front.war && !played.has(key)) postures.push({ owner: spelled, posture: STANCE_POSTURES[stance] ?? "defend", since: clean(date) });
+        if (front.war && !played.has(key) && STANCE_POSTURES[stance]) postures.push({ owner: spelled, posture: STANCE_POSTURES[stance], since: clean(date) });
         stood.push({ front: front.name, owner: spelled, count: units.length, raised: raised.length, stance, units });
       });
     }

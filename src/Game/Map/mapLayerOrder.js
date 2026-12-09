@@ -152,6 +152,16 @@ export const MAP_LAYER_ORDER = [
   "forces-arrows-shadow",
   "forces-arrows-edge",
   "forces-arrows",
+  // The day's fire between ships, shore and air, the harbours and airfields in use, and the wings at them
+  // (SeaAirMarks.jsx): over the arrows, under the counters and every label.
+  "sea-air-mines-line",
+  "sea-air-paths-casing",
+  "sea-air-paths-line",
+  "sea-air-paths-head",
+  "sea-air-paths-result",
+  "sea-air-bases-square",
+  "sea-air-wings-counter",
+  "sea-air-wings-count",
   // The lines from the focus country's capital, over everything drawn on the
   // land and under every name.
   "diplomatic-lines-casing",
@@ -224,8 +234,6 @@ export const MAP_LAYER_ORDER = [
   "forces-advance",
   "forces-advance-head",
   // Wings circling over the areas they flew over, and their aircraft on each orbit, under the counters.
-  "forces-sky-orbits",
-  "forces-sky-planes",
   "forces-bases",
   "forces-bases-count",
   "forces-armies-lit",
@@ -236,7 +244,9 @@ export const MAP_LAYER_ORDER = [
   // (The hull round one carried by sea or air, under its counter; a fleet's own counter over the formations'.)
   "forces-carriers",
   "forces-troops",
+  "forces-fleets-stack",
   "forces-fleets",
+  "forces-fleets-count",
   "forces-troops-mode",
   "forces-troops-picked",
   "forces-troops-kind",
@@ -246,7 +256,9 @@ export const MAP_LAYER_ORDER = [
   "forces-troops-dug-moving",
   "forces-carriers-moving",
   "forces-troops-moving",
+  "forces-fleets-stack-moving",
   "forces-fleets-moving",
+  "forces-fleets-count-moving",
   "forces-troops-mode-moving",
   "forces-troops-picked-moving",
   "forces-troops-kind-moving",
@@ -264,7 +276,6 @@ export const MAP_LAYER_ORDER = [
 
   // Where the last turns' fleets fought, and the water each blockading fleet
   // closes (SeaBattleLayers.jsx): under the fleets themselves, which have counters.
-  "blockades-ring",
   "seabattles-ring",
   "seabattles-mark",
   "seabattles-label",
@@ -272,15 +283,9 @@ export const MAP_LAYER_ORDER = [
 
   // The war room's marks on the player's fleets: the stations and courses
   // they are told, and a ring round each, under its counter (WarRoomMarks.jsx).
-  "warroom-fleets-station",
   "warroom-fleets-course",
   "warroom-fleets-head",
   "warroom-fleets-ring",
-  // The war room's air strikes: the reach of the air unit picked out, and the rings where their bombs fall.
-  "warroom-air-reach",
-  "warroom-air-blast",
-  "warroom-air-edge",
-  "warroom-air-target",
 
   // Unit counters are interactive operational objects and remain topmost.
   "units-fill",

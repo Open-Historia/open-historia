@@ -124,13 +124,24 @@ const insideZone = (zone, lng, lat) => {
 //   weather   { seed, zones }: the campaign's own seed, as the map's weather is drawn from (runtime/zoneWeather.js),
 //             and the scenario's climate zones as warGeography.js normalizes them (none: the world's own everywhere)
 // Every region is in the zone its inside place lies in (the first of them, where zones overlap), or in none.
-// (Kept with the map for the same zones: a commander's copies of the war read the same.)
+// (Kept with the map for the same zones, told by what the zones are, every point of them: a commander's copies of the
+// war read the same. Told by each zone's id and how many points it has, a zone a designer reshaped point for point kept
+// its old regions for as long as the map was kept, and the war was fought in the old zones' weather under the new.)
 const ZONE_OF_KEPT = new WeakMap();
+const zonesMark = (zones) => {
+  const text = JSON.stringify(zones);
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${zones.length}:${text.length}:${hash >>> 0}`;
+};
 export const createSkies = (atlas, weather) => {
   const seed = clean(weather?.seed);
   if (!seed) return null;
   const zones = Array.isArray(weather?.zones) ? weather.zones.filter((zone) => zone && Array.isArray(zone.rings)) : [];
-  const mark = zones.map((zone) => `${zone.id}:${zone.rings.length}:${zone.rings[0]?.length ?? 0}`).join("|");
+  const mark = zonesMark(zones);
   const kept = ZONE_OF_KEPT.get(atlas) ?? ZONE_OF_KEPT.set(atlas, new Map()).get(atlas);
   let zoneOf = kept.get(mark);
   if (!zoneOf) {

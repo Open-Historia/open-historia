@@ -10,8 +10,10 @@ import { mergeStockAndDeclaredPolities } from "./countryList.js";
 import { WholeFileSource } from "./wholeFileSource.js";
 import { isNativeBuild } from "./native/bridge.js";
 import { MAP_POLITIES_READY_EVENT, mapIsOpening } from "./mapReadiness.js";
+import { drawableFlags } from "./flagDoor.js";
 // What the game reads of a region: one reader with the map's checksum, which a shared game's guests are checked by.
 import { regionFactsOf } from "../../server/regionFacts.js";
+import { controlSessionUrl } from "./playerControlSession.js";
 
 // v2: v1 could serve a stale archive forever (no freshness check), which
 // left months-old map data — countries missing their names — in every
@@ -112,6 +114,8 @@ export const JSON_URLS = {
   ownBasemapsData: "",
   world: "",
   intercepts: "",
+  // The game's achievement progress (achievements/runtime.js).
+  achievements: "",
   // A shared game's session, the host's engine window's (multiplayer/host/sessionRecord.js).
   shared: "",
 };
@@ -348,6 +352,7 @@ const isMutableRuntimeJsonUrl = (url) =>
   url === JSON_URLS.events ||
   url === JSON_URLS.game ||
   url === JSON_URLS.intercepts ||
+  url === JSON_URLS.achievements ||
   url === JSON_URLS.shared ||
   url === JSON_URLS.prompts ||
   url === JSON_URLS.snapshots ||
@@ -672,6 +677,7 @@ export const setRuntimeAssetEndpoints = ({ token = "" } = {}) => {
   JSON_URLS.world = withRuntimeToken("/api/runtime/json/world");
   JSON_URLS.intercepts = withRuntimeToken("/api/runtime/json/intercepts");
   JSON_URLS.shared = withRuntimeToken("/api/runtime/json/shared");
+  JSON_URLS.achievements = withRuntimeToken("/api/runtime/json/achievements");
 
   PMTILES_ARCHIVES.cities = buildAbsoluteUrl("/api/runtime/pmtiles/cities");
   PMTILES_ARCHIVES.countries = buildAbsoluteUrl("/api/runtime/pmtiles/countries");
@@ -1025,15 +1031,37 @@ export const readJson = async (url, { cache, defaultValue, force = false, signal
   // don't each fire their own network fetch. The shared request carries no
   // default: each caller falls back to its OWN below, so one that asked for
   // none is never handed another caller's empty default for a failed read.
+  if (signal?.aborted) {
+    if (defaultValue !== undefined) return clone ? cloneJsonFor(url, defaultValue) : defaultValue;
+    throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+  }
+
   let request = jsonRequestCache.get(url);
   if (!request) {
-    request = startJsonRequest(url, { signal, store });
+    // Keep the shared network request independent of any single caller's
+    // AbortSignal so one unmounting component never aborts another caller's read.
+    request = startJsonRequest(url, { store });
     jsonRequestCache.set(url, request);
   }
 
   let value;
   try {
-    value = await request;
+    if (signal) {
+      value = await new Promise((resolve, reject) => {
+        const onAbort = () => reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+        if (signal.aborted) { onAbort(); return; }
+        signal.addEventListener("abort", onAbort, { once: true });
+        request.then(
+          (result) => { signal.removeEventListener("abort", onAbort); resolve(result); },
+          (err) => { signal.removeEventListener("abort", onAbort); reject(err); },
+        );
+      });
+    } else {
+      value = await request;
+    }
+    if (store && !jsonValueCache.has(url) && !isNoStoreJsonUrl(url)) {
+      jsonValueCache.set(url, value);
+    }
   } catch (error) {
     if (defaultValue !== undefined) {
       // Serve the fallback but do NOT cache it — a transient failure must not
@@ -1045,11 +1073,13 @@ export const readJson = async (url, { cache, defaultValue, force = false, signal
   return clone ? cloneJsonFor(url, value) : value;
 };
 
-const startJsonRequest = (url, { signal, store }) => (async () => {
+const startJsonRequest = (url, { store }) => {
+  const runtime=isMutableRuntimeJsonUrl(url);
+  let request;
+  request=(async () => {
     const fetchStartedAt = perfNow();
     const { response } = await fetchWithPersistence(url, {
       bypassPersistentCache: isMutableRuntimeJsonUrl(url),
-      signal,
     });
     const fetchElapsed = perfNow() - fetchStartedAt;
     if (fetchElapsed >= PERF_WARN_MS) {
@@ -1074,14 +1104,22 @@ const startJsonRequest = (url, { signal, store }) => (async () => {
     // this false so loadRegionCatalog retries instead of pinning a stock-only
     // catalog. "Did we get a value?" is not a usable substitute — a caller
     // carrying a defaultValue gets that default on failure.
+    // A canonical write may have primed this URL while its old GET was
+    // awaiting the body. That response must not overwrite the new generation.
+    if (runtime && jsonRequestCache.get(url)!==request) {
+      if (jsonValueCache.has(url)) return jsonValueCache.get(url);
+      throw new Error("Runtime document changed during read.");
+    }
     jsonLoadedUrls.add(url);
     jsonByteLengths.set(url, text.length);
     if (store) jsonValueCache.set(url, data);
     return data;
   })()
   .finally(() => {
-    jsonRequestCache.delete(url);
+    if (jsonRequestCache.get(url)===request) jsonRequestCache.delete(url);
   });
+  return request;
+};
 
 // Did the document come back, or is this a defaultValue served after a failed read?
 export const jsonReadSucceeded = (url) => jsonLoadedUrls.has(url);
@@ -1182,13 +1220,30 @@ export const writeJson = async (
     // saved value was parsed from, so the store can tell a no-op write by
     // comparing texts rather than deep-comparing the whole document.
     normalized = false,
+    // Optional server-side fence for a queued single-document World mutation.
+    // Keep the request target separate from the canonical cache/event URL.
+    expectedGameId,
+    expectedActor,
   } = {},
 ) => {
+  if (expectedActor === undefined && expectedGameId !== undefined && (url !== JSON_URLS.world
+    || typeof expectedGameId !== "string" || !expectedGameId || expectedGameId !== expectedGameId.trim())) {
+    throw new Error("Invalid expected game identity for a World write.");
+  }
+  if (expectedActor !== undefined && (!expectedActor || typeof expectedActor!=="object" || Array.isArray(expectedActor)
+    || typeof expectedGameId!=="string" || !expectedGameId || expectedGameId.trim()!==expectedGameId
+    || ![JSON_URLS.actions,JSON_URLS.chat,JSON_URLS.advisor,JSON_URLS.intercepts,JSON_URLS.world].includes(url))) {
+    throw new Error("Invalid actor write target.");
+  }
+  const gameUrl = expectedGameId === undefined ? url
+    : `${url}${String(url).includes("?") ? "&" : "?"}expectedGameId=${encodeURIComponent(expectedGameId)}`;
+  const requestUrl = expectedActor === undefined ? gameUrl
+    : `${gameUrl}&expectedActor=${encodeURIComponent(JSON.stringify(expectedActor))}`;
   const stringifyStartedAt = perfNow();
   const payload = JSON.stringify(data, null, pretty ? 2 : 0);
   warnSlowJson("stringify", url, stringifyStartedAt, `${Math.round(payload.length / 1024)} KiB`);
   const startedAt = Date.now();
-  const response = await fetch(url, {
+  const response = await fetch(controlSessionUrl(requestUrl), {
     body: payload,
     headers: echo ? JSON_HEADERS : { ...JSON_HEADERS, Prefer: "return=minimal" },
     method: "PUT",
@@ -1611,15 +1666,20 @@ export const getNationTags = async () => {
   return nationTagsPromise;
 };
 
+// The game's flags as they may be drawn (runtime/flagDoor.js drawableFlags):
+// this is how every panel and the map get them, so none of them holds a flag
+// as a save, a scenario file or another player wrote it. An SVG flag arrives
+// cleaned again, and one that must not be drawn (an SVG the cleaner refuses,
+// an address that is not a built-in flag's) is not in the map at all.
 export const getNationFlags = async ({ force = false } = {}) => {
   const cacheKey = JSON_URLS.flags;
 
   if (force || !nationFlagsPromise || nationFlagsPromiseKey !== cacheKey) {
     nationFlagsPromiseKey = cacheKey;
-    const promise = readJson(JSON_URLS.flags, { defaultValue: {}, force }).catch((error) => {
+    const promise = readJson(JSON_URLS.flags, { defaultValue: {}, force }).then(drawableFlags).catch((error) => {
       console.warn("Failed to load nation flags (will retry):", error);
       if (nationFlagsPromise === promise) nationFlagsPromise = null;
-      return {};
+      return drawableFlags({});
     });
     nationFlagsPromise = promise;
   }

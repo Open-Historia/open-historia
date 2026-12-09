@@ -32,6 +32,7 @@ const EVERY_FIELD = {
   fortifications: [{ id: "wall", name: "Wall", owner: "Vinland", level: 5, points: [[0, 0], [1, 1]], breaches: [], wear: [] }],
   climateZones: [{ id: "north", name: "North", color: "#4f8fd6", rings: [[[0, 0], [1, 0], [1, 1], [0, 0]]], blendKm: 100, transitionDays: 14, seasons: [], events: [] }],
   freezingRegions: ["lake"],
+  warSettings: { seaMarks: [{ lng: 1, lat: 2, km: 15, water: true }], airfields: [{ lng: 3, lat: 4, off: true }] },
   ownerSchema: 4,
 };
 
@@ -59,6 +60,7 @@ test("a create keeps what it was sent and fills what it was not", () => {
     fortifications: [],
     climateZones: [],
     freezingRegions: [],
+    warSettings: null,
     ownerSchema: 1,
   });
   const wrongShapes = documentFieldsFromBody({ puppets: { a: 1 }, units: "u1", flags: "none" });

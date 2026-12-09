@@ -76,6 +76,16 @@ export const questionWords = (question) => {
 };
 
 // The words a peace the advisor would have offered is put to the player in (AI/advisorAutopilot.js askOfPeace).
+// An operation the advisor would open, put to the player (advisorAutopilot.js askOfOperation).
+export const operationQuestionWords = (name) => ({
+  header: uiString("Operation"),
+  question: name ? uiString("Open the operation {{name}}?", { name }) : uiString("Open this operation?"),
+  open: uiString("Open it"),
+  openNote: uiString("The army is sent where the operation is"),
+  wait: uiString("Not now"),
+  waitNote: uiString("Nothing is opened"),
+});
+
 export const peaceQuestionWords = (name) => ({
   header: uiString("Peace"),
   question: uiString("Offer peace to {{name}}?", { name }),
@@ -114,8 +124,8 @@ const KIND_ROWS = [
   ["plans", "Plans and projects", "Opening, funding and calling off projects"],
   ["statements", "Public statements", "Statements made in your country's name"],
   ["army", "Army", "Your formations, led by the game's trained commander"],
-  ["navy", "Navy", "Your fleets, ordered by the admiralty"],
-  ["air", "Air force", "Your air wings, sent by the air staff"],
+  ["navy", "Navy", "Your fleets, ordered by the joint staff"],
+  ["air", "Air force", "Your air wings, sent by the joint staff"],
 ];
 const MODE_ROWS = [
   ["full", "Full auto", "Your advisor decides everything it handles"],

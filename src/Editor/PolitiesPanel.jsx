@@ -502,7 +502,7 @@ const PolitiesPanel = ({
         `${summary.created.toLocaleString()} new, ${summary.updated.toLocaleString()} updated` +
         `${summary.colors ? ` · ${summary.colors.toLocaleString()} colours` : ""}` +
         `${summary.tags ? ` · ${summary.tags.toLocaleString()} tag sets` : ""}` +
-        `${summary.flags ? ` · ${summary.flags.toLocaleString()} flags` : ""}.`,
+        `${summary.flags ? ` · ${summary.flags.toLocaleString()} flags` : ""}${summary.flagsRefused ? ` · ${summary.flagsRefused.toLocaleString()} flags left out (a roster's flags are pictures: PNG, JPEG, WebP or GIF)` : ""}.`,
         "ok",
       );
       setRosterPreview(null);
@@ -866,7 +866,7 @@ const PolitiesPanel = ({
             setPuppets={setPuppets}
           />
 
-          {current.record && (
+          {upsertPolity && (
             <div>
               <div style={{ fontSize: 10.5, color: "rgba(255,255,255,0.48)", marginBottom: 4 }}>Scenario note</div>
               <textarea

@@ -56,9 +56,10 @@ import { getShownRelief, subscribeShownRelief } from "./scenarioTerrain.js";
 import { DIPLOMATIC_DIMMED_SHARE, DIPLOMATIC_FILL_OPACITY_STOPS, POLITICAL_FILL_OPACITY_STOPS, POLITY_BOUNDARY_SHADOW_BLUR_STOPS, POLITY_BOUNDARY_SHADOW_WIDTH_STOPS, POLITY_BOUNDARY_WIDTH_STOPS } from "./vnext/presentationPolicy.js";
 import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
-import { forcesGroundSettled, getForcesGround, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
+import { forcesGroundSettled, getForcesGround, setForcesGroundFocus, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
 import { groundAt, groundJobs } from "./forcesGroundJobs.js";
-import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, skyFeatures } from "./forcesFeatures.js";
+import SeaAirMarks from "./SeaAirMarks.jsx";
+import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { savedGround } from "../../runtime/forces/tree/saved.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -66,7 +67,7 @@ import ForcesArrows from "./ForcesArrows.jsx";
 import { MOVING_TROOP_SOURCE, TROOP_SOURCE, useMarchReplay } from "./useMarchReplay.js";
 import { groundDayOf, isFresh, onGroundDay, playingOf, runKeyOf } from "./forcesPlay.js";
 import { pocketsDue } from "./forcesReveal.js";
-import { takingOf } from "./forcesTaking.js";
+import { takingKept } from "./forcesTaking.js";
 import { useGroundTaking } from "./useGroundTaking.js";
 import { motionReduced } from "../../runtime/motion.js";
 import { eraOf } from "../../runtime/unitMotion.js";
@@ -90,9 +91,7 @@ const NEUTRAL_LAND_COLOR = "rgb(88, 98, 110)";
 const UNOWNED_COLOR = "rgb(120, 120, 120)";
 const GROUP_COLOR = "#e11d48";
 const ACCENT = "#2bc1f3";
-// How long wings take to go once round their orbit, and how often their aircraft are moved on it.
-const ORBIT_SECONDS = 24;
-const ORBIT_TICK_MS = 120;
+
 
 // A counter, in px, as a battlefield's troops were drawn (FrontLayers.jsx): one with a name of its own draws larger.
 const TROOP_RADIUS = [
@@ -110,6 +109,9 @@ const FLEET_RADIUS = [
   7, ["case", ["get", "named"], 8.8, 7.2],
   10, ["case", ["get", "named"], 12.6, 10.6],
 ];
+// Fleets in harbour more than one to a harbour (forcesFeatures.js: `stack`, how many), and every other counter.
+const STACKED = [">", ["coalesce", ["get", "stack"], 0], 1];
+const NOT_STACKED = ["!", STACKED];
 // The rampart round one that is dug in, and the ring round one picked out: this much wider than its counter.
 const TROOP_RING_RADIUS = [
   "interpolate", ["linear"], ["zoom"],
@@ -266,9 +268,11 @@ const ForcesLayers = () => {
   // (The era, for how far a formation's brush reaches: a day's taking is played by where the troops went that day:
   // forcesTaking.js passedAt.)
   const era = useMemo(() => eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), [game?.gameDate, world]);
+  // (Kept by what it is made of: forcesTaking.js takingKept. The world written again in the middle of a run being
+  // played brings the same run back as new objects.)
   const taking = useMemo(
-    () => takingOf({ days: begun ? days : null, tracks, formations, era, skip: handedOver, atlas: view?.atlas ?? null }),
-    [begun, days, tracks, formations, era, handedOver, view?.atlas],
+    () => takingKept({ days: begun ? days : null, tracks, formations, era, skip: handedOver, skipKey: handedKey, atlas: view?.atlas ?? null }),
+    [begun, days, tracks, formations, era, handedOver, handedKey, view?.atlas],
   );
   const runRegions = useMemo(() => new Set(taking.regions.keys()), [taking]);
   useEffect(() => {
@@ -276,9 +280,29 @@ const ForcesLayers = () => {
       setForcesGroundJobs([]);
       return;
     }
+    // (Only the day the clock is at as this runs. A run that has just come in is read whole by the render it comes in
+    // with (no playing of it yet: groundDayOf, its end); the clock is sent to its first day by ForcesArrows' effect,
+    // which runs before this one, and the render after reads that day. Its end was asked for first, drawn as the end
+    // before the troops had moved, and held up the asking for its first day behind it.)
+    if (groundDayOf(runKey) !== groundDay) return;
     const shown = new Map([...groundNow].filter(([id]) => !handedOver(id) || runRegions.has(id)));
-    setForcesGroundJobs(groundJobs({ atlas: view.atlas, ground: shown, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup, also: runRegions }), groundDay, { atlas: view.atlas });
-  }, [begun, view, groundNow, handedOver, runRegions, groundDay]);
+    setForcesGroundJobs(groundJobs({ atlas: view.atlas, ground: shown, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup, also: runRegions }), groundDay, { atlas: view.atlas }, runKey);
+  }, [begun, view, groundNow, handedOver, runRegions, groundDay, runKey]);
+  // The regions on the screen are worked out first.
+  useEffect(() => {
+    if (!map?.on || !begun) return undefined;
+    const tell = () => {
+      try {
+        const bounds = map.getBounds();
+        setForcesGroundFocus([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
+      } catch {
+        setForcesGroundFocus(null);
+      }
+    };
+    tell();
+    map.on("moveend", tell);
+    return () => map.off("moveend", tell);
+  }, [map, begun]);
   const ground = useSyncExternalStore(subscribeForcesGround, getForcesGround, getForcesGround);
   // The regions drawn here are told to the political map, which hides their fills and leaves their borders out.
   useEffect(() => {
@@ -298,24 +322,6 @@ const ForcesLayers = () => {
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
   const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
-  // Where wings circled (runtime/forces/air.js): their orbits, and their aircraft going round them as time goes by
-  // (standing still with Reduce motion on).
-  const skyData = useMemo(() => (begun ? skyFeatures(forces, { colorOf: colors.counter }) : { orbits: EMPTY, planes: EMPTY }), [begun, forces, colors]);
-  useEffect(() => {
-    if (!map?.getSource || !begun || !(forces?.skies?.length > 0) || motionReduced("troops")) return undefined;
-    let timer = 0;
-    const began = performance.now();
-    const tick = () => {
-      try {
-        map.getSource("forces-sky-planes-source")?.setData(skyFeatures(forces, { colorOf: colors.counter, turn: ((performance.now() - began) / ORBIT_SECONDS / 1000) % 1 }).planes);
-      } catch {
-        /* the map is gone */
-      }
-      timer = window.setTimeout(tick, ORBIT_TICK_MS);
-    };
-    timer = window.setTimeout(tick, ORBIT_TICK_MS);
-    return () => window.clearTimeout(timer);
-  }, [map, begun, forces, colors]);
   const armyData = useMemo(() => (begun ? armyFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
   // The army mark the pointer is over, by its key: lit, as one the war room points at is.
   const [hoveredArmy, setHoveredArmy] = useState("");
@@ -654,6 +660,8 @@ const ForcesLayers = () => {
         />
       </Source>
       <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
+      {/* Harbours, airfields, wings and the day's fire between ships, shore and air (SeaAirMarks.jsx). */}
+      <SeaAirMarks forces={begun ? forces : null} colorOf={colors.counter} player={player} beforeId={lineBefore} />
       <Source id="forces-orders-source" type="geojson" data={orderData}>
         <Layer
           id="forces-orders-casing"
@@ -690,30 +698,6 @@ const ForcesLayers = () => {
             "circle-color": "rgba(5, 8, 13, 0.55)",
             "circle-stroke-width": 2,
             "circle-stroke-color": ["get", "colour"],
-          }}
-        />
-      </Source>
-      {/* Wings circling over the areas they flew over: an orbit each, dashed, and their aircraft on it. */}
-      <Source id="forces-sky-source" type="geojson" data={skyData.orbits}>
-        <Layer
-          id="forces-sky-orbits"
-          type="line"
-          beforeId={troopBefore}
-          layout={{ "line-cap": "round", "line-join": "round" }}
-          paint={{ "line-color": ["get", "rgb"], "line-width": ["case", ["==", ["get", "mission"], "strike"], 1.6, 1.1], "line-opacity": 0.7, "line-dasharray": [1, 2] }}
-        />
-      </Source>
-      <Source id="forces-sky-planes-source" type="geojson" data={skyData.planes}>
-        <Layer
-          id="forces-sky-planes"
-          type="circle"
-          beforeId={troopBefore}
-          paint={{
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 2.5, 2.2, 6, 3.4, 10, 5],
-            "circle-color": ["get", "rgb"],
-            "circle-stroke-width": 1.2,
-            "circle-stroke-color": ["case", ["==", ["get", "mission"], "strike"], "#ff6b6b", "#ffffff"],
-            "circle-pitch-alignment": "map",
           }}
         />
       </Source>
@@ -853,6 +837,25 @@ const ForcesLayers = () => {
           {/* A fleet: a counter of its own, larger, its edge the colour of the sea; worn down it fades. Seen from further off
               than a formation, as a fleet is the more there is of it. (Among the counters, still or moving: a fleet that
               sails in a run being played goes with the moving, as smoothly as a formation marches.) */}
+          {/* Fleets in harbour, stacked: one counter a harbour on the harbour's square (SeaAirMarks.jsx), with the edge
+              of another under it for a stack of more than one, and how many on its face. */}
+          <Layer
+            id={`forces-fleets-stack${suffix}`}
+            type="circle"
+            beforeId={troopBefore}
+            minzoom={Math.max(0, troopMinZoom - 1.5)}
+            filter={STACKED}
+            paint={{
+              "circle-radius": FLEET_RADIUS,
+              "circle-color": ["get", "rgb"],
+              "circle-opacity": 0.8,
+              "circle-stroke-width": 1.4,
+              "circle-stroke-color": ACCENT,
+              "circle-stroke-opacity": 0.8,
+              "circle-translate": [3, -3],
+              "circle-pitch-alignment": "map",
+            }}
+          />
           <Layer
             id={`forces-fleets${suffix}`}
             type="circle"
@@ -868,6 +871,21 @@ const ForcesLayers = () => {
               "circle-stroke-opacity": 0.95,
               "circle-pitch-alignment": "map",
             }}
+          />
+          <Layer
+            id={`forces-fleets-count${suffix}`}
+            type="symbol"
+            beforeId={troopBefore}
+            minzoom={Math.max(0, troopMinZoom - 1.5)}
+            filter={STACKED}
+            layout={{
+              "text-field": ["get", "label"],
+              "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 3, 8, 7, 11, 10, 13],
+              "text-allow-overlap": true,
+              "text-ignore-placement": true,
+            }}
+            paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.75)", "text-halo-width": 1.1 }}
           />
           {/* What each of the player's own is doing: a ring in its mode's colour (none at ease). */}
           <Layer
@@ -904,6 +922,7 @@ const ForcesLayers = () => {
             type="symbol"
             beforeId={troopBefore}
             minzoom={kindMinZoom}
+            filter={NOT_STACKED}
             layout={{
               "text-field": ["get", "glyph"],
               "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
@@ -918,7 +937,7 @@ const ForcesLayers = () => {
             type="symbol"
             beforeId={troopBefore}
             minzoom={nameMinZoom}
-            filter={["all", ["get", "named"], ["!=", ["get", "label"], ""]]}
+            filter={["all", ["get", "named"], ["!=", ["get", "label"], ""], NOT_STACKED]}
             layout={{
               "symbol-sort-key": ["-", ["get", "strength"]],
               "text-field": ["get", "label"],

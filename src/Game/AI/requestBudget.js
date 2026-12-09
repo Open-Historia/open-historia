@@ -58,8 +58,8 @@ export const lookupRoundLimit = ({ unlimited = false } = {}) => (unlimited ? UNL
 //                       and, when it is due, the history document
 //                       (gameplay.js, "The folded time skip"). A round of
 //                       function calling it asks for is counted as jumpLookup,
-//                       and being asked again, only when its first answer could
-//                       not be used at all, as jumpRetry.
+//                       and retries as jumpRetry. One bounded, optional consequence
+//                       correction may also use an unreserved jumpRetry slot.
 //   institutionBallots  NPC votes on a proposal open in an institution.
 //
 // Nothing else asks inside a skip. There were three more, each a request after
@@ -347,8 +347,8 @@ export const PLAYER_REQUEST = "player";
 // runtime/mapSettings.js MAP_SETTING_KEYS.idleDiplomacy), and while it is on
 // it is unlimited: "readd the idle diplomacy setting so you can disable it (no
 // more limiting it tho, it should be unlimited if its enabled)" (the owner,
-// 2026-11-09). Its requests are still background requests (no activity line,
-// no Agent entry) and still counted in `used` and under their task, but not in
+// 2026-11-09). Its requests are still background requests (no activity line)
+// and still counted in `used` and under their task, but not in
 // `background`, which is what the cap is measured against: a chatty day of
 // notes never leaves the agents' reports and first readings without theirs.
 export const UNCAPPED_BACKGROUND_TASKS = Object.freeze(["idleDiplomacy"]);

@@ -16,6 +16,10 @@ The game says so on the screens a scenario leaves it from, and writes it into ev
 
 The game's music is by Scott Buckley ([www.scottbuckley.com.au](https://www.scottbuckley.com.au/)): "Passage Of Time", "Clear Skies", "Frankincense and Myrrh", "Discovery", "Honour Among Thieves", "A Kind Of Hope", "Legionnaire (2022 Remaster)" and "Vanguard", all released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The files are in [public/audio](public/audio), re-encoded at a lower bitrate to make the game smaller and otherwise unchanged (all but "A Kind Of Hope", which is the composer's own file), with their credits beside them; that licence, not the game's, covers them.
 
+## Flag Creator
+
+The flag creator's geometry and path operations are code from [VectorCraft](https://github.com/storytold/vectorcraft) (Copyright (c) 2026 ArtCraft Team and the VectorCraft contributors), used under the MIT License (it is also offered under the Apache License 2.0), vendored unchanged from commit `50608f3cdf9f48b653efd23e2f43a705ac4c6964` in [crates/third_party/vectorcraft](crates/third_party/vectorcraft). Its notices ship in [public/licenses](public/licenses); [docs/flag-creator.md](docs/flag-creator.md) says what came from it.
+
 ## Privacy
 
 What the game keeps on your device, what it sends and to whom, and what the project holds: see the [privacy policy](https://openhistoria.com/privacy/) (source: [public/privacy/index.html](public/privacy/index.html)).

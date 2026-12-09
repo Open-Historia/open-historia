@@ -22,7 +22,7 @@ import { useSyncExternalStore } from "react";
 //   fleet      click where the fleet picked out (`fleet`) is to sail, or to patrol (`station`)
 //   deploy     draw the line the player's new troops on the battlefield are to come in on (runtime/fronts/deploy.js),
 //              or, with `deployForm` "swarm", click the place they are to gather at as a swarm (runtime/fronts/swarms.js)
-//   aircraft   click what the air unit picked out (`wing`) is to strike: troops, a structure or a city (`strikeKind`)
+//   aircraft   click where the wing picked out (`wing`) flies its mission, or the airfield it moves to (`station`)
 // And where the land war is the forces engine's (`forces`: formations on the world map, no battlefields), the
 // tools that give the formations picked out (`picked`) their orders (ForcesTools.jsx): each names a place with a
 // click. (What they do there is their mode, which is no tool: runtime/forces/state.js MODES.)
@@ -89,21 +89,20 @@ const CLOSED = Object.freeze({
   fleets: false,
   fleet: "",
   station: "",
-  // Whether the aircraft's plate is out beside the rail (Deploy Aircraft), the
-  // air unit picked out on it (its id), what a click on the map is to strike
-  // with it ("troops", "structure" or "city"), the strike radius set for it (a
-  // share of the era's blast: runtime/fronts/airStrike.js strikeRadiusOf, set
-  // on the plate's slider), whether that slider is being set (pointed at or
-  // held: the map then shows a circle of that radius, the only way its size is
-  // told), and how far the bombs of one strike fall at that radius, in km, for
-  // the ring drawn where the pointer is (GameUI/warRoomAircraft.jsx;
-  // runtime/fronts/airStrike.js).
+  // Whether the wings' plate is out beside the rail, the wing picked out on it
+  // (its id), and, while the aircraft tool is in hand, what a click names for
+  // it (`station`: a mission, or "base"): GameUI/warRoomWings.jsx. And where
+  // the wing flies from and how far it reaches, for the line drawn from there
+  // to the pointer (the accent where it reaches, grey and broken where it does
+  // not: no range is ever drawn).
   aircraft: false,
   wing: "",
-  strikeKind: "troops",
-  strikeRadius: 1,
-  sizing: false,
-  blast: 0,
+  aimFrom: null,
+  aimReach: 0,
+  // What goes with a landing ordered from the fleets' plate, and with a drop ordered from the wings' plate: the
+  // player's warships that can shell the shore bombard it, and its fighters within reach hold the sky over it.
+  jointBombard: true,
+  jointCover: true,
   // The ways found for the player's transporters that have not set out, by
   // their ids: { way, km, days, from } or { error, from } (AI/frontApply.js transportWaysFor).
   transportWays: null,
@@ -181,12 +180,12 @@ export const showBattlefield = (battlefield, side) => {
 // The tool in hand. Taking up the one already in hand puts it down.
 export const takeTool = (tool, { replan = "", medium = "", station = "" } = {}) => {
   if (!WAR_ROOM_TOOLS.includes(tool)) return;
-  const same = state.tool === tool && (tool !== "replan" || state.replan === replan) && (tool !== "transport" || state.medium === medium) && (tool !== "fleet" || state.station === station);
+  const same = state.tool === tool && (tool !== "replan" || state.replan === replan) && (tool !== "transport" || state.medium === medium) && ((tool !== "fleet" && tool !== "aircraft") || state.station === station);
   setWarRoom({
     tool: same ? "pan" : tool,
     replan: !same && tool === "replan" ? replan : "",
     medium: !same && tool === "transport" ? medium : "",
-    station: !same && tool === "fleet" ? station : "",
+    station: !same && (tool === "fleet" || tool === "aircraft") ? station : "",
   });
 };
 

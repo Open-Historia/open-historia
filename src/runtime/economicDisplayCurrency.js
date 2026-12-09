@@ -7,7 +7,7 @@ export {
   normalizeEconomicDisplayCurrency, validEconomicDisplayCurrency,
   assertEconomicDisplayCurrencyChoice, economicCurrencyLabel, economicCurrencySymbol,
   economicDisplayRate, economicDisplayUnitLabel, toDisplayCurrency, fromDisplayCurrency,
-  formatEconomicDisplayValue,
+  formatEconomicDisplayValue, formatEconomicDisplayMinor, economicDisplayMinorValue, canonicalMinorFromModeledMoney,
 } from "../../server/economicDisplayCurrency.js";
 import {
   DEFAULT_ECONOMIC_DISPLAY_CURRENCY,

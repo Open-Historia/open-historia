@@ -70,8 +70,8 @@ test("one commander at every level, which tries nothing out; a meant loser is le
   // And the level changes nothing of who commands: a turn's staff is given the same at every one.
   for (const difficulty of ["very-easy", "medium", "impossible"]) {
     const input = forcesInput(turnOf(invasion(), { command: null, players: ["Borduria"], difficulty }));
-    assert.equal(typeof input.staff.kept().command?.lastLook, "object", difficulty);
-    assert.equal("spent" in input.staff.kept().command, false, "no budget of trying is kept");
+    // (It keeps nothing of its own, no budget of trying nor its last looks: those are the world's, run.staffs.)
+    assert.equal(input.staff.kept().command, null, difficulty);
   }
 });
 

@@ -51,3 +51,29 @@ No canonical state, runtime schema, public/private visibility, UI routing, messa
 - `src/Game/GameUI/uiThemeArchitecture.test.js` checks Settings integration, app startup installation, scoped palette adoption, and preserved project/war status colors.
 - Existing localization, Advisor, Country, diplomacy, no-gradients, and full Beta tests remain required.
 - User live acceptance on localhost:3003 is required before committing and pushing. Patch notes and PR release status must reflect actual upstream merge, not merely a local implementation.
+
+## Shared color picker
+
+All first-party color fields use the themed ColorPicker in src/runtime, not
+native OS color dialogs. The picker supports HSV selection, HEX and RGB text,
+original and draft swatches, presets and keyboard input. Apply commits exactly
+one valid six-digit RGB HEX value to the owning field; Cancel, Escape and Back
+discard the draft. Existing per-field normalization, permissions, validation,
+undo and persistence remain the responsibility of the caller. The Map Editor
+keeps its existing RGB-array conversion boundary. The picker uses the common
+UI theme tokens, including in the original theme, and a browser top-layer
+dialog to avoid clipping in docked panels. Add new color fields through this
+component rather than input type=color.
+
+The picker remembers the eight most recently applied colors across all fields
+in the current browser profile. Reusing a color moves it to the front; canceled
+or invalid drafts never enter the history. This is a local UI preference, not
+scenario data or a game-save mutation.
+
+## Events reader and notification center (local Beta candidate, 2026-11-25)
+
+Events V2 A3 was visually accepted on desktop. Standard is capped at 600px, Expanded at 1088px subject to available space, and Compact folds complete event descriptions without affecting live reveal. Date and map-impact metadata share a row; the reader preserves existing Markdown, quotations, documents, history, and interactive events. Polity links resolve existing campaign flags from structured identity (current flag state, not historical snapshots); unknown flags use the neutral glyph. No generated event imagery.
+
+The diplomatic notification center projects revealed unread conversations from the existing browser-local read baseline, separate from transient arrival toasts and sound. Opening the center alone does not mark messages read. The launcher belongs at the end of the dock, after Rostra (after Actions if Rostra is disabled). Reserve the position between Diplomacy and Actions for future Institutions; do not add a placeholder in Beta. Shared dock geometry remains authoritative.
+
+User visual review on a mobile-size viewport identified crowded HUD, excessive reader header space and large metadata chips. Treat coordinated mobile UX modernization as deferred debt, not desktop release acceptance or proof of complete accessibility. Physical mobile, alternate themes, simultaneous drawer and live event/notification delivery checks remain outstanding. Legacy cross-campaign read-state scoping remains unresolved. These are local candidate decisions, not upstream merge or release claims.

@@ -14,10 +14,10 @@
 //   --tune 12         generations of tuning on how its wars end (mind-es.mjs), 0 for none; --pop 8, --wars 40
 //   --measure         the tables on the theatres the arena keeps back (mind-measure.mjs), with the plan picker
 //                     (--policy file.json, else what plannerPolicy.js holds) in the same wars
-//   --write           the network written to src/runtime/forces/mindWeights.js, for the game to load
+//   --write           the network written to tools/forces-arena/mindWeights.js, for the game to load
 //   --days 90, --workers 6, --from weights.json (a network to start from)
 //
-// The commander of src/runtime/forces/mind.js decides for every formation by itself, with a small network. This
+// The commander of tools/forces-arena/mind.js decides for every formation by itself, with a small network. This
 // is where the network learns ("instead of a linear scoring model, what if it were a nn that you fed alot more
 // much more detailed information to", the owner, 2026-11-15):
 //
@@ -43,7 +43,7 @@ import { measureAll } from "./mind-measure.mjs";
 import { aimsOf, fitNet, freshNet, joinRecords, measure, plainNet, shippedText, worthsOf } from "./mind-net.mjs";
 import { MORE_PAIRS, argsOf, createPool, habitWars, here, lowPriority, marginsOf, readJson, readKept, rowsOf, say, sayWorth, theatresFor, writeJson, writeKept } from "./mind-pool.mjs";
 
-const mind = await import(pathToFileURL(path.join(REPO, "src/runtime/forces/mind.js")).href);
+const mind = await import(pathToFileURL(path.join(REPO, "tools/forces-arena/mind.js")).href);
 
 const args = argsOf();
 const RUN = args.value("run", "mind-2");
@@ -178,8 +178,8 @@ if (args.has("measure")) {
 }
 
 if (args.has("write") && mind.learnt(weights)) {
-  fs.writeFileSync(path.join(REPO, "src/runtime/forces/mindWeights.js"), shippedText(weights));
-  console.log("written: src/runtime/forces/mindWeights.js");
+  fs.writeFileSync(path.join(REPO, "tools/forces-arena/mindWeights.js"), shippedText(weights));
+  console.log("written: tools/forces-arena/mindWeights.js");
 }
 await pool.close();
 console.log(`done in ${seconds()}`);

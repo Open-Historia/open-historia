@@ -13,6 +13,7 @@ import {
   __resetRuntimeStoreForTests,
   isStaleGameRead,
   primeRuntimeValue,
+  primeRuntimeCountryStats,
   runtimeGameStamp,
   subscribeRuntime,
 } from "./runtimeStore.js";
@@ -86,4 +87,31 @@ test("a read behind the published turn is refused, an equal or newer one is not"
   assert.equal(isStaleGameRead({ round: 4, gameDate: "1914-08-01" }, published), false);
   // The turn after it.
   assert.equal(isStaleGameRead({ round: 5, gameDate: "1914-09-01" }, published), false);
+});
+
+
+test("accepted worker Stats immediately publishes only the affected country slice", t => {
+  t.after(__resetRuntimeStoreForTests);
+  __resetRuntimeStoreForTests();
+  primeRuntimeValue("world", { countryStats: {} });
+  const stats = [], projects = [], history = [];
+  subscribeRuntime("world", v => stats.push(v), {select: w => w?.countryStats});
+  subscribeRuntime("world", v => projects.push(v), {select: w => w?.projects});
+  subscribeRuntime("world", v => history.push(v), {select: w => w?.countryStatsHistory});
+  const sheet = { economy: { gdp: 45000000000 }, population: { total: 1845000 } };
+  primeRuntimeCountryStats({country:"Republic of Latvia",sheet,historySeries:[]});
+  assert.equal(stats.length,2);
+  assert.equal(stats[1]["Republic of Latvia"],sheet);
+  assert.equal(projects.length,1);
+  assert.equal(history.length,2);
+  assert.deepEqual(history[1]["Republic of Latvia"],[]);
+});
+
+test("actor epoch distinguishes same-date A-B-A from a fresh read",()=>{
+  const game={...GAME,country:"France",playerControl:{version:1,revision:2,formerCountries:["Spain"]}};
+  const published=runtimeGameStamp(game);
+  assert.equal(isStaleGameRead({...game,playerControl:undefined},published),true);
+  assert.equal(isStaleGameRead({...game,playerControl:{...game.playerControl,revision:1}},published),true);
+  assert.equal(isStaleGameRead(game,published),false);
+  assert.equal(isStaleGameRead({...game,playerControl:{...game.playerControl,revision:3}},published),false);
 });

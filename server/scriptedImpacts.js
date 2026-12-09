@@ -4,7 +4,8 @@
 //
 // An event keeps the rows its author edits (`impactRows`) and the impacts they
 // compile to (`impacts`), in the shape a time skip's own events carry them
-// (gameplaySchemas.js impactsSchema). The engine reads `impacts` only.
+// (gameplaySchemas.js impactsSchema). Native authored rows are instead bound
+// through the native outcome receipt pipeline when their event fires.
 
 const text = (value, max = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const array = (value) => (Array.isArray(value) ? value : []);
@@ -28,6 +29,11 @@ export const SCRIPTED_IMPACT_TYPES = [
   { type: "create", label: "A new country is founded", fields: ["name", "color"], required: ["name"] },
   { type: "rename", label: "A country is renamed", fields: ["polity", "name"], required: ["polity", "name"] },
   { type: "leader", label: "New leader or government", fields: ["polity", "leader", "government"], required: ["polity"] },
+  { type: "appoint_officeholder", label: "Appoint officeholder", fields: ["polity", "office", "leader"], required: ["polity", "office", "leader"] },
+  { type: "vacate_office", label: "Vacate office", fields: ["polity", "office"], required: ["polity", "office"] },
+  { type: "set_party_seats", label: "Set party seats", fields: ["polity", "partyId", "seats"], required: ["polity", "partyId", "seats"] },
+  { type: "set_party_support", label: "Set party support", fields: ["polity", "partyId", "percent"], required: ["polity", "partyId", "percent"] },
+  { type: "dissolve_party", label: "Dissolve party", fields: ["polity", "partyId"], required: ["polity", "partyId"] },
   // The land armies (src/runtime/forceOrders.js): what the story has them do, carried out by the war engine.
   // (`unitType`: one of the scenario's own troop types by its name, all of them of it; empty, as the country's army is.)
   { type: "raise", label: "A country raises troops", fields: ["polity", "count", "regions", "unitType"], required: ["polity", "count"] },
@@ -71,7 +77,18 @@ const placeOfRegion = (region) => `region: ${lineField(region.name || region.id)
 const TYPE_BY_KEY = Object.fromEntries(SCRIPTED_IMPACT_TYPES.map((entry) => [entry.type, entry]));
 export const scriptedImpactType = (type) => TYPE_BY_KEY[text(type)] || null;
 // Structural outcomes use native ledger records, not ordinary event.impacts.
-export const isNativeScriptedImpact = (type) => ["start_war", "install_puppet", "relocate_capital"].includes(type);
+export const isScriptedOfficeImpact = (type) => ["appoint_officeholder", "vacate_office"].includes(type);
+export const isScriptedPartyImpact = (type) => ["set_party_seats", "set_party_support", "dissolve_party"].includes(type);
+export const isScriptedPoliticalImpact = (type) => isScriptedOfficeImpact(type) || isScriptedPartyImpact(type);
+
+// Dissolution owns existence; seats and support may coexist independently.
+export const scriptedPoliticalRowsConflict = (left, right) => {
+  if (isScriptedOfficeImpact(left.type) && isScriptedOfficeImpact(right.type)) return left.office === right.office;
+  return isScriptedPartyImpact(left.type) && isScriptedPartyImpact(right.type)
+    && left.partyId === right.partyId
+    && (left.type === right.type || left.type === "dissolve_party" || right.type === "dissolve_party");
+};
+export const isNativeScriptedImpact = (type) => isScriptedPoliticalImpact(type) || ["start_war", "install_puppet", "relocate_capital"].includes(type);
 export const nativeScriptedImpactRows = (beat) => [
   ...normalizeImpactRows(beat?.impactRows).map((row, index) => ({row, key: "event-" + index})),
   ...normalizeImpactRows(array(beat?.outcomes).find(entry => entry?.id === beat?.selectedOutcomeId)?.impactRows)
@@ -101,10 +118,13 @@ export const normalizeImpactRow = (input) => {
   for (const field of definition.fields) {
     if (field === "regions") row.regions = regionList(source.regions);
     else if (field === "color") { const color = hexColor(source.color); if (color) row.color = color; }
-    else if (field === "aim") row.aim = SCRIPTED_FORCE_AIMS.includes(text(source.aim).toLowerCase()) ? text(source.aim).toLowerCase() : "hold";
+    else if (isScriptedPartyImpact(row.type) && ["partyId", "seats", "percent"].includes(field)) {
+      // Never truncate an identity or a number into another valid value.
+      row[field] = typeof source[field] === "string" && source[field].length <= 160 ? source[field].trim() : "";
+    } else if (field === "aim") row.aim = SCRIPTED_FORCE_AIMS.includes(text(source.aim).toLowerCase()) ? text(source.aim).toLowerCase() : "hold";
     else if (field === "formation") row.formation = scriptedFormationsFor(row.aim).includes(text(source.formation).toLowerCase()) ? text(source.formation).toLowerCase() : "";
     else if (field === "posture") row.posture = SCRIPTED_FORCE_POSTURES.includes(text(source.posture).toLowerCase()) ? text(source.posture).toLowerCase() : "";
-    else row[field] = text(source[field], 160);
+    else row[field] = isScriptedPoliticalImpact(row.type) && typeof source[field] !== "string" ? "" : text(source[field], 160);
   }
   if(row.type==="relocate_capital") row.cityName=text(source.cityName,160);
   return row;
@@ -230,6 +250,15 @@ export const impactRowProblems = (rowInput) => {
   if (!definition) return ["type"];
   const missing = definition.required.filter((field) => (field === "regions" ? !array(row.regions).length : !text(row[field])));
   if (row.type === "leader" && !text(row.leader) && !text(row.government)) missing.push("leader");
+  if (isScriptedPoliticalImpact(row.type)) {
+    if (isScriptedOfficeImpact(row.type) && !["headOfState", "headOfGovernment"].includes(row.office)) missing.push("office");
+    for (const field of definition.required) {
+      if (typeof row[field] !== "string") missing.push(field);
+    }
+  }
+  if (isScriptedPartyImpact(row.type) && (typeof row.partyId !== "string" || row.partyId.length > 160 || row.partyId !== row.partyId.trim())) missing.push("partyId");
+  if (row.type === "set_party_seats" && (!/^(0|[1-9][0-9]*)$/.test(row.seats) || !Number.isSafeInteger(Number(row.seats)))) missing.push("seats");
+  if (row.type === "set_party_support" && (!/^(0|[1-9][0-9]{0,2})(\.[0-9])?$/.test(row.percent) || Number(row.percent) > 100)) missing.push("percent");
   if (row.type === "annex" && text(row.polity) && text(row.polity) === text(row.to)) missing.push("to");
   if (definition.fields.includes("count") && text(row.count) && !forceCount(row.count)) missing.push("count");
   // "All" its troops go to one place; to several, each is sent a number.
@@ -266,6 +295,11 @@ export const scriptedImpactProblems = (rowsInput) => {
     const missing = impactRowProblems(row);
     const family = REGION_FAMILY[text(row?.type)];
     const repeated = [];
+    if (isScriptedPoliticalImpact(row?.type) && !missing.length) {
+      if (rows.slice(0, index).some(other => text(other?.polity) === text(row.polity) && scriptedPoliticalRowsConflict(other || {}, row))) {
+        repeated.push(text(row.polity) + " / " + (row.office || row.partyId));
+      }
+    }
     if (family) {
       for (const region of array(row?.regions)) {
         const key = `${family}|${text(region?.id)}`;

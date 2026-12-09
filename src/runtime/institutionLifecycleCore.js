@@ -22,7 +22,7 @@ import {
   resolveInstitutionRecord,
 } from "./institutions.js";
 import { resolvePolityIdentity } from "./polityIdentity.js";
-import { addGameDays, compareGameDatesNewestFirst, diffGameDays, isGameDate } from "./gameDates.js";
+import { addGameDays, compareGameDates, compareGameDatesNewestFirst, diffGameDays, isGameDate } from "./gameDates.js";
 import { stableAsciiId } from "./stableId.js";
 import { lookedUp } from "./worldLookups.js";
 import { ownedByPerson, sharedGameHostCountry } from "./humanPolities.js";
@@ -161,7 +161,7 @@ const setCase = (institution, entry, world) => {
 
 const mutateInstitution = (worldInput, institutionInput, mutator) => {
   const world = clone(worldInput || {});
-  const institutions = normalizeInstitutions(world.institutions, world);
+  const institutions = lookedUp(world, "normalizedInstitutions", () => normalizeInstitutions(world.institutions, world));
   const resolved = resolveInstitutionRecord({ ...world, institutions }, institutionInput);
   if (!resolved) return { world: { ...world, institutions }, institution: null, error: `Unknown institution ${clean(institutionInput) || "<blank>"}.` };
   const institution = clone(institutions.byId[resolved.id]);
@@ -424,7 +424,7 @@ export const ensureInstitutionLifecycleNegotiationChatCore = ({
     const founder = clean(foundingCases[0]?.initiatedBy);
     const sameFounder = foundingCases.every((entry) => samePolity(entry?.initiatedBy, founder));
     if (founder && sameFounder) {
-      const originalDate = clean(foundingCases.map((entry) => entry?.createdDate).filter(Boolean).sort()[0] || date);
+      const originalDate = clean(foundingCases.map((entry) => entry?.createdDate).filter(Boolean).sort(compareGameDates)[0] || date);
       channel = foundingChat({
         institution,
         invitees: unique(foundingCases.map((entry) => entry?.polity), 24),
@@ -592,7 +592,7 @@ export const institutionPortfolioForPolity = (worldInput = {}, polityInput = "",
   const polity = canonicalPolity(polityInput, world);
   const viewer = canonicalPolity(viewerPolity, world);
   if (!polity) return [];
-  const institutions = normalizeInstitutions(world.institutions, world);
+  const institutions = lookedUp(world, "normalizedInstitutions", () => normalizeInstitutions(world.institutions, world));
   const rows = [];
   const publicHistoryActions = new Set(["founded", "activated", "joined", "observer", "left", "withdrawn", "expelled", "suspended", "reinstated", "dissolved"]);
   for (const institution of Object.values(institutions.byId)) {
@@ -658,7 +658,7 @@ export const applyInstitutionLifecycleCommandCore = ({
     const authority = lifecycleAuthority({ actor: founder, player, people: persons, authority: command.authority });
     if (!authority.allowed) throw new Error(authority.reason);
     if (!name || !id) throw new Error("Institution name is required.");
-    const institutions = normalizeInstitutions(world.institutions, world);
+    const institutions = lookedUp(world, "normalizedInstitutions", () => normalizeInstitutions(world.institutions, world));
     if (institutions.byId[id]) throw new Error(`Institution ${name} already exists.`);
     const invitees = unique(list(command.invitees).map((entry) => canonicalPolity(entry, world)).filter((entry) => entry && !samePolity(entry, founder)), 24);
     const minimumFoundingMembers = Math.max(1, Math.min(64, Number(command.minimumFoundingMembers) || (invitees.length ? 2 : 1)));
@@ -737,6 +737,9 @@ export const applyInstitutionLifecycleCommandCore = ({
   if (!institutionId) throw new Error("Institution lifecycle command requires institutionId.");
   const baseInstitution = resolveInstitutionRecord(world, institutionId);
   if (!baseInstitution) throw new Error(`Unknown institution ${institutionId}.`);
+  if (lower(baseInstitution.status) === "dissolved") {
+    throw new Error("Institution is not active.");
+  }
 
   if (type === "apply") {
     const applicant = canonicalPolity(command.polity || player, world);
@@ -816,15 +819,25 @@ export const applyInstitutionLifecycleCommandCore = ({
     // Still refused: the status it holds already or a lower one (a full member
     // is invited to nothing), and a suspended member, whose way back is
     // reinstatement.
-    const invitedStatus = lower(command.requestedStatus) || "member";
-    const standing = institutionAccessionStanding(baseInstitution, target, invitedStatus);
+    const requestedStatus = lower(command.requestedStatus) || "member";
+    const allowedStatuses = new Set(list(baseInstitution.charter?.lifecycle?.accession?.allowedStatuses).map(lower));
+    if (
+      requestedStatus === "suspended"
+      || !["member", "observer", "associate", "participant", "candidate"].includes(requestedStatus)
+      || (allowedStatuses.size && !allowedStatuses.has(requestedStatus))
+    ) {
+      throw new Error(`${baseInstitution.name} does not accept ${requestedStatus} applications under its current charter.`);
+    }
+    const standing = institutionAccessionStanding(baseInstitution, target, requestedStatus);
     if (standing === "held") throw new Error(`${target} is already represented in ${baseInstitution.name}.`);
     if (standing === "suspended") throw suspendedError(target, baseInstitution.name);
     const caseId = lifecycleCaseId(baseInstitution.id, "invitation", target, date);
     const result = mutateInstitution(world, baseInstitution.id, (institution, localWorld) => {
+      const existing = Object.values(caseMap(institution)).find((entry) => samePolity(entry.polity, target) && caseIsOpen(entry));
+      if (existing) return { error: `${target} already has an open lifecycle case in ${institution.name}.` };
       const lifecycleCase = setCase(institution, {
         id: caseId, kind: "invitation", status: "pending", polity: target, initiatedBy: inviter,
-        requestedStatus: invitedStatus, createdDate: date, updatedDate: date,
+        requestedStatus, createdDate: date, updatedDate: date,
         reason: clean(command.reason), terms: clean(command.terms),
       }, localWorld);
       upsertHistory(institution, { action: "invited", polity: target, actor: inviter, date: clean(date), status: lifecycleCase.requestedStatus, sourceCaseId: lifecycleCase.id, reason: clean(command.reason) });
@@ -891,7 +904,7 @@ export const applyInstitutionLifecycleCommandCore = ({
       if (direct) {
         const membership = applyInstitutionMembershipResolution({
           world: { ...localWorld, institutions: { ...normalizeInstitutions(localWorld.institutions, localWorld), byId: { ...normalizeInstitutions(localWorld.institutions, localWorld).byId, [institution.id]: institution } } },
-          institutionId: institution.id, op: "join", polity: actor, status: requestedStatus, role: current.kind === "founding-invitation" ? "leading-member" : "member",
+          institutionId: institution.id, op: "join", polity: actor, status: requestedStatus, role: current.kind === "founding-invitation" && requestedStatus === "member" ? "leading-member" : "member",
           date, note: lifecycleCase.reason || `Accepted ${current.kind}`,
         });
         if (membership.error) return { error: membership.error };
@@ -975,6 +988,8 @@ export const applyInstitutionLifecycleCommandCore = ({
     if (mode === "approval") {
       const caseId = lifecycleCaseId(baseInstitution.id, "withdrawal", polity, date);
       const result = mutateInstitution(world, baseInstitution.id, (institution, localWorld) => {
+        const existing = Object.values(caseMap(institution)).find((entry) => entry.kind === "withdrawal" && samePolity(entry.polity, polity) && caseIsOpen(entry));
+        if (existing) return { error: `${polity} already has an open withdrawal case in ${institution.name}.` };
         const lifecycleCase = setCase(institution, { id: caseId, kind: "withdrawal", status: "pending-approval", polity, initiatedBy: polity, requestedStatus: member.status, createdDate: date, updatedDate: date, reason: clean(command.reason) }, localWorld);
         const proposal = createLifecycleProposal(institution, lifecycleCase, localWorld, date, { op: "leave", status: member.status, title: `${polity} withdrawal from ${institution.name}`, summary: clean(command.reason) || `${polity} requests withdrawal from ${institution.name}.` });
         lifecycleCase.proposalId = proposal.id; setCase(institution, lifecycleCase, localWorld);
@@ -988,6 +1003,8 @@ export const applyInstitutionLifecycleCommandCore = ({
       // Game dates, BC included (runtime/gameDates.js).
       const effectiveDate = addGameDays(clean(date), noticeDays) || clean(date);
       const result = mutateInstitution(world, baseInstitution.id, (institution, localWorld) => {
+        const existing = Object.values(caseMap(institution)).find((entry) => entry.kind === "withdrawal" && samePolity(entry.polity, polity) && caseIsOpen(entry));
+        if (existing) return { error: `${polity} already has an open withdrawal case in ${institution.name}.` };
         const lifecycleCase = setCase(institution, { id: lifecycleCaseId(institution.id, "withdrawal", polity, date), kind: "withdrawal", status: "pending", polity, initiatedBy: polity, requestedStatus: member.status, createdDate: date, updatedDate: date, effectiveDate, reason: clean(command.reason) }, localWorld);
         return { lifecycleCase };
       });
@@ -1040,6 +1057,14 @@ export const applyInstitutionLifecycleCommandCore = ({
     const kind = type === "expel" ? "expulsion" : type === "suspend" ? "suspension" : type === "reinstate" ? "reinstate" : "dissolution";
     const caseId = lifecycleCaseId(baseInstitution.id, kind, target || baseInstitution.id, date);
     const result = mutateInstitution(world, baseInstitution.id, (institution, localWorld) => {
+      const existing = Object.values(caseMap(institution)).find((entry) => (
+        entry.kind === kind
+        && (type === "dissolve" || samePolity(entry.polity, target))
+        && caseIsOpen(entry)
+      ));
+      if (existing) {
+        return { error: type === "dissolve" ? `${institution.name} already has an open dissolution case.` : `${target} already has an open ${kind} case in ${institution.name}.` };
+      }
       const lifecycleCase = setCase(institution, { id: caseId, kind, status: "pending-approval", polity: target, initiatedBy: initiator, requestedStatus: memberByPolity(institution, target)?.status || "member", createdDate: date, updatedDate: date, reason: clean(command.reason) }, localWorld);
       const op = type === "expel" ? "leave" : type === "suspend" ? "suspend" : type === "reinstate" ? "restore" : "dissolve";
       const proposal = createLifecycleProposal(institution, lifecycleCase, localWorld, date, {
@@ -1255,6 +1280,15 @@ export const advanceInstitutionLifecycleCore = ({ world: worldInput = {}, date =
     for (const lifecycleCase of due) {
       // Each withdrawal starts from the world the one before it left, so two
       // notices falling due in one skip both take effect.
+      const currentInstitution = world.institutions.byId[institutionId];
+      if (!memberByPolity(currentInstitution, lifecycleCase.polity)) {
+        const cases = { ...(currentInstitution.lifecycleCases || {}) };
+        cases[lifecycleCase.id] = { ...lifecycleCase, status: "withdrawn", resolvedDate: clean(date) || lifecycleCase.effectiveDate, updatedDate: clean(date) || lifecycleCase.effectiveDate };
+        const institutions = { ...world.institutions, byId: { ...world.institutions.byId } };
+        institutions.byId[institutionId] = normalizeInstitutionRecord({ ...currentInstitution, lifecycleCases: cases }, institutionId, world);
+        world = { ...world, institutions };
+        continue;
+      }
       const result = applyInstitutionMembershipResolution({ world, institutionId, op: "leave", polity: lifecycleCase.polity, date: lifecycleCase.effectiveDate, note: lifecycleCase.reason || "Withdrawal notice became effective." });
       if (result.error) continue;
       const refreshed = result.world.institutions.byId[institutionId];

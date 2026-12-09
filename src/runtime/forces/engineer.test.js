@@ -8,6 +8,7 @@ import { ENGINEER_DAYS_MOST, ENGINEER_LEVEL_MOST } from "./constants.js";
 import { buildStaffLines } from "./engineer.js";
 import { createStaff } from "./staff.js";
 import { war, worldOf } from "./testKit.js";
+import { lineNameOf } from "../../Game/Map/warRoomMarks.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 
@@ -20,7 +21,11 @@ test("an outmatched country's staff asks for a line behind its most threatened b
   const asked = run.result().fortify;
   assert.equal(asked.length, 1, "Aland, outmatched, asks; Borduria does not");
   assert.equal(asked[0].owner, "Aland");
-  assert.match(asked[0].name, /^Aland line before /);
+  // Its facts, not English words: the place it stands before, by name; the game names it in the player's language.
+  assert.equal(asked[0].name, undefined);
+  assert.ok(asked[0].before && !asked[0].before.includes("line"), asked[0].before);
+  assert.equal(lineNameOf({ before: asked[0].before }), `Line before ${asked[0].before}`);
+  assert.equal(lineNameOf({ name: "The Mid Line", before: asked[0].before }), "The Mid Line", "a line its owner named keeps its name");
   const onAland = (lng, lat) => run.holders.holder(run.atlas.regionAt(lng, lat)) === "Aland";
   assert.ok(asked[0].points.every(([lng, lat]) => onAland(lng, lat)), "behind its border, on its own ground");
   run.step();
@@ -33,6 +38,7 @@ test("an outmatched country's staff asks for a line behind its most threatened b
   assert.ok(told[0].level >= 3 && told[0].level <= ENGINEER_LEVEL_MOST && told[0].days <= ENGINEER_DAYS_MOST, JSON.stringify(told[0]));
   assert.equal(built.fortifications.length, 1);
   assert.equal(built.fortifications[0].owner, "Aland");
+  assert.deepEqual([built.fortifications[0].name, built.fortifications[0].before], ["", asked[0].before], "kept as facts with the world");
   assert.ok(built.fortifications[0].building, "being built from the turn's date");
   assert.deepEqual(buildStaffLines(built, asked, { date: "2024-03-20", chart }).built, [], "nobody builds two at once");
   assert.deepEqual(buildStaffLines(world, asked, { date: "2024-03-15", chart, players: ["Aland"] }).built, [], "a played country draws its own");

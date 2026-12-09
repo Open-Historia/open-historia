@@ -24,7 +24,7 @@ test("Advisor runs each recipient using isolated AI conversation state and persi
   assert.match(main, /createAdvisorSessionRegistry\(\)/);
   assert.match(main, /advisorState\(threadId\)/);
   // (Its own turn running the country asks with no lookups: advisorAutopilot.js.)
-  assert.match(main, /buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage, noLookups: noLookups === true \}\)/);
+  assert.match(main, /buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage, requestMode, noLookups: noLookups === true \}\)/);
   assert.match(main, /recipient\.personality/);
   assert.match(main, /loadHistory\(savedMessages, threadId = "chief", \{ character = false \} = \{\}\)/);
   assert.match(main, /compactConversationHistory\(character \? restoredHistory : sanitizeAdvisorModelHistory\(restoredHistory\)\)/);
@@ -39,7 +39,8 @@ test("Chief and minister Actions require player review, unless the reply carries
   // validated here; only the carry-out ones are approved by the reply itself,
   // through the same approval as Proceed (AI/advisorCarryOut.js).
   assert.match(ui, /reviewAdvisorActionProposals\(reviewedOps, replyId,/);
-  assert.match(ui, /byAdvisor: true,/);
+  // The advisor's own carry-out is marked as its own; an option the player picks is the player's (advisorActionByAdvisor.test.js).
+  assert.match(ui, /byAdvisor = true \}\) =>/);
   assert.match(ui, /await readJson\(JSON_URLS\.actions, \{ force: true \}\)/);
   assert.match(ui, /await approveAdvisorAction\(/);
   assert.match(ui, /onDiscussAction=\{handleDiscussAction\}/);
@@ -48,7 +49,7 @@ test("Chief and minister Actions require player review, unless the reply carries
   assert.match(ui, /await applyAdvisorProjectProposal\(/);
   assert.match(ui, /mutateWorldState,/);
   assert.doesNotMatch(ui, /applyAdvisorProjects\(/);
-  assert.match(ui, /mutateAdvisorState\(\(stored\) => replaceAdvisorThread/);
+  assert.match(ui, /mutatePlayerAdvisorState\(\(stored\) => replaceAdvisorThread/);
   assert.match(ui, /recipientLocked/);
 });
 

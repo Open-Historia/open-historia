@@ -27,7 +27,7 @@ const completeActor = (polityKey) => ({
   polityKey,
   politicalSystem: { type: "parliamentary_republic", representation: "electoral" },
   government: { form: "Parliamentary republic", ideology: "Pragmatic constitutional government", rulingPartyIds: ["gov"] },
-  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+  parties: [{ id: "gov", name: "Government Party", support: { percent: 55 }, ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
   traits: { pragmatism: 60 },
   goals: ["Maintain national security"],
   fears: ["Strategic isolation"],
@@ -215,7 +215,7 @@ test("a landscape-only actor and a new actor are two one-call tasks, not one tas
   const checkpoint = readyCheckpoint();
   checkpoint.stagedWorld.politicalActors.byPolity.A = {
     ...completeActor("A"),
-    parties: [{ id: "gov", name: "Government Party", ideology: "Pragmatic", publicPriorities: ["Maintain stability"] }],
+    parties: [{ id: "gov", name: "Government Party", ideology: "Pragmatic", publicPriorities: ["Maintain stability"], politicalResponse: { issues: { reform: { position: -30, sensitivity: 60, strainResponse: 10 } } } }],
   };
   delete checkpoint.stagedWorld.politicalActors.byPolity.C;
   checkpoint.coverage["political-actor"] = ["B"];
@@ -330,8 +330,12 @@ test("a finished world completes without a call", async () => {
 });
 
 test("completion honours relevance: an actor the richer depth finds incomplete is not Canonical", async () => {
+  const checkpoint = finishedCheckpoint();
+  delete checkpoint.stagedWorld.politicalActors.byPolity.A.parties[0].politicalResponse;
+  const minimal = await runSimplePoliticalWorldV2({ checkpoint: structuredClone(checkpoint), inputs: { ...inputs, relevanceByPolity: { A: { depth: "minimal" } } }, maxModelCalls: 0, callModel: noCalls });
+  assert.equal(minimal.status, "complete");
   const result = await runSimplePoliticalWorldV2({
-    checkpoint: finishedCheckpoint(),
+    checkpoint,
     inputs: { ...inputs, relevanceByPolity: { A: { depth: "full" } } },
     maxModelCalls: 0,
     callModel: noCalls,
@@ -425,7 +429,7 @@ test("a failed governing alignment's errors are kept and sent with the next atte
   checkpoint.stagedWorld.politicalActors.byPolity.A = {
     ...completeActor("A"),
     government: { ...completeActor("A").government, rulingPartyIds: [] },
-    parties: [...completeActor("A").parties, { id: "opp", name: "Opposition Party", support: { percent: 40 }, ideology: "Conservative", publicPriorities: ["Oppose government"] }],
+    parties: [...completeActor("A").parties, { id: "opp", name: "Opposition Party", support: { percent: 40 }, ideology: "Conservative", publicPriorities: ["Oppose government"], politicalResponse: { issues: { reform: { position: 45, sensitivity: 60, strainResponse: 10 } } } }],
   };
   checkpoint.coverage["governing-alignment"] = ["B", "C"];
   const prompts = [];
@@ -538,4 +542,51 @@ test("institution membership reads a text-mode answer", async () => {
   });
   assert.deepEqual(result.membership.resolvedInstitutionIds, ["pact"]);
   assert.ok(result.stagedWorld.institutions.byId.pact.members.some((member) => member.polity === "B"));
+});
+
+test("provider diagnostics survive the actual runner checkpoint without extra calls",async()=>{
+  const result=await runSimplePoliticalWorldV2({checkpoint:withUncoveredInstitution(),inputs,maxModelCalls:1,callModel:async(_system,_history,opts)=>{
+    Object.assign(opts.__metricsSink,{provider:"test",model:"model-a",promptTokens:1234,outputTokens:456,stoppedAtOutputLimit:false});
+    return membersAnswer([{polityKey:"A",status:"member",role:"member",joinedDate:""}]);
+  }});
+  assert.equal(result.modelCalls,1);
+  assert.equal(result.modelCallMetrics.length,1);
+  assert.equal(result.modelCallMetrics[0].promptTokens,1234);
+  assert.equal(result.modelCallMetrics[0].outputTokens,456);
+  assert.equal(result.modelCallMetrics[0].totalTokens,undefined);
+  assert.equal(result.modelCallMetrics[0].stoppedAtOutputLimit,false);
+});
+
+test("failure to durably reserve the next call prevents the provider request",async()=>{
+ let saves=0,providerCalls=0;
+ const result=await runSimplePoliticalWorldV2({
+  checkpoint:withUncoveredInstitution(),inputs,maxModelCalls:5,
+  callModel:async()=>{providerCalls++;throw new Error("unexpected provider request");},
+  onCheckpoint:async current=>({durable:++saves<3 && current.modelCalls===0}),
+ });
+ assert.equal(result.pauseReason,"storage-unavailable");
+ assert.equal(providerCalls,0);
+ assert.equal(result.modelCalls,1);
+});
+test("unsupported actor generation contract cannot silently fall back to legacy generation",async()=>{
+ const checkpoint=withUncoveredInstitution();
+ checkpoint.actorGenerationContract="future-unsupported";
+ await assert.rejects(runSimplePoliticalWorldV2({checkpoint,inputs,maxModelCalls:5,callModel:noCalls}),/Unsupported Political World actor generation contract/);
+});
+
+test("whole-world Facts V3 resumes admitted native-aligned actors at the spent ceiling without requests", async () => {
+  const { FACT_ACTOR_CONTRACT } = await import("../politicalWorldV3/factActorTask.js");
+  const checkpoint = readyCheckpoint();
+  checkpoint.actorGenerationContract = FACT_ACTOR_CONTRACT;
+  checkpoint.coverage["governing-alignment"] = [];
+  checkpoint.totalModelCallCeiling = 5;
+  checkpoint.modelCalls = 5;
+  // C still needs alignment; B is not an admitted actor.
+  checkpoint.stagedWorld.politicalActors.byPolity.C.government.rulingPartyIds = [];
+  checkpoint.coverage["political-actor"] = ["A", "C"];
+  delete checkpoint.stagedWorld.politicalActors.byPolity.B;
+  const result = await runSimplePoliticalWorldV2({checkpoint,inputs,maxModelCalls:0,callModel:async()=>{throw Error("Unexpected paid request");}});
+  assert.deepEqual(result.coverage["governing-alignment"],["A"]);
+  assert.equal(result.modelCalls,5);
+  assert.equal(result.quality.canonicalReady,false);
 });

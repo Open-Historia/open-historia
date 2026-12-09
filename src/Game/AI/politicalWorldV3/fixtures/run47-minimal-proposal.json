@@ -1,0 +1,481 @@
+{
+  "classification": {
+    "type": "parliamentary_republic",
+    "representation": "electoral",
+    "regimeCharacter": "hybrid",
+    "label": "Federal Parliamentary Republic",
+    "notes": "A parliamentary system with a strong dominant party that has contributed to India's democratic erosion. Since Narendra Modi's ascension as the prime minister of India in 2014; Indian society as a whole has seen a massive re-alignment to right wing politics and views. Political analysts note that the Republic of India has also suffered serious democratic backsliding under Modi's tenure"
+  },
+  "scope": {
+    "legislature": "Lok Sabha",
+    "legislatureSeats": 543
+  },
+  "wires": [
+    {
+      "government": {
+        "decisionMaker": {
+          "name": "Narendra Modi",
+          "office": "headOfGovernment",
+          "title": "Prime Minister"
+        },
+        "form": "Federal Parliamentary Republic",
+        "headOfGovernment": {
+          "name": "Narendra Modi",
+          "title": "Prime Minister"
+        },
+        "headOfState": {
+          "name": "Droupadi Murmu",
+          "title": "President"
+        },
+        "nextElection": {
+          "date": "2029-04..2029-05",
+          "kind": "legislative"
+        },
+        "overview": "Third consecutive Modi-led NDA government since June 2024, governing with a reduced but workable majority thanks to Telugu Desam Party and Janata Dal (United) support. The opposition INDIA bloc, though larger than any since 2014, remains loosely coordinated. Democratic-erosion concerns, federal tensions and 2025 electoral verdicts (notably Bihar) shape a polarised pre-2029 landscape."
+      },
+      "parties": [
+        {
+          "abbreviation": "BJP",
+          "description": "Hindu nationalist big-tent right party; flagship of the NDA. Dominant across the Hindi belt and much of the north-east and west, weaker in the south and east. Has governed since 2014 under Modi's centralised leadership; credited by supporters with development and national pride, criticised by opponents for majoritarianism and institutional capture.",
+          "name": "Bharatiya Janata Party",
+          "role": "governing",
+          "seats": 240,
+          "support": 36.5
+        },
+        {
+          "abbreviation": "INC",
+          "description": "Historic centrist federal party and backbone of the INDIA bloc. Strong in the south, some Hindi-belt gains and tribal belts; recovered substantially in 2024 after its post-2014 decline. Campaigns on constitutionalism, welfare expansion, caste census, federalism and economic justice.",
+          "name": "Indian National Congress",
+          "role": "opposition",
+          "seats": 99,
+          "support": 21
+        },
+        {
+          "abbreviation": "TMC",
+          "description": "Bengali regional party with federal-national ambitions; dominant in West Bengal. Grassroots militancy-based welfare and anti-BJP mobilisation; has periodically faced central agency probes which it frames as political vendetta.",
+          "name": "All India Trinamool Congress",
+          "role": "opposition",
+          "seats": 29,
+          "support": 4
+        },
+        {
+          "abbreviation": "SP",
+          "description": "Yadav-led socialist OBC party dominant in Uttar Pradesh; a key INDIA bloc component after its strong 2024 performance under Akhilesh Yadav. Combines caste-social justice with PDA (backwards, dalits, minorities) coalition-building.",
+          "name": "Samajwadi Party",
+          "role": "opposition",
+          "seats": 37,
+          "support": 3.6
+        },
+        {
+          "abbreviation": "TDP",
+          "description": "Chandrababu Naidu's Andhra Pradesh regional party; crucial NDA ally and kingmaker after 2024, holding a formal coalition position. Campaigns on Andhra special-category statehood, development and tech-driven governance.",
+          "name": "Telugu Desam Party",
+          "role": "coalition",
+          "seats": 16,
+          "support": 1.8
+        },
+        {
+          "abbreviation": "DMK",
+          "description": "Dravidian nationalist party governing Tamil Nadu under M.K. Stalin; premier anti-Hindi, pro-state-autonomy voice. Firmly in the INDIA bloc, invested in Tamil Nadu's industrial model and social welfare.",
+          "name": "Dravida Munnetra Kazhagam",
+          "role": "opposition",
+          "seats": 22,
+          "support": 2
+        },
+        {
+          "abbreviation": "JD(U)",
+          "description": "Nitish Kumar's Bihar-based secular-socialist party; a perpetually pivotal NDA ally afterNitish's 2024 return to the BJP-led coalition, having won a record state mandate in late 2025. Support base among EBCs and women.",
+          "name": "Janata Dal (United)",
+          "role": "coalition",
+          "seats": 12,
+          "support": 1.3
+        },
+        {
+          "abbreviation": "SS (UBT)",
+          "description": "Uddhav Thackeray's faction of the Shiv Sena after the 2022 party split; allied with Congress in Maharashtra's Maha Vikas Aghadi. Retains substantial Marathi manoos support and has drifted towards softer Hindutva plus constitutionalist opposition to the BJP.",
+          "name": "Shiv Sena (Uddhav Balasaheb Thackeray)",
+          "role": "opposition",
+          "seats": 15,
+          "support": 1.5
+        },
+        {
+          "abbreviation": "SS",
+          "description": "Eknath Shinde's BJP-allied faction of the original Shiv Sena, governing Maharashtra in coalition with the BJP. Claims the Sena's legacy and Hindutva mantle; resolved leadership dispute in its favour through the Election Commission ruling.",
+          "name": "Shiv Sena (Shinde faction)",
+          "role": "coalition",
+          "seats": 7,
+          "support": 1
+        },
+        {
+          "abbreviation": "NCP-SP",
+          "description": "Sharad Pawar's faction of the Nationalist Congress Party, allied with Congress in Maharashtra. Maratha-agrarian and sugar-belt patronage networks; Pawar remains a veteran opposition bridge-builder despite his age.",
+          "name": "Nationalist Congress Party (Sharad Pawar faction)",
+          "role": "opposition",
+          "seats": 8,
+          "support": 1.1
+        },
+        {
+          "abbreviation": "NCP (AP)",
+          "description": "Ajit Pawar's breakaway NCP faction, in NDA and a Maharashtra coalition partner with the BJP; holds deputy-chief-ministerial-type leverage. Reduced parliamentary footprint.",
+          "name": "Nationalist Congress Party (Ajit Pawar faction)",
+          "role": "coalition",
+          "seats": 1,
+          "support": 0.6
+        },
+        {
+          "abbreviation": "YSRCP",
+          "description": "Jagan Mohan Reddy's Andhra Pradesh party, devastated in 2024 after its state defeat but still holding a significant Lok Sabha bloc. Populist welfare-based appeal among poor and rural voters.",
+          "name": "Yuvajana Sramika Rythu Congress Party",
+          "role": "opposition",
+          "seats": 12,
+          "support": 1.9
+        },
+        {
+          "abbreviation": "LJP (RV)",
+          "description": "Chirag Paswan's Dalit-based party from Bihar, firmly in the NDA and part of Nitish Kumar's state government; Paswan holds a national cabinet portfolio. Appeals to Paswan community and EBC youth.",
+          "name": "Lok Janshakti Party (Ram Vilas)",
+          "role": "coalition",
+          "seats": 5,
+          "support": 0.6
+        },
+        {
+          "abbreviation": "RJD",
+          "description": "Lalu Prasad's Rashtriya Janata Dal, principal opposition in Bihar after the 2025 state loss; INDIA bloc member. Yadav-Muslim social coalition with Tejashwi Yadav as rising face; faces recovery challenges after Bihar.",
+          "name": "Rashtriya Janata Dal",
+          "role": "opposition",
+          "seats": 4,
+          "support": 0.8
+        },
+        {
+          "abbreviation": "CPI(M)",
+          "description": "India's largest communist party, in the INDIA bloc. Rebuilding modestly in Kerala after a heavy 2024 loss; retains trade-union and agrarian networks in Kerala, West Bengal and Tripura.",
+          "name": "Communist Party of India (Marxist)",
+          "role": "opposition",
+          "seats": 4,
+          "support": 0.8
+        },
+        {
+          "abbreviation": "CPI",
+          "description": "Older communist party, INDIA bloc member with two Lok Sabha seats from Kerala and Tamil Nadu-linked allies; committed left-democratic politics.",
+          "name": "Communist Party of India",
+          "role": "opposition",
+          "seats": 2,
+          "support": 0.4
+        },
+        {
+          "abbreviation": "IUML",
+          "description": "Muslim League, dominant partner in Kerala's UDF alongside Congress; the main institutional voice of Indian Muslim politics. Strongly federalist and secular-communal-rights oriented.",
+          "name": "Indian Union Muslim League",
+          "role": "opposition",
+          "seats": 3,
+          "support": 0.4
+        },
+        {
+          "abbreviation": "RLD",
+          "description": "Agrarian Jat party of western Uttar Pradesh under Jayant Chaudhry; joined the NDA and holds a cabinet berth. Traditional farmer-constituency politics with a Chaudhary Charan Singh legacy.",
+          "name": "Rashtriya Lok Dal",
+          "role": "coalition",
+          "seats": 2,
+          "support": 0.3
+        },
+        {
+          "abbreviation": "JDS",
+          "description": "Vokkaliga-region Karnataka party led by H.D. Kumaraswamy; NDA ally with a cabinet role, dominant in southern Karnataka's Old Mysuru belt, entangled with the BJP at state level.",
+          "name": "Janata Dal (Secular)",
+          "role": "coalition",
+          "seats": 2,
+          "support": 0.3
+        },
+        {
+          "abbreviation": "VCK",
+          "description": "Dalit-rights party under Thol. Thirumavalavan, DMK's long-time Tamil Nadu ally within the INDIA bloc; assertive anti-caste and Ambedkarite politics.",
+          "name": "Viduthalai Chiruthaigal Katchi",
+          "role": "opposition",
+          "seats": 2,
+          "support": 0.3
+        },
+        {
+          "abbreviation": "AAP",
+          "description": "Delhi-rooted anti-corruption and service-delivery party; crushed in Punjab and Delhi polls in 2024-25, reduced to a token Lok Sabha presence amid leadership legal troubles, but retains a national brand among urban middle-class and poor voters.",
+          "name": "Aam Aadmi Party",
+          "role": "opposition",
+          "seats": 1,
+          "support": 0.4
+        },
+        {
+          "abbreviation": "AIMIM",
+          "description": "Asaduddin Owaisi's Hyderabad-based Muslim party; preserves one Hyderabad seat. Principled critic of the BJP on minority rights, occasionally accused of splintering opposition votes.",
+          "name": "All India Majlis-e-Ittehadul Muslimeen",
+          "role": "opposition",
+          "seats": 1,
+          "support": 0.3
+        },
+        {
+          "abbreviation": "IND/Other",
+          "description": "Miscellaneous independents, unaffiliated regional outfits and micro-parties (e.g. Kerala Congress factions, Sikkim and north-east parties, independent defectors) who sit outside both major blocs or vote case-by-case.",
+          "name": "Independents and minor regional parties",
+          "role": "extraParliamentary",
+          "seats": 0,
+          "support": 0.5
+        }
+      ],
+      "unallocatedSeats": "17",
+      "uncertainties": [
+        "Exact seat counts for factional parties (Shiv Sena split, NCP split) follow 2024-election outcomes; defections, disqualifications and speaker rulings may have shifted individual seats by 2026.",
+        "Party support percentages are rough national vote-share estimates; regional parties' true strength is concentrated and understated by national figures.",
+        "The number of independents and micro-party seats is an estimate; several hold swing value in a narrow-majority Lok Sabha.",
+        "Bihar 2025 and other state election outcomes are assumed to have modest federal ripple effects on party standing without redrawing Lok Sabha seats.",
+        "Vacancy and unlisted seats assumed from routine deaths/resignations rather than any unusual event."
+      ],
+      "unlistedSeats": "15",
+      "vacancies": 2
+    },
+    {
+      "government": {
+        "nextElection": {
+          "date": "2029-04",
+          "kind": "legislative"
+        }
+      },
+      "independentSeats": 17
+    },
+    {
+      "parties": "[{\"issues\": [{\"issue\": \"national_identity\", \"position\": 65, \"sensitivity\": 80, \"strainResponse\": 30}, {\"issue\": \"economic_intervention\", \"position\": 10, \"sensitivity\": 55, \"strainResponse\": 0}, {\"issue\": \"security\", \"position\": 55, \"sensitivity\": 70, \"strainResponse\": 35}, {\"issue\": \"regionalism\", \"position\": -35, \"sensitivity\": 60, \"strainResponse\": -10}, {\"issue\": \"corruption\", \"position\": 20, \"sensitivity\": 45, \"strainResponse\": 15}, {\"issue\": \"cost_of_living\", \"position\": -20, \"sensitivity\": 60, \"strainResponse\": -25}], \"foreignPolicy\": [\"Strategic autonomy balancing US, Russia and China ties while deepening quad/partner frameworks\", \"Assertive posture toward Pakistan and China border disputes\"], \"ideology\": \"Hindu nationalist (Hindutva) big-tent right-wing politics fused with economic development and centralised national leadership\", \"name\": \"Bharatiya Janata Party\", \"priorities\": [\"Infrastructure and manufacturing expansion (PLI schemes, digital economy)\", \"Consolidation of welfare delivery via DBT and national pride narrative\", \"Implementation of uniform civil code and nationalist cultural agenda\"]}, {\"issues\": [{\"issue\": \"inequality\", \"position\": 55, \"sensitivity\": 70, \"strainResponse\": 30}, {\"issue\": \"regionalism\", \"position\": 40, \"sensitivity\": 65, \"strainResponse\": 25}, {\"issue\": \"corruption\", \"position\": 50, \"sensitivity\": 60, \"strainResponse\": 20}, {\"issue\": \"national_identity\", \"position\": -45, \"sensitivity\": 70, \"strainResponse\": -15}], \"foreignPolicy\": [\"Multilateralism and strong ties with the Global South and traditional partners\", \"Support for constitutional democratic norms against majoritarian foreign models\"], \"ideology\": \"Centrist secular federalism with social-democratic welfare and constitutional liberalism\", \"name\": \"Indian National Congress\", \"priorities\": [\"Caste census and expanded social justice framework\", \"Welfare expansion and employment guarantees for youth\", \"Restoring federalism and institutional independence\"]}, {\"issues\": [{\"issue\": \"regionalism\", \"position\": 70, \"sensitivity\": 80, \"strainResponse\": 35}, {\"issue\": \"institutional_trust\", \"position\": 70, \"sensitivity\": 70, \"strainResponse\": 30}, {\"issue\": \"social_order\", \"position\": -20, \"sensitivity\": 45, \"strainResponse\": -10}, {\"issue\": \"authoritarianism\", \"position\": -50, \"sensitivity\": 60, \"strainResponse\": -20}], \"foreignPolicy\": [\"Engagement with Bangladesh on border and river issues\", \"Support for Indian federalism abroad as a counterweight to centralisation\"], \"ideology\": \"Regionalist Bengali populism with grassroots welfare mobilisation against central hegemony\", \"name\": \"All India Trinamool Congress\", \"priorities\": [\"Defending West Bengal's autonomy from central agency probes\", \"Direct welfare schemes for women and rural poor\", \"Anti-BJP opposition coordination\"]}, {\"issues\": [{\"issue\": \"inequality\", \"position\": 65, \"sensitivity\": 70, \"strainResponse\": 25}, {\"issue\": \"regionalism\", \"position\": 45, \"sensitivity\": 60, \"strainResponse\": 20}, {\"issue\": \"religion\", \"position\": -40, \"sensitivity\": 60, \"strainResponse\": -10}, {\"issue\": \"unemployment\", \"position\": 60, \"sensitivity\": 75, \"strainResponse\": 20}], \"foreignPolicy\": [], \"ideology\": \"Caste-based socialist OBC empowerment politics with secular social justice\", \"name\": \"Samajwadi Party\", \"priorities\": [\"PDA coalition of backwards, dalits and minorities\", \"Jobs and agrarian support in Uttar Pradesh\", \"Opposing majoritarian polarisation\"]}, {\"issues\": [{\"issue\": \"regionalism\", \"position\": 75, \"sensitivity\": 85, \"strainResponse\": 40}, {\"issue\": \"economic_intervention\", \"position\": 15, \"sensitivity\": 50, \"strainResponse\": 10}, {\"issue\": \"unemployment\", \"position\": 40, \"sensitivity\": 60, \"strainResponse\": 15}], \"foreignPolicy\": [\"Leveraging Delhi ties for Andhra's coastal and industrial corridor interests\", \"Tech and investment diplomacy (Singapore, Gulf diaspora links)\"], \"ideology\": \"Developmentalist regional pragmatism; pro-market governance and federal bargaining\", \"name\": \"Telugu Desam Party\", \"priorities\": [\"Special-category statehood / fiscal package for Andhra Pradesh\", \"Amaravati capital completion and infrastructure\", \"Tech-driven governance and jobs\"]}, {\"issues\": [{\"issue\": \"regionalism\", \"position\": 80, \"sensitivity\": 90, \"strainResponse\": 40}, {\"issue\": \"religion\", \"position\": -55, \"sensitivity\": 70, \"strainResponse\": -20}, {\"issue\": \"national_identity\", \"position\": -50, \"sensitivity\": 75, \"strainResponse\": -15}, {\"issue\": \"economic_intervention\", \"position\": 30, \"sensitivity\": 55, \"strainResponse\": 10}], \"foreignPolicy\": [\"Direct outreach to foreign investors for Tamil Nadu industrialisation\", \"Advocacy of Sri Lankan Tamil rights and federalism in Sri Lanka\"], \"ideology\": \"Dravidian nationalism: anti-Hindi, pro-state autonomy, social welfare and secularism\", \"name\": \"Dravida Munnetra Kazhagam\", \"priorities\": [\"Resisting Hindi imposition and NEP centralisation\", \"Tamil Nadu's industrial and social-welfare model\", \"Federal revenue and rights for states\"]}, {\"issues\": [{\"issue\": \"regionalism\", \"position\": 30, \"sensitivity\": 60, \"strainResponse\": 15}, {\"issue\": \"social_order\", \"position\": 25, \"sensitivity\": 50, \"strainResponse\": 10}, {\"issue\": \"economic_stress\", \"position\": 40, \"sensitivity\": 65, \"strainResponse\": 15}, {\"issue\": \"corruption\", \"position\": 30, \"sensitivity\": 50, \"strainResponse\": 15}], \"foreignPolicy\": [\"Cooperation with Nepal on Bihar border development\", \"Support for NDA-aligned pragmatic diplomacy\"], \"ideology\": \"Secular-socialist Bihar pragmatism with EBC and women-centric governance\", \"name\": \"Janata Dal (United)\", \"priorities\": [\"Bihar development, roads and education\", \"Women's employment and prohibition policy\", \"Caste-based social justice within NDA\"]}, {\"issues\": [{\"issue\": \"national_identity\", \"position\": 20, \"sensitivity\": 60, \"strainResponse\": 10}, {\"issue\": \"regionalism\", \"position\": 50, \"sensitivity\": 70, \"strainResponse\": 25}, {\"issue\": \"authoritarianism\", \"position\": -45, \"sensitivity\": 60, \"strainResponse\": -20}], \"foreignPolicy\": [\"Neutral restraint on foreign affairs while defending Maharashtra interests\", \"Soft Hindu-nationalist cultural diplomacy\"], \"ideology\": \"Marathi regionalism with softened Hindutva and constitutionalist opposition\", \"name\": \"Shiv Sena (Uddhav Balasaheb Thackeray)\", \"priorities\": [\"Preserving Sena legacy and Marathi manoos base\", \"Maha Vikas Aghadi unity against BJP\", \"Maratha reservation and state autonomy\"]}, {\"issues\": [{\"issue\": \"national_identity\", \"position\": 50, \"sensitivity\": 65, \"strainResponse\": 25}, {\"issue\": \"regionalism\", \"position\": 30, \"sensitivity\": 55, \"strainResponse\": 15}, {\"issue\": \"corruption\", \"position\": -10, \"sensitivity\": 40, \"strainResponse\": 5}], \"foreignPolicy\": [\"Alignment with BJP-led strategic autonomy stance\", \"Cultural Hindutva outreach\"], \"ideology\": \"Hindutva-legacy Marathi regionalism aligned with NDA\", \"name\": \"Shiv Sena (Shinde faction)\", \"priorities\": [\"Claiming the Sena Hindutva legacy\", \"Maharashtra development under NDA coalition\", \"Maratha reservation settlement\"]}, {\"issues\": [{\"issue\": \"inequality\", \"position\": 45, \"sensitivity\": 60, \"strainResponse\": 20}, {\"issue\": \"regionalism\", \"position\": 40, \"sensitivity\": 55, \"strainResponse\": 15}, {\"issue\": \"corruption\", \"position\": 20, \"sensitivity\": 40, \"strainResponse\": 10}], \"foreignPolicy\": [], \"ideology\": \"Maratha-agrarian centrist patronage politics with pragmatic coalition flexibility\", \"name\": \"Nationalist Congress Party (Sharad Pawar faction)\", \"priorities\": [\"Agrarian relief and sugar-belt farmer protection\", \"Maratha reservation advocacy\", \"Opposition bridge-building in Maharashtra\"]}, {\"issues\": [{\"issue\": \"regionalism\", \"position\": 35, \"sensitivity\": 55, \"strainResponse\": 15}, {\"issue\": \"corruption\", \"position\": -5, \"sensitivity\": 40, \"strainResponse\": 5}, {\"issue\": \"economic_intervention\", \"position\": 20, \"sensitivity\": 45, \"strainResponse\": 10}], \"foreignPolicy\": [], \"ideology\": \"Pragmatic centre-right regional patronage within the NDA\", \"name\": \"Nationalist Congress Party (Ajit Pawar faction)\", \"priorities\": [\"Maharashtra coalition leverage and portfolios\", \"Sugar-belt and rural patronage delivery\", \"Pawar family legacy claims\"]}, {\"issues\": [{\"issue\": \"economic_intervention\", \"position\": 60, \"sensitivity\": 70, \"strainResponse\": 25}, {\"issue\": \"cost_of_living\", \"position\": 55, \"sensitivity\": 70, \"strainResponse\": 25}, {\"issue\": \"inequality\", \"position\": 55, \"sensitivity\": 65, \"strainResponse\": 20}, {\"issue\": \"corruption\", \"position\": 25, \"sensitivity\": 45, \"strainResponse\": 10}], \"foreignPolicy\": [\"Support for Gulf-Andhra diaspora welfare diplomacy\", \"Backing central stance on cross-border security\"], \"ideology\": \"Populist welfare politics targeting the rural and urban poor of Andhra Pradesh\", \"name\": \"Yuvajana Sramika Rythu Congress Party\", \"priorities\": [\"Rebuilding from the 2024 state defeat\", \"Direct benefit welfare and pension schemes\", \"Farmer and youth welfare in Andhra\"]}, {\"issues\": [{\"issue\": \"inequality\", \"position\": 55, \"sensitivity\": 60, \"strainResponse\": 20}, {\"issue\": \"social_order\", \"position\": 20, \"sensitivity\": 45, \"strainResponse\": 10}, {\"issue\": \"unemployment\", \"position\": 50, \"sensitivity\": 60, \"strainResponse\": 15}], \"foreignPolicy\": [\"Support for NDA-aligned strategic posture\"], \"ideology\": \"Dalit-based social justice politics within the NDA fold\", \"name\": \"Lok Janshakti Party (Ram Vilas)\", \"priorities\": [\"Paswan community and EBC youth uplift\", \"Cabinet ministerial delivery for Bihar\", \"Dalit alliance-building with NDA\"]}, {\"issues\": [{\"issue\": \"inequality\", \"position\": 60, \"sensitivity\": 65, \"strainResponse\": 25}, {\"issue\": \"regionalism\", \"position\": 35, \"sensitivity\": 55, \"strainResponse\": 15}, {\"issue\": \"religion\", \"position\": -35, \"sensitivity\": 60, \"strainResponse\": -10}, {\"issue\": \"economic_stress\", \"position\": 50, \"sensitivity\": 65, \"strainResponse\": 20}], \"foreignPolicy\": [], \"ideology\": \"Socialist Mandal-era coalition politics of Yadavs, Muslims and backwards\", \"name\": \"Rashtriya Janata Dal\", \"priorities\": [\"Rebuilding Bihar opposition after 2025 loss\", \"Jobs agenda under Tejashwi Yadav\", \"Caste census and social justice\"]}, {\"issues\": [{\"issue\": \"inequality\", \"position\": 80, \"sensitivity\": 70, \"strainResponse\": 30}, {\"issue\": \"economic_intervention\", \"position\": 80, \"sensitivity\": 75, \"strainResponse\": 30}, {\"issue\": \"authoritarianism\", \"position\": -55, \"sensitivity\": 65, \"strainResponse\": -20}, {\"issue\": \"environment\", \"position\": 55, \"sensitivity\": 55, \"strainResponse\": 20}], \"foreignPolicy\": [\"Anti-imperialist solidarity with Global South and non-alignment\", \"Cooperation with left international movements; ties with socialist states\"], \"ideology\": \"Marxist-Leninist parliamentary left with trade-union and agrarian mass politics\", \"name\": \"Communist Party of India (Marxist)\", \"priorities\": [\"Rebuilding Kerala base after 2024\", \"Trade-union and agrarian mobilisation\", \"Federalism and opposing communal politics\"]}, {\"issues\": [{\"issue\": \"inequality\", \"position\": 75, \"sensitivity\": 65, \"strainResponse\": 25}, {\"issue\": \"economic_intervention\", \"position\": 75, \"sensitivity\": 70, \"strainResponse\": 25}, {\"issue\": \"authoritarianism\", \"position\": -50, \"sensitivity\": 60, \"strainResponse\": -15}], \"foreignPolicy\": [\"Anti-imperialist peace diplomacy and non-alignment\", \"Support for multilateral disarmament\"], \"ideology\": \"Democratic Marxist left committed to parliamentary socialism\", \"name\": \"Communist Party of India\", \"priorities\": [\"Kerala and Tamil Nadu seat preservation\", \"Labour and peasant movement organising\", \"Left unity within INDIA bloc\"]}, {\"issues\": [{\"issue\": \"religion\", \"position\": -60, \"sensitivity\": 80, \"strainResponse\": -25}, {\"issue\": \"national_identity\", \"position\": -50, \"sensitivity\": 75, \"strainResponse\": -20}, {\"issue\": \"regionalism\", \"position\": 45, \"sensitivity\": 60, \"strainResponse\": 20}, {\"issue\": \"authoritarianism\", \"position\": -45, \"sensitivity\": 60, \"strainResponse\": -15}], \"foreignPolicy\": [\"Advocacy for Palestinian rights and Muslim world engagement\", \"Gulf diaspora welfare diplomacy\"], \"ideology\": \"Muslim-communal-rights federal secularism defending minority interests\", \"name\": \"Indian Union Muslim League\", \"priorities\": [\"Minority security and representation\", \"Kerala UDF partnership\", \"Opposing majoritarian legislation\"]}, {\"issues\": [{\"issue\": \"regionalism\", \"position\": 55, \"sensitivity\": 65, \"strainResponse\": 25}, {\"issue\": \"economic_stress\", \"position\": 45, \"sensitivity\": 65, \"strainResponse\": 20}, {\"issue\": \"religion\", \"position\": -45, \"sensitivity\": 70, \"strainResponse\": -15}], \"foreignPolicy\": [], \"ideology\": \"Agrarian socialist farmer politics in the Charan Singh tradition\", \"name\": \"Rashtriya Lok Dal\", \"priorities\": [\"Western UP farmer welfare and sugarcane pricing\", \"Cabinet delivery from NDA\", \"Jat constituency consolidation\"]}, {\"issues\": [{\"issue\": \"regionalism\", \"position\": 65, \"sensitivity\": 75, \"strainResponse\": 30}, {\"issue\": \"inequality\", \"position\": 40, \"sensitivity\": 55, \"strainResponse\": 15}, {\"issue\": \"social_order\", \"position\": 15, \"sensitivity\": 45, \"strainResponse\": 10}], \"foreignPolicy\": [\"Support for NDA-aligned pragmatic diplomacy\", \"Regional ties with Tamil Nadu on Cauvery matters\"], \"ideology\": \"Vokkaliga-based regionalist social-democratic politics\", \"name\": \"Janata Dal (Secular)\", \"priorities\": [\"Old Mysuru Vokkaliga belt consolidation\", \"Karnataka coalition dynamics with BJP\", \"Cabinet portfolio delivery\"]}, {\"issues\": [{\"issue\": \"inequality\", \"position\": 80, \"sensitivity\": 75, \"strainResponse\": 30}, {\"issue\": \"social_order\", \"position\": -35, \"sensitivity\": 60, \"strainResponse\": -15}, {\"issue\": \"national_identity\", \"position\": -45, \"sensitivity\": 70, \"strainResponse\": -20}, {\"issue\": \"corruption\", \"position\": 45, \"sensitivity\": 50, \"strainResponse\": 15}], \"foreignPolicy\": [\"Global Ambedkarite anti-discrimination solidarity\", \"Ties with Tamil diaspora activism\"], \"ideology\": \"Ambedkarite Dalit assertive anti-caste politics\", \"name\": \"Viduthalai Chiruthaigal Katchi\", \"priorities\": [\"Dalit rights and anti-caste mobilisation\", \"Reservation protection\", \"Tamil Nadu alliance politics with DMK\"]}, {\"issues\": [{\"issue\": \"corruption\", \"position\": 70, \"sensitivity\": 75, \"strainResponse\": 30}, {\"issue\": \"cost_of_living\", \"position\": 55, \"sensitivity\": 65, \"strainResponse\": 25}, {\"issue\": \"institutional_trust\", \"position\": 60, \"sensitivity\": 65, \"strainResponse\": 20}, {\"issue\": \"authoritarianism\", \"position\": -55, \"sensitivity\": 65, \"strainResponse\": -20}], \"foreignPolicy\": [], \"ideology\": \"Anti-corruption urban service-delivery populism\", \"name\": \"Aam Aadmi Party\", \"priorities\": [\"Rebuilding after Punjab and Delhi setbacks\", \"Schools, health and mohalla-clinic service model\", \"Opposing central encroachment on Delhi statehood\"]}, {\"issues\": [{\"issue\": \"religion\", \"position\": -65, \"sensitivity\": 85, \"strainResponse\": -25}, {\"issue\": \"national_identity\", \"position\": -55, \"sensitivity\": 80, \"strainResponse\": -20}, {\"issue\": \"authoritarianism\", \"position\": -55, \"sensitivity\": 65, \"strainResponse\": -15}, {\"issue\": \"regionalism\", \"position\": 45, \"sensitivity\": 60, \"strainResponse\": 20}], \"foreignPolicy\": [\"Advocacy for Muslim minorities across South Asia (India, Gaza, Uyghurs)\", \"Engagement with Gulf states over diaspora concerns\"], \"ideology\": \"Muslim minority-rights assertive secularism from Hyderabad\", \"name\": \"All India Majlis-e-Ittehadul Muslimeen\", \"priorities\": [\"Hyderabad constituency preservation\", \"Muslim rights and citizenship law opposition\", \"Principled parliamentary opposition to the BJP\"]}, {\"issues\": [{\"issue\": \"regionalism\", \"position\": 55, \"sensitivity\": 65, \"strainResponse\": 25}, {\"issue\": \"economic_stress\", \"position\": 50, \"sensitivity\": 60, \"strainResponse\": 20}, {\"issue\": \"corruption\", \"position\": 25, \"sensitivity\": 40, \"strainResponse\": 10}], \"foreignPolicy\": [\"Case-by-case border and diaspora advocacy where locally relevant\"], \"ideology\": \"Heterogeneous local-interest, regionalist and independent politics\", \"name\": \"Independents and minor regional parties\", \"priorities\": [\"Local constituency and regional interests\", \"Case-by-case bloc negotiation leverage\", \"Community-specific welfare demands\"]}]}"
+    },
+    {
+      "national": {
+        "ambitions": [
+          "Realise Viksit Bharat 2047 with India as a developed economy",
+          "Secure permanent seat on the UN Security Council",
+          "Lead the Global South as a bridge between blocs",
+          "Achieve self-reliance in defence manufacturing and critical technologies",
+          "Deepen Indo-Pacific leadership through the Quad and IORA",
+          "Expand energy security including civilian nuclear and solar capacity",
+          "Ensure Modi-led NDA wins the 2029 general election"
+        ],
+        "approval": 47,
+        "domesticPressures": [
+          "Job scarcity for educated youth amid weak private employment growth",
+          "Food and essential price inflation squeezing household budgets",
+          "Federal tensions with opposition-run states over fiscal centralisation and delimitation fears",
+          "Majoritarian–communal polarisation straining Hindu–Muslim relations",
+          "Agrarian distress and rural indebtedness",
+          "Democratic-erosion concerns over electoral institutions and press freedom",
+          "Opposition pressure after improved 2024 and Bihar 2025 verdicts",
+          "Naxalite residual insurgency and Manipur ethnic conflict management"
+        ],
+        "fears": [
+          "Escalation of Pakistan-backed terrorism bringing war-like crisis",
+          "Chinese encirclement via border pressure and Indian Ocean presence",
+          "A two-front conflict with China and Pakistan simultaneously",
+          "Strategic drift of the United States under erratic Trump leadership",
+          "Losing a future general election due to coalition partners' leverage or youth disillusionment",
+          "Bangladesh instability and anti-India sentiment spilling over borders",
+          "Communal violence triggering nationwide unrest",
+          "External shocks to energy imports raising inflation"
+        ],
+        "goals": [
+          "Sustain 6-7% growth and attract global supply-chain investment away from China",
+          "Maintain border deterrence on the LAC and manage de-escalation with China",
+          "Press Pakistan diplomatically and militarily on cross-border terrorism",
+          "Deepen the Quad and Indo-Pacific partnerships while preserving strategic autonomy",
+          "Counter Bangladeshi instability and protect border and minority interests",
+          "Expand ties with Gulf states, Russia and Global South partners",
+          "Push domestic manufacturing (Make in India, PLI schemes) and infrastructure build-out",
+          "Consolidate electoral dominance into 2029 while managing coalition allies"
+        ],
+        "ideology": "Hindu nationalist conservatism with economic pragmatism (BJP – Integral Humanism, Hindu nationalism, market-oriented development)",
+        "stability": 72
+      },
+      "perceptions": [
+        {
+          "cohesionEstimate": 90,
+          "opportunity": 45,
+          "target": "People's Republic of China",
+          "threat": 82,
+          "weakness": 35
+        },
+        {
+          "cohesionEstimate": 60,
+          "opportunity": 10,
+          "target": "Islamic Republic of Pakistan",
+          "threat": 75,
+          "weakness": 65
+        },
+        {
+          "cohesionEstimate": 55,
+          "opportunity": 50,
+          "target": "United States of America",
+          "threat": 40,
+          "weakness": 45
+        },
+        {
+          "cohesionEstimate": 70,
+          "opportunity": 55,
+          "target": "Russian Federation",
+          "threat": 20,
+          "weakness": 45
+        },
+        {
+          "cohesionEstimate": 45,
+          "opportunity": 25,
+          "target": "People's Republic of Bangladesh",
+          "threat": 55,
+          "weakness": 60
+        },
+        {
+          "cohesionEstimate": 80,
+          "opportunity": 55,
+          "target": "Federal Democratic Republic of Nepal",
+          "threat": 20,
+          "weakness": 55
+        },
+        {
+          "cohesionEstimate": 85,
+          "opportunity": 60,
+          "target": "Kingdom of Bhutan",
+          "threat": 5,
+          "weakness": 30
+        },
+        {
+          "cohesionEstimate": 65,
+          "opportunity": 50,
+          "target": "Democratic Socialist Republic of Sri Lanka",
+          "threat": 25,
+          "weakness": 50
+        },
+        {
+          "cohesionEstimate": 40,
+          "opportunity": 30,
+          "target": "Republic of the Union of Myanmar",
+          "threat": 40,
+          "weakness": 70
+        },
+        {
+          "cohesionEstimate": 60,
+          "opportunity": 55,
+          "target": "United Arab Emirates",
+          "threat": 10,
+          "weakness": 25
+        },
+        {
+          "cohesionEstimate": 70,
+          "opportunity": 55,
+          "target": "Kingdom of Saudi Arabia",
+          "threat": 10,
+          "weakness": 30
+        },
+        {
+          "cohesionEstimate": 50,
+          "opportunity": 45,
+          "target": "United Kingdom of Great Britain and Northern Ireland",
+          "threat": 15,
+          "weakness": 40
+        },
+        {
+          "cohesionEstimate": 80,
+          "opportunity": 60,
+          "target": "Japan",
+          "threat": 10,
+          "weakness": 35
+        },
+        {
+          "cohesionEstimate": 80,
+          "opportunity": 60,
+          "target": "Commonwealth of Australia",
+          "threat": 10,
+          "weakness": 35
+        },
+        {
+          "cohesionEstimate": 55,
+          "opportunity": 45,
+          "target": "French Republic",
+          "threat": 10,
+          "weakness": 40
+        },
+        {
+          "cohesionEstimate": 70,
+          "opportunity": 45,
+          "target": "State of Israel",
+          "threat": 15,
+          "weakness": 30
+        },
+        {
+          "cohesionEstimate": 55,
+          "opportunity": 35,
+          "target": "Islamic Republic of Iran",
+          "threat": 35,
+          "weakness": 55
+        },
+        {
+          "cohesionEstimate": 45,
+          "opportunity": 20,
+          "target": "Islamic Emirate of Afghanistan",
+          "threat": 45,
+          "weakness": 60
+        },
+        {
+          "cohesionEstimate": 55,
+          "opportunity": 30,
+          "target": "Republic of Türkiye",
+          "threat": 20,
+          "weakness": 50
+        },
+        {
+          "cohesionEstimate": 60,
+          "opportunity": 50,
+          "target": "United Republic of Tanzania",
+          "threat": 5,
+          "weakness": 45
+        },
+        {
+          "cohesionEstimate": 85,
+          "opportunity": 45,
+          "target": "Republic of Indonesia",
+          "threat": 10,
+          "weakness": 40
+        },
+        {
+          "cohesionEstimate": 75,
+          "opportunity": 40,
+          "target": "Socialist Republic of Viet Nam",
+          "threat": 15,
+          "weakness": 45
+        },
+        {
+          "cohesionEstimate": 70,
+          "opportunity": 55,
+          "target": "State of Qatar",
+          "threat": 5,
+          "weakness": 30
+        },
+        {
+          "cohesionEstimate": 75,
+          "opportunity": 55,
+          "target": "Republic of Singapore",
+          "threat": 5,
+          "weakness": 30
+        },
+        {
+          "cohesionEstimate": 45,
+          "opportunity": 15,
+          "target": "Republic of the Maldives",
+          "threat": 35,
+          "weakness": 60
+        }
+      ],
+      "traits": {
+        "caution": 65,
+        "conciliatory": 40,
+        "consensusDriven": 35,
+        "militarism": 40,
+        "opportunism": 70,
+        "paranoia": 55,
+        "pragmatism": 75,
+        "recklessness": 30,
+        "riskTolerance": 45,
+        "vindictiveness": 55
+      }
+    }
+  ]
+}

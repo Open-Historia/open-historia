@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld("ohSetup", {
   onFailed: (fn) => ipcRenderer.on("setup:failed", (_event, payload) => fn(payload)),
   onUpdate: (fn) => ipcRenderer.on("setup:update", (_event, payload) => fn(payload)),
   updateLater: () => ipcRenderer.invoke("setup:update-later"),
+  // An emergency update that failed: try it again (there is no "later" for one).
+  updateRetry: () => ipcRenderer.invoke("setup:update-retry"),
   openBeta: () => ipcRenderer.invoke("setup:open-beta"),
   openNative: () => ipcRenderer.invoke("setup:open-native"),
   choose: (choice) => ipcRenderer.invoke("setup:choice", choice === "retry" ? "retry" : "continue"),

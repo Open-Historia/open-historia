@@ -214,6 +214,7 @@ const renameGroupKey = (groups, from, to) => {
   const own = Object.keys(groups).find((key) => samePolityName(key, from));
   const forces = Object.keys(groups).filter((key) => isRecord(groups[key]) && samePolityName(str(groups[key].owner), from));
   if (!own && forces.length === 0) return groups;
+  if (own) refuseClash(groups, own, to);
   const out = {};
   for (const [key, value] of Object.entries(groups)) {
     if (key !== own) {
@@ -242,20 +243,38 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   const one = (value) => mapName(value, fromKey, to);
   put("regionOwnershipOverrides", mapValues(world?.regionOwnershipOverrides, fromKey, to));
   put("regionSovereigntyOverrides", mapValues(world?.regionSovereigntyOverrides, fromKey, to));
+  put("nativeStatsUnallocatedComponents", mapRows(world?.nativeStatsUnallocatedComponents, row=>({...row,sourceOwner:one(row.sourceOwner)})));
   put("regionClaimants", mapValues(world?.regionClaimants, fromKey, to));
   put("units", mapRows(world?.units, (unit) => ({ ...unit, ownerCode: one(unit.ownerCode) })));
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
   put("spies", mapRows(world?.spies, (spy) => ({ ...spy, owner: one(spy.owner), target: one(spy.target) })));
   put("wars", mapRows(world?.wars, (war) => ({ ...war, sideA: mapList(war.sideA, fromKey, to), sideB: mapList(war.sideB, fromKey, to) })));
+  put("scenarioFronts",mapRows(world?.scenarioFronts,front=>Array.isArray(front.sides)?{...front,sides:front.sides.map(side=>mapList(side,fromKey,to))}:front));
+  // Keep the current obligation parties canonical without rewriting the
+  // immutable peace source, war reference or private historical receipts.
+  put("reparations",mapRows(world?.reparations,row=>({...row,payer:one(row.payer),receiver:one(row.receiver)})));
   // The sides of the battlefields those wars are fought on, and who gave each
   // standing order there.
   put("battlefields", renameInBattlefields(world?.battlefields, fromKey, to, samePolityName));
   // And the transporters on their way to them.
   put("transports", renameInTransports(world?.transports, fromKey, to, samePolityName));
   put("relations", mapRows(world?.relations, (relation) => ({ ...relation, a: one(relation.a), b: one(relation.b) })));
+  // Current payment clauses follow their actual polity. Do not rewrite
+  // historical Treasury occurrence labels, group tokens or the breach
+  // placeholder. Preserve the list ordinal used by native clause identity.
+  const renamePaymentEffects=effects=>{
+    if(!isRecord(effects))return effects;
+    const out={...effects};
+    const party=value=>typeof value==="string"&&!/^\s*group\s*:/i.test(value)&&value.toLowerCase()!=="breaker"?one(value):value;
+    for(const phase of ["onSign","perYear","monthly","onEnd","onBreak"])if(Array.isArray(effects[phase]))
+      out[phase]=mapRows(effects[phase],effect=>effect.type==="payment"?{...effect,from:party(effect.from),to:party(effect.to)}:effect);
+    return out;
+  };
   put("agreements", mapRows(world?.agreements, (agreement) => ({
     ...agreement,
     parties: mapList(agreement.parties, fromKey, to),
+    ...(agreement.brokenBy ? { brokenBy: one(agreement.brokenBy) } : {}),
+    ...(agreement.effects ? { effects: renamePaymentEffects(agreement.effects) } : {}),
     ...(agreement.guarantor ? { guarantor: one(agreement.guarantor) } : {}),
     ...(agreement.beneficiary ? { beneficiary: one(agreement.beneficiary) } : {}),
   })));
@@ -288,7 +307,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("warWeariness", mapRows(world?.warWeariness, (row) => ({ ...row, country: one(row.country) })));
   put("warResources", mapRows(world?.warResources, (row) => ({ ...row, country: one(row.country) })));
   put("attrition", mapRows(world?.attrition, (row) => ({ ...row, country: one(row.country) })));
-  for (const field of ["countryStats", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
+  for (const field of ["countryStats", "countryStatsHistory", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
     put(field, mapKeys(world?.[field], fromKey, to));
   }
   put("politicalActors", rekeyPoliticalActors(world?.politicalActors, fromKey, to));
@@ -314,6 +333,7 @@ export const reconcileMapPolityAuthoringOps = (world, operations) => {
       if (from && to && !samePolityName(from, to)) next = renamePolityInWorld(next, from, to).world;
     } else if (operation?.op === "remove") {
       const key = str(operation.key);
+      if(key&&Array.isArray(next?.scenarioFronts)&&next.scenarioFronts.some(front=>Array.isArray(front?.sides)&&front.sides.some(side=>Array.isArray(side)&&side.some(name=>samePolityName(name,key)))))throw new Error("Remove the polity from authored starting fronts before deleting it from the map.");
       if (key) next = removePoliticalActorFromWorld(next, key).world;
     }
   }
@@ -328,8 +348,28 @@ export const renamePolityInColors = (colors, from, to) => mapKeys(colors, from, 
 // before (an undo or Intervene applying the turn again). It stays.
 export const renamePolityInFlags = (flags, from, to) => (
   isRecord(flags) && !Object.keys(flags).some((key) => samePolityName(key, from)) ? flags : mapKeys(flags, from, to));
-export const renamePolityInGame = (game, from, to) =>
-  (isRecord(game) && samePolityName(game.country, from) ? { ...game, country: to } : game);
+export const renamePolityInGame = (game, from, to) => {
+  if (!isRecord(game)) return game;
+  const countryChanged = samePolityName(game.country, from);
+  const nextCountry = countryChanged ? to : game.country;
+  const control = game.playerControl;
+  let nextControl = control;
+  if (isRecord(control) && Array.isArray(control.formerCountries)) {
+    const mapped = control.formerCountries
+      .map((name) => mapName(name, from, to))
+      .filter((name) => name && !samePolityName(name, nextCountry));
+    const deduped = [];
+    for (const name of mapped) {
+      if (!deduped.some((existing) => samePolityName(existing, name))) deduped.push(name);
+    }
+    if (deduped.length !== control.formerCountries.length
+      || deduped.some((name, index) => name !== control.formerCountries[index])) {
+      nextControl = { ...control, formerCountries: deduped };
+    }
+  }
+  if (!countryChanged && nextControl === control) return game;
+  return { ...game, country: nextCountry, ...(nextControl !== control ? { playerControl: nextControl } : {}) };
+};
 export const renamePolityInChats = (chats, from, to) =>
   mapRows(chats, (chat) => ({
     ...chat,
@@ -346,6 +386,10 @@ export const renamePolityInChats = (chats, from, to) =>
 export const renamePolityInActions = (actions, from, to) =>
   mapRows(actions, (action) => ({
     ...action,
+    ...(action.ownerCode !== undefined ? { ownerCode: mapName(action.ownerCode, from, to) } : {}),
+    ...(isRecord(action.fiscalApproval) && samePolityName(action.fiscalApproval.owner, from)
+      ? { fiscalApproval: { ...action.fiscalApproval, owner: to } }
+      : {}),
     participants: mapList(action.participants, from, to),
     invitees: mapList(action.invitees, from, to),
   }));

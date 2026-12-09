@@ -196,13 +196,16 @@ test("a committed background run logs verbosely, and outside verbose mode when a
 
 test("a committed background run records the ground each actor holds, and the next run feels a loss", async () => {
   const world = { ...makeWorld(), regionOwnershipOverrides: { r1: "A", r2: "A", r3: "A", r4: "A" } };
-  const first = await advancePoliticalBackgroundSimulation({ world, fromDate: "2014-03-22", toDate: "2014-04-22", round: 2, backgroundAdvance });
+  const regionCatalog = Object.entries(world.regionOwnershipOverrides).map(([id,country]) => ({ id, country }));
+  const first = await advancePoliticalBackgroundSimulation({ world, regionCatalog, fromDate: "2014-03-22", toDate: "2014-04-22", round: 2, backgroundAdvance });
   assert.deepEqual(first.world.politicalSimulation.heldRegions, { A: 4 });
+  assert.match(first.world.politicalSimulation.heldRegionBasis, /^catalog:4:/);
 
   const shrunk = { ...first.world, regionOwnershipOverrides: { r1: "A", r2: "Elsewhere", r3: "Elsewhere", r4: "Elsewhere" } };
   let seen;
   const second = await advancePoliticalBackgroundSimulation({
     world: shrunk,
+    regionCatalog,
     fromDate: "2014-04-22",
     toDate: "2014-05-22",
     round: 3,
@@ -214,4 +217,32 @@ test("a committed background run records the ground each actor holds, and the ne
   assert.ok(seen.A.some((signal) => signal.source.id === "territory:A:lost"));
   assert.deepEqual(second.world.politicalSimulation.heldRegions, { A: 1 });
   assert.ok(second.world.politicalActors.byPolity.A.politicalPressures.issues.national_identity);
+});
+
+test("B2 the settled turn reads its actual starting snapshot, and does not repeat an unchanged shock", async () => {
+  const before = makeWorld();
+  before.countryStats.A.economy.inflation = 1;
+  const after = structuredClone(before);
+  after.countryStats.A.economy.inflation = 6;
+  after.countryStatsHistory = { A: [{ date: "2014-03-22", inflation: 6 }] }; // stale or conflicting history is not the turn-start authority
+  let seen;
+  const worker = async payload => { seen = payload.signalsByPolity; return advancePoliticalBackgroundKernel(payload); };
+  const first = await advancePoliticalBackgroundSimulation({ world: after, previousWorld: before, fromDate: "2014-03-22", toDate: "2014-04-22", backgroundAdvance: worker });
+  assert.ok(seen.A.some(signal => signal.issue === "cost_of_living"));
+  const priorPressure = first.world.politicalActors.byPolity.A.politicalPressures.issues.cost_of_living.salience;
+  const second = await advancePoliticalBackgroundSimulation({ world: first.world, previousWorld: first.world, fromDate: "2014-04-22", toDate: "2014-05-22", backgroundAdvance: worker });
+  assert.deepEqual(seen, {});
+  assert.ok(second.world.politicalActors.byPolity.A.politicalPressures.issues.cost_of_living.salience < priorPressure);
+  assert.equal(before.countryStats.A.economy.inflation, 1);
+});
+
+test("B2 a worker catch-up uses history at the clock boundary, not the current turn baseline", async () => {
+  const world = makeWorld();
+  world.politicalSimulation = { lastProcessedDate: "2014-03-22" };
+  world.countryStats.A.economy.inflation = 6;
+  world.countryStatsHistory = { A: [{ date: "2014-03-22", inflation: 1 }, { date: "2014-04-22", inflation: 6 }] };
+  let seen;
+  const result = await advancePoliticalBackgroundSimulation({ world, previousWorld: world, fromDate: "2014-04-22", toDate: "2014-05-22", backgroundAdvance: async payload => { seen = payload.signalsByPolity; return advancePoliticalBackgroundKernel(payload); } });
+  assert.equal(result.plan.effectiveFromDate, "2014-03-22");
+  assert.ok(seen.A.some(signal => signal.issue === "cost_of_living"));
 });

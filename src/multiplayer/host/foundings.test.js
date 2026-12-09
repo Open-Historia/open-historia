@@ -154,10 +154,9 @@ test("every record the game keeps for a seat follows it, its agents' traffic too
   assert.equal(withSeatMoved({ advisor: counsel }, { from: HILL, to: "Hill Kingdom", host: true }).advisor, counsel);
 });
 
-// A founder played its new country with none of its army: the formations, their standing orders and the strikes it
-// had ordered stayed under a name nobody played, and the AI moved them (the gap audit of 2026-11-18, D14).
+// A founder played its new country with none of its army: the formations and their standing orders stayed under a
+// name nobody played, and the AI moved them (the gap audit of 2026-11-18, D14).
 test("a founder's forces go with its seat; what it built goes where it stands on the new country's ground", async () => {
-  const { airArmId } = await import("../../runtime/fronts/airStrike.js");
   const world = {
     units: [
       { id: "u1", name: "Townsmen's Guard", ownerCode: BURGHERS, source: "player" },
@@ -165,11 +164,6 @@ test("a founder's forces go with its seat; what it built goes where it stands on
     ],
     // Kept by formation, so it follows its formation by itself.
     pendingUnitOrders: [{ id: "o1", unitId: "u1", kind: "move", toLng: 1, toLat: 1 }],
-    airStrikeOrders: [
-      { id: "s1", unit: "air-1", owner: BURGHERS, kind: "city" },
-      { id: "s2", unit: airArmId("The Gullhaven Front", BURGHERS), owner: BURGHERS, kind: "troops" },
-      { id: "s3", unit: airArmId("The Gullhaven Front", HILL), owner: HILL, kind: "troops" },
-    ],
     markers: [
       { id: "m-new", name: "Harbour fort", ownerCode: BURGHERS, lng: 10, lat: 10 },
       { id: "m-old", name: "Old keep", ownerCode: BURGHERS, lng: 20, lat: 20 },
@@ -191,11 +185,6 @@ test("a founder's forces go with its seat; what it built goes where it stands on
   }, { from: BURGHERS, to: "Saltport", onNewGround: groundHeldBy(chart, "Saltport") });
   assert.deepEqual(moved.world.units.map((unit) => unit.ownerCode), ["Saltport", HILL]);
   assert.deepEqual(moved.world.pendingUnitOrders, world.pendingUnitOrders);
-  assert.deepEqual(moved.world.airStrikeOrders.map((order) => [order.owner, order.unit]), [
-    ["Saltport", "air-1"],
-    ["Saltport", airArmId("The Gullhaven Front", "Saltport")],
-    [HILL, airArmId("The Gullhaven Front", HILL)],
-  ], "a front's air arm is named the new country's");
   assert.deepEqual(moved.world.markers.map((marker) => [marker.id, marker.ownerCode]), [["m-new", "Saltport"], ["m-old", BURGHERS], ["m-sea", BURGHERS]]);
   assert.deepEqual(moved.world.fortifications.map((line) => [line.id, line.owner]), [["w-new", "Saltport"], ["w-split", BURGHERS]]);
   assert.equal(moved.actions[0].unitRevert.restore.ownerCode, "Saltport", "a stand-down withdrawn brings the formation back as the new country's");

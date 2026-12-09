@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildLifecycleReplyRevealPlan, lifecycleReplyRevealGapMs } from "./institutionLifecyclePresentation.js";
+import { buildLifecycleReplyRevealPlan, lifecycleReplyRevealGapMs, shouldPresentCommittedLifecycleTurn } from "./institutionLifecyclePresentation.js";
 
 test("lifecycle group replies reveal one at a time with 1-3 second gaps", () => {
   const messages = [
@@ -19,4 +19,13 @@ test("lifecycle group replies reveal one at a time with 1-3 second gaps", () => 
 
 test("lifecycle reveal timing is deterministic for the same speaker and slot", () => {
   assert.equal(lifecycleReplyRevealGapMs("Republic of Estonia", 1), lifecycleReplyRevealGapMs("Republic of Estonia", 1));
+});
+
+test("Haze: committed typed lifecycle replies may contain decisions without a spoken message", () => {
+  const outcome={committed:true,events:[{id:"old",kind:"message"}],newEvents:[],lifecycle:[{lifecycleCase:{id:"invitation",status:"accepted"}}]};
+  assert.equal(shouldPresentCommittedLifecycleTurn({outcome,isLifecycleConversation:true,lifecycleResponseRequested:false}),true);
+  assert.deepEqual(buildLifecycleReplyRevealPlan({messages:[{id:"old",text:"Invitation"}],newMessageIds:[]}),[]);
+  assert.equal(shouldPresentCommittedLifecycleTurn({outcome:{...outcome,committed:false},isLifecycleConversation:true}),false);
+  assert.equal(shouldPresentCommittedLifecycleTurn({outcome:{committed:true,lifecycle:[]},isLifecycleConversation:true,lifecycleResponseRequested:true}),true);
+  assert.equal(shouldPresentCommittedLifecycleTurn({outcome:{committed:true,lifecycle:[]},isLifecycleConversation:true,lifecycleResponseRequested:false}),false);
 });

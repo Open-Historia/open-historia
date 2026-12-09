@@ -1,0 +1,730 @@
+# The language reference
+
+Written by `scripts/build-language-reference.mjs` from the language's own tables (`src/runtime/language/`); the AI builder's prompt is made from the same function. Do not edit by hand: run the script.
+
+## Achievement programs
+
+```text
+LANGUAGE REFERENCE — ACHIEVEMENT PROGRAMS
+An ACHIEVEMENT program watches the game and unlocks when the player has done something. It may only read the world and its own variables, count progress, show a short toast, and unlock(). It never changes the world.
+
+TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
+  // a comment (kept)
+  var name = 0            (a number; also "text", true/false, or [] for a list of names)
+  profile var name = 0    (achievements only: kept across every game on this device)
+  when <trigger words> [<"date">] [(<details>)] [if <condition>] { <steps> }
+    e.g. when war ended (war) if war.result == "won" { ... }
+         when date reached "1914-06-28" { ... }
+    (details) names what the trigger carries: war.result, war.winners. Without it, write trigger.result.
+STEPS:
+  if <condition> { ... } else if <condition> { ... } else { ... }
+  repeat <number> { ... }
+  forever { ... }        repeat until <condition> { ... }        wait <number> seconds     (a stage's only: one round a frame)
+  wait until <condition>                        wait until <condition> for <number> days
+  wait <number> days
+  wait for <trigger words> [<"date">] [(<details>)] [if <condition>] [within <number> days] [otherwise { ... }]
+  hold <condition> for <number> days [otherwise { ... }]     (if it stops being true, the otherwise block runs and the script ends)
+  stop
+  name = <value>     name += <number>     name -= <number>     list.add(<text>)     list.clear()
+  <action>(<arguments>)                         (the actions are listed below)
+VALUES:
+  numbers 3 2.5 -4, "text in double quotes", true, false, player (the player's country), none (an empty slot)
+  + - * /   == != < <= > >=   and or not   "Spain" in war.losers   x is "won"   x is not "won"   ( )
+  details.field    list.has(<text>)    list.size    <value>(<arguments>)  e.g. regionCount(player)
+  Arguments are positional, in the order listed below; trailing optional ones may be left out.
+RULES:
+  Countries, regions, figures and events are written by their NAMES, exactly as listed below, in "quotes". Never invent ids.
+  Compare words only with ==, against the exact closed words a trigger or value gives (never by guessing at meaning).
+  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger.
+
+TRIGGERS (when <words> / wait for <words>), each with its details:
+  game start — when the game begins. Details: fresh (yes/no), scenario (text), fromCommunity (yes/no)
+  turn — when time passes. Details: days (number), fromDate (date), toDate (date), round (number)
+  date reached "YYYY-MM-DD" — when the date reaches the date. Details: fromDate (date), toDate (date)
+  event applied — when an event happens. Details: importance (minor|major), tags (list), notable (yes/no), involvesPlayer (yes/no), warRelated (yes/no)
+  war started — when a war starts. Details: war (text), sideA (list), sideB (list), enemies (list), allies (list), playerRole (attacker|defender|none), involvesPlayer (yes/no)
+  war joined — when a country joins a war. Details: war (text), country (country), enemies (list), allies (list), isPlayer (yes/no), involvesPlayer (yes/no)
+  war ceasefire — when a war goes to ceasefire. Details: war (text), enemies (list), involvesPlayer (yes/no)
+  war ended — when a war ends. Details: war (text), result (won|lost|draw|none), winners (list), losers (list), dissolved (list), enemies (list), allies (list), days (number), playerRole (attacker|defender|none), involvesPlayer (yes/no)
+  region changed — when a region changes hands. Details: region (region), from (country), to (country)
+  region gained — when the player gains a region. Details: region (region), from (country)
+  region lost — when the player loses a region. Details: region (region), to (country)
+  polity founded — when a country is founded. Details: country (country)
+  polity dissolved — when a country falls. Details: country (country), reason (dissolved|landless), by (country), isPlayer (yes/no)
+  puppet changed — when a puppet arrangement changes. Details: overlord (country), puppet (country), kind (protectorate|satellite|client), change (installed|released|annexed|revolted), involvesPlayer (yes/no)
+  treaty signed — when a treaty is signed. Details: type (any|alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other), parties (list), others (list), guarantor (country), involvesPlayer (yes/no), withGroup (yes/no)
+  treaty ended — when a treaty ends. Details: type (any|alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other), parties (list), others (list), how (ended|expired|suspended), broken (yes/no), involvesPlayer (yes/no)
+  treaty offer answered — when a treaty offer is answered. Details: from (country), to (country), type (any|alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other), answer (signed|declined|withdrawn|lapsed), involvesPlayer (yes/no)
+  peace offer answered — when a peace offer is answered. Details: from (country), to (country), answer (accepted|declined|lapsed), involvesPlayer (yes/no)
+  relation changed — when relations change. Details: other (country), a (country), b (country), fromScore (number), toScore (number), fromStatus (any|friendly|cordial|neutral|cautious|strained|hostile|rival|unknown), toStatus (any|friendly|cordial|neutral|cautious|strained|hostile|rival|unknown), involvesPlayer (yes/no)
+  project started — when a project starts. Details: owner (country), isPlayer (yes/no)
+  project completed — when a project is completed. Details: owner (country), isPlayer (yes/no)
+  project failed — when a project fails. Details: owner (country), isPlayer (yes/no), cancelled (yes/no)
+  structure built — when a structure is built. Details: owner (country), family (any|settlement|military|resource|infrastructure|industry-science|diplomatic|landmark), isPlayer (yes/no)
+  structure lost — when a structure is lost. Details: owner (country), family (any|settlement|military|resource|infrastructure|industry-science|diplomatic|landmark), isPlayer (yes/no)
+  unit created — when a unit is raised. Details: owner (country), unitType (any|infantry|armor|air|naval|artillery|garrison), isPlayer (yes/no)
+  unit destroyed — when a unit is destroyed. Details: owner (country), unitType (any|infantry|armor|air|naval|artillery|garrison), isPlayer (yes/no), enemyOfPlayer (yes/no)
+  spy changed — when a spy's status changes. Details: owner (country), target (country), change (deployed|discovered|turned|exposed|recalled|dead), ownedByPlayer (yes/no), targetsPlayer (yes/no)
+  stat changed — when a figure changes. Details: country (country), stat (stat name), before (number), after (number), delta (number), isPlayer (yes/no)
+  player country changed — when the player's country changes. Details: from (country), to (country), renamed (yes/no)
+  group formed — when a group forms. Details: group (group name)
+  group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
+  message sent — when the player sends a message. Details: to (list), group (yes/no)
+  achievement unlocked — when an achievement is unlocked. Details: achievement (achievement name), global (yes/no)
+
+VALUES (read the world; usable in conditions and arguments):
+  date() → text: the date
+  year() → number: the year
+  daysPlayed() → number: days played
+  yearsPlayed() → number: years played
+  round() → number: the turn number
+  difficulty() → text: the difficulty
+  scenarioName() → text: the scenario's name
+  sharedGame() → bool: a shared game
+  min(a: number, b: number) → number: the smaller of a and b
+  max(a: number, b: number) → number: the larger of a and b
+  abs(a: number) → number: a without its sign
+  roundOff(a: number) → number: a rounded
+  length(list: list) → number: how many in list
+  item(list: list, index: number) → text: name index of list
+  dateAfter(a: date, b: date) → bool: a is after b
+  regionCount(country: country) → number: regions held by country
+  regionShare(country: country) → number: percent of the map held by country
+  regionTotal() → number: regions on the map
+  regionRank(country: country) → number: size rank of country
+  largestCountry() → text: the largest country
+  regionOwner(region: region) → text: holder of region
+  ownsRegion(country: country, region: region) → bool: country holds region
+  polityExists(country: country) → bool: country exists
+  polityCount() → number: number of countries
+  stat(country: country, stat: stat name) → number: stat of country
+  relation(a: country, b: country) → number: relations between a and b
+  relationStatus(a: country, b: country) → text: relationship between a and b
+  relationCount(country: country, status: relationStatus name) → number: countries country is status with
+  treatyInForce(type: treatyType name, a: country, b: country?) → bool: type in force between a and b
+  treatyCount(country: country, type: treatyType name) → number: type treaties of country
+  puppetCount(country: country) → number: puppets of country
+  overlordOf(country: country) → text: overlord of country
+  atWar(a: country, b: country?) → bool: a is at war with b
+  warCount(country: country) → number: wars country is fighting
+  everAtWar(a: country, b: country) → bool: a has fought b
+  warsWon(country: country) → number: wars won by country
+  warsLost(country: country) → number: wars lost by country
+  unitCount(country: country, unitType: unitType name) → number: unitType units of country
+  structureCount(country: country, family: structureFamily name) → number: family structures of country
+  spyCount(country: country, status: spyStatus name) → number: status spies of country
+  projectCount(country: country, status: projectStatus name) → number: status projects of country
+  groupExists(group: group name) → bool: the group group exists
+  isGroup(country: country) → bool: country is a group
+  groupCount() → number: number of groups
+  groupRegions(group: group name) → number: regions controlled by group
+  achievementsUnlocked() → number: achievements unlocked
+  achievementUnlocked(achievement: achievement name) → bool: the achievement achievement is unlocked
+
+ACTIONS (steps written as calls):
+  unlock(): unlock this achievement
+  toast("text"): show the message text
+
+CLOSED WORDS (compare details and pass arguments with exactly these):
+  warResult: won, lost, draw, none
+  playerRole: attacker, defender, none
+  treatyEnd: ended, expired, suspended
+  polityEnd: dissolved, landless
+  puppetStatus: installed, released, annexed, revolted
+  puppetKind: protectorate, satellite, client
+  spyChange: deployed, discovered, turned, exposed, recalled, dead
+  spyStatus: any, active, discovered, turned, exposed, recalled, dead
+  treatyAnswer: signed, declined, withdrawn, lapsed
+  peaceAnswer: accepted, declined, lapsed
+  relationStatus: any, friendly, cordial, neutral, cautious, strained, hostile, rival, unknown
+  projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
+  eventImportance: minor, major
+  treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
+  structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
+  unitType: any, infantry, armor, air, naval, artillery, garrison
+  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>
+
+EXAMPLE:
+// Win three wars against the largest country of the map.
+var wins = 0
+
+when war ended (war) if war.result == "won" and largestCountry() in war.losers {
+  wins += 1
+  progress += 1
+  if wins >= 3 {
+    unlock()
+  }
+}
+
+BUDGET: at most 16 scripts, 24 variables, 600 values and steps in all, nesting 24 deep; texts at most 200 letters; a script runs at most 5000 steps at a time. A program past its budget is refused whole.
+```
+
+## Event programs
+
+```text
+LANGUAGE REFERENCE — EVENT PROGRAMS
+A SCRIPTED EVENT program belongs to one scripted event of the scenario. It decides WHEN the event happens (happen()) and what the engine then does to the world, through the actions below. The AI is told what happened and narrates it; the AI never decides whether the event happens. Effects of one run land together when the run ends, so a value read after an action in the same run still sees the world as it was before.
+
+TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
+  // a comment (kept)
+  var name = 0            (a number; also "text", true/false, or [] for a list of names)
+  profile var name = 0    (achievements only: kept across every game on this device)
+  when <trigger words> [<"date">] [(<details>)] [if <condition>] { <steps> }
+    e.g. when war ended (war) if war.result == "won" { ... }
+         when date reached "1914-06-28" { ... }
+    (details) names what the trigger carries: war.result, war.winners. Without it, write trigger.result.
+STEPS:
+  if <condition> { ... } else if <condition> { ... } else { ... }
+  repeat <number> { ... }
+  forever { ... }        repeat until <condition> { ... }        wait <number> seconds     (a stage's only: one round a frame)
+  wait until <condition>                        wait until <condition> for <number> days
+  wait <number> days
+  wait for <trigger words> [<"date">] [(<details>)] [if <condition>] [within <number> days] [otherwise { ... }]
+  hold <condition> for <number> days [otherwise { ... }]     (if it stops being true, the otherwise block runs and the script ends)
+  stop
+  name = <value>     name += <number>     name -= <number>     list.add(<text>)     list.clear()
+  <action>(<arguments>)                         (the actions are listed below)
+VALUES:
+  numbers 3 2.5 -4, "text in double quotes", true, false, player (the player's country), none (an empty slot)
+  + - * /   == != < <= > >=   and or not   "Spain" in war.losers   x is "won"   x is not "won"   ( )
+  details.field    list.has(<text>)    list.size    <value>(<arguments>)  e.g. regionCount(player)
+  Arguments are positional, in the order listed below; trailing optional ones may be left out.
+RULES:
+  Countries, regions, figures and events are written by their NAMES, exactly as listed below, in "quotes". Never invent ids.
+  Compare words only with ==, against the exact closed words a trigger or value gives (never by guessing at meaning).
+  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger.
+  (profile var is not allowed here: variables are kept for the game only.)
+
+TRIGGERS (when <words> / wait for <words>), each with its details:
+  game start — when the game begins. Details: fresh (yes/no), scenario (text), fromCommunity (yes/no)
+  turn — when time passes. Details: days (number), fromDate (date), toDate (date), round (number)
+  date reached "YYYY-MM-DD" — when the date reaches the date. Details: fromDate (date), toDate (date)
+  event applied — when an event happens. Details: importance (minor|major), tags (list), notable (yes/no), involvesPlayer (yes/no), warRelated (yes/no)
+  war started — when a war starts. Details: war (text), sideA (list), sideB (list), enemies (list), allies (list), playerRole (attacker|defender|none), involvesPlayer (yes/no)
+  war joined — when a country joins a war. Details: war (text), country (country), enemies (list), allies (list), isPlayer (yes/no), involvesPlayer (yes/no)
+  war ceasefire — when a war goes to ceasefire. Details: war (text), enemies (list), involvesPlayer (yes/no)
+  war ended — when a war ends. Details: war (text), result (won|lost|draw|none), winners (list), losers (list), dissolved (list), enemies (list), allies (list), days (number), playerRole (attacker|defender|none), involvesPlayer (yes/no)
+  region changed — when a region changes hands. Details: region (region), from (country), to (country)
+  region gained — when the player gains a region. Details: region (region), from (country)
+  region lost — when the player loses a region. Details: region (region), to (country)
+  polity founded — when a country is founded. Details: country (country)
+  polity dissolved — when a country falls. Details: country (country), reason (dissolved|landless), by (country), isPlayer (yes/no)
+  puppet changed — when a puppet arrangement changes. Details: overlord (country), puppet (country), kind (protectorate|satellite|client), change (installed|released|annexed|revolted), involvesPlayer (yes/no)
+  treaty signed — when a treaty is signed. Details: type (any|alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other), parties (list), others (list), guarantor (country), involvesPlayer (yes/no), withGroup (yes/no)
+  treaty ended — when a treaty ends. Details: type (any|alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other), parties (list), others (list), how (ended|expired|suspended), broken (yes/no), involvesPlayer (yes/no)
+  treaty offer answered — when a treaty offer is answered. Details: from (country), to (country), type (any|alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other), answer (signed|declined|withdrawn|lapsed), involvesPlayer (yes/no)
+  peace offer answered — when a peace offer is answered. Details: from (country), to (country), answer (accepted|declined|lapsed), involvesPlayer (yes/no)
+  relation changed — when relations change. Details: other (country), a (country), b (country), fromScore (number), toScore (number), fromStatus (any|friendly|cordial|neutral|cautious|strained|hostile|rival|unknown), toStatus (any|friendly|cordial|neutral|cautious|strained|hostile|rival|unknown), involvesPlayer (yes/no)
+  project started — when a project starts. Details: owner (country), isPlayer (yes/no)
+  project completed — when a project is completed. Details: owner (country), isPlayer (yes/no)
+  project failed — when a project fails. Details: owner (country), isPlayer (yes/no), cancelled (yes/no)
+  structure built — when a structure is built. Details: owner (country), family (any|settlement|military|resource|infrastructure|industry-science|diplomatic|landmark), isPlayer (yes/no)
+  structure lost — when a structure is lost. Details: owner (country), family (any|settlement|military|resource|infrastructure|industry-science|diplomatic|landmark), isPlayer (yes/no)
+  unit created — when a unit is raised. Details: owner (country), unitType (any|infantry|armor|air|naval|artillery|garrison), isPlayer (yes/no)
+  unit destroyed — when a unit is destroyed. Details: owner (country), unitType (any|infantry|armor|air|naval|artillery|garrison), isPlayer (yes/no), enemyOfPlayer (yes/no)
+  spy changed — when a spy's status changes. Details: owner (country), target (country), change (deployed|discovered|turned|exposed|recalled|dead), ownedByPlayer (yes/no), targetsPlayer (yes/no)
+  stat changed — when a figure changes. Details: country (country), stat (stat name), before (number), after (number), delta (number), isPlayer (yes/no)
+  player country changed — when the player's country changes. Details: from (country), to (country), renamed (yes/no)
+  group formed — when a group forms. Details: group (group name)
+  group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
+  message sent — when the player sends a message. Details: to (list), group (yes/no)
+  scripted event — when a scripted event happens. Details: event (scriptedEvent name), outcome (text), byProgram (yes/no)
+  called — when this event is called (only this program hears it). Details: caller (scriptedEvent name)
+
+VALUES (read the world; usable in conditions and arguments):
+  date() → text: the date
+  year() → number: the year
+  daysPlayed() → number: days played
+  yearsPlayed() → number: years played
+  round() → number: the turn number
+  difficulty() → text: the difficulty
+  scenarioName() → text: the scenario's name
+  sharedGame() → bool: a shared game
+  min(a: number, b: number) → number: the smaller of a and b
+  max(a: number, b: number) → number: the larger of a and b
+  abs(a: number) → number: a without its sign
+  roundOff(a: number) → number: a rounded
+  length(list: list) → number: how many in list
+  item(list: list, index: number) → text: name index of list
+  dateAfter(a: date, b: date) → bool: a is after b
+  regionCount(country: country) → number: regions held by country
+  regionShare(country: country) → number: percent of the map held by country
+  regionTotal() → number: regions on the map
+  regionRank(country: country) → number: size rank of country
+  largestCountry() → text: the largest country
+  regionOwner(region: region) → text: holder of region
+  ownsRegion(country: country, region: region) → bool: country holds region
+  polityExists(country: country) → bool: country exists
+  polityCount() → number: number of countries
+  stat(country: country, stat: stat name) → number: stat of country
+  relation(a: country, b: country) → number: relations between a and b
+  relationStatus(a: country, b: country) → text: relationship between a and b
+  relationCount(country: country, status: relationStatus name) → number: countries country is status with
+  treatyInForce(type: treatyType name, a: country, b: country?) → bool: type in force between a and b
+  treatyCount(country: country, type: treatyType name) → number: type treaties of country
+  puppetCount(country: country) → number: puppets of country
+  overlordOf(country: country) → text: overlord of country
+  atWar(a: country, b: country?) → bool: a is at war with b
+  warCount(country: country) → number: wars country is fighting
+  everAtWar(a: country, b: country) → bool: a has fought b
+  warsWon(country: country) → number: wars won by country
+  warsLost(country: country) → number: wars lost by country
+  unitCount(country: country, unitType: unitType name) → number: unitType units of country
+  structureCount(country: country, family: structureFamily name) → number: family structures of country
+  spyCount(country: country, status: spyStatus name) → number: status spies of country
+  projectCount(country: country, status: projectStatus name) → number: status projects of country
+  groupExists(group: group name) → bool: the group group exists
+  isGroup(country: country) → bool: country is a group
+  groupCount() → number: number of groups
+  groupRegions(group: group name) → number: regions controlled by group
+  chance(percent: number) → bool: chance of percent percent
+  random(min: number, max: number) → number: a random number from min to max
+  join(a: any, b: any) → text: a joined with b
+  answer() → text: the player's answer
+  happened(event: scriptedEvent name) → bool: the event event has happened
+  rulesHold() → bool: this event's conditions hold
+
+ACTIONS (steps written as calls):
+  toast("text"): show the message text
+  message(text: text): show the message text
+  notice(title: text, text: text): show a notice titled title saying text
+  happen(outcome: text?): this event happens, with the outcome outcome [changes the world]
+  callEvent(event: scriptedEvent name): call the event event [changes the world]
+  addEvent(title: text, text: text): write an event into the history titled title saying text [changes the world]
+  tellAi(text: text): tell the AI text [changes the world]
+  ask(question: text, a: text, b: text, c: text?, d: text?): ask the player question with the answers a b c d [the script waits for the answer]
+  changeStat(country: country, stat: stat name, by: number): change stat of country by by [changes the world]
+  setStat(country: country, stat: stat name, to: number): set stat of country to to [changes the world]
+  moveRegion(region: region, to: country): give region to to [changes the world]
+  dissolveCountry(country: country, heir: country?): dissolve country, its land to heir [changes the world]
+  startWar(attacker: country, defender: country, name: text?): attacker goes to war with defender, named name [changes the world]
+  endWar(a: country, b: country, loser: country?): end the war between a and b, lost by loser [changes the world]
+  signTreaty(type: treatyType name, a: country, b: country): a and b sign type [changes the world]
+  endTreaty(type: treatyType name, a: country, b: country): end type between a and b [changes the world]
+  changeRelation(a: country, b: country, by: number): change relations between a and b by by [changes the world]
+  addUnits(country: country, unitType: unitType name, count: number, region: region?): raise count unitType units for country in region [changes the world]
+
+CLOSED WORDS (compare details and pass arguments with exactly these):
+  warResult: won, lost, draw, none
+  playerRole: attacker, defender, none
+  treatyEnd: ended, expired, suspended
+  polityEnd: dissolved, landless
+  puppetStatus: installed, released, annexed, revolted
+  puppetKind: protectorate, satellite, client
+  spyChange: deployed, discovered, turned, exposed, recalled, dead
+  spyStatus: any, active, discovered, turned, exposed, recalled, dead
+  treatyAnswer: signed, declined, withdrawn, lapsed
+  peaceAnswer: accepted, declined, lapsed
+  relationStatus: any, friendly, cordial, neutral, cautious, strained, hostile, rival, unknown
+  projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
+  eventImportance: minor, major
+  treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
+  structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
+  unitType: any, infantry, armor, air, naval, artillery, garrison
+  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>
+
+EXAMPLE:
+// The crisis: a war, then the player chooses.
+when date reached "1914-06-28" {
+  happen("The archduke is shot")
+  startWar("Austria-Hungary", "Serbia", "The July Crisis")
+  ask("Russia's ministers ask what to do.", "Mobilise", "Stand aside")
+  if answer() == "Mobilise" {
+    startWar("Russia", "Austria-Hungary")
+    changeStat("Russia", "stability", -5)
+  } else {
+    changeRelation("Russia", "Serbia", -20)
+    message("Russia stands aside.")
+  }
+}
+
+BUDGET: at most 24 scripts, 32 variables, 1200 values and steps in all, nesting 24 deep; texts at most 200 letters; a script runs at most 5000 steps at a time. A program past its budget is refused whole.
+```
+
+## Mod programs
+
+```text
+LANGUAGE REFERENCE — MOD PROGRAMS
+A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also open the mod's stage (openStage), send it messages (sendToStage, heard there as 'game message'), hear the stage (when stage message) and the mod's buttons on the game's interface (when interface button), and show, hide or relabel those buttons.
+
+TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
+  // a comment (kept)
+  var name = 0            (a number; also "text", true/false, or [] for a list of names)
+  profile var name = 0    (achievements only: kept across every game on this device)
+  when <trigger words> [<"date">] [(<details>)] [if <condition>] { <steps> }
+    e.g. when war ended (war) if war.result == "won" { ... }
+         when date reached "1914-06-28" { ... }
+    (details) names what the trigger carries: war.result, war.winners. Without it, write trigger.result.
+STEPS:
+  if <condition> { ... } else if <condition> { ... } else { ... }
+  repeat <number> { ... }
+  forever { ... }        repeat until <condition> { ... }        wait <number> seconds     (a stage's only: one round a frame)
+  wait until <condition>                        wait until <condition> for <number> days
+  wait <number> days
+  wait for <trigger words> [<"date">] [(<details>)] [if <condition>] [within <number> days] [otherwise { ... }]
+  hold <condition> for <number> days [otherwise { ... }]     (if it stops being true, the otherwise block runs and the script ends)
+  stop
+  name = <value>     name += <number>     name -= <number>     list.add(<text>)     list.clear()
+  <action>(<arguments>)                         (the actions are listed below)
+VALUES:
+  numbers 3 2.5 -4, "text in double quotes", true, false, player (the player's country), none (an empty slot)
+  + - * /   == != < <= > >=   and or not   "Spain" in war.losers   x is "won"   x is not "won"   ( )
+  details.field    list.has(<text>)    list.size    <value>(<arguments>)  e.g. regionCount(player)
+  Arguments are positional, in the order listed below; trailing optional ones may be left out.
+RULES:
+  Countries, regions, figures and events are written by their NAMES, exactly as listed below, in "quotes". Never invent ids.
+  Compare words only with ==, against the exact closed words a trigger or value gives (never by guessing at meaning).
+  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger.
+  (profile var is not allowed here: variables are kept for the game only.)
+
+TRIGGERS (when <words> / wait for <words>), each with its details:
+  game start — when the game begins. Details: fresh (yes/no), scenario (text), fromCommunity (yes/no)
+  turn — when time passes. Details: days (number), fromDate (date), toDate (date), round (number)
+  date reached "YYYY-MM-DD" — when the date reaches the date. Details: fromDate (date), toDate (date)
+  event applied — when an event happens. Details: importance (minor|major), tags (list), notable (yes/no), involvesPlayer (yes/no), warRelated (yes/no)
+  war started — when a war starts. Details: war (text), sideA (list), sideB (list), enemies (list), allies (list), playerRole (attacker|defender|none), involvesPlayer (yes/no)
+  war joined — when a country joins a war. Details: war (text), country (country), enemies (list), allies (list), isPlayer (yes/no), involvesPlayer (yes/no)
+  war ceasefire — when a war goes to ceasefire. Details: war (text), enemies (list), involvesPlayer (yes/no)
+  war ended — when a war ends. Details: war (text), result (won|lost|draw|none), winners (list), losers (list), dissolved (list), enemies (list), allies (list), days (number), playerRole (attacker|defender|none), involvesPlayer (yes/no)
+  region changed — when a region changes hands. Details: region (region), from (country), to (country)
+  region gained — when the player gains a region. Details: region (region), from (country)
+  region lost — when the player loses a region. Details: region (region), to (country)
+  polity founded — when a country is founded. Details: country (country)
+  polity dissolved — when a country falls. Details: country (country), reason (dissolved|landless), by (country), isPlayer (yes/no)
+  puppet changed — when a puppet arrangement changes. Details: overlord (country), puppet (country), kind (protectorate|satellite|client), change (installed|released|annexed|revolted), involvesPlayer (yes/no)
+  treaty signed — when a treaty is signed. Details: type (any|alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other), parties (list), others (list), guarantor (country), involvesPlayer (yes/no), withGroup (yes/no)
+  treaty ended — when a treaty ends. Details: type (any|alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other), parties (list), others (list), how (ended|expired|suspended), broken (yes/no), involvesPlayer (yes/no)
+  treaty offer answered — when a treaty offer is answered. Details: from (country), to (country), type (any|alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other), answer (signed|declined|withdrawn|lapsed), involvesPlayer (yes/no)
+  peace offer answered — when a peace offer is answered. Details: from (country), to (country), answer (accepted|declined|lapsed), involvesPlayer (yes/no)
+  relation changed — when relations change. Details: other (country), a (country), b (country), fromScore (number), toScore (number), fromStatus (any|friendly|cordial|neutral|cautious|strained|hostile|rival|unknown), toStatus (any|friendly|cordial|neutral|cautious|strained|hostile|rival|unknown), involvesPlayer (yes/no)
+  project started — when a project starts. Details: owner (country), isPlayer (yes/no)
+  project completed — when a project is completed. Details: owner (country), isPlayer (yes/no)
+  project failed — when a project fails. Details: owner (country), isPlayer (yes/no), cancelled (yes/no)
+  structure built — when a structure is built. Details: owner (country), family (any|settlement|military|resource|infrastructure|industry-science|diplomatic|landmark), isPlayer (yes/no)
+  structure lost — when a structure is lost. Details: owner (country), family (any|settlement|military|resource|infrastructure|industry-science|diplomatic|landmark), isPlayer (yes/no)
+  unit created — when a unit is raised. Details: owner (country), unitType (any|infantry|armor|air|naval|artillery|garrison), isPlayer (yes/no)
+  unit destroyed — when a unit is destroyed. Details: owner (country), unitType (any|infantry|armor|air|naval|artillery|garrison), isPlayer (yes/no), enemyOfPlayer (yes/no)
+  spy changed — when a spy's status changes. Details: owner (country), target (country), change (deployed|discovered|turned|exposed|recalled|dead), ownedByPlayer (yes/no), targetsPlayer (yes/no)
+  stat changed — when a figure changes. Details: country (country), stat (stat name), before (number), after (number), delta (number), isPlayer (yes/no)
+  player country changed — when the player's country changes. Details: from (country), to (country), renamed (yes/no)
+  group formed — when a group forms. Details: group (group name)
+  group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
+  message sent — when the player sends a message. Details: to (list), group (yes/no)
+  scripted event — when a scripted event happens. Details: event (scriptedEvent name), outcome (text), byProgram (yes/no)
+  panel button — when a button of this mod is pressed (only this program hears it). Details: panel (panel name), button (panelButton name)
+  interface button — when this mod's button on the game's screen is pressed (only this program hears it). Details: button (button name)
+  stage message — when the stage sends a message (only this program hears it). Details: text (text)
+
+VALUES (read the world; usable in conditions and arguments):
+  date() → text: the date
+  year() → number: the year
+  daysPlayed() → number: days played
+  yearsPlayed() → number: years played
+  round() → number: the turn number
+  difficulty() → text: the difficulty
+  scenarioName() → text: the scenario's name
+  sharedGame() → bool: a shared game
+  min(a: number, b: number) → number: the smaller of a and b
+  max(a: number, b: number) → number: the larger of a and b
+  abs(a: number) → number: a without its sign
+  roundOff(a: number) → number: a rounded
+  length(list: list) → number: how many in list
+  item(list: list, index: number) → text: name index of list
+  dateAfter(a: date, b: date) → bool: a is after b
+  regionCount(country: country) → number: regions held by country
+  regionShare(country: country) → number: percent of the map held by country
+  regionTotal() → number: regions on the map
+  regionRank(country: country) → number: size rank of country
+  largestCountry() → text: the largest country
+  regionOwner(region: region) → text: holder of region
+  ownsRegion(country: country, region: region) → bool: country holds region
+  polityExists(country: country) → bool: country exists
+  polityCount() → number: number of countries
+  stat(country: country, stat: stat name) → number: stat of country
+  relation(a: country, b: country) → number: relations between a and b
+  relationStatus(a: country, b: country) → text: relationship between a and b
+  relationCount(country: country, status: relationStatus name) → number: countries country is status with
+  treatyInForce(type: treatyType name, a: country, b: country?) → bool: type in force between a and b
+  treatyCount(country: country, type: treatyType name) → number: type treaties of country
+  puppetCount(country: country) → number: puppets of country
+  overlordOf(country: country) → text: overlord of country
+  atWar(a: country, b: country?) → bool: a is at war with b
+  warCount(country: country) → number: wars country is fighting
+  everAtWar(a: country, b: country) → bool: a has fought b
+  warsWon(country: country) → number: wars won by country
+  warsLost(country: country) → number: wars lost by country
+  unitCount(country: country, unitType: unitType name) → number: unitType units of country
+  structureCount(country: country, family: structureFamily name) → number: family structures of country
+  spyCount(country: country, status: spyStatus name) → number: status spies of country
+  projectCount(country: country, status: projectStatus name) → number: status projects of country
+  groupExists(group: group name) → bool: the group group exists
+  isGroup(country: country) → bool: country is a group
+  groupCount() → number: number of groups
+  groupRegions(group: group name) → number: regions controlled by group
+  chance(percent: number) → bool: chance of percent percent
+  random(min: number, max: number) → number: a random number from min to max
+  join(a: any, b: any) → text: a joined with b
+  answer() → text: the player's answer
+  happened(event: scriptedEvent name) → bool: the event event has happened
+  modStat(country: country, stat: modStat name) → number: stat of country (this mod's)
+
+ACTIONS (steps written as calls):
+  toast("text"): show the message text
+  message(text: text): show the message text
+  notice(title: text, text: text): show a notice titled title saying text
+  callEvent(event: scriptedEvent name): call the event event [changes the world]
+  addEvent(title: text, text: text): write an event into the history titled title saying text [changes the world]
+  tellAi(text: text): tell the AI text [changes the world]
+  ask(question: text, a: text, b: text, c: text?, d: text?): ask the player question with the answers a b c d [the script waits for the answer]
+  changeStat(country: country, stat: stat name, by: number): change stat of country by by [changes the world]
+  setStat(country: country, stat: stat name, to: number): set stat of country to to [changes the world]
+  moveRegion(region: region, to: country): give region to to [changes the world]
+  dissolveCountry(country: country, heir: country?): dissolve country, its land to heir [changes the world]
+  startWar(attacker: country, defender: country, name: text?): attacker goes to war with defender, named name [changes the world]
+  endWar(a: country, b: country, loser: country?): end the war between a and b, lost by loser [changes the world]
+  signTreaty(type: treatyType name, a: country, b: country): a and b sign type [changes the world]
+  endTreaty(type: treatyType name, a: country, b: country): end type between a and b [changes the world]
+  changeRelation(a: country, b: country, by: number): change relations between a and b by by [changes the world]
+  addUnits(country: country, unitType: unitType name, count: number, region: region?): raise count unitType units for country in region [changes the world]
+  setModStat(country: country, stat: modStat name, to: number): set this mod's stat of country to to
+  changeModStat(country: country, stat: modStat name, by: number): change this mod's stat of country by by
+  openStage(): open this mod's stage
+  closeStage(): close this mod's stage
+  sendToStage(text: text): send the stage text
+  showButton(button: button name): show the button button
+  hideButton(button: button name): hide the button button
+  setButtonLabel(button: button name, text: text): label the button button text
+
+CLOSED WORDS (compare details and pass arguments with exactly these):
+  warResult: won, lost, draw, none
+  playerRole: attacker, defender, none
+  treatyEnd: ended, expired, suspended
+  polityEnd: dissolved, landless
+  puppetStatus: installed, released, annexed, revolted
+  puppetKind: protectorate, satellite, client
+  spyChange: deployed, discovered, turned, exposed, recalled, dead
+  spyStatus: any, active, discovered, turned, exposed, recalled, dead
+  treatyAnswer: signed, declined, withdrawn, lapsed
+  peaceAnswer: accepted, declined, lapsed
+  relationStatus: any, friendly, cordial, neutral, cautious, strained, hostile, rival, unknown
+  projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
+  eventImportance: minor, major
+  treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
+  structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
+  unitType: any, infantry, armor, air, naval, artillery, garrison
+  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>
+
+EXAMPLE:
+// Faith: every country's faith rises in peace and falls in war.
+when game start {
+  tellAi("Countries with high Faith (this mod's figure) are harder to destabilise.")
+}
+
+when turn (time) {
+  if atWar(player) {
+    changeModStat(player, "Faith", -2)
+  } else {
+    changeModStat(player, "Faith", 1)
+  }
+  if modStat(player, "Faith") >= 80 {
+    notice("A devout people", "Your people's faith is strong.")
+  }
+}
+
+when panel button (press) if press.button == "Pray" {
+  changeModStat(player, "Faith", 5)
+  changeStat(player, "stability", 1)
+}
+
+BUDGET: at most 64 scripts, 64 variables, 4000 values and steps in all, nesting 28 deep; texts at most 200 letters; a script runs at most 5000 steps at a time. A program past its budget is refused whole.
+```
+
+## Stage programs
+
+```text
+LANGUAGE REFERENCE — STAGE PROGRAMS
+A STAGE program runs the mod's stage: a window of sprites, frame by frame. x goes right and y up, 0 0 is the middle; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes, makes clones (cloneSprite, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on the stage's clock. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may.
+
+TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
+  // a comment (kept)
+  var name = 0            (a number; also "text", true/false, or [] for a list of names)
+  profile var name = 0    (achievements only: kept across every game on this device)
+  when <trigger words> [<"date">] [(<details>)] [if <condition>] { <steps> }
+    e.g. when war ended (war) if war.result == "won" { ... }
+         when date reached "1914-06-28" { ... }
+    (details) names what the trigger carries: war.result, war.winners. Without it, write trigger.result.
+STEPS:
+  if <condition> { ... } else if <condition> { ... } else { ... }
+  repeat <number> { ... }
+  forever { ... }        repeat until <condition> { ... }        wait <number> seconds     (a stage's only: one round a frame)
+  wait until <condition>                        wait until <condition> for <number> days
+  wait <number> days
+  wait for <trigger words> [<"date">] [(<details>)] [if <condition>] [within <number> days] [otherwise { ... }]
+  hold <condition> for <number> days [otherwise { ... }]     (if it stops being true, the otherwise block runs and the script ends)
+  stop
+  name = <value>     name += <number>     name -= <number>     list.add(<text>)     list.clear()
+  <action>(<arguments>)                         (the actions are listed below)
+VALUES:
+  numbers 3 2.5 -4, "text in double quotes", true, false, player (the player's country), none (an empty slot)
+  + - * /   == != < <= > >=   and or not   "Spain" in war.losers   x is "won"   x is not "won"   ( )
+  details.field    list.has(<text>)    list.size    <value>(<arguments>)  e.g. regionCount(player)
+  Arguments are positional, in the order listed below; trailing optional ones may be left out.
+RULES:
+  Countries, regions, figures and events are written by their NAMES, exactly as listed below, in "quotes". Never invent ids.
+  Compare words only with ==, against the exact closed words a trigger or value gives (never by guessing at meaning).
+  A variable whose name is not a plain word is written in back quotes: `wars won`. Reserved words: when if else repeat wait until for days within otherwise hold stop var profile and or not in is true false player progress none trigger.
+  (profile var is not allowed here: variables are kept for the game only.)
+
+TRIGGERS (when <words> / wait for <words>), each with its details:
+  green flag — when the stage starts. Details: none
+  frame — every frame. Details: frame (number), seconds (number)
+  key pressed — when a key is pressed. Details: key (key name)
+  sprite clicked — when a sprite is clicked. Details: sprite (sprite name), x (number), y (number)
+  stage clicked — when the stage is clicked. Details: x (number), y (number)
+  message received — when a broadcast is heard. Details: message (text)
+  clone started — when a copy starts. Details: sprite (sprite name), original (sprite name)
+  game message — when the game sends a message. Details: text (text)
+
+VALUES (read the world; usable in conditions and arguments):
+  date() → text: the date
+  year() → number: the year
+  daysPlayed() → number: days played
+  yearsPlayed() → number: years played
+  round() → number: the turn number
+  difficulty() → text: the difficulty
+  scenarioName() → text: the scenario's name
+  sharedGame() → bool: a shared game
+  min(a: number, b: number) → number: the smaller of a and b
+  max(a: number, b: number) → number: the larger of a and b
+  abs(a: number) → number: a without its sign
+  roundOff(a: number) → number: a rounded
+  length(list: list) → number: how many in list
+  item(list: list, index: number) → text: name index of list
+  dateAfter(a: date, b: date) → bool: a is after b
+  regionCount(country: country) → number: regions held by country
+  regionShare(country: country) → number: percent of the map held by country
+  regionTotal() → number: regions on the map
+  regionRank(country: country) → number: size rank of country
+  largestCountry() → text: the largest country
+  regionOwner(region: region) → text: holder of region
+  ownsRegion(country: country, region: region) → bool: country holds region
+  polityExists(country: country) → bool: country exists
+  polityCount() → number: number of countries
+  stat(country: country, stat: stat name) → number: stat of country
+  relation(a: country, b: country) → number: relations between a and b
+  relationStatus(a: country, b: country) → text: relationship between a and b
+  relationCount(country: country, status: relationStatus name) → number: countries country is status with
+  treatyInForce(type: treatyType name, a: country, b: country?) → bool: type in force between a and b
+  treatyCount(country: country, type: treatyType name) → number: type treaties of country
+  puppetCount(country: country) → number: puppets of country
+  overlordOf(country: country) → text: overlord of country
+  atWar(a: country, b: country?) → bool: a is at war with b
+  warCount(country: country) → number: wars country is fighting
+  everAtWar(a: country, b: country) → bool: a has fought b
+  warsWon(country: country) → number: wars won by country
+  warsLost(country: country) → number: wars lost by country
+  unitCount(country: country, unitType: unitType name) → number: unitType units of country
+  structureCount(country: country, family: structureFamily name) → number: family structures of country
+  spyCount(country: country, status: spyStatus name) → number: status spies of country
+  projectCount(country: country, status: projectStatus name) → number: status projects of country
+  groupExists(group: group name) → bool: the group group exists
+  isGroup(country: country) → bool: country is a group
+  groupCount() → number: number of groups
+  groupRegions(group: group name) → number: regions controlled by group
+  chance(percent: number) → bool: chance of percent percent
+  random(min: number, max: number) → number: a random number from min to max
+  join(a: any, b: any) → text: a joined with b
+  spriteX(sprite: sprite name) → number: x of sprite
+  spriteY(sprite: sprite name) → number: y of sprite
+  spriteSize(sprite: sprite name) → number: size of sprite
+  spriteDirection(sprite: sprite name) → number: direction of sprite
+  spriteCostume(sprite: sprite name) → text: costume of sprite
+  spriteShown(sprite: sprite name) → bool: sprite is shown
+  spriteExists(sprite: sprite name) → bool: sprite exists
+  touching(sprite: sprite name, other: sprite name) → bool: sprite touches other
+  touchingColor(sprite: sprite name, color: text) → bool: sprite touches the colour color
+  distanceTo(sprite: sprite name, other: sprite name) → number: distance from sprite to other
+  keyDown(key: key name) → bool: key key is held
+  mouseX() → number: mouse x
+  mouseY() → number: mouse y
+  mouseDown() → bool: the mouse is down
+  timer() → number: timer
+  backdropName() → text: the backdrop
+
+ACTIONS (steps written as calls):
+  toast("text"): show the message text
+  message(text: text): show the message text
+  goTo(sprite: sprite name, x: number, y: number): move sprite to x x y y
+  moveBy(sprite: sprite name, x: number, y: number): move sprite by x x y y
+  moveSteps(sprite: sprite name, steps: number): move sprite steps steps
+  pointIn(sprite: sprite name, direction: number): point sprite in direction direction
+  turn(sprite: sprite name, degrees: number): turn sprite by degrees degrees
+  pointTowards(sprite: sprite name, other: sprite name): point sprite towards other
+  setCostume(sprite: sprite name, costume: costume name): dress sprite in the costume costume
+  nextCostume(sprite: sprite name): next costume of sprite
+  setSpriteSize(sprite: sprite name, size: number): set the size of sprite to size percent
+  changeSpriteSize(sprite: sprite name, by: number): change the size of sprite by by
+  show(sprite: sprite name): show sprite
+  hide(sprite: sprite name): hide sprite
+  goToFront(sprite: sprite name): bring sprite to the front
+  say(sprite: sprite name, text: text): sprite says text
+  showText(label: text, text: text, x: number, y: number): write text as label at x x y y
+  hideText(label: text): rub out label
+  setBackdrop(backdrop: backdrop name): switch the backdrop to backdrop
+  broadcast(message: text): broadcast message
+  cloneSprite(sprite: sprite name, name: text): copy sprite as name
+  deleteSprite(sprite: sprite name): take away the copy sprite
+  resetTimer(): reset the timer
+  sendToGame(text: text): tell the game text
+
+CLOSED WORDS (compare details and pass arguments with exactly these):
+  warResult: won, lost, draw, none
+  playerRole: attacker, defender, none
+  treatyEnd: ended, expired, suspended
+  polityEnd: dissolved, landless
+  puppetStatus: installed, released, annexed, revolted
+  puppetKind: protectorate, satellite, client
+  spyChange: deployed, discovered, turned, exposed, recalled, dead
+  spyStatus: any, active, discovered, turned, exposed, recalled, dead
+  treatyAnswer: signed, declined, withdrawn, lapsed
+  peaceAnswer: accepted, declined, lapsed
+  relationStatus: any, friendly, cordial, neutral, cautious, strained, hostile, rival, unknown
+  projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
+  eventImportance: minor, major
+  treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
+  structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
+  unitType: any, infantry, armor, air, naval, artillery, garrison
+  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>
+
+EXAMPLE:
+// A square that runs and jumps on the ground; reaching the flag tells the game.
+var vy = 0
+
+when green flag {
+  goTo("Player", -200, 0)
+  forever {
+    vy -= 1
+    moveBy("Player", 0, vy)
+    if touching("Player", "Ground") {
+      moveBy("Player", 0, 0 - vy)
+      vy = 0
+      if keyDown("up") {
+        vy = 14
+      }
+    }
+    if keyDown("right") {
+      moveBy("Player", 5, 0)
+    }
+    if keyDown("left") {
+      moveBy("Player", -5, 0)
+    }
+    if touching("Player", "Flag") {
+      say("Player", "Made it!")
+      sendToGame("level done")
+      stop
+    }
+  }
+}
+
+BUDGET: at most 128 scripts, 128 variables, 8000 values and steps in all, nesting 28 deep; texts at most 200 letters; a script runs at most 20000 steps at a time. A program past its budget is refused whole.
+```
