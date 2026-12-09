@@ -693,26 +693,41 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
   // Whether a leaf, or a node it was halved from today, lay partly under the edge of a painter's band today (`edge`), as
   // a test kept while neither the tree's halving nor the edge changes (a look for specks after a band): each node's
-  // answer once, and its parents' with it, as the leaves round a speck ask of the same few nodes above them.
+  // answer once, and its parents' with it, as the leaves round a speck ask of the same few nodes above them. (Kept by
+  // node, marked with the look it was found in: nothing made a look.)
+  let edgeLooked = new Int32Array(0);
+  let edgeFound = new Uint8Array(0);
+  let edgeLooks = 0;
   const edgeTest = (edge) => {
-    const known = new Map();
-    const path = [];
+    if (edgeLooked.length < s.t.size) {
+      edgeLooked = new Int32Array(s.t.cap);
+      edgeFound = new Uint8Array(s.t.cap);
+    }
+    edgeLooks += 1;
+    const look = edgeLooks;
+    const up = s.t.up;
     return (n) => {
-      path.length = 0;
       let found = false;
-      for (let k = n; k >= 0; k = s.t.up[k]) {
-        const was = known.get(k);
-        if (was !== undefined) {
-          found = was;
+      let k = n;
+      for (; k >= 0; k = up[k]) {
+        if (edgeLooked[k] === look) {
+          found = edgeFound[k] === 1;
           break;
         }
-        path.push(k);
         if (edge.has(k)) {
           found = true;
           break;
         }
       }
-      for (const k of path) known.set(k, found);
+      const mark = found ? 1 : 0;
+      for (let j = n; j >= 0 && j !== k; j = up[j]) {
+        edgeLooked[j] = look;
+        edgeFound[j] = mark;
+      }
+      if (k >= 0) {
+        edgeLooked[k] = look;
+        edgeFound[k] = mark;
+      }
       return found;
     };
   };
