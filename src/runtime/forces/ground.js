@@ -77,21 +77,40 @@ const WAY_KM = 5;
 // halvings above the depth fronts are painted to (four: a leaf a quarter as broad again as a front's finest, some 3.5 km).
 const SPECK_LEAVES_MOST = 64;
 const SPECK_DEPTH_UNDER = 4;
-// A set of leaves' ground of regions, (leaf, region) pairs, kept by leaf: a region, or the regions where it is more than
-// one. (One number made of the two, past a small integer, is made anew every time it is asked or kept.)
-const pairSet = () => {
-  const by = new Map();
+// A set of leaves' ground of regions, (leaf, region) pairs, kept by leaf in typed arrays as long as the tree's, each
+// marked with the round it was kept in (`begin` starts a round, empty): a leaf's first region there, any more by it.
+// Made once and used round after round, while the tree is not halved within a round: nothing is made to ask or keep a
+// pair. (`size()`: the tree's room, which it is made for.)
+const pairMarks = (size) => {
+  let marked = new Int32Array(0);
+  let first = new Int32Array(0);
+  const more = new Map();
+  let round = 0;
   return {
+    begin: () => {
+      if (marked.length < size()) {
+        marked = new Int32Array(size());
+        first = new Int32Array(size());
+      }
+      round += 1;
+      if (more.size > 0) more.clear();
+    },
     has: (n, region) => {
-      const kept = by.get(n);
-      return kept !== undefined && (typeof kept === "number" ? kept === region : kept.includes(region));
+      if (marked[n] !== round) return false;
+      if (first[n] === region) return true;
+      const others = more.get(n);
+      return others !== undefined && others.includes(region);
     },
     add: (n, region) => {
-      const kept = by.get(n);
-      if (kept === undefined) by.set(n, region);
-      else if (typeof kept === "number") {
-        if (kept !== region) by.set(n, [kept, region]);
-      } else if (!kept.includes(region)) kept.push(region);
+      if (marked[n] !== round) {
+        marked[n] = round;
+        first[n] = region;
+        return;
+      }
+      if (first[n] === region) return;
+      const others = more.get(n);
+      if (!others) more.set(n, [region]);
+      else if (!others.includes(region)) others.push(region);
     },
   };
 };
@@ -691,6 +710,9 @@ export const createGround = (atlas, holders, stored = {}) => {
     if (band.west < 0) paint(bandOf(from, to, breadth, measure, X_TURN), want, changed, painted, edge);
     if (band.east > X_TURN) paint(bandOf(from, to, breadth, measure, -X_TURN), want, changed, painted, edge);
   };
+  // (What a speck search has seen, and what the evening's look for ground shut in has tried: speckFrom, shutToday.)
+  const speckSeen = pairMarks(() => s.t.cap);
+  const shutTried = pairMarks(() => s.t.cap);
   // Whether a leaf, or a node it was halved from today, lay partly under the edge of a painter's band today (`edge`), as
   // a test kept while neither the tree's halving nor the edge changes (a look for specks after a band): each node's
   // answer once, and its parents' with it, as the leaves round a speck ask of the same few nodes above them. (Kept by
@@ -740,7 +762,8 @@ export const createGround = (atlas, holders, stored = {}) => {
   const speckFrom = (first, region, takes, mine, edge) => {
     const least = paintDepth - SPECK_DEPTH_UNDER;
     const speck = [{ n: first, region }];
-    const seen = pairSet();
+    const seen = speckSeen;
+    seen.begin();
     seen.add(first, region);
     let shut = true;
     // (Every leaf of it under a band's edge today.)
@@ -815,7 +838,8 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
     }
     const found = [];
-    const tried = pairSet();
+    const tried = shutTried;
+    tried.begin();
     // (Who is hostile to whom, asked of the same few names over and over: each pair once.)
     const foes = new Map();
     const foe = (one, other) => {
