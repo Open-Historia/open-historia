@@ -12,7 +12,7 @@
 use crate::bintree::{MIXED, ROOTS, SEA, Tree, World};
 use crate::num::{floor, max3, min, min3};
 use crate::project::X_TURN;
-use std::collections::HashMap;
+use crate::fast::HashMap;
 
 pub const QUIET_UNITS: f64 = 32768.0;
 const QUIET_COLS: f64 = X_TURN / QUIET_UNITS;
@@ -48,7 +48,7 @@ pub struct Quiet {
 
 impl Default for Quiet {
     fn default() -> Quiet {
-        Quiet { moves: 1, all_moved: 0, moved_at: HashMap::new(), block_moved_at: HashMap::new(), looks: 1, kept: HashMap::new(), asked: 0.0, found: 0.0, read: 0.0, stack: Vec::new(), regions: Vec::new(), scratch: Vec::new() }
+        Quiet { moves: 1, all_moved: 0, moved_at: HashMap::default(), block_moved_at: HashMap::default(), looks: 1, kept: HashMap::default(), asked: 0.0, found: 0.0, read: 0.0, stack: Vec::new(), regions: Vec::new(), scratch: Vec::new() }
     }
 }
 

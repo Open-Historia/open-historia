@@ -20,7 +20,7 @@ use crate::quiet::Quiet;
 use crate::globe::{Measure, home_lng};
 use crate::num::{floor, max, max3, min, min3, round, sqrt};
 use crate::project::{X_TURN, km_per_unit_on, to_lat, to_lng, to_x, to_y};
-use std::collections::{HashMap, HashSet};
+use crate::fast::{HashMap, HashSet};
 
 // ---- a band as the flat world has it ---------------------------------------------------------------------------------
 
@@ -329,10 +329,10 @@ impl Ground {
         Ground {
             tree: world.base_tree(),
             names: vec![0],
-            codes: HashMap::new(),
+            codes: HashMap::default(),
             base,
             pending: Ordered::default(),
-            edges: HashMap::new(),
+            edges: HashMap::default(),
             today_laid: Vec::new(),
             clock: 0,
             trial,
@@ -345,7 +345,7 @@ impl Ground {
             speck_seen: PairMarks::default(),
             speck: Vec::new(),
             quiet: Quiet::default(),
-            evening: HashMap::new(),
+            evening: HashMap::default(),
             gave: 0,
             last_leaf: -1,
         }
@@ -354,7 +354,7 @@ impl Ground {
     /// A ground on a tree given whole (a copy of a war made on another's tree, or one read back): `names` its holds'
     /// owners.
     pub fn of_tree(tree: Tree, names: Vec<u32>, base: Vec<u32>, trial: bool) -> Ground {
-        let mut codes = HashMap::new();
+        let mut codes = HashMap::default();
         for (code, owner) in names.iter().enumerate() {
             if code > 0 {
                 codes.insert(*owner, code as u16);
@@ -366,7 +366,7 @@ impl Ground {
             codes,
             base,
             pending: Ordered::default(),
-            edges: HashMap::new(),
+            edges: HashMap::default(),
             today_laid: Vec::new(),
             clock: 0,
             trial,
@@ -379,7 +379,7 @@ impl Ground {
             speck_seen: PairMarks::default(),
             speck: Vec::new(),
             quiet: Quiet::default(),
-            evening: HashMap::new(),
+            evening: HashMap::default(),
             gave: 0,
             last_leaf: -1,
         }
@@ -671,7 +671,7 @@ impl Ground {
     /// Specks: ground a painter may take that the day's bands left shut in by his own ground on every side, every
     /// leaf of it partly under the edge of one of them, is his. Looked for beside the leaves just painted.
     fn close_specks(&mut self, world: &mut World, want: &Want) {
-        let mut tried: HashSet<i32> = HashSet::new();
+        let mut tried: HashSet<i32> = HashSet::default();
         let mut regions: Vec<u16> = Vec::new();
         let code = want.code;
         let on_edge = |ground: &Ground, n: i32| ground.on_edge(code, n);
@@ -1397,7 +1397,7 @@ impl Ground {
             }
             // (Ground painted this morning that is its holder's in the records again: each leaf of it now.)
             if !was.codes.is_empty() {
-                let mut seen: HashSet<i32> = HashSet::new();
+                let mut seen: HashSet<i32> = HashSet::default();
                 let mut stack: Vec<i32> = Vec::new();
                 for at in 0..was.codes.len() {
                     if self.names[was.holds[at] as usize] == base {
@@ -1744,7 +1744,7 @@ impl Measured<'_> {
         let count = places.len() / 2;
         let spacing = sqrt(self.area_km2 / max(1.0, count as f64));
         let spacing = if spacing == 0.0 || spacing.is_nan() { 1.0 } else { spacing };
-        let mut filed: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        let mut filed: HashMap<(i64, i64), Vec<usize>> = HashMap::default();
         for at in 0..count {
             let key = (floor((home_lng(places[at * 2] - places[0]) * self.kx) / spacing) as i64, floor(((places[at * 2 + 1] - places[1]) * self.ky) / spacing) as i64);
             filed.entry(key).or_default().push(at);
@@ -1787,7 +1787,7 @@ impl Ground {
             }
         }
         let mut bounded = narrow || !rivals.is_empty();
-        let (filed, spacing) = if narrow { (HashMap::new(), 1.0) } else { measured.filed() };
+        let (filed, spacing) = if narrow { (HashMap::default(), 1.0) } else { measured.filed() };
         let closed = |lng: f64, lat: f64| -> bool {
             match within {
                 Some(within) if narrow => within.holds(lng, lat),
@@ -1817,9 +1817,9 @@ impl Ground {
             }
             false
         };
-        let mut reaches: HashMap<i32, bool> = HashMap::new();
+        let mut reaches: HashMap<i32, bool> = HashMap::default();
         let flood_from = |ground: &mut Ground, world: &mut World, bounded: bool, reaches: &mut HashMap<i32, bool>| -> Vec<i32> {
-            let mut seen: HashSet<i32> = HashSet::new();
+            let mut seen: HashSet<i32> = HashSet::default();
             let mut out: Vec<i32> = Vec::new();
             let mut consider = |ground: &mut Ground, world: &mut World, n: i32, out: &mut Vec<i32>| {
                 if n < 0 || !seen.insert(n) {

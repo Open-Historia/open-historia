@@ -7,7 +7,7 @@
 
 use crate::globe::{EARTH_KM, KM_PER_DEGREE, Measure, RAD, cosine_of_degrees, plane_y, sine_of_degrees, unwrap_lng};
 use crate::num::{floor, max, min, round, sqrt};
-use std::collections::HashMap;
+use crate::fast::HashMap;
 
 pub struct Ring {
     pub xs: Vec<f64>,
@@ -328,7 +328,7 @@ impl Places {
         }
         let filed = Filed::new(&shapes);
         let one_turn = shapes_of.iter().map(|(first, last)| measure.flat || shapes[*first as usize..*last as usize].iter().all(|shape| shape.west >= -180.0 && shape.east <= 180.0)).collect();
-        Places { shapes, shapes_of, regions: count, measure, one_turn, filed, blocks: HashMap::new(), splits: 0, met: vec![0; count], looks: 0, stack: Vec::with_capacity(64) }
+        Places { shapes, shapes_of, regions: count, measure, one_turn, filed, blocks: HashMap::default(), splits: 0, met: vec![0; count], looks: 0, stack: Vec::with_capacity(64) }
     }
 
     fn square_region(&mut self, x0: f64, y0: f64, size: f64) -> i32 {
@@ -379,7 +379,7 @@ impl Places {
                 self.blocks.clear();
                 self.splits = 0;
             }
-            self.blocks.insert(key, Block { squares: vec![UNKNOWN; 1024], split: HashMap::new() });
+            self.blocks.insert(key, Block { squares: vec![UNKNOWN; 1024], split: HashMap::default() });
         }
         let at = ((col - block_col * BLOCK_SQUARES) + (row - block_row * BLOCK_SQUARES) * BLOCK_SQUARES) as usize;
         let mut whole = self.blocks.get(&key).unwrap().squares[at];

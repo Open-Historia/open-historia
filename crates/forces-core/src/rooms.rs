@@ -8,7 +8,7 @@ use crate::bintree::{MIXED, ROOTS, SEA, World};
 use crate::ground::{Ground, off_stretch, turn_of};
 use crate::num::{ceil, floor, max, max3, min, min3, sqrt};
 use crate::project::{X_TURN, km_per_unit_on, to_lat, to_lng};
-use std::collections::{HashMap, HashSet};
+use crate::fast::{HashMap, HashSet};
 
 /// Who is on whose side, by owners' numbers: [one * owners + other], 1 or 0.
 pub struct Sides<'a> {
@@ -361,11 +361,11 @@ impl Ground {
         if laid.is_empty() || !(half > 0.0) {
             return found;
         }
-        let mut look = Look { sides, half, holder: 0, walls: HashMap::new(), deep_kept: HashMap::new(), regions: Vec::new(), borders: Vec::new(), below: Vec::new(), stack: Vec::new() };
-        let mut room_of: HashMap<i32, i32> = HashMap::new();
-        let mut taken: HashSet<i32> = HashSet::new();
+        let mut look = Look { sides, half, holder: 0, walls: HashMap::default(), deep_kept: HashMap::default(), regions: Vec::new(), borders: Vec::new(), below: Vec::new(), stack: Vec::new() };
+        let mut room_of: HashMap<i32, i32> = HashMap::default();
+        let mut taken: HashSet<i32> = HashSet::default();
         // The seeds: the holder's ground beside what each painter painted today, a holder's together, in the order found.
-        let mut seeded: HashSet<i32> = HashSet::new();
+        let mut seeded: HashSet<i32> = HashSet::default();
         let mut groups: Vec<(u32, i32, Vec<(i32, u16)>)> = Vec::new();
         let mut leaves: Vec<i32> = Vec::new();
         let mut index = 0;
@@ -408,7 +408,7 @@ impl Ground {
             look.walls.clear();
             look.deep_kept.clear();
             let mut near: Vec<i32> = Vec::new();
-            let mut origin: HashMap<i32, (f64, f64, u16, f64)> = HashMap::new();
+            let mut origin: HashMap<i32, (f64, f64, u16, f64)> = HashMap::default();
             for &(seed, painter) in &seeds {
                 let at = self.middle_of(seed);
                 near.push(seed);
@@ -452,7 +452,7 @@ impl Ground {
                 }
                 // The room: deep leaves joined to it, till the way out is reached, or ground known open.
                 let mut room = vec![core];
-                let mut in_room: HashSet<i32> = HashSet::new();
+                let mut in_room: HashSet<i32> = HashSet::default();
                 in_room.insert(core);
                 let mut room_km2 = self.leaf_km2(world, core);
                 let mut open = false;
@@ -521,7 +521,7 @@ impl Ground {
                             continue;
                         }
                         let mut shut = vec![first];
-                        let mut seen: HashSet<i32> = HashSet::new();
+                        let mut seen: HashSet<i32> = HashSet::default();
                         seen.insert(first);
                         let mut closed = true;
                         let mut at2 = 0;

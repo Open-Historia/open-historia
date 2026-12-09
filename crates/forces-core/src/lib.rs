@@ -15,6 +15,7 @@
 //   ground    a band painted into the tree, a claim, the evening            (forces/ground.js, in part)
 //   quiet     the squares of the world nobody's troops changed              (forces/ground.js, quiet ground)
 //   record    a recorded run as numbers, and the same run made again
+//   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
 // The same on every machine: IEEE doubles with + - * / and the square root only, whole
@@ -26,6 +27,7 @@
 #![allow(clippy::approx_constant, clippy::too_many_arguments, clippy::neg_cmp_op_on_partial_ord, clippy::manual_range_contains, clippy::manual_clamp, clippy::needless_range_loop, clippy::should_implement_trait, clippy::type_complexity, clippy::collapsible_if, clippy::collapsible_else_if, clippy::manual_is_multiple_of, clippy::manual_slice_size_calculation, clippy::chunks_exact_to_as_chunks)]
 
 pub mod bintree;
+pub mod fast;
 pub mod ffi;
 pub mod globe;
 pub mod ground;

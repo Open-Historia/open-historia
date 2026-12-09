@@ -12,7 +12,7 @@ use crate::globe::unwrap_lng;
 use crate::ground::{Ground, off_stretch, turn_of};
 use crate::num::{floor, max, max3, min, min3, round, sqrt};
 use crate::project::{to_lat, to_lng, to_x, to_y};
-use std::collections::{HashMap, HashSet};
+use crate::fast::{HashMap, HashSet};
 
 const PLACE_NEAR_STEPS: i64 = 8;
 const FILE_KM: f64 = 5.0;
@@ -267,7 +267,7 @@ impl OldRegion {
             let count = places.len() / 2;
             let spacing = sqrt(self.area_km2 / max(1.0, count as f64));
             let spacing = if spacing == 0.0 || spacing.is_nan() { 1.0 } else { spacing };
-            let mut filed: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+            let mut filed: HashMap<(i64, i64), Vec<usize>> = HashMap::default();
             for at in 0..count {
                 let key = (floor((self.across(places[at * 2] - places[0]) * self.kx) / spacing) as i64, floor(((places[at * 2 + 1] - places[1]) * self.ky) / spacing) as i64);
                 filed.entry(key).or_default().push(at);
@@ -368,7 +368,7 @@ impl OldRegion {
             Wide::Fill { seq, from, places, .. } => (*seq, from.clone(), places.clone()),
             _ => return,
         };
-        let mut rivals = HashSet::new();
+        let mut rivals = HashSet::default();
         for place in 0..self.places.len() / 2 {
             if places.contains(&place) {
                 continue;
@@ -701,7 +701,7 @@ pub fn read_region(world: &World, region: u16, places: Vec<f64>, kx: f64, ky: f6
                     continue;
                 }
                 let inside = if rings.is_empty() { None } else { Some(Outline::new(&rings)) };
-                let mut held = HashSet::new();
+                let mut held = HashSet::default();
                 for place in 0..old.places.len() / 2 {
                     if inside.as_ref().is_some_and(|inside| inside.inside(old.in_turn(old.places[place * 2]), old.places[place * 2 + 1])) {
                         held.insert(place);
@@ -716,7 +716,7 @@ pub fn read_region(world: &World, region: u16, places: Vec<f64>, kx: f64, ky: f6
                 seq += 1;
             }
             OldRow::Fill { o, from, at, rings } => {
-                let mut places = HashSet::new();
+                let mut places = HashSet::default();
                 let mut index = 0;
                 while index + 1 < at.len() {
                     let place = old.place_near(at[index], at[index + 1], None::<fn(usize) -> bool>);

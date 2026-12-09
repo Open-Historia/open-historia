@@ -14,7 +14,7 @@
 use crate::num::{floor, max, max3, min, min3, round};
 use crate::places::Places;
 use crate::project::{COLS, ROWS, SIDE, X_MOST, Y_MOST, flat, to_lat, to_lng, to_x, to_y};
-use std::collections::HashMap;
+use crate::fast::HashMap;
 
 pub const SEA: u16 = 0xffff;
 pub const MIXED: u8 = 1;
@@ -102,7 +102,7 @@ impl World {
     pub fn new(places: Places) -> World {
         let count = places.regions;
         let flat = places.measure.flat;
-        let mut seen: HashMap<((i64, i64), (i64, i64)), (Vec<u32>, (i64, i64))> = HashMap::new();
+        let mut seen: HashMap<((i64, i64), (i64, i64)), (Vec<u32>, (i64, i64))> = HashMap::default();
         let mut x0 = Vec::new();
         let mut y0 = Vec::new();
         let mut x1 = Vec::new();
@@ -176,7 +176,7 @@ impl World {
         }
         drop(seen);
         let edge_count = side_a.len();
-        let mut grid: HashMap<i64, Vec<i32>> = HashMap::new();
+        let mut grid: HashMap<i64, Vec<i32>> = HashMap::default();
         for edge in 0..edge_count {
             let gx0 = floor(min(x0[edge], x1[edge]) / GRID);
             let gx1 = floor(max(x0[edge], x1[edge]) / GRID);
@@ -194,7 +194,7 @@ impl World {
                 gy += 1.0;
             }
         }
-        World { places, count, flat, x0, y0, x1, y1, a: side_a, b: side_b, left_a, left_b, inner, edge_count, grid, boxes: vec![None; count], by_region: None, met: vec![0; edge_count], looks: 0, base: None, parts: HashMap::new(), corners: HashMap::new(), pieces: Vec::new() }
+        World { places, count, flat, x0, y0, x1, y1, a: side_a, b: side_b, left_a, left_b, inner, edge_count, grid, boxes: vec![None; count], by_region: None, met: vec![0; edge_count], looks: 0, base: None, parts: HashMap::default(), corners: HashMap::default(), pieces: Vec::new() }
     }
 
     #[inline]
@@ -653,7 +653,7 @@ impl Tree {
             flag: Vec::new(),
             region_cells: vec![0; count],
             held: vec![Vec::new(); count],
-            side: HashMap::new(),
+            side: HashMap::default(),
             sides: vec![0; count],
             cut: vec![false; count],
             stamps: vec![0; count],
