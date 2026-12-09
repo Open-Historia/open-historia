@@ -33,7 +33,6 @@ import { diffGameDays } from "../../runtime/gameDates.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
 import { airWorth, landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { fliesAsAircraft } from "../../runtime/strikes.js";
-import { storyBomb } from "../../runtime/forces/air.js";
 import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
@@ -222,7 +221,7 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
       const order = readForceOrder(line);
       if (order) moments.push({ day, order, ...(commanders.has(nameKey(order.country)) ? { commander: nameKey(order.country) } : {}) });
     }
-    // The strikes it tells of by aircraft are flown, on its day, by its wings that reach the place (forces/air.js storyBomb).
+    // The strikes it tells of by aircraft are flown, on its day, by its wings that reach the place (forces/air.js storyBomb, through the run's door for strikes: forces/strikeFire.js).
     for (const strike of decodeEventStrikes(impacts.strikes, event?.id)) {
       if (strike.problem || !fliesAsAircraft(strike.weapon)) continue;
       moments.push({ day, bomb: { owner: strike.side, target: strike.objective, count: strike.count, ref: `${clean(event?.id)}|${strike.id}` } });
@@ -510,12 +509,9 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
         if (moment.wars) run.setWars(warsOf(moment.wars));
         if (moment.holder) run.setHolder(moment.holder.regionId, moment.holder);
         if (moment.posture) lean(run, moment.posture.owner, moment.posture.posture, day);
-        if (moment.bomb) {
-          alone(() => {
-            const place = placeOf(run, moment.bomb.target, moment.bomb.owner);
-            storyBomb(run, { ...moment.bomb, place });
-          }, () => null);
-        }
+        // (A strike the story tells of by aircraft is an order of the day's like any strike from outside: the run flies
+        // it this morning by the country's wings that reach the place, runtime/forces/strikeFire.js.)
+        if (moment.bomb) run.strikes.push({ by: moment.bomb.owner, place: clean(moment.bomb.target), fly: Math.max(1, Math.round(Number(moment.bomb.count) || 1)), day, ref: clean(moment.bomb.ref) });
         if (moment.order) {
           const came = carry(run, day, moment.order, moment.commander ?? "");
           run.storyOrders.push({ day, line: forceOrderWords(moment.order), ...came, ...(moment.commander ? { player: true } : {}) });

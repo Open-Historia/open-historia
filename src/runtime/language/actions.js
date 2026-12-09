@@ -14,10 +14,15 @@
 //                           laid down in its owner's yards nearest it; in a game still on
 //                           an older save's battlefields, the list the engine carries
 //                           over once (world.formerUnits)
-//   damageUnitsNear         air wings' strength lowered (an army or a fleet is the forces
-//                           engine's, never in world.units), the same door (its "strength" op,
-//                           which destroys a unit left with none): what a mod's strike
-//                           does where it lands
+//   damageUnitsNear         air wings' strength lowered, the same door (its "strength" op,
+//                           which destroys a unit left with none); the armies and fleets
+//                           near the place, the forces engine's, struck through its own door:
+//                           a strike order written into the world's forces (forces/
+//                           strikeOrders.js queueStrike), which the next run carries out on
+//                           its first morning by the engine's own rules (forces/strikeFire.js).
+//                           What a mod's strike does where it lands
+//   strikeForces            a strike order on armies, fleets or both, by a unit's name, a
+//                           region's or a country's, through the same door
 //   dissolveCountry         gameState.js dissolvePolity (the one door a country falls by)
 //   startWar, endWar        the war ledger: nativeWarLedger.js applyWarUpdates, and the
 //                           war's outcome: warEndings.js recordWarEndings
@@ -62,6 +67,7 @@ import { statMeasure, statValueOf } from "../projectEngine.js";
 import { appendProgramLog, readModStat, writeModStat } from "./ledgers.js";
 import { LAND_KINDS } from "../forces/constants.js";
 import { normalizeForces, withFormations } from "../forces/state.js";
+import { STRIKE_DAYS_MOST, STRIKE_HITS, STRIKE_POWER_MOST, STRIKE_UNITS_MOST, queueStrike } from "../forces/strikeOrders.js";
 import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../unitTypes.js";
 import { WRITE_OPS } from "./vocabulary.js";
 import { MOST_MESSAGES_PER_BATCH, MOST_UI_PER_BATCH } from "./programEngine.js";
@@ -139,6 +145,39 @@ const settleFigure = (path, measure, current, value) => {
 const statPatch = (path, value) => {
   const [head, key] = path.split(".");
   return head === "stability" ? { stability: value } : { [head]: { [key]: value } };
+};
+
+// --- Strikes on armies and fleets ---------------------------------------------------
+
+// A strike order written into the world's forces through the engine's door (forces/strikeOrders.js queueStrike):
+// the next run carries it out. Never applied here: armies and fleets change only inside a run.
+const queueForcesStrike = (world, order) => {
+  const done = queueStrike(normalizeForces(world.forces), order, { normalize: normalizeForces });
+  return done.forces ? { world: { ...world, forces: done.forces } } : refuse(done.refused);
+};
+
+// What a strike's target names, as the mod wrote it: a formation's or a fleet's name, a region's, a
+// country's; "unit: X", "region: X" or "country: X" where a name is several of them (a plain name
+// is a unit's first, then a region's, then a country's). The order's target fields, or null.
+const strikeTargetOf = (world, written, context) => {
+  const text = clean(written, 160);
+  const tagged = text.match(/^(unit|region|country)\s*:\s*(.+)$/i);
+  const kind = tagged ? tagged[1].toLowerCase() : "";
+  const name = tagged ? clean(tagged[2]) : text;
+  if (!name) return null;
+  const forces = normalizeForces(world.forces);
+  if (!kind || kind === "unit") {
+    const units = [...forces.formations, ...forces.fleets].filter((unit) => fold(unit?.name) === fold(name)).map((unit) => unit.id).slice(0, STRIKE_UNITS_MOST);
+    if (units.length) return [{ units }];
+    if (kind) return null;
+  }
+  if (!kind || kind === "region") {
+    const rows = regionsNamed(context.regionCatalog, name);
+    if (rows.length) return rows.slice(0, 4).map((row) => ({ place: clean(row.id) }));
+    if (kind) return null;
+  }
+  const owner = knownCountry(world, name, context);
+  return owner ? [{ of: owner }] : null;
 };
 
 // --- The actions -------------------------------------------------------------------
@@ -248,8 +287,9 @@ const ACTIONS = {
     return list(next.units).some((unit) => made.has(unit?.id)) ? { world: next } : refuse("not-raised");
   },
 
-  // Every unit within `km` of the place loses `by` points of strength; one left with none is
-  // destroyed (the door's own rule). Whose they are is no matter: a blast asks nobody.
+  // Every air wing within `km` of the place loses `by` points of strength; one left with none is
+  // destroyed (the door's own rule). The armies and fleets there are struck as time next passes
+  // (a strike order: queueForcesStrike). Whose they are is no matter: a blast asks nobody.
   damageUnitsNear: (world, { lat, lon, km, by }, context) => {
     const at = { lat: finite(lat), lng: finite(lon) };
     const loss = Math.max(0, Math.min(100, Math.round(finite(by) ?? 0)));
@@ -262,9 +302,36 @@ const ACTIONS = {
       .filter((entry) => entry.km <= reach)
       .sort((a, b) => a.km - b.km || String(a.unit.id).localeCompare(String(b.unit.id)))
       .slice(0, MOST_UNITS_DAMAGED);
-    if (!hit.length) return refuse("no-units");
     const unitOps = hit.map(({ unit }) => ({ op: "strength", unitId: String(unit.id), strength: Math.max(0, Number(unit.strength) - loss), note: clean(context.sourceName) }));
-    return { world: throughEventDoor(world, { unitOps }, context) };
+    const winged = hit.length ? throughEventDoor(world, { unitOps }, context) : world;
+    const struck = queueForcesStrike(winged, { ref: clean(context.sourceName), hits: "both", power: loss, at: [at.lng, at.lat], km: reach });
+    if (struck.world) return struck;
+    // (Wings hit and no army or fleet near: the wings' is done. A strike past the turn's cap is refused as such.)
+    if (hit.length && struck.refused === "no-units") return { world: winged };
+    return refuse(struck.refused);
+  },
+
+  // A strike on armies, fleets or both (`hits`), by a unit's name, a region's or a country's
+  // (strikeTargetOf), of `by` strength (1 to 100), struck by a country (`striker`, whose own are
+  // spared) or by nobody, `days` after time next begins to pass (0 to 30).
+  strikeForces: (world, { target, hits, by, striker, days }, context) => {
+    const kind = fold(hits);
+    if (!STRIKE_HITS.includes(kind)) return refuse("no-such-kind");
+    const power = Math.max(0, Math.min(STRIKE_POWER_MOST, Math.round(finite(by) ?? 0)));
+    if (!power) return refuse("no-change");
+    const who = striker ? knownCountry(world, striker, context) : "";
+    if (striker && !who) return refuse("no-country");
+    const targets = strikeTargetOf(world, target, context);
+    if (!targets) return refuse("no-target");
+    const day = Math.max(0, Math.min(STRIKE_DAYS_MOST, Math.round(finite(days) ?? 0)));
+    let next = world;
+    let refused = "";
+    for (const aimed of targets) {
+      const done = queueForcesStrike(next, { by: who, ref: clean(context.sourceName), hits: kind, power, day, ...aimed });
+      if (done.world) next = done.world;
+      else refused = refused || done.refused;
+    }
+    return next === world ? refuse(refused || "no-units") : { world: next };
   },
 
   dissolveCountry: (world, { country, heir }, context) => {

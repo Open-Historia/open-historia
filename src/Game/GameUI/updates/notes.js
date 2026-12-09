@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Mods' strikes reach armies and fleets through the war engine's own rules (2026-12-08).
+    id: "2026-12-mod-strikes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Mods can strike armies and fleets",
+        items: [
+          "A mod's strike now hits the armies and fleets where it lands, not only air wings, when time next passes.",
+          "Mods can strike the armies, the fleets or both of a unit, a region or a country, now or some days later.",
+          "Strikes follow the war's own rules: troops dug in lose less, worn-down troops fall back, and wrecked fleets sink.",
+        ],
+      },
+    ],
+  },
+  {
     // The fixes from the review of the whole war engine (2026-12-08): what a player would notice of them.
     id: "2026-12-war-engine-fixes",
     kind: "minor",

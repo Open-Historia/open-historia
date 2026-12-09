@@ -94,10 +94,15 @@ so it does not affect achievements.
 **Strikes.** "fly a strike from … to … in … seconds" sends a bright dot with a trail across the
 map and leaves a ring where it lands; the script waits until it lands. What the strike does is up
 to your mod: the usual way is "tell the game …" right after it, and in the mod's own program "when
-this mod's sprites send a message" with actions such as "air wings within … km of latitude …
-longitude … lose … strength" (found under **Actions**; a wing left with no strength is destroyed;
-armies and fleets are not reached), a change of a figure, or an event. Those actions change the
-world, so they count for achievements like any other.
+this mod's sprites send a message" with actions such as "units within … km of latitude …
+longitude … lose … strength" (found under **Actions**: air wings there lose it at once, and a wing
+left with no strength is destroyed; the armies and fleets there are struck when time next passes),
+"strike the … of … for … strength, by …, in … days" (the armies, the fleets or both of a unit, a
+region or a country; write "unit: …", "region: …" or "country: …" when a name is more than one of
+them; the country striking, if you name one, never hits its own), a change of a figure, or an
+event. A strike on armies and fleets follows the war's own rules: an army dug in loses half, one
+worn down breaks and falls back, and a fleet worn to nothing sinks. At most 24 strikes wait at once.
+Those actions change the world, so they count for achievements like any other.
 
 **Copy and paste.** Select a block and press Ctrl+C (Cmd+C on a Mac) to copy it with everything
 inside and under it, Ctrl+X to cut, and Ctrl+V to paste. The same is in the right-click menu (Copy

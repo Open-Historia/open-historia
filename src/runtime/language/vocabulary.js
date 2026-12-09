@@ -98,7 +98,7 @@ export const PICKS = Object.freeze([
   "country", "region", "stat", "unitType", "treatyType", "relationStatus", "spyStatus",
   "projectStatus", "structureFamily", "difficulty", "group", "achievement", "warResult",
   "eventTag", "eventImportance", "puppetStatus", "puppetKind", "treatyAnswer", "peaceAnswer",
-  "spyChange", "treatyEnd", "playerRole", "polityEnd", "date", "statementAudience",
+  "spyChange", "treatyEnd", "playerRole", "polityEnd", "date", "statementAudience", "strikeHits",
   // The events, mods and their words.
   "scriptedEvent", "modStat", "panel", "panelButton",
   // A mod's stage and interface: its sprites (and "edge", "mouse"), their
@@ -380,9 +380,16 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   // Forces.
   addUnits: { args: { country: COUNTRY, unitType: arg("text", { pick: "unitType" }), count: NUM, region: arg("text", { pick: "region", optional: true }) }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
   // Every air wing within `km` of a place (500 at most; the twelve nearest) loses `by` points of its
-  // strength (1 to 100); one left with none is destroyed. What a mod's strike does where it lands.
-  // Armies and fleets are the forces engine's, which has no such door: they are not reached.
+  // strength (1 to 100); one left with none is destroyed. The armies and fleets within `km` are
+  // struck as time next passes, through the forces engine's own door (forces/strikeOrders.js): the
+  // same strength off each army (half for one dug in), and off each fleet over its toughness. What a
+  // mod's strike does where it lands.
   damageUnitsNear: { args: { lat: NUM, lon: NUM, km: NUM, by: NUM }, lists: [], kinds: MOD_ONLY, writes: true },
+  // A strike on armies, fleets or both (`hits`) as time next passes (`days` later, 0 to 30): by a
+  // unit's name, a region's or a country's ("unit: X", "region: X", "country: X" where a name is
+  // several), of `by` strength (1 to 100), struck by a country whose own are spared, or by nobody.
+  // At most 24 wait at once.
+  strikeForces: { args: { target: TXT, hits: arg("text", { pick: "strikeHits" }), by: NUM, striker: OPTIONAL_COUNTRY, days: arg("number", { optional: true }) }, lists: [], kinds: MOD_ONLY, writes: true },
   // The mod's own figures: shown in the country panel, read by nothing else.
   setModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), to: NUM }, lists: [], kinds: Object.freeze(["mod"]) },
   changeModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), by: NUM }, lists: [], kinds: Object.freeze(["mod"]) },

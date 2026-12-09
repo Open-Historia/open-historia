@@ -142,6 +142,7 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
   statementAudience: domestic, foreign-public, worldwide, institution
+  strikeHits: armies, fleets, both
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
@@ -346,6 +347,7 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
   statementAudience: domestic, foreign-public, worldwide, institution
+  strikeHits: armies, fleets, both
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
@@ -374,7 +376,7 @@ BUDGET: at most 24 scripts, 32 variables, 1200 values and steps in all, nesting 
 
 ```text
 LANGUAGE REFERENCE — MOD PROGRAMS
-A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also send the mod's sprites a message (sendToStage, heard there as 'game message') and hear them (when stage message). sendToMods(text) sends a text to every OTHER mod of the game, which hear it as 'when mod message (m)' with m.from (the sending mod's name) and m.text; it changes nothing by itself. For what a strike of the mod's sprites does where it lands: damageUnitsNear(lat, lon, km, by) takes strength off every air wing near a place (armies and fleets are not reached).
+A MOD program runs in every game that uses the mod. It may read the world, keep variables and the mod's own figures (modStat, setModStat, changeModStat, shown in the country panel), answer its panel buttons, talk to the player, and change the world through the actions below. A mod whose programs use any action that changes the world means the games using it earn none of the game's own achievements. Effects of one run land together when the run ends. It may also send the mod's sprites a message (sendToStage, heard there as 'game message') and hear them (when stage message). sendToMods(text) sends a text to every OTHER mod of the game, which hear it as 'when mod message (m)' with m.from (the sending mod's name) and m.text; it changes nothing by itself. For what a strike of the mod's sprites does where it lands: damageUnitsNear(lat, lon, km, by) takes strength off every air wing near a place at once, and the armies and fleets near it are struck as time next passes, by the war's own rules (an army dug in loses half; one worn down breaks and falls back; a fleet worn to nothing goes down). strikeForces(target, hits, by, striker, days) strikes the armies, the fleets or both (hits: armies|fleets|both) of a unit by its name, of a region or of a country ("unit: X", "region: X" or "country: X" where a name is several), for by strength (1 to 100), struck by a country whose own are spared (or by nobody), days after time next begins to pass (0 to 30); at most 24 strikes wait at once, and one at nothing that is there is refused.
 
 TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
   // a comment (kept)
@@ -542,7 +544,8 @@ ACTIONS (steps written as calls):
   endTreaty(type: treatyType name, a: country, b: country): end type between a and b [changes the world]
   changeRelation(a: country, b: country, by: number): change relations between a and b by by [changes the world]
   addUnits(country: country, unitType: unitType name, count: number, region: region?): raise count unitType units for country in region [changes the world]
-  damageUnitsNear(lat: number, lon: number, km: number, by: number): air wings within km km of latitude lat longitude lon lose by strength [changes the world]
+  damageUnitsNear(lat: number, lon: number, km: number, by: number): units within km km of latitude lat longitude lon lose by strength [changes the world]
+  strikeForces(target: text, hits: strikeHits name, by: number, striker: country?, days: number?): strike the hits of target for by strength, by striker, in days days [changes the world]
   setModStat(country: country, stat: modStat name, to: number): set this mod's stat of country to to
   changeModStat(country: country, stat: modStat name, by: number): change this mod's stat of country by by
   sendToStage(text: text): tell this mod's sprites text
@@ -563,6 +566,7 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
   statementAudience: domestic, foreign-public, worldwide, institution
+  strikeHits: armies, fleets, both
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
@@ -843,6 +847,7 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
   statementAudience: domestic, foreign-public, worldwide, institution
+  strikeHits: armies, fleets, both
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison

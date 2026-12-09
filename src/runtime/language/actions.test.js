@@ -121,7 +121,8 @@ test("forces: units raised through the event door, beside the country's own", ()
 });
 
 test("a strike's blast: the air wings near a place lose strength through the event door, and one left with none is destroyed", () => {
-  // (An army or a fleet is the forces engine's, never in the world's list of units: a strike reaches the air wings.)
+  // (An army or a fleet is the forces engine's, never in the world's list of units: a strike reaches them through the
+  // engine's own door as time passes, strikes.test.js. Here, the air wings at once.)
   const world = { ...baseWorld(), units: [
     { id: "u1", name: "1st Wing", type: "air", ownerCode: "France", lng: 2.3, lat: 48.8, strength: 100, status: "idle" },
     { id: "u2", name: "2nd Wing", type: "air", ownerCode: "Spain", lng: 2.6, lat: 48.9, strength: 30, status: "idle" },
