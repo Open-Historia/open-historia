@@ -1910,3 +1910,67 @@ pub unsafe extern "C" fn fc_stand_apart(taking: *mut Taking, session: *mut Sessi
     }
     out.len()
 }
+
+// ---- the way overland (route.rs) ------------------------------------------------------------------------------------
+
+/// What each region's ground makes of a kilometre marched (route.rs; march.js): room for one a region, to be written in
+/// place, good until the next call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_taking_weights(taking: *mut Taking, count: usize) -> *mut f64 {
+    let weights = &mut unsafe { &mut *taking }.weights;
+    weights.clear();
+    weights.resize(count, 1.0);
+    weights.as_mut_ptr()
+}
+
+/// The way overland from one place to another (route.rs find_route; atlas.js findRoute), on a taking's measure and a
+/// map: `numbers` [from lng, lat, its region (or -1), to lng, lat, its region (or -1), what it may go into (0 all, 1
+/// `table`, 2 where an owner may stand, 3 where an owner's side holds the region and the region given), owner, falling
+/// back, trespassing, that region, straits (1 or 0), weighed (1 by the taking's weights, else 0), kept (1: a route kept
+/// with the map where its search's answers are today's, route.rs route_kept)]. fc_taking_numbers is [found (1 or 0), km,
+/// points, then each point's lng and lat, then each leg's region]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_find_route(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, numbers: *const f64, table: *const u8, table_length: usize) -> usize {
+    use crate::route::{Ask, Enter};
+    let taking = unsafe { &mut *taking };
+    let world = &mut unsafe { &mut *world }.world;
+    let n = unsafe { list(numbers, 14) };
+    let rules = if rules.is_null() { None } else { Some(unsafe { &*rules }) };
+    let enter = match n[6] as i32 {
+        1 => Enter::Table(unsafe { list(table, table_length) }),
+        2 => Enter::Stands(n[7] as u32, n[8] == 1.0, n[9] == 1.0),
+        3 => Enter::Together(n[7] as u32, n[10] as i32),
+        _ => Enter::All,
+    };
+    let weights = if n[12] == 1.0 { Some(taking.weights.as_slice()) } else { None };
+    let mut ask = Ask::new(world, rules, enter, weights, n[11] == 1.0, &taking.measure);
+    let (from, to) = ([n[0], n[1]], [n[3], n[4]]);
+    let route = if n[13] == 1.0 { crate::route::route_kept(&mut ask, from, n[2] as i32, to, n[5] as i32) } else { crate::route::find_route(&mut ask, from, n[2] as i32, to, n[5] as i32) };
+    let out = &mut taking.numbers;
+    out.clear();
+    match route {
+        None => out.extend_from_slice(&[0.0, 0.0, 0.0]),
+        Some(route) => {
+            out.extend_from_slice(&[1.0, route.km, route.points.len() as f64]);
+            for point in &route.points {
+                out.extend_from_slice(point);
+            }
+            out.extend(route.regions.iter().map(|region| *region as f64));
+        }
+    }
+    out.len()
+}
+
+/// Whether a place lies in one given region (places.rs in_region; atlas.js inRegion): 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_in_region(world: *mut WorldHandle, region: i32, lng: f64, lat: f64) -> i32 {
+    (region >= 0 && unsafe { &mut *world }.world.places.in_region(region as usize, lng, lat)) as i32
+}
+
+/// Whether the straight way between two places of a region keeps to it (route.rs; atlas.js staysInside), on a taking's
+/// measure: 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_stays_inside(taking: *mut Taking, world: *mut WorldHandle, region: i32, a_lng: f64, a_lat: f64, b_lng: f64, b_lat: f64) -> i32 {
+    let measure = &unsafe { &*taking }.measure;
+    (unsafe { &mut *world }.world.stays_inside(measure, if region < 0 { usize::MAX } else { region as usize }, [a_lng, a_lat], [b_lng, b_lat])) as i32
+}

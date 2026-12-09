@@ -46,8 +46,11 @@ const VIEW_OF_SIDE: u32 = 0x8000_0000;
 pub struct Links {
     pub a: Vec<u32>,
     pub b: Vec<u32>,
-    /// Whether it is crossed at places along it (a land border with places: supply.js crossingsOf).
+    /// Whether it is crossed at places along it (a land border with places: supply.js crossingsOf), whether it is a land
+    /// border at all, and whether a strait.
     pub crossed: Vec<bool>,
+    pub land: Vec<bool>,
+    pub strait: Vec<bool>,
     pub gap: Vec<f64>,
     pub from: Vec<[f64; 2]>,
     pub to: Vec<[f64; 2]>,
@@ -59,19 +62,20 @@ pub struct Links {
 impl Links {
     /// The region across a link from one of its two (atlas.js acrossLink).
     #[inline]
-    fn across(&self, link: usize, region: u32) -> u32 {
+    pub fn across(&self, link: usize, region: u32) -> u32 {
         if self.a[link] == region { self.b[link] } else { self.a[link] }
     }
     /// A link's place on the side of one of its two regions (atlas.js linkPlace).
     #[inline]
-    fn place(&self, link: usize, region: u32) -> [f64; 2] {
+    pub fn place(&self, link: usize, region: u32) -> [f64; 2] {
         if self.a[link] == region { self.from[link] } else { self.to[link] }
     }
 }
 
 impl World {
     /// The map's links (worlds.js linkFacts): [regions, then each region's (links, then their numbers), links, then
-    /// each link's (a, b, crossed at places, gap, from lng, lat, to lng, lat, places, then each place's lng, lat)].
+    /// each link's (a, b, kind (1 crossed at places, plus 2 a land border, plus 4 a strait), gap, from lng, lat, to lng,
+    /// lat, places, then each place's lng, lat)].
     pub fn tell_links(&mut self, numbers: &[f64]) {
         let mut links = Links::default();
         let regions = numbers[0] as usize;
@@ -86,7 +90,10 @@ impl World {
         for _ in 0..count {
             links.a.push(numbers[at] as u32);
             links.b.push(numbers[at + 1] as u32);
-            links.crossed.push(numbers[at + 2] == 1.0);
+            let kind = numbers[at + 2] as u32;
+            links.crossed.push(kind & 1 == 1);
+            links.land.push(kind & 2 == 2);
+            links.strait.push(kind & 4 == 4);
             links.gap.push(numbers[at + 3]);
             links.from.push([numbers[at + 4], numbers[at + 5]]);
             links.to.push([numbers[at + 6], numbers[at + 7]]);
@@ -636,7 +643,7 @@ mod tests {
         let places = crate::places::Places::new(vec![Vec::new(), Vec::new()], Measure::PLAIN);
         let mut world = World::new(places);
         // Two regions, one land link crossed at two places.
-        world.tell_links(&[2.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 2.0, 3.0, 4.0, 5.0, 2.0, 2.0, 3.0, 2.5, 3.5]);
+        world.tell_links(&[2.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 3.0, 0.0, 2.0, 3.0, 4.0, 5.0, 2.0, 2.0, 3.0, 2.5, 3.5]);
         let links = &world.links;
         assert_eq!(links.of_region, vec![vec![0], vec![0]]);
         assert_eq!((links.a[0], links.b[0], links.crossed[0], links.gap[0]), (0, 1, true, 0.0));

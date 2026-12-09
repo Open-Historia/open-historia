@@ -29,9 +29,9 @@ export const regionFacts = (atlas) => {
   return out;
 };
 
-// The map's links as supply reads them (supply.rs tell_links): each region's links in order, then each link's two
-// regions, whether it is crossed at places along it (a land border's: supply.js crossingsOf), its gap, its two ends and
-// those places.
+// The map's links as supply and routes read them (supply.rs tell_links): each region's links in order, then each link's
+// two regions, its kind (1 crossed at places along it, a land border's with any: supply.js crossingsOf; plus 2 a land
+// border; plus 4 a strait), its gap, its two ends and those places.
 export const linkFacts = (atlas) => {
   const out = [atlas.regions.length];
   for (const record of atlas.regions) {
@@ -41,7 +41,7 @@ export const linkFacts = (atlas) => {
   out.push(atlas.links.length);
   for (const link of atlas.links) {
     const crossed = link.kind === "land" && Array.isArray(link.places) && link.places.length > 0;
-    out.push(link.a, link.b, crossed ? 1 : 0, link.gapKm, link.from[0], link.from[1], link.to[0], link.to[1], crossed ? link.places.length : 0);
+    out.push(link.a, link.b, (crossed ? 1 : 0) + (link.kind === "land" ? 2 : 0) + (link.kind === "strait" ? 4 : 0), link.gapKm, link.from[0], link.from[1], link.to[0], link.to[1], crossed ? link.places.length : 0);
     if (crossed) for (const place of link.places) out.push(place[0], place[1]);
   }
   return out;
@@ -57,4 +57,19 @@ export const worldOf = (atlas) => {
     worlds.set(atlas, made);
   }
   return made;
+};
+
+const PLAIN_MEASURE = {};
+const takings = new WeakMap();
+const letTakingsGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
+// (A taking of a measure's own, kept by the measure: what is worked out on a map's measure alone asks of it.)
+export const takingFor = (measure) => {
+  const key = measure ?? PLAIN_MEASURE;
+  let taking = takings.get(key);
+  if (!taking) {
+    taking = forcesCore().taking(measure);
+    takings.set(key, taking);
+    if (letTakingsGo && key !== PLAIN_MEASURE) letTakingsGo.register(key, taking.free);
+  }
+  return taking;
 };

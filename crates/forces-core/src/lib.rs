@@ -25,6 +25,7 @@
 //   narrow    narrow ground surrounded, read over a net                     (forces/taking.js narrowReader)
 //   surround  ground surrounded, read by the regions' own places            (forces/taking.js fillSurrounded, atlas.js samplesOf)
 //   apart     no two formations on one place                              (forces/separation.js placeApart, keepApart)
+//   route     the way overland from one place to another                  (forces/atlas.js findRoute)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
@@ -53,6 +54,7 @@ pub mod project;
 pub mod quiet;
 pub mod record;
 pub mod rooms;
+pub mod route;
 pub mod rules;
 pub mod sheet;
 pub mod supply;

@@ -711,6 +711,26 @@ const coreOf = (x) => {
           f64(where[4], numbers.length).set(numbers);
           return out(x.fc_stand_apart(handle, ground.handle, rules.handle, sheet, where[0], endings.length, where[1], others.length, where[2], byOffsets.length, where[3], byList.length, where[4]));
         },
+        // Whether the straight way between two places of a region keeps to it, on this taking's measure (route.rs).
+        staysInside: (world, region, a, b) => x.fc_stays_inside(handle, world.handle, region, a[0], a[1], b[0], b[1]) === 1,
+        // What each region's ground makes of a kilometre marched (route.rs), one a region, to be written in place.
+        weights: (count) => f64(x.fc_taking_weights(handle, count), count),
+        // The way overland from one place to another (route.rs; atlas.js findRoute) on a map (`world`): `numbers` as
+        // ffi.rs fc_find_route reads them, `table` 1 by region where it may go (or null). null, or { points, regions,
+        // km }.
+        findRoute: (world, rules, numbers, table = null) => {
+          const at = roomFor(numbers.length * 8 + (table ? table.length : 0) + 8);
+          f64(at, numbers.length).set(numbers);
+          if (table) u8(at + numbers.length * 8, table.length).set(table);
+          const length = x.fc_find_route(handle, world.handle, rules ? rules.handle : 0, at, table ? at + numbers.length * 8 : 0, table ? table.length : 0);
+          const raw = f64(x.fc_taking_numbers(handle), length);
+          if (raw[0] !== 1) return null;
+          const count = raw[2];
+          const points = [];
+          for (let k = 0; k < count; k += 1) points.push([raw[3 + k * 2], raw[4 + k * 2]]);
+          const regions = Array.from(raw.subarray(3 + count * 2, 3 + count * 2 + Math.max(0, count - 1)));
+          return { points, regions, km: raw[1] };
+        },
         free: () => x.fc_taking_free(handle),
       };
     },
@@ -896,6 +916,8 @@ const coreOf = (x) => {
           x.fc_world_regions(handle, at, numbers.length);
           x.fc_free(at, numbers.length * 8);
         },
+        // Whether a place lies in one given region.
+        inRegion: (region, lng, lat) => x.fc_in_region(handle, region, lng, lat) === 1,
         // The map's links as supply reads them (worlds.js linkFacts), once.
         tellLinks: (numbers) => {
           const at = x.fc_alloc(numbers.length * 8);

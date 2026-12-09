@@ -46,7 +46,6 @@
 //
 // Pure, and runs in bare node.
 
-import { findRoute } from "./atlas.js";
 import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, STARVED_PACE, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
 import { legsLeft } from "./conditions.js";
 import { drawFrom, kmApartAtLeast, kmBetween, pointBetween } from "./globe.js";
@@ -57,7 +56,8 @@ import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween } from "./works.js";
 import { ORDER_REASON_TEXTS } from "./orderWords.js";
-import { mayStandOn } from "./taking.js";
+import { worldOf } from "./core/worlds.js";
+import { mayStandOn, rulesFor } from "./taking.js";
 
 // A goal that has moved less than this keeps the way already found to it.
 const SAME_GOAL_KM = 4;
@@ -195,64 +195,30 @@ export const inContactAt = (run, troop, lng, lat) => {
   return found;
 };
 
-// (Whether it may go into each region, asked once a region of the search: a route's search comes to a region by each
-// of its borders.)
-// A route found is kept with the map, by where it was from and to, with every answer its search was given: whether the
-// formation might go into each region it asked of, and what each region's ground weighed. The search asks only those,
-// and goes the same way for the same answers: asked again from the same place to the same place (another formation
-// of the same order, a commander's copies of the war trying their plans, the next day), where every one of those
-// regions gives the same answer today, it is the same route. Where any gives another, it is found again.
-const ROUTES_KEPT_MOST = 32768;
-const routeOf = (route) => (route ? { points: [...route.points], regions: [...route.regions], km: route.km } : null);
+// The way overland for a formation (atlas.js findRoute): through the regions it may stand on (mayStand), each weighed by
+// what its ground makes of a kilometre marched. Worked out in the engine's core (crates/forces-core route.rs
+// route_kept), which keeps a route found with the map, by where it was from and to, with every answer its search was
+// given: whether the formation might go into each region it asked of (the rules' may_stand, by owner, falling back and
+// trespassing), and what each region's ground weighed. Asked again from the same place to the same place (another
+// formation of the same order, a commander's copies of the war trying their plans, the next day), where every one of
+// those regions gives the same answer today, it is the same route; where any gives another, it is found again.
+// (What each region's ground weighs is told the core once a run's taking: groundPaceOf.)
+const weightsTold = new WeakMap();
 const overland = (run, troop, from, to) => {
   const { atlas } = run;
-  const may = new Map();
-  const stands = (region) => {
-    let known = may.get(region);
-    if (known === undefined) {
-      known = mayStand(run, troop, region);
-      may.set(region, known);
-    }
-    return known;
-  };
-  const weight = (region) => 1 / Math.max(1e-3, groundPaceOf(run, region));
-  if (!atlas.routesKept) atlas.routesKept = new Map();
-  const key = `${from.lng}|${from.lat}|${from.region ?? ""}|${to.lng}|${to.lat}|${to.region ?? ""}`;
-  const kept = atlas.routesKept.get(key) ?? atlas.routesOld?.get(key);
-  if (kept) {
-    let same = true;
-    for (let at = 0; same && at < kept.entered.length; at += 2) same = stands(kept.entered[at]) === kept.entered[at + 1];
-    for (let at = 0; same && at < kept.weighed.length; at += 2) same = weight(kept.weighed[at]) === kept.weighed[at + 1];
-    if (same) return routeOf(kept.route);
+  const owner = run.ground.ownerOf(troop.owner);
+  const { taking, rules } = rulesFor(run, [owner]);
+  const source = run.groundPace ?? run.terrain;
+  if (weightsTold.get(taking) !== source) {
+    const count = atlas.regions.length;
+    const weights = new Float64Array(count);
+    for (let region = 0; region < count; region += 1) weights[region] = 1 / Math.max(1e-3, groundPaceOf(run, region));
+    taking.weights(count).set(weights);
+    weightsTold.set(taking, source);
   }
-  const entered = [];
-  const weighed = [];
-  const askedIn = new Set();
-  const askedOf = new Set();
-  const route = findRoute(atlas, from, to, {
-    enter: (region) => {
-      const answer = stands(region);
-      if (!askedIn.has(region)) {
-        askedIn.add(region);
-        entered.push(region, answer);
-      }
-      return answer;
-    },
-    cost: (region) => {
-      const answer = weight(region);
-      if (!askedOf.has(region)) {
-        askedOf.add(region);
-        weighed.push(region, answer);
-      }
-      return answer;
-    },
-  });
-  if (atlas.routesKept.size >= ROUTES_KEPT_MOST) {
-    atlas.routesOld = atlas.routesKept;
-    atlas.routesKept = new Map();
-  }
-  atlas.routesKept.set(key, { entered, weighed, route });
-  return routeOf(route);
+  const regionOf = (place) => (Number.isInteger(place?.region) && place.region >= 0 ? place.region : -1);
+  const numbers = [Number(from.lng), Number(from.lat), regionOf(from), Number(to.lng), Number(to.lat), regionOf(to), 2, owner, troop.task.kind === "back" ? 1 : 0, troop.task.trespass ? 1 : 0, -1, 1, 1, 1];
+  return taking.findRoute(worldOf(atlas), rules, numbers);
 };
 
 // The regions with a harbour that can be got to overland from one, the nearest first (itself first of all).

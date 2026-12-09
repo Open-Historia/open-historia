@@ -28,7 +28,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { LINK_KM } from "./constants.js";
-import { forcesCore } from "./core/forcesCoreReady.js";
+import { takingFor } from "./core/worlds.js";
 import { foeViewOf } from "./nearby.js";
 import { localKm, localKmAround } from "./globe.js";
 import { nameKey } from "./parties.js";
@@ -70,20 +70,6 @@ export const stretchesCross = (ax, ay, bx, by, cx, cy, dx, dy) => {
 // the time a commander took to try his plans.
 // (Worked out in the engine's core, lines.rs links_among, the twin of what was here sum for sum, on a taking of the
 // measure's own: the places cross as numbers, and whom each may be linked with as a table by owner.)
-const PLAIN_MEASURE = {};
-const takings = new WeakMap();
-const letTakingsGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
-// (A taking of a measure's own, kept by the measure: what is worked out on a map's measure alone asks of it.)
-export const takingFor = (measure) => {
-  const key = measure ?? PLAIN_MEASURE;
-  let taking = takings.get(key);
-  if (!taking) {
-    taking = forcesCore().taking(measure);
-    takings.set(key, taking);
-    if (letTakingsGo && key !== PLAIN_MEASURE) letTakingsGo.register(key, taking.free);
-  }
-  return taking;
-};
 export const linksAmong = (places, { linked, reach, measure }) => {
   // (Each owner as a number, by the name as it is compared, and its first place, which `linked` is asked of.)
   const owners = new Map();

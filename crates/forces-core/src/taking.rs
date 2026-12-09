@@ -146,6 +146,8 @@ pub struct Taking {
     pub net_regions: crate::narrow::NetRegions,
     /// What the run keeps for its supply (supply.rs; supply.js feedOf, underGuns).
     pub supply: crate::supply::Supply,
+    /// What each region's ground makes of a kilometre marched, by region (route.rs; march.js groundPaceOf).
+    pub weights: Vec<f64>,
 }
 
 impl Taking {
@@ -176,6 +178,7 @@ impl Taking {
             links_in: None,
             net_regions: crate::narrow::NetRegions::default(),
             supply: Default::default(),
+            weights: Vec::new(),
         }
     }
 

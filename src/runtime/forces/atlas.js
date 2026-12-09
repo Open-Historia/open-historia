@@ -26,15 +26,13 @@
 // Built once for a map and kept while it is played. Pure, the same on every
 // machine (globe.js), and runs in bare node.
 
-import { worldOf } from "./core/worlds.js";
+import { takingFor, worldOf } from "./core/worlds.js";
 import { KM_PER_DEGREE, cosineOfDegrees, homeLng, kmBetween, measureOf, planeY, sineOfDegrees, unwrapLng } from "./globe.js";
 
 // Free borders this close together are the same border (a map drawn by hand).
 export const TOUCH_KM = 1.5;
 // Water this narrow is crossed without ships: the Bosphorus, Messina, the Sound.
 export const STRAIT_KM = 12;
-// What crossing a strait costs a route, as kilometres of road: the wait for the ferry.
-export const STRAIT_COST_KM = 40;
 // How many places along a shared border a link keeps for crossing it at.
 const CROSSINGS_MOST = 9;
 // A long straight stretch of border has a place to cross it every so many kilometres (a map drawn with few points).
@@ -827,7 +825,7 @@ export const buildAtlas = (regionList, { water = null, map = null, seaMarks = nu
     return seen.length > 1 ? seen.sort((a, b) => a - b) : seen;
   };
 
-  return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, squareAt, spans: new Map(), shoreline, ...(Array.isArray(seaMarks) && seaMarks.length > 0 ? { seaMarks } : {}) };
+  return { regions, indexOf, links, linkOf: (a, b) => linkOf.get(pairKey(a, b)) ?? null, measure, regionAt, regionsNear, squareAt, shoreline, ...(Array.isArray(seaMarks) && seaMarks.length > 0 ? { seaMarks } : {}) };
 };
 
 // The places of a region at which who holds how much of it is measured: spread
@@ -874,133 +872,6 @@ export const linkPlace = (link, region) => (link.a === region ? link.from : link
 // The neighbours of a region: [{ region, link }], in the order of the links.
 export const neighboursOf = (atlas, region) => (atlas.regions[region]?.links ?? []).map((at) => ({ region: acrossLink(atlas.links[at], region), link: atlas.links[at] }));
 
-// Whether a place lies in one given region.
-export const inRegion = (atlas, region, lng, lat) => {
-  const record = atlas.regions[region];
-  if (!record) return false;
-  const { flat } = atlas.measure;
-  // (In a square of the map that lies wholly in one region, or in none (atlas squareAt), a place is in that region
-  // alone: of a region drawn within one turn of the world, as nearly every region is, that is the answer.)
-  if (record.oneTurn === undefined) record.oneTurn = flat || record.shapes.every((shape) => shape.west >= -180 && shape.east <= 180);
-  if (record.oneTurn && atlas.squareAt) {
-    const known = atlas.squareAt(lng, lat);
-    if (known !== MIXED) return known === region;
-  }
-  for (const shape of record.shapes) {
-    const x = flat ? lng : unwrapLng(lng, (shape.west + shape.east) / 2);
-    if (x < shape.west || x > shape.east || lat < shape.south || lat > shape.north) continue;
-    if (insideShape(shape, x, lat)) return true;
-  }
-  return false;
-};
-
-// Whether the straight way between two places of a region keeps to it. A
-// border follows rivers and ridges and a straight way beside one crosses it
-// and comes back many times, which is no leaving: the way is tried at places
-// along it, and keeps to the region where all but one of them lie in it.
-const WAY_SAMPLES = 7;
-const SHORT_LEG_KM = 15;
-const placesOutside = (atlas, region, a, b) => {
-  if (!atlas.regions[region]) return WAY_SAMPLES;
-  if (kmBetween(a[0], a[1], b[0], b[1], atlas.measure) <= SHORT_LEG_KM) return 0;
-  const { flat } = atlas.measure;
-  const bx = flat ? b[0] : unwrapLng(b[0], a[0]);
-  let outside = 0;
-  for (let sample = 1; sample <= WAY_SAMPLES; sample += 1) {
-    const share = sample / (WAY_SAMPLES + 1);
-    if (!inRegion(atlas, region, a[0] + (bx - a[0]) * share, a[1] + (b[1] - a[1]) * share)) outside += 1;
-  }
-  return outside;
-};
-export const staysInside = (atlas, region, a, b) => placesOutside(atlas, region, a, b) <= 1;
-
-// The way across one region from one place of it to another, as { km, via }:
-// straight where that keeps to it; else by one place inside it (round a bay,
-// round a neighbour's corner: `via`, that place), the one of the region's own
-// places (samplesOf) that lengthens the way least with both its legs keeping
-// to the region, of the ROUND_TRIES that lengthen it least; and where none of
-// those does, by the region's middle place where that leaves it less. The
-// kilometres are those of the way as it will be walked, so a search that
-// weighs ways by them finds the one that is really shortest.
-//
-// (It went by the middle place alone, and a large region's middle is far from
-// its edges: a formation in Texas sent along the Rio Grande, whose straight
-// way along the river dips into Mexico at its bends, was sent up to the middle
-// of Texas and back, 450 km north and a thousand kilometres in all for a way of
-// a hundred, and every one sent across the river went the same way round.)
-const ROUND_TRIES = 24;
-export const wayAcross = (atlas, region, from, to) => {
-  const { measure } = atlas;
-  const straight = kmBetween(from[0], from[1], to[0], to[1], measure);
-  const left = placesOutside(atlas, region, from, to);
-  if (left <= 1) return { km: straight, via: false };
-  const places = samplesOf(atlas, region);
-  const round = [];
-  for (let at = 0; at + 1 < places.length; at += 2) {
-    const place = [places[at], places[at + 1]];
-    round.push({ place, km: kmBetween(from[0], from[1], place[0], place[1], measure) + kmBetween(place[0], place[1], to[0], to[1], measure), at });
-  }
-  round.sort((one, other) => one.km - other.km || one.at - other.at);
-  for (const { place, km } of round.slice(0, ROUND_TRIES)) {
-    if (placesOutside(atlas, region, from, place) <= 1 && placesOutside(atlas, region, place, to) <= 1) return { km, via: place };
-  }
-  const inside = atlas.regions[region].at;
-  if (placesOutside(atlas, region, from, inside) + placesOutside(atlas, region, inside, to) < left) {
-    return { km: kmBetween(from[0], from[1], inside[0], inside[1], measure) + kmBetween(inside[0], inside[1], to[0], to[1], measure), via: inside };
-  }
-  return { km: straight, via: false };
-};
-
-// The place of a border a way crosses it at: of the places along it, the one that lengthens the way least
-// from where it comes to where it goes next. (A strait is crossed where it is narrowest: its one place.)
-export const crossingPlace = (atlas, link, region, from, toward) => {
-  if (link.kind !== "land" || !Array.isArray(link.places) || link.places.length < 2) return linkPlace(link, region);
-  let best = link.places[0];
-  let least = Infinity;
-  for (const place of link.places) {
-    const km = kmBetween(from[0], from[1], place[0], place[1], atlas.measure) + kmBetween(place[0], place[1], toward[0], toward[1], atlas.measure);
-    if (km < least) {
-      least = km;
-      best = place;
-    }
-  }
-  return best;
-};
-
-// The way across a region between two of its crossings: worked out once and kept with the atlas.
-const spanOf = (atlas, region, one, other) => {
-  const key = one.index < other.index ? (region * 65536 + one.index) * 65536 + other.index : (region * 65536 + other.index) * 65536 + one.index;
-  let span = atlas.spans.get(key);
-  if (span === undefined) {
-    span = wayAcross(atlas, region, linkPlace(one, region), linkPlace(other, region));
-    atlas.spans.set(key, span);
-  }
-  return span;
-};
-
-// The way across a region between two places of it (wayAcross), kept with the atlas by the very places: a route's
-// way is walked from crossing to crossing, and the places of the borders it crosses are the same for every route
-// that crosses them so. (Kept as WAYS_KEPT_MOST at most, and the older half of them let go past it.)
-const WAYS_KEPT_MOST = 65536;
-const keptWayAcross = (atlas, region, from, to) => {
-  if (!atlas.ways) atlas.ways = new Map();
-  const key = `${region}|${from[0]}|${from[1]}|${to[0]}|${to[1]}`;
-  let way = atlas.ways.get(key);
-  if (way === undefined && atlas.waysOld) {
-    way = atlas.waysOld.get(key);
-    if (way !== undefined) atlas.ways.set(key, way);
-  }
-  if (way === undefined) {
-    way = wayAcross(atlas, region, from, to);
-    if (atlas.ways.size >= WAYS_KEPT_MOST) {
-      atlas.waysOld = atlas.ways;
-      atlas.ways = new Map();
-    }
-    atlas.ways.set(key, way);
-  }
-  return { km: way.km, via: way.via ? [way.via[0], way.via[1]] : false };
-};
-
 // A heap of [cost, node], the least cost first and the lower node first of equals.
 export const heapPush = (heap, cost, node) => {
   let at = heap.length;
@@ -1038,142 +909,48 @@ export const heapPop = (heap) => {
   return [cost, node];
 };
 
-// The way overland from one place to another: from crossing to crossing, each
-// leg inside one region.
+// Whether a place lies in one given region (the engine's core: places.rs in_region, by the square of the map it lies in
+// where that lies wholly in one region or none, else by its shapes).
+export const inRegion = (atlas, region, lng, lat) => Number.isInteger(region) && region >= 0 && region < atlas.regions.length && worldOf(atlas).inRegion(region, Number(lng), Number(lat));
+// Whether the straight way between two places of a region keeps to it: all but one of the places along it lie in it
+// (a border follows rivers and ridges, and a straight way beside one crosses it and comes back many times, which is no
+// leaving). (The engine's core: route.rs stays_inside.)
+export const staysInside = (atlas, region, a, b) => takingFor(atlas.measure).staysInside(worldOf(atlas), Number.isInteger(region) ? region : -1, a, b);
+
+// The way overland from one place to another: from crossing to crossing, each leg inside one region, the shortest by
+// the kilometres each region's ground makes of a kilometre walked. Each border is weighed as crossed at its middle
+// place, but the first (out of the region it starts in) and the last (into the region it goes to) at the places of
+// them on the way, as the way itself will cross them; and the way across a region is straight where that keeps to it,
+// else round by one of the region's own places (the one that lengthens it least with both legs keeping to it), else by
+// its middle place where that leaves it less. (A long border weighed by its middle alone sent a formation on the river
+// bank across another, shorter one far up the river; a large region's middle sent one along the Rio Grande up to the
+// middle of Texas and back.)
 //   from, to   { lng, lat, region? }: `region` its place in atlas.regions where the caller knows it
-//   enter      (region, link, from) => false for a region the mover may not go into
-//              (what bars it: a border closed to it, a fortified line across the crossing)
+//   enter      (region) => false for a region the mover may not go into (asked of every region, as data: a table)
 //   cost       (region) => how many times as long a kilometre of that region counts (its terrain; 1)
 //   straits    false for a mover that cannot cross water at all
-// Returns { points: [[lng, lat]...], regions: [...], km } (leg k runs from
-// points[k] to points[k + 1] inside regions[k]; a strait's crossing is -1; `km`
-// is the length of the way, whatever its regions were weighed at), or null
+// Returns { points: [[lng, lat]...], regions: [...], km } (leg k runs from points[k] to points[k + 1] inside
+// regions[k]; a strait's crossing is -1; `km` is the length of the way, whatever its regions were weighed at), or null
 // where there is no way.
+// (Worked out in the engine's core, crates/forces-core route.rs find_route, the twin of what was here sum for sum, which
+// keeps the ways across regions with the map. march.js asks it of where a formation may stand, as the rules have it,
+// without a table.)
 export const findRoute = (atlas, from, to, { enter = null, cost = null, straits = true } = {}) => {
-  const { measure } = atlas;
-  const start = Number.isInteger(from?.region) && from.region >= 0 ? from.region : atlas.regionAt(from?.lng, from?.lat);
-  const goal = Number.isInteger(to?.region) && to.region >= 0 ? to.region : atlas.regionAt(to?.lng, to?.lat);
-  if (start < 0 || goal < 0) return null;
-  const a = [Number(from.lng), Number(from.lat)];
-  const b = [Number(to.lng), Number(to.lat)];
-  const weigh = (region) => {
-    const own = typeof cost === "function" ? Number(cost(region)) : 1;
-    return own > 0 ? own : 1;
-  };
-  const finish = (points, regionsOf) => {
-    let km = 0;
-    for (let leg = 0; leg + 1 < points.length; leg += 1) km += kmBetween(points[leg][0], points[leg][1], points[leg + 1][0], points[leg + 1][1], measure);
-    return { points, regions: regionsOf, km };
-  };
-  if (start === goal) {
-    const across = wayAcross(atlas, start, a, b);
-    return across.via ? finish([a, across.via, b], [start, start]) : finish([a, b], [start]);
+  const count = atlas.regions.length;
+  const taking = takingFor(atlas.measure);
+  let table = null;
+  if (typeof enter === "function") {
+    table = new Uint8Array(count);
+    for (let region = 0; region < count; region += 1) table[region] = enter(region) === false ? 0 : 1;
   }
-  // A node is a link taken one way: 2 * link for coming into its `b`, + 1 for coming into its `a`. Each is
-  // weighed as crossed at one place of it (`entered`): the border's middle place, as every way across a region
-  // between two borders is weighed (spanOf); but the first border, the one out of the region it starts in, at
-  // the place of it on the way from where it starts toward where it goes, and the last, the one into the region
-  // it goes to, at the place of it on the way from the border before toward where it goes (crossingPlace), as
-  // the way itself will cross them. (A long border weighed by its middle alone sent a formation on the river
-  // bank across another, shorter one far up the river: every formation in Texas sent just across the Rio
-  // Grande into Nuevo León went up to the one crossing between them, and through it one after another.)
-  const best = new Map();
-  const cameBy = new Map();
-  const entered = new Map();
-  const heap = [];
-  const GOAL = -1;
-  const relax = (node, total, by, place = null) => {
-    const known = best.get(node);
-    if (known !== undefined && known <= total) return;
-    best.set(node, total);
-    cameBy.set(node, by);
-    if (place) entered.set(node, place);
-    else entered.delete(node);
-    heapPush(heap, total, node);
-  };
-  const leave = (region, link, soFar, by, place = null) => {
-    const into = acrossLink(link, region);
-    if (link.kind === "strait" && !straits) return;
-    if (typeof enter === "function" && enter(into, link, region) === false) return;
-    relax(2 * link.index + (link.a === into ? 1 : 0), soFar + (link.kind === "strait" ? STRAIT_COST_KM + link.gapKm : 0), by, place);
-  };
-  // (From where it starts to the first border, and from the last border to where it ends, the search counts the
-  // straight way: whether that one keeps to the region is asked only of the way taken, below. A route is asked
-  // for by thousands of formations a day, and that asking is most of what one costs.)
-  const startWeight = weigh(start);
-  for (const at of atlas.regions[start].links) {
-    const link = atlas.links[at];
-    const place = crossingPlace(atlas, link, start, a, b);
-    leave(start, link, kmBetween(a[0], a[1], place[0], place[1], measure) * startWeight, -2, place);
+  if (typeof cost === "function") {
+    const weights = new Float64Array(count);
+    for (let region = 0; region < count; region += 1) weights[region] = Number(cost(region));
+    taking.weights(count).set(weights);
   }
-  while (heap.length > 0) {
-    const [total, node] = heapPop(heap);
-    if (node === GOAL) break;
-    if (best.get(node) !== total) continue;
-    const link = atlas.links[node >> 1];
-    const region = node & 1 ? link.a : link.b;
-    const at = entered.get(node) ?? null;
-    if (region === goal) {
-      const place = at ?? linkPlace(link, goal);
-      relax(GOAL, total + kmBetween(place[0], place[1], b[0], b[1], measure) * weigh(goal), node);
-      continue;
-    }
-    const weight = weigh(region);
-    for (const index of atlas.regions[region].links) {
-      if (index === link.index) continue;
-      const next = atlas.links[index];
-      // Into the region it goes to: at the place of that border on its way there.
-      if (acrossLink(next, region) === goal) {
-        const from = at ?? linkPlace(link, region);
-        const place = crossingPlace(atlas, next, region, from, b);
-        leave(region, next, total + kmBetween(from[0], from[1], place[0], place[1], measure) * weight, node, place);
-        continue;
-      }
-      // From a border crossed elsewhere than its middle, the straight way on.
-      if (at) {
-        const place = linkPlace(next, region);
-        leave(region, next, total + kmBetween(at[0], at[1], place[0], place[1], measure) * weight, node);
-        continue;
-      }
-      leave(region, next, total + spanOf(atlas, region, link, next).km * weight, node);
-    }
-  }
-  if (!best.has(GOAL)) return null;
-  // Back along the links taken, then forward as places.
-  const taken = [];
-  for (let node = cameBy.get(GOAL); node !== -2 && node !== undefined; node = cameBy.get(node)) taken.push(node);
-  taken.reverse();
-  const points = [a];
-  const regionsOf = [];
-  const walk = (region, across, place) => {
-    if (across.via) {
-      points.push(across.via);
-      regionsOf.push(region);
-    }
-    points.push(place);
-    regionsOf.push(region);
-  };
-  // (The search weighed each border by the one place in the middle of it. The way itself crosses each at
-  // whichever of its places lies most nearly on its own line: from where it is, toward the border after.)
-  let region = start;
-  let here = a;
-  taken.forEach((node, at) => {
-    const link = atlas.links[node >> 1];
-    const into = node & 1 ? link.a : link.b;
-    const toward = at + 1 < taken.length ? linkPlace(atlas.links[taken[at + 1] >> 1], into) : b;
-    const out = crossingPlace(atlas, link, region, here, toward);
-    // (From a border to a border, the way across is the same for every route that crosses them at those places.)
-    walk(region, at > 0 ? keptWayAcross(atlas, region, here, out) : wayAcross(atlas, region, here, out), out);
-    here = out;
-    if (link.kind === "strait") {
-      here = linkPlace(link, into);
-      points.push(here);
-      regionsOf.push(-1);
-    }
-    region = into;
-  });
-  walk(region, wayAcross(atlas, region, here, b), b);
-  return finish(points, regionsOf);
+  const regionOf = (place) => (Number.isInteger(place?.region) && place.region >= 0 ? place.region : -1);
+  const numbers = [Number(from?.lng), Number(from?.lat), regionOf(from), Number(to?.lng), Number(to?.lat), regionOf(to), table ? 1 : 0, 0, 0, 0, -1, straits ? 1 : 0, typeof cost === "function" ? 1 : 0, 0];
+  return taking.findRoute(worldOf(atlas), null, numbers, table);
 };
 
 // The regions within so many links of one, nearest first: [{ region, steps }].

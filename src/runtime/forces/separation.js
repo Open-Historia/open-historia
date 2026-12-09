@@ -43,8 +43,7 @@
 // Pure, and runs in bare node.
 
 import { SPREAD_KM } from "./constants.js";
-import { worldOf } from "./core/worlds.js";
-import { takingFor } from "./lines.js";
+import { takingFor, worldOf } from "./core/worlds.js";
 import { baseSpiralStep } from "./muster.js";
 import { nameKey } from "./parties.js";
 import { SEATED, formationRecord, normalizeForces } from "./state.js";
