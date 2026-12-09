@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use kurbo::{Affine, BezPath, PathEl, Point, Rect};
 
-use crate::doc::{FlagDoc, GradientKind, Kind, Layer, Paint};
+use crate::doc::{FlagDoc, GradientKind, Kind, Layer, Paint, StrokeCap, StrokeJoin};
 use crate::sanitize::{escape_attr, escape_text};
 use crate::{FLAG_HEIGHT, geometry, text};
 
@@ -70,11 +70,21 @@ pub fn path_data(path: &BezPath) -> String {
     d
 }
 
-/// Unit-box path data with three decimals (what a path layer stores in `d`).
+/// Unit-box path data with three decimals (what a combined path stores in `d`).
 pub fn unit_path_data(path: &BezPath) -> String {
+    unit_path_data_with(path, fmt3)
+}
+
+/// Unit-box path data with four decimals: a drawn or edited path, whose points are placed by
+/// hand (a 600-unit box keeps them within 0.03 units).
+pub fn unit_path_data_fine(path: &BezPath) -> String {
+    unit_path_data_with(path, fmt4)
+}
+
+fn unit_path_data_with(path: &BezPath, fmt: fn(f64) -> String) -> String {
     let mut out = String::new();
     for el in path.elements() {
-        let f = |p: Point| format!("{} {}", fmt3(p.x), fmt3(p.y));
+        let f = |p: Point| format!("{} {}", fmt(p.x), fmt(p.y));
         match *el {
             PathEl::MoveTo(p) => {
                 let _ = write!(out, "M{}", f(p));
@@ -100,6 +110,15 @@ fn fmt3(v: f64) -> String {
         return "0".into();
     }
     let s = format!("{r:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn fmt4(v: f64) -> String {
+    let r = (v * 10000.0).round() / 10000.0;
+    if r == 0.0 {
+        return "0".into();
+    }
+    let s = format!("{r:.4}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
@@ -177,6 +196,7 @@ pub fn write(doc: &FlagDoc, fonts: &text::Fonts, opts: Options) -> String {
     if opts.meta {
         let mut saved = doc.clone();
         saved.layers.retain(|l| l.kind != Kind::Image);
+        saved.version = saved.needed_version();
         if let Ok(json) = serde_json::to_string(&saved) {
             let _ = write!(out, r#"<metadata id="{META_ID}">"#);
             escape_text(&json, &mut out);
@@ -230,7 +250,7 @@ pub fn write(doc: &FlagDoc, fonts: &text::Fonts, opts: Options) -> String {
             _ => {
                 let Some(path) = geometry::layer_path(l, fonts) else { continue };
                 let d = path_data(&path);
-                if d.is_empty() {
+                if d.is_empty() || (l.fill.is_none() && (l.stroke.is_none() || l.stroke_width <= 0.0)) {
                     continue;
                 }
                 let fill = match &l.fill {
@@ -249,7 +269,17 @@ pub fn write(doc: &FlagDoc, fonts: &text::Fonts, opts: Options) -> String {
                 if let Some(stroke) = &l.stroke
                     && l.stroke_width > 0.0
                 {
-                    let _ = write!(body, r#" stroke="{stroke}" stroke-width="{}" stroke-linejoin="round""#, num(l.stroke_width));
+                    let join = match l.stroke_join {
+                        None | Some(StrokeJoin::Round) => "round",
+                        Some(StrokeJoin::Miter) => "miter",
+                        Some(StrokeJoin::Bevel) => "bevel",
+                    };
+                    let _ = write!(body, r#" stroke="{stroke}" stroke-width="{}" stroke-linejoin="{join}""#, num(l.stroke_width));
+                    match l.stroke_cap {
+                        Some(StrokeCap::Round) => body.push_str(r#" stroke-linecap="round""#),
+                        Some(StrokeCap::Square) => body.push_str(r#" stroke-linecap="square""#),
+                        None | Some(StrokeCap::Butt) => {}
+                    }
                 }
                 common_attrs(l, &mut body);
                 body.push_str("/>");

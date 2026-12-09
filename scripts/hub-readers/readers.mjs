@@ -117,6 +117,11 @@ export const samples = () => [
   { name: "a flag file with no design", kind: "flag", accept: false, text: text(flag({ design: undefined })) },
   { name: "a flag file whose design holds imported artwork", kind: "flag", accept: false, text: text(flag({ design: { ...DESIGN, layers: [{ id: "a", kind: "artwork", x: 450, y: 300, w: 900, h: 600, art: "<rect/>", artBox: [0, 0, 3, 2] }] } })) },
   { name: "a flag file whose design has a script in a path", kind: "flag", accept: false, text: text(flag({ design: { ...DESIGN, layers: [{ id: "p", kind: "path", x: 450, y: 300, w: 900, h: 600, fill: "#000000", d: "M0 0<script>" }] } })) },
+  // Design version 2 (2026-12-08, the creator's drawing tools): no fill, an outline's joins and ends, groups.
+  { name: "a flag file whose design is version 2: a line with no fill, joins, ends and a group", kind: "flag", accept: true, text: text(flag({ design: { ...DESIGN, version: 2, layers: [...DESIGN.layers, { id: "line", kind: "path", x: 450, y: 300, w: 600, h: 0.5, fill: "none", stroke: "#b3262e", strokeWidth: 12, strokeJoin: "miter", strokeCap: "round", group: "g1", d: "M-0.5 0L0.5 0" }] } })) },
+  { name: "a flag file whose version 1 design has no fill (version 2's)", kind: "flag", accept: false, text: text(flag({ design: { ...DESIGN, layers: [{ ...DESIGN.layers[0], fill: "none" }] } })) },
+  { name: "a flag file whose design has an outline join no creator writes", kind: "flag", accept: false, text: text(flag({ design: { ...DESIGN, version: 2, layers: [{ ...DESIGN.layers[0], stroke: "#000000", strokeWidth: 4, strokeJoin: "url(#x)" }] } })) },
+  { name: "a flag file whose design is version 3", kind: "flag", accept: false, text: text(flag({ design: { ...DESIGN, version: 3 } })) },
   { name: "a flag file whose picture is SVG", kind: "flag", accept: false, text: text(flag({ picture: dataUrl("svg+xml", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>")) })) },
   { name: "a flag file whose picture is SVG labelled a PNG", kind: "flag", accept: false, text: text(flag({ picture: dataUrl("png", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>x()</script></svg>")) })) },
   { name: "a flag file whose picture is a web address", kind: "flag", accept: false, text: text(flag({ picture: "https://example.com/flag.png" })) },

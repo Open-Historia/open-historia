@@ -4,12 +4,12 @@
   "wasmBindgen": "wasm-bindgen 0.2.130",
   "files": {
     "flagcraft.js": {
-      "bytes": 14138,
-      "sha256": "0a0b7fd896507dc968787435dfefc2f6fe5391915e8f962a71ba0a7b74eea1db"
+      "bytes": 16542,
+      "sha256": "d2131536b4ceedffc019bdae55d8fa6e90dc68ec23799267726f0a7d6e32193b"
     },
     "flagcraft_bg.wasm": {
-      "bytes": 1342636,
-      "sha256": "cf3c51e355e42d2573ab4e11c619e2ca0d0a1386e85ed92a96efe3aa42b6aa99"
+      "bytes": 1571194,
+      "sha256": "46f4f0f61f644fca76fce03d016ac41bc831fe6a2ec76bb86d304626359e09f9"
     }
   }
 }

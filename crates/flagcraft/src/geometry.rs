@@ -81,10 +81,80 @@ pub fn hit(l: &Layer, p: Point, fonts: &text::Fonts) -> bool {
         }
         _ => {
             let Some(path) = layer_path(l, fonts) else { return false };
+            if l.fill.is_none() {
+                // Only its outline is drawn (a line, a pen path): that is grabbed, a little widened.
+                return vectorcraft_geom::hit::stroke_contains(&path, stroke_of(l).max(10.0), 0.5, p);
+            }
             vectorcraft_geom::hit::fill_contains(&path, fill_rule(l), p)
                 || (l.stroke.is_some() && l.stroke_width > 0.0 && vectorcraft_geom::hit::stroke_contains(&path, l.stroke_width.max(4.0), 0.5, p))
         }
     }
+}
+
+/// The width the layer's outline is drawn at (0 when it has none).
+pub fn stroke_of(l: &Layer) -> f64 {
+    if l.stroke.is_some() { l.stroke_width } else { 0.0 }
+}
+
+/// The smallest side a box is given when what it holds has no extent that way (a level line).
+pub const MIN_SIDE: f64 = 0.5;
+
+/// [`to_unit`] for any path with points: an axis it has no extent along (a straight level or
+/// upright line) gets a box [`MIN_SIDE`] across with the path on its middle line, so lines can be
+/// layers too.
+pub fn fit_unit(path: &BezPath) -> Option<(BezPath, Rect)> {
+    let r = PathData::from_bezpath(path).bounds().unwrap_or_else(|| path.bounding_box());
+    if ![r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let (w, h) = (r.width(), r.height());
+    if w <= 1e-6 && h <= 1e-6 {
+        return None;
+    }
+    let c = r.center();
+    let (sx, bw) = if w > 1e-6 { (1.0 / w, w) } else { (1.0, MIN_SIDE) };
+    let (sy, bh) = if h > 1e-6 { (1.0 / h, h) } else { (1.0, MIN_SIDE) };
+    let mut p = path.clone();
+    p.apply_affine(Affine::scale_non_uniform(sx, sy) * Affine::translate(-c.to_vec2()));
+    Some((p, Rect::from_center_size(c, (bw, bh))))
+}
+
+/// The layer's outline as editable anchors, in flag units.
+pub fn flag_nodes(l: &Layer, fonts: &text::Fonts) -> Option<PathData> {
+    Some(PathData::from_bezpath(&layer_path(l, fonts)?))
+}
+
+/// Make `l` a path layer drawing `path` (in flag units), keeping its turn and mirroring: the box
+/// is fitted to the path as the layer's own axes see it. False (and `l` unchanged) when the path
+/// has no extent.
+pub fn set_flag_path(l: &mut Layer, path: &BezPath) -> bool {
+    // Into the layer's box space (before its turn and mirroring), fit there, and back.
+    let to_box = transform(l).inverse();
+    let mut local = path.clone();
+    local.apply_affine(to_box);
+    let Some((unit, r)) = fit_unit(&local) else { return false };
+    let d = crate::svg_out::unit_path_data_fine(&unit);
+    if d.len() > crate::doc::MAX_PATH_DATA {
+        return false;
+    }
+    let centre = transform(l) * r.center();
+    l.kind = Kind::Path;
+    l.x = centre.x;
+    l.y = centre.y;
+    l.w = r.width();
+    l.h = r.height();
+    l.d = Some(d);
+    l.sides = None;
+    l.points = None;
+    l.inner = None;
+    l.corner = None;
+    l.symbol = None;
+    l.text = None;
+    l.font = None;
+    l.weight = None;
+    l.italic = false;
+    l.spacing = 0.0;
+    true
 }
 
 /// A path's data in the unit box: the path fitted to its own bounds. Returns the data and those
@@ -121,6 +191,28 @@ mod tests {
         let b = bounds(&l, &fonts).unwrap();
         assert!((b.y0 + 50.0).abs() < 1e-6, "first point straight up: {b:?}");
         assert!(hit(&l, Point::ZERO, &fonts));
+    }
+
+    #[test]
+    fn a_turned_path_keeps_its_turn_when_refitted() {
+        let fonts = text::Fonts::default();
+        let mut l = Layer { kind: Kind::Rect, x: 100.0, y: 100.0, w: 40.0, h: 20.0, rot: 30.0, flip_x: true, ..Layer::default() };
+        let before = layer_path(&l, &fonts).unwrap();
+        assert!(set_flag_path(&mut l, &before));
+        assert_eq!((l.kind, l.rot, l.flip_x), (Kind::Path, 30.0, true));
+        assert!((l.w - 40.0).abs() < 1e-6 && (l.h - 20.0).abs() < 1e-6, "{l:?}");
+        let after = layer_path(&l, &fonts).unwrap();
+        let (a, b) = (before.bounding_box(), after.bounding_box());
+        assert!((a.x0 - b.x0).abs() < 1e-2 && (a.y1 - b.y1).abs() < 1e-2, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn a_level_line_fits_a_thin_box() {
+        let path = BezPath::from_svg("M10 50 L90 50").unwrap();
+        let (unit, r) = fit_unit(&path).unwrap();
+        assert_eq!((r.width(), r.height()), (80.0, MIN_SIDE));
+        assert_eq!(unit.bounding_box().height(), 0.0);
+        assert!(fit_unit(&BezPath::from_svg("M3 3 L3 3").unwrap()).is_none());
     }
 
     #[test]

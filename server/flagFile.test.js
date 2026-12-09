@@ -100,7 +100,15 @@ test("everything is checked by kind and shape, and only the listed fields are wr
   ]) {
     assert.equal(readFlagDesign({ ...base, layers: [bad] }).ok, false, JSON.stringify(bad));
   }
-  assert.equal(readFlagDesign({ ...base, version: 2, layers: [rect] }).code, "newer-design");
+  assert.equal(readFlagDesign({ ...base, version: 3, layers: [rect] }).code, "newer-design");
+  // Version 2 (the drawing tools): no fill, an outline's joins and ends; groups at any version.
+  const line = { id: "p1", kind: "path", x: 300, y: 300, w: 400, h: 0.5, fill: "none", stroke: "#ce1126", strokeWidth: 10, strokeJoin: "bevel", strokeCap: "round", group: "g1", d: "M-0.5 0L0.5 0" };
+  assert.deepEqual(readFlagDesign({ ...base, version: 2, layers: [line] }).design.layers[0], line);
+  assert.equal(readFlagDesign({ ...base, version: 1, layers: [line] }).ok, false, "no fill is version 2's");
+  assert.deepEqual(readFlagDesign({ ...base, layers: [{ ...rect, group: "g1" }] }).design.layers[0], { ...rect, group: "g1" });
+  for (const bad of [{ ...line, strokeJoin: "spiky" }, { ...line, strokeCap: 1 }, { ...line, group: "<g>" }, { ...line, fill: "None" }]) {
+    assert.equal(readFlagDesign({ ...base, version: 2, layers: [bad] }).ok, false, JSON.stringify(bad));
+  }
   assert.equal(readFlagDesign({ ...base, layers: [] }).code, "empty-design");
   assert.equal(readFlagDesign({ ...base, layers: Array.from({ length: 121 }, (_, i) => ({ ...rect, id: `r${i}` })) }).code, "too-many-layers");
   // Numbers out of range are brought into it, as the creator's own reader does.

@@ -115,7 +115,29 @@ pub struct Gradient {
     pub stops: Vec<Stop>,
 }
 
-/// A layer's fill: one colour or a gradient.
+/// How an outline's corners are drawn. `None` on a layer is round (what every flag before
+/// version 2 drew).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StrokeJoin {
+    Miter,
+    Round,
+    Bevel,
+}
+
+/// How an open outline's ends are drawn. `None` on a layer is butt (SVG's default).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StrokeCap {
+    Butt,
+    Round,
+    Square,
+}
+
+/// The fill that paints nothing (version 2): a line, or a shape that is only its outline.
+pub const NO_FILL: &str = "none";
+
+/// A layer's fill: one colour, [`NO_FILL`], or a gradient.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Paint {
@@ -138,9 +160,19 @@ impl Paint {
         }
     }
 
+    /// No fill at all.
+    pub fn none() -> Paint {
+        Paint::Solid(NO_FILL.into())
+    }
+
+    pub fn is_none(&self) -> bool {
+        matches!(self, Paint::Solid(c) if c == NO_FILL)
+    }
+
     /// The paint with every colour normalised (an unreadable one becomes white).
     pub fn validated(self) -> Paint {
         match self {
+            Paint::Solid(c) if c.trim().eq_ignore_ascii_case(NO_FILL) => Paint::none(),
             Paint::Solid(c) => Paint::Solid(color::normalize(&c).unwrap_or_else(|| "#ffffff".into())),
             Paint::Gradient(g) => {
                 let mut stops: Vec<Stop> = g
@@ -195,6 +227,15 @@ pub struct Layer {
     pub stroke: Option<String>,
     #[serde(skip_serializing_if = "is_zero")]
     pub stroke_width: f64,
+    /// Version 2; `None` is round.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke_join: Option<StrokeJoin>,
+    /// Version 2; `None` is butt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke_cap: Option<StrokeCap>,
+    /// Layers sharing a group id are picked and moved together. Older builds ignore it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     #[serde(skip_serializing_if = "is_one", default = "one")]
     pub opacity: f64,
     #[serde(skip_serializing_if = "is_false")]
@@ -260,6 +301,9 @@ impl Default for Layer {
             fill: Paint::default(),
             stroke: None,
             stroke_width: 0.0,
+            stroke_join: None,
+            stroke_cap: None,
+            group: None,
             opacity: 1.0,
             hidden: false,
             locked: false,
@@ -281,6 +325,11 @@ impl Default for Layer {
             href: None,
         }
     }
+}
+
+/// A layer or group id: ASCII letters, digits, `-` and `_`, at most 24.
+pub fn clean_id(id: &str) -> String {
+    id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(24).collect()
 }
 
 fn finite_or(v: f64, fallback: f64) -> f64 {
@@ -306,7 +355,7 @@ impl Layer {
     /// a trace layer without a picture).
     pub fn validated(mut self, width: f64) -> Option<Layer> {
         let span = width.max(FLAG_HEIGHT) * 10.0;
-        self.id = self.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(24).collect();
+        self.id = clean_id(&self.id);
         self.name = trim_chars(&self.name, MAX_NAME);
         self.x = finite_or(self.x, width / 2.0).clamp(-span, span);
         self.y = finite_or(self.y, FLAG_HEIGHT / 2.0).clamp(-span, span);
@@ -319,6 +368,10 @@ impl Layer {
         if self.stroke.is_none() {
             self.stroke_width = 0.0;
         }
+        // The defaults are written as absent, so a flag that uses neither stays version 1.
+        self.stroke_join = self.stroke_join.filter(|j| *j != StrokeJoin::Round);
+        self.stroke_cap = self.stroke_cap.filter(|c| *c != StrokeCap::Butt);
+        self.group = self.group.map(|g| clean_id(&g)).filter(|g| !g.is_empty());
         self.opacity = finite_or(self.opacity, 1.0).clamp(0.0, 1.0);
         self.sides = self.sides.map(|s| s.clamp(3, 12));
         self.points = self.points.map(|p| p.clamp(3, 24));
@@ -447,6 +500,14 @@ impl FlagDoc {
         Ok(FlagDoc { format: FORMAT.into(), version: VERSION, ratio, layers })
     }
 
+    /// The oldest document version that holds this design: 1 unless a layer uses something
+    /// version 2 added (no fill, an outline's joins or ends). A flag saved with nothing new still
+    /// opens in builds that read only version 1.
+    pub fn needed_version(&self) -> u32 {
+        let v2 = self.layers.iter().any(|l| l.fill.is_none() || l.stroke_join.is_some() || l.stroke_cap.is_some());
+        if v2 { 2 } else { 1 }
+    }
+
     pub fn layer(&self, id: &str) -> Option<&Layer> {
         self.layers.iter().find(|l| l.id == id)
     }
@@ -493,6 +554,26 @@ mod tests {
         assert_eq!(v.layers[0].opacity, 1.0);
         assert_ne!(v.layers[0].id, v.layers[1].id, "duplicate ids are renumbered");
         assert_eq!(v.layers[1].points, Some(5));
+    }
+
+    #[test]
+    fn version_two_fields_are_bounded_and_only_raise_the_version_when_used() {
+        let doc: FlagDoc = serde_json::from_str(
+            r##"{"format":"oh-flag","version":2,"ratio":{"h":2,"w":3},"layers":[
+                {"id":"a","kind":"rect","x":1,"y":1,"w":9,"h":9,"fill":"NONE","strokeJoin":"round","strokeCap":"butt","group":"g 1<x>"},
+                {"id":"b","kind":"rect","x":1,"y":1,"w":9,"h":9,"fill":"#fff","stroke":"#000","strokeWidth":3,"strokeJoin":"miter","strokeCap":"square","group":""}]}"##,
+        )
+        .unwrap();
+        let v = doc.validated().unwrap();
+        assert!(v.layers[0].fill.is_none());
+        assert_eq!((v.layers[0].stroke_join, v.layers[0].stroke_cap), (None, None), "the defaults are left out");
+        assert_eq!(v.layers[0].group.as_deref(), Some("g1x"));
+        assert_eq!(v.layers[1].group, None);
+        assert_eq!((v.layers[1].stroke_join, v.layers[1].stroke_cap), (Some(StrokeJoin::Miter), Some(StrokeCap::Square)));
+        assert_eq!(v.needed_version(), 2);
+        let plain = FlagDoc { layers: vec![Layer { id: "a".into(), group: Some("g1".into()), ..Layer::default() }], ..FlagDoc::default() };
+        assert_eq!(plain.needed_version(), 1, "a group alone is read (and ignored) by version 1 builds");
+        assert!(serde_json::from_str::<FlagDoc>(r#"{"format":"oh-flag","version":1,"ratio":{"h":2,"w":3},"layers":[{"id":"a","kind":"rect","strokeJoin":"spiky"}]}"#).is_err());
     }
 
     #[test]

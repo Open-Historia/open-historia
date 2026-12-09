@@ -12,6 +12,6 @@ vectorcraft-geom = { path = "../third_party/vectorcraft/geom" }
 vectorcraft-pathops = { path = "../third_party/vectorcraft/pathops" }
 kurbo = { version = "0.13", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 roxmltree = "0.21"
 rustybuzz = "0.20"
