@@ -82,7 +82,7 @@ const firstDay = (() => {
 })();
 {
   const warm = createGround(atlas, holders, {});
-  eachOp(firstDay, (op) => (op.tick ? warm.tick() : warm.claim(op.owner ? `o${op.owner}` : "", op.from, op.to, op.breadth, op.regions, op.more, op.takes >= 0 ? mays[op.takes] : null)));
+  eachOp(firstDay, (op) => (op.tick ? warm.tick() : warm.claim(op.owner ? `o${op.owner}` : "", op.from, op.to, op.breadth, op.regions, op.takes >= 0 ? mays[op.takes] : null)));
   const warmCore = world.ground(recording.base);
   for (const may of recording.takes) warmCore.takes(may);
   warmCore.runOps(firstDay);
@@ -92,7 +92,7 @@ const ground = createGround(atlas, holders, {});
 from = performance.now();
 eachOp(recording.ops, (op) => {
   if (op.tick) ground.tick();
-  else ground.claim(op.owner ? `o${op.owner}` : "", op.from, op.to, op.breadth, op.regions, op.more, op.takes >= 0 ? mays[op.takes] : null);
+  else ground.claim(op.owner ? `o${op.owner}` : "", op.from, op.to, op.breadth, op.regions, op.takes >= 0 ? mays[op.takes] : null);
 });
 note("replay", "js", claims, { ns: ((performance.now() - from) * 1e6) / claims, total: 0 });
 const one = world.ground(recording.base);
@@ -100,7 +100,7 @@ const lists = recording.takes.map((may) => one.takes(may));
 from = performance.now();
 eachOp(recording.ops, (op) => {
   if (op.tick) one.tick();
-  else one.claim(op.owner, op.from, op.to, op.breadth, op.regions, op.more, op.takes >= 0 ? lists[op.takes] : -1);
+  else one.claim(op.owner, op.from, op.to, op.breadth, op.regions, op.takes >= 0 ? lists[op.takes] : -1);
 });
 note("replay", "wasm", claims, { ns: ((performance.now() - from) * 1e6) / claims, total: 0 });
 const whole = world.ground(recording.base);

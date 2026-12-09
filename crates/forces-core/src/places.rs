@@ -5,7 +5,7 @@
 // handed over as the atlas has them (each ring's points, a longitude followed from the one
 // before it, without the closing point): reading a map's file stays where it is.
 
-use crate::globe::{KM_PER_DEGREE, Measure, cosine_of_degrees};
+use crate::globe::{EARTH_KM, KM_PER_DEGREE, Measure, RAD, cosine_of_degrees, plane_y, sine_of_degrees, unwrap_lng};
 use crate::num::{floor, max, min, round, sqrt};
 use std::collections::HashMap;
 
@@ -29,6 +29,8 @@ pub struct Shape {
     pub south: f64,
     pub north: f64,
     pub region: i32,
+    /// Its area in square kilometres, as the map measures it (atlas.js shapeArea).
+    pub area_km2: f64,
     strips: Option<Strips>,
 }
 
@@ -278,6 +280,8 @@ pub struct Places {
     pub shapes_of: Vec<(u32, u32)>,
     pub regions: usize,
     pub measure: Measure,
+    /// Of each region, whether every shape of it lies within one turn of the world (atlas.js inRegion's `oneTurn`).
+    one_turn: Vec<bool>,
     filed: Filed,
     blocks: HashMap<i64, Block>,
     splits: usize,
@@ -315,14 +319,16 @@ impl Places {
                         }
                     }
                 }
-                let mut shape = Shape { rings, west, east, south, north, region: index as i32, strips: None };
+                let mut shape = Shape { rings, west, east, south, north, region: index as i32, area_km2: 0.0, strips: None };
+                shape.area_km2 = shape_area(&shape, &measure);
                 shape.strips = strips_of(&shape);
                 shapes.push(shape);
             }
             shapes_of.push((first, shapes.len() as u32));
         }
         let filed = Filed::new(&shapes);
-        Places { shapes, shapes_of, regions: count, measure, filed, blocks: HashMap::new(), splits: 0, met: vec![0; count], looks: 0, stack: Vec::with_capacity(64) }
+        let one_turn = shapes_of.iter().map(|(first, last)| measure.flat || shapes[*first as usize..*last as usize].iter().all(|shape| shape.west >= -180.0 && shape.east <= 180.0)).collect();
+        Places { shapes, shapes_of, regions: count, measure, one_turn, filed, blocks: HashMap::new(), splits: 0, met: vec![0; count], looks: 0, stack: Vec::with_capacity(64) }
     }
 
     fn square_region(&mut self, x0: f64, y0: f64, size: f64) -> i32 {
@@ -486,4 +492,61 @@ impl Places {
             seen.sort_unstable();
         }
     }
+
+    /// Whether a place lies in one given region (atlas.js inRegion).
+    pub fn in_region(&mut self, region: usize, lng: f64, lat: f64) -> bool {
+        if region >= self.regions {
+            return false;
+        }
+        let flat = self.measure.flat;
+        if self.one_turn[region] {
+            let known = self.square_at(lng, lat);
+            if known != SQUARE_MIXED {
+                return known == region as i32;
+            }
+        }
+        let (first, last) = self.shapes_of[region];
+        for shape in &self.shapes[first as usize..last as usize] {
+            let x = if flat { lng } else { unwrap_lng(lng, (shape.west + shape.east) / 2.0) };
+            if x < shape.west || x > shape.east || lat < shape.south || lat > shape.north {
+                continue;
+            }
+            if inside_shape(shape, x, lat) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// A ring's area in square kilometres, signed by the way it is drawn (atlas.js ringArea).
+fn ring_area(ring: &Ring, measure: &Measure) -> f64 {
+    let (xs, ys) = (&ring.xs, &ring.ys);
+    let mut sum = 0.0;
+    let n = xs.len();
+    if measure.flat {
+        let mut before = n - 1;
+        for at in 0..n {
+            sum += xs[before] * plane_y(ys[at]) - xs[at] * plane_y(ys[before]);
+            before = at;
+        }
+        return (sum / 2.0) * measure.scale * measure.scale;
+    }
+    let mut before = n - 1;
+    for at in 0..n {
+        sum += (xs[at] - xs[before]) * RAD * (sine_of_degrees(ys[at]) + sine_of_degrees(ys[before]));
+        before = at;
+    }
+    (sum / 2.0) * EARTH_KM * EARTH_KM * measure.factor * measure.factor
+}
+
+/// A shape's area in square kilometres, its holes taken out (atlas.js shapeArea).
+fn shape_area(shape: &Shape, measure: &Measure) -> f64 {
+    let mut area = 0.0;
+    for (at, ring) in shape.rings.iter().enumerate() {
+        let own = ring_area(ring, measure);
+        let size = if own < 0.0 { -own } else { own };
+        area += if at == 0 { size } else { -size };
+    }
+    if area > 0.0 { area } else { 0.0 }
 }

@@ -134,14 +134,14 @@ export const readRecording = (bytes) => {
   return made;
 };
 
-// A claim written among a recording's ops (`out` an array of numbers).
-export const writeClaim = (out, owner, from, to, breadth, regions, more, takes) => {
+// A claim written among a recording's ops (`out` an array of numbers). (Its last number, 0, was once how many further
+// corners of a shape it had: bands have none now.)
+export const writeClaim = (out, owner, from, to, breadth, regions, takes) => {
   out.push(OP_CLAIM, owner, Number(from[0]), Number(from[1]), Number(to[0]), Number(to[1]), breadth, takes, regions.length);
   for (const region of regions) out.push(region);
-  out.push(more ? more.length : 0);
-  for (const value of more ?? []) out.push(Number(value));
+  out.push(0);
 };
-// A recording's ops, one at a time: visit({ claim: true, owner, from, to, breadth, takes, regions, more }) or
+// A recording's ops, one at a time: visit({ claim: true, owner, from, to, breadth, takes, regions }) or
 // visit({ tick: true }).
 export const eachOp = (ops, visit) => {
   let at = 0;
@@ -155,8 +155,7 @@ export const eachOp = (ops, visit) => {
     const count = ops[at + 7];
     const regions = Array.from(ops.subarray(at + 8, at + 8 + count));
     const moreCount = ops[at + 8 + count];
-    const more = moreCount > 0 ? Array.from(ops.subarray(at + 9 + count, at + 9 + count + moreCount)) : null;
-    visit({ claim: true, owner: ops[at], from: [ops[at + 1], ops[at + 2]], to: [ops[at + 3], ops[at + 4]], breadth: ops[at + 5], takes: ops[at + 6], regions, more });
+    visit({ claim: true, owner: ops[at], from: [ops[at + 1], ops[at + 2]], to: [ops[at + 3], ops[at + 4]], breadth: ops[at + 5], takes: ops[at + 6], regions });
     at += 9 + count + moreCount;
   }
 };
@@ -231,7 +230,7 @@ export const replayReference = (recording, atlas, createGround, { evening = null
       day += 1;
       return;
     }
-    ground.claim(ownerName(op.owner), op.from, op.to, op.breadth, op.regions, op.more, op.takes >= 0 ? mays[op.takes] : null);
+    ground.claim(ownerName(op.owner), op.from, op.to, op.breadth, op.regions, op.takes >= 0 ? mays[op.takes] : null);
   });
   return ground;
 };
@@ -248,7 +247,7 @@ export const replayCore = (recording, world, { evening = null, trial = false } =
       day += 1;
       return;
     }
-    ground.claim(op.owner, op.from, op.to, op.breadth, op.regions, op.more, op.takes);
+    ground.claim(op.owner, op.from, op.to, op.breadth, op.regions, op.takes);
   });
   return ground;
 };

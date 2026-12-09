@@ -257,11 +257,24 @@ Nothing in the engine calls the core yet. The next change wires the ground, and 
 
 When `ground.js` has no logic of its own left, it is deleted (rule 3 above).
 
-## Open questions for the owner
+## The owner's decisions (2026-12-08)
 
-1. **No JavaScript fallback once a module is ported (recommended), or keep the JS engine for machines without WebAssembly?** Every target has wasm. A fallback means two living engines forever.
-2. **Mods and blockcode hooks: data only inside the core (recommended), or callbacks into JavaScript per event?** Callbacks would cost the speed-up wherever a mod is on.
-3. **The Godot app: link the core into the extension (recommended once the day loop is in Rust), or keep the war in a separate host process like `ohfronts-host`?** In process is faster and simpler. A separate process survives a crash and matches what exists.
-4. **The old `ohfronts` port: retire it when the forces engine reaches the native branch (recommended), or keep maintaining it?** Two Rust war engines, of which only one is the game's, is the duplication this plan exists to end.
-5. **Training: a native Rust arena at stage 6 (recommended), or keep the Node arena on wasm?** Native is the fastest and can use threads. The Node arena gets the wasm gains for free sooner.
-6. **CI: regenerate a short recording each run (recommended), or keep recordings in Git LFS?** Generating costs about 2 minutes of CI. Stored recordings are faster but must be re-made whenever the engine changes.
+1. **No JavaScript fallback.** Once a module's Rust twin is equal and wired, the JavaScript logic is deleted. If the wasm fails to load, the engine reports it like any engine failure.
+2. **Mods and blockcode change war rules through data only.** Numbers and tables are handed to the core per run; never JavaScript callbacks per event.
+3. **Link the core into the Godot native extension** once the day loop is in Rust. A later stage.
+4. **Retire the old `ohfronts` Rust engine** when the forces engine reaches the native branch. Later.
+5. **Training moves to a native Rust arena at stage 6.** Later.
+6. **No CI recording step and no LFS.** Equality is checked locally while porting.
+
+## Stage 2: progress
+
+A running record, so that a successor can take over.
+
+- **2026-12-08: the kernel brought up to alpha 9d84e09b9** (`fix-all` merged into `rust-core`). The twins follow every change alpha made to the ground since `c369c7a50`:
+  - `globe.rs`: `kmBetween` sums its sines by `sineNear`, the latitudes' cosines by `cosineOfLatitude` and short arcs by the arcsine series; `localKm` and `offsetBy` take `cosineOfLatitude`.
+  - `project.rs`: `km_per_unit_on`, the map's own measure (bands are sized by it, not by the globe).
+  - `places.rs`: each shape's area (`area_km2`, as `atlas.js` measures it) and `in_region`.
+  - `bintree.rs`: each edge's sides (`left_a`, `left_b`, `inner`); a region's shares counted in the tree's own units (`parts_of`, `part_in`, `count_regions`, `measure_parts`: Green's theorem over the outline clipped by the leaf, rounded once to whole cells); the stamps (`stamp_of`); `region_box` round its largest shape across the 180th meridian; `leaves_in` in one walk.
+  - `ground.rs`: a band is a way and a breadth only (no shape of corners), sized by the map's measure; specks run over region borders, kept as (leaf, region) pairs in typed marks (`PairMarks`).
+  - The door is version 2: `fc_claim` takes no corners. A recording keeps a 0 where the corners' count was.
+  - Re-recorded and equal, wasm and native: the Mexico save, 30 days (23,248 claims), and the default map's world at war, 6 days (15,298 claims); the made-up run (900 claims, 23 evenings).

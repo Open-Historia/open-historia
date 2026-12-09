@@ -22,6 +22,12 @@ pub const MAX_DEPTH: usize = 30;
 pub const FRONT_DEPTH: u8 = 26;
 pub const BORDER_DEPTH: u8 = 18;
 const GRID: f64 = 65536.0;
+// The finest triangle's area in square units, how far a place on a leaf's edge is moved into it to be asked which
+// regions it lies in, and how many parts and corners a map keeps (bintree.js).
+const CELL_UNITS2: f64 = (SIDE * SIDE) / 2.0 / 1073741824.0;
+const INTO: f64 = 1e-7;
+const PARTS_KEPT_MOST: usize = 1 << 19;
+const CORNERS_KEPT_MOST: usize = 1 << 20;
 const GRID_COLS: f64 = X_MOST / GRID;
 pub const ROOTS: usize = (COLS * ROWS * 2) as usize;
 
@@ -72,6 +78,11 @@ pub struct World {
     pub y1: Vec<f64>,
     pub a: Vec<u16>,
     pub b: Vec<u16>,
+    /// Of each edge, 1 where its first region (`a`) lies to the left going from its first end to its other, as its
+    /// ring has it; the same of its second (`b`); and 1 where it lies inside its region (two shapes of one meet).
+    pub left_a: Vec<u8>,
+    pub left_b: Vec<u8>,
+    pub inner: Vec<u8>,
     pub edge_count: usize,
     grid: HashMap<i64, Vec<i32>>,
     boxes: Vec<Option<[f64; 4]>>,
@@ -79,23 +90,41 @@ pub struct World {
     met: Vec<u32>,
     looks: u32,
     base: Option<Tree>,
+    /// What the map keeps of a triangle's own (bintree.js keptOf): its ground of each region (partsOf), by its
+    /// direction, depth and right angle. Past PARTS_KEPT_MOST all are let go and worked out again as asked.
+    parts: HashMap<(u8, u8, i32, i32), Vec<(u16, i64)>>,
+    /// Whether a corner of the tree lies in a region (bintree.js cornerIn), by region and corner.
+    corners: HashMap<(u16, i64, i64), bool>,
+    pieces: Vec<f64>,
 }
 
 impl World {
     pub fn new(places: Places) -> World {
         let count = places.regions;
         let flat = places.measure.flat;
-        let mut seen: HashMap<((i64, i64), (i64, i64)), Vec<u32>> = HashMap::new();
+        let mut seen: HashMap<((i64, i64), (i64, i64)), (Vec<u32>, (i64, i64))> = HashMap::new();
         let mut x0 = Vec::new();
         let mut y0 = Vec::new();
         let mut x1 = Vec::new();
         let mut y1 = Vec::new();
         let mut side_a: Vec<u16> = Vec::new();
         let mut side_b: Vec<u16> = Vec::new();
+        let mut left_a: Vec<u8> = Vec::new();
+        let mut left_b: Vec<u8> = Vec::new();
+        let mut inner: Vec<u8> = Vec::new();
         for shape in &places.shapes {
             let index = shape.region as u16;
-            for ring in &shape.rings {
+            for (ring_at, ring) in shape.rings.iter().enumerate() {
                 let (xs, ys) = (&ring.xs, &ring.ys);
+                // (Which way the ring goes round: its region lies to the left of an outline drawn anticlockwise, and
+                // of a hole drawn clockwise.)
+                let mut turned = 0.0;
+                let mut before = xs.len() - 1;
+                for at in 0..xs.len() {
+                    turned += xs[before] * ys[at] - xs[at] * ys[before];
+                    before = at;
+                }
+                let left = if ring_at == 0 { turned > 0.0 } else { turned < 0.0 };
                 for at in 0..xs.len() {
                     let next = (at + 1) % xs.len();
                     let a = (round(xs[at] * 1e6) as i64, round(ys[at] * 1e6) as i64);
@@ -104,11 +133,16 @@ impl World {
                         continue;
                     }
                     let key = if a < b { (a, b) } else { (b, a) };
-                    if let Some(known) = seen.get(&key) {
+                    if let Some((known, start)) = seen.get(&key) {
+                        // (Met again: the region across it, going the way its own ring goes.)
+                        let along = *start == a;
                         for edge in known {
                             let edge = *edge as usize;
                             if side_a[edge] != index && side_b[edge] == SEA {
                                 side_b[edge] = index;
+                                left_b[edge] = if along == left { 1 } else { 0 };
+                            } else if side_a[edge] == index && side_b[edge] == SEA {
+                                inner[edge] = 1;
                             }
                         }
                         continue;
@@ -132,8 +166,11 @@ impl World {
                         y1.push(to_y(ys[next]));
                         side_a.push(index);
                         side_b.push(SEA);
+                        left_a.push(if left { 1 } else { 0 });
+                        left_b.push(0);
+                        inner.push(0);
                     }
-                    seen.insert(key, made);
+                    seen.insert(key, (made, a));
                 }
             }
         }
@@ -157,7 +194,7 @@ impl World {
                 gy += 1.0;
             }
         }
-        World { places, count, flat, x0, y0, x1, y1, a: side_a, b: side_b, edge_count, grid, boxes: vec![None; count], by_region: None, met: vec![0; edge_count], looks: 0, base: None }
+        World { places, count, flat, x0, y0, x1, y1, a: side_a, b: side_b, left_a, left_b, inner, edge_count, grid, boxes: vec![None; count], by_region: None, met: vec![0; edge_count], looks: 0, base: None, parts: HashMap::new(), corners: HashMap::new(), pieces: Vec::new() }
     }
 
     #[inline]
@@ -279,16 +316,225 @@ impl World {
         let mut east = f64::NEG_INFINITY;
         let mut south = f64::INFINITY;
         let mut north = f64::NEG_INFINITY;
+        // (Its shapes taken in one turn round its largest, as regionAt takes them near the 180th meridian: a region a
+        // file cuts in two at it is one box across it, not one round the whole world.)
         let (first, last) = self.places.shapes_of[region];
-        for shape in &self.places.shapes[first as usize..last as usize] {
-            west = min(west, to_x(shape.west));
-            east = max(east, to_x(shape.east));
+        let shapes = &self.places.shapes[first as usize..last as usize];
+        let mut largest = &shapes[0];
+        for shape in shapes {
+            if shape.area_km2 > largest.area_km2 {
+                largest = shape;
+            }
+        }
+        let around = (largest.west + largest.east) / 2.0;
+        for shape in shapes {
+            let turn = if self.flat { 0.0 } else { 360.0 * round(((shape.west + shape.east) / 2.0 - around) / 360.0) };
+            west = min(west, to_x(shape.west - turn));
+            east = max(east, to_x(shape.east - turn));
             south = min(south, to_y(shape.south));
             north = max(north, to_y(shape.north));
         }
         let made = [west - 2.0, south - 2.0, east + 2.0, north + 2.0];
         self.boxes[region] = Some(made);
         made
+    }
+
+    /// Whether a corner of the tree (x, y in units) lies in a region, kept by the map (bintree.js cornerIn).
+    fn corner_in(&mut self, region: u16, x: f64, y: f64) -> bool {
+        let wrapped = wrap_x(x);
+        let key = (region, wrapped as i64, y as i64);
+        if let Some(known) = self.corners.get(&key) {
+            return *known;
+        }
+        let inside = self.places.in_region(region as usize, to_lng(wrapped), to_lat(y));
+        if self.corners.len() >= CORNERS_KEPT_MOST {
+            self.corners.clear();
+        }
+        self.corners.insert(key, inside);
+        inside
+    }
+
+    /// A triangle's ground of each region it reaches (bintree.js measureParts): its corners `v`, its depth and its
+    /// middle's region; `given`, the map's edges through it where they are known. [(region, cells), ...] in the
+    /// regions' order.
+    fn measure_parts(&mut self, v: &[f64; 6], depth: u8, reg: u16, given: Option<&[i32]>) -> Vec<(u16, i64)> {
+        let mut found = Vec::new();
+        let list: Vec<i32> = match given {
+            Some(list) => list.to_vec(),
+            None => {
+                self.mix_of(v, None, Some(&mut found));
+                std::mem::take(&mut found)
+            }
+        };
+        let mut regions: Vec<u16> = if reg == SEA { Vec::new() } else { vec![reg] };
+        for edge in &list {
+            for region in [self.a[*edge as usize], self.b[*edge as usize]] {
+                if region != SEA && !regions.contains(&region) {
+                    regions.push(region);
+                }
+            }
+        }
+        regions.sort_unstable();
+        // The triangle's corners anticlockwise, from its right angle, which is the origin the sums are taken round.
+        let ox = v[0];
+        let oy = v[1];
+        let ccw = orient(v[0], v[1], v[2], v[3], v[4], v[5]) > 0.0;
+        let px = [0.0, (if ccw { v[2] } else { v[4] }) - ox, (if ccw { v[4] } else { v[2] }) - ox];
+        let py = [0.0, (if ccw { v[3] } else { v[5] }) - oy, (if ccw { v[5] } else { v[3] }) - oy];
+        let mx = (px[1] + px[2]) / 3.0;
+        let my = (py[1] + py[2]) / 3.0;
+        let most = cells(depth);
+        let mut out: Vec<(u16, i64)> = Vec::with_capacity(regions.len());
+        // (Where every edge through it is a border between the same two regions, the two share the triangle between
+        // them: the second has what the first has not.)
+        let mut shared = regions.len() == 2;
+        let mut at = 0;
+        while at < list.len() && shared {
+            let edge = list[at] as usize;
+            shared = self.inner[edge] == 0 && self.a[edge] != self.b[edge] && regions.contains(&self.a[edge]) && regions.contains(&self.b[edge]);
+            at += 1;
+        }
+        let mut pieces = std::mem::take(&mut self.pieces);
+        let mut on_corner = [false; 3];
+        let mut in_corner = [false; 3];
+        let mut cuts: Vec<f64> = Vec::with_capacity(8);
+        for region in &regions {
+            let region = *region;
+            if shared && out.len() == 1 {
+                out.push((region, most - out[0].1));
+                break;
+            }
+            let mut twice = 0.0;
+            pieces.clear();
+            for edge in &list {
+                let edge = *edge as usize;
+                let left = if self.a[edge] == region && self.inner[edge] == 0 {
+                    self.left_a[edge] == 1
+                } else if self.b[edge] == region && self.b[edge] != self.a[edge] {
+                    self.left_b[edge] == 1
+                } else {
+                    continue;
+                };
+                let sx = self.x0[edge] - ox;
+                let sy = self.y0[edge] - oy;
+                let dx = self.x1[edge] - ox - sx;
+                let dy = self.y1[edge] - oy - sy;
+                pieces.extend_from_slice(&[sx, sy, dx, dy]);
+                let mut from = 0.0;
+                let mut to = 1.0;
+                let mut side = 0;
+                while side < 3 && from < to {
+                    let ax = px[side];
+                    let ay = py[side];
+                    let ex = px[(side + 1) % 3] - ax;
+                    let ey = py[(side + 1) % 3] - ay;
+                    let at = ex * (sy - ay) - ey * (sx - ax);
+                    let rate = ex * dy - ey * dx;
+                    if rate == 0.0 {
+                        if at <= 0.0 {
+                            to = -1.0;
+                        }
+                    } else if rate > 0.0 {
+                        from = max(from, -at / rate);
+                    } else {
+                        to = min(to, -at / rate);
+                    }
+                    side += 1;
+                }
+                if !(from < to) {
+                    continue;
+                }
+                let mut ax = sx + from * dx;
+                let mut ay = sy + from * dy;
+                let mut bx = sx + to * dx;
+                let mut by = sy + to * dy;
+                if !left {
+                    std::mem::swap(&mut ax, &mut bx);
+                    std::mem::swap(&mut ay, &mut by);
+                }
+                twice += ax * by - bx * ay;
+            }
+            for at in 0..3 {
+                let cx = px[at];
+                let cy = py[at];
+                on_corner[at] = false;
+                let mut k = 0;
+                while k < pieces.len() && !on_corner[at] {
+                    let sx = pieces[k];
+                    let sy = pieces[k + 1];
+                    let dx = pieces[k + 2];
+                    let dy = pieces[k + 3];
+                    k += 4;
+                    if dx * (cy - sy) - dy * (cx - sx) != 0.0 {
+                        continue;
+                    }
+                    if cx >= min(sx, sx + dx) && cx <= max(sx, sx + dx) && cy >= min(sy, sy + dy) && cy <= max(sy, sy + dy) {
+                        on_corner[at] = true;
+                    }
+                }
+                in_corner[at] = !on_corner[at] && self.corner_in(region, cx + ox, cy + oy);
+            }
+            for side in 0..3 {
+                let ax = px[side];
+                let ay = py[side];
+                let ex = px[(side + 1) % 3] - ax;
+                let ey = py[(side + 1) % 3] - ay;
+                cuts.clear();
+                cuts.push(0.0);
+                cuts.push(1.0);
+                let mut at = 0;
+                while at < pieces.len() {
+                    let sx = pieces[at];
+                    let sy = pieces[at + 1];
+                    let dx = pieces[at + 2];
+                    let dy = pieces[at + 3];
+                    at += 4;
+                    let across = ex * dy - ey * dx;
+                    if across == 0.0 {
+                        continue;
+                    }
+                    let u = ((sx - ax) * dy - (sy - ay) * dx) / across;
+                    let w = ((sx - ax) * ey - (sy - ay) * ex) / across;
+                    if u > 0.0 && u < 1.0 && w >= 0.0 && w <= 1.0 {
+                        cuts.push(u);
+                    }
+                }
+                cuts.sort_by(|one, other| one.partial_cmp(other).unwrap());
+                let next = (side + 1) % 3;
+                for at in 0..cuts.len() - 1 {
+                    let u0 = cuts[at];
+                    let u1 = cuts[at + 1];
+                    if !(u1 > u0) {
+                        continue;
+                    }
+                    let inside = if at == 0 && !on_corner[side] {
+                        in_corner[side]
+                    } else if at + 2 == cuts.len() && !on_corner[next] {
+                        in_corner[next]
+                    } else {
+                        let half = (u0 + u1) / 2.0;
+                        let qx = ax + ex * half;
+                        let qy = ay + ey * half;
+                        let x = qx + (mx - qx) * INTO + ox;
+                        let y = qy + (my - qy) * INTO + oy;
+                        let wrapped = wrap_x(x);
+                        self.places.in_region(region as usize, to_lng(wrapped), to_lat(y))
+                    };
+                    if !inside {
+                        continue;
+                    }
+                    let x0 = ax + ex * u0;
+                    let y0 = ay + ey * u0;
+                    let x1 = ax + ex * u1;
+                    let y1 = ay + ey * u1;
+                    twice += x0 * y1 - x1 * y0;
+                }
+            }
+            let cells = round(twice / 2.0 / CELL_UNITS2);
+            out.push((region, if cells < 0.0 { 0 } else if cells > most as f64 { most } else { cells as i64 }));
+        }
+        self.pieces = pieces;
+        out
     }
 
     /// The tree of the map as nobody has painted it, made once a map and copied for each ground.
@@ -381,6 +627,8 @@ pub struct Tree {
     /// Of each region, how many leaves of other regions hold ground of it painted.
     pub sides: Vec<i32>,
     pub cut: Vec<bool>,
+    /// Of each region, how often its painted ground has been counted otherwise (bintree.js stampOf).
+    pub stamps: Vec<u32>,
     /// The nodes halved since it was last emptied, where asked (split's `onSplit`).
     pub split_log: Vec<i32>,
     scratch_list: Vec<i32>,
@@ -408,6 +656,7 @@ impl Tree {
             side: HashMap::new(),
             sides: vec![0; count],
             cut: vec![false; count],
+            stamps: vec![0; count],
             split_log: Vec::new(),
             scratch_list: Vec::new(),
             seen: Vec::new(),
@@ -450,6 +699,7 @@ impl Tree {
                     let v = t.corners_of(n as i32);
                     t.flag[n] = if world.mix_of(&v, None, None) { MIXED } else { 0 };
                     t.reg[n] = world.region_of_corners(&v);
+                    t.count_regions(world, n as i32, 1, None);
                 }
             }
         }
@@ -543,9 +793,24 @@ impl Tree {
         self.locate(px, y + DY[out] * 0.25)
     }
 
+    /// A region's ground counted as changed (bintree.js stamp).
+    #[inline]
+    fn stamp(&mut self, region: u16) {
+        self.stamps[region as usize] += 1;
+    }
+
+    /// How often a region's painted ground has been counted otherwise.
+    #[inline]
+    pub fn stamp_of(&self, region: u16) -> u32 {
+        self.stamps.get(region as usize).copied().unwrap_or(0)
+    }
+
     fn add_held(&mut self, region: u16, hold: u16, cells: i64) {
         if hold == 0 || region == SEA {
             return;
+        }
+        if cells != 0 {
+            self.stamp(region);
         }
         let each = &mut self.held[region as usize];
         match each.iter().position(|entry| entry.0 == hold) {
@@ -565,11 +830,63 @@ impl Tree {
         }
     }
 
-    #[inline]
-    fn add_region(&mut self, region: u16, cells: i64) {
-        if region != SEA {
-            self.region_cells[region as usize] += cells;
+    /// A node's ground of every region it reaches counted in (sign 1) or out (-1) of the regions' totals
+    /// (bintree.js countRegions).
+    fn count_regions(&mut self, world: &mut World, n: i32, sign: i64, list: Option<&[i32]>) {
+        let at = n as usize;
+        if self.flag[at] & MIXED == 0 || self.depth[at] < BORDER_DEPTH {
+            let reg = self.reg[at];
+            if reg == SEA {
+                return;
+            }
+            self.region_cells[reg as usize] += sign * cells(self.depth[at]);
+            if self.flag[at] & MIXED != 0 {
+                self.stamp(reg);
+            }
+            return;
         }
+        let parts = self.parts_of(world, n, list);
+        for (region, cells) in parts {
+            self.region_cells[region as usize] += sign * cells;
+            self.stamp(region);
+        }
+    }
+
+    /// A node's ground of each region it reaches: [(region, cells), ...] in the order of regions_in, whole numbers of
+    /// the finest triangles, the same every time it is asked (bintree.js partsOf).
+    pub fn parts_of(&self, world: &mut World, n: i32, list: Option<&[i32]>) -> Vec<(u16, i64)> {
+        let at = n as usize;
+        let depth = self.depth[at];
+        let reg = self.reg[at];
+        if self.flag[at] & MIXED == 0 || depth < BORDER_DEPTH {
+            return if reg == SEA { Vec::new() } else { vec![(reg, cells(depth))] };
+        }
+        let key = (self.dir[at], depth, self.ax[at], self.ay[at]);
+        if let Some(known) = world.parts.get(&key) {
+            return known.clone();
+        }
+        let parts = world.measure_parts(&self.corners_of(n), depth, reg, list);
+        if world.parts.len() >= PARTS_KEPT_MOST {
+            world.parts.clear();
+        }
+        world.parts.insert(key, parts.clone());
+        parts
+    }
+
+    /// A node's ground of one region, in the finest triangles (0 where it reaches none of it).
+    pub fn part_in(&self, world: &mut World, n: i32, region: u16) -> i64 {
+        if region == SEA {
+            return 0;
+        }
+        let at = n as usize;
+        if self.flag[at] & MIXED == 0 || self.depth[at] < BORDER_DEPTH {
+            return if self.reg[at] == region { cells(self.depth[at]) } else { 0 };
+        }
+        let key = (self.dir[at], self.depth[at], self.ax[at], self.ay[at]);
+        if let Some(known) = world.parts.get(&key) {
+            return known.iter().find(|entry| entry.0 == region).map(|entry| entry.1).unwrap_or(0);
+        }
+        self.parts_of(world, n, None).iter().find(|entry| entry.0 == region).map(|entry| entry.1).unwrap_or(0)
     }
 
     #[inline]
@@ -587,11 +904,15 @@ impl Tree {
     }
 
     /// A leaf's ground of another region than its own given a holder.
-    pub fn set_side(&mut self, n: i32, region: u16, hold: u16) {
+    pub fn set_side(&mut self, world: &mut World, n: i32, region: u16, hold: u16) {
         let was = self.side_of(n, region);
         if was == hold {
             return;
         }
+        self.stamp(region);
+        let cells = self.part_in(world, n, region);
+        self.add_held(region, was, -cells);
+        self.add_held(region, hold, cells);
         if hold == 0 {
             let each = self.side.get_mut(&n).unwrap();
             let at = each.iter().position(|entry| entry.0 == region).unwrap();
@@ -689,15 +1010,15 @@ impl Tree {
         if self.flag[at] & MIXED == 0 {
             return c;
         }
-        let cells = cells(self.depth[c as usize]);
         let parent_reg = self.reg[at];
         let parent_hold = self.hold[at];
         let parent_side: Option<Vec<(u16, u16)>> = self.side.get(&n).cloned();
-        self.add_region(parent_reg, -2 * cells);
-        self.add_held(parent_reg, parent_hold, -2 * cells);
+        self.count_regions(world, n, -1, None);
+        let part = self.part_in(world, n, parent_reg);
+        self.add_held(parent_reg, parent_hold, -part);
         if let Some(each) = &parent_side {
             for (region, _) in each {
-                self.set_side(n, *region, 0);
+                self.set_side(world, n, *region, 0);
             }
         }
         let held_of = |region: u16| -> u16 {
@@ -708,22 +1029,25 @@ impl Tree {
             }
         };
         let mut regions: Vec<u16> = Vec::new();
+        let mut list: Vec<i32> = Vec::new();
         for half in 0..2 {
             let k = c + half;
             let ku = k as usize;
             let v = self.corners_of(k);
-            let mixed = world.mix_of(&v, None, None);
+            let keep = self.depth[ku] >= BORDER_DEPTH;
+            let mixed = world.mix_of(&v, None, if keep { Some(&mut list) } else { None });
             self.flag[ku] = if mixed { MIXED } else { 0 };
             self.reg[ku] = world.region_of_corners(&v);
             self.hold[ku] = if self.reg[ku] == SEA { 0 } else { held_of(self.reg[ku]) };
             let (reg, hold) = (self.reg[ku], self.hold[ku]);
-            self.add_region(reg, cells);
-            self.add_held(reg, hold, cells);
+            self.count_regions(world, k, 1, if keep { Some(&list) } else { None });
+            let part = self.part_in(world, k, reg);
+            self.add_held(reg, hold, part);
             if mixed && (parent_side.is_some() || (parent_hold != 0 && reg != parent_reg)) {
                 self.regions_in(world, k, &mut regions);
                 for region in &regions {
                     if *region != reg && held_of(*region) != 0 {
-                        self.set_side(k, *region, held_of(*region));
+                        self.set_side(world, k, *region, held_of(*region));
                     }
                 }
             }
@@ -812,14 +1136,14 @@ impl Tree {
         if mixed { MIXED as i32 } else { 0 }
     }
 
-    fn join(&mut self, n: i32, flag: u8, region: u16) {
+    fn join(&mut self, world: &mut World, n: i32, flag: u8, region: u16) {
         let c = self.kid[n as usize];
         let cu = c as usize;
-        let cells = cells(self.depth[cu]);
         for half in 0..2 {
             let (reg, hold) = (self.reg[cu + half], self.hold[cu + half]);
-            self.add_region(reg, -cells);
-            self.add_held(reg, hold, -cells);
+            self.count_regions(world, (cu + half) as i32, -1, None);
+            let part = self.part_in(world, (cu + half) as i32, reg);
+            self.add_held(reg, hold, -part);
         }
         let left = self.nb[cu * 3];
         let right = self.nb[(cu + 1) * 3];
@@ -832,8 +1156,9 @@ impl Tree {
         self.hold[at] = self.hold[cu];
         self.flag[at] = flag;
         let (reg, hold) = (self.reg[at], self.hold[at]);
-        self.add_region(reg, 2 * cells);
-        self.add_held(reg, hold, 2 * cells);
+        self.count_regions(world, n, 1, None);
+        let part = self.part_in(world, n, reg);
+        self.add_held(reg, hold, part);
         self.kid[at] = -1;
         self.free.push(c);
     }
@@ -867,9 +1192,9 @@ impl Tree {
                 return (other, b, if other == WAIT && self.kid[b as usize] >= 0 { b } else { -1 });
             }
         }
-        self.join(n, flag as u8, region);
+        self.join(world, n, flag as u8, region);
         if b >= 0 {
-            self.join(b, other as u8, other_region);
+            self.join(world, b, other as u8, other_region);
         }
         self.nb[n as usize * 3] = b;
         if b >= 0 {
@@ -950,13 +1275,13 @@ impl Tree {
     }
 
     /// A leaf's holder changed, its totals kept.
-    pub fn set_hold(&mut self, n: i32, hold: u16) {
+    pub fn set_hold(&mut self, world: &mut World, n: i32, hold: u16) {
         let at = n as usize;
         let was = self.hold[at];
         if was == hold {
             return;
         }
-        let cells = cells(self.depth[at]);
+        let cells = self.part_in(world, n, self.reg[at]);
         let reg = self.reg[at];
         self.add_held(reg, was, -cells);
         self.add_held(reg, hold, cells);
@@ -965,11 +1290,11 @@ impl Tree {
 
     /// A leaf's ground of a region given a holder: its hold where it is that region's leaf, else its side.
     #[inline]
-    pub fn set_hold_in(&mut self, n: i32, region: u16, hold: u16) {
+    pub fn set_hold_in(&mut self, world: &mut World, n: i32, region: u16, hold: u16) {
         if self.reg[n as usize] == region {
-            self.set_hold(n, hold);
+            self.set_hold(world, n, hold);
         } else {
-            self.set_side(n, region, hold);
+            self.set_side(world, n, region, hold);
         }
     }
 
@@ -1030,21 +1355,24 @@ impl Tree {
     /// Every leaf whose triangle meets a box (in units; the box may reach past the 180th meridian), in the tree's order, each once.
     pub fn leaves_in(&mut self, west: f64, south: f64, east: f64, north: f64, out: &mut Vec<i32>) {
         out.clear();
-        let mut pieces: [[f64; 2]; 2] = [[0.0; 2]; 2];
-        let mut count = 1;
-        pieces[0] = if east - west >= X_MOST { [0.0, X_MOST] } else { [west, east] };
-        if west < 0.0 {
-            pieces[0] = [0.0, east];
-            pieces[1] = [west + X_MOST, X_MOST];
-            count = 2;
+        // (The box is one or two stretches of x in the world's one turn, the second where it reaches past an edge of
+        // it; the walk goes down the tree once, so each leaf is told once.)
+        let mut from0 = west;
+        let mut to0 = east;
+        let mut from1 = 1.0;
+        let mut to1 = 0.0;
+        if east - west >= X_MOST {
+            from0 = 0.0;
+            to0 = X_MOST;
+        } else if west < 0.0 {
+            from0 = 0.0;
+            from1 = west + X_MOST;
+            to1 = X_MOST;
         } else if east > X_MOST {
-            pieces[0] = [0.0, east - X_MOST];
-            pieces[1] = [west, X_MOST];
-            count = 2;
-        }
-        let once = count > 1;
-        if once {
-            self.begin_seen();
+            to0 = east - X_MOST;
+            from1 = west;
+            to1 = X_MOST;
+            from0 = 0.0;
         }
         let mut stack: Vec<i32> = (0..ROOTS as i32).rev().collect();
         while let Some(n) = stack.pop() {
@@ -1054,17 +1382,11 @@ impl Tree {
             if max3(v[1], v[3], v[5]) < south || min3(v[1], v[3], v[5]) > north {
                 continue;
             }
-            if !pieces[..count].iter().any(|piece| !(right < piece[0] || left > piece[1])) {
+            if (right < from0 || left > to0) && (from1 > to1 || right < from1 || left > to1) {
                 continue;
             }
             let c = self.kid[n as usize];
             if c < 0 {
-                if once {
-                    if self.seen[n as usize] == self.seen_now {
-                        continue;
-                    }
-                    self.seen[n as usize] = self.seen_now;
-                }
                 out.push(n);
             } else {
                 stack.push(c + 1);

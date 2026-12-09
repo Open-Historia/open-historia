@@ -125,7 +125,7 @@ const seedRegions = () => {
   return { atlas, ownerOf: (region) => owners.get(atlas.regions[region].id) ?? "", boxes };
 };
 
-// A run made up from a seed: bands of every kind the engine lays (a way, a standing round, a shape of more corners;
+// A run made up from a seed: bands of every kind the engine lays (a way, a standing round;
 // narrow and broad; where the painter may take anyone's ground and where only some), an evening every so many.
 const madeUpRun = (atlas, ownerOf, boxes, seed, claims) => {
   const draw = seededDraw(seed);
@@ -154,12 +154,11 @@ const madeUpRun = (atlas, ownerOf, boxes, seed, claims) => {
     const reach = kind < 0.15 ? 0 : 0.05 + draw.next() * 0.6;
     const turn = draw.next() * 2 * Math.PI;
     const to = [homeLng(from[0] + reach * sine(turn + Math.PI / 2) * 1.6), from[1] + reach * sine(turn)];
-    const more = kind > 0.9 ? [homeLng(to[0] + 0.2), to[1] - 0.15, homeLng(from[0] + 0.25), from[1] - 0.2] : null;
     const breadth = draw.next() < 0.2 ? 20 + draw.next() * 30 : 1 + draw.next() * 9;
     const regions = atlas.regionsNear(from[0], from[1], breadth + kmBetween(from[0], from[1], to[0], to[1]) + 40);
     const owner = 1 + Math.floor(draw.next() * owners);
     const list = draw.next() < 0.3 ? -1 : Math.floor(draw.next() * takes.length);
-    writeClaim(ops, owner, from, to, breadth, regions, more, list);
+    writeClaim(ops, owner, from, to, breadth, regions, list);
     points.push(from[0], from[1]);
     if (made % 40 === 39) ops.push(OP_TICK);
   }
@@ -190,8 +189,8 @@ test("a made-up run paints the same ground in the core as in the JavaScript, cla
       evenings += 1;
       return;
     }
-    ground.claim(op.owner ? `o${op.owner}` : "", op.from, op.to, op.breadth, op.regions, op.more, op.takes >= 0 ? mays[op.takes] : null);
-    const made = theirs.claim(op.owner, op.from, op.to, op.breadth, op.regions, op.more, op.takes >= 0 ? lists[op.takes] : -1);
+    ground.claim(op.owner ? `o${op.owner}` : "", op.from, op.to, op.breadth, op.regions, op.takes >= 0 ? mays[op.takes] : null);
+    const made = theirs.claim(op.owner, op.from, op.to, op.breadth, op.regions, op.takes >= 0 ? lists[op.takes] : -1);
     painted += made.painted.length;
     claims += 1;
     // (Claim for claim the first, then every so many: a tree's whole is read for its two numbers.)
@@ -276,7 +275,7 @@ for (const file of recordings) {
         evening += 1;
         return;
       }
-      ground.claim(op.owner, op.from, op.to, op.breadth, op.regions, op.more, op.takes >= 0 ? lists[op.takes] : -1);
+      ground.claim(op.owner, op.from, op.to, op.breadth, op.regions, op.takes >= 0 ? lists[op.takes] : -1);
     });
     same(evening, recording.hashes.length / 2, "evenings");
     ground.free();

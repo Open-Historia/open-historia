@@ -1,7 +1,7 @@
 /*! Open Historia — forces core: the ground tree's flat world, every square of it its true size © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The twin of src/runtime/forces/tree/project.js.
 
-use crate::globe::{PI, RAD, arc_tan2, cosine_of_degrees, sine_of_degrees};
+use crate::globe::{KM_PER_DEGREE, Measure, PI, RAD, arc_tan2, cosine_of_degrees, sine_of_degrees};
 use crate::num::{max, sqrt};
 use std::sync::OnceLock;
 
@@ -66,4 +66,19 @@ pub fn km_per_unit_at(lat: f64) -> [f64; 2] {
     let f = flat();
     let cosine = max(1e-3, cosine_of_degrees(lat));
     [(f.unit_km * cosine) / f.cos_true, (f.unit_km * f.cos_true) / cosine]
+}
+
+/// The same as the map measures kilometres (project.js kmPerUnitOn): on a world projection with a scale line, the
+/// globe's times its factor; on a flat sheet, `scale` kilometres a degree across it and a degree up its own height.
+#[inline]
+pub fn km_per_unit_on(measure: &Measure, lat: f64) -> [f64; 2] {
+    if measure.flat {
+        let f = flat();
+        let scale = if measure.scale > 0.0 { measure.scale } else { KM_PER_DEGREE };
+        let cosine = max(1e-3, cosine_of_degrees(lat));
+        return [scale / X_PER_DEGREE, (scale * f.cos_true * f.unit_km) / (EARTH_KM * RAD * cosine * cosine)];
+    }
+    let [across, up] = km_per_unit_at(lat);
+    let factor = if measure.factor > 0.0 { measure.factor } else { 1.0 };
+    if factor == 1.0 { [across, up] } else { [across * factor, up * factor] }
 }

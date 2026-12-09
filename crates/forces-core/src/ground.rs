@@ -16,9 +16,9 @@
 // (docs/forces-rust-core.md, the seam).
 
 use crate::bintree::{FRONT_DEPTH, MIXED, ROOTS, SEA, Tree, World};
-use crate::globe::home_lng;
+use crate::globe::{Measure, home_lng};
 use crate::num::{max, max3, min, min3, sqrt};
-use crate::project::{X_TURN, km_per_unit_at, to_x, to_y};
+use crate::project::{X_TURN, km_per_unit_on, to_x, to_y};
 use std::collections::{HashMap, HashSet};
 
 // ---- a band as the flat world has it ---------------------------------------------------------------------------------
@@ -53,13 +53,17 @@ fn crosses(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64, dx: f64, dy: f6
     ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0)) && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
 }
 
-/// A band: what it covers and its breadth, in kilometres east and north of its first corner; its box in units.
+/// A band: the way it covers and its breadth, in kilometres east and north of its first end as the map measures them
+/// where it lies; its box in units (ground.js bandOf). `shift` moves it a turn of the world.
 pub struct Band {
     pub x0: f64,
     pub y0: f64,
     pub sx: f64,
     pub sy: f64,
-    pub core: Vec<f64>,
+    pub ex: f64,
+    pub ey: f64,
+    pub length: f64,
+    pub point: bool,
     pub r: f64,
     pub west: f64,
     pub east: f64,
@@ -68,83 +72,53 @@ pub struct Band {
 }
 
 impl Band {
-    /// `more`: the further corners of a shape, [lng, lat, ...]. `shift` moves it a turn of the world.
-    pub fn new(from: [f64; 2], to: [f64; 2], km: f64, more: &[f64], shift: f64) -> Band {
+    pub fn new(from: [f64; 2], to: [f64; 2], km: f64, measure: &Measure, shift: f64) -> Band {
         let lng0 = from[0];
         let lat0 = from[1];
-        let mut lngs = vec![lng0, lng0 + home_lng(to[0] - lng0)];
-        let mut lats = vec![lat0, to[1]];
-        let mut at = 0;
-        while at + 1 < more.len() {
-            lngs.push(lng0 + home_lng(more[at] - lng0));
-            lats.push(more[at + 1]);
-            at += 2;
-        }
-        let mut middle = 0.0;
-        for lat in &lats {
-            middle += lat;
-        }
-        let [sx, sy] = km_per_unit_at(middle / lats.len() as f64);
+        let lng1 = lng0 + home_lng(to[0] - lng0);
+        let lat1 = to[1];
+        let [sx, sy] = km_per_unit_on(measure, (lat0 + lat1) / 2.0);
         let x0 = to_x(home_lng(lng0)) + shift;
         let y0 = to_y(lat0);
-        let mut core = Vec::with_capacity(lngs.len() * 2);
-        for at in 0..lngs.len() {
-            core.push((to_x(lngs[at]) - to_x(lng0)) * sx);
-            core.push((to_y(lats[at]) - y0) * sy);
+        let ex = (to_x(lng1) - to_x(lng0)) * sx;
+        let ey = (to_y(lat1) - y0) * sy;
+        Band {
+            x0,
+            y0,
+            sx,
+            sy,
+            ex,
+            ey,
+            length: ex * ex + ey * ey,
+            point: ex == 0.0 && ey == 0.0,
+            r: km,
+            west: x0 + (min(0.0, ex) - km) / sx,
+            east: x0 + (max(0.0, ex) + km) / sx,
+            south: y0 + (min(0.0, ey) - km) / sy,
+            north: y0 + (max(0.0, ey) + km) / sy,
         }
-        if core.len() == 4 && core[2] == 0.0 && core[3] == 0.0 {
-            core.truncate(2);
-        }
-        let mut west = f64::INFINITY;
-        let mut east = f64::NEG_INFINITY;
-        let mut south = f64::INFINITY;
-        let mut north = f64::NEG_INFINITY;
-        let mut at = 0;
-        while at < core.len() {
-            west = min(west, core[at]);
-            east = max(east, core[at]);
-            south = min(south, core[at + 1]);
-            north = max(north, core[at + 1]);
-            at += 2;
-        }
-        Band { x0, y0, sx, sy, core, r: km, west: x0 + (west - km) / sx, east: x0 + (east + km) / sx, south: y0 + (south - km) / sy, north: y0 + (north + km) / sy }
     }
 
-    /// How far a place (kilometres from the band's first corner) is from what the band covers: 0 inside its shape.
+    /// How far a place (kilometres from the band's first end) is from the way the band covers (ground.js offCore).
     #[inline]
     fn off_core(&self, px: f64, py: f64) -> f64 {
-        let core = &self.core;
-        if core.len() == 2 {
-            let dx = px - core[0];
-            let dy = py - core[1];
-            return sqrt(dx * dx + dy * dy);
+        if self.point {
+            return sqrt(px * px + py * py);
         }
-        if core.len() == 4 {
-            return off_stretch(px, py, core[0], core[1], core[2], core[3]);
+        let (ex, ey, length) = (self.ex, self.ey, self.length);
+        let mut share = if length > 0.0 { (px * ex + py * ey) / length } else { 0.0 };
+        if share < 0.0 {
+            share = 0.0;
+        } else if share > 1.0 {
+            share = 1.0;
         }
-        let mut least = f64::INFINITY;
-        let mut left = 0;
-        let mut right = 0;
-        let corners = core.len() / 2;
-        for at in 0..corners {
-            let ax = core[at * 2];
-            let ay = core[at * 2 + 1];
-            let bx = core[((at + 1) % corners) * 2];
-            let by = core[((at + 1) % corners) * 2 + 1];
-            let turn = turn_of(ax, ay, bx, by, px, py);
-            if turn > 0.0 {
-                left += 1;
-            } else if turn < 0.0 {
-                right += 1;
-            }
-            least = min(least, off_stretch(px, py, ax, ay, bx, by));
-        }
-        if left == corners || right == corners { 0.0 } else { least }
+        let dx = px - ex * share;
+        let dy = py - ey * share;
+        sqrt(dx * dx + dy * dy)
     }
 
     /// How a triangle (its corners in units) lies to the band: 0 apart, 1 partly under it, 2 wholly under it.
     pub fn lie_of(&self, v: &[f64; 6]) -> u8 {
-        let core = &self.core;
         let r = self.r;
         let mut km = [0.0f64; 6];
         let mut at = 0;
@@ -162,10 +136,10 @@ impl Band {
         if d0 <= r || d1 <= r || d2 <= r {
             return 1;
         }
-        let corners = core.len() / 2;
-        for at in 0..corners {
-            let px = core[at * 2];
-            let py = core[at * 2 + 1];
+        let ends = if self.point { 1 } else { 2 };
+        for at in 0..ends {
+            let px = if at == 0 { 0.0 } else { self.ex };
+            let py = if at == 0 { 0.0 } else { self.ey };
             let one = turn_of(km[0], km[1], km[2], km[3], px, py);
             let two = turn_of(km[2], km[3], km[4], km[5], px, py);
             let three = turn_of(km[4], km[5], km[0], km[1], px, py);
@@ -180,20 +154,13 @@ impl Band {
                 edge += 2;
             }
         }
-        if corners >= 2 {
-            let sides = if corners == 2 { 1 } else { corners };
-            for at in 0..sides {
-                let ax = core[at * 2];
-                let ay = core[at * 2 + 1];
-                let bx = core[((at + 1) % corners) * 2];
-                let by = core[((at + 1) % corners) * 2 + 1];
-                let mut edge = 0;
-                while edge < 6 {
-                    if crosses(ax, ay, bx, by, km[edge], km[edge + 1], km[(edge + 2) % 6], km[(edge + 3) % 6]) {
-                        return 1;
-                    }
-                    edge += 2;
+        if ends == 2 {
+            let mut edge = 0;
+            while edge < 6 {
+                if crosses(0.0, 0.0, self.ex, self.ey, km[edge], km[edge + 1], km[(edge + 2) % 6], km[(edge + 3) % 6]) {
+                    return 1;
                 }
+                edge += 2;
             }
         }
         0
@@ -229,6 +196,67 @@ impl Ordered {
     }
 }
 
+/// A set of leaves' ground of regions, (leaf, region) pairs, kept by leaf, each marked with the round it was kept in
+/// (ground.js pairMarks): `begin` starts a round, empty. Made once and used round after round.
+#[derive(Clone, Default)]
+pub struct PairMarks {
+    marked: Vec<u32>,
+    first: Vec<u16>,
+    more: HashMap<i32, Vec<u16>>,
+    round: u32,
+}
+
+impl PairMarks {
+    pub fn begin(&mut self, size: usize) {
+        if self.marked.len() < size {
+            self.marked.resize(size, 0);
+            self.first.resize(size, 0);
+        }
+        self.round = self.round.wrapping_add(1);
+        if self.round == 0 {
+            self.marked.fill(0);
+            self.round = 1;
+        }
+        if !self.more.is_empty() {
+            self.more.clear();
+        }
+    }
+
+    #[inline]
+    pub fn has(&self, n: i32, region: u16) -> bool {
+        let at = n as usize;
+        if self.marked[at] != self.round {
+            return false;
+        }
+        if self.first[at] == region {
+            return true;
+        }
+        self.more.get(&n).is_some_and(|others| others.contains(&region))
+    }
+
+    #[inline]
+    pub fn add(&mut self, n: i32, region: u16) {
+        let at = n as usize;
+        if self.marked[at] != self.round {
+            self.marked[at] = self.round;
+            self.first[at] = region;
+            return;
+        }
+        if self.first[at] == region {
+            return;
+        }
+        let others = self.more.entry(n).or_default();
+        if !others.contains(&region) {
+            others.push(region);
+        }
+    }
+}
+
+/// Small ground shut in (speck_from): no more leaves than this, and none coarser than this many halvings above the
+/// depth fronts are painted to.
+const SPECK_LEAVES_MOST: usize = 64;
+const SPECK_DEPTH_UNDER: u8 = 4;
+
 /// What a claim wants: who paints, where he may, and whose ground he may take.
 struct Want<'a> {
     owner: u32,
@@ -259,6 +287,8 @@ pub struct Ground {
     regions_a: Vec<u16>,
     regions_b: Vec<u16>,
     stack: Vec<i32>,
+    speck_seen: PairMarks,
+    speck: Vec<(i32, u16)>,
 }
 
 impl Ground {
@@ -281,6 +311,8 @@ impl Ground {
             regions_a: Vec::new(),
             regions_b: Vec::new(),
             stack: Vec::new(),
+            speck_seen: PairMarks::default(),
+            speck: Vec::new(),
         }
     }
 
@@ -339,11 +371,11 @@ impl Ground {
         found
     }
 
-    fn give(&mut self, n: i32, region: u16, hold: u16) -> bool {
+    fn give(&mut self, world: &mut World, n: i32, region: u16, hold: u16) -> bool {
         if self.tree.hold_in(n, region) == hold {
             return false;
         }
-        self.tree.set_hold_in(n, region, hold);
+        self.tree.set_hold_in(world, n, region, hold);
         self.pending.add(self.tree.up[n as usize]);
         true
     }
@@ -439,7 +471,7 @@ impl Ground {
             let mut any = false;
             for region in &regions {
                 let hold = self.want(want, n, *region);
-                if hold < 0 || !self.give(n, *region, hold as u16) {
+                if hold < 0 || !self.give(world, n, *region, hold as u16) {
                     continue;
                 }
                 if !self.changed.contains(&(*region as i32)) {
@@ -467,13 +499,82 @@ impl Ground {
         false
     }
 
+    /// The small ground shut in round a leaf's ground of a region (ground.js speckFrom): it runs on over a region's
+    /// border into ground of the next region that is as much his to take. `takes(ground, n, region)`: whether the
+    /// leaf's ground of the region is his to take; `mine` whether it is his; `edge` whether it lay under a band's edge
+    /// today (None: not asked). Fills `self.speck`; returns (shut, edged).
+    fn speck_from<T, M, E>(&mut self, world: &mut World, first: i32, region: u16, takes: T, mine: M, edge: Option<E>) -> (bool, bool)
+    where
+        T: Fn(&Ground, i32, u16) -> bool,
+        M: Fn(&Ground, i32, u16) -> bool,
+        E: Fn(&Ground, i32) -> bool,
+    {
+        let least = self.paint_depth - SPECK_DEPTH_UNDER;
+        let mut speck = std::mem::take(&mut self.speck);
+        speck.clear();
+        speck.push((first, region));
+        let mut seen = std::mem::take(&mut self.speck_seen);
+        seen.begin(self.tree.kid.len());
+        seen.add(first, region);
+        let mut shut = true;
+        let mut edged = match &edge {
+            Some(test) => test(self, first),
+            None => false,
+        };
+        let mut others: Vec<u16> = Vec::new();
+        let mut at = 0;
+        while at < speck.len() && shut {
+            let (n, here) = speck[at];
+            let mut across = 0;
+            while across < 3 && shut {
+                let next = self.tree.nb[n as usize * 3 + across];
+                across += 1;
+                let join = |ground: &Ground, seen: &mut PairMarks, speck: &mut Vec<(i32, u16)>, shut: &mut bool, edged: &mut bool, at: u16| {
+                    if seen.has(next, at) || mine(ground, next, at) {
+                        return;
+                    }
+                    let small = ground.tree.kid[next as usize] < 0 && ground.tree.depth[next as usize] >= least && speck.len() < SPECK_LEAVES_MOST;
+                    if !takes(ground, next, at) || !small {
+                        *shut = false;
+                        return;
+                    }
+                    seen.add(next, at);
+                    speck.push((next, at));
+                    if !edge.as_ref().is_some_and(|test| test(ground, next)) {
+                        *edged = false;
+                    }
+                };
+                if next < 0 {
+                    shut = false;
+                } else if self.reaches_into(world, next, here) {
+                    join(self, &mut seen, &mut speck, &mut shut, &mut edged, here);
+                } else {
+                    // (The sea beside it: it is the coast, open.)
+                    self.regions_of(world, next, &mut others);
+                    if others.is_empty() {
+                        shut = false;
+                    }
+                    for other in &others {
+                        if shut {
+                            join(self, &mut seen, &mut speck, &mut shut, &mut edged, *other);
+                        }
+                    }
+                }
+            }
+            at += 1;
+        }
+        self.speck = speck;
+        self.speck_seen = seen;
+        (shut, edged)
+    }
+
     /// Specks: ground a painter may take that the day's bands left shut in by his own ground on every side, every
-    /// leaf of it partly under the edge of one of them, is his.
+    /// leaf of it partly under the edge of one of them, is his. Looked for beside the leaves just painted.
     fn close_specks(&mut self, world: &mut World, want: &Want) {
         let mut tried: HashSet<i32> = HashSet::new();
         let mut regions: Vec<u16> = Vec::new();
-        let mut speck: Vec<i32> = Vec::new();
-        let mut seen: HashSet<i32> = HashSet::new();
+        let code = want.code;
+        let on_edge = |ground: &Ground, n: i32| ground.on_edge(code, n);
         for index in 0..self.painted.len() {
             let n = self.painted[index];
             if self.tree.kid[n as usize] >= 0 {
@@ -481,7 +582,7 @@ impl Ground {
             }
             for side in 0..3 {
                 let first = self.tree.nb[n as usize * 3 + side];
-                if first < 0 || tried.contains(&first) || !self.on_edge(want.code, first) {
+                if first < 0 || tried.contains(&first) || !self.on_edge(code, first) {
                     continue;
                 }
                 self.regions_of(world, first, &mut regions);
@@ -490,48 +591,18 @@ impl Ground {
                     if self.want(want, first, region) < 0 {
                         continue;
                     }
-                    speck.clear();
-                    speck.push(first);
-                    seen.clear();
-                    seen.insert(first);
-                    let mut shut = true;
-                    let mut at = 0;
-                    while at < speck.len() && shut {
-                        let mut across = 0;
-                        while across < 3 && shut {
-                            let next = self.tree.nb[speck[at] as usize * 3 + across];
-                            across += 1;
-                            if next < 0 {
-                                shut = false;
-                            } else if seen.contains(&next) {
-                                continue;
-                            } else if self.reaches_into(world, next, region) {
-                                if self.is_mine(want, next, region) {
-                                    continue;
-                                }
-                                if self.want(want, next, region) < 0 || !self.on_edge(want.code, next) {
-                                    shut = false;
-                                } else {
-                                    seen.insert(next);
-                                    speck.push(next);
-                                }
-                            } else if !self.is_mine(want, next, self.tree.reg[next as usize]) {
-                                shut = false;
-                            }
-                        }
-                        at += 1;
+                    let (shut, edged) = self.speck_from(world, first, region, |ground, leaf, at| ground.want(want, leaf, at) >= 0, |ground, leaf, at| ground.is_mine(want, leaf, at), Some(on_edge));
+                    for entry in &self.speck {
+                        tried.insert(entry.0);
                     }
-                    for leaf in &speck {
-                        tried.insert(*leaf);
-                    }
-                    if !shut {
+                    if !shut || !edged {
                         continue;
                     }
-                    for at in 0..speck.len() {
-                        let leaf = speck[at];
-                        let hold = self.want(want, leaf, region);
-                        if hold >= 0 && self.give(leaf, region, hold as u16) && !self.changed.contains(&(region as i32)) {
-                            self.changed.push(region as i32);
+                    for k in 0..self.speck.len() {
+                        let (leaf, at) = self.speck[k];
+                        let hold = self.want(want, leaf, at);
+                        if hold >= 0 && self.give(world, leaf, at, hold as u16) && !self.changed.contains(&(at as i32)) {
+                            self.changed.push(at as i32);
                         }
                     }
                 }
@@ -542,7 +613,7 @@ impl Ground {
     /// A band taken: from one place to another (with `more`, the shape those corners make), so many kilometres to
     /// each side, in the regions given; with `takes`, only of those owners it says yes to (a yes or no by owner).
     /// `painted` and `changed` say what it did.
-    pub fn claim(&mut self, world: &mut World, owner: u32, from: [f64; 2], to: [f64; 2], breadth: f64, regions: &[i32], more: &[f64], takes: Option<&[u8]>) {
+    pub fn claim(&mut self, world: &mut World, owner: u32, from: [f64; 2], to: [f64; 2], breadth: f64, regions: &[i32], takes: Option<&[u8]>) {
         self.painted.clear();
         self.changed.clear();
         if owner == 0 || !(breadth > 0.0) {
@@ -562,13 +633,14 @@ impl Ground {
             self.tree.cut_region(world, *region);
         }
         let want = Want { owner, code, allowed: &allowed, takes };
-        let band = Band::new(from, to, breadth, more, 0.0);
+        let measure = world.places.measure.clone();
+        let band = Band::new(from, to, breadth, &measure, 0.0);
         self.paint(world, &band, &want);
         if band.west < 0.0 {
-            self.paint(world, &Band::new(from, to, breadth, more, X_TURN), &want);
+            self.paint(world, &Band::new(from, to, breadth, &measure, X_TURN), &want);
         }
         if band.east > X_TURN {
-            self.paint(world, &Band::new(from, to, breadth, more, -X_TURN), &want);
+            self.paint(world, &Band::new(from, to, breadth, &measure, -X_TURN), &want);
         }
         for at in 0..self.painted.len() {
             self.today_laid.push(self.painted[at]);

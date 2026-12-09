@@ -69,6 +69,29 @@ fn cosine_of_small(x: f64) -> f64 {
     series_of(&COSINE_TERMS, x * x)
 }
 
+const QUARTER_PI: f64 = PI / 4.0;
+
+/// The sine of an angle of a few turns at most: by the series straight away within an eighth of a turn, else by
+/// sine (globe.js sineNear).
+#[inline(always)]
+fn sine_near(angle: f64) -> f64 {
+    if angle <= QUARTER_PI && angle >= -QUARTER_PI { sine_of_small(angle) } else { sine(angle) }
+}
+
+/// The cosine of a latitude in radians (globe.js cosineOfLatitude).
+#[inline(always)]
+pub fn cosine_of_latitude(angle: f64) -> f64 {
+    let off = if angle < 0.0 { -angle } else { angle };
+    if off <= QUARTER_PI {
+        return cosine_of_small(off);
+    }
+    if off <= HALF_PI { sine_of_small(HALF_PI - off) } else { cosine(angle) }
+}
+
+/// The series of the angle whose sine is x, as far as km_between sums it, and the largest x it is summed for.
+const ARC_SINE_TERMS: [f64; 6] = [1.0, 1.0 / 6.0, 3.0 / 40.0, 5.0 / 112.0, 35.0 / 1152.0, 63.0 / 2816.0];
+const ARC_SINE_SERIES_MOST: f64 = 0.05;
+
 /// The sine of an angle in radians (a few turns at most).
 #[inline]
 pub fn sine(angle: f64) -> f64 {
@@ -219,10 +242,17 @@ pub fn km_between(lng_a: f64, lat_a: f64, lng_b: f64, lat_b: f64, measure: &Meas
 pub fn km_between_plain(lng_a: f64, lat_a: f64, lng_b: f64, lat_b: f64) -> f64 {
     let a = lat_a * RAD;
     let b = lat_b * RAD;
-    let down = sine((b - a) / 2.0);
-    let across = sine(((lng_b - lng_a) * RAD) / 2.0);
-    let h = min(1.0, max(0.0, down * down + cosine(a) * cosine(b) * across * across));
-    2.0 * EARTH_KM * arc_tan2(sqrt(h), sqrt(1.0 - h))
+    let down = sine_near((b - a) / 2.0);
+    let across = sine_near(((lng_b - lng_a) * RAD) / 2.0);
+    let h = min(1.0, max(0.0, down * down + cosine_of_latitude(a) * cosine_of_latitude(b) * across * across));
+    let x = sqrt(h);
+    let angle = if x < ARC_SINE_SERIES_MOST {
+        let square = h;
+        x * (1.0 + square * (ARC_SINE_TERMS[1] + square * (ARC_SINE_TERMS[2] + square * (ARC_SINE_TERMS[3] + square * (ARC_SINE_TERMS[4] + square * ARC_SINE_TERMS[5])))))
+    } else {
+        arc_tan2(x, sqrt(1.0 - h))
+    };
+    2.0 * EARTH_KM * angle
 }
 
 /// Fewer kilometres than km_between gives between two places can never be.
@@ -272,7 +302,7 @@ pub fn local_km(lng: f64, lat: f64, around_lng: f64, around_lat: f64, measure: &
         return [(lng - around_lng) * measure.scale, (plane_y(lat) - plane_y(around_lat)) * measure.scale];
     }
     let factor = if measure.factor > 0.0 { measure.factor } else { 1.0 };
-    [(unwrap_lng(lng, around_lng) - around_lng) * cosine(around_lat * RAD) * KM_PER_DEGREE * factor, (lat - around_lat) * KM_PER_DEGREE * factor]
+    [(unwrap_lng(lng, around_lng) - around_lng) * cosine_of_latitude(around_lat * RAD) * KM_PER_DEGREE * factor, (lat - around_lat) * KM_PER_DEGREE * factor]
 }
 
 /// The place so many kilometres east and north of another (a short way).
@@ -281,7 +311,7 @@ pub fn offset_by(lng: f64, lat: f64, east_km: f64, north_km: f64, measure: &Meas
         return [lng + east_km / measure.scale, lat + north_km / measure.scale];
     }
     let per_degree = KM_PER_DEGREE * (if measure.factor > 0.0 { measure.factor } else { 1.0 });
-    [home_lng(lng + east_km / (per_degree * max(0.05, cosine(lat * RAD)))), lat + north_km / per_degree]
+    [home_lng(lng + east_km / (per_degree * max(0.05, cosine_of_latitude(lat * RAD)))), lat + north_km / per_degree]
 }
 
 /// The `index`th place of the golden spiral, as [east, north] in steps of its spacing.

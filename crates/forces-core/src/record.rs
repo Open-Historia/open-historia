@@ -12,8 +12,8 @@
 //   TAKES    whose ground a painter may take: [lists, then of each list how long, and a 1 or 0
 //            for each owner's number]
 //   OPS      what was asked, in order: a claim [1, owner, lng, lat, lng, lat, breadth, the
-//            takes list's number (-1 none), regions, each region, numbers of the further
-//            corners, each of them], or the evening [2]
+//            takes list's number (-1 none), regions, each region, 0 (once the number of a
+//            shape's further corners, which bands no longer have)], or the evening [2]
 //   POINTS   places the run went by, [lng, lat, ...]: what the kernel's sums are timed on
 //   HASHES   the tree's two numbers (bintree.rs hash) after every evening, as the JavaScript
 //            made them of its own tree: [a, b, ...]
@@ -109,12 +109,11 @@ pub fn run_ops<F: FnMut(&mut Ground, &mut World)>(ground: &mut Ground, world: &m
         regions.clear();
         regions.extend(ops[at..at + count].iter().map(|region| *region as i32));
         at += count;
+        // (The further corners of a shape, which bands no longer have: skipped.)
         let more = ops[at] as usize;
-        at += 1;
-        let corners = &ops[at..at + more];
-        at += more;
+        at += 1 + more;
         let may = if list >= 0.0 { takes.get(list as usize).map(|each| each.as_slice()) } else { None };
-        ground.claim(world, owner, from, to, breadth, &regions, corners, may);
+        ground.claim(world, owner, from, to, breadth, &regions, may);
         claims += 1;
     }
     claims

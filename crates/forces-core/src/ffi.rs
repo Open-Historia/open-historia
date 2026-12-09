@@ -46,7 +46,7 @@ unsafe fn list_mut<'a, T>(at: *mut T, length: usize) -> &'a mut [T] {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    1
+    2
 }
 
 #[unsafe(no_mangle)]
@@ -319,10 +319,10 @@ pub unsafe extern "C" fn fc_takes_add(session: *mut Session, may: *const u8, len
 /// A band taken (ground.rs claim). Returns how many leaves it painted: they are fc_out, and the regions it changed
 /// fc_changed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_claim(session: *mut Session, owner: u32, from_lng: f64, from_lat: f64, to_lng: f64, to_lat: f64, breadth: f64, regions: *const i32, region_count: usize, more: *const f64, more_count: usize, takes: i32) -> usize {
+pub unsafe extern "C" fn fc_claim(session: *mut Session, owner: u32, from_lng: f64, from_lat: f64, to_lng: f64, to_lat: f64, breadth: f64, regions: *const i32, region_count: usize, takes: i32) -> usize {
     let (session, world) = parts!(session);
     let may = if takes >= 0 { session.takes.get(takes as usize).map(|each| each.as_slice()) } else { None };
-    session.ground.claim(world, owner, [from_lng, from_lat], [to_lng, to_lat], breadth, unsafe { list(regions, region_count) }, unsafe { list(more, more_count) }, may);
+    session.ground.claim(world, owner, [from_lng, from_lat], [to_lng, to_lat], breadth, unsafe { list(regions, region_count) }, may);
     session.ground.painted.len()
 }
 
@@ -542,7 +542,8 @@ pub unsafe extern "C" fn fc_hold_in(session: *mut Session, n: i32, region: u32) 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_set_hold_in(session: *mut Session, n: i32, region: u32, hold: u32) {
-    tree_of(session).set_hold_in(n, region as u16, hold as u16);
+    let (session, world) = parts!(session);
+    session.ground.tree.set_hold_in(world, n, region as u16, hold as u16);
 }
 
 #[unsafe(no_mangle)]

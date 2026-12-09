@@ -13,7 +13,7 @@
 //   const world = core.world(packWorld(atlas))          a map (recording.js packWorld)
 //   world.regionAt(lng, lat)
 //   const ground = world.ground(base)                   a ground of it: `base` an owner's number a region
-//   ground.claim(owner, from, to, km, regions, more, takes)
+//   ground.claim(owner, from, to, km, regions, takes)
 //   ground.tick()
 //   ground.field("hold")                                the tree's own arrays, looked at where they lie
 //
@@ -25,7 +25,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 1;
+export const FORCES_CORE_VERSION = 2;
 
 export const instantiateForcesCore = async (source) => {
   const bytes = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
@@ -140,12 +140,10 @@ export const instantiateForcesCore = async (source) => {
         return x.fc_takes_add(session, at, may.length);
       },
       // A band taken. Returns { painted, changed }: the leaves it painted and the regions it changed.
-      claim: (owner, from, to, breadth, regions, more = null, takes = -1) => {
-        const moreCount = more ? more.length : 0;
-        const at = roomFor(moreCount * 8 + regions.length * 4);
-        if (moreCount) f64(at, moreCount).set(more);
-        i32(at + moreCount * 8, regions.length).set(regions);
-        const painted = x.fc_claim(session, owner, from[0], from[1], to[0], to[1], breadth, at + moreCount * 8, regions.length, at, moreCount, takes);
+      claim: (owner, from, to, breadth, regions, takes = -1) => {
+        const at = roomFor(regions.length * 4);
+        i32(at, regions.length).set(regions);
+        const painted = x.fc_claim(session, owner, from[0], from[1], to[0], to[1], breadth, at, regions.length, takes);
         return { painted: i32(x.fc_painted(session), painted).slice(), changed: Array.from(i32(x.fc_changed(session), x.fc_changed_count(session))) };
       },
       tick: () => x.fc_tick(session),

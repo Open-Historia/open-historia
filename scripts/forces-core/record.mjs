@@ -101,7 +101,7 @@ const takesIndex = new Map();
 const ground = run.ground;
 const claim = ground.claim;
 const tick = ground.tick;
-ground.claim = (owner, from, to, breadth, regions, more = null, takes = null) => {
+ground.claim = (owner, from, to, breadth, regions, takes = null) => {
   const id = owners.idOf(owner);
   let list = -1;
   if (takes) {
@@ -115,9 +115,9 @@ ground.claim = (owner, from, to, breadth, regions, more = null, takes = null) =>
       takesIndex.set(key, list);
     }
   }
-  writeClaim(ops, id, from, to, breadth, Array.isArray(regions) ? regions : [...regions], more, list);
+  writeClaim(ops, id, from, to, breadth, Array.isArray(regions) ? regions : [...regions], list);
   if (points.length < 400000) points.push(Number(from[0]), Number(from[1]));
-  return claim(owner, from, to, breadth, regions, more, takes);
+  return claim(owner, from, to, breadth, regions, takes);
 };
 ground.tick = () => {
   ops.push(OP_TICK);
