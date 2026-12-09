@@ -18,6 +18,10 @@
 //                       force it is), or on the same side of a war still open
 //     feeds(a, host)    whether host's ground and supply lines feed a's troops:
 //                       its own side's, or a host that has given it leave
+//     hostileKeys(name), leaves(a, host)   the same as tables are told them
+//                       (taking.js, the engine's core): the keys of the names
+//                       hostile(name, ·) says yes to, and whether host has
+//                       given a's troops leave (what feeds asks besides)
 //     mayEnter(a, host) whether a's troops may go onto host's ground: its own,
 //                       its kin's, an enemy's (that is what an invasion is), a
 //                       co-belligerent's, or one that has given it leave
@@ -232,7 +236,21 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     }
     return made;
   };
-  return { hostile, hostileTo, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
+  // The keys of the names hostile(name, ·) says yes to: its enemies in the wars, and those an incursion sets against it
+  // either way (hostileOf, a pair at a time; one of its own key never). For a table by owner told at once.
+  const hostileKeys = (name) => {
+    const one = nameKey(name);
+    if (!one) return [];
+    const keys = new Set(enemies.get(one) ?? []);
+    if (typeof incursion === "function") {
+      if (typeof incursionFoes === "function") for (const key of incursionFoes(one)) keys.add(key);
+      else return null;
+    }
+    keys.delete(one);
+    keys.delete("");
+    return [...keys];
+  };
+  return { hostile, hostileTo, hostileKeys, leaves: leave, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
 };
 
 // THE RULE. What troops do on the ground is set by their mode (state.js), not by the order they are under: a

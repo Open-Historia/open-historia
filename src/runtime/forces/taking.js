@@ -126,7 +126,7 @@ const rulesOf = (run) => {
   if (!kept) {
     const rules = forcesCore().rules();
     const count = atlas.regions.length;
-    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), rows: null, foes: null, lets: null };
+    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), rows: null, foes: null, lets: null, leave: null };
     rulesKept.set(run, kept);
     if (letRulesGo) letRulesGo.register(run, rules.free, kept);
   }
@@ -166,6 +166,7 @@ const rulesOf = (run) => {
     kept.rows = new Uint8Array(owners);
     kept.foes = new Uint8Array(owners);
     kept.lets = new Uint8Array(owners);
+    kept.leave = new Map();
     kept.owners = owners;
     kept.relations = relations;
     kept.stamp = stamp;
@@ -206,6 +207,16 @@ const hostileRowOf = (run, kept, owner) => {
   const names = run.ground.ownerNames();
   const { relations } = run;
   const hostile = kept.rules.row(1, owner, kept.owners);
+  // (By the keys of those he is hostile to, where the relations give them: a few, not every owner asked. parties.js)
+  const keys = typeof relations.hostileKeys === "function" ? relations.hostileKeys(names[owner]) : null;
+  if (keys) {
+    hostile.fill(0);
+    for (const key of keys) {
+      const other = run.ground.ownerOfKey(key);
+      if (other > 0 && other !== owner && other < kept.owners) hostile[other] = 1;
+    }
+    return;
+  }
   for (let other = 1; other < kept.owners; other += 1) hostile[other] = relations.hostile(names[owner], names[other]) ? 1 : 0;
 };
 const rowOf = (run, kept, owner) => {
@@ -219,8 +230,25 @@ const letsRowOf = (run, kept, owner) => {
   kept.lets[owner] = 1;
   const names = run.ground.ownerNames();
   const { relations } = run;
+  if (typeof relations.leaves !== "function") {
+    const lets = kept.rules.row(7, owner, kept.owners);
+    for (let other = 1; other < kept.owners; other += 1) lets[other] = relations.feeds(names[owner], names[other]) ? 1 : 0;
+    return;
+  }
+  // (feeds, of the rows told: his side's, or a host's not hostile to him that gave him leave; whom he has leave of
+  // kept while the relations stand. parties.js feeds)
+  togetherRowOf(run, kept, owner);
+  hostileRowOf(run, kept, owner);
+  let leave = kept.leave.get(owner);
+  if (!leave) {
+    leave = new Uint8Array(kept.owners);
+    for (let other = 1; other < kept.owners; other += 1) leave[other] = relations.leaves(names[owner], names[other]) ? 1 : 0;
+    kept.leave.set(owner, leave);
+  }
+  const together = kept.rules.row(0, owner, kept.owners);
+  const hostile = kept.rules.row(1, owner, kept.owners);
   const lets = kept.rules.row(7, owner, kept.owners);
-  for (let other = 1; other < kept.owners; other += 1) lets[other] = relations.feeds(names[owner], names[other]) ? 1 : 0;
+  for (let other = 1; other < kept.owners; other += 1) lets[other] = together[other] === 1 || (hostile[other] === 0 && leave[other] === 1) ? 1 : 0;
 };
 const ask = (run, what, owner, region) => {
   // (His number first: one met for the first time makes the tables longer. Kept by the name as written: asked of the

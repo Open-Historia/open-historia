@@ -782,6 +782,8 @@ export const createGround = (atlas, holders, stored = {}) => {
     // handed are owned by these numbers too, nearby.js fileForces; and the rules of taking, taking.js rulesOf), each
     // number's name as first met, and the core's ground told who holds each region in the records as they now stand.
     ownerOf,
+    // (An owner's number for a name as compared, where one was given: 0 where none was. Nothing is added.)
+    ownerOfKey: (key) => ownerKeys.get(key) ?? 0,
     ownerNames: () => s.owners,
     syncBase,
     // A claim the core made (taking.js claimGround), kept by name as claim keeps its own: `name` the painter's as
