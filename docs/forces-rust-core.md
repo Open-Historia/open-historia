@@ -460,18 +460,44 @@ Stepping CPU of `eq.mjs` (hashes on), fix-all's frozen JavaScript and this branc
 
 Per-day hashes equal on every pair. Run alone, this branch's stepping was 14.8 to 16.9 s for Mexico and 55 to 66 s for the world.
 
+#### The march in the core (2026-12-09)
+
+- **The day's march** (`march.rs`, `16e098ec6`; march.js `moveTroops` is its door, `paceIn` and `inContact` single calls into it; the JavaScript of `marchOne`, `ownAhead`, `wary`, `stillOpen`, `inContactAt`, the stride's draw, lines.js `lineAcross`, `foeLinksOf`, `stretchesCross`, `kmFromStretch` and nearby.js `anyFoeNear` is gone). One call a day: every formation in the order of the run's list, a formation later in the list meeting those earlier where their day left them. What crosses as data:
+  - the run's formations as columns (place, region, owner, gone or broken), moved in the core as they march;
+  - each marching formation's order as numbers: its goal and the places after it, its kind's march and advance in the era, its speed, stock and `stockFactor`, `legsLeft`, the sky's lift (`airLegs`), a drive, its wait, its way as kept (points, regions, landing, leg, where it was found for), and bits (falling back, forced, trespassing, fed, driven; the ice thawed under it and yesterday's wall kept, both found by the door);
+  - by region: the ground's pace (`groundPaceOf`), the rail's level, the day's sky (only of the regions a way passes through; any other the core asks for), each side's danger row (`markDanger`, still the door's: it reads `relations.foesOf` by name);
+  - the morning's lines (the run's taking's link columns, told by `taking.js tellDay`, which the claim tells again in the evening) and the fortified lines (whose, whether standing today, points, which stretches are open);
+  - who stands near a place: the run's core sheet with each side's hostile view (`VIEW_OF_SIDE | owner`, as supply makes it), or the formations by region.
+- **Where the core stops and hands back** (`Pending`, as the narrow reading stops for the pocket rule): a thaw (the door gets it back to the shore, says so and takes THAW_LOSS: `run.lose`), a way to be found (march.js `planRoute`: overland is the core's `route_kept` again; by sea, `sealanes.js seaWay`, and over the ice stay at the door; the door is told which goal by how many places were passed, so `troop.routeGoal` is the very array the JavaScript kept), embarking (`air.js embarkRefusal`, which counts the ships used), and a region's sky not yet told. What the march says (embarked, landed, `run.entered`) is kept in order and told at each stop and at the end, so the log is written as the JavaScript wrote it.
+- `inContact(run, troop, lng, lat)` (front.js; was `inContactAt(...).length > 0`): the door finds those near (the core sheet, or by region) and the core decides (`march.rs in_contact`, the march's own test). `paceIn(run, troop, region)` (intent.js `holdTogether`): one call into `march.rs pace_in`, the region's ground, sky, level and mark handed in.
+- Per-day hashes equal fix-all's on Mexico (30 days, `4ca214040488`) and the world at war (6 days, `c0d61944a0b4`); the forces suites (664) pass. The run's thaw, ice, sea and invasion tests (conditions, sea, naval) exercise the stops.
+- **Still JavaScript for the march:** `markDanger` (by name), `planRoute`'s sea and ice ways (`bySea`, `harbourRegions`, `byIce`, `homePort`; sealanes.js), `embarkRefusal`. works.js `barrierBetween` stays for combat.js until stage 4 moves it.
+
+#### settleGround's reading in the core (2026-12-09)
+
+- **What settleGround costs now.** A profile of Mexico (30 days, `16e098ec6`): `settleGround` 2.96 s inclusive, of which the core's own work is about 2.5 s (the narrow reading's looks 1.0 s, `shutToday` 0.49 s, `roomsClosed` 0.45 s, the fills 0.19 s, `fineLook` 0.07 s). Its own JavaScript is about 0.4 s: the pocket rule at the door (`resolve`, `fall`, `edgeOf`, `fallsTo`, `fallsAs`, `outlineOfCells`; about 0.25 s with the core's fill in it) and the region loops (under 0.1 s). In the world at war (dominated by the commander's trial copies) `settleGround` is 5.1 s: `fillSurrounded` 2.9 s (the core's reading 1.2 s; the rules' together rows told pair by pair, `togetherRowOf`, 0.85 s), `joinedToCountry` 0.63 s (all of it `supply.js networkOf`).
+- **The region reading** (`settle.rs`, `94fb9ad4a`; taking.js `readRegions` is its door; settleGround's first loop is gone): each region with ground taken in it, in the ground's order, read for what becomes of it tonight: the story's taker claims the rest, all of it its holder's (drop), settled, taken, cleared. Its shares by owner are made and summed as ground.js `sharesOf` made and summed them (holder's unpainted share first, then each hold in the tree's order, an owner's summed in that order; the takers sorted by share, ties by each owner's rank by name as names compare, told; `taken` summed in that sorted order). Who stands in each region crosses as owners' numbers (not gone, not broken). The core stops at each region with something to be done; the door does it as before (`changeHands`, `settleRegion`, the ground's `claim` and `drop`, names taken from the region's shares as `sharesOf` has them) and tells the rules again (`everyRowOf`) before it goes on, so a region read after another changed hands reads the records as they now stand.
+- Per-day hashes equal on Mexico (30 days, `4ca214040488`) and the world at war (6 days, `c0d61944a0b4`); the forces suites (664) pass.
+- **Left of settleGround in JavaScript, and why:** the hand-overs (`changeHands`, `settleRegion`, by design); the pocket rule at the door (`fallsAs`, `fallsTo`, `fall`, `edgeOf`, `shut`, `decide`: towns, the seat, the story, `outlineOfCells`); the cut-off reading (`joinedToCountry` reads `supply.js networkOf`, still JavaScript: it moves with `networkOf`; the rest of that loop is a few `holderAt` and shares per region whose holder fights); the towns taken and the stretches of line lost (one `holderAt` each, names compared: nothing to win).
+- **A cheap win left for the world at war:** the rules' together rows are told pair by pair (`taking.js togetherRowOf` asks `relations.together` of every two owners, 0.85 s of the world run under `fillSurrounded` and more under `everyRowOf`). Made from the relations' own keys, as the hostile rows are (`parties.js hostileKeys`), it would be a `togetherKeys(name)`: itself, its kin, those whose kin it is, its partners, less its enemies.
+
+#### Timings (2026-12-09, after the march in the core)
+
+Stepping CPU of `eq.mjs` (hashes on), fix-all's frozen JavaScript and this branch side by side, at the same time, at `16e098ec6`:
+
+| Run | fix-all (JS) | rust-core | |
+|---|---:|---:|---:|
+| Mexico, 30 days | 26.5 s | 19.3 s | 1.37× |
+| World at war, 6 days | 84.7 s | 71.0 s | 1.19× |
+
+Per-day hashes equal on both. Run alone, Mexico's stepping was 16.5 s. (The settle reading changes nothing measurable: 0.03 s of a Mexico run.)
+
 #### Where stage 3 stands, and the next step (2026-12-09)
 
-- **Wired, their JavaScript gone:** nearby.js's squares, the rules of taking, `claimGround`, the narrow reading, `fillSurrounded`'s reading, `shutToday`/`closeRings`' tables, the lines, the held pieces, supply's `feedOf` and `underGuns`, keeping apart (`keepRunApart`, `seatForces`, `keepApart`, `standApart`'s search), `mayStand`, and `findRoute` (with `inRegion`, `staysInside`).
-- **Half-done:** nothing. Every commit's per-day hashes equal fix-all's on both runs, and the suites pass.
-- **Still JavaScript in the day** (a Mexico profile at `9906834e0`, 9.9 s in `rest`): `settleGround` 2.8 s (its door work: `changeHands`, the pocket rule and the fills, round the core's readings), `claimGround`'s door 2.1 s (of it the core 1.8), `closeNarrow` 1.75 s (the core's looks and the door's decisions), `keepRunApart` 1.3 s (the core's `keep_apart` 0.9 s; it is called at the day's end, after call-ups and after battles), `feedTroops` 0.7 s (`networkOf` 0.17 s), `assignTasks` 0.6 s, `fightDay` 0.5 s, `muster` 0.4 s, `evening` (ground.js, the days kept for the map) 0.4 s, `moveTroops` 0.27 s, `findRoute` 0.08 s.
-- **Next step, exactly: the march itself** (`march.js marchOne`, `moveTroops`, `planRoute`, `stillOpen`, `paceIn`, `ownAhead`, `wary`, `inContactAt`). What it reads, each to become data the way the routes did:
-  - the routes (done: `route.rs`), the sea's routes (`bySea`: `harbourRegions` by `mayStand`, `sealanes.js harboursOf`, `nearestHarbour`, `seaWay`) and the ice's (`byIce`, `run.iceToday`): the sea lanes are a map's data (`sealanes.js`), told once a map as the links were;
-  - the pace (`paceIn`: the ground's pace table, tiredness `conditions.js legsLeft`, stock `supply.js stockFactor`, forced marches, the rail by `RAIL_KM` over ground its side holds: `ownAhead` reads `ground.holderAt` along the way);
-  - the enemy (`run.danger` rows, `wary` and `inContactAt` by the run's core sheet with the rules' hostile rows, as `underGuns` reads it), the enemy's lines across its way (`lines.js lineAcross`: the day's links, already in the core's `Taking`), the fortified lines (`works.js barrierBetween`: `run.lines` as stretches, told a day);
-  - who may embark (`air.js embarkRefusal`: ships, the sea's command) and the things a march says (`run.say` embarked/landed/thaw, `run.entered`, `run.lose`): these stay at the door, so the core's march should stop and hand back at each of them (embarking, landing, a thaw), as the narrow reading stops for the pocket rule;
-  - draws from the run's seed (`drawFrom(seed|stride|id|day)`: the taking keeps the seed and the ids as texts, and `globe.rs draw_from` is the twin).
-  The gain is small (`moveTroops` is 0.3 s of a Mexico run): it matters for stage 5 (the day loop), not on its own. Before it, the larger JavaScript left is `settleGround`'s door work.
+- **Wired, their JavaScript gone:** nearby.js's squares, the rules of taking, `claimGround`, the narrow reading, `fillSurrounded`'s reading, `shutToday`/`closeRings`' tables, the lines, the held pieces, supply's `feedOf` and `underGuns`, keeping apart, `mayStand`, `findRoute`, the march (`moveTroops`, `paceIn`, `inContact`, `lineAcross`), and settleGround's region reading.
+- **Stage 3 is done but for door work by design** (names, the records, the pocket rule) and what waits on `supply.js networkOf` (the supply nets, the cut-off reading) and the sea lanes (`sealanes.js`, the march's ways by sea).
+- **Half-done:** nothing.
+- **Next: stage 4, combat** (`combat.js fightDay` and what it reads): see "Stage 4: progress" below.
 
 ### How to check a step
 
