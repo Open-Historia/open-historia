@@ -1416,7 +1416,8 @@ impl Ground {
             }
             leaves.clear();
             let [west, south, east, north] = world.region_box(region as usize);
-            self.tree.leaves_in(west, south, east, north, &mut boxed);
+            // (A leaf of another region with no border through it would be passed over below: such are left out.)
+            self.tree.leaves_of_region_in(west, south, east, north, region, &mut boxed);
             for &n in &boxed {
                 let at = n as usize;
                 let t = &self.tree;
@@ -2256,6 +2257,19 @@ mod tests {
             ground.tick(&mut world);
         }
         assert!(asked > 90000);
+        // (And a region's leaves, walked past the nodes of other regions no border runs through, are leaves_in's
+        // leaves less those, in the same order.)
+        for region in [0u16, 1] {
+            let mut every = Vec::new();
+            let mut ours = Vec::new();
+            for (west, south, east, north) in [(0.0, 0.0, X_TURN, 3.4e7), (to_x(10.4), to_y(50.1), to_x(11.6), to_y(50.9))] {
+                ground.tree.leaves_in(west, south, east, north, &mut every);
+                ground.tree.leaves_of_region_in(west, south, east, north, region, &mut ours);
+                every.retain(|n| ground.tree.flag[*n as usize] & MIXED != 0 || ground.tree.reg[*n as usize] == region);
+                assert!(!ours.is_empty());
+                assert_eq!(ours, every);
+            }
+        }
     }
 
     #[test]

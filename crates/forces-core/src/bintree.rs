@@ -1516,6 +1516,18 @@ impl Tree {
 
     /// Every leaf whose triangle meets a box (in units; the box may reach past the 180th meridian), in the tree's order, each once.
     pub fn leaves_in(&mut self, west: f64, south: f64, east: f64, north: f64, out: &mut Vec<i32>) {
+        self.leaves_where(west, south, east, north, |_, _| true, out);
+    }
+
+    /// The leaves leaves_in finds, less those of other regions no border runs through, in the same order: a node with
+    /// no border through it is halved into halves with none, of its region (divide), so none of its leaves is that
+    /// region's.
+    pub fn leaves_of_region_in(&mut self, west: f64, south: f64, east: f64, north: f64, region: u16, out: &mut Vec<i32>) {
+        self.leaves_where(west, south, east, north, |t, n| t.flag[n] & MIXED != 0 || t.reg[n] == region, out);
+    }
+
+    #[inline(always)]
+    fn leaves_where(&self, west: f64, south: f64, east: f64, north: f64, keep: impl Fn(&Tree, usize) -> bool, out: &mut Vec<i32>) {
         out.clear();
         // (The box is one or two stretches of x in the world's one turn, the second where it reaches past an edge of
         // it; the walk goes down the tree once, so each leaf is told once.)
@@ -1547,6 +1559,9 @@ impl Tree {
             if (right < from0 || left > to0) && (from1 > to1 || right < from1 || left > to1) {
                 continue;
             }
+            if !keep(self, n as usize) {
+                continue;
+            }
             let c = self.kid[n as usize];
             if c < 0 {
                 out.push(n);
@@ -1556,6 +1571,7 @@ impl Tree {
             }
         }
     }
+
 
     /// A fresh round of marks, one a node (what the JavaScript keeps a Set for).
     pub fn begin_seen(&mut self) {
