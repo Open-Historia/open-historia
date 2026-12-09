@@ -92,7 +92,7 @@ OH_TURNSTILE_SITE_KEY = "0x4AAAAAAGm_2enjKEORo74X"
 #   OH_ADMIN_EMAILS    emails that count only for a GOOGLE sign-in, whose
 #                      address Google has verified; never for a password account
 # Shown in a ban message and on the moderation page: where to appeal.
-OH_APPEAL_CONTACT = ""
+OH_APPEAL_CONTACT = "https://discord.gg/QaqAK7fQAg"
 # Email verification: "off" (default), or "on" once an email sender is set up
 # (OH_MAIL_PROVIDER). With no provider it stays off whatever this says.
 OH_EMAIL_VERIFY = "off"
