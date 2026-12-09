@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 8;
+export const FORCES_CORE_VERSION = 9;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -622,16 +622,54 @@ const coreOf = (x) => {
           f64(at, numbers.length).set(numbers);
           return out(x.fc_draw_lines(handle, rules.handle, ground.handle, at, numbers.length));
         },
-        // The pieces of a region's ground a side holds this morning (held.rs; supply.js piecesOf): `clearHeld()` lets
-        // the morning's go, `heldPieces(rules, ground, region, side, ways)` gives their number, `joined(n, from, to)`
-        // whether two places are joined over them.
-        clearHeld: () => x.fc_held_clear(handle),
-        heldPieces: (rules, ground, region, side, ways) => {
-          const at = roomFor(ways.length * 8 + 8);
-          f64(at, ways.length).set(ways);
-          return x.fc_held_pieces(handle, rules.handle, ground.handle, region, side, at, ways.length);
+        // What the run keeps for its supply (supply.rs; supply.js underGuns, carriedKm, feedTroops). `era(numbers)` its
+        // numbers ([CORRIDOR_KM, CORRIDOR_TROOPS_KM, CORRIDOR_COST, HAUL_KM, FORWARD_KM, SUPPLY_FULL_KM, SUPPLY_FAR,
+        // SUPPLY_LEAST, TAKE_KM, trial]); `live(count)` room for where the run's filed things now stand ([lng, lat, gone]
+        // each), to be written in place; `danger(...)` the regions each side has the enemy about in, where nothing is
+        // filed by place.
+        supply: {
+          era: (numbers) => {
+            const at = roomFor(80);
+            f64(at, 10).set(numbers);
+            x.fc_supply_era(handle, at);
+          },
+          live: (count) => f64(x.fc_supply_live(handle, count), count * 3),
+          // (`told` false: the run marks none. Else an owner's row, `count` long, to be written in place.)
+          danger: (told, owner = 0, count = 0) => (told ? u8(x.fc_supply_danger(handle, 1, owner, count), count) : x.fc_supply_danger(handle, 0, 0, 0)),
+          dangerClear: () => x.fc_supply_danger_clear(handle),
+          // (Room for `nets` nets of a map of `count` regions; each net's columns, and the levels, to be written in place.)
+          nets: (nets, count) => {
+            x.fc_supply_nets(handle, nets, count);
+            return {
+              far: (net) => f64(x.fc_supply_column(handle, 0, net, count), count + 1),
+              sea: (net) => u8(x.fc_supply_column(handle, 1, net, count), count + 1),
+              usable: (net) => u8(x.fc_supply_column(handle, 2, net, count), count),
+            };
+          },
+          level: (count) => f64(x.fc_supply_column(handle, 3, 0, count), count),
+          railheads: (count, numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            x.fc_supply_railheads(handle, count, at, numbers.length);
+          },
+          ways: (region, numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            x.fc_supply_ways(handle, region, at, numbers.length);
+          },
+          // (Kept for the day by `kind`, `a` and `b`: -1 nothing, 0 a region's inside, 1 a place of a border, 2 a
+          // railhead, 3 the place itself. `sheet` the run's core sheet, or 0.)
+          guns: (rules, ground, sheet, day, side, lng, lat, kind, a, b) => x.fc_supply_guns(handle, rules.handle, ground.handle, sheet, day, side, lng, lat, kind, a, b) === 1,
+          carried: (rules, ground, sheet, day, side, km, from, to) => x.fc_supply_carried(handle, rules.handle, ground.handle, sheet, day, side, km, from[0], from[1], from[2], from[3], from[4], to[0], to[1], to[2], to[3], to[4]),
+          // The morning's supply of each formation (`asked` [region, lng, lat, owner, net] each): { feeds, seas }.
+          feed: (rules, ground, sheet, day, asked) => {
+            const at = roomFor(asked.length * 8 + 8);
+            f64(at, asked.length).set(asked);
+            x.fc_supply_feed(handle, rules.handle, ground.handle, sheet, day, at, asked.length);
+            const count = asked.length / 5;
+            return { feeds: f64(x.fc_supply_feeds(handle), count).slice(), seas: u8(x.fc_supply_seas(handle), count).slice() };
+          },
         },
-        joined: (pieces, from, to) => x.fc_held_joined(handle, pieces, from[0], from[1], to[0], to[1]) === 1,
         // The links among places (lines.rs; lines.js linksAmong): `table` whether two owners may be linked, `owners` ×
         // `owners`; `numbers` as drawLines'. [links, then each (a, b, km, mid lng, mid lat)].
         linksAmong: (table, owners, numbers) => {
@@ -820,6 +858,13 @@ const coreOf = (x) => {
           const at = x.fc_alloc(numbers.length * 8);
           f64(at, numbers.length).set(numbers);
           x.fc_world_regions(handle, at, numbers.length);
+          x.fc_free(at, numbers.length * 8);
+        },
+        // The map's links as supply reads them (worlds.js linkFacts), once.
+        tellLinks: (numbers) => {
+          const at = x.fc_alloc(numbers.length * 8);
+          f64(at, numbers.length).set(numbers);
+          x.fc_world_links(handle, at, numbers.length);
           x.fc_free(at, numbers.length * 8);
         },
         // The places a region is measured at (surround.rs samples_of): a Float64Array [lng, lat, ...] of its own.

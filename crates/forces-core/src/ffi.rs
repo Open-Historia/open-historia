@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    8
+    9
 }
 
 #[unsafe(no_mangle)]
@@ -1723,27 +1723,136 @@ pub unsafe extern "C" fn fc_links_among(taking: *mut Taking, table: *const u8, o
     out.len()
 }
 
-// ---- the pieces of a region's ground a side holds (held.rs) ---------------------------------------------------------
+// ---- supply (supply.rs) ----------------------------------------------------------------------------------------------
 
-/// The morning's pieces let go (supply.js feedTroops).
+/// The map's links, as supply reads them (worlds.js linkFacts; supply.rs tell_links).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_held_clear(taking: *mut Taking) {
-    unsafe { &mut *taking }.held.clear();
+pub unsafe extern "C" fn fc_world_links(world: *mut WorldHandle, numbers: *const f64, length: usize) {
+    unsafe { &mut *world }.world.tell_links(unsafe { list(numbers, length) });
 }
 
-/// The pieces of a region's ground `side` holds (held.rs; supply.js piecesOf), whose ground feeds it the rules' feeds
-/// row of its owner; `ways` [lng, lat, ...] the places its side's troops went. Returns their number, for fc_held_joined.
+/// The era's numbers for a run's supply (supply.rs Era::of).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_held_pieces(taking: *mut Taking, rules: *mut Rules, session: *mut Session, region: u32, side: u32, ways: *const f64, length: usize) -> u32 {
+pub unsafe extern "C" fn fc_supply_era(taking: *mut Taking, numbers: *const f64) {
+    let taking = unsafe { &mut *taking };
+    taking.supply.era = crate::supply::Era::of(unsafe { list(numbers, 10) });
+    taking.supply.told();
+}
+
+/// Of the things the run's sheet files, where each now stands and whether it is gone: room for [lng, lat, gone] each, to
+/// be written in place, good until the next call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_live(taking: *mut Taking, count: usize) -> *mut f64 {
+    let supply = &mut unsafe { &mut *taking }.supply;
+    supply.live.clear();
+    supply.live.resize(count * 3, 0.0);
+    supply.told();
+    supply.live.as_mut_ptr()
+}
+
+/// Where nothing is filed by place, the regions a side has the enemy about in (march.js markDanger): `told` 0 where the
+/// run marks none (and every side's is let go), else an owner's row, `count` long, to be written in place.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_danger(taking: *mut Taking, told: i32, owner: u32, count: usize) -> *mut u8 {
+    let supply = &mut unsafe { &mut *taking }.supply;
+    supply.told();
+    if told == 0 {
+        supply.danger = None;
+        return std::ptr::null_mut();
+    }
+    let rows = supply.danger.get_or_insert_with(Default::default);
+    let row = rows.entry(owner).or_default();
+    row.clear();
+    row.resize(count, 0);
+    row.as_mut_ptr()
+}
+
+/// Every side's rows of the regions it has the enemy about in let go, to be told again (a new day's).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_danger_clear(taking: *mut Taking) {
+    let supply = &mut unsafe { &mut *taking }.supply;
+    supply.danger = Some(Default::default());
+    supply.told();
+}
+
+/// A morning's net of a side (supply.js networkOf), the `net`th: room for far (`count` + 1), sea (`count` + 1) and usable
+/// (`count`), at the places fc_supply_net_column gives.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_nets(taking: *mut Taking, nets: usize, count: usize) {
+    let supply = &mut unsafe { &mut *taking }.supply;
+    supply.nets.resize_with(nets, Default::default);
+    for net in &mut supply.nets {
+        net.far.resize(count + 1, 0.0);
+        net.sea.resize(count + 1, 0);
+        net.usable.resize(count, 0);
+    }
+}
+
+/// A column of a net, or of the morning: 0 its far, 1 its sea, 2 its usable; 3 the levels (`net` unread).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_column(taking: *mut Taking, which: u32, net: usize, count: usize) -> *mut u8 {
+    let supply = &mut unsafe { &mut *taking }.supply;
+    match which {
+        0 => supply.nets[net].far.as_mut_ptr() as *mut u8,
+        1 => supply.nets[net].sea.as_mut_ptr(),
+        2 => supply.nets[net].usable.as_mut_ptr(),
+        _ => {
+            supply.level.clear();
+            supply.level.resize(count, 1.0);
+            supply.level.as_mut_ptr() as *mut u8
+        }
+    }
+}
+
+/// The morning's railheads: [region, lng, lat, far, sea] each, of a map of `count` regions.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_railheads(taking: *mut Taking, count: usize, numbers: *const f64, length: usize) {
+    unsafe { &mut *taking }.supply.set_rails(count, unsafe { list(numbers, length) });
+}
+
+/// The ways a region's troops went, [lng, lat, owner, ...] (ground.js waysChanged), as they now are.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_ways(taking: *mut Taking, region: u32, numbers: *const f64, length: usize) {
+    unsafe { &mut *taking }.supply.set_ways(region as usize, unsafe { list(numbers, length) });
+}
+
+/// Whether a place is under `side`'s enemies' guns (supply.js underGuns), kept for the day by `kind`, `a` and `b`
+/// (supply.rs Key::of): 1 or 0. `sheet` the run's (run.nearby), or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_guns(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, day: f64, side: u32, lng: f64, lat: f64, kind: i32, a: u32, b: u32) -> i32 {
     let (session, world) = parts!(session);
     let taking = unsafe { &mut *taking };
-    let held = crate::held::Held::of(&mut session.ground, world, unsafe { &*rules }, region as u16, side, unsafe { list(ways, length) });
-    taking.held.push(held);
-    (taking.held.len() - 1) as u32
+    let mut reads = crate::supply::Reads { world, ground: &mut session.ground, rules: unsafe { &*rules }, sheet: if sheet.is_null() { None } else { Some(unsafe { &mut *sheet }) }, measure: &taking.measure };
+    taking.supply.under_guns(&mut reads, day, side, lng, lat, crate::supply::Key::of(kind, a, b, lng, lat)) as i32
 }
 
-/// Whether two places of a region are joined over the ground a side holds (held.rs; supply.js joinedOver): 1 or 0.
+/// What `km` carried from one place to another counts as (supply.js carriedKm), each end kept as fc_supply_guns keeps it.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_held_joined(taking: *mut Taking, pieces: u32, from_lng: f64, from_lat: f64, to_lng: f64, to_lat: f64) -> i32 {
-    unsafe { &*taking }.held[pieces as usize].joined([from_lng, from_lat], [to_lng, to_lat]) as i32
+pub unsafe extern "C" fn fc_supply_carried(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, day: f64, side: u32, km: f64, from_lng: f64, from_lat: f64, from_kind: i32, from_a: u32, from_b: u32, to_lng: f64, to_lat: f64, to_kind: i32, to_a: u32, to_b: u32) -> f64 {
+    let (session, world) = parts!(session);
+    let taking = unsafe { &mut *taking };
+    let mut reads = crate::supply::Reads { world, ground: &mut session.ground, rules: unsafe { &*rules }, sheet: if sheet.is_null() { None } else { Some(unsafe { &mut *sheet }) }, measure: &taking.measure };
+    let from = ([from_lng, from_lat], crate::supply::Key::of(from_kind, from_a, from_b, from_lng, from_lat));
+    let to = ([to_lng, to_lat], crate::supply::Key::of(to_kind, to_a, to_b, to_lng, to_lat));
+    taking.supply.carried_km(&mut reads, day, side, from, to, km)
+}
+
+/// The morning's supply of each formation asked of (supply.js feedOf): `asked` [region, lng, lat, owner, net] each. Its
+/// feed at fc_supply_feeds, and 1 where it came by sea at fc_supply_seas.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_feed(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, day: f64, asked: *const f64, length: usize) {
+    let (session, world) = parts!(session);
+    let taking = unsafe { &mut *taking };
+    let mut reads = crate::supply::Reads { world, ground: &mut session.ground, rules: unsafe { &*rules }, sheet: if sheet.is_null() { None } else { Some(unsafe { &mut *sheet }) }, measure: &taking.measure };
+    taking.supply.feed(&mut reads, day, unsafe { list(asked, length) });
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_feeds(taking: *mut Taking) -> *const f64 {
+    unsafe { &*taking }.supply.feeds.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_supply_seas(taking: *mut Taking) -> *const u8 {
+    unsafe { &*taking }.supply.seas.as_ptr()
 }

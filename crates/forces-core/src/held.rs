@@ -1,12 +1,12 @@
 /*! Open Historia — forces core: the pieces of a region's ground a side holds © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// The twin of supply.js piecesOf and joinedOver: the places a region is measured at (surround.rs
-// samples_of) and the places its troops went (ground.js waysOf, told by the door), those a side
+// The twin of what supply.js piecesOf and joinedOver were: the places a region is measured at (surround.rs
+// samples_of) and the places its troops went (ground.js waysChanged, told to supply.rs), those a side
 // holds, joined where they lie no farther apart than PIECE_NEAR of the places' spacing; and
 // whether two places of the region are joined over them (the held places nearest each, within a
 // spacing and a half, lie in one piece). Carts go along ground taken the way the troops came.
 //
 // Whose ground feeds a side is the rules' feeds row of its owner. Worked out once a morning for a
-// side and a region (the door keeps which, by the region's ground as it stands: supply.js).
+// side and a region (supply.rs joined_over).
 //
 // Sum for sum as supply.js: read side by side.
 

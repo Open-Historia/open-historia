@@ -20,6 +20,7 @@
 //   sheet     what stands near a place, by a sheet of squares               (forces/nearby.js, as was)
 //   taking    the day's taking of ground                                    (forces/taking.js claimGround)
 //   held      the pieces of a region's ground a side holds                  (forces/supply.js piecesOf, joinedOver)
+//   supply    what reaches each formation, and the roads under the guns    (forces/supply.js feedOf, underGuns)
 //   lines     the lines formations make with their neighbours               (forces/lines.js linksAmong, drawLines)
 //   narrow    narrow ground surrounded, read over a net                     (forces/taking.js narrowReader)
 //   surround  ground surrounded, read by the regions' own places            (forces/taking.js fillSurrounded, atlas.js samplesOf)
@@ -52,5 +53,6 @@ pub mod record;
 pub mod rooms;
 pub mod rules;
 pub mod sheet;
+pub mod supply;
 pub mod surround;
 pub mod taking;

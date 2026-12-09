@@ -144,8 +144,8 @@ pub struct Taking {
     links_in: Option<Vec<Vec<u32>>>,
     /// The region of each point of the evening's nets (narrow.rs), kept with the run.
     pub net_regions: crate::narrow::NetRegions,
-    /// The pieces of regions' ground the sides hold, worked out this morning (held.rs; supply.js piecesOf).
-    pub held: Vec<crate::held::Held>,
+    /// What the run keeps for its supply (supply.rs; supply.js feedOf, underGuns).
+    pub supply: crate::supply::Supply,
 }
 
 impl Taking {
@@ -175,7 +175,7 @@ impl Taking {
             views: Vec::new(),
             links_in: None,
             net_regions: crate::narrow::NetRegions::default(),
-            held: Vec::new(),
+            supply: Default::default(),
         }
     }
 

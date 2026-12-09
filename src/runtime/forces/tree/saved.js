@@ -11,7 +11,6 @@
 // Pure, and runs in bare node.
 
 import { samplesOf } from "../atlas.js";
-import { homeLng } from "../globe.js";
 import { readOldGround } from "../oldGround.js";
 import { nameKey } from "../parties.js";
 import { worldOf } from "../core/worlds.js";
@@ -26,9 +25,8 @@ const isRecord = (value) => Boolean(value) && typeof value === "object" && !Arra
 //             or { cells, bases }: each region's painted leaves already read ({ regionId: { codes, depths, names } }:
 //             the map's, as the ground stood on a day of a run, forcesGroundJobs.js groundAt)
 // Returns { holderAt(lng, lat, region?), sharesOf(region), shareOf(region, wanted), has(region), presentIn(region),
-// regions(), cellsOf(region), namesOf(region), nearestHeld(...), version(region), waysOf(region) }: what a morning of
-// the engine's asks of its ground (supply.js networkOf, for the war room's shading), the ways painted along aside (a
-// world keeps none: the region's own places are joined).
+// regions(), cellsOf(region), namesOf(region) }: what a morning of the engine's asks of its ground (supply.js networkOf,
+// for the war room's shading).
 export const savedGround = (atlas, holders, forces = null) => {
   const given = isRecord(forces?.cells) ? forces.cells : null;
   const tree = given ? null : isRecord(forces?.tree) && isRecord(forces.tree.regions) ? forces.tree : null;
@@ -135,28 +133,9 @@ export const savedGround = (atlas, holders, forces = null) => {
     }
     return names;
   };
-  const nearestHeld = (region, lng, lat, wanted, within) => {
-    const { kx, ky } = atlas.regions[region];
-    const places = samplesOf(atlas, region);
-    const names = namesOf(region);
-    let best = null;
-    let least = within;
-    for (let at = 0; at < places.length; at += 2) {
-      const dx = homeLng(places[at] - lng) * kx;
-      const dy = (places[at + 1] - lat) * ky;
-      const far = Math.sqrt(dx * dx + dy * dy);
-      if (far > least || !wanted(names[at / 2])) continue;
-      least = far;
-      best = { at: [places[at], places[at + 1]], km: far };
-    }
-    return best;
-  };
   return {
     holderAt,
     namesOf,
-    nearestHeld,
-    version: () => 0,
-    waysOf: () => [],
     sharesOf,
     shareOf,
     has,

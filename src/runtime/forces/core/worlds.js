@@ -29,12 +29,31 @@ export const regionFacts = (atlas) => {
   return out;
 };
 
+// The map's links as supply reads them (supply.rs tell_links): each region's links in order, then each link's two
+// regions, whether it is crossed at places along it (a land border's: supply.js crossingsOf), its gap, its two ends and
+// those places.
+export const linkFacts = (atlas) => {
+  const out = [atlas.regions.length];
+  for (const record of atlas.regions) {
+    const links = record.links ?? [];
+    out.push(links.length, ...links);
+  }
+  out.push(atlas.links.length);
+  for (const link of atlas.links) {
+    const crossed = link.kind === "land" && Array.isArray(link.places) && link.places.length > 0;
+    out.push(link.a, link.b, crossed ? 1 : 0, link.gapKm, link.from[0], link.from[1], link.to[0], link.to[1], crossed ? link.places.length : 0);
+    if (crossed) for (const place of link.places) out.push(place[0], place[1]);
+  }
+  return out;
+};
+
 const worlds = new WeakMap();
 export const worldOf = (atlas) => {
   let made = worlds.get(atlas);
   if (!made) {
     made = forcesCore().world(packWorld(atlas));
     made.tellRegions(regionFacts(atlas));
+    made.tellLinks(linkFacts(atlas));
     worlds.set(atlas, made);
   }
   return made;

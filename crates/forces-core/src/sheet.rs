@@ -233,6 +233,17 @@ impl Sheet {
         self.tables.contains_key(&view)
     }
 
+    /// A view's table, where it was told and nothing more was filed since.
+    pub fn view_table(&self, view: u32) -> Option<&[u8]> {
+        self.tables.get(&view).map(|table| table.as_slice())
+    }
+
+    /// The owner a thing was filed with (0 where none was).
+    #[inline]
+    pub fn owner_of(&self, id: u32) -> u32 {
+        self.owners.get(id as usize).copied().unwrap_or(0)
+    }
+
     pub fn set_view(&mut self, view: u32, table: &[u8]) {
         self.tables.insert(view, table.to_vec());
         self.views.remove(&view);
