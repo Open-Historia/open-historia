@@ -267,3 +267,14 @@ test("a country switch rejects an intervening canonical document edit",()=>{
   store.writeRuntimeTurnState(privateGeneration("France","Spain",1,gameId),session(0));
   assert.equal(readData("game").country,"Spain");
 });
+
+test("a closed campaign that once changed actor can still be edited from the library without a page session",()=>{
+  seedActorGeneration(2);
+  const closed=gameId;
+  store.createGame({id:"actor-fixture-other-"+actorFixture,name:"Other",setActive:true});
+  assert.doesNotThrow(()=>store.updateGame(closed,{gamePatch:{language:"French"}}));
+  // The open campaign keeps its fence.
+  seedActorGeneration(2);
+  assert.throws(()=>store.updateGame(gameId,{gamePatch:{language:"French"}}),/campaign control changed/);
+  assert.doesNotThrow(()=>store.updateGame(gameId,{gamePatch:{language:"French"}},session(2)));
+});

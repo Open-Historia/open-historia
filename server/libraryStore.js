@@ -681,8 +681,14 @@ const INDENTED_JSON_FILES = new Set([
 const serializeJsonFile = (targetPath, value) =>
   (INDENTED_JSON_FILES.has(path.basename(targetPath)) ? JSON.stringify(value, null, 2) : JSON.stringify(value));
 
+// Ordinary writes (meta, manifests, edits) replace the file by rename, so a
+// crash leaves the old or the new file, never half of one. They are not
+// fsynced: some 40 call sites go through here, and a file plus directory sync
+// on each stalls the server on slow or scanned disks. Turn commits, which must
+// survive power loss, use writeJsonFileAtomic below.
 const writeJsonFile = (targetPath, value) => {
-  writeJsonFileAtomic(targetPath, value);
+  writeFileAtomic(targetPath, serializeJsonFile(targetPath, value), { encoding: "utf-8", fsync: false });
+  invalidateCatalogs(targetPath);
 };
 
 // Turn commits need crash-safe individual file replacement. A temporary file in
@@ -2477,7 +2483,7 @@ const createGame = ({
   ensureDirectory(path.join(gameDir, "storage"));
 
   if (cloning) {
-    seedGameJsonFilesFromGame(resolvedGameId, seedGameId);
+    seedGameJsonFilesFromGame(resolvedGameId, requestedSeedGameId);
   } else {
     seedGameJsonFilesFromScenario(resolvedGameId, nextScenarioId);
   }
@@ -2777,7 +2783,11 @@ const updateGame = (
   recoverPendingTurnCommit(gameId);
   if (game || gamePatch || world || worldPatch || storage) {
     const current = readJsonFile(getGameJsonPath(gameId, "game"), {});
-    assertControlSession(controlSession, gameId, current);
+    // The page epoch fences the open campaign. A closed save edited from the
+    // library has no page bound to it; a session, when one is offered, is checked.
+    if (controlSession !== undefined || getActiveGameSummary()?.id === gameId) {
+      assertControlSession(controlSession, gameId, current);
+    }
     if (game || gamePatch) {
       assertUnchangedControl(current, game ?? { ...current, ...gamePatch });
     }

@@ -2010,6 +2010,18 @@ const openHubDownload = async (start) => {
   return upstream;
 };
 
+// Only a JSON object or a ZIP archive can carry a scenario bundle, so the first
+// bytes decide whether a file (up to 200 MB) is worth reading in full.
+const mayHoldScenarioBundle = (filePath) => {
+  const head = Buffer.alloc(4);
+  let headLen = 0;
+  const fd = fs.openSync(filePath, "r");
+  try { headLen = fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+  if (headLen >= 2 && head[0] === 0x50 && head[1] === 0x4b) return true; // "PK"
+  // "{", leading whitespace, or a UTF-8 byte-order mark.
+  return headLen >= 1 && [0x7b, 0x20, 0x09, 0x0a, 0x0d, 0xef].includes(head[0]);
+};
+
 app.get("/api/hub/file", async (req, res) => {
   try {
     const fileUrl = String(req.query.url ?? "");
@@ -2028,13 +2040,7 @@ app.get("/api/hub/file", async (req, res) => {
       // A copy cached before the startup rename reached it is renamed now;
       // once that pass has left its marker, every copy carries the name.
       if (!fs.existsSync(path.join(HUB_CACHE_DIR, HUB_CACHE_NAMES_MARKER))) {
-        const head = Buffer.alloc(4);
-        let headLen = 0;
-        const fd = fs.openSync(cache.body, "r");
-        try { headLen = fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
-        const isZipHead = headLen >= 2 && head[0] === 0x50 && head[1] === 0x4b;
-        const isJsonHead = headLen >= 1 && (head[0] === 0x7b || head[0] === 0x20 || head[0] === 0x09 || head[0] === 0x0a || head[0] === 0x0d || head[0] === 0xef);
-        if (isZipHead || isJsonHead) {
+        if (mayHoldScenarioBundle(cache.body)) {
           const cached = await renameScenarioBundleBytes(fs.readFileSync(cache.body));
           if (cached.changed) {
             try {
@@ -2071,15 +2077,7 @@ app.get("/api/hub/file", async (req, res) => {
     const download = `${cache.body}.${process.pid}.${crypto.randomUUID()}.tmp`;
     try {
       await saveCappedBody(upstream.body, download, HUB_MAX_BUNDLE_BYTES);
-      // Sniff first bytes before buffering up to 200 MB: only JSON objects or
-      // ZIP archives can carry a scenario bundle schema.
-      const head = Buffer.alloc(4);
-      let headLen = 0;
-      const fd = fs.openSync(download, "r");
-      try { headLen = fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
-      const isZipHead = headLen >= 2 && head[0] === 0x50 && head[1] === 0x4b;
-      const isJsonHead = headLen >= 1 && (head[0] === 0x7b || head[0] === 0x20 || head[0] === 0x09 || head[0] === 0x0a || head[0] === 0x0d || head[0] === 0xef);
-      if (isZipHead || isJsonHead) {
+      if (mayHoldScenarioBundle(download)) {
         // Kept and handed on under the current bundle name, whatever the post says.
         const renamed = await renameScenarioBundleBytes(fs.readFileSync(download));
         if (renamed.changed) writeFileAtomic(download, renamed.bytes);

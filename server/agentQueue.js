@@ -197,11 +197,11 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
       request.lookups.set(call.callId, call);
       log("agent.lookup", { id: request.id, name });
       settle(waiters);
+      // Once handed, only an answer, the request closing or the Agent's own
+      // connection going away (signal) ends the wait.
       const deadline = Date.now() + waitMs;
-      const handedDeadline = Date.now() + Math.max(waitMs * 20, 600_000);
-      while (!signal?.aborted && !call.answered && request.state === "waiting" && (call.handed ? Date.now() < handedDeadline : Date.now() < deadline)) {
-        const remaining = call.handed ? Math.min(waitMs, handedDeadline - Date.now()) : deadline - Date.now();
-        await sleepUntilWoken(waiters, remaining, signal);
+      while (!signal?.aborted && !call.answered && request.state === "waiting" && (call.handed || Date.now() < deadline)) {
+        await sleepUntilWoken(waiters, call.handed ? waitMs : deadline - Date.now(), signal);
       }
       request.lookups.delete(call.callId);
       if (call.answered) return { ok: true, result: call.result };
