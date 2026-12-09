@@ -206,7 +206,7 @@ export const mapOf = (atlas) => {
     const region = atlas.regionAt(toLng(wrapX(x)), toLat(y));
     return region < 0 ? SEA : region;
   };
-  made = { atlas, count, flat, edges, edgeCount, grid, regionOf, box: new Map(), parts: new Map(), partsKept: 0 };
+  made = { atlas, count, flat, edges, edgeCount, grid, regionOf, box: new Map(), parts: triangleStore() };
   maps.set(atlas, made);
   return made;
 };
@@ -300,6 +300,29 @@ const mixOf = (map, v, from = null, keepList = false) => {
 };
 const regionOfCorners = (map, v) => map.regionOf((v[0] + v[2] + v[4]) / 3, (v[1] + v[3] + v[5]) / 3);
 
+// What a map keeps of a triangle's own (its regions, its ground of each): by its direction and depth, then by its right
+// angle's x, a Map by its y. (Whole numbers each, not one number made of them: such a number past a small integer is
+// made anew on every asking.) Past `most` triangles kept, all are let go and asked again.
+const keptOf = (store, t, n, most) => {
+  if (store.count >= most) {
+    store.by.fill(undefined);
+    store.count = 0;
+  }
+  const slot = t.dir[n] * 32 + t.depth[n];
+  let byX = store.by[slot];
+  if (!byX) {
+    byX = new Map();
+    store.by[slot] = byX;
+  }
+  let byY = byX.get(t.ax[n]);
+  if (!byY) {
+    byY = new Map();
+    byX.set(t.ax[n], byY);
+  }
+  return byY;
+};
+const triangleStore = () => ({ by: new Array(8 * 32), count: 0 });
+
 // The regions a leaf reaches into: its own and those either side of each border through it (a coast's sea left out), in
 // their order. Kept by the map, as what never changes is: the same list for every leaf of the same triangle, asked
 // again and again of the leaves along the borders (painting, specks, rooms), and never to be changed by who asks.
@@ -312,15 +335,9 @@ export const regionsIn = (t, map, n) => {
     map.alone ??= [];
     return map.alone[own] ??= Object.freeze([own]);
   }
-  map.reach ??= new Map();
-  const slot = t.dir[n] * 32 + t.depth[n];
-  let kept = map.reach.get(slot);
-  if (!kept) {
-    kept = new Map();
-    map.reach.set(slot, kept);
-  }
-  const key = t.ax[n] * 67108864 + t.ay[n];
-  let found = kept.get(key);
+  const store = map.reach ??= triangleStore();
+  const kept = keptOf(store, t, n, REGIONS_KEPT_MOST);
+  let found = kept.get(t.ay[n]);
   if (found) return found;
   const { list } = mixOf(map, cornersOf(t, n, scratchRegions), null, true);
   found = own === SEA ? [] : [own];
@@ -329,13 +346,8 @@ export const regionsIn = (t, map, n) => {
   }
   found.sort((one, other) => one - other);
   Object.freeze(found);
-  if ((map.reachKept = (map.reachKept ?? 0) + 1) > REGIONS_KEPT_MOST) {
-    map.reach.clear();
-    map.reachKept = 1;
-    kept = new Map();
-    map.reach.set(slot, kept);
-  }
-  kept.set(key, found);
+  store.count += 1;
+  kept.set(t.ay[n], found);
   return found;
 };
 const scratchRegions = new Float64Array(6);
@@ -756,24 +768,13 @@ export const partsOf = (t, map, n, list = null) => {
   const depth = t.depth[n];
   const reg = t.reg[n];
   if (!(t.flag[n] & MIXED) || depth < BORDER_DEPTH) return reg === SEA ? [] : [reg, CELLS[depth]];
-  const slot = t.dir[n] * 32 + depth;
-  let kept = map.parts.get(slot);
-  if (!kept) {
-    kept = new Map();
-    map.parts.set(slot, kept);
-  }
-  const key = t.ax[n] * 67108864 + t.ay[n];
-  let parts = kept.get(key);
+  const store = map.parts;
+  const kept = keptOf(store, t, n, PARTS_KEPT_MOST);
+  let parts = kept.get(t.ay[n]);
   if (parts) return parts;
   parts = measureParts(map, cornersOf(t, n, corner), depth, reg, list);
-  if (map.partsKept >= PARTS_KEPT_MOST) {
-    map.parts.clear();
-    map.partsKept = 0;
-    kept = new Map();
-    map.parts.set(slot, kept);
-  }
-  map.partsKept += 1;
-  kept.set(key, parts);
+  store.count += 1;
+  kept.set(t.ay[n], parts);
   return parts;
 };
 // A node's ground of one region, in the finest triangles (0 where it reaches none of it).
