@@ -995,6 +995,28 @@ impl Tree {
         found.sort_unstable();
     }
 
+    /// regions_in with the room it works in given (for a reader that has the tree only to look at).
+    pub fn regions_in_with(&self, world: &mut World, n: i32, found: &mut Vec<u16>, list: &mut Vec<i32>) {
+        found.clear();
+        let own = self.reg[n as usize];
+        if own != SEA {
+            found.push(own);
+        }
+        if self.flag[n as usize] & MIXED == 0 {
+            return;
+        }
+        let v = self.corners_of(n);
+        world.mix_of(&v, None, Some(list));
+        for edge in list.iter() {
+            for region in [world.a[*edge as usize], world.b[*edge as usize]] {
+                if region != SEA && !found.contains(&region) {
+                    found.push(region);
+                }
+            }
+        }
+        found.sort_unstable();
+    }
+
     /// The map's borders and coasts that run through a leaf: their edges' numbers.
     pub fn borders_in(&mut self, world: &mut World, n: i32, list: &mut Vec<i32>) {
         list.clear();

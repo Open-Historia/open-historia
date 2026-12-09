@@ -25,11 +25,21 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 2;
+export const FORCES_CORE_VERSION = 3;
 
+// The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
-  const bytes = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
-  const { exports: x } = await WebAssembly.instantiate(bytes, {});
+  const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
+  const { exports } = await WebAssembly.instantiate(module, {});
+  return coreOf(exports);
+};
+// ...and at once (node, and a worker: a page's own thread compiles only small modules this way).
+export const instantiateForcesCoreSync = (source) => {
+  const module = source instanceof WebAssembly.Module ? source : new WebAssembly.Module(source);
+  return coreOf(new WebAssembly.Instance(module, {}).exports);
+};
+
+const coreOf = (x) => {
   if (x.fc_version() !== FORCES_CORE_VERSION) throw new Error(`The forces core is version ${x.fc_version()}, and version ${FORCES_CORE_VERSION} was asked for.`);
   const { memory } = x;
 
@@ -139,6 +149,12 @@ export const instantiateForcesCore = async (source) => {
         u8(at, may.length).set(may);
         return x.fc_takes_add(session, at, may.length);
       },
+      // A list of whose ground a painter may take put in the place of the one numbered `id`: its number.
+      setTakes: (id, may) => {
+        const at = roomFor(may.length);
+        u8(at, may.length).set(may);
+        return x.fc_takes_set(session, id, at, may.length);
+      },
       // A band taken. Returns { painted, changed }: the leaves it painted and the regions it changed.
       claim: (owner, from, to, breadth, regions, takes = -1) => {
         const at = roomFor(regions.length * 4);
@@ -172,6 +188,65 @@ export const instantiateForcesCore = async (source) => {
       },
       clone: () => groundOf(x.fc_ground_clone(session), world),
       free: () => x.fc_ground_free(session),
+      // ---- what ground.js asks of it (the door: ground.js) ----
+      // Who holds a region in the records, as an owner's number.
+      setBase: (region, owner) => x.fc_set_base(session, region, owner),
+      // The hold an owner's ground is kept under, made the first time he holds any.
+      codeFor: (owner) => x.fc_code_for(session, owner),
+      ready: (region) => x.fc_ready(session, region),
+      give: (n, region, hold) => x.fc_give(session, n, region, hold) === 1,
+      splitPending: (n) => x.fc_split_pending(session, n),
+      ensurePending: (code, depth) => x.fc_ensure_pending(session, code, depth),
+      joinPending: () => x.fc_join_pending(session),
+      setTrial: (trial) => x.fc_ground_set_trial(session, trial ? 1 : 0),
+      gave: () => x.fc_gave(session),
+      // The leaves painted today, each with its painter's hold: [leaf, hold, ...].
+      todayLaid: () => {
+        const count = x.fc_today_laid(session);
+        return i32(x.fc_out(session), count).slice();
+      },
+      quietLook: () => x.fc_quiet_look(session),
+      quietStats: (since) => {
+        const at = roomFor(56);
+        x.fc_quiet_stats(session, since, at);
+        return Array.from(f64(at, 7));
+      },
+      // Whether nobody a table says yes to (a 1 or 0 by owner) holds ground in a box of the map, in degrees.
+      noneHeld: (west, south, east, north, wanted) => {
+        const at = roomFor(wanted.length);
+        u8(at, wanted.length).set(wanted);
+        return x.fc_none_held(session, west, south, east, north, at, wanted.length) === 1;
+      },
+      // Who holds a place of a region: its hold, 0 the region's holder in the records, -1 none.
+      holdAt: (lng, lat, region) => x.fc_hold_at(session, lng, lat, region),
+      anyPainted: (region) => x.fc_any_painted(session, region) === 1,
+      sidesOf: (region) => x.fc_sides_of(session, region),
+      stampOf: (region) => x.fc_stamp_of(session, region),
+      isCut: (region) => x.fc_is_cut(session, region) === 1,
+      paintedRegions: () => {
+        const count = x.fc_painted_regions(session);
+        return Array.from(i32(x.fc_out(session), count));
+      },
+      room: () => x.fc_tree_room(session),
+      has: (region) => x.fc_has(session, region) === 1,
+      // The small ground shut in by one hostile to its holder, in the regions `near` (in order); `hostile` a 1 or 0 for
+      // each pair of `owners` owners. [[who, region, lng, lat], ...]: who a hold, or -1 less the region for its holder
+      // in the records.
+      shutToday: (near, hostile, owners) => {
+        const at = roomFor(near.length * 4 + hostile.length);
+        i32(at, near.length).set(near);
+        u8(at + near.length * 4, hostile.length).set(hostile);
+        const count = x.fc_shut_today(session, at, near.length, at + near.length * 4, owners);
+        const raw = f64(x.fc_numbers(session), count * 4);
+        const out = [];
+        for (let k = 0; k < count; k += 1) out.push([raw[k * 4], raw[k * 4 + 1], raw[k * 4 + 2], raw[k * 4 + 3]]);
+        return out;
+      },
+      // The ground as bytes (a checkpoint's), copied out of the module.
+      write: () => {
+        const length = x.fc_ground_write(session);
+        return u8(x.fc_bytes(session), length).slice();
+      },
     };
   };
 
@@ -226,7 +301,10 @@ export const instantiateForcesCore = async (source) => {
           x.fc_region_at_batch(handle, at, count, at + count * 16);
           return i32(at + count * 16, count).slice();
         },
-        regionsNear: (lng, lat, km) => Array.from(i32(x.fc_world_out(handle), x.fc_regions_near(handle, lng, lat, km))),
+        regionsNear: (lng, lat, km) => {
+          const count = x.fc_regions_near(handle, lng, lat, km);
+          return Array.from(i32(x.fc_world_out(handle), count));
+        },
         // Of many places ([lng, lat, km, ...]): { regions, offsets }, a place's regions those from its offset up to
         // the next place's.
         regionsNearBatch: (asked) => {
@@ -255,6 +333,16 @@ export const instantiateForcesCore = async (source) => {
           u32(at, base.length).set(base);
           return groundOf(x.fc_ground_new(handle, at, base.length, trial ? 1 : 0), world);
         },
+        // A ground read back from its bytes (ground.write): null where they are not a ground of this map. `treeOnly`:
+        // its tree and its holds' owners alone, the rest as a ground is made.
+        readGround: (bytes, { treeOnly = false } = {}) => {
+          const at = roomFor(bytes.length);
+          u8(at, bytes.length).set(bytes);
+          const made = x.fc_ground_read(handle, at, bytes.length, treeOnly ? 1 : 0);
+          return made ? groundOf(made, world) : null;
+        },
+        // Whether a band may cover any of a region: their boxes meet.
+        reaches: (region, from, to, breadth) => x.fc_reaches(handle, region, from[0], from[1], to[0], to[1], breadth) === 1,
         free: () => x.fc_world_free(handle),
       };
       return world;

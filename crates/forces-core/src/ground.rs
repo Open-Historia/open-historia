@@ -16,9 +16,10 @@
 // (docs/forces-rust-core.md, the seam).
 
 use crate::bintree::{FRONT_DEPTH, MIXED, ROOTS, SEA, Tree, World};
+use crate::quiet::Quiet;
 use crate::globe::{Measure, home_lng};
 use crate::num::{max, max3, min, min3, sqrt};
-use crate::project::{X_TURN, km_per_unit_on, to_x, to_y};
+use crate::project::{X_TURN, km_per_unit_on, to_lat, to_lng, to_x, to_y};
 use std::collections::{HashMap, HashSet};
 
 // ---- a band as the flat world has it ---------------------------------------------------------------------------------
@@ -257,6 +258,29 @@ impl PairMarks {
 const SPECK_LEAVES_MOST: usize = 64;
 const SPECK_DEPTH_UNDER: u8 = 4;
 
+/// What a leaf's ground of a region takes under a claim, by the hold it has (ground.js wantOf): its new hold, or -1.
+#[inline]
+fn want_fresh(names: &[u32], base: &[u32], want: &Want, region: u16, held: u16) -> i32 {
+    if region == SEA || !want.allowed.contains(&(region as i32)) {
+        return -1;
+    }
+    let base_of = base.get(region as usize).copied().unwrap_or(0);
+    let hold = if want.code != 0 && names[want.code as usize] == base_of { 0 } else { want.code };
+    if hold == held {
+        return -1;
+    }
+    let now = if held != 0 { names[held as usize] } else { base_of };
+    if now == want.owner {
+        return hold as i32;
+    }
+    if let Some(takes) = want.takes {
+        if now != 0 && takes.get(now as usize).copied().unwrap_or(0) == 0 {
+            return -1;
+        }
+    }
+    hold as i32
+}
+
 /// What a claim wants: who paints, where he may, and whose ground he may take.
 struct Want<'a> {
     owner: u32,
@@ -289,6 +313,11 @@ pub struct Ground {
     stack: Vec<i32>,
     speck_seen: PairMarks,
     speck: Vec<(i32, u16)>,
+    /// Quiet ground: the squares of the world read, and kept until a leaf of them changes hands (quiet.rs).
+    pub quiet: Quiet,
+    /// How many times a leaf was given another holder: what a copy of the tree made earlier is told by (snapshot).
+    pub gave: u32,
+    last_leaf: i32,
 }
 
 impl Ground {
@@ -313,7 +342,88 @@ impl Ground {
             stack: Vec::new(),
             speck_seen: PairMarks::default(),
             speck: Vec::new(),
+            quiet: Quiet::default(),
+            gave: 0,
+            last_leaf: -1,
         }
+    }
+
+    /// A ground on a tree given whole (a copy of a war made on another's tree, or one read back): `names` its holds'
+    /// owners.
+    pub fn of_tree(tree: Tree, names: Vec<u32>, base: Vec<u32>, trial: bool) -> Ground {
+        let mut codes = HashMap::new();
+        for (code, owner) in names.iter().enumerate() {
+            if code > 0 {
+                codes.insert(*owner, code as u16);
+            }
+        }
+        Ground {
+            tree,
+            names,
+            codes,
+            base,
+            pending: Ordered::default(),
+            edges: HashMap::new(),
+            today_laid: Vec::new(),
+            clock: 0,
+            trial,
+            paint_depth: if trial { FRONT_DEPTH - 4 } else { FRONT_DEPTH },
+            painted: Vec::new(),
+            changed: Vec::new(),
+            regions_a: Vec::new(),
+            regions_b: Vec::new(),
+            stack: Vec::new(),
+            speck_seen: PairMarks::default(),
+            speck: Vec::new(),
+            quiet: Quiet::default(),
+            gave: 0,
+            last_leaf: -1,
+        }
+    }
+
+    /// How deep fronts are painted: four halvings coarser in a copy of the war trying a plan.
+    pub fn set_paint_depth(&mut self) {
+        self.paint_depth = if self.trial { FRONT_DEPTH - 4 } else { FRONT_DEPTH };
+    }
+
+    /// A leaf's ground of a region given a hold, and the evening told (ground.js give): whether it changed.
+    pub fn give_leaf(&mut self, world: &mut World, n: i32, region: u16, hold: u16) -> bool {
+        self.give(world, n, region, hold)
+    }
+
+    /// A leaf halved, its halves waiting to be joined again in the evening.
+    pub fn split_pending(&mut self, world: &mut World, n: i32) {
+        self.tree.split_log.clear();
+        self.tree.split(world, n, true);
+        for at in 0..self.tree.split_log.len() {
+            self.pending.add(self.tree.split_log[at]);
+        }
+    }
+
+    /// The node a code names, made where the tree is coarser there, its halvings waiting to be joined.
+    pub fn ensure_pending(&mut self, world: &mut World, code: f64, depth: u8) -> i32 {
+        self.tree.split_log.clear();
+        let n = self.tree.ensure(world, code, depth, true);
+        for at in 0..self.tree.split_log.len() {
+            self.pending.add(self.tree.split_log[at]);
+        }
+        n
+    }
+
+    /// A region's holder in the records, as the records now have it.
+    pub fn set_base(&mut self, region: usize, owner: u32) {
+        if region < self.base.len() {
+            self.base[region] = owner;
+        }
+    }
+
+    /// A region's leaves cut as the map's borders ask, before its ground is first painted or written (ground.js
+    /// ready): the squares over it are read again.
+    pub fn ready(&mut self, world: &mut World, region: i32) {
+        if region >= 0 && region != SEA as i32 && (region as usize) < self.tree.cut.len() && !self.tree.cut[region as usize] {
+            self.quiet.mark_region(world, region as usize);
+        }
+        self.tree.cut_region(world, region);
     }
 
     /// The hold an owner's ground is kept under, made the first time he holds any.
@@ -341,7 +451,7 @@ impl Ground {
     }
 
     #[inline]
-    fn hold_for(&self, region: u16, code: u16) -> u16 {
+    pub fn hold_for(&self, region: u16, code: u16) -> u16 {
         if code != 0 && self.names[code as usize] == self.base_of(region) { 0 } else { code }
     }
 
@@ -376,30 +486,16 @@ impl Ground {
             return false;
         }
         self.tree.set_hold_in(world, n, region, hold);
+        self.gave = self.gave.wrapping_add(1);
         self.pending.add(self.tree.up[n as usize]);
+        self.quiet.mark_moved(&self.tree, n);
         true
     }
 
     /// What a leaf's ground of a region takes under a claim, by the hold it has: its new hold, or -1 for none.
     #[inline]
     fn want_of(&self, want: &Want, region: u16, held: u16) -> i32 {
-        if region == SEA || !want.allowed.contains(&(region as i32)) {
-            return -1;
-        }
-        let hold = self.hold_for(region, want.code);
-        if hold == held {
-            return -1;
-        }
-        let now = if held != 0 { self.names[held as usize] } else { self.base_of(region) };
-        if now == want.owner {
-            return hold as i32;
-        }
-        if let Some(takes) = want.takes {
-            if now != 0 && takes.get(now as usize).copied().unwrap_or(0) == 0 {
-                return -1;
-            }
-        }
-        hold as i32
+        want_fresh(&self.names, &self.base, want, region, held)
     }
 
     #[inline]
@@ -630,11 +726,17 @@ impl Ground {
             return;
         }
         for region in &allowed {
-            self.tree.cut_region(world, *region);
+            self.ready(world, *region);
         }
         let want = Want { owner, code, allowed: &allowed, takes };
         let measure = world.places.measure.clone();
         let band = Band::new(from, to, breadth, &measure, 0.0);
+        // (Where no leaf of any square under the band has ground it would take, it paints nothing, halves nothing and
+        // notes no edge, and the tree is not gone down: quiet ground.)
+        let Ground { quiet, tree, names, base, .. } = self;
+        if quiet.no_pair(tree, world, band.west, band.south, band.east, band.north, |region, hold| want_fresh(names, base, &want, region, hold) >= 0, true) {
+            return;
+        }
         self.paint(world, &band, &want);
         if band.west < 0.0 {
             self.paint(world, &Band::new(from, to, breadth, &measure, X_TURN), &want);
@@ -667,20 +769,462 @@ impl Ground {
         self.tree.locate(to_x(home_lng(lng)), to_y(lat))
     }
 
-    /// Who holds a place (0: nobody, the sea).
-    pub fn holder_at(&self, world: &mut World, lng: f64, lat: f64) -> u32 {
-        let region = world.places.region_at(lng, lat);
+    /// The leaf a place lies in, the one found last looked at first (ground.js leafAt): the same leaf locate finds.
+    pub fn leaf_near(&mut self, lng: f64, lat: f64) -> i32 {
+        let x = to_x(home_lng(lng));
+        let y = to_y(lat);
+        let n = self.last_leaf;
+        let t = &self.tree;
+        if n >= 0 && (n as usize) < t.size && t.kid[n as usize] < 0 {
+            let up = t.up[n as usize];
+            if up < 0 || t.kid[up as usize] == n || t.kid[up as usize] == n - 1 {
+                let near = t.corners_of(n);
+                let one = turn_of(near[0], near[1], near[2], near[3], x, y);
+                let two = turn_of(near[2], near[3], near[4], near[5], x, y);
+                let three = turn_of(near[4], near[5], near[0], near[1], x, y);
+                if (one > 0.0 && two > 0.0 && three > 0.0) || (one < 0.0 && two < 0.0 && three < 0.0) {
+                    return n;
+                }
+            }
+        }
+        self.last_leaf = t.locate(x, y);
+        self.last_leaf
+    }
+
+    /// Who holds a place of a region (ground.js holderAt): its hold there, 0 where it is the region's holder in the
+    /// records, -1 where the place lies in no region.
+    pub fn hold_at(&mut self, lng: f64, lat: f64, region: i32) -> i32 {
         if region < 0 {
-            return 0;
+            return -1;
         }
         let region = region as u16;
         if !self.tree.any_painted(region) {
-            return self.base_of(region);
+            return 0;
         }
-        let n = self.leaf_at(lng, lat);
+        let n = self.leaf_near(lng, lat);
         if n < 0 {
-            return self.base_of(region);
+            return 0;
         }
-        self.owner_in(n, region)
+        self.tree.hold_in(n, region) as i32
+    }
+
+    /// Who holds a place (0: nobody, the sea).
+    pub fn holder_at(&mut self, world: &mut World, lng: f64, lat: f64) -> u32 {
+        let region = world.places.region_at(lng, lat);
+        let hold = self.hold_at(lng, lat, region);
+        if hold < 0 {
+            0
+        } else if hold == 0 {
+            self.base_of(region as u16)
+        } else {
+            self.names[hold as usize]
+        }
+    }
+
+    /// Whether a band may cover any of a region: their boxes meet (ground.js reaches).
+    pub fn reaches(world: &World, region: usize, from: [f64; 2], to: [f64; 2], breadth: f64) -> bool {
+        let band = Band::new(from, to, breadth, &world.places.measure, 0.0);
+        let (first, last) = world.places.shapes_of[region];
+        for shape in &world.places.shapes[first as usize..last as usize] {
+            for turn in [0.0, -360.0, 360.0] {
+                let west = to_x(shape.west + turn);
+                let east = to_x(shape.east + turn);
+                if band.east < west || band.west > east || band.north < to_y(shape.south) || band.south > to_y(shape.north) {
+                    continue;
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether nobody a table says yes to (`wanted`, a 1 or 0 by owner) holds any ground in a box of the map (in
+    /// degrees, not across the 180th meridian): false where it is not known (ground.js noneHeld).
+    pub fn none_held(&mut self, world: &mut World, west: f64, south: f64, east: f64, north: f64, wanted: &[u8]) -> bool {
+        if !(west >= -180.0) || !(east <= 180.0) || !(south >= -90.0) || !(north <= 90.0) {
+            return false;
+        }
+        let Ground { quiet, tree, names, base, .. } = self;
+        quiet.no_pair(tree, world, to_x(west), to_y(south), to_x(east), to_y(north), |region, hold| {
+            let owner = if hold != 0 { names[hold as usize] } else { base.get(region as usize).copied().unwrap_or(0) };
+            owner != 0 && wanted.get(owner as usize).copied().unwrap_or(0) != 0
+        }, true)
+    }
+}
+
+// ---- the ground written out and read back ----------------------------------------------------------------------------
+
+/// Numbers written one after another, little-endian (a checkpoint's bytes).
+struct Writer(Vec<u8>);
+
+impl Writer {
+    fn u8s(&mut self, values: &[u8]) {
+        self.u32(values.len() as u32);
+        self.0.extend_from_slice(values);
+    }
+    fn u16s(&mut self, values: &[u16]) {
+        self.u32(values.len() as u32);
+        for value in values {
+            self.0.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    fn i32s(&mut self, values: &[i32]) {
+        self.u32(values.len() as u32);
+        for value in values {
+            self.0.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    fn u32s(&mut self, values: &[u32]) {
+        self.u32(values.len() as u32);
+        for value in values {
+            self.0.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    fn i64s(&mut self, values: &[i64]) {
+        self.u32(values.len() as u32);
+        for value in values {
+            self.0.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    fn u32(&mut self, value: u32) {
+        self.0.extend_from_slice(&value.to_le_bytes());
+    }
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn take(&mut self, length: usize) -> &[u8] {
+        let out = &self.bytes[self.at..self.at + length];
+        self.at += length;
+        out
+    }
+    fn u32(&mut self) -> u32 {
+        u32::from_le_bytes(self.take(4).try_into().unwrap())
+    }
+    fn u8s(&mut self) -> Vec<u8> {
+        let length = self.u32() as usize;
+        self.take(length).to_vec()
+    }
+    fn u16s(&mut self) -> Vec<u16> {
+        let length = self.u32() as usize;
+        self.take(length * 2).chunks_exact(2).map(|each| u16::from_le_bytes([each[0], each[1]])).collect()
+    }
+    fn i32s(&mut self) -> Vec<i32> {
+        let length = self.u32() as usize;
+        self.take(length * 4).chunks_exact(4).map(|each| i32::from_le_bytes(each.try_into().unwrap())).collect()
+    }
+    fn u32s(&mut self) -> Vec<u32> {
+        let length = self.u32() as usize;
+        self.take(length * 4).chunks_exact(4).map(|each| u32::from_le_bytes(each.try_into().unwrap())).collect()
+    }
+    fn i64s(&mut self) -> Vec<i64> {
+        let length = self.u32() as usize;
+        self.take(length * 8).chunks_exact(8).map(|each| i64::from_le_bytes(each.try_into().unwrap())).collect()
+    }
+}
+
+const WRITTEN_MARK: u32 = 0x4643_4731;
+
+impl Ground {
+    /// Everything the ground holds that a run gone on with needs, as bytes: its tree (array for array, the same node
+    /// numbers), its holds' owners, its holders in the records, the nodes waiting to be joined, the day's edges and
+    /// laid leaves, its clock. (Quiet ground is not kept: it is read again from the tree as asked.)
+    pub fn write(&self) -> Vec<u8> {
+        let t = &self.tree;
+        let size = t.size;
+        let mut w = Writer(Vec::with_capacity(size * 40 + 4096));
+        w.u32(WRITTEN_MARK);
+        w.u32(size as u32);
+        w.i32s(&t.kid[..size]);
+        w.i32s(&t.up[..size]);
+        w.i32s(&t.nb[..size * 3]);
+        w.i32s(&t.ax[..size]);
+        w.i32s(&t.ay[..size]);
+        w.u8s(&t.dir[..size]);
+        w.u8s(&t.depth[..size]);
+        w.u16s(&t.reg[..size]);
+        w.u16s(&t.hold[..size]);
+        w.u8s(&t.flag[..size]);
+        w.i32s(&t.free);
+        w.i64s(&t.region_cells);
+        let mut held: Vec<i64> = Vec::new();
+        for (region, each) in t.held.iter().enumerate() {
+            for (hold, cells) in each {
+                held.extend_from_slice(&[region as i64, *hold as i64, *cells]);
+            }
+        }
+        w.i64s(&held);
+        let mut sided: Vec<&i32> = t.side.keys().collect();
+        sided.sort_unstable();
+        let mut side: Vec<i32> = Vec::new();
+        for n in sided {
+            side.push(*n);
+            side.push(t.side[n].len() as i32);
+            for (region, hold) in &t.side[n] {
+                side.push(*region as i32);
+                side.push(*hold as i32);
+            }
+        }
+        w.i32s(&side);
+        w.i32s(&t.sides);
+        w.u8s(&t.cut.iter().map(|cut| *cut as u8).collect::<Vec<u8>>());
+        w.u32s(&t.stamps);
+        w.u32s(&self.names);
+        w.u32s(&self.base);
+        w.i32s(&self.pending.list);
+        let mut codes: Vec<&u16> = self.edges.keys().collect();
+        codes.sort_unstable();
+        let mut edges: Vec<i32> = Vec::new();
+        for code in codes {
+            let mut leaves: Vec<i32> = self.edges[code].iter().copied().collect();
+            leaves.sort_unstable();
+            edges.push(*code as i32);
+            edges.push(leaves.len() as i32);
+            edges.extend_from_slice(&leaves);
+        }
+        w.i32s(&edges);
+        w.i32s(&self.today_laid);
+        w.u32(self.clock);
+        w.u32(self.trial as u32);
+        w.0
+    }
+
+    /// A ground read back from what write made, on the map it was made on.
+    pub fn read(world: &mut World, bytes: &[u8]) -> Result<Ground, String> {
+        let mut r = Reader { bytes, at: 0 };
+        if bytes.len() < 8 || r.u32() != WRITTEN_MARK {
+            return Err("not a ground the core wrote".into());
+        }
+        let mut t = world.base_tree();
+        let size = r.u32() as usize;
+        t.size = size;
+        t.kid = r.i32s();
+        t.up = r.i32s();
+        t.nb = r.i32s();
+        t.ax = r.i32s();
+        t.ay = r.i32s();
+        t.dir = r.u8s();
+        t.depth = r.u8s();
+        t.reg = r.u16s();
+        t.hold = r.u16s();
+        t.flag = r.u8s();
+        t.free = r.i32s();
+        t.region_cells = r.i64s();
+        let held = r.i64s();
+        for each in t.held.iter_mut() {
+            each.clear();
+        }
+        for entry in held.chunks_exact(3) {
+            t.held[entry[0] as usize].push((entry[1] as u16, entry[2]));
+        }
+        let side = r.i32s();
+        t.side.clear();
+        let mut at = 0;
+        while at < side.len() {
+            let n = side[at];
+            let count = side[at + 1] as usize;
+            at += 2;
+            let mut each = Vec::with_capacity(count);
+            for _ in 0..count {
+                each.push((side[at] as u16, side[at + 1] as u16));
+                at += 2;
+            }
+            t.side.insert(n, each);
+        }
+        t.sides = r.i32s();
+        t.cut = r.u8s().iter().map(|cut| *cut != 0).collect();
+        t.stamps = r.u32s();
+        if t.kid.len() != size || t.nb.len() != size * 3 || t.region_cells.len() != world.count {
+            return Err("a ground written of another map".into());
+        }
+        let names = r.u32s();
+        let base = r.u32s();
+        let pending = r.i32s();
+        let edges = r.i32s();
+        let today_laid = r.i32s();
+        let clock = r.u32();
+        let trial = r.u32() != 0;
+        let mut ground = Ground::of_tree(t, names, base, trial);
+        for n in pending {
+            ground.pending.add(n);
+        }
+        let mut at = 0;
+        while at < edges.len() {
+            let code = edges[at] as u16;
+            let count = edges[at + 1] as usize;
+            ground.edges.insert(code, edges[at + 2..at + 2 + count].iter().copied().collect());
+            at += 2 + count;
+        }
+        ground.today_laid = today_laid;
+        ground.clock = clock;
+        Ok(ground)
+    }
+}
+
+// ---- who holds what of a region, and the ground shut in ----------------------------------------------------------------
+
+impl Ground {
+    /// Every leaf another region's that reaches into a region and has ground of it painted (its side), in the tree's
+    /// order (bintree.js forEachSideOf).
+    pub fn sides_of(&mut self, world: &mut World, region: u16, out: &mut Vec<i32>) {
+        out.clear();
+        if self.tree.sides.get(region as usize).copied().unwrap_or(0) <= 0 {
+            return;
+        }
+        let [west, south, east, north] = world.region_box(region as usize);
+        let mut leaves = Vec::new();
+        self.tree.leaves_in(west, south, east, north, &mut leaves);
+        for n in leaves {
+            if self.tree.reg[n as usize] != region && self.tree.hold_in(n, region) != 0 {
+                out.push(n);
+            }
+        }
+    }
+
+    /// Whether anybody but its holder in the records holds any of a region (ground.js has).
+    pub fn has(&mut self, world: &mut World, region: u16) -> bool {
+        if !self.tree.any_painted(region) {
+            return false;
+        }
+        let base = self.base_of(region);
+        let mut any = self.tree.held[region as usize].iter().any(|(code, _)| self.names[*code as usize] != base);
+        if !any && self.tree.sides[region as usize] > 0 {
+            let mut sides = Vec::new();
+            self.sides_of(world, region, &mut sides);
+            any = sides.iter().any(|n| self.owner_in(*n, region) != base);
+        }
+        any
+    }
+
+    /// Who holds a leaf's ground of a region as a number: its hold, or for its region's holder in the records the
+    /// region told apart, -1 less it (ground.js shutToday whoIn).
+    #[inline]
+    fn who_in(&self, n: i32, region: u16) -> i32 {
+        let hold = self.tree.hold_in(n, region);
+        if hold != 0 { hold as i32 } else { -1 - region as i32 }
+    }
+
+    /// The owner a `who` stands for.
+    #[inline]
+    fn owner_of_who(&self, who: i32) -> u32 {
+        if who > 0 { self.names[who as usize] } else { self.base_of((-1 - who) as u16) }
+    }
+
+    /// The small ground of anybody's shut in on every side by the ground of one hostile to him, in the regions given
+    /// (those changed today and those beside them, in order), as the tree now stands (ground.js shutToday).
+    /// `hostile`: a 1 or 0 for each pair of owners, [one * owners + other]. Returns [(who shut it in, region, lng,
+    /// lat), ...]: who as who_in tells it, and the middle of a leaf of it.
+    pub fn shut_today(&mut self, world: &mut World, near: &[i32], hostile: &[u8], owners: usize) -> Vec<(i32, u16, f64, f64)> {
+        let least = self.paint_depth - SPECK_DEPTH_UNDER;
+        let mut found = Vec::new();
+        let mut tried = PairMarks::default();
+        tried.begin(self.tree.kid.len());
+        let foe = |one: u32, other: u32| -> bool { (one as usize) < owners && (other as usize) < owners && hostile[one as usize * owners + other as usize] != 0 };
+        let mut leaves: Vec<i32> = Vec::new();
+        let mut boxed: Vec<i32> = Vec::new();
+        let mut regions: Vec<u16> = Vec::new();
+        let mut scratch: Vec<i32> = Vec::new();
+        for &region in near {
+            let region = region as u16;
+            if !self.has(world, region) {
+                continue;
+            }
+            leaves.clear();
+            let [west, south, east, north] = world.region_box(region as usize);
+            self.tree.leaves_in(west, south, east, north, &mut boxed);
+            for &n in &boxed {
+                let at = n as usize;
+                let t = &self.tree;
+                if t.depth[at] < least {
+                    continue;
+                }
+                if t.flag[at] & MIXED != 0 {
+                    if !(t.uncut(n) && t.cut[region as usize]) {
+                        t.regions_in_with(world, n, &mut regions, &mut scratch);
+                        if regions.contains(&region) {
+                            leaves.push(n);
+                        }
+                    }
+                    continue;
+                }
+                if t.reg[at] != region {
+                    continue;
+                }
+                let hold = t.hold[at];
+                let mut alike = true;
+                let mut across = 0;
+                while across < 3 && alike {
+                    let next = t.nb[at * 3 + across];
+                    alike = next >= 0 && t.flag[next as usize] & MIXED == 0 && t.reg[next as usize] == region && t.hold[next as usize] == hold;
+                    across += 1;
+                }
+                let who = if hold != 0 { hold as i32 } else { -1 - region as i32 };
+                let owner = self.owner_of_who(who);
+                if alike && !(owner != 0 && foe(owner, owner)) {
+                    continue;
+                }
+                leaves.push(n);
+            }
+            for index in 0..leaves.len() {
+                let n = leaves[index];
+                if tried.has(n, region) {
+                    continue;
+                }
+                let side = self.who_in(n, region);
+                let side_owner = self.owner_of_who(side);
+                if side_owner == 0 {
+                    continue;
+                }
+                // (Shut in by whom: one hostile to it beside it.)
+                let mut by = 0i32;
+                let mut by_owner = 0u32;
+                let mut across = 0;
+                while across < 3 && by_owner == 0 {
+                    let next = self.tree.nb[n as usize * 3 + across];
+                    across += 1;
+                    if next < 0 {
+                        continue;
+                    }
+                    self.regions_of(world, next, &mut regions);
+                    for &other in &regions {
+                        let who = self.who_in(next, other);
+                        let owner = self.owner_of_who(who);
+                        if who == side {
+                            if !foe(side_owner, side_owner) {
+                                continue;
+                            }
+                        } else if !(owner != 0 && foe(side_owner, owner)) {
+                            continue;
+                        }
+                        by = who;
+                        by_owner = owner;
+                        break;
+                    }
+                }
+                if by_owner == 0 {
+                    continue;
+                }
+                let may = |ground: &Ground, leaf: i32, at: u16| {
+                    let owner = ground.owner_of_who(ground.who_in(leaf, at));
+                    owner != 0 && owner != by_owner && foe(by_owner, owner)
+                };
+                let mine = |ground: &Ground, leaf: i32, at: u16| at != SEA && ground.owner_in(leaf, at) == by_owner;
+                let (shut, _) = self.speck_from(world, n, region, may, mine, None::<fn(&Ground, i32) -> bool>);
+                for k in 0..self.speck.len() {
+                    let (leaf, at) = self.speck[k];
+                    tried.add(leaf, at);
+                }
+                if !shut {
+                    continue;
+                }
+                let v = self.tree.corners_of(n);
+                found.push((by, region, to_lng((v[0] + v[2] + v[4]) / 3.0), to_lat((v[1] + v[3] + v[5]) / 3.0)));
+            }
+        }
+        found
     }
 }

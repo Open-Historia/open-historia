@@ -33,6 +33,8 @@ pub struct Session {
     takes: Vec<Vec<u8>>,
     out: Vec<i32>,
     hash: [u32; 2],
+    bytes: Vec<u8>,
+    numbers: Vec<f64>,
 }
 
 unsafe fn list<'a, T>(at: *const T, length: usize) -> &'a [T] {
@@ -43,10 +45,18 @@ unsafe fn list_mut<'a, T>(at: *mut T, length: usize) -> &'a mut [T] {
     if at.is_null() || length == 0 { &mut [] } else { unsafe { slice::from_raw_parts_mut(at, length) } }
 }
 
+macro_rules! parts {
+    ($session:expr) => {{
+        let session = unsafe { &mut *$session };
+        let world = &mut unsafe { &mut *session.world }.world;
+        (session, world)
+    }};
+}
+
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    2
+    3
 }
 
 #[unsafe(no_mangle)]
@@ -283,14 +293,214 @@ pub unsafe extern "C" fn fc_map_edges(world: *mut WorldHandle, which: u32) -> *c
 pub unsafe extern "C" fn fc_ground_new(world: *mut WorldHandle, base: *const u32, regions: usize, trial: i32) -> *mut Session {
     let handle = unsafe { &mut *world };
     let ground = Ground::new(&mut handle.world, unsafe { list(base, regions) }.to_vec(), trial != 0);
-    Box::into_raw(Box::new(Session { world, ground, takes: Vec::new(), out: Vec::new(), hash: [0, 0] }))
+    Box::into_raw(Box::new(Session { world, ground, takes: Vec::new(), out: Vec::new(), hash: [0, 0], bytes: Vec::new(), numbers: Vec::new() }))
 }
 
 /// A ground copied as it stands (a copy of the war to try a plan on, a checkpoint).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_ground_clone(session: *mut Session) -> *mut Session {
     let from = unsafe { &*session };
-    Box::into_raw(Box::new(Session { world: from.world, ground: from.ground.clone(), takes: from.takes.clone(), out: Vec::new(), hash: [0, 0] }))
+    Box::into_raw(Box::new(Session { world: from.world, ground: from.ground.clone(), takes: from.takes.clone(), out: Vec::new(), hash: [0, 0], bytes: Vec::new(), numbers: Vec::new() }))
+}
+
+/// The ground written out as bytes (ground.rs write): how many; they are fc_bytes, until the next call asks again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ground_write(session: *mut Session) -> usize {
+    let session = unsafe { &mut *session };
+    session.bytes = session.ground.write();
+    session.bytes.len()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_bytes(session: *mut Session) -> *const u8 {
+    unsafe { &*session }.bytes.as_ptr()
+}
+
+/// A ground read back from its bytes (ground.rs read), on a map. `tree_only`: only its tree and its holds' owners,
+/// the rest as a ground is made (a copy of a war made on another's tree). Null where the bytes are not a ground.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ground_read(world: *mut WorldHandle, bytes: *const u8, length: usize, tree_only: i32) -> *mut Session {
+    let handle = unsafe { &mut *world };
+    match Ground::read(&mut handle.world, unsafe { list(bytes, length) }) {
+        Ok(read) => {
+            let ground = if tree_only != 0 { Ground::of_tree(read.tree, read.names, read.base, read.trial) } else { read };
+            Box::into_raw(Box::new(Session { world, ground, takes: Vec::new(), out: Vec::new(), hash: [0, 0], bytes: Vec::new(), numbers: Vec::new() }))
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Whether a ground is a copy of a war trying a plan: 1 or 0, as it is now told.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ground_set_trial(session: *mut Session, trial: i32) {
+    let ground = &mut unsafe { &mut *session }.ground;
+    ground.trial = trial != 0;
+    ground.set_paint_depth();
+}
+
+/// Who holds a region in the records, as an owner's number: told again whenever the records change.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_set_base(session: *mut Session, region: u32, owner: u32) {
+    unsafe { &mut *session }.ground.set_base(region as usize, owner);
+}
+
+/// The hold an owner's ground is kept under, made the first time he holds any.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_code_for(session: *mut Session, owner: u32) -> u32 {
+    unsafe { &mut *session }.ground.code_for(owner) as u32
+}
+
+/// A region's leaves cut as the map's borders ask (ground.js ready).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ready(session: *mut Session, region: i32) {
+    let (session, world) = parts!(session);
+    session.ground.ready(world, region);
+}
+
+/// A leaf's ground of a region given a hold (ground.js give): 1 where it changed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_give(session: *mut Session, n: i32, region: u32, hold: u32) -> i32 {
+    let (session, world) = parts!(session);
+    session.ground.give_leaf(world, n, region as u16, hold as u16) as i32
+}
+
+/// A leaf halved, the halves waiting to be joined again in the evening (split's onSplit).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_split_pending(session: *mut Session, n: i32) {
+    let (session, world) = parts!(session);
+    session.ground.split_pending(world, n);
+}
+
+/// The node a code names, made where the tree is coarser there, its halvings waiting to be joined.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_ensure_pending(session: *mut Session, code: f64, depth: u32) -> i32 {
+    let (session, world) = parts!(session);
+    session.ground.ensure_pending(world, code, depth as u8)
+}
+
+/// The nodes waiting joined where they may be, and let go (as a ground is made). Returns how many were joined.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_join_pending(session: *mut Session) -> usize {
+    let (session, world) = parts!(session);
+    let joined = session.ground.tree.merge_all(world, &session.ground.pending.list);
+    session.ground.pending.clear();
+    joined
+}
+
+/// How many times a leaf was given another holder.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_gave(session: *mut Session) -> u32 {
+    unsafe { &*session }.ground.gave
+}
+
+/// The leaves painted today, each with its painter's hold: fc_out [leaf, hold, ...]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_today_laid(session: *mut Session) -> usize {
+    let session = unsafe { &mut *session };
+    session.out.clear();
+    session.out.extend_from_slice(&session.ground.today_laid);
+    session.out.len()
+}
+
+/// A step of the day that asks of quiet ground begins.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_quiet_look(session: *mut Session) {
+    let quiet = &mut unsafe { &mut *session }.ground.quiet;
+    quiet.looks += 1;
+}
+
+/// `out` [moved, known, now, all, asked, quiet, read] (ground.js quietStats).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_quiet_stats(session: *mut Session, since: u32, out: *mut f64) {
+    let made = unsafe { &*session }.ground.quiet.stats(since);
+    unsafe { list_mut(out, 7) }.copy_from_slice(&made);
+}
+
+/// Whether nobody `wanted` (a 1 or 0 by owner) holds any ground in a box of the map in degrees (ground.js noneHeld).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_none_held(session: *mut Session, west: f64, south: f64, east: f64, north: f64, wanted: *const u8, length: usize) -> i32 {
+    let (session, world) = parts!(session);
+    session.ground.none_held(world, west, south, east, north, unsafe { list(wanted, length) }) as i32
+}
+
+/// Who holds a place of a region (ground.rs hold_at): its hold, 0 the region's holder in the records, -1 none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_hold_at(session: *mut Session, lng: f64, lat: f64, region: i32) -> i32 {
+    unsafe { &mut *session }.ground.hold_at(lng, lat, region)
+}
+
+/// Whether a band may cover any of a region (ground.js reaches): 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_reaches(world: *mut WorldHandle, region: u32, from_lng: f64, from_lat: f64, to_lng: f64, to_lat: f64, breadth: f64) -> i32 {
+    Ground::reaches(&unsafe { &*world }.world, region as usize, [from_lng, from_lat], [to_lng, to_lat], breadth) as i32
+}
+
+/// Of a region: whether any of its ground is painted, the leaves of other regions holding its ground, how often its
+/// painted ground has been counted otherwise, and whether it is cut.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_any_painted(session: *mut Session, region: u32) -> i32 {
+    tree_of(session).any_painted(region as u16) as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sides_of(session: *mut Session, region: u32) -> i32 {
+    tree_of(session).sides.get(region as usize).copied().unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_stamp_of(session: *mut Session, region: u32) -> u32 {
+    tree_of(session).stamp_of(region as u16)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_is_cut(session: *mut Session, region: u32) -> i32 {
+    tree_of(session).cut.get(region as usize).copied().unwrap_or(false) as i32
+}
+
+/// The regions with ground painted by a holder but their own, or held across their border: fc_out. Returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_painted_regions(session: *mut Session) -> usize {
+    let session = unsafe { &mut *session };
+    session.out.clear();
+    let t = &session.ground.tree;
+    for region in 0..t.held.len() {
+        if !t.held[region].is_empty() || t.sides[region] > 0 {
+            session.out.push(region as i32);
+        }
+    }
+    session.out.len()
+}
+
+/// The numbers a call handed back (fc_shut_today), until the next one does.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_numbers(session: *mut Session) -> *const f64 {
+    unsafe { &*session }.numbers.as_ptr()
+}
+
+/// Whether anybody but its holder in the records holds any of a region (ground.js has): 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_has(session: *mut Session, region: u32) -> i32 {
+    let (session, world) = parts!(session);
+    session.ground.has(world, region as u16) as i32
+}
+
+/// The small ground shut in by one hostile to its holder (ground.rs shut_today), in the regions `near` (in order);
+/// `hostile` a 1 or 0 for each pair of owners. fc_numbers is [who, region, lng, lat, ...]. Returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_shut_today(session: *mut Session, near: *const i32, count: usize, hostile: *const u8, owners: usize) -> usize {
+    let (session, world) = parts!(session);
+    let found = session.ground.shut_today(world, unsafe { list(near, count) }, unsafe { list(hostile, owners * owners) }, owners);
+    session.numbers.clear();
+    for (who, region, lng, lat) in &found {
+        session.numbers.extend_from_slice(&[*who as f64, *region as f64, *lng, *lat]);
+    }
+    found.len()
+}
+
+/// How long the tree's arrays are (at least its size).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_tree_room(session: *mut Session) -> usize {
+    tree_of(session).kid.len()
 }
 
 #[unsafe(no_mangle)]
@@ -300,13 +510,6 @@ pub unsafe extern "C" fn fc_ground_free(session: *mut Session) {
     }
 }
 
-macro_rules! parts {
-    ($session:expr) => {{
-        let session = unsafe { &mut *$session };
-        let world = &mut unsafe { &mut *session.world }.world;
-        (session, world)
-    }};
-}
 
 /// A list of whose ground a painter may take (a 1 or 0 for each owner's number): its number, for fc_claim.
 #[unsafe(no_mangle)]
@@ -314,6 +517,21 @@ pub unsafe extern "C" fn fc_takes_add(session: *mut Session, may: *const u8, len
     let session = unsafe { &mut *session };
     session.takes.push(unsafe { list(may, length) }.to_vec());
     session.takes.len() as i32 - 1
+}
+
+/// A list of whose ground a painter may take put in the place of the one of a number (or added, where there is none).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_takes_set(session: *mut Session, id: u32, may: *const u8, length: usize) -> i32 {
+    let session = unsafe { &mut *session };
+    let list = unsafe { list(may, length) }.to_vec();
+    let id = id as usize;
+    if id < session.takes.len() {
+        session.takes[id] = list;
+        id as i32
+    } else {
+        session.takes.push(list);
+        session.takes.len() as i32 - 1
+    }
 }
 
 /// A band taken (ground.rs claim). Returns how many leaves it painted: they are fc_out, and the regions it changed
@@ -464,7 +682,7 @@ pub unsafe extern "C" fn fc_sides(session: *mut Session) -> usize {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_leaf_at(session: *mut Session, lng: f64, lat: f64) -> i32 {
-    unsafe { &*session }.ground.leaf_at(lng, lat)
+    unsafe { &mut *session }.ground.leaf_near(lng, lat)
 }
 
 /// `places` [lng, lat] each; `out` a leaf each.

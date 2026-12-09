@@ -36,6 +36,7 @@ import { berthFleets } from "../../runtime/forces/begin.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { seatForces } from "../../runtime/forces/separation.js";
 import { createGround } from "../../runtime/forces/ground.js";
+import { readyForcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
 import { holdersOf } from "../../runtime/forces/parties.js";
 import { readGround } from "../../runtime/forces/report.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -177,6 +178,7 @@ export const treeWorldForces = async ({ world = {}, game = {}, campaignId = "", 
     groupOf: (id) => clean(setting.readers.groupAreas?.[id]),
     isGroup: setting.readers.isGroup,
   });
+  await readyForcesCore();
   const ground = createGround(setting.atlas, holders, { clock: forces.clock, claims: forces.claims, bases: forces.bases });
   const kept = ground.write();
   const { claims: _claims, ...rest } = forces;

@@ -206,7 +206,7 @@ test("the ground on the tree: a place is held by its leaf, painted, else by its 
   assert.equal(ground.holderAt(lng, lat), "Borduria");
   assert.equal(ground.has(region), false);
   const fresh = cloneTree(baseTree(kit.atlas).t);
-  for (const each of ground.tree().cut) cutRegion(fresh, mapOf(kit.atlas), each);
+  for (const each of [...ground.tree().cut]) cutRegion(fresh, mapOf(kit.atlas), each);
   assert.equal(leavesKey(ground.tree()), leavesKey(fresh));
 });
 

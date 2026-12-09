@@ -46,6 +46,7 @@ import { FAIR_EDGE } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { copier, sizeOf } from "../../runtime/forces/copy.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
+import { readyForcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
 import { createStaff, plainStaff } from "../../runtime/forces/staff.js";
 import { createAdvice, normalizeAdvised } from "../../runtime/forces/advised.js";
 import { forewarnStaff } from "../../runtime/forces/intel.js";
@@ -661,6 +662,8 @@ export const demobilise = (forces, { foughtIn = new Set(), fights = () => false,
 //                    theatre's checkpoints, as runTurnTheatre keeps them), in place of `checkpoints`; where the war is
 //                    one theatre it is fought as one run, as it is with none given
 export const runTurnForces = async ({ theatres = null, ...given } = {}) => {
+  // (The ground is fought in the engine's core, WebAssembly: loaded once, before the first war. forcesCoreReady.js)
+  await readyForcesCore();
   if (theatres) {
     const fought = await runTurnTheatres(given, theatres);
     if (fought) return fought;

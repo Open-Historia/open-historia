@@ -188,12 +188,14 @@ export const treeHash = (t) => {
     word((reg[n] << 16) | hold[n]);
     word(flag[n]);
   }
-  word(t.free.length);
-  for (const c of t.free) word(c);
-  for (let region = 0; region < t.regionCells.length; region += 1) {
-    if (t.regionCells[region] === 0) continue;
+  // (Each read once: a tree in the engine's core hands them over whole, core/coreTree.js.)
+  const { free, regionCells, side } = t;
+  word(free.length);
+  for (const c of free) word(c);
+  for (let region = 0; region < regionCells.length; region += 1) {
+    if (regionCells[region] === 0) continue;
     word(region);
-    wide(t.regionCells[region]);
+    wide(regionCells[region]);
   }
   for (const region of [...t.held.keys()].sort((one, other) => one - other)) {
     for (const [code, cells] of t.held.get(region)) {
@@ -202,8 +204,8 @@ export const treeHash = (t) => {
       wide(cells);
     }
   }
-  for (const n of [...t.side.keys()].sort((one, other) => one - other)) {
-    for (const [region, code] of t.side.get(n)) {
+  for (const n of [...side.keys()].sort((one, other) => one - other)) {
+    for (const [region, code] of side.get(n)) {
       word(n);
       word(region);
       word(code);
@@ -261,16 +263,17 @@ export const treeDifference = (t, tree) => {
     for (let at = 0; at < t.size * per; at += 1) if (ours[at] !== theirs[at]) return `${name}[${at}] ${ours[at]} and ${theirs[at]}`;
   }
   const free = tree.free();
-  if (free.length !== t.free.length) return `free ${t.free.length} and ${free.length}`;
-  for (let at = 0; at < free.length; at += 1) if (free[at] !== t.free[at]) return `free[${at}] ${t.free[at]} and ${free[at]}`;
-  for (let region = 0; region < t.regionCells.length; region += 1) {
-    if (t.regionCells[region] !== tree.regionCells(region)) return `regionCells[${region}] ${t.regionCells[region]} and ${tree.regionCells(region)}`;
+  const { free: ourFree, regionCells, side } = t;
+  if (free.length !== ourFree.length) return `free ${ourFree.length} and ${free.length}`;
+  for (let at = 0; at < free.length; at += 1) if (free[at] !== ourFree[at]) return `free[${at}] ${ourFree[at]} and ${free[at]}`;
+  for (let region = 0; region < regionCells.length; region += 1) {
+    if (regionCells[region] !== tree.regionCells(region)) return `regionCells[${region}] ${regionCells[region]} and ${tree.regionCells(region)}`;
     const ours = JSON.stringify([...(t.held.get(region) ?? [])]);
     const theirs = JSON.stringify(tree.held(region));
     if (ours !== theirs) return `held[${region}] ${ours} and ${theirs}`;
   }
   const ours = [];
-  for (const n of [...t.side.keys()].sort((one, other) => one - other)) for (const [region, code] of t.side.get(n)) ours.push([n, region, code]);
+  for (const n of [...side.keys()].sort((one, other) => one - other)) for (const [region, code] of side.get(n)) ours.push([n, region, code]);
   const theirs = tree.sides();
   if (JSON.stringify(ours) !== JSON.stringify(theirs)) return `sides ${JSON.stringify(ours).slice(0, 200)} and ${JSON.stringify(theirs).slice(0, 200)}`;
   const [a, b] = treeHash(t);

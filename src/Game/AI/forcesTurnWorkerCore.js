@@ -20,6 +20,7 @@
 // `ports`: { state, buildAtlas, post(reply), theatres }: `theatres(atlas)`, where a turn's war fought in theatres may
 // be fought on cores of their own, the pool of them for that map (runtime/forces/theatrePool.js), or null.
 
+import { readyForcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
 import { applyTurn, forecastTurn, rehearseTurn, theatreTurn } from "./forcesTurnCore.js";
 
 const ATLASES_KEPT = 2;
@@ -64,6 +65,8 @@ export const answerTurn = async (message, { state, buildAtlas, post, theatres = 
   };
   (state.running ??= new Set()).add(id);
   try {
+    // (The ground is fought in the engine's core, WebAssembly: loaded once, before the first war. forcesCoreReady.js)
+    await readyForcesCore();
     if (!doing) {
       const part = await theatreTurn(message.what, { ...message.args, atlas }, message.job, { onDay: (record) => post({ kind: "day", id, record }), pause, from: message.from ?? null, token: message.token, state });
       post({ kind: "done", id, value: part });

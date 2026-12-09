@@ -51,6 +51,7 @@
 //     land(region)      the country whose land it is on the map (its controller)
 //     sovereign(region) its lawful owner
 //     set...            the engine's own changes of hands during a run
+//     version()         a number that changes whenever who holds any region does (the ground's core is told then)
 //
 // Names are compared without regard to case or spacing, and are otherwise
 // exact: nothing is guessed from a name.
@@ -213,7 +214,25 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     return [...new Set([...enemiesOf(name), ...set])];
   };
   const fights = (name) => atWar(name) || (typeof incursionFoes === "function" && incursionFoes(nameKey(name)).length > 0);
-  return { hostile, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
+  // Whether names are hostile to one owner, as one test: the same test for him while what it turns on stands (the
+  // incursions' stamp), so that what is asked of it may be kept by the test (ground.js keeps a table of it by owner).
+  const hostileTos = new Map();
+  let hostileToStamp = stamp;
+  const hostileTo = (owner) => {
+    if (!keepsHostile || typeof owner !== "string") return (name) => hostile(owner, name);
+    if (stamped) fresh();
+    if (hostileToStamp !== stamp) {
+      hostileTos.clear();
+      hostileToStamp = stamp;
+    }
+    let made = hostileTos.get(owner);
+    if (!made) {
+      made = (name) => hostile(owner, name);
+      hostileTos.set(owner, made);
+    }
+    return made;
+  };
+  return { hostile, hostileTo, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
 };
 
 // THE RULE. What troops do on the ground is set by their mode (state.js), not by the order they are under: a
@@ -323,6 +342,7 @@ export const holdersOf = (atlas, { controllerOf = null, sovereignOf = null, grou
     group[region] = clean(typeof groupOf === "function" ? groupOf(id) : "");
   }
   const groups = new Set();
+  let version = 0;
   return {
     // What a checkpoint keeps (run.js), and the same put back: who holds each region now, and the groups founded.
     kept: () => ({ land, sovereign, group, groups }),
@@ -334,6 +354,7 @@ export const holdersOf = (atlas, { controllerOf = null, sovereignOf = null, grou
       }
       groups.clear();
       for (const name of was.groups) groups.add(name);
+      version += 1;
     },
     holder: (region) => group[region] || land[region] || "",
     land: (region) => land[region] ?? "",
@@ -344,9 +365,12 @@ export const holdersOf = (atlas, { controllerOf = null, sovereignOf = null, grou
     found: (name) => groups.add(nameKey(name)),
     setLand: (region, name) => {
       land[region] = clean(name);
+      version += 1;
     },
     setGroup: (region, name) => {
       group[region] = clean(name);
+      version += 1;
     },
+    version: () => version,
   };
 };

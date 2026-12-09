@@ -13,6 +13,7 @@
 //   places    which region a place lies in, and the regions near one       (forces/atlas.js, in part)
 //   bintree   the ground tree: halving, joining, finding, flooding, naming (forces/tree/bintree.js)
 //   ground    a band painted into the tree, a claim, the evening            (forces/ground.js, in part)
+//   quiet     the squares of the world nobody's troops changed              (forces/ground.js, quiet ground)
 //   record    a recorded run as numbers, and the same run made again
 //   ffi       the door other languages come in by
 //
@@ -31,4 +32,5 @@ pub mod ground;
 pub mod num;
 pub mod places;
 pub mod project;
+pub mod quiet;
 pub mod record;
