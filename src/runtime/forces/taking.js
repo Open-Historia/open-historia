@@ -105,7 +105,7 @@
 import { forceGroupName } from "../groups.js";
 import { samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TERRAIN_BARRED_LEVEL, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
-import { homeLng, kmBetween, offsetBy } from "./globe.js";
+import { homeLng, kmBetween } from "./globe.js";
 import { forcesCore } from "./core/forcesCoreReady.js";
 import { nameKey } from "./parties.js";
 import { joinedOf } from "./supply.js";
@@ -1042,7 +1042,6 @@ const FINE_OF_NET = 1 / 8;
 // shut(owner, region, lng, lat) }.
 const narrowReader = (run) => {
   const { atlas, ground, relations, holders, era } = run;
-  const { measure } = atlas;
   const net = TAKE_KM[era] * NARROW_OF_TAKE;
   const kept = takingOf(run);
   const reading = kept.core.narrow(kept.taking, TAKE_KM[era]);
@@ -1201,26 +1200,13 @@ const narrowReader = (run) => {
   // the last point of the net it was found at, beyond what its outline is traced within), is read as finely all along
   // its outline, a little to either side of each of its corners, and falls after it: it is shut in now by the fill and
   // the ring round both.
-  const EDGE_KM = 0.1;
+  // (Its corners a step of the net apart at the closest: a tip narrower than that lies at one of them. Read in the
+  // engine's core, narrow.rs edge_go_on: ground of the enemy's narrower than a step of the net, which the net passes
+  // between, read finely round each (fine_look); shut in all round, by its enemy's ground, the sea, a country outside
+  // the war, it falls as narrow ground does. "why did it leave '2 single cell slivers'" (the owner, 2026-11-28).)
   const edgeOf = (to, shape) => {
-    for (const polygon of shape) {
-      for (const ring of polygon) {
-        // (Its corners a step of the net apart at the closest: a tip narrower than that lies at one of them.)
-        let last = null;
-        for (let at = 1; at < ring.length; at += 1) {
-          const [lng, lat] = ring[at];
-          if (last && kmBetween(last[0], last[1], lng, lat, measure) < net) continue;
-          last = ring[at];
-          for (const [dx, dy] of AROUND) fineLook(to, ...offsetBy(lng, lat, dx * EDGE_KM, dy * EDGE_KM, measure));
-        }
-      }
-    }
-  };
-  // Ground of the enemy's narrower than a step of the net, which the net passes between, read finely round a place
-  // (narrow.rs fine_look): shut in all round (by its enemy's ground, the sea, a country outside the war), it falls as
-  // narrow ground does. "why did it leave '2 single cell slivers'" (the owner, 2026-11-28).
-  const fineLook = (owner, lng, lat, near = -1) => {
-    if (reading.fineLook(ready(), g, ownerNumber(run, owner), lng, lat, near)) sliver(owner);
+    reading.edge(ownerNumber(run, to), shape.flat());
+    while (reading.edgeGoOn(ready(), g)) sliver(to);
   };
   // A sliver the core found shut in: whether it falls, and to whom (fallsAs), and it falls.
   const sliver = (owner, numbers = reading.pending()) => {
@@ -1330,7 +1316,6 @@ const narrowReader = (run) => {
 // bands that painted something today ("look for narrow ground only from bands that painted that day", the owner's
 // list, 2026-12-08), and the ground each lies in (an island of it, its side gone on, is a pocket too); a band with
 // none of its enemy's ground within reach of its looks is left out, and read when ground falls near it (quiet ground).
-const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.71, 0.71], [0.71, -0.71], [-0.71, 0.71], [-0.71, -0.71]];
 const closeNarrow = (run, narrow) => {
   narrow.looks();
   // The small ground of anybody's the day left shut in by his enemy's, in the regions changed today and beside them

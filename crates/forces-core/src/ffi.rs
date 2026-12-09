@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    15
+    16
 }
 
 #[unsafe(no_mangle)]
@@ -1525,6 +1525,19 @@ pub unsafe extern "C" fn fc_narrow_go_on(narrow: *mut NarrowHandle, taking: *mut
 pub unsafe extern "C" fn fc_narrow_look_at(narrow: *mut NarrowHandle, taking: *mut Taking, rules: *mut Rules, session: *mut Session, lng: f64, lat: f64) -> i32 {
     let mut r = reading!(taking, rules, session);
     unsafe { &mut *narrow }.narrow.look_at(lng, lat, &mut r) as i32
+}
+
+/// The edge of a fill of `owner`'s, to be read finely (narrow.rs edge_begin; taking.js edgeOf): `numbers` its rings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_edge(narrow: *mut NarrowHandle, owner: u32, numbers: *const f64, length: usize) {
+    unsafe { &mut *narrow }.narrow.edge_begin(owner, unsafe { list(numbers, length) });
+}
+
+/// On along the edge (narrow.rs edge_go_on): 1 where a sliver was found shut in, for the door (fc_narrow_pending).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_narrow_edge_go_on(narrow: *mut NarrowHandle, taking: *mut Taking, rules: *mut Rules, session: *mut Session) -> i32 {
+    let mut r = reading!(taking, rules, session);
+    unsafe { &mut *narrow }.narrow.edge_go_on(&mut r) as i32
 }
 
 /// A place read finely (taking.js fineLook): 1 where a sliver was found shut in, for the door (fc_narrow_pending).

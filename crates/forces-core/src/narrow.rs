@@ -15,7 +15,7 @@
 
 use crate::bintree::World;
 use crate::fast::HashMap;
-use crate::globe::{Measure, local_km, offset_by, point_between};
+use crate::globe::{Measure, km_between, local_km, offset_by, point_between};
 use crate::ground::Ground;
 use crate::num::{ceil, max, min, round, sqrt};
 use crate::rules::Rules;
@@ -113,7 +113,23 @@ pub struct Narrow {
     places: Vec<(f64, f64, bool)>,
     place: usize,
     pub pending: Option<Pending>,
+    /// The edge of a fill read finely (taking.js edgeOf), gone through in order: whose fill, its rings, and where it is.
+    edge: Edge,
 }
+
+#[derive(Default)]
+struct Edge {
+    owner: u32,
+    rings: Vec<Vec<[f64; 2]>>,
+    ring: usize,
+    at: usize,
+    last: Option<[f64; 2]>,
+    around: usize,
+}
+
+// What a fill leaves at its edge is read this far to either side of each of its corners, in eight ways (taking.js).
+const EDGE_KM: f64 = 0.1;
+const EDGE_AROUND: [[f64; 2]; 8] = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0], [0.71, 0.71], [0.71, -0.71], [-0.71, 0.71], [-0.71, -0.71]];
 
 /// The region of each point of a net, which the map never changes: kept with the run (taking.js atlas.netRegions).
 #[derive(Default)]
@@ -204,7 +220,56 @@ fn each_look(from: [f64; 2], to: [f64; 2], km: f64, net: f64, measure: &Measure,
 impl Narrow {
     /// An evening's reading on a map's measure, its net `net` kilometres a step (TAKE_KM × NARROW_OF_TAKE).
     pub fn new(measure: Measure, base: f64) -> Narrow {
-        Narrow { measure, net: base * NARROW_OF_TAKE, grids: Vec::new(), nets: HashMap::default(), floods: Vec::new(), fell_round: Vec::new(), waiting: Vec::new(), bands: Vec::new(), band: 0, stage: 0, places: Vec::new(), place: 0, pending: None }
+        Narrow { measure, net: base * NARROW_OF_TAKE, grids: Vec::new(), nets: HashMap::default(), floods: Vec::new(), fell_round: Vec::new(), waiting: Vec::new(), bands: Vec::new(), band: 0, stage: 0, places: Vec::new(), place: 0, pending: None, edge: Edge::default() }
+    }
+
+    /// What a fill of `owner`'s leaves of its side's ground at its edge, narrower than the net, read as finely all along
+    /// its outline (taking.js edgeOf): its rings ([rings, then each (points, then each lng, lat)], every polygon's in
+    /// order), a little to either side of each of its corners (corners a step of the net apart at the closest).
+    pub fn edge_begin(&mut self, owner: u32, numbers: &[f64]) {
+        let mut rings = Vec::new();
+        let count = numbers[0] as usize;
+        let mut at = 1;
+        for _ in 0..count {
+            let points = numbers[at] as usize;
+            at += 1;
+            rings.push((0..points).map(|k| [numbers[at + k * 2], numbers[at + k * 2 + 1]]).collect());
+            at += points * 2;
+        }
+        self.edge = Edge { owner, rings, ring: 0, at: 1, last: None, around: 0 };
+    }
+
+    /// Goes on along the edge until a sliver is found shut in (true: `pending` says what, for the door), or it is done.
+    pub fn edge_go_on(&mut self, r: &mut Reading) -> bool {
+        while self.edge.ring < self.edge.rings.len() {
+            let ring = self.edge.ring;
+            while self.edge.at < self.edge.rings[ring].len() {
+                let [lng, lat] = self.edge.rings[ring][self.edge.at];
+                if self.edge.around == 0 {
+                    if let Some(last) = self.edge.last {
+                        if km_between(last[0], last[1], lng, lat, &self.measure) < self.net {
+                            self.edge.at += 1;
+                            continue;
+                        }
+                    }
+                    self.edge.last = Some([lng, lat]);
+                }
+                while self.edge.around < EDGE_AROUND.len() {
+                    let [dx, dy] = EDGE_AROUND[self.edge.around];
+                    self.edge.around += 1;
+                    let [x, y] = offset_by(lng, lat, dx * EDGE_KM, dy * EDGE_KM, &self.measure);
+                    if self.fine_look(self.edge.owner, x, y, -1, r) {
+                        return true;
+                    }
+                }
+                self.edge.around = 0;
+                self.edge.at += 1;
+            }
+            self.edge.ring += 1;
+            self.edge.at = 1;
+            self.edge.last = None;
+        }
+        false
     }
 
     /// Ground changed by the regions' reading since: asked again (taking.js forget).

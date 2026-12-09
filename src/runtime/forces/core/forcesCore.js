@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 15;
+export const FORCES_CORE_VERSION = 16;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -978,6 +978,19 @@ const coreOf = (x) => {
         goOn: (rules, ground) => x.fc_narrow_go_on(handle, taking.handle, rules.handle, ground.handle) === 1,
         lookAt: (rules, ground, lng, lat) => x.fc_narrow_look_at(handle, taking.handle, rules.handle, ground.handle, lng, lat) === 1,
         fineLook: (rules, ground, owner, lng, lat, near) => x.fc_narrow_fine_look(handle, taking.handle, rules.handle, ground.handle, owner, lng, lat, near) === 1,
+        // (The edge of a fill of `owner`'s read finely: `rings` [[lng, lat]...] each, every polygon's in order; then on
+        // along it, true where a sliver was found shut in.)
+        edge: (owner, rings) => {
+          const numbers = [rings.length];
+          for (const ring of rings) {
+            numbers.push(ring.length);
+            for (const point of ring) numbers.push(point[0], point[1]);
+          }
+          const at = roomFor(numbers.length * 8 + 8);
+          f64(at, numbers.length).set(numbers);
+          x.fc_narrow_edge(handle, owner, at, numbers.length);
+        },
+        edgeGoOn: (rules, ground) => x.fc_narrow_edge_go_on(handle, taking.handle, rules.handle, ground.handle) === 1,
         floodAt: (rules, ground, lng, lat, side, deepEnds) => x.fc_narrow_flood_at(handle, taking.handle, rules.handle, ground.handle, lng, lat, side, deepEnds ? 1 : 0),
         falling: (rules, ground, places) => {
           const at = roomFor(places.length * 8 + 8);
