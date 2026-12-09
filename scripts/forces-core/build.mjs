@@ -18,6 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { forcesCoreSourcesHash } from "./sources.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const crates = path.join(root, "crates");
@@ -41,6 +42,8 @@ const manifest = {
   about: "Built by scripts/forces-core/build.mjs from crates/forces-core; do not edit. docs/forces-rust-core.md",
   rustc,
   files: { "forces_core.wasm": { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } },
+  // (What it was built from, as one number: forcesCoreBuild.test.js makes it again and fails where it differs.)
+  sources: forcesCoreSourcesHash(root),
 };
 fs.writeFileSync(path.join(shipped, "BUILD.json"), `${JSON.stringify(manifest, null, 2)}
 `);
