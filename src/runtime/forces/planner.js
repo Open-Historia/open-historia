@@ -675,8 +675,8 @@ export const trialOf = (atlas, packet, job) => {
     for (let day = 0; day < job.days; day += 1) copy.step();
     return standingOf(copy, job.owner);
   } finally {
-    // (Its ground, in the engine's core, let go now: a look tries many plans.)
-    copy.ground.release?.();
+    // (What it keeps in the engine's core, its ground with it, let go now: a look tries many plans.)
+    copy.release();
   }
 };
 

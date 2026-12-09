@@ -295,9 +295,11 @@ export const airMissions = (run) => {
   if (aloft.length === 0) return;
   const { measure } = run.atlas;
   // (The fleets where they are now, filed by place once for every wing that goes after one.)
+  // (Kept by the run until it is filed again, and then let go: nearby.js.)
+  run.fleetSheet?.release?.();
   run.fleetSheet = null;
   if (aloft.some((wing) => wing.mission.kind === "ships" || wing.mission.kind === "hunt")) {
-    run.fleetSheet = sheetOf(measure);
+    run.fleetSheet = sheetOf(measure, null, undefined, { lasting: true });
     for (const ship of run.fleets ?? []) if (!ship.gone) run.fleetSheet.add(ship);
   }
   const sheet = sheetOf(measure);

@@ -334,7 +334,9 @@ const holdsKm = (ship) => ship.fig.seesShips;
 // Game/AI/forcesTurnCore.js seaOpenOf of world.blockades) shuts every coast of the country it is laid on, whatever
 // fleets are about; else the fleets' command of the water decides, coast by coast.
 export const commandSea = (run) => {
-  const sheet = sheetOf(run.atlas.measure);
+  // (Kept by the run until the next morning's, and then let go: nearby.js.)
+  run.seaSheet?.release?.();
+  const sheet = sheetOf(run.atlas.measure, null, undefined, { lasting: true });
   let any = false;
   let reach = 0;
   for (const ship of run.fleets) {

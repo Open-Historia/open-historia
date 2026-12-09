@@ -34,7 +34,7 @@ const harbourSheets = new WeakMap();
 const harbourSheetOf = (atlas) => {
   let sheet = harbourSheets.get(atlas);
   if (!sheet) {
-    sheet = sheetOf(atlas.measure);
+    sheet = sheetOf(atlas.measure, null, undefined, { lasting: true });
     for (const node of harboursOf(atlas).nodes) if (node.region >= 0) sheet.add(node);
     harbourSheets.set(atlas, sheet);
   }

@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 3;
+export const FORCES_CORE_VERSION = 4;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -61,6 +61,13 @@ const coreOf = (x) => {
   const i32 = (at, length) => new Int32Array(memory.buffer, at, length);
   const u32 = (at, length) => new Uint32Array(memory.buffer, at, length);
   const u8 = (at, length) => new Uint8Array(memory.buffer, at, length);
+  // (The whole memory as whole numbers, made again only when the memory grows: a view made each call was garbage made
+  // each call, and a sheet is asked of hundreds of thousands of times a day.)
+  let heap32 = new Uint32Array(memory.buffer);
+  const heapU32 = () => {
+    if (heap32.buffer !== memory.buffer) heap32 = new Uint32Array(memory.buffer);
+    return heap32;
+  };
   const measureOf = (measure) => [measure?.flat ? 1 : 0, Number(measure?.scale) > 0 ? Number(measure.scale) : 0, Number(measure?.factor) > 0 ? Number(measure.factor) : 0];
   // Many of a sum at once: `places` so many numbers a call, `out` so many a call.
   const batch = (run, places, perIn, perOut, measure = undefined) => {
@@ -443,6 +450,72 @@ const coreOf = (x) => {
     offsetByBatch: (places, measure = null) => batch(x.fc_offset_by_batch, places, 4, 2, measure),
     arcTan2Batch: (pairs) => batch(x.fc_arc_tan2_batch, pairs, 2, 1),
     codeOfPlaceBatch: (places) => batch(x.fc_code_of_place_batch, places, 2, 1),
+    // A sheet of squares things are filed on by place, `degrees` a side, on a map's measure (sheet.rs): each thing by
+    // its number (the caller keeps the things) and an owner's number. A list it gives is a view of the module's memory,
+    // good until the next call.
+    sheet: (measure, degrees) => {
+      const metric = measure?.metric ?? null;
+      let handle;
+      if (metric) {
+        const kx = Float64Array.from(metric.kx ?? [], Number);
+        const m = Float64Array.from(metric.m ?? [], Number);
+        const at = x.fc_alloc((kx.length + m.length) * 8 + 8);
+        f64(at, kx.length).set(kx);
+        f64(at + kx.length * 8, m.length).set(m);
+        handle = x.fc_sheet_new(degrees, ...measureOf(measure), 1, at, kx.length, at + kx.length * 8, m.length, Number(metric.step));
+        x.fc_free(at, (kx.length + m.length) * 8 + 8);
+      } else handle = x.fc_sheet_new(degrees, ...measureOf(measure), 0, 0, 0, 0, 0, 0);
+      const pick = (things, count) => {
+        const heap = heapU32();
+        const at = x.fc_sheet_out(handle) >>> 2;
+        const found = new Array(count);
+        for (let k = 0; k < count; k += 1) found[k] = things[heap[at + k]];
+        return found;
+      };
+      return {
+        everything: x.fc_sheet_everything(handle) === 1,
+        add: (id, lng, lat, owner = 0) => x.fc_sheet_add(handle, id, lng, lat, owner),
+        addSpan: (id, lngA, latA, lngB, latB, owner = 0) => x.fc_sheet_add_span(handle, id, lngA, latA, lngB, latB, owner),
+        // (Of `things`, those whose numbers near gives.)
+        near: (lng, lat, km, things) => pick(things, x.fc_sheet_near(handle, lng, lat, km)),
+        // (The owners of the things numbered from 0, told at once.)
+        setOwners: (owners) => {
+          const at = roomFor(owners.length * 4);
+          u32(at, owners.length).set(owners);
+          x.fc_sheet_set_owners(handle, at, owners.length);
+        },
+        hasView: (view) => x.fc_sheet_has_view(handle, view) === 1,
+        // (A view's table: a 1 or 0 for each owner's number.)
+        setView: (view, table) => {
+          const at = roomFor(table.length);
+          u8(at, table.length).set(table);
+          x.fc_sheet_set_view(handle, view, at, table.length);
+        },
+        nearWhere: (lng, lat, km, view, things) => pick(things, x.fc_sheet_near_where(handle, lng, lat, km, view)),
+        // (The formations the core was last handed, filed: forces().)
+        file: (forces) => x.fc_forces_file(forces.handle, handle),
+        free: () => x.fc_sheet_free(handle),
+      };
+    },
+    // The run's formations as the core keeps them, a column each (forces.rs): `write(count)` makes room for so many and
+    // gives the columns to be written in place ({ lng, lat, region, owner, flags }), good until the next call.
+    forces: () => {
+      const handle = x.fc_forces_new();
+      return {
+        handle,
+        write: (count) => {
+          x.fc_forces_resize(handle, count);
+          return {
+            lng: f64(x.fc_forces_column(handle, 0), count),
+            lat: f64(x.fc_forces_column(handle, 1), count),
+            region: i32(x.fc_forces_column(handle, 2), count),
+            owner: u32(x.fc_forces_column(handle, 3), count),
+            flags: u8(x.fc_forces_column(handle, 4), count),
+          };
+        },
+        free: () => x.fc_forces_free(handle),
+      };
+    },
     // A map from its numbers (recording.js packWorld).
     world: (numbers) => {
       const handle = (() => {

@@ -15,6 +15,8 @@
 //   ground    a band painted into the tree, a claim, the evening            (forces/ground.js, in part)
 //   quiet     the squares of the world nobody's troops changed              (forces/ground.js, quiet ground)
 //   record    a recorded run as numbers, and the same run made again
+//   forces    the run's formations as arrays                                (forces/run.js troops)
+//   sheet     what stands near a place, by a sheet of squares               (forces/nearby.js, as was)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
@@ -29,6 +31,7 @@
 pub mod bintree;
 pub mod fast;
 pub mod ffi;
+pub mod forces;
 pub mod globe;
 pub mod ground;
 pub mod num;
@@ -38,3 +41,4 @@ pub mod project;
 pub mod quiet;
 pub mod record;
 pub mod rooms;
+pub mod sheet;

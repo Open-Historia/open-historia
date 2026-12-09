@@ -16,9 +16,11 @@
 
 use crate::bintree::{Tree, World, code_at, corners_of_code};
 use crate::globe::{self, Measure};
+use crate::forces::Forces;
 use crate::ground::Ground;
 use crate::project;
 use crate::record;
+use crate::sheet::Sheet;
 use std::slice;
 
 pub struct WorldHandle {
@@ -56,7 +58,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    3
+    4
 }
 
 #[unsafe(no_mangle)]
@@ -1080,4 +1082,109 @@ pub unsafe extern "C" fn fc_regions_in(session: *mut Session, n: i32) -> usize {
     session.out.clear();
     session.out.extend(found.iter().map(|region| *region as i32));
     session.out.len()
+}
+
+// ---- the formations, and what stands near a place (forces.rs, sheet.rs) ----------------------------------------------
+
+/// A sheet of things filed by place, `degrees` a side, on a map's measure; `metric` 1 for a world projection whose
+/// tables (`kx`, `m`, `step`) are read.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_new(degrees: f64, flat: i32, scale: f64, factor: f64, metric: i32, kx: *const f64, kx_length: usize, m: *const f64, m_length: usize, step: f64) -> *mut Sheet {
+    let measure = Measure::new(flat != 0, scale, factor);
+    let tables = if metric != 0 { Some(unsafe { (list(kx, kx_length), list(m, m_length), step) }) } else { None };
+    Box::into_raw(Box::new(Sheet::new(&measure, tables, degrees)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_free(sheet: *mut Sheet) {
+    if !sheet.is_null() {
+        drop(unsafe { Box::from_raw(sheet) });
+    }
+}
+
+/// 1 where everything filed is near everything (a world projection whose tables say nothing).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_everything(sheet: *mut Sheet) -> i32 {
+    unsafe { &*sheet }.everything() as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_add(sheet: *mut Sheet, id: u32, lng: f64, lat: f64, owner: u32) {
+    unsafe { &mut *sheet }.add(id, lng, lat, owner);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_add_span(sheet: *mut Sheet, id: u32, lng_a: f64, lat_a: f64, lng_b: f64, lat_b: f64, owner: u32) {
+    unsafe { &mut *sheet }.add_span(id, lng_a, lat_a, lng_b, lat_b, owner);
+}
+
+/// How many are near; their numbers at fc_sheet_out.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_near(sheet: *mut Sheet, lng: f64, lat: f64, km: f64) -> usize {
+    unsafe { &mut *sheet }.near(lng, lat, km)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_out(sheet: *mut Sheet) -> *const u32 {
+    unsafe { &*sheet }.out.as_ptr()
+}
+
+/// The owners of the things numbered from 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_set_owners(sheet: *mut Sheet, owners: *const u32, length: usize) {
+    let owners = unsafe { list(owners, length) };
+    unsafe { &mut *sheet }.set_owners(owners);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_has_view(sheet: *mut Sheet, view: u32) -> i32 {
+    unsafe { &*sheet }.has_view(view) as i32
+}
+
+/// A view's table: a 1 or 0 for each owner's number.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_set_view(sheet: *mut Sheet, view: u32, table: *const u8, length: usize) {
+    let table = unsafe { list(table, length) };
+    unsafe { &mut *sheet }.set_view(view, table);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_sheet_near_where(sheet: *mut Sheet, lng: f64, lat: f64, km: f64, view: u32) -> usize {
+    unsafe { &mut *sheet }.near_where(lng, lat, km, view)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fc_forces_new() -> *mut Forces {
+    Box::into_raw(Box::new(Forces::default()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_forces_free(forces: *mut Forces) {
+    if !forces.is_null() {
+        drop(unsafe { Box::from_raw(forces) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_forces_resize(forces: *mut Forces, count: usize) {
+    unsafe { &mut *forces }.resize(count);
+}
+
+/// Where a column lies, to be written in place: 0 lng, 1 lat (f64), 2 region (i32), 3 owner (u32), 4 flags (u8).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_forces_column(forces: *mut Forces, which: u32) -> *mut u8 {
+    let forces = unsafe { &mut *forces };
+    match which {
+        0 => forces.lng.as_mut_ptr() as *mut u8,
+        1 => forces.lat.as_mut_ptr() as *mut u8,
+        2 => forces.region.as_mut_ptr() as *mut u8,
+        3 => forces.owner.as_mut_ptr() as *mut u8,
+        _ => forces.flags.as_mut_ptr(),
+    }
+}
+
+/// Every formation on land and not gone filed in a sheet by its place in the run's list.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_forces_file(forces: *mut Forces, sheet: *mut Sheet) {
+    unsafe { &*forces }.file(unsafe { &mut *sheet });
 }

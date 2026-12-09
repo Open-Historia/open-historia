@@ -58,7 +58,7 @@ import { seaFires } from "./fires.js";
 import { mineDay } from "./mines.js";
 import { commandSea, supplyOverBeach, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
-import { fileNearby, sheetOf } from "./nearby.js";
+import { fileForces, inSheetScope, sheetOf } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, makeupOf, stationPlace, stationsOf } from "./muster.js";
 import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
@@ -1053,8 +1053,10 @@ export const createForcesRun = (input = {}, from = null) => {
       if (here) here.push(troop);
       else run.byRegion.set(troop.region, [troop]);
     }
-    // (And by the square of the map each stands in, for asking who is near a place: nearby.js.)
-    run.nearby = fileNearby(run.troops, atlas.measure, (troop) => !troop.gone && troop.region >= 0);
+    // (And by the square of the map each stands in, for asking who is near a place: the formations handed to the core
+    // and filed there, nearby.js.)
+    run.nearby?.release?.();
+    run.nearby = fileForces(run);
   };
 
   const evening = () => {
@@ -1155,11 +1157,12 @@ export const createForcesRun = (input = {}, from = null) => {
     // (The incursions made this morning, before the staffs look: the country one is made on defends itself. staff.js)
     run.markIncursions();
   };
-  run.step = () => {
+  // (What the day files by place in the engine's core is let go when the day is done: nearby.js inSheetScope.)
+  run.step = () => inSheetScope(() => {
     morning();
     if (typeof input.staff === "function") input.staff(run, run.day);
     rest();
-  };
+  });
   // (The fleets and the wings of a played country whose advisor commands them are ordered as a country's nobody
   // plays: advised.js.)
   const playedAtSea = leftAlone(input.players, input.advised, "sea");
@@ -1236,6 +1239,15 @@ export const createForcesRun = (input = {}, from = null) => {
   // `theatre`: the run of one theatre of a war fought in theatres (theatres.js), whose result is laid together with the
   // others' before it is written: the forces as they are before they are read through (`fields`), and what is written
   // of all of them at once (`raw`: the ways kept, the ground's days, the day each battle began and each incursion was made).
+  // What the run keeps in the engine's core, let go: its ground and what it files by place (nearby.js). For a copy of
+  // the war that is done with (planner.js trialOf): a look tries many.
+  run.release = () => {
+    run.nearby?.release?.();
+    run.seaSheet?.release?.();
+    run.fleetSheet?.release?.();
+    run.ground.release?.();
+  };
+
   run.result = ({ theatre = false } = {}) => {
     const formations = run.troops.filter((troop) => !troop.gone).map((troop) => formationRecord({
       id: troop.id,
@@ -1450,7 +1462,7 @@ export const createForcesRun = (input = {}, from = null) => {
     // (The joint staff looks again the morning the wars change: as this run's relations, those it read are the same.)
     if (was.own.admiralty === "current") run.admiraltyRead = run.relations;
     else if (was.own.admiralty === "stale") run.admiraltyRead = {};
-    run.nearby = was.nearby ? fileNearby(null, atlas.measure, undefined, was.nearby) : null;
+    run.nearby = was.nearby ? fileForces(run, was.nearby) : null;
     run.tracker = input.recordTracks === true
       ? createTrackRecorder(new Map((was.tracker ?? []).map(([id, way, length]) => [id, { days: way.days.slice(0, length), lngs: way.lngs.slice(0, length), lats: way.lats.slice(0, length), back: way.back.slice(0, length) }])))
       : null;
@@ -1461,7 +1473,7 @@ export const createForcesRun = (input = {}, from = null) => {
   }
 
   // Whatever the run is handed (a save, a copy of a war), nobody in it stands on another's place (separation.js).
-  keepRunApart(run);
+  inSheetScope(() => keepRunApart(run));
   return run;
 };
 

@@ -23,7 +23,8 @@ impl Fx {
 impl Hasher for Fx {
     #[inline]
     fn finish(&self) -> u64 {
-        self.0
+        // (The multiply leaves a key's high bits the best mixed; the table reads the low ones.)
+        self.0.rotate_left(26)
     }
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
