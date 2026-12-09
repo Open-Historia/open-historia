@@ -558,3 +558,43 @@ fn bad_drawing_commands_change_nothing() {
     let reply: Value = serde_json::from_str(&e.apply_json(&json!({"cmd": "addPath", "nodes": {"subpaths": [{"anchors": many}]}}).to_string())).unwrap();
     assert_eq!(reply["ok"], false, "too many points");
 }
+
+// --- the review of 2026-12-09 ---------------------------------------------------------------------
+
+#[test]
+fn no_command_leaves_a_layer_a_saved_flag_cannot_hold() {
+    let mut e = Editor::new(Ratio { h: 2, w: 3 });
+    let a = selected(&run(&mut e, json!({"cmd": "add", "kind": "rect", "w": 100, "h": 100})))[0].clone();
+    let p = selected(&run(&mut e, json!({"cmd": "addPath", "nodes": {"subpaths": [{"anchors": [{"p": [100, 100]}, {"p": [300, 120]}, {"p": [200, 300]}], "closed": true}]}})))[0].clone();
+    let before = e.doc().clone();
+    let copied: Value = serde_json::from_str::<Value>(&e.state_json()).unwrap()["state"]["doc"]["layers"][1].clone();
+    for bad in [
+        json!({"cmd": "scale", "ids": [a], "sx": 1e306, "sy": 1e306, "ox": 0, "oy": 0}),
+        json!({"cmd": "scale", "ids": [a], "sx": 1e6, "sy": 1, "ox": 0, "oy": 0}),
+        json!({"cmd": "moveHandle", "id": p, "node": [0, 0], "out": true, "x": 1.7e308, "y": 0}),
+        json!({"cmd": "moveNodes", "id": p, "nodes": [[0, 0]], "dx": 1e308, "dy": 0}),
+        json!({"cmd": "paste", "layers": [copied], "dx": 1e308, "dy": 0}),
+        json!({"cmd": "move", "ids": [a], "dx": 1e308, "dy": 0}),
+        json!({"cmd": "set", "ids": [a], "patch": {"x": 1e300}}),
+    ] {
+        let reply: Value = serde_json::from_str(&e.apply_json(&bad.to_string())).unwrap();
+        assert_eq!(reply["ok"], false, "{bad}");
+        assert_eq!(e.doc(), &before, "{bad} changed nothing");
+    }
+    let reopened = Editor::open(&e.export_svg().unwrap()).unwrap();
+    assert_eq!(reopened.doc().layers.len(), before.layers.len(), "and the flag still opens");
+}
+
+#[test]
+fn a_dense_path_is_too_detailed_and_the_pencil_smooths_until_it_fits() {
+    let mut e = Editor::new(Ratio { h: 2, w: 3 });
+    // 4,990 jagged points: as the pen, too detailed (not "no length"); as the pencil, smoothed to fit.
+    let pts: Vec<[f64; 2]> = (0..4990).map(|i| [f64::from(i) * 0.17 + 10.0, 300.0 + if i % 2 == 0 { 40.0 } else { -40.0 } * (f64::from(i) * 0.37).sin()]).collect();
+    let anchors: Vec<Value> = pts.iter().map(|p| json!({"p": p})).collect();
+    let reply: Value = serde_json::from_str(&e.apply_json(&json!({"cmd": "addPath", "nodes": {"subpaths": [{"anchors": anchors}]}}).to_string())).unwrap();
+    assert_eq!(reply["ok"], false);
+    assert_eq!(reply["error"], flagcraft::geometry::TOO_DETAILED);
+    let r = run(&mut e, json!({"cmd": "freehand", "points": pts, "stroke": "#000000", "strokeWidth": 3}));
+    let id = selected(&r)[0].clone();
+    assert!(e.doc().layer(&id).unwrap().d.as_ref().unwrap().len() <= flagcraft::doc::MAX_PATH_DATA);
+}

@@ -34,6 +34,12 @@ export const toolForKey = (event) => {
 /** Whether a key press belongs to a field being typed in (tool keys then do nothing). */
 export const isTyping = (target) => !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || !!target.isContentEditable);
 
+/**
+ * Whether Space pressed on `target` is the hand's: not while typing, and not on a button, link or
+ * other control, where Space presses it (Finish, Close path, the discard dialog's Discard).
+ */
+export const spaceIsForHand = (target) => !isTyping(target) && !target?.closest?.("button, a[href], summary, [role='button'], [role='checkbox'], [role='switch'], [role='tab'], [role='menuitem'], [role='option'], [contenteditable='true']");
+
 /** The tools that draw shapes from a dragged box, and the layer kind each makes. */
 export const SHAPE_TOOLS = { rect: "rect", ellipse: "ellipse", polygon: "polygon", star: "star" };
 

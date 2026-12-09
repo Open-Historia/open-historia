@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { initSync, FlagEditor, catalog } from "./wasm/flagcraft.js";
 import { readFlagDesign, designOfCreatorSvg } from "../../../server/flagFile.js";
 import {
-  TOOLS, anchorsOf, boxScale, constrainAngle, fitView, idsInMarquee, isTyping, lineEnds, nodesPathD, penNodes, penPathD,
+  TOOLS, spaceIsForHand, anchorsOf, boxScale, constrainAngle, fitView, idsInMarquee, isTyping, lineEnds, nodesPathD, penNodes, penPathD,
   shapeBox, stepZoom, strokeCloses, thinPoints, toolForKey, unionBox, withGroups, zoomAbout,
 } from "./flagTools.js";
 
@@ -288,4 +288,26 @@ test("no fill, joins and ends save as version 2, which the flag file reader take
   assert.deepEqual([snapped.x, snapped.y, snapped.guides.length], [450, 300, 2]);
   assert.deepEqual(JSON.parse(editor.snap(447, 303, 6, 0, JSON.stringify([id]))).x, 450, "the flag's centre still");
   assert.equal(JSON.parse(editor.snap(61, 119, 3, 20, "[]")).x, 60, "the grid");
+});
+
+// The review of 2026-12-09.
+test("Space is the hand's only away from fields and controls (a focused button takes its own Space)", () => {
+  const el = (tagName, inside = []) => ({ tagName, closest: (sel) => (inside.some((t) => sel.split(",").some((s) => s.trim().startsWith(t))) ? {} : null) });
+  assert.equal(spaceIsForHand(el("svg")), true);
+  assert.equal(spaceIsForHand(el("DIV")), true);
+  assert.equal(spaceIsForHand(null), true);
+  assert.equal(spaceIsForHand(el("BUTTON", ["button"])), false, "Finish, Close path, Discard");
+  assert.equal(spaceIsForHand(el("svg", ["button"])), false, "an icon inside a button");
+  assert.equal(spaceIsForHand(el("INPUT")), false);
+});
+
+test("a scale, move or paste that would overflow is refused, and the flag still opens", () => {
+  const editor = new FlagEditor(2, 3);
+  const id = run(editor, { cmd: "add", kind: "rect", w: 100, h: 100 }).state.selection[0];
+  const before = editor.exportSvg();
+  refused(editor, { cmd: "scale", ids: [id], sx: 1e306, sy: 1e306, ox: 0, oy: 0 });
+  refused(editor, { cmd: "move", ids: [id], dx: 1e308, dy: 0 });
+  refused(editor, { cmd: "paste", layers: JSON.parse(editor.state()).state.doc.layers, dx: 1e308, dy: 0 });
+  assert.equal(editor.exportSvg(), before);
+  assert.equal(FlagEditor.open(before).exportSvg(), before);
 });

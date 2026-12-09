@@ -124,18 +124,22 @@ pub fn flag_nodes(l: &Layer, fonts: &text::Fonts) -> Option<PathData> {
     Some(PathData::from_bezpath(&layer_path(l, fonts)?))
 }
 
+/// Why a path could not be made a layer's outline.
+pub const NO_LENGTH: &str = "a path needs some length";
+pub const TOO_DETAILED: &str = "that path is too detailed to keep";
+
 /// Make `l` a path layer drawing `path` (in flag units), keeping its turn and mirroring: the box
-/// is fitted to the path as the layer's own axes see it. False (and `l` unchanged) when the path
-/// has no extent.
-pub fn set_flag_path(l: &mut Layer, path: &BezPath) -> bool {
+/// is fitted to the path as the layer's own axes see it. `Err` ([`NO_LENGTH`] or
+/// [`TOO_DETAILED`], past [`crate::doc::MAX_PATH_DATA`]), with `l` unchanged, when it cannot be.
+pub fn set_flag_path(l: &mut Layer, path: &BezPath) -> Result<(), &'static str> {
     // Into the layer's box space (before its turn and mirroring), fit there, and back.
     let to_box = transform(l).inverse();
     let mut local = path.clone();
     local.apply_affine(to_box);
-    let Some((unit, r)) = fit_unit(&local) else { return false };
+    let Some((unit, r)) = fit_unit(&local) else { return Err(NO_LENGTH) };
     let d = crate::svg_out::unit_path_data_fine(&unit);
     if d.len() > crate::doc::MAX_PATH_DATA {
-        return false;
+        return Err(TOO_DETAILED);
     }
     let centre = transform(l) * r.center();
     l.kind = Kind::Path;
@@ -154,7 +158,7 @@ pub fn set_flag_path(l: &mut Layer, path: &BezPath) -> bool {
     l.weight = None;
     l.italic = false;
     l.spacing = 0.0;
-    true
+    Ok(())
 }
 
 /// A path's data in the unit box: the path fitted to its own bounds. Returns the data and those
@@ -198,7 +202,7 @@ mod tests {
         let fonts = text::Fonts::default();
         let mut l = Layer { kind: Kind::Rect, x: 100.0, y: 100.0, w: 40.0, h: 20.0, rot: 30.0, flip_x: true, ..Layer::default() };
         let before = layer_path(&l, &fonts).unwrap();
-        assert!(set_flag_path(&mut l, &before));
+        assert!(set_flag_path(&mut l, &before).is_ok());
         assert_eq!((l.kind, l.rot, l.flip_x), (Kind::Path, 30.0, true));
         assert!((l.w - 40.0).abs() < 1e-6 && (l.h - 20.0).abs() < 1e-6, "{l:?}");
         let after = layer_path(&l, &fonts).unwrap();

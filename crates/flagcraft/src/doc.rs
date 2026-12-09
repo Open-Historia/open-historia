@@ -350,6 +350,38 @@ pub fn is_trace_image(href: &str) -> bool {
 }
 
 impl Layer {
+    /// Whether every number of the layer is finite and within what [`Layer::validated`] keeps (so
+    /// it is written, and read back, as it is): what every command must leave a layer within.
+    pub fn in_bounds(&self, width: f64) -> bool {
+        let span = width.max(FLAG_HEIGHT) * 10.0;
+        let within = |v: f64, lo: f64, hi: f64| v.is_finite() && v >= lo && v <= hi;
+        let paint_ok = match &self.fill {
+            Paint::Solid(_) => true,
+            Paint::Gradient(g) => g.angle.is_finite() && g.stops.iter().all(|s| s.at.is_finite()),
+        };
+        let path_ok = self.d.as_deref().is_none_or(|d| {
+            kurbo::BezPath::from_svg(d).is_ok_and(|p| {
+                let bb = kurbo::Shape::bounding_box(&p);
+                [bb.x0, bb.y0, bb.x1, bb.y1].iter().all(|v| v.is_finite() && v.abs() <= 4.0)
+            })
+        });
+        within(self.x, -span, span)
+            && within(self.y, -span, span)
+            && within(self.w, 0.0, span)
+            && within(self.h, 0.0, span)
+            && self.w > 0.0
+            && self.h > 0.0
+            && self.rot.is_finite()
+            && within(self.stroke_width, 0.0, 200.0)
+            && within(self.opacity, 0.0, 1.0)
+            && within(self.spacing, -0.5, 2.0)
+            && self.inner.is_none_or(|v| v.is_finite())
+            && self.corner.is_none_or(|v| v.is_finite())
+            && self.art_box.is_none_or(|b| b.iter().all(|v| v.is_finite()))
+            && paint_ok
+            && path_ok
+    }
+
     /// The layer cleaned for use: numbers finite and in range, colours normalised, strings
     /// trimmed. `None` when nothing usable is left (an unknown symbol, unreadable path data,
     /// a trace layer without a picture).

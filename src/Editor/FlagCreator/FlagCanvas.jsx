@@ -4,8 +4,8 @@ import { C, button, field, iconButton } from "./flagCreatorStyle.js";
 import { Icon } from "./flagCreatorIcons.jsx";
 import { KEEP_ASPECT, layerBox, resizePatch, rotateValue } from "./flagGeometry.js";
 import {
-    SHAPE_TOOLS, TOOLS, anchorsOf, boxScale, constrainAngle, fitView, idsInMarquee, isTyping, lineEnds, nodesPathD, penNodes, penPathD,
-    shapeBox, stepZoom, strokeCloses, thinPoints, unionBox, withGroups, zoomAbout,
+    SHAPE_TOOLS, TOOLS, anchorsOf, boxScale, constrainAngle, fitView, idsInMarquee, lineEnds, nodesPathD, penNodes, penPathD,
+    shapeBox, spaceIsForHand, stepZoom, strokeCloses, thinPoints, unionBox, withGroups, zoomAbout,
 } from "./flagTools.js";
 
 // The flag is drawn from the core's SVG as a picture (an <img>, so nothing in
@@ -247,12 +247,14 @@ const FlagCanvas = ({ editor, state, svg, guides, run, multi, tool, setTool, opt
         }
         return false;
     };
-    if (apiRef) apiRef.current = { onKey, finishPen, drawing: () => penRef.current.length > 0 };
+    // `dragging`: a drag is under way (FlagCreator holds undo and redo back until it ends: undoing
+    // under a drag would leave it working from a layer that is no longer there).
+    if (apiRef) apiRef.current = { onKey, finishPen, drawing: () => penRef.current.length > 0, dragging: () => !!drag.current && drag.current.kind !== "pinch" };
 
     // Space held: the hand, whatever the tool.
     useEffect(() => {
         const down = (event) => {
-            if (event.key === " " && !isTyping(event.target)) {
+            if (event.key === " " && spaceIsForHand(event.target)) {
                 event.preventDefault();
                 setSpaceHeld(true);
             }

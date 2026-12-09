@@ -195,7 +195,9 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
             };
             if (mod && (key === "z" || key === "y") && !typing) {
                 own();
-                // Undo while the pen is drawing takes back its last point.
+                // Not in the middle of a drag (it is one step, undone once it ends); while the pen
+                // is drawing, undo takes back its last point.
+                if (canvasApi.current?.dragging?.()) return;
                 if (key === "z" && !event.shiftKey && canvasApi.current?.drawing?.()) canvasApi.current.onKey({ key: "Backspace" });
                 else run({ cmd: key === "y" || event.shiftKey ? "redo" : "undo" });
                 return;

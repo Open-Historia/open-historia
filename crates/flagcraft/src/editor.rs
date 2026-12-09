@@ -551,7 +551,16 @@ impl Editor {
         // The document as this gesture began: what gesture-relative commands start from.
         let continuing = gesture.is_some() && gesture == self.gesture;
         let base = if continuing { self.undo.last().cloned().unwrap_or_else(|| before.clone()) } else { before.clone() };
-        let result = self.run(cmd, &base);
+        let mut result = self.run(cmd, &base);
+        // No command may leave a layer a saved flag could not hold: every number finite and in the
+        // bounds a flag read back is held to (an overflowing scale or offset would be saved as
+        // `null`, and the flag would never open again).
+        if result.is_ok() {
+            let width = self.width();
+            if self.doc.layers.iter().any(|l| before.layer(&l.id) != Some(l) && !l.in_bounds(width)) {
+                result = Err("that would take a layer beyond the flag's bounds".into());
+            }
+        }
         match result {
             Ok(guides) => {
                 if self.doc != before {
@@ -633,13 +642,29 @@ impl Editor {
                 if pts.len() < 2 {
                     return Err("draw a longer stroke".into());
                 }
-                let line = PathData::single(SubPath::polyline(&pts, closed));
-                let smooth = vectorcraft_pathops::simplify_with(
-                    &line,
-                    &vectorcraft_pathops::SimplifyOptions { tolerance: FREEHAND_TOLERANCE, smooth: FREEHAND_SMOOTHING, corner_angle_deg: 50.0, ..Default::default() },
-                );
-                let nodes = if smooth.anchor_count() >= 2 { smooth } else { line };
-                self.add_path(&nodes, fill, &patch)?;
+                // Smoothed, and while the stroke is too detailed to keep, smoothed more and then
+                // also thinned (every other point dropped), until it fits.
+                let mut tolerance = FREEHAND_TOLERANCE;
+                let mut pts = pts;
+                loop {
+                    let line = PathData::single(SubPath::polyline(&pts, closed));
+                    let smooth = vectorcraft_pathops::simplify_with(
+                        &line,
+                        &vectorcraft_pathops::SimplifyOptions { tolerance, smooth: FREEHAND_SMOOTHING.max(tolerance), corner_angle_deg: 50.0, ..Default::default() },
+                    );
+                    let nodes = if smooth.anchor_count() >= 2 { smooth } else { line };
+                    match self.add_path(&nodes, fill.clone(), &patch) {
+                        Err(e) if e == geometry::TOO_DETAILED && pts.len() > 8 => {
+                            if tolerance < 32.0 {
+                                tolerance *= 2.0;
+                            } else {
+                                let last = pts.last().copied();
+                                pts = pts.iter().step_by(2).copied().chain(last).collect();
+                            }
+                        }
+                        done => break done?,
+                    }
+                }
             }
             Command::SetNodes { id, nodes, .. } => {
                 check_nodes(&nodes)?;
@@ -1029,10 +1054,7 @@ impl Editor {
         if matches!(l.kind, Kind::Artwork | Kind::Image) {
             return Err("imported artwork and pictures have no points to edit".into());
         }
-        if !geometry::set_flag_path(l, path) {
-            return Err("a path needs some length".into());
-        }
-        Ok(())
+        geometry::set_flag_path(l, path).map_err(String::from)
     }
 
     fn add_path(&mut self, nodes: &PathData, fill: Option<Paint>, patch: &Patch) -> Result<(), String> {
@@ -1044,9 +1066,7 @@ impl Editor {
         // An open path is a line unless a fill is asked for; a line gets an outline to be seen.
         let fill = fill.unwrap_or_else(|| if open { Paint::none() } else { Paint::Solid("#fcd116".into()) });
         let mut l = Layer { kind: Kind::Path, x: 0.0, y: 0.0, fill: fill.validated(), ..Layer::default() };
-        if !geometry::set_flag_path(&mut l, &nodes.to_bezpath()) {
-            return Err("a path needs some length".into());
-        }
+        geometry::set_flag_path(&mut l, &nodes.to_bezpath())?;
         apply_patch(&mut l, &Patch { x: None, y: None, w: None, h: None, rot: None, ..patch.clone() });
         if l.fill.is_none() && l.stroke.is_none() {
             l.stroke = Some("#000000".into());
@@ -1093,7 +1113,7 @@ impl Editor {
                 evenodd: false,
                 ..l.clone()
             };
-            if outline.is_empty() || !geometry::set_flag_path(&mut ring, &outline.to_bezpath()) {
+            if outline.is_empty() || geometry::set_flag_path(&mut ring, &outline.to_bezpath()).is_err() {
                 continue;
             }
             if l.fill.is_none() {
