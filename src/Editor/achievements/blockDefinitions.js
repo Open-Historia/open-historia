@@ -145,6 +145,16 @@ export const BLOCK_TEXT = Object.freeze({
   happened: { blockLabel: "the event {{event}} has happened" },
   rulesHold: { blockLabel: "this event's conditions hold" },
   modStat: { blockLabel: "{{stat}} of {{country}} (this mod's)" },
+  treasury: { blockLabel: "cash in the Treasury of {{country}} (millions)" },
+  revenue: { blockLabel: "revenue of {{country}} per 30 days (millions)" },
+  spending: { blockLabel: "ordinary spending of {{country}} per 30 days (millions)" },
+  revenueLine: { blockLabel: "the revenue line {{line}} of {{country}} (millions)" },
+  spendingLine: { blockLabel: "the spending line {{line}} of {{country}} (millions)" },
+  debt: { blockLabel: "what {{country}} owes on its loans (millions)" },
+  loanCount: { blockLabel: "loans {{country}} owes on" },
+  loanInterest: { blockLabel: "interest on the loans of {{country}} (percent a year)" },
+  arrears: { blockLabel: "what {{country}} has left unpaid (millions)" },
+  statementCount: { blockLabel: "public statements made by {{country}}" },
   // A stage's values.
   spriteX: { blockLabel: "x of {{sprite}}" },
   spriteY: { blockLabel: "y of {{sprite}}" },
@@ -304,7 +314,7 @@ export const BLOCK_TEXT = Object.freeze({
   eraseDrawing: { blockLabel: "rub out the drawing {{name}}" },
   eraseAllDrawings: { blockLabel: "rub out every drawing" },
   strike: { blockLabel: "fly a strike from latitude {{fromLat}} longitude {{fromLon}} to latitude {{toLat}} longitude {{toLon}} in {{seconds}} seconds in {{colour}}" },
-  damageUnitsNear: { blockLabel: "units within {{km}} km of latitude {{lat}} longitude {{lon}} lose {{by}} strength" },
+  damageUnitsNear: { blockLabel: "air wings within {{km}} km of latitude {{lat}} longitude {{lon}} lose {{by}} strength" },
   // Blocks of the author's own.
   define: { blockLabel: "define the block {{name}} with the inputs {{params}}" },
   runBlock: { blockLabel: "run my block {{name}} with {{a}} {{b}} {{c}} {{d}}" },
@@ -354,6 +364,8 @@ export const TRIGGER_TEXT = Object.freeze({
   group_formed: { hatLabel: "when a group forms", optionLabel: "a group to form" },
   group_ended: { hatLabel: "when a group ends", optionLabel: "a group to end" },
   message_sent: { hatLabel: "when the player sends a message", optionLabel: "the player to send a message" },
+  statement_made: { hatLabel: "when a public statement is made", optionLabel: "a public statement to be made" },
+  loan_taken: { hatLabel: "when a loan is taken", optionLabel: "a loan to be taken" },
   achievement_unlocked: { hatLabel: "when an achievement is unlocked", optionLabel: "an achievement to be unlocked" },
   scripted_event: { hatLabel: "when a scripted event happens", optionLabel: "a scripted event to happen" },
   called: { hatLabel: "when this event is called", optionLabel: "this event to be called" },
@@ -452,6 +464,12 @@ export const FIELD_TEXT = Object.freeze({
   question: { optionLabel: "question" },
   lat: { optionLabel: "latitude" },
   lon: { optionLabel: "longitude" },
+  audience: { optionLabel: "audience" },
+  amount: { optionLabel: "amount (millions)" },
+  interest: { optionLabel: "interest (percent a year)" },
+  years: { optionLabel: "years to repay" },
+  fromMarket: { optionLabel: "from a capital market" },
+  lender: { optionLabel: "lender" },
 });
 
 // The closed words of the game's ledgers, as the menus show them. `value` is
@@ -472,6 +490,9 @@ export const OPTION_TEXT = Object.freeze({
   relationStatus: [ANY_OPTION, { value: "friendly", optionLabel: "friendly" }, { value: "cordial", optionLabel: "cordial" }, { value: "neutral", optionLabel: "neutral" }, { value: "cautious", optionLabel: "cautious" }, { value: "strained", optionLabel: "strained" }, { value: "hostile", optionLabel: "hostile" }, { value: "rival", optionLabel: "rival" }, { value: "unknown", optionLabel: "unknown" }],
   projectStatus: [ANY_OPTION, { value: "open", optionLabel: "under way" }, { value: "complete", optionLabel: "complete" }, { value: "failed", optionLabel: "failed" }, { value: "cancelled", optionLabel: "cancelled" }, { value: "planning", optionLabel: "planning" }, { value: "active", optionLabel: "active" }, { value: "stalled", optionLabel: "stalled" }, { value: "paused", optionLabel: "paused" }],
   eventImportance: [{ value: "minor", optionLabel: "minor" }, { value: "major", optionLabel: "major" }],
+  // Who a public statement is made to (runtime/publicCommunications.js PUBLIC_AUDIENCES).
+  statementAudience: [{ value: "domestic", optionLabel: "its own people" }, { value: "foreign-public", optionLabel: "another country's people" },
+    { value: "worldwide", optionLabel: "the whole world" }, { value: "institution", optionLabel: "an institution" }],
   // The treaty types (Game/AI/nativeDiplomaticDirector.js AGREEMENT_TYPE_VALUES; the test holds them alike).
   treatyType: [ANY_OPTION, { value: "alliance", optionLabel: "alliance" }, { value: "mutual_defense", optionLabel: "mutual defence" }, { value: "guarantee", optionLabel: "guarantee" },
     { value: "non_aggression", optionLabel: "non-aggression pact" }, { value: "friendship_consultation", optionLabel: "friendship and consultation" },
@@ -549,6 +570,8 @@ const FAMILY_OF_VALUE = Object.freeze({
   spyCount: "forces", projectCount: "forces", groupExists: "forces", isGroup: "forces", groupCount: "forces", groupRegions: "forces",
   achievementsUnlocked: "game", achievementUnlocked: "game",
   chance: "math", random: "math", join: "values", answer: "game", happened: "game", rulesHold: "game", modStat: "figures",
+  treasury: "figures", revenue: "figures", spending: "figures", revenueLine: "figures", spendingLine: "figures", debt: "figures",
+  loanCount: "figures", loanInterest: "figures", arrears: "figures", statementCount: "diplomacy",
   spriteX: "motion", spriteY: "motion", spriteDirection: "motion", distanceTo: "sensing",
   spriteSize: "looks", spriteCostume: "looks", spriteShown: "looks", spriteExists: "looks",
   touching: "sensing", touchingColor: "sensing", keyDown: "sensing", mouseX: "sensing", mouseY: "sensing", mouseDown: "sensing", timer: "sensing",

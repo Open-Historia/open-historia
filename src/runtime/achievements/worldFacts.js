@@ -47,6 +47,18 @@ const capOf = (type) => TRIGGER_CAPS[type] ?? MAX_TRIGGERS_PER_KIND;
 const MAX_NAMES = 24;
 const cut = (items) => items.slice(0, MAX_NAMES);
 
+// The source the game marks a public statement's event with, and the audiences it may be made to
+// (runtime/publicCommunications.js PUBLICATION_SOURCE, PUBLIC_AUDIENCES; a test holds them alike).
+export const PUBLICATION_SOURCE = "player-publication";
+export const STATEMENT_AUDIENCES = Object.freeze(["domestic", "foreign-public", "worldwide", "institution"]);
+// An institution's name, by the key it is kept under.
+const institutionName = (world, id) => {
+  const key = clean(id);
+  if (!key || !isRecord(world?.institutions)) return "";
+  const byId = isRecord(world.institutions.byId) ? world.institutions.byId : world.institutions;
+  return clean(byId[key]?.name);
+};
+
 // The game's own figures every country has, whatever its stat sheet: read by
 // the "stat" value and the stat_changed trigger beside the sheet's own paths.
 export const GAME_FIGURES = Object.freeze(["reputation", "intelligence", "warWeariness", "warResources"]);
@@ -262,6 +274,39 @@ export const buildFacts = ({ world = {}, game = {}, events = [], chats = [], cat
   }]));
 
   facts.events = new Map(list(events).filter((event) => clean(event?.id)).map((event) => [clean(event.id), event]));
+  // Public statements a government made: the events the game writes for them (runtime/publicCommunications.js
+  // planPublicPublication), told by their record, never their words: who made it, and to whom.
+  facts.statements = new Map();
+  for (const [id, event] of facts.events) {
+    const row = event?.source === PUBLICATION_SOURCE && isRecord(event.publicStatement) ? event.publicStatement : null;
+    const country = clean(toCountryName(clean(row?.polity)));
+    if (!country) continue;
+    const audience = lower(row.audience?.kind);
+    const target = clean(row.audience?.target);
+    // The country or institution it was made to, by its name ("" for its own people or the whole world).
+    const to = audience === "foreign-public" ? clean(toCountryName(target)) : audience === "institution" ? clean(institutionName(w, target) || row.audienceLabel) : "";
+    facts.statements.set(id, { country, audience: STATEMENT_AUDIENCES.includes(audience) ? audience : "", to });
+  }
+  // Loans a government took: the financing agreements it signed (runtime/projectFinance.js, an "authorize"
+  // receipt each), as the Government Finances page lists them.
+  facts.loans = new Map();
+  for (const receipt of list(w.projectFinance?.receipts)) {
+    if (receipt?.type !== "authorize" || !clean(receipt.facilityId)) continue;
+    const country = clean(toCountryName(clean(receipt.borrower)));
+    if (!country) continue;
+    const kind = lower(receipt.lenderKind);
+    const lender = kind === "polity" ? clean(toCountryName(clean(receipt.lenderId))) : kind === "institution" ? clean(institutionName(w, receipt.lenderId)) : "";
+    const days = diffGameDays(clean(receipt.date), clean(receipt.maturity));
+    facts.loans.set(clean(receipt.facilityId), {
+      country,
+      // Millions of 2026 US dollars (cents in the ledger), a percentage a year, whole years.
+      amount: Math.round((Number(receipt.limitMinor) || 0) / 1e6) / 100,
+      interest: Math.round(Number(receipt.annualRateBps) || 0) / 100,
+      years: Number.isFinite(days) ? Math.max(0, Math.round(days / 365)) : 0,
+      fromMarket: kind === "market",
+      lender,
+    });
+  }
   {
     // Each conversation's messages the player wrote, counted.
     facts.messages = new Map();
@@ -602,6 +647,18 @@ export const diffFacts = (before, after) => {
         involvesPlayer: event?.playerRelated === true || parties.some((name) => isPlayer(name)),
         warRelated: Boolean(clean(event?.warId)),
       });
+    }
+  }
+
+  // Public statements made, and loans taken: each new one once.
+  if (after.statements && before.statements) {
+    for (const [id, row] of after.statements) {
+      if (!before.statements.has(id)) push("statement_made", { country: row.country, audience: row.audience, to: row.to, isPlayer: isPlayer(row.country) });
+    }
+  }
+  if (after.loans && before.loans) {
+    for (const [id, row] of after.loans) {
+      if (!before.loans.has(id)) push("loan_taken", { ...row, isPlayer: isPlayer(row.country) });
     }
   }
 

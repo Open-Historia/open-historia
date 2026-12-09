@@ -34,13 +34,16 @@ read the game, but changes nothing itself: **tell the game** sends the mod a mes
 programs may change the world from it.
 
 **Everything of the game is a sprite too.** Every button, window, list and text box of the main screen
-and of Diplomacy, Actions, Rostra, the Advisor, the time skip, events, the country panel and the game
+and of Diplomacy, Actions, Projects, Government Finances, the Treasury, Rostra, the Advisor (its
+questions, public statements and autopilot menu too), the time skip, events, the country panel with
+its statistics, politics and charts, Campaign Lore, Cheats and the game
 menu is a tile in the same list as your own sprites: pick the screen or menu from the list above the
 tiles, or find one by name. Move it, size it, turn it, hide it or change its scripts like any sprite.
 To change its look, open **Costumes** and **Replace the picture**: its first costume, "original", is
 the look the game gave it, and the costume you leave chosen is the one it starts in. Its script
 starts as "when this sprite is clicked, it does its normal job", so anything you leave alone works as
-it always has. (The War Room is not included.)
+it always has. (The War Room is not included. The game menu and the Exit Game button can be read and
+attached to, but never changed.)
 
 In the editor, the game's buttons and menus are drawn exactly as your game shows them. The game notes
 how each one looks while you play, so a menu you have opened in a game appears in the editor as it
@@ -91,10 +94,10 @@ so it does not affect achievements.
 **Strikes.** "fly a strike from … to … in … seconds" sends a bright dot with a trail across the
 map and leaves a ring where it lands; the script waits until it lands. What the strike does is up
 to your mod: the usual way is "tell the game …" right after it, and in the mod's own program "when
-this mod's sprites send a message" with actions such as "units within … km of latitude … longitude
-… lose … strength" (found under **Actions**; a unit left with no strength is destroyed), a change
-of a figure, or an event. Those actions change the world, so they count for achievements like any
-other.
+this mod's sprites send a message" with actions such as "air wings within … km of latitude …
+longitude … lose … strength" (found under **Actions**; a wing left with no strength is destroyed;
+armies and fleets are not reached), a change of a figure, or an event. Those actions change the
+world, so they count for achievements like any other.
 
 **Copy and paste.** Select a block and press Ctrl+C (Cmd+C on a Mac) to copy it with everything
 inside and under it, Ctrl+X to cut, and Ctrl+V to paste. The same is in the right-click menu (Copy
@@ -143,6 +146,14 @@ made with, the game says so and carries on: without the missing one, and with th
   treaty signed, a region changing hands, a button pressed, a date…), reads the world, waits, rolls
   chances, asks the player questions, shows messages, and can change the world: figures, regions,
   wars, treaties, relations and units, an event written into the history, a line the AI is told.
+* **Government finances**: a program can read your government's books as the Government Finances
+  page shows them: the cash in the Treasury, revenue and ordinary spending per 30 days, a line of the
+  budget by its name, what you owe on loans, how many loans and their interest, and what is left
+  unpaid. Money is in millions of 2026 US dollars. Only your own country's books can be read, as only
+  yours are shown to you. "when a loan is taken" and "when a public statement is made" run when they
+  happen, and a program can count the public statements a country has made.
+* **Statistics**: the figures of a scenario's own statistics sheet are in the figure menu by their
+  names.
 
 Everything a program does to the world goes through the same rules the game uses for its own
 changes. The AI is told what happened and writes what follows; it never decides whether it happens.

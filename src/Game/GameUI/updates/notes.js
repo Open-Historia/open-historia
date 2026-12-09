@@ -448,7 +448,7 @@ const NEW_UPDATES = [
             heading: "The game's own buttons",
             icon: "gear",
             items: [
-              "Every button, window, list and text box of the game is a sprite in the same list as your own: the main screen, and everything inside Diplomacy, Actions, Rostra, the Advisor, the time skip, events, the country panel and the game menu.",
+              "Every button, window, list and text box of the game is a sprite in the same list as your own: the main screen, and everything inside Diplomacy, Actions, Projects, Government Finances, Rostra, the Advisor, the time skip, events, the country panel with its statistics and politics, Campaign Lore, Cheats and the game menu.",
               "In the editor each one looks exactly as it does in your game, once you have opened it in a game. Move, resize, turn or hide one, or give it a new look by adding a costume: its first costume is the look the game gave it. Each can be given scripts. Left alone, it does what it always has.",
               "The game menu and the Exit Game button are always yours: no mod can hide, cover or reprogram them, and a mod presses the game's buttons only right after you click or press a key.",
               "Sprites work with themes: a script can read your theme's colours, tint a sprite with one, and hear when you change theme.",
@@ -466,7 +466,16 @@ const NEW_UPDATES = [
               "A sprite can stand on the map: give it a latitude and a longitude and it moves with the map as you pan, zoom and turn it. Give it an altitude and, on the globe, it flies above the ground and passes behind the Earth: a mod can put satellites in orbit.",
               "Scripts can draw on the map: lines, circles, and regions or whole countries tinted in a colour. It is only a picture, and never changes who owns what.",
               "Scripts can run when you click the map, knowing the place, the country and the region, and can fly your view to a place.",
-              "A mod can make its own strikes: one flies across the map and lands, and the mod decides what it does there, such as weakening the units nearby.",
+              "A mod can make its own strikes: one flies across the map and lands, and the mod decides what it does there, such as weakening the air wings nearby.",
+            ],
+          },
+          {
+            heading: "Your government",
+            icon: "book",
+            items: [
+              "Mods can read your government's finances: the cash in the Treasury, revenue and spending, the lines of your budget, what you owe on loans and their interest, and what is left unpaid.",
+              "Scripts can run when you take a loan or make a public statement, and can count the statements a country has made.",
+              "A scenario's own statistics are in the blocks' menus by their names.",
             ],
           },
           {

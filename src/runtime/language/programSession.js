@@ -143,6 +143,7 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     readerFor: (entry) => createProgramReader({
       facts,
       world: docs.world,
+      game: docs.game ?? null,
       happened,
       modId: entry.source?.modId ?? "",
       modStats: entry.source?.modStats ?? [],

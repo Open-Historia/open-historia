@@ -11,7 +11,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { TRIGGER_CAPS, buildFacts, diffFacts } from "./worldFacts.js";
+import { PUBLICATION_SOURCE, STATEMENT_AUDIENCES, TRIGGER_CAPS, buildFacts, diffFacts } from "./worldFacts.js";
 import { TRIGGER_IDS } from "./triggers.js";
 
 const CATALOG = [
@@ -316,6 +316,52 @@ test("message_sent: the player wrote to another government, or to several", () =
   assert.deepEqual(one(changes({}, {}, { chats: [] }, { chats: thread(1, ["France", "Spain", "Italy"]) }), "message_sent"), { to: ["Spain", "Italy"], group: true });
 });
 
+// A public statement's event as the game writes it (runtime/publicCommunications.js planPublicPublication).
+const statementEvent = (id, polity, audience, extra = {}) => ({
+  id, date: "1900-01-01", title: "Our resolve", description: "Long words of the player's own", source: "player-publication",
+  kind: "world", importance: "minor", tags: ["politics"], playerRelated: true, concerns: [polity], impacts: {},
+  publicStatement: { title: "Our resolve", body: "Long words of the player's own", issuerId: "head", issuer: "President", polity, audience, audienceLabel: "", round: 1, draftId: `r:public:${id}`, ...extra },
+});
+
+test("statement_made: a public statement told by its record (who, to whom), never its words", () => {
+  const before = { events: [] };
+  const made = one(changes({}, {}, before, { events: [statementEvent("s1", "France", { kind: "foreign-public", target: "Spain" })] }), "statement_made");
+  assert.deepEqual(made, { country: "France", audience: "foreign-public", to: "Spain", isPlayer: true });
+  assert.equal(JSON.stringify(made).includes("Long words"), false);
+  const institution = one(changes({}, { institutions: { byId: { un: { name: "League of Nations" } } } }, before,
+    { events: [statementEvent("s2", "France", { kind: "institution", target: "un" })] }), "statement_made");
+  assert.equal(institution.to, "League of Nations");
+  assert.deepEqual(one(changes({}, {}, before, { events: [statementEvent("s3", "Spain", { kind: "domestic", target: "" })] }), "statement_made"),
+    { country: "Spain", audience: "domestic", to: "", isPlayer: false });
+  // Once: the same statement read again is nothing new; an ordinary event is no statement.
+  const after = { events: [statementEvent("s1", "France", { kind: "worldwide", target: "" })] };
+  assert.deepEqual(of(changes({}, {}, after, after), "statement_made"), []);
+  assert.deepEqual(of(changes({}, {}, before, { events: [{ id: "e1", date: "1900-01-01", title: "A storm", tags: ["politics"] }] }), "statement_made"), []);
+  assert.equal(reading({}, { events: [statementEvent("s4", "France", { kind: "worldwide", target: "" })] }).statements.size, 1);
+});
+
+test("a statement is known by the game's own mark and audiences (publicCommunications.js)", async () => {
+  const { PUBLICATION_SOURCE: source, PUBLIC_AUDIENCES } = await import("../publicCommunications.js");
+  assert.equal(PUBLICATION_SOURCE, source);
+  assert.deepEqual([...STATEMENT_AUDIENCES], [...PUBLIC_AUDIENCES]);
+});
+
+test("loan_taken: a financing agreement signed, by its terms, once", () => {
+  const authorize = (facilityId, extra = {}) => ({
+    id: `${facilityId}:authorize`, type: "authorize", facilityId, date: "1900-01-01", borrower: "France", lenderKind: "market",
+    lenderId: "domestic", currency: "USD", minorDigits: 2, originalLimitMinor: 50_000_000_000, limitMinor: 50_000_000_000,
+    annualRateBps: 425, maturity: "1910-01-01", repaymentSource: "treasury", ...extra,
+  });
+  const market = one(changes({ projectFinance: { receipts: [] } }, { projectFinance: { receipts: [authorize("m1"), { id: "m1:draw", type: "draw", facilityId: "m1", date: "1900-01-01" }] } }), "loan_taken");
+  assert.deepEqual(market, { country: "France", amount: 500, interest: 4.25, years: 10, fromMarket: true, lender: "", isPlayer: true });
+  const lent = one(changes({}, { projectFinance: { receipts: [authorize("p1", { lenderKind: "polity", lenderId: "Spain", borrower: "Portugal" })] } }), "loan_taken");
+  assert.equal(lent.lender, "Spain");
+  assert.equal(lent.fromMarket, false);
+  assert.equal(lent.isPlayer, false);
+  const after = { projectFinance: { receipts: [authorize("m1")] } };
+  assert.deepEqual(of(changes(after, after), "loan_taken"), []);
+});
+
 test("every trigger the world gives is covered here", () => {
   const made = new Set(["game_start", "date_reached", "achievement_unlocked"]);
   const source = [
@@ -324,6 +370,7 @@ test("every trigger the world gives is covered here", () => {
     "treaty_ended", "treaty_offer_answered", "peace_offer_answered", "relation_changed", "project_started",
     "project_completed", "project_failed", "structure_built", "structure_lost", "unit_created", "unit_destroyed",
     "spy_changed", "stat_changed", "player_country_changed", "group_formed", "group_ended", "message_sent",
+    "statement_made", "loan_taken",
   ];
   assert.deepEqual([...source, ...made].sort(), [...TRIGGER_IDS].sort());
 });

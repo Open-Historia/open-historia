@@ -22,6 +22,8 @@ import { readTypedField } from "../../../Editor/achievements/workshopTest.js";
 import { FIELD_TEXT, TRIGGER_TEXT } from "../../../Editor/achievements/blockDefinitions.js";
 import { buildRegionCatalogForMap } from "../../../runtime/assets.js";
 import { downloadScenarioJsonAsset, loadScenarioDetails } from "../../../runtime/library.js";
+import { statPathsOf } from "../../../runtime/statPaths.js";
+import { normalizeStatSheetDefinition } from "../../../runtime/statIndexDefinitions.js";
 import { pickerRegionRows } from "../scriptedEventAuthoring.js";
 import { useIsMobile } from "../../../runtime/useIsMobile.js";
 import { exportModFile, publishMod } from "../../../runtime/mods/communityMods.js";
@@ -84,6 +86,15 @@ const useScenarioNames = (scenarioId) => {
         const own = Array.isArray(geojson?.features) && geojson.features.length ? geojson : null;
         const stock = own ? [] : await buildRegionCatalogForMap(null).catch(() => []);
         const catalog = own ? pickerRegionRows({ geojson: own, catalog: [], ownerOverrides: null }).map((row) => ({ id: row.id, name: row.name, country: row.baseOwner })) : stock;
+        // The scenario's own statistics, by the names its sheet gives them (the figure menu's "stat").
+        const sheet = await downloadScenarioJsonAsset(scenarioId, "stats").catch(() => null);
+        let stats = [];
+        try {
+          const definition = sheet?.custom ? normalizeStatSheetDefinition(sheet, { fallbackStandard: false }) : null;
+          stats = definition ? statPathsOf({ definition }).map((row) => ({ value: row.path, label: row.label || row.path })) : [];
+        } catch {
+          stats = [];
+        }
         if (!live) return;
         const countries = [...new Set([
           ...Object.keys(world.countryStats ?? {}),
@@ -96,6 +107,7 @@ const useScenarioNames = (scenarioId) => {
             countries,
             regions: catalog.map((row) => row.name).filter(Boolean),
             groups: Object.keys(world.groups ?? {}),
+            stats,
             unitTypes: (world.unitTypes ?? []).map((type) => ({ value: type.id || type.name, label: type.name || type.id })),
           },
           world,

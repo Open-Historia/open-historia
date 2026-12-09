@@ -98,7 +98,7 @@ export const PICKS = Object.freeze([
   "country", "region", "stat", "unitType", "treatyType", "relationStatus", "spyStatus",
   "projectStatus", "structureFamily", "difficulty", "group", "achievement", "warResult",
   "eventTag", "eventImportance", "puppetStatus", "puppetKind", "treatyAnswer", "peaceAnswer",
-  "spyChange", "treatyEnd", "playerRole", "polityEnd", "date",
+  "spyChange", "treatyEnd", "playerRole", "polityEnd", "date", "statementAudience",
   // The events, mods and their words.
   "scriptedEvent", "modStat", "panel", "panelButton",
   // A mod's stage and interface: its sprites (and "edge", "mouse"), their
@@ -256,6 +256,23 @@ export const EXTRA_VALUE_OPS = Object.freeze({
   rulesHold: { args: {}, returns: "bool", kinds: Object.freeze(["event"]) },
   // A figure of the mod's own, for a country (the mod's custom stats).
   modStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }) }, returns: "number", kinds: Object.freeze(["mod"]) },
+  // Government finances, as the player's Government Finances page shows them (language/financeReads.js):
+  // the player's own country's only (the game shows no other's), none where the game keeps no books.
+  // Money in millions of 2026 US dollars; revenue, spending and budget lines per 30 days.
+  treasury: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  revenue: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  spending: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  // A line of its assessed budget, by the name the budget gives it.
+  revenueLine: { args: { country: COUNTRY, line: TXT }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  spendingLine: { args: { country: COUNTRY, line: TXT }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  // What it still owes on its loans, how many it owes on, what they cost a year (percent), and what is
+  // left unpaid (ordinary bills and loan payments overdue).
+  debt: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  loanCount: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  loanInterest: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  arrears: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  // The public statements a government has made in this game.
+  statementCount: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
   // --- A stage's (x to the right, y up, 0 0 the middle; directions as a compass: 90 is right) ---
   spriteX: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
   spriteY: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
@@ -362,8 +379,9 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   changeRelation: { args: { a: COUNTRY, b: COUNTRY, by: NUM }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
   // Forces.
   addUnits: { args: { country: COUNTRY, unitType: arg("text", { pick: "unitType" }), count: NUM, region: arg("text", { pick: "region", optional: true }) }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
-  // Every unit within `km` of a place (500 at most; the twelve nearest) loses `by` points of its
+  // Every air wing within `km` of a place (500 at most; the twelve nearest) loses `by` points of its
   // strength (1 to 100); one left with none is destroyed. What a mod's strike does where it lands.
+  // Armies and fleets are the forces engine's, which has no such door: they are not reached.
   damageUnitsNear: { args: { lat: NUM, lon: NUM, km: NUM, by: NUM }, lists: [], kinds: MOD_ONLY, writes: true },
   // The mod's own figures: shown in the country panel, read by nothing else.
   setModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), to: NUM }, lists: [], kinds: Object.freeze(["mod"]) },

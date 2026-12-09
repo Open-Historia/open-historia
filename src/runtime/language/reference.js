@@ -151,6 +151,7 @@ const CLOSED_WORDS = Object.freeze({
   relationStatus: ["any", "friendly", "cordial", "neutral", "cautious", "strained", "hostile", "rival", "unknown"],
   projectStatus: ["any", "open", "complete", "failed", "cancelled", "planning", "active", "stalled", "paused"],
   eventImportance: ["minor", "major"],
+  statementAudience: ["domestic", "foreign-public", "worldwide", "institution"],
   treatyType: ["any", "alliance", "mutual_defense", "guarantee", "non_aggression", "friendship_consultation", "trade_economic",
     "military_cooperation", "military_access", "neutrality", "peace_settlement", "other"],
   structureFamily: ["any", "settlement", "military", "resource", "infrastructure", "industry-science", "diplomatic", "landmark"],
@@ -197,7 +198,8 @@ export const languageReference = (kind = "achievement", { names = null, most = 4
   lines.push("");
   lines.push("CLOSED WORDS (compare details and pass arguments with exactly these):");
   for (const [pick, words] of Object.entries(CLOSED_WORDS)) lines.push(`  ${pick}: ${words.join(", ")}`);
-  lines.push(`  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>`);
+  lines.push(`  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>, and a scenario's own statistics as customStats.<name>`);
+  if (vocabulary.values.has("treasury")) lines.push("  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none.");
   lines.push("");
   lines.push(`EXAMPLE:
 ${KIND_EXAMPLES[vocabulary.kind]}`);
@@ -205,10 +207,21 @@ ${KIND_EXAMPLES[vocabulary.kind]}`);
   const limits = vocabulary.limits;
   lines.push(`BUDGET: at most ${limits.scripts} scripts, ${limits.variables} variables, ${limits.nodes} values and steps in all, nesting ${limits.depth} deep; texts at most ${limits.text} letters; a script runs at most ${limits.steps} steps at a time. A program past its budget is refused whole.`);
   if (names) {
+    // A name, or a menu's row ({ value, label }: a figure's path and the name the sheet gives it), as the program writes it.
+    const shownOf = (value) => {
+      if (!value || typeof value !== "object") {
+        const name = String(value ?? "").trim();
+        return name ? JSON.stringify(name) : "";
+      }
+      const written = String(value.value ?? "").trim() || String(value.label ?? "").trim();
+      const label = String(value.label ?? "").trim();
+      if (!written) return "";
+      return label && label !== written ? `${JSON.stringify(written)} (${label})` : JSON.stringify(written);
+    };
     const list = (title, values) => {
-      const clean = [...new Set((Array.isArray(values) ? values : []).map((value) => String(value ?? "").trim()).filter(Boolean))];
+      const clean = [...new Set((Array.isArray(values) ? values : []).map(shownOf).filter(Boolean))];
       if (!clean.length) return;
-      const shown = clean.slice(0, most).map((value) => JSON.stringify(value)).join(", ");
+      const shown = clean.slice(0, most).join(", ");
       lines.push(`  ${title}: ${shown}${clean.length > most ? ` (and ${clean.length - most} more)` : ""}`);
     };
     lines.push("");

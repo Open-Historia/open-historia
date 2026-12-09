@@ -50,7 +50,8 @@ Added the same day:
 | `src/runtime/language/problems.js` | The checker's problems in words, for every editor and the repair request. |
 | `src/runtime/language/actions.js` | `applyProgramActions`: each action through its engine door. |
 | `src/runtime/language/programEngine.js` | Runs events' and mods' programs: seeded chance, questions, targeted triggers; state kept in the world. |
-| `src/runtime/language/programReader.js` | The achievements' reads plus `happened`, `rulesHold`, `modStat`. |
+| `src/runtime/language/programReader.js` | The achievements' reads plus `happened`, `rulesHold`, `modStat`, the finances' and `statementCount`. |
+| `src/runtime/language/financeReads.js` | Government finances as the player's page shows them (`nationalTreasuryView`, the loans' `projectFinanceSnapshot`): `treasury`, `revenue`, `spending`, `revenueLine`, `spendingLine`, `debt`, `loanCount`, `loanInterest`, `arrears`. |
 | `src/runtime/language/programSession.js` | One game's programs from reading to reading (pure): what runs, what triggers it, one plan per batch, the cascade bound; `checkSaveMods`. |
 | `src/runtime/language/programRuntime.js` | The page's side: the runtime store, never while a turn is resolving, one world write, the mod mark, messages and questions. |
 | `src/runtime/language/ledgers.js` | `world.modStats` (a mod's own figures) and `world.programLog` (what programs made happen, for the next skip). |
@@ -96,12 +97,41 @@ list is a `note` statement, a grey block). `as` is the name the text form gives 
 | `chance`, `random`, `join`, `answer` | | yes | yes |
 | `happened`; `rulesHold` | | yes; yes | yes; |
 | `modStat`, `setModStat`, `changeModStat` | | | yes |
+| Finances (`treasury` … `arrears`), `statementCount` | | yes | yes (and its sprites) |
 | Actions on the world | | yes | yes |
 | `happen` (this event happens) | | yes | |
 | Extra triggers | | `scripted_event`, `called` | `scripted_event`, `panel_button` |
 | Budget (nodes / scripts / variables) | 600 / 16 / 24 | 1200 / 24 / 32 | 4000 / 64 / 64 |
 
 `achievement_unlocked` is an achievement's alone: what one device unlocked cannot move a world.
+
+### What alpha's new systems give the language (2026-12-08)
+
+- **Government finances** (`financeReads.js`), read through `nationalTreasuryView` and the loans'
+  `projectFinanceSnapshot`, exactly as the Government Finances page and the Treasury card show them:
+  `treasury(country)` (cash), `revenue`, `spending` (ordinary, per 30 days), `revenueLine(country,
+  line)` and `spendingLine` (a line of the reviewed budget, by its name), `debt` (principal still
+  owed on loans), `loanCount`, `loanInterest` (percent a year, each loan by what is owed on it) and
+  `arrears` (ordinary bills unpaid plus loan payments overdue). Money in millions of 2026 US dollars
+  (the ledger's cents, to the hundredth). Only the player's own country: the game shows no other
+  government's books (classified on the card) and none in a shared game, so another country's, a
+  game without money and a Treasury not opened yet read none (null), as a figure a sheet lacks
+  does. `stat(country, "economy.publicDebt")` was already there.
+- **Public statements** are events the game writes with `source: "player-publication"`
+  (`publicCommunications.js`); `worldFacts.js` keeps them as `facts.statements` by record (who, the
+  audience, to whom by name), never their words. `statementCount(country)` counts them, and the
+  world trigger `statement_made` (`country`, `audience`: domestic | foreign-public | worldwide |
+  institution, `to`, `isPlayer`) fires once for each new one.
+- **Loans**: `facts.loans` from `world.projectFinance` (an `authorize` receipt per agreement: a market
+  loan or a recorded one), and the world trigger `loan_taken` (`country`, `amount` in millions,
+  `interest`, `years`, `fromMarket`, `lender` by name, `isPlayer`).
+- **Statistics V1.5**: a scenario's own statistics are `customStats.<key>` paths `stat` already read;
+  the mod editor's figure menu now lists them by the names the scenario's sheet gives them
+  (`statPathsOf`), as the Workshop's achievements did. A breakdown (a composition, shares of a
+  whole) is not a number and is not read.
+- **No new writes**: borrowing, recording a loan, a budget review and a public statement each need the
+  player's own confirmation on their page, and Campaign Lore only reads and exports the record. No
+  program may do them in the player's place.
 
 ## The text form
 
@@ -219,11 +249,18 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
 - **Coordinates**: the real screen, 0 0 its middle, y up, one unit a CSS pixel. A sprite starts at its
   `anchor` (a corner, an edge or the middle) plus `x`, `y`, so it sits right on every screen.
 - **The game's buttons** (`runtime/ui/uiParts.js`): each carries `data-oh-part` where the game draws
-  it (568 of them, 2026-12-08: "every button, and thing inside of menus ... fully sprites": the main
+  it (940 of them, 2026-12-08: "every button, and thing inside of menus ... fully sprites": the main
   screen and every window, header, tab, button, text box, list and repeated row of Diplomacy,
   Intelligence, Institutions, Actions, Projects, Rostra, the Advisor, the time skip, events, the country
-  panel and cards, forces, interactive events and the game menu; a repeated row shares one id per
-  kind; the War Room is left out; the forces list now sits in the Cheats window, with no close of its own). A part is a sprite like any other: its first costume (`original`)
+  panel and cards, forces, interactive events and the game menu; then, the same day, "integrate
+  everything new into the modding fully": alpha's Government Finances page, the Treasury card and its
+  reviews and budget, the laid-out statistics sheet, its what-changed history and the economic baseline
+  reviews, the politics page and parliament, the charts window's panes, the new-project page and
+  spending limits, the advisor's questions, autopilot menu, request kinds and public statements,
+  Campaign Lore, the Cheats window (its frame by name, its tools' buttons, fields, lists and fold-outs
+  by kind), the events' index, reading modes and earlier events, Rostra comments and the interactive
+  event's transcript; a repeated row shares one id per kind; the War Room and the forces engine's
+  panels are left out; the forces list now sits in the Cheats window, with no close of its own). A part is a sprite like any other: its first costume (`original`)
   is the look the game gave it, the mod's pictures come after, and `costume` (counted from 1) is the
   one it starts in, as for a sprite. A mod's `parts` entry moves one from where the game puts it
   (`x`, `y`), sizes, turns, hides or re-dresses it (one style sheet, `applyParts`; empty with no mod;
@@ -384,13 +421,21 @@ stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
   where it lands; it is a host wait (0.2 to 20 seconds, `MAX_STRIKES` 40 in flight, the rest not
   flown and the script carrying straight on). What it does is whatever the script does next,
   usually `sendToGame`, for the mod's game side to answer with the world-changing actions. One was
-  added for it: `damageUnitsNear(lat, lon, km, by)` (a mod's programs only; `writes: true`), which
-  takes `by` points of strength off the up to twelve nearest units within `km` (500 at most)
-  through the event door's own `strength` op, where a unit left with none is destroyed. Since the
-  forces engine (2026-12), `world.units` holds only air wings (`gameState.js` `isWorldUnit`): armies
-  and fleets are the forces engine's, and a strike does not reach them. Nothing of
-  the war engine or the War Room is touched or needed. These are not the game's own strikes
-  (`Game/Map/StrikeLayers.jsx`, what an event told of), which a mod cannot make.
+  added for it: `damageUnitsNear(lat, lon, km, by)` (a mod's programs only; `writes: true`; its
+  block reads "air wings within … lose … strength"), which takes `by` points of strength off the up
+  to twelve nearest air wings within `km` (500 at most) through the event door's own `strength` op,
+  where a wing left with none is destroyed. Since the forces engine (2026-12), `world.units` holds
+  only air wings (`gameState.js` `isWorldUnit`): armies and fleets are the forces engine's, and a
+  strike does not reach them. The engine has no door that takes strength off formations or fleets at
+  a place from outside its turn's run: the story's `lose` order (`forceOrders.js`, carried out by
+  `forces/storyOrders.js`) loses whole formations, and an event's aircraft strikes are flown by the
+  striker's own wings (`forces/air.js` `storyBomb`), both only inside the time skip's forces run for
+  that turn's own events (`Game/AI/forcesTurn.js forcesMoments`). Reaching armies and fleets would
+  need such a door made in the forces engine (a pure `withLossesNear(forces, { lng, lat, km, most,
+  by })` in `forces/state.js` that lowers formations' and fleets' `strength`, drops those left with
+  none and is told in the war log), then called here. Nothing of the war engine or the War Room is
+  touched or needed. These are not the game's own strikes (`Game/Map/StrikeLayers.jsx`, what an
+  event told of), which a mod cannot make.
 - The editor has no map: a map sprite is shown, dragged and run on the world laid flat over the
   stage (`boardMap`), "Stays by" offers **On the map**, and drawings show only in a game.
 - Pictures are PNG, JPEG, GIF or WebP by their bytes; sounds MP3, WAV or Ogg by theirs. Never SVG.

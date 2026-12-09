@@ -70,6 +70,8 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   group formed — when a group forms. Details: group (group name)
   group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
   message sent — when the player sends a message. Details: to (list), group (yes/no)
+  statement made — when a public statement is made. Details: country (country), audience (domestic|foreign-public|worldwide|institution), to (text), isPlayer (yes/no)
+  loan taken — when a loan is taken. Details: country (country), amount (number), interest (number), years (number), fromMarket (yes/no), lender (country), isPlayer (yes/no)
   achievement unlocked — when an achievement is unlocked. Details: achievement (achievement name), global (yes/no)
 
 VALUES (read the world; usable in conditions and arguments):
@@ -139,10 +141,11 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   relationStatus: any, friendly, cordial, neutral, cautious, strained, hostile, rival, unknown
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
+  statementAudience: domestic, foreign-public, worldwide, institution
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
-  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>
+  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>, and a scenario's own statistics as customStats.<name>
 
 EXAMPLE:
 // Win three wars against the largest country of the map.
@@ -228,6 +231,8 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   group formed — when a group forms. Details: group (group name)
   group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
   message sent — when the player sends a message. Details: to (list), group (yes/no)
+  statement made — when a public statement is made. Details: country (country), audience (domestic|foreign-public|worldwide|institution), to (text), isPlayer (yes/no)
+  loan taken — when a loan is taken. Details: country (country), amount (number), interest (number), years (number), fromMarket (yes/no), lender (country), isPlayer (yes/no)
   scripted event — when a scripted event happens. Details: event (scriptedEvent name), outcome (text), byProgram (yes/no)
   called — when this event is called (only this program hears it). Details: caller (scriptedEvent name)
 
@@ -283,6 +288,16 @@ VALUES (read the world; usable in conditions and arguments):
   answer() → text: the player's answer
   happened(event: scriptedEvent name) → bool: the event event has happened
   rulesHold() → bool: this event's conditions hold
+  treasury(country: country) → number: cash in the Treasury of country (millions)
+  revenue(country: country) → number: revenue of country per 30 days (millions)
+  spending(country: country) → number: ordinary spending of country per 30 days (millions)
+  revenueLine(country: country, line: text) → number: the revenue line line of country (millions)
+  spendingLine(country: country, line: text) → number: the spending line line of country (millions)
+  debt(country: country) → number: what country owes on its loans (millions)
+  loanCount(country: country) → number: loans country owes on
+  loanInterest(country: country) → number: interest on the loans of country (percent a year)
+  arrears(country: country) → number: what country has left unpaid (millions)
+  statementCount(country: country) → number: public statements made by country
   mod(a: number, b: number) → number: a mod b
   power(a: number, b: number) → number: a to the power b
   sqrt(a: number) → number: square root of a
@@ -330,10 +345,12 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   relationStatus: any, friendly, cordial, neutral, cautious, strained, hostile, rival, unknown
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
+  statementAudience: domestic, foreign-public, worldwide, institution
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
-  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>
+  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>, and a scenario's own statistics as customStats.<name>
+  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none.
 
 EXAMPLE:
 // The crisis: a war, then the player chooses.
@@ -422,6 +439,8 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   group formed — when a group forms. Details: group (group name)
   group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
   message sent — when the player sends a message. Details: to (list), group (yes/no)
+  statement made — when a public statement is made. Details: country (country), audience (domestic|foreign-public|worldwide|institution), to (text), isPlayer (yes/no)
+  loan taken — when a loan is taken. Details: country (country), amount (number), interest (number), years (number), fromMarket (yes/no), lender (country), isPlayer (yes/no)
   achievement unlocked — when an achievement is unlocked. Details: achievement (achievement name), global (yes/no)
   scripted event — when a scripted event happens. Details: event (scriptedEvent name), outcome (text), byProgram (yes/no)
   panel button — when a button of this mod is pressed (only this program hears it). Details: panel (panel name), button (panelButton name)
@@ -482,6 +501,16 @@ VALUES (read the world; usable in conditions and arguments):
   answer() → text: the player's answer
   happened(event: scriptedEvent name) → bool: the event event has happened
   modStat(country: country, stat: modStat name) → number: stat of country (this mod's)
+  treasury(country: country) → number: cash in the Treasury of country (millions)
+  revenue(country: country) → number: revenue of country per 30 days (millions)
+  spending(country: country) → number: ordinary spending of country per 30 days (millions)
+  revenueLine(country: country, line: text) → number: the revenue line line of country (millions)
+  spendingLine(country: country, line: text) → number: the spending line line of country (millions)
+  debt(country: country) → number: what country owes on its loans (millions)
+  loanCount(country: country) → number: loans country owes on
+  loanInterest(country: country) → number: interest on the loans of country (percent a year)
+  arrears(country: country) → number: what country has left unpaid (millions)
+  statementCount(country: country) → number: public statements made by country
   mod(a: number, b: number) → number: a mod b
   power(a: number, b: number) → number: a to the power b
   sqrt(a: number) → number: square root of a
@@ -513,7 +542,7 @@ ACTIONS (steps written as calls):
   endTreaty(type: treatyType name, a: country, b: country): end type between a and b [changes the world]
   changeRelation(a: country, b: country, by: number): change relations between a and b by by [changes the world]
   addUnits(country: country, unitType: unitType name, count: number, region: region?): raise count unitType units for country in region [changes the world]
-  damageUnitsNear(lat: number, lon: number, km: number, by: number): units within km km of latitude lat longitude lon lose by strength [changes the world]
+  damageUnitsNear(lat: number, lon: number, km: number, by: number): air wings within km km of latitude lat longitude lon lose by strength [changes the world]
   setModStat(country: country, stat: modStat name, to: number): set this mod's stat of country to to
   changeModStat(country: country, stat: modStat name, by: number): change this mod's stat of country by by
   sendToStage(text: text): tell this mod's sprites text
@@ -533,10 +562,12 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   relationStatus: any, friendly, cordial, neutral, cautious, strained, hostile, rival, unknown
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
+  statementAudience: domestic, foreign-public, worldwide, institution
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
-  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>
+  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>, and a scenario's own statistics as customStats.<name>
+  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none.
 
 EXAMPLE:
 // Faith: every country's faith rises in peace and falls in war.
@@ -667,6 +698,16 @@ VALUES (read the world; usable in conditions and arguments):
   chance(percent: number) → bool: chance of percent percent
   random(min: number, max: number) → number: a random number from min to max
   join(a: any, b: any) → text: a joined with b
+  treasury(country: country) → number: cash in the Treasury of country (millions)
+  revenue(country: country) → number: revenue of country per 30 days (millions)
+  spending(country: country) → number: ordinary spending of country per 30 days (millions)
+  revenueLine(country: country, line: text) → number: the revenue line line of country (millions)
+  spendingLine(country: country, line: text) → number: the spending line line of country (millions)
+  debt(country: country) → number: what country owes on its loans (millions)
+  loanCount(country: country) → number: loans country owes on
+  loanInterest(country: country) → number: interest on the loans of country (percent a year)
+  arrears(country: country) → number: what country has left unpaid (millions)
+  statementCount(country: country) → number: public statements made by country
   spriteX(sprite: sprite name) → number: x of sprite
   spriteY(sprite: sprite name) → number: y of sprite
   spriteSize(sprite: sprite name) → number: size of sprite
@@ -801,10 +842,12 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   relationStatus: any, friendly, cordial, neutral, cautious, strained, hostile, rival, unknown
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
+  statementAudience: domestic, foreign-public, worldwide, institution
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
-  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>
+  stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>, and a scenario's own statistics as customStats.<name>
+  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none.
 
 EXAMPLE:
 // A button of the mod's own: clicked, it opens or closes a menu (another sprite).
